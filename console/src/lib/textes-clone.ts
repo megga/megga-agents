@@ -59,6 +59,7 @@ export const TC = {
     google_delie: "Google délié",
     microsoft_delie: "Microsoft délié",
     apple_delie: "Apple délié",
+    clone_ouvert: "Clone ouvert",
   } as Record<string, string>,
   activiteAutre: "Modification du compte",
   presDe: (ville: string) => `près de ${ville}`,
@@ -288,6 +289,7 @@ export const TC = {
   adresseCopiee: "Adresse copiée",
   toutesVosDonnees: "Toutes vos données",
   supprimerLeCompte: "Supprimer le compte",
+  supprimerLeClone: "Supprimer le clone",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
   aideEcrireAMegga: "Écrire à MEGGA",
@@ -470,6 +472,8 @@ export const TC = {
       applications: ["Applications", "connecter intégrations outils comptes"],
       donnees: ["Toutes vos données", "exporter télécharger copie"],
       supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      // À la place de la précédente, pour un compte dont le clone se supprime seul (lignesReglages).
+      supprimerClone: ["Supprimer le clone", "fermer effacer mon compte"],
       coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
       cles: ["Clés d’accès", "passkey empreinte face id"],
       motDePasse: ["Mot de passe", "changer mot de passe"],
@@ -698,6 +702,7 @@ export const TC = {
   telechargerBouton: "Télécharger",
   // Supprimer le compte (décision de Julien du 27.11.2026) : pourquoi, des précisions, la confirmation, puis l'identité.
   pourquoiPartir: "Pourquoi partez-vous ?",
+  pourquoiSupprimerClone: "Pourquoi supprimez-vous votre clone ?",
   raisonsDepart: {
     cher: "Trop cher",
     "plus-besoin": "Je n’en ai plus besoin",

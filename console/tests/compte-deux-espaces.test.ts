@@ -103,21 +103,21 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 const PHOTO = { donnees: Buffer.from(PNG).toString("base64"), type: "image/png" };
 const REFUS_PREUVE = { erreur: T.preuveAttendue, preuve: true };
 
-describe("la colonne prenom de clone_compte", () => {
+describe("les colonnes ajoutées à clone_compte", () => {
   const ancienne = async () => {
     await etat.db.executer("DROP TABLE clone_compte");
     await etat.db.executer("CREATE TABLE clone_compte (utilisateur TEXT PRIMARY KEY, titulaire TEXT NOT NULL UNIQUE, zone TEXT NOT NULL, cree_le TEXT NOT NULL)");
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
   };
 
-  it("s'ajoute vide à une base qui ne l'a pas, une seule fois, ses lignes gardées", async () => {
+  it("s'ajoutent à une base qui ne les a pas, une seule fois, ses lignes gardées, sans rien exiger d'elles", async () => {
     const neuve = await colonnes(etat.db, "clone_compte");
     await ancienne();
     await preparer(etat.db);
     await preparer(etat.db);
     expect(await colonnes(etat.db, "clone_compte")).toEqual(neuve);
-    expect(neuve).toEqual(["utilisateur", "titulaire", "zone", "cree_le", "prenom"]);
-    expect(await etat.db.tous("SELECT * FROM clone_compte")).toEqual([{ utilisateur: "u1", titulaire: "t1", zone: "europe", cree_le: "x", prenom: null }]);
+    expect(neuve).toEqual(["utilisateur", "titulaire", "zone", "cree_le", "prenom", "facteur_exige"]);
+    expect(await etat.db.tous("SELECT * FROM clone_compte")).toEqual([{ utilisateur: "u1", titulaire: "t1", zone: "europe", cree_le: "x", prenom: null, facteur_exige: 0 }]);
     await garderPrenomAPart(etat.db, "u1", "Zoé");
     await preparer(etat.db);
     expect(await prenomAPart(etat.db, "u1")).toBe("Zoé");

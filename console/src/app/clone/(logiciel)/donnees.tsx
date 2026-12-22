@@ -21,8 +21,8 @@ import { TC } from "@/lib/textes-clone";
 // passe, qu'un compte né de Google, Microsoft ou Apple n'a pas. Supprimer (parcours de Julien du 27.11.2026) : pourquoi (un
 // choix, « Autre » en dernier, et des précisions facultatives), la confirmation, puis l'identité au plancher : la clé d'accès
 // ou le code de l'application (FenetrePreuve, jamais un code de secours), ou un code reçu par e-mail pour un compte qui n'a
-// ni l'une ni l'autre. Fermer la preuve ramène à la confirmation. Un compte qui a aussi une place dans une entreprise ne
-// supprime que son clone (décision de Julien du 22.12.2026) : la question le dit, puis la personne arrive dans l'espace de son
+// ni l'une ni l'autre. Fermer la preuve ramène à la confirmation. Un compte qui a une place en cours dans une entreprise
+// ne supprime que son clone (décision de Julien du 22.12.2026) : la question le dit, puis la personne arrive dans l'espace de son
 // entreprise. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
 
 export type GesteDonnees = "telecharger" | "effacer";
@@ -36,7 +36,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
   facteurs: Facteurs;
   /** Ce qui s'arrête avec le compte (lot 3 de l'audit) : l'essai ou l'abonnement, sous la confirmation ; rien sans abonnement. */
   arrete?: string | null;
-  /** Le compte a une place dans une entreprise : le clone seul se supprime, le compte reste. */
+  /** Le compte a une place en cours dans une entreprise : le clone seul se supprime, le compte reste. */
   cloneSeul?: boolean;
 }) {
   const router = useRouter();
@@ -49,6 +49,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
   // La fenêtre de la preuve, et le geste qui l'attend.
   const [preuve, setPreuve] = useState<GesteDonnees | null>(null);
   const fort = facteurs.cle || facteurs.code;
+  const pourquoi = cloneSeul ? TC.pourquoiSupprimerClone : TC.pourquoiPartir;
   const fermer = () => {
     fermerMenu();
     setErreur(null);
@@ -123,7 +124,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
 
       <FenetrePreuve facteurs={facteurs} ouvert={geste === "telecharger" && preuve === "telecharger"} fermer={() => setPreuve(null)} fait={() => telecharger()} parCourriel />
 
-      <Fenetre ouvert={geste === "effacer" && etape === "raison"} fermer={fermer} titre={TC.pourquoiPartir} large>
+      <Fenetre ouvert={geste === "effacer" && etape === "raison"} fermer={fermer} titre={pourquoi} large>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -133,7 +134,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
         >
           <div
             role="radiogroup"
-            aria-label={TC.pourquoiPartir}
+            aria-label={pourquoi}
             className="-mx-1.5 flex max-h-[320px] flex-col gap-0.5 overflow-y-auto px-1.5"
             onKeyDown={(e) => flechesRadio(e, RAISONS.map(([id]) => id), RAISONS.findIndex(([id]) => id === raison), setRaison)}
           >

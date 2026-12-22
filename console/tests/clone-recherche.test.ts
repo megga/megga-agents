@@ -219,6 +219,13 @@ describe("les lignes des Réglages", () => {
     for (const t of ["Accent", "Langue", "Fuseau horaire", "Photo de profil", "Point du jour", "Garder vos conversations", "Parrainage", "Payer"]) expect(titres).not.toContain(t);
   });
 
+  it("un compte dont le clone se supprime seul : « Supprimer le clone », trouvé par les mêmes mots", () => {
+    const de = (cloneSeul?: boolean) => lignesReglages(true, cloneSeul).find((l) => l.cle === "supprimer")!;
+    expect([de(true).titre, de().titre]).toEqual(["Supprimer le clone", "Supprimer le compte"]);
+    expect([de(true).ligne, de().ligne]).toEqual([TC.supprimerLeClone, TC.supprimerLeCompte]);
+    expect(noter(motsDe("supprimer"), de(true).titre, de(true).mots)).toBeGreaterThan(0);
+  });
+
   it("taisent Forfait et crédits quand la section n'est pas au menu", () => {
     expect(lignesReglages(false).some((l) => l.section === "forfait")).toBe(false);
     expect(trouvees("crédits", false)).toEqual(["Utilisation"]);

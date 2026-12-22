@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { PremiersPas } from "@/components/clone/premiers-pas/parcours";
 import { auClone } from "@/lib/clone";
 import { borne } from "@/lib/clone-profil";
-import { etapeClone } from "@/lib/clone-garde";
+import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
 import { lireConstruction } from "@/lib/clone-premiers-pas";
 import { paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
 import { ADRESSE_PLACE, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
@@ -17,6 +17,7 @@ export default async function PremiersPasMiseEnPage({ children }: LayoutProps<"/
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
+  if (e.etape === "a-proteger") redirect(PAGE_SECURITE);
   // La porte injoignable : les questions restent possibles (elles vivent dans le navigateur) ; l'écran 7 dira l'échec.
   // Bornée dans le temps, session de la porte comprise : l'entrée de tous les nouveaux comptes ne reste jamais blanche. Le
   // paiement est lu en même temps.

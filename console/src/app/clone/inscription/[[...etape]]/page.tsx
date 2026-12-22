@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { pret } from "@/lib/base";
-import { etapeClone } from "@/lib/clone-garde";
+import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
 import { ouvertureDuClone } from "@/lib/deux-espaces";
 import { attenteDe } from "@/lib/fournisseurs";
 import { offreVoulue } from "@/lib/clone-paiement";
@@ -36,6 +36,7 @@ export default async function PageInscriptionClone({ params, searchParams }: Pag
     const v = offreVoulue({ offre, rythme });
     redirect(v ? `/clone/essai?offre=${v.offre}&rythme=${v.rythme}` : "/clone");
   }
+  if (e.etape === "a-proteger") redirect(PAGE_SECURITE);
   return <GarderOffreVoulue offre={typeof offre === "string" ? offre : undefined} rythme={typeof rythme === "string" ? rythme : undefined} />;
 }
 

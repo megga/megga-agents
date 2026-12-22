@@ -20,10 +20,11 @@ import { MiseEnPlace } from "./mise-en-place";
  * page pose sous le titre (un parrainage ignoré), à tous les temps.
  * La carte est aux mesures de la toile (E. Double authentification, les états : « Clé d'accès sans réponse ») : le titre au
  * milieu, 20 px entre les blocs, les deux choix à 16 px de rayon, l'erreur avant « Passer », le contour clair au clavier.
+ * obligatoire : la carte n'a pas « Passer » (un clone ouvert depuis le compte d'une entreprise : lib/clone-facteur.ts).
  */
 const SANS_FACTEUR = { cle: false, code: false };
 
-export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: boolean; note?: React.ReactNode }) {
+export function PremiereFois({ motDePasse = true, note = null, obligatoire = false }: { motDePasse?: boolean; note?: React.ReactNode; obligatoire?: boolean }) {
   const { demanderPreuve, fenetre } = useAvecPreuve(SANS_FACTEUR);
   const [appli, setAppli] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: 
     setErreur(TS.erreurCle);
   }
 
-  if (appli) return <MiseEnPlace motDePasse={motDePasse} note={note} />;
+  if (appli) return <MiseEnPlace motDePasse={motDePasse} note={note} obligatoire={obligatoire} />;
   // Deux choix en lignes (la clé d'abord, recommandée), puis « Passer » : la toile, « Sécurisez votre compte ».
   const choix = `flex w-full items-center justify-between gap-3 rounded-[16px] bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte ${CONTOUR}`;
   return (
@@ -63,11 +64,13 @@ export function PremiereFois({ motDePasse = true, note = null }: { motDePasse?: 
           {TC.premiereAppli}
         </button>
         <Erreur texte={erreur} />
-        <Actions>
-          <Button type="button" className={`${BOUTON2} ${CONTOUR_BOUTON} border-0!`} onClick={allerAuClone}>
-            {TC.passer}
-          </Button>
-        </Actions>
+        {!obligatoire && (
+          <Actions>
+            <Button type="button" className={`${BOUTON2} ${CONTOUR_BOUTON} border-0!`} onClick={allerAuClone}>
+              {TC.passer}
+            </Button>
+          </Actions>
+        )}
       </div>
     </>
   );

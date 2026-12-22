@@ -23,9 +23,10 @@ import { TC } from "@/lib/textes-clone";
  * d'authentification » au milieu, 20 px entre les blocs, le champ à 15 px sans liseré, le bleu du bouton sur ses 36 px, le
  * contour clair au clavier. Le code QR garde ce titre (le sien dans la toile, E quater) et sa forme ; son champ du code et ses
  * deux actions sont aux mesures de la toile (E. Double authentification, les états : « Code incorrect »). Les codes de secours
- * gardent le titre et la forme d'avant. note : la ligne de la page sous le titre, à tous les temps.
+ * gardent le titre et la forme d'avant. note : la ligne de la page sous le titre, à tous les temps. obligatoire : pas de
+ * « Passer » (un clone ouvert depuis le compte d'une entreprise).
  */
-export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: { motDePasse?: boolean; note?: React.ReactNode }) {
+export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null, obligatoire = false }: { motDePasse?: boolean; note?: React.ReactNode; obligatoire?: boolean }) {
   const { demanderPreuve, fenetre } = useAvecPreuve({ cle: false, code: false });
   const [motDePasse, setMotDePasse] = useState("");
   const [uri, setUri] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null }: 
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
   const allerAuClone = () => { router.replace("/clone/premiers-pas"); router.refresh(); };
   // Comme la toile (.lien) : rien ne change au survol, le contour clair au clavier.
-  const passerToile = (
+  const passerToile = !obligatoire && (
     <button type="button" className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={allerAuClone}>
       {TC.passer}
     </button>

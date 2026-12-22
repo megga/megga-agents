@@ -2,7 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { changerPrenomALaPorte, cloneDe, garderPrenomAPart, prenomAPart, RefusPorte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
 import type { Base } from "@/lib/donnees/base";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -26,7 +26,7 @@ type Session = { user: { id: string }; session: { preuveLe?: unknown; forteLe?: 
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = (await sessionDuCompte(requete)) as Session | null;
+  const s = (await sessionDuClone(requete)) as Session | null;
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
   const c = (await requete.json().catch(() => null)) as { prenom?: unknown } | null;

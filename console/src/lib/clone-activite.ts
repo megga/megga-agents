@@ -42,7 +42,9 @@ export type GenreActivite =
   | "apple_lie"
   | "google_delie"
   | "microsoft_delie"
-  | "apple_delie";
+  | "apple_delie"
+  // Le clone ouvert depuis le compte d'une entreprise (api/clone/inscription/compte) ; les autres sessions sont alors fermées.
+  | "clone_ouvert";
 
 /**
  * Les modifications qui partent aussi en courriel d'alerte à l'adresse du compte (docs/clone-agent/24 : chaque modification
@@ -72,6 +74,7 @@ const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_m
   google_delie: "Google délié",
   microsoft_delie: "Microsoft délié",
   apple_delie: "Apple délié",
+  clone_ouvert: "Clone ouvert",
 };
 
 /** Ce que la console sait de l'appareil d'une requête : son navigateur et la ville que Cloudflare a vue. */

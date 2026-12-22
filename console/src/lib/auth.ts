@@ -9,12 +9,13 @@ import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { cloneDe, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./clone";
+import { cloneDe, effacerCompte, ENTETE_CLONE, facteurExige, jetonInscriptionClone, revoquerClone } from "./clone";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
 import { noter } from "./admin/journal";
 import { TA } from "./admin/textes";
+import { TS } from "./admin/textes-securite";
 import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
@@ -40,7 +41,7 @@ import {
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
 import { fermetureConfirmee, recopieConfirmee } from "./recopie-confirmee";
-import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
+import { AUTRE_COMPTE, DERNIER_FACTEUR, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
 
@@ -346,11 +347,12 @@ async function sessionOuverteDe(b: Base, utilisateur: string, ctx: { getSignedCo
 
 /**
  * Les marques d'une session, d'après le chemin qui l'ouvre ou la confirme : forte et prouvée par la clé d'accès ou le code de
- * l'application ; prouvée seulement par un code de secours ; aucune par le mot de passe seul.
+ * l'application ; prouvée seulement par un code de secours ; aucune par le mot de passe seul. Dans les trois cas, la session
+ * a donné un facteur du compte (facteurLe).
  */
-export function marquesDeSession(chemin: string | undefined, maintenant = new Date()): { forteLe?: Date; preuveLe?: Date } {
-  if (chemin === CONNEXION_CLE || chemin === CODE_APPLI) return { forteLe: maintenant, preuveLe: maintenant };
-  return chemin === CODE_SECOURS ? { preuveLe: maintenant } : {};
+export function marquesDeSession(chemin: string | undefined, maintenant = new Date()): { forteLe?: Date; preuveLe?: Date; facteurLe?: Date } {
+  if (chemin === CONNEXION_CLE || chemin === CODE_APPLI) return { forteLe: maintenant, preuveLe: maintenant, facteurLe: maintenant };
+  return chemin === CODE_SECOURS ? { preuveLe: maintenant, facteurLe: maintenant } : {};
 }
 
 /**
@@ -434,6 +436,25 @@ async function attendCodeMail(b: Base, utilisateur: string, ctx: { path?: string
   const actuelle = ctx.context?.session as { session?: { codeAttendu?: unknown } } | null | undefined;
   if (ctx.path === "/change-password" && actuelle?.session && !actuelle.session.codeAttendu) return false;
   return true;
+}
+
+/** Un mot de passe changé remplace la session par une neuve : le facteur qu'elle avait donné la suit. */
+function facteurReporte(ctx: { path?: string; context?: { session?: unknown } }): { facteurLe?: Date } {
+  if (ctx.path !== "/change-password") return {};
+  const s = (ctx.context?.session as { session?: { facteurLe?: unknown; forteLe?: unknown } } | null | undefined)?.session;
+  const t = enMs(s?.facteurLe) ?? enMs(s?.forteLe);
+  return t === undefined ? {} : { facteurLe: new Date(t) };
+}
+
+/** Refuse le retrait du dernier facteur (sa seule clé sans application, ou l'application sans clé) quand le clone en exige un. */
+async function garderUnFacteur(b: Base, utilisateur: string, chemin: string, corps: unknown): Promise<void> {
+  if (chemin !== "/two-factor/disable" && chemin !== "/passkey/delete-passkey") return;
+  if (!(await facteurExige(b, utilisateur))) return;
+  const f = await facteursDe(b, utilisateur);
+  const id = (corps as { id?: unknown } | undefined)?.id;
+  const reste =
+    chemin === "/two-factor/disable" ? f.cle : f.code || !!(await b.un('SELECT id FROM passkey WHERE "userId" = ? AND id <> ?', utilisateur, typeof id === "string" ? id : ""));
+  if (!reste) throw new APIError("FORBIDDEN", { code: DERNIER_FACTEUR, message: TS.sansFacteur });
 }
 
 /**
@@ -600,6 +621,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         // Le code reçu au courriel d'un compte de clone sans clé ni application (api/clone/preuve) : sa preuve au plancher (Q6
         // de l'audit). À part de preuveLe, qu'un code de secours ou l'inscription posent aussi : eux n'ouvrent jamais le plancher.
         courrielLe: { type: "date", required: false, input: false },
+        // La session a donné un facteur du compte (une clé d'accès, le code de l'application, un code de secours), ou vient de
+        // poser une clé : ce qu'attend un clone ouvert depuis le compte d'une entreprise (lib/clone-facteur.ts).
+        facteurLe: { type: "date", required: false, input: false },
         // La ville de l'appareil (docs/clone-agent/24) : vue par Cloudflare à l'ouverture, gardée avec la session et effacée
         // avec elle. L'adresse IP, elle, n'est jamais gardée (ipAddress vidé à la création).
         ville: { type: "string", required: false, input: false },
@@ -710,7 +734,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             // neuve que donnés dans une session déjà ouverte (la fenêtre de la preuve), jamais à l'entrée.
             const equipe = (await estMembreEquipe(b, s.userId)) && !(await cloneDe(b, s.userId));
             const marques = equipe && !(await sessionOuverteDe(b, s.userId, ctx)) ? {} : marquesDeSession(ctx.path);
-            return { data: { ...s, ...marques, ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
+            return { data: { ...s, ...facteurReporte(ctx), ...marques, ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -778,6 +802,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           if (regle === "equipe") return exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
           if (!CHEMINS_PREUVE_CLONE.includes(ctx.path)) return;
           if (regle === "clone" || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
+          if (regle === "clone") await garderUnFacteur(b, s.user.id, ctx.path, ctx.body);
           return;
         }
         if (ctx.path !== "/sign-out") return;
@@ -805,6 +830,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           // session se ferme, avec celles de la porte du clone, révoquées et notées une fois en tout (fermerSiEpuisee). Puis,
           // après la dernière écriture, la fermeture confirmée par la recopie (D3 ; lot 4, section 7, point 7) : sinon 503.
           if (await fermerSiEpuisee(b, s, ctx.headers)) return fermetureConfirmee(ctx.path);
+          return;
+        }
+        // Une clé d'accès posée : cette session vient de la donner.
+        if (ctx.path === "/passkey/verify-registration" && !(ctx.context.returned instanceof Error)) {
+          const s = await getSessionFromCtx(ctx).catch(() => null);
+          if (s) await ctx.context.internalAdapter.updateSession(s.session.token, { facteurLe: new Date() });
           return;
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;

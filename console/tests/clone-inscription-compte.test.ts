@@ -4,7 +4,7 @@ import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as ouvrir } from "@/app/api/clone/inscription/compte/route";
 import { VERSIONS } from "@/lib/accords";
 import { optionsAuth } from "@/lib/auth";
-import { ENTETE_CLONE, jetonInscriptionClone, lier, prenomAPart } from "@/lib/clone";
+import { ENTETE_CLONE, facteurExige, jetonInscriptionClone, lier, prenomAPart } from "@/lib/clone";
 import { nouveauCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { ouvertureDuClone } from "@/lib/deux-espaces";
@@ -45,7 +45,10 @@ const porte = {
   pendant: null as (() => Promise<unknown>) | null,
   appels: [] as { chemin: string; corps: Record<string, unknown> }[],
 };
-const chemins = () => porte.appels.map((a) => a.chemin);
+/** L'activité et le thème de l'e-mail suivent chaque ouverture : hors de la naissance, vérifiés à part. */
+const SUITES = ["/interne/activite", "/interne/theme"];
+const appels = () => porte.appels.filter((a) => !SUITES.includes(a.chemin));
+const chemins = () => appels().map((a) => a.chemin);
 
 beforeEach(async () => {
   Object.assign(porte, { statut: 201, erreur: "panne", deja: false, parrainage: undefined, prenom: 200, pendant: null });
@@ -244,9 +247,11 @@ describe("la naissance", () => {
     const lea = await client();
     const avant = await photo(lea.id);
     expect(await lu(await envoyer(lea, { ...CORPS, prenom: "Lé", courriel: "autre@essai.ch" }))).toEqual([201, { suite: "/clone/securite/premiere" }]);
-    expect(porte.appels).toEqual([{ chemin: "/interne/titulaires", corps: { courriel: "lea@fleuriste.ch", prenom: "Lé", pays: "CH", accord_ue: true, consentements: { traitement: true, comptes: true } } }]);
+    expect(appels()).toEqual([{ chemin: "/interne/titulaires", corps: { courriel: "lea@fleuriste.ch", prenom: "Lé", pays: "CH", accord_ue: true, consentements: { traitement: true, comptes: true } } }]);
     expect(await lienDe(lea.id)).toEqual({ titulaire: "t_essai" });
     expect(await prenomAPart(etat.db, lea.id)).toBe("Lé");
+    // Ce clone attend une clé d'accès ou l'application.
+    expect(await facteurExige(etat.db, lea.id)).toBe(true);
     expect(await accordsDe(lea.id)).toEqual([
       { accord: "conditions", version: VERSIONS.conditions },
       { accord: "confidentialite", version: VERSIONS.confidentialite },
@@ -258,11 +263,14 @@ describe("la naissance", () => {
     const s = await (etat.auth as Auth).api.getSession({ headers: new Headers({ cookie: lea.cookie }) });
     expect(recente((s!.session as { preuveLe?: unknown }).preuveLe)).toBe(true);
     expect((s!.session as { forteLe?: unknown }).forteLe ?? null).toBeNull();
-    // Aucune autre session : aucun e-mail.
-    expect(courriels).toEqual([]);
+    // Un seul e-mail, même sans autre session fermée.
+    const alerte = [{ a: "lea@fleuriste.ch", id: "s-modif", geste: "Clone ouvert" }];
+    await vi.waitFor(() => expect(courriels).toMatchObject(alerte));
     // Rejoué : le compte a déjà son clone, rien ne repart.
     expect(await lu(await envoyer(lea, null))).toEqual([200, { suite: "/clone" }]);
-    expect(porte.appels).toHaveLength(1);
+    expect(chemins()).toEqual(["/interne/titulaires"]);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/activite").map((a) => a.corps.genre)).toEqual(["clone_ouvert"]);
+    expect(courriels).toHaveLength(1);
   });
 
   it("le code reçu à l'adresse du compte, toujours : jamais sans, jamais celui d'une autre", async () => {
@@ -276,7 +284,7 @@ describe("la naissance", () => {
     // La route du code accepte l'adresse d'un compte existant.
     const r = await demanderCode(new Request(`${BASE}/api/clone/code`, { method: "POST", headers: { origin: BASE, "content-type": "application/json" }, body: JSON.stringify({ courriel: lea.courriel }) }));
     expect(r.status).toBe(204);
-    expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "c-inscription" }]);
+    expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "c-inscription" }]); // sans session : celui de l'inscription
     const code = courriels[0].code;
     // La porte en panne rend le code ; fermée, non.
     porte.statut = 503;
@@ -311,8 +319,10 @@ describe("les autres sessions du compte", () => {
     const autre = await ailleurs();
     expect((await envoyer(lea)).status).toBe(201);
     expect([await ouverte(lea.cookie), await ouverte(autre), await ouverte(bob.cookie)]).toEqual([true, false, true]);
-    expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toMatchObject({ titulaire: "t_essai", genre: "sessions_fermees" });
-    await vi.waitFor(() => expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "s-modif", geste: "Autres appareils déconnectés" }]));
+    expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toMatchObject({ titulaire: "t_essai", genre: "clone_ouvert" });
+    await vi.waitFor(() => expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "s-modif", geste: "Clone ouvert" }]));
+    expect(courriels).toHaveLength(1);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/activite")).toHaveLength(1);
   });
 
   it("restent ouvertes quand rien n'est lié", async () => {
@@ -330,6 +340,40 @@ describe("les autres sessions du compte", () => {
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", "/nulle/part.sock");
     expect((await envoyer(lea)).status).toBe(201);
     expect(await ouverte(autre)).toBe(false);
+  });
+});
+
+describe("le code de l'ouverture (api/clone/code)", () => {
+  let appelN = 0;
+  const demander = (courriel: string, cookie = "") =>
+    demanderCode(new Request(`${BASE}/api/clone/code`, { method: "POST", headers: { origin: BASE, "content-type": "application/json", "x-forwarded-for": `203.0.113.${++appelN}`, ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ courriel }) }));
+  const recus = () => courriels.map((c) => [c.a, c.id]);
+
+  it("« Confirmez votre identité » au compte qui ouvre son clone, à son adresse ; sinon celui de l'inscription, avec la même réponse", async () => {
+    const lea = await client();
+    const sans = await compte({ courriel: "sans@essai.ch" });
+    const fait = await client({ courriel: "fait@fleuriste.ch" });
+    await lier(etat.db, fait.id, { titulaire: "t_fait", zone: "europe" });
+    for (const [courriel, cookie, id] of [
+      ["Lea@fleuriste.ch", lea.cookie, "c-preuve"],
+      ["neuve@essai.ch", lea.cookie, "c-inscription"],
+      ["fait@fleuriste.ch", lea.cookie, "c-inscription"],
+      ["sans@essai.ch", sans.cookie, "c-inscription"],
+      ["fait@fleuriste.ch", fait.cookie, "c-inscription"],
+      ["personne@essai.ch", "", "c-inscription"],
+    ] as const) {
+      courriels.length = 0;
+      const r = await demander(courriel, cookie);
+      expect([r.status, await r.text()], courriel).toEqual([204, ""]);
+      expect(recus(), courriel).toEqual([[courriel.toLowerCase(), id]]);
+    }
+  });
+
+  it("une session qui attend encore son code par e-mail : celui de l'inscription", async () => {
+    const lea = await client();
+    await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, lea.id);
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(204);
+    expect(recus()).toEqual([["lea@fleuriste.ch", "c-inscription"]]);
   });
 });
 

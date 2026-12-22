@@ -19,7 +19,7 @@ import { FormulaireClone } from "./formulaire";
 // le formulaire le garde le temps de l'aller-retour chez le fournisseur.
 export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/clone/inscription">) {
   const e = await etapeClone();
-  if (e.etape === "pret") return children;
+  if (e.etape === "pret" || e.etape === "a-proteger") return children;
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));

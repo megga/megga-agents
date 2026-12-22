@@ -1,4 +1,4 @@
-// Trois marques de session (décisions de Thomas du 26.11.2026, docs/clone-agent/05 et 24 ; de Julien du 29.11.2026, Q6 de
+// Quatre marques de session (décisions de Thomas du 26.11.2026, docs/clone-agent/05 et 24 ; de Julien du 29.11.2026, Q6 de
 // l'audit), gardées dans la session de la console (lib/auth.ts) :
 // - forteLe, l'authentification forte : une clé d'accès, ou le code de l'application. La console la dit à la porte du clone
 //   (forte_le) quand elle demande une session pour valider une proposition : la porte exige qu'elle ait moins de 10 minutes
@@ -8,6 +8,9 @@
 // - preuveLe, la preuve d'identité : la clé, le code de l'application, un code de secours, le code par e-mail, l'inscription.
 //   Elle ouvre les gestes sur les facteurs (poser une clé, retirer la double authentification...) pendant 10 minutes, jamais
 //   le plancher.
+// - facteurLe, un facteur du compte donné dans cette session : la clé, le code de l'application, un code de secours, ou une clé
+//   qui vient d'être posée ; jamais le code par e-mail ni l'inscription. Elle vaut autant que la session, et ouvre un clone né
+//   dans le compte d'une entreprise (lib/clone-facteur.ts).
 // Sans dépendance au serveur : les essais et les écrans s'en servent aussi.
 
 /** Au-delà, la console ne dit plus l'heure à la porte (la porte l'ignorerait aussi). */
@@ -46,6 +49,9 @@ export const estRefusSansPreuve = (message: string) => /preuve d'identité atten
 
 /** Le code d'erreur de Better Auth quand un geste sur les facteurs forts attend une preuve récente (lib/auth.ts). */
 export const PREUVE_ATTENDUE = "PREUVE_ATTENDUE";
+
+/** Le code d'erreur de Better Auth quand le clone du compte exige un facteur et que ce geste retirerait le dernier (lib/auth.ts). */
+export const DERNIER_FACTEUR = "DERNIER_FACTEUR";
 
 /**
  * Le code d'erreur de Better Auth quand l'onglet dit un autre compte que celui de la session (lib/auth.ts, CHEMINS_DU_COMPTE) :

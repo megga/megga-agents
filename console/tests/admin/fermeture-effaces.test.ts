@@ -178,6 +178,14 @@ describe("la fermeture des comptes effacés", () => {
     expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ delies: [EFFACE] });
   });
 
+  it("une place échue retient toujours le compte ici : le lien seul part", async () => {
+    await membre(etat.db, { utilisateur: "efface", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    await etat.db.ecrire("UPDATE admin_membre SET fin_acces = '2026-01-01' WHERE utilisateur = 'efface'");
+    expect(await fermerComptesEffaces(etat.db, "ouverte")).toMatchObject({ fermes: [], echecs: [], delies: [EFFACE] });
+    expect(await existe("efface")).toBe(true);
+    expect(await lie(EFFACE)).toBe(false);
+  });
+
   it("la porte ne dit rien d'effacé, ou se tait : aucun lien ne part", async () => {
     await membre(etat.db, { utilisateur: "efface", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
     porte.finis = [];

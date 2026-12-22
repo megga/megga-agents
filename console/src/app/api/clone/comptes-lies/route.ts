@@ -4,7 +4,7 @@ import { auth, exigerPreuve, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
 import { confirme } from "@/lib/donnees/recopie";
 import { estFournisseur, revoquerApple } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
@@ -26,7 +26,7 @@ const codeDe = (e: unknown) => ((e as { body?: { code?: unknown } } | null)?.bod
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDuCompte(requete);
+  const s = await sessionDuClone(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
   const c = (await requete.json().catch(() => null)) as { geste?: unknown; fournisseur?: unknown } | null;

@@ -21,7 +21,8 @@ import { unParUn } from "@/lib/un-par-un";
 // place. S'ajoutent le lien au clone, avec le prénom choisi (gardé à part du nom du compte), et les deux accords ; l'adresse
 // est marquée vérifiée, la session prouvée, et les autres sessions du compte se ferment.
 // Le code de l'inscription (api/clone/code), reçu à l'adresse du compte, est toujours demandé : il prouve l'adresse et
-// l'identité. Un compte qui a une clé d'accès ou l'application donne en plus l'une des deux, depuis moins de 10 minutes.
+// l'identité. Un compte qui a une clé d'accès ou l'application donne en plus l'une des deux, depuis moins de 10 minutes. Celui
+// qui n'en a pas en pose une avant d'entrer dans son clone (lib/clone-facteur.ts). Un e-mail et l'activité notent l'ouverture.
 // POST { prenom, pays, accordConditions, accordConfidentialite, code, parrain? }, l'en-tête ENTETE_COMPTE exigé :
 // - 201 { suite } : le clone est né et lié ; 200 { suite: "/clone" } : le compte avait déjà le sien ;
 // - 403 { erreur, preuve: true } : la clé d'accès ou l'application d'abord (un code de secours ne suffit pas) ; le code reçu
@@ -51,7 +52,7 @@ function lierEtNoter(b: Base, utilisateur: string, courriel: string, jeton: stri
     // Le compte supprimé pendant la naissance : pas de lien vers personne.
     if (!compte) throw new Error("compte absent");
     if (compte.email.toLowerCase() !== courriel) return { issue: "adresse" };
-    await lier(tx, utilisateur, lien, prenom);
+    await lier(tx, utilisateur, lien, prenom, true);
     await noterAccords(tx, utilisateur, ["conditions", "confidentialite"], maintenant);
     const quand = maintenant.toISOString();
     await tx.ecrire('UPDATE "user" SET "emailVerified" = ?, "updatedAt" = ? WHERE id = ?', true, quand, utilisateur);
@@ -136,11 +137,10 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
     await defaire(b, lien);
     return r.issue === "deja" ? dejaOuvert() : refus(409, TC.erreurGenerale);
   }
-  if (r.fermees) {
-    // Le clone est ouvert quoi qu'il arrive ici : une recopie en retard se dit au journal, elle ne refuse plus rien.
-    await confirme().catch(() => console.error("sessions fermées : recopie en panne"));
-    await noterActivite(b, utilisateur, "sessions_fermees", contexteDe(entetes));
-  }
+  // Le clone est ouvert quoi qu'il arrive ici : une recopie en retard se dit au journal, elle ne refuse plus rien.
+  if (r.fermees) await confirme().catch(() => console.error("sessions fermées : recopie en panne"));
+  // Un seul e-mail par ouverture, avec ou sans autre session fermée : « Clone ouvert ».
+  await noterActivite(b, utilisateur, "clone_ouvert", contexteDe(entetes));
   const ignore = parrainDonne && (!codeValable(parrain) || lien.parrainage === "ignore");
   return repondre(201, { suite: ignore ? "/clone/securite/premiere?parrainage=ignore" : "/clone/securite/premiere" });
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
 import { retirerAccord } from "./accords";
+import { enCours as accesEnCours, estJour } from "./admin/membres";
 import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
 import { confirmer, inscrireEffacement } from "./donnees/recopie";
@@ -18,11 +19,18 @@ export function cloneBranche(env: Env = process.env): boolean {
   return !!env.CLONE_URL && (env.CLONE_JETON?.length ?? 0) >= 32;
 }
 
-const aColonnePrenom = async (b: Base) => !!(await b.un("SELECT 1 AS n FROM pragma_table_info('clone_compte') WHERE name = 'prenom'"));
+/** Les colonnes ajoutées à clone_compte le 22.12.2026, et leur type. */
+const AJOUTS = [
+  ["prenom", "TEXT"],
+  ["facteur_exige", "INTEGER NOT NULL DEFAULT 0"],
+] as const;
+const aColonne = async (b: Base, nom: string) => !!(await b.un("SELECT 1 AS n FROM pragma_table_info('clone_compte') WHERE name = ?", nom));
 
 /**
  * `prenom` : le prénom que le clone emploie, quand il vit à part du nom du compte (un clone ouvert depuis le compte d'une
  * entreprise, ou un nom changé depuis dans l'entreprise). Vide, c'est le nom du compte (prenomAPart).
+ * `facteur_exige` : 1 pour un clone ouvert depuis le compte d'une entreprise ; il attend une clé d'accès ou l'application
+ * (lib/clone-facteur.ts ; décision de Julien du 22.12.2026). Posée à l'ouverture seulement, elle part avec le lien.
  */
 export async function creerTableClone(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS clone_compte (
@@ -30,14 +38,16 @@ export async function creerTableClone(b: Base): Promise<void> {
     titulaire TEXT NOT NULL UNIQUE,
     zone TEXT NOT NULL,
     cree_le TEXT NOT NULL,
-    prenom TEXT
+    prenom TEXT,
+    facteur_exige INTEGER NOT NULL DEFAULT 0
   )`);
-  // Une base d'avant le 22.12.2026 n'a pas la colonne : ajoutée une fois, vide. Relue sous le verrou de la transaction avant de
-  // l'ajouter, pour deux ouvertures simultanées du même fichier.
-  if (!(await aColonnePrenom(b)))
-    await b.transaction(async (tx) => {
-      if (!(await aColonnePrenom(tx))) await tx.executer("ALTER TABLE clone_compte ADD COLUMN prenom TEXT");
-    });
+  // Une base d'avant le 22.12.2026 n'a pas ces colonnes : chacune est ajoutée une fois, vide ou à 0. Relue sous le verrou de la
+  // transaction avant de l'ajouter, pour deux ouvertures simultanées du même fichier.
+  for (const [nom, type] of AJOUTS)
+    if (!(await aColonne(b, nom)))
+      await b.transaction(async (tx) => {
+        if (!(await aColonne(tx, nom))) await tx.executer(`ALTER TABLE clone_compte ADD COLUMN ${nom} ${type}`);
+      });
   // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (api/clone/inscription, sous
   // l'option B) : sans clone ni accord, il bloquerait l'adresse. Il est repris à la prochaine inscription à cette adresse,
   // qui la prouve par son code, ou au passage d'une page d'entrée (lib/fournisseurs.ts, purgerAttentes). Effacé avec le
@@ -79,9 +89,25 @@ export async function estClone(b: Base, utilisateur: string): Promise<boolean> {
   return !!(await cloneDe(b, utilisateur));
 }
 
-/** Lier un compte à son clone ; `prenom`, seulement s'il vit à part du nom du compte. */
-export async function lier(b: Base, utilisateur: string, l: Lien, prenom: string | null = null): Promise<void> {
-  await b.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le, prenom) VALUES (?, ?, ?, ?, ?)", utilisateur, l.titulaire, l.zone, new Date().toISOString(), prenom);
+/**
+ * Lier un compte à son clone ; `prenom`, seulement s'il vit à part du nom du compte ; `exige`, seulement pour un clone ouvert
+ * depuis le compte d'une entreprise (facteurExige).
+ */
+export async function lier(b: Base, utilisateur: string, l: Lien, prenom: string | null = null, exige = false): Promise<void> {
+  await b.ecrire(
+    "INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le, prenom, facteur_exige) VALUES (?, ?, ?, ?, ?, ?)",
+    utilisateur,
+    l.titulaire,
+    l.zone,
+    new Date().toISOString(),
+    prenom,
+    exige ? 1 : 0,
+  );
+}
+
+/** Le clone de ce compte attend-il une clé d'accès ou l'application (un clone ouvert depuis le compte d'une entreprise) ? */
+export async function facteurExige(b: Base, utilisateur: string): Promise<boolean> {
+  return !!(await b.un("SELECT 1 AS n FROM clone_compte WHERE utilisateur = ? AND facteur_exige <> 0", utilisateur));
 }
 
 /** Le prénom du clone gardé à part du nom du compte, ou null : c'est alors le nom du compte. */
@@ -462,20 +488,30 @@ export async function aUnePlace(b: Base, utilisateur: string): Promise<boolean> 
 }
 
 /**
+ * Ce compte a-t-il une place en cours ? Quand la personne demande elle-même la suppression, une place dont l'accès est fini ne
+ * retient plus son compte (décision de Julien du 22.12.2026). Une fin d'accès illisible retient le compte, comme une place.
+ */
+export async function aUnePlaceEnCours(b: Base, utilisateur: string, maintenant = new Date()): Promise<boolean> {
+  const place = await b.un<{ fin_acces: string | null }>("SELECT fin_acces FROM admin_membre WHERE utilisateur = ?", utilisateur);
+  return !!place && (!estJour(place.fin_acces) || accesEnCours(place.fin_acces, maintenant));
+}
+
+/**
  * Retirer d'un compte qui a une place le clone que la porte vient d'effacer (api/clone/effacer), ou dont elle a fini
  * l'effacement (lib/admin/comptes.ts). Partent ce que le clone seul portait ici : le lien et son prénom, une relance de
  * l'équipe, une page d'accord en cours, l'activité pas encore remise, les appareils vus, l'identifiant de support, un
  * changement d'adresse commencé, la marque d'une inscription défaite ; l'accord de
  * lecture de la boîte est retiré. Restent le compte, son nom, ses moyens de connexion, sa photo, ses agents, ses sessions, sa
  * place, et les accords donnés aux conditions et à la politique. Rien n'entre au registre d'effacements : la personne n'est pas
- * effacée. La place et le lien se relisent dans la transaction :
+ * effacée. `placeEnCours` : seule une place en cours compte (la demande de la personne) ; sinon toute place, même échue (la
+ * fermeture par la porte, lib/admin/comptes.ts). La place et le lien se relisent dans la transaction :
  * - « delie » : le lien à ce titulaire est retiré ;
  * - « deja » : le compte a une place, mais plus ce lien (retiré par une autre demande, ou un nouveau clone) ; rien n'est écrit ;
  * - « sans-place » : le compte n'a pas de place ; rien n'est écrit.
  */
-export function delierDuClone(b: Base, utilisateur: string, titulaire: string, maintenant = new Date()): Promise<"delie" | "deja" | "sans-place"> {
+export function delierDuClone(b: Base, utilisateur: string, titulaire: string, { placeEnCours = false, maintenant = new Date() }: { placeEnCours?: boolean; maintenant?: Date } = {}): Promise<"delie" | "deja" | "sans-place"> {
   return b.transaction(async (tx) => {
-    if (!(await aUnePlace(tx, utilisateur))) return "sans-place";
+    if (!(await (placeEnCours ? aUnePlaceEnCours(tx, utilisateur, maintenant) : aUnePlace(tx, utilisateur)))) return "sans-place";
     const { changements } = await tx.ecrire("DELETE FROM clone_compte WHERE titulaire = ? AND utilisateur = ?", titulaire, utilisateur);
     if (!changements) return "deja";
     await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);

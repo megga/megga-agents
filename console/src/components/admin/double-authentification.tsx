@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
-import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { type Facteurs, DERNIER_FACTEUR, PREUVE_ATTENDUE } from "@/lib/preuve";
 import { useHabitsCompte } from "@/components/compte/habits";
 import { FenetrePreuve } from "@/components/compte/preuve";
 
@@ -90,6 +90,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
     geste(async () => {
       const { error } = await authClient.twoFactor.disable(avecMotDePasse ? { password: motDePasse } : {});
       if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => retirer), null);
+      if (error?.code === DERNIER_FACTEUR) return TS.sansFacteur;
       if (error) return TS.erreurMotDePasse;
       setMotDePasse("");
       setFait(TS.retiree);

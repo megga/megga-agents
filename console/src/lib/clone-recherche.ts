@@ -229,11 +229,12 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
 
 /**
  * Les lignes des Réglages qu'on peut chercher, dans l'ordre de la planche ; Forfait et crédits seulement quand la section est
- * au menu (paiement ouvert, abonnement lu), sinon son adresse est introuvable.
+ * au menu (paiement ouvert, abonnement lu), sinon son adresse est introuvable. `cloneSeul` : le compte a une place en cours
+ * dans une entreprise, la ligne de la suppression parle du clone, comme celle des Réglages.
  */
-export function lignesReglages(forfait: boolean): LigneReglages[] {
+export function lignesReglages(forfait: boolean, cloneSeul = false): LigneReglages[] {
   return OU_REGLAGES.filter(([, section]) => forfait || section !== "forfait").map(([cle, section, page, ligne, repli = ""]) => {
-    const [titre, mots] = TC.recherche.reglages[cle];
+    const [titre, mots] = TC.recherche.reglages[cloneSeul && cle === "supprimer" ? "supprimerClone" : cle];
     return { cle, titre, mots, section, page, ligne: ligne === "titre" ? titre : ligne, repli };
   });
 }

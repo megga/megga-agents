@@ -1,12 +1,13 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { aUnePlace, cloneDe, delierDuClone, effacerALaPorte, effacerCompte, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
+import { aUnePlaceEnCours, cloneDe, delierDuClone, effacerALaPorte, effacerCompte, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
 import { confirme, refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres, type RaisonDepart } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
+import type { ThemeCourriel } from "@/lib/clone-theme";
 import { forteLe, recente } from "@/lib/preuve";
 import { COOKIE_OFFRE } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
@@ -23,14 +24,15 @@ import { unParUn } from "@/lib/un-par-un";
 // Une fois le compte supprimé, et seulement alors, « Votre compte est supprimé » (n-suppression) part à son adresse, lue dans
 // la session avant l'effacement, dans le thème lu au clone avant qu'il ne parte ; l'envoi ne retarde pas la réponse.
 //
-// Un compte qui a aussi une place (admin_membre) ne supprime que son clone (décision de Julien du 22.12.2026) : la même preuve,
+// Un compte qui a une place en cours (admin_membre) ne supprime que son clone (décision de Julien du 22.12.2026 ; une place
+// dont l'accès est fini ne retient plus le compte, qui part en entier, elle comprise) : la même preuve,
 // la porte d'abord, puis ce que le clone seul portait ici (lib/clone.ts, delierDuClone, qui relit la place). Le compte, ses
-// moyens de connexion, sa place et sa session restent ; ni registre d'effacements, ni accès coupé chez Apple, ni e-mail
-// (n-suppression dirait que le compte est supprimé). Une panne entre la porte et la base laisse le lien : la demande se rejoue.
+// moyens de connexion, sa place et sa session restent ; ni registre d'effacements, ni accès coupé chez Apple. L'e-mail
+// dit « Votre clone est supprimé » (n-suppression-clone), une fois, par la demande qui a retiré le lien. Une panne entre la porte et la base laisse le lien : la demande se rejoue.
 //
 // POST { raison, precisions?, cloneSeul? } ; cloneSeul : l'écran a demandé la suppression du clone, pas celle du compte.
 // - 204 : le compte est supprimé, la session fermée ; 200 { suite } : le clone est supprimé, le compte reste connecté ;
-// - 409 : l'écran parlait du clone seul, mais le compte n'a plus de place ; le compte n'est pas supprimé, l'écran se relit ;
+// - 409 : l'écran parlait du clone seul, mais le compte n'a plus de place en cours ; le compte n'est pas supprimé, l'écran se relit ;
 // - 400, 401, 403 (preuve: true quand l'identité manque), 503 : { erreur }.
 // Les gestes d'un même compte passent l'un après l'autre (lib/un-par-un.ts), l'invitation qui lui donne une place comprise.
 
@@ -59,6 +61,10 @@ export async function POST(requete: Request): Promise<Response> {
 
 const cookieOffreEfface = `${COOKIE_OFFRE}=; path=/; max-age=0; samesite=lax`;
 
+/** L'e-mail de la suppression, sans retarder la réponse ; une panne se dit au journal, sans l'adresse. */
+const prevenir = (id: "n-suppression" | "n-suppression-clone", adresse: string, theme: ThemeCourriel): void =>
+  void envoyerCourriel(adresse, { id, ...momentCourriel() }, theme).catch((e) => console.error("e-mail de la suppression :", e instanceof Error ? e.message : "panne"));
+
 async function supprimer(
   b: Base,
   requete: Request,
@@ -68,8 +74,8 @@ async function supprimer(
   precisions: string | null,
   cloneSeul: boolean,
 ): Promise<Response> {
-  // La personne n'a confirmé que la suppression de son clone : sans place, ce geste supprimerait son compte.
-  if (cloneSeul && !(await aUnePlace(b, compte.id))) return refus(409, TC.erreurGenerale);
+  // La personne n'a confirmé que la suppression de son clone : sans place en cours, ce geste supprimerait son compte.
+  if (cloneSeul && !(await aUnePlaceEnCours(b, compte.id))) return refus(409, TC.erreurGenerale);
 
   // Le thème, tant que le clone existe (2 secondes au plus, clair sinon) ; l'adresse, tant que le compte existe.
   const theme = await themeCourrielDuTitulaire(titulaire);
@@ -83,12 +89,13 @@ async function supprimer(
       return refus(503, TC.erreurGenerale);
     }
   }
-  // Un compte qui a une place : son clone seul, la place relue au moment d'écrire.
-  const issue = await delierDuClone(b, compte.id, titulaire);
+  // Un compte qui a une place en cours : son clone seul, la place relue au moment d'écrire.
+  const issue = await delierDuClone(b, compte.id, titulaire, { placeEnCours: true });
   if (issue !== "sans-place") {
     if (issue === "delie") {
       // Le clone n'est plus, quoi qu'il arrive ici : une recopie en retard se dit au journal.
       await confirme().catch(() => console.error("clone supprimé : recopie en panne"));
+      prevenir("n-suppression-clone", compte.adresse, theme);
       await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
     }
     // « / » mène à l'espace de son entreprise (app/page.tsx), avec la session en cours.
@@ -110,9 +117,7 @@ async function supprimer(
   // Le compte n'est plus : l'e-mail part une fois, à l'adresse gardée ; une panne se dit au journal, sans l'adresse. Deux
   // demandes en même temps (double clic, deux onglets) passent toutes deux la preuve : seule celle qui a effacé des lignes
   // envoie l'e-mail.
-  if (lignes > 0) void envoyerCourriel(compte.adresse, { id: "n-suppression", ...momentCourriel() }, theme).catch((e) =>
-    console.error("e-mail de la suppression :", e instanceof Error ? e.message : "panne"),
-  );
+  if (lignes > 0) prevenir("n-suppression", compte.adresse, theme);
   // Puis pourquoi, à part, une fois comme l'e-mail : une panne ici ne retient pas la suppression.
   if (lignes > 0) await noterDepart(b, raison, precisions).catch(() => console.error("raison du départ non notée"));
   // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).
