@@ -74,6 +74,7 @@ import * as trace from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
+import { EXPEDITEUR_MAX } from "../../commun/expediteur";
 import { motsDuTitulaire } from "../../commun/transmis";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
@@ -2325,7 +2326,7 @@ export class Titulaire extends DurableObject<Env> {
     const tries = Number(m.reglage("mails_tries") ?? 0);
     m.sql(
       "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le) VALUES ('recu', ?, ?, ?, ?, ?)",
-      await m.c(x.de.slice(0, 300), "mails:de"),
+      await m.c(x.de.slice(0, EXPEDITEUR_MAX), "mails:de"),
       await m.c(await m.courriel(), "mails:a"),
       await m.c(x.sujet.slice(0, 300), "mails:sujet"),
       await m.c(x.corps.slice(0, 20000), "mails:corps"),

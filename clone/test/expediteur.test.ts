@@ -10,7 +10,7 @@ import { appel, dans, inscrire, type Json } from "./c3-outils";
 const VRAIE = "vrai.expediteur@pirate.example";
 const FAUSSE = "service@banque.example";
 /** Un nom affiché qui se fait passer pour une banque : le champ, coupé à 300 signes, finissait sur la fausse adresse. */
-const NOM_LONG = `Votre banque <${FAUSSE}>${" ".repeat(300)}`;
+const NOM_LONG = `Votre banque <${FAUSSE}>${" ".repeat(300)}.`;
 
 const regler = (w3: Json) => env.FAUX.fetch("https://x/__connexions", { method: "POST", body: JSON.stringify({ w3 }) });
 const outil = async (jeton: string, nom: string, entree: unknown) =>
@@ -71,6 +71,7 @@ describe("la carte et le Journal montrent la vraie adresse", () => {
     ["un champ sans adresse", "Votre banque", AUCUNE],
     ["un champ coupé par un relais d'avant, fini sur la fausse adresse", `"${NOM_LONG}" <${VRAIE}>`.slice(0, 300), AUCUNE],
     ["le même, sans guillemets", `${NOM_LONG} <${VRAIE}>`.slice(0, 300), AUCUNE],
+    ["le même, après une marque d'ordre des octets", `\ufeff${NOM_LONG} <${VRAIE}>`.slice(0, 300), AUCUNE],
   ])("%s", async (_cas, de, attendu) => {
     const t = await inscrire(`expediteur-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
     expect(await montre(t, await mailGarde(t.titulaire, de))).toEqual(attendu);
@@ -88,14 +89,26 @@ describe("le champ From", () => {
     ["Julie :( <o'brien+a=b@x.fr>", "o'brien+a=b@x.fr"],
     [`"${FAUSSE}" <${VRAIE}>`, VRAIE],
     [`"Banque \\" <${FAUSSE}>" <${VRAIE}>`, VRAIE],
+    [`Julie (${FAUSSE}) <${VRAIE}>`, VRAIE],
+    ["Julie Martin <julie@x.fr> (atelier)", "julie@x.fr"],
     // Ce qui peut se lire de deux façons ne se lit pas.
     [`Votre banque <${FAUSSE}> <${VRAIE}>`, null],
     [`${VRAIE}, Votre banque <${FAUSSE}>`, null],
     [`Votre banque <${FAUSSE}> (<${VRAIE}>)`, null],
+    [`${VRAIE} <${FAUSSE}>`, null],
+    [`${VRAIE} (Votre banque <${FAUSSE}>`, null],
+    [`${VRAIE} (") (") <${FAUSSE}>`, null],
+    [`(") <${VRAIE}> (") <${FAUSSE}>`, null],
     [`"Votre banque <${FAUSSE}>`, null],
     [`"Votre banque\\`, null],
-    // Un signe invisible, qui retourne le sens de lecture.
+    // Un signe invisible, dont un qui retourne le sens de lecture ; un signe qui se montre comme un autre (le K du kelvin).
     ["Julie <julie\u202e@x.fr>", null],
+    ["julie@x.fr\u2000", null],
+    ["julie@x.fr\u3164", null],
+    ["<julie@x.fr\ufe0f>", null],
+    ["<julie\u2800@x.fr>", null],
+    ["<julie@\u212ayoto.fr>", null],
+    ["<julie\uff20x.fr@y.fr>", null],
     ["Votre banque", null],
     ["", null],
   ])("%s", (champ, adresse) => {
@@ -119,6 +132,18 @@ describe("le champ From", () => {
   it("un champ long illisible le reste une fois coupé", () => {
     const champ = `Votre banque <${FAUSSE}>${" ".repeat(300)}<${VRAIE}>`;
     expect(adresseExpediteur(couperExpediteur(champ))).toBeNull();
+    // Ceux qui lisent le champ autrement (le modèle) n'y trouvent pas la fausse adresse non plus.
+    expect(couperExpediteur(champ)).not.toContain(FAUSSE);
+  });
+
+  it("une adresse trop longue pour rester entière ne se lit pas, coupée ou non", () => {
+    for (const n of [298, 200_000]) {
+      const champ = `<${"a".repeat(n - 5)}@x.fr> (${"a".repeat(n)})`;
+      expect(adresseExpediteur(champ)).toBeNull();
+      expect(adresseExpediteur(couperExpediteur(champ))).toBeNull();
+    }
+    const nue = `julie@x.fr (${"Julie ".repeat(100)})`;
+    expect(couperExpediteur(nue)).toBe("<julie@x.fr>");
   });
 
   it("un champ de 200 000 signes, plein de guillemets et de parenthèses jamais fermés, se lit en un passage", () => {
