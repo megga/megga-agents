@@ -58,11 +58,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - run: node --test .github/securite/audit-npm.test.mjs
+      - run: node --test .github/securite/audit-npm.test.mjs .github/securite/audit-python.test.mjs
 
   # Les dépendances Python, installées comme dans tests.yml (pyproject.toml, sans verrou) : l'audit porte sur les versions
   # que cette installation résout aujourd'hui, celles des essais et de l'image. pip-audit n'a pas de seuil de gravité :
-  # toute faille connue arrête tout.
+  # toute faille connue arrête tout, sauf un avis sous exception datée (« python » dans exceptions-audit.json) ; une exception
+  # échue ou devenue inutile arrête tout aussi (.github/securite/audit-python.mjs).
   dependances-python:
     name: dépendances Python
     runs-on: ubuntu-latest
@@ -74,7 +75,12 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv venv --python 3.12 && uv pip install -e ".[test]"
       - run: uv pip freeze --exclude-editable > "$RUNNER_TEMP/gel.txt"
-      - run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/gel.txt" --no-deps --disable-pip
+      # pip-audit sort en 1 dès qu'il trouve une faille : son rapport seul compte. Sans rapport lisible, le filtre échoue.
+      - run: uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/gel.txt" --no-deps --disable-pip --format json --output "$RUNNER_TEMP/audit.json" || true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: node .github/securite/audit-python.mjs "$RUNNER_TEMP/audit.json" "$RUNNER_TEMP/gel.txt"
 
   # L'analyse statique du code, sans construction (build-mode none). Les constats se lisent dans l'onglet Security du
   # dépôt et sur la pull request ; le job, lui, n'échoue que si l'analyse ne tourne pas.
