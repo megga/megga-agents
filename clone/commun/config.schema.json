@@ -177,6 +177,11 @@
           "default": null,
           "title": "Courtier"
         },
+        "envois": {
+          "default": false,
+          "title": "Envois",
+          "type": "boolean"
+        },
         "fiche": {
           "anyOf": [
             {
@@ -237,6 +242,11 @@
           },
           "title": "Publics",
           "type": "array"
+        },
+        "recherches_nouvelles": {
+          "default": false,
+          "title": "Recherches Nouvelles",
+          "type": "boolean"
         },
         "relais": {
           "anyOf": [
