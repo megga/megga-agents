@@ -483,6 +483,12 @@ describe("un message à un agent", () => {
     const indisponible = await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"));
     expect([indisponible.status, await indisponible.json()]).toEqual([409, { erreur: TC.routine.agentIndisponible }]);
     expect(TC.routine.agentIndisponible).not.toBe(TC.erreurGenerale);
+    // En pause depuis l'envoi (un nouvel essai lève la pause), ou archivé (lot M1 de la barre) : 409, et lequel.
+    for (const [refuse, erreur, repos] of [["agent en pause", TC.erreurGenerale, "pause"], ["agent archivé", TC.routine.agentIndisponible, "archive"]]) {
+      porte.reponse = { erreur: refuse };
+      const r = await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour" }), params("2"));
+      expect([r.status, await r.json()]).toEqual([409, { erreur, repos }]);
+    }
     porte.appels.length = 0;
     const gros = await ecrireAgent(multipart("/api/clone/agents/2/messages", formulaire("", [fichier("gros.pdf", octets(BORNES_PIECES.piece + 1), "application/pdf")])), params("2"));
     expect([gros.status, ((await gros.json()) as Refus).code]).toEqual([413, CODES_PIECES.tropLourde]);

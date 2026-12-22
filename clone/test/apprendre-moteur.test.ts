@@ -91,7 +91,7 @@ describe("la migration 31 → 32 de l'instance", () => {
     });
 
   it("une instance au schéma 33, migrée deux fois, garde tout ; ses décisions de séance deviennent dites par le titulaire", async () => {
-    expect(VERSION_SCHEMA).toBe(34);
+    expect(VERSION_SCHEMA).toBe(35);
     expect(MIGRATIONS[34].filter((q) => q.startsWith("ALTER TABLE"))).toHaveLength(COLONNES.length);
     const { jeton, titulaire } = await inscrire("moteur-migration@exemple.fr");
     expect((await repondreSeance(jeton, "d4", "Je la classe, puis je la paie dans la semaine.")).statut).toBe(200);
@@ -104,14 +104,14 @@ describe("la migration 31 → 32 de l'instance", () => {
       for (const [t, c] of COLONNES) m.sql(`ALTER TABLE ${t} DROP COLUMN ${c}`);
       m.sql("UPDATE reglages SET valeur = '33' WHERE cle = 'schema'");
     });
-    const SANS = ["33", "34", "12", "9", "apprentissage_validations_purgees", "apprentissage_sans_retouche_purgees"];
+    const SANS = ["33", "34", "35", "12", "9", "apprentissage_validations_purgees", "apprentissage_sans_retouche_purgees"];
     const sans = (t: Record<string, string>) => ({ ...t, reglages: t.reglages.split("\n").filter((x) => !SANS.includes(x)).join("\n") });
     const avant = await toutDechiffre(titulaire);
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(sans(await toutDechiffre(titulaire))).toEqual(sans(avant));
     await dans(titulaire, async (m) => {
-      expect(m.sql("SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "34" }]);
+      expect(m.sql("SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "35" }]);
       for (const [t, c] of COLONNES) expect(m.sql(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`, c), `${t}.${c}`).toHaveLength(1);
       expect(m.sql("SELECT source, vu, dit, certitude, contraires, expire_le FROM decisions")).toEqual([{ source: "seance", vu: 2, dit: 1, certitude: 1, contraires: 0, expire_le: null }]);
       expect(m.sql("SELECT cle FROM reglages WHERE cle LIKE 'apprentissage_%_purgees'")).toEqual([]);
