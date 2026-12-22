@@ -195,7 +195,7 @@ describe("supprimer son clone, avec une place dans une entreprise", () => {
     vi.stubEnv("MEGGA_EFFACEMENTS_URL", "http://registre.test");
     vi.stubEnv("MEGGA_LITESTREAM_SOCKET", "/absente.sock");
     expect((await supprimer()).status).toBe(200);
-    expect(porte.appels.some((a) => a.startsWith("http://registre.test"))).toBe(false);
+    expect(porte.appels.some((a) => new URL(a).host === "registre.test")).toBe(false);
     expect(await lien()).toBeUndefined();
     expect(await compteExiste()).toBe(true);
     // Une restauration rend le lien au clone effacé : la même demande le retire.
