@@ -155,7 +155,7 @@ describe("ce que la saisie retient d'un texte posé par « Transmettre »", () =
 describe("la règle : déclaré tant que le champ n'a pas été vidé", () => {
   const vide: Saisie = { texte: "", transmis: [], vides: [] };
   /** La saisie après un « Transmettre », comme l'écran la compose. */
-  const poser = (s: Saisie, x: string): Saisie => ({ ...s, ...composer({ texte: x, transmis: [x] }, s, MAX) });
+  const poser = (s: Saisie, x: string): Saisie => ({ ...composer({ texte: x, transmis: [x] }, s, MAX), vides: [] });
   /** Ce que la porte compte comme les mots du titulaire. */
   const mots = (s: Saisie) => {
     const t = s.texte.trim();
@@ -206,6 +206,43 @@ describe("la règle : déclaré tant que le champ n'a pas été vidé", () => {
     expect(mots(saisir(revenue, "Il manque la signature de paul@exemple.ch."))).toBe("");
     // Déjà dans la liste, il n'y entre pas une seconde fois.
     expect(saisir(revenue, `${revenue.texte} Encore.`).transmis).toEqual([LEA]);
+  });
+
+  it("une annulation après un champ vidé : tout ce qui y était posé est déclaré, retouché ou en morceaux", () => {
+    const retouche = LEA.replace("prêt", "fini");
+    const videe = saisir(saisir(poser(vide, LEA), retouche), "");
+    for (const t of [retouche, LEA.slice(0, 20), LEA.slice(-20)]) expect(mots(saisir(videe, t, "annuler")), t).toBe("");
+    // Intact, ses mots comptent toujours.
+    expect(mots(saisir(saisir(videe, LEA, "annuler"), `${LEA}\n\nMes mots.`))).toBe("Mes mots.");
+    // Annuler ses propres mots n'y ramène rien.
+    const siens = saisir(videe, "Mes mots à moi");
+    expect(mots(saisir(siens, "Mes mots", "annuler"))).toBe("Mes mots");
+    // Un champ jamais vidé d'un texte transmis : rien à déclarer.
+    expect(saisir(saisir(vide, ""), "Mes mots", "annuler").transmis).toEqual([]);
+  });
+
+  it("tout le champ remplacé d'un coup vaut un champ vidé, sauf si un texte transmis y est encore", () => {
+    const s = poser(vide, LEA);
+    const remplace = saisir(s, "Écris à paul@exemple.ch.", "remplacer");
+    expect(mots(remplace)).toBe("Écris à paul@exemple.ch.");
+    expect(mots(saisir(remplace, LEA.replace("prêt", "fini"), "annuler"))).toBe("");
+    expect(saisir(s, `${LEA} Vu.`, "remplacer").transmis).toEqual([LEA]);
+  });
+
+  it("deux réponses dont l'une commence comme l'autre : la courte ne passe pas pour revenue dans la longue", () => {
+    const longue = `${LEA} Je l'envoie à Paul ?`;
+    const s = poser(saisir(poser(vide, LEA), ""), longue);
+    expect(mots(saisir(s, `${longue}\n\nOui.`))).toBe("Oui.");
+    // Les deux posées, vidées, puis ramenées par une annulation.
+    const deux = poser(poser(vide, LEA), longue);
+    expect(mots(saisir(saisir(saisir(deux, ""), deux.texte, "annuler"), `${deux.texte}\n\nOui.`))).toBe("Oui.");
+    // Collée de nouveau après un vidage, la courte est déclarée.
+    expect(saisir(saisir(poser(vide, LEA), ""), LEA).transmis).toEqual([LEA]);
+  });
+
+  it("une seconde copie collée par le titulaire, puis retouchée : rien ne compte", () => {
+    const deux = saisir(poser(vide, LEA), `${LEA}\n\n${LEA}`);
+    expect(mots(saisir(deux, `${LEA}\n\n${LEA.replace("prêt", "fini")}`))).toBe("");
   });
 
   it("posé deux fois : les deux copies entières, ses mots comptent ; une seule retouchée ou coupée, rien", () => {

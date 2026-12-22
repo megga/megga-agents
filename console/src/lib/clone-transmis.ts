@@ -65,22 +65,42 @@ export function corpsDuMessage(texte: string, transmis: readonly string[]): { te
  */
 export type Brouillon = { texte: string; transmis: readonly string[] };
 
-/** Le brouillon à l'écran. `vides` : les textes posés dans une saisie vidée ou partie, au cas où ils y reviendraient. */
+/**
+ * Le brouillon à l'écran. `vides` : les textes posés dans une saisie vidée depuis, au cas où une annulation les ramène. Ils
+ * s'oublient quand le code écrit lui-même le champ (un envoi, un texte transmis) : l'annulation ne remonte pas au-delà.
+ */
 export type Saisie = Brouillon & { vides: readonly string[] };
 
-/** Autant de textes vidés gardés en mémoire, les plus récents : assez pour une annulation. */
-const VIDES_MAX = 20;
+/**
+ * Le geste d'une frappe, quand il compte : une annulation (ou son rétablissement), ou un texte tapé ou collé à la place de
+ * tout ce que le champ portait.
+ */
+export type Geste = "annuler" | "remplacer";
 
-const copies = (x: string, texte: string) => texte.split(x).length - 1;
+/** Les copies entières de chaque texte dans la saisie, chacune à sa place : les plus longs d'abord, comme `intacts`. */
+function presents(textes: readonly string[], texte: string): string[] {
+  const l: string[] = [];
+  let reste = texte;
+  for (const x of sansDoublon(textes).sort((a, b) => b.length - a.length)) {
+    const morceaux = reste.split(x);
+    for (let n = morceaux.length - 1; n > 0; n--) l.push(x);
+    reste = morceaux.join("\0");
+  }
+  return l;
+}
 
 /**
- * Le titulaire écrit dans le champ. Vidé (des blancs seuls aussi), la liste repart de rien. Un texte posé plus tôt qui y
- * revient entier (une annulation, un collage) y rentre, une fois par copie.
+ * Le titulaire écrit dans le champ. Vidé (des blancs seuls aussi), ou remplacé d'un coup, la liste repart de rien. Un texte
+ * posé qui y est ou y revient entier garde sa place dans la liste, une fois par copie. Une annulation qui ramène autre chose
+ * que ce qu'elle défait remet dans la liste tout ce qui a été vidé, retouché ou non.
  */
-export function saisir(s: Saisie, texte: string): Saisie {
-  if (!texte.trim()) return { texte, transmis: [], vides: sansDoublon([...s.transmis, ...s.vides]).slice(0, VIDES_MAX) };
-  const revenus = s.vides.filter((x) => !s.transmis.includes(x)).flatMap((x) => Array<string>(copies(x, texte)).fill(x));
-  return { ...s, texte, transmis: revenus.length ? [...s.transmis, ...revenus] : s.transmis };
+export function saisir(s: Saisie, texte: string, geste?: Geste): Saisie {
+  const vides = sansDoublon([...s.transmis, ...s.vides]);
+  if (!texte.trim()) return { texte, transmis: [], vides };
+  const la = presents(vides, texte);
+  if (geste === "remplacer" && !la.length) return { texte, transmis: [], vides };
+  const ramene = geste === "annuler" && !s.texte.includes(texte);
+  return { ...s, texte, transmis: reunir(ramene ? reunir(s.transmis, s.vides) : s.transmis, la) };
 }
 
 /** Deux listes pour une même saisie : chaque texte y garde le plus grand nombre de copies des deux. */

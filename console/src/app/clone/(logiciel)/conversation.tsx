@@ -18,7 +18,7 @@ import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
-import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
+import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
@@ -174,7 +174,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // (gardé dans l'onglet, rendu au champ après un refus), et part avec lui, déclarée à la porte.
   const [saisie, setSaisie] = useState<EtatSaisie>(SAISIE_VIDE);
   const texte = saisie.texte;
-  const ecrire = useCallback((t: string) => setSaisie((s) => saisir(s, t)), []);
+  const ecrire = useCallback((t: string, geste?: Geste) => setSaisie((s) => saisir(s, t, geste)), []);
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
   // Connectée, la carte le dit ; un souci s'écrit sur sa carte, ou ici quand on ne sait pas laquelle.
@@ -320,7 +320,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
     transmisRecu.current = true;
     // Jamais plus que la saisie ne porte (comptée comme à l'envoi, clone-menu.ts) : ce qui y était déjà cède la place qui manque.
-    setSaisie((avant) => ({ ...avant, ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX) }));
+    setSaisie((avant) => ({ ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX), vides: [] }));
     // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
     // pour que tout ce qui partira se lise avant l'envoi.
     requestAnimationFrame(() => {
@@ -504,7 +504,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const local = `local-${tour}`;
     if (renvoi === undefined) {
       // Le message part avec sa liste : la saisie repart de rien.
-      setSaisie((s) => saisir(s, ""));
+      setSaisie(SAISIE_VIDE);
       // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
       rendre(pieces.filter((_, i) => codes[i]));
       setPieces([]);
@@ -538,7 +538,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const corps = r?.corps ?? null;
     // Un texte vide (des pièces seules) ne revient pas au champ : ce qui y a été tapé depuis reste tel quel. Le texte revient
     // avec ce qu'il portait de transmis : renvoyé, il le déclare encore.
-    const rendreTexte = () => setSaisie((avant) => (t ? { ...avant, ...composer({ texte: t, transmis }, avant) } : avant));
+    const rendreTexte = () => setSaisie((avant) => (t ? { ...composer({ texte: t, transmis }, avant), vides: [] } : avant));
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
     // message, la suite le relit (plus bas).

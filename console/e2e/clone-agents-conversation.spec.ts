@@ -175,6 +175,33 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   expect((await envoyer()).transmis).toEqual([pose]);
   await expect(saisie).toHaveValue("");
 
+  // Retouché, vidé, puis annulé : tout ce qui revient est déclaré.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("ArrowRight");
+  await saisie.pressSequentially(" retouche");
+  await saisie.press("ArrowLeft");
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("ArrowLeft");
+  await saisie.press("Delete");
+  const altere = await saisie.inputValue();
+  expect(altere).not.toContain(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("Backspace");
+  await saisie.press("ControlOrMeta+z");
+  await expect(saisie).toHaveValue(altere);
+  expect(await envoyer()).toEqual({ texte: altere, transmis: [altere] });
+  await expect(saisie).toHaveValue("");
+
+  // Tout sélectionné, puis ses mots tapés par-dessus : le message part sans rien déclarer.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.pressSequentially("Mes mots par-dessus.");
+  expect(await envoyer()).toEqual({ texte: "Mes mots par-dessus." });
+  await expect(saisie).toHaveValue("");
+
   // Vidé, puis ses propres mots : le message part sans rien déclarer.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
