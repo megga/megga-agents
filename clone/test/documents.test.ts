@@ -23,6 +23,9 @@ const TIEN = "Tombouctou";
 const CLONE = "Samarcande";
 
 const suite = (l: unknown[]) => `SUITE ${JSON.stringify(l)}`;
+/** Un envoi proposé, qui attend l'accord : la demande peut reprendre, son fil reste (reprise.ts). */
+const ENVOI = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Contrat", corps: "Bonjour Julie." }];
+const PROPOSE = { outil: "envoyer_mail", decision: "proposer", raison: expect.any(String), aValider: expect.any(Number) };
 const chercherDocs = (requete: string, extra: Json = {}) => [CHERCHER_DOCUMENTS, { requete, ...extra }];
 const lignes = (titulaire: string, requete: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(requete, ...p));
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
@@ -458,8 +461,8 @@ describe("la relecture du lot D : la mémoire, le temps, les traces", () => {
     const { jeton, titulaire: t } = await titulaire("documents-fil@exemple.fr");
     const x = (await deposer(jeton, 2, "Contrat.pdf", PDF, contrat())).corps as Json;
     expect((await deposer(jeton, 2, "Relances.pdf", PDF, contrat(TIEN))).statut).toBe(201);
-    expect((await demander(jeton, 2, suite([chercherDocs(SIEN)]))).actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu" }]);
-    expect((await demander(jeton, 2, suite([chercherDocs(TIEN)]))).actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu" }]);
+    expect((await demander(jeton, 2, suite([chercherDocs(SIEN), ENVOI]))).actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu" }, PROPOSE]);
+    expect((await demander(jeton, 2, suite([chercherDocs(TIEN), ENVOI]))).actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu" }, PROPOSE]);
     const taches = (await lignes(t, "SELECT id FROM taches WHERE agent = 2 ORDER BY rowid")) as { id: string }[];
     expect(taches).toHaveLength(2);
     const [lue, autre] = taches.map((x) => x.id);
@@ -628,8 +631,8 @@ describe("la relecture du lot D : la mémoire, le temps, les traces", () => {
     for (const geste of ["document", "agent"] as const) {
       const { jeton, titulaire: t } = await titulaire(`documents-confie-${geste}@exemple.fr`);
       const d = (await deposer(jeton, 2, "Contrat.pdf", PDF, contrat())).corps as Json;
-      const c = (await appel("/messages", jeton, { texte: suite([["confier", { agent: 2, demande: suite([chercherDocs("contrat fournisseur")]) }]]) })).corps as Json;
-      expect(c.actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu", agent: 2 }]);
+      const c = (await appel("/messages", jeton, { texte: suite([["confier", { agent: 2, demande: suite([chercherDocs("contrat fournisseur")]) }], ENVOI]) })).corps as Json;
+      expect(c.actions).toEqual([{ outil: CHERCHER_DOCUMENTS, decision: "lu", agent: 2 }, PROPOSE]);
       const [clone] = (await lignes(t, "SELECT id FROM taches WHERE agent IS NULL OR agent = 1")) as { id: string }[];
       const [sienne] = (await lignes(t, "SELECT id FROM taches WHERE agent = 2")) as { id: string }[];
       expect(await lignes(t, "SELECT tache, document, agent FROM documents_lus ORDER BY tache = ?", sienne.id)).toEqual([

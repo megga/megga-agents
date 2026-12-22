@@ -114,7 +114,7 @@ export async function faire(
     case "voir_agenda": {
       if (await mains.boiteConnue(m)) return mains.voirAgenda(m, e);
       const l = [];
-      for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? ORDER BY debut", s("du"), s("au")))
+      for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? AND titre_c <> '' ORDER BY debut", s("du"), s("au")))
         l.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin });
       return JSON.stringify(l);
     }

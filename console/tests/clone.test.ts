@@ -10,7 +10,7 @@ import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
-import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, purgerCodes, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -548,6 +548,16 @@ describe("le code envoyé au courriel", () => {
     // Une heure plus tard, de nouveau ; et une autre adresse n'a jamais été touchée.
     expect(await demandePermise(etat.db, "203.0.113.97", sujetDeDemande("nouvelle", "compte-97"), "autre@exemple.fr", process.env, maintenant)).toBe(true);
     expect(await demandePermise(etat.db, "203.0.113.96", sujetDeDemande("oubli", cible), cible, process.env, new Date(maintenant.getTime() + 3600_000 + 1000))).toBe(true);
+  });
+
+  it("un code jamais essayé s'efface une fois expiré, avec l'adresse que sa clé porte ; un code vivant reste", async () => {
+    const quand = new Date();
+    await nouveauCode(etat.db, "jamais@exemple.fr", process.env, quand);
+    const vivant = await nouveauCode(etat.db, "vivant@exemple.fr", process.env, new Date(quand.getTime() + 60_000));
+    expect(await purgerCodes(etat.db, new Date(quand.getTime() + 10 * 60_000 - 1))).toBe(0);
+    expect(await purgerCodes(etat.db, new Date(quand.getTime() + 10 * 60_000))).toBe(1);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([{ courriel: "vivant@exemple.fr" }]);
+    expect(await verifierCode(etat.db, "vivant@exemple.fr", vivant)).toMatchObject({ courriel: "vivant@exemple.fr" });
   });
 
   it("un code ne vaut qu'une fois, et pas après cinq mauvais essais", async () => {

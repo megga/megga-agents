@@ -24,7 +24,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string): Promise<Record<string, string>> => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(29|3[0-4])$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(29|3[0-6])$/m, "") };
 };
 
 const JOUR = Date.UTC(2026, 11, 14);
@@ -36,7 +36,7 @@ beforeEach(viderJournaux);
 
 describe("la migration 29 → 30 de l'instance", () => {
   it("une instance au schéma 29, migrée deux fois, garde ses données et prend les tables de mesures et l'index des workflows", async () => {
-    expect(VERSION_SCHEMA).toBe(34);
+    expect(VERSION_SCHEMA).toBe(36);
     expect(MIGRATIONS[30]).toEqual([]);
     const { jeton, titulaire } = await inscrire("mesures-migration@exemple.fr");
     await appel("/messages", jeton, { texte: "Bonjour." });
@@ -51,7 +51,7 @@ describe("la migration 29 → 30 de l'instance", () => {
 
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "34" }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "36" }]);
     expect(await tout(titulaire)).toEqual({ ...avant, mesures_workflows: "", mesures_gestes: "" });
     expect(await objets(titulaire, "mesures_workflows", "mesures_gestes", "workflows_etat", "a_valider_attente")).toEqual([
       { type: "index", name: "a_valider_attente" },

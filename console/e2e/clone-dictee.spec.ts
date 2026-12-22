@@ -270,9 +270,9 @@ test("« Continuer » pendant l'écoute garde la phrase en cours", async () => {
 });
 
 for (const [nom, status, refus, ligne] of [
-  ["plafond du compte", 429, "compte", "[à fournir\u00a0: plafond du compte]"],
-  ["plafond de l'adresse", 429, "adresse", "[à fournir\u00a0: plafond de l'adresse]"],
-  ["dictée indisponible", 503, "indisponible", "[à fournir\u00a0: dictée indisponible]"],
+  ["plafond du compte", 429, "compte", "Limite de dictée atteinte"],
+  ["plafond de l'adresse", 429, "adresse", "Limite de dictée atteinte sur ce réseau"],
+  ["dictée indisponible", 503, "indisponible", "Dictée indisponible"],
 ] as const) {
   test(`refus de la porte : ${nom}, le bouton éteint, une ligne sous le champ, le clavier reste`, async () => {
     await ecranNeuf();
@@ -304,7 +304,7 @@ test("le micro refusé : l'icône barrée, le bouton éteint dès l'arrivée, sa
   await expect(dicter(page).locator("svg")).toHaveAttribute("viewBox", "0 0 640 512");
   await expect(page.locator("#premiers-pas-dictee-refus")).toBeEmpty();
   await expect(dicter(page)).toHaveAttribute("aria-describedby", "premiers-pas-dictee-micro");
-  await expect(page.locator("#premiers-pas-dictee-micro")).toHaveText("[à fournir\u00A0: micro refusé]");
+  await expect(page.locator("#premiers-pas-dictee-micro")).toHaveText("Micro refusé ou introuvable");
   await capture("dictee-micro-refuse");
   await dicter(page).click({ force: true });
   await expect(dicter(page)).toHaveAttribute("aria-pressed", "false");

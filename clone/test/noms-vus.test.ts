@@ -294,10 +294,10 @@ describe("la migration 27 → 28", () => {
     expect(MIGRATIONS[28]).toEqual(["ALTER TABLE a_valider ADD COLUMN noms_c TEXT"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(34);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "34" }]);
+    expect(VERSION_SCHEMA).toBe(36);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "36" }]);
     const apres = await toutDechiffre(titulaire);
-    expect({ ...apres, reglages: apres.reglages.replace(/^34$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^27$/m, "") });
+    expect({ ...apres, reglages: apres.reglages.replace(/^36$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^27$/m, "") });
     const [item] = await file(jeton);
     expect(item.apercu).toEqual({ outil: "essai:engager", serveur: "Notes d'essai", nom: "creer_affaire", arguments: { pipeline_id: "123" } });
   });

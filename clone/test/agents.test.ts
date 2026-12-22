@@ -46,7 +46,7 @@ describe("le premier agent", () => {
   it("un clone qui naît a un seul agent, le sien : Zephi avant l'onboarding, puis le clone choisi", async () => {
     const { jeton, titulaire } = await inscrire("agents-premier@exemple.fr");
     expect((await appel("/agents", jeton)).corps).toEqual([
-      { id: 1, premier: true, prenom: "Zephi", specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: null, image: { mascotte: "Zephi" } },
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: null, image: { mascotte: "Zephi" }, pause: false, archive: false },
     ]);
     await dans(titulaire, async (m) => poserProfil(m as unknown as VraiMagasin, { mascotte: "Nilo" }));
     expect((await appel("/agents", jeton)).corps).toMatchObject([{ id: 1, premier: true, prenom: "Nilo", image: { mascotte: "Nilo" } }]);
@@ -90,7 +90,7 @@ describe("la migration", () => {
   /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
   const tout = async (titulaire: string): Promise<Record<string, string>> => {
     const t = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-9]|3[0-4])$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(1[7-9]|2[0-9]|3[0-6])$/m, "") };
   };
 
   it("un clone au schéma d'avant, migré, a un seul agent, le sien, et ses données sont intactes", async () => {
@@ -107,7 +107,7 @@ describe("la migration", () => {
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect((await appel("/agents", jeton)).corps).toEqual([
-      { id: 1, premier: true, prenom: "Mimo", specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: null, image: { mascotte: "Mimo" } },
+      { id: 1, premier: true, prenom: "Mimo", specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: null, image: { mascotte: "Mimo" }, pause: false, archive: false },
     ]);
     // Rien de perdu, rien de changé : le portrait, la conversation, les tâches, la file, le journal, le profil.
     const { agents: _a, ...apres } = await tout(titulaire);
@@ -157,7 +157,7 @@ describe("un agent du catalogue", () => {
     const cree = await creer(jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: ["chercher_mails", "lire_mail"], couleur: "#22AA66", image: { mascotte: "Brio" } });
     expect(cree).toEqual({
       statut: 201,
-      corps: { id: 2, premier: false, prenom: "Margaux", specialite: { catalogue: COMPTABLE, nom: "Bookkeeper & Controller" }, consigne: null, outils: ["chercher_mails", "lire_mail"], couleur: "#22aa66", image: { mascotte: "Brio" } },
+      corps: { id: 2, premier: false, prenom: "Margaux", specialite: { catalogue: COMPTABLE, nom: "Bookkeeper & Controller" }, consigne: null, outils: ["chercher_mails", "lire_mail"], couleur: "#22aa66", image: { mascotte: "Brio" }, pause: false, archive: false },
     });
 
     const r = await demander(jeton, 2, MAIL);

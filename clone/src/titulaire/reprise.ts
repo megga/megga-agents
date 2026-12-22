@@ -10,8 +10,9 @@
 // ses délégations et la demande entière (les contrôles ne lisent que les mots du titulaire : ses mots seuls sont figés à côté
 // quand son message portait un texte transmis d'un agent, commun/transmis.ts). Le fil reste dans taches.fil_c :
 // une tâche dont le fil n'est pas gardé (un mail Gmail lu, choix de Julien du 22.11.2026 ; un document ou un agent supprimé
-// depuis) ne reprend pas. Le modèle ne reçoit qu'un message de MEGGA (les numéros de la file, leur issue, les services
-// connectés), jamais un texte du titulaire.
+// depuis) ne reprend pas. L'un et l'autre ne servent qu'à reprendre : etat_c se vide à la clôture, le fil dès que rien ne
+// l'attend plus (choix de Julien du 22.12.2026 ; oublierFil, et purgerFils la nuit). Le modèle ne reçoit qu'un message de
+// MEGGA (les numéros de la file, leur issue, les services connectés), jamais un texte du titulaire.
 //
 // Les bornes : aucun crédit de plus (la demande est payée, ses délégations aussi), les tours et la dépense continués avec au
 // moins TOURS_RENDUS tours, REPRISES_MAX reprises par demande, un fil de FIL_MAX signes au plus (une instance a 128 Mo). Une
@@ -35,6 +36,7 @@ import type { Magasin } from "./magasin";
 import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from "./moteur";
 import type { Carte } from "./outils";
 import { QUESTION_MS } from "./question";
+import { demandeLibre, LOT_PURGE } from "./purges";
 import { etape } from "./trace";
 import * as workflows from "./workflows";
 
@@ -127,7 +129,18 @@ export async function figer(m: Magasin, x: { tache: string; demande: string; mot
   await sansEchec(m, async () => {
     fige = await figerSeule(m, x);
   });
+  // Rien ne la reprendra : son fil n'a plus d'usage.
+  if (!fige) oublierFil(m, x.tache);
   return fige;
+}
+
+/**
+ * Vider le fil d'une tâche que rien n'attend plus : ni reprise ni workflow ouvert, sur elle ou sur sa demande (jugé sur leur
+ * état, jamais sur leur âge : un agent en pause peut en tenir plusieurs jours). Sinon, la nuit s'en chargera (purgerFils) ;
+ * d'elle aussi, une demande d'avant le schéma 21 (sans trace), dont le fil se lit une dernière fois (noterAnciennes).
+ */
+export function oublierFil(m: Magasin, tache: string): void {
+  m.sql(`UPDATE taches AS t SET fil_c = NULL WHERE t.id = ? AND t.fil_c IS NOT NULL AND t.trace IS NOT NULL AND ${demandeLibre("t.id", false)}`, tache);
 }
 
 async function figerSeule(m: Magasin, x: { tache: string; demande: string; mots?: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
@@ -135,7 +148,7 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; mots?
   // Une demande arrêtée par le titulaire ne reprend jamais (lot G) : arrêtée pendant sa boucle, ou après, avant d'être figée.
   const arreteeIci = () => {
     if (!arreteeApres(m, tache)) return false;
-    m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat IN ('attend', 'prete', 'en_cours')", tache);
+    m.sql("UPDATE reprises SET etat = 'abandonnee', etat_c = '' WHERE tache = ? AND etat IN ('attend', 'prete', 'en_cours')", tache);
     return true;
   };
   if (r.echec || !r.etat || arreteeIci() || r.arretee) return false;
@@ -209,16 +222,17 @@ async function prete(m: Magasin, tache: string, declencheur: "validation" | "con
 
 /**
  * Après un retour à un instant donné (plan 29, lot S9) : chaque reprise qui attend, est prête ou tournait dans l'état rendu,
- * abandonnée. Rend leur nombre.
+ * abandonnée. Rend leur nombre. Leurs fils se vident la nuit (purgerFils) : les workflows ne sont clos qu'ensuite.
  */
 export function abandonnerPourRestauration(m: Magasin): number {
-  const n = m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete', 'en_cours') RETURNING tache").length;
+  const n = m.sql("UPDATE reprises SET etat = 'abandonnee', etat_c = '' WHERE etat IN ('attend', 'prete', 'en_cours') RETURNING tache").length;
   if (n) m.compter("reprises_abandonnees_restauration", n);
   return n;
 }
 
 export function abandonner(m: Magasin, tache: string, raison: string): void {
-  m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ?", tache);
+  m.sql("UPDATE reprises SET etat = 'abandonnee', etat_c = '' WHERE tache = ?", tache);
+  oublierFil(m, tache);
   m.compter(`reprises_abandonnees_${raison}`);
 }
 
@@ -227,14 +241,16 @@ export function abandonner(m: Magasin, tache: string, raison: string): void {
  * jamais celle qui tourne. Vrai si c'en était une.
  */
 export function abandonnerFigee(m: Magasin, tache: string): boolean {
-  if (!m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat IN ('attend', 'prete') RETURNING tache", tache).length) return false;
+  if (!m.sql("UPDATE reprises SET etat = 'abandonnee', etat_c = '' WHERE tache = ? AND etat IN ('attend', 'prete') RETURNING tache", tache).length) return false;
+  oublierFil(m, tache);
   m.compter("reprises_abandonnees_arret");
   return true;
 }
 
 /** Abandonner seulement une reprise qui attend encore : un choix accepté entre-temps (prête) n'est jamais jeté. */
 function abandonnerSiAttend(m: Magasin, tache: string, raison: string): boolean {
-  if (!m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE tache = ? AND etat = 'attend' RETURNING tache", tache).length) return false;
+  if (!m.sql("UPDATE reprises SET etat = 'abandonnee', etat_c = '' WHERE tache = ? AND etat = 'attend' RETURNING tache", tache).length) return false;
+  oublierFil(m, tache);
   m.compter(`reprises_abandonnees_${raison}`);
   return true;
 }
@@ -386,8 +402,9 @@ export async function preparer(m: Magasin, tache: string): Promise<{ etat: EtatF
   return { etat: { ...etat, tours: Math.max(0, Math.min(etat.tours, TOURS_MAX - TOURS_RENDUS)) }, message: messageDe(m, attend) };
 }
 
+/** Une reprise faite. Le fil reste : la demande peut se figer de nouveau, juste après (figer, qui le vide sinon). */
 export function finir(m: Magasin, tache: string): void {
-  m.sql("UPDATE reprises SET etat = 'faite', nombre = nombre + 1 WHERE tache = ?", tache);
+  m.sql("UPDATE reprises SET etat = 'faite', nombre = nombre + 1, etat_c = '' WHERE tache = ?", tache);
   m.compter("reprises_faites");
 }
 
@@ -450,14 +467,28 @@ export async function etatQuestion(m: Magasin, tache: string, rang: number): Pro
  * l'agent) sont closes, « remplacee » ; la demande neuve part avec le fil récent, qui montre la question.
  */
 export async function fermerQuestions(m: Magasin, agent: number): Promise<void> {
+  fermerLues(m, await questionsOuvertes(m, agent));
+}
+
+/**
+ * Les demandes de cet agent dont la reprise attend la réponse à une question, lues sans rien fermer : une demande d'un agent
+ * les ferme seulement quand elle part (agents.ts, demander ; refusée avant, sa question reste ouverte).
+ */
+export async function questionsOuvertes(m: Magasin, agent: number): Promise<string[]> {
+  const taches: string[] = [];
   await sansEchec(m, async () => {
     const lignes = m.sql<Ligne>(
       `SELECT r.* FROM reprises r JOIN taches t ON t.id = r.tache WHERE r.etat = 'attend' AND ${agent === 1 ? "(t.agent IS NULL OR t.agent = 1)" : "t.agent = ?"}`,
       ...(agent === 1 ? [] : [agent]),
     );
-    // L'abandon relu sur la ligne qui attend encore : un choix accepté pendant le déchiffrement n'est pas jeté.
-    for (const l of lignes) if ((await lireAttend(m, l).catch(() => null))?.question) abandonnerSiAttend(m, l.tache, "remplacee");
+    for (const l of lignes) if ((await lireAttend(m, l).catch(() => null))?.question) taches.push(l.tache);
   });
+  return taches;
+}
+
+/** Fermer les questions lues (questionsOuvertes), relu sur la ligne qui attend encore : un choix accepté entre-temps n'est pas jeté. */
+export function fermerLues(m: Magasin, taches: readonly string[]): void {
+  for (const t of taches) abandonnerSiAttend(m, t, "remplacee");
 }
 
 /** Pour l'export du titulaire : ses reprises, sans leur état ni leur fil. */
@@ -481,11 +512,51 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
   workflows.abandonnerDues(m, raison, maintenant);
 }
 
-/** La nuit : une reprise échue est abandonnée ; celles closes depuis 30 jours sont effacées. */
+/**
+ * La nuit (mesures.nuit), dans la file : une reprise échue est abandonnée ; une reprise « en cours » que rien ne fait tourner est
+ * morte avec l'instance qui la menait, abandonnée et vidée (son fil se vide ensuite, purgerFils) ; celles closes depuis 30 jours
+ * sont effacées ; l'état figé de celles closes avant le 22.12.2026 se vide. Une panne ici n'empêche pas la purge des workflows.
+ */
 export function purger(m: Magasin, maintenant = Date.now()): void {
-  m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ?", maintenant);
-  m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND expire_le < ?", maintenant - 30 * 86_400_000);
-  workflows.purger(m, maintenant);
+  try {
+    m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ?", maintenant);
+    const mortes = m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat = 'en_cours' AND tache IS NOT ? RETURNING tache", m.enCours?.tache ?? null).length;
+    if (mortes) m.compter("reprises_abandonnees_mortes", mortes);
+    m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee') AND expire_le < ?", maintenant - 30 * 86_400_000);
+    m.sql("UPDATE reprises SET etat_c = '' WHERE etat IN ('faite', 'abandonnee') AND etat_c <> ''");
+  } finally {
+    workflows.purger(m, maintenant);
+  }
+}
+
+/** La tâche de l'agent d'accueil encore ouvert (instance.ts, tourAccueil), tant que la conversation garde ses échanges ; sinon null. */
+function accueilOuvert(m: Magasin): string | null {
+  const id = m.reglage("tache_accueil");
+  if (!id || m.reglage("accueil_termine") === "1" || m.reglage("construction")) return null;
+  return m.sql("SELECT 1 FROM echanges WHERE tache = ? LIMIT 1", id).length ? id : null;
+}
+
+/**
+ * La nuit (mesures.nuit), en filet : le fil de chaque tâche que rien n'attend plus se vide, celles d'avant le 22.12.2026
+ * comprises, par lots relancés jusqu'au bout (la page Confidentialité le promet). Celui de l'accueil ouvert reste, comme celui
+ * d'une reprise ou d'un workflow ouvert, si vieux soit-il. Par l'index partiel taches_fil. Rend leur nombre.
+ */
+export async function purgerFils(m: Magasin): Promise<number> {
+  // Un fil illisible ou une panne ici : rien n'est vidé cette nuit, la garantie passe avant.
+  await noterAnciennes(m);
+  const accueil = accueilOuvert(m);
+  let n = 0;
+  for (;;) {
+    const k = m.sql(
+      `UPDATE taches SET fil_c = NULL WHERE id IN (
+         SELECT t.id FROM taches t WHERE t.fil_c IS NOT NULL AND t.id IS NOT ? AND t.id IS NOT ? AND ${demandeLibre("t.id", false)} ORDER BY t.id LIMIT ?) RETURNING id`,
+      accueil, m.enCours?.tache ?? null, LOT_PURGE,
+    ).length;
+    n += k;
+    if (k < LOT_PURGE) break;
+  }
+  if (n) m.compter("purges_fils", n);
+  return n;
 }
 
 /** Un fil qui porte un appel « confier » à cet agent (le format de la passerelle : on y cherche l'appel seul). */
@@ -512,8 +583,14 @@ export const ANCIENNES_MAX = 500;
  * agents.supprimer (le déchiffrement est asynchrone). Un fil illisible est vidé aussi, par prudence.
  */
 export async function anciennesDemandes(m: Magasin, agent: number): Promise<string[]> {
-  if (!m.compte("SELECT COUNT(*) AS n FROM taches WHERE agent = ? AND trace IS NULL", agent)) return [];
-  const ids: string[] = [];
+  return (await confiees(m, [agent])).map((x) => x.id);
+}
+
+/** Les demandes d'avant le schéma 21 qui ont confié à ces agents, chacune avec ceux qu'elle nomme (tous, pour un fil illisible). */
+async function confiees(m: Magasin, agents: number[]): Promise<{ id: string; agents: number[] }[]> {
+  const anciens = agents.filter((a) => m.compte("SELECT COUNT(*) AS n FROM taches WHERE agent = ? AND trace IS NULL", a));
+  if (!anciens.length) return [];
+  const l: { id: string; agents: number[] }[] = [];
   const candidates = m.sql<{ id: string }>(
     "SELECT id FROM taches WHERE agent IS NULL AND trace IS NULL AND fil_c IS NOT NULL AND cree_le >= ? ORDER BY cree_le DESC LIMIT ?",
     LOT_B_LE, ANCIENNES_MAX,
@@ -525,18 +602,31 @@ export async function anciennesDemandes(m: Magasin, agent: number): Promise<stri
     try {
       fil = await m.d(chiffre, `taches:${id}`);
     } catch {
-      ids.push(id);
+      l.push({ id, agents: anciens });
       continue;
     }
     // Sans le nom de l'outil, aucun appel à lire.
     if (!fil.includes('"confier"')) continue;
     try {
-      if (confieA(JSON.parse(fil), agent)) ids.push(id);
+      const lu: unknown = JSON.parse(fil);
+      const siens = anciens.filter((a) => confieA(lu, a));
+      if (siens.length) l.push({ id, agents: siens });
     } catch {
-      ids.push(id);
+      l.push({ id, agents: anciens });
     }
   }
-  return ids;
+  return l;
+}
+
+/**
+ * Avant de vider leur fil (purgerFils) : ce que ces anciennes demandes ont confié, et à quel agent, noté dans documents_lus
+ * sous un numéro qu'aucun document ne porte (l'agent, en négatif). La suppression de cet agent retire alors encore leurs
+ * échanges de la recherche (documents.effacerAgent, conversations.oublierLecteurs), sans relire un fil qui n'est plus là.
+ */
+async function noterAnciennes(m: Magasin): Promise<void> {
+  const agents = m.sql<{ id: number }>("SELECT id FROM agents WHERE id <> 1").map((a) => a.id);
+  for (const x of await confiees(m, agents))
+    for (const a of x.agents) m.sql("INSERT OR IGNORE INTO documents_lus (tache, document, agent) VALUES (?, ?, ?)", x.id, -a, a);
 }
 
 /**

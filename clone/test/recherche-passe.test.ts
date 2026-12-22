@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { lireConfig } from "../commun/config";
 import { instanceDe } from "../src/porte/instances";
 import { OUTILS_AGENT, supprimer as supprimerAgent, tacheDe } from "../src/titulaire/agents";
-import { BORNES_CONVERSATION, borner, CHERCHER_CONVERSATION, chercher, debutDuJour, outilConversation, vectoriser } from "../src/titulaire/conversations";
+import { BORNES_CONVERSATION, CHERCHER_CONVERSATION, chercher, debutDuJour, outilConversation, vectoriser } from "../src/titulaire/conversations";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { DEMANDER_CHOIX } from "../src/titulaire/question";
 import { INDEX, SCHEMA } from "../src/titulaire/schema";
@@ -290,7 +290,7 @@ describe("les secrets et la classe A", () => {
 });
 
 describe("l'effacement", () => {
-  it("9. un échange vectorisé puis effacé par la borne des 2 000 disparaît des résultats, par les mots et par le sens", { timeout: 30_000 }, async () => {
+  it("9. un échange vectorisé, passé sous les 2 000 plus récents, reste gardé mais n'est plus cherché, ni par les mots ni par le sens", { timeout: 30_000 }, async () => {
     const { jeton, titulaire: t } = await inscrire("passe-borne@exemple.fr");
     const a = await creer(jeton, "Margaux");
     const r = await vrai(t, (m) =>
@@ -302,13 +302,12 @@ describe("l'effacement", () => {
         for (let i = 0; i < 1999; i++) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('titulaire', 'app', ?, 1, ?, ?)", c, ancien(), a);
         await inserer(m, a, [["titulaire", "Message récent sans rapport.", 1, ancien()]]);
         await vectoriser(m);
-        borner(m, a);
         return { avant, mots: await chercher(m, a, "Wombat"), sens: await chercher(m, a, "zzz qqq"), reste: m.sql("SELECT COUNT(*) AS n FROM echanges WHERE agent = ?", a)[0].n };
       }),
     );
     expect(r.avant).toEqual(["Le chantier Wombat avance bien."]);
-    expect(r.reste).toBe(2000);
-    // Avec des vecteurs tous identiques, les deux recherches rendent par le sens ce qui reste, jamais l'échange effacé.
+    expect(r.reste).toBe(2001);
+    // Avec des vecteurs tous identiques, les deux recherches rendent par le sens ce qu'elles lisent, jamais l'échange trop ancien.
     expect(JSON.stringify(r.mots)).not.toContain("Wombat");
     expect(r.sens.map((x) => x.texte)).toEqual(["Message récent sans rapport."]);
   });
@@ -436,7 +435,7 @@ describe("le sens, les mots, le coût", () => {
       (o as unknown as { migrer(): void }).migrer();
       etat.storage.sql.exec(INDEX);
     });
-    expect(await lignes(t, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "34" }]);
+    expect(await lignes(t, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "36" }]);
     expect(await lignes(t, "SELECT DISTINCT cherche, v_c FROM echanges")).toEqual([{ cherche: 1, v_c: null }]);
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'echanges_sans_vecteur'")).toEqual([{ n: 1 }]);
     const r = await vrai(t, (m) =>

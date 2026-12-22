@@ -1,5 +1,7 @@
 import "server-only";
 import { createHash, createPrivateKey, createPublicKey, type JsonWebKey, sign as signer, verify as verificateur } from "node:crypto";
+import { purgerAppareils } from "./clone-activite";
+import { purgerCodes } from "./clone-code";
 import type { Base } from "./donnees/base";
 import { enMs } from "./preuve";
 
@@ -220,13 +222,16 @@ let dernierePurge = 0;
 const PURGE_MS = 10 * 60_000;
 
 /**
- * La purge des comptes pas finis (purgerAttentes), faite au passage par les pages d'entrée (connexion, inscription), au plus
- * une fois toutes les 10 minutes ; une panne ne bloque jamais la page.
+ * Ce qui a fait son temps, purgé au passage par les pages d'entrée (connexion, inscription), au plus une fois toutes les 10
+ * minutes : les comptes pas finis (purgerAttentes), les codes par e-mail expirés, les appareils oubliés. Une panne de l'une
+ * n'arrête pas les autres, et ne bloque jamais la page.
  */
 export async function purgerAuPassage(b: Base, effacer: (utilisateur: string) => Promise<unknown>, maintenant = Date.now()): Promise<void> {
   if (maintenant - dernierePurge < PURGE_MS) return;
   dernierePurge = maintenant;
   await purgerAttentes(b, effacer, new Date(maintenant)).catch(() => console.error("comptes pas finis : purge en panne"));
+  await purgerCodes(b, new Date(maintenant)).catch(() => console.error("codes expirés : purge en panne"));
+  await purgerAppareils(b, new Date(maintenant)).catch(() => console.error("appareils oubliés : purge en panne"));
 }
 
 /** Les comptes liés d'un compte : le fournisseur, son adresse, la date de la liaison. */

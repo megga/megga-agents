@@ -19,9 +19,11 @@
 import { AGENDA, MAIL } from "../../commun/relais";
 import { GESTES, gesteDe, nomTiers } from "../../commun/gestes";
 import { nomDuWorkflow, toutesLesEtapes, workflowDe } from "../../commun/workflows";
+import { TACHES_AU_REPOS } from "./agents";
 import { normaliser } from "./autonomie";
 import { debutDuJour } from "./conversations";
 import { piecesVues } from "./documents";
+import { numero } from "./entetes";
 import { GARDE } from "./purges";
 import type { Magasin } from "./magasin";
 import { adresseSeule } from "./moteur";
@@ -131,6 +133,23 @@ type Tache = {
   raison: string | null;
 };
 const COLONNES = "id, origine, etat, cree_le, cause_c, exterieur, masques, services, agent, parent, trace, arret_le, raison";
+/**
+ * Une tâche arrêtée seule (lot M1 de la barre) : la demande a continué ou fini sans elle. C'est une tâche confiée dont l'arrêt
+ * est noté sur sa ligne (la pause ou l'archive de son agent : instance.ts, etatAgent ; moteur.ts), la demande qui l'a confiée
+ * ne l'étant pas : le clone a reçu « failed » et continué (delegation.ts). Ce qui est né d'elle (un workflow qu'elle a lancé,
+ * ses étapes) s'est arrêté avec elle. Un workflow arrêté sans tâche confiée arrêtée au-dessus de lui (lancé par la demande
+ * elle-même, ou repris par l'alarme quand la tâche qui l'a lancé avait fini) dit l'arrêt de sa ligne.
+ */
+const seule = (t: Tache, racine: Tache | undefined, arbre: readonly Tache[]): boolean => {
+  if (!racine || racine.arret_le !== null || t.id === racine.id) return false;
+  // La tâche confiée d'où elle vient : elle-même, ou la première de ses mères dont la trace est la racine.
+  let c: Tache | undefined = t;
+  for (let i = 0; c && c.trace !== racine.id && i < 12; i++) {
+    const mere: string | null = c.parent;
+    c = arbre.find((x) => x.id === mere);
+  }
+  return !!c && c.id !== racine.id && c.arret_le !== null && c.agent !== null && c.agent !== 1;
+};
 /** etape (lot J2, schéma 33) : l'étape de workflow notée à la source (commun/workflows.ts, etapeDuJournal) ; NULL hors workflow et avant. */
 type Episode = { id: number; tache: string; domaine: string; genre: string; resume_c: string; resultat: string; le: number; raison_c: string | null; etape: string | null };
 type Sortie = { id: number; episode: number; genre: string; etat: string; part_le: number; essais: number };
@@ -430,13 +449,19 @@ class Lecteur {
       if (!d || (d.cours === "attend" && v.cours === "marche")) this.vivantes.set(cle, v);
     };
     if (this.m.enCours) poser(this.racine(this.m.enCours.tache), { cours: "marche" });
-    for (const w of this.m.sql<{ id: string; etat: string }>("SELECT id, etat FROM workflows WHERE etat IN ('en_cours', 'prete', 'en_pause')"))
-      poser(this.racine(w.id), w.etat === "en_pause" ? { cours: "attend", attend: "validation" } : { cours: "marche" });
-    for (const r of this.m.sql<{ tache: string; etat: string; attend_c: string }>("SELECT tache, etat, attend_c FROM reprises WHERE etat IN ('prete', 'en_cours') OR (etat = 'attend' AND expire_le > ?)", this.maintenant)) {
+    // Un workflow ou une reprise prêts, tenus pour leur agent en pause ou archivé (lot M1 de la barre, agents.ts, tenir) : rien
+    // ne tourne, la ligne attend que le titulaire le reprenne, comme un workflow en pause sur une proposition (« validation »).
+    const tenue: Vivante = { cours: "attend", attend: "validation" };
+    for (const w of this.m.sql<{ id: string; etat: string; tenu: number }>(`SELECT id, etat, id IN (${TACHES_AU_REPOS}) AS tenu FROM workflows WHERE etat IN ('en_cours', 'prete', 'en_pause')`))
+      poser(this.racine(w.id), w.etat === "en_pause" ? { cours: "attend", attend: "validation" } : w.etat === "prete" && w.tenu ? tenue : { cours: "marche" });
+    for (const r of this.m.sql<{ tache: string; etat: string; attend_c: string; tenu: number }>(
+      `SELECT tache, etat, attend_c, tache IN (${TACHES_AU_REPOS}) AS tenu FROM reprises WHERE etat IN ('prete', 'en_cours') OR (etat = 'attend' AND expire_le > ?)`,
+      this.maintenant,
+    )) {
       if (r.etat !== "attend") {
         // Une reprise « en_cours » ne vit que si le moteur la mène (m.enCours, plus haut) : restée là après un redémarrage, elle
         // ne garderait pas sa ligne en cours jusqu'à sa purge.
-        if (r.etat === "prete") poser(this.racine(r.tache), { cours: "marche" });
+        if (r.etat === "prete") poser(this.racine(r.tache), r.tenu ? tenue : { cours: "marche" });
         continue;
       }
       let attend: Vivante["attend"] = "validation";
@@ -472,9 +497,11 @@ class Lecteur {
     return { adresse, nom: (await this.annuaire()).get(adresse.toLowerCase()) || null };
   }
 
-  private async mail(id: unknown): Promise<{ de: Contact; sujet: string } | null> {
-    const x = this.m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
-    if (!x) return null;
+  /** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : jamais un autre mail à sa place. */
+  private async mail(id: unknown, fige?: unknown): Promise<{ de: Contact; sujet: string } | null> {
+    const x = this.m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", numero(id))[0];
+    // Des en-têtes vidés (entetes.ts) ne se montrent pas.
+    if (!x || (fige !== undefined && x.externe !== fige) || (x.de_c === "" && x.sujet_c === "")) return null;
     return { de: await this.contact(await this.m.d(x.de_c, "mails:de").catch(() => "")), sujet: await this.m.d(x.sujet_c, "mails:sujet").catch(() => "") };
   }
 
@@ -482,8 +509,8 @@ class Lecteur {
     if (avant === null) return null;
     const a = avant && typeof avant === "object" ? (avant as { titre?: unknown }) : null;
     if (typeof a?.titre === "string") return a.titre;
-    const v = this.m.sql<{ titre_c: string }>("SELECT titre_c FROM evenements WHERE id = ?", Number(id))[0];
-    return v ? await this.m.d(v.titre_c, "evenements:titre").catch(() => null) : null;
+    const v = this.m.sql<{ titre_c: string }>("SELECT titre_c FROM evenements WHERE id = ?", numero(id))[0];
+    return v?.titre_c ? await this.m.d(v.titre_c, "evenements:titre").catch(() => null) : null;
   }
 
   /**
@@ -507,7 +534,7 @@ class Lecteur {
       }
       case "archiver_mail":
       case "etiqueter_mail": {
-        const x = await this.mail(e.id);
+        const x = await this.mail(e.id, e.gmail);
         if (x) {
           d.de = x.de;
           poser("sujet", x.sujet);
@@ -688,8 +715,8 @@ class Lecteur {
     if (ei) return { etat: "verifier", raison: { episode: ei } };
     const si = a.sorties.find((x) => x.etat === "incertain");
     if (si) return { etat: "verifier", raison: { episode: parEpisode.get(si.episode) } };
-    // 3. arretee
-    if ((racine && racine.arret_le !== null) || a.taches.some((t) => t.etat === "arretee")) return { etat: "arretee" };
+    // 3. arretee : une tâche arrêtée seule par la pause de son agent (seule) ne dit rien de la demande, qui a continué.
+    if ((racine && racine.arret_le !== null) || a.taches.some((t) => t.etat === "arretee" && !seule(t, racine, a.taches))) return { etat: "arretee" };
     // 4. bloque
     const eb = a.episodes.find((e) => e.resultat === "refuser" || e.resultat === "observer");
     if (eb) return { etat: "bloque", raison: { episode: eb } };
@@ -961,10 +988,11 @@ class Lecteur {
     const racine = a.taches.find((t) => t.id === a.cle);
     if (!racine) return false;
     // Sans épisode ni proposition, les tâches internes ne font pas de ligne : les brouillons du premier service et du jeu
-    // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (ses échanges au canal « accueil »).
-    if (racine.origine === "contenu" && !racine.cause_c) return false;
+    // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (sa tâche, dont les échanges ont pu
+    // s'effacer : garde.ts ; sinon ses échanges au canal « accueil »).
+    if ((racine.origine === "contenu" && !racine.cause_c) || racine.id === this.m.reglage("tache_accueil")) return false;
     if (this.m.sql("SELECT 1 FROM echanges WHERE tache = ? AND canal = 'accueil' LIMIT 1", racine.id).length) return false;
-    if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || t.etat === "arretee")) return true;
+    if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || (t.etat === "arretee" && !seule(t, racine, a.taches)))) return true;
     if (a.taches.some((t) => t.etat === "en_cours" && this.maintenant - t.cree_le > PERDUE_MS)) return true;
     return racine.origine === "mission" && !!racine.cause_c && (await this.cause(racine))?.genre === "routine";
   }

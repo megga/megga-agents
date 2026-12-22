@@ -233,6 +233,10 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
     if (statut === 429) return refus(429, TC.erreurTropVite);
     // L'agent supprimé ailleurs, ou son métier retiré du catalogue : le refus le dit, un nouvel essai échouerait de même.
     if (o.agent && statut === 404) return refus(404, TC.agents.introuvable);
+    // Un agent en pause depuis l'envoi, ou archivé (lot M1 de la barre) : rien n'est parti ; `repos` dit lequel à l'écran.
+    // En pause, un nouvel essai passe (un message lève la pause) ; archivé, il échouerait de même.
+    if (o.agent && statut === 409 && e instanceof RefusPorte && e.message === "agent en pause") return Response.json({ erreur: TC.erreurGenerale, repos: "pause" }, { status: 409, headers: SANS_CACHE });
+    if (o.agent && statut === 409 && e instanceof RefusPorte && e.message === "agent archivé") return Response.json({ erreur: TC.routine.agentIndisponible, repos: "archive" }, { status: 409, headers: SANS_CACHE });
     if (o.agent && statut === 409) return refus(409, TC.routine.agentIndisponible);
     return statut === 400 ? refus(400) : refus(503);
   }

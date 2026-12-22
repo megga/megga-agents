@@ -4,6 +4,7 @@
 
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
+import { VIDER_ENTETES } from "./entetes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -273,9 +274,9 @@ export async function extraireLot(
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", await m.c(await m.d(x.corps_c, "mails:corps"), "exemples:texte"), source, Date.now());
   const vide = await m.c("", "mails:corps");
   for (const l of lus) {
+    // Lu chez Gmail : le corps s'efface, avec les en-têtes que rien n'attend (entetes.ts) ; l'original reste chez Gmail.
+    if (l.mail.source) m.sql(`UPDATE mails SET corps_c = ?, ${VIDER_ENTETES} WHERE id = ?`, vide, l.mail.id);
     m.sql("UPDATE mails SET lu_par_ingestion = 1, classe = ? WHERE id = ?", l.classe, l.mail.id);
-    // Lu chez Gmail : le corps s'efface, l'original reste chez Gmail.
-    if (l.mail.source) m.sql("UPDATE mails SET corps_c = ? WHERE id = ?", vide, l.mail.id);
   }
   return "fait";
 }

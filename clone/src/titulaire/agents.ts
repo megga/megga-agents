@@ -24,9 +24,9 @@ import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, FAITS_DATES, SAVOIR, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
-import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
+import { FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
-import { type Delegation, executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { type Delegation, executerTache, pourClient, type Propre, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
@@ -39,7 +39,7 @@ import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
-import { type Droits, lanceur } from "./workflows";
+import { type Droits, lanceur, PAUSE_MAX_MS } from "./workflows";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -68,6 +68,10 @@ export interface Agent {
   outils: string[];
   couleur: string | null;
   image: { mascotte: Mascotte } | { importee: true } | null;
+  /** En pause (lot M1 de la barre) : le clone suit le réglage « pause » du titulaire. */
+  pause: boolean;
+  /** Archivé : jamais le clone. */
+  archive: boolean;
 }
 
 /** Ce que le titulaire écrit d'un agent, relu ; pour une modification, seulement les champs donnés. */
@@ -80,8 +84,8 @@ export interface EntreeAgent {
   image?: ImageGardee | null;
 }
 
-type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null };
-const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c";
+type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null; pause: number; archive_le: number | null };
+const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, pause, archive_le";
 /** Le genre d'une image, gardé en clair à côté d'elle. */
 const genreImage = (i: ImageGardee | null | undefined) => (i ? ("mascotte" in i ? "mascotte" : "importee") : null);
 
@@ -193,7 +197,7 @@ async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
     // Le clone : son nom et son image restent au profil (onboarding.ts), écrits une seule fois.
     const p = await lireProfil(m);
     const importee = p.avatar && m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0;
-    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null };
+    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null, pause: m.reglage("pause") === "1", archive: false };
   }
   const s = await specialiteDe(m, l);
   // Une image importée ne s'ouvre pas ici : son genre, gardé en clair, suffit (imageDe la rend).
@@ -208,6 +212,8 @@ async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
     outils: outilsGardes(l.outils),
     couleur: l.couleur,
     image: mascotte ? { mascotte } : l.image === "importee" ? { importee: true } : null,
+    pause: l.pause === 1,
+    archive: l.archive_le !== null,
   };
 }
 
@@ -216,6 +222,12 @@ export async function lister(m: Magasin): Promise<Agent[]> {
   const l: Agent[] = [];
   for (const x of m.sql<LigneAgent>(`SELECT ${COLONNES} FROM agents ORDER BY id`)) l.push(await vue(m, x));
   return l;
+}
+
+/** Un agent tel que l'app le lit, ou null. */
+export async function lire(m: Magasin, id: number): Promise<Agent | null> {
+  const l = ligne(m, id);
+  return l ? vue(m, l) : null;
 }
 
 /** Les agents pour l'export du titulaire : avec l'image importée de chacun, en base64, comme l'avatar de l'onboarding. */
@@ -311,6 +323,107 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   return { agent: await vue(m, ligne(m, id)) };
 }
 
+/** L'état demandé d'un agent (lot M1 de la barre) : en pause, archivé, ou les deux ; au moins un. */
+export interface EntreeEtat {
+  pause?: boolean;
+  archive?: boolean;
+}
+
+/**
+ * Le corps de PUT /agents/:id/etat relu sans confiance : un objet avec pause et/ou archive, des booléens, au moins un, et
+ * aucune autre clé ; sinon le premier champ refusé.
+ */
+export function lireEtat(c: Record<string, unknown>): EntreeEtat | RefusChamp {
+  const autre = Object.keys(c).find((k) => k !== "pause" && k !== "archive");
+  if (autre !== undefined) return { erreur: `${autre} inconnu`, champ: autre };
+  if (c.pause === undefined && c.archive === undefined) return { erreur: "pause ou archive attendu", champ: "pause" };
+  for (const k of ["pause", "archive"] as const) if (c[k] !== undefined && typeof c[k] !== "boolean") return { erreur: `${k} invalide`, champ: k };
+  return { ...(c.pause !== undefined ? { pause: c.pause as boolean } : {}), ...(c.archive !== undefined ? { archive: c.archive as boolean } : {}) };
+}
+
+/** Un agent en pause ou archivé : il n'est ni proposé à la délégation, ni lancé par ses routines. */
+export const auRepos = (m: Magasin, id: number) => m.sql("SELECT 1 FROM agents WHERE id = ? AND (pause = 1 OR archive_le IS NOT NULL)", id).length > 0;
+/** Cet agent est-il archivé ? */
+export const archive = (m: Magasin, id: number) => m.sql("SELECT 1 FROM agents WHERE id = ? AND archive_le IS NOT NULL", id).length > 0;
+
+/**
+ * Poser l'état d'un agent autre que le clone (instance.ts, etatAgent, tient le clone et relit le corps) : seulement les champs
+ * donnés. Archiver garde la pause d'avant ; désarchiver remet archive_le à NULL et laisse la pause telle quelle. Archiver un
+ * agent déjà archivé garde son heure d'archive.
+ */
+export async function poserEtat(m: Magasin, id: number, e: EntreeEtat): Promise<Ecriture> {
+  if (!ligne(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  const maintenant = Date.now();
+  if (e.pause !== undefined) m.sql("UPDATE agents SET pause = ?, maj_le = ? WHERE id = ?", e.pause ? 1 : 0, maintenant, id);
+  if (e.archive === true) m.sql("UPDATE agents SET archive_le = COALESCE(archive_le, ?), maj_le = ? WHERE id = ?", maintenant, maintenant, id);
+  if (e.archive === false) m.sql("UPDATE agents SET archive_le = NULL, maj_le = ? WHERE id = ?", maintenant, id);
+  // Repris : ses reprises et ses workflows tenus repartent.
+  await reveillerEcheances(m, id);
+  return { agent: await vue(m, ligne(m, id)) };
+}
+
+/**
+ * Une demande du titulaire à un agent en pause lève sa pause (la toile, Main), au moment où elle part (instance.ts,
+ * reception) ; rien pour un agent qui n'y est pas.
+ */
+export async function leverPause(m: Magasin, id: number): Promise<void> {
+  if (!m.sql("UPDATE agents SET pause = 0, maj_le = ? WHERE id = ? AND pause = 1 RETURNING id", Date.now(), id).length) return;
+  await reveillerEcheances(m, id);
+}
+
+/** L'agent qui a mené une tâche (NULL : le clone, le premier). */
+export const agentDeLaTache = (m: Magasin, tache: string): number => m.sql<{ a: number | null }>("SELECT agent AS a FROM taches WHERE id = ?", tache)[0]?.a ?? PREMIER;
+
+/**
+ * Pourquoi rien ne part pour cet agent : archivé, en pause, ou null. Jamais pour le clone : sa pause est celle du titulaire,
+ * tenue ailleurs (instance.ts, regler).
+ */
+export function repos(m: Magasin, id: number): "agent archivé" | "agent en pause" | null {
+  if (id === PREMIER) return null;
+  const l = m.sql<{ pause: number; archive_le: number | null }>("SELECT pause, archive_le FROM agents WHERE id = ?", id)[0];
+  return !l ? null : l.archive_le !== null ? "agent archivé" : l.pause === 1 ? "agent en pause" : null;
+}
+
+/** Les tâches des agents en pause ou archivés, en sous-requête : leurs workflows prêts ne tiennent pas de place, et le Journal les lit en attente. */
+export const TACHES_AU_REPOS = "SELECT t.id FROM taches t JOIN agents a ON a.id = t.agent WHERE a.pause = 1 OR a.archive_le IS NOT NULL";
+
+/** La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé. */
+export const TENUE_PAR = "$.repos";
+
+/**
+ * Tenir la reprise d'une demande ou d'un workflow de cet agent en pause ou archivé (instance.ts, reprendreTache ;
+ * workflows.ts, reprendre) : relu au moment où elle passerait, dans la file. Sa ligne porte la fin de la tenue, PAUSE_MAX_MS
+ * depuis maintenant (reprises.expire_le, workflows.maj_le), et son échéance, marquée de l'agent, y tombe : passé ce délai,
+ * l'appelant l'abandonne au lieu de la tenir encore. Vrai si elle est tenue.
+ */
+export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: { tache: string } | { id: string; episode?: number }, agent: number): Promise<boolean> {
+  if (!repos(m, agent)) return false;
+  const maintenant = Date.now();
+  if ("tache" in donnees) m.sql("UPDATE reprises SET expire_le = ? WHERE tache = ? AND etat = 'prete'", maintenant + PAUSE_MAX_MS, donnees.tache);
+  else m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'prete'", maintenant, donnees.id);
+  await m.planifier(genre, maintenant + PAUSE_MAX_MS, { ...donnees, repos: agent });
+  m.compter(`${genre}s_tenues`);
+  return true;
+}
+
+/** Les tâches d'un agent (?), en sous-requête. */
+const SES_TACHES = "SELECT id FROM taches WHERE agent = ?";
+
+/**
+ * L'agent repris (sa pause levée, désarchivé) : les reprises et les workflows tenus pour lui repartent tout de suite, leur
+ * marque retirée, avec un délai neuf pour passer la file ; ceux dont la tenue est finie n'en reçoivent pas, l'alarme les
+ * abandonne. Encore en pause ou archivé : rien. Tout s'écrit sans attente : une pause tombée ensuite trouve des échéances
+ * dues, que l'alarme tient de nouveau.
+ */
+export async function reveillerEcheances(m: Magasin, id: number): Promise<void> {
+  if (repos(m, id)) return;
+  const maintenant = Date.now();
+  m.sql(`UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE etat = 'prete' AND expire_le > ? AND tache IN (${SES_TACHES})`, maintenant + reprise.CONNEXION_MS, maintenant, id);
+  m.sql(`UPDATE workflows SET maj_le = ? WHERE etat = 'prete' AND maj_le > ? AND id IN (${SES_TACHES})`, maintenant, maintenant - PAUSE_MAX_MS, id);
+  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;
+  if (n) await m.ctx.storage.setAlarm(maintenant);
+}
+
 /**
  * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
  * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F) et le contenu de ses tâches (leur
@@ -339,6 +452,11 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     await expirer(m, v.id);
     m.sql("DELETE FROM echeances WHERE genre = 'expiration' AND json_extract(donnees, '$.id') = ?", v.id);
   }
+  // Ses reprises et ses workflows tenus pendant sa pause (lot M1 de la barre) : leur échéance revient tout de suite, sans
+  // marque, sans attendre la fin de la tenue ; ils suivent le chemin d'un agent supprimé (une reprise effacée plus bas, un workflow
+  // qui échoue faute de droits).
+  if (m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", Date.now(), TENUE_PAR, TENUE_PAR, id).length)
+    await m.ctx.storage.setAlarm(Date.now());
   // Les demandes du clone d'avant le schéma 21 qui lui ont confié (lot C) : lues avant la transaction.
   const anciennes = await reprise.anciennesDemandes(m, id);
   m.ctx.storage.transactionSync(() => {
@@ -539,6 +657,21 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
 }
 
 /**
+ * Les droits d'un agent aujourd'hui, comme tacheDe les donne à sa tâche : les outils de sa liste, les applications des familles
+ * de son spécialiste (aucune pour une spécialité libre) et s'il ne fait que lire. Relus au « oui » sur une proposition d'une
+ * de ses tâches hors workflow (workflows.ts, droitsAuOui). null : le clone, un agent qui n'existe plus, ou dont le spécialiste
+ * a quitté le catalogue (il ne travaille plus, tacheDe lève).
+ */
+export async function droitsAujourdhui(m: Magasin, id: number): Promise<Droits | null> {
+  const l = ligne(m, id);
+  if (!l || id === PREMIER) return null;
+  const s = await specialiteDe(m, l);
+  if ("catalogue" in s && (!specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue))) return null;
+  const outils = outilsDe(outilsGardes(l.outils));
+  return { outils: outils.map((o) => o.nom), applications: "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [], lecture: outils.every((o) => o.genre === "lire") };
+}
+
+/**
  * La spécialité du catalogue d'un agent, telle qu'elle est aujourd'hui (plan 29, lot S9 : un workflow en pause recoupe celle
  * de l'agent qui l'a lancé, workflows.ts). null : l'agent n'existe plus, est le clone, ou a une spécialité libre.
  */
@@ -556,7 +689,14 @@ export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<str
  * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
  * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
-export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+export async function demander(
+  m: Magasin,
+  id: number,
+  texte: string,
+  jointes?: Jointes,
+  transmis?: string[],
+  recue?: Reception,
+): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
@@ -576,7 +716,6 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     const le = Date.now();
     for (const [auteur, c, k, p] of lignes)
       m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
-    borner(m, id);
     await planifierVecteurs(m);
     return true;
   };
@@ -593,8 +732,8 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     await garder(reponse, 0, null);
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
-  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts).
-  await reprise.fermerQuestions(m, id);
+  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts) : lue ici, fermée quand la tâche part.
+  const questions = await reprise.questionsOuvertes(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
   const recents = await conversation(m, FIL_RECENT, undefined, true, id);
   const contexte = filRecent(recents, m.config().fuseau);
@@ -612,10 +751,17 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
       // Arrêtable, et la question à choix : le titulaire est dans l'app (lot G).
       // Des pièces jointes (lot H) : comme pour le clone (instance.ts, faireMessage), dans le message, hors de la demande.
       lirePar(m, tache, jointes);
+      // Mis en pause ou archivé depuis la réception (pendant la file, une image décrite, le dossier) : la demande ne part pas,
+      // comme un refus de la réception (instance.ts, messageAgent) ; sa question reste ouverte, ses pièces sont retirées. La
+      // pause d'avant la réception, elle, est levée par la boucle, à son premier appel du modèle (Tache.reception).
+      const pourquoi = recue ? recue.refus() : repos(m, id);
+      if (pourquoi) return { statut: 409 as const, erreur: pourquoi };
+      reprise.fermerLues(m, questions);
       r = await executerTache(m, {
         origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
         nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,
         choix: { permis: true },
+        ...(recue ? { reception: recue } : {}),
         // Proposer une routine (la routine dite) : pour lui-même seulement ; il ne connaît pas les autres agents.
         routine: { conversation: id, agents: [id] },
         ...(jointes || mots !== undefined
