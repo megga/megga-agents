@@ -193,7 +193,8 @@ describe("le code de l'entrée", () => {
   });
 
   it("ni Google, ni Microsoft, ni Apple à l'entrée de l'équipe : ils sont réservés aux clients (Julien, 29.11.2026)", () => {
-    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\.social|avecGoogle|avecMicrosoft|avecApple/);
+    // Ni leur départ (signIn.social), ni leurs boutons ou leurs logos, ni leurs noms (TC.onboarding.fournisseurs).
+    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\s*\.social|Fournisseur|\.fournisseurs/);
     expect(lire("app/admin/connexion/page.tsx")).not.toContain("fournisseursActifs");
   });
 });

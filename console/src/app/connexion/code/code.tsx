@@ -1,12 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, LienDiscret, Pied, titreLie } from "@/components/clone/onboarding/coquille";
 import { authClient } from "@/lib/auth-client";
 import { codeSecours } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { useSuite } from "../suite";
 
 // Le code de connexion, dans la coquille de l'onboarding (maquette validée par Julien le 22.12.2026) : celui de l'application
 // (/connexion/code) ou un code de secours (/connexion/code/secours), chacun à son adresse : le bouton Précédent du navigateur
@@ -18,7 +18,8 @@ export function Code() {
   const [code, setCode] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  const router = useRouter();
+  // « / » mène chacun où il doit aller : son clone, l'espace de son entreprise, ou l'admin.
+  const [, accepter] = useSuite("/");
   const ids = useId();
   const secours = useChemin() === SECOURS;
   // Un code et son erreur ne valent que pour leur écran.
@@ -34,19 +35,24 @@ export function Code() {
     if (envoi) return;
     setErreur(null);
     setEnvoi(true);
-    const { error } = secours
-      ? await authClient.twoFactor.verifyBackupCode({ code: codeSecours(code) })
-      : await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
-    if (error) {
+    const reponse = await (secours
+      ? authClient.twoFactor.verifyBackupCode({ code: codeSecours(code) })
+      : authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") })
+    ).catch(() => null);
+    // Le réseau coupé : le code n'est pas en cause.
+    if (!reponse) {
+      setEnvoi(false);
+      setErreur(TC.erreurGenerale);
+      return;
+    }
+    if (reponse.error) {
       setEnvoi(false);
       setErreur(TC.erreurCode);
       // Un code refusé : le curseur revient au champ, qui porte la phrase.
       requestAnimationFrame(() => document.getElementById("code")?.focus());
       return;
     }
-    // « / » mène chacun où il doit aller : son clone, l'espace de son entreprise, ou l'admin.
-    router.replace("/");
-    router.refresh();
+    accepter();
   }
 
   return (

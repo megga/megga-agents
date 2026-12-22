@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
@@ -13,6 +12,7 @@ import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
 import { messageErreur } from "./erreurs";
+import { useSuite } from "./suite";
 
 export { messageErreur } from "./erreurs";
 export { retourSur } from "./retour";
@@ -75,8 +75,9 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const [part, setPart] = useState<Depart | null>(null);
   const [cleRefusee, setCleRefusee] = useState(false);
   // repos, puis envoi (« Connexion en cours »), puis connecte (« Connecté ») le temps que la page suivante arrive.
-  const [etape, setEtape] = useState<"repos" | "envoi" | "connecte">("repos");
-  const router = useRouter();
+  const [envoi, setEnvoi] = useState(false);
+  const [connecte, accepter] = useSuite(retour);
+  const etape = connecte ? "connecte" : envoi ? "envoi" : "repos";
   const chemin = useChemin();
   const ids = useId();
 
@@ -102,16 +103,19 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     }
   }, []);
 
-  // Revenu par Précédent d'un fournisseur ou de l'écran du code (la page sortie du cache du navigateur) : les boutons repartent.
+  // Revenu par Précédent d'un fournisseur ou de l'écran du code (la page sortie du cache du navigateur) : les boutons repartent,
+  // sans le mot de passe ; la session ouverte entre-temps mène à l'espace.
   useEffect(() => {
     const revenir = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       setPart(null);
-      setEtape("repos");
+      setEnvoi(false);
+      setMotDePasse("");
+      authClient.getSession().then(({ data }) => data && accepter(), () => {});
     };
     window.addEventListener("pageshow", revenir);
     return () => window.removeEventListener("pageshow", revenir);
-  }, []);
+  }, [accepter]);
 
   /** Un écran de plus dans l'historique ; le retour demandé (?retour) reste, l'erreur d'un fournisseur a été dite. */
   function aller(v: Vue) {
@@ -122,16 +126,30 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     pousser(ADRESSES[v] + (p.size ? `?${p}` : ""));
   }
 
+  /** Un refus se dit à l'écran d'où la demande est partie ; quitté entre-temps (Précédent), il se tait. */
+  function surPlace() {
+    const depart = window.location.pathname;
+    return () => window.location.pathname === depart;
+  }
+
   function partir(provider: Fournisseur) {
     if (occupe) return;
+    const ici = surPlace();
     setPart(provider);
     setErreur(null);
     setCleRefusee(false);
     void authClient.signIn
       .social({ provider, callbackURL: "/", newUserCallbackURL: "/clone/inscription", errorCallbackURL: RETOUR_ERREUR, requestSignUp: true })
-      .then(({ error }) => {
-        if (error) setPart(null);
-      });
+      .then(
+        ({ error }) => {
+          if (error) setPart(null);
+        },
+        // Le réseau coupé.
+        () => {
+          setPart(null);
+          if (ici()) setErreur(TC.erreurGenerale);
+        },
+      );
   }
 
   /** La clé d'accès : la connexion préférée, sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
@@ -140,18 +158,32 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     setErreur(null);
     setCleRefusee(false);
     setPart("cle");
-    const { error } = await authClient.signIn.passkey();
+    const ici = surPlace();
+    // Le réseau coupé : Better Auth ne le distingue pas d'une clé annulée quand la réponse de la clé ne part pas.
+    let coupe = false;
+    const customFetchImpl: typeof fetch = (url, options) =>
+      fetch(url, options).catch((e) => {
+        coupe = true;
+        throw e;
+      });
+    const { error } = await authClient.signIn.passkey({ fetchOptions: { customFetchImpl } }).catch(() => {
+      coupe = true;
+      return { error: {} };
+    });
     if (error) {
+      setPart(null);
+      if (!ici()) return;
+      if (coupe) return setErreur(TC.erreurGenerale);
       const code = "code" in error ? error.code : undefined;
       if (code !== "AUTH_CANCELLED" && code !== "ERROR_CEREMONY_ABORTED") {
         const duCompte = code === "BANNED_USER" || code === "MOT_DE_PASSE_ET_CODE";
         setErreur(duCompte ? messageErreur(code) : T.erreurCle);
         setCleRefusee(!duCompte);
       }
-      setPart(null);
       return;
     }
-    router.replace(retour);
+    setMotDePasse("");
+    accepter();
   }
 
   async function valider(e: React.FormEvent) {
@@ -159,19 +191,22 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     if (occupe) return;
     setErreur(null);
     if (inscription && motDePasse.length < 8) return refuser(T.erreurMotDePasse);
-    setEtape("envoi");
-    const { data, error } = inscription
-      ? await authClient.signUp.email({ name: entreprise.trim(), email: courriel.trim(), password: motDePasse })
-      : await authClient.signIn.email({ email: courriel.trim(), password: motDePasse });
+    setEnvoi(true);
+    const ici = surPlace();
+    const { data, error } = await (inscription
+      ? authClient.signUp.email({ name: entreprise.trim(), email: courriel.trim(), password: motDePasse })
+      : authClient.signIn.email({ email: courriel.trim(), password: motDePasse })
+    ).catch(() => ({ data: null, error: { code: undefined } })); // le réseau coupé : la phrase générale
     if (error) {
-      setEtape("repos");
-      return refuser(messageErreur(error.code));
+      setEnvoi(false);
+      if (ici()) refuser(messageErreur(error.code));
+      return;
     }
+    // Acceptée : rien du mot de passe ne reste dans la page.
+    setMotDePasse("");
     // La double authentification : la connexion finit sur /connexion/code (le client de Better Auth y mène).
     if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) return;
-    setEtape("connecte");
-    // Une seule navigation : la page suivante est rendue à la demande, avec la nouvelle session (pas de refresh en plus).
-    router.replace(retour);
+    accepter();
   }
 
   /** Une erreur du formulaire ; celle du mot de passe se dit sous son champ, où le curseur revient. */

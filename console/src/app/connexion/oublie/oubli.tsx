@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { flushSync } from "react-dom";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, LienDiscret, Pied, titreLie } from "@/components/clone/onboarding/coquille";
@@ -62,9 +63,14 @@ export function Oubli() {
 
   /** Le refus d'un champ se dit sous lui, où le curseur revient. */
   function refuser(texte: string) {
-    setErreur(texte);
-    const champ = champDe(texte);
-    if (champ) requestAnimationFrame(() => document.getElementById(champ)?.focus());
+    // Rendu tout de suite : la phrase est là pour être montrée.
+    flushSync(() => setErreur(texte));
+    const champ = document.getElementById(champDe(texte) ?? "");
+    if (!champ) return;
+    champ.focus({ preventScroll: true });
+    // Sur un petit écran, la carte défile juste assez pour montrer le champ, puis la phrase ; déjà visibles, rien ne bouge.
+    champ.scrollIntoView({ block: "nearest" });
+    document.getElementById(`${ids}-err`)?.scrollIntoView({ block: "nearest" });
   }
 
   async function demander(e?: React.FormEvent) {
