@@ -62,7 +62,7 @@ import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
@@ -1127,7 +1127,8 @@ export class Titulaire extends DurableObject<Env> {
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     // Proposer une routine (la routine dite) : dans l'app seulement, pour lui-même ou l'un de ses agents (leurs prénoms sont
     // dans la consigne de `confier`, jamais dans l'outil).
-    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents ORDER BY id").map((a) => a.id) } : undefined;
+    // Un agent en pause ou archivé (lot M1 de la barre) n'est pas offert, comme pour confier ; le clone l'est toujours.
+    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents WHERE id = ? OR (pause = 0 AND archive_le IS NULL) ORDER BY id", agents.PREMIER).map((a) => a.id) } : undefined;
     // Lancer un workflow (sous-lot W1, workflows.ts) : le clone a tous ceux qui sont livrés.
     const lanceur = workflows.lanceur(m);
     const tache: Omit<Tache, "nouveaux"> = {
@@ -1264,6 +1265,9 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     // La demande directe à un agent (lot G, choix de Julien du 03.12.2026) : sa tâche, sa conversation.
     const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? agents.PREMIER;
+    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : la reprise prête est tenue, rien n'est pris ;
+    // échue, elle est abandonnée plus bas (reprise.preparer).
+    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete' AND expire_le > ?", tache, Date.now()).length && (await agents.tenir(m, "reprise", { tache }, agent))) return;
     // En cours dès avant la préparation (lot G) : un arrêt pendant qu'elle se prépare est relu par la boucle.
     return arret.pendant(m, { tache, agent, genre: "reprise" }, () => this.reprendreEnCours(tache, agent));
   }
@@ -1370,6 +1374,53 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'état d'un agent (lot M1 de la barre, PUT /agents/:id/etat) : en pause, archivé. Le clone se met en pause et reprend par
+   * le chemin de POST /pause (regler), hors de la file comme lui ; coupé par MEGGA, il ne reprend pas (409) ; il ne s'archive
+   * pas (409). Un autre agent : son état s'écrit tout de suite, hors de la file comme la pause du clone (dans la file, la route
+   * attendrait la fin de la demande qu'elle arrête) ; mis en pause ou archivé, sa demande en cours est arrêtée au prochain
+   * point de contrôle.
+   */
+  async etatAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    const m = this.m;
+    m.titulaire;
+    if (!agents.existe(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+    const e = agents.lireEtat(corps);
+    if ("champ" in e) return { statut: 400, ...e };
+    if (id === agents.PREMIER) {
+      if (e.archive !== undefined) return { statut: 409, erreur: "le premier agent ne s'archive pas", champ: "archive" };
+      try {
+        await this.regler({ pause: e.pause });
+      } catch (x) {
+        if (x instanceof Error && x.message.startsWith("clone coupé par MEGGA")) return { statut: 409, erreur: x.message, champ: "pause" };
+        throw x;
+      }
+      return { agent: (await agents.lire(m, id)) as agents.Agent };
+    }
+    // La pause posée ici a son numéro : un message reçu pendant une pause d'avant la lève, jamais celle-ci (messageAgent).
+    if (e.pause === true) this.pauses.set(id, (this.pauses.get(id) ?? 0) + 1);
+    // L'état s'écrit avant le premier await de poserEtat ; l'arrêt est noté juste après, avant ses déchiffrements : une tâche
+    // qui tourne n'écrit plus rien entre les deux (le moteur relit aussi l'état de l'agent, moteur.ts).
+    const pose = agents.poserEtat(m, id, e);
+    const fins: Promise<number>[] = [];
+    if (e.pause === true || e.archive === true) {
+      if (m.enCours?.agent === id) fins.push(this.arreterEnCours(m.enCours.tache));
+      // La demande que le clone lui a confiée (confier, delegation.ts) : la tâche de l'agent s'arrête seule au prochain point
+      // de contrôle, son arrêt noté sur sa ligne ; le clone continue et reçoit « failed » pour elle.
+      else if (m.enCours)
+        for (const t of m.sql<{ id: string }>("SELECT id FROM taches WHERE agent = ? AND etat = 'en_cours' AND trace = ? AND id <> trace", id, m.enCours.tache)) {
+          arret.noterArret(m, t.id);
+          fins.push(arret.annulerEnvois(m, t.id));
+        }
+    }
+    const [x] = await Promise.all([pose, Promise.all(fins)]);
+    if (!("agent" in x) || (e.pause !== true && e.archive !== true)) return x;
+    // Ses autres mails envoyés seuls, encore dans leur fenêtre (une demande finie, un workflow, une tâche confiée) : annulés
+    // comme à l'arrêt, après lui (sa carte compte les siens). Un mail parti après un « Oui » du titulaire suit son cours.
+    await arret.annulerEnvoisDe(m, id);
+    return x;
+  }
+
   /** Supprimer un agent efface ses données ; le premier, le clone, ne se supprime pas. */
   async supprimerAgent(id: number) {
     return this.enSerie(async () => {
@@ -1425,6 +1476,31 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Le numéro de la dernière pause posée sur chaque agent (etatAgent), en mémoire comme la file des messages. */
+  private pauses = new Map<number, number>();
+
+  /**
+   * Un message reçu pour un agent (lot M1 de la barre), noté avant la file : l'agent était-il en pause, et sous quelle pause ?
+   * Dans la file, `refus` le rend comme non envoyé (409) s'il est archivé, ou si une pause est tombée après la réception (le
+   * message attendait déjà quand elle est tombée). `lever` lève la pause d'avant la réception au premier appel du modèle
+   * (moteur.ts, boucle) : un message refusé avant (un secret, un spécialiste retiré, une pièce refusée, le clone coupé, la
+   * limite du jour) ne la lève pas.
+   */
+  private reception(id: number): Reception {
+    const enPause = id !== agents.PREMIER && agents.repos(this.m, id) === "agent en pause";
+    const numero = this.pauses.get(id) ?? 0;
+    const meme = () => enPause && (this.pauses.get(id) ?? 0) === numero;
+    return {
+      refus: () => {
+        const r = agents.repos(this.m, id);
+        return r === "agent en pause" && meme() ? null : r;
+      },
+      lever: async () => {
+        if (meme()) await agents.leverPause(this.m, id);
+      },
+    };
+  }
+
   /**
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
@@ -1432,13 +1508,17 @@ export class Titulaire extends DurableObject<Env> {
   async messageAgent(id: number, texte: string, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
     if (id === agents.PREMIER) return this.message(texte, "app", transmis);
     this.m.titulaire;
-    // Un agent qui n'existe pas ne compte pas dans le débit des messages.
+    // Un agent qui n'existe pas ne compte pas dans le débit des messages ; un agent archivé non plus (lot M1 de la barre).
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
+    if (agents.archive(this.m, id)) return { statut: 409, erreur: "agent archivé" };
     this.debit();
+    const recue = this.reception(id);
     return this.enSerie(async () => {
       this.m.titulaire;
+      const r = recue.refus();
+      if (r) return { statut: 409 as const, erreur: r };
       // Un texte transmis ne compte pas plus comme ses mots chez un agent que chez le clone (commun/transmis.ts).
-      return agents.demander(this.m, id, texte, undefined, transmis);
+      return agents.demander(this.m, id, texte, undefined, transmis, recue);
     });
   }
 
@@ -1450,8 +1530,10 @@ export class Titulaire extends DurableObject<Env> {
   async messagePieces(agent: number, texte: string, recues: PieceRecue[], transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
+    if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409, erreur: "agent archivé" };
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
+    const recue = this.reception(agent);
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
     return this.enSerie(async () => {
@@ -1461,13 +1543,16 @@ export class Titulaire extends DurableObject<Env> {
       // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
       if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
       if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
+      // Archivé ou mis en pause pendant l'attente, comme messageAgent : rien n'est déposé.
+      const repos = recue.refus();
+      if (repos) return { statut: 409 as const, erreur: repos };
       // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
       const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
       if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes, transmis);
-      const r = await agents.demander(this.m, agent, texte, jointes, transmis);
+      const r = await agents.demander(this.m, agent, texte, jointes, transmis, recue);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;
@@ -1610,6 +1695,9 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     const racine = arret.racineDe(m, tache);
     if (!racine) return { statut: 404 as const, erreur: "question introuvable" };
+    // Une question d'un agent en pause ou archivé (lot M1 de la barre) : le choix est refusé, la question reste ouverte.
+    const repos = agents.repos(m, agents.agentDeLaTache(m, racine));
+    if (repos) return { statut: 409 as const, erreur: repos };
     return reprise.choisir(m, racine, rang, option);
   }
 
@@ -2438,6 +2526,10 @@ export class Titulaire extends DurableObject<Env> {
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
+    // De même pour la proposition d'un agent en pause ou archivé (lot M1 de la barre), la sienne ou celle d'un workflow qu'il a
+    // lancé : elle reste en attente, rien n'est consommé ; seul « non » passe.
+    const repos = decision !== "non" ? agents.repos(m, agents.agentDeLaTache(m, v.tache)) : null;
+    if (repos) throw new Error(`${repos} : rien ne part`);
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
     // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
     // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
@@ -2845,7 +2937,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "conversations") await this.enSerie(() => conversations.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des outils gardés (sous-lot 26.2, la recherche d'un outil), dans le plafond du jour.
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
-      // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
+      // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne. Celle d'un agent en pause ou archivé est
+      // tenue au moment où elle passerait, dans la file (reprendreTache ; workflows.reprendre).
       else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
       // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
       else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined)).catch(() => m.compter("workflows_pannes"));

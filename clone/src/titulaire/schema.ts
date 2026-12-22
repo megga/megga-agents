@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 34;
+export const VERSION_SCHEMA = 35;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -169,6 +169,10 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE decisions SET dit = 1, certitude = 1 WHERE source = 'seance'",
     "DELETE FROM reglages WHERE cle IN ('apprentissage_validations_purgees', 'apprentissage_sans_retouche_purgees')",
   ],
+  // L'état d'un agent (lot M1 de la barre) : en pause (pause) et l'heure de son archive (archive_le, NULL : pas archivé), en
+  // clair, deux drapeaux comme couleur. Les agents d'avant ne sont ni en pause ni archivés : rien à recopier. La ligne du
+  // clone (id 1) garde ses défauts : sa pause reste le réglage « pause » du titulaire. Aucun index : 100 agents au plus.
+  35: ["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -256,6 +260,7 @@ export const PREUVES: [number, string, string][] = [
   [32, "episodes", "etape"],
   [32, "a_valider", "etape"],
   [33, "decisions", "dit"],
+  [34, "agents", "pause"],
 ];
 
 export const SCHEMA = `
@@ -360,11 +365,12 @@ CREATE TABLE IF NOT EXISTS etapes (
 -- ({"catalogue": identifiant}) ou un texte libre ({"libre": texte}) ; consigne_c, le texte libre du titulaire (jamais le
 -- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
 -- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
--- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON. Un identifiant ne resert jamais (AUTOINCREMENT) :
--- les tâches d'un agent supprimé ne passent pas à un autre.
+-- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON ; pause, 1 s'il est en pause ; archive_le, l'heure
+-- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. Un
+-- identifiant ne resert jamais (AUTOINCREMENT) : les tâches d'un agent supprimé ne passent pas à un autre.
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
 -- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
 -- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
 -- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).

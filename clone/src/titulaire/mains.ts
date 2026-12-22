@@ -351,6 +351,21 @@ async function partirSeul(m: Magasin, id: number, s: { entree_c: string | null; 
   // Une vraie tentative d'envoi a déjà eu lieu : notée dans la sortie juste avant l'appel au fournisseur. Une sortie écrite
   // avant cette note (sans « tente ») suit l'ancienne règle : tout essai d'avant compte.
   const tente = typeof mail.tente === "boolean" ? mail.tente : s.essais > 0;
+  // Envoyé seul par une tâche d'un agent en pause ou archivé (lot M1 de la barre), jamais tenté : annulé comme à sa mise au
+  // repos (arret.ts, annulerEnvoisDe), sans notification (le texte de la pause dit le clone). Un mail d'un « Oui » part.
+  if (
+    !tente &&
+    m.sql(
+      "SELECT 1 FROM sorties s JOIN episodes e ON e.id = s.episode JOIN taches t ON t.id = e.tache JOIN agents a ON a.id = t.agent WHERE s.id = ? AND e.resultat = 'fait' AND t.agent <> 1 AND (a.pause = 1 OR a.archive_le IS NOT NULL)",
+      id,
+    ).length
+  ) {
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL, reste = NULL WHERE id = ?", id);
+    await effacerTexte(m, id);
+    m.compter("mails_annules");
+    m.compter("arrets_envois_annules");
+    return;
+  }
   let r: { id: string; fil: string } | null = null;
   try {
     const acces = await accesPour(m, "mail", true);

@@ -3,6 +3,7 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { type Piece, piecesVues } from "./documents";
@@ -283,7 +284,8 @@ export async function attente(m: Magasin) {
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
       raison: v.raison,
-      lot: v.motif === "reglage" && !!surs.get(g),
+      // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
+      lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
       cree: new Date(v.cree_le).toISOString(),
       expire: new Date(v.expire_le).toISOString(),
     });
