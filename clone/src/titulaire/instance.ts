@@ -607,6 +607,8 @@ export class Titulaire extends DurableObject<Env> {
     const coupe = this.m.reglage("coupe_megga") === "1";
     if (r.pause === false && coupe) throw new Error("clone coupé par MEGGA : relance impossible");
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
+    // Levée : ce qui restait tenu pour des agents repris avant le clone repart (lot M1 de la barre).
+    if (r.pause === false) await agents.reveillerTenus(this.m);
     // La pause arrête aussi la demande en cours, au prochain point de contrôle (lot G, choix de Julien du 03.12.2026) ; elle ne
     // change rien à ce qu'elle fait des demandes suivantes.
     if (r.pause === true && this.m.enCours) await this.arreterEnCours(this.m.enCours.tache);
@@ -635,6 +637,8 @@ export class Titulaire extends DurableObject<Env> {
       m.poser("pause", m.reglage("pause_avant_coupe") === "1" ? 1 : 0);
       // Seules les échéances mises de côté pendant la coupure (marquées) reprennent tout de suite.
       m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, '$.coupee') WHERE json_extract(donnees, '$.coupee') = 1", Date.now());
+      // Sans la pause du titulaire, ce qui restait tenu pour des agents repris pendant la coupure repart (lot M1 de la barre).
+      await agents.reveillerTenus(m);
       const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
       if (prochaine) await this.ctx.storage.setAlarm(prochaine);
     }
@@ -2507,11 +2511,14 @@ export class Titulaire extends DurableObject<Env> {
     if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, entree))
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
-    if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     // De même pour la proposition d'un agent en pause ou archivé (lot M1 de la barre), la sienne ou celle d'un workflow qu'il a
     // lancé : elle reste en attente, rien n'est consommé ; seul « non » passe.
-    const repos = decision !== "non" ? agents.repos(m, agents.agentDeLaTache(m, v.tache)) : null;
-    if (repos) throw new Error(`${repos} : rien ne part`);
+    const refuserAuRepos = () => {
+      if (m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
+      const repos = agents.repos(m, agents.agentDeLaTache(m, v.tache));
+      if (repos) throw new Error(`${repos} : rien ne part`);
+    };
+    if (decision !== "non") refuserAuRepos();
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
     // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
     // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
@@ -2559,13 +2566,18 @@ export class Titulaire extends DurableObject<Env> {
     }
     let dist = 0;
     const avant = typeof entree.corps === "string" ? entree.corps : undefined;
+    let exemple: string | undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
-      // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
-      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
+      exemple = await m.c(corps, "exemples:texte");
     }
+    // Relus sans attente jusqu'à l'action (faire) : une pause ou une archive tombée pendant les contrôles refuse le « oui » de même
+    // (etatAgent et regler écrivent hors de la file). Commencée, l'action suit son cours.
+    refuserAuRepos();
+    // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
+    if (exemple !== undefined) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", exemple, Date.now());
     mains.oublierNeuves(m);
     // Le geste d'un workflow qui part après le « oui » : mesuré comme au pont (plan 29, lot S9), avec l'issue de son appel.
     const geste = workflows.gesteDeLaProposition(m, v.tache, v.outil);
