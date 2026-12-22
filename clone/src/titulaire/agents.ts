@@ -384,7 +384,10 @@ export function repos(m: Magasin, id: number): "agent archivé" | "agent en paus
   return !l ? null : l.archive_le !== null ? "agent archivé" : l.pause === 1 ? "agent en pause" : null;
 }
 
-/** La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé. */
+/**
+ * La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé, puis, l'agent repris, tant
+ * que le clone est en pause.
+ */
 export const TENUE_PAR = "$.repos";
 /** Ce que tiennent les échéances marquées, en sous-requête : la tâche d'une reprise, le numéro d'un workflow. */
 const TENUS = `SELECT COALESCE(json_extract(donnees, '$.tache'), json_extract(donnees, '$.id')) FROM echeances WHERE json_extract(donnees, '${TENUE_PAR}')`;
@@ -399,31 +402,45 @@ export const TACHES_AU_REPOS = `SELECT t.id FROM taches t JOIN agents a ON a.id 
  * Tenir la reprise d'une demande ou d'un workflow de cet agent en pause ou archivé (instance.ts, reprendreTache ;
  * workflows.ts, reprendre) : relu au moment où elle passerait, dans la file. Sa ligne porte la fin de la tenue, PAUSE_MAX_MS
  * depuis maintenant (reprises.expire_le, workflows.maj_le), et son échéance, marquée de l'agent, y tombe : passé ce délai,
- * l'appelant l'abandonne au lieu de la tenir encore. Vrai si elle est tenue.
+ * l'appelant l'abandonne au lieu de la tenir encore. Relâchée (`fin`, reveillerEcheances), puis rattrapée par une pause du clone
+ * avant d'avoir commencé : tenue de nouveau jusqu'à la même fin, jamais un délai neuf. Vrai si elle est tenue.
  */
-export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: { tache: string } | { id: string; episode?: number }, agent: number): Promise<boolean> {
-  if (!repos(m, agent)) return false;
+export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: ({ tache: string } | { id: string; episode?: number }) & { fin?: number }, agent: number): Promise<boolean> {
+  const { fin, ...propres } = donnees;
   const maintenant = Date.now();
-  if ("tache" in donnees) m.sql("UPDATE reprises SET expire_le = ? WHERE tache = ? AND etat = 'prete'", maintenant + PAUSE_MAX_MS, donnees.tache);
-  else m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'prete'", maintenant, donnees.id);
-  await m.planifier(genre, maintenant + PAUSE_MAX_MS, { ...donnees, repos: agent });
+  const jusque = repos(m, agent) ? maintenant + PAUSE_MAX_MS : fin !== undefined && fin > maintenant && m.reglage("pause") === "1" && existe(m, agent) ? fin : null;
+  if (jusque === null) return false;
+  if ("tache" in propres) m.sql("UPDATE reprises SET expire_le = ? WHERE tache = ? AND etat = 'prete'", jusque, propres.tache);
+  else m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'prete'", jusque - PAUSE_MAX_MS, propres.id);
+  await m.planifier(genre, jusque, { ...propres, repos: agent });
   m.compter(`${genre}s_tenues`);
   return true;
 }
 
+/** Le clone coupé par MEGGA : ce qui est dû après une relâche (`fin`) est tenu de nouveau, avant que l'alarme n'abandonne le reste. */
+export async function retenirDues(m: Magasin): Promise<void> {
+  for (const e of m.sql<{ id: number; genre: "reprise" | "workflow"; donnees: string }>(
+    "SELECT id, genre, donnees FROM echeances WHERE genre IN ('reprise', 'workflow') AND quand <= ? AND json_extract(donnees, '$.fin') IS NOT NULL",
+    Date.now(),
+  )) {
+    const d = JSON.parse(e.donnees) as { tache: string } | { id: string };
+    if (await tenir(m, e.genre, d, agentDeLaTache(m, "tache" in d ? d.tache : d.id))) m.sql("DELETE FROM echeances WHERE id = ?", e.id);
+  }
+}
+
 /**
  * L'agent repris (sa pause levée, désarchivé) : les reprises et les workflows tenus pour lui repartent tout de suite, leur
- * marque retirée, avec un délai neuf pour passer la file ; ceux dont la tenue est finie n'en reçoivent pas, l'alarme les
- * abandonne. Encore en pause ou archivé : rien. Le clone en pause (par le titulaire, ou coupé par MEGGA) : rien non plus, l'alarme
- * les abandonnerait (reprise.arret) ; ils restent tenus tels quels jusqu'à la levée de sa pause (reveillerTenus). Tout s'écrit
- * sans attente : une pause tombée ensuite trouve des échéances dues, que l'alarme tient de nouveau.
+ * marque remplacée par la fin de leur tenue (`fin`), avec un délai neuf pour passer la file ; ceux dont la tenue est finie n'en
+ * reçoivent pas, l'alarme les abandonne. Encore en pause ou archivé : rien. Le clone en pause (par le titulaire, ou coupé par
+ * MEGGA) : rien non plus, ils restent tenus tels quels jusqu'à la levée de sa pause (reveillerTenus). Tout s'écrit sans attente :
+ * une pause tombée ensuite, celle de l'agent ou celle du clone, trouve des échéances dues, que l'alarme tient de nouveau (tenir).
  */
 export async function reveillerEcheances(m: Magasin, id: number): Promise<void> {
   if (repos(m, id) || m.reglage("pause") === "1") return;
   const maintenant = Date.now();
   m.sql(`UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE etat = 'prete' AND expire_le > ? AND tache IN (${TENUS} = ?)`, maintenant + reprise.CONNEXION_MS, maintenant, id);
   m.sql(`UPDATE workflows SET maj_le = ? WHERE etat = 'prete' AND maj_le > ? AND id IN (${TENUS} = ?)`, maintenant, maintenant - PAUSE_MAX_MS, id);
-  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;
+  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_set(json_remove(donnees, ?), '$.fin', quand) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;
   if (n) await m.ctx.storage.setAlarm(maintenant);
 }
 
@@ -746,7 +763,7 @@ export async function demander(
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
   // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts) : lue ici, fermée juste avant la boucle, même
-  // si la boucle la refuse ensuite (la limite du jour, la coupure par MEGGA).
+  // si la boucle la refuse ensuite (la limite du jour, la jauge du mois vide, la coupure par MEGGA).
   const questions = await reprise.questionsOuvertes(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
   const recents = await conversation(m, FIL_RECENT, undefined, true, id);

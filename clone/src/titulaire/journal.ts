@@ -448,8 +448,9 @@ class Lecteur {
       if (!d || (d.cours === "attend" && v.cours === "marche")) this.vivantes.set(cle, v);
     };
     if (this.m.enCours) poser(this.racine(this.m.enCours.tache), { cours: "marche" });
-    // Un workflow ou une reprise prêts, tenus pour leur agent en pause ou archivé (lot M1 de la barre, agents.ts, tenir) : rien
-    // ne tourne, la ligne attend que le titulaire le reprenne, comme un workflow en pause sur une proposition (« validation »).
+    // Un workflow ou une reprise prêts, tenus pour leur agent en pause ou archivé, ou repris avant le clone (lot M1 de la barre,
+    // agents.ts, tenir) : rien ne tourne, la ligne attend que le titulaire reprenne l'agent ou le clone, comme un workflow en pause
+    // sur une proposition (« validation »).
     const tenue: Vivante = { cours: "attend", attend: "validation" };
     for (const w of this.m.sql<{ id: string; etat: string; tenu: number }>(`SELECT id, etat, id IN (${TACHES_AU_REPOS}) AS tenu FROM workflows WHERE etat IN ('en_cours', 'prete', 'en_pause')`))
       poser(this.racine(w.id), w.etat === "en_pause" ? { cours: "attend", attend: "validation" } : w.etat === "prete" && w.tenu ? tenue : { cours: "marche" });

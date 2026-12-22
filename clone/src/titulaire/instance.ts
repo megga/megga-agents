@@ -1246,13 +1246,13 @@ export class Titulaire extends DurableObject<Env> {
    * La reprise d'une demande du clone (lot C, reprise.ts), par l'alarme : sa boucle repart de son état figé, avec le seul
    * message de MEGGA ; sa réponse rejoint la conversation. Aucun crédit de plus ; une panne n'est jamais rejouée.
    */
-  private async reprendreTache(tache: string): Promise<void> {
+  private async reprendreTache(tache: string, fin?: number): Promise<void> {
     const m = this.m;
     // La demande directe à un agent (lot G, choix de Julien du 03.12.2026) : sa tâche, sa conversation.
     const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? agents.PREMIER;
     // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : la reprise prête est tenue, rien n'est pris ;
-    // échue, elle est abandonnée plus bas (reprise.preparer).
-    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete' AND expire_le > ?", tache, Date.now()).length && (await agents.tenir(m, "reprise", { tache }, agent))) return;
+    // échue, elle est abandonnée plus bas (reprise.preparer). De même pour celle tenue puis relâchée (`fin`), le clone en pause.
+    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete' AND expire_le > ?", tache, Date.now()).length && (await agents.tenir(m, "reprise", { tache, fin }, agent))) return;
     // En cours dès avant la préparation (lot G) : un arrêt pendant qu'elle se prépare est relu par la boucle.
     return arret.pendant(m, { tache, agent, genre: "reprise" }, () => this.reprendreEnCours(tache, agent));
   }
@@ -2518,6 +2518,13 @@ export class Titulaire extends DurableObject<Env> {
       const repos = agents.repos(m, agents.agentDeLaTache(m, v.tache));
       if (repos) throw new Error(`${repos} : rien ne part`);
     };
+    // Pendant une attente, la proposition a pu être close, rendue échue par son workflow (fermerAttentes ramène son échéance à
+    // maintenant : plus tôt que celle lue au début), ou son workflow arrêté (arreterTache tourne hors de la file). Un « oui »
+    // donné avant les 48 h tient, même si ce qui suit déborde l'échéance.
+    const perimee = () => {
+      const l = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
+      return !l || l.etat !== "en_attente" || l.expire_le < v.expire_le || this.workflowArrete(v.tache);
+    };
     if (decision !== "non") refuserAuRepos();
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
     // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
@@ -2573,8 +2580,14 @@ export class Titulaire extends DurableObject<Env> {
       entree.corps = corps;
       exemple = await m.c(corps, "exemples:texte");
     }
-    // Relus sans attente jusqu'à l'action (faire) : une pause ou une archive tombée pendant les contrôles refuse le « oui » de même
-    // (etatAgent et regler écrivent hors de la file). Commencée, l'action suit son cours.
+    // Relus sans attente jusqu'à l'action (faire) : un arrêt, une coupure, une pause ou une archive tombés pendant les contrôles
+    // refusent le « oui » de même (arreterTache, couperParMegga, regler et etatAgent écrivent hors de la file). Commencée, l'action
+    // suit son cours.
+    if (perimee()) {
+      await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
+    if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     refuserAuRepos();
     // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
     if (exemple !== undefined) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", exemple, Date.now());
@@ -2613,14 +2626,11 @@ export class Titulaire extends DurableObject<Env> {
         );
       throw x;
     }
-    // Pendant l'action (une attente chez le fournisseur), la proposition a pu être close, rendue échue par son workflow
-    // (fermerAttentes ramène son échéance à maintenant : plus tôt que celle lue avant l'action), ou son workflow arrêté
-    // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Un
-    // « oui » donné avant les 48 h tient, même si l'action déborde l'échéance. Ce qui est déjà fait chez le fournisseur
-    // (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
-    const apres = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-    if ((!apres || apres.etat !== "en_attente" || apres.expire_le < v.expire_le || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
-      if (apres?.etat === "en_attente") await validation.expirer(m, id);
+    // Close, échue ou arrêtée pendant l'action (une attente chez le fournisseur) : le mail qu'elle vient de prévoir est annulé,
+    // jamais écrit « valide ». Ce qui est déjà fait chez le fournisseur (archiver, un événement, un outil tiers) reste fait, et
+    // écrit comme tel.
+    if (perimee() && mains.annulerNeuves(m)) {
+      await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
@@ -2835,6 +2845,8 @@ export class Titulaire extends DurableObject<Env> {
     // Les reprises dues d'un clone arrêté sont abandonnées, jamais repoussées (lot C, choix de Julien du 03.12.2026). La nuit
     // des mesures (plan 29, lot S9) passe : elle ne parle qu'à l'annuaire de MEGGA, et ses purges ne doivent pas attendre un an.
     if (m.brut("coupe_megga") === "1") {
+      // Sauf celles tenues pour un agent, relâchées et pas encore commencées (lot M1 de la barre).
+      await agents.retenirDues(m);
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
@@ -2936,9 +2948,9 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
       // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne. Celle d'un agent en pause ou archivé est
       // tenue au moment où elle passerait, dans la file (reprendreTache ; workflows.reprendre).
-      else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
+      else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache), donnees.fin as number | undefined)).catch(() => m.compter("reprises_pannes"));
       // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
-      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined)).catch(() => m.compter("workflows_pannes"));
+      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined, donnees.fin as number | undefined)).catch(() => m.compter("workflows_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));
