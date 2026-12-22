@@ -18,6 +18,7 @@ import * as effacementDouze from "./porte/effacement-douze";
 import * as dictee from "./porte/dictee";
 import * as portraitPorte from "./porte/portrait";
 import * as quotaPortrait from "./porte/quota-portrait";
+import * as pont from "./porte/pont";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -341,6 +342,8 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
   }
   // Les reçus et les factures de Stripe suivent la nouvelle adresse (lot 3 de l'audit) ; une panne ne défait rien.
   await paiement.changerAdresse(env, ligne.id, courriel);
+  // Le pont avec une entreprise se fait par l'adresse : il s'éteint avec l'ancienne (src/porte/pont.ts).
+  await pont.eteindreApresChangement(env, ligne.id, ligne.zone).catch(() => console.log(JSON.stringify({ porte: "pont-a-eteindre" })));
   return reponse({ change: true });
 }
 
@@ -438,7 +441,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -670,6 +673,23 @@ async function route(env: Env, r: Request): Promise<Response> {
       return tropVite();
     }
     return naissance(env, await lireCorps(r), false);
+  }
+  // Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, src/porte/pont.ts) : sa propre clé, ses seules routes.
+  // Sans clé posée, ou avec une autre : la réponse de toute route sans session, rien ne dit qu'un pont est là.
+  if (chemin.startsWith("/pont/")) {
+    if (!(await pont.pontAutorise(env, r))) return erreur("session absente ou expirée", 401);
+    const rendre = (i: pont.Issue) => (i.corps === undefined ? new Response(null, { status: i.statut, headers: { "cache-control": "no-store" } }) : reponse(i.corps, i.statut));
+    if (r.method === "POST" && chemin === "/pont/questions") return rendre(await pont.deposer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/fermer") return rendre(await pont.fermer(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/reponses") return rendre(await pont.relever(env, url.searchParams.get("client") ?? ""));
+    if (r.method === "POST" && chemin === "/pont/reponses/acquitter") return rendre(await pont.acquitter(env, await lireCorps(r)));
+    return erreur("introuvable", 404);
+  }
+  // Le lien du pont, allumé ou éteint par le titulaire depuis la console ; et son état, pour l'interrupteur.
+  if (r.method === "POST" && (chemin === "/interne/pont" || chemin === "/interne/pont/etat")) {
+    if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    const i = chemin === "/interne/pont" ? await pont.lier(env, await lireCorps(r)) : await pont.etatDuLien(env, await lireCorps(r));
+    return reponse(i.corps, i.statut);
   }
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("introuvable", 404);
@@ -1188,7 +1208,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {

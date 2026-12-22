@@ -136,7 +136,9 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
   // La boîte est figée aussi (lot C4.5) : une proposition faite chez Google ne se fait jamais chez Microsoft, ni l'inverse.
   const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e0;
   // Un outil tiers ne vise pas la boîte : aucune clé de boîte (lot C4.6a).
-  const f = estTiers(outil) ? null : await fournisseur(m);
+  // La réponse à la question d'une entreprise (pont.ts, repondre_question) non plus : elle ne passe par aucune boîte, et une
+  // boîte débranchée entre la proposition et le « oui » ne doit pas la retenir.
+  const f = estTiers(outil) || outil === "repondre_question" ? null : await fournisseur(m);
   const e: Record<string, unknown> = f ? { ...propre, google: true, boite: f } : { ...propre };
   if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {

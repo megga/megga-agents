@@ -34,6 +34,7 @@
 // événement de Stripe reçu pendant la fermeture est ignoré, et un abonnement créé à la main entre la fermeture et la fin serait
 // arrêté avec le reste (comme pour l'effacement demandé par le titulaire).
 
+import * as pont from "./pont";
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
 import * as paiement from "./paiement";
@@ -310,6 +311,7 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
       ...parrainage.aEffacer(env, id),
       ...dictee.aEffacer(env, id),
       ...quotaPortrait.aEffacer(env, id),
+      ...pont.aEffacer(env, id),
     ]);
   } catch (e) {
     console.log(JSON.stringify({ porte: "effacement-douze-echec", etape: "instance", genre: e instanceof Error ? e.name : "inconnue" }));

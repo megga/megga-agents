@@ -117,6 +117,9 @@ export function purgerNuit(m: Magasin, maintenant = Date.now()): Record<string, 
     n.episodes_raisons += k;
     if (k < LOT_PURGE) break;
   }
+  // Les questions d'une entreprise (pont.ts) de plus de 90 jours, comme les propositions closes : aucune n'attend plus (une
+  // proposition échoit à 48 heures), et l'entreprise a relevé leur état depuis longtemps.
+  n.pont_questions = m.sql("DELETE FROM pont_questions WHERE id IN (SELECT id FROM pont_questions WHERE recu_le < ? ORDER BY id LIMIT ?) RETURNING id", maintenant - GARDE.a_valider, LOT_PURGE).length;
   for (const [table, k] of Object.entries(n)) if (k) m.compter(`purges_${table}`, k);
   return n;
 }

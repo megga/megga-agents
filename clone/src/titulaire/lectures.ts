@@ -1,6 +1,7 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
+import { exporter as exporterPont } from "./pont";
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
@@ -526,6 +527,8 @@ export async function exporter(m: Magasin) {
     journal: await journal(m, -1),
     causes,
     a_valider: await aValider(m),
+    // Les questions de l'agent d'une entreprise et les réponses validées (docs/pont-agent-clone.md).
+    pont: await exporterPont(m),
     notifications: await notifications(m, -1),
     // Les conversations de tous les agents (lot F), chacune bornée à ECHANGES_GARDES : chaque échange avec son agent.
     conversation: await conversation(m, -1, undefined, false, null),

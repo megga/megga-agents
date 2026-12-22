@@ -38,6 +38,7 @@ import { consolider, repondre } from "./consolidation";
 import * as ecart from "./ecart";
 import * as jeu from "./jeu";
 import * as premier from "./premier";
+import * as pont from "./pont";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { ECRITURE, fournisseurDe, LECTURE, type Service, SERVICES, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
@@ -270,6 +271,36 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     m.sql("INSERT INTO connexions (le) VALUES (?)", Date.now());
     m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 1000");
+  }
+
+  /**
+   * Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts). Le lien, allumé ou éteint par le titulaire
+   * depuis la console ; puis ce que la porte de l'entreprise fait par la porte du clone (src/porte/pont.ts), avec sa propre
+   * clé : déposer une question, la fermer, relever les réponses validées, en accuser réception.
+   */
+  async poserPont(client: string, actif: boolean): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.poserLien(this.m, client, actif));
+  }
+  async pontActif(client: string): Promise<boolean> {
+    this.m.titulaire;
+    return pont.lienActif(this.m, client);
+  }
+  async deposerPont(d: pont.Depot): Promise<Awaited<ReturnType<typeof pont.deposer>>> {
+    this.m.titulaire;
+    return pont.deposer(this.m, d);
+  }
+  async fermerPont(client: string, ref: string): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.fermer(this.m, client, ref));
+  }
+  async releverPont(client: string): Promise<Awaited<ReturnType<typeof pont.relever>>> {
+    this.m.titulaire;
+    return pont.relever(this.m, client);
+  }
+  async acquitterPont(client: string, refs: string[]): Promise<string[]> {
+    this.m.titulaire;
+    return pont.acquitter(this.m, client, refs);
   }
 
   /**
@@ -2723,7 +2754,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -2733,7 +2764,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des
@@ -2742,7 +2773,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier', 'pont')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -2790,6 +2821,10 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // La question d'une entreprise à préparer (docs/pont-agent-clone.md) : une panne ne la rejoue pas, elle devient
+      // « indisponible » (WhatsApp reste le canal), jamais une seconde dépense à l'insu du titulaire.
+      else if (e.genre === pont.ECHEANCE_PONT)
+        await this.enSerie(() => pont.preparer(m, Number(donnees.id))).catch(() => void m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue'", Number(donnees.id)));
       // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
       else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));

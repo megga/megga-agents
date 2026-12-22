@@ -1,6 +1,7 @@
 // Faire vraiment une action, dans le connecteur ou dans le modèle de soi. La décision d'autonomie est déjà prise
 // (moteur.ts) : ici, on exécute.
 
+import * as pont from "./pont";
 import { DOMAINES, DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
 import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
@@ -147,6 +148,9 @@ export async function faire(
       if (await mains.boiteConnue(m)) return mains.repondreInvitation(m, e);
       if (!m.sql("SELECT 1 FROM evenements WHERE id = ? AND externe IS NULL", Number(e.id)).length) throw new Error("événement introuvable : il n'est pas dans l'agenda");
       return "Answered.";
+    // La réponse à la question d'une entreprise (docs/pont-agent-clone.md), validée par le titulaire : rangée, jamais envoyée d'ici.
+    case pont.REPONDRE_QUESTION:
+      return pont.repondre(m, e);
     case "retenir":
       // Jamais un secret dans le modèle de soi, même en note à confirmer (un code lu dans un mail).
       if (contientSecret(s("fait"))) throw new Error("a secret is never recorded");

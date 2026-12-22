@@ -110,4 +110,9 @@ export interface Env {
   CLE_ADMIN: string;
   /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
   CLE_CONSOLE?: string;
+  /**
+   * La clé de la porte des agents d'entreprise (docs/pont-agent-clone.md) : elle n'ouvre que les routes /pont/, pour déposer
+   * une question et relever une réponse validée. 32 signes au moins ; absente, le pont est fermé (404).
+   */
+  CLE_PONT?: string;
 }

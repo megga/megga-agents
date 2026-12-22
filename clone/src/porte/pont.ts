@@ -1,0 +1,186 @@
+// Le pont avec l'agent d'une entreprise, côté porte (docs/pont-agent-clone.md). La porte de l'entreprise y dépose les questions
+// que son agent passe à un gestionnaire, et y relève les réponses que ce gestionnaire a validées dans son clone. Sa clé
+// (CLE_PONT) n'ouvre que ces routes : jamais celle de la console, qui donne tout pouvoir sur les titulaires.
+//
+// L'annuaire garde le lien (ponts) et l'index des questions pas encore acquittées (pont_questions), sans aucun texte : la
+// question, la réponse et leur état vivent chiffrés dans l'instance du titulaire (src/titulaire/pont.ts). Le lien est allumé
+// par le titulaire lui-même ; sans lui, un dépôt est refusé, même pour une adresse qui a un clone.
+
+import type { Env } from "../env";
+import { egal, hmac } from "../titulaire/chiffrement";
+import { BORNES_PONT, type Depot, type EtatPont } from "../titulaire/pont";
+import { instanceDe } from "./instances";
+
+const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+/** Une ligne de l'index du relevé ne vit pas plus longtemps. */
+const INDEX_MAX_MS = 10 * 86_400_000;
+/**
+ * Le titulaire d'un lien : actif, et dont l'adresse est encore celle du lien. Un lien resté dans l'annuaire après un changement
+ * d'adresse ne mène plus à personne : ni dépôt, ni interrupteur allumé.
+ */
+const TITULAIRE_DU_LIEN = "JOIN titulaires t ON t.id = p.titulaire AND t.etat = 'actif' AND t.empreinte_courriel = p.gestionnaire_e";
+/** L'identifiant d'une entreprise à l'atelier, et celui d'une question chez elle : des signes sûrs, sans espace. */
+const CLIENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
+
+/** La clé du pont : 32 signes au moins, comparée par son empreinte (comme celle de la console). Absente, le pont est fermé. */
+export async function pontAutorise(env: Env, r: Request): Promise<boolean> {
+  // Jamais la clé de la console sous un autre nom : celle-ci donne tout pouvoir sur les titulaires.
+  if (!env.CLE_PONT || env.CLE_PONT.length < 32 || env.CLE_PONT === env.CLE_CONSOLE) return false;
+  const entete = r.headers.get("authorization") ?? "";
+  if (!entete.startsWith("Bearer ")) return false;
+  return egal(await hmac(env.CLE_PONT, entete.slice(7)), await hmac(env.CLE_PONT, env.CLE_PONT));
+}
+
+export type Issue = { statut: number; corps?: unknown };
+const refus = (statut: number, erreur: string): Issue => ({ statut, corps: { erreur } });
+const empreinte = (env: Env, courriel: string) => hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+const chaine = (v: unknown) => (typeof v === "string" ? v : "");
+
+/**
+ * Le lien, posé ou retiré par la console à la demande du titulaire (POST /interne/pont). L'adresse du gestionnaire doit être
+ * celle du titulaire : son empreinte est relue dans l'annuaire, la console ne peut pas relier l'adresse d'un autre.
+ */
+export async function lier(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const titulaire = chaine(c.titulaire);
+  const client = chaine(c.client);
+  const gestionnaire = chaine(c.gestionnaire).trim().toLowerCase();
+  if (!titulaire || titulaire.length > 64 || !CLIENT.test(client) || !COURRIEL.test(gestionnaire) || typeof c.actif !== "boolean") return refus(400, "champs invalides");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string; empreinte_courriel: string }>();
+  if (!ligne) return refus(404, "titulaire introuvable");
+  const e = await empreinte(env, gestionnaire);
+  if (!egal(e, ligne.empreinte_courriel)) return refus(409, "adresse d'un autre compte");
+  const stub = await instanceDe(env, ligne.id, ligne.zone);
+  if (c.actif) {
+    // Un gestionnaire d'une entreprise mène à un seul titulaire : le lien d'un autre titulaire n'est jamais remplacé d'ici,
+    // tant que cette adresse est encore la sienne. Un lien resté après un changement d'adresse (son extinction a échoué) ne
+    // vaut plus rien : celui qui tient l'adresse aujourd'hui le remplace.
+    const deja = await env.ANNUAIRE.prepare(`SELECT p.titulaire FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.gestionnaire_e = ?`).bind(client, e).first<{ titulaire: string }>();
+    if (deja && deja.titulaire !== ligne.id) return refus(409, "lien déjà pris");
+    // L'instance d'abord : un lien dans l'annuaire sans l'accord rangé chez le titulaire ne déposerait rien (sans-lien).
+    await stub.poserPont(client, true);
+    await env.ANNUAIRE.prepare(
+      "INSERT INTO ponts (client, gestionnaire_e, titulaire, zone, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, gestionnaire_e) DO UPDATE SET titulaire = excluded.titulaire, zone = excluded.zone, cree_le = excluded.cree_le",
+    )
+      .bind(client, e, ligne.id, ligne.zone, Date.now())
+      .run();
+  } else {
+    // L'annuaire d'abord : plus aucun dépôt n'arrive. Puis l'instance, qui ferme ce qui attendait.
+    await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE client = ? AND titulaire = ?").bind(client, ligne.id).run();
+    await stub.poserPont(client, false);
+  }
+  return { statut: 200, corps: { actif: c.actif } };
+}
+
+/**
+ * Le lien de ce titulaire avec cette entreprise est-il allumé ? Pour l'interrupteur de la console : les deux verrous, l'annuaire
+ * et l'accord rangé dans l'instance. Un seul des deux (un geste arrêté au milieu) n'est pas allumé : rien ne se dépose.
+ */
+export async function etatDuLien(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const titulaire = chaine(c.titulaire);
+  const client = chaine(c.client);
+  if (!titulaire || !CLIENT.test(client)) return refus(400, "champs invalides");
+  const l = await env.ANNUAIRE.prepare(`SELECT p.titulaire, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.titulaire = ?`).bind(client, titulaire).first<{ titulaire: string; zone: string }>();
+  const actif = !!l && (await (await instanceDe(env, l.titulaire, l.zone)).pontActif(client));
+  return { statut: 200, corps: { actif } };
+}
+
+/** Une question déposée (POST /pont/questions). */
+export async function deposer(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const client = chaine(c.client);
+  const ref = chaine(c.ref);
+  const gestionnaire = chaine(c.gestionnaire).trim().toLowerCase();
+  const question = chaine(c.question);
+  if (!CLIENT.test(client) || !REF.test(ref) || !COURRIEL.test(gestionnaire) || !question.trim() || [...question].length > BORNES_PONT.question) return refus(400, "champs invalides");
+  for (const [k, max] of [["nom", BORNES_PONT.nom], ["sujet", BORNES_PONT.sujet]] as const)
+    if (c[k] !== undefined && (typeof c[k] !== "string" || [...(c[k] as string)].length > max)) return refus(400, "champs invalides");
+  const lien = await env.ANNUAIRE.prepare(`SELECT p.titulaire, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.gestionnaire_e = ?`)
+    .bind(client, await empreinte(env, gestionnaire))
+    .first<{ titulaire: string; zone: string }>();
+  if (!lien) return refus(404, "aucun lien");
+  const depot: Depot = { client, ref, question, ...(typeof c.nom === "string" ? { nom: c.nom } : {}), ...(typeof c.sujet === "string" ? { sujet: c.sujet } : {}), ...(typeof c.langue === "string" ? { langue: c.langue } : {}) };
+  const r = await (await instanceDe(env, lien.titulaire, lien.zone)).deposerPont(depot);
+  if (r === "invalide") return refus(400, "champs invalides");
+  // L'annuaire dit le lien, l'instance dit l'accord : éteint chez elle, le dépôt est refusé comme sans lien.
+  if (r === "sans-lien") return refus(404, "aucun lien");
+  if (r === "plafond") return refus(429, "plafond du jour");
+  // L'index du relevé : pour une question dont l'entreprise n'a pas encore accusé l'état. Rejouée après son accusé, elle n'y
+  // revient pas (sa ligne ne partirait plus jamais).
+  if (!r.remise) await env.ANNUAIRE.prepare("INSERT INTO pont_questions (client, ref, titulaire, zone, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, ref) DO NOTHING").bind(client, ref, lien.titulaire, lien.zone, Date.now()).run();
+  return { statut: r.nouvelle ? 202 : 200, corps: { etat: r.etat } };
+}
+
+type Index = { ref: string; titulaire: string; zone: string };
+const indexDe = (env: Env, client: string, ref: string) =>
+  env.ANNUAIRE.prepare("SELECT ref, titulaire, zone FROM pont_questions WHERE client = ? AND ref = ?").bind(client, ref).first<Index>();
+
+/** La question a eu sa réponse ailleurs (POST /pont/questions/fermer) : 204, même inconnue ou déjà finale. */
+export async function fermer(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const client = chaine(c.client);
+  const ref = chaine(c.ref);
+  if (!CLIENT.test(client) || !REF.test(ref)) return refus(400, "champs invalides");
+  const i = await indexDe(env, client, ref);
+  if (i) await (await instanceDe(env, i.titulaire, i.zone)).fermerPont(client, ref);
+  return { statut: 204 };
+}
+
+/**
+ * Le relevé (GET /pont/reponses?client=) : les questions de cette entreprise arrivées à un état final et pas encore
+ * acquittées, lues dans les instances que l'index nomme. L'état, et la réponse validée seulement.
+ */
+export async function relever(env: Env, client: string): Promise<Issue> {
+  if (!CLIENT.test(client)) return refus(400, "champs invalides");
+  // Une ligne d'index vieille de dix jours ne sert plus : sa question a fini depuis longtemps (une carte échoit à 48 heures),
+  // et sa ligne dans l'instance a pu être purgée. Sans ce ménage, son instance serait réveillée à chaque relevé, sans fin.
+  await env.ANNUAIRE.prepare("DELETE FROM pont_questions WHERE client = ? AND cree_le < ?").bind(client, Date.now() - INDEX_MAX_MS).run();
+  const { results } = await env.ANNUAIRE.prepare("SELECT DISTINCT titulaire, zone FROM pont_questions WHERE client = ? ORDER BY cree_le LIMIT ?").bind(client, BORNES_PONT.releve).all<{ titulaire: string; zone: string }>();
+  const reponses: { ref: string; etat: EtatPont; reponse?: string }[] = [];
+  for (const t of results) {
+    if (reponses.length >= BORNES_PONT.releve) break;
+    // Une instance injoignable ne bloque pas le relevé des autres : ses questions viendront au passage suivant.
+    const l = await (await instanceDe(env, t.titulaire, t.zone)).releverPont(client).catch(() => []);
+    reponses.push(...l.slice(0, BORNES_PONT.releve - reponses.length));
+  }
+  return { statut: 200, corps: { reponses } };
+}
+
+/** L'accusé de réception (POST /pont/reponses/acquitter) : ces états ne sont plus relevés, leurs lignes quittent l'index. */
+export async function acquitter(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const client = chaine(c.client);
+  const refs = Array.isArray(c.refs) ? c.refs : null;
+  if (!CLIENT.test(client) || !refs || !refs.length || refs.length > BORNES_PONT.releve || !refs.every((x) => typeof x === "string" && REF.test(x))) return refus(400, "champs invalides");
+  const parTitulaire = new Map<string, { zone: string; refs: string[] }>();
+  for (const ref of new Set(refs as string[])) {
+    const i = await indexDe(env, client, ref);
+    if (!i) continue;
+    const g = parTitulaire.get(i.titulaire) ?? { zone: i.zone, refs: [] };
+    g.refs.push(ref);
+    parTitulaire.set(i.titulaire, g);
+  }
+  for (const [titulaire, g] of parTitulaire) {
+    // Quittent l'index : les questions arrivées à leur fin, et celles que l'instance ne connaît plus. Pas celles qui attendent.
+    const aRetirer = await (await instanceDe(env, titulaire, g.zone)).acquitterPont(client, g.refs);
+    for (const ref of aRetirer) await env.ANNUAIRE.prepare("DELETE FROM pont_questions WHERE client = ? AND ref = ?").bind(client, ref).run();
+  }
+  return { statut: 204 };
+}
+
+/** Le titulaire effacé : ses liens et l'index de ses questions quittent l'annuaire avec lui (le lot de l'effacement). */
+export const aEffacer = (env: Env, titulaire: string): D1PreparedStatement[] => [
+  env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(titulaire),
+  env.ANNUAIRE.prepare("DELETE FROM pont_questions WHERE titulaire = ?").bind(titulaire),
+];
+
+/**
+ * L'adresse du titulaire a changé : ses liens s'éteignent. Le lien se fait par l'adresse, égale au « compte » du gestionnaire
+ * chez l'entreprise, qui porte encore l'ancienne : gardé, il resterait allumé à l'écran sans que rien n'arrive plus. Le
+ * titulaire le rallume s'il le veut. Une panne ici ne défait pas le changement d'adresse : un lien resté dans l'annuaire porte
+ * l'ancienne empreinte, qui n'est plus celle du titulaire, et ne dépose donc plus rien (TITULAIRE_DU_LIEN).
+ */
+export async function eteindreApresChangement(env: Env, titulaire: string, zone: string): Promise<void> {
+  const { results } = await env.ANNUAIRE.prepare("SELECT client FROM ponts WHERE titulaire = ?").bind(titulaire).all<{ client: string }>();
+  if (!results.length) return;
+  await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(titulaire).run();
+  const stub = await instanceDe(env, titulaire, zone);
+  for (const { client } of results) await stub.poserPont(client, false);
+}

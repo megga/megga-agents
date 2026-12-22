@@ -105,7 +105,8 @@
     "SECURITE_POLITIQUE": "https://megga-ai.api-963.workers.dev/mentions-legales/#4-signaler-une-faille"
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
-  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
+  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le pont avec les agents d'entreprise (docs/pont-agent-clone.md) :
+  // CLE_PONT, la même valeur que chez leur porte ; sans elle, ses routes n'existent pas. Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
   // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
   // La dictée de l'onboarding (src/porte/dictee.ts) : DICTEE_CLE, la clé de la transcription en direct, posée par Julien ;
   // absente, la dictée répond 503.
