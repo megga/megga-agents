@@ -59,15 +59,17 @@ export function reserverEnVol(octets: number): (() => void) | null {
 }
 
 /**
- * Le texte et les pièces d'un corps multipart : « texte » une fois au plus (une chaîne), « pieces » une fois par fichier. Le
- * texte est rendu tel quel, la porte le borne comme celui du JSON. Les pièces sont bornées en nombre, en taille, une à une et
- * ensemble ; leur nom est celui que le navigateur envoie, l'instance le nettoie et le borne.
+ * Le texte et les pièces d'un corps multipart : « texte » une fois au plus (une chaîne), « pieces » une fois par fichier, et
+ * « transmis » une fois au plus (les textes transmis d'un agent, une liste en JSON : commun/transmis.ts). Les fins de
+ * ligne du texte, en CRLF dans un formulaire, sont ramenées à LF : la porte le borne comme celui du JSON. « transmis » est
+ * rendu tel quel. Les pièces sont bornées en nombre, en taille, une à une et ensemble ; leur nom est celui que le navigateur
+ * envoie, l'instance le nettoie et le borne.
  */
-export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[] } | RefusPiece> {
+export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[]; transmis?: string } | RefusPiece> {
   const b = frontiere(type);
   if (!b || !corps.octets) return refusPiece("corps_invalide");
-  // Le texte, et une partie de plus pour un champ en trop : au-delà, refusé avant la lecture.
-  if (compterParties(corps.octets, b) > BORNES_PIECES.nombre + 1) return refusPiece("trop_de_pieces");
+  // Le texte, les textes transmis, et une partie de plus pour un champ en trop : au-delà, refusé avant la lecture.
+  if (compterParties(corps.octets, b) > BORNES_PIECES.nombre + 2) return refusPiece("trop_de_pieces");
   let donnees: FormData;
   try {
     donnees = await new Response(corps.octets, { headers: { "content-type": type } }).formData();
@@ -79,12 +81,14 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   }
   let texte: unknown;
   let vu = false;
+  let transmis: string | undefined;
   const fichiers: File[] = [];
   for (const [nom, v] of donnees.entries()) {
     if (nom === "texte" && typeof v === "string" && !vu) {
-      texte = v;
+      texte = v.replace(/\r\n?/g, "\n");
       vu = true;
-    } else if (nom === "pieces" && typeof v !== "string") fichiers.push(v);
+    } else if (nom === "transmis" && typeof v === "string" && transmis === undefined) transmis = v;
+    else if (nom === "pieces" && typeof v !== "string") fichiers.push(v);
     else return refusPiece("corps_invalide");
   }
   if (fichiers.length > BORNES_PIECES.nombre) return refusPiece("trop_de_pieces");
@@ -97,5 +101,5 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   if (total > BORNES_PIECES.total) return refusPiece("pieces_trop_lourdes");
   const pieces: PieceRecue[] = [];
   for (const f of fichiers) pieces.push({ nom: f.name, type: f.type, octets: new Uint8Array(await f.arrayBuffer()) });
-  return { texte, pieces };
+  return { texte, pieces, ...(transmis === undefined ? {} : { transmis }) };
 }

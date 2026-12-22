@@ -222,3 +222,27 @@ export function idAgent(v: unknown): number | null {
   if (typeof v !== "string" || !/^[1-9]\d{0,8}$/.test(v)) return null;
   return Number(v);
 }
+
+/**
+ * Ce que montre l'adresse d'un agent : la forme de l'écran tant que la liste des agents n'est pas lue ; sa conversation ; le
+ * retour à celle du clone quand le titulaire vient de le supprimer dans cet onglet (depuis sa fiche) ; sinon l'écran dit qu'il
+ * n'existe plus (une adresse qui n'est pas celle d'un agent, ou un agent supprimé ailleurs : jamais un renvoi muet, qui
+ * laisserait croire que le message écrit est parti).
+ */
+export type EcranAgent = "attente" | "conversation" | "retour" | "introuvable";
+export function ecranDeLAgent(o: { lue: boolean; present: boolean; supprimeIci: boolean }): EcranAgent {
+  if (!o.lue) return "attente";
+  if (o.present) return "conversation";
+  return o.supprimeIci ? "retour" : "introuvable";
+}
+
+/**
+ * L'attente de la liste des agents, à l'adresse de l'un d'eux : `tarde` quand le délai est passé sans elle (la panne, qu'on
+ * peut relancer). « Réessayer » change `essai`, dont la minuterie de l'écran dépend : elle repart à chaque essai, et un essai
+ * qui échoue encore ramène la panne au lieu de laisser la forme de l'écran sans fin.
+ */
+export type AttenteListe = { tarde: boolean; essai: number };
+export const ATTENTE_LISTE: AttenteListe = { tarde: false, essai: 0 };
+export function attenteListe(e: AttenteListe, quoi: "delai" | "reessayer"): AttenteListe {
+  return quoi === "delai" ? { ...e, tarde: true } : { tarde: false, essai: e.essai + 1 };
+}
