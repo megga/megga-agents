@@ -203,6 +203,15 @@ export async function dossier(
   // (commun/modele.ts, Exemptes). Un métier lu dans un mail n'en est jamais.
   const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map(note);
   const maintenant = maintenantChez(config.fuseau, new Date(instant));
+  // Les missions acceptées, sans celles de classe A. Celles que les premiers pas ont confiées à un autre agent
+  // (onboarding.ts, missions.agent) vont à cet agent (docs/clones-et-agents.md, levier 4). La suppression d'un agent rend
+  // ses missions au clone (agents.ts) ; une ligne restée avec un rang sans agent y revient aussi, plutôt que de n'être à personne.
+  const acceptees = p.missions.filter((x) => x.etat === "acceptee" && !contientA(x.description));
+  const confiees = new Map(
+    m
+      .sql<{ id: number; agent: number }>("SELECT id, agent FROM missions WHERE agent IS NOT NULL AND agent <> 1 AND agent IN (SELECT id FROM agents)")
+      .map((x) => [x.id, x.agent] as const),
+  );
   const stable = consignes({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
@@ -211,10 +220,14 @@ export async function dossier(
     // Ce que le titulaire lui a confié (les missions acceptées) et les applications qu'il dit utiliser (l'onboarding).
     // Une mission sensible (classe A) reste hors des consignes, comme un fait sensible : elle ne fait jamais passer tout le
     // clone sur les modèles maison.
-    missions: p.missions
-      .filter((x) => x.etat === "acceptee" && !contientA(x.description))
+    missions: acceptees
+      .filter((x) => !confiees.has(x.id))
       .slice(-MISSIONS_MAX)
       .map((x) => ligne(x.description)),
+    missionsAgents: acceptees
+      .filter((x) => confiees.has(x.id))
+      .slice(-MISSIONS_MAX)
+      .map((x) => ({ agent: confiees.get(x.id) as number, texte: ligne(x.description) })),
     outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
     // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).

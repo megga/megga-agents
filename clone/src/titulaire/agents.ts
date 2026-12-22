@@ -434,14 +434,14 @@ export function outilsDe(noms: string[]): DefOutil[] {
 
 /**
  * Les consignes d'un agent (en anglais, comme toutes les consignes) : qui il est, ce qu'il sait du titulaire (le même dossier
- * que le clone, sans ses missions), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
+ * que le clone, avec ses missions à lui et non celles du clone), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
  */
 export function consignesAgent(d: Dossier, role: string): string {
   const liste = (titre: string, l: string[]) => (l.length ? `\n${titre}:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
   return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
-Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
+Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Chores they entrusted to you (every action still follows their rules and approvals)", d.missions ?? [])}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
 What you may do on your own: ${d.autonomie}
 ${role}
 ${SAVOIR}
@@ -494,8 +494,9 @@ export async function tacheDe(
     role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
+  // Ses missions à lui sont celles que le titulaire lui a confiées (docs/clones-et-agents.md, levier 4), jamais celles d'un autre.
   const d = await dossier(m, demande, true, new Set(), (x) => {
-    const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
+    const sien = { ...x, nomAgent: prenom, missions: (x.missionsAgents ?? []).filter((y) => y.agent === id).map((y) => y.texte), missionsAgents: [], outils: [] };
     return consignesAgent(sien, role(sien));
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
