@@ -3,7 +3,7 @@ import { EntreeClone } from "@/components/clone/entree";
 import { TS } from "@/lib/admin/textes-securite";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { aUnePlaceEnCours, cloneDe } from "@/lib/clone";
+import { aUnePlaceEnCours, cloneDe, facteurExige } from "@/lib/clone";
 import { etapeClone } from "@/lib/clone-garde";
 import { paiementDuClone } from "@/lib/clone-profil";
 import { espaceDuCompte } from "@/lib/deux-espaces";
@@ -18,7 +18,7 @@ import { PremiereFois } from "./premiere-fois";
 // parrainage que la porte n'a pas reconnu (docs/parrainage.md) ; la carte le dit en un mot.
 // Pour un clone ouvert depuis le compte d'une entreprise, l'étape est obligatoire (décision de Julien du 22.12.2026,
 // lib/clone-facteur.ts) : pas de « Passer » ; sous la carte, l'espace de l'entreprise et la suppression du clone. Un tel compte
-// qui a déjà une clé ou l'application la donne ici quand sa session ne l'a pas fait.
+// qui a déjà une clé ou l'application la donne ici quand sa session ne l'a pas fait ; donnée, il va à son clone.
 
 /** Ce que dit la confirmation de la suppression : l'abonnement en cours, et si le clone part seul. */
 async function suppressionDe(b: Base, utilisateur: string) {
@@ -35,7 +35,9 @@ export default async function PagePremiereFois({ searchParams }: PageProps<"/clo
   const facteurs = await facteursDe(b, e.utilisateur);
   const obligatoire = e.etape === "a-proteger";
   if (facteurs.cle || facteurs.code) {
-    if (!obligatoire) redirect("/clone/securite");
+    // Un clone d'entreprise dont la session vient de donner le facteur (ou rouvert, le facteur déjà donné) : le clone, qui mène à
+    // l'onboarding tant qu'il n'est pas fini.
+    if (!obligatoire) redirect((await facteurExige(b, e.utilisateur)) ? "/clone" : "/clone/securite");
     return (
       <EntreeClone scene="securite" titre={TS.preuveTitre} titreCentre bas={<SortiesDuClone espace={await espaceDuCompte().catch(() => null)} supprimer={null} />}>
         <ConfirmerIdentite facteurs={facteurs} />

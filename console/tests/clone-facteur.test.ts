@@ -366,7 +366,7 @@ describe("l'étape de sécurité à l'écran", () => {
     expect(q.props.bas).toBeNull();
   });
 
-  it("un facteur que la session n'a pas donné : « Confirmez votre identité » ; donné, Sécurité", async () => {
+  it("un facteur que la session n'a pas donné : « Confirmez votre identité » ; donné, son clone ; pour les autres clones, Sécurité", async () => {
     const { cookie } = await client();
     await prouverParCourriel(cookie);
     const { cle } = await poserCle(cookie);
@@ -375,7 +375,10 @@ describe("l'étape de sécurité à l'écran", () => {
     expect(p.props.titre).toBe(TS.preuveTitre);
     expect(p.props.children.type).toBe(ConfirmerIdentite);
     expect(p.props.children.props.facteurs).toEqual({ cle: true, code: false });
-    await expect(page(await donnerCle(cle, neuve))).rejects.toThrow("vers /clone/securite");
+    const donnee = await donnerCle(cle, neuve);
+    await expect(page(donnee)).rejects.toThrow(/vers \/clone$/);
+    await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 0");
+    await expect(page(donnee)).rejects.toThrow("vers /clone/securite");
   });
 
   it("« Passer » manque seulement quand l'étape est obligatoire", () => {
