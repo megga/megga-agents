@@ -62,7 +62,8 @@ export interface Lu {
   /**
    * Une pièce jointe au message du titulaire (lot H, pieces.ts) : un contenu reçu comme un document lu, pour les décisions
    * (une action qui suit attend l'accord, ni délégation, ni mémoire, ni question à choix). Le fil de la tâche reste gardé :
-   * le texte de la pièce y vit, chiffré, et une reprise le retrouve.
+   * le texte de la pièce y vit, chiffré, et une reprise le retrouve. De même la réponse d'un agent que le titulaire transmet
+   * dans son message (commun/transmis.ts) : jointe à ses mots, écrite par un modèle qui a pu lire des contenus d'autres.
    */
   aLuPieces?: boolean;
   /**

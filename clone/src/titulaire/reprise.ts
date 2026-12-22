@@ -7,7 +7,8 @@
 // reprise part par l'alarme (le « oui » répond tout de suite), une à la fois, dans la conversation du clone seulement.
 //
 // Ce qui est figé (etat_c, chiffré) : ce que la demande a lu, sa route maison, les services ouverts, ses tours, sa dépense,
-// ses délégations et la demande entière (les contrôles ne lisent que les mots du titulaire). Le fil reste dans taches.fil_c :
+// ses délégations et la demande entière (les contrôles ne lisent que les mots du titulaire : ses mots seuls sont figés à côté
+// quand son message portait un texte transmis d'un agent, commun/transmis.ts). Le fil reste dans taches.fil_c :
 // une tâche dont le fil n'est pas gardé (un mail Gmail lu, choix de Julien du 22.11.2026 ; un document ou un agent supprimé
 // depuis) ne reprend pas. Le modèle ne reçoit qu'un message de MEGGA (les numéros de la file, leur issue, les services
 // connectés), jamais un texte du titulaire.
@@ -49,6 +50,11 @@ export interface EtatFige extends EtatBoucle {
   lu: Lu;
   faites: number;
   demande: string;
+  /**
+   * Les mots du titulaire, quand son message portait un texte transmis d'un agent (commun/transmis.ts) : les contrôles de la
+   * reprise ne lisent qu'eux. Absent : la demande entière.
+   */
+  mots?: string;
 }
 
 /**
@@ -116,7 +122,7 @@ async function sansEchec(m: Magasin, f: () => Promise<void>): Promise<void> {
  * une carte « connexion ». Rien si elle a échoué, si elle n'attend rien, si son fil n'est pas gardé ou trop grand, ou si
  * elle a déjà repris REPRISES_MAX fois.
  */
-export async function figer(m: Magasin, x: { tache: string; demande: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
+export async function figer(m: Magasin, x: { tache: string; demande: string; mots?: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
   let fige = false;
   await sansEchec(m, async () => {
     fige = await figerSeule(m, x);
@@ -124,7 +130,7 @@ export async function figer(m: Magasin, x: { tache: string; demande: string; r: 
   return fige;
 }
 
-async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
+async function figerSeule(m: Magasin, x: { tache: string; demande: string; mots?: string; r: ResultatTache; faites: number; cartes: Carte[] }): Promise<boolean> {
   const { tache, r } = x;
   // Une demande arrêtée par le titulaire ne reprend jamais (lot G) : arrêtée pendant sa boucle, ou après, avant d'être figée.
   const arreteeIci = () => {
@@ -164,7 +170,7 @@ async function figerSeule(m: Magasin, x: { tache: string; demande: string; r: Re
     ...(r.question ? { question: { rang: rangDe(m, tache), appel: r.question.appel, autres: r.question.autres, n: r.question.options.length } } : {}),
     ...(Object.keys(choisies).length ? { choisies } : {}),
   };
-  const etat: EtatFige = { ...r.etat, lu: r.lu ?? { aLu: true, aLuTiers: true }, faites: x.faites, demande: x.demande };
+  const etat: EtatFige = { ...r.etat, lu: r.lu ?? { aLu: true, aLuTiers: true }, faites: x.faites, demande: x.demande, ...(x.mots === undefined ? {} : { mots: x.mots }) };
   const [attendC, etatC] = [await m.c(JSON.stringify(attend), ctx("attend", tache)), await m.c(JSON.stringify(etat), ctx("etat", tache))];
   // L'arrêt relu après le chiffrement, sans attente jusqu'à l'écriture : arrêtée pendant, elle n'est pas figée.
   if (arreteeIci()) return false;
