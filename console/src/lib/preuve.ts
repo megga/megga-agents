@@ -93,8 +93,19 @@ export function codeSecours(saisi: string): string {
   return /^[A-Za-z0-9]{10}$/.test(v) ? `${v.slice(0, 5)}-${v.slice(5)}` : v;
 }
 
-/** Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. */
-export type Facteurs = { cle: boolean; code: boolean };
+/**
+ * Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. `secours` : il a des codes
+ * de secours sans l'application (un clone ouvert depuis le compte d'une entreprise, lib/clone-secours.ts) ; avec elle, `code`
+ * suffit à le dire.
+ */
+export type Facteurs = { cle: boolean; code: boolean; secours?: true };
+
+/** Les méthodes de la fenêtre de la preuve, dans l'ordre. `secoursPermis` : faux au plancher. */
+export const methodesDe = (f: Facteurs, secoursPermis: boolean): ("cle" | "appli" | "secours")[] => [
+  ...(f.cle ? (["cle"] as const) : []),
+  ...(f.code ? (["appli"] as const) : []),
+  ...((f.code || f.secours) && secoursPermis ? (["secours"] as const) : []),
+];
 
 /** La route du code par e-mail de l'équipe (api/admin/compte/preuve), au contrat de celle du clone. */
 export const ROUTE_PREUVE_EQUIPE = "/api/admin/compte/preuve";

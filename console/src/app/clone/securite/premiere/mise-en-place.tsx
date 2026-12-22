@@ -4,20 +4,20 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { Actions, BOUTON, BOUTON2_FEN, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { CodesANoter } from "./codes";
 
 /**
  * Trois temps : le mot de passe (Better Auth le redemande pour poser la double authentification ; un compte né de Google,
  * Microsoft ou Apple n'en a pas, motDePasse à false : ce temps saute), le code QR à scanner puis le premier code à 6 chiffres,
- * enfin les codes de secours, notés avant d'entrer dans l'espace. Avant les codes de secours, on peut passer : la double
+ * enfin les codes de secours (codes.tsx), notés avant d'entrer dans l'espace. Avant les codes de secours, on peut passer : la double
  * authentification est facultative.
  * Le premier temps est aux mesures de la toile (E ter. Application, le mot de passe) : le titre « Application
  * d'authentification » au milieu, 20 px entre les blocs, le champ à 15 px sans liseré, le bleu du bouton sur ses 36 px, le
@@ -33,7 +33,6 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null, ob
   const [secours, setSecours] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [verifie, setVerifie] = useState(false);
-  const [confirmer, setConfirmer] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const router = useRouter();
@@ -143,30 +142,5 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true, note = null, ob
       </>
     );
 
-  return (
-    <>
-      <h1 className={TITRE}>{TC.premiereTitre}</h1>
-      {note}
-      <div className="flex flex-col gap-3.5">
-        <p className={ETIQUETTE}>{TC.codesSecours}</p>
-        <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 text-[14px] font-medium tracking-[.5px] text-ink select-all">
-          {secours.map((c) => (
-            <li key={c} className="rounded-xl bg-champ py-2 text-center">{c}</li>
-          ))}
-        </ul>
-        <Actions>
-          <Button type="button" className={BOUTON} onClick={() => setConfirmer(true)}>{TC.codesNotes}</Button>
-        </Actions>
-        <Dialog open={confirmer} onOpenChange={setConfirmer}>
-          <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
-            <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.codesNotesConfirmer}</DialogTitle>
-            <Actions>
-              <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
-              <Button type="button" className={BOUTON} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>{TC.codesNotes}</Button>
-            </Actions>
-          </DialogContent>
-        </Dialog>
-      </div>
-    </>
-  );
+  return <CodesANoter codes={secours} note={note} />;
 }

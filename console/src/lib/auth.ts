@@ -20,6 +20,7 @@ import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
 import { autreCompte, ENTETE_COMPTE } from "./clone-premiers-pas";
+import { CHEMINS_CODES_ECRITS, codesSeuls, type Gare, garer, remettre, secoursSansAppli } from "./clone-secours";
 import type { Base } from "./donnees/base";
 import {
   ADRESSE_DEJA_INSCRITE,
@@ -247,6 +248,12 @@ export const APPAREIL_DE_CONFIANCE = "APPAREIL_DE_CONFIANCE";
 /** Le témoin de l'appareil de confiance, sous son nom avec ou sans préfixe. */
 const TEMOIN_CONFIANCE = /(^|;\s*)(__Secure-)?[\w.-]*trust_device=/;
 
+/** Le refus d'un code d'application, ou de l'adresse de son secret, à un compte qui n'a que ses codes de secours. */
+export const SANS_APPLI = "TOTP_NOT_ENABLED";
+
+/** Les codes de secours mis de côté le temps d'un geste de Better Auth, d'un crochet à l'autre (lib/clone-secours.ts). */
+const GARES = new WeakMap<object, Gare>();
+
 /** Poser une clé d'accès. */
 const CHEMINS_NOUVELLE_CLE = ["/passkey/generate-register-options", "/passkey/verify-registration"];
 
@@ -281,10 +288,14 @@ export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/
  */
 export const CHEMINS_PREUVE_EQUIPE = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email"];
 
-/** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
+/**
+ * Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. Et ses codes de secours,
+ * quand il les a sans elle.
+ */
 export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
   const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', utilisateur));
-  return { cle, code: await avecDoubleAuthentification(b, utilisateur) };
+  const code = await avecDoubleAuthentification(b, utilisateur);
+  return cle && !code && (await secoursSansAppli(b, utilisateur)) ? { cle, code, secours: true } : { cle, code };
 }
 
 /** Les clés d'accès d'un compte, de la plus ancienne à la plus récente : leur nom (le navigateur qui l'a posée) et leur date. */
@@ -543,13 +554,19 @@ type CtxApres = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
 /**
  * L'activité d'un compte de clone après un geste de Better Auth (docs/clone-agent/24, étape 3) : chaque connexion, avec son
  * appareil et sa ville, et l'appareil inconnu signalé par courriel (lib/clone-activite.ts) ; chaque modification réussie du
- * compte. Une connexion par mot de passe d'un compte à double authentification se note au code, pas avant ; un code donné
- * dans une session déjà ouverte (la preuve d'identité) n'est pas une connexion. Ne bloque jamais le geste.
+ * compte ; chaque code de secours accepté. Une connexion par mot de passe d'un compte à double authentification se note au
+ * code, pas avant ; un code donné dans une session déjà ouverte (la preuve d'identité) n'est pas une connexion. Ne bloque
+ * jamais le geste.
  */
 async function activiteApres(b: Base, ctx: CtxApres, env: Env = process.env): Promise<void> {
   // Le retour d'un fournisseur finit par une redirection (une erreur au sens de Better Auth) : réussi, il a ouvert une session.
   if (ctx.context.returned instanceof Error && !(ctx.path === RETOUR_FOURNISSEUR && ctx.context.newSession)) return;
   const entetes = ctx.headers ?? ctx.request?.headers;
+  // Un code de secours accepté, à la connexion ou dans une session ouverte : Better Auth rend le compte dans les deux cas.
+  if (ctx.path === CODE_SECOURS) {
+    const u = (ctx.context.returned as { user?: { id?: string } } | undefined)?.user?.id;
+    if (u) await noterActivite(b, u, "code_secours", contexteDe(entetes), env);
+  }
   const nouvelle = ctx.context.newSession as { user: { id: string; email: string; twoFactorEnabled?: unknown } } | null | undefined;
   if (nouvelle && CHEMINS_CONNEXION.includes(ctx.path)) {
     const parCode = CHEMINS_CODE.includes(ctx.path);
@@ -727,6 +744,10 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
               throw new APIError("FORBIDDEN", { code: EQUIPE_SANS_FOURNISSEUR, message: T.connexionParMotDePasse });
             if (!sessionDeClonePermise(ctx.path) && ((await cloneDe(b, s.userId)) || (await avecDoubleAuthentification(b, s.userId))))
               throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
+            // Les codes de secours d'une clé d'accès seule (lib/clone-secours.ts) ne valent que dans une session déjà ouverte :
+            // seule une connexion à double authentification se finit par un code.
+            if (ctx.path === CODE_SECOURS && (await facteurExige(b, s.userId)) && !(await avecDoubleAuthentification(b, s.userId)))
+              throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
             // Les marques de la preuve, la ville de l'appareil ; jamais l'adresse IP (la limite de débit la lit dans la requête).
             const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
             const attente = (await attendCodeMail(b, s.userId, ctx)) ? { codeAttendu: true } : {};
@@ -766,6 +787,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         if (CHEMINS_CODE.includes(ctx.path)) {
           if ((ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice) throw new APIError("BAD_REQUEST", { code: APPAREIL_DE_CONFIANCE, message: TC.erreurGenerale });
           const s = (await getSessionFromCtx(ctx).catch(() => null)) as SessionDuCode | null;
+          // Un compte qui n'a que ses codes de secours n'a pas d'application à vérifier.
+          if (s && ctx.path === CODE_APPLI && (await codesSeuls(b, s.user.id))) throw new APIError("BAD_REQUEST", { code: SANS_APPLI, message: TC.erreurCode });
           if (s && !(await reserverEssai(b, s.session.token))) {
             if (await fermerSiEpuisee(b, s, ctx.headers)) {
               const refus = await fermetureConfirmee(ctx.path);
@@ -802,7 +825,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           if (regle === "equipe") return exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
           if (!CHEMINS_PREUVE_CLONE.includes(ctx.path)) return;
           if (regle === "clone" || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, preuves, ctx.path, Date.now(), regle);
-          if (regle === "clone") await garderUnFacteur(b, s.user.id, ctx.path, ctx.body);
+          if (regle !== "clone") return;
+          await garderUnFacteur(b, s.user.id, ctx.path, ctx.body);
+          if (ctx.path === "/two-factor/get-totp-uri" && (await codesSeuls(b, s.user.id))) throw new APIError("BAD_REQUEST", { code: SANS_APPLI, message: TC.erreurCode });
+          // L'application activée ou retirée garde au compte ses codes de secours (lib/clone-secours.ts), remis dans after.
+          if (CHEMINS_CODES_ECRITS.includes(ctx.path) && (await facteurExige(b, s.user.id)))
+            GARES.set(ctx.context, await garer(b, s.user.id, ctx.path, await avecDoubleAuthentification(b, s.user.id), ctx.context.secretConfig));
           return;
         }
         if (ctx.path !== "/sign-out") return;
@@ -810,6 +838,13 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         if (s) await revoquerClone(b, s.user.id);
       }),
       after: createAuthMiddleware(async (ctx) => {
+        const gare = GARES.get(ctx.context);
+        if (gare) {
+          const rendu = ctx.context.returned;
+          const codes = await remettre(b, gare, !(rendu instanceof Error), ctx.context.secretConfig);
+          // L'activation montre les codes du compte, ceux qui valent.
+          if (codes) return ctx.json({ ...(rendu as object), backupCodes: codes });
+        }
         // Au retour d'un fournisseur, un compte à double authentification passe d'abord par son code (la connexion se note là).
         await codeApresFournisseur(ctx);
         await activiteApres(b, ctx);
@@ -854,8 +889,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       admin({ bannedUserMessage: T.compteSuspendu }),
       // allowPasswordless : un compte sans mot de passe (né de Google, Microsoft ou Apple) la pose aussi, preuve d'identité à
       // l'appui (exigerPreuve) ; un compte qui a un mot de passe le redonne toujours.
-      // Les codes de secours restent ceux par défaut (dix, de dix signes, chiffrés) : api/clone/codes-secours les renouvelle
-      // lui-même au même format. Changer backupCodeOptions ici demande de changer cette route aussi, et la règle qui remet le
+      // Les codes de secours restent ceux par défaut (dix, de dix signes, chiffrés) : lib/clone-secours.ts les fait
+      // lui-même au même format. Changer backupCodeOptions ici demande de le changer aussi, et la règle qui remet le
       // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),

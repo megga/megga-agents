@@ -34,6 +34,7 @@ export const GESTES = [
   "Clé d'accès renommée",
   "Nouveaux codes de secours",
   "Codes de secours affichés",
+  "Code de secours utilisé",
   "Prénom changé",
   "Autres appareils déconnectés",
   "Appareil déconnecté",

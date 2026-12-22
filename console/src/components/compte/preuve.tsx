@@ -6,7 +6,7 @@ import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
-import { codeSecours, EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse } from "@/lib/preuve";
+import { codeSecours, EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse, methodesDe } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { cn } from "@/lib/utils";
 import { useHabitsCompte } from "./habits";
@@ -132,7 +132,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
   fermer: () => void;
   reussie: () => Promise<void>;
 }) {
-  const methodes: Etape[] = [...(facteurs.cle ? (["cle"] as const) : []), ...(facteurs.code ? (["appli"] as const) : []), ...(facteurs.code && secoursPermis ? (["secours"] as const) : [])];
+  const methodes: Etape[] = methodesDe(facteurs, secoursPermis);
   const depart: Etape = methodes.length === 0 ? (parCourriel ? "mail" : "aucun") : methodes.length === 1 && methodes[0] === "appli" ? "appli" : "choix";
   const [etape, setEtape] = useState<Etape>(depart);
   // Une étape atteinte par un geste glisse depuis la droite (la toile) ; la première non.
@@ -355,7 +355,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
           <div ref={liste} className="mt-1 flex flex-col gap-2">
             {facteurs.cle && <Methode h={h} genre="cle" titre={TS.cleSansNom} sousTitre={nomCle ?? ""} attente={etape === "cle"} agir={() => void avecCle()} />}
             {facteurs.code && <Methode h={h} genre="appli" titre={TS.methodeAppli} sousTitre={TS.code} agir={() => !occupe && aller("appli")} />}
-            {facteurs.code && secoursPermis && <Methode h={h} genre="secours" titre={TS.codeSecoursChamp} sousTitre={TS.methodeSecoursSous} agir={() => !occupe && aller("secours")} />}
+            {methodes.includes("secours") && <Methode h={h} genre="secours" titre={TS.codeSecoursChamp} sousTitre={TS.methodeSecoursSous} agir={() => !occupe && aller("secours")} />}
           </div>
         )}
         {etape === "aucun" && <p className="m-0 text-[14px] text-muted-ink">{sansFacteur}</p>}

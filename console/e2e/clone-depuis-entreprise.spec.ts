@@ -81,6 +81,17 @@ async function ouvrirSonClone(page: Page, courriel: string, sauf?: string): Prom
   return code;
 }
 
+/** Les codes de secours, notés : la page du facteur posé mène au clone. */
+async function noterLesCodes(page: Page): Promise<string[]> {
+  const bouton = page.getByRole("button", { name: "J'ai noté mes codes" });
+  await expect(bouton).toBeVisible();
+  const codes = await page.getByRole("listitem").allInnerTexts();
+  expect(codes).toHaveLength(10);
+  await bouton.click();
+  await fenetre(page).getByRole("button", { name: "J'ai noté mes codes" }).click();
+  return codes;
+}
+
 for (const facteur of ["cle", "application"] as const)
   test(`ouvrir son clone depuis son entreprise, puis le supprimer seul : ${facteur === "cle" ? "une clé d'accès" : "l'application"}`, async ({ browser }, info) => {
     test.setTimeout(5 * 60_000);
@@ -159,9 +170,8 @@ for (const facteur of ["cle", "application"] as const)
       await page.getByLabel("Code à 6 chiffres").fill(await codeDe(cle));
       await capture(page, "etape-application-code");
       await page.getByRole("button", { name: "Vérifier" }).click();
-      await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
-      await fenetre(page).getByRole("button", { name: "J'ai noté mes codes" }).click();
     }
+    const codes = await noterLesCodes(page);
     await passerPremiersPas(page, APP);
 
     // Une session neuve. Par le mot de passe seul, l'espace s'ouvre et le clone demande la clé ; avec l'application, la connexion
@@ -185,7 +195,12 @@ for (const facteur of ["cle", "application"] as const)
       await page.keyboard.press("Escape");
       await expect(continuer).toBeFocused();
       await continuer.click();
-      await fenetre(page).getByRole("button", { name: /^Clé d'accès/ }).click();
+      // Sans la clé : un code de secours.
+      await fenetre(page).getByRole("button", { name: /^Code de secours/ }).click();
+      await fenetre(page).getByRole("textbox").fill(codes[0]);
+      await capture(page, "confirmez-votre-identite-code-de-secours");
+      await fenetre(page).getByRole("button", { name: "Valider" }).click();
+      await expect.poll(() => dernier(courriel)).toContain("Code de secours utilisé");
     } else {
       await expect(page).toHaveURL(/\/connexion\/code$/);
       await page.getByLabel("Le code de votre application").fill(await codeDe(cle));
@@ -221,7 +236,8 @@ for (const facteur of ["cle", "application"] as const)
     await expect(page).toHaveURL(ESPACE);
     await expect.poll(() => dernier(courriel)).toContain("Votre clone est supprimé");
     await ouvrirSonClone(page, courriel, premier);
-    // Le compte a déjà son facteur, donné il y a moins de 10 minutes : plus d'étape de sécurité.
+    // Le compte a déjà son facteur, donné il y a moins de 10 minutes : une clé sans l'application reçoit ses codes, c'est tout.
+    if (facteur === "cle") await noterLesCodes(page);
     await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
 
     expect(erreurs).toEqual([]);

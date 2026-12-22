@@ -19,22 +19,25 @@ import { POST as nom } from "@/app/api/clone/nom/route";
 import { GET as facteursDuCompte, POST as preuve } from "@/app/api/clone/preuve/route";
 import PagePremiereFois from "@/app/clone/securite/premiere/page";
 import { MiseEnPlace } from "@/app/clone/securite/premiere/mise-en-place";
+import { CodesDeLaCle } from "@/app/clone/securite/premiere/codes";
 import { ConfirmerIdentite, SortiesDuClone } from "@/app/clone/securite/premiere/obligatoire";
 import { PremiereFois } from "@/app/clone/securite/premiere/premiere-fois";
+import { retirerDoubleAuthentification } from "@/lib/admin/comptes";
 import { TS } from "@/lib/admin/textes-securite";
 import { optionsAuth } from "@/lib/auth";
-import { ENTETE_CLONE, jetonInscriptionClone, lier, oublierSessions } from "@/lib/clone";
+import { delierDuClone, ENTETE_CLONE, jetonInscriptionClone, lier, oublierSessions } from "@/lib/clone";
 import { etapeClone, gardeClone, PAGE_SECURITE } from "@/lib/clone-garde";
+import { chiffrerCodes, CODES_SEULS, creerSecours, garer, remettre } from "@/lib/clone-secours";
 import { titulaireDe } from "@/lib/clone-session";
 import type { Base } from "@/lib/donnees/base";
-import { DERNIER_FACTEUR } from "@/lib/preuve";
+import { DERNIER_FACTEUR, type Facteurs, methodesDe } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { baseEssai, membre } from "./admin/aides";
+import { acces, baseEssai, membre } from "./admin/aides";
 import { type CleEssai, cleEssai, entreeDe, poseDe } from "./cle-acces-aides";
 import { sujetDe } from "./courriels-aides";
 
 // Un clone ouvert depuis le compte d'une entreprise attend une clé d'accès ou l'application d'authentification (décision de
-// Julien du 22.12.2026) : ses pages, ses routes, la connexion, les codes de secours, le dernier facteur. Un clone né d'une
+// Julien du 22.12.2026) : ses pages, ses routes, la connexion, les codes de secours (dès la première clé), le dernier facteur. Un clone né d'une
 // inscription publique garde l'étape facultative. Un vrai Better Auth, une vraie clé d'essai, une porte simulée.
 
 const SECRET = "secret-des-essais-de-la-console-assez-long";
@@ -62,14 +65,18 @@ vi.mock("@/lib/deux-espaces", async (original) => ({ ...(await original<typeof i
 vi.mock("@/lib/courriel", async (original) => ({ ...(await original<typeof import("@/lib/courriel")>()), envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
 
 const porte = [] as string[];
+const genres = [] as string[];
 beforeEach(async () => {
   oublierSessions();
   porte.length = 0;
+  genres.length = 0;
   etat.courriels.length = 0;
   etat.cookie = "";
   for (const [k, v] of Object.entries({ BETTER_AUTH_SECRET: SECRET, CLONE_URL: "http://porte.test", CLONE_JETON: "jeton-de-la-console-des-essais-32-caracteres-au-moins" })) vi.stubEnv(k, v);
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    porte.push(new URL(url).pathname);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const chemin = new URL(url).pathname;
+    porte.push(chemin);
+    if (chemin === "/interne/activite") genres.push((JSON.parse(String(init?.body)) as { genre: string }).genre);
     return Response.json({ jeton: "session-porte", messages: [], evenements: [], efface: true });
   }));
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -149,6 +156,12 @@ async function donnerCle(cle: CleEssai, cookie = ""): Promise<string> {
   expect(r.status).toBe(200);
   return avec(c, r);
 }
+/** Les codes de secours d'un compte à clé seule, créés comme la page de l'étape de sécurité. */
+async function recevoirCodes(cookie: string): Promise<string[]> {
+  const r = await appeler(codesSecours, cookie, { geste: "creer" });
+  expect(r.status).toBe(200);
+  return ((await r.json()) as { codes: string[] }).codes;
+}
 const totp = (uri: string) => createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!))).totp();
 async function poserAppli(cookie: string): Promise<{ cookie: string; uri: string; secours: string[] }> {
   const r = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(cookie) })) as unknown as { totpURI: string; backupCodes: string[] };
@@ -214,6 +227,8 @@ describe("sans clé d'accès ni application", () => {
     await expect(poserCle(cookie)).rejects.toThrow(); // sans preuve
     await prouverParCourriel(cookie);
     const { cookie: ouverte } = await poserCle(cookie);
+    expect(await manque(ouverte)).toBe("codes");
+    await recevoirCodes(ouverte);
     expect(await entre(ouverte)).toBe(true);
     expect(await entre(autre)).toBe(false);
     expect(await manque(autre)).toBe("preuve");
@@ -262,7 +277,8 @@ describe("la connexion", () => {
   it("mot de passe oublié, une clé seule : la session ne vaut que dans l'entreprise, jusqu'à la clé", async () => {
     const { cookie } = await client();
     await prouverParCourriel(cookie);
-    const { cle } = await poserCle(cookie);
+    const { cle, cookie: posee } = await poserCle(cookie);
+    await recevoirCodes(posee);
     await refaireMotDePasse("le-nouveau-mot-de-passe");
     const { cookie: neuve } = await entrer("le-nouveau-mot-de-passe");
     expect(await sessionVit(neuve)).toBe(true);
@@ -282,6 +298,7 @@ describe("la connexion", () => {
     const { cookie } = await client();
     await prouverParCourriel(cookie);
     const { cookie: ouverte } = await poserCle(cookie);
+    await recevoirCodes(ouverte);
     const changer = async (c: string, actuel: string, nouveau: string) =>
       avec(c, await api().changePassword({ body: { currentPassword: actuel, newPassword: nouveau, revokeOtherSessions: true }, headers: entetes(c), asResponse: true }));
     const suivante = await changer(ouverte, MOT_DE_PASSE, "un-autre-mot-de-passe");
@@ -319,6 +336,347 @@ describe("l'appareil perdu", () => {
     const { cookie: neuve } = await entrer();
     expect(await entre(neuve)).toBe(false);
     expect(await manque(neuve)).toBe("facteur");
+  });
+});
+
+type LigneDouble = { secret: string; backupCodes: string; verified: number };
+const lignes = () => etat.db.tous<LigneDouble>('SELECT secret, "backupCodes", verified FROM "twoFactor"');
+const valables = async (id: string) => ((await (api().viewBackupCodes as unknown as (o: unknown) => Promise<{ backupCodes: string[] }>)({ body: { userId: id } })) as { backupCodes: string[] }).backupCodes;
+/** Une requête à Better Auth par son adresse, comme le navigateur. */
+const appelAuth = (chemin: string, cookie: string, corps: unknown, plus: Record<string, string> = {}) =>
+  (etat.auth as A).handler(new Request(`${BASE}/api/auth${chemin}`, { method: "POST", headers: entetes(cookie, { "content-type": "application/json", ...plus }), body: JSON.stringify(corps) }));
+const secoursPar = (cookie: string, code: string, plus: Record<string, unknown> = {}) => appelAuth("/two-factor/verify-backup-code", cookie, { code, ...plus });
+const SUJET = "Code de secours utilisé sur votre compte MEGGA";
+const emploisNotes = () => [genres.filter((g) => g === "code_secours").length, etat.courriels.filter((c) => c.sujet === SUJET).length];
+
+/** Un clone d'entreprise ouvert par une clé d'accès, ses codes reçus. */
+async function aCleSeule() {
+  const { id, cookie } = await client();
+  await prouverParCourriel(cookie);
+  const p = await poserCle(cookie);
+  return { id, cle: p.cle, cookie: p.cookie, codes: await recevoirCodes(p.cookie) };
+}
+
+describe("les codes de secours d'une clé d'accès seule", () => {
+  it("dix codes, créés une seule fois même par deux onglets, sans note ni second e-mail ; Sécurité les remontre et les renouvelle", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte } = await poserCle(cookie);
+    genres.length = 0;
+    etat.courriels.length = 0;
+    const [a, c] = await Promise.all([recevoirCodes(ouverte), recevoirCodes(ouverte)]);
+    expect(a).toHaveLength(10);
+    expect(new Set(a).size).toBe(10);
+    expect(c).toEqual(a);
+    expect(await lignes()).toMatchObject([{ secret: CODES_SEULS, verified: 0 }]);
+    expect(genres).not.toContain("codes_secours");
+    expect(etat.courriels.filter((m) => m.sujet === sujetDe("s-modif", "Nouveaux codes de secours"))).toEqual([]);
+    expect(await (await appeler(facteursDuCompte, ouverte)).json()).toEqual({ facteurs: { cle: true, code: false, secours: true } });
+    expect(await (await appeler(codesSecours, ouverte, {})).json()).toEqual({ codes: a });
+    const neufs = ((await (await appeler(codesSecours, ouverte, { geste: "renouveler" })).json()) as { codes: string[] }).codes;
+    expect(neufs.filter((x) => a.includes(x))).toEqual([]);
+    expect(await valables(id)).toEqual(neufs);
+    expect(genres).toContain("codes_secours");
+  });
+
+  it("jamais sans la clé donnée dans cette session, ni sans preuve récente", async () => {
+    const { cookie } = await client();
+    expect((await appeler(codesSecours, cookie, { geste: "creer" })).status).toBe(401);
+    await prouverParCourriel(cookie);
+    expect((await appeler(codesSecours, cookie, { geste: "creer" })).status).toBe(401);
+    const { cookie: ouverte } = await poserCle(cookie);
+    const autre = (await entrer()).cookie;
+    expect((await appeler(codesSecours, autre, { geste: "creer" })).status).toBe(401);
+    for (const corps of [{}, { geste: "renouveler" }]) expect((await appeler(codesSecours, ouverte, corps)).status).toBe(401);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = NULL, "forteLe" = NULL');
+    const r = await appeler(codesSecours, ouverte, { geste: "creer" });
+    expect([r.status, ((await r.json()) as { preuve?: boolean }).preuve]).toEqual([403, true]);
+    expect(await lignes()).toEqual([]);
+  });
+
+  it("une clé posée avant d'ouvrir le clone les reçoit aussi ; un clone né d'une inscription publique, jamais", async () => {
+    const { id, cookie } = await client(false);
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte } = await poserCle(cookie);
+    expect(await entre(ouverte)).toBe(true);
+    expect((await appeler(codesSecours, ouverte, { geste: "creer" })).status).toBe(409);
+    expect(await lignes()).toEqual([]);
+    expect(await (await appeler(facteursDuCompte, ouverte)).json()).toEqual({ facteurs: { cle: true, code: false } });
+    // Le même compte, son clone rouvert depuis l'entreprise.
+    await etat.db.ecrire("DELETE FROM clone_compte");
+    await lier(etat.db, id, { titulaire: "t_neuf", zone: "europe" }, null, true);
+    expect(await manque(ouverte)).toBe("codes");
+    await recevoirCodes(ouverte);
+    expect(await entre(ouverte)).toBe(true);
+  });
+
+  it("la création relit ce que le compte attend : un clone d'entreprise, une clé, pas d'application", async () => {
+    const { id, cookie } = await client();
+    const key = ((await (etat.auth as A).$context) as unknown as { secretConfig: Parameters<typeof garer>[4] }).secretConfig;
+    const creer = () => creerSecours(etat.db, id, key);
+    expect(await creer()).toBeNull();
+    await prouverParCourriel(cookie);
+    await poserCle(cookie);
+    await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 0");
+    expect(await creer()).toBeNull();
+    await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 1");
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = 1');
+    expect(await creer()).toBeNull();
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = 0');
+    expect(await creer()).toHaveLength(10);
+  });
+
+  it("le mot de passe n'attend aucun code ; hors session, un code n'ouvre rien et reste valable", async () => {
+    const { id, codes } = await aCleSeule();
+    const e = await entrer();
+    expect(e.corps.twoFactorRedirect).toBeUndefined();
+    expect(await sessionVit(e.cookie)).toBe(true);
+    const avant = await etat.db.tous("SELECT id FROM session");
+    for (const plus of [{}, { disableSession: true }]) expect((await secoursPar("", codes[0], plus)).status).toBe(401);
+    expect(await etat.db.tous("SELECT id FROM session")).toEqual(avant);
+    expect(await valables(id)).toEqual(codes);
+    expect(emploisNotes()).toEqual([0, 0]);
+  });
+
+  it("une connexion commencée avec l'application ne se finit plus par un code une fois l'application retirée", async () => {
+    const { id, cle, cookie } = await aCleSeule();
+    const { cookie: deux } = await poserAppli(await donnerCle(cle, cookie));
+    const commencee = (await entrer()).cookie;
+    expect((await appelAuth("/two-factor/disable", deux, { password: MOT_DE_PASSE })).status).toBe(200);
+    const codes = await valables(id);
+    const sessions = async () => (await etat.db.tous("SELECT id FROM session")).length;
+    const avant = await sessions();
+    expect((await secoursPar(commencee, codes[0])).status).toBe(401);
+    expect(await valables(id)).toEqual(codes);
+    // Même si l'étape de cette connexion existait encore, aucune session ne naîtrait.
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = 1');
+    const reprise = (await entrer()).cookie;
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = 0');
+    expect((await secoursPar(reprise, codes[0])).status).toBe(403);
+    expect(await sessions()).toBe(avant);
+    expect(emploisNotes()).toEqual([0, 0]);
+  });
+
+  it("ni code d'application ni adresse de son secret : refusés sans rien activer ni compter", async () => {
+    const { id, cookie } = await aCleSeule();
+    for (const [chemin, corps] of [["/two-factor/verify-totp", { code: "123456" }], ["/two-factor/get-totp-uri", { password: MOT_DE_PASSE }]] as const) {
+      const r = await appelAuth(chemin, cookie, corps);
+      expect([r.status, ((await r.json()) as { code: string }).code], chemin).toEqual([400, "TOTP_NOT_ENABLED"]);
+    }
+    expect(await etat.db.un('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', id)).toEqual({ v: 0 });
+    expect(await etat.db.un('SELECT "echecsPreuve" AS n FROM session WHERE token = ?', jetonDe(cookie))).not.toMatchObject({ n: 1 });
+    expect(await lignes()).toMatchObject([{ secret: CODES_SEULS, verified: 0 }]);
+  });
+
+  it("la clé perdue : un code, une nouvelle clé, l'ancienne retirée, puis la suppression prouvée par la nouvelle", async () => {
+    const { id, codes } = await aCleSeule();
+    const ancienne = await uneCle();
+    const { cookie: neuve } = await entrer();
+    expect(await manque(neuve)).toBe("preuve");
+    const ouverte = await donnerSecours(codes[0], neuve);
+    expect(await entre(ouverte)).toBe(true);
+    expect((await appeler(effacer, ouverte, { raison: "cher", cloneSeul: true })).status).toBe(403);
+    const { cookie: posee, cle } = await poserCle(ouverte);
+    await api().deletePasskey({ body: { id: ancienne }, headers: entetes(posee) });
+    expect(await etat.db.tous("SELECT id FROM passkey")).toHaveLength(1);
+    expect((await appeler(effacer, posee, { raison: "cher", cloneSeul: true })).status).toBe(403);
+    const forte = await donnerCle(cle, posee);
+    expect((await appeler(effacer, forte, { raison: "cher", cloneSeul: true })).status).toBe(200);
+    // Les codes du clone partent avec lui ; le compte et sa clé restent.
+    expect(await lignes()).toEqual([]);
+    expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id)).toEqual({ id });
+    expect(await etat.db.tous("SELECT id FROM passkey")).toHaveLength(1);
+  });
+
+  it("cinq mauvais codes ferment la session ; aucun n'est noté comme employé", async () => {
+    const { id, codes } = await aCleSeule();
+    const { cookie: neuve } = await entrer();
+    for (let i = 0; i < 5; i++) expect((await secoursPar(neuve, "faux0-faux0")).status).toBe(401);
+    expect(await sessionVit(neuve)).toBe(false);
+    expect((await secoursPar(neuve, codes[0])).status).toBe(401);
+    expect(await valables(id)).toEqual(codes);
+    expect(emploisNotes()).toEqual([0, 0]);
+  });
+});
+
+describe("un seul jeu de codes, de la clé à l'application et retour", () => {
+  it("l'application commencée puis laissée, activée, retirée : les mêmes codes, moins ceux employés", async () => {
+    const { id, cookie, codes } = await aCleSeule();
+    const ouverte = await donnerSecours(codes[0], cookie);
+    const reste = codes.slice(1);
+    // Un mauvais mot de passe : rien ne change.
+    expect((await appelAuth("/two-factor/enable", ouverte, { password: "pas-le-bon" })).status).toBe(400);
+    expect(await valables(id)).toEqual(reste);
+    expect(await lignes()).toMatchObject([{ secret: CODES_SEULS }]);
+    // Laissée avant son premier code.
+    const debut = await appelAuth("/two-factor/enable", ouverte, { password: MOT_DE_PASSE });
+    expect([debut.status, ((await debut.json()) as { backupCodes: string[] }).backupCodes]).toEqual([200, reste]);
+    expect(await valables(id)).toEqual(reste);
+    await donnerSecours(reste[0], ouverte);
+    expect((await entrer()).corps.twoFactorRedirect).toBeUndefined();
+    // Activée : l'écran montre ceux qui valent.
+    const { cookie: deux, secours } = await poserAppli(ouverte);
+    expect(secours).toEqual(reste.slice(1));
+    expect(await valables(id)).toEqual(secours);
+    expect(await lignes()).toHaveLength(1);
+    // Un retrait refusé, puis fait.
+    expect((await appelAuth("/two-factor/disable", deux, { password: "pas-le-bon" })).status).toBe(400);
+    expect(await valables(id)).toEqual(secours);
+    const r = await appelAuth("/two-factor/disable", deux, { password: MOT_DE_PASSE });
+    expect(r.status).toBe(200);
+    expect(await valables(id)).toEqual(secours);
+    expect(await lignes()).toMatchObject([{ secret: CODES_SEULS, verified: 0 }]);
+    expect(await entre(avec(deux, r))).toBe(true);
+    expect((await entrer()).corps.twoFactorRedirect).toBeUndefined();
+  });
+
+  it("l'application d'abord, une clé ensuite : l'application retirée, ses codes restent avec la clé", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte, secours } = await poserAppli(cookie);
+    const { cookie: deux } = await poserCle(ouverte);
+    const r = await appelAuth("/two-factor/disable", deux, { password: MOT_DE_PASSE });
+    expect(await valables(id)).toEqual(secours);
+    expect(await entre(avec(deux, r))).toBe(true);
+  });
+
+  it("une application commencée sans clé puis laissée : la clé posée ensuite reçoit des codes montrés", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const laisses = ((await (await appelAuth("/two-factor/enable", cookie, { password: MOT_DE_PASSE })).json()) as { backupCodes: string[] }).backupCodes;
+    const { cookie: ouverte } = await poserCle(cookie);
+    expect(await manque(ouverte)).toBe("codes");
+    const codes = await recevoirCodes(ouverte);
+    expect(codes.filter((c) => laisses.includes(c))).toEqual([]);
+    expect(await valables(id)).toEqual(codes);
+    expect(await lignes()).toHaveLength(1);
+  });
+
+  it("tous les codes employés : l'activation en donne dix neufs", async () => {
+    const { id, cookie, codes } = await aCleSeule();
+    for (const c of codes) {
+      await donnerSecours(c, cookie);
+    }
+    expect(await valables(id)).toEqual([]);
+    const { secours } = await poserAppli(cookie);
+    expect(secours).toHaveLength(10);
+    expect(await valables(id)).toEqual(secours);
+  });
+
+  /** Pendant le geste de Better Auth : après la mise de côté des codes, avant leur retour. */
+  async function pendant(chemin: "/two-factor/enable" | "/two-factor/disable", cookie: string, faire: () => Promise<void>): Promise<Response> {
+    const c = (await (etat.auth as A).$context) as unknown as { password: { verify: (...a: unknown[]) => Promise<boolean> } };
+    const verifier = c.password.verify;
+    let fait = 0;
+    c.password.verify = async (...a) => {
+      fait++;
+      await faire();
+      return verifier(...a);
+    };
+    try {
+      return await appelAuth(chemin, cookie, { password: MOT_DE_PASSE });
+    } finally {
+      c.password.verify = verifier;
+      expect(fait).toBe(1);
+    }
+  }
+
+  it.each(["/two-factor/enable", "/two-factor/disable"] as const)("un code donné pendant %s n'est pas accepté, et reste valable après ; un second geste attend", async (chemin) => {
+    const a = await aCleSeule();
+    const ouverte = chemin === "/two-factor/disable" ? (await poserAppli(a.cookie)).cookie : a.cookie;
+    const { id, codes } = a;
+    const statuts: number[] = [];
+    const r = await pendant(chemin, ouverte, async () => {
+      statuts.push((await secoursPar(ouverte, codes[0])).status);
+      statuts.push((await appelAuth(chemin, ouverte, { password: MOT_DE_PASSE })).status);
+      statuts.push((await appeler(codesSecours, ouverte, { geste: "renouveler" })).status);
+    });
+    expect([r.status, ...statuts]).toEqual([200, 401, 409, 503]);
+    expect(await valables(id)).toEqual(codes);
+    expect(emploisNotes()).toEqual([0, 0]);
+  });
+
+  it.each(["/two-factor/enable", "/two-factor/disable"] as const)("un code et %s ensemble : un code accepté ne revaut jamais", async (chemin) => {
+    const a = await aCleSeule();
+    let ouverte = chemin === "/two-factor/disable" ? (await poserAppli(a.cookie)).cookie : a.cookie;
+    let acceptes = 0;
+    for (const code of a.codes) {
+      const [s, r] = await Promise.all([secoursPar(ouverte, code), appelAuth(chemin, ouverte, { password: MOT_DE_PASSE })]);
+      if (s.status === 200) acceptes++;
+      expect((await valables(a.id)).includes(code)).toBe(s.status !== 200);
+      ouverte = avec(ouverte, r);
+      if (chemin === "/two-factor/disable" && r.status === 200) ouverte = (await poserAppli(ouverte)).cookie;
+    }
+    expect((await valables(a.id)).length).toBe(10 - acceptes);
+  });
+
+  it("un code employé entre la lecture et la mise de côté reste employé", async () => {
+    const { id, codes } = await aCleSeule();
+    const key = ((await (etat.auth as A).$context) as unknown as { secretConfig: Parameters<typeof garer>[4] }).secretConfig;
+    let lu = false;
+    const b = Object.assign(Object.create(etat.db) as typeof etat.db, {
+      un: async (sql: string, ...v: never[]) => {
+        const l = await etat.db.un(sql, ...v);
+        if (!lu && sql.includes("AS codes")) {
+          lu = true;
+          await etat.db.ecrire('UPDATE "twoFactor" SET "backupCodes" = ?', await chiffrerCodes(key, codes.slice(1)));
+        }
+        return l;
+      },
+    });
+    const g = await garer(b, id, "/two-factor/enable", false, key);
+    expect(await valables(id)).toEqual([]);
+    expect(await remettre(etat.db, g, true, key)).toEqual(codes.slice(1));
+    expect([lu, await valables(id)]).toEqual([true, codes.slice(1)]);
+  });
+
+  it("la double authentification retirée par l'équipe : les codes partent, la clé en reçoit d'autres", async () => {
+    const { id, cle, cookie, codes } = await aCleSeule();
+    await poserAppli(cookie);
+    const equipe = (await api().signUpEmail({ body: { name: "Paul", email: "paul@megga.ai", password: MOT_DE_PASSE }, headers: new Headers({ [ENTETE_CLONE]: jetonInscriptionClone({ BETTER_AUTH_SECRET: SECRET })! }) })) as unknown as { user: { id: string } };
+    await membre(etat.db, { utilisateur: equipe.user.id, role: "superadmin" });
+    await retirerDoubleAuthentification(etat.db, acces({ utilisateur: equipe.user.id, superadmin: true }), id);
+    expect(await lignes()).toEqual([]);
+    const forte = await donnerCle(cle);
+    expect(await manque(forte)).toBe("codes");
+    // Une application recommencée puis laissée n'y change rien : personne n'a noté ses codes.
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ?', new Date().toISOString());
+    expect((await appelAuth("/two-factor/enable", forte, { password: MOT_DE_PASSE })).status).toBe(200);
+    expect(await manque(forte)).toBe("codes");
+    expect((await recevoirCodes(forte)).filter((c) => codes.includes(c))).toEqual([]);
+  });
+
+  it("le clone supprimé seul laisse au compte les codes de son application", async () => {
+    const { id, cookie } = await aCleSeule();
+    const { secours } = await poserAppli(cookie);
+    expect(await delierDuClone(etat.db, id, "t_lea")).toBe("delie");
+    expect(await valables(id)).toEqual(secours);
+  });
+});
+
+describe("« Code de secours utilisé »", () => {
+  it("une fois par code accepté, à la connexion comme dans une session ouverte ; un refus n'écrit rien", async () => {
+    // Un clone né d'une inscription publique, avec l'application.
+    const { cookie } = await client(false);
+    await prouverParCourriel(cookie);
+    const { secours } = await poserAppli(cookie);
+    const etape = (await entrer()).cookie;
+    expect((await secoursPar(etape, "faux0-faux0")).status).toBe(401);
+    expect(emploisNotes()).toEqual([0, 0]);
+    const ouverte = await donnerSecours(secours[0], etape);
+    await vi.waitFor(() => expect(emploisNotes()).toEqual([1, 1]));
+    await expect(donnerSecours(secours[0], ouverte)).rejects.toThrow();
+    await donnerSecours(secours[1], ouverte);
+    await vi.waitFor(() => expect(emploisNotes()).toEqual([2, 2]));
+    // Sans ouvrir de session, le code est employé lui aussi.
+    expect((await secoursPar((await entrer()).cookie, secours[2], { disableSession: true })).status).toBe(200);
+    await vi.waitFor(() => expect(emploisNotes()).toEqual([3, 3]));
+  });
+
+  it("une clé d'accès seule : la même note", async () => {
+    const { codes } = await aCleSeule();
+    await donnerSecours(codes[0], (await entrer()).cookie);
+    await vi.waitFor(() => expect(emploisNotes()).toEqual([1, 1]));
   });
 });
 
@@ -369,16 +727,29 @@ describe("l'étape de sécurité à l'écran", () => {
   it("un facteur que la session n'a pas donné : « Confirmez votre identité » ; donné, son clone ; pour les autres clones, Sécurité", async () => {
     const { cookie } = await client();
     await prouverParCourriel(cookie);
-    const { cle } = await poserCle(cookie);
+    const { cle, cookie: posee } = await poserCle(cookie);
     const { cookie: neuve } = await entrer();
     const p = await page(neuve);
     expect(p.props.titre).toBe(TS.preuveTitre);
     expect(p.props.children.type).toBe(ConfirmerIdentite);
     expect(p.props.children.props.facteurs).toEqual({ cle: true, code: false });
     const donnee = await donnerCle(cle, neuve);
+    // Sans ses codes de secours, la page les montre ; reçus, elle mène au clone.
+    const q = await page(donnee);
+    expect(q.props.children.type).toBe(CodesDeLaCle);
+    expect(q.props.bas!.props).toMatchObject({ espace: "/accueil/fleuriste", supprimer: null });
+    await recevoirCodes(posee);
     await expect(page(donnee)).rejects.toThrow(/vers \/clone$/);
     await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 0");
     await expect(page(donnee)).rejects.toThrow("vers /clone/securite");
+  });
+
+  it("la fenêtre de preuve : un code de secours pour une clé seule qui en a, jamais au plancher", () => {
+    const fen = (facteurs: Facteurs, secours = true) => methodesDe(facteurs, secours);
+    expect(fen({ cle: true, code: false, secours: true })).toEqual(["cle", "secours"]);
+    expect(fen({ cle: true, code: false, secours: true }, false)).toEqual(["cle"]);
+    expect(fen({ cle: true, code: false })).toEqual(["cle"]);
+    expect(fen({ cle: false, code: true })).toEqual(["appli", "secours"]);
   });
 
   it("« Passer » manque seulement quand l'étape est obligatoire", () => {

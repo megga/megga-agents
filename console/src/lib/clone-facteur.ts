@@ -9,8 +9,11 @@ import { enMs } from "./preuve";
 // (lib/clone-garde.ts) et pour les routes (lib/clone-session.ts). L'espace de l'entreprise ne la suit pas ; un clone né d'une
 // inscription publique non plus : la protection y reste facultative.
 
-/** « facteur » : le compte n'en a aucun, il en pose un ; « preuve » : il en a un, que cette session n'a pas donné. */
-export type Manque = "facteur" | "preuve";
+/**
+ * « facteur » : le compte n'en a aucun, il en pose un ; « preuve » : il en a un, que cette session n'a pas donné ; « codes » :
+ * il a une clé d'accès sans l'application, et pas encore ses codes de secours (lib/clone-secours.ts).
+ */
+export type Manque = "facteur" | "preuve" | "codes";
 
 type Session = { user: { id: string }; session: unknown };
 
@@ -20,5 +23,6 @@ export async function manqueAuClone(b: Base, s: Session): Promise<Manque | null>
   const f = await facteursDe(b, s.user.id);
   if (!f.cle && !f.code) return "facteur";
   const m = s.session as { facteurLe?: unknown; forteLe?: unknown };
-  return enMs(m.facteurLe) === undefined && enMs(m.forteLe) === undefined ? "preuve" : null;
+  if (enMs(m.facteurLe) === undefined && enMs(m.forteLe) === undefined) return "preuve";
+  return f.code || f.secours ? null : "codes";
 }

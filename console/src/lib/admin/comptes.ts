@@ -610,6 +610,8 @@ export async function retirerDoubleAuthentification(b: Base, a: Acces, id: strin
     await exigerCompte(tx, a, id, peutRetirerDoubleSur);
     await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
     await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
+    // Avec une clé d'accès, le clone d'une entreprise recevra d'autres codes (lib/clone-secours.ts).
+    await tx.ecrire("UPDATE clone_compte SET secours_le = NULL WHERE utilisateur = ?", id);
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
   await revoquerClone(b, id);

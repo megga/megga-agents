@@ -46,6 +46,7 @@ export const TC = {
     cle_renommee: "Clé d'accès renommée",
     codes_secours: "Nouveaux codes de secours",
     codes_secours_vus: "Codes de secours affichés",
+    code_secours: "Code de secours utilisé",
     nom: "Prénom changé",
     courriel: "E-mail changé",
     sessions_fermees: "Autres appareils déconnectés",

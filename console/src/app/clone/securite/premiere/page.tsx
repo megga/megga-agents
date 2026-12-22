@@ -10,6 +10,7 @@ import { espaceDuCompte } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
+import { CodesDeLaCle } from "./codes";
 import { ConfirmerIdentite, SortiesDuClone } from "./obligatoire";
 import { PremiereFois } from "./premiere-fois";
 
@@ -18,7 +19,8 @@ import { PremiereFois } from "./premiere-fois";
 // parrainage que la porte n'a pas reconnu (docs/parrainage.md) ; la carte le dit en un mot.
 // Pour un clone ouvert depuis le compte d'une entreprise, l'étape est obligatoire (décision de Julien du 22.12.2026,
 // lib/clone-facteur.ts) : pas de « Passer » ; sous la carte, l'espace de l'entreprise et la suppression du clone. Un tel compte
-// qui a déjà une clé ou l'application la donne ici quand sa session ne l'a pas fait ; donnée, il va à son clone.
+// qui a déjà une clé ou l'application la donne ici quand sa session ne l'a pas fait ; donnée, il va à son clone. Une clé
+// sans l'application reçoit ici ses codes de secours, une fois (lib/clone-secours.ts).
 
 /** Ce que dit la confirmation de la suppression : l'abonnement en cours, et si le clone part seul. */
 async function suppressionDe(b: Base, utilisateur: string) {
@@ -37,7 +39,13 @@ export default async function PagePremiereFois({ searchParams }: PageProps<"/clo
   if (facteurs.cle || facteurs.code) {
     // Un clone d'entreprise dont la session vient de donner le facteur (ou rouvert, le facteur déjà donné) : le clone, qui mène à
     // l'onboarding tant qu'il n'est pas fini.
-    if (!obligatoire) redirect((await facteurExige(b, e.utilisateur)) ? "/clone" : "/clone/securite");
+    if (e.etape !== "a-proteger") redirect((await facteurExige(b, e.utilisateur)) ? "/clone" : "/clone/securite");
+    if (e.manque === "codes")
+      return (
+        <EntreeClone scene="securite" bas={<SortiesDuClone espace={await espaceDuCompte().catch(() => null)} supprimer={null} />}>
+          <CodesDeLaCle facteurs={facteurs} />
+        </EntreeClone>
+      );
     return (
       <EntreeClone scene="securite" titre={TS.preuveTitre} titreCentre bas={<SortiesDuClone espace={await espaceDuCompte().catch(() => null)} supprimer={null} />}>
         <ConfirmerIdentite facteurs={facteurs} />

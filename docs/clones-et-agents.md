@@ -43,7 +43,7 @@ Choix de Thomas : ses réponses à quatre questions, et une précision donnée e
 4. **Un agent n'a jamais plus de droits que le clone.** C'est déjà la règle du moteur quand le clone confie une tâche (`clone/src/titulaire/delegation.ts`).
 5. **Tout ce qui est fait dit par qui.** L'autonomie, la file « À valider », le Journal et les crédits restent communs à la personne ; chaque ligne nomme le clone ou l'agent qui l'a produite.
 6. **Le clone est l'entrée par défaut.** On lui parle sans se demander qui fera le travail : il répond, ou il confie. On s'adresse à un agent quand on veut son métier.
-7. **Un compte, deux espaces.** Une personne qui a son clone et une entreprise garde un seul compte (décision de Julien du 21.11.2026, `clone-agent/11-espace-client.md`) et passe de l'un à l'autre sans se reconnecter. Un clone ouvert depuis le compte d'une entreprise demande une clé d'accès ou l'application d'authentification (décision de Julien du 22.12.2026) ; pour les autres clones, elle reste facultative.
+7. **Un compte, deux espaces.** Une personne qui a son clone et une entreprise garde un seul compte (décision de Julien du 21.11.2026, `clone-agent/11-espace-client.md`) et passe de l'un à l'autre sans se reconnecter. Un clone ouvert depuis le compte d'une entreprise demande une clé d'accès ou l'application d'authentification (décision de Julien du 22.12.2026) ; la première clé vient avec des codes de secours, comme l'application ; pour les autres clones, elle reste facultative.
 
 ## Quand prendre le clone, quand prendre un agent
 

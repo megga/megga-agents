@@ -203,7 +203,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
       <ComptesLies lies={await comptesLiesDe(db, e.utilisateur)} actifs={fournisseursActifs()} facteurs={facteurs} retour={retour} />
       <ClesAcces cles={await clesDe(db, e.utilisateur)} facteurs={facteurs} parCourriel />
       <DoubleAuthentification active={facteurs.code} facteurs={facteurs} parCourriel motDePasse={motDePasse} />
-      {facteurs.code && <CodesSecours facteurs={facteurs} />}
+      {(facteurs.code || facteurs.secours) && <CodesSecours facteurs={facteurs} />}
       <section className={R_CARTE} data-testid="lien-activite">
         <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-eleve`}>
           <span className={R_TXT}>{TC.activiteTitre}</span>

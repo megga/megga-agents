@@ -41,7 +41,8 @@ export function PremiereFois({ motDePasse = true, note = null, obligatoire = fal
     setEnvoi(true);
     const { error } = await authClient.passkey.addPasskey({ name: navigateurDe(navigator.userAgent) });
     setEnvoi(false);
-    if (!error) return allerAuClone();
+    // Obligatoire : la page relue montre les codes de secours qui viennent avec la clé (codes.tsx).
+    if (!error) return obligatoire ? router.refresh() : allerAuClone();
     const code = "code" in error ? error.code : undefined;
     if (code === PREUVE_ATTENDUE) return demanderPreuve(ajouter);
     setErreur(TS.erreurCle);

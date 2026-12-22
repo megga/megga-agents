@@ -23,6 +23,7 @@ export function cloneBranche(env: Env = process.env): boolean {
 const AJOUTS = [
   ["prenom", "TEXT"],
   ["facteur_exige", "INTEGER NOT NULL DEFAULT 0"],
+  ["secours_le", "TEXT"],
 ] as const;
 const aColonne = async (b: Base, nom: string) => !!(await b.un("SELECT 1 AS n FROM pragma_table_info('clone_compte') WHERE name = ?", nom));
 
@@ -31,6 +32,7 @@ const aColonne = async (b: Base, nom: string) => !!(await b.un("SELECT 1 AS n FR
  * entreprise, ou un nom changé depuis dans l'entreprise). Vide, c'est le nom du compte (prenomAPart).
  * `facteur_exige` : 1 pour un clone ouvert depuis le compte d'une entreprise ; il attend une clé d'accès ou l'application
  * (lib/clone-facteur.ts ; décision de Julien du 22.12.2026). Posée à l'ouverture seulement, elle part avec le lien.
+ * `secours_le` : quand ce compte a reçu des codes de secours sans l'application (lib/clone-secours.ts) ; vide sinon.
  */
 export async function creerTableClone(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS clone_compte (
@@ -39,7 +41,8 @@ export async function creerTableClone(b: Base): Promise<void> {
     zone TEXT NOT NULL,
     cree_le TEXT NOT NULL,
     prenom TEXT,
-    facteur_exige INTEGER NOT NULL DEFAULT 0
+    facteur_exige INTEGER NOT NULL DEFAULT 0,
+    secours_le TEXT
   )`);
   // Une base d'avant le 22.12.2026 n'a pas ces colonnes : chacune est ajoutée une fois, vide ou à 0. Relue sous le verrou de la
   // transaction avant de l'ajouter, pour deux ouvertures simultanées du même fichier.
@@ -500,7 +503,7 @@ export async function aUnePlaceEnCours(b: Base, utilisateur: string, maintenant 
  * Retirer d'un compte qui a une place le clone que la porte vient d'effacer (api/clone/effacer), ou dont elle a fini
  * l'effacement (lib/admin/comptes.ts). Partent ce que le clone seul portait ici : le lien et son prénom, une relance de
  * l'équipe, une page d'accord en cours, l'activité pas encore remise, les appareils vus, l'identifiant de support, un
- * changement d'adresse commencé, la marque d'une inscription défaite ; l'accord de
+ * changement d'adresse commencé, la marque d'une inscription défaite, les codes de secours reçus sans l'application ; l'accord de
  * lecture de la boîte est retiré. Restent le compte, son nom, ses moyens de connexion, sa photo, ses agents, ses sessions, sa
  * place, et les accords donnés aux conditions et à la politique. Rien n'entre au registre d'effacements : la personne n'est pas
  * effacée. `placeEnCours` : seule une place en cours compte (la demande de la personne) ; sinon toute place, même échue (la
@@ -512,6 +515,15 @@ export async function aUnePlaceEnCours(b: Base, utilisateur: string, maintenant 
 export function delierDuClone(b: Base, utilisateur: string, titulaire: string, { placeEnCours = false, maintenant = new Date() }: { placeEnCours?: boolean; maintenant?: Date } = {}): Promise<"delie" | "deja" | "sans-place"> {
   return b.transaction(async (tx) => {
     if (!(await (placeEnCours ? aUnePlaceEnCours(tx, utilisateur, maintenant) : aUnePlace(tx, utilisateur)))) return "sans-place";
+    // Avant le lien, qui dit que ces codes sont ceux du clone ; l'application, elle, garde les siens au compte.
+    await tx.ecrire(
+      `DELETE FROM "twoFactor" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM clone_compte WHERE titulaire = ? AND utilisateur = ? AND secours_le IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM "user" WHERE id = ? AND "twoFactorEnabled" = 1)`,
+      utilisateur,
+      titulaire,
+      utilisateur,
+      utilisateur,
+    );
     const { changements } = await tx.ecrire("DELETE FROM clone_compte WHERE titulaire = ? AND utilisateur = ?", titulaire, utilisateur);
     if (!changements) return "deja";
     await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);

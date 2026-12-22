@@ -116,8 +116,8 @@ describe("les colonnes ajoutées à clone_compte", () => {
     await preparer(etat.db);
     await preparer(etat.db);
     expect(await colonnes(etat.db, "clone_compte")).toEqual(neuve);
-    expect(neuve).toEqual(["utilisateur", "titulaire", "zone", "cree_le", "prenom", "facteur_exige"]);
-    expect(await etat.db.tous("SELECT * FROM clone_compte")).toEqual([{ utilisateur: "u1", titulaire: "t1", zone: "europe", cree_le: "x", prenom: null, facteur_exige: 0 }]);
+    expect(neuve).toEqual(["utilisateur", "titulaire", "zone", "cree_le", "prenom", "facteur_exige", "secours_le"]);
+    expect(await etat.db.tous("SELECT * FROM clone_compte")).toEqual([{ utilisateur: "u1", titulaire: "t1", zone: "europe", cree_le: "x", prenom: null, facteur_exige: 0, secours_le: null }]);
     await garderPrenomAPart(etat.db, "u1", "Zoé");
     await preparer(etat.db);
     expect(await prenomAPart(etat.db, "u1")).toBe("Zoé");
