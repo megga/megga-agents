@@ -7,7 +7,7 @@ import { estObjet } from "./champs";
 import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
-import { effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { delierDuClone, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
 import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { noter } from "./journal";
@@ -404,24 +404,6 @@ async function raisonDeLaisser(b: Base, id: string, effaceLe: number): Promise<R
 }
 
 /**
- * Retirer le lien d'un membre à son clone effacé, avec ce que ce titulaire seul portait ici (une relance de l'équipe, une page
- * d'accord en cours, l'activité pas encore remise). Rien si le lien a changé, ou si le compte n'est plus membre : il se ferme
- * alors au passage suivant. Rend vrai quand le lien est retiré.
- */
-function delierDuClone(b: Base, utilisateur: string, titulaire: string): Promise<boolean> {
-  return b.transaction(async (tx) => {
-    const { changements } = await tx.ecrire(
-      "DELETE FROM clone_compte WHERE titulaire = ? AND utilisateur = ? AND EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = clone_compte.utilisateur)",
-      titulaire, utilisateur);
-    if (!changements) return false;
-    await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
-    await tx.ecrire("DELETE FROM clone_accord_cle WHERE titulaire = ?", titulaire);
-    await tx.ecrire("DELETE FROM clone_activite_attente WHERE utilisateur = ?", utilisateur);
-    return true;
-  });
-}
-
-/**
  * Un passage de la fermeture, en `mode` (par défaut celui du drapeau), sur les effacements décidés depuis `depuis` (ms ; 0 :
  * tous). La porte muette lève Refus : rien n'est fermé.
  */
@@ -447,7 +429,7 @@ export async function fermerComptesEffaces(
         r.laisses.push({ titulaire, raison });
         if (raison === "equipe" && mode === "ouverte") {
           try {
-            if (await delierDuClone(b, id, titulaire)) {
+            if ((await delierDuClone(b, id, titulaire)) === "delie") {
               r.delies.push(titulaire);
               await noterFermeture(b, titulaire, "laisse equipe");
             }

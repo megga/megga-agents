@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * Les gestes d'un même compte sur son clone (l'ouvrir, changer son prénom), l'un après l'autre : la console tient dans un seul
+ * Les gestes d'un même compte sur son clone (l'ouvrir, changer son prénom, le supprimer, ou recevoir la place qui décide de ce qui se supprime), l'un après l'autre : la console tient dans un seul
  * processus (hebergement/). Le suivant lit donc ce que le précédent a fini d'écrire, à la porte comme dans la base ; l'échec de
  * l'un ne retient pas l'autre.
  */

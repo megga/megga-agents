@@ -709,6 +709,8 @@ export const TC = {
   },
   precisions: "Précisions",
   supprimerConfirmer: "Supprimer définitivement votre compte ?",
+  // Un compte qui a aussi une place dans une entreprise : le clone seul (décision de Julien du 22.12.2026).
+  supprimerCloneConfirmer: "Supprimer définitivement votre clone ?",
   supprimerBouton: "Supprimer définitivement",
   // Ce qui s'arrête avec le compte (la toile, Reglages) : l'abonnement ou l'essai ; rien sans abonnement.
   abonnementArrete: (offre: string) => `Votre abonnement ${offre} s’arrête aussi.`,

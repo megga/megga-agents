@@ -10,7 +10,7 @@ import { appareilsDe } from "@/lib/admin/compte";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { auClone, prenomAPart, RefusPorte } from "@/lib/clone";
+import { aUnePlace, auClone, prenomAPart, RefusPorte } from "@/lib/clone";
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
@@ -100,8 +100,8 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
     }
     case "confidentialite": {
       // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
-      const [facteurs, p] = await Promise.all([facteursDe(db, e.utilisateur), paiementDuClone(e.lien.titulaire)]);
-      return { contenu: <ReglagesConfidentialite facteurs={facteurs} abonnement={p ? { etat: p.etat, offre: p.offre } : null} /> };
+      const [facteurs, p, cloneSeul] = await Promise.all([facteursDe(db, e.utilisateur), paiementDuClone(e.lien.titulaire), aUnePlace(db, e.utilisateur)]);
+      return { contenu: <ReglagesConfidentialite facteurs={facteurs} abonnement={p ? { etat: p.etat, offre: p.offre } : null} cloneSeul={cloneSeul} /> };
     }
     case "compte":
       if (page === "activite") return { contenu: await sectionActivite(e), sousPage: TC.activiteTitre };

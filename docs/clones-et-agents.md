@@ -4,7 +4,7 @@ Demande de Thomas du 22.12.2026 : cadrer l'usage des clones et des agents, les d
 
 ## La définition
 
-**Un clone est un agent.** Ce qui le distingue des autres, c'est ce qu'il a appris. Il a appris de vous, là où les autres ont appris un métier, comptable par exemple (précision de Thomas, 22.12.2026). Il écrit et décide donc comme vous, dans vos comptes. Chaque personne en a un seul. Il naît à l'inscription et ne se supprime qu'avec le compte.
+**Un clone est un agent.** Ce qui le distingue des autres, c'est ce qu'il a appris. Il a appris de vous, là où les autres ont appris un métier, comptable par exemple (précision de Thomas, 22.12.2026). Il écrit et décide donc comme vous, dans vos comptes. Chaque personne en a un seul. Il naît à l'inscription et ne se supprime qu'avec le compte. Une exception, décision de Julien du 22.12.2026 : quand le compte a aussi une place dans une entreprise, le clone se supprime seul et le compte reste.
 
 **Les autres agents ont appris un métier.** Ils travaillent pour quelqu'un : une personne, aux côtés de son clone, ou une entreprise, face à ses clients. On en a autant qu'on veut. On les choisit, on les nomme, on les supprime.
 

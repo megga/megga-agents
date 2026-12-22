@@ -10,6 +10,7 @@ import type { Base } from "./donnees/base";
 //   (RGPD, art. 9, par. 2, let. a ; politique de confidentialité, § 3) ; retiré quand la boîte est déconnectée.
 // La version d'un texte est la date de sa dernière mise à jour sur le site : elle change ici avec lui. Une ligne par compte et
 // par accord, la dernière version acceptée ; effacée avec le compte (lib/clone.ts, effacerCompte).
+// Le clone supprimé seul (delierDuClone) : les deux accords de l'inscription restent, celui de la boîte est retiré.
 
 export const ACCORDS = ["conditions", "confidentialite", "boite"] as const;
 export type Accord = (typeof ACCORDS)[number];

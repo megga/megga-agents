@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as aVide } from "@/app/api/admin/clones/effaces/route";
+import { accordsDe, noterAccords } from "@/lib/accords";
 import { ECHECS_MAX, FENETRE_JOURS, fermerComptesEffaces, fermerEffacesAuPassage, LOT_FERMETURE, modeFermeture } from "@/lib/admin/comptes";
 import { noterConnexion } from "@/lib/admin/usage";
 import { lier } from "@/lib/clone";
+import { identifiantSupportDe } from "@/lib/clone-support";
 import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, compte, membre } from "./aides";
@@ -136,6 +138,9 @@ describe("la fermeture des comptes effacés", () => {
     await etat.db.ecrire(`INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt") VALUES ('c1', 'efface', 'credential', 'efface', 'empreinte', 'x', 'x')`);
     await etat.db.ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, 'exploitant', 'x'), (?, 'exploitant', 'x')", EFFACE, VIVANT);
     await etat.db.ecrire("INSERT INTO clone_activite_attente (id, utilisateur, corps, cree_le) VALUES ('a1', 'efface', '{}', 'x')");
+    await etat.db.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES ('efface', 'e1', 'x'), ('vivant', 'e2', 'x')");
+    await identifiantSupportDe(etat.db, "efface");
+    await noterAccords(etat.db, "efface", ["conditions", "confidentialite", "boite"]);
     // Un registre d'effacements qu'il ne faut pas toucher : la personne n'est pas effacée.
     vi.stubEnv("MEGGA_RECOPIE", "1");
     vi.stubEnv("MEGGA_EFFACEMENTS_URL", "http://registre.test");
@@ -155,6 +160,9 @@ describe("la fermeture des comptes effacés", () => {
     expect(await photo()).toEqual(avant);
     expect(await etat.db.tous("SELECT titulaire FROM admin_clone_relance")).toEqual([{ titulaire: VIVANT }]);
     expect(await etat.db.tous("SELECT 1 FROM clone_activite_attente")).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM clone_appareil")).toEqual([{ utilisateur: "vivant" }]);
+    expect(await etat.db.tous("SELECT 1 FROM clone_support")).toEqual([]);
+    expect((await accordsDe(etat.db, "efface")).map((x) => [x.accord, x.retire_le !== null])).toEqual([["boite", true], ["conditions", false], ["confidentialite", false]]);
     expect(await lie(VIVANT)).toBe(true);
     seulementLaLecture();
     vi.stubEnv("ATELIER_URL", "http://atelier.test");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
@@ -20,20 +21,25 @@ import { TC } from "@/lib/textes-clone";
 // passe, qu'un compte né de Google, Microsoft ou Apple n'a pas. Supprimer (parcours de Julien du 27.11.2026) : pourquoi (un
 // choix, « Autre » en dernier, et des précisions facultatives), la confirmation, puis l'identité au plancher : la clé d'accès
 // ou le code de l'application (FenetrePreuve, jamais un code de secours), ou un code reçu par e-mail pour un compte qui n'a
-// ni l'une ni l'autre. Fermer la preuve ramène à la confirmation. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
+// ni l'une ni l'autre. Fermer la preuve ramène à la confirmation. Un compte qui a aussi une place dans une entreprise ne
+// supprime que son clone (décision de Julien du 22.12.2026) : la question le dit, puis la personne arrive dans l'espace de son
+// entreprise. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
 
 export type GesteDonnees = "telecharger" | "effacer";
 
 type Raison = keyof typeof TC.raisonsDepart;
 const RAISONS = Object.entries(TC.raisonsDepart) as [Raison, string][];
 
-export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = null }: {
+export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = null, cloneSeul = false }: {
   geste: GesteDonnees | null;
   fermer: () => void;
   facteurs: Facteurs;
   /** Ce qui s'arrête avec le compte (lot 3 de l'audit) : l'essai ou l'abonnement, sous la confirmation ; rien sans abonnement. */
   arrete?: string | null;
+  /** Le compte a une place dans une entreprise : le clone seul se supprime, le compte reste. */
+  cloneSeul?: boolean;
 }) {
+  const router = useRouter();
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   // Supprimer le compte : l'étape, la raison choisie, les précisions.
@@ -81,11 +87,21 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
     if (!raison) return;
     setEnvoi(true);
     setErreur(null);
-    const corps = { raison, precisions };
+    const corps = { raison, precisions, ...(cloneSeul ? { cloneSeul } : {}) };
     const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
+    // La place n'est plus là : la page se relit, la question redevient celle du compte.
+    if (r?.status === 409) router.refresh();
     // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
     if (!r?.ok) return refuse(r, "effacer");
+    // Le clone seul : la session reste, une vraie navigation mène à l'espace de l'entreprise.
+    if (r.status === 200) {
+      const { suite } = ((await r.json().catch(() => null)) as { suite?: string } | null) ?? {};
+      oublierSaisie();
+      fermer();
+      window.location.replace(suite ?? "/");
+      return;
+    }
     // « À bientôt », comme la toile (Réglages, supprimer), par une vraie navigation : rien du compte effacé ne reste caché
     // dans la page (cacheComponents).
     oublierSaisie();
@@ -153,7 +169,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
         </form>
       </Fenetre>
 
-      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={TC.supprimerConfirmer} sous={arrete}>
+      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={cloneSeul ? TC.supprimerCloneConfirmer : TC.supprimerConfirmer} sous={arrete}>
         <form onSubmit={supprimer} className="flex flex-col gap-[22px]">
           <Erreur texte={erreur} />
           <ActionsFenetre>

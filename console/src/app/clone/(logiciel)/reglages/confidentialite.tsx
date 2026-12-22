@@ -19,7 +19,8 @@ export function ceQuiSArrete(a: { etat: EtatAbonnement; offre: Offre | null } | 
 
 // Réglages, Confidentialité (la toile) : télécharger toutes vos données, ou supprimer le compte (la raison, la confirmation,
 // puis l'identité au plancher). « Garder vos conversations » attend que le moteur sache les garder une durée choisie (Q10).
-export function ReglagesConfidentialite({ facteurs, abonnement = null }: { facteurs: Facteurs; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null }) {
+// `cloneSeul` : le compte a une place dans une entreprise, seul le clone se supprime.
+export function ReglagesConfidentialite({ facteurs, abonnement = null, cloneSeul = false }: { facteurs: Facteurs; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null; cloneSeul?: boolean }) {
   const [geste, setGeste] = useState<GesteDonnees | null>(null);
   return (
     <>
@@ -33,7 +34,7 @@ export function ReglagesConfidentialite({ facteurs, abonnement = null }: { facte
           <button type="button" className={R_PETIT_ROUGE} onClick={() => setGeste("effacer")}>{TC.supprimer}</button>
         </div>
       </div>
-      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} arrete={ceQuiSArrete(abonnement)} />
+      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} arrete={ceQuiSArrete(abonnement)} cloneSeul={cloneSeul} />
     </>
   );
 }

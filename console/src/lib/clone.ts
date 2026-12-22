@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
+import { retirerAccord } from "./accords";
 import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
 import { confirmer, inscrireEffacement } from "./donnees/recopie";
@@ -453,6 +454,37 @@ export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: b
 
 /** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
 const PURGE_REGISTRE_MS = 2_000;
+
+/** Ce compte a-t-il une place (admin_membre), dans une entreprise ou l'équipe de MEGGA, même échue ? */
+export async function aUnePlace(b: Base, utilisateur: string): Promise<boolean> {
+  return !!(await b.un("SELECT 1 AS n FROM admin_membre WHERE utilisateur = ?", utilisateur));
+}
+
+/**
+ * Retirer d'un compte qui a une place le clone que la porte vient d'effacer (api/clone/effacer), ou dont elle a fini
+ * l'effacement (lib/admin/comptes.ts). Partent ce que le clone seul portait ici : le lien et son prénom, une relance de
+ * l'équipe, une page d'accord en cours, l'activité pas encore remise, les appareils vus, l'identifiant de support ; l'accord de
+ * lecture de la boîte est retiré. Restent le compte, son nom, ses moyens de connexion, sa photo, ses agents, ses sessions, sa
+ * place, et les accords donnés aux conditions et à la politique. Rien n'entre au registre d'effacements : la personne n'est pas
+ * effacée. La place et le lien se relisent dans la transaction :
+ * - « delie » : le lien à ce titulaire est retiré ;
+ * - « deja » : le compte a une place, mais plus ce lien (retiré par une autre demande, ou un nouveau clone) ; rien n'est écrit ;
+ * - « sans-place » : le compte n'a pas de place ; rien n'est écrit.
+ */
+export function delierDuClone(b: Base, utilisateur: string, titulaire: string, maintenant = new Date()): Promise<"delie" | "deja" | "sans-place"> {
+  return b.transaction(async (tx) => {
+    if (!(await aUnePlace(tx, utilisateur))) return "sans-place";
+    const { changements } = await tx.ecrire("DELETE FROM clone_compte WHERE titulaire = ? AND utilisateur = ?", titulaire, utilisateur);
+    if (!changements) return "deja";
+    await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+    await tx.ecrire("DELETE FROM clone_accord_cle WHERE titulaire = ?", titulaire);
+    await tx.ecrire("DELETE FROM clone_activite_attente WHERE utilisateur = ?", utilisateur);
+    await tx.ecrire("DELETE FROM clone_appareil WHERE utilisateur = ?", utilisateur);
+    await tx.ecrire("DELETE FROM clone_support WHERE utilisateur = ?", utilisateur);
+    await retirerAccord(tx, utilisateur, "boite", maintenant);
+    return "delie";
+  });
+}
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
 /**
