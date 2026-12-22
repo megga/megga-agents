@@ -9,7 +9,7 @@ import { oublierSessions } from "@/lib/clone";
 import { cleDeCode, nouveauCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
-import { baseEssai } from "./admin/aides";
+import { baseEssai, membre } from "./admin/aides";
 import { codeAffiche, sujetDe, themeDe } from "./courriels-aides";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
@@ -23,6 +23,15 @@ const NOUVEAU = "le-nouveau-mot-de-passe";
 type A = ReturnType<typeof betterAuth>;
 type Courriel = { a: string; sujet: string; texte: string; html: string };
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, courriels: [] as Courriel[], panne: false }));
+// Ce que la route fait après sa réponse : noté, puis lancé hors d'elle, comme le fait Next.
+const apres = vi.hoisted(() => ({ lances: 0, faits: 0 }));
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (f: () => Promise<void>) => {
+    apres.lances++;
+    setImmediate(() => void f().finally(() => apres.faits++));
+  },
+}));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
@@ -127,6 +136,126 @@ describe("demander un code", () => {
     expect((await demander("pas-un-courriel")).status).toBe(400);
     expect((await geste({ geste: "demander", courriel: COURRIEL }, "https://pirate.test")).status).toBe(403);
     expect((await geste({ geste: "inconnu", courriel: COURRIEL })).status).toBe(400);
+  });
+});
+
+describe("qui passe par ici", () => {
+  type Place = Omit<Parameters<typeof membre>[1], "utilisateur">;
+  const CLIENT: Place = { role: "administration", externe: true, perimetre: ["garage-essai"] };
+  const EQUIPE: Place = { role: "administration" };
+  const HIER = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const DEMAIN = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const placer = (id: string, p: Place) => membre(etat.db, { utilisateur: id, ...p });
+  /** Finir la place d'un membre : la date écrite telle quelle (membre() attend une place en cours à T0). */
+  const finir = (id: string, jour: string) => etat.db.ecrire("UPDATE admin_membre SET fin_acces = ? WHERE utilisateur = ?", jour, id);
+  /** La demande, son travail d'après la réponse fini ; combien d'e-mails sont partis. */
+  async function envoyes(): Promise<number> {
+    const avant = etat.courriels.length;
+    const r = await demander();
+    expect([r.status, await r.text()]).toEqual([204, ""]);
+    await vi.waitFor(() => expect(apres.faits).toBe(apres.lances));
+    return etat.courriels.length - avant;
+  }
+  /** Ni e-mail, ni changement, même avec un code écrit pour ce compte. */
+  async function rien(id: string): Promise<void> {
+    expect(await envoyes()).toBe(0);
+    const r = await changer(await nouveauCode(etat.db, cleDeCode("oubli", id, COURRIEL)));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurCode }]);
+  }
+
+  it("un client d'entreprise sans clone : son code, son mot de passe, ses sessions fermées, l'alerte ; rien à la porte", async () => {
+    const { cookie, id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    expect(await envoyes()).toBe(1);
+    expect(themeDe(etat.courriels[0].html)).toBe("clair");
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect(await vivante(cookie)).toBe(false);
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: sujetDe("s-mdp") }));
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(401);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+    expect(porte.appels).toEqual([]);
+    expect(await etat.db.tous("SELECT id FROM clone_activite_attente")).toEqual([]);
+  });
+
+  it("un client d'entreprise, la porte du clone pas branchée : comme avec elle ; un titulaire seul : la même réponse, rien ne part", async () => {
+    vi.stubEnv("CLONE_URL", "");
+    const { id } = await inscrire();
+    await rien(id);
+    await placer(id, CLIENT);
+    expect(await envoyes()).toBe(1);
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+  });
+
+  it("un client d'entreprise, sa place finie demain : son code ; finie hier : rien", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    await finir(id, DEMAIN);
+    expect(await envoyes()).toBe(1);
+    await finir(id, HIER);
+    await rien(id);
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
+  });
+
+  it("un titulaire dont la place d'entreprise est finie : son code, par son clone", async () => {
+    const { id } = await inscrire();
+    await placer(id, CLIENT);
+    await finir(id, HIER);
+    expect(await envoyes()).toBe(1);
+  });
+
+  it("un client d'entreprise à double authentification : elle reste, la connexion suivante demande le code", async () => {
+    const { cookie, id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    const r = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: new Headers({ cookie }) })) as unknown as { totpURI: string };
+    await api().verifyTOTP({ body: { code: await codeDe(r.totpURI) }, headers: new Headers({ cookie }) });
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect(await (await seConnecter(NOUVEAU)).json()).toEqual({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+  });
+
+  it("un client d'entreprise sans mot de passe, né d'un fournisseur : le code lui en crée un, le fournisseur reste", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    await etat.db.ecrire(`UPDATE account SET "providerId" = 'google', "accountId" = 'g-1', password = NULL WHERE "userId" = ?`, id);
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+    expect(await etat.db.tous('SELECT "providerId" FROM account WHERE "userId" = ? ORDER BY "providerId"', id)).toMatchObject([{ providerId: "credential" }, { providerId: "google" }]);
+  });
+
+  it("un client d'entreprise suspendu, comme un titulaire suspendu : le mot de passe change, le compte reste fermé", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    await etat.db.ecrire('UPDATE "user" SET banned = ? WHERE id = ?', true, id);
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect((await seConnecter(NOUVEAU)).status).toBe(403);
+  });
+
+  it("un membre de l'équipe de MEGGA, un superadmin : la même réponse, rien ne part, rien ne change", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    for (const place of [EQUIPE, { role: "superadmin" }]) {
+      await placer(id, place);
+      await rien(id);
+    }
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
+  });
+
+  it("une inscription pas finie, née d'un fournisseur : la même réponse, rien ne part, aucun mot de passe créé", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    await etat.db.ecrire(`UPDATE account SET "providerId" = 'google', "accountId" = 'g-1', password = NULL WHERE "userId" = ?`, id);
+    await rien(id);
+    expect(await etat.db.tous('SELECT "providerId" FROM account WHERE "userId" = ?', id)).toMatchObject([{ providerId: "google" }]);
+  });
+
+  it("la réponse part avant tout travail qui dépend du compte : aucun code écrit, aucun e-mail", async () => {
+    const { id } = await inscrire(COURRIEL, false);
+    await placer(id, CLIENT);
+    expect((await demander()).status).toBe(204);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([]);
+    expect(etat.courriels).toEqual([]);
+    await codeRecu();
   });
 });
 
