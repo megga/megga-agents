@@ -4,6 +4,7 @@ import { poppins } from "@/app/admin/police";
 import { Coquille } from "@/components/clone/coquille";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CONVERSATION } from "@/lib/clone-premiers-pas";
+import { espaceDuCompte } from "@/lib/deux-espaces";
 import { ADRESSE_PLACE, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
 import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil";
 import { OublierOffreVoulue } from "../inscription/offre-voulue";
@@ -18,8 +19,11 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   // ici, avant la page, pour que rien du logiciel ne s'affiche avant eux ; la page le redit pour une navigation dans l'app. Le
   // profil, l'état et le paiement se lisent en même temps, chacun borné dans le temps.
   const conversation = (await headers()).get(ENTETE_CONVERSATION) === "1";
-  const [profil, etat, paiement] = await Promise.all([
+  const [profil, entreprise, etat, paiement] = await Promise.all([
     profilDuClone(e.lien.titulaire),
+    // L'espace de son entreprise, s'il en a un : le lien de la barre (lib/deux-espaces.ts). Une panne de sa lecture ne ferme
+    // pas le logiciel : le lien manque, c'est tout.
+    espaceDuCompte().catch(() => null),
     conversation ? etatDuClone(e.lien.titulaire) : null,
     conversation ? paiementDuClone(e.lien.titulaire) : null,
   ]);
@@ -31,7 +35,7 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   return (
     <>
       {place === "logiciel" && <OublierOffreVoulue />}
-      <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
+      <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages} entreprise={entreprise}>
         {children}
       </Coquille>
     </>

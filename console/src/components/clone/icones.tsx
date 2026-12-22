@@ -46,11 +46,20 @@ export type NomIconeClone =
   | "pause"
   | "reprendre"
   | "refuser"
-  | "supprimer";
+  | "supprimer"
+  | "entreprise";
 
 const C = "currentColor";
 
 const TRACES: Record<NomIconeClone, ReactNode> = {
+  // L'espace de l'entreprise du titulaire, dans la barre (docs/clones-et-agents.md, règle 7) : dessinée ici, sur 24 × 24.
+  entreprise: (
+    <path
+      fill={C}
+      fillRule="evenodd"
+      d="M5 3h9a1 1 0 0 1 1 1v5h4a1 1 0 0 1 1 1v11H4V4a1 1 0 0 1 1-1Zm2 3v2h2V6Zm4 0v2h2V6Zm-4 4v2h2v-2Zm4 0v2h2v-2Zm-3 5v4h3v-4Zm8-3v2h1.5v-2Zm0 4v2h1.5v-2Z"
+    />
+  ),
   conversations: <path d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208" fill={C} />,
   // Le « + » qui crée un agent (la toile, Rail : .b-outil).
   plus: <path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32v144H48c-17.7 0-32 14.3-32 32s14.3 32 32 32h144v144c0 17.7 14.3 32 32 32s32-14.3 32-32V288h144c17.7 0 32-14.3 32-32s-14.3-32-32-32H256z" fill={C} />,
