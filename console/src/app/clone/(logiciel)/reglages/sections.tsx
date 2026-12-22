@@ -10,7 +10,7 @@ import { appareilsDe } from "@/lib/admin/compte";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { auClone, RefusPorte } from "@/lib/clone";
+import { auClone, prenomAPart, RefusPorte } from "@/lib/clone";
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
@@ -176,7 +176,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
   const db = await pret();
   const facteurs = await facteursDe(db, e.utilisateur);
   const motDePasse = await aUnMotDePasse(db, e.utilisateur);
-  const prenom = (await db.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
+  const prenom = (await prenomAPart(db, e.utilisateur)) ?? (await db.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
   // Le retour de la page d'un fournisseur (Comptes liés) : lié, ou la phrase d'une erreur, jamais le texte reçu.
   const lie = un(r.lie);
   const erreur = un(r.error);

@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
+import { usePreuveCompte } from "@/components/admin/preuve-compte";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
 import { prevenir, suivre } from "@/components/clone/premiers-pas/garde";
@@ -22,7 +23,8 @@ import { TC } from "@/lib/textes-clone";
 // 1. /clone/inscription : « Créer mon compte », Google et Microsoft côte à côte, Apple dessous, « ou », puis « E-mail » (sans
 //    fournisseur allumé, le repli directement) ;
 // 2. /clone/inscription/accords : « Presque fini », pour un compte né de Google, Microsoft ou Apple : le pays et les deux
-//    accords (le prénom vient du fournisseur ; son champ ne paraît que s'il n'en a pas donné, les routes en exigent un) ;
+//    accords (le prénom vient du fournisseur ; son champ ne paraît que s'il n'en a pas donné, les routes en exigent un) ; et
+//    pour le client d'une entreprise qui ouvre son clone depuis son compte, le prénom proposé et, à gauche, le retour vers son espace ;
 // R1. /clone/inscription/email : le repli, « Créer mon compte » en une colonne : prénom, e-mail, mot de passe, pays, les deux
 //    accords ; « Continuer » demande le code ;
 // R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, ou un compte né d'un fournisseur dont
@@ -220,9 +222,18 @@ function OptionsPays({ id, vus, choix, vise, onChoix }: { id: string; vus: reado
 
 /**
  * Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». `utilisateur` : son identifiant, que ses gestes
- * portent (ENTETE_COMPTE) pour n'agir jamais sur un autre compte connecté depuis dans un autre onglet.
+ * portent (ENTETE_COMPTE) pour n'agir jamais sur un autre compte connecté depuis dans un autre onglet. `entreprise` : ce n'est
+ * pas un compte en attente mais celui d'un client d'une entreprise, entier, qui ouvre son clone ; il ne s'efface jamais d'ici.
+ * `espace` : l'adresse de son espace, où il peut revenir.
  */
-export type CompteEnAttente = { utilisateur: string; courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+export type CompteEnAttente = {
+  utilisateur: string;
+  courriel: string;
+  fournisseur: Fournisseur | null;
+  prenom: string;
+  garantie: boolean;
+  entreprise?: { espace: string | null };
+};
 
 /** La case de la pré-production (.case) : 20 px, liseré de 1 px, noire une fois cochée. Un lien du libellé s'ouvre sans la cocher. */
 function Case({ coche, onChange, occupe = false, children }: { coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
@@ -327,7 +338,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     return m === T.erreurGenerale ? TC.erreurBranchement : m;
   };
   // Le prénom : celui du fournisseur ; son champ ne paraît que s'il n'en a pas donné (les routes en exigent un).
-  const prenomDemande = !compte || compte.prenom === "";
+  // Le nom d'un compte d'entreprise peut être celui d'une société : le prénom proposé se voit et se corrige.
+  const prenomDemande = !compte || !!compte.entreprise || compte.prenom === "";
   const [prenom, setPrenom] = useState(compte?.prenom ?? "");
   const [courriel, setCourriel] = useState(compte?.courriel ?? "");
   const [parrain, setParrain] = useState(depuisLien);
@@ -350,6 +362,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const [enErreur, setEnErreur] = useState<Fournisseur | null>(null);
   // Le compte créé : l'adresse d'après. Le formulaire revu ensuite (Précédent, la page gardée par Next) y renvoie aussitôt.
   const [cree, setCree] = useState<string | null>(null);
+  const preuve = usePreuveCompte();
   const router = useRouter();
   const cheminServeur = usePathname();
   const chemin = useChemin() ?? cheminServeur;
@@ -512,18 +525,23 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     if (await demanderCode()) setRenvoye(true);
   }
 
-  async function creer(e?: React.FormEvent) {
+  async function creer(e?: React.FormEvent): Promise<void> {
     e?.preventDefault();
     if (!choix || envoi || !pretCode) return;
     setErreur(null);
     setEnvoi(true);
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
-    const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
+    const r = await fetch(compte?.entreprise ? "/api/clone/inscription/compte" : compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
-    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string };
+    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; preuve?: boolean };
+    // Un compte d'entreprise sans preuve récente : « Confirmez votre identité », puis le même envoi repart, la saisie intacte.
+    if (r?.status === 403 && corps.preuve && preuve.actif) {
+      setEnvoi(false);
+      return preuve.apresRefus(() => creer());
+    }
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
@@ -544,9 +562,10 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
 
   /**
    * « Changer d'adresse » : par e-mail, retour au repli (l'entrée d'avant dans l'historique), le code saisi oublié ; un compte né d'un fournisseur (« Changer de
-   * compte ») est effacé (aucun accord n'a été donné) et la page repart au premier écran.
+   * compte ») est effacé (aucun accord n'a été donné) et la page repart au premier écran. Jamais un compte d'entreprise.
    */
   async function changerDAdresse() {
+    if (compte?.entreprise) return;
     setErreur(null);
     if (!compte) {
       // Le code envoyé reste valable pour cette adresse ; une autre adresse l'oublie (changerCourriel).
@@ -588,6 +607,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   // Depuis le code, « Connexion » revient par l'entrée d'avant (l'e-mail), comme « Changer d'adresse ».
   const versConnexion = repli && place.ici > 0 ? () => window.history.back() : null;
   const dejaUnCompte = <LienDiscret href="/connexion">{TC.dejaUnCompte}</LienDiscret>;
+  // Le compte d'une entreprise : la sortie est son espace, jamais « Changer de compte » (qui efface un compte pas fini).
+  const versEntreprise = compte?.entreprise?.espace ? <LienDiscret href={compte.entreprise.espace}>{TC.votreEntreprise}</LienDiscret> : undefined;
   // Les erreurs d'un champ se disent sous lui (aria-describedby) ; les autres en bas de la carte.
   const erreurMotDePasse = erreur === TC.erreurMotDePasseCourt;
   const erreurCode = erreur === TC.erreurCode;
@@ -639,9 +660,13 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             renvoi
             // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
             gauche={
-              <LienDiscret disabled={envoi} onClick={() => void changerDAdresse()}>
-                {compte ? TC.changerDeCompte : TC.changerAdresse}
-              </LienDiscret>
+              compte?.entreprise ? (
+                versEntreprise
+              ) : (
+                <LienDiscret disabled={envoi} onClick={() => void changerDAdresse()}>
+                  {compte ? TC.changerDeCompte : TC.changerAdresse}
+                </LienDiscret>
+              )
             }
             passer={
               <LienDiscret disabled={envoi} onClick={() => void renvoyer()}>
@@ -690,7 +715,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
         titre={TC.presqueFini}
         envoyer={valider}
         pied={
-          <Pied>
+          <Pied gauche={versEntreprise}>
             {/* Éteint, et non désactivé (pré-production, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée. */}
             <Bouton type="submit" occupe={envoi} eteint={!pret}>
               {TC.continuer}

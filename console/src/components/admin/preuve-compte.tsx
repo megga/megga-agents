@@ -9,10 +9,11 @@ import { type Facteurs, PREUVE_MS, ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
 // la fenêtre du geste (exiger) ; si le serveur la demande quand même (les 10 minutes passées en chemin), la fenêtre du geste
 // s'efface sous elle, et le geste repart une fois la preuve donnée (apresRefus). La preuve passe par la clé d'accès ou
 // l'application du compte ; sans l'une ni l'autre, par un code reçu à son e-mail (api/admin/compte/preuve). Les Réglages de
-// l'admin et Mon compte de l'espace d'un client (components/admin/mon-compte.tsx, pour un membre interne) s'en servent.
+// l'admin et Mon compte de l'espace d'un client (components/admin/mon-compte.tsx, pour un membre interne ou un externe qui a
+// aussi un clone) s'en servent.
 
 type PreuveCompte = {
-  /** Vrai sous <PreuveCompte> : hors de lui (un externe), un refus du serveur se dit comme un autre. */
+  /** Vrai sous <PreuveCompte> : hors de lui (un externe sans clone), un refus du serveur se dit comme un autre. */
   actif: boolean;
   facteurs: Facteurs;
   /** Le geste tout de suite si la preuve vaut encore, sinon après elle. */

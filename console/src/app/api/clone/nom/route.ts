@@ -1,7 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { changerPrenomALaPorte, cloneDe } from "@/lib/clone";
+import { changerPrenomALaPorte, cloneDe, garderPrenomAPart, prenomAPart } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { recente } from "@/lib/preuve";
@@ -10,7 +10,8 @@ import { TC } from "@/lib/textes-clone";
 
 // Le prénom d'un clone (docs/clone-agent/24, étape 1) : celui du compte et celui que le clone emploie. Après la preuve
 // d'identité de moins de 10 minutes (403 avec preuve: true sinon), la porte d'abord (l'instance), puis le compte ; si le
-// compte refuse, la porte reprend l'ancien. L'activité le note, et un courriel prévient (lib/clone-activite.ts).
+// compte refuse, la porte reprend l'ancien. Un prénom gardé à part (clone_compte.prenom, un compte qui sert aussi dans une
+// entreprise) change là seulement : le nom du compte, celui de l'entreprise, reste. L'activité le note, et un courriel prévient (lib/clone-activite.ts).
 
 const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
 
@@ -30,7 +31,9 @@ export async function POST(requete: Request): Promise<Response> {
   const prenom = typeof c?.prenom === "string" ? c.prenom.trim().replace(/\s+/g, " ") : "";
   if (!PRENOM.test(prenom)) return refus(400, TC.nomInvalide);
   if (!recente(s.session.preuveLe) && !recente(s.session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
-  if (prenom === s.user.name) return repondre(204);
+  const aPart = await prenomAPart(b, s.user.id);
+  const ancien = aPart ?? s.user.name;
+  if (prenom === ancien) return repondre(204);
   try {
     await changerPrenomALaPorte(lien.titulaire, prenom);
   } catch (e) {
@@ -38,10 +41,11 @@ export async function POST(requete: Request): Promise<Response> {
     return refus(503, TC.erreurGenerale);
   }
   try {
-    await (await auth().$context).internalAdapter.updateUser(s.user.id, { name: prenom });
+    if (aPart === null) await (await auth().$context).internalAdapter.updateUser(s.user.id, { name: prenom });
+    else await garderPrenomAPart(b, s.user.id, prenom);
   } catch {
     // Le compte refuse : la porte reprend l'ancien prénom. Si elle ne répond pas, le journal le dit.
-    await changerPrenomALaPorte(lien.titulaire, s.user.name).catch(() => console.error("prénom à reprendre à la porte :", lien.titulaire));
+    await changerPrenomALaPorte(lien.titulaire, ancien).catch(() => console.error("prénom à reprendre à la porte :", lien.titulaire));
     return refus(503, TC.erreurGenerale);
   }
   await noterActivite(b, s.user.id, "nom", contexteDe(requete.headers));

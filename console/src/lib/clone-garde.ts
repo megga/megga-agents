@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { session } from "./auth";
 import { pret } from "./base";
-import { cloneDe, type Lien } from "./clone";
+import { cloneDe, prenomAPart, type Lien } from "./clone";
 import type { Base } from "./donnees/base";
 
 /**
@@ -17,10 +17,11 @@ export async function etapeClone(): Promise<
   await connection();
   const s = await session();
   if (!s) return { etape: "sans-session" };
-  const lien = await cloneDe(await pret(), s.user.id);
+  const b = await pret();
+  const lien = await cloneDe(b, s.user.id);
   if (!lien) return { etape: "sans-clone", utilisateur: s.user.id };
   const deuxFacteurs = (s.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true;
-  return { etape: "pret", utilisateur: s.user.id, prenom: s.user.name, lien, deuxFacteurs };
+  return { etape: "pret", utilisateur: s.user.id, prenom: (await prenomAPart(b, s.user.id)) ?? s.user.name, lien, deuxFacteurs };
 }
 
 /** Le courriel du compte, tel que Better Auth le garde : celui de la connexion (Sécurité, Changer de courriel). */

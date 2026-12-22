@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { pret } from "@/lib/base";
 import { etapeClone } from "@/lib/clone-garde";
+import { ouvertureDuClone } from "@/lib/deux-espaces";
 import { attenteDe } from "@/lib/fournisseurs";
 import { offreVoulue } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
@@ -14,13 +15,13 @@ import { GarderOffreVoulue } from "../offre-voulue";
 const VUES = ["email", "accords", "code"];
 
 /**
- * Le nom de l'onglet : l'étape de la liste, comme le formulaire la place. Un compte né d'un fournisseur, pas encore fini, est à
- * « Vos accords » ; sinon le code est « Votre e-mail » (le repli), le reste « Connexion ».
+ * Le nom de l'onglet : l'étape de la liste, comme le formulaire la place. Un compte né d'un fournisseur, pas encore fini, ou
+ * celui d'une entreprise qui ouvre son clone, est à « Vos accords » ; sinon le code est « Votre e-mail » (le repli), le reste « Connexion ».
  */
 export async function generateMetadata({ params }: PageProps<"/clone/inscription/[[...etape]]">): Promise<Metadata> {
   const { etape } = await params;
   const e = await etapeClone();
-  const compte = e.etape === "sans-clone" && (await attenteDe(await pret(), e.utilisateur)) !== null;
+  const compte = e.etape === "sans-clone" && ((await attenteDe(await pret(), e.utilisateur)) !== null || (await ouvertureDuClone()) !== null);
   const nom = compte ? TC.onboarding.listeK[1] : etape?.[0] === "code" ? TC.onboarding.listeR[1] : TC.onboarding.listeK[0];
   return { title: { absolute: TC.onboarding.titreOnglet(nom) } };
 }

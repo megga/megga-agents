@@ -17,13 +17,26 @@ export function cloneBranche(env: Env = process.env): boolean {
   return !!env.CLONE_URL && (env.CLONE_JETON?.length ?? 0) >= 32;
 }
 
+const aColonnePrenom = async (b: Base) => !!(await b.un("SELECT 1 AS n FROM pragma_table_info('clone_compte') WHERE name = 'prenom'"));
+
+/**
+ * `prenom` : le prénom que le clone emploie, quand il vit à part du nom du compte (un clone ouvert depuis le compte d'une
+ * entreprise, ou un nom changé depuis dans l'entreprise). Vide, c'est le nom du compte (prenomAPart).
+ */
 export async function creerTableClone(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS clone_compte (
     utilisateur TEXT PRIMARY KEY,
     titulaire TEXT NOT NULL UNIQUE,
     zone TEXT NOT NULL,
-    cree_le TEXT NOT NULL
+    cree_le TEXT NOT NULL,
+    prenom TEXT
   )`);
+  // Une base d'avant le 22.12.2026 n'a pas la colonne : ajoutée une fois, vide. Relue sous le verrou de la transaction avant de
+  // l'ajouter, pour deux ouvertures simultanées du même fichier.
+  if (!(await aColonnePrenom(b)))
+    await b.transaction(async (tx) => {
+      if (!(await aColonnePrenom(tx))) await tx.executer("ALTER TABLE clone_compte ADD COLUMN prenom TEXT");
+    });
   // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (api/clone/inscription, sous
   // l'option B) : sans clone ni accord, il bloquerait l'adresse. Il est repris à la prochaine inscription à cette adresse,
   // qui la prouve par son code, ou au passage d'une page d'entrée (lib/fournisseurs.ts, purgerAttentes). Effacé avec le
@@ -64,8 +77,19 @@ export async function estClone(b: Base, utilisateur: string): Promise<boolean> {
   return !!(await cloneDe(b, utilisateur));
 }
 
-export async function lier(b: Base, utilisateur: string, l: Lien): Promise<void> {
-  await b.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, ?, ?)", utilisateur, l.titulaire, l.zone, new Date().toISOString());
+/** Lier un compte à son clone ; `prenom`, seulement s'il vit à part du nom du compte. */
+export async function lier(b: Base, utilisateur: string, l: Lien, prenom: string | null = null): Promise<void> {
+  await b.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le, prenom) VALUES (?, ?, ?, ?, ?)", utilisateur, l.titulaire, l.zone, new Date().toISOString(), prenom);
+}
+
+/** Le prénom du clone gardé à part du nom du compte, ou null : c'est alors le nom du compte. */
+export async function prenomAPart(b: Base, utilisateur: string): Promise<string | null> {
+  return (await b.un<{ prenom: string | null }>("SELECT prenom FROM clone_compte WHERE utilisateur = ?", utilisateur))?.prenom || null;
+}
+
+/** Changer le prénom gardé à part ; lève si le compte n'a pas de clone. */
+export async function garderPrenomAPart(b: Base, utilisateur: string, prenom: string): Promise<void> {
+  if (!(await b.ecrire("UPDATE clone_compte SET prenom = ? WHERE utilisateur = ?", prenom, utilisateur)).changements) throw new Error("clone absent");
 }
 
 export class RefusPorte extends Error {

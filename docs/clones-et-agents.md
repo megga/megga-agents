@@ -132,18 +132,17 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 |---|---|---|---|
 | 1. Les mots | « clone » dans le lexique ; « votre clone » quand on parle de lui seul (l'e-mail de bienvenue) ; « agent » à la place de « spécialiste » et d'« équipe » ; « métier » pour ce qu'un agent a appris | `docs/VOIX.md`, console, e-mails | fait |
 | 2. Le logiciel | la conversation de chaque agent, comme le clone a la sienne ; la fiche qui dit ce que chacun a appris ; « Préparé par » dans « À valider » ; trois textes des premiers pas | console, et `GET /a-valider` dans le moteur | fait |
-| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait, pour un compte qui a déjà les deux |
+| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait ; un client membre d'une seule entreprise ouvre son clone depuis son compte |
 | 4. Le moteur | la mission confiée qui arrive à son agent (levier 4) ; « Transmettre » de l'agent au clone (levier 2) | `clone/`, console | fait |
 | 5. Le pont | le gestionnaire d'une entreprise relié à un compte, le passage à l'humain qui arrive au clone (levier 8), le point du jour commun (levier 10) | atelier, porte, `clone/` | à faire |
 
 Ce qui reste, par ordre d'utilité :
 
-1. **Ouvrir son clone depuis un compte d'entreprise.** L'inscription d'un clone refuse une adresse qui a déjà un compte (« Cet e-mail a déjà un compte. »). Le patron d'une PME ne peut donc pas ajouter son clone à son compte : la bascule du lot 3 ne sert encore qu'à un titulaire invité ensuite dans une entreprise. C'est un parcours d'identité (accords, âge, pays), à écrire avec sa relecture de sécurité.
-2. **Le pont** (lot 5), qui en dépend.
-3. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
-4. **La routine à relais** (levier 5).
-5. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-6. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+1. **Le pont** (lot 5).
+2. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
+3. **La routine à relais** (levier 5).
+4. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
+5. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
 
 Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 
