@@ -130,7 +130,7 @@ class Conversations(Envois, Autour):
                  attente: float = 2.5, seuil_regard: float = 8.0, rappels=None, debit: Debit | None = None,
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
-                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None,
+                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None,
                  calme_photos: float = 15.0, plafond_photos: float = 90.0):
         self.conf = conf
         # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent}.
@@ -180,6 +180,8 @@ class Conversations(Envois, Autour):
         # Une seconde passe qu'un pack demande après la réponse (une transmission promise et pas faite, M9) :
         # async f(rôle, personne, réponse, début du tour) -> consigne ou None ; le tour est relancé une fois.
         self.seconde_passe = seconde_passe
+        # Un message gardé hors des 24 heures vient de partir et porte une « suite » (un bien à inscrire) : async f(personne, suite).
+        self.differe_parti = differe_parti
         # Ce qui part sur WhatsApp ou se dit passe par les remplacements du client (Config.remplacements).
         self.remplaceur = Remplaceur(conf.remplacements)
         # Le dernier message de chaque personne, tel qu'elle l'a écrit ou dit (une règle apprise doit en venir).
