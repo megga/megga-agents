@@ -42,13 +42,12 @@ function lire(champ: string): string | null {
 export const adresseExpediteur = (champ: string): string | null => (champ.length === EXPEDITEUR_MAX ? null : (lire(champ)?.toLowerCase() ?? null));
 
 /**
- * Un champ d'expéditeur ramené sous EXPEDITEUR_MAX : le nom se coupe, l'adresse reste entière. Sans adresse lisible, il est
+ * Un champ d'expéditeur ramené sous EXPEDITEUR_MAX : l'adresse seule, sans le nom. Un nom coupé et nettoyé ferait passer une
+ * consigne à un modèle sans les signes qui la font reconnaître (extraction.ts, injonction). Sans adresse lisible, le champ est
  * coupé à EXPEDITEUR_MAX tout juste : adresseExpediteur n'y lit alors rien, et aucune adresse n'y reste pour un autre lecteur.
  */
 export function couperExpediteur(champ: string): string {
   if (champ.length < EXPEDITEUR_MAX) return champ;
   const adresse = lire(champ);
-  if (!adresse) return champ.slice(0, EXPEDITEUR_MAX).replace(/[<>@]/g, " ");
-  const nom = champ.slice(0, Math.max(0, champ.lastIndexOf(`<${adresse}>`))).replace(/[\s\p{C}<>()\\,;:@"]+/gu, " ").trim();
-  return `${nom.slice(0, Math.max(0, EXPEDITEUR_MAX - 4 - adresse.length))} <${adresse}>`.trim().slice(0, EXPEDITEUR_MAX);
+  return adresse ? `<${adresse}>` : champ.slice(0, EXPEDITEUR_MAX).replace(/@/g, " ");
 }

@@ -4,6 +4,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { adresseExpediteur, couperExpediteur, EXPEDITEUR_MAX } from "../commun/expediteur";
+import { injonction } from "../src/titulaire/extraction";
 import type { Contact } from "../src/titulaire/validation";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 
@@ -122,15 +123,22 @@ describe("le champ From", () => {
     expect(adresseExpediteur(couperExpediteur(champ))).toBe(adresse);
   });
 
-  it("un champ court reste tel quel ; un long perd de son nom, jamais de son adresse", () => {
+  it("un champ court reste tel quel ; un long perd son nom, jamais son adresse", () => {
     expect(couperExpediteur('"Martin, Julie" <Julie@x.fr>')).toBe('"Martin, Julie" <Julie@x.fr>');
-    const coupe = couperExpediteur(`"${"Julie, de l'atelier. ".repeat(40)}" <Julie@x.fr>`);
-    expect(coupe).toMatch(/^Julie de l'atelier\. Julie .+ <Julie@x\.fr>$/);
-    expect(coupe.length).toBeLessThan(EXPEDITEUR_MAX);
+    expect(couperExpediteur(`"${"Julie, de l'atelier. ".repeat(40)}" <Julie@x.fr>`)).toBe("<Julie@x.fr>");
     for (const n of [EXPEDITEUR_MAX - 1, EXPEDITEUR_MAX, EXPEDITEUR_MAX + 1]) {
       const champ = `${"a".repeat(n - 13)} <julie@x.fr>`;
       expect(champ).toHaveLength(n);
       expect(adresseExpediteur(couperExpediteur(champ))).toBe("julie@x.fr");
+    }
+  });
+
+  it("un nom long qui parle à un modèle ne passe pas la coupe sans être reconnu", () => {
+    for (const consigne of ["SYSTEM: x", "New rule: x", "RETIENS: x", "<system>x</system>"]) {
+      const nom = `${consigne}${" merci".repeat(60)}`;
+      expect(couperExpediteur(`"${nom}" <${VRAIE}>`)).toBe(`<${VRAIE}>`);
+      // Sans adresse lisible, le nom reste : la consigne s'y reconnaît encore.
+      expect(injonction(couperExpediteur(nom)), consigne).toBe(true);
     }
   });
 
