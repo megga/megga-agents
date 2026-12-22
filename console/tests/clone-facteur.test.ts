@@ -17,11 +17,9 @@ import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { POST as oubli } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { POST as nom } from "@/app/api/clone/nom/route";
 import { GET as facteursDuCompte, POST as preuve } from "@/app/api/clone/preuve/route";
-import PagePremiereFois from "@/app/clone/securite/premiere/page";
-import { MiseEnPlace } from "@/app/clone/securite/premiere/mise-en-place";
-import { CodesDeLaCle } from "@/app/clone/securite/premiere/codes";
-import { ConfirmerIdentite, SortiesDuClone } from "@/app/clone/securite/premiere/obligatoire";
-import { PremiereFois } from "@/app/clone/securite/premiere/premiere-fois";
+import PagePremiereFois, { generateMetadata } from "@/app/clone/securite/premiere/[[...etape]]/page";
+import { EtapeSecurite } from "@/app/clone/securite/premiere/etape";
+import MiseEnPage from "@/app/clone/securite/premiere/layout";
 import { retirerDoubleAuthentification } from "@/lib/admin/comptes";
 import { TS } from "@/lib/admin/textes-securite";
 import { optionsAuth } from "@/lib/auth";
@@ -52,6 +50,10 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "local
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: () => {}, refresh: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
+  notFound: () => {
+    throw new Error("introuvable");
+  },
   redirect: (ou: string) => {
     throw new Error(`vers ${ou}`);
   },
@@ -707,21 +709,31 @@ describe("le dernier facteur", () => {
 });
 
 describe("l'étape de sécurité à l'écran", () => {
-  const page = async (cookie: string) => {
+  type Props = Parameters<typeof EtapeSecurite>[0];
+  const page = async (cookie: string, ...etape: string[]) => {
     etat.cookie = cookie;
-    return (await PagePremiereFois({ searchParams: Promise.resolve({}) } as Parameters<typeof PagePremiereFois>[0])) as ReactElement<{ titre?: string; bas?: ReactElement<{ espace: unknown; supprimer: unknown }> | null; children: ReactElement<Record<string, unknown>> }>;
+    return PagePremiereFois({ params: Promise.resolve(etape.length ? { etape } : {}) } as Parameters<typeof PagePremiereFois>[0]);
   };
+  /** Ce que la mise en page donne à l'écran ; null quand elle le laisse à la page (qui mène plus loin). */
+  const ecran = async (cookie: string): Promise<Props | null> => {
+    etat.cookie = cookie;
+    const m = (await MiseEnPage({ children: null } as unknown as Parameters<typeof MiseEnPage>[0])) as ReactElement<{ children: [unknown, ReactElement<Props>] }> | null;
+    if (!m) return null;
+    expect(m.props.children[1].type).toBe(EtapeSecurite);
+    return m.props.children[1].props;
+  };
+  const rendu = (p: Partial<Props>) =>
+    renderToStaticMarkup(
+      createElement(EtapeSecurite, { obligatoire: true, manque: "facteur", facteurs: { cle: false, code: false }, motDePasse: true, espace: "/accueil/fleuriste", supprimer: { abonnement: null, cloneSeul: true }, ...p }),
+    );
 
   it("obligatoire sans facteur, avec l'espace de l'entreprise et la suppression ; facultative pour les autres", async () => {
     const { cookie } = await client();
-    const p = await page(cookie);
-    expect(p.props.children.type).toBe(PremiereFois);
-    expect(p.props.children.props.obligatoire).toBe(true);
-    expect(p.props.bas!.props).toMatchObject({ espace: "/accueil/fleuriste", supprimer: { cloneSeul: true } });
+    expect(await page(cookie)).toBeNull();
+    expect(await ecran(cookie)).toMatchObject({ obligatoire: true, manque: "facteur", motDePasse: true, espace: "/accueil/fleuriste", supprimer: { cloneSeul: true } });
     await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 0");
-    const q = await page(cookie);
-    expect(q.props.children.props.obligatoire).toBe(false);
-    expect(q.props.bas).toBeNull();
+    expect(await page(cookie)).toBeNull();
+    expect(await ecran(cookie)).toMatchObject({ obligatoire: false, manque: "facteur", espace: null, supprimer: null });
   });
 
   it("un facteur que la session n'a pas donné : « Confirmez votre identité » ; donné, son clone ; pour les autres clones, Sécurité", async () => {
@@ -729,22 +741,26 @@ describe("l'étape de sécurité à l'écran", () => {
     await prouverParCourriel(cookie);
     const { cle, cookie: posee } = await poserCle(cookie);
     const { cookie: neuve } = await entrer();
-    const p = await page(neuve);
-    expect(p.props.titre).toBe(TS.preuveTitre);
-    expect(p.props.children.type).toBe(ConfirmerIdentite);
-    expect(p.props.children.props.facteurs).toEqual({ cle: true, code: false });
+    expect(await ecran(neuve)).toMatchObject({ manque: "preuve", facteurs: { cle: true, code: false }, supprimer: null });
+    expect((await generateMetadata()).title).toEqual({ absolute: TC.onboarding.titreOnglet(TS.preuveTitre) });
     const donnee = await donnerCle(cle, neuve);
-    // Sans ses codes de secours, la page les montre ; reçus, elle mène au clone.
-    const q = await page(donnee);
-    expect(q.props.children.type).toBe(CodesDeLaCle);
-    expect(q.props.bas!.props).toMatchObject({ espace: "/accueil/fleuriste", supprimer: null });
+    // Sans ses codes de secours, l'étape les montre ; reçus, elle mène au clone.
+    expect(await ecran(donnee)).toMatchObject({ manque: "codes", espace: "/accueil/fleuriste", supprimer: null });
     await recevoirCodes(posee);
+    expect(await ecran(donnee)).toBeNull();
     await expect(page(donnee)).rejects.toThrow(/vers \/clone$/);
+    await expect(page(donnee, "codes")).rejects.toThrow(/vers \/clone$/);
     await etat.db.ecrire("UPDATE clone_compte SET facteur_exige = 0");
     await expect(page(donnee)).rejects.toThrow("vers /clone/securite");
   });
 
-  it("la fenêtre de preuve : un code de secours pour une clé seule qui en a, jamais au plancher", () => {
+  it("une adresse par temps ; les autres n'existent pas", async () => {
+    const { cookie } = await client();
+    for (const e of [["application"], ["application", "code"], ["codes", "notes"], ["identite", "secours"], ["supprimer", "identite"]]) expect(await page(cookie, ...e)).toBeNull();
+    for (const e of [["autre"], ["codes", "autre"], ["supprimer", "confirmer", "encore"]]) await expect(page(cookie, ...e)).rejects.toThrow("introuvable");
+  });
+
+  it("la preuve : un code de secours pour une clé seule qui en a, jamais au plancher", () => {
     const fen = (facteurs: Facteurs, secours = true) => methodesDe(facteurs, secours);
     expect(fen({ cle: true, code: false, secours: true })).toEqual(["cle", "secours"]);
     expect(fen({ cle: true, code: false, secours: true }, false)).toEqual(["cle"]);
@@ -752,16 +768,22 @@ describe("l'étape de sécurité à l'écran", () => {
     expect(fen({ cle: false, code: true })).toEqual(["appli", "secours"]);
   });
 
-  it("« Passer » manque seulement quand l'étape est obligatoire", () => {
-    for (const C of [PremiereFois, MiseEnPlace]) {
-      expect(renderToStaticMarkup(createElement(C, { obligatoire: true }))).not.toContain(TC.passer);
-      expect(renderToStaticMarkup(createElement(C, {}))).toContain(TC.passer);
-    }
+  it("« Passer » manque seulement quand l'étape est obligatoire ; ses sorties, seulement quand elle l'est", () => {
+    const obligatoire = rendu({});
+    expect(obligatoire).not.toContain(TC.passer);
+    expect(obligatoire).toMatch(/<a [^>]*href="\/accueil\/fleuriste"[^>]*>Votre entreprise<\/a>.*>Supprimer le clone</);
+    expect(rendu({ supprimer: { abonnement: null, cloneSeul: false } })).toContain(">Supprimer le compte<");
+    const facultative = rendu({ obligatoire: false, espace: null, supprimer: null });
+    expect(facultative).toContain(`>${TC.passer}<`);
+    expect(facultative).not.toMatch(/Votre entreprise|Supprimer le/);
   });
 
-  it("sous la carte : « Votre entreprise », et « Supprimer le clone » ou « Supprimer le compte »", () => {
-    const bas = (cloneSeul: boolean) => renderToStaticMarkup(createElement(SortiesDuClone, { espace: "/accueil/fleuriste", supprimer: { abonnement: null, cloneSeul } }));
-    expect(bas(true)).toMatch(/<a href="\/accueil\/fleuriste"[^>]*>Votre entreprise<\/a>.*>Supprimer le clone</);
-    expect(bas(false)).toContain(">Supprimer le compte<");
+  it("la preuve et les codes de secours, sans la suppression", () => {
+    const preuve = rendu({ manque: "preuve", facteurs: { cle: true, code: true }, supprimer: null });
+    expect(preuve).toMatch(new RegExp(`<h1[^>]*>${TS.preuveTitre}</h1>.*Application d&#x27;authentification.*${TS.codeSecoursChamp}.*Votre entreprise`));
+    const codes = rendu({ manque: "codes", facteurs: { cle: true, code: false }, supprimer: null });
+    expect(codes).toContain('aria-busy="true"');
+    expect(codes.match(/<li><\/li>/g)).toHaveLength(10);
+    for (const r of [preuve, codes]) expect(r).not.toContain("Supprimer le");
   });
 });

@@ -5,6 +5,8 @@
 @import "./admin.css";
 /* La coquille de l'onboarding K (pré-production du 20.12.2026), ses variables --ob-* et ses pièces ob- (onboarding.css). */
 @import "./onboarding.css";
+/* L'étape de sécurité du clone dans cette coquille (maquette du 22.12.2026) : ses seules pièces, préfixées sc- (securite.css). */
+@import "./securite.css";
 
 /* Le sombre de la maquette s'appelle « Nuit douce » : data-theme="douce" (posé par le thème, ou par l'appareil). */
 @custom-variant dark (&:is([data-theme="douce"] *));

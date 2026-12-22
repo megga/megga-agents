@@ -148,6 +148,7 @@ export const TC = {
   recommande: "Recommandé",
   confirmerMotDePasse: "Votre mot de passe",
   continuer: "Continuer",
+  codeQr: "Code QR", // la maquette du 22.12.2026, pour les lecteurs d'écran
   cle: "Clé",
   code: "Code à 6 chiffres",
   verifier: "Vérifier",

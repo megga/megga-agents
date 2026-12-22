@@ -1,15 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
-import { partirVersABientot } from "@/components/clone/a-bientot";
-import { oublierSaisie } from "@/components/clone/etats";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio } from "@/components/clone/glisse";
 import { IconeClone } from "@/components/clone/icones";
 import { LienReglages } from "@/components/clone/reglages";
+import { direRefus, RAISONS, useSuppression } from "@/components/clone/suppression";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { TS } from "@/lib/admin/textes-securite";
 import type { Facteurs } from "@/lib/preuve";
@@ -27,9 +25,6 @@ import { TC } from "@/lib/textes-clone";
 
 export type GesteDonnees = "telecharger" | "effacer";
 
-type Raison = keyof typeof TC.raisonsDepart;
-const RAISONS = Object.entries(TC.raisonsDepart) as [Raison, string][];
-
 export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = null, cloneSeul = false }: {
   geste: GesteDonnees | null;
   fermer: () => void;
@@ -39,13 +34,9 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
   /** Le compte a une place en cours dans une entreprise : le clone seul se supprime, le compte reste. */
   cloneSeul?: boolean;
 }) {
-  const router = useRouter();
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  // Supprimer le compte : l'étape, la raison choisie, les précisions.
   const [etape, setEtape] = useState<"raison" | "confirmer">("raison");
-  const [raison, setRaison] = useState<Raison | null>(null);
-  const [precisions, setPrecisions] = useState("");
   // La fenêtre de la preuve, et le geste qui l'attend.
   const [preuve, setPreuve] = useState<GesteDonnees | null>(null);
   const fort = facteurs.cle || facteurs.code;
@@ -54,17 +45,11 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
     fermerMenu();
     setErreur(null);
     setEtape("raison");
-    setRaison(null);
-    setPrecisions("");
+    suppression.oublier();
     setPreuve(null);
   };
-
-  /** Le refus d'une route : la fenêtre de la preuve quand elle la demande, sinon la phrase dite. */
-  async function refuse(r: Response | null, g: GesteDonnees) {
-    const c = ((await r?.json().catch(() => null)) as { erreur?: string; preuve?: unknown } | null) ?? {};
-    if (r?.status === 403 && c.preuve === true) return setPreuve(g);
-    setErreur(c.erreur ?? TC.erreurGenerale);
-  }
+  const suppression = useSuppression({ cloneSeul, demanderPreuve: () => setPreuve("effacer"), partir: fermer });
+  const { raison, setRaison, precisions, setPrecisions } = suppression;
 
   async function telecharger(e?: React.FormEvent) {
     e?.preventDefault();
@@ -73,7 +58,10 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
     const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: "{}" }).catch(() => null);
     setEnvoi(false);
     // Sans preuve récente : « Confirmez votre identité », puis le téléchargement repart de lui-même.
-    if (!r?.ok) return refuse(r, "telecharger");
+    if (!r?.ok) {
+      const refus = await direRefus(r);
+      return "preuve" in refus ? setPreuve("telecharger") : setErreur(refus.erreur);
+    }
     const url = URL.createObjectURL(await r.blob());
     const lien = Object.assign(document.createElement("a"), { href: url, download: "mon-clone.json" });
     document.body.append(lien);
@@ -81,33 +69,6 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
     lien.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     fermer();
-  }
-
-  async function supprimer(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (!raison) return;
-    setEnvoi(true);
-    setErreur(null);
-    const corps = { raison, precisions, ...(cloneSeul ? { cloneSeul } : {}) };
-    const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
-    setEnvoi(false);
-    // La place n'est plus là : la page se relit, la question redevient celle du compte.
-    if (r?.status === 409) router.refresh();
-    // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
-    if (!r?.ok) return refuse(r, "effacer");
-    // Le clone seul : la session reste, une vraie navigation mène à l'espace de l'entreprise.
-    if (r.status === 200) {
-      const { suite } = ((await r.json().catch(() => null)) as { suite?: string } | null) ?? {};
-      oublierSaisie();
-      fermer();
-      window.location.replace(suite ?? "/");
-      return;
-    }
-    // « À bientôt », comme la toile (Réglages, supprimer), par une vraie navigation : rien du compte effacé ne reste caché
-    // dans la page (cacheComponents).
-    oublierSaisie();
-    fermer();
-    await partirVersABientot();
   }
 
   return (
@@ -171,11 +132,17 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
       </Fenetre>
 
       <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={cloneSeul ? TC.supprimerCloneConfirmer : TC.supprimerConfirmer} sous={arrete}>
-        <form onSubmit={supprimer} className="flex flex-col gap-[22px]">
-          <Erreur texte={erreur} />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void suppression.supprimer();
+          }}
+          className="flex flex-col gap-[22px]"
+        >
+          <Erreur texte={suppression.erreur} />
           <ActionsFenetre>
             <button type="button" className={BOUTON2_FEN} onClick={fermer}>{TC.annuler}</button>
-            <button type="submit" disabled={envoi} className={BOUTON}>{TC.supprimerBouton}</button>
+            <button type="submit" disabled={suppression.envoi} className={BOUTON}>{TC.supprimerBouton}</button>
           </ActionsFenetre>
         </form>
       </Fenetre>
@@ -184,7 +151,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
         facteurs={facteurs}
         ouvert={geste === "effacer" && preuve === "effacer"}
         fermer={() => setPreuve(null)}
-        fait={() => supprimer()}
+        fait={async () => void (await suppression.supprimer())}
         secours={false}
         parCourriel={!fort}
         sansFacteur={

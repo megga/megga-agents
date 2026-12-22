@@ -69,7 +69,8 @@ const OCCUPE = "aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-d
 /** Un lien qui attend son geste : le texte éteint, sans fond. */
 const OCCUPE_LIEN = "aria-disabled:cursor-default aria-disabled:text-eteint-texte";
 
-type Etape = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
+export type EtapePreuve = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
+type Etape = EtapePreuve;
 /** Le code par courriel parti : à quelle adresse (la porte la dit), et s'il en remplaçait un autre. */
 type Envoi = { courriel: string; renvoye: boolean };
 
@@ -119,21 +120,24 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
   );
 }
 
-function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, sous, occupe, setOccupe, fermer, reussie }: {
-  h: Habit;
+/**
+ * La preuve, sans son habit : les méthodes du compte, l'étape, le code saisi, les appels et leurs refus. La fenêtre (Corps)
+ * et la carte de l'étape de sécurité (app/clone/securite/premiere/identite.tsx) dessinent la même. `premiere` : l'étape de
+ * départ, quand chaque étape a son adresse ; `secousse` à false : le champ ne tremble pas (l'écran dit la phrase).
+ */
+export function usePreuve({ facteurs, secoursPermis, parCourriel, route = "/api/clone/preuve", occupe, setOccupe, reussie, premiere, secousse = true }: {
   facteurs: Facteurs;
   secoursPermis: boolean;
   parCourriel: boolean;
-  route: string;
-  sansFacteur: React.ReactNode;
-  sous?: string;
+  route?: string;
   occupe: boolean;
   setOccupe: (o: boolean) => void;
-  fermer: () => void;
   reussie: () => Promise<void>;
+  premiere?: Etape;
+  secousse?: boolean;
 }) {
   const methodes: Etape[] = methodesDe(facteurs, secoursPermis);
-  const depart: Etape = methodes.length === 0 ? (parCourriel ? "mail" : "aucun") : methodes.length === 1 && methodes[0] === "appli" ? "appli" : "choix";
+  const depart: Etape = premiere ?? (methodes.length === 0 ? (parCourriel ? "mail" : "aucun") : methodes.length === 1 && methodes[0] === "appli" ? "appli" : "choix");
   const [etape, setEtape] = useState<Etape>(depart);
   // Une étape atteinte par un geste glisse depuis la droite (la toile) ; la première non.
   const [bouge, setBouge] = useState(false);
@@ -144,23 +148,9 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState<Envoi | null>(null);
   const [envoiEnRoute, setEnvoiEnRoute] = useState(false);
-  // Le nom de la clé, sous sa ligne (comme la toile), quand le compte n'en a qu'une : avec plusieurs, il tromperait.
-  const [nomCle, setNomCle] = useState<string | null>(null);
   const champ = useRef<HTMLInputElement>(null);
   const liste = useRef<HTMLDivElement>(null);
   const retourAuChoix = useRef(false);
-
-  useEffect(() => {
-    if (!facteurs.cle) return;
-    let vivant = true;
-    void authClient.passkey
-      .listUserPasskeys()
-      .then(({ data }) => vivant && setNomCle(data?.length === 1 ? (data[0].name ?? null) : null))
-      .catch(() => undefined);
-    return () => {
-      vivant = false;
-    };
-  }, [facteurs.cle]);
 
   // Revenu au choix (« Autre méthode », une clé refusée) : le clavier reprend à la première ligne.
   useEffect(() => {
@@ -175,7 +165,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
     if (!el) return;
     el.focus();
     el.select();
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!secousse || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     el.animate(
       [{ transform: "none" }, { transform: "translateX(-7px)" }, { transform: "translateX(7px)" }, { transform: "translateX(-7px)" }, { transform: "translateX(7px)" }, { transform: "none" }],
       { duration: 420, easing: "ease" },
@@ -202,6 +192,12 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
     setCode("");
     setRaison(null);
     setErreur(null);
+  }
+
+  /** « Autre méthode » : le choix, le clavier à sa première ligne. */
+  function revenirAuChoix() {
+    retourAuChoix.current = true;
+    aller("choix");
   }
 
   /**
@@ -328,6 +324,39 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
     setErreur(texte ?? TC.erreurGenerale);
   }
 
+  return { methodes, etape, bouge, code, setCode, raison, setRaison, erreur, envoi, envoiEnRoute, champ, liste, aller, revenirAuChoix, envoyerCode, avecCle, valider };
+}
+
+function Corps({ h, sansFacteur, sous, fermer, ...preuve }: {
+  h: Habit;
+  facteurs: Facteurs;
+  secoursPermis: boolean;
+  parCourriel: boolean;
+  route: string;
+  sansFacteur: React.ReactNode;
+  sous?: string;
+  occupe: boolean;
+  setOccupe: (o: boolean) => void;
+  fermer: () => void;
+  reussie: () => Promise<void>;
+}) {
+  const { facteurs, occupe } = preuve;
+  const { methodes, etape, bouge, code, setCode, raison, setRaison, erreur, envoi, envoiEnRoute, champ, liste, aller, revenirAuChoix, envoyerCode, avecCle, valider } = usePreuve(preuve);
+  // Le nom de la clé, sous sa ligne (comme la toile), quand le compte n'en a qu'une : avec plusieurs, il tromperait.
+  const [nomCle, setNomCle] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!facteurs.cle) return;
+    let vivant = true;
+    void authClient.passkey
+      .listUserPasskeys()
+      .then(({ data }) => vivant && setNomCle(data?.length === 1 ? (data[0].name ?? null) : null))
+      .catch(() => undefined);
+    return () => {
+      vivant = false;
+    };
+  }, [facteurs.cle]);
+
   const sousEtape =
     etape === "appli"
       ? TS.sousAppli
@@ -401,11 +430,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, route, sansFacteur, so
           <button
             type="button"
             className={h.autre}
-            onClick={() => {
-              if (occupe) return;
-              retourAuChoix.current = true;
-              aller("choix");
-            }}
+            onClick={() => !occupe && revenirAuChoix()}
           >
             {TS.autreMethode}
           </button>
