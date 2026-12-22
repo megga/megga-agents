@@ -472,7 +472,8 @@ export async function fermerQuestions(m: Magasin, agent: number): Promise<void> 
 
 /**
  * Les demandes de cet agent dont la reprise attend la réponse à une question, lues sans rien fermer : une demande d'un agent
- * les ferme seulement quand elle part (agents.ts, demander ; refusée avant, sa question reste ouverte).
+ * les ferme juste avant sa boucle (agents.ts, demander ; refusée avant, sa question reste ouverte ; refusée par la boucle, pour la
+ * limite du jour, la jauge du mois vide ou la coupure par MEGGA, sa question est fermée quand même).
  */
 export async function questionsOuvertes(m: Magasin, agent: number): Promise<string[]> {
   const taches: string[] = [];

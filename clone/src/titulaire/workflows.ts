@@ -2672,14 +2672,14 @@ async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: 
 }
 
 /**
- * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance). Un clone ou un workflow
- * arrêté l'abandonne ; un état qui n'est pas celui de la ligne la fait échouer ; un mail encore dans sa fenêtre la repousse
- * après son départ. Sinon, elle est marquée en cours avant tout appel, puis l'issue de son attente est lue (la file « À
- * valider », la sortie du mail) et le workflow continue à l'étape d'après. Toute panne le clôt en échec. Une boucle (W4)
- * reprend quand toutes ses propositions sont closes et qu'aucun mail de ce workflow n'attend plus dans sa fenêtre : chaque
- * élément qui avait proposé reçoit l'issue de sa proposition.
+ * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance ; `fin` : celle de sa tenue, s'il
+ * a été tenu puis relâché, agents.ts, tenir). Un clone ou un workflow arrêté l'abandonne ; un état qui n'est pas celui de la
+ * ligne la fait échouer ; un mail encore dans sa fenêtre la repousse après son départ. Sinon, elle est marquée en cours avant
+ * tout appel, puis l'issue de son attente est lue (la file « À valider », la sortie du mail) et le workflow continue à l'étape
+ * d'après. Toute panne le clôt en échec. Une boucle (W4) reprend quand toutes ses propositions sont closes et qu'aucun mail de
+ * ce workflow n'attend plus dans sa fenêtre : chaque élément qui avait proposé reçoit l'issue de sa proposition.
  */
-export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
+export async function reprendre(m: Magasin, id: string, episode?: number, fin?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
   try {
     const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string; maj_le: number }>("SELECT workflow, etape, attend, etat, etat_c, maj_le FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
@@ -2689,7 +2689,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
       return "abandonnee";
     }
     // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : tenu, rien n'est pris.
-    const tenue = { id, ...(episode !== undefined ? { episode } : {}) };
+    const tenue = { id, ...(episode !== undefined ? { episode } : {}), fin };
     if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
@@ -2706,7 +2706,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
     // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
     if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
-    // Son agent mis en pause pendant la lecture de l'état : tenu de même.
+    // Son agent, ou le clone, mis en pause pendant la lecture de l'état : tenu de même.
     if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
@@ -2727,7 +2727,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
         )[0]
       : ep !== undefined ? sortieDe(m, ep) : a.item !== undefined ? sortieDeLaProposition(m, id, a.item) : undefined;
     if (sortie?.etat === "en_attente") {
-      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
+      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }), fin });
       return "attend_envoi";
     }
     // Un geste changé depuis le lancement (S2d : son en-tête, sa correspondance, ou le fichier de son application, par un
