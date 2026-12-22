@@ -163,7 +163,7 @@ from .oral import consignes as consignes_orales
 from .memoire import Memoire
 from .rappels import outils as outils_rappels
 from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
-from .tour import EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
+from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur
 from .voix import Voie
 from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_echecs,
@@ -287,8 +287,9 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
                      connecteurs=None) -> list:
     """Les outils du noyau (rappels, et la mémoire si Memoire.outils) et ceux des packs que la configuration active ;
     `groupes` : ceux d'un rôle. `services` : ce dont les outils d'annonces ont besoin (packs/immobilier/annonces.py),
-    s'ils sont branchés ; `relations` : les partenaires et les visiteurs (packs/immobilier/relations.py) ; `connecteurs` :
-    les outils de Composio du client (noyau/composio.py), sans lesquels le groupe « connecteurs » ne donne rien."""
+    s'ils sont branchés, selon les réglages de conf.gestion (Config.pour) ; `relations` : les partenaires et les visiteurs
+    (packs/immobilier/relations.py) ; `connecteurs` : les outils de Composio du client (noyau/composio.py), sans lesquels le
+    groupe « connecteurs » ne donne rien."""
     du_role = groupes is not None
     groupes = ("rappels", *conf.outils) if groupes is None else groupes
     liste = outils_rappels(rappels, conf.fuseau, conf.rappels.heure) if "rappels" in groupes else []
@@ -300,18 +301,18 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
             raise RuntimeError("outils d'annonces sans gestion du site (Config.gestion et GESTION_CLE)")
         from packs.immobilier.annonces import outils as outils_annonces
 
-        liste += outils_annonces(services)
+        liste += outils_annonces(services, conf.gestion)
     if "notes" in groupes:
         if services is None:
             raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
         from packs.immobilier.notes import outils as outils_notes
         from packs.immobilier.relances import outils as outils_relances
 
-        liste += outils_notes(services) + outils_relances(services)
+        liste += outils_notes(services) + outils_relances(services, conf.gestion)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
-        liste += relations.outils(groupes)
+        liste += relations.outils(groupes, conf.gestion)
     if "connecteurs" in groupes and connecteurs is not None:
         liste += connecteurs.outils()
     if "immobilier" in groupes:
@@ -490,6 +491,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             personnes = Personnes(conf, gestionnaires, stockage.Bloques(env["DATABASE_URL"]), stockage.Partenaires(env["DATABASE_URL"]))
     if personnes is None:
         personnes = Personnes(conf)
+    # Une adresse mal écrite ferme l'essai sans le dire : le journal en donne le nombre, jamais l'adresse.
+    essai = (conf.gestion.essai_comptes if conf.gestion else None) or ()
+    if inconnus := {c.casefold() for c in essai} - {str(c).strip().casefold() for c in (getattr(personnes, "gestionnaires", None) or {}).values()}:
+        log.warning("gestion.essai_comptes : %d compte(s) sur %d absents de GESTIONNAIRES", len(inconnus), len(essai))
     if expediteur is None:
         expediteur = (Expediteur(env.get("META_TOKEN", ""), conf.whatsapp.numero_id, conf.whatsapp.version_graph,
                                  remplaceur=Remplaceur(conf.remplacements))
@@ -582,13 +587,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         def fabriquer(c: configuration.Config):
             """L'agent de tous, et un agent par rôle (noyau/roles.py) : ses consignes et ses outils en plus de ceux de tous,
             et le Contexte de chaque tour (le fil ; celui du noyau ; les demandes, les questions, les règles des packs).
-            Refait quand les réglages du client changent ses modèles (packs/immobilier/reglages.py)."""
+            Refait quand les réglages du client changent ses modèles (packs/immobilier/reglages.py).
+            Avec une liste d'essai (Config.gestion.essai_comptes), chaque agent est celui d'un compte hors de la liste, et le
+            gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role)."""
+            def du_role(c: configuration.Config, nom: str, role: configuration.Role):
+                return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs),
+                                  role=role, nom_role=nom,
+                                  contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
+
             un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs), contexte=ensemble(du_fil, du_noyau))
-            par_role = {nom: construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire,
-                                                                         connecteurs),
-                                        role=role, nom_role=nom,
-                                        contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
-                        for nom, role in c.les_roles().items()}
+            hors = c.pour(None)
+            par_role = {nom: du_role(hors, nom, role) for nom, role in c.les_roles().items()}
+            if hors is not c and "gestionnaire" in par_role:
+                par_role["gestionnaire" + ESSAI] = du_role(c, "gestionnaire", c.les_roles()["gestionnaire"])
             return un, par_role
 
         agent, par_role = fabriquer(conf)
@@ -603,7 +614,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   fil_tenu=fil_tenu, etats=stockage.Etats(env["DATABASE_URL"]) if env.get("DATABASE_URL") else None,
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
                                   seconde_passe=getattr(relations, "seconde_passe", None),
-                                  differe_parti=getattr(relations, "differe_parti", None))
+                                  differe_parti=getattr(relations, "differe_parti", None),
+                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
     # de chaque tour, posés par-dessus la version en service, sans redémarrer.
@@ -1049,7 +1061,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(404, "introuvable")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(donnees.get("recherche") or "")):
             return erreur(400, "recherche")
-        if not recherches.actif():
+        if not recherches.en_service():
             return JSONResponse({"signale": False}, status_code=202)
         conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)

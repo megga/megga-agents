@@ -77,8 +77,10 @@ class Relations:
             return None
         return await self.visiteurs.promesse_non_tenue(personne, reponse, depuis)
 
-    def outils(self, groupes) -> list:
-        par_groupe = {"partenaires": self.reseau.outils_gestionnaire, "visiteurs": self.visiteurs.outils_gestionnaire,
+    def outils(self, groupes, reglage=None) -> list:
+        """`reglage` : la gestion telle qu'elle vaut pour qui reçoit ces outils (Gestion.pour) ; sans lui, celle du client."""
+        par_groupe = {"partenaires": self.reseau.outils_gestionnaire,
+                      "visiteurs": lambda: self.visiteurs.outils_gestionnaire(reglage),
                       "vitrine": self.reseau.outils_partenaire, "accueil": self.visiteurs.outils_visiteur}
         if "marche" in groupes:
             if self.marche is None:

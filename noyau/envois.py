@@ -57,10 +57,12 @@ def _regrouper(messages: list[dict]) -> list[list[dict]]:
 class Envois:
     """Mélangé aux Conversations : il en utilise conf, exp, contacts, differes, rappels, etats, voie, journal, fil."""
 
-    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True) -> str:
+    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True,
+                                  modele: str | None = None) -> str:
         """Un message que l'agent envoie sans qu'on vienne de lui écrire (rappel, relance). Hors des 24 heures, le modèle
         Meta de cet usage reçoit `variable` (le texte lui-même, sans elle). `retenir` faux : l'appelant le tient lui-même
-        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus.
+        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus. `modele` : le modèle à prendre au
+        lieu de celui de l'usage (sa clé dans modeles_meta) ; le fil garde l'usage.
 
         Rend « libre » (dans les 24 heures), « modele » (par le modèle Meta de cet
         usage) ou « attente » (ni l'un ni l'autre : à remettre au prochain message).
@@ -73,10 +75,10 @@ class Envois:
             if retenir:
                 await self._retenir_envoi(personne, usage, texte)
             return "libre"
-        modele = self.conf.modeles_meta.get(usage)
-        if modele:
+        regle = self.conf.modeles_meta.get(modele or usage)
+        if regle:
             try:
-                await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(variable or texte)[:1000]])
+                await self.exp.modele(personne, regle.nom, regle.langue, [nettoyer(variable or texte)[:1000]])
                 self._noter_fil(personne, "envoye", "modele", texte[:1000])
                 if retenir:
                     await self._retenir_envoi(personne, usage, texte)
@@ -84,7 +86,7 @@ class Envois:
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les
                 # 5 minutes (relecture du 16.11.2026, I10).
-                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, _message(e))
+                log.error("modèle « %s » refusé (%s) : %s", modele or usage, self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Sans modèle de cet usage (ou refusé) : le modèle « message » annonce que quelque chose attend (le rappel part
         # au message suivant).
