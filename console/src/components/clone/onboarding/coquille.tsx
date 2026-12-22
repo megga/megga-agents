@@ -30,6 +30,8 @@ const FA = {
   // La dictée de l'écran 3 (lot O4) : le micro, et le micro barré (refusé ou absent).
   micro: ["0 0 384 512", "M192 0C139 0 96 43 96 96l0 160c0 53 43 96 96 96s96-43 96-96l0-160c0-53-43-96-96-96zM64 216c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6c85.8-11.7 152-85.3 152-174.4l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 70.7-57.3 128-128 128s-128-57.3-128-128l0-40z"],
   microBarre: ["0 0 640 512", "M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L472.1 344.7c15.2-26 23.9-56.3 23.9-88.7l0-40c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 40c0 21.2-5.1 41.1-14.2 58.7L416 300.8 416 96c0-53-43-96-96-96s-96 43-96 96l0 54.3L38.8 5.1zM344 430.4c20.4-2.8 39.7-9.1 57.3-18.2l-43.1-33.9C346.1 382 333.3 384 320 384c-70.7 0-128-57.3-128-128l0-8.7L144.7 210c-.5 1.9-.7 3.9-.7 6l0 40c0 89.1 66.2 162.7 152 174.4l0 33.6-48 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l72 0 72 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-48 0 0-33.6z"],
+  // La clé d'accès, à la connexion.
+  cle: ["0 0 512 512", "M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z"],
 } as const;
 export type NomFa = keyof typeof FA;
 
@@ -48,14 +50,16 @@ const TELEPHONE = "(max-width: 959px)";
 /**
  * La page : le dégradé, le logo, la liste des étapes, et la colonne de l'écran (children). `aller(k)` : l'étape k, faite, mène
  * à son écran (null : elle n'est pas cliquable, comme la connexion une fois le compte créé, ou une question après l'envoi).
- * Avant la lecture du navigateur, `children` est vide : la page ne montre que son fond et son dégradé.
+ * Avant la lecture du navigateur, `children` est vide : la page ne montre que son fond et son dégradé. La connexion n'a pas
+ * d'étapes : sans `liste`, `onglet` donne le nom de l'onglet.
  */
-export function Coquille({ liste, ici, passees, aller, panneau, children }: {
-  liste: readonly string[];
+export function Coquille({ liste = [], ici = 0, onglet, passees, aller, panneau, children }: {
+  liste?: readonly string[];
+  onglet?: string;
   /** Les étapes passées sans réponse (leur place dans la liste) : un tiret, « passée » pour les lecteurs d'écran. */
   passees?: readonly number[];
   /** L'étape de l'écran, dans la liste (0 : la première). */
-  ici: number;
+  ici?: number;
   aller?: (k: number) => (() => void) | null;
   panneau: Panneau;
   children?: React.ReactNode;
@@ -68,7 +72,7 @@ export function Coquille({ liste, ici, passees, aller, panneau, children }: {
   }, []);
   // L'onglet prend le nom de l'étape (« Votre métier | MEGGA »). Le titre que Next pose pour l'adresse du serveur (l'adresse
   // seule, puis un écran poussé dans l'historique sans requête) peut arriver après : il est remis tant que l'écran reste.
-  const nom = liste[ici];
+  const nom = onglet ?? liste[ici];
   useEffect(() => {
     if (!nom) return;
     const voulu = TC.onboarding.titreOnglet(nom);
@@ -85,7 +89,7 @@ export function Coquille({ liste, ici, passees, aller, panneau, children }: {
       <div className={`ob-panneau ob-${panneau}`}>
         <LogoMegga className="ob-logo" />
       </div>
-      <Etapes liste={liste} ici={ici} passees={passees} aller={aller} />
+      {liste.length > 0 && <Etapes liste={liste} ici={ici} passees={passees} aller={aller} />}
       {children}
     </div>
   );
@@ -213,10 +217,12 @@ export function usePouce() {
 /**
  * La colonne d'un écran : le titre (h1, qui prend le focus à l'arrivée), la carte blanche, son contenu qui défile avec le
  * pouce dessiné, et son pied fixe. `haute` : la carte de 468 px fixes (Votre métier). `envoyer` : la carte est un formulaire
- * (Entrée dans un champ le soumet ; le bouton du pied aussi).
+ * (Entrée dans un champ le soumet ; le bouton du pied aussi). `focus` : l'identifiant du champ qui prend la main à l'arrivée,
+ * à la place du titre (un code, une adresse à taper).
  */
-export function Ecran({ titre, haute = false, pied, envoyer, children }: {
+export function Ecran({ titre, focus, haute = false, pied, envoyer, children }: {
   titre: string;
+  focus?: string;
   haute?: boolean;
   pied?: React.ReactNode;
   envoyer?: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -224,10 +230,10 @@ export function Ecran({ titre, haute = false, pied, envoyer, children }: {
 }) {
   const h1 = useRef<HTMLHeadingElement | null>(null);
   const { zone, pouce } = usePouce();
-  // À chaque écran, le titre prend la main : un lecteur d'écran lit le nouvel écran.
+  // À chaque écran, le titre (ou son champ) prend la main : un lecteur d'écran lit le nouvel écran.
   useLayoutEffect(() => {
-    h1.current?.focus({ preventScroll: true });
-  }, []);
+    ((focus && document.getElementById(focus)) || h1.current)?.focus({ preventScroll: true });
+  }, [focus]);
   const corps = (
     <>
       <div ref={zone} className="ob-contenu">
@@ -253,13 +259,17 @@ export function Ecran({ titre, haute = false, pied, envoyer, children }: {
   );
 }
 
+/** Un titre coupé au sens : « de » reste avec le mot qui le suit (« Mot de passe » puis « oublié », « Code » puis « de connexion »). */
+export const titreLie = (titre: string) => titre.replace(/ de (?=\S)/g, " de\u00a0");
+
 /**
  * Le pied fixe de la carte : le lien discret à gauche, puis à droite « Passer » (ou le geste second) et le bouton plein.
- * `renvoi` : trois actions (la vérification), deux lignes sur un téléphone.
+ * `renvoi` : trois actions (la vérification), deux lignes sur un téléphone ; `long` : les deux liens n'y tiennent pas côte à côte
+ * (le code de connexion), le geste second passe au-dessus.
  */
-export function Pied({ gauche, passer, renvoi = false, children }: { gauche?: React.ReactNode; passer?: React.ReactNode; renvoi?: boolean; children?: React.ReactNode }) {
+export function Pied({ gauche, passer, renvoi = false, long = false, children }: { gauche?: React.ReactNode; passer?: React.ReactNode; renvoi?: boolean; long?: boolean; children?: React.ReactNode }) {
   return (
-    <div className={`ob-pied${renvoi ? " ob-renvoi" : ""}`}>
+    <div className={`ob-pied${renvoi ? " ob-renvoi" : ""}${long ? " ob-long" : ""}`}>
       {gauche}
       <span className="ob-groupe">
         {passer}

@@ -2,28 +2,33 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Code } from "@/app/connexion/code/code";
 import { Connexion, messageErreur, retourSur } from "@/app/connexion/connexion";
 import PageConnexion from "@/app/connexion/page";
 import { ENTETE_INVITATION, fournisseurs } from "@/lib/auth";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
-import { EntreeClone } from "@/components/clone/entree";
 import { T } from "@/lib/textes";
 
 // La page de connexion appelée comme Next.js la rend, sans session.
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), session: async () => null }));
+const nav = vi.hoisted(() => ({ chemin: "/connexion" }));
 vi.mock("next/navigation", () => ({
+  usePathname: () => nav.chemin,
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
   },
   useRouter: () => ({ replace: () => {}, refresh: () => {} }),
 }));
+// next/font ne se résout qu'au build de Next.
+vi.mock("@/app/admin/police", () => ({ poppins: { variable: "" } }));
 
 const page = async (p: Record<string, string | string[]>) =>
   (await PageConnexion({ searchParams: Promise.resolve(p) } as never)) as ReactElement<{ erreur?: string | null; inscription?: boolean }>;
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  nav.chemin = "/connexion";
 });
 
 describe("Google, Microsoft et Apple", () => {
@@ -93,18 +98,12 @@ describe("les erreurs de connexion", () => {
 
   it("Google, Microsoft et Apple renvoient leurs erreurs à la page de connexion, et demandent l'inscription d'un compte neuf", () => {
     const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
-    expect(code).toContain("<BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR}");
-    expect(code).toContain('const RETOUR_ERREUR = "/connexion";');
-    const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
-    expect(boutons).toMatch(/signIn\s*\.social\(\{[^}]*newUserCallbackURL: "\/clone\/inscription"[^}]*errorCallbackURL: retour[^}]*requestSignUp: true[^}]*\}\)/);
+    expect(code).toContain('const BASE = "/connexion";');
+    expect(code).toContain("const RETOUR_ERREUR = BASE;");
+    expect(code).toMatch(/signIn\s*\.social\(\{[^}]*newUserCallbackURL: "\/clone\/inscription"[^}]*errorCallbackURL: RETOUR_ERREUR[^}]*requestSignUp: true[^}]*\}\)/);
   });
 
-  it("les boutons des fournisseurs sont blancs comme la toile, et le mot de passe a l'œil de la toile (M13)", () => {
-    const boutons = readFileSync(join(__dirname, "../src/components/connexion/fournisseurs.tsx"), "utf8");
-    expect(boutons).toContain("bg-[#FFFFFF]");
-    expect(boutons).toContain("text-[#1F1F1F]");
-    expect(boutons).toContain("enabled:hover:bg-[#F2F2F2]");
-    expect(boutons).not.toMatch(/BOUTON_FOURNISSEUR =\s*"[^"]*bg-champ/);
+  it("le mot de passe a l'œil de la toile (M13)", () => {
     const code = readFileSync(join(__dirname, "../src/app/connexion/connexion.tsx"), "utf8");
     expect(code).toMatch(/<ChampMotDePasse\s+id="mot-de-passe"/);
     expect(code).not.toContain('type="password"');
@@ -133,20 +132,6 @@ describe("les erreurs de connexion", () => {
     expect(code).toContain("setErreur(TC.erreurMotDePasseCourt);");
   });
 
-  it("au téléphone, la création du compte prend les mesures de T-Creation, les autres scènes gardent 62 % (M21)", () => {
-    const rendre = (scene: "creation" | "connexion") => renderToStaticMarkup(createElement(EntreeClone, { scene, titre: "Titre" } as Parameters<typeof EntreeClone>[0], "contenu"));
-    const creation = rendre("creation");
-    expect(creation).toContain("--marge-tel:156px");
-    expect(creation).toContain("--bas-tel:64px");
-    expect(creation).toMatch(/--lt:112px;--tt:-140px;--dt:26px/);
-    expect(creation).toContain("max-[700px]:pb-(--bas-tel)");
-    expect(creation).toContain("max-[700px]:right-(--dt)");
-    const connexion = rendre("connexion");
-    expect(connexion).toContain("--marge-tel:93px");
-    expect(connexion).toContain("--bas-tel:48px");
-    expect(connexion).toMatch(/--lt:124px;--tt:-102px;--dt:8px/);
-  });
-
   it("le champ du mot de passe se rend masqué, avec un seul champ et l'œil à part (M13)", () => {
     const html = renderToStaticMarkup(createElement(ChampMotDePasse, { id: "mot-de-passe", autoComplete: "current-password" }));
     expect(html.match(/<input/g)).toHaveLength(1);
@@ -155,6 +140,93 @@ describe("les erreurs de connexion", () => {
     expect(html).toMatch(/<input[^>]*autoComplete="current-password"/i);
     expect(html).toMatch(/<input[^>]*spellCheck="false"/i);
     expect(html).toMatch(/<button[^>]*type="button"[^>]*aria-label="Afficher le mot de passe"[^>]*aria-pressed="false"/);
+  });
+});
+
+describe("les écrans de la connexion (maquette du 22.12.2026)", () => {
+  type Props = Parameters<typeof Connexion>[0];
+  const rendre = (chemin: string, props: Partial<Props> = {}) => {
+    nav.chemin = chemin;
+    return renderToStaticMarkup(createElement(Connexion, { fournisseurs: [], retour: "/", inscription: false, clone: true, ...props }));
+  };
+  const titre = (html: string) => html.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1];
+  const boutons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'"));
+
+  it("le premier écran : les fournisseurs, la clé d'accès, « ou », l'e-mail ; ni champ, ni liste des étapes", () => {
+    const html = rendre("/connexion", { fournisseurs: ["google", "microsoft", "apple"] });
+    expect(titre(html)).toBe("Se connecter");
+    expect(boutons(html)).toEqual(["Google", "Microsoft", "Apple", "Clé d'accès", "E-mail"]);
+    expect(html).toContain('<div class="ob-ou">ou</div>');
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<nav");
+    // Quatre boutons : deux par ligne, aucun sur toute la largeur.
+    expect(html).not.toContain("ob-tout");
+  });
+
+  it("sans fournisseur, la clé d'accès prend toute la largeur", () => {
+    const html = rendre("/connexion");
+    expect(boutons(html)).toEqual(["Clé d'accès", "E-mail"]);
+    expect(html).toMatch(/<button[^>]*class="[^"]*ob-tout[^"]*"/);
+  });
+
+  it("« Pas encore de compte ? » mène à l'inscription d'un clone, à celle d'une entreprise, ou n'est pas là", () => {
+    expect(rendre("/connexion")).toContain(`<a href="/clone/inscription" class="ob-lien">${T.pasDeCompte}</a>`);
+    expect(rendre("/connexion", { clone: true, inscription: true })).toContain('<a href="/clone/inscription"');
+    expect(rendre("/connexion", { clone: false, inscription: true })).toContain(`<button type="button" class="ob-lien">${T.pasDeCompte}</button>`);
+    expect(rendre("/connexion", { clone: false })).not.toContain(T.pasDeCompte);
+  });
+
+  it("/connexion/email : l'adresse et le mot de passe, remplis par le navigateur, « Mot de passe oublié » et « Continuer »", () => {
+    const html = rendre("/connexion/email");
+    expect(titre(html)).toBe("Se connecter");
+    expect(html).toMatch(/<input[^>]*id="courriel"[^>]*type="email"[^>]*autoComplete="email"/i);
+    expect(html).toMatch(/<input[^>]*id="mot-de-passe"/);
+    expect(html).toContain('autoComplete="current-password"');
+    expect(html).toContain('<a href="/connexion/oublie" class="ob-lien">Mot de passe oublié</a>');
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Continuer<\/button>/);
+    // Un client d'entreprise, sans la porte du clone, retrouve aussi son mot de passe.
+    expect(rendre("/connexion/email", { clone: false })).toContain('<a href="/connexion/oublie" class="ob-lien">Mot de passe oublié</a>');
+    expect(rendre("/connexion/email", { clone: false, erreur: T.compteSuspendu })).not.toContain("Mot de passe oublié");
+  });
+
+  it("l'erreur d'un retour de fournisseur se dit sous la grille ; « le support » d'un compte suspendu mène à son adresse", () => {
+    const html = rendre("/connexion", { fournisseurs: ["google"], erreur: T.compteSuspendu, contact: "support@megga.ai" });
+    expect(html).toMatch(/<p role="alert"[^>]*>Compte suspendu\.\nContactez <a href="mailto:support@megga\.ai"[^>]*>le support<\/a>\.<\/p>/);
+    expect(rendre("/connexion", { erreur: T.compteSuspendu })).not.toContain("mailto:");
+  });
+
+  it("/connexion/inscription : le compte d'une entreprise, seulement quand elle est ouverte et hors de l'espace des clones", () => {
+    const html = rendre("/connexion/inscription", { clone: false, inscription: true });
+    expect(titre(html)).toBe("Créer un compte");
+    expect(html).toContain('id="entreprise"');
+    expect(html).toContain('autoComplete="new-password"');
+    expect(boutons(html)).toContain("Créer mon compte");
+    expect(titre(rendre("/connexion/inscription", { clone: false }))).toBe("Se connecter");
+    expect(rendre("/connexion/inscription", { inscription: true })).not.toContain('id="entreprise"');
+  });
+
+  it("chaque écran a sa page : la même que celle d'avant, pour l'adresse ouverte directement", async () => {
+    expect((await import("@/app/connexion/email/page")).default).toBe(PageConnexion);
+    expect((await import("@/app/connexion/inscription/page")).default).toBe(PageConnexion);
+    expect((await import("@/app/connexion/code/secours/page")).default).toBe((await import("@/app/connexion/code/page")).default);
+    expect((await import("@/app/connexion/oublie/code/page")).default).toBe((await import("@/app/connexion/oublie/page")).default);
+  });
+
+  it("le code de connexion : celui de l'application, puis un code de secours à son adresse", () => {
+    const code = (chemin: string) => {
+      nav.chemin = chemin;
+      return renderToStaticMarkup(createElement(Code));
+    };
+    const appli = code("/connexion/code");
+    expect(titre(appli)).toBe("Code de\u00a0connexion");
+    expect(appli).toContain(">Le code de votre application</label>");
+    expect(appli).toMatch(/<input[^>]*inputMode="numeric"[^>]*autoComplete="one-time-code"/i);
+    expect(appli).toContain('<a href="/connexion" class="ob-lien">Retour à la connexion</a>');
+    expect(boutons(appli)).toEqual(["Utiliser un code de secours", "Vérifier"]);
+    const secours = code("/connexion/code/secours");
+    expect(secours).toContain(">Code de secours</label>");
+    expect(secours).toMatch(/<input[^>]*inputMode="text"[^>]*autoComplete="off"/i);
+    expect(boutons(secours)).toEqual(["Vérifier"]);
   });
 });
 

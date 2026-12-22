@@ -3,19 +3,8 @@ import { poppins } from "@/app/admin/police";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { ActiverEntree } from "./entree-activer";
 import { TITRE } from "./entree-styles";
-import codeLumo from "./mascottes/code-lumo.webp";
-import codeMimo from "./mascottes/code-mimo.webp";
-import connexionBrio from "./mascottes/connexion-brio.webp";
-import connexionNilo from "./mascottes/connexion-nilo.webp";
-import creationLumo from "./mascottes/creation-lumo.webp";
-import oubliBrio from "./mascottes/oubli-brio.webp";
-import oubliKumo from "./mascottes/oubli-kumo.webp";
 import securiteLumo from "./mascottes/securite-lumo.webp";
 import securiteNilo from "./mascottes/securite-nilo.webp";
-import succesMimo from "./mascottes/succes-mimo.webp";
-import succesOuma from "./mascottes/succes-ouma.webp";
-import verificationOuma from "./mascottes/verification-ouma.webp";
-import verificationZephi from "./mascottes/verification-zephi.webp";
 
 // Les écrans d'entrée des clients dans la nouvelle DA (toile « Logiciel du clone », page Connexion, 29.11.2026) : le fond
 // Graphite #121416, le logo MEGGA en haut à gauche, une carte #1E2023 au milieu, une mascotte posée sur la carte et, sur grand
@@ -23,21 +12,14 @@ import verificationZephi from "./mascottes/verification-zephi.webp";
 // seulement (globals.css, .entree-clone). La tête GG (l'ancienne DA) n'y est plus. Les mascottes sont des images : rien pour
 // les lecteurs d'écran.
 
-export type Scene = "connexion" | "code" | "oubli" | "creation" | "presque" | "verification" | "securite" | "succes";
+export type Scene = "securite";
 
 /** Les mesures propres d'une planche du téléphone, quand elle ne prend pas 62 % de l'ordinateur (T-Creation) ; `bas` est le bas de page. */
 type Tel = { largeur: number; haut: number; droite: number; marge: number; bas: number };
 type Haut = { image: StaticImageData; largeur: number; haut: number; droite: number; marge: number; tel?: Tel };
 /** Les mesures de la toile (ordinateur) : la mascotte sur la carte, et le compagnon à gauche. */
 const SCENES: Record<Scene, { haut?: Haut; compagnon?: { image: StaticImageData; largeur: number } }> = {
-  connexion: { haut: { image: connexionNilo, largeur: 200, haut: -165, droite: 12, marge: 150 }, compagnon: { image: connexionBrio, largeur: 270 } },
-  code: { haut: { image: codeMimo, largeur: 270, haut: -226, droite: 6, marge: 250 }, compagnon: { image: codeLumo, largeur: 270 } },
-  oubli: { haut: { image: oubliKumo, largeur: 300, haut: -197, droite: 0, marge: 250 }, compagnon: { image: oubliBrio, largeur: 300 } },
-  creation: { haut: { image: creationLumo, largeur: 170, haut: -213, droite: 22, marge: 160, tel: { largeur: 112, haut: -140, droite: 26, marge: 156, bas: 64 } } },
-  presque: {},
-  verification: { haut: { image: verificationZephi, largeur: 330, haut: -186, droite: -36, marge: 250 }, compagnon: { image: verificationOuma, largeur: 290 } },
   securite: { haut: { image: securiteLumo, largeur: 250, haut: -216, droite: 8, marge: 250 }, compagnon: { image: securiteNilo, largeur: 245 } },
-  succes: { haut: { image: succesOuma, largeur: 200, haut: -235, droite: 28, marge: 260 }, compagnon: { image: succesMimo, largeur: 300 } },
 };
 
 /** Sur un téléphone, les mascottes à 62 % de leur taille. */
