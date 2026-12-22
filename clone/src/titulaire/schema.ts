@@ -511,4 +511,15 @@ CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NUL
 -- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, lisibles par le titulaire
 -- seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
+
+-- Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts) : les questions que cet agent a passées au
+-- titulaire, son gestionnaire. client : l'entreprise ; ref : la question chez elle (une fois par couple). La question, le nom
+-- du visiteur et le sujet, chiffrés ; etat : recue, preparee, repondue, refusee, expiree, fermee, indisponible. proposition :
+-- la carte d'« À valider » qui porte la réponse ; tache : celle qui l'a rédigée ; reponse_c : la réponse validée, chiffrée ;
+-- remis_le : l'entreprise a relevé son état. id : AUTOINCREMENT, pour qu'un rang ne resserve jamais après une purge (une
+-- proposition gardée plus longtemps ne montrerait pas une autre question). Une table neuve, posée ici sans migration : le
+-- SCHEMA est rejoué à chaque réveil.
+CREATE TABLE IF NOT EXISTS pont_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, ref TEXT NOT NULL, question_c TEXT NOT NULL, nom_c TEXT, sujet_c TEXT, langue TEXT,
+  recu_le INTEGER NOT NULL, etat TEXT NOT NULL, reponse_c TEXT, proposition INTEGER, tache TEXT, remis_le INTEGER, UNIQUE (client, ref));
 `;

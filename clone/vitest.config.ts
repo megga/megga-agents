@@ -59,6 +59,7 @@ export default defineConfig(async () => ({
           STRIPE_SIGNATURE: "whsec_essai",
           CLE_ADMIN: "admin-essai",
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
+          CLE_PONT: "cle-du-pont-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
           ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
           // L'expéditeur des courriels du parrainage ; la liaison COURRIEL est le faux envoi (test/faux-modeles.js, FauxCourriel).

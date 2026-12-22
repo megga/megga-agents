@@ -35,6 +35,11 @@ export type Apercu =
    * élément, null sans nom).
    */
   | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown>; noms?: Noms }
+  /**
+   * La réponse à la question d'une entreprise (docs/pont-agent-clone.md) : la question en entier, qui la pose, et la réponse
+   * que le titulaire valide ou corrige. Tout ce qui partira se lit sur la carte.
+   */
+  | { outil: "repondre_question"; question: string; de: string | null; sujet: string | null; corps: string }
   | { outil: string };
 
 export type CauseLisible =
@@ -44,7 +49,9 @@ export type CauseLisible =
   | { genre: "mission" }
   /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
   | { genre: "routine"; titre?: string }
-  | { genre: "regle" };
+  | { genre: "regle" }
+  /** L'agent d'une entreprise a passé la question d'un visiteur au titulaire (docs/pont-agent-clone.md). */
+  | { genre: "entreprise" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
 async function annuaire(m: Magasin): Promise<Map<string, string>> {
@@ -152,6 +159,17 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
       return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
+    case "repondre_question": {
+      // La question est relue dans la table du pont, par le rang que le moteur a posé : jamais un texte de l'entrée.
+      const q = m.sql<{ question_c: string; nom_c: string | null; sujet_c: string | null }>("SELECT question_c, nom_c, sujet_c FROM pont_questions WHERE id = ?", Number(e.ref))[0];
+      return {
+        outil,
+        question: q ? await m.d(q.question_c, "pont:question").catch(() => "") : "",
+        de: q?.nom_c ? await m.d(q.nom_c, "pont:nom").catch(() => null) : null,
+        sujet: q?.sujet_c ? await m.d(q.sujet_c, "pont:sujet").catch(() => null) : null,
+        corps: s(e.corps),
+      };
+    }
     default: {
       // Un appel tiers (lot C4.6a) : le serveur, l'outil et les arguments exacts qui partiront, rien de plus.
       const t = estTiers(outil) ? aEnvoyer(m, outil, e) : null;
@@ -171,6 +189,9 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
   } catch {
     // Illisible : la carte se montre sans sa cause.
   }
+  // La question d'une entreprise (pont.ts) : sa tâche n'a pas de cause rangée, la table du pont la reconnaît. Avant le reste :
+  // une tâche née d'un contenu passerait sinon pour un mail reçu.
+  if (m.sql("SELECT 1 FROM pont_questions WHERE tache = ?", tache).length) return { genre: "entreprise" };
   if (c?.genre === "demande") return { genre: "demande", texte: c.texte };
   if (c?.genre === "mail") {
     const v = await mailVu(m, c.ref, annu);
