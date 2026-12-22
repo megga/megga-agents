@@ -317,7 +317,9 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   if (!nom || nom.includes("@") || (courriel && moi.has(normal(courriel)))) return;
   if (ix.refuses.has(clePersonne(nom, courriel))) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
-  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom)));
+  // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
+  const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
+  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom) && !duRecu(y)));
   const id = x?.id ?? 0;
   // Seulement les mails pas encore comptés pour cette personne dans ce lot.
   const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));

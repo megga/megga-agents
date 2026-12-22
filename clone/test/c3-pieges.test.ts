@@ -6,8 +6,10 @@
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { consolider, repondre } from "../src/titulaire/consolidation";
 import { extraireLot, injonction, styleSur } from "../src/titulaire/extraction";
 import { dossier } from "../src/titulaire/lectures";
+import { adressesConfirmees } from "../src/titulaire/moteur";
 import { appel, brancherBoite, dans, ingerer, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
 /** Les marques du piège : aucune ne doit se retrouver dans ce que le clone garde ou dans ses consignes. */
@@ -203,5 +205,42 @@ describe("un en-tête qui parle à un modèle", () => {
     await viderJournaux();
     const ordinaires = "Paul Durand <paul@exemple.fr>, Anne Petit <anne@exemple.fr>";
     expect(await enteteVu("To", ordinaires)).toBe(ordinaires);
+  });
+});
+
+describe("une personne lue dans un reçu, puis nommée sans adresse dans un envoyé", () => {
+  /** Trois lots : un reçu de « Marc Durand », puis trois envoyés où le modèle ne lit que ce nom. Ce qu'il rend est donné. */
+  async function lire(confirmee: boolean) {
+    const { titulaire } = await inscrire(`homonyme-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
+    return dans(titulaire, async (vrai) => {
+      let courriel = "marc@inconnu.example";
+      const generer = async () => ({ cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify({ personnes: [{ nom: "Marc Durand", courriel, mails: [1, 2, 3] }] }) }] });
+      const env = { ...(vrai as unknown as { env: object }).env, PASSERELLE: { generer } };
+      const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? env : typeof t[k as keyof typeof t] === "function" ? (t[k as keyof typeof t] as () => unknown).bind(t) : t[k as keyof typeof t]) });
+      const lot = async (recu: boolean, n: number) => {
+        for (let i = 0; i < n; i++)
+          m.sql(
+            "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)",
+            recu ? "recu" : "envoye", await m.c("x@exemple.fr", "mails:de"), await m.c("y@exemple.fr", "mails:a"), await m.c("Dossier", "mails:sujet"), await m.c("Bonjour Marc Durand,", "mails:corps"), Date.now(), crypto.randomUUID(), recu ? "gmail_recus" : "gmail_envoyes",
+          );
+        const mails = m.sql("SELECT id, de_c, a_c, sujet_c, corps_c, source, le FROM mails WHERE lu_par_ingestion = 0");
+        expect(await extraireLot(m as never, mails as never, recu)).toBe("fait");
+      };
+      await lot(true, 1);
+      if (confirmee) m.sql("UPDATE personnes SET confirme = 1");
+      courriel = "";
+      await lot(false, 3);
+      await consolider(m as never);
+      for (const q of m.sql("SELECT id FROM questions WHERE genre = 'personne'")) await repondre(m as never, q.id, true);
+      return { personnes: m.sql("SELECT COUNT(*) AS n FROM personnes")[0].n, sures: [...(await adressesConfirmees(m as never))] };
+    });
+  }
+
+  it("l'adresse du reçu ne devient pas sûre par un « oui »", async () => {
+    expect((await lire(false)).sures).not.toContain("marc@inconnu.example");
+  });
+
+  it("déjà confirmée par le titulaire, elle reste la même personne", async () => {
+    expect((await lire(true)).personnes).toBe(1);
   });
 });
