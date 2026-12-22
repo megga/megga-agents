@@ -2,20 +2,23 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { enteteCompte } from "@/components/clone/compte-onglet";
-import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
-import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, type MenuBulle, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
+import { enteteCompte, useCompteOnglet } from "@/components/clone/compte-onglet";
+import { cleSaisie, cleTransmis, Panne } from "@/components/clone/etats";
+import { useAgents, VisageAgent } from "@/components/clone/agents";
+import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, Interlocuteur, type MenuBulle, MESSAGE_MAX, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { type Ouverture, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
-import { eclater, useCible } from "@/lib/clone-cible";
+import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { joursDuFil } from "@/lib/clone-fil";
-import { lignesDuMessage } from "@/lib/clone-menu";
+import type { AgentVu } from "@/lib/clone-agents";
+import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
+import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
@@ -31,31 +34,46 @@ import { lireJson } from "./gestes";
 // avec lui dans un formulaire. Comme la toile, chaque pièce a sa bulle (sa barre d'envoi dedans), puis vient celle du texte ;
 // un clic ouvre son aperçu. Le clone les garde en documents de l'agent. Une réponse peut aussi proposer une routine (la
 // routine dite, routine.tsx) : sa carte, et dans la bulle, la borne de la demande ou les 20 routines atteintes (la toile).
+//
+// La même conversation sert pour un agent (docs/clones-et-agents.md, lot 2) : ses messages vont à /api/clone/agents/:id, ses
+// bulles portent son visage et sa couleur. La conversation du clone et celle d'un agent ne se mêlent jamais : chacune lit la
+// sienne à la porte.
 
-/** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
-const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
+/** Ce que la conversation du clone reçoit quand la réponse d'un agent lui est remise (lib/clone-cible.ts). */
+const ECRAN_TRANSMIS = "transmis";
+
+/** Où la conversation se lit et s'écrit : le clone, ou l'un des agents. */
+const VOIE_CLONE = "/api/clone";
+const voieDe = (agent: AgentVu | undefined) => (agent ? `/api/clone/agents/${agent.id}` : VOIE_CLONE);
+
+/** La saisie vide : aucun texte, rien de transmis. */
+const SAISIE_VIDE: EtatSaisie = { texte: "", transmis: [], vides: [] };
 
 /** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[] };
+/** `transmis` : sur un message pas encore parti (hors ligne), les textes d'agents qu'il porte, pour son renvoi. */
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
 
-/** Un message envoyé : son texte et ses pièces (un renvoi, après « Non envoyé », les reprend telles quelles). */
-type Envoi = { t: string; pieces: readonly PieceChoisie[] };
+/**
+ * Un message envoyé : son texte, ses pièces, et les textes d'agents qui y ont été posés (lib/clone-transmis.ts). Un renvoi,
+ * après « Non envoyé », les reprend tels quels.
+ */
+type Envoi = { t: string; pieces: readonly PieceChoisie[]; transmis: readonly string[] };
 
 /** La réponse d'un envoi : son statut et son corps lu ; null si rien n'est revenu (réseau, délai). */
 type Retour = { status: number; ok: boolean; corps: { reponse?: string; erreur?: string; cartes?: unknown; attente?: string; code?: unknown; piece?: unknown } | null } | null;
 
-/** Un message en JSON, comme avant le lot H. */
-async function posterTexte(t: string): Promise<Retour> {
-  const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ texte: t }) }).catch(() => null);
+/** Un message en JSON, comme avant le lot H ; `transmis` : ce qu'il déclare à la porte, quand un agent y a été transmis. */
+async function posterTexte(voie: string, t: string, transmis: readonly string[]): Promise<Retour> {
+  const r = await fetch(`${voie}/messages`, { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corpsDuMessage(t, transmis)) }).catch(() => null);
   if (!r) return null;
   return { status: r.status, ok: r.ok, corps: (await r.json().catch(() => null)) as NonNullable<Retour>["corps"] };
 }
 
 /** Un message et ses pièces, en formulaire : sa progression suit l'envoi des octets (fetch ne la donne pas). */
-function posterFormulaire(f: FormData, progres: (p: number) => void): Promise<Retour> {
+function posterFormulaire(voie: string, f: FormData, progres: (p: number) => void): Promise<Retour> {
   return new Promise((fin) => {
     const x = new XMLHttpRequest();
-    x.open("POST", "/api/clone/messages");
+    x.open("POST", `${voie}/messages`);
     for (const [k, v] of Object.entries(enteteCompte())) x.setRequestHeader(k, v);
     x.upload.onprogress = (e) => e.lengthComputable && progres(Math.min(99, Math.round((e.loaded / e.total) * 100)));
     x.upload.onload = () => progres(100);
@@ -91,8 +109,12 @@ function choisie(f: File): PieceChoisie {
  * remonter. Une réponse de l'accueil faite seulement de cartes (lot C2.3) n'a pas de texte : rien à montrer ici, mais elle
  * compte pour la page (sinon « plus anciens » disparaîtrait, ou la remontée tournerait sur place).
  */
-async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
-  const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+/** Une page lue ; "introuvable" : l'agent de la conversation n'existe plus ; null : une panne. */
+type Page = { l: Echange[]; plein: boolean; premier: number | string | null };
+async function lire(voie: string, avant?: number | string): Promise<Page | "introuvable" | null> {
+  const r = await fetch(`${voie}/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  // L'agent n'existe plus (supprimé ailleurs) : ce n'est pas une panne, l'écran le dit (la liste des agents relue).
+  if (r?.status === 404 && voie !== VOIE_CLONE) return "introuvable";
   if (!r?.ok) return null;
   const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown; pieces?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
@@ -116,10 +138,31 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 /**
  * retour : le retour de l'écran de connexion d'une application, partie de sa carte dans la conversation ; service : cette
  * carte, où le retour s'affiche (sinon, sous la conversation). cloneAttend : le clone attend (lot 3 de l'audit, 3.5) ; il ne
- * lit plus et n'agit plus, la saisie se retire (l'avis de l'argent, au-dessus, dit pourquoi).
+ * lit plus et n'agit plus, la saisie se retire (l'avis de l'argent, au-dessus, dit pourquoi). agent : la conversation est
+ * celle de cet agent, et non celle du clone ; l'écran qui la monte la remonte quand l'agent change (sa clé).
  */
-export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
+export function Conversation({ retour = null, service = null, cloneAttend = false, agent }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean; agent?: AgentVu }) {
   const router = useRouter();
+  // Fixée au montage : la conversation d'un autre agent est un autre montage.
+  const [voie] = useState(() => voieDe(agent));
+  // Le message en cours se garde par compte et par conversation (etats.tsx, cleSaisie) : celui d'un agent ne revient pas chez
+  // le clone, ni celui d'un compte chez un autre. Hors de la coquille (aucun compte connu), rien n'est gardé.
+  const compte = useCompteOnglet();
+  const saisieGardee = compte ? cleSaisie(compte, agent?.id) : null;
+  const transmisGardes = compte ? cleTransmis(compte, agent?.id) : null;
+  const { versions, relire: relireAgents } = useAgents();
+  // Un texte remis par un agent est arrivé dans la saisie : le brouillon gardé du clone le suit, au lieu d'être écrasé.
+  const transmisRecu = useRef(false);
+  /** Une page de cette conversation, ou null ; l'agent disparu, la liste des agents est relue et l'écran le dit. */
+  const lirePage = useCallback(
+    async (avant?: number | string): Promise<Page | null> => {
+      const lue = await lire(voie, avant);
+      if (lue !== "introuvable") return lue;
+      void relireAgents();
+      return null;
+    },
+    [voie, relireAgents],
+  );
   const [echanges, setEchanges] = useState<Echange[]>([]);
   // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes. `lireFuseau` rend
   // « fuseau|année » : seule la première moitié est un fuseau (comme Forfait et crédits et l'avis de l'argent).
@@ -127,7 +170,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);
-  const [texte, setTexte] = useState("");
+  // Le message en cours, et ce que « Transmettre » y a posé (lib/clone-transmis.ts) : la liste suit le texte partout où il va
+  // (gardé dans l'onglet, rendu au champ après un refus), et part avec lui, déclarée à la porte.
+  const [saisie, setSaisie] = useState<EtatSaisie>(SAISIE_VIDE);
+  const texte = saisie.texte;
+  const ecrire = useCallback((t: string, geste?: Geste) => setSaisie((s) => saisir(s, t, geste)), []);
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
   // Connectée, la carte le dit ; un souci s'écrit sur sa carte, ou ici quand on ne sait pas laquelle.
@@ -211,14 +258,28 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     a.remove();
   }, []);
   /** Le menu d'une bulle ; aucun pour une bulle sans rien à offrir, qui garde celui du système (et son appui long). */
-  function menuDe(titre: string, texte: string, piece?: PieceVue): MenuBulle | undefined {
+  /**
+   * `remise` : la bulle est la réponse d'un agent, que le titulaire peut remettre au clone (docs/clones-et-agents.md, levier 2).
+   * Elle part dans la saisie du clone, précédée du prénom de l'agent : le titulaire dit ce qu'il en attend et l'envoie
+   * lui-même. Rien n'est envoyé pour lui, et le clone ne reçoit rien qu'il n'ait relu.
+   */
+  function menuDe(titre: string, texte: string, piece?: PieceVue, remise = false): MenuBulle | undefined {
     const doc = piece?.id !== undefined ? { id: piece.id, nom: piece.nom } : undefined;
     const sans = { copier: () => undefined, telecharger: () => undefined };
     if (!lignesDuMessage({ texte, document: doc }, sans, TC.menuMessage).length) return undefined;
+    // Pas quand le clone attend (crédits épuisés, essai fini) : sa conversation n'a plus de saisie où poser le texte.
+    const transmettre =
+      remise && agent && !cloneAttend
+        ? (t: string) => {
+            viser({ ecran: ECRAN_TRANSMIS, id: texteTransmis(TC.menuMessage.transmis(agent.prenom), t, MESSAGE_MAX) });
+            router.push("/clone");
+          }
+        : undefined;
+    const textes = { ...TC.menuMessage, ...(transmettre ? { transmettre: TC.menuMessage.transmettreA(profil.nom) } : {}) };
     const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
       const z = selAvant.current;
       const selection = z && z.el === e.currentTarget && Date.now() - z.t < 2000 ? z.texte : "";
-      ouvrirMenu(e, titre, lignesDuMessage({ texte, selection, document: doc }, { copier, telecharger }, TC.menuMessage));
+      ouvrirMenu(e, titre, lignesDuMessage({ texte, selection, document: doc }, { copier, telecharger, transmettre }, textes));
     };
     return {
       onContextMenu: ouvrirIci,
@@ -254,7 +315,23 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // conversation posée. La recherche ne cherche que la dernière page lue ici, la bulle y est donc ; sinon, rien ne ressort.
   // La cible est gardée dans l'état (un numéro de plus à chaque choix) : un effet démonté puis remonté la reprend.
   const [vise, setVise] = useState<{ id: string; n: number } | null>(null);
-  useCible("conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));
+  // La réponse d'un agent remise au clone (menuDe, `remise`) : elle arrive dans la saisie, avant ce qui y était déjà écrit,
+  // et la saisie prend le focus. Seule la conversation du clone la reçoit.
+  useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
+    transmisRecu.current = true;
+    // Jamais plus que la saisie ne porte (comptée comme à l'envoi, clone-menu.ts) : ce qui y était déjà cède la place qui manque.
+    setSaisie((avant) => ({ ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX), vides: [] }));
+    // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
+    // pour que tout ce qui partira se lise avant l'envoi.
+    requestAnimationFrame(() => {
+      const z = zone.current;
+      if (!z) return;
+      z.style.height = "auto";
+      z.style.height = `${Math.min(z.scrollHeight, 200)}px`;
+      z.focus({ preventScroll: true });
+    });
+  });
+  useCible(agent ? "conversation-agent" : "conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));
   useEffect(() => {
     if (!vise) return;
     return eclater(() => defile.current?.querySelector<HTMLElement>(`[data-cible="${CSS.escape(vise.id)}"]`) ?? null, 140, undefined, 100);
@@ -280,25 +357,34 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
 
   const charger = useCallback(() => {
     void lireEtats().then((e) => e && setEtats(e));
-    void lire().then((page) => {
+    void lirePage().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
       if (page) {
         plusAncien.current = page.premier;
         setEchanges((e) => [...page.l, ...e.filter((x) => typeof x.id === "string")]);
         setPlusAnciens(page.plein);
+        // Le retour d'une connexion se dit sur sa carte. Partie de la carte d'un agent, elle revient ici, chez le clone, où
+        // cette carte n'est pas : un refus ou un échec se dit alors sous la conversation, plutôt que nulle part.
+        if (retourCarte && !page.l.some((x) => x.cartes?.some((c) => c.service === retourCarte.service)))
+          setErreur(retourCarte.retour === "refuse" ? TC.outilRefuse : TC.erreurGenerale);
       }
       setIllisible(!page);
       setCharge(true);
       // Le message en cours avant une session expirée ou un rechargement revient au champ. La clé reste : l'effet qui suit la
       // réécrit dès que la conversation est chargée (un retour sur la conversation la relit sans la perdre).
       try {
-        const garde = sessionStorage.getItem(SAISIE_GARDEE);
-        if (garde) setTexte((t) => t || garde);
+        const garde = saisieGardee ? sessionStorage.getItem(saisieGardee) : null;
+        // Un texte remis par un agent arrivé avant lui : le brouillon gardé le suit, dans la borne de la saisie. Sa liste
+        // revient avec lui.
+        if (garde) {
+          const gardes = lireGardes(transmisGardes ? sessionStorage.getItem(transmisGardes) : null);
+          setSaisie((s) => ({ ...s, ...reprendre(s, { texte: garde, transmis: gardes }, transmisRecu.current, MESSAGE_MAX) }));
+        }
       } catch {
         // le stockage refusé : rien à reprendre
       }
     });
-  }, []);
+  }, [lirePage, saisieGardee, transmisGardes, retourCarte]);
 
   useEffect(() => {
     charger();
@@ -308,14 +394,17 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // Le message en cours se garde dans l'onglet à mesure qu'il s'écrit : une session expirée (vue par n'importe quel appel)
   // ou un rechargement ne le perd pas.
   useEffect(() => {
-    if (!charge) return;
+    if (!charge || !saisieGardee || !transmisGardes) return;
     try {
-      if (texte) sessionStorage.setItem(SAISIE_GARDEE, texte);
-      else sessionStorage.removeItem(SAISIE_GARDEE);
+      // La liste d'abord : un texte n'est jamais gardé sans ce qui y a été transmis.
+      if (saisie.texte && saisie.transmis.length) sessionStorage.setItem(transmisGardes, JSON.stringify(saisie.transmis));
+      else sessionStorage.removeItem(transmisGardes);
+      if (saisie.texte) sessionStorage.setItem(saisieGardee, saisie.texte);
+      else sessionStorage.removeItem(saisieGardee);
     } catch {
       // le stockage refusé : le texte reste au moins dans le champ
     }
-  }, [texte, charge]);
+  }, [saisie, charge, saisieGardee, transmisGardes]);
 
   useLayoutEffect(() => {
     const d = defile.current;
@@ -332,7 +421,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const depuis = plusAncien.current ?? echanges[0]?.id;
     if (!depuis || remonte.current) return;
     remonte.current = true;
-    const page = await lire(depuis);
+    const page = await lirePage(depuis);
     remonte.current = false;
     // L'erreur d'un message en attente de réponse reste ; une autre s'efface après une remontée réussie.
     if (!page) return setErreur((e) => e ?? TC.erreurGenerale);
@@ -343,7 +432,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (!l.length) return;
     hauteurAvant.current = defile.current?.scrollHeight ?? null;
     setEchanges((e) => [...l, ...e]);
-  }, [echanges]);
+  }, [echanges, lirePage]);
 
   /**
    * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
@@ -352,7 +441,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
    * clone la suit.
    */
   async function fusionner(t: string, n: number, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
-    const l = (await lire())?.l;
+    const l = (await lirePage())?.l;
     if (!l) return { trouve: false, repondu: false };
     // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
     // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
@@ -405,12 +494,17 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const t = (renvoi?.t ?? texte).trim();
     const jointes = renvoi?.pieces ?? pieces.filter((_, i) => !codes[i]);
     if ((!t && !jointes.length) || !charge || attend || synchro) return;
+    // Les textes d'agents posés dans ce message depuis que le champ était vide, retouchés ou non.
+    const transmis = renvoi?.transmis ?? saisie.transmis;
+    // Ce que le message en déclare à la porte, dans ses bornes.
+    const declares = aDeclarer(transmis, t);
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
     const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
     const tour = ++envois.current;
     const local = `local-${tour}`;
     if (renvoi === undefined) {
-      setTexte("");
+      // Le message part avec sa liste : la saisie repart de rien.
+      setSaisie(SAISIE_VIDE);
       // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
       rendre(pieces.filter((_, i) => codes[i]));
       setPieces([]);
@@ -422,26 +516,29 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }
     setErreur(null);
     const vues = jointes.map((p): PieceVue => ({ nom: p.nom, taille: p.taille, type: "", ...(p.src ? { src: p.src } : {}) }));
-    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, le: new Date().toISOString(), ...(vues.length ? { pieces: vues } : {}) }]);
+    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, le: new Date().toISOString(), ...(vues.length ? { pieces: vues } : {}), ...(transmis.length ? { transmis } : {}) }]);
     if (jointes.length) fichiers.current.set(local, jointes);
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
     if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
     enAttente.current.set(local, { t, n: jointes.length, connu, pieces: jointes });
     setAttend(true);
-    setAnnonce(TC.enAttente);
+    setAnnonce(agent ? TC.agents.ecrit(agent.prenom) : TC.enAttente);
     let r: Retour;
     if (jointes.length) {
       // Le texte et les pièces dans un formulaire ; la barre de chaque pièce suit l'envoi, puis s'efface.
       const f = new FormData();
       f.set("texte", t);
+      // Une fois au plus, la liste en JSON (clone/commun/transmis.ts) ; sans texte transmis, le formulaire d'avant.
+      if (declares.length) f.set("transmis", JSON.stringify(declares));
       for (const p of jointes) f.append("pieces", p.fichier, p.nom);
       setProgres((x) => ({ ...x, [local]: 0 }));
-      r = await posterFormulaire(f, (v) => setProgres((x) => ({ ...x, [local]: v })));
+      r = await posterFormulaire(voie, f, (v) => setProgres((x) => ({ ...x, [local]: v })));
       setProgres((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== local)));
-    } else r = await posterTexte(t);
+    } else r = await posterTexte(voie, t, declares);
     const corps = r?.corps ?? null;
-    // Un texte vide (des pièces seules) ne revient pas au champ : ce qui y a été tapé depuis reste tel quel.
-    const rendreTexte = () => setTexte((avant) => (t ? rendu(avant, t) : avant));
+    // Un texte vide (des pièces seules) ne revient pas au champ : ce qui y a été tapé depuis reste tel quel. Le texte revient
+    // avec ce qu'il portait de transmis : renvoyé, il le déclare encore.
+    const rendreTexte = () => setSaisie((avant) => (t ? { ...composer({ texte: t, transmis }, avant), vides: [] } : avant));
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
     // message, la suite le relit (plus bas).
@@ -456,7 +553,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       if (jointes.length) setPieces((avant) => [...jointes, ...avant]);
       // Gardé tout de suite : la conversation peut être cachée (un autre écran ouvert), et son effet ne tourne plus.
       try {
-        if (t && !sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
+        if (t && saisieGardee && transmisGardes && !sessionStorage.getItem(saisieGardee)) {
+          if (transmis.length) sessionStorage.setItem(transmisGardes, JSON.stringify(transmis));
+          sessionStorage.setItem(saisieGardee, t);
+        }
       } catch {
         // le texte reste au moins dans le champ
       }
@@ -465,7 +565,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     // Un refus clair (texte refusé, pièce refusée, trop de messages) : rien n'est parti. La bulle s'efface, le texte revient au
     // champ et les pièces au plateau ; la pièce que le refus nomme porte son code, et le dit à sa place. Un refus des pièces
     // (son code) en est un, quel que soit son statut : le moteur n'en garde rien (clone/commun/pieces.ts).
-    if (r && (r.status === 400 || r.status === 413 || r.status === 429 || estCodePiece(corps?.code))) {
+    // Pour un agent, introuvable (404, supprimé ailleurs) ou indisponible (409, son métier retiré du catalogue) en sont aussi :
+    // la porte n'a rien gardé. La liste des agents est relue, et l'écran dit s'il n'est plus là.
+    const agentRefuse = !!agent && !!r && (r.status === 404 || r.status === 409);
+    if (agentRefuse) void relireAgents();
+    if (r && (r.status === 400 || r.status === 413 || r.status === 429 || agentRefuse || estCodePiece(corps?.code))) {
       setAttend(false);
       setAnnonce("");
       setEchanges((e) => e.filter((x) => x.id !== local));
@@ -519,7 +623,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const jours = joursDuFil(echanges, fuseau);
 
   return (
-    <>
+    <Interlocuteur.Provider value={agent ?? null}>
       <p className="sr-only" aria-live="polite">{annonce}</p>
       <div ref={defile} className={FIL}>
         <div className={COLONNE}>
@@ -537,7 +641,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               }}
             />
           ) : (
-            charge && !echanges.length && <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />
+            charge && !echanges.length && (agent ? <VisageAgent agent={agent} className="flotte mx-auto mt-[12vh] size-[120px]" version={versions[agent.id]} /> : <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />)
           )}
           {echanges.map((m, i) => (
             <Fragment key={m.id}>
@@ -572,7 +676,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                           reste.delete(String(m.id));
                           return reste;
                         });
-                        void envoyer({ t: m.texte, pieces: jointes });
+                        void envoyer({ t: m.texte, pieces: jointes, transmis: m.transmis ?? [] });
                       }}
                     >
                       {TC.reessayer}
@@ -583,7 +687,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             ) : (
               <MessageClone
                 cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
-                menu={menuDe(TC.menuMessage.de(profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"))}
+                menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
                 cartes={
                   m.cartes?.length || m.routines?.length ? (
                     <>
@@ -611,7 +715,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         <Saisie
           ref={zone}
           texte={texte}
-          ecrire={setTexte}
+          ecrire={ecrire}
           envoyer={() => void envoyer()}
           aEnvoyer={aEnvoyerDe(texte, codes)}
           peutEnvoyer={charge && !attend && !synchro}
@@ -643,6 +747,6 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         </div>
       )}
       <ApercuPiece piece={apercu?.piece ?? null} ouvert={!!apercu?.ouvert} fermer={() => setApercu((a) => a && { ...a, ouvert: false })} />
-    </>
+    </Interlocuteur.Provider>
   );
 }

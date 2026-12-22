@@ -33,7 +33,7 @@ from .carnet import plat as a_plat
 from .annonces import (NOTES_LUES, Services, bien_public, court, derniere_fiche, etat_de_l_annonce, fiche_designee, fiche_du_site, notes_lues,
                        prenom_du_courtier, nomme_la_rue, retenir_envoi, rue_de, slug_envoi, tour_de)
 from .blocage import bloquer_chez_meta
-from .gestion import GestionErreur
+from .gestion import GestionErreur, allume, en_essai
 from .reseau import (JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme, numero_international, plat,
                      tete_du_compte)
 
@@ -387,7 +387,13 @@ class Visiteurs:
                 controler(attente)
             self.s.etats.ecrire(moi, "envoi_a_confirmer", None)
             self._prises[moi] = rang = self._prises.get(moi, 0) + 1
-            return attente, rang
+            return self._de_l_essai(moi, attente), rang
+
+    def _de_l_essai(self, moi: str, attente: dict) -> dict:
+        """L'envoi préparé, sans son inscription ni la recherche visée si le compte n'est pas (ou plus) de l'essai."""
+        if en_essai(self.s.gestion, self.s.personnes.compte(moi)):
+            return attente
+        return {k: v for k, v in attente.items() if k not in ("inscrire", "recherche")}
 
     def _prendre_l_envoi(self, moi: str, controler=None) -> dict:
         return self._prendre(moi, controler)[0]
@@ -406,7 +412,7 @@ class Visiteurs:
         attente = await asyncio.to_thread(self.s.etats.lire, moi, "envoi_a_confirmer")
         if not attente or time.time() - float(attente.get("quand") or 0) > VALIDITE_ENVOI:
             return None
-        return attente
+        return self._de_l_essai(moi, attente)
 
     async def annuler_l_envoi(self, moi: str, controler=None) -> dict | None:
         """Efface l'envoi préparé de `moi` sans rien envoyer ; rend ce qui était préparé et valable encore, sinon None.
@@ -555,7 +561,7 @@ class Visiteurs:
         """Le bien gardé vient de partir au client (Envois._rappels_differes) : son inscription, rangée d'abord dans la base,
         puis faite à part, sans retarder la réponse au client."""
         moi = str(suite.get("moi") or "")
-        if not moi or not suite.get("slug"):
+        if not moi or not suite.get("slug") or not en_essai(self.s.gestion, self.s.personnes.compte(moi)):
             return
         a_faire = {**suite, "vers": vers, "date": self.aujourdhui(), "depuis": time.time(), "apres": 0, "pris": None}
 
@@ -575,9 +581,9 @@ class Visiteurs:
         if maintenant >= self._purge_le:
             await asyncio.to_thread(self.s.etats.purger, INSCRIPTIONS, maintenant - JOUR)
             self._purge_le = maintenant + 3600
-        if not getattr(getattr(self.s.gestion, "reglage", None), "panneau", False):
-            return None
-        suivantes = [await self._inscrire_ses_partis(moi, maintenant) for moi in getattr(self.s.personnes, "gestionnaires", {}) or {}]
+        suivantes = [await self._inscrire_ses_partis(moi, maintenant)
+                     for moi, compte in (getattr(self.s.personnes, "gestionnaires", {}) or {}).items()
+                     if allume(self.s.gestion, "panneau", compte)]
         return min((t for t in suivantes if t is not None), default=None)
 
     async def _inscrire_ses_partis(self, moi: str, maintenant: float) -> float | None:
@@ -1017,10 +1023,12 @@ class Visiteurs:
         return {"periode": "aujourd'hui" if jours == 1 else f"ces {jours} derniers jours", "jours": jours, "detail": detail,
                 "total": total, "personnes": gens[:maximum]}
 
-    def outils_gestionnaire(self) -> list:
+    def outils_gestionnaire(self, reglage=None) -> list:
         s = self.s
+        # La gestion telle qu'elle vaut pour qui reçoit ces outils (Gestion.pour) ; sans elle, celle du client.
+        reglage = reglage or getattr(s.gestion, "reglage", None)
         # Le panneau d'Alix en service (gestion.panneau) : un bien envoyé s'inscrit dans la recherche du client.
-        panneau = bool(getattr(getattr(s.gestion, "reglage", None), "panneau", False))
+        panneau = bool(getattr(reglage, "panneau", False))
 
         def gestionnaire(rc: RunContext) -> str:
             personne = getattr(rc, "user_id", None) or ""
@@ -1457,7 +1465,7 @@ class Visiteurs:
             return "\n".join(sortie)
 
         s.executants["répondre à un visiteur"] = lambda personne, compte, attente: envoyer_reponse(**attente["envoi"])
-        siens = [proposer_bien_au_client] if getattr(getattr(s.gestion, "reglage", None), "recherches_nouvelles", False) else []
+        siens = [proposer_bien_au_client] if getattr(reglage, "recherches_nouvelles", False) else []
         return [repondre_visiteur, envoyer_a_un_contact, *siens, confirmer_envoi, bloquer_numero, debloquer_numero, lister_bloques, activite]
 
     async def designer_visiteur(self, gestionnaire: str, visiteur: str) -> tuple[str, str]:

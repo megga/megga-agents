@@ -88,7 +88,7 @@ export const PP = {
   conditions: ["J'accepte les ", "conditions d'utilisation"],
   confidentialite: ["J'ai lu la ", "politique de confidentialité"],
   ou: "ou",
-  specialistes: "283 spécialistes",
+  specialistes: "283 agents",
   annot6: "un agenda coché à l'écran 4",
   annot8: "proposé : prélèvement, rappel, résiliation",
   nonCompris: "non compris",

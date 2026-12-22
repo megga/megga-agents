@@ -73,6 +73,7 @@ import * as trace from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
+import { motsDuTitulaire } from "../../commun/transmis";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as journalJ2 from "./journal";
@@ -1080,11 +1081,12 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à son clone, depuis l'app ou WhatsApp (canal). La demande et la réponse sont gardées,
    * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone avant la demande, jamais dans ses
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
-   * demande en cours compte).
+   * demande en cours compte). `transmis` : les réponses d'agents que le titulaire a transmises dans ce message
+   * (commun/transmis.ts), qui ne comptent pas comme ses mots.
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app", transmis?: string[]): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
-    return this.enSerie(() => this.faireMessage(texte, canal));
+    return this.enSerie(() => this.faireMessage(texte, canal, undefined, transmis));
   }
 
   /**
@@ -1123,6 +1125,7 @@ export class Titulaire extends DurableObject<Env> {
     texte: string,
     canal: "app" | "whatsapp",
     jointes?: Jointes,
+    transmis?: string[],
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
       const m = this.m;
@@ -1135,6 +1138,9 @@ export class Titulaire extends DurableObject<Env> {
       const recents = await lectures.conversation(m, FIL_RECENT, undefined, true);
       const contexte = lectures.filRecent(recents, m.config().fuseau);
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+      // La réponse d'un agent transmise dans le message (commun/transmis.ts) : ses mots sont le message sans elle, ou rien
+      // si elle ne s'y retrouve plus telle quelle. Le message gardé, montré et donné au modèle reste entier.
+      const mots = transmis?.length ? motsDuTitulaire(garde, transmis) : undefined;
       // Les pièces jointes (lot H, pieces.ts) : les numéros des documents qu'elles sont devenues, avec le message du titulaire.
       const idsPieces = piecesGardees(jointes);
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
@@ -1192,8 +1198,11 @@ export class Titulaire extends DurableObject<Env> {
           lirePar(m, id, jointes);
           r = await executerTache(m, {
             ...x.tache, id, nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
+            // Un texte transmis d'un agent : de même, un contenu joint à ses mots, hors de la demande des contrôles.
             // Une pièce classée A à son dépôt : la tâche part au niveau strict, rien ne sort.
-            ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
+            ...(jointes || mots !== undefined
+              ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
+              : {}),
           });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
@@ -1213,7 +1222,7 @@ export class Titulaire extends DurableObject<Env> {
         let cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
         // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C
         // et G) : figée avant que sa réponse ne soit écrite, sa question se lit ouverte dès qu'elle paraît.
-        if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, r, faites: confier?.faites() ?? 0, cartes });
+        if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: confier?.faites() ?? 0, cartes });
         while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes, () => !r.arretee && arret.arretee(m, { id })))) {
           // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
           reprise.abandonnerFigee(m, id);
@@ -1255,7 +1264,8 @@ export class Titulaire extends DurableObject<Env> {
     const choix = { permis: reprise.choixPermis(m, tache, true), garder: p.message.blocs.some((b) => b.type === "resultat") };
     try {
       const commun = {
-        id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat, choix,
+        // Ses mots seuls, quand son message portait un texte transmis d'un agent (commun/transmis.ts).
+        id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.mots ?? p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat, choix,
         ...(p.etat.maison ? { niveau: "strict" as const } : {}),
       };
       if (agent === agents.PREMIER) {
@@ -1292,7 +1302,7 @@ export class Titulaire extends DurableObject<Env> {
     } else {
       // Figée avant que sa réponse ne soit écrite : une nouvelle question se lit ouverte dès qu'elle paraît.
       reprise.finir(m, tache);
-      await reprise.figer(m, { tache, demande: p.etat.demande, r, faites: confier?.faites() ?? 0, cartes });
+      await reprise.figer(m, { tache, demande: p.etat.demande, ...(p.etat.mots === undefined ? {} : { mots: p.etat.mots }), r, faites: confier?.faites() ?? 0, cartes });
     }
     // La réponse, comme une réponse dans l'app, avec ses cartes, dans la conversation de l'agent qui l'a menée. Jamais redonnée
     // ensuite (fil = 0), sauf une question à choix (lot G) partie vers l'extérieur : le message écrit à sa place la voit,
@@ -1401,15 +1411,16 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
    */
-  async messageAgent(id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
-    if (id === agents.PREMIER) return this.message(texte);
+  async messageAgent(id: number, texte: string, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+    if (id === agents.PREMIER) return this.message(texte, "app", transmis);
     this.m.titulaire;
     // Un agent qui n'existe pas ne compte pas dans le débit des messages.
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
     this.debit();
     return this.enSerie(async () => {
       this.m.titulaire;
-      return agents.demander(this.m, id, texte);
+      // Un texte transmis ne compte pas plus comme ses mots chez un agent que chez le clone (commun/transmis.ts).
+      return agents.demander(this.m, id, texte, undefined, transmis);
     });
   }
 
@@ -1418,7 +1429,7 @@ export class Titulaire extends DurableObject<Env> {
    * devient un document de cet agent, dans la file comme tout dépôt, juste avant la demande. Une pièce refusée ne lance rien
    * et ne garde rien. Les documents sont dans la fiche de cet agent seulement, et sa conversation les montre.
    */
-  async messagePieces(agent: number, texte: string, recues: PieceRecue[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
+  async messagePieces(agent: number, texte: string, recues: PieceRecue[], transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
@@ -1437,8 +1448,8 @@ export class Titulaire extends DurableObject<Env> {
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
-      const r = await agents.demander(this.m, agent, texte, jointes);
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes, transmis);
+      const r = await agents.demander(this.m, agent, texte, jointes, transmis);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;

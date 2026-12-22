@@ -43,21 +43,48 @@ export function placer(x: number, y: number, l: number, h: number, ecran: { gauc
 
 /**
  * Les lignes du menu d'un message, dans l'ordre de la toile (Main : menuMsg) : Copier (la sélection faite dans la bulle s'il y
- * en a une, sinon tout le texte), Télécharger (une pièce que le clone garde). Les autres lignes de la toile attendent ce qui
- * les fait marcher : Lire à voix haute (la voix de chaque agent, choisie dans sa fiche), Transmettre (un message passé d'un
- * agent à l'autre), Retenir et Oublier (un fait ajouté au Portrait depuis un message).
+ * en a une, sinon tout le texte), Transmettre, Télécharger (une pièce que le clone garde). Transmettre n'est offert que là où
+ * son geste est donné : sur la réponse d'un agent, pour la remettre au clone (docs/clones-et-agents.md, levier 2). Le texte
+ * transmis est celui que Copier copierait ; il arrive dans la saisie du clone, où le titulaire le relit avant de l'envoyer,
+ * jamais envoyé pour lui. Les autres lignes de la toile attendent ce qui les fait marcher : Lire à voix haute (la voix de
+ * chaque agent, choisie dans sa fiche), Retenir et Oublier (un fait ajouté au Portrait depuis un message).
  */
 export function lignesDuMessage(
   m: { texte: string; selection?: string; document?: { id: number; nom: string } },
-  faire: { copier: (texte: string) => void; telecharger: (document: { id: number; nom: string }) => void },
-  textes: { copier: string; telecharger: string },
+  faire: { copier: (texte: string) => void; telecharger: (document: { id: number; nom: string }) => void; transmettre?: (texte: string) => void },
+  textes: { copier: string; telecharger: string; transmettre?: string },
 ): LigneMenu[] {
   const l: LigneMenu[] = [];
   const texte = m.selection?.trim() || m.texte.trim();
   if (texte) l.push({ lib: textes.copier, ico: "copierMessage", faire: () => faire.copier(texte) });
+  const transmettre = faire.transmettre;
+  if (texte && transmettre && textes.transmettre) l.push({ lib: textes.transmettre, ico: "envoyer", faire: () => transmettre(texte) });
   const d = m.document;
   if (d) l.push({ lib: textes.telecharger, ico: "telecharger", faire: () => faire.telecharger(d) });
   return l;
+}
+
+/**
+ * Un texte coupé à la borne de la saisie, comptée comme l'envoi la compte (la route, la porte et le `maxLength` du champ :
+ * `length`, en unités UTF-16) et non en signes : un émoji pèse deux unités, et un texte compté en signes passerait la coupe
+ * puis serait refusé à l'envoi. La coupe ne tombe jamais au milieu d'un caractère (une moitié d'émoji seule).
+ */
+export function borner(texte: string, max: number): string {
+  if (texte.length <= max) return texte;
+  const dernier = texte.charCodeAt(max - 1);
+  return texte.slice(0, dernier >= 0xd800 && dernier <= 0xdbff ? max - 1 : max);
+}
+
+/**
+ * Ce qui arrive dans la saisie du clone quand la réponse d'un agent lui est remise : `entete` (« Lea a répondu : »), puis le
+ * texte, sans aucun signe qui ne se voit pas (contrôle, format, usage privé ; le saut de ligne et la tabulation restent) : la
+ * personne relit tout ce qui partira. Coupé à `max`, la borne de la saisie (`borner`), avec des points de suspension : un
+ * texte plus long ne pourrait ni se compléter ni partir.
+ */
+export function texteTransmis(entete: string, texte: string, max: number): string {
+  const propre = texte.replace(/[^\P{C}\n\t]/gu, "").trim();
+  const tout = `${entete}${propre}`;
+  return tout.length <= max ? tout : `${borner(tout, max - 1)}…`;
 }
 
 /**

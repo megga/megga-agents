@@ -288,6 +288,42 @@ def test_hors_des_24_heures_une_seule(monde):
     assert modeles(monde) == [("fsp_agent_greg_rappel", [nettoyer("savoir si Marc Dupont a répondu pour « Villa contemporaine »")])]
 
 
+def avec_son_modele(monde):
+    from noyau.config import ModeleMeta
+
+    monde.c.conf = monde.c.conf.model_copy(update={"modeles_meta": {
+        **monde.c.conf.modeles_meta, "relance_envoi": ModeleMeta(nom="fsp_agent_greg_envois")}})
+
+
+def test_hors_des_24_heures_le_modele_des_envois_quand_il_est_regle(monde):
+    # « As-tu eu une réponse sur tes envois : {{1}} ? »
+    avec_son_modele(monde)
+    trois(monde.gestion)
+    run(monde.r.echeance(time.time()))
+    assert modeles(monde) == [("fsp_agent_greg_envois", [nettoyer(
+        "Marc Dupont pour « Villa contemporaine » ; Anne Roux pour « Chalet du Mont » ; Paul Essai pour « Attique, vue lac »")])]
+    assert etats(monde.gestion, E1, E2, E3) == ["envoye"] * 3
+
+
+def test_le_modele_des_envois_dit_une_longue_liste_par_son_nombre(monde):
+    avec_son_modele(monde)
+    le = utc(time.time() - 60)
+    ids = [f"n0000000{i:05x}" for i in range(1, 41)]
+    for i, id in enumerate(ids):
+        poser(monde.gestion, id, f"Client {i:02d}", f"Bien {i:02d} " + "x" * 90, le)
+    run(monde.r.echeance(time.time()))
+    assert modeles(monde) == [("fsp_agent_greg_envois", ["40 biens envoyés à tes clients"])]
+    assert set(etats(monde.gestion, *ids)) == {"en_attente"}
+
+
+def test_un_rappel_de_note_garde_le_modele_des_rappels(monde):
+    avec_son_modele(monde)
+    monde.gestion.ajouter("n0000000000f1", "Appeler le notaire", [], texte_lu="Appeler le notaire")
+    monde.gestion.regler("n0000000000f1", utc(time.time() - 60))
+    run(monde.r.echeance(time.time()))
+    assert [nom for nom, _ in modeles(monde)] == ["fsp_agent_greg_rappel"]
+
+
 def test_hors_des_24_heures_une_longue_liste_suit_a_sa_reponse(monde):
     le = utc(time.time() - 60)
     ids = [f"n0000000{i:05x}" for i in range(1, 41)]

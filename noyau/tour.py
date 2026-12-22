@@ -123,6 +123,9 @@ class _Boite:
     dernier: float = 0.0  # time.monotonic() du dernier message rangé
 
 
+ESSAI = ", essai"  # après le nom d'un rôle : l'agent des comptes de l'essai (Conversations.agent_du_role)
+
+
 class Conversations(Envois, Autour):
     """Les conversations d'un client, une file par personne."""
 
@@ -130,12 +133,14 @@ class Conversations(Envois, Autour):
                  attente: float = 2.5, seuil_regard: float = 8.0, rappels=None, debit: Debit | None = None,
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
-                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None,
+                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None, en_essai=None,
                  calme_photos: float = 15.0, plafond_photos: float = 90.0):
         self.conf = conf
-        # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent}.
+        # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent} ; « <rôle>, essai » : celui des
+        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît.
         self.agent = agent
         self.agents = agents or {}
+        self.en_essai = en_essai
         # async f() appelée pendant l'attente d'un tour (packs/immobilier/reglages.py) ; aucune par défaut.
         self.avant_le_tour = None
         # Les médias reçus, numérotés par personne (stockage.Medias) ; sans eux, numérotés dans le tour seulement.
@@ -296,7 +301,10 @@ class Conversations(Envois, Autour):
 
         self._lancer(ensuite())
 
-    def agent_du_role(self, role: str):
+    def agent_du_role(self, role: str, personne: str = ""):
+        essai = self.agents.get(role + ESSAI)
+        if essai is not None and self.en_essai is not None and self.en_essai(personne):
+            return essai
         return self.agents.get(role, self.agent)
 
     def vocal_seul(self, personne: str) -> bool:
@@ -591,7 +599,7 @@ class Conversations(Envois, Autour):
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
         self._roles.setdefault(personne, role)
-        agent = self.agent_du_role(role)
+        agent = self.agent_du_role(role, personne)
         debut = time.time()
         try:
             session = await self._session(personne)

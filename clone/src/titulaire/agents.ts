@@ -28,6 +28,7 @@ import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs 
 import type { Magasin } from "./magasin";
 import { type Delegation, executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
+import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
@@ -434,14 +435,14 @@ export function outilsDe(noms: string[]): DefOutil[] {
 
 /**
  * Les consignes d'un agent (en anglais, comme toutes les consignes) : qui il est, ce qu'il sait du titulaire (le même dossier
- * que le clone, sans ses missions), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
+ * que le clone, avec ses missions à lui et non celles du clone), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
  */
 export function consignesAgent(d: Dossier, role: string): string {
   const liste = (titre: string, l: string[]) => (l.length ? `\n${titre}:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
   return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
-Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
+Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Chores they entrusted to you (every action still follows their rules and approvals)", d.missions ?? [])}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
 What you may do on your own: ${d.autonomie}
 ${role}
 ${SAVOIR}
@@ -494,8 +495,9 @@ export async function tacheDe(
     role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
+  // Ses missions à lui sont celles que le titulaire lui a confiées (docs/clones-et-agents.md, levier 4), jamais celles d'un autre.
   const d = await dossier(m, demande, true, new Set(), (x) => {
-    const sien = { ...x, nomAgent: prenom, missions: [], outils: [] };
+    const sien = { ...x, nomAgent: prenom, missions: (x.missionsAgents ?? []).filter((y) => y.agent === id).map((y) => y.texte), missionsAgents: [], outils: [] };
     return consignesAgent(sien, role(sien));
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
@@ -554,12 +556,15 @@ export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<str
  * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
  * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
-export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
   const demande = texteDe(garde);
   const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+  // La réponse d'un agent transmise dans le message (commun/transmis.ts) : comme chez le clone (instance.ts, faireMessage),
+  // ses mots sont le message sans elle ; un agent n'a jamais plus de droits que le clone.
+  const mots = transmis?.length ? motsDuTitulaire(garde, transmis) : undefined;
   // Les pièces jointes (lot H, pieces.ts) : les documents de cet agent qu'elles sont devenues, dans sa conversation seulement.
   const idsPieces = piecesGardees(jointes);
   // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
@@ -613,7 +618,9 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
         choix: { permis: true },
         // Proposer une routine (la routine dite) : pour lui-même seulement ; il ne connaît pas les autres agents.
         routine: { conversation: id, agents: [id] },
-        ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
+        ...(jointes || mots !== undefined
+          ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
+          : {}),
       });
     } catch (e) {
       m.cartes = [];
@@ -635,7 +642,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
     // Comme une demande au clone (lot G, choix de Julien du 03.12.2026) : une action à valider, une application à connecter ou
     // une question la reprendront, dans la conversation de l'agent ; figée avant que sa réponse ne soit écrite.
-    await reprise.figer(m, { tache, demande: texteDemande, r, faites: 0, cartes });
+    await reprise.figer(m, { tache, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: 0, cartes });
     while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes, () => !r.arretee && arretee(m, { id: tache })))) {
       // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
       reprise.abandonnerFigee(m, tache);
