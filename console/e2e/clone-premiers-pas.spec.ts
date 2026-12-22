@@ -497,6 +497,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   // Le métier repris, et sa correction possible.
   await expect(page.locator(".ob-pt-resume")).toContainText("Graphiste indépendante à Lausanne.");
   expect(lances.at(-1)).toEqual({ travail: "Graphiste indépendante à Lausanne.", outils: ["gmail", "stripe"] });
+  // Le clone d'abord, puis les agents, puis l'exemple (docs/clones-et-agents.md).
+  await expect(page.locator(".ob-carte").locator("#portrait-taches, #portrait-equipe, #portrait-livrable")).toHaveText(["Pour votre clone", "Vos agents", "Un exemple pour votre métier"]);
   // L'équipe : on coche ; « Ajouter » ouvre les 283, une recherche, et la ligne choisie rejoint l'équipe.
   await page.getByRole("checkbox", { name: /Gardien de marque/ }).check({ force: true });
   await page.getByRole("button", { name: /^Ajouter/ }).click();
