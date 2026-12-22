@@ -1,7 +1,8 @@
 // L'avis des onze mois face au faux Stripe (src/porte/effacement.ts, conditions § 11), en paiement réel simulé : un abonné qui
 // résilie, passe en veille et ne revient pas, averti une seule fois avec la date de l'effacement ; à vide, rien n'est écrit ; la
 // visite qui lève l'avis, et l'avis suivant qui annonce la nouvelle date ; et les comptes que le passage laisse : pas en veille,
-// un abonnement encore vivant chez Stripe, un accès offert, l'envoi en panne. RIEN N'EST EFFACÉ par cette pièce.
+// un abonnement encore vivant chez Stripe, un accès offert, l'envoi en panne. Puis le compte né en paiement réel et jamais
+// abonné. RIEN N'EST EFFACÉ par cette pièce.
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -99,6 +100,70 @@ const gardee = async (t: string) => {
 };
 
 const panne = (oui: boolean) => env.FAUX.fetch("https://x/__courriels", { method: "POST", body: JSON.stringify({ panne: oui }) });
+
+/** Une page de paiement ouverte puis quittée : un client chez Stripe, aucun abonnement. Rend le client. */
+async function pageQuittee(t: { titulaire: string; jeton: string }): Promise<string> {
+  expect((await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } })).statut).toBe(200);
+  const l = await env.ANNUAIRE.prepare("SELECT stripe_client, stripe_mode, abonnement, statut, sans_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>();
+  expect(l).toEqual({ stripe_client: expect.any(String), stripe_mode: "reel", abonnement: null, statut: "sans", sans_le: null });
+  return l!.stripe_client;
+}
+
+/** Le même client, avec un abonnement chez Stripe que l'annuaire n'a jamais vu (ses événements perdus), dans l'état donné. */
+async function abonnementPerdu(client: string, status: string): Promise<void> {
+  const session = Object.values((await etatStripe()).sessions as Record<string, Json>).find((s) => s.customer === client)!;
+  const sub = (await (await faux("/__payer", { session: session.id })).json()) as Json;
+  await changer(sub.id, { status });
+}
+
+/**
+ * Un compte né en paiement réel il y a `jours` jours et jamais abonné, sans client chez Stripe ou (`client`) avec une page de
+ * paiement ouverte puis quittée, sans visite depuis autant, mis en veille par le vrai passage, la veille reculée de dix jours.
+ */
+async function jamaisEnVeille(jours: number, client = false) {
+  const t = await inscrire();
+  const cus = client ? await pageQuittee(t) : null;
+  const jour = client ? debutDuJour(Date.now() - jours * JOUR) : null;
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - jours * JOUR, jour, t.titulaire).run();
+  // La visite gardée par l'instance reculée de même (l'ouverture de la page l'a notée aujourd'hui).
+  if (client) await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => etat.storage.sql.exec("UPDATE reglages SET valeur = ? WHERE cle = 'vu_le'", String(jour)));
+  expect((await passageVeille(env, Date.now(), "ouverte")).veilles).toContain(t.titulaire);
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = veille_le - ? WHERE id = ?").bind(10 * JOUR, t.titulaire).run();
+  const { cree_le } = (await env.ANNUAIRE.prepare("SELECT cree_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())!;
+  return { t, id: t.titulaire, cus, cree_le: cree_le as number, vu_le: jour };
+}
+
+/**
+ * L'annuaire, avec un geste joué une fois, juste après la lecture des candidats : ce qui arrive entre la lecture et l'écriture.
+ */
+function entreLectureEtEcriture(geste: () => Promise<unknown>): typeof env {
+  let fait = false;
+  const base = env.ANNUAIRE;
+  const annuaire = new Proxy(base, {
+    get(o, c) {
+      if (c !== "prepare") {
+        const v = Reflect.get(o, c);
+        return typeof v === "function" ? v.bind(o) : v;
+      }
+      return (sql: string) => {
+        if (!/^SELECT .* WHERE etat = 'actif' .* ORDER BY id LIMIT/.test(sql)) return base.prepare(sql);
+        return {
+          bind: (...valeurs: unknown[]) => ({
+            all: async () => {
+              const r = await base.prepare(sql).bind(...valeurs).all();
+              if (r.results.length && !fait) {
+                fait = true;
+                await geste();
+              }
+              return r;
+            },
+          }),
+        };
+      };
+    },
+  });
+  return { ...env, ANNUAIRE: annuaire };
+}
 
 beforeEach(async () => {
   await faux("/__remettre", {});
@@ -220,7 +285,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     const { t } = await enVeille(345);
     const l = await ligne(t.titulaire);
     const signe = { sans_le: l.sans_le, vu_le: l.vu_le };
-    const demande = { sansLe: l.sans_le, effacementLe: effacementLe(signe), annonce: annonceLe(signe, Date.now()), vuLe: l.vu_le, veilleLe: l.veille_le };
+    const demande = { sansLe: l.sans_le, effacementLe: effacementLe(signe), annonce: annonceLe(signe, Date.now()), vuLe: l.vu_le, veilleLe: l.veille_le, jamais: false };
     // Le titulaire revient entre la lecture de la porte et la demande à l'instance.
     expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
     const moi = await instanceDe(env, t.titulaire, "europe");
@@ -237,6 +302,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
       annonce: annonceLe(sa, Date.now()),
       vuLe: la.vu_le,
       veilleLe: la.veille_le,
+      jamais: false,
     });
     expect(rendu.issue).toBe("envoye");
     expect(await avisEnvoyes()).toHaveLength(1);
@@ -267,6 +333,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
       annonce: annonceLe(signe, Date.now()),
       vuLe: l.vu_le,
       veilleLe: l.veille_le,
+      jamais: false,
     });
     expect(rendu).toEqual({ issue: "refuse" });
     expect(await avisEnvoyes()).toHaveLength(0);
@@ -295,6 +362,7 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
       annonce: annonceLe(signe, Date.now()),
       vuLe: l.vu_le,
       veilleLe: l.veille_le,
+      jamais: false,
     });
     expect(rendu.issue).toBe("envoye");
     expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
@@ -364,5 +432,95 @@ describe("l'avis des onze mois, paiement réel simulé", () => {
     expect(r.avis).toEqual([{ id: t.titulaire, effacementLe: moisApres(maintenant, 1) }]);
     const [envoye] = await avisEnvoyes();
     expect(envoye.sujet).toBe(francais(`Votre compte sera effacé le ${dateFr(new Date(moisApres(maintenant, 1)), "Europe/Zurich")}`));
+  });
+});
+
+describe("l'avis des onze mois d'un compte né en paiement réel et jamais abonné", () => {
+  /** Laissé : aucune marque, aucun e-mail. */
+  const laisse = async (id: string) => {
+    expect((await ligne(id)).avis_effacement_le).toBeNull();
+    expect(await avisEnvoyes()).toHaveLength(0);
+  };
+
+  it.each([["sans client chez Stripe", false], ["avec un client sans abonnement", true]])("%s : à vide rien ne bouge, ouvert un seul avis, compté depuis la naissance ou la visite ; la visite le lève", async (_nom, client) => {
+    const { t, id, cree_le, vu_le } = await jamaisEnVeille(345, client);
+    const repere = { sans_le: null, cree_le, vu_le };
+    expect((await appel("/interne/admin/effacement", { jeton: ADMIN })).corps.avis.map((a: Json) => a.id)).toEqual([id]);
+    await laisse(id);
+
+    const maintenant = Date.now();
+    const annonce = annonceLe(repere, maintenant);
+    expect((await passage(env, maintenant, "ouverte")).avis).toEqual([{ id, effacementLe: annonce }]);
+    expect(await ligne(id)).toMatchObject({ statut: "sans", sans_le: null, avis_effacement_le: maintenant });
+    const envoyes = await avisEnvoyes();
+    expect(envoyes.map((c) => c.sujet)).toEqual([francais(`Votre compte sera effacé le ${dateFr(new Date(annonce), "Europe/Zurich")}`)]);
+    expect(await gardee(id)).toMatchObject({ sans: cree_le, du: effacementLe(repere), annonce, etat: "envoye" });
+    if (!client) expect(await (await faux("/__journal")).json()).toEqual([]);
+
+    expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    expect(await ligne(id)).toMatchObject({ veille_le: null, avis_effacement_le: null });
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    expect(await avisEnvoyes()).toHaveLength(1);
+  });
+
+  it("à l'heure : le jour des onze mois depuis la naissance, pas un instant avant", async () => {
+    const { id, cree_le } = await jamaisEnVeille(300);
+    const repere = { sans_le: null, cree_le, vu_le: null };
+    expect(await passage(env, avisLe(repere) - 1, "ouverte")).toMatchObject({ examines: 1, avis: [] });
+    await laisse(id);
+    expect((await passage(env, avisLe(repere), "ouverte")).avis).toEqual([{ id, effacementLe: effacementLe(repere) }]);
+  });
+
+  it("un abonnement trouvé chez Stripe depuis la veille, vivant ou fini : laissé", async () => {
+    for (const [status, place] of [["active", "vivants"], ["canceled", "refuses"]] as const) {
+      const { id, cus } = await jamaisEnVeille(345, true);
+      await abonnementPerdu(cus!, status);
+      for (const mode of ["a-vide", "ouverte"] as const) {
+        const r = await passage(env, Date.now(), mode);
+        expect(r.avis).toEqual([]);
+        expect(r[place]).toEqual([id]);
+      }
+      await laisse(id);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(id).run();
+    }
+  });
+
+  it("un accès offert puis retiré depuis la veille : l'instance refuse", async () => {
+    const { id } = await jamaisEnVeille(345);
+    for (const offre of ["pro", null]) expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: id, offre } })).statut).toBe(200);
+    expect(await ligne(id)).toMatchObject({ statut: "sans", sans_le: null });
+    expect((await passage(env, Date.now(), "ouverte")).avis).toEqual([]);
+    // L'annuaire dirait-il encore la même veille, l'instance a le dernier mot.
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = ? WHERE id = ?").bind(Date.now() - 10 * JOUR, id).run();
+    expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ avis: [], refuses: [id] });
+    await laisse(id);
+  });
+
+  it("l'instance relit l'annuaire avant d'écrire : une date, un abonnement ou une autre naissance, et rien ne part", async () => {
+    const { id, cree_le } = await jamaisEnVeille(345);
+    const l = await ligne(id);
+    const repere = { sans_le: null, cree_le, vu_le: null };
+    const moi = await instanceDe(env, id, "europe");
+    const demande = { sansLe: cree_le, effacementLe: effacementLe(repere), annonce: annonceLe(repere, Date.now()), vuLe: null, veilleLe: l.veille_le, jamais: true };
+    for (const champs of ["sans_le = cree_le", "abonnement = 'sub_1'", "cree_le = cree_le - 1"]) {
+      await env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(id).run();
+      expect((await moi.avisEffacement(demande)).issue).toBe("refuse");
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET sans_le = NULL, abonnement = NULL, cree_le = ? WHERE id = ?").bind(cree_le, id).run();
+    }
+    // Une naissance donnée pour une fin d'abonnement : refusée aussi, l'annuaire n'a pas de date.
+    expect((await moi.avisEffacement({ ...demande, jamais: false })).issue).toBe("refuse");
+    await laisse(id);
+    expect((await moi.avisEffacement(demande)).issue).toBe("envoye");
+  });
+
+  it("le compte bouge entre la lecture et l'écriture : aucune marque, aucun e-mail", async () => {
+    for (const champs of ["stripe_client = 'cus_neuf', stripe_mode = 'reel', abonnement = 'sub_neuf'", `vu_le = ${debutDuJour(Date.now())}, veille_le = NULL`, "coupe = 1"]) {
+      const { id } = await jamaisEnVeille(345);
+      const e = entreLectureEtEcriture(() => env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(id).run());
+      expect(await passage(e, Date.now(), "ouverte", "")).toMatchObject({ examines: 1, avis: [] });
+      await laisse(id);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(id).run();
+    }
   });
 });

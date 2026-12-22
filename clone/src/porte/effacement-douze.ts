@@ -6,21 +6,28 @@
 // qu'il effacerait, « ouverte » efface. La route de l'administration (GET /interne/admin/effacement-douze-mois) le joue toujours
 // à vide, et rend la liste des comptes qu'il effacerait : c'est elle qu'on lit en production avant toute ouverture.
 //
+// Un compte né en paiement réel et jamais abonné suit le même chemin, son délai compté depuis sa naissance (src/porte/veille.ts).
+//
 // AVANT D'OUVRIR : le compte de la console (l'adresse, la connexion) n'est pas effacé par ce passage, qui n'a aucun moyen de
-// le joindre. La ligne fermée (`etat = 'efface'`, migration 0011) permet à la console de retrouver les comptes à fermer : tant
-// que la console ne le fait pas, « tout est effacé » n'est pas vrai, et le drapeau reste fermé.
+// le joindre. La console le ferme elle-même (`fermerComptesEffaces`, console/src/lib/admin/comptes.ts), en lisant ici les
+// effacements finis (`effacesFinis`), derrière son propre drapeau, FERMETURE_EFFACES, fermé par défaut. Tant qu'il n'est pas
+// « ouverte », « tout est effacé » n'est pas vrai, et EFFACEMENT reste fermé. L'ordre complet : docs/clone-agent/26-paiement.md,
+// « Les comptes sans abonnement ».
 //
 // Ce qu'un compte doit être pour être effacé, tout relu au moment d'agir, aucune marque ne suffisant seule :
-// - dans l'annuaire (`CANDIDAT`) : actif, non coupé, sans abonnement, en paiement réel, une fin d'abonnement datée (`sans_le`),
-//   en veille pour cette résiliation, l'avis des onze mois marqué pour elle, aucune visite depuis la veille ; et douze mois
-//   depuis le dernier signe de vie (`effacementLe`, comme l'ont annoncé les deux avis), un mois au moins depuis l'avis ;
-// - chez Stripe : tous les abonnements du client relus, aucun dans `BLOQUANTS` ; un client inconnu de Stripe est laissé ;
-// - dans l'instance (`Titulaire.accordEffacement`, lecture seule) : sans abonnement, l'avis des onze mois envoyé pour la même
-//   résiliation et la même absence, le jour annoncé passé, aucune connexion ni aucun événement depuis le dernier signe de vie,
-//   aucun accès offert ou retiré depuis la fin de l'abonnement ;
-// - puis la première écriture : `etat = 'efface'` sur les MÊMES valeurs relues (`sans_le`, `vu_le`, `veille_le`,
-//   `avis_effacement_le`) et sur `CANDIDAT`, `changes` vérifié. Une visite, un paiement, une coupure entre la lecture et
-//   l'écriture : rien. Cette écriture coupe aussi toutes les sessions (seule une ligne `actif` en ouvre une).
+// - dans l'annuaire (`CANDIDAT`) : actif, non coupé, sans abonnement, en paiement réel, une fin d'abonnement datée (`sans_le`)
+//   ou la preuve qu'il n'y en a jamais eu, en veille pour ce délai, l'avis des onze mois marqué pour lui, aucune visite depuis la
+//   veille ; et douze mois depuis le dernier signe de vie (`effacementLe`, comme l'ont annoncé les deux avis), un mois au moins
+//   depuis l'avis ;
+// - chez Stripe : tous les abonnements du client relus, aucun dans `BLOQUANTS`, et aucun du tout, même fini, pour un compte sans
+//   date ; un client inconnu de Stripe est laissé ; sans client, rien à relire ;
+// - dans l'instance (`Titulaire.accordEffacement`, lecture seule) : sans abonnement, l'avis des onze mois envoyé pour le même
+//   délai et la même absence, le jour annoncé passé, aucune connexion ni aucun événement depuis le dernier signe de vie, aucun
+//   accès offert ou retiré depuis la fin de l'abonnement ; pour un compte sans date, aucune trace d'un abonnement ni d'un accès
+//   offert, jamais ;
+// - puis la première écriture : `etat = 'efface'` sur les MÊMES valeurs relues (`INCHANGE`, `veille_le`, `avis_effacement_le`)
+//   et sur `CANDIDAT`, `changes` vérifié. Une visite, un paiement, une coupure entre la lecture et l'écriture : rien. Cette
+//   écriture coupe aussi toutes les sessions (seule une ligne `actif` en ouvre une).
 //
 // Ensuite seulement, ce qui ne revient pas, par le chemin de l'effacement que le titulaire demande lui-même : les abonnements
 // arrêtés et le client effacé chez Stripe (`paiement.arreterPourEffacement`), puis l'instance vidée (`Titulaire.effacer`), puis
@@ -40,8 +47,20 @@ import * as paiement from "./paiement";
 import * as parrainage from "./parrainage";
 import * as dictee from "./dictee";
 import * as quotaPortrait from "./quota-portrait";
-import { abonnementsDu, cleEnOrdre, modeVoulu, moisApres, ouAbsent, PanneStripe } from "./stripe";
-import { BLOQUANTS, departAuHasard, effacementLe } from "./veille";
+import { cleEnOrdre, modeVoulu, moisApres, PanneStripe } from "./stripe";
+import {
+  abonnementsDe,
+  BLOQUANTS,
+  COLONNES as COLONNES_VEILLE,
+  CONCERNE,
+  concerne,
+  departAuHasard,
+  DEPUIS,
+  depuisLe,
+  effacementLe,
+  INCHANGE,
+  valeursLues,
+} from "./veille";
 import type { LigneAvis } from "./effacement";
 
 const JOUR = 86_400_000;
@@ -72,13 +91,13 @@ export const modeEffacement = (env: Env): ModeEffacement =>
 
 /** Ce compte peut-il être effacé à `maintenant` ? Tout ce que l'annuaire seul peut dire ; Stripe et l'instance suivent. */
 export function doitEffacer(l: LigneAvis, maintenant: number): boolean {
-  if (l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.stripe_mode !== "reel" || !l.stripe_client) return false;
-  if (l.sans_le === null || l.sans_le > maintenant) return false;
-  // En veille pour cette résiliation, aucune visite depuis.
-  if (l.veille_le === null || l.veille_le < l.sans_le || l.veille_le > maintenant) return false;
+  const depuis = depuisLe(l);
+  if (!concerne(l) || depuis > maintenant) return false;
+  // En veille pour ce délai, aucune visite depuis.
+  if (l.veille_le === null || l.veille_le < depuis || l.veille_le > maintenant) return false;
   if (l.vu_le !== null && l.vu_le > l.veille_le) return false;
-  // Averti pour cette résiliation, après la veille, et il y a au moins un mois.
-  if (l.avis_effacement_le === null || l.avis_effacement_le < l.sans_le || l.avis_effacement_le < l.veille_le) return false;
+  // Averti pour ce délai, après la veille, et il y a au moins un mois.
+  if (l.avis_effacement_le === null || l.avis_effacement_le < depuis || l.avis_effacement_le < l.veille_le) return false;
   if (maintenant < moisApres(l.avis_effacement_le, AVIS_AVANT_EFFACEMENT_MOIS)) return false;
   return maintenant >= effacementLe(l);
 }
@@ -91,7 +110,10 @@ export type Rapport = {
   effaces: string[];
   /** Un abonnement vivant chez Stripe alors que l'annuaire dit `sans` : laissés, l'annuaire est en retard. */
   vivants: string[];
-  /** L'instance refuse (avec sa raison), ou le client est inconnu de Stripe (« stripe-inconnu ») : laissés. */
+  /**
+   * L'instance refuse (avec sa raison), le client est inconnu de Stripe (« stripe-inconnu »), ou un compte sans date y a un
+   * abonnement, même fini (« stripe-abonnement ») : laissés.
+   */
   refuses: { id: string; raison: string }[];
   /** Le compte a bougé entre la lecture et la première écriture : laissés. */
   bouges: string[];
@@ -111,25 +133,27 @@ export type Rapport = {
   panneStripe: boolean;
 };
 
-const COLONNES = "id, zone, etat, coupe, statut, stripe_mode, stripe_client, sans_le, vu_le, veille_le, avis_effacement_le";
+const COLONNES = `${COLONNES_VEILLE}, avis_effacement_le`;
 /**
  * Ce qu'un compte doit être pour être effacé, relu à la lecture ET à la première écriture. Une constante à part, comme celles
  * de la veille et de l'avis : elle LIT `statut`, et le garde des écritures de `statut` (outils/ecritures-statut.test.mjs) ne voit
  * que celles qui l'écrivent.
  */
 const CANDIDAT =
-  "etat = 'actif' AND coupe = 0 AND statut = 'sans' AND stripe_mode = 'reel' AND stripe_client IS NOT NULL AND sans_le IS NOT NULL " +
-  "AND veille_le IS NOT NULL AND veille_le >= sans_le AND (vu_le IS NULL OR vu_le <= veille_le) " +
-  "AND avis_effacement_le IS NOT NULL AND avis_effacement_le >= sans_le AND avis_effacement_le >= veille_le";
+  `${CONCERNE} AND veille_le IS NOT NULL AND veille_le >= ${DEPUIS} AND (vu_le IS NULL OR vu_le <= veille_le) ` +
+  `AND avis_effacement_le IS NOT NULL AND avis_effacement_le >= ${DEPUIS} AND avis_effacement_le >= veille_le`;
 /**
- * Une ligne fermée par ce passage dont l'effacement n'est pas allé au bout : le client de Stripe n'a pas encore été retiré
- * (tout candidat en a un, `CANDIDAT`, et `finir` ne le retire qu'à la toute fin).
+ * L'effacement n'est pas allé au bout : `finir` retire le client de Stripe et remplace l'empreinte du courriel par la même
+ * écriture, la dernière. Un compte jamais abonné n'a pas toujours de client : l'empreinte seule le dit alors. L'exact contraire
+ * de ce que `FINI` exige.
  */
-const A_FINIR = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NOT NULL AND coupe = 0";
+const PAS_FINI = "(stripe_client IS NOT NULL OR empreinte_courriel <> 'efface:' || id)";
+/** Une ligne fermée et décidée par ce passage, dont l'effacement n'est pas allé au bout : à finir. */
+const A_FINIR = `etat = 'efface' AND efface_etape = 'decidee' AND ${PAS_FINI} AND coupe = 0`;
 /** Une ligne fermée dont la seconde relecture de l'instance n'a pas abouti (passage interrompu) : à relire, puis confirmer ou rouvrir. */
 const A_RELIRE = "etat = 'efface' AND efface_etape = 'a-relire'";
 /** Une ligne décidée que l'équipe a coupée entre-temps : jamais finie par ce passage, montrée dans le rapport. */
-const BLOQUEES = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NOT NULL AND coupe <> 0";
+const BLOQUEES = `etat = 'efface' AND efface_etape = 'decidee' AND ${PAS_FINI} AND coupe <> 0`;
 /** Une heure : une ligne fermée plus récente est peut-être encore relue par un autre passage, elle n'est pas reprise. */
 const RELIRE_APRES = 3_600_000;
 
@@ -171,7 +195,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
     let apres = tour === 0 ? depart : "";
     for (;;) {
       const { results } = await env.ANNUAIRE.prepare(
-        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND sans_le <= ? AND (vu_le IS NULL OR vu_le <= ?) AND avis_effacement_le <= ? ` +
+        `SELECT ${COLONNES} FROM titulaires WHERE ${CANDIDAT} AND ${DEPUIS} <= ? AND (vu_le IS NULL OR vu_le <= ?) AND avis_effacement_le <= ? ` +
           `AND id > ?${tour === 1 ? " AND id <= ?" : ""} ORDER BY id LIMIT ?`,
       )
         .bind(seuil, seuil, maintenant - AVIS_AU_MOINS_JOURS * JOUR, apres, ...(tour === 1 ? [depart] : []), PAGE)
@@ -186,7 +210,7 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
         if (!doitEffacer(l, maintenant)) continue;
         let tous;
         try {
-          tous = await ouAbsent(() => abonnementsDu(env, l.stripe_client!));
+          tous = await abonnementsDe(env, l);
         } catch (e) {
           if (!(e instanceof PanneStripe)) throw e;
           r.panneStripe = true;
@@ -198,6 +222,11 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
         }
         if (tous.some((s) => BLOQUANTS.has(s.status))) {
           r.vivants.push(l.id);
+          continue;
+        }
+        // Sans date dans l'annuaire, un abonnement même fini chez Stripe : laissé, comme à la veille.
+        if (l.sans_le === null && tous.length) {
+          r.refuses.push({ id: l.id, raison: "stripe-abonnement" });
           continue;
         }
         // Cent abonnements : la liste de Stripe est peut-être coupée, un vivant pourrait manquer.
@@ -215,9 +244,9 @@ export async function passage(env: Env, maintenant = Date.now(), mode: ModeEffac
           continue;
         }
         const ferme = await env.ANNUAIRE.prepare(
-          `UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE id = ? AND sans_le = ? AND vu_le IS ? AND veille_le = ? AND avis_effacement_le = ? AND ${CANDIDAT}`,
+          `UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = 'a-relire' WHERE ${INCHANGE} AND veille_le = ? AND avis_effacement_le = ? AND ${CANDIDAT}`,
         )
-          .bind(Date.now(), l.id, l.sans_le, l.vu_le, l.veille_le, l.avis_effacement_le)
+          .bind(Date.now(), ...valeursLues(l), l.veille_le, l.avis_effacement_le)
           .run();
         if (!ferme.meta.changes) {
           r.bouges.push(l.id);
@@ -270,11 +299,14 @@ async function confirmer(env: Env, l: LigneAvis, maintenant: number, r: Rapport)
   }
 }
 
-/** L'accord de l'instance (lecture seule) ; une instance en panne vaut refus. */
+/**
+ * L'accord de l'instance (lecture seule) ; une instance en panne vaut refus. `jamais` se lit sur la date seule : dès que le délai
+ * part de la naissance, l'instance doit prouver qu'il n'y a jamais eu d'abonnement.
+ */
 async function accordDe(env: Env, l: LigneAvis, maintenant: number): Promise<{ accord: true } | { accord: false; raison: string }> {
   try {
     const moi = await instanceDe(env, l.id, l.zone);
-    return await moi.accordEffacement({ sansLe: l.sans_le!, vuLe: l.vu_le, effacementLe: effacementLe(l), maintenant });
+    return await moi.accordEffacement({ sansLe: depuisLe(l), vuLe: l.vu_le, effacementLe: effacementLe(l), maintenant, jamais: l.sans_le === null });
   } catch {
     return { accord: false, raison: "instance-en-panne" };
   }
@@ -320,8 +352,8 @@ async function finir(env: Env, id: string, zone: string, r: Rapport): Promise<"f
 }
 
 /**
- * Un effacement fini par ce passage : décidé, puis le client de Stripe retiré et l'empreinte remplacée, par la même écriture
- * (`finir`). Aucune route ne rouvre une telle ligne : c'est un état final.
+ * Un effacement fini par ce passage : décidé, puis le client de Stripe retiré (s'il y en avait un) et l'empreinte remplacée, par
+ * la même écriture (`finir`). Aucune route ne rouvre une telle ligne : c'est un état final.
  */
 const FINI = "etat = 'efface' AND efface_etape = 'decidee' AND stripe_client IS NULL AND empreinte_courriel = 'efface:' || id";
 /** Les effacements finis rendus par page (`effacesFinis`). */

@@ -358,13 +358,16 @@ export class Titulaire extends DurableObject<Env> {
    * avoir relu chez Stripe tous les abonnements du client. L'instance écrit au titulaire seulement si elle aussi le voit sans
    * abonnement (ni offert, ni essai, ni pause, ni paiement coupé pour lui), et une seule fois par fin d'abonnement
    * (`sansLe`). Un envoi en échec n'est pas retenu : la porte retire la veille et réessaie au passage suivant.
+   *
+   * `jamais`, ici et dans les deux méthodes de l'effacement : un compte jamais abonné, `sansLe` valant alors sa naissance.
+   * L'instance refuse à la moindre trace d'un abonnement ou d'un accès offert (`abonnement.jamaisAbonne`).
    */
-  async avisVeille(p: { sansLe: number; effacementLe: number }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
+  async avisVeille(p: { sansLe: number; effacementLe: number; jamais: boolean }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
       if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
-      if (abonnement.etat(m) !== "sans") return "refuse";
+      if (abonnement.etat(m) !== "sans" || (p.jamais && !abonnement.jamaisAbonne(m))) return "refuse";
       // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais
       // tomber avant la fin du jour annoncé, ni compter d'une autre date.
       if ((m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "deja";
@@ -400,6 +403,7 @@ export class Titulaire extends DurableObject<Env> {
     annonce: number;
     vuLe: number | null;
     veilleLe: number;
+    jamais: boolean;
   }): Promise<{ issue: "envoye" | "deja" | "refuse" | "echec"; annonce?: number }> {
     return this.enSerie(async () => {
       const m = this.m;
@@ -407,7 +411,7 @@ export class Titulaire extends DurableObject<Env> {
       if (![p.sansLe, p.effacementLe, p.annonce, p.veilleLe].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
         throw new Error("effacement : dates invalides");
       }
-      if (abonnement.etat(m) !== "sans") return { issue: "refuse" };
+      if (abonnement.etat(m) !== "sans" || (p.jamais && !abonnement.jamaisAbonne(m))) return { issue: "refuse" };
       // L'avis de la veille pour cette résiliation a été demandé (src/porte/veille.ts, posé avant son envoi) : sans lui, pas
       // d'avis d'effacement.
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return { issue: "refuse" };
@@ -420,12 +424,11 @@ export class Titulaire extends DurableObject<Env> {
       // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
       // Reste une fenêtre, le temps de l'envoi : une visite ou un paiement pendant ces quelques instants laisse partir l'e-mail,
       // mais la marque de l'annuaire ne se pose pas et l'`effacementLe` gardé ne correspond plus : aucun effacement n'en suit.
-      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
+      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, abonnement, cree_le, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
         .bind(id)
-        .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
-      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.sans_le !== p.sansLe || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) {
-        return { issue: "refuse" };
-      }
+        .first<{ etat: string; coupe: number; statut: string | null; abonnement: string | null; cree_le: number; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
+      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) return { issue: "refuse" };
+      if (p.jamais ? l.sans_le !== null || l.abonnement !== null || l.cree_le !== p.sansLe : l.sans_le !== p.sansLe) return { issue: "refuse" };
       const fuseau = m.config().fuseau;
       const garde = `${p.sansLe}:${p.effacementLe}:${p.annonce}:${fuseau}`;
       m.poser("effacement_avis", `${garde}:en-cours`);
@@ -476,9 +479,10 @@ export class Titulaire extends DurableObject<Env> {
    * - aucune connexion ni aucun événement de sécurité noté depuis le dernier signe de vie que la porte compte (la preuve
    *   d'absence ne repose pas sur la seule écriture de `vu_le`, qui avale ses pannes) ;
    * - aucun accès offert ou retiré depuis la fin de l'abonnement (l'annuaire a pu ne pas le voir, et `sans_le` serait resté
-   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue).
+   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue) ;
+   * - pour un compte jamais abonné (`jamais`), aucune trace d'un abonnement ni d'un accès offert.
    */
-  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number }): Promise<{ accord: true } | { accord: false; raison: string }> {
+  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number; jamais: boolean }): Promise<{ accord: true } | { accord: false; raison: string }> {
     return this.enSerie(async () => {
       const m = this.m;
       if (![p.sansLe, p.effacementLe, p.maintenant].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe) {
@@ -491,6 +495,7 @@ export class Titulaire extends DurableObject<Env> {
       // Coupé par l'équipe (l'instance l'écrit avant l'annuaire, qui a pu ne pas le voir), ou la coupure générale de MEGGA.
       if (m.reglage("coupe_megga") === "1") return non("coupe");
       if (abonnement.etat(m, p.maintenant) !== "sans") return non("abonnement");
+      if (p.jamais && !abonnement.jamaisAbonne(m)) return non("abonnement-passe");
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return non("sans-veille");
       const [sans, du, annonce, , etat] = (m.reglage("effacement_avis") ?? "").split(":");
       if (etat !== "envoye" || Number(sans) !== p.sansLe || Number(du) !== p.effacementLe) return non("sans-avis");

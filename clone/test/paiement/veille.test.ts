@@ -1,6 +1,7 @@
 // La veille face au faux Stripe (src/porte/veille.ts, conditions § 11), en paiement réel simulé : un abonné qui résilie et
 // ne revient pas, mis en veille une seule fois avec son avis ; à vide, rien n'est écrit ; la visite qui la lève ; et les
-// comptes que le passage laisse : un abonnement encore vivant chez Stripe, un accès offert, trop tôt, déjà prévenu.
+// comptes que le passage laisse : un abonnement encore vivant chez Stripe, un accès offert, trop tôt, déjà prévenu. Puis les
+// comptes nés en paiement réel et jamais abonnés, et tous ceux qui leur ressemblent sans l'être.
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,6 +70,53 @@ const ligne = (t: string) => env.ANNUAIRE.prepare("SELECT statut, stripe_mode, s
 /** Le compte reculé dans le temps : la fin de l'abonnement et la dernière visite il y a `jours` jours. */
 const reculer = (t: string, jours: number) =>
   env.ANNUAIRE.prepare("UPDATE titulaires SET sans_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - jours * JOUR, debutDuJour(Date.now() - jours * JOUR), t).run();
+
+/** Une page de paiement ouverte puis quittée : un client chez Stripe, aucun abonnement. Rend le client. */
+async function pageQuittee(t: { titulaire: string; jeton: string }): Promise<string> {
+  expect((await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } })).statut).toBe(200);
+  const l = await env.ANNUAIRE.prepare("SELECT stripe_client, stripe_mode, abonnement, statut, sans_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>();
+  expect(l).toEqual({ stripe_client: expect.any(String), stripe_mode: "reel", abonnement: null, statut: "sans", sans_le: null });
+  return l!.stripe_client;
+}
+
+/** Le même client, avec un abonnement chez Stripe que l'annuaire n'a jamais vu (ses événements perdus), dans l'état donné. */
+async function abonnementPerdu(client: string, status: string): Promise<void> {
+  const session = Object.values((await etatStripe()).sessions as Record<string, Json>).find((s) => s.customer === client)!;
+  const sub = (await (await faux("/__payer", { session: session.id })).json()) as Json;
+  await changer(sub.id, { status });
+}
+
+/**
+ * L'annuaire, avec un geste joué une fois, juste après la lecture des candidats : ce qui arrive entre la lecture et l'écriture.
+ */
+function entreLectureEtEcriture(geste: () => Promise<unknown>): typeof env {
+  let fait = false;
+  const base = env.ANNUAIRE;
+  const annuaire = new Proxy(base, {
+    get(o, c) {
+      if (c !== "prepare") {
+        const v = Reflect.get(o, c);
+        return typeof v === "function" ? v.bind(o) : v;
+      }
+      return (sql: string) => {
+        if (!/^SELECT .* WHERE etat = 'actif' .* ORDER BY id LIMIT/.test(sql)) return base.prepare(sql);
+        return {
+          bind: (...valeurs: unknown[]) => ({
+            all: async () => {
+              const r = await base.prepare(sql).bind(...valeurs).all();
+              if (r.results.length && !fait) {
+                fait = true;
+                await geste();
+              }
+              return r;
+            },
+          }),
+        };
+      };
+    },
+  });
+  return { ...env, ANNUAIRE: annuaire };
+}
 
 beforeEach(async () => {
   await faux("/__remettre", {});
@@ -256,5 +304,157 @@ describe("la veille, paiement réel simulé", () => {
     expect(r).toMatchObject({ examines: 200, lotPlein: true });
     expect(new Set(r.veilles).size).toBe(200);
     expect(await veilles()).toHaveLength(0);
+  });
+});
+
+describe("la veille d'un compte né en paiement réel et jamais abonné", () => {
+  /** La naissance reculée de `jours` jours, et la dernière visite (aucune par défaut). */
+  const vieillir = (t: string, jours: number, visite: number | null = null) =>
+    env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - jours * JOUR, visite === null ? null : debutDuJour(Date.now() - visite * JOUR), t).run();
+  /** Laissé : la veille n'est pas restée posée, aucun e-mail n'est parti. */
+  const laisse = async (t: string) => {
+    expect((await ligne(t)).veille_le).toBeNull();
+    expect(await veilles()).toHaveLength(0);
+  };
+  const reglage = async (t: string, cle: string, valeur: string) =>
+    runInDurableObject(await instanceDe(env, t, "europe"), async (_i, etat) => etat.storage.sql.exec("INSERT OR REPLACE INTO reglages (cle, valeur) VALUES (?, ?)", cle, valeur));
+
+  it("absent 31 jours depuis sa naissance, sans client chez Stripe : à vide rien ne bouge, ouverte la veille et un seul avis ; la visite la lève", async () => {
+    const t = await inscrire();
+    expect(await ligne(t.titulaire)).toEqual({ statut: "sans", stripe_mode: null, sans_le: null, vu_le: null, veille_le: null });
+    await vieillir(t.titulaire, 31);
+    const { cree_le } = (await env.ANNUAIRE.prepare("SELECT cree_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())!;
+
+    const vide = await appel("/interne/admin/veille", { jeton: ADMIN });
+    expect(vide.corps).toMatchObject({ mode: "a-vide", examines: 1, veilles: [t.titulaire], vivants: [], refuses: [] });
+    await laisse(t.titulaire);
+
+    const maintenant = Date.now();
+    expect((await passage(env, maintenant, "ouverte")).veilles).toEqual([t.titulaire]);
+    // La date de fin d'abonnement reste vide : il n'y en a pas eu.
+    expect(await ligne(t.titulaire)).toMatchObject({ veille_le: maintenant, sans_le: null });
+    const [avis] = await veilles();
+    const date = dateFr(new Date(effacementLe({ sans_le: null, cree_le, vu_le: null })), "Europe/Zurich");
+    expect(JSON.stringify(avis)).toContain(JSON.stringify(francais(`garde tout jusqu'au ${date}.`)).slice(1, -1));
+    // Aucun client : Stripe n'a rien été demandé.
+    expect(await (await faux("/__journal")).json()).toEqual([]);
+
+    expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([]);
+    // La visite lève la veille ; après une nouvelle absence, elle se repose sans second e-mail.
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(200);
+    expect(await ligne(t.titulaire)).toMatchObject({ veille_le: null, vu_le: debutDuJour(Date.now()) });
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    await vieillir(t.titulaire, 400, 31);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = ? WHERE id = ?").bind(cree_le, t.titulaire).run();
+    expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([t.titulaire]);
+    expect(await veilles()).toHaveLength(1);
+  });
+
+  it("trop tôt : né il y a 29 jours, ou venu il y a moins de 30 jours", async () => {
+    const t = await inscrire();
+    await vieillir(t.titulaire, 29);
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    await vieillir(t.titulaire, 400, 10);
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    await laisse(t.titulaire);
+  });
+
+  it("une page de paiement ouverte puis quittée : la liste de Stripe est relue, vide, et la veille se pose", async () => {
+    const t = await inscrire();
+    const client = await pageQuittee(t);
+    await vieillir(t.titulaire, 40, 40);
+    const lectures = async () => ((await (await faux("/__journal")).json()) as Json[]).filter((x) => x.methode === "GET" && x.chemin === "/v1/subscriptions" && x.corps.customer === client).length;
+    const avant = await lectures();
+    expect((await passage(env, Date.now(), "ouverte")).veilles).toEqual([t.titulaire]);
+    expect(await lectures()).toBe(avant + 1);
+    expect(await veilles()).toHaveLength(1);
+    expect((await ligne(t.titulaire)).sans_le).toBeNull();
+  });
+
+  it("un abonnement chez Stripe que l'annuaire n'a pas vu, même fini : laissé", async () => {
+    for (const [status, place] of [["active", "vivants"], ["incomplete", "vivants"], ["canceled", "refuses"], ["incomplete_expired", "refuses"]] as const) {
+      const t = await inscrire();
+      await abonnementPerdu(await pageQuittee(t), status);
+      await vieillir(t.titulaire, 40, 40);
+      for (const mode of ["a-vide", "ouverte"] as const) {
+        const r = await passage(env, Date.now(), mode);
+        expect(r.veilles).toEqual([]);
+        expect(r[place]).toEqual([t.titulaire]);
+      }
+      await laisse(t.titulaire);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
+    }
+  });
+
+  it("un client que Stripe ne connaît plus : laissé", async () => {
+    const t = await inscrire();
+    await pageQuittee(t);
+    await vieillir(t.titulaire, 40, 40);
+    await faux("/__panne", { methode: "GET", fin: "/v1/subscriptions", statut: 404 });
+    expect((await passage(env, Date.now(), "ouverte")).refuses).toEqual([t.titulaire]);
+    await laisse(t.titulaire);
+  });
+
+  it("un accès offert puis retiré : l'annuaire l'a oublié, l'instance refuse", async () => {
+    const t = await inscrire();
+    for (const offre of ["pro", null]) expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre } })).statut).toBe(200);
+    // Né avant le paiement (`statut` NULL), puis offert et retiré : sa ligne devient celle d'un compte jamais abonné.
+    const ancien = await inscrire();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = NULL, offre = 'free' WHERE id = ?").bind(ancien.titulaire).run();
+    for (const offre of ["plus", null]) expect((await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: ancien.titulaire, offre } })).statut).toBe(200);
+    for (const x of [t, ancien]) {
+      expect(await ligne(x.titulaire)).toMatchObject({ statut: "sans", stripe_mode: null, sans_le: null });
+      await vieillir(x.titulaire, 400);
+    }
+    const r = await passage(env, Date.now(), "ouverte");
+    expect(r.veilles).toEqual([]);
+    expect(r.refuses.sort()).toEqual([t.titulaire, ancien.titulaire].sort());
+    for (const x of [t, ancien]) await laisse(x.titulaire);
+  });
+
+  it("un abonnement de test d'avant le réel : l'annuaire l'a oublié au changement de mode, l'instance refuse", async () => {
+    for (const [cle, valeur] of [["abo_mode", "test"], ["abo_id", "sub_test"], ["abo_essai_pris", "test"]]) {
+      const t = await inscrire();
+      await pageQuittee(t);
+      await reglage(t.titulaire, cle, valeur);
+      await vieillir(t.titulaire, 40, 40);
+      expect(await passage(env, Date.now(), "ouverte")).toMatchObject({ veilles: [], refuses: [t.titulaire] });
+      await laisse(t.titulaire);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
+    }
+  });
+
+  it("né avant le paiement, du mode test, coupé, ou avec la trace d'un abonnement dans l'annuaire : jamais examiné", async () => {
+    for (const champs of [
+      "statut = NULL, offre = 'free'",
+      "statut = NULL",
+      "stripe_mode = 'test', stripe_client = 'cus_t'",
+      "stripe_client = 'cus_sans_mode'",
+      "stripe_mode = 'reel', stripe_client = 'cus_r', abonnement = 'sub_r'",
+      "coupe = 1",
+    ]) {
+      const t = await inscrire();
+      await vieillir(t.titulaire, 400);
+      await env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(t.titulaire).run();
+      expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+      await laisse(t.titulaire);
+    }
+    // Un essai noté, l'abonnement oublié depuis (le changement de mode).
+    const t = await inscrire();
+    await vieillir(t.titulaire, 400);
+    await env.ANNUAIRE.prepare("INSERT INTO essais (empreinte, genre, titulaire, mode, le) SELECT empreinte_courriel, 'courriel', id, 'test', 1 FROM titulaires WHERE id = ?").bind(t.titulaire).run();
+    expect((await passage(env, Date.now(), "ouverte")).examines).toBe(0);
+    await laisse(t.titulaire);
+  });
+
+  it("le compte bouge entre la lecture et l'écriture (un client créé, une visite, une coupure) : rien n'est écrit", async () => {
+    for (const champs of ["stripe_client = 'cus_neuf', stripe_mode = 'reel'", `vu_le = ${debutDuJour(Date.now())}`, "coupe = 1", "abonnement = 'sub_neuf'", "sans_le = 1, stripe_client = 'cus_neuf', stripe_mode = 'reel'"]) {
+      const t = await inscrire();
+      await vieillir(t.titulaire, 40);
+      const e = entreLectureEtEcriture(() => env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(t.titulaire).run());
+      expect(await passage(e, Date.now(), "ouverte", "")).toMatchObject({ examines: 1, veilles: [], refuses: [], echecs: [] });
+      await laisse(t.titulaire);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(t.titulaire).run();
+    }
   });
 });
