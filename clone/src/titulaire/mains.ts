@@ -7,7 +7,7 @@
 import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
 import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
-import { remplir } from "./entetes";
+import { citer, remplir } from "./entetes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
 import { fichiersPieces } from "./documents";
@@ -167,14 +167,33 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
   return e;
 }
 
-/** L'identifiant chez Gmail d'un mail désigné par son numéro, vérifié contre celui figé à la proposition. */
+/**
+ * Le mail qu'une action désigne par son numéro, cité (entetes.ts). `relire` : l'action va partir ou être proposée ; des en-têtes
+ * vidés sont alors relus dans la boîte et remplis, pour que la validation et le Journal le nomment. S'il ne peut pas l'être,
+ * lève : l'action est refusée au modèle, jamais proposée muette. Un numéro qui ne mène à aucun mail de la boîte : rien.
+ */
+export async function viser(m: Magasin, outil: string, e: Record<string, unknown>, relire: boolean): Promise<void> {
+  const n = outil === "archiver_mail" || outil === "etiqueter_mail" ? numero(e.id) : outil === "envoyer_mail" ? numero(e.en_reponse_a) : null;
+  const x = n ? m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", n)[0] : undefined;
+  if (!n || !x?.externe) return;
+  if (relire && (x.de_c === "" || x.sujet_c === "")) {
+    const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe).catch(() => null);
+    if (!lu) throw new Error("mail introuvable : il n'a pas pu être relu dans la boîte");
+    await remplir(m, n, lu);
+  }
+  citer(m, n);
+}
+
+/** L'identifiant chez Gmail d'un mail désigné par son numéro, vérifié contre celui figé à la proposition. L'action part : cité. */
 function gmailDe(m: Magasin, v: unknown, fige: unknown): { externe: string; fil: string | null } | null {
   const n = numero(v);
   const x = n ? m.sql<{ externe: string | null; fil: string | null }>("SELECT externe, fil FROM mails WHERE id = ?", n)[0] : undefined;
   // Figé à rien (null) : la proposition ne visait aucun mail de Gmail.
   if (fige === null) throw new Error("mail introuvable : il n'est pas dans la boîte");
   if (typeof fige === "string" && x?.externe !== fige) throw new Error("mail introuvable : il n'est plus dans la boîte");
-  return x?.externe ? { externe: x.externe, fil: x.fil } : null;
+  if (!n || !x?.externe) return null;
+  citer(m, n);
+  return { externe: x.externe, fil: x.fil };
 }
 
 /** Le lien vers un fil, dans le bon compte (chez Gmail seulement). */
@@ -192,10 +211,11 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
   const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.id)[0];
   if (deja) {
     await remplir(m, deja.id, x);
+    citer(m, deja.id);
     return deja.id;
   }
   m.sql(
-    "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil')",
+    "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source, cite_le) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil', ?)",
     x.sens,
     await m.c(x.de.slice(0, 300), "mails:de"),
     await m.c(x.a.slice(0, 300), "mails:a"),
@@ -204,6 +224,7 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
     x.date,
     x.id,
     x.fil,
+    Date.now(),
   );
   return m.dernier();
 }
@@ -240,12 +261,14 @@ export async function chercherMails(m: Magasin, e: Record<string, unknown>, corp
   return JSON.stringify(l);
 }
 
-/** Un mail relu dans la boîte, avec son corps (rendu au modèle, jamais gardé). */
+/** Un mail relu dans la boîte, avec son corps (rendu au modèle, jamais gardé) ; ses en-têtes vidés se remplissent. */
 export async function lireMail(m: Magasin, id: number): Promise<string> {
   const x = m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", id)[0];
   if (!x?.externe) throw new Error("no such email in the mailbox");
   const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe);
   if (!lu) throw new Error("no such email");
+  await remplir(m, id, lu);
+  citer(m, id);
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
 

@@ -664,11 +664,12 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
    * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé (24 heures au plus). Rend le
-   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, ou un refus.
+   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, le temps que le
+   * titulaire garde ses conversations (reposé après le retour, apresRestauration), ou un refus.
    * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
   async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
-    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number } } | { refus: string }
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number }; garde: gardes.Garde } | { refus: string }
   > {
     const m = this.m;
     const s = this.ctx.storage;
@@ -701,7 +702,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_temoin", temoin);
     m.poser("restauration_annuler", annuler);
     m.poser("restauration_annuler_le", Date.now());
-    return { signet, annuler, temoin, argent, perdus };
+    return { signet, annuler, temoin, argent, perdus, garde: gardes.gardeConversations(m) };
   }
 
   /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
@@ -723,10 +724,11 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Après le redémarrage. Le témoin de l'armement encore là : le retour n'a pas eu lieu. Sinon, la trace d'abord (quand, vers
-   * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
-   * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
+   * quoi, le signet pour annuler, seul accepté ensuite) et le temps de garde des conversations d'avant le retour, d'après lequel
+   * la nuit efface (purges.ts), puis la coupure, que l'état rendu peut ne pas avoir et qui peut échouer (une clé de zone
+   * retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
    */
-  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string; garde?: gardes.Garde }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
     const m = this.m;
     if (m.brut("restauration_temoin") === trace.temoin) {
       await this.couperParMegga(true);
@@ -737,6 +739,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
     m.poser("restauration_annuler_le", Date.now());
+    if (trace.garde) gardes.poserGardeConversations(m, trace.garde);
     // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow. Si elle
     // lève (une clé de zone retirée), les fermetures passent quand même, puis l'erreur remonte.
     let fermes: Record<string, number> = {};

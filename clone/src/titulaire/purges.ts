@@ -1,7 +1,8 @@
 // Les purges de nuit (plan 29, lot S9, décision 10, choix de Julien du 14.12.2026 ; la conversation, les tâches et l'activité,
-// choix du 22.12.2026), par la nuit des mesures (mesures.ts) : 500 lignes au plus par table et par nuit, sauf là où une durée est
-// promise au titulaire (la conversation, les tâches du Journal, la cause d'un épisode), dont les lots sont relancés jusqu'au
-// bout. Les identifiants croissent avec le temps : chaque table est parcourue par son id, sous la première ligne trop récente (la
+// choix du 22.12.2026), par la nuit des mesures (mesures.ts) : 500 lignes au plus par table et par nuit, sauf la conversation, les
+// tâches et la cause d'un épisode, dont les lots sont relancés jusqu'au bout. Une tâche du Journal attend pourtant ses épisodes,
+// qui partent à 500 par nuit.
+// Les identifiants croissent avec le temps : chaque table est parcourue par son id, sous la première ligne trop récente (la
 // borne), jamais par une colonne de date sans index. Une ligne encore référencée n'est jamais effacée : celle d'une tâche dont
 // un workflow est ouvert (en cours, en pause, prêt), dont une reprise attend, est prête ou tourne, ou dont une proposition
 // attend ; une proposition qu'un workflow attend ; un épisode dont une sortie reste ; une tâche dont un épisode, une proposition

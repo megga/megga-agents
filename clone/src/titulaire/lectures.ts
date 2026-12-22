@@ -329,15 +329,18 @@ const FIL_JOURS = 7;
  * null (l'export seulement) : ceux de tous, chacun avec son agent.
  */
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
-  const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND fil = 1 AND cherche = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : ""}`;
+  // Le fil : un échange trop vieux compte dans la limite et arrête la lecture, qui sinon irait au bout de la conversation.
+  const vieux = Date.now() - FIL_JOURS * 86_400_000;
+  const filtre = `${agent === null ? "1" : "agent = ?"}${seulementFil ? ` AND (le <= ${vieux} OR (fil = 1 AND cherche = 1))` : ""}`;
   const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null; agent: number; pieces: string | null }>(
     // Sans le vecteur (v_c), plus lourd que le texte : l'export lit toute la conversation d'un coup.
     `SELECT id, auteur, canal, texte_c, le, cartes, agent, pieces FROM echanges WHERE ${filtre}${avant ? " AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
     ...(agent === null ? [] : [agent]),
     ...(avant ? [avant, limite] : [limite]),
   );
+  const fin = seulementFil ? lignes.findIndex((e) => e.le <= vieux) : -1;
   const l: Echange[] = [];
-  for (const e of lignes.reverse()) {
+  for (const e of (fin < 0 ? lignes : lignes.slice(0, fin)).reverse()) {
     const pieces = e.auteur === "titulaire" ? await piecesLues(m, e.agent, e.pieces) : undefined;
     l.push({
       id: e.id,

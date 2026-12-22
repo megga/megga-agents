@@ -513,13 +513,16 @@ export function abandonnerDues(m: Magasin, raison: string, maintenant = Date.now
 }
 
 /**
- * La nuit (mesures.nuit) : une reprise échue est abandonnée ; celles closes depuis 30 jours sont effacées ; l'état figé de
- * celles closes avant le 22.12.2026 se vide. Une panne ici n'empêche pas la purge des workflows.
+ * La nuit (mesures.nuit), dans la file : une reprise échue est abandonnée ; une reprise « en cours » que rien ne fait tourner est
+ * morte avec l'instance qui la menait, abandonnée et vidée (son fil se vide ensuite, purgerFils) ; celles closes depuis 30 jours
+ * sont effacées ; l'état figé de celles closes avant le 22.12.2026 se vide. Une panne ici n'empêche pas la purge des workflows.
  */
 export function purger(m: Magasin, maintenant = Date.now()): void {
   try {
     m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat IN ('attend', 'prete') AND expire_le <= ?", maintenant);
-    m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee', 'en_cours') AND expire_le < ?", maintenant - 30 * 86_400_000);
+    const mortes = m.sql("UPDATE reprises SET etat = 'abandonnee' WHERE etat = 'en_cours' AND tache IS NOT ? RETURNING tache", m.enCours?.tache ?? null).length;
+    if (mortes) m.compter("reprises_abandonnees_mortes", mortes);
+    m.sql("DELETE FROM reprises WHERE etat IN ('faite', 'abandonnee') AND expire_le < ?", maintenant - 30 * 86_400_000);
     m.sql("UPDATE reprises SET etat_c = '' WHERE etat IN ('faite', 'abandonnee') AND etat_c <> ''");
   } finally {
     workflows.purger(m, maintenant);

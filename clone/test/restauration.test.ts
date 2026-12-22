@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { instanceDe } from "../src/porte/instances";
 import { FENETRE_MS, permise, RECENT_MS, restaurer } from "../src/porte/restauration";
+import { type Garde, gardeConversations } from "../src/titulaire/garde";
 import type { Titulaire } from "../src/titulaire/instance";
 import type { Magasin } from "../src/titulaire/magasin";
 
@@ -132,6 +133,57 @@ describe("le retour à un instant donné", () => {
       m.poser("restauration_annuler_le", Date.now());
       await expect(o.armerRestauration({ signet: SIGNET })).rejects.toThrow(/point-in-time recovery/);
     });
+  });
+
+  it("le temps que le titulaire garde ses conversations traverse le retour ; pas eu lieu, rien ne change", async () => {
+    const a = await neIlYaUneHeure("rest8@exemple.fr");
+    await dans(a.titulaire, async (m, o) => {
+      const choix = () => gardeConversations(m);
+      const trace = (temoin: string, garde?: Garde) => ({ temoin, vers: "2026-12-09T00:00:00.000Z", annuler: SIGNET, garde });
+      // L'état rendu dit « 30 jours », le choix d'avant le retour était « toujours » : la nuit effacerait d'après l'ancien.
+      m.poser("conversations_garde", "30_jours");
+      m.poser("restauration_temoin", "temoin-1");
+      expect((await o.apresRestauration(trace("temoin-1", "toujours"))).applique).toBe(false);
+      expect(choix()).toBe("30_jours");
+      expect((await o.apresRestauration(trace("temoin-2", "toujours"))).applique).toBe(true);
+      expect(choix()).toBe("toujours");
+      // La recoupure peut échouer (une clé de zone retirée) : le choix est déjà posé.
+      m.poser("conversations_garde", "30_jours");
+      o.couperParMegga = async () => Promise.reject(new Error("clé de zone retirée"));
+      await expect(o.apresRestauration(trace("temoin-3", "toujours"))).rejects.toThrow("clé de zone retirée");
+      expect(choix()).toBe("toujours");
+      delete (o as unknown as Record<string, unknown>).couperParMegga;
+    });
+  });
+
+  it("la porte porte ce choix de l'armement à la trace", async () => {
+    const a = await neIlYaUneHeure("rest9@exemple.fr");
+    await dans(a.titulaire, async (m) => m.poser("conversations_garde", "toujours"));
+    expect((await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } })).corps).toEqual({ coupe: true });
+    // Le moteur local n'a pas de retour : l'armement est accepté, et le redémarrage rend un état où le choix était « 30 jours ».
+    const remettre = await dans(a.titulaire, async (m, o) => {
+      const s = m.ctx.storage as unknown as Record<string, unknown>;
+      s.getBookmarkForTime = async () => SIGNET;
+      s.onNextSessionRestoreBookmark = async () => SIGNET;
+      const classe = Object.getPrototypeOf(o) as Titulaire;
+      const vrai = classe.redemarrer;
+      classe.redemarrer = async function (this: Titulaire) {
+        const rendu = (this as unknown as { m: Magasin }).m;
+        rendu.poser("conversations_garde", "30_jours");
+        rendu.sql("DELETE FROM reglages WHERE cle = 'restauration_temoin'");
+      };
+      return () => {
+        classe.redemarrer = vrai;
+        delete s.getBookmarkForTime;
+        delete s.onNextSessionRestoreBookmark;
+      };
+    });
+    try {
+      expect((await restaurer(essai(a.titulaire), { titulaire: a.titulaire, quand: Date.now() - 600_000 })).statut).toBe(200);
+      expect(await dans(a.titulaire, async (m) => gardeConversations(m))).toBe("toujours");
+    } finally {
+      await dans(a.titulaire, async () => remettre());
+    }
   });
 
   it("l'effacement est refusé tant qu'un retour est armé, sans rien toucher ; désarmé, il passe", async () => {

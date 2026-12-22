@@ -11,7 +11,7 @@ import { CHERCHER_CONVERSATION } from "./conversations";
 import { CHERCHER_DOCUMENTS, verifierPieces } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
-import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
+import { boiteConnue, figer, lier, oublierNeuves, viser } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
@@ -1114,6 +1114,13 @@ export async function executerOutil(
         // Rien : l'aperçu sera sans ces noms.
       }
     return { contenu, action: { outil: a.nom, decision: "lu" } };
+  }
+
+  // Le mail désigné, relu si ses en-têtes sont vidés, avant que l'action parte ou soit proposée : le titulaire sait lequel.
+  try {
+    await viser(m, a.nom, e, d.decision === "agir" || d.decision === "proposer");
+  } catch (x) {
+    return echec(x);
   }
 
   if (d.decision === "agir") {

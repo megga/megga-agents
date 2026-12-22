@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 35;
+export const VERSION_SCHEMA = 36;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -173,6 +173,14 @@ export const MIGRATIONS: Record<number, string[]> = {
   // clair, deux drapeaux comme couleur. Les agents d'avant ne sont ni en pause ni archivés : rien à recopier. La ligne du
   // clone (id 1) garde ses défauts : sa pause reste le réglage « pause » du titulaire. Aucun index : 100 agents au plus.
   35: ["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"],
+  // La dernière fois qu'un mail a été cité (cite_le, entetes.ts ; durées de conservation, 22.12.2026). Un mail pas encore extrait
+  // a pu l'être par un outil : daté de son message, il garde ses en-têtes à l'extraction. Celui d'un brouillon à voir ou gardé
+  // aussi, à la date du brouillon. Les autres restent à NULL : la première nuit relève ceux que le Journal vise.
+  36: [
+    "ALTER TABLE mails ADD COLUMN cite_le INTEGER",
+    "UPDATE mails SET cite_le = le WHERE externe IS NOT NULL AND lu_par_ingestion = 0",
+    "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -261,6 +269,7 @@ export const PREUVES: [number, string, string][] = [
   [32, "a_valider", "etape"],
   [33, "decisions", "dit"],
   [34, "agents", "pause"],
+  [35, "mails", "cite_le"],
 ];
 
 export const SCHEMA = `
@@ -477,10 +486,11 @@ CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT 
 -- Les mails : ceux de la boîte d'exemple (demo), et ceux lus chez Gmail (C3.1), dont le corps est effacé dès l'extraction
 -- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original. Leurs en-têtes se vident
 -- aussi ('' en clair : vidé ; choix du 22.12.2026, entetes.ts), comme le titre et les participants d'un événement de l'extérieur.
+-- cite_le : la dernière fois qu'un outil, une action, une proposition ou un brouillon l'a cité ; NULL : jamais.
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
   le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,
-  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0);
+  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0, cite_le INTEGER);
 CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL,
   externe TEXT, source TEXT);
 

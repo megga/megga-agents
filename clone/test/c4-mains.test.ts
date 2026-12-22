@@ -337,6 +337,85 @@ describe("les mains Google (C4.2)", () => {
     expect(await dans(titulaire, async (m) => m.sql<{ archive: number }>("SELECT archive FROM mails WHERE id = ?", disparu)[0].archive)).toBe(0);
   });
 
+  it("un mail dont les en-têtes sont vidés : relu avant que l'action parte ou soit proposée ; introuvable ou en panne, l'action est refusée, jamais proposée muette", async () => {
+    const { jeton, titulaire } = await inscrire("c42-entetes-vides@exemple.fr");
+    await dejaFait(titulaire);
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    await outil(jeton, "chercher_mails", { requete: "devis" });
+    const [un, deux, trois] = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE source = 'outil' ORDER BY id").map((x) => x.id));
+    // Extraits d'une source, vidés avec leur corps (entetes.ts).
+    const vider = (externe?: string) =>
+      dans(titulaire, async (m) => {
+        m.sql("UPDATE mails SET de_c = '', a_c = '', sujet_c = '', cite_le = NULL, source = 'gmail_recus', lu_par_ingestion = 1");
+        if (externe) m.sql("UPDATE mails SET externe = ? WHERE id = ?", externe, trois);
+      });
+    const vides = async () => dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE sujet_c = '' ORDER BY id").map((x) => x.id));
+    const mail = { de: { adresse: expect.stringContaining("@"), nom: null }, sujet: expect.stringMatching(/^(Devis|Question) \d+$|^Votre facture$/) };
+
+    // Cité à l'instant (entetes.ts) : ses en-têtes restent 400 jours de plus.
+    const cites = async () => dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE cite_le > ? ORDER BY id", Date.now() - 60_000).map((x) => x.id));
+
+    // Lu par un outil : rempli, et cité. Retrouvés par une recherche : de même.
+    await vider();
+    expect(await outil(jeton, "lire_mail", { id: un })).toMatchObject({ decision: "lu" });
+    expect(await vides()).not.toContain(un);
+    expect(await cites()).toEqual([un]);
+    await outil(jeton, "chercher_mails", { requete: "devis" });
+    expect(await cites()).toEqual([un, deux, trois]);
+    // Proposées : la carte dit le mail, ou celui auquel on répond ; le Journal aussi, après un « non ».
+    await vider();
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
+    const cartes: [string, Json, string][] = [
+      ["archiver_mail", { id: un }, "mail"],
+      ["etiqueter_mail", { id: deux, etiquette: "Devis" }, "mail"],
+      ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Re", corps: "Bonjour", en_reponse_a: trois }, "reponseA"],
+    ];
+    for (const [nom, entree, champ] of cartes) {
+      const p = await outil(jeton, nom, entree);
+      expect(p, nom).toMatchObject({ decision: "proposer" });
+      const carte = ((await appel("/a-valider", jeton)).corps as Json[]).find((x) => x.id === p.aValider);
+      expect(carte?.apercu[champ], nom).toEqual(mail);
+      await appel(`/a-valider/${p.aValider}`, jeton, { decision: "non" });
+      expect(((await appel("/journal", jeton)).corps as Json[])[0].apercu[champ], nom).toEqual(mail);
+    }
+    // Faite sans validation : le Journal nomme le mail, cité au moment de l'action.
+    await vider();
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "agir" }, "PUT");
+    expect(await outil(jeton, "archiver_mail", { id: deux })).toMatchObject({ decision: "agir" });
+    expect(((await appel("/journal", jeton)).corps as Json[])[0]).toMatchObject({ resultat: "fait", apercu: { mail } });
+    expect(await cites()).toEqual([deux]);
+    // Proposée, puis acceptée longtemps après : citée par le « oui ».
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
+    const tard = await outil(jeton, "archiver_mail", { id: un });
+    await dans(titulaire, async (m) => m.sql("UPDATE mails SET cite_le = 1"));
+    expect((await appel(`/a-valider/${tard.aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    expect(await cites()).toEqual([un]);
+
+    // Supprimé de la boîte, puis la boîte en panne : refusée au modèle, rien n'est proposé, rien ne part.
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await vider("disparu");
+    const attendent = (await appel("/a-valider", jeton)).corps.length;
+    const lignesAvant = (await appel("/journal", jeton)).corps.length;
+    const refusees = async (id: number) => {
+      for (const [niveau, nom, entree] of [["agir", "archiver_mail", { id }], ["proposer", "archiver_mail", { id }], ["proposer", "envoyer_mail", { a: "julie@exemple.fr", sujet: "Re", corps: "Bonjour", en_reponse_a: id }]] as const) {
+        await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau }, "PUT");
+        const r = (await appel("/messages", jeton, { texte: `OUTIL ${nom} ${JSON.stringify(entree)}` })).corps as Json;
+        expect(r.actions[0], `${niveau} ${nom}`).toMatchObject({ outil: nom, decision: "refuser", raison: "échec" });
+      }
+    };
+    await refusees(trois);
+    await dans(titulaire, async (m) => m.sql("UPDATE comptes SET etat = 'a_rebrancher'"));
+    await refusees(deux);
+    expect([(await appel("/a-valider", jeton)).corps.length, (await appel("/journal", jeton)).corps.length, await ecritures()]).toEqual([attendent, lignesAvant, []]);
+    expect(await vides()).toEqual(expect.arrayContaining([deux, trois]));
+    // Un numéro qui ne mène à aucun mail : comme avant, proposé sans mail.
+    await dans(titulaire, async (m) => m.sql("UPDATE comptes SET etat = 'branche'"));
+    const p = await outil(jeton, "archiver_mail", { id: 4242 });
+    expect(p.decision).toBe("proposer");
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((x) => x.id === p.aValider)?.apercu.mail).toBeNull();
+  });
+
   it("créer un événement dans l'agenda ; avec des invités, il attend l'accord", async () => {
     const { jeton, titulaire } = await inscrire("c42-agenda@exemple.fr");
     await dejaFait(titulaire);
