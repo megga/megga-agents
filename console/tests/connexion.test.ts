@@ -150,7 +150,7 @@ describe("les écrans de la connexion (maquette du 22.12.2026)", () => {
     return renderToStaticMarkup(createElement(Connexion, { fournisseurs: [], retour: "/", inscription: false, clone: true, ...props }));
   };
   const titre = (html: string) => html.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1];
-  const boutons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]*>/g, "").replaceAll("&#x27;", "'"));
+  const boutons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => [...m[1].matchAll(/(?:^|>)([^<]*)/g)].map((t) => t[1]).join("").replaceAll("&#x27;", "'"));
 
   it("le premier écran : les fournisseurs, la clé d'accès, « ou », l'e-mail ; ni champ, ni liste des étapes", () => {
     const html = rendre("/connexion", { fournisseurs: ["google", "microsoft", "apple"] });
