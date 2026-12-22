@@ -193,9 +193,18 @@ export function temoinDe(entetes: Headers | undefined | null): string | null {
 export const nouveauTemoin = () => randomBytes(32).toString("base64url");
 
 /**
+ * Les appareils connus qu'aucune connexion n'a revus depuis 400 jours, effacés (Julien, 22.12.2026) : la durée du témoin posé
+ * dans le navigateur, qui a expiré lui aussi, et les 13 mois de la page Confidentialité.
+ */
+export async function purgerAppareils(b: Base, maintenant = new Date()): Promise<number> {
+  return (await b.ecrire("DELETE FROM clone_appareil WHERE vu_le < ?", new Date(maintenant.getTime() - TEMOIN_APPAREIL_S * 1000).toISOString())).changements;
+}
+
+/**
  * Une connexion à un compte de clone depuis ce navigateur (son témoin, posé s'il manque) : l'appareil est noté connu. S'il
- * ne l'était pas et que le compte en connaissait déjà un, un courriel prévient l'adresse du compte. Ne lève jamais. Rend le
- * témoin, que l'appelant pose s'il est neuf.
+ * ne l'était pas et que le compte en connaissait déjà un, un courriel prévient l'adresse du compte ; de même quand il n'en
+ * connaît plus aucun parce que la purge a passé (un clone né avant elle) : un compte endormi depuis 13 mois reste prévenu.
+ * Ne lève jamais. Rend le témoin, que l'appelant pose s'il est neuf.
  */
 export async function appareilALaConnexion(
   b: Base,
@@ -214,7 +223,11 @@ export async function appareilALaConnexion(
     if (vu.changements) return { temoin: jeton, nouveau: false };
     const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
     await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
-    if (!connus) return { temoin: jeton, nouveau: false };
+    if (!connus) {
+      // Les appareils ne partent qu'après 400 jours : un clone plus jeune n'en a jamais eu, c'est son premier.
+      const ne = Date.parse((await b.un<{ cree_le: string }>("SELECT cree_le FROM clone_compte WHERE utilisateur = ?", u.id))?.cree_le ?? "");
+      if (!(maintenant.getTime() - ne >= TEMOIN_APPAREIL_S * 1000)) return { temoin: jeton, nouveau: false };
+    }
     // « Nouvelle connexion » (s-connexion), dans le thème du compte. L'envoi ne retarde pas la connexion ; une panne se dit au
     // journal, sans l'adresse.
     const donnees = { id: "s-connexion", appareil: contexte.appareil ?? TC.appareilInconnu, ville: contexte.ville, ...momentCourriel(maintenant), lien: lienActivite(env) } as const;

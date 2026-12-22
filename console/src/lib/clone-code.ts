@@ -98,6 +98,14 @@ export async function oublierCode(b: Base, courriel: string, code: string, env: 
   await b.ecrire("DELETE FROM clone_code WHERE courriel = ? AND empreinte = ?", courriel, empreinte(`${courriel}:${code}`, env));
 }
 
+/**
+ * Les codes expirés, effacés (Julien, 22.12.2026) : la clé d'un code porte l'adresse en clair, et un code jamais essayé ne
+ * partait jamais. Une fois expiré, il ne vaut plus rien : le retirer ne change aucune réponse.
+ */
+export async function purgerCodes(b: Base, maintenant = new Date()): Promise<number> {
+  return (await b.ecrire("DELETE FROM clone_code WHERE expire_le <= ?", maintenant.toISOString())).changements;
+}
+
 export type CodeConsomme = { courriel: string; empreinte: string; expire_le: string };
 
 /**
