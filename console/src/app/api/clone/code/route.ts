@@ -23,7 +23,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!(await demandePermise(b, ip, courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, courriel);
   try {
-    // « Créer votre compte » (c-inscription), en clair : le compte n'existe pas encore.
+    // « Créer votre compte » (c-inscription), en clair : le compte n'existe pas encore, ou ouvre son clone depuis son entreprise.
     await envoyerCourriel(courriel, { id: "c-inscription", code });
   } catch (e) {
     console.error("courriel du code :", e instanceof Error ? e.message : "panne");

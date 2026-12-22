@@ -54,13 +54,14 @@ export async function noterInscriptionDefaite(b: Base, utilisateur: string, main
 }
 
 /**
- * Les comptes d'inscriptions défaites encore là (ou ce seul compte, s'il en est un) : jamais un compte qui a un clone, au cas
- * où une ligne aurait survécu à un lien écrit depuis.
+ * Les comptes d'inscriptions défaites encore là (ou ce seul compte, s'il en est un) : jamais un compte qui a un clone ou
+ * une place (admin_membre), au cas où une ligne aurait survécu à un lien ou à une place écrits depuis.
  */
 export async function inscriptionsDefaites(b: Base, utilisateur?: string): Promise<string[]> {
   const lignes = await b.tous<{ utilisateur: string }>(
     `SELECT d.utilisateur FROM clone_inscription_defaite d
-     WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur)${utilisateur === undefined ? "" : " AND d.utilisateur = ?"}
+     WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur)
+       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = d.utilisateur)${utilisateur === undefined ? "" : " AND d.utilisateur = ?"}
      ORDER BY d.le`,
     ...(utilisateur === undefined ? [] : [utilisateur]),
   );
@@ -463,7 +464,8 @@ export async function aUnePlace(b: Base, utilisateur: string): Promise<boolean> 
 /**
  * Retirer d'un compte qui a une place le clone que la porte vient d'effacer (api/clone/effacer), ou dont elle a fini
  * l'effacement (lib/admin/comptes.ts). Partent ce que le clone seul portait ici : le lien et son prénom, une relance de
- * l'équipe, une page d'accord en cours, l'activité pas encore remise, les appareils vus, l'identifiant de support ; l'accord de
+ * l'équipe, une page d'accord en cours, l'activité pas encore remise, les appareils vus, l'identifiant de support, un
+ * changement d'adresse commencé, la marque d'une inscription défaite ; l'accord de
  * lecture de la boîte est retiré. Restent le compte, son nom, ses moyens de connexion, sa photo, ses agents, ses sessions, sa
  * place, et les accords donnés aux conditions et à la politique. Rien n'entre au registre d'effacements : la personne n'est pas
  * effacée. La place et le lien se relisent dans la transaction :
@@ -481,6 +483,8 @@ export function delierDuClone(b: Base, utilisateur: string, titulaire: string, m
     await tx.ecrire("DELETE FROM clone_activite_attente WHERE utilisateur = ?", utilisateur);
     await tx.ecrire("DELETE FROM clone_appareil WHERE utilisateur = ?", utilisateur);
     await tx.ecrire("DELETE FROM clone_support WHERE utilisateur = ?", utilisateur);
+    await tx.ecrire("DELETE FROM clone_adresse WHERE utilisateur = ?", utilisateur);
+    await tx.ecrire("DELETE FROM clone_inscription_defaite WHERE utilisateur = ?", utilisateur);
     await retirerAccord(tx, utilisateur, "boite", maintenant);
     return "delie";
   });

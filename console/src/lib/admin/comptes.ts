@@ -310,7 +310,8 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * - « equipe » : une ligne dans l'équipe ou une entreprise (admin_membre, même échue), comme pour la suppression par l'équipe.
  *   « ouverte » retire alors son lien au clone effacé (delierDuClone) : le compte, sa place et son mot de passe restent, il
  *   retrouve son entreprise à la connexion et peut rouvrir un clone. Rien n'est inscrit au registre d'effacements : la personne
- *   n'est pas effacée. Une base restaurée qui rend le lien le voit repartir au passage complet suivant ;
+ *   n'est pas effacée. Une base restaurée qui rend le lien le voit repartir au passage complet suivant (pas celui d'un
+ *   clone supprimé par la personne, absent de cette liste : docs/console-en-ligne.md) ;
  * - « agents » : des agents (une entreprise ; plus prudent que la suppression par l'équipe, qui ne le regarde que sans clone) ;
  * - « connexion » : une connexion à la console trop récente pour que le clone ait pu effacer s'il l'avait vue
  *   (`effacementAuPlusTotApres` ; une session ouverte par la console est un retour) : la console ne croit pas la porte sur

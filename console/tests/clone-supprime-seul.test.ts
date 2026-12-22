@@ -8,7 +8,7 @@ import { FenetresDonnees } from "@/app/clone/(logiciel)/donnees";
 import { accordsDe, noterAccords } from "@/lib/accords";
 import { creerInvitation } from "@/lib/admin/invitations";
 import { optionsAuth } from "@/lib/auth";
-import { lier } from "@/lib/clone";
+import { inscriptionsDefaites, lier, noterInscriptionDefaite } from "@/lib/clone";
 import { COOKIE_OFFRE } from "@/lib/clone-paiement";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { identifiantSupportDe } from "@/lib/clone-support";
@@ -82,6 +82,7 @@ afterEach(() => {
 });
 
 const place = (o: Partial<Parameters<typeof membre>[1]> = {}) => membre(etat.db, { utilisateur: id, role: "administration", externe: true, perimetre: ["fleuriste-geneve"], ...o });
+const commencerAdresse = () => etat.db.ecrire("INSERT INTO clone_adresse (utilisateur, session, commence_le) VALUES (?, 's', ?)", id, new Date().toISOString());
 const retirerPlace = () => etat.db.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", id);
 const supprimer = (corps: object = { cloneSeul: true }, entetes: Record<string, string> = {}) =>
   effacer(new Request(`${ORIGINE}/api/clone/effacer`, { method: "POST", headers: { origin: ORIGINE, cookie, ...entetes }, body: JSON.stringify({ raison: "cher", precisions: "Pas ce mois-ci", ...corps }) }));
@@ -211,6 +212,23 @@ describe("supprimer son clone, avec une place dans une entreprise", () => {
     expect((await supprimer()).status).toBe(200);
     expect(await etat.db.tous('SELECT "providerId" AS p FROM account WHERE "userId" = ?', id)).toEqual([{ p: "google" }]);
     expect(await purgerAttentes(etat.db, async () => {}, new Date(Date.now() + 48 * 3600_000))).toBe(0);
+    // La place perdue ensuite : le compte a déjà eu un clone, la purge des inscriptions pas finies ne le prend pas.
+    await noterAccords(etat.db, id, ["conditions", "confidentialite"]);
+    await retirerPlace();
+    expect(await purgerAttentes(etat.db, async () => {}, new Date(Date.now() + 48 * 3600_000))).toBe(0);
+  });
+
+  it("une ancienne inscription défaite, un changement d'adresse commencé : partis avec le clone ; une place retient la purge", async () => {
+    await place();
+    await noterInscriptionDefaite(etat.db, id);
+    await commencerAdresse();
+    expect((await supprimer()).status).toBe(200);
+    for (const t of ["clone_adresse", "clone_inscription_defaite"]) expect(await etat.db.tous(`SELECT 1 FROM ${t}`), t).toEqual([]);
+    await noterInscriptionDefaite(etat.db, id);
+    expect(await inscriptionsDefaites(etat.db, id)).toEqual([]);
+    expect(await purgerAttentes(etat.db, async () => {})).toBe(0);
+    await retirerPlace();
+    expect(await inscriptionsDefaites(etat.db, id)).toEqual([id]);
   });
 });
 
