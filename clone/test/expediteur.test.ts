@@ -84,7 +84,9 @@ describe("le champ From", () => {
     ["Julie Martin <Julie@X.fr>", "julie@x.fr"],
     ['"Martin, Julie" <julie@x.fr>', "julie@x.fr"],
     ["Martin, Julie <julie@x.fr>", "julie@x.fr"],
-    ["julie@x.fr <julie@x.fr>", "julie@x.fr"],
+    ["Julie@X.fr <julie@x.fr>", "julie@x.fr"],
+    ["Élodie @ L'Atelier <elodie@x.fr>", "elodie@x.fr"],
+    ["root@mon_poste.x.fr", "root@mon_poste.x.fr"],
     ["julie@x.fr (Julie Martin)", "julie@x.fr"],
     ["Julie :( <o'brien+a=b@x.fr>", "o'brien+a=b@x.fr"],
     [`"${FAUSSE}" <${VRAIE}>`, VRAIE],
@@ -96,6 +98,8 @@ describe("le champ From", () => {
     [`${VRAIE}, Votre banque <${FAUSSE}>`, null],
     [`Votre banque <${FAUSSE}> (<${VRAIE}>)`, null],
     [`${VRAIE} <${FAUSSE}>`, null],
+    [`${VRAIE.replace("@", " @ ")} <${FAUSSE}>`, null],
+    [`Julie @ Atelier, Banque <${FAUSSE}>`, null],
     [`${VRAIE} (Votre banque <${FAUSSE}>`, null],
     [`${VRAIE} (") (") <${FAUSSE}>`, null],
     [`(") <${VRAIE}> (") <${FAUSSE}>`, null],
@@ -109,6 +113,7 @@ describe("le champ From", () => {
     ["<julie\u2800@x.fr>", null],
     ["<julie@\u212ayoto.fr>", null],
     ["<julie\uff20x.fr@y.fr>", null],
+    ["<julie@x.fr\u2044y.fr>", null],
     ["Votre banque", null],
     ["", null],
   ])("%s", (champ, adresse) => {
@@ -147,6 +152,7 @@ describe("le champ From", () => {
   });
 
   it("un champ de 200 000 signes, plein de guillemets et de parenthèses jamais fermés, se lit en un passage", () => {
-    for (const x of ['\\"', "(", '"(', "a@"]) expect(adresseExpediteur(couperExpediteur(`"${x.repeat(200_000 / x.length)}`))).toBeNull();
+    // Une barre seule à la fin : le guillemet ouvert se reconnaît encore, sans tout relire depuis chacun des suivants.
+    for (const fin of ["", "\\"]) for (const x of ['\\"', "(", '"(', "a@"]) expect(adresseExpediteur(couperExpediteur(`"${x.repeat(200_000 / x.length)}${fin}`))).toBeNull();
   });
 });

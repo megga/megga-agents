@@ -284,6 +284,9 @@ describe("l'action en mots", () => {
     // De même quand l'adresse de l'expéditeur ne se lit pas.
     const sans = { de: { adresse: "", nom: null }, sujet: "jeudi" };
     expect(causeEnMots({ genre: "mail", ...sans }, { outil: "archiver_mail", mail: sans })).toBeNull();
+    // Une réponse qui part à une autre adresse que celle de l'expéditeur, ou à un expéditeur illisible : la cause reste.
+    expect(causeEnMots({ genre: "mail", ...sans }, { ...mail, reponseA: sans })).toBe(TC.causes.mailRecu);
+    expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { ...mail, a: { adresse: "compta@x.fr", nom: null } })).toBe("Mail de Julie Martin : jeudi");
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });
