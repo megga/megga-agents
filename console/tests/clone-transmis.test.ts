@@ -6,7 +6,7 @@ import { cleSaisie, cleTransmis, oublierBrouillons, oublierBrouillonsPartis } fr
 import { oublierSessions } from "@/lib/clone";
 import { borner, texteTransmis } from "@/lib/clone-menu";
 import { BORNES_PIECES } from "@/lib/clone-pieces";
-import { aDeclarer, BORNES_TRANSMIS, composer, corpsDuMessage, lireGardes, lireTransmis, rendu, reprendre, restants } from "@/lib/clone-transmis";
+import { aDeclarer, BORNES_TRANSMIS, composer, corpsDuMessage, lireGardes, lireTransmis, rendu, reprendre, saisir, type Saisie } from "@/lib/clone-transmis";
 import { TC } from "@/lib/textes-clone";
 import { BORNES_TRANSMIS as BORNES_DU_MOTEUR, lireTransmis as lireALaPorte, motsDuTitulaire } from "../../clone/commun/transmis";
 
@@ -110,7 +110,7 @@ describe("ce que la saisie retient d'un texte posé par « Transmettre »", () =
     expect(pose).toEqual({ texte: LEA, transmis: [LEA] });
     // Le titulaire ajoute ses mots après, puis envoie : le message part rogné, comme `envoyer` le fait.
     const envoye = `${pose.texte}\n\nEnvoie-le à Paul.  `.trim();
-    const declares = aDeclarer(restants(pose.transmis, envoye), envoye);
+    const declares = aDeclarer(pose.transmis, envoye);
     expect(declares).toEqual([LEA]);
     expect(lireALaPorte(declares)).toEqual([LEA]);
     expect(motsDuTitulaire(envoye, lireALaPorte(declares) ?? [])).toBe("Envoie-le à Paul.");
@@ -122,7 +122,7 @@ describe("ce que la saisie retient d'un texte posé par « Transmettre »", () =
     const pose = composer({ texte: LEA, transmis: [LEA] }, { texte: "Qu'en penses-tu ?", transmis: [] }, MAX);
     expect(pose.texte).toBe(borner(rendu("Qu'en penses-tu ?", LEA), MAX));
     expect(pose.texte).toBe(`${LEA}\n\nQu'en penses-tu ?`);
-    expect(motsDuTitulaire(pose.texte, aDeclarer(restants(pose.transmis, pose.texte), pose.texte))).toBe("Qu'en penses-tu ?");
+    expect(motsDuTitulaire(pose.texte, aDeclarer(pose.transmis, pose.texte))).toBe("Qu'en penses-tu ?");
   });
 
   it("deux textes transmis l'un après l'autre : les deux déclarés", () => {
@@ -131,107 +131,119 @@ describe("ce que la saisie retient d'un texte posé par « Transmettre »", () =
     const deux = composer({ texte: max, transmis: [max] }, un, MAX);
     expect(deux).toEqual({ texte: `${max}\n\n${LEA}`, transmis: [max, LEA] });
     const envoye = `${deux.texte}\n\nRésume les deux.`;
-    expect(motsDuTitulaire(envoye, aDeclarer(restants(deux.transmis, envoye), envoye))).toBe("Résume les deux.");
-    // Le même texte transmis deux fois : déclaré une fois.
+    expect(motsDuTitulaire(envoye, aDeclarer(deux.transmis, envoye))).toBe("Résume les deux.");
+    // Le même texte transmis de nouveau dans une saisie qui n'a que lui : il n'y est qu'une fois, la liste aussi.
     expect(composer({ texte: LEA, transmis: [LEA] }, un, MAX)).toEqual(un);
   });
 
-  it("la borne de la saisie coupe un texte transmis plus tôt : ce qu'il en reste est déclaré, tel que la saisie le contient", () => {
+  it("la borne de la saisie coupe un texte transmis plus tôt : il reste déclaré tel que posé, et rien du message ne compte", () => {
     const long = texteTransmis(TC.menuMessage.transmis("Max"), "m".repeat(MAX), MAX);
-    expect(long.length).toBe(MAX);
     const avant = composer({ texte: long, transmis: [long] }, { texte: "", transmis: [] }, MAX);
     const apres = composer({ texte: LEA, transmis: [LEA] }, avant, MAX);
     expect(apres.texte.length).toBe(MAX);
     expect(apres.texte.startsWith(`${LEA}\n\n`)).toBe(true);
-    const reste = long.slice(0, MAX - LEA.length - 2);
-    expect(apres.transmis).toEqual([LEA, reste]);
-    // La porte retrouve tout : aucun mot n'est du titulaire, et la règle prudente (« rien ne compte ») n'a pas à jouer.
-    const declares = aDeclarer(restants(apres.transmis, apres.texte), apres.texte);
-    expect(lireALaPorte(declares)).toEqual([LEA, reste]);
-    for (const x of declares) expect(apres.texte.includes(x)).toBe(true);
-    // Coupé tout entier (il commençait après la borne) : il sort de la liste.
-    const plein = composer({ texte: long, transmis: [long] }, { texte: LEA, transmis: [LEA] }, MAX);
-    expect(plein).toEqual({ texte: long, transmis: [long] });
+    expect(apres.transmis).toEqual([LEA, long]);
+    const declares = aDeclarer(apres.transmis, apres.texte);
+    expect(lireALaPorte(declares)).not.toBeNull();
+    expect(motsDuTitulaire(apres.texte, declares)).toBe("");
     // Les mots du titulaire coupés par la borne ne deviennent jamais du texte transmis.
     const mots = composer({ texte: long.slice(0, MAX - 10), transmis: [long.slice(0, MAX - 10)] }, { texte: "mes mots à moi", transmis: [] }, MAX);
     expect(mots.transmis).toEqual([long.slice(0, MAX - 10)]);
   });
-
-  it("un texte transmis déjà retouché reste déclaré tel que posé, coupe ou non", () => {
-    const retouche = { texte: LEA.replace("prêt", "presque prêt"), transmis: [LEA] };
-    const long = texteTransmis(TC.menuMessage.transmis("Max"), "m".repeat(MAX), MAX).slice(0, MAX - 40);
-    expect(composer({ texte: long, transmis: [long] }, retouche, MAX).transmis).toEqual([long, LEA]);
-  });
 });
 
-describe("ce qui reste déclaré à l'envoi", () => {
-  it("un texte transmis entièrement retiré de la saisie sort de la liste : le message garde ses mots", () => {
-    const t = "Rappelle-moi d'appeler le notaire demain matin.";
-    expect(restants([LEA], t)).toEqual([]);
-    expect(aDeclarer(restants([LEA], t), t)).toEqual([]);
+describe("la règle : déclaré tant que le champ n'a pas été vidé", () => {
+  const vide: Saisie = { texte: "", transmis: [], vides: [] };
+  /** La saisie après un « Transmettre », comme l'écran la compose. */
+  const poser = (s: Saisie, x: string): Saisie => ({ ...s, ...composer({ texte: x, transmis: [x] }, s, MAX) });
+  /** Ce que la porte compte comme les mots du titulaire. */
+  const mots = (s: Saisie) => {
+    const t = s.texte.trim();
+    const l = aDeclarer(s.transmis, t);
+    return l.length ? motsDuTitulaire(t, lireALaPorte(l) ?? ["refusé"]) : t;
+  };
+
+  it("intact : les mots autour comptent, même une adresse que la réponse portait", () => {
+    const s = saisir(poser(vide, LEA), `Lis ceci.\n\n${LEA}\n\nÉcris à paul@exemple.ch.`);
+    expect(mots(s)).toBe("Lis ceci.\nÉcris à paul@exemple.ch.");
+    // Les fins de ligne d'un formulaire ne le font pas manquer.
+    expect(aDeclarer([LEA], LEA.replace(/\n/g, "\r\n"))).toEqual([LEA]);
   });
 
-  it("un texte encore là en partie reste déclaré tel que posé : le cas prudent du contrat", () => {
-    const retouche = `${LEA.replace("Le bilan est prêt.\n", "")}\n\nEnvoie-lui un rappel.`;
-    expect(restants([LEA], retouche)).toEqual([LEA]);
-    expect(motsDuTitulaire(retouche, aDeclarer(restants([LEA], retouche), retouche))).toBe("");
-    // Il n'en reste qu'une adresse, au milieu des mots du titulaire : elle vient encore de l'agent.
-    const adresse = "Écris à paul@exemple.ch pour la signature.";
-    expect(restants([LEA], adresse)).toEqual([LEA]);
-    // Ou un lien.
-    const lien = texteTransmis(TC.menuMessage.transmis("Lea"), "Le dossier : https://exemple.ch/d/42", MAX);
-    expect(restants([lien], "Ouvre https://exemple.ch/d/42 et résume.")).toEqual([lien]);
+  it("retouché, effacé en partie ou en entier sans vider le champ : rien ne compte, si court que soit le reste", () => {
+    const s = saisir(poser(vide, LEA), `${LEA}\n\nMes mots.`);
+    for (const t of [
+      `${LEA.replace("prêt", "en retard")}\n\nMes mots.`,
+      "Écris à paul@exemple.ch",
+      "Va sur http://1.1",
+      "Va sur ev\uFE0F.cc",
+      "Note +33612345678",
+      "Mes mots.",
+    ]) {
+      expect(mots(saisir(s, t)), t).toBe("");
+      expect(aDeclarer(s.transmis, t), t).toEqual([t]);
+    }
   });
 
-  it("entier dans la saisie, où qu'il soit et quelles que soient les fins de ligne : déclaré", () => {
-    expect(restants([LEA], `Lis ceci.\n\n${LEA}`)).toEqual([LEA]);
-    expect(restants([LEA], LEA.replace(/\n/g, "\r\n"))).toEqual([LEA]);
-    // Posé deux fois, il compte deux fois (la déclaration en a besoin) ; il ne se déclare qu'une.
-    expect(restants([LEA, LEA, " "], LEA)).toEqual([LEA, LEA]);
-    expect(aDeclarer([LEA, LEA], LEA)).toEqual([LEA]);
+  it("le champ vidé : tout repart de rien, même pour le domaine ou l'en-tête de la réponse effacée", () => {
+    const s = saisir(poser(vide, LEA), "");
+    expect(s.transmis).toEqual([]);
+    expect(mots(saisir(s, "Écris à marie@exemple.ch."))).toBe("Écris à marie@exemple.ch.");
+    // Des blancs seuls valent un champ vide.
+    expect(saisir(poser(vide, LEA), " \n ").transmis).toEqual([]);
+    // Une autre réponse du même agent, après la mauvaise.
+    const autre = texteTransmis(TC.menuMessage.transmis("Lea"), "Le devis part demain.", MAX);
+    const deux = poser(s, autre);
+    expect(mots(saisir(deux, `${deux.texte}\n\nEnvoie-le à jean@client.example.`))).toBe("Envoie-le à jean@client.example.");
   });
 
-  it("il n'en reste qu'une adresse courte ou un hôte, collés à d'autres signes dans la réponse : encore déclaré", () => {
-    const colles = texteTransmis(TC.menuMessage.transmis("Lea"), "Écrire à mailto:bob@site.example, <a@b.example>,<c@d.example> ou [ici](https://lieu.example/x).Merci", MAX);
-    for (const t of ["Va pour bob@site.example", "Réponds à c@d.example", "Ouvre lieu.example", "Va pour BOB@Site.example"]) expect(aDeclarer([colles], t), t).toEqual([colles]);
-    // Collé à la phrase qui suit, l'hôte se reconnaît aussi.
-    const suivi = texteTransmis(TC.menuMessage.transmis("Lea"), "Voir ab@cd.example.Merci", MAX);
-    expect(aDeclarer([suivi], "Va pour ab@cd.example")).toEqual([suivi]);
-    // Une autre adresse, ou des mots courants : ce message est bien le sien.
-    for (const t of ["Écris à lui@autre.example", "Voir ici, merci"]) expect(aDeclarer([colles], t), t).toEqual([]);
+  it("un texte transmis qui revient entier dans le champ (annuler, coller) est déclaré de nouveau", () => {
+    const videe = saisir(poser(vide, LEA), "");
+    const revenue = saisir(videe, `${LEA}\n\nMes mots.`);
+    expect(revenue.transmis).toEqual([LEA]);
+    expect(mots(revenue)).toBe("Mes mots.");
+    // Retouché ensuite, il se tient à la règle.
+    expect(mots(saisir(revenue, "Il manque la signature de paul@exemple.ch."))).toBe("");
+    // Déjà dans la liste, il n'y entre pas une seconde fois.
+    expect(saisir(revenue, `${revenue.texte} Encore.`).transmis).toEqual([LEA]);
   });
 
-  it("posé deux fois, une copie coupée ou retouchée : rien du message ne compte comme ses mots", () => {
-    const vide = { texte: "", transmis: [] };
-    const un = composer({ texte: LEA, transmis: [LEA] }, vide, MAX);
-    const avecMots = { ...un, texte: `${un.texte}\n\nMes mots.` };
-    const deux = composer({ texte: LEA, transmis: [LEA] }, avecMots, MAX);
-    // Les deux copies entières : ses mots restent les siens, même une adresse qu'il a tapée.
-    const entier = `${deux.texte} Écris à paul@exemple.ch.`;
-    expect(motsDuTitulaire(entier, aDeclarer(restants(deux.transmis, entier), entier))).toBe("Mes mots. Écris à paul@exemple.ch.");
-    // La borne coupe la seconde copie.
-    const long = "m".repeat(MAX - LEA.length - 34);
-    const coupe = composer({ texte: long, transmis: [long] }, deux, MAX);
-    expect(coupe.texte.length).toBe(MAX);
-    expect(motsDuTitulaire(coupe.texte, aDeclarer(restants(coupe.transmis, coupe.texte), coupe.texte))).not.toContain("a répondu");
-    // Il retouche la seconde.
+  it("posé deux fois : les deux copies entières, ses mots comptent ; une seule retouchée ou coupée, rien", () => {
+    const un = poser(vide, LEA);
+    const deux = poser(saisir(un, `${un.texte}\n\nMes mots.`), LEA);
+    expect(deux.transmis).toEqual([LEA, LEA]);
+    expect(mots(deux)).toBe("Mes mots.");
     const retouche = deux.texte.replace(/est prêt(?![\s\S]*est prêt)/, "n'est pas prêt");
     expect(retouche).not.toBe(deux.texte);
-    expect(motsDuTitulaire(retouche, aDeclarer(restants(deux.transmis, retouche), retouche))).toBe("");
-    // Il en retire une tout entière : l'autre se déclare, et ses mots comptent.
-    const retiree = `${LEA}\n\nMes mots.`;
-    expect(aDeclarer(restants(deux.transmis, retiree), retiree)).toEqual([LEA]);
+    expect(mots(saisir(deux, retouche))).toBe("");
+    // Le compte tient à la relecture de la conversation, et à un message refusé qui revient au champ.
+    const relue = { ...deux, ...reprendre(deux, deux, true, MAX) };
+    expect(mots(saisir(relue, retouche))).toBe("");
+    const refusee = { ...vide, ...composer({ texte: deux.texte, transmis: deux.transmis }, vide) };
+    expect(mots(saisir(refusee, retouche))).toBe("");
+    // Un troisième texte arrive, la borne coupe la seconde copie.
+    const long = "m".repeat(MAX - LEA.length - 34);
+    expect(mots(poser(deux, long))).toBe("");
+  });
+
+  it("un texte transmis contenu dans un autre ne passe pas pour retrouvé quand sa propre copie est retouchée", () => {
+    const debut = LEA.slice(0, LEA.indexOf(" Il manque") > 0 ? LEA.indexOf(" Il manque") : 30).trim();
+    expect(LEA.includes(debut)).toBe(true);
+    const s = poser(poser(vide, LEA), debut);
+    expect(mots(saisir(s, `${debut.replace("bilan", "budget")}\n\n${LEA}\n\nMes mots.`))).toBe("");
+    expect(mots(saisir(s, `${debut}\n\n${LEA}\n\nMes mots.`))).toBe("Mes mots.");
   });
 
   it("rien à déclarer sans texte ; plus de textes que la porte n'en admet : tout le message est déclaré, rien n'est tu", () => {
     expect(aDeclarer([LEA], "  ")).toEqual([]);
     const six = Array.from({ length: BORNES_TRANSMIS.nombre + 1 }, (_, i) => texteTransmis(TC.menuMessage.transmis(`Agent${i}`), `réponse numéro ${i} de l'agent`, MAX));
     const t = `${six.join("\n\n")}\n\nFais la synthèse.`;
-    expect(restants(six, t)).toEqual(six);
     const declares = aDeclarer(six, t);
     expect(declares).toEqual([t]);
     expect(lireALaPorte(declares)).toEqual([t]);
     expect(motsDuTitulaire(t, declares)).toBe("");
+    // Le même texte posé six fois ne pèse qu'une place dans la liste.
+    expect(aDeclarer(Array(6).fill(LEA), Array(6).fill(LEA).join("\n\n"))).toEqual([LEA]);
     const cinq = six.slice(0, BORNES_TRANSMIS.nombre);
     expect(aDeclarer(cinq, t)).toEqual(cinq);
   });
@@ -278,7 +290,7 @@ describe("la liste suit le brouillon", () => {
     expect(partis.cles()).toContain(cleTransmis("uA"));
     // Une liste sans le clone n'est pas une liste lue (la porte le rend toujours) : rien ne s'efface sur elle.
     const abimee = onglet(depart);
-    oublierBrouillonsPartis(abimee.s, "uA", []);
+    for (const l of [[], [8]]) oublierBrouillonsPartis(abimee.s, "uA", l);
     expect(abimee.cles()).toContain(cleTransmis("uA", 7));
   });
 

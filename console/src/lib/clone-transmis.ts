@@ -57,44 +57,55 @@ export function corpsDuMessage(texte: string, transmis: readonly string[]): { te
 
 /**
  * La saisie et ce que « Transmettre » y a posé : les textes tels que posés, du plus récent au plus ancien. Un texte posé deux
- * fois y est deux fois : `aDeclarer` compte les copies.
+ * fois y est deux fois.
+ *
+ * La règle : un texte posé y reste tant que le champ n'a pas été vidé. Intact à l'envoi, les mots autour comptent comme ceux
+ * du titulaire ; retouché, coupé ou effacé, rien du message ne compte (`aDeclarer`). La console ne cherche pas à dire ce qui,
+ * dans un reste, vient encore de l'agent.
  */
 export type Brouillon = { texte: string; transmis: readonly string[] };
+
+/** Le brouillon à l'écran. `vides` : les textes posés dans une saisie vidée ou partie, au cas où ils y reviendraient. */
+export type Saisie = Brouillon & { vides: readonly string[] };
+
+/** Autant de textes vidés gardés en mémoire, les plus récents : assez pour une annulation. */
+const VIDES_MAX = 20;
+
+const copies = (x: string, texte: string) => texte.split(x).length - 1;
+
+/**
+ * Le titulaire écrit dans le champ. Vidé (des blancs seuls aussi), la liste repart de rien. Un texte posé plus tôt qui y
+ * revient entier (une annulation, un collage) y rentre, une fois par copie.
+ */
+export function saisir(s: Saisie, texte: string): Saisie {
+  if (!texte.trim()) return { texte, transmis: [], vides: sansDoublon([...s.transmis, ...s.vides]).slice(0, VIDES_MAX) };
+  const revenus = s.vides.filter((x) => !s.transmis.includes(x)).flatMap((x) => Array<string>(copies(x, texte)).fill(x));
+  return { ...s, texte, transmis: revenus.length ? [...s.transmis, ...revenus] : s.transmis };
+}
+
+/** Deux listes pour une même saisie : chaque texte y garde le plus grand nombre de copies des deux. */
+function reunir(a: readonly string[], b: readonly string[]): string[] {
+  const l = [...a];
+  for (const x of sansDoublon(b)) {
+    const n = (m: readonly string[]) => m.filter((y) => y === x).length;
+    for (let manque = n(b) - n(a); manque > 0; manque--) l.push(x);
+  }
+  return l;
+}
 
 /** Un texte qui revient au champ, devant ce qui y est : rien ne se perd, rien ne s'écrase, rien ne double. */
 export const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
 /**
- * Ce qu'il reste d'un texte transmis quand la saisie qui le portait en `debut` est coupée à `long` unités : lui-même s'il
- * tient avant la coupe, son début si elle le traverse, null si elle le précède. Un texte qui ne s'y trouvait déjà plus tel
- * quel (`debut` négatif : retouché) reste déclaré tel que posé.
- */
-function coupe(x: string, debut: number, long: number): string | null {
-  if (debut < 0 || debut + x.length <= long) return x;
-  return x.slice(0, Math.max(0, long - debut)).trim() || null;
-}
-
-/**
  * Un brouillon posé devant un autre (un texte transmis qui arrive, un message refusé qui revient, un brouillon gardé qui en
  * suit un autre), coupé à `max`, la borne de la saisie : le texte que l'écran rend (`rendu`, `borner`), et les deux listes.
- * La borne peut couper un texte transmis plus tôt : ce qui en est déclaré est ce que la saisie en contient encore, sans quoi
- * la porte ne le retrouverait pas tel quel et plus aucun mot du message ne compterait comme ceux du titulaire.
+ * Un texte transmis que la borne coupe reste déclaré tel que posé, comme un texte retouché.
  */
 export function composer(devant: Brouillon, derriere: Brouillon, max = Infinity): Brouillon {
   const entier = rendu(derriere.texte, devant.texte);
-  const texte = borner(entier, max);
-  // Où commence ce qui était écrit, s'il suit (sinon, `rendu` n'a gardé que ce qui arrive).
-  const suite = entier.length > devant.texte.length ? entier.length - derriere.texte.length : -1;
-  const l: (string | null)[] = [
-    ...devant.transmis.map((x) => coupe(x, devant.texte.indexOf(x), texte.length)),
-    ...derriere.transmis.map((x) => {
-      const i = derriere.texte.indexOf(x);
-      return coupe(x, suite < 0 || i < 0 ? -1 : suite + i, texte.length);
-    }),
-  ];
-  const gardes = l.filter((x): x is string => x !== null);
-  // Le texte qui arrive était déjà toute la saisie : elle n'en a qu'une copie, la liste aussi.
-  return { texte, transmis: suite < 0 ? sansDoublon(gardes) : gardes };
+  // Rien ne suit (`rendu`) : le champ était vide, ou n'avait que ce texte. Les deux listes parlent alors des mêmes copies.
+  const seul = entier === devant.texte;
+  return { texte: borner(entier, max), transmis: seul ? reunir(devant.transmis, derriere.transmis) : [...devant.transmis, ...derriere.transmis] };
 }
 
 /**
@@ -105,7 +116,7 @@ export function composer(devant: Brouillon, derriere: Brouillon, max = Infinity)
 export function reprendre(courant: Brouillon, garde: Brouillon, recu: boolean, max: number): Brouillon {
   if (!courant.texte) return garde;
   if (!recu) return courant;
-  if (courant.texte.includes(garde.texte)) return { texte: courant.texte, transmis: sansDoublon([...courant.transmis, ...garde.transmis]) };
+  if (courant.texte.includes(garde.texte)) return { texte: courant.texte, transmis: reunir(courant.transmis, garde.transmis) };
   return composer(courant, garde, max);
 }
 
@@ -119,74 +130,27 @@ export function lireGardes(brut: string | null): string[] {
   }
 }
 
-/** Un morceau d'un texte transmis encore dans la saisie, au moins : autant d'unités qui se suivent. */
-const MORCEAU = 16;
-
 /**
- * Les hôtes d'un texte (« exemple.ch », et celui de toute adresse et de tout lien), ou une adresse IPv4 : ce qu'un message
- * nomme en peu de signes, et que le moteur lit comme les mots du titulaire.
+ * Chaque texte posé se retrouve-t-il entier dans le message, à sa propre place ? Les plus longs d'abord : un texte contenu
+ * dans un autre ne passe pas pour retrouvé là où l'autre l'est.
  */
-const HOTE = /[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3}/gu;
-const hotes = (t: string) => t.match(HOTE) ?? [];
-
-/** Un morceau de x, d'au moins MORCEAU unités qui se suivent, est-il dans la saisie ? */
-function morceauDe(x: string, saisie: string): boolean {
-  if (x.length < MORCEAU || saisie.length < MORCEAU) return false;
-  const vus = new Set<string>();
-  for (let i = 0; i + MORCEAU <= saisie.length; i++) vus.add(saisie.slice(i, i + MORCEAU));
-  for (let i = 0; i + MORCEAU <= x.length; i++) if (vus.has(x.slice(i, i + MORCEAU))) return true;
-  return false;
+function intacts(transmis: readonly string[], texte: string): boolean {
+  let reste = net(texte);
+  for (const x of transmis.map(net).sort((a, b) => b.length - a.length)) {
+    const i = reste.indexOf(x);
+    if (i < 0) return false;
+    reste = `${reste.slice(0, i)}\0${reste.slice(i + x.length)}`;
+  }
+  return true;
 }
 
 /**
- * Reste-t-il quelque chose de ce texte transmis dans la saisie : un morceau de MORCEAU unités qui se suivent, ou une adresse
- * ou un lien qu'il portait. Des mots courants communs aux deux (« bonjour », « pour le ») ne suffisent pas. L'hôte se cherche
- * dans les deux sens et sans la casse : collé à d'autres signes d'un côté (« mailto: », la phrase qui suit), il se lit de l'autre.
- */
-function resteDe(x: string, saisie: string): boolean {
-  if (morceauDe(x, saisie)) return true;
-  const [a, b] = [x.toLowerCase(), saisie.toLowerCase()];
-  return hotes(a).some((h) => b.includes(h)) || hotes(b).some((h) => a.includes(h));
-}
-
-/**
- * Les textes transmis encore dans le message qui part. Celui que le titulaire a entièrement retiré de la saisie sort de la
- * liste : déclaré, il ne se retrouverait pas, et un message écrit en entier par le titulaire perdrait ses mots. Celui qui y
- * est encore en partie (retouché) reste déclaré tel que posé : la porte ne l'y retrouve plus, et rien du message ne compte
- * alors comme les mots du titulaire (le cas prudent du contrat). Ce tri ne se fait qu'à l'envoi : un texte coupé puis recollé
- * pendant la frappe n'a jamais quitté la liste.
- */
-export function restants(transmis: readonly string[], texte: string): string[] {
-  const t = net(texte);
-  return transmis.filter((x) => {
-    const n = net(x);
-    return !!n && (t.includes(n) || resteDe(n, t));
-  });
-}
-
-/**
- * Une copie d'un texte posé plusieurs fois ne se retrouve plus entière (coupée par la borne, ou retouchée), et il en reste
- * quelque chose hors des textes que la porte ôtera : ce reste passerait pour les mots du titulaire.
- */
-function copieEntamee(transmis: readonly string[], texte: string): boolean {
-  const poses = transmis.map(net);
-  const t = net(texte);
-  const reste = sansDoublon(poses).sort((a, b) => b.length - a.length).reduce((r, x) => r.split(x).join("\n"), t);
-  return sansDoublon(poses).some((x) => {
-    // Aucune copie entière : déclaré, le texte ne se retrouve pas, et la porte ne compte déjà aucun mot.
-    const entieres = t.split(x).length - 1;
-    return entieres > 0 && poses.filter((y) => y === x).length > entieres && resteDe(x, reste);
-  });
-}
-
-/**
- * Ce que le message déclare à la porte, dans ses bornes. Une copie entamée d'un texte posé plusieurs fois, plus de textes
- * qu'elle n'en admet, ou un texte hors borne : tout le message est déclaré comme transmis (rien n'y compte alors comme les
- * mots du titulaire), plutôt que d'en taire un ou de faire refuser le message.
+ * Ce que le message déclare à la porte, dans ses bornes : les textes posés s'ils sont tous intacts. Sinon, ou s'il y en a plus
+ * que la porte n'en admet, tout le message est déclaré comme transmis : rien n'y compte alors comme les mots du titulaire.
  */
 export function aDeclarer(transmis: readonly string[], texte: string): string[] {
   const t = texte.trim();
-  const l = t ? restants(transmis, t) : [];
-  if (copieEntamee(l, t)) return [t];
-  return lireTransmis(sansDoublon(l)) ?? [t];
+  const l = t ? transmis.filter((x) => x.trim()) : [];
+  if (!l.length) return [];
+  return (intacts(l, t) && lireTransmis(sansDoublon(l))) || [t];
 }

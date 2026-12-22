@@ -18,7 +18,7 @@ import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
-import { aDeclarer, type Brouillon, composer, corpsDuMessage, lireGardes, reprendre, restants } from "@/lib/clone-transmis";
+import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
@@ -47,14 +47,14 @@ const VOIE_CLONE = "/api/clone";
 const voieDe = (agent: AgentVu | undefined) => (agent ? `/api/clone/agents/${agent.id}` : VOIE_CLONE);
 
 /** La saisie vide : aucun texte, rien de transmis. */
-const SAISIE_VIDE: Brouillon = { texte: "", transmis: [] };
+const SAISIE_VIDE: EtatSaisie = { texte: "", transmis: [], vides: [] };
 
 /** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
 /** `transmis` : sur un message pas encore parti (hors ligne), les textes d'agents qu'il porte, pour son renvoi. */
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
 
 /**
- * Un message envoyé : son texte, ses pièces, et les textes d'agents qu'il porte encore (lib/clone-transmis.ts). Un renvoi,
+ * Un message envoyé : son texte, ses pièces, et les textes d'agents qui y ont été posés (lib/clone-transmis.ts). Un renvoi,
  * après « Non envoyé », les reprend tels quels.
  */
 type Envoi = { t: string; pieces: readonly PieceChoisie[]; transmis: readonly string[] };
@@ -172,9 +172,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const [charge, setCharge] = useState(false);
   // Le message en cours, et ce que « Transmettre » y a posé (lib/clone-transmis.ts) : la liste suit le texte partout où il va
   // (gardé dans l'onglet, rendu au champ après un refus), et part avec lui, déclarée à la porte.
-  const [saisie, setSaisie] = useState<Brouillon>(SAISIE_VIDE);
+  const [saisie, setSaisie] = useState<EtatSaisie>(SAISIE_VIDE);
   const texte = saisie.texte;
-  const ecrire = useCallback((t: string) => setSaisie((s) => ({ ...s, texte: t })), []);
+  const ecrire = useCallback((t: string) => setSaisie((s) => saisir(s, t)), []);
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
   // Connectée, la carte le dit ; un souci s'écrit sur sa carte, ou ici quand on ne sait pas laquelle.
@@ -320,7 +320,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
     transmisRecu.current = true;
     // Jamais plus que la saisie ne porte (comptée comme à l'envoi, clone-menu.ts) : ce qui y était déjà cède la place qui manque.
-    setSaisie((avant) => composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX));
+    setSaisie((avant) => ({ ...avant, ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX) }));
     // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
     // pour que tout ce qui partira se lise avant l'envoi.
     requestAnimationFrame(() => {
@@ -378,7 +378,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         // revient avec lui.
         if (garde) {
           const gardes = lireGardes(transmisGardes ? sessionStorage.getItem(transmisGardes) : null);
-          setSaisie((s) => reprendre(s, { texte: garde, transmis: gardes }, transmisRecu.current, MESSAGE_MAX));
+          setSaisie((s) => ({ ...s, ...reprendre(s, { texte: garde, transmis: gardes }, transmisRecu.current, MESSAGE_MAX) }));
         }
       } catch {
         // le stockage refusé : rien à reprendre
@@ -494,8 +494,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const t = (renvoi?.t ?? texte).trim();
     const jointes = renvoi?.pieces ?? pieces.filter((_, i) => !codes[i]);
     if ((!t && !jointes.length) || !charge || attend || synchro) return;
-    // Les textes d'agents encore dans ce message : celui que le titulaire a entièrement retiré de la saisie n'en est plus.
-    const transmis = renvoi?.transmis ?? restants(saisie.transmis, t);
+    // Les textes d'agents posés dans ce message depuis que le champ était vide, retouchés ou non.
+    const transmis = renvoi?.transmis ?? saisie.transmis;
     // Ce que le message en déclare à la porte, dans ses bornes.
     const declares = aDeclarer(transmis, t);
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
@@ -504,7 +504,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const local = `local-${tour}`;
     if (renvoi === undefined) {
       // Le message part avec sa liste : la saisie repart de rien.
-      setSaisie(SAISIE_VIDE);
+      setSaisie((s) => saisir(s, ""));
       // Les pièces refusées restent de côté (la toile) : le plateau se vide, leurs images sont rendues.
       rendre(pieces.filter((_, i) => codes[i]));
       setPieces([]);
@@ -538,7 +538,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const corps = r?.corps ?? null;
     // Un texte vide (des pièces seules) ne revient pas au champ : ce qui y a été tapé depuis reste tel quel. Le texte revient
     // avec ce qu'il portait de transmis : renvoyé, il le déclare encore.
-    const rendreTexte = () => setSaisie((avant) => (t ? composer({ texte: t, transmis }, avant) : avant));
+    const rendreTexte = () => setSaisie((avant) => (t ? { ...avant, ...composer({ texte: t, transmis }, avant) } : avant));
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
     // message, la suite le relit (plus bas).
