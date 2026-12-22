@@ -39,6 +39,18 @@ PIECE_DU_PANNEAU = re.compile(r"/alix/pieces/p[0-9a-f]{24}")
 PIECE_MAX = 30 * 1024 * 1024
 
 
+def en_essai(gestion, compte: str | None) -> bool:
+    """Ce compte a-t-il les réglages en essai (Config.gestion.essai_comptes) ? Sans liste, tous."""
+    reglage = getattr(gestion, "reglage", None)
+    return reglage is None or reglage.en_essai(compte)
+
+
+def allume(gestion, nom: str, compte: str | None) -> bool:
+    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles, envois) vaut-il pour ce compte ?"""
+    reglage = getattr(gestion, "reglage", None)
+    return bool(getattr(reglage, nom, False)) and reglage.en_essai(compte)
+
+
 class GestionErreur(Exception):
     def __init__(self, statut: int, message: str):
         super().__init__(message)
