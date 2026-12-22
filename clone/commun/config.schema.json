@@ -177,6 +177,11 @@
           "default": null,
           "title": "Courtier"
         },
+        "envois": {
+          "default": false,
+          "title": "Envois",
+          "type": "boolean"
+        },
         "fiche": {
           "anyOf": [
             {

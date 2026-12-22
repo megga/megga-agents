@@ -12,6 +12,7 @@ from .notes_consignes import CONSIGNES as CONSIGNES_NOTES
 from .marche import Marche
 from .bonjour import Bonjour
 from .rappels_notes import RappelsNotes
+from .relances import CONSIGNES as CONSIGNES_RELANCES
 from .recherches import SuiviRecherches
 from .reseau import CONSIGNES_PARTENAIRES, CONSIGNES_VITRINE, PREFIXE_CHOIX, Reseau
 from .travail import CONSIGNES as CONSIGNES_TRAVAIL
@@ -29,6 +30,8 @@ def consignes_des_groupes(groupes, conf=None, role=None) -> list[str]:
     pack ; les capacités réelles de l'agent pour un rôle qui a les outils de travail."""
     sortie = [REGLE_AFFICHAGE] if any(g in CONSIGNES for g in groupes) else []
     sortie += [CONSIGNES[g] for g in groupes if g in CONSIGNES]
+    if "notes" in groupes and conf is not None and conf.gestion is not None and conf.gestion.envois:
+        sortie.append(CONSIGNES_RELANCES)
     if "travail" in groupes and conf is not None and role is not None:
         sortie.append(capacites(conf, role))
     return sortie
@@ -56,7 +59,10 @@ class Relations:
         s.rappels_notes = self.rappels_notes
         # Les transcriptions des PDF reçus de plus de 30 jours, effacées même pour qui ne revient pas (relecture du 10.12.2026).
         self.echeances = [self.visiteurs.suivre_questions, *([self.marche.echeance] if self.marche else []), self.bonjour.echeance,
-                          self.recherches.echeance, self.acces.echeance, self.rappels_notes.echeance, self.purger_transcriptions]
+                          self.recherches.echeance, self.acces.echeance, self.rappels_notes.echeance, self.visiteurs.inscrire_les_partis,
+                          self.purger_transcriptions]
+        # Un message gardé hors des 24 heures qui part enfin chez le client : son bien s'inscrit dans la recherche.
+        self.differe_parti = self.visiteurs.differe_parti
 
     async def purger_transcriptions(self, maintenant: float) -> float:
         """Chaque jour au moins (Conversations.echeances) : les transcriptions des PDF de plus de 30 jours, effacées."""

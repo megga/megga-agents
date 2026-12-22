@@ -271,6 +271,9 @@ class Gestion(Strict):
     # avec les biens qui y répondent, sinon ce qui se trouve en ligne ; et le message prêt pour le client, à son oui
     # (packs/immobilier/recherches.py). Éteint, rien de cela : le rapprochement de 8 h et 18 h seul, comme avant.
     recherches_nouvelles: bool = False
+    # La gestion suit les biens envoyés aux clients (son module « envois ») : le courtier répond aux relances par
+    # noter_reponse_envoi (packs/immobilier/relances.py). À allumer avec le module ; éteint, ni l'outil ni sa consigne.
+    envois: bool = False
 
     @field_validator("sites", "principal")
     @classmethod

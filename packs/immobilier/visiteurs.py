@@ -17,6 +17,7 @@ import re
 import threading
 import time
 import unicodedata
+import uuid
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -284,6 +285,13 @@ def lire_demande(corps) -> dict | None:
     return {**d, "quand": quand}
 
 
+# Les biens partis hors des 24 heures, à inscrire dans la recherche du client (stockage.Etats, par gestionnaire)
+INSCRIPTIONS = "envois_a_inscrire"
+INSCRIPTION_REESSAI = 900  # la gestion en panne : un nouvel essai après 15 minutes
+INSCRIPTION_REFUSEE = (400, 404, 409)  # le bien ou la recherche n'y est plus : abandonnée ; tout autre échec se reprend un jour durant
+INSCRIPTION_PERIMEE = 600  # une inscription prise par un conteneur arrêté en route : reprise après 10 minutes
+
+
 class EnvoiRefuse(ValueError):
     """Un envoi préparé (envoyer_a_un_contact) qui ne part pas, refusé avant tout envoi : le texte, celui que l'outil
     confirmer_envoi lève depuis toujours ; `etat`, ce que le geste « Envoyer » du panneau de la gestion en rend (aucun : rien
@@ -307,6 +315,8 @@ class Visiteurs:
         # Combien de fois l'envoi préparé de chacun a été pris : un envoi remis après une panne ne l'est que si aucun autre
         # n'a été pris depuis (préparé puis envoyé ou annulé pendant la panne).
         self._prises: dict[str, int] = {}
+        self._inscrit: dict[str, asyncio.Lock] = {}  # un seul passage des inscriptions à la fois, par gestionnaire
+        self._purge_le = 0.0  # la prochaine purge des vieilles inscriptions
 
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
@@ -339,14 +349,18 @@ class Visiteurs:
         await self.garder_etat(visiteur, e)
 
     async def ecrire(self, personne: str, texte: str, usage: str, variables: list[str], langue: str = "", garder: bool = True,
-                     secret: str = "", documents: list[dict] | None = None, partis: list[str] | None = None) -> str:
+                     secret: str = "", documents: list[dict] | None = None, partis: list[str] | None = None,
+                     suite: dict | None = None) -> str:
         """`secret` : une ligne (le mot de passe d'un bien) qui part à part, marquée pour ne jamais entrer dans le fil.
         `documents` : {"document", "nom", "legende"} qui suivent le texte (la fiche PDF d'un bien) ; sans texte, eux seuls.
         `partis` : reçoit, même si l'envoi lève en route, les parties déjà parties (ou gardées pour la prochaine réponse) :
-        « texte », « secret », « document »."""
+        « texte », « secret », « document ».
+        `suite` : ce que differe_parti recevra quand le bien (la fiche, sinon le texte) partira, s'il est gardé jusque-là."""
         avec_texte = bool(texte) or not (documents or secret)
         messages = ([{"texte": texte}] if avec_texte else []) + ([{"texte": secret, "secret": True}] if secret else [])
         messages += [dict(d) for d in documents or []]
+        if suite and messages:
+            messages[-1 if documents else 0]["suite"] = suite
         if self.s.conversations is None:
             return await self.reseau.ecrire(personne, messages, usage, variables)
         if partis is None:
@@ -467,7 +481,8 @@ class Visiteurs:
             voulus = (["texte"] if texte or not (documents or secret) else []) + (["secret"] if secret else []) \
                 + (["document"] if documents else [])
             etat = await self.ecrire(vers, texte, "ouverture", variables, attente["langue"], secret=secret,
-                                     documents=documents, partis=partis)
+                                     documents=documents, partis=partis,
+                                     suite=self._suite(moi, attente))
         except Exception:  # pas parti en entier : le geste peut réessayer ce qui reste (une annulation ne remet rien)
             await remis()
             raise
@@ -484,30 +499,133 @@ class Visiteurs:
         await self.noter_message(vers, note, remis=True)
         if etat == "libre":
             # Le bien est parti au numéro : la gestion l'inscrit dans la recherche de ce client (panneau allumé).
-            if inscrire and attente.get("inscrire") and not await self.inscrire_envoi(moi, vers, attente["inscrire"]):
+            if inscrire and attente.get("inscrire") and not await self.inscrire_envoi(
+                    moi, vers, attente["inscrire"], attente.get("recherche") or "", attente["nom"]):
                 return ("envoye", nom, f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter. L'envoi n'a pas pu être noté "
                         "dans la recherche du client, dans la gestion.")
             return ("envoye", nom, f"Message envoyé à {nom}. Dis-le en une phrase, sans le répéter.")
         return ("ouverture", nom, f"{nom} n'a pas écrit depuis 24 heures : le message d'ouverture est parti, et ton texte part dès "
                 "sa réponse. Dis-le en une phrase.")
 
-    async def inscrire_envoi(self, moi: str, vers: str, slug: str) -> bool:
-        """Le bien envoyé, inscrit dans la seule recherche dont le client a ce numéro (chiffres internationaux) ; aucune ou
-        plusieurs : rien n'est inscrit. Faux seulement si la gestion n'a pas pu le noter."""
-        s = self.s
-        compte = s.personnes.compte(moi)
+    async def inscrire_envoi(self, moi: str, vers: str, slug: str, recherche: str = "", nom: str = "") -> bool:
+        """Le bien envoyé, inscrit dans la recherche de ce client (_inscrire). Faux seulement si la gestion n'a pas pu le noter."""
         try:
-            recherches = (await s.gestion.appel(compte, "GET", "/clients")).get("recherches") or []
-            siennes = [r for r in recherches if isinstance(r, dict) and chiffres_internationaux((r.get("client") or {}).get("telephone"))
-                       == chiffres(vers)]
-            if len(siennes) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(siennes[0].get("id") or "")):
-                return True
-            await s.gestion.appel(compte, "POST", f"/clients/recherches/{siennes[0]['id']}/envois",
-                                  corps={"slug": slug, "date": self.aujourdhui()})
+            await self._inscrire(moi, vers, slug, recherche, nom, self.aujourdhui())
         except Exception as e:  # noqa: BLE001
             log.warning("envoi non inscrit dans la recherche du client (%s)", type(e).__name__)
             return False
         return True
+
+    async def _inscrire(self, moi: str, vers: str, slug: str, recherche: str, nom: str, date: str, une_fois: bool = False) -> None:
+        """Seulement dans les recherches du courtier de ce compte : un admin voit aussi celles des autres. `recherche` : celle que
+        le courtier a visée (proposer_bien_au_client), elle seule. Sinon celle dont le client a ce
+        numéro (chiffres internationaux) ; plusieurs, celle qui porte `nom` ; aucune ou encore plusieurs : rien n'est inscrit.
+        `une_fois` : rien non plus si ce bien y est déjà inscrit à cette date. Lève ce que lève la gestion."""
+        s = self.s
+        compte = s.personnes.compte(moi)
+        recherches = [r for r in (await s.gestion.appel(compte, "GET", "/clients")).get("recherches") or [] if isinstance(r, dict)]
+        if recherche:
+            siennes = [r for r in recherches if r.get("id") == recherche]
+        else:
+            siennes = [r for r in recherches if chiffres_internationaux((r.get("client") or {}).get("telephone")) == chiffres(vers)]
+        if not siennes:
+            return
+        courtier = ((await s.gestion.appel(compte, "GET", "/resume")).get("moi") or {}).get("courtier")
+        siennes = [r for r in siennes if courtier and r.get("courtier") == courtier]
+        if not recherche:
+            if len(siennes) > 1:
+                siennes = recherches_au_nom(siennes, nom)
+        if len(siennes) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(siennes[0].get("id") or "")):
+            return
+        if une_fois and any(isinstance(e, dict) and e.get("slug") == slug and e.get("envoye") == date for e in siennes[0].get("envois") or []):
+            return
+        await s.gestion.appel(compte, "POST", f"/clients/recherches/{siennes[0]['id']}/envois", corps={"slug": slug, "date": date})
+
+    # Un bien gardé hors des 24 heures : inscrit quand il part vraiment, jamais s'il expire ou si le numéro est bloqué
+
+    @staticmethod
+    def _suite(moi: str, attente: dict) -> dict | None:
+        """Ce que le message gardé emporte avec lui pour s'inscrire à son départ ; None si l'envoi n'a rien à inscrire."""
+        if not attente.get("inscrire"):
+            return None
+        return {"cle": uuid.uuid4().hex, "moi": moi, "slug": attente["inscrire"], "recherche": attente.get("recherche") or "",
+                "nom": attente["nom"]}
+
+    async def differe_parti(self, vers: str, suite: dict) -> None:
+        """Le bien gardé vient de partir au client (Envois._rappels_differes) : son inscription, rangée d'abord dans la base,
+        puis faite à part, sans retarder la réponse au client."""
+        moi = str(suite.get("moi") or "")
+        if not moi or not suite.get("slug"):
+            return
+        a_faire = {**suite, "vers": vers, "date": self.aujourdhui(), "depuis": time.time(), "apres": 0, "pris": None}
+
+        def ranger() -> None:
+            with self.s.etats.ensemble(moi, verrou=INSCRIPTIONS) as etats:
+                liste = [i for i in etats.lire(INSCRIPTIONS) or [] if time.time() - i["depuis"] < JOUR]
+                if not any(i.get("cle") == suite.get("cle") for i in liste):
+                    etats.ecrire(INSCRIPTIONS, [*liste, a_faire])
+
+        await asyncio.to_thread(ranger)
+        if self.s.conversations is not None:
+            self.s.conversations._lancer(self._inscrire_ses_partis(moi, time.time()))
+
+    async def inscrire_les_partis(self, maintenant: float) -> float | None:
+        """L'échéance des inscriptions restées à faire (la gestion en panne, un conteneur arrêté) ; l'heure de la suivante. Celles
+        d'un jour s'effacent, même panneau éteint ou courtier retiré : elles portent le numéro d'un client."""
+        if maintenant >= self._purge_le:
+            await asyncio.to_thread(self.s.etats.purger, INSCRIPTIONS, maintenant - JOUR)
+            self._purge_le = maintenant + 3600
+        if not getattr(getattr(self.s.gestion, "reglage", None), "panneau", False):
+            return None
+        suivantes = [await self._inscrire_ses_partis(moi, maintenant) for moi in getattr(self.s.personnes, "gestionnaires", {}) or {}]
+        return min((t for t in suivantes if t is not None), default=None)
+
+    async def _inscrire_ses_partis(self, moi: str, maintenant: float) -> float | None:
+        """Une à la fois : deux passages ensemble ne verraient pas l'inscription l'un de l'autre (une_fois)."""
+        async with self._inscrit.setdefault(moi, asyncio.Lock()):
+            return await self._passer_les_inscriptions(moi, maintenant)
+
+    async def _passer_les_inscriptions(self, moi: str, maintenant: float) -> float | None:
+        etats = self.s.etats
+        if not await asyncio.to_thread(etats.lire, moi, INSCRIPTIONS):
+            return None
+
+        def changer(f):
+            with etats.ensemble(moi, verrou=INSCRIPTIONS) as e:
+                liste = e.lire(INSCRIPTIONS) or []
+                rendu = f(liste)
+                e.ecrire(INSCRIPTIONS, liste or None)
+                return rendu
+
+        def prendre(liste: list[dict]) -> list[dict]:
+            if any(i["pris"] and maintenant - i["pris"] < INSCRIPTION_PERIMEE for i in liste):
+                return []  # un autre conteneur en est à celles de ce gestionnaire
+            pretes = [i for i in liste if i["apres"] <= maintenant]
+            for i in pretes:
+                i["pris"] = maintenant
+            return [dict(i) for i in pretes]
+
+        for i in await asyncio.to_thread(changer, prendre):
+            if not any(x["cle"] == i["cle"] for x in await asyncio.to_thread(etats.lire, moi, INSCRIPTIONS) or []):
+                continue  # la personne vient d'être effacée (noyau/effacement.py)
+            fini = True
+            try:
+                await self._inscrire(moi, i["vers"], i["slug"], i["recherche"], i["nom"], i["date"], une_fois=True)
+            except Exception as e:  # noqa: BLE001
+                refusee = isinstance(e, GestionErreur) and e.statut in INSCRIPTION_REFUSEE
+                fini = refusee or maintenant - i["depuis"] >= JOUR
+                log.warning("envoi parti hors des 24 heures non inscrit (%s)%s", type(e).__name__, ", abandonné" if fini else "")
+
+            def ranger(liste: list[dict], cle=i["cle"], fini=fini) -> None:
+                for x in [x for x in liste if x["cle"] == cle]:
+                    if fini:
+                        liste.remove(x)
+                    else:
+                        x.update(pris=None, apres=maintenant + INSCRIPTION_REESSAI)
+
+            await asyncio.to_thread(changer, ranger)
+        restent = await asyncio.to_thread(etats.lire, moi, INSCRIPTIONS) or []
+        return min((max(i["apres"], (i["pris"] or 0) + INSCRIPTION_PERIMEE if i["pris"] else 0, maintenant + 60) for i in restent), default=None)
 
     # Le visiteur
 
@@ -999,6 +1117,12 @@ class Visiteurs:
                 reference: la référence du bien, à la place du slug.
                 fiche: vrai pour lui envoyer la fiche PDF anonyme du bien (slug ou référence) au lieu de l'annonce en texte.
             """
+            return await preparer_envoi(numero, run_context, langue, nom, slug, texte, reference, fiche)
+
+        async def preparer_envoi(numero: str, run_context: RunContext, langue: str = "fr", nom: str = "", slug: str = "", texte: str = "",
+                                 reference: str = "", fiche: bool = False, recherche: str = "") -> str:
+            """envoyer_a_un_contact, avec la recherche visée quand le courtier en a choisi une (proposer_bien_au_client) : c'est
+            dans elle que l'envoi s'inscrira, même si deux clients ont ce numéro."""
             moi = gestionnaire(run_context)
             compte = s.personnes.compte(moi)
             vers = numero_international(numero)
@@ -1120,7 +1244,8 @@ class Visiteurs:
                                                                                "titre": titre,
                                                                                "quand": time.time(),
                                                                                "tour": tour_de(run_context),
-                                                                               **({"inscrire": slug} if panneau and slug else {})})
+                                                                               **({"inscrire": slug} if panneau and slug else {}),
+                                                                               **({"recherche": recherche} if recherche else {})})
             if document:
                 avant = (["Elle sera précédée de ce message :", "--- début du message ---", corps, "--- fin du message ---"]
                          if corps else [])
@@ -1190,7 +1315,8 @@ class Visiteurs:
                                               else f"Bonjour {nom}, voici un bien qui correspond à votre recherche.")
             numero = numero_international(client.get("telephone") or "")
             if numero:
-                return await envoyer_a_un_contact(numero, run_context, langue=langue, nom=nom, slug=slug, texte=libre, fiche=fiche)
+                return await preparer_envoi(numero, run_context, langue=langue, nom=nom, slug=slug, texte=libre, fiche=fiche,
+                                            recherche=str(r.get("id") or ""))
             if fiche:
                 raise ValueError(f"{nom or 'ce client'} n'a pas de numéro dans la gestion : la fiche PDF ne peut pas partir d'ici. "
                                  "Propose le texte à copier (sans fiche)")

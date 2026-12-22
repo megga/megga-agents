@@ -131,7 +131,9 @@ def test_allume_suivi(tmp_path):
 
 def test_le_chemin_des_envois():
     assert CHEMIN.fullmatch("/clients/recherches/r0123456789/envois")
-    assert not CHEMIN.fullmatch("/clients/recherches/r0123456789/envois/3")
+    assert CHEMIN.fullmatch("/clients/recherches/r0123456789/envois/3")  # sa réponse, sa relance (relances.py)
+    for faux in ("/envois/", "/envois/3/x", "/envois/a", "/envois/1234567890"):
+        assert not CHEMIN.fullmatch("/clients/recherches/r0123456789" + faux)
 
 
 class Inscriptions:
@@ -158,9 +160,9 @@ class Inscriptions:
 
 
 RECHERCHES = [
-    {"id": "r00000000a1", "client": {"nom": "Paul Essai", "telephone": "079 000 00 30"}, "criteres": {}, "biens": []},
-    {"id": "r00000000a2", "client": {"nom": "Anne Essai", "telephone": "+41 79 000 00 32"}, "criteres": {}, "biens": []},
-    {"id": "r00000000a3", "client": {"nom": "Sans Numéro"}, "criteres": {}, "biens": []},
+    {"id": "r00000000a1", "courtier": "greg", "client": {"nom": "Paul Essai", "telephone": "079 000 00 30"}, "criteres": {}, "biens": []},
+    {"id": "r00000000a2", "courtier": "greg", "client": {"nom": "Anne Essai", "telephone": "+41 79 000 00 32"}, "criteres": {}, "biens": []},
+    {"id": "r00000000a3", "courtier": "greg", "client": {"nom": "Sans Numéro"}, "criteres": {}, "biens": []},
 ]
 
 
@@ -206,7 +208,7 @@ def test_allume_inscription(tmp_path):
 
     # Deux recherches pour ce numéro : rien n'est inscrit.
     monde = Monde(f"sqlite:///{tmp_path}/c.db", conf=avec_panneau(CONF_WA))
-    double = [*RECHERCHES, {"id": "r00000000a4", "client": {"nom": "Paul Essai", "telephone": "0041790000030"}, "biens": []}]
+    double = [*RECHERCHES, {"id": "r00000000a4", "courtier": "greg", "client": {"nom": "Paul Essai", "telephone": "0041790000030"}, "biens": []}]
     site = Inscriptions(monde, double)
     envoyer(monde, CLIENT, slug="cologny-villa-lac")
     assert [a[:2] for a in site.vers_clients()] == [("GET", "/clients")]

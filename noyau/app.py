@@ -305,8 +305,9 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         if services is None:
             raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
         from packs.immobilier.notes import outils as outils_notes
+        from packs.immobilier.relances import outils as outils_relances
 
-        liste += outils_notes(services)
+        liste += outils_notes(services) + outils_relances(services)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
@@ -601,7 +602,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   choix=relations.choix if relations else None, echeances=relations.echeances if relations else None,
                                   fil_tenu=fil_tenu, etats=stockage.Etats(env["DATABASE_URL"]) if env.get("DATABASE_URL") else None,
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
-                                  seconde_passe=getattr(relations, "seconde_passe", None))
+                                  seconde_passe=getattr(relations, "seconde_passe", None),
+                                  differe_parti=getattr(relations, "differe_parti", None))
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
     # de chaque tour, posés par-dessus la version en service, sans redémarrer.
@@ -1549,7 +1551,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         def rendu(etat: str, attente: dict | None) -> JSONResponse:
             a = envoi_rendu(attente) or {}
             return JSONResponse({"etat": etat, "nom": a.get("nom") or a.get("numero"), "numero": a.get("numero"),
-                                 "slug": a.get("slug")}, headers=sans_cache())
+                                 "slug": a.get("slug"),
+                                 # La recherche visée (proposer_bien_au_client) : le numéro seul ne départage pas deux clients.
+                                 **({"recherche": attente["recherche"]} if attente and attente.get("recherche") else {})},
+                                headers=sans_cache())
 
         controler = None
         if "quand" in donnees:

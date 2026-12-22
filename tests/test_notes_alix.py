@@ -170,6 +170,9 @@ class FausseGestion:
         if id not in self.notes:
             return httpx.Response(404, json={"erreur": "Note introuvable."})
         n = self.notes[id]
+        # La relance d'un bien envoyé (auteur « envois ») : la lecture, la réservation et l'état du rappel, rien d'autre.
+        if n["auteur"] == "envois" and r.method != "GET" and not (suite == "/rappel" and corps and ("reserver" in corps or "etat" in corps)):
+            return httpx.Response(403, json={"erreur": "Cette relance se règle dans les Envois."})
         if not suite and r.method == "GET":
             return httpx.Response(200, json={"note": n})
         if suite == "/groupe" and r.method == "PUT":  # dans l'ordre de gestion/notes.mjs : la corbeille avant le groupe
