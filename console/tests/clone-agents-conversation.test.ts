@@ -3,6 +3,7 @@ import { GET as lireConversationAgent } from "@/app/api/clone/agents/[id]/conver
 import { GET as lireConversationClone } from "@/app/api/clone/conversation/route";
 import { cleSaisie, oublierSaisie } from "@/components/clone/etats";
 import { oublierSessions } from "@/lib/clone";
+import { estConversation } from "@/lib/clone-agents";
 import { type Carte, carte } from "@/lib/clone-validation";
 
 // Le clone et les autres agents (docs/clones-et-agents.md, lot 2), côté console : la conversation de chaque agent se lit à sa
@@ -86,6 +87,13 @@ describe("la conversation d'un agent", () => {
     expect((await lire("12")).status).toBe(404);
     porte.statut = 500;
     expect((await lire("12")).status).toBe(503);
+  });
+});
+
+describe("l'adresse d'une conversation", () => {
+  it("celle du clone, celle d'un autre agent, et rien d'autre", () => {
+    for (const c of ["/clone", "/clone/agents/2", "/clone/agents/987654321"]) expect(estConversation(c), c).toBe(true);
+    for (const c of ["/clone/", "/clone/agents", "/clone/agents/", "/clone/agents/0", "/clone/agents/02", "/clone/agents/2/fiche", "/clone/journal", "/clone/reglages", "/clone/agents/abc"]) expect(estConversation(c), c).toBe(false);
   });
 });
 

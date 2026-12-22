@@ -1,5 +1,6 @@
 "use client";
 
+import { estConversation } from "@/lib/clone-agents";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -58,7 +59,7 @@ export function AvisArgent({ avis, paiement, nom }: { avis: Avis; paiement: Paie
   useEffect(() => {
     if (dernier.current === chemin) return;
     dernier.current = chemin;
-    if (chemin === "/clone") router.refresh();
+    if (estConversation(chemin)) router.refresh();
   }, [chemin, router]);
   // Revenu de Stripe par « Retour » (la page reprise du cache) : le bouton se rallume, l'écran se relit.
   useEffect(() => {

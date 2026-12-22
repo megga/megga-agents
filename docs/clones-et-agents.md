@@ -25,7 +25,7 @@ Dire « vos agents » en comptant le clone est donc juste. Ce qui doit se voir p
 
 ## Ce qui se décide le 22.12.2026
 
-Choix de Thomas, en réponse à quatre questions.
+Choix de Thomas : ses réponses à quatre questions, et une précision donnée en cours de travail (ce qu'est un clone).
 
 | Sujet | Décision |
 |---|---|

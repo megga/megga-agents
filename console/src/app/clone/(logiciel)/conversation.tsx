@@ -5,14 +5,14 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, us
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { cleSaisie, Panne } from "@/components/clone/etats";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
-import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, Interlocuteur, type MenuBulle, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
+import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, Interlocuteur, type MenuBulle, MESSAGE_MAX, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { type Ouverture, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { joursDuFil } from "@/lib/clone-fil";
 import type { AgentVu } from "@/lib/clone-agents";
-import { lignesDuMessage } from "@/lib/clone-menu";
+import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
@@ -104,8 +104,12 @@ function choisie(f: File): PieceChoisie {
  * remonter. Une réponse de l'accueil faite seulement de cartes (lot C2.3) n'a pas de texte : rien à montrer ici, mais elle
  * compte pour la page (sinon « plus anciens » disparaîtrait, ou la remontée tournerait sur place).
  */
-async function lire(voie: string, avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
+/** Une page lue ; "introuvable" : l'agent de la conversation n'existe plus ; null : une panne. */
+type Page = { l: Echange[]; plein: boolean; premier: number | string | null };
+async function lire(voie: string, avant?: number | string): Promise<Page | "introuvable" | null> {
   const r = await fetch(`${voie}/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  // L'agent n'existe plus (supprimé ailleurs) : ce n'est pas une panne, l'écran le dit (la liste des agents relue).
+  if (r?.status === 404 && voie !== VOIE_CLONE) return "introuvable";
   if (!r?.ok) return null;
   const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown; pieces?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
@@ -138,7 +142,19 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const [voie] = useState(() => voieDe(agent));
   // Le message en cours se garde par conversation (etats.tsx, cleSaisie) : celui d'un agent ne revient pas chez le clone.
   const [saisieGardee] = useState(() => cleSaisie(agent?.id));
-  const { versions } = useAgents();
+  const { versions, relire: relireAgents } = useAgents();
+  // Un texte remis par un agent est arrivé dans la saisie : le brouillon gardé du clone le suit, au lieu d'être écrasé.
+  const transmisRecu = useRef(false);
+  /** Une page de cette conversation, ou null ; l'agent disparu, la liste des agents est relue et l'écran le dit. */
+  const lirePage = useCallback(
+    async (avant?: number | string): Promise<Page | null> => {
+      const lue = await lire(voie, avant);
+      if (lue !== "introuvable") return lue;
+      void relireAgents();
+      return null;
+    },
+    [voie, relireAgents],
+  );
   const [echanges, setEchanges] = useState<Echange[]>([]);
   // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes. `lireFuseau` rend
   // « fuseau|année » : seule la première moitié est un fuseau (comme Forfait et crédits et l'avis de l'argent).
@@ -239,10 +255,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const doc = piece?.id !== undefined ? { id: piece.id, nom: piece.nom } : undefined;
     const sans = { copier: () => undefined, telecharger: () => undefined };
     if (!lignesDuMessage({ texte, document: doc }, sans, TC.menuMessage).length) return undefined;
+    // Pas quand le clone attend (crédits épuisés, essai fini) : sa conversation n'a plus de saisie où poser le texte.
     const transmettre =
-      remise && agent
+      remise && agent && !cloneAttend
         ? (t: string) => {
-            viser({ ecran: ECRAN_TRANSMIS, id: TC.menuMessage.transmis(agent.prenom, t) });
+            viser({ ecran: ECRAN_TRANSMIS, id: texteTransmis(TC.menuMessage.transmis(agent.prenom), t, MESSAGE_MAX) });
             router.push("/clone");
           }
         : undefined;
@@ -289,7 +306,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // La réponse d'un agent remise au clone (menuDe, `remise`) : elle arrive dans la saisie, avant ce qui y était déjà écrit,
   // et la saisie prend le focus. Seule la conversation du clone la reçoit.
   useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
-    setTexte((avant) => rendu(avant, t));
+    transmisRecu.current = true;
+    // Jamais plus que la saisie ne porte : ce qui y était déjà cède la place qui manque.
+    setTexte((avant) => [...rendu(avant, t)].slice(0, MESSAGE_MAX).join(""));
     // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
     // pour que tout ce qui partira se lise avant l'envoi.
     requestAnimationFrame(() => {
@@ -326,12 +345,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
 
   const charger = useCallback(() => {
     void lireEtats().then((e) => e && setEtats(e));
-    void lire(voie).then((page) => {
+    void lirePage().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
       if (page) {
         plusAncien.current = page.premier;
         setEchanges((e) => [...page.l, ...e.filter((x) => typeof x.id === "string")]);
         setPlusAnciens(page.plein);
+        // Le retour d'une connexion se dit sur sa carte. Partie de la carte d'un agent, elle revient ici, chez le clone, où
+        // cette carte n'est pas : un refus ou un échec se dit alors sous la conversation, plutôt que nulle part.
+        if (retourCarte && !page.l.some((x) => x.cartes?.some((c) => c.service === retourCarte.service)))
+          setErreur(retourCarte.retour === "refuse" ? TC.outilRefuse : TC.erreurGenerale);
       }
       setIllisible(!page);
       setCharge(true);
@@ -339,12 +362,13 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       // réécrit dès que la conversation est chargée (un retour sur la conversation la relit sans la perdre).
       try {
         const garde = sessionStorage.getItem(saisieGardee);
-        if (garde) setTexte((t) => t || garde);
+        // Un texte remis par un agent arrivé avant lui : le brouillon gardé le suit, dans la borne de la saisie.
+        if (garde) setTexte((t) => (t && transmisRecu.current && !t.includes(garde) ? [...rendu(garde, t)].slice(0, MESSAGE_MAX).join("") : t || garde));
       } catch {
         // le stockage refusé : rien à reprendre
       }
     });
-  }, [voie, saisieGardee]);
+  }, [lirePage, saisieGardee, retourCarte]);
 
   useEffect(() => {
     charger();
@@ -378,7 +402,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     const depuis = plusAncien.current ?? echanges[0]?.id;
     if (!depuis || remonte.current) return;
     remonte.current = true;
-    const page = await lire(voie, depuis);
+    const page = await lirePage(depuis);
     remonte.current = false;
     // L'erreur d'un message en attente de réponse reste ; une autre s'efface après une remontée réussie.
     if (!page) return setErreur((e) => e ?? TC.erreurGenerale);
@@ -389,7 +413,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (!l.length) return;
     hauteurAvant.current = defile.current?.scrollHeight ?? null;
     setEchanges((e) => [...l, ...e]);
-  }, [echanges, voie]);
+  }, [echanges, lirePage]);
 
   /**
    * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
@@ -398,7 +422,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
    * clone la suit.
    */
   async function fusionner(t: string, n: number, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
-    const l = (await lire(voie))?.l;
+    const l = (await lirePage())?.l;
     if (!l) return { trouve: false, repondu: false };
     // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
     // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
@@ -511,7 +535,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     // Un refus clair (texte refusé, pièce refusée, trop de messages) : rien n'est parti. La bulle s'efface, le texte revient au
     // champ et les pièces au plateau ; la pièce que le refus nomme porte son code, et le dit à sa place. Un refus des pièces
     // (son code) en est un, quel que soit son statut : le moteur n'en garde rien (clone/commun/pieces.ts).
-    if (r && (r.status === 400 || r.status === 413 || r.status === 429 || estCodePiece(corps?.code))) {
+    // Pour un agent, introuvable (404, supprimé ailleurs) ou indisponible (409, son métier retiré du catalogue) en sont aussi :
+    // la porte n'a rien gardé. La liste des agents est relue, et l'écran dit s'il n'est plus là.
+    const agentRefuse = !!agent && !!r && (r.status === 404 || r.status === 409);
+    if (agentRefuse) void relireAgents();
+    if (r && (r.status === 400 || r.status === 413 || r.status === 429 || agentRefuse || estCodePiece(corps?.code))) {
       setAttend(false);
       setAnnonce("");
       setEchanges((e) => e.filter((x) => x.id !== local));

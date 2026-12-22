@@ -97,6 +97,15 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Un message commencé pour l'agent reste le sien : il ne passe pas dans la saisie du clone, et l'attend à son retour.
   const saisieVue = () => page.getByRole("textbox", { name: "Votre message" }).filter({ visible: true });
   await saisieVue().fill("Brouillon pour Lea");
+  // D'abord sans recharger : Next garde l'écran quitté, caché, et le remontre tel quel.
+  await barre.getByRole("link", { name: /Votre clone/ }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(saisieVue()).toHaveValue("");
+  await barre.getByRole("link", { name: "Lea" }).click();
+  await expect(page).toHaveURL(adresseAgent);
+  await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
+  // Puis rechargé : le brouillon est gardé dans l'onglet, sous la clé de cette conversation.
   await page.goto(`${APP}/clone`);
   await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
@@ -138,4 +147,13 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Un agent qui n'existe pas : l'écran le dit.
   await page.goto(adresseAgent.replace(/\d+$/, "987654"));
   await expect(page.getByText("Cet agent n’existe plus.")).toBeVisible();
+
+  // Supprimé depuis sa propre conversation : retour à celle du clone, la barre ne le montre plus.
+  await page.goto(adresseAgent);
+  await page.locator("header button[data-pastille-agent]").click();
+  await page.locator(".ag-fiche").getByRole("button", { name: "Supprimer" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  await expect(barre.getByRole("link", { name: "Lea" })).toHaveCount(0);
+  await expect(page.getByText("ceci est pour mon clone")).toBeVisible();
 });

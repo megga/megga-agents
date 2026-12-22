@@ -377,9 +377,8 @@ export const TC = {
     // La réponse d'un agent remise au clone (docs/clones-et-agents.md, levier 2 ; proposé le 22.12.2026, à relire par Julien) :
     // la ligne du menu, puis ce qui arrive dans la saisie du clone, que le titulaire complète et envoie lui-même.
     transmettreA: (nom: string) => `Transmettre à ${nom}`,
-    transmis: (prenom: string, texte: string) => `${prenom} a répondu :
-
-${texte}`,
+    /** L'en-tête de ce qui arrive dans la saisie ; le texte le suit (lib/clone-menu.ts, texteTransmis). */
+    transmis: (prenom: string) => `${prenom} a répondu\u00A0:\n\n`,
   },
   // Le menu d'un agent dans la barre (toile, Rail : menuDe).
   menuRail: {
@@ -971,7 +970,7 @@ ${texte}`,
       statutPret: "[à fournir\u00A0: prêt]",
       statutEchec: "[à fournir\u00A0: échec]",
       statutPlafond: "[à fournir\u00A0: plafond]",
-      statutLimite: "[à fournir\u00A0: limite des spécialistes]",
+      statutLimite: "[à fournir\u00A0: limite des agents]",
     },
   },
   // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.

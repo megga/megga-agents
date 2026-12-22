@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
+import { lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides, texteTransmis } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -60,8 +60,21 @@ describe("le menu du clic droit (toile, Main : ouvrirMenu, placerMenu, menuMsg)"
     expect(lib(lignesDuMessage({ texte: "Bonjour" }, faire, TC.menuMessage))).toEqual(["Copier"]);
     // Une bulle sans texte n'a rien à transmettre.
     expect(lignesDuMessage({ texte: " " }, faire, textes)).toEqual([]);
-    // Ce qui arrive dans la saisie du clone dit de qui vient le texte.
-    expect(TC.menuMessage.transmis("Lea", "Trois factures en retard.")).toBe("Lea a répondu\u00A0:\n\nTrois factures en retard.");
+  });
+
+  it("ce qui arrive dans la saisie du clone dit de qui vient le texte, sans rien qui ne se voie, dans la borne de la saisie", () => {
+    const entete = TC.menuMessage.transmis("Lea");
+    expect(texteTransmis(entete, "Trois factures en retard.", 4000)).toBe("Lea a répondu\u00A0:\n\nTrois factures en retard.");
+    // Les signes qui ne se voient pas (largeur nulle, sens d'écriture forcé, contrôle, usage privé) ne passent pas : la
+    // personne relit tout ce qui partira. Les sauts de ligne et les tabulations restent.
+    expect(texteTransmis("", "a\u200Bb\u202Ec\u0007d\uE000e\n\tf\u2066g", 4000)).toBe("abcde\n\tfg");
+    // Plus long que la saisie : coupé à sa borne, signe par signe (un émoji ne se coupe pas en deux), avec les points de suspension.
+    const long = texteTransmis(entete, "é".repeat(5000), 4000);
+    expect([...long].length).toBe(4000);
+    expect(long.endsWith("é…")).toBe(true);
+    expect([...texteTransmis("", "😀".repeat(10), 5)].join("")).toBe("😀😀😀😀…");
+    // À la borne exacte : rien n'est coupé.
+    expect(texteTransmis("", "a".repeat(4000), 4000)).toBe("a".repeat(4000));
   });
 
   it("garde les mots de la toile", () => {

@@ -57,7 +57,9 @@ export interface Dossier {
   missions?: string[];
   /**
    * Les missions acceptées que le titulaire a confiées à un autre agent (docs/clones-et-agents.md, levier 4) : le rang de cet
-   * agent et le texte. Le clone les lit pour les lui confier ; l'agent lit les siennes (agents.ts).
+   * agent et le texte. Le clone les lit pour les lui confier ; l'agent lit les siennes (agents.ts). Là où le clone n'a pas
+   * l'outil confier (une routine, le tri des mails, après un contenu lu), la mission reste la sienne : elle n'est jamais à
+   * personne.
    */
   missionsAgents?: { agent: number; texte: string }[];
   outils?: string[];
@@ -91,7 +93,7 @@ export function consignesClone(d: Dossier): string {
 Work with your tools. Before writing to someone, look at what you know about them and at the examples of ${d.prenom}'s writing. Sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
 Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Chores they entrusted to you (every action still follows their rules and approvals)", d.missions ?? [])}${liste(
-    "Chores they entrusted to one of their other agents (each line starts with that agent's id; when such a chore comes up, hand it to that agent with the confier tool)",
+    "Chores they entrusted to one of their other agents (each line starts with that agent's id). When you have the confier tool, hand such a chore to that agent. When you do not have it, or it refuses, the chore is yours to do, within the same rules and approvals",
     (d.missionsAgents ?? []).map((x) => `agent ${x.agent}: ${x.texte}`),
   )}${liste("Apps they told you they use (they connect them in Applications)", d.outils ?? [])}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
 What you may do on your own: ${d.autonomie}

@@ -65,6 +65,18 @@ export function lignesDuMessage(
 }
 
 /**
+ * Ce qui arrive dans la saisie du clone quand la réponse d'un agent lui est remise : `entete` (« Lea a répondu : »), puis le
+ * texte, sans aucun signe qui ne se voit pas (contrôle, format, usage privé ; le saut de ligne et la tabulation restent) : la
+ * personne relit tout ce qui partira. Coupé à `max` signes, la borne de la saisie, avec des points de suspension : un texte
+ * plus long ne pourrait ni se compléter ni partir.
+ */
+export function texteTransmis(entete: string, texte: string, max: number): string {
+  const propre = texte.replace(/[^\P{C}\n\t]/gu, "").trim();
+  const signes = [...`${entete}${propre}`];
+  return signes.length <= max ? signes.join("") : `${signes.slice(0, max - 1).join("")}…`;
+}
+
+/**
  * Les lignes du menu d'un agent dans la barre (la toile, Rail : menuDe), dans son ordre : Ouvrir la fiche, un trait, puis
  * Renommer, que le clone n'a pas (son prénom est celui du profil). Les autres lignes de la toile attendent ce qui les fait
  * marcher : Appeler (l'appel vocal), Groupe et Épingler (les dossiers et les épinglés de la barre), Mettre en pause (un agent

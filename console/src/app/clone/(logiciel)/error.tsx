@@ -1,5 +1,6 @@
 "use client";
 
+import { estConversation } from "@/lib/clone-agents";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { AvisHorsLigne, Panne } from "@/components/clone/etats";
@@ -19,7 +20,7 @@ export default function ErreurLogiciel({ error, retry }: { error: unknown; retry
       </EtatReglages>
     );
   // La conversation tombée : la coquille ne pose pas « Hors ligne » sur elle, la panne le garde à sa place.
-  if (chemin === "/clone")
+  if (estConversation(chemin))
     return (
       <>
         <AvisHorsLigne />

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigatio
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
-import { type AgentVu, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
@@ -214,13 +214,13 @@ export function Coquille({
   const [cheminVu, setCheminVu] = useState(chemin);
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
-    if (chemin !== "/clone" && !chemin.startsWith("/clone/agents/")) setListe(false);
+    if (chemin !== "/clone") setListe(false);
   }
   const repliee = useSyncExternalStore(suivreBarre, barreRabattue, () => false);
   const replier = () => rabattreBarre(!repliee);
   // La conversation du clone, ou celle d'un agent : la barre du bas les réunit sous « Conversations ».
   const surClone = chemin === "/clone";
-  const surConversation = surClone || chemin.startsWith("/clone/agents/");
+  const surConversation = estConversation(chemin);
   const surMarketplace = chemin === "/clone/marketplace" || chemin.startsWith("/clone/marketplace/");
   // Combien de pastilles de conversation sont montées : la fiche s'en sert pour savoir si elle doit écrire son nom.
   // Le compte n'enveloppe que la fiche ; le compteur, lui, est stable et peut envelopper l'écran (voir pastille-conv.ts).
@@ -386,8 +386,8 @@ const SANS_MENU_SYSTEME = "[-webkit-touch-callout:none] @max-[700px]:select-none
 /**
  * Le clone et ses agents dans la barre, avec leur menu (la toile, Rail : menuDe, menuPour, appuiPour ; décision de Julien du
  * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche du clone mène à sa conversation et l'y
- * ouvre (la toile, agirAilleurs) ; celle d'un agent, qui n'a pas encore de conversation, s'ouvre là où l'on est, comme un clic
- * sur lui. Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
+ * ouvre (la toile, agirAilleurs) ; celle d'un autre agent s'ouvre là où l'on est, sans changer d'écran (un clic sur lui mène,
+ * lui, à sa conversation). Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
  * `conversation` : l'écran est la conversation du clone ; `chemin` dit celle de quel agent est ouverte.
  */
 function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation: boolean; chemin: string; nom: string; fermerListe: () => void }) {

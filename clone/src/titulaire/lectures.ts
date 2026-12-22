@@ -224,10 +224,11 @@ export async function dossier(
       .filter((x) => !confiees.has(x.id))
       .slice(-MISSIONS_MAX)
       .map((x) => ligne(x.description)),
+    // La borne vaut par agent : les missions nombreuses de l'un ne font pas tomber celles d'un autre.
     missionsAgents: acceptees
       .filter((x) => confiees.has(x.id))
-      .slice(-MISSIONS_MAX)
-      .map((x) => ({ agent: confiees.get(x.id) as number, texte: ligne(x.description) })),
+      .map((x) => ({ agent: confiees.get(x.id) as number, texte: ligne(x.description) }))
+      .filter((x, i, l) => l.slice(i + 1).filter((y) => y.agent === x.agent).length < MISSIONS_MAX),
     outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
     // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).

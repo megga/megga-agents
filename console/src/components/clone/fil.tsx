@@ -13,6 +13,9 @@ import { useProfilClone, VisageClone } from "./mascotte";
 
 export { COLONNE, FIL } from "./styles";
 
+/** Les signes d'un message, au plus : la borne de la saisie, et celle de la porte. */
+export const MESSAGE_MAX = 4000;
+
 // Les pièces du fil de la conversation, comme la toile (Main : .fil, .colonne, .msg-clone, .bulle, .msg-moi, .saisie) : les
 // bulles du clone, un aplat de sa couleur sans liseré, avec son visage ; les vôtres, du gris des champs ; la barre de saisie
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
@@ -135,7 +138,7 @@ export const Saisie = forwardRef<
           ref={zone}
           rows={1}
           value={texte}
-          maxLength={4000}
+          maxLength={MESSAGE_MAX}
           aria-label={TC.ecrire}
           spellCheck={orthographe}
           className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none focus-visible:outline-none"

@@ -3,6 +3,7 @@
 // l'agent, pour la lui confier. Une mission ne va jamais chez un autre agent ; l'agent supprimé, elle revient au clone.
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { MISSIONS_MAX } from "../src/titulaire/lectures";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -70,6 +71,8 @@ describe("une mission confiée à un agent", () => {
     expect(autres).toContain(`- agent ${comptable}: ${AU_COMPTABLE}`);
     expect(autres).toContain(`- agent ${autre}: ${A_L_AUTRE}`);
     expect(autres.split("\n").filter((l) => l.startsWith("- agent ")).length).toBe(2);
+    // Le clone garde la main quand il ne peut pas confier (une routine, le tri, après un contenu lu) : la consigne le dit.
+    expect(autres).toContain("When you do not have it, or it refuses, the chore is yours to do");
   });
 
   it("une mission encore proposée n'arrive à personne", async () => {
@@ -78,7 +81,41 @@ describe("une mission confiée à un agent", () => {
     await poser(titulaire, AU_COMPTABLE, comptable, "proposee");
     await appel(`/agents/${comptable}/messages`, jeton, { texte: "Bonjour." });
     await appel("/messages", jeton, { texte: "Bonjour." });
-    for (const s of await consignes()) expect(s).not.toContain(AU_COMPTABLE);
+    const lues = await consignes();
+    // Les deux ont bien travaillé : sans consignes lues, l'absence ne prouverait rien.
+    expect(dUnAgent(lues)).not.toBe("");
+    expect(duClone(lues)).not.toBe("");
+    for (const s of lues) expect(s).not.toContain(AU_COMPTABLE);
+  });
+
+  it("une mission de classe A reste hors des consignes, chez l'agent comme chez le clone", async () => {
+    const { jeton, titulaire } = await inscrire("missions-agents-classe-a@exemple.fr");
+    const comptable = (await appel("/agents", jeton, { prenom: "Lea", specialite: { catalogue: COMPTABLE } })).corps.id as number;
+    await poser(titulaire, "Payer le loyer depuis l'IBAN FR76 3000 6000 0112 3456 7890 189", comptable);
+    await poser(titulaire, AU_COMPTABLE, comptable);
+    await appel(`/agents/${comptable}/messages`, jeton, { texte: "Bonjour." });
+    await appel("/messages", jeton, { texte: "Bonjour." });
+    const lues = await consignes();
+    expect(dUnAgent(lues)).toContain(`- ${AU_COMPTABLE}`);
+    for (const s of lues) expect(s).not.toContain("FR76");
+  });
+
+  it("la borne des missions vaut par agent : celles de l'un ne font pas tomber celles d'un autre", async () => {
+    const { jeton, titulaire } = await inscrire("missions-agents-borne@exemple.fr");
+    const comptable = (await appel("/agents", jeton, { prenom: "Lea", specialite: { catalogue: COMPTABLE } })).corps.id as number;
+    const autre = (await appel("/agents", jeton, { prenom: "Tom", specialite: { libre: "Veille de marché" } })).corps.id as number;
+    await poser(titulaire, A_L_AUTRE, autre);
+    for (let i = 1; i <= MISSIONS_MAX + 1; i++) await poser(titulaire, `Mission comptable ${i} sur ${MISSIONS_MAX + 1}`, comptable);
+    await appel(`/agents/${comptable}/messages`, jeton, { texte: "Bonjour." });
+    const agent = dUnAgent(await consignes());
+    // Les MISSIONS_MAX dernières : la première est tombée, la dernière est là.
+    expect(agent).not.toContain(`- Mission comptable 1 sur ${MISSIONS_MAX + 1}`);
+    expect(agent).toContain(`- Mission comptable ${MISSIONS_MAX + 1} sur ${MISSIONS_MAX + 1}`);
+    await viderJournaux();
+    await appel("/messages", jeton, { texte: "Bonjour." });
+    const clone = duClone(await consignes());
+    expect(clone).toContain(`- agent ${autre}: ${A_L_AUTRE}`);
+    expect(clone.split("\n").filter((l) => l.startsWith(`- agent ${comptable}: `)).length).toBe(MISSIONS_MAX);
   });
 
   it("l'agent supprimé, sa mission revient au clone ; un rang qui n'est celui d'aucun agent aussi", async () => {
