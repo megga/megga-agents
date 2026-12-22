@@ -801,7 +801,7 @@ def test_les_consignes_des_notes_sont_branchees():
 class _Relations:
     """Les relations, sans rien : les groupes de partenaires et de visiteurs ne sont pas ce qu'on essaie ici."""
 
-    def outils(self, groupes):
+    def outils(self, groupes, reglage=None):
         return []
 
 

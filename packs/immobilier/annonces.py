@@ -1366,8 +1366,9 @@ def prix_site(prix: dict) -> dict:
     return {k: v for k, v in prix.items() if k in ("montant", "devise", "periode")}
 
 
-def outils(s: Services) -> list:
-    """Les outils d'annonces, liés aux services du client."""
+def outils(s: Services, reglage=None) -> list:
+    """Les outils d'annonces, liés aux services du client. `reglage` : la gestion telle qu'elle vaut pour qui les reçoit
+    (Gestion.pour) ; sans lui, celle du client."""
 
     def qui(rc: RunContext) -> tuple[str, str]:
         if not rc or not rc.user_id:
@@ -3256,7 +3257,7 @@ def outils(s: Services) -> list:
             vues[rech["id"]] = list(dict.fromkeys([*(vues.get(rech["id"]) or []), *(rech.get("biens") or [])]))[-500:]
             s.etats.ecrire(qui(run_context)[0], "recherches_vues", vues)
         suite = f"{n} bien(s) correspondent : biens_pour_recherche pour les voir." if n else "Aucun bien ne correspond pour l'instant."
-        if not id and rech.get("id") and s.recherches is not None and s.recherches.actif():
+        if not id and rech.get("id") and s.recherches is not None and s.recherches.actif(compte):
             personne = qui(run_context)[0]
             if panneau.ouvert():
                 # Dictée dans le panneau de la gestion : il vient de dire ses biens ; notée annoncée, sans message WhatsApp.
@@ -3334,7 +3335,7 @@ def outils(s: Services) -> list:
                                            suivi=suivi, chambres_max=chambres_max)
 
     recherche_client_panneau.__name__ = recherche_client_panneau.__qualname__ = "recherche_client"
-    if getattr(getattr(s.gestion, "reglage", None), "panneau", False):
+    if getattr(reglage or getattr(s.gestion, "reglage", None), "panneau", False):
         recherche_client = recherche_client_panneau  # noqa: F811
 
     async def lister_recherches_clients(run_context: RunContext, client: str = "") -> str:
