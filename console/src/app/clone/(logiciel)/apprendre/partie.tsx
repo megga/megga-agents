@@ -28,6 +28,21 @@ async function geste(corps: unknown): Promise<{ statut: number; corps: Record<st
   return { statut: r?.status ?? 0, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
+/** Le mail reçu d'un tour : son sujet, son expéditeur, entier, et son texte. */
+export function MailRecu({ tour }: { tour: TourJeu }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-2xl bg-c-fond px-4 py-3.5">
+      <b className="text-[15px] font-medium leading-[21px]">{fine(tour.sujet)}</b>
+      {expediteur(tour) && (
+        <span className="text-[13px] leading-[18px] [overflow-wrap:anywhere] text-c-texte-3" data-testid="expediteur">
+          {expediteur(tour)}
+        </span>
+      )}
+      <p className="m-0 mt-1.5 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(tour.recu)}</p>
+    </div>
+  );
+}
+
 export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissage; depart: string; fermer: () => void; relire: () => Promise<EtatApprentissage | null> }) {
   const [ouvert, setOuvert] = useState(true);
   const [phase, setPhase] = useState<Phase>("prepa");
@@ -197,15 +212,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
           ) : (phase === "tour" || phase === "revele") && tour ? (
             <div key={`t-${tour.id}`} className="ap-etape flex min-h-full flex-col gap-3.5" data-testid={`tour-${joues + (phase === "tour" ? 1 : 0)}`}>
               <span className={TAG}>{TC.jeu}</span>
-              <div className="flex flex-col gap-0.5 rounded-2xl bg-c-fond px-4 py-3.5">
-                <b className="text-[15px] font-medium leading-[21px]">{fine(tour.sujet)}</b>
-                {expediteur(tour) && (
-                  <span className="text-[13px] leading-[18px] text-c-texte-3" data-testid="expediteur">
-                    {expediteur(tour)}
-                  </span>
-                )}
-                <p className="m-0 mt-1.5 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(tour.recu)}</p>
-              </div>
+              <MailRecu tour={tour} />
               <div className="grid grid-cols-2 gap-3 max-[700px]:grid-cols-1">
                 {(["a", "b"] as const).map((x) => {
                   const vraie = verdict?.vrai === x;

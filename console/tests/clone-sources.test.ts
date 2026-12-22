@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CarteBrouillon } from "@/app/clone/(logiciel)/a-valider/brouillons";
+import { MailRecu } from "@/app/clone/(logiciel)/apprendre/partie";
 import { GET as lireBrouillons, POST as brouillons } from "@/app/api/clone/brouillons/route";
 import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
@@ -183,8 +184,11 @@ describe("les routes des sources, des brouillons et des questions", () => {
 
 describe("l'expéditeur d'un brouillon et d'un tour du jeu", () => {
   const brouillon = { id: 1, sujet: "Votre compte", texte: "Bonjour,", etat: "propose" as const, lien: null };
-  const carte = (x: { de: string; nom?: string | null }) =>
-    renderToStaticMarkup(createElement(CarteBrouillon, { brouillon: { ...brouillon, ...x }, relire: async () => {} })).match(/data-testid="expediteur"[^>]*>([^<]*)</)?.[1];
+  type Lu = { de: string; nom?: string | null };
+  const carte = (x: Lu) => renderToStaticMarkup(createElement(CarteBrouillon, { brouillon: { ...brouillon, ...x }, relire: async () => {} }));
+  // Le tour, relu champ par champ par la route.
+  const tour = (x: Lu) => renderToStaticMarkup(createElement(MailRecu, { tour: tourJeu({ id: 1, sujet: "Votre compte", recu: "Bonjour,", ...x })! }));
+  const ligne = (html: string) => html.match(/<span class="([^"]*)" data-testid="expediteur"[^>]*>([^<]*)</);
 
   it.each([
     ["le nom confirmé", { de: "julie@x.fr", nom: "Julie Martin" }, "Julie Martin"],
@@ -193,9 +197,18 @@ describe("l'expéditeur d'un brouillon et d'un tour du jeu", () => {
     ["rien d'un clone d'avant, dont « de » est l'en-tête écrit par l'expéditeur", { de: "Votre banque <x@pirate.example>" }, ""],
   ])("%s", (_cas, x, vu) => {
     expect(expediteur(x)).toBe(vu);
-    expect(carte(x)).toBe(vu || undefined);
-    // Le tour, relu champ par champ, dit la même chose.
-    expect(expediteur(tourJeu({ id: 1, ...x })!)).toBe(vu);
+    for (const html of [carte(x), tour(x)]) {
+      expect(html).toContain("Votre compte");
+      expect(ligne(html)?.[2]).toBe(vu || undefined);
+    }
+  });
+
+  it("une adresse longue passe à la ligne : elle se lit entière", () => {
+    for (const html of [carte({ de: "julie@x.fr", nom: null }), tour({ de: "julie@x.fr", nom: null })]) {
+      const classes = ligne(html)![1].split(" ");
+      expect(classes).toContain("[overflow-wrap:anywhere]");
+      expect(classes.filter((c) => /^(truncate|overflow-|whitespace-nowrap|line-clamp)/.test(c))).toEqual([]);
+    }
   });
 
   it("un nom d'une autre forme ne se montre pas", () => {

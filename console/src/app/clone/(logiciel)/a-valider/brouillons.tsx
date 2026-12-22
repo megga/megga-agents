@@ -75,7 +75,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 truncate text-[15px] font-medium">{b.sujet}</b>
         {expediteur(b) && (
-          <span className="min-w-0 truncate text-[14px] text-c-texte-2" data-testid="expediteur">
+          <span className="min-w-0 text-[14px] [overflow-wrap:anywhere] text-c-texte-2" data-testid="expediteur">
             {expediteur(b)}
           </span>
         )}
