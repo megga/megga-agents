@@ -21,7 +21,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-5])$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-6])$/m, "") };
 };
 
 beforeEach(viderJournaux);
@@ -40,8 +40,8 @@ describe("la migration 22 → 23", () => {
     expect(MIGRATIONS[23]).toEqual(["ALTER TABLE taches ADD COLUMN arret_le INTEGER"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(35);
-    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(VERSION_SCHEMA).toBe(36);
+    expect(await schema(titulaire)).toEqual([{ valeur: "36" }]);
     expect(await colonnes(titulaire, "taches")).toContain("arret_le");
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT DISTINCT arret_le FROM taches")).toEqual([{ arret_le: null }]);
@@ -59,7 +59,7 @@ describe("la migration 22 → 23", () => {
     });
     const donnees = await tout(titulaire);
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "35" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "36" }]);
     expect(await colonnes(titulaire, "echanges")).toEqual(expect.arrayContaining(["agent", "tache", "pieces"]));
     expect(await colonnes(titulaire, "taches")).toContain("arret_le");
     expect(await tout(titulaire)).toEqual(donnees);

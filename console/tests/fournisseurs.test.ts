@@ -22,6 +22,7 @@ import {
   oublierSecretApple,
   politiqueFournisseur,
   purgerAttentes,
+  purgerAuPassage,
   retourApple,
   revoquerApple,
   secretApple,
@@ -280,6 +281,24 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await purgerAttentes(etat.db, effacer, new Date(Date.now() + 48 * 3600_000))).toBe(0);
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id)).toBeTruthy();
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', ent.id)).toBeTruthy();
+  });
+
+  it("au passage d'une page d'entrée, les codes expirés et les appareils oubliés partent aussi, même si les comptes pas finis sont en panne", async () => {
+    const poser = async () => {
+      await etat.db.ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le) VALUES ('a@exemple.fr', 'e', ?)", new Date().toISOString());
+      await etat.db.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES ('u', 'e', ?)", new Date().toISOString());
+    };
+    const restent = async () => [(await etat.db.tous("SELECT 1 FROM clone_code")).length, (await etat.db.tous("SELECT 1 FROM clone_appareil")).length];
+    await allerRetour("google", GMAIL);
+    await poser();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const tard = Date.now() + 401 * 86_400_000;
+    await purgerAuPassage(etat.db, () => Promise.reject(new Error("panne")), tard);
+    expect(await restent()).toEqual([0, 0]);
+    // Une fois toutes les 10 minutes au plus.
+    await poser();
+    await purgerAuPassage(etat.db, async () => undefined, tard + 9 * 60_000);
+    expect(await restent()).toEqual([1, 1]);
   });
 
   it("un compte qui attend « Presque fini » ne lie rien : ni Google par l'adresse, ni depuis Comptes liés", async () => {

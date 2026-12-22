@@ -24,6 +24,7 @@ import { TACHES_AU_REPOS } from "./agents";
 import { normaliser } from "./autonomie";
 import { debutDuJour } from "./conversations";
 import { piecesVues } from "./documents";
+import { numero } from "./entetes";
 import { GARDE } from "./purges";
 import type { Magasin } from "./magasin";
 import { adresseSeule } from "./moteur";
@@ -499,9 +500,11 @@ class Lecteur {
   /** Un destinataire ou un invité, de même (validation.destinataire). */
   private destinataire = (champ: string) => this.nomme(adresseSeule(champ) ?? champ.trim());
 
-  private async mail(id: unknown): Promise<{ de: Contact; sujet: string } | null> {
-    const x = this.m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
-    if (!x) return null;
+  /** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : jamais un autre mail à sa place. */
+  private async mail(id: unknown, fige?: unknown): Promise<{ de: Contact; sujet: string } | null> {
+    const x = this.m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", numero(id))[0];
+    // Des en-têtes vidés (entetes.ts) ne se montrent pas.
+    if (!x || (fige !== undefined && x.externe !== fige) || (x.de_c === "" && x.sujet_c === "")) return null;
     return { de: await this.contact(await this.m.d(x.de_c, "mails:de").catch(() => "")), sujet: await this.m.d(x.sujet_c, "mails:sujet").catch(() => "") };
   }
 
@@ -509,8 +512,8 @@ class Lecteur {
     if (avant === null) return null;
     const a = avant && typeof avant === "object" ? (avant as { titre?: unknown }) : null;
     if (typeof a?.titre === "string") return a.titre;
-    const v = this.m.sql<{ titre_c: string }>("SELECT titre_c FROM evenements WHERE id = ?", Number(id))[0];
-    return v ? await this.m.d(v.titre_c, "evenements:titre").catch(() => null) : null;
+    const v = this.m.sql<{ titre_c: string }>("SELECT titre_c FROM evenements WHERE id = ?", numero(id))[0];
+    return v?.titre_c ? await this.m.d(v.titre_c, "evenements:titre").catch(() => null) : null;
   }
 
   /**
@@ -534,7 +537,7 @@ class Lecteur {
       }
       case "archiver_mail":
       case "etiqueter_mail": {
-        const x = await this.mail(e.id);
+        const x = await this.mail(e.id, e.gmail);
         if (x) {
           if (x.de.adresse) d.de = x.de;
           poser("sujet", x.sujet);
@@ -988,8 +991,9 @@ class Lecteur {
     const racine = a.taches.find((t) => t.id === a.cle);
     if (!racine) return false;
     // Sans épisode ni proposition, les tâches internes ne font pas de ligne : les brouillons du premier service et du jeu
-    // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (ses échanges au canal « accueil »).
-    if (racine.origine === "contenu" && !racine.cause_c) return false;
+    // (premier.ts : origine « contenu », sans cause) et l'agent d'accueil de l'onboarding (sa tâche, dont les échanges ont pu
+    // s'effacer : garde.ts ; sinon ses échanges au canal « accueil »).
+    if ((racine.origine === "contenu" && !racine.cause_c) || racine.id === this.m.reglage("tache_accueil")) return false;
     if (this.m.sql("SELECT 1 FROM echanges WHERE tache = ? AND canal = 'accueil' LIMIT 1", racine.id).length) return false;
     if (racine.arret_le !== null || a.taches.some((t) => t.etat === "echec" || (t.etat === "arretee" && !seule(t, racine, a.taches)))) return true;
     if (a.taches.some((t) => t.etat === "en_cours" && this.maintenant - t.cree_le > PERDUE_MS)) return true;

@@ -7,6 +7,7 @@ import { adresseExpediteur } from "../../commun/expediteur";
 import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
+import { citerDesigne, numero } from "./entetes";
 import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
@@ -69,9 +70,11 @@ const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adr
 /** Un destinataire ou un invité, de même : son champ a passé moteur.adresseSeule avant d'être proposé. */
 const destinataire = (champ: string, annu: Map<string, string>): Contact => nomme(adresseSeule(champ) ?? champ.trim(), annu);
 
-async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promise<MailVu> {
-  const x = m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
-  if (!x) return null;
+/** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : un autre mail ne se montre pas à sa place. */
+async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>, fige?: unknown): Promise<MailVu> {
+  const x = m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", numero(id))[0];
+  // Des en-têtes vidés (entetes.ts) : un mail, sans rien à en montrer.
+  if (!x || (fige !== undefined && x.externe !== fige) || (x.de_c === "" && x.sujet_c === "")) return null;
   return { de: contact(await m.d(x.de_c, "mails:de"), annu), sujet: await m.d(x.sujet_c, "mails:sujet") };
 }
 
@@ -81,10 +84,11 @@ const s = (v: unknown) => (typeof v === "string" ? v : "");
 async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<EvenementVu> {
   // Figé à rien à la proposition (un numéro qui ne menait à aucun événement) : aucun événement, jamais un autre.
   if (avant === null) return null;
-  const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
+  const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", numero(id))[0];
   // Figé à la proposition (figer) : l'événement tel qu'il était avant l'action, même une fois changé.
   const a = avant && typeof avant === "object" ? (avant as { titre?: unknown; debut?: unknown; fin?: unknown }) : null;
-  if (!v && !a) return null;
+  // Vidé depuis (entetes.ts), et rien de figé : aucun événement à montrer.
+  if (!a && (!v || v.titre_c === "")) return null;
   return {
     titre: typeof a?.titre === "string" ? a.titre : v ? await m.d(v.titre_c, "evenements:titre") : "",
     debut: typeof a?.debut === "string" ? a.debut : (v?.debut ?? ""),
@@ -133,16 +137,16 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
         a: destinataire(s(e.a), annu),
         sujet: s(e.sujet),
         corps: s(e.corps),
-        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
+        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu, e.gmail_reponse),
         // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
         ...((await ecritureBoite(m, "mail")) ? { signature: signature(m) } : {}),
         ...(pieces.length ? { pieces } : {}),
       };
     }
     case "archiver_mail":
-      return { outil, mail: await mailVu(m, e.id, annu) };
+      return { outil, mail: await mailVu(m, e.id, annu, e.gmail) };
     case "etiqueter_mail":
-      return { outil, mail: await mailVu(m, e.id, annu), etiquette: s(e.etiquette) };
+      return { outil, mail: await mailVu(m, e.id, annu, e.gmail), etiquette: s(e.etiquette) };
     case "modifier_evenement":
       return {
         outil,
@@ -377,15 +381,18 @@ export async function expirer(m: Magasin, id: number): Promise<boolean> {
   const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
   const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
+  const le = Date.now();
   m.sql(
     "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'expire', ?, ?)",
     v.tache,
     v.domaine,
     v.genre,
     await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
-    Date.now(),
+    le,
     v.etape,
   );
+  // Le Journal nomme le mail aussi longtemps que cette ligne.
+  citerDesigne(m, v.outil, entree, le);
   clore(m, id, "expire");
   m.compter("propositions_expirees");
   // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.
