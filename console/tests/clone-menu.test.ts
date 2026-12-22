@@ -46,6 +46,24 @@ describe("le menu du clic droit (toile, Main : ouvrirMenu, placerMenu, menuMsg)"
     expect(lignesDuMessage({ texte: "  " }, { copier: rien, telecharger: rien }, TC.menuMessage)).toEqual([]);
   });
 
+  it("Transmettre n'est offert que là où son geste est donné, et remet ce que Copier copierait", () => {
+    // La réponse d'un agent remise au clone (docs/clones-et-agents.md, levier 2) : après Copier, avec son nom.
+    const transmis: string[] = [];
+    const textes = { ...TC.menuMessage, transmettre: TC.menuMessage.transmettreA("Nilo") };
+    const faire = { copier: rien, telecharger: rien, transmettre: (t: string) => transmis.push(t) };
+    const l = lignesDuMessage({ texte: "Trois factures en retard.", selection: " factures " }, faire, textes);
+    expect(lib(l)).toEqual(["Copier", "Transmettre à Nilo"]);
+    for (const x of l) if (!("sep" in x)) x.faire();
+    expect(transmis).toEqual(["factures"]);
+    // Sans le geste (un message du clone, le vôtre), ou sans son nom : la ligne n'est pas là.
+    expect(lib(lignesDuMessage({ texte: "Bonjour" }, { copier: rien, telecharger: rien }, textes))).toEqual(["Copier"]);
+    expect(lib(lignesDuMessage({ texte: "Bonjour" }, faire, TC.menuMessage))).toEqual(["Copier"]);
+    // Une bulle sans texte n'a rien à transmettre.
+    expect(lignesDuMessage({ texte: " " }, faire, textes)).toEqual([]);
+    // Ce qui arrive dans la saisie du clone dit de qui vient le texte.
+    expect(TC.menuMessage.transmis("Lea", "Trois factures en retard.")).toBe("Lea a répondu\u00A0:\n\nTrois factures en retard.");
+  });
+
   it("garde les mots de la toile", () => {
     expect(TC.menuMessage.votre).toBe("Votre message");
     expect(TC.menuMessage.de("Zephi")).toBe("Message de Zephi");

@@ -27,11 +27,13 @@ import { HABITS_COMPTE } from "./styles";
 // la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre, Marketplace), le clone, puis le titulaire en bas, qui
 // ouvre ses réglages ; elle se rabat. Sous 700 de large (le cadre, @container), la barre du bas : Conversations, À valider,
 // Journal, Apprendre ; Conversations montre la liste (la barre elle-même), où sont le clone, ses agents et le titulaire. Le
-// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa fiche. En bas, à gauche de l'engrenage, le
+// « + » crée un agent (lot A du multi-agents) ; un clic sur un agent ouvre sa conversation, et sa fiche s'ouvre de sa pastille
+// ou de son menu. Le clone est un agent, le premier de la barre (docs/clones-et-agents.md, règle 1) : la ligne qui dit le
+// métier des autres dit pour lui « Votre clone ». En bas, à gauche de l'engrenage, le
 // thème : le clair passe en Graphite et Graphite revient au clair. La loupe, en tête de la barre, ouvre la recherche, comme
 // ⌘K ou Ctrl+K partout dans le logiciel (recherche.tsx). Le clic droit sur le clone ou un agent, ou l'appui long au
 // téléphone, ouvre son menu (MenuRail). Ce qui n'a pas encore de moteur (
-// les épinglés et les groupes, la conversation d'un agent, la photo du titulaire) n'y est pas (Q10) :
+// les épinglés et les groupes, la photo du titulaire) n'y est pas (Q10) :
 // un bouton sans suite ou un lien vers une adresse qui n'existe pas vaudrait moins que son absence.
 
 type Raccourci = { href: string; nom: string; icone: NomIconeClone };
@@ -158,8 +160,11 @@ export function Coquille({
   profil,
   police,
   reglages,
+  entreprise = null,
   children,
 }: {
+  /** L'espace de son entreprise, s'il en a un (lib/deux-espaces.ts) : un lien de la barre y mène. */
+  entreprise?: string | null;
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
   /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
@@ -196,7 +201,8 @@ export function Coquille({
   const reglagesEnPage = segment === "reglages";
   // L'écran est la conversation, même sous les Réglages ouverts par-dessus (l'adresse change, l'écran reste) : son bandeau
   // unique est à elle, la coquille ne pose pas le sien.
-  const conversationAffichee = segment === null;
+  // Celle d'un agent (segment « agents ») porte le sien de même.
+  const conversationAffichee = segment === null || segment === "agents";
   const router = useRouter();
   const nombre = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
@@ -208,11 +214,13 @@ export function Coquille({
   const [cheminVu, setCheminVu] = useState(chemin);
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
-    if (chemin !== "/clone") setListe(false);
+    if (chemin !== "/clone" && !chemin.startsWith("/clone/agents/")) setListe(false);
   }
   const repliee = useSyncExternalStore(suivreBarre, barreRabattue, () => false);
   const replier = () => rabattreBarre(!repliee);
-  const surConversation = chemin === "/clone";
+  // La conversation du clone, ou celle d'un agent : la barre du bas les réunit sous « Conversations ».
+  const surClone = chemin === "/clone";
+  const surConversation = surClone || chemin.startsWith("/clone/agents/");
   const surMarketplace = chemin === "/clone/marketplace" || chemin.startsWith("/clone/marketplace/");
   // Combien de pastilles de conversation sont montées : la fiche s'en sert pour savoir si elle doit écrire son nom.
   // Le compte n'enveloppe que la fiche ; le compteur, lui, est stable et peut envelopper l'écran (voir pastille-conv.ts).
@@ -283,8 +291,20 @@ export function Coquille({
                   <IconeClone nom="marketplace" />
                   {TC.marketplace.titre}
                 </Link>
+                {/* Un compte, deux espaces (docs/clones-et-agents.md, règle 7) : pour qui a aussi l'agent de son entreprise, le
+                    lien vers cet espace, sous la Marketplace et comme elle dans la liste du téléphone. Une navigation
+                    entière : l'espace de l'entreprise a sa propre mise en page, et sa propre garde. */}
+                {entreprise && (
+                  <a
+                    href={entreprise}
+                    className="flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px]"
+                  >
+                    <IconeClone nom="entreprise" />
+                    {TC.votreEntreprise}
+                  </a>
+                )}
                 <div className="h-3 flex-none @max-[700px]:hidden" />
-                <AgentsDuRail conversation={surConversation} nom={profil.nom} fermerListe={() => setListe(false)} />
+                <AgentsDuRail conversation={surClone} chemin={chemin} nom={profil.nom} fermerListe={() => setListe(false)} />
               </div>
               <div className="group/bas relative flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:pb-3">
                 <Link
@@ -368,8 +388,9 @@ const SANS_MENU_SYSTEME = "[-webkit-touch-callout:none] @max-[700px]:select-none
  * 13.12.2026, issue 457) : au clic droit, à l'appui long au téléphone. Ouvrir la fiche du clone mène à sa conversation et l'y
  * ouvre (la toile, agirAilleurs) ; celle d'un agent, qui n'a pas encore de conversation, s'ouvre là où l'on est, comme un clic
  * sur lui. Renommer l'ouvre sur son nom. La ligne reprend le focus d'abord, pour qu'il lui revienne à la fermeture.
+ * `conversation` : l'écran est la conversation du clone ; `chemin` dit celle de quel agent est ouverte.
  */
-function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolean; nom: string; fermerListe: () => void }) {
+function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation: boolean; chemin: string; nom: string; fermerListe: () => void }) {
   const { agents, ouvrirFiche } = useAgents();
   const { ouvrir, appui, menu } = useMenuContexte();
   const router = useRouter();
@@ -424,7 +445,7 @@ function AgentsDuRail({ conversation, nom, fermerListe }: { conversation: boolea
   return (
     <>
       <LienClone conversation={conversation} nom={nom} fermerListe={fermerListe} menu={menuDe(PREMIER, nom)} />
-      <ListeAgents autres={autres} menuDe={menuDe} />
+      <ListeAgents autres={autres} menuDe={menuDe} chemin={chemin} fermerListe={fermerListe} />
       {menu}
     </>
   );
@@ -509,34 +530,38 @@ function BoutonNouvelAgent() {
 }
 
 /**
- * Les agents du titulaire sous le clone (la toile, Rail, .b-ligne) : leur visage, leur prénom et leur spécialité. Un clic
- * ouvre leur fiche (pas encore de conversation par agent). La barre ne grandit pas : elle défile.
+ * Les autres agents du titulaire sous le clone (la toile, Rail, .b-ligne) : leur visage, leur prénom et leur métier. Un clic
+ * mène à leur conversation (docs/clones-et-agents.md, lot 2) ; leur fiche s'ouvre de la pastille de cette conversation, ou
+ * de leur menu. La barre ne grandit pas : elle défile.
  */
-function ListeAgents({ autres, menuDe }: { autres: AgentVu[]; menuDe: (id: number, titre: string) => MenuLigne }) {
-  const { fiche, ouvrirFiche, versions } = useAgents();
+function ListeAgents({ autres, menuDe, chemin, fermerListe }: { autres: AgentVu[]; menuDe: (id: number, titre: string) => MenuLigne; chemin: string; fermerListe: () => void }) {
+  const { fiche, versions } = useAgents();
   if (!autres.length) return null;
   return (
     <>
       <div className="h-3 flex-none" />
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0 group-data-repliee/barre:items-center @max-[700px]:group-data-repliee/barre:items-stretch">
         {autres.map((a) => {
-          const on = fiche?.id === a.id;
+          const adresse = `/clone/agents/${a.id}`;
+          const ici = chemin === adresse;
+          // Une seule ligne marquée : la conversation ouverte, ou la fiche d'un autre agent ouverte par-dessus.
+          const on = fiche && fiche.id !== PREMIER ? fiche.id === a.id : ici;
           return (
             <li key={a.id} className="flex-none">
-              <button
-                type="button"
-                onClick={() => ouvrirFiche(a.id)}
+              <Link
+                href={adresse}
+                onClick={fermerListe}
                 {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
-                aria-expanded={on}
-                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
+                aria-current={ici ? "page" : undefined}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
                   <b className="truncate text-[14.5px] leading-5 font-[600]">{a.prenom}</b>
                   <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{specialiteDe(a)}</span>
                 </span>
-              </button>
+              </Link>
             </li>
           );
         })}

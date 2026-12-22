@@ -4,10 +4,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
-import { VisageClone } from "@/components/clone/mascotte";
+import { useAgents } from "@/components/clone/agents";
+import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
+import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
 import {
   type Apercu,
@@ -684,6 +686,11 @@ function DetailAValider({
   // l'édition) alors qu'il fait partir la modification ; « Valider », comme la toile.
   const geste = estModification(c.apercu) ? TC.valider : verbe(c.apercu);
   const origine = causeEnMots(c.cause, c.apercu);
+  // Qui a préparé l'action : le clone, par son prénom, ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Rien tant
+  // que la liste des agents n'est pas lue, ni pour un agent supprimé depuis : un autre nom serait faux.
+  const { agents } = useAgents();
+  const nomClone = useProfilClone().nom;
+  const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -824,6 +831,7 @@ function DetailAValider({
               {origine}
             </b>
           )}
+          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">

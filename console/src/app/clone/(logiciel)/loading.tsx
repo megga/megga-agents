@@ -10,5 +10,5 @@ import { useOuReglages } from "@/components/clone/reglages";
 export default function Attente() {
   const chemin = usePathname();
   if (useOuReglages()) return null;
-  return <Squelette conversation={chemin === "/clone"} />;
+  return <Squelette conversation={chemin === "/clone" || chemin.startsWith("/clone/agents/")} />;
 }
