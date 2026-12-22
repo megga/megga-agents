@@ -150,11 +150,11 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   // Une routine qui a un titre (la routine dite) : « Routine « titre » » ; sans titre, le brouillon.
   if (c.genre === "routine") return typeof c.titre === "string" && c.titre.trim() ? TC.causes.routineTitre(c.titre.trim()) : TC.causes.routine;
   if (c.genre === "regle") return TC.causes.regle;
-  if (!c.de || !qui(c.de)) return TC.causes.mailRecu;
+  if (!c.de) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
   if (estMail(a) && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
-  return TC.causes.mail(qui(c.de), c.sujet ?? "");
+  return qui(c.de) ? TC.causes.mail(qui(c.de), c.sujet ?? "") : TC.causes.mailRecu;
 }
 
 /** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, et rien d'autre ; les autres causes, telles quelles. */

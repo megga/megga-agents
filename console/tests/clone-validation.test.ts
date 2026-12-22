@@ -281,6 +281,9 @@ describe("l'action en mots", () => {
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);
     // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
+    // De même quand l'adresse de l'expéditeur ne se lit pas.
+    const sans = { de: { adresse: "", nom: null }, sujet: "jeudi" };
+    expect(causeEnMots({ genre: "mail", ...sans }, { outil: "archiver_mail", mail: sans })).toBeNull();
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });
