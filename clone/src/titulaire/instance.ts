@@ -40,6 +40,7 @@ import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
+import { citerDesigne, effacerMails } from "./entetes";
 import { ECRITURE, fournisseurDe, LECTURE, type Service, SERVICES, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import {
   auHasard,
@@ -89,11 +90,12 @@ import * as routinesProposees from "./routines-proposees";
 import * as workflows from "./workflows";
 import * as mesures from "./mesures";
 import * as themes from "./theme";
+import * as gardes from "./garde";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
-import { borner, FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
+import { FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import * as conversations from "./conversations";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
@@ -265,7 +267,24 @@ export class Titulaire extends DurableObject<Env> {
     return themes.poserTheme(this.m, t);
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (l'export). */
+  /** Combien de temps ses conversations sont gardées : 30 jours, un an ou toujours (titulaire/garde.ts). */
+  async gardeConversations(): Promise<gardes.Garde> {
+    this.m.titulaire;
+    return gardes.gardeConversations(this.m);
+  }
+
+  /**
+   * La durée choisie dans l'app (PUT /reglages/conversations) ; une autre valeur est refusée. Rejouable. Rien ne s'efface ici :
+   * la nuit suivante l'applique, posée si elle manque.
+   */
+  async poserGardeConversations(g: unknown): Promise<gardes.Garde> {
+    this.m.titulaire;
+    const x = gardes.poserGardeConversations(this.m, g);
+    mesures.assurerNuit(this.m);
+    return x;
+  }
+
+  /** Une connexion : notée (les 1 000 dernières gardées, 400 jours au plus : purges.ts), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
@@ -275,8 +294,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
-   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés. Un événement rejoué (même heure, même genre) ne compte
-   * qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, 400 jours au plus (purges.ts). Un événement rejoué (même
+   * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
    */
   async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
     const m = this.m;
@@ -653,11 +672,12 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
    * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé (24 heures au plus). Rend le
-   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, ou un refus.
+   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, le temps que le
+   * titulaire garde ses conversations (reposé après le retour, apresRestauration), ou un refus.
    * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
   async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
-    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number } } | { refus: string }
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number }; garde: gardes.Garde } | { refus: string }
   > {
     const m = this.m;
     const s = this.ctx.storage;
@@ -690,7 +710,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_temoin", temoin);
     m.poser("restauration_annuler", annuler);
     m.poser("restauration_annuler_le", Date.now());
-    return { signet, annuler, temoin, argent, perdus };
+    return { signet, annuler, temoin, argent, perdus, garde: gardes.gardeConversations(m) };
   }
 
   /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
@@ -712,10 +732,11 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Après le redémarrage. Le témoin de l'armement encore là : le retour n'a pas eu lieu. Sinon, la trace d'abord (quand, vers
-   * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
-   * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
+   * quoi, le signet pour annuler, seul accepté ensuite) et le temps de garde des conversations d'avant le retour, d'après lequel
+   * la nuit efface (purges.ts), puis la coupure, que l'état rendu peut ne pas avoir et qui peut échouer (une clé de zone
+   * retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
    */
-  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string; garde?: gardes.Garde }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
     const m = this.m;
     if (m.brut("restauration_temoin") === trace.temoin) {
       await this.couperParMegga(true);
@@ -726,6 +747,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
     m.poser("restauration_annuler_le", Date.now());
+    if (trace.garde) gardes.poserGardeConversations(m, trace.garde);
     // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow. Si elle
     // lève (une clé de zone retirée), les fermetures passent quand même, puis l'erreur remonte.
     let fermes: Record<string, number> = {};
@@ -1063,19 +1085,21 @@ export class Titulaire extends DurableObject<Env> {
         const le = Date.now();
         m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent, tache) VALUES ('titulaire', 'accueil', ?, 0, ?, 1, ?)", titulaire, le, id);
         if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'accueil', ?, 0, ?, ?, 1, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null, id);
-        borner(m, agents.PREMIER);
         await planifierVecteurs(m);
       };
       m.cartes = [];
       let r: ResultatTache;
       try {
-        r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte });
+        r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte, suivie: true });
       } catch (x) {
         // Ce que les outils ont déjà fait reste, et ses cartes avec : une mission proposée garde sa carte dans le fil.
         const cartes = m.cartes;
         m.cartes = [];
         await garder(null, cartes);
         throw x;
+      } finally {
+        // Terminé : aucun message ne suit, son fil n'a plus d'usage.
+        if (m.reglage("accueil_termine") === "1") reprise.oublierFil(m, id);
       }
       const cartes = m.cartes;
       m.cartes = [];
@@ -1167,7 +1191,6 @@ export class Titulaire extends DurableObject<Env> {
         const le = Date.now();
         for (const [auteur, c, k, p] of lignes)
           m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
-        borner(m, agents.PREMIER);
         await planifierVecteurs(m);
         return true;
       };
@@ -1335,7 +1358,6 @@ export class Titulaire extends DurableObject<Env> {
         "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, ?, ?, ?, ?, ?)",
         texte, fil, Date.now(), cartes.length ? JSON.stringify(cartes) : null, agent, tache,
       );
-      borner(m, agent);
       await planifierVecteurs(m);
       return;
     }
@@ -1956,9 +1978,9 @@ export class Titulaire extends DurableObject<Env> {
         if (genre !== "agenda") await effacerEnAttente(m, genre);
         return;
       }
-      m.sql("DELETE FROM mails WHERE source = ?", genre);
+      effacerMails(m, genre);
       // Les mails vus par le premier service (leurs en-têtes) partent avec les reçus.
-      if (genre === "gmail_recus") m.sql("DELETE FROM mails WHERE source = 'premier_service'");
+      if (genre === "gmail_recus") effacerMails(m, "premier_service");
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       // L'agenda effacé : aussi les événements vus par les outils du clone (lot C4.2c).
       if (genre === "agenda") m.sql("DELETE FROM evenements WHERE source = 'outil'");
@@ -2276,8 +2298,10 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM echeances WHERE genre = 'source'");
       // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
       // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
-      m.sql("DELETE FROM mails WHERE source = 'outil'");
+      effacerMails(m, "outil");
       m.sql("DELETE FROM evenements WHERE source = 'outil'");
+      // Les mails lus par une source et pas encore extraits ne gardent pas leur corps : plus rien ne les extraira.
+      await effacerEnAttente(m);
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
@@ -2551,15 +2575,18 @@ export class Titulaire extends DurableObject<Env> {
       validation.clore(m, id, "refuse");
       // Une leçon (lot C5) : ce que le titulaire refuse.
       await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
+      const le = Date.now();
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
-        Date.now(),
+        le,
         v.etape,
       );
+      // Le Journal nomme le mail aussi longtemps que cette ligne.
+      citerDesigne(m, v.outil, entree, le);
       // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
       await reprise.apresDecision(m, v.tache);
       return { etat: "refuse" };
@@ -2856,9 +2883,9 @@ export class Titulaire extends DurableObject<Env> {
         Date.now() + 86_400_000,
         Date.now(),
       );
-      // Le point du jour attend avec les autres : la nuit des mesures est posée ici si elle manque.
-      mesures.assurerNuit(m);
     }
+    // Le point du jour peut être mis de côté : la nuit des mesures est posée ici si elle manque, ses purges passent pour tous.
+    mesures.assurerNuit(m);
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
@@ -2891,9 +2918,6 @@ export class Titulaire extends DurableObject<Env> {
           await consolider(m);
           // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
           await apprendre.apprendre(m);
-          // Les traces de plus de 30 jours, et les reprises closes (lot C).
-          trace.purger(m);
-          reprise.purger(m);
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
