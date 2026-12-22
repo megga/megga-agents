@@ -229,7 +229,7 @@ export async function decider(m: Magasin, id: number, etat: "garde" | "ecarte", 
   if (corrige && contientSecret(corrige)) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("UPDATE brouillons SET etat = ?, texte_c = ?, maj_le = ? WHERE id = ?", etat, corrige ? await m.c(corrige, "brouillons:texte") : b.texte_c, Date.now(), id);
   m.sql("UPDATE mails SET attend = 0 WHERE id = ?", b.mail);
-  // Écarté, il ne cite plus son mail : ses en-têtes se vident la nuit, sauf si un outil ou une action l'a cité.
+  // Écarté, il ne cite plus son mail : ses en-têtes se vident la nuit, sauf si une action ou une proposition l'a cité.
   if (etat === "ecarte") m.sql("UPDATE mails SET cite_le = NULL WHERE id = ? AND cite_le = ?", b.mail, b.cree_le);
   const propre = corrige ? sansCitations(corrige) : "";
   if (

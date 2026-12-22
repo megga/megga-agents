@@ -225,8 +225,8 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
       if ((!recus && duClone(x.messageId)) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
-      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même. Cité (entetes.ts), il garde ses
-      // en-têtes après l'extraction : le brouillon et le Journal les montrent.
+      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même. Cité par une action, une proposition
+      // ou un brouillon (entetes.ts), il garde ses en-têtes après l'extraction ; seulement retrouvé ou lu, non.
       if (deja?.source === "premier_service" || deja?.source === "outil") {
         await remplir(m, deja.id, x);
         m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0 WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), deja.id);

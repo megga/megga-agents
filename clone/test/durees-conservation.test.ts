@@ -474,26 +474,68 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect(exp.mails).toHaveLength(l.filter((x) => x.a || x.de || x.sujet).length);
   });
 
-  it("d'un reçu qui attend une réponse, ou qu'un outil a cité avant l'extraction, ils restent ; un outil qui le retrouve les remplit", async () => {
+  it("d'un reçu qu'une action a visé avant l'extraction, ils restent ; seulement retrouvé ou lu, non ; un outil qui le retrouve les remplit", async () => {
     const { jeton, titulaire } = await inscrire("durees-entetes-cites@exemple.fr");
     await brancherBoite(jeton, "camille");
     // Un outil lit la boîte : ses mails sont rangés avec leurs en-têtes, puis la source les reprend et les extrait.
     await message(jeton, suite([["chercher_mails", {}]]));
-    const cites = (await mails(titulaire, "source = 'outil'")).map((x) => x.id);
-    expect(cites.length).toBeGreaterThan(0);
+    const trouves = (await mails(titulaire, "source = 'outil'")).map((x) => x.id);
+    expect(trouves.length).toBeGreaterThan(2);
+    // La facture n'attend pas de réponse, comme le mail visé une fois lu par le titulaire.
+    const facture = await numero(titulaire, "b-camille-r9");
+    const vise = trouves.find((id) => id !== facture);
+    await message(jeton, suite([["lire_mail", { id: facture }], ["archiver_mail", { id: vise }]]));
+    expect(await nombre(titulaire, "mails", "cite_le IS NOT NULL")).toBe(1);
     await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
     await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
     await jouer(titulaire, "source");
-    const l = await mails(titulaire, "lu_par_ingestion = 1");
-    for (const x of l.filter((v) => cites.includes(v.id))) expect(x).toMatchObject({ de: 1, a: 1, sujet: 1 });
-    expect(l.some((x) => !cites.includes(x.id) && !x.sujet)).toBe(true);
+    const apres = async (id: number) => (await mails(titulaire, `lu_par_ingestion = 1 AND id = ${id}`))[0];
+    expect(await apres(facture)).toMatchObject({ de: 0, a: 0, sujet: 0, attend: 0 });
+    await lignes(titulaire, "UPDATE mails SET attend = 0");
+    await nuit(titulaire);
+    expect((await mails(titulaire, "source = 'gmail_recus' AND sujet_c <> ''")).map((x) => x.id)).toEqual([vise]);
 
-    // Vidés, puis retrouvés par un outil : remplis de nouveau, sous le même numéro.
-    await lignes(titulaire, "UPDATE mails SET de_c = '', a_c = '', sujet_c = ''");
+    // Vidés, puis retrouvés par un outil : remplis de nouveau, sous le même numéro ; et vidés de nouveau la nuit, sauf celui
+    // de la proposition qui attend.
+    await lignes(titulaire, "UPDATE mails SET de_c = '', a_c = '', sujet_c = '', cite_le = NULL");
     await message(jeton, suite([["chercher_mails", {}]]));
     const revenus = await mails(titulaire, "sujet_c <> ''");
-    expect(revenus.map((x) => x.id)).toEqual(cites);
+    expect(revenus.map((x) => x.id)).toEqual(trouves);
     for (const x of revenus) expect(x).toMatchObject({ de: 1, a: 1, sujet: 1 });
+    await nuit(titulaire);
+    expect((await mails(titulaire, "sujet_c <> ''")).map((x) => x.id)).toEqual([vise]);
+  });
+
+  it("vidé, puis repris par une source : l'extraction lit ses en-têtes, et un mail cité les garde après elle", async () => {
+    const { jeton, titulaire } = await inscrire("durees-entetes-repris@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    await message(jeton, suite([["chercher_mails", {}]]));
+    await lignes(titulaire, "UPDATE mails SET de_c = '', a_c = '', sujet_c = '' WHERE source = 'outil'");
+    const repris = (await mails(titulaire, "source = 'outil'")).map((x) => x.id);
+    await lignes(titulaire, "UPDATE mails SET cite_le = ? WHERE id = ?", Date.now(), repris[0]);
+    // Un lot : la page est lue, l'extraction attend le suivant.
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(titulaire, "source", 1);
+    const lus = await mails(titulaire, "source = 'gmail_recus' AND lu_par_ingestion = 0");
+    expect(lus.map((x) => x.id)).toEqual(expect.arrayContaining(repris));
+    for (const x of lus) expect(x).toMatchObject({ de: 1, a: 1, sujet: 1 });
+    await jouer(titulaire, "source");
+    expect(await nombre(titulaire, "mails", "source = 'gmail_recus' AND lu_par_ingestion = 0")).toBe(0);
+    for (const x of await mails(titulaire, "source = 'gmail_recus'")) expect(x).toMatchObject(x.id === repris[0] || x.attend ? { de: 1, a: 1, sujet: 1 } : { de: 0, a: 0, sujet: 0 });
+  });
+
+  it("vidé, puis repris par le premier service : le brouillon montre l'expéditeur et l'objet", async () => {
+    const { jeton, titulaire } = await inscrire("durees-entetes-premier@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    await message(jeton, suite([["chercher_mails", {}]]));
+    await lignes(titulaire, "UPDATE mails SET de_c = '', a_c = '', sujet_c = '', source = 'gmail_recus', lu_par_ingestion = 1 WHERE source = 'outil'");
+    const avant = await nombre(titulaire, "mails");
+    expect((await appel("/brouillons", jeton, {})).statut).toBe(200);
+    const l = (await appel("/brouillons", jeton)).corps as Json[];
+    expect(l.length).toBeGreaterThan(0);
+    for (const b of l) expect(b).toMatchObject({ de: expect.stringContaining("@"), sujet: expect.stringMatching(/^Question \d+$/) });
+    // Sous le même numéro : aucun mail de plus.
+    expect(await nombre(titulaire, "mails")).toBe(avant);
   });
 
   it("l'arrêt d'une source suit la même règle", async () => {
@@ -505,6 +547,120 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect((await appel("/sources/arreter", jeton, { genre: "gmail_recus" })).statut).toBe(200);
     expect(await nombre(titulaire, "mails", "externe IS NOT NULL AND (de_c <> '' OR a_c <> '' OR sujet_c <> '')")).toBe(0);
     expect(await nombre(titulaire, "mails", "externe IS NOT NULL")).toBeGreaterThan(0);
+  });
+
+  it("la boîte débranchée pendant la lecture d'une source : le corps de ce qui n'est pas extrait s'efface, ses en-têtes aussi", async () => {
+    const { jeton, titulaire } = await inscrire("durees-entetes-debranche@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(titulaire, "source", 1);
+    const corps = () => dans(titulaire, async (m) => Promise.all(m.sql("SELECT corps_c FROM mails WHERE source = 'gmail_recus'").map((x) => m.d(x.corps_c, "mails:corps"))));
+    expect((await corps()).filter(Boolean).length).toBeGreaterThan(0);
+    expect((await appel("/comptes/google", jeton, undefined, "DELETE")).statut).toBe(200);
+    expect((await corps()).filter(Boolean)).toEqual([]);
+    expect(await nombre(titulaire, "mails", "source = 'gmail_recus' AND (lu_par_ingestion = 0 OR sujet_c <> '')")).toBe(0);
+  });
+
+  describe("le numéro d'un mail effacé ne ressert jamais", () => {
+    const max = async (titulaire: string) => (await lignes(titulaire, "SELECT MAX(id) AS n FROM mails"))[0].n as number;
+    const lus = (jeton: string) => appel("/journal", jeton).then((r) => (r.corps as Json[]).filter((x) => x.apercu?.outil === "archiver_mail").map((x) => x.apercu.mail));
+
+    it("la boîte débranchée, une autre branchée : ses mails ont d'autres numéros, et le Journal ne nomme pas l'un d'eux", async () => {
+      const { jeton, titulaire } = await inscrire("durees-numero-debranche@exemple.fr");
+      await brancherBoite(jeton, "camille");
+      await message(jeton, suite([["chercher_mails", {}]]));
+      const dernier = await max(titulaire);
+      // Une action faite seule : rien n'est figé dans sa ligne, seulement le numéro.
+      await episode(titulaire, "archiver_mail", { id: dernier }, 1);
+      expect(await lus(jeton)).toEqual([{ de: expect.anything(), sujet: expect.any(String) }]);
+      for (const boite of ["clone", "lena"]) {
+        const avant = await max(titulaire);
+        expect((await appel("/comptes/google", jeton, undefined, "DELETE")).statut).toBe(200);
+        await brancherBoite(jeton, boite);
+        await message(jeton, suite([["chercher_mails", {}]]));
+        const neufs = (await mails(titulaire, "source = 'outil'")).map((x) => x.id as number);
+        expect(neufs.length).toBeGreaterThan(0);
+        expect(Math.min(...neufs)).toBeGreaterThan(avant);
+        expect(await lus(jeton)).toEqual([null]);
+      }
+      // Une seule ligne vide tient le numéro : ni dans l'export, ni dans la boîte du clone.
+      expect(await nombre(titulaire, "mails", "source = 'efface'")).toBe(1);
+      expect(((await appel("/export", jeton)).corps as Json).mails.every((x: Json) => x.de || x.sujet)).toBe(true);
+    });
+
+    it.each([["la source seule", [["a", 3], ["b", 2]]], ["avec les mails du premier service, plus récents", [["a", 3], ["b", 2, { source: "premier_service" }]]]] as [string, [string, number, Json?][]][])("une source effacée, %s", async (_nom, l) => {
+      const { jeton, titulaire } = await inscrire(`durees-numero-source-${l[1].length}@exemple.fr`);
+      await brancherBoite(jeton, "camille");
+      await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+      await ranger(titulaire, l);
+      const dernier = await numero(titulaire, "b");
+      expect(await max(titulaire)).toBe(dernier);
+      expect((await appel("/sources/arreter", jeton, { genre: "gmail_recus", effacer: true })).statut).toBe(200);
+      expect(await nombre(titulaire, "mails", "externe IS NOT NULL")).toBe(0);
+      await ranger(titulaire, [["neuf", 1]]);
+      expect(await numero(titulaire, "neuf")).toBeGreaterThan(dernier);
+    });
+
+    it("un numéro repris avant ce code : ni la carte, ni le Journal ne montrent l'autre mail, et il n'est pas cité", async () => {
+      const { jeton, titulaire } = await inscrire("durees-numero-repris@exemple.fr");
+      await ranger(titulaire, [["autre", 20]]);
+      await tache(titulaire, "t", 0);
+      const id = await numero(titulaire, "autre");
+      const cas: [string, Json, string][] = [["archiver_mail", { id, gmail: "parti" }, "mail"], ["etiqueter_mail", { id, etiquette: "Devis", gmail: "parti" }, "mail"], ["envoyer_mail", { ...ENVOI, en_reponse_a: id, gmail_reponse: "parti" }, "reponseA"]];
+      for (const [outil, entree] of cas) await poserProposition(titulaire, "t", outil, entree);
+      await nuit(titulaire);
+      const attente = (await appel("/a-valider", jeton)).corps as Json[];
+      expect(attente).toHaveLength(3);
+      for (const [outil, , champ] of cas) expect(attente.find((x) => x.apercu.outil === outil)?.apercu[champ], outil).toBeNull();
+      await lignes(titulaire, "UPDATE mails SET de_c = ?, sujet_c = ?", ...(await dans(titulaire, async (m) => [await m.c("banque@exemple.fr", "mails:de"), await m.c("Un autre mail", "mails:sujet")])));
+      for (const x of attente) expect((await appel(`/a-valider/${x.id}`, jeton, { decision: "non" })).statut).toBe(200);
+      const journal = (await appel("/journal", jeton)).corps as Json[];
+      for (const [outil, , champ] of cas) expect(journal.find((x) => x.apercu.outil === outil)?.apercu[champ], outil).toBeNull();
+      const taches = JSON.stringify((await appel("/journal/taches", jeton)).corps);
+      expect([taches.includes("etiqueter_mail"), taches.includes("Un autre mail")]).toEqual([true, false]);
+      expect(await cite(titulaire, "autre")).toBeNull();
+      // Le même mail, lui, se montre : l'identifiant figé est le sien.
+      await poserProposition(titulaire, "t", "archiver_mail", { id, gmail: "autre" });
+      expect(((await appel("/a-valider", jeton)).corps as Json[])[0].apercu.mail).toMatchObject({ sujet: "Un autre mail" });
+    });
+  });
+
+  it("une entrée mal formée, écrite avant le contrôle des types : la nuit passe, le « non » aussi, et le Journal s'ouvre", async () => {
+    const { jeton, titulaire } = await inscrire("durees-entree-mal-formee@exemple.fr");
+    await ranger(titulaire, [["recu", 20]]);
+    await tache(titulaire, "t", 0);
+    // Un objet que Number() ne sait pas lire, et qui lève.
+    const objet = { valueOf: 1, toString: 1 };
+    const cas: [string, Json][] = [["archiver_mail", { id: objet }], ["etiqueter_mail", { id: [objet], etiquette: "Devis" }], ["envoyer_mail", { ...ENVOI, en_reponse_a: objet }], ["modifier_evenement", { id: objet, titre: "Point" }]];
+    for (const [outil, entree] of cas) {
+      await poserProposition(titulaire, "t", outil, entree);
+      await episode(titulaire, outil, entree, 5);
+    }
+    await expect(vrai(titulaire, (m) => purgerEntetes(m).then(() => "vidé", (x: Error) => x.message))).resolves.toBe("vidé");
+    expect(await pleins(titulaire)).toEqual([]);
+    const attente = await appel("/a-valider", jeton);
+    // La carte montre le reste de l'action, et aucun mail.
+    expect((attente.corps as Json[]).map((x) => x.apercu).sort((a, b) => a.outil.localeCompare(b.outil))).toMatchObject([
+      { outil: "archiver_mail", mail: null }, { outil: "envoyer_mail", corps: ENVOI.corps, reponseA: null }, { outil: "etiqueter_mail", etiquette: "Devis", mail: null }, { outil: "modifier_evenement", titre: "Point", evenement: null },
+    ]);
+    for (const x of attente.corps as Json[]) expect((await appel(`/a-valider/${x.id}`, jeton, { decision: "non" })).statut, x.apercu.outil).toBe(200);
+    expect([await nombre(titulaire, "episodes", "resultat = 'refuse'"), await nombre(titulaire, "lecons", "resultat = 'refuse'")]).toEqual([4, 4]);
+    for (const chemin of ["/journal", "/journal/taches"]) expect((await appel(chemin, jeton)).statut, chemin).toBe(200);
+  });
+
+  it("refusée ou échue, une proposition cite son mail à la date de sa ligne au Journal, qui ne perd pas sa cible une nuit avant elle", async () => {
+    const { jeton, titulaire } = await inscrire("durees-entetes-close@exemple.fr");
+    await ranger(titulaire, [["refuse", 500, { cite: 3 }], ["echue", 500, { cite: 3 }], ["repondu", 500, { cite: 3 }]]);
+    await poserProposition(titulaire, "t", "archiver_mail", { id: await numero(titulaire, "refuse"), gmail: "refuse" });
+    await poserProposition(titulaire, "t", "etiqueter_mail", { id: await numero(titulaire, "echue"), etiquette: "Devis", gmail: "echue" });
+    await poserProposition(titulaire, "t", "envoyer_mail", { ...ENVOI, en_reponse_a: await numero(titulaire, "repondu"), gmail_reponse: "repondu" });
+    const [refusee, ...echues] = await lignes(titulaire, "SELECT id FROM a_valider ORDER BY id");
+    expect((await appel(`/a-valider/${refusee.id}`, jeton, { decision: "non" })).statut).toBe(200);
+    const { expirer } = await import("../src/titulaire/validation");
+    for (const x of echues) expect(await vrai(titulaire, (m) => expirer(m, x.id))).toBe(true);
+    const les = (await lignes(titulaire, "SELECT le FROM episodes ORDER BY id")).map((x) => x.le);
+    expect(les).toHaveLength(3);
+    expect([await cite(titulaire, "refuse"), await cite(titulaire, "echue"), await cite(titulaire, "repondu")]).toEqual(les);
   });
 
   it("la nuit, à 400 jours : ce qui reste d'un message, et le titre d'un événement passé ; la ligne et son identifiant restent", async () => {
@@ -565,7 +721,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect(((await appel("/journal", jeton)).corps as Json[]).map((x) => x.apercu.mail?.sujet)).toEqual(["Devis", "Devis"]);
   });
 
-  it("le brouillon cite son mail : gardé après l'extraction, vidé la nuit qui suit s'il est écarté, sauf si un outil l'a cité", async () => {
+  it("le brouillon cite son mail : gardé après l'extraction, vidé la nuit qui suit s'il est écarté, sauf si une action l'a cité", async () => {
     const { jeton, titulaire } = await inscrire("durees-entetes-brouillon@exemple.fr");
     await lire(jeton, titulaire);
     expect((await appel("/brouillons", jeton, {})).statut).toBe(200);
@@ -580,7 +736,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
     await jouer(titulaire, "source");
     expect(await nombre(titulaire, "mails", `${deBrouillon} AND source = 'gmail_recus' AND lu_par_ingestion = 1 AND sujet_c <> ''`)).toBe(l.length);
-    // Le premier et le second écartés ; un outil a lu le second depuis.
+    // Le premier et le second écartés ; une action a visé le second depuis.
     const [a, b] = await lignes(titulaire, "SELECT id, mail FROM brouillons ORDER BY id LIMIT 2");
     await vrai(titulaire, async (m) => (await import("../src/titulaire/entetes")).citer(m, b.mail, Date.now() + 1000));
     for (const x of [a, b]) expect((await appel(`/brouillons/${x.id}`, jeton, { etat: "ecarte" })).statut).toBe(200);
@@ -618,7 +774,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     await poserProposition(titulaire, "t", "envoyer_mail", { ...ENVOI, en_reponse_a: await numero(titulaire, "propose") });
     await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "journal") }, 5);
     await episode(titulaire, "envoyer_mail", { ...ENVOI, en_reponse_a: String(await numero(titulaire, "repondu")) }, 390);
-    // Cité depuis par un outil : la date de l'action ne recule pas la sienne.
+    // Cité depuis par une autre action : la date de celle-ci ne recule pas la sienne.
     await episode(titulaire, "etiqueter_mail", { id: await numero(titulaire, "cite"), etiquette: "Devis" }, 5);
     // Ni un épisode plus vieux que le Journal, ni celui d'un autre outil, ne cite.
     await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "recu") }, 401);
@@ -639,6 +795,21 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     await nuit(titulaire);
     expect(await pleins(titulaire)).not.toContain("apres");
     expect(await compteur(titulaire, "entetes_releve_illisibles")).toBe(0);
+  });
+
+  it("le relevé lit tout le Journal, au-delà d'un lot ; un mail étiqueté, sans rien d'autre, est cité", async () => {
+    const { titulaire } = await inscrire("durees-entetes-releve-lots@exemple.fr");
+    await ranger(titulaire, [["archive", 500], ["etiquete", 500], ["libre", 500]]);
+    await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "archive") }, 9);
+    await dans(titulaire, async (m) => {
+      const resume = await m.c("envoyer_mail {}", "episodes:resume");
+      for (let i = 0; i < LOT_PURGE + 5; i++) m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('mails', 'envoyer', ?, 'fait', ?)", resume, Date.now() - 8 * JOUR);
+    });
+    await episode(titulaire, "etiqueter_mail", { id: await numero(titulaire, "etiquete"), etiquette: "Devis" }, 7);
+    await nuit(titulaire);
+    expect(await pleins(titulaire)).toEqual(["archive", "etiquete"]);
+    const age = async (x: string) => Math.round((Date.now() - Number(await cite(titulaire, x))) / JOUR);
+    expect([await age("archive"), await age("etiquete")]).toEqual([9, 7]);
   });
 
   it("le relevé : un épisode illisible arrête la nuit, recommencée la suivante, et n'en bloque que six ; sans clé, aucune ne compte", async () => {
@@ -675,12 +846,13 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect([await releve(), await pleins(titulaire)]).toEqual(["fait", ["vise"]]);
   });
 
-  it("la migration 36 : un mail d'un outil, ou pas encore extrait, tient pour cité à sa date ; celui d'un brouillon, à la sienne ; les autres jamais", async () => {
+  it("la migration 36 : un mail d'un outil, ou pas encore extrait, ou du premier service, tient pour cité à sa date ; celui d'un brouillon, à la sienne ; les autres jamais", async () => {
     const { titulaire } = await inscrire("durees-entetes-migration@exemple.fr");
-    await ranger(titulaire, [["outil", 300, { source: "outil", lu: 0 }], ["a-extraire", 10, { lu: 0 }], ["extrait", 10], ["brouillon", 10], ["ecarte", 10], [null, 10, { source: null, lu: 0 }]]);
+    await ranger(titulaire, [["outil", 300, { source: "outil", lu: 0 }], ["a-extraire", 10, { lu: 0 }], ["extrait", 10], ["brouillon", 10], ["ecarte", 10], [null, 10, { source: null, lu: 0 }],
+      ["premier", 10, { source: "premier_service" }], ["premier-brouillon", 10, { source: "premier_service" }], ["premier-ecarte", 10, { source: "premier_service" }]]);
     const cree = Date.now() - 5 * JOUR;
     await dans(titulaire, async (m) => {
-      for (const [x, etat] of [["brouillon", "garde"], ["ecarte", "ecarte"]])
+      for (const [x, etat] of [["brouillon", "garde"], ["ecarte", "ecarte"], ["premier-brouillon", "propose"], ["premier-ecarte", "ecarte"]])
         m.sql("INSERT INTO brouillons (mail, texte_c, etat, cree_le, maj_le) VALUES ((SELECT id FROM mails WHERE externe = ?), ?, ?, ?, 0)", x, await m.c("Bonjour.", "brouillons:texte"), etat, cree);
     });
     // Une instance de la version 35, réveillée par la nouvelle ; puis une pas encore née, reconnue à la colonne qui manque.
@@ -697,6 +869,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     const l = await lignes(titulaire, "SELECT externe, cite_le, le FROM mails ORDER BY id");
     expect(l.map((x) => [x.externe, x.cite_le === x.le ? "sa date" : x.cite_le === cree ? "son brouillon" : x.cite_le])).toEqual([
       ["outil", "sa date"], ["a-extraire", "sa date"], ["extrait", null], ["brouillon", "son brouillon"], ["ecarte", null], [null, null],
+      ["premier", "sa date"], ["premier-brouillon", "son brouillon"], ["premier-ecarte", "sa date"],
     ]);
     expect(await reveiller(false)).toBeNull();
     expect(await lignes(titulaire, "SELECT externe, cite_le, le FROM mails ORDER BY id")).toEqual(l);

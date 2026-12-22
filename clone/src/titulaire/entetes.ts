@@ -7,8 +7,9 @@
 // - la nuit (mesures.nuit), les mêmes, pour un message extrait avant ce code ou que plus rien n'attend ; et tout ce qui reste d'un
 //   message, 400 jours après sa date et après la dernière fois qu'il a été cité ; le titre et les participants d'un événement,
 //   400 jours après sa fin et après son entrée dans la base, la plus tardive des deux.
-// Cité (mails.cite_le) : un outil l'a retrouvé ou lu, une action ou une proposition le vise, un brouillon le montre. La
-// validation, le Journal et le brouillon montrent alors ses en-têtes.
+// Cité (mails.cite_le) : une action ou une proposition le vise, un brouillon le montre. La validation, le Journal et le brouillon
+// montrent alors ses en-têtes. Une recherche ou une lecture ne cite pas : rien ne l'utilise après elle, et une routine de chaque
+// jour garderait les mêmes en-têtes sans fin.
 // Une colonne vidée est la chaîne vide, que Magasin.d lit comme un texte vide ; un en-tête vide lu chez le fournisseur a son
 // chiffré : la chaîne vide brute ne vient que d'ici. Un outil qui retrouve le message, ou une action qui le vise, les remplit de
 // nouveau (mains.retenir, mains.lireMail, mains.viser).
@@ -34,17 +35,50 @@ export async function remplir(m: Magasin, id: number, x: { de: string; a?: strin
   if (l?.sujet_c === "") m.sql("UPDATE mails SET sujet_c = ? WHERE id = ? AND sujet_c = ''", await m.c(x.sujet.slice(0, 300), "mails:sujet"), id);
 }
 
-/** Les messages que désigne l'entrée d'une action : celui qu'elle archive ou étiquette, celui auquel elle répond. */
-const designes = (e: { id?: unknown; en_reponse_a?: unknown } | null): number[] =>
-  [e?.id, e?.en_reponse_a].map(Number).filter((n) => Number.isInteger(n) && n > 0);
+/** Un numéro lu comme tel (un nombre, ou un texte de chiffres) ; null sinon : jamais une erreur, une entrée peut être mal formée. */
+export const numero = (v: unknown): number | null => {
+  const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && (n as number) > 0 ? (n as number) : null;
+};
 
 /** Les actions qui désignent un message ; leur nom ouvre la ligne du Journal (episodes.resume_c, « outil {entrée} »). */
 const VISEURS = ["archiver_mail", "etiqueter_mail", "envoyer_mail"];
 
+/**
+ * Le message que désigne une action : celui qu'elle archive ou étiquette, celui auquel elle répond ; `fige`, son identifiant chez
+ * le fournisseur, noté à la proposition (mains.figer), absent sans elle. Null si elle n'en désigne aucun.
+ */
+export function designe(outil: string, entree: unknown): { id: number; fige: unknown } | null {
+  if (!VISEURS.includes(outil)) return null;
+  const e = (entree ?? {}) as Record<string, unknown>;
+  const [id, fige] = outil === "envoyer_mail" ? [numero(e.en_reponse_a), e.gmail_reponse] : [numero(e.id), e.gmail];
+  return id ? { id, fige } : null;
+}
+
+/** Le message que désigne une action, cité à cette date ; jamais un autre, qui aurait repris son numéro depuis la proposition. */
+export function citerDesigne(m: Magasin, outil: string, entree: unknown, le: number): void {
+  const x = designe(outil, entree);
+  if (x && (x.fige === undefined || x.fige === m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", x.id)[0]?.externe)) citer(m, x.id, le);
+}
+
+/**
+ * Effacer les messages d'une source sans rendre leurs numéros : mails.id n'a pas d'AUTOINCREMENT, SQLite redonnerait le plus
+ * grand, et le Journal nommerait un autre message. Quand le plus grand s'efface, une ligne vide (source « efface ») tient le
+ * numéro suivant : jamais attribué à un message, ni cité, ni montré. Une seule suffit, celle d'avant s'en va.
+ */
+export function effacerMails(m: Magasin, source: string): void {
+  m.sql(
+    `INSERT INTO mails (id, sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, source)
+     SELECT id + 1, 'recu', '', '', '', '', 0, 1, 1, 'efface' FROM mails WHERE id = (SELECT MAX(id) FROM mails) AND source = ?`,
+    source,
+  );
+  m.sql("DELETE FROM mails WHERE source = ? OR (source = 'efface' AND id < (SELECT MAX(id) FROM mails))", source);
+}
+
 /** Les messages que désigne une proposition qui attend, cités chaque nuit : la file « À valider » les montre. Illisible : lève. */
 async function citerAttendus(m: Magasin, maintenant: number): Promise<void> {
-  for (const v of m.sql<{ entree_c: string }>("SELECT entree_c FROM a_valider WHERE etat = 'en_attente' AND outil IN (SELECT value FROM json_each(?))", JSON.stringify(VISEURS)))
-    for (const id of designes(JSON.parse(await m.d(v.entree_c, "a_valider:entree")))) citer(m, id, maintenant);
+  for (const v of m.sql<{ outil: string; entree_c: string }>("SELECT outil, entree_c FROM a_valider WHERE etat = 'en_attente' AND outil IN (SELECT value FROM json_each(?))", JSON.stringify(VISEURS)))
+    citerDesigne(m, v.outil, JSON.parse(await m.d(v.entree_c, "a_valider:entree")), maintenant);
 }
 
 /** Le relevé du Journal : « fait », ou le nombre de nuits qu'un épisode illisible a arrêtées. */
@@ -66,7 +100,7 @@ async function releverJournal(m: Magasin, avant: number): Promise<void> {
     for (const x of l) {
       const resume = await m.d(x.resume_c, "episodes:resume").catch(() => null);
       if (resume === null) illisibles++;
-      else for (const id of designes(entreeDe(resume))) citer(m, id, x.le);
+      else citerDesigne(m, ...actionDe(resume), x.le);
     }
     if (l.length < LOT_PURGE) break;
     apres = l[l.length - 1].id;
@@ -77,14 +111,13 @@ async function releverJournal(m: Magasin, avant: number): Promise<void> {
   if (illisibles && nuits < NUITS_ILLISIBLES) throw new Error("épisode illisible");
 }
 
-/** L'entrée d'une action qui désigne un message, lue dans le résumé de son épisode ; null pour tout le reste. */
-function entreeDe(resume: string): { id?: unknown; en_reponse_a?: unknown } | null {
-  const blanc = resume.indexOf(" ");
-  if (blanc < 0 || !VISEURS.includes(resume.slice(0, blanc))) return null;
+/** L'outil et l'entrée d'une action, lus dans le résumé de son épisode ; une entrée qui ne se lit pas vaut null. */
+function actionDe(resume: string): [outil: string, entree: unknown] {
+  const [outil] = resume.split(" ", 1);
   try {
-    return JSON.parse(resume.slice(blanc + 1));
+    return [outil, JSON.parse(resume.slice(outil.length + 1))];
   } catch {
-    return null;
+    return [outil, null];
   }
 }
 

@@ -19,6 +19,7 @@ import { contientA } from "../../passerelle/src/classes";
 import { liens } from "./bornes";
 import { certitudeDe, HORS_STYLE, injonction, normal } from "./extraction";
 import { ecritureBoite } from "./comptes";
+import { numero } from "./entetes";
 import { contientSecret } from "./secrets";
 import type { Magasin } from "./magasin";
 import { QUESTIONS_MAX } from "./consolidation";
@@ -49,7 +50,7 @@ async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>
     return { cle: `envoyer_mail|${a}`, texte: `Un mail à ${a}`, personne: a };
   }
   if (outil === "archiver_mail" || outil === "etiqueter_mail") {
-    const x = m.sql<{ de_c: string }>("SELECT de_c FROM mails WHERE id = ?", Number(e.id))[0];
+    const x = m.sql<{ de_c: string }>("SELECT de_c FROM mails WHERE id = ?", numero(e.id))[0];
     const de = x ? adresse(await m.d(x.de_c, "mails:de")) : "";
     const quoi = outil === "archiver_mail" ? "Archiver" : "Étiqueter";
     return { cle: `${outil}|${de}`, texte: `${quoi} un mail de ${de || "quelqu'un"}`, personne: de };

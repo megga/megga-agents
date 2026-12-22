@@ -174,12 +174,14 @@ export const MIGRATIONS: Record<number, string[]> = {
   // clone (id 1) garde ses défauts : sa pause reste le réglage « pause » du titulaire. Aucun index : 100 agents au plus.
   35: ["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"],
   // La dernière fois qu'un mail a été cité (cite_le, entetes.ts ; durées de conservation, 22.12.2026). Un mail pas encore extrait
-  // a pu l'être par un outil : daté de son message, il garde ses en-têtes à l'extraction. Celui d'un brouillon à voir ou gardé
-  // aussi, à la date du brouillon. Les autres restent à NULL : la première nuit relève ceux que le Journal vise.
+  // a pu être visé par une action : daté de son message, il garde ses en-têtes à l'extraction. Celui d'un brouillon à voir ou gardé
+  // aussi, à la date du brouillon ; et tout autre mail du premier service, qu'une source peut reprendre et l'extraction vider
+  // avant la première nuit. Les autres restent à NULL : cette nuit relève ceux que le Journal vise.
   36: [
     "ALTER TABLE mails ADD COLUMN cite_le INTEGER",
     "UPDATE mails SET cite_le = le WHERE externe IS NOT NULL AND lu_par_ingestion = 0",
     "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
+    "UPDATE mails SET cite_le = le WHERE cite_le IS NULL AND source = 'premier_service'",
   ],
 };
 
@@ -486,7 +488,8 @@ CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT 
 -- Les mails : ceux de la boîte d'exemple (demo), et ceux lus chez Gmail (C3.1), dont le corps est effacé dès l'extraction
 -- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original. Leurs en-têtes se vident
 -- aussi ('' en clair : vidé ; choix du 22.12.2026, entetes.ts), comme le titre et les participants d'un événement de l'extérieur.
--- cite_le : la dernière fois qu'un outil, une action, une proposition ou un brouillon l'a cité ; NULL : jamais.
+-- cite_le : la dernière fois qu'une action, une proposition ou un brouillon l'a cité ; NULL : jamais. Une ligne de source
+-- « efface » est vide : elle tient un numéro, pour qu'il ne resserve pas (entetes.effacerMails).
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
   le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,

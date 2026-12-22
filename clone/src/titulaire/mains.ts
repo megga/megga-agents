@@ -7,7 +7,7 @@
 import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
 import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
-import { citer, remplir } from "./entetes";
+import { citer, designe, numero, remplir } from "./entetes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
 import { fichiersPieces } from "./documents";
@@ -120,12 +120,6 @@ async function noterCause(m: Magasin, sortie: number, cle: string): Promise<void
   m.sql("UPDATE episodes SET raison_c = ? WHERE id = ?", await m.c(JSON.stringify({ cle }), "episodes:raison"), episode);
 }
 
-/** Un numéro de mail lu comme tel (un nombre, ou un texte de chiffres) ; null sinon. */
-const numero = (v: unknown): number | null => {
-  const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
-  return Number.isInteger(n) && (n as number) > 0 ? (n as number) : null;
-};
-
 /**
  * L'entrée d'une proposition, avec l'identifiant chez Gmail de chaque mail désigné par son numéro (figé à la proposition) :
  * au moment d'agir, un numéro repris par un autre mail est refusé.
@@ -168,19 +162,29 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
 }
 
 /**
- * Le mail qu'une action désigne par son numéro, cité (entetes.ts). `relire` : l'action va partir ou être proposée ; des en-têtes
- * vidés sont alors relus dans la boîte et remplis, pour que la validation et le Journal le nomment. S'il ne peut pas l'être,
- * lève : l'action est refusée au modèle, jamais proposée muette. Un numéro qui ne mène à aucun mail de la boîte : rien.
+ * Le mail qu'une action désigne par son numéro, cité (entetes.ts) ; ses en-têtes vidés sont relus dans la boîte et remplis, pour
+ * que la validation et le Journal le nomment. `exiger` : l'action va partir ou être proposée ; un mail qui ne peut pas être relu
+ * lève alors, et l'action est refusée au modèle, jamais proposée muette. Observée ou refusée par une règle, elle le reste sans
+ * cette relecture. Un numéro qui ne mène à aucun mail de la boîte : rien.
+ * L'événement de l'agenda au titre vidé, lui, ne se relit pas ici : voir_agenda le remplit (retenirEvenement).
  */
-export async function viser(m: Magasin, outil: string, e: Record<string, unknown>, relire: boolean): Promise<void> {
-  const n = outil === "archiver_mail" || outil === "etiqueter_mail" ? numero(e.id) : outil === "envoyer_mail" ? numero(e.en_reponse_a) : null;
+export async function viser(m: Magasin, outil: string, e: Record<string, unknown>, exiger: boolean): Promise<void> {
+  if (exiger && (outil === "modifier_evenement" || outil === "repondre_invitation")) {
+    if (m.sql("SELECT 1 FROM evenements WHERE id = ? AND externe IS NOT NULL AND titre_c = ''", numero(e.id)).length)
+      throw new Error("this event's details were cleared: list the calendar again with voir_agenda, then retry");
+    return;
+  }
+  const n = designe(outil, e)?.id;
   const x = n ? m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", n)[0] : undefined;
   if (!n || !x?.externe) return;
-  if (relire && (x.de_c === "" || x.sujet_c === "")) {
-    const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe).catch(() => null);
-    if (!lu) throw new Error("mail introuvable : il n'a pas pu être relu dans la boîte");
-    await remplir(m, n, lu);
-  }
+  if (x.de_c === "" || x.sujet_c === "")
+    try {
+      const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe).catch(() => null);
+      if (!lu) throw new Error("mail introuvable : il n'a pas pu être relu dans la boîte");
+      await remplir(m, n, lu);
+    } catch (panne) {
+      if (exiger) throw panne;
+    }
   citer(m, n);
 }
 
@@ -205,17 +209,16 @@ async function lienFil(m: Magasin, fil: string): Promise<string | null> {
 /**
  * Un mail lu chez Gmail, gardé dans l'instance par ses en-têtes seulement (jamais son corps : choix de Julien du 22.11.2026),
  * pour que les outils le désignent par un numéro ; le même mail garde le même numéro, et retrouve ses en-têtes s'ils avaient
- * été vidés (entetes.ts) : la validation et le Journal les affichent.
+ * été vidés (entetes.ts). Retrouvé, il n'est pas cité : l'action qui le vise le citera (viser).
  */
 async function retenir(m: Magasin, x: MailLu): Promise<number> {
   const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.id)[0];
   if (deja) {
     await remplir(m, deja.id, x);
-    citer(m, deja.id);
     return deja.id;
   }
   m.sql(
-    "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source, cite_le) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil', ?)",
+    "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil')",
     x.sens,
     await m.c(x.de.slice(0, 300), "mails:de"),
     await m.c(x.a.slice(0, 300), "mails:a"),
@@ -224,7 +227,6 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
     x.date,
     x.id,
     x.fil,
-    Date.now(),
   );
   return m.dernier();
 }
@@ -268,7 +270,6 @@ export async function lireMail(m: Magasin, id: number): Promise<string> {
   const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe);
   if (!lu) throw new Error("no such email");
   await remplir(m, id, lu);
-  citer(m, id);
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
 

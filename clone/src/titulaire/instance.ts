@@ -40,6 +40,7 @@ import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
+import { citerDesigne, effacerMails } from "./entetes";
 import { ECRITURE, fournisseurDe, LECTURE, type Service, SERVICES, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import {
   auHasard,
@@ -1970,9 +1971,9 @@ export class Titulaire extends DurableObject<Env> {
         if (genre !== "agenda") await effacerEnAttente(m, genre);
         return;
       }
-      m.sql("DELETE FROM mails WHERE source = ?", genre);
+      effacerMails(m, genre);
       // Les mails vus par le premier service (leurs en-têtes) partent avec les reçus.
-      if (genre === "gmail_recus") m.sql("DELETE FROM mails WHERE source = 'premier_service'");
+      if (genre === "gmail_recus") effacerMails(m, "premier_service");
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       // L'agenda effacé : aussi les événements vus par les outils du clone (lot C4.2c).
       if (genre === "agenda") m.sql("DELETE FROM evenements WHERE source = 'outil'");
@@ -2290,8 +2291,10 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM echeances WHERE genre = 'source'");
       // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
       // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
-      m.sql("DELETE FROM mails WHERE source = 'outil'");
+      effacerMails(m, "outil");
       m.sql("DELETE FROM evenements WHERE source = 'outil'");
+      // Les mails lus par une source et pas encore extraits ne gardent pas leur corps : plus rien ne les extraira.
+      await effacerEnAttente(m);
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
@@ -2565,15 +2568,18 @@ export class Titulaire extends DurableObject<Env> {
       validation.clore(m, id, "refuse");
       // Une leçon (lot C5) : ce que le titulaire refuse.
       await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
+      const le = Date.now();
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
-        Date.now(),
+        le,
         v.etape,
       );
+      // Le Journal nomme le mail aussi longtemps que cette ligne.
+      citerDesigne(m, v.outil, entree, le);
       // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
       await reprise.apresDecision(m, v.tache);
       return { etat: "refuse" };

@@ -4,7 +4,7 @@
 // Le retour lui-même se joue sur un clone d'essai en ligne (e2e/restauration.mjs, docs/clone-agent/28-restauration.md).
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { instanceDe } from "../src/porte/instances";
 import { FENETRE_MS, permise, RECENT_MS, restaurer } from "../src/porte/restauration";
@@ -178,10 +178,22 @@ describe("le retour à un instant donné", () => {
         delete s.onNextSessionRestoreBookmark;
       };
     });
+    const dit = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const armee = () => dit.mock.calls.map(([x]) => JSON.parse(String(x)) as Json).findLast((x) => x.porte === "restauration-armee");
+    const classe = await dans(a.titulaire, async (_m, o) => Object.getPrototypeOf(o) as Titulaire);
+    const apres = classe.apresRestauration;
     try {
       expect((await restaurer(essai(a.titulaire), { titulaire: a.titulaire, quand: Date.now() - 600_000 })).statut).toBe(200);
       expect(await dans(a.titulaire, async (m) => gardeConversations(m))).toBe("toujours");
+      // L'instance ne répond pas après le redémarrage : elle garde l'ancien choix, et le journal de la porte a le bon.
+      classe.apresRestauration = async () => Promise.reject(new Error("clé de zone retirée"));
+      dit.mockClear();
+      expect((await restaurer(essai(a.titulaire), { titulaire: a.titulaire, quand: Date.now() - 600_000 })).statut).toBe(500);
+      expect(await dans(a.titulaire, async (m) => gardeConversations(m))).toBe("30_jours");
+      expect(armee()).toMatchObject({ titulaire: a.titulaire, garde: "toujours" });
     } finally {
+      classe.apresRestauration = apres;
+      dit.mockRestore();
       await dans(a.titulaire, async () => remettre());
     }
   });

@@ -818,6 +818,27 @@ function sansChemins(e: Record<string, unknown>, chemins: readonly string[]): Re
   return copie;
 }
 
+/** Un champ du schéma d'un outil de MEGGA (outils.ts). */
+type Champ = { type?: string; enum?: unknown[]; items?: Champ };
+
+/**
+ * Une valeur du type de son champ, ou undefined. Un modèle écrit parfois un numéro en texte, ou un nombre là où un texte est
+ * attendu : ramené à sa forme, rien d'autre. Un tableau vaut ce que valent tous ses éléments.
+ */
+function duType(p: Champ, v: unknown): unknown {
+  if (p.type === "string") return typeof v === "string" ? v : Number.isFinite(v) || typeof v === "boolean" ? String(v) : undefined;
+  if (p.type === "integer") {
+    const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
+    return Number.isInteger(n) ? n : undefined;
+  }
+  if (p.type === "boolean") return typeof v === "boolean" ? v : undefined;
+  if (p.type === "array") {
+    const l = Array.isArray(v) ? v.map((x) => duType(p.items ?? {}, x)) : [undefined];
+    return l.includes(undefined) ? undefined : l;
+  }
+  return v;
+}
+
 export async function executerOutil(
   m: Magasin,
   a: Extract<Bloc, { type: "outil" }>,
@@ -847,12 +868,30 @@ export async function executerOutil(
     if (origine === "contenu") m.compter("injections_suspectees");
     return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
   }
-  // Une copie : les pièces jointes y sont remises en numéros, sans toucher au bloc du modèle gardé dans le fil.
+  // Une copie : ses champs y prennent le type de leur schéma, les pièces jointes y sont remises en numéros, sans toucher au bloc
+  // du modèle gardé dans le fil.
   const e: Record<string, unknown> = { ...(a.entree ?? {}) };
+  const proprietes = ((def.schema as { properties?: Record<string, Champ> }).properties ?? {}) as Record<string, Champ>;
+  const tiers = estTiers(a.nom);
+  // Un champ null d'un outil de MEGGA vaut un champ absent : bien des modèles l'écrivent ainsi.
+  if (!tiers) for (const k of Object.keys(proprietes)) if (e[k] === null) delete e[k];
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
+  if (
+    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
+    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
+  )
+    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
+  // Le type de chaque champ d'un outil de MEGGA, avant toute décision : la carte, le Journal et l'envoi lisent ensuite la même
+  // valeur (un corps en liste se montrait vide, puis partait en texte). Un outil tiers a son propre contrôle ; un champ hors du
+  // schéma reste.
+  if (!tiers) {
+    const horsType: string[] = [];
+    for (const [k, p] of Object.entries(proprietes)) if (e[k] !== undefined && (e[k] = duType(p, e[k])) === undefined) horsType.push(k);
+    if (horsType.length) return { contenu: `Invalid: ${horsType.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  }
   // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
-  const proprietes = ((def.schema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {}) as Record<string, { enum?: unknown[] }>;
   const horsListe = Object.entries(proprietes).filter(([k, p]) => Array.isArray(p.enum) && e[k] !== undefined && !p.enum.includes(e[k])).map(([k]) => k);
   if (horsListe.length) return { contenu: `Invalid: ${horsListe.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
   // Modifier un événement : un nouveau titre, ou une nouvelle heure ; rien d'autre ne se modifie ici.
@@ -895,12 +934,6 @@ export async function executerOutil(
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
   };
 
-  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
-  if (
-    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
-    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
-  )
-    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   // Les pièces jointes d'un mail (sous-lot W4, documents.ts) : des documents de l'agent qui mène la tâche, non sensibles, d'un
   // type permis, 10 Mio et 3 au plus. Refusées ici, avant toute proposition ; avec elles, le mail est toujours proposé.
   let avecPieces = false;
@@ -921,7 +954,6 @@ export async function executerOutil(
   // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
   // titulaire ne part qu'avec son accord, l'appel montré tel quel.
   let personnel = false;
-  const tiers = estTiers(a.nom);
   // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
   // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
   const apresContenu = aLu || aLuTiers || origine === "contenu";
@@ -1116,7 +1148,8 @@ export async function executerOutil(
     return { contenu, action: { outil: a.nom, decision: "lu" } };
   }
 
-  // Le mail désigné, relu si ses en-têtes sont vidés, avant que l'action parte ou soit proposée : le titulaire sait lequel.
+  // Le mail désigné, relu si ses en-têtes sont vidés, avant que l'action parte, soit proposée ou s'écrive au Journal : le titulaire
+  // sait lequel. Partie ou proposée, elle ne l'est jamais sans lui.
   try {
     await viser(m, a.nom, e, d.decision === "agir" || d.decision === "proposer");
   } catch (x) {
@@ -1124,8 +1157,10 @@ export async function executerOutil(
   }
 
   if (d.decision === "agir") {
-    // Arrêtée pendant le contrôle de cohérence (un appel de plus) : l'action ne part pas (lot G).
+    // Arrêtée pendant le contrôle de cohérence ou la relecture du mail (un appel de plus) : l'action ne part pas (lot G). Coupé par
+    // MEGGA entre-temps, de même : la coupure n'attend pas la fin de la tâche (instance.couperParMegga).
     if (stop?.()) return arreteIci(a.nom);
+    if (m.reglage("coupe_megga") === "1") return { contenu: "Not done: MEGGA has paused this clone.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "clone coupé par MEGGA" } };
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);

@@ -24,6 +24,8 @@ const inscrire = async (courriel: string) =>
 
 const outil = async (jeton: string, nom: string, entree: unknown) =>
   ((await appel("/messages", jeton, { texte: `OUTIL ${nom} ${JSON.stringify(entree)}` })).corps as Json).actions.find((a: Json) => a.outil === nom);
+/** Une carte d'« À valider », par son numéro. */
+const carte = async (jeton: string, id: number) => ((await appel("/a-valider", jeton)).corps as Json[]).find((x) => x.id === id);
 
 async function brancher(jeton: string, service: string, code: string, ecriture = false) {
   const u = new URL((await appel("/comptes/lien", jeton, { service, ...(ecriture ? { ecriture: true } : {}) })).corps.url);
@@ -356,13 +358,12 @@ describe("les mains Google (C4.2)", () => {
     // Cité à l'instant (entetes.ts) : ses en-têtes restent 400 jours de plus.
     const cites = async () => dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE cite_le > ? ORDER BY id", Date.now() - 60_000).map((x) => x.id));
 
-    // Lu par un outil : rempli, et cité. Retrouvés par une recherche : de même.
+    // Lu par un outil : rempli, jamais cité. Retrouvés par une recherche : de même.
     await vider();
     expect(await outil(jeton, "lire_mail", { id: un })).toMatchObject({ decision: "lu" });
     expect(await vides()).not.toContain(un);
-    expect(await cites()).toEqual([un]);
     await outil(jeton, "chercher_mails", { requete: "devis" });
-    expect(await cites()).toEqual([un, deux, trois]);
+    expect([await vides(), await cites()]).toEqual([[], []]);
     // Proposées : la carte dit le mail, ou celui auquel on répond ; le Journal aussi, après un « non ».
     await vider();
     await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
@@ -379,6 +380,11 @@ describe("les mains Google (C4.2)", () => {
       await appel(`/a-valider/${p.aValider}`, jeton, { decision: "non" });
       expect(((await appel("/journal", jeton)).corps as Json[])[0].apercu[champ], nom).toEqual(mail);
     }
+    // Un envoyé garde son destinataire, un en-tête peut manquer seul : l'expéditeur vidé, l'objet là, il est relu aussi.
+    await dans(titulaire, async (m) => m.sql("UPDATE mails SET de_c = '' WHERE id = ?", un));
+    const seul = await outil(jeton, "archiver_mail", { id: un });
+    expect((await carte(jeton, seul.aValider))?.apercu.mail).toEqual(mail);
+    await appel(`/a-valider/${seul.aValider}`, jeton, { decision: "non" });
     // Faite sans validation : le Journal nomme le mail, cité au moment de l'action.
     await vider();
     await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "agir" }, "PUT");
@@ -414,6 +420,139 @@ describe("les mains Google (C4.2)", () => {
     const p = await outil(jeton, "archiver_mail", { id: 4242 });
     expect(p.decision).toBe("proposer");
     expect(((await appel("/a-valider", jeton)).corps as Json[]).find((x) => x.id === p.aValider)?.apercu.mail).toBeNull();
+  });
+
+  it("observée, ou refusée par une règle, une action nomme aussi au Journal un mail aux en-têtes vidés ; la boîte en panne, elle reste ce qu'elle est", async () => {
+    const { jeton, titulaire } = await inscrire("c42-observee@exemple.fr");
+    await dejaFait(titulaire);
+    await brancher(jeton, "gmail", "code-gmail");
+    await outil(jeton, "chercher_mails", { requete: "devis" });
+    const [{ id }] = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE source = 'outil' ORDER BY id LIMIT 1"));
+    const vider = () => dans(titulaire, async (m) => m.sql("UPDATE mails SET de_c = '', a_c = '', sujet_c = '', cite_le = NULL"));
+    await appel("/regles", jeton, { texte: "Jamais de réponse aux relances", domaine: "mails", motif: "relance" });
+    const cas: [string, string, Json, string][] = [
+      ["observer", "archiver_mail", { id }, "mail"],
+      ["refuser", "envoyer_mail", { a: "julie@exemple.fr", sujet: "relance", corps: "Bonjour", en_reponse_a: id }, "reponseA"],
+    ];
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "observer" }, "PUT");
+    for (const etat of ["branche", "a_rebrancher"])
+      for (const [decision, nom, entree, champ] of cas) {
+        await vider();
+        await dans(titulaire, async (m) => m.sql("UPDATE comptes SET etat = ?", etat));
+        expect(await outil(jeton, nom, entree), `${etat} ${nom}`).toMatchObject({ decision });
+        const ligne = ((await appel("/journal", jeton)).corps as Json[])[0];
+        expect([ligne.resultat, ligne.apercu.outil], `${etat} ${nom}`).toEqual([decision, nom]);
+        if (etat === "branche") expect(ligne.apercu[champ], nom).toMatchObject({ sujet: expect.stringMatching(/\w/) });
+        else expect(ligne.apercu[champ], nom).toBeNull();
+      }
+  });
+
+  it("coupé par MEGGA pendant la relecture du mail : l'action qui partait seule ne part pas", async () => {
+    const { jeton, titulaire } = await inscrire("c42-coupe@exemple.fr");
+    await dejaFait(titulaire);
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "agir" }, "PUT");
+    await outil(jeton, "chercher_mails", { requete: "devis" });
+    const [{ id }] = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE source = 'outil' ORDER BY id LIMIT 1"));
+    await dans(titulaire, async (m) => m.sql("UPDATE mails SET de_c = '', a_c = '', sujet_c = ''"));
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    // La coupure arrive quand le mail vient d'être relu, avant que ses en-têtes soient rangés : la décision est déjà prise.
+    const remettre = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const { m } = o as unknown as { m: Magasin };
+      const c = m.c;
+      m.c = async (t: string, ou: string) => {
+        if (ou === "mails:sujet") await o.couperParMegga(true);
+        return c.call(m, t, ou);
+      };
+      return () => void (m.c = c);
+    });
+    const a = await outil(jeton, "archiver_mail", { id });
+    await dans(titulaire, async () => remettre());
+    expect(a).toMatchObject({ decision: "refuser", raison: "clone coupé par MEGGA" });
+    expect(await ecritures()).toEqual([]);
+    expect(((await appel("/journal", jeton)).corps as Json[]).filter((x) => x.apercu.outil === "archiver_mail")).toEqual([]);
+  });
+
+  it("chaque champ d'un outil a le type de son schéma, sinon l'action est refusée ; ce que la carte montre est ce qui part", async () => {
+    const { jeton, titulaire } = await inscrire("c42-types@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    await outil(jeton, "chercher_mails", { requete: "devis" });
+    const [{ id }] = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE source = 'outil' ORDER BY id LIMIT 1"));
+    const mail = { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour" };
+    const rdv = { titre: "Point", debut: "2026-12-29T09:00:00", fin: "2026-12-29T10:00:00" };
+    const objet = { valueOf: 1, toString: 1 };
+    const invalides: [string, Json][] = [
+      ["envoyer_mail", { ...mail, corps: ["Texte jamais montré"] }],
+      ["envoyer_mail", { ...mail, sujet: { fr: "Devis" } }],
+      ["envoyer_mail", { ...mail, en_reponse_a: objet }],
+      ["envoyer_mail", { ...mail, en_reponse_a: [id] }],
+      ["envoyer_mail", { ...mail, pieces: "1" }],
+      ["envoyer_mail", { ...mail, pieces: [objet] }],
+      ["archiver_mail", { id: objet }],
+      ["archiver_mail", { id: 1.5 }],
+      ["archiver_mail", { id: "le premier" }],
+      ["archiver_mail", { id: true }],
+      ["etiqueter_mail", { id, etiquette: ["Cachée"] }],
+      ["creer_evenement", { ...rdv, titre: ["Titre caché"] }],
+      ["lire_mail", { id: objet }],
+    ];
+    const attendent = (await appel("/a-valider", jeton)).corps;
+    for (const [nom, entree] of invalides) expect(await outil(jeton, nom, entree), `${nom} ${JSON.stringify(entree)}`).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
+    expect((await appel("/a-valider", jeton)).corps).toEqual(attendent);
+    // Des invités qui ne sont pas des adresses gardent leur refus.
+    expect(await outil(jeton, "creer_evenement", { ...rdv, avec: [["julie@exemple.fr"]] })).toMatchObject({ decision: "refuser", raison: "destinataire illisible" });
+
+    // Un numéro écrit en chiffres, un nombre dans un texte, un champ facultatif à null : ramenés à leur forme, dans la carte
+    // comme dans ce qui part.
+    const p = await outil(jeton, "envoyer_mail", { ...mail, sujet: 2026, corps: 42, en_reponse_a: String(id), pieces: null });
+    expect(p.decision).toBe("proposer");
+    expect((await carte(jeton, p.aValider))?.apercu).toMatchObject({ sujet: "2026", corps: "42", reponseA: { sujet: expect.any(String) } });
+    const [gardee] = await dans(titulaire, async (m) => Promise.all(m.sql<{ entree_c: string }>("SELECT entree_c FROM a_valider WHERE id = ?", p.aValider).map(async (x) => JSON.parse(await m.d(x.entree_c, "a_valider:entree")))));
+    expect(gardee).toMatchObject({ sujet: "2026", corps: "42", en_reponse_a: id });
+    expect("pieces" in gardee).toBe(false);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    await fenetrePassee(titulaire);
+    expect(texteDuMail(brut((await ecritures())[0].corps))).toBe("42\r\n\r\nRédigé avec mon assistant");
+    // Un champ hors du schéma ne fait rien échouer.
+    expect(await outil(jeton, "archiver_mail", { id, pourquoi: ["rangé"] })).toMatchObject({ decision: "proposer" });
+    expect(await outil(jeton, "chercher_mails", { requete: 12, de: null, non_lus: false })).toMatchObject({ decision: "lu" });
+    // Un booléen écrit en texte est refusé : « "false" » valait vrai. Au sas lui-même, le faux modèle ne sait pas lire ce refus.
+    const seul = await dans(titulaire, async (m) => {
+      const { executerOutil } = await import("../src/titulaire/moteur");
+      const { OUTILS_CLONE } = await import("../src/titulaire/outils");
+      return executerOutil(m, { type: "outil", id: "x", nom: "chercher_mails", entree: { non_lus: "false" } }, OUTILS_CLONE, "titulaire", "t", [], false);
+    });
+    expect(seul).toMatchObject({ erreur: true, contenu: "Invalid: non_lus.", action: { raison: "entrée invalide" } });
+  });
+
+  it("un événement de l'agenda au titre vidé : jamais une carte sans titre ; l'agenda relu, l'action est proposée", async () => {
+    const { jeton, titulaire } = await inscrire("c42-titre-vide@exemple.fr");
+    await dejaFait(titulaire);
+    await brancher(jeton, "google_agenda", "code-agenda");
+    await brancher(jeton, "google_agenda", "code-ecriture", true);
+    const voir = () => outil(jeton, "voir_agenda", { du: "2026-11-01T00:00:00Z", au: "2027-01-31T00:00:00Z" });
+    await voir();
+    const [{ id }] = await dans(titulaire, async (m) => {
+      m.sql("UPDATE evenements SET titre_c = '', avec_c = NULL WHERE externe IS NOT NULL");
+      return m.sql<{ id: number }>("SELECT id FROM evenements WHERE externe IS NOT NULL ORDER BY id LIMIT 1");
+    });
+    const actions: [string, Json][] = [["modifier_evenement", { id, titre: "Nouveau" }], ["repondre_invitation", { id, reponse: "declined" }]];
+    for (const [nom, entree] of actions) {
+      const r = (await appel("/messages", jeton, { texte: `OUTIL ${nom} ${JSON.stringify(entree)}` })).corps as Json;
+      expect(r.actions[0], nom).toMatchObject({ decision: "refuser", raison: "échec" });
+      // Le modèle sait quoi faire.
+      expect(r.reponse, nom).toContain("voir_agenda");
+    }
+    expect([(await appel("/a-valider", jeton)).corps, await ecritures()]).toEqual([[], []]);
+    await voir();
+    for (const [nom, entree] of actions) {
+      const p = await outil(jeton, nom, entree);
+      expect(p, nom).toMatchObject({ decision: "proposer" });
+      expect((await carte(jeton, p.aValider))?.apercu.evenement.titre, nom).toMatch(/\w/);
+    }
   });
 
   it("créer un événement dans l'agenda ; avec des invités, il attend l'accord", async () => {

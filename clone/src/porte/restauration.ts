@@ -66,8 +66,9 @@ export async function restaurer(env: Env, c: Record<string, unknown>, maintenant
     return refus(502, "état incertain : le retour peut être armé ; garder le titulaire dans la liste et le clone coupé, puis rejouer avec quand à l'heure de la coupure, ce qui remplace tout retour armé");
   }
   if ("refus" in arme) return refus(400, arme.refus);
-  // Les signets au journal dès l'armement : si la suite échoue, l'annulation reste possible.
-  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler, argent_avant: arme.argent, perdus: arme.perdus }));
+  // Les signets au journal dès l'armement : si la suite échoue, l'annulation reste possible. Le temps que le titulaire garde ses
+  // conversations aussi : si l'instance n'a pas pu le reposer (apresRestauration), il se repose d'ici.
+  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler, argent_avant: arme.argent, perdus: arme.perdus, garde: arme.garde }));
   const arme_ms = Date.now() - debut;
   // Le redémarrage coupe l'instance en plein appel : une erreur est attendue, et le témoin dira si le retour a eu lieu.
   await (await instanceDe(env, ligne.id, ligne.zone)).redemarrer().catch(() => undefined);
