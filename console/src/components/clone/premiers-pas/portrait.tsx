@@ -232,7 +232,7 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
     </Pied>
   );
 
-  // Écrans 3 et 4 passés (pp-etat-7-vide) : le contenu à fournir, et « Continuer ».
+  // Écrans 3 et 4 passés (pp-etat-7-vide) : ce qui manque, et « Continuer ».
   if (sansRien)
     return (
       <Ecran titre={T.titre} pied={pied}>
@@ -242,11 +242,13 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
     );
 
   // Les étapes : l'équipe et les tâches viennent ensemble (analyse puis équipe), le livrable après.
+  // Une lecture en panne, ou 90 s passées, arrête la relecture : ce qui n'est pas venu se dit comme un échec, avec « Réessayer ».
+  const arrete = panne || tropLong;
   const etatEquipe = !calcul ? (panne ? "echec" : "en_cours") : etapeDe(calcul, "analyse") === "echec" ? "echec" : etapeDe(calcul, "equipe");
-  const equipeEchec = etatEquipe === "echec" || (tropLong && enAttente(etatEquipe));
+  const equipeEchec = etatEquipe === "echec" || (arrete && enAttente(etatEquipe));
   const equipeVient = !equipeEchec && enAttente(etatEquipe);
   const livrable = calcul?.livrable;
-  const livrableEchec = !!livrable && (livrable.etat === "echec" || (tropLong && enAttente(livrable.etat)));
+  const livrableEchec = !!livrable && (livrable.etat === "echec" || (arrete && enAttente(livrable.etat)));
   const proposes = calcul && !equipeVient && !equipeEchec ? calcul.equipe : [];
   const lignesAjoutees = ajoutes.filter((id) => !proposes.some((e) => e.specialiste === id));
   const tachesVues = calcul && !equipeVient && !equipeEchec ? calcul.taches : [];

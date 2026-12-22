@@ -71,7 +71,6 @@ Relevé le 22.12.2026 sur `c5c3d7ee`.
 | Aucune fiche ne dit ce que l'agent a appris : la personne pour le clone, un métier pour les autres | `fiche-agent.tsx` |
 | « À valider » ne dit pas qui a préparé l'action | `GET /a-valider` ne rend pas l'agent |
 | Le Journal ne montre l'agent que sur la tâche en cours. Le Journal par jour du moteur (lot J2, `GET /journal/taches`) rend déjà l'agent de chaque ligne : son écran le montrera | `journal/ecran.tsx` |
-| L'étape des agents dans les premiers pas attend ses textes (« [à fournir] ») | `textes-clone.ts` |
 | Le catalogue s'appelle « Marketplace » et parle de « spécialistes » et d'« équipe » | `marketplace/` |
 
 ### Le moteur du clone
