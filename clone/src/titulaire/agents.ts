@@ -28,6 +28,7 @@ import { borner, FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs 
 import type { Magasin } from "./magasin";
 import { type Delegation, executerTache, pourClient, type Propre, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
+import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
@@ -555,12 +556,15 @@ export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<str
  * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
  * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
  */
-export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+export async function demander(m: Magasin, id: number, texte: string, jointes?: Jointes, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
   const { texte: garde, retire } = sansSecret(texte, langue);
   const demande = texteDe(garde);
   const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+  // La réponse d'un agent transmise dans le message (commun/transmis.ts) : comme chez le clone (instance.ts, faireMessage),
+  // ses mots sont le message sans elle ; un agent n'a jamais plus de droits que le clone.
+  const mots = transmis?.length ? motsDuTitulaire(garde, transmis) : undefined;
   // Les pièces jointes (lot H, pieces.ts) : les documents de cet agent qu'elles sont devenues, dans sa conversation seulement.
   const idsPieces = piecesGardees(jointes);
   // La demande et la réponse (avec ses cartes), chiffrées d'abord puis écrites ensemble : jamais l'une sans l'autre.
@@ -614,7 +618,9 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
         choix: { permis: true },
         // Proposer une routine (la routine dite) : pour lui-même seulement ; il ne connaît pas les autres agents.
         routine: { conversation: id, agents: [id] },
-        ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
+        ...(jointes || mots !== undefined
+          ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
+          : {}),
       });
     } catch (e) {
       m.cartes = [];
@@ -636,7 +642,7 @@ export async function demander(m: Magasin, id: number, texte: string, jointes?: 
     let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
     // Comme une demande au clone (lot G, choix de Julien du 03.12.2026) : une action à valider, une application à connecter ou
     // une question la reprendront, dans la conversation de l'agent ; figée avant que sa réponse ne soit écrite.
-    await reprise.figer(m, { tache, demande: texteDemande, r, faites: 0, cartes });
+    await reprise.figer(m, { tache, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: 0, cartes });
     while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, tache, cartes, () => !r.arretee && arretee(m, { id: tache })))) {
       // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
       reprise.abandonnerFigee(m, tache);
