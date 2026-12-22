@@ -110,15 +110,14 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await reprise.getByRole("button", { name: "Autre règle" }).click();
   await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");
   await reprise.getByRole("button", { name: "Continuer" }).click();
+  // Le Portrait (lot O5b), puis « Continuer » : le clone se construit.
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/portrait`);
+  await reprise.getByRole("button", { name: "Continuer" }).click();
 
-  // Le clone se construit, puis dit ce qu'il fera ; « Entrer » mène au logiciel, sous le nom choisi.
+  // Le clone se construit ; finie, la construction mène au logiciel, sous le nom choisi.
   await expect(titre(reprise)).toHaveText("Lou se construit");
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/portrait`);
-  await expect(titre(reprise)).toHaveText("Camille, voici Lou, votre clone", { timeout: 30_000 });
-  await expect(reprise.getByRole("img", { name: "Gmail" })).toBeVisible();
-  await capture(reprise, "1-pret");
-  await reprise.getByRole("button", { name: "Entrer" }).click();
-  await expect(reprise).toHaveURL(`${APP}/clone`);
+  await expect(reprise).toHaveURL(`${APP}/clone`, { timeout: 30_000 });
   await expect(reprise.getByRole("heading", { name: "Lou" })).toBeVisible();
   const avatar = reprise.locator('img[src="/api/clone/avatar"]').first();
   await expect(avatar).toBeVisible();

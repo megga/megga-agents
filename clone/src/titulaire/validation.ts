@@ -192,11 +192,12 @@ const groupe = (domaine: string, genre: string) => `${domaine}:${genre}`;
 
 /**
  * Un genre d'action est sûr quand les LOT_APRES dernières décisions du titulaire sur lui, prises une à une, ont toutes été
- * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes.
+ * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes. Un envoi
+ * annulé dans sa fenêtre compte comme un « non ».
  */
 export function sur(m: Magasin, domaine: string, genre: string): boolean {
   const l = m.sql<{ resultat: string }>(
-    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse') ORDER BY id DESC LIMIT ?",
+    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse','annule') ORDER BY id DESC LIMIT ?",
     domaine,
     genre,
     LOT_APRES,
@@ -265,9 +266,13 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
+    // Qui a préparé l'action : le clone (1), ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Son seul identifiant :
+    // l'écran le nomme d'après la liste des agents, et un agent supprimé depuis n'a plus de nom à montrer.
+    const agent = agentDeTache(m, v.tache);
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agent).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
+      agent,
       domaine: v.domaine,
       genre: v.genre,
       outil: v.outil,
@@ -365,16 +370,17 @@ export function clore(m: Magasin, id: number, etat: string): void {
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
 export async function expirer(m: Magasin, id: number): Promise<boolean> {
-  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
   const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'expire', ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'expire', ?, ?)",
     v.tache,
     v.domaine,
     v.genre,
     await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
     Date.now(),
+    v.etape,
   );
   clore(m, id, "expire");
   m.compter("propositions_expirees");

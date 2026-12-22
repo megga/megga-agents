@@ -65,11 +65,21 @@ export interface RegleDure {
   provisoire?: boolean;
 }
 
+/**
+ * La clé d'une décision (lot J2), d'une liste fermée, à côté de sa phrase : le Journal garde celle d'un blocage (refuser,
+ * observer, moteur.ts). `regle` : le numéro de la règle en cause.
+ */
+export const CLES_DECISION = [
+  "pause", "regle", "regle_illisible", "regle_provisoire", "observation", "engagement", "proposer", "message_recu", "destinataire_nouveau", "premiere_fois", "permis",
+] as const;
+export type CleDecision = (typeof CLES_DECISION)[number];
+type Cle = { cle?: CleDecision; regle?: number };
+
 export type Decision =
-  | { decision: "agir"; raison: string }
-  | { decision: "proposer"; raison: string; renforcee?: boolean; provisoire?: boolean }
-  | { decision: "observer"; raison: string }
-  | { decision: "refuser"; raison: string };
+  | ({ decision: "agir"; raison: string } & Cle)
+  | ({ decision: "proposer"; raison: string; renforcee?: boolean; provisoire?: boolean } & Cle)
+  | ({ decision: "observer"; raison: string } & Cle)
+  | ({ decision: "refuser"; raison: string } & Cle);
 
 /** Les lettres cyrilliques et grecques qui ressemblent à des lettres latines (« virеment » avec un е cyrillique). */
 const SOSIES: Record<string, string> = {
@@ -117,7 +127,7 @@ export function termesDuMotif(motif: string): string[] | null {
 }
 
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
-  if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
+  if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause.", cle: "pause" };
 
   const texte = normaliser(a.texte);
   const compact = texte.replaceAll(" ", "");
@@ -138,34 +148,34 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
       provisoire ??= r.id;
       continue;
     }
-    return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).`, cle: "regle", regle: r.id };
   }
-  if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
+  if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).`, cle: "regle_illisible", regle: illisible };
   // Une règle pas encore confirmée qui toucherait l'action : elle attend l'accord du titulaire (ou rien, en observation).
   if (provisoire !== undefined && a.genre !== "lire") {
-    if (autonomie[a.domaine]?.[a.genre] === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
-    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.`, provisoire: true };
+    if (autonomie[a.domaine]?.[a.genre] === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici.", cle: "observation" };
+    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.`, provisoire: true, cle: "regle_provisoire", regle: provisoire };
   }
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
   // Un domaine en « observer » ne prépare rien, pas même un engagement.
   if (a.genre === "engager") {
-    if (autonomie[a.domaine]?.engager === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
-    return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+    if (autonomie[a.domaine]?.engager === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici.", cle: "observation" };
+    return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true, cle: "engagement" };
   }
 
   const niveau = autonomie[a.domaine]?.[a.genre] ?? "proposer";
-  if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
-  if (niveau === "proposer") return { decision: "proposer", raison: "Vous m'avez demandé de vous proposer ce genre d'action." };
+  if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici.", cle: "observation" };
+  if (niveau === "proposer") return { decision: "proposer", raison: "Vous m'avez demandé de vous proposer ce genre d'action.", cle: "proposer" };
 
   if (a.genre === "envoyer") {
-    if (a.origine === "contenu") return { decision: "proposer", raison: "Cette demande vient d'un message reçu, pas de vous." };
-    if (a.inconnus.length) return { decision: "proposer", raison: "Un destinataire est nouveau pour moi." };
+    if (a.origine === "contenu") return { decision: "proposer", raison: "Cette demande vient d'un message reçu, pas de vous.", cle: "message_recu" };
+    if (a.inconnus.length) return { decision: "proposer", raison: "Un destinataire est nouveau pour moi.", cle: "destinataire_nouveau" };
   }
   // La première fois est toujours proposée (docs/clone-agent/05), pour tout ce qui change quelque chose : archiver, étiqueter,
   // créer un événement, un outil tiers, pas seulement envoyer (décision de Thomas du 26.11.2026).
-  if (!a.dejaFait && a.genre !== "lire" && a.genre !== "preparer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
-  return { decision: "agir", raison: "Dans ce que vous m'avez permis." };
+  if (!a.dejaFait && a.genre !== "lire" && a.genre !== "preparer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous.", cle: "premiere_fois" };
+  return { decision: "agir", raison: "Dans ce que vous m'avez permis.", cle: "permis" };
 }
 
 /** Une distance simple entre deux textes (0 : identiques, 1 : tout a changé), pour mesurer les retouches. */

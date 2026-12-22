@@ -79,7 +79,7 @@ import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
   adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
@@ -101,7 +101,7 @@ import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, type Extrait, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
-import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
+import { type IssueGeste, type MotifWorkflow, motifWorkflow, versionMesure } from "../../commun/mesures";
 import { type Lanceur, mesurerGeste, mesurerWorkflow } from "./mesures";
 
 /** La consigne de l'agent de rédaction : il écrit, il n'agit pas (aucun outil). */
@@ -879,9 +879,9 @@ const journalEchec = (x: unknown): void =>
   console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue", ...(x instanceof Echec && x.motif ? { motif: x.motif } : {}) }));
 
 /**
- * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
- * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
- * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
+ * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie, en échec, ou arrêtée par le titulaire. En
+ * échec ou abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte
+ * reste à retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
 function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string, motif?: string): number[] {
   // La mesure (plan 29, lot S9) : lue avant la clôture, écrite une fois, seulement pour un workflow encore ouvert ; elle ne fait
@@ -889,7 +889,11 @@ function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: 
   const ouvert = m.sql<{ workflow: string; cree_le: number }>("SELECT workflow, cree_le FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   if (ouvert) mesurerCloture(m, id, ouvert, etat, motif);
-  m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
+  // Sa tâche (lot J2) : en échec, avec la clé de son motif (sans motif, workflow_panne). Un abandon (crédits, pause, plafond)
+  // aussi, comme une tâche coupée par la limite du jour (Julien, 21.12.2026) ; arrêtée par le titulaire, elle le reste. Une fin
+  // n'a pas de clé.
+  const cle = etat === "finie" ? null : motifWorkflow(motif) || (etat === "echec" ? "workflow_panne" : null);
+  m.sql("UPDATE taches SET etat = ?, raison = ? WHERE id = ?", etat !== "finie" && tache === "finie" ? "echec" : tache, cle, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;
@@ -1802,7 +1806,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits, etapeDuJournal(etat.workflow, e.id),
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.

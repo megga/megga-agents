@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 31;
+export const VERSION_SCHEMA = 34;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -139,6 +139,36 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Le Portrait de l'onboarding (lot O5b) : la tâche d'un spécialiste coché devient une mission confiée à son agent (agents.id ;
   // NULL pour les missions d'avant, qui n'ont pas d'agent).
   31: ["ALTER TABLE missions ADD COLUMN agent INTEGER"],
+  // Le Journal du logiciel (lot J2) : la cause d'un blocage ou d'un échec, vidée après 30 jours (purges.ts) ; la clé de la fin
+  // d'une tâche qui n'a pas réussi ; ce qui restait de la fenêtre d'un mail tenu pendant la confirmation. NULL pour les lignes
+  // d'avant : rien à recopier. Les index episodes_raison et echanges_tache sont dans INDEX.
+  32: [
+    "ALTER TABLE episodes ADD COLUMN raison_c TEXT",
+    "ALTER TABLE taches ADD COLUMN raison TEXT",
+    "ALTER TABLE sorties ADD COLUMN reste INTEGER",
+  ],
+  // L'étape de workflow qui a écrit une action (lot J2), notée à la source pour que le Journal ne la devine plus : sur
+  // l'épisode, et sur la proposition dont le « oui », le « non » ou l'échéance l'y recopie. NULL pour les lignes d'avant, que le
+  // Journal relit par sa déduction d'avant (journal.ts, clesDuWorkflow) : rien à recopier. Aucun index : lue avec sa ligne.
+  33: ["ALTER TABLE episodes ADD COLUMN etape TEXT", "ALTER TABLE a_valider ADD COLUMN etape TEXT"],
+  // Le moteur d'Apprendre réparé (choix de Julien du 21.12.2026) : une décision dite ou confirmée par le titulaire (dit) et la
+  // suite de leçons qui la contredisent (contraires) ; la fin de période d'une réponse du moment (expire_le, faits et
+  // décisions) ; l'épisode d'une leçon (un envoi annulé devient un refus) ; le registre d'une préférence (NULL : tous) et
+  // celle qu'une préférence proposée remplacerait (contredit) ; une source relue en direct, au budget du mois (direct). Les
+  // décisions de séance sont dites par le titulaire. Les comptes reportés par la purge des épisodes ne servent plus : la
+  // fidélité se compte sur 30 jours.
+  34: [
+    "ALTER TABLE decisions ADD COLUMN dit INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE decisions ADD COLUMN contraires INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE decisions ADD COLUMN expire_le INTEGER",
+    "ALTER TABLE faits ADD COLUMN expire_le INTEGER",
+    "ALTER TABLE lecons ADD COLUMN episode INTEGER",
+    "ALTER TABLE regles ADD COLUMN registre TEXT",
+    "ALTER TABLE regles ADD COLUMN contredit INTEGER",
+    "ALTER TABLE sources ADD COLUMN direct INTEGER NOT NULL DEFAULT 0",
+    "UPDATE decisions SET dit = 1, certitude = 1 WHERE source = 'seance'",
+    "DELETE FROM reglages WHERE cle IN ('apprentissage_validations_purgees', 'apprentissage_sans_retouche_purgees')",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -180,6 +210,11 @@ CREATE INDEX IF NOT EXISTS routines_proposees_conversation ON routines_proposees
 -- Les workflows d'un état, par ancienneté (plan 29, lot S9) : les perdus, les pauses trop longues, la purge des clos à 30 jours,
 -- les simultanés (workflows.ts).
 CREATE INDEX IF NOT EXISTS workflows_etat ON workflows (etat, maj_le);
+-- Les épisodes qui gardent une cause (lot J2) : la purge des causes à 30 jours (purges.ts) ne lit qu'eux, par identifiant.
+CREATE INDEX IF NOT EXISTS episodes_raison ON episodes (id) WHERE raison_c IS NOT NULL;
+-- Les échanges d'une tâche (lot J2) : le lien d'une ligne du Journal vers le message qui l'a lancée ; servent aussi la
+-- demande d'une reprise (instance.ts) et l'oubli des échanges d'un document ou d'un agent supprimé (conversations.ts).
+CREATE INDEX IF NOT EXISTS echanges_tache ON echanges (tache) WHERE tache IS NOT NULL;
 `;
 
 /**
@@ -209,24 +244,33 @@ export const PREUVES: [number, string, string][] = [
   [26, "routines", "titre_c"],
   [27, "a_valider", "noms_c"],
   [30, "missions", "agent"],
+  [31, "episodes", "raison_c"],
+  [31, "taches", "raison"],
+  [31, "sorties", "reste"],
+  [32, "episodes", "etape"],
+  [32, "a_valider", "etape"],
+  [33, "decisions", "dit"],
 ];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 
 -- Le modèle de soi.
--- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent.
+-- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
+-- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste.
 CREATE TABLE IF NOT EXISTS faits (
   id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
   certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1);
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER);
 CREATE TABLE IF NOT EXISTS personnes (
   id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
   vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
+-- Une préférence (dure 0) : registre, celui des mails où elle vaut (pro, proche ; NULL : tous) ; contredit, proposée, la
+-- préférence qu'elle remplacerait au « oui » du titulaire.
 CREATE TABLE IF NOT EXISTS regles (
   id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
-  active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
+  active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL, registre TEXT, contredit INTEGER);
 -- Une mission naît d'une corvée (etat « corvee »), devient « proposee » quand l'agent d'accueil la propose, puis
 -- « acceptee » ou « refusee » par le titulaire. agent : l'agent du titulaire à qui la mission est confiée (agents.id), NULL sinon.
 CREATE TABLE IF NOT EXISTS missions (
@@ -237,10 +281,13 @@ CREATE TABLE IF NOT EXISTS avatar (id INTEGER PRIMARY KEY CHECK (id = 1), type T
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
 CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL,
   ref INTEGER, qualite REAL NOT NULL DEFAULT 0);
--- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison.
+-- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison. dit : dite ou confirmée par le
+-- titulaire (une séance, un « oui » à une contradiction) ; contraires : les leçons qui la contredisent, à la suite
+-- (apprendre.ts) ; expire_le : comme pour les faits.
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
-  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL,
+  dit INTEGER NOT NULL DEFAULT 0, contraires INTEGER NOT NULL DEFAULT 0, expire_le INTEGER);
 -- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
 -- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
 CREATE TABLE IF NOT EXISTS brouillons (
@@ -259,11 +306,12 @@ CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, 
 -- Les leçons (C5, apprendre.ts) : chaque geste du titulaire sur une proposition. cle, situation, personne : ce qu'on compare
 -- d'une décision à l'autre ; avant, apres : le texte proposé et celui qu'il a envoyé, pour une retouche, gardés le temps d'en
 -- lire des préférences ; traite : lue pour les décisions ; lue : lue pour les préférences ; regle : la préférence qu'elle a
--- fait naître ; oubliee : cette préférence retirée par le titulaire (elle ne revient pas).
+-- fait naître ; oubliee : cette préférence retirée par le titulaire (elle ne revient pas) ; episode : l'épisode du geste (un
+-- envoi annulé dans sa fenêtre fait de sa leçon un refus).
 CREATE TABLE IF NOT EXISTS lecons (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL, resultat TEXT NOT NULL,
   cle_c TEXT NOT NULL, situation_c TEXT NOT NULL, personne_c TEXT, avant_c TEXT, apres_c TEXT, le INTEGER NOT NULL,
-  traite INTEGER NOT NULL DEFAULT 0, lue INTEGER NOT NULL DEFAULT 0, regle INTEGER, oubliee INTEGER NOT NULL DEFAULT 0);
+  traite INTEGER NOT NULL DEFAULT 0, lue INTEGER NOT NULL DEFAULT 0, regle INTEGER, oubliee INTEGER NOT NULL DEFAULT 0, episode INTEGER);
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
   etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
@@ -271,11 +319,13 @@ CREATE TABLE IF NOT EXISTS questions (
 -- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
 -- JSON, pour la page Utilisation ; des identifiants seulement ; NULL pour une tâche d'avant ce suivi (schéma 15 et avant).
 -- agent : l'agent qui a mené la tâche (lot A du multi-agents) ; NULL pour le premier, le clone.
+-- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
+-- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
   cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
-  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER);
+  services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER, raison TEXT);
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
 -- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.
@@ -322,20 +372,27 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
+-- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT, noms_c TEXT);
+  motif TEXT, noms_c TEXT, etape TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
 -- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
+-- reste (lot J2) : ce qui restait de la fenêtre d'un mail quand son envoi a été tenu, le temps de la confirmation de
+-- l'annulation, en ms ; -1 quand il a été lâché depuis (il part à part_le) ; NULL quand l'envoi n'est pas tenu.
 CREATE TABLE IF NOT EXISTS sorties (
   id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
-  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT);
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT, reste INTEGER);
+-- raison_c (lot J2) : la cause d'un blocage ou d'un échec, en JSON ({ cle, regle?: { id, texte } }) : une clé d'une liste
+-- fermée, jamais le message d'un service tiers ; pour une règle, son texte au moment du blocage. Vidée après 30 jours (purges.ts).
+-- etape (lot J2) : l'étape de workflow qui a écrit l'action, « <workflow>:<étape> » (« relance-facture:envoi »), deux
+-- identifiants du catalogue et rien d'autre ; NULL hors workflow, et pour les lignes d'avant le schéma 33.
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
-  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);
+  resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL, raison_c TEXT, etape TEXT);
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
@@ -410,10 +467,12 @@ CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT 
 
 -- Les sources que le titulaire a choisies (C3.1) : où l'ingestion en est, en nombres. etat : en_cours, finie, arretee,
 -- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google). La période (depuis, jusqua,
--- en ms) est figée au choix : la même recherche d'une page à l'autre.
+-- en ms) est figée au choix : la même recherche d'une page à l'autre. direct : 1 quand le mode Learning la relit au fil de
+-- l'eau (apprentissage.direct), au budget du mois et non plus à celui de l'historique ; 0 quand le titulaire la choisit.
 CREATE TABLE IF NOT EXISTS sources (
   genre TEXT PRIMARY KEY, mois INTEGER NOT NULL, etat TEXT NOT NULL, page TEXT, lus INTEGER NOT NULL DEFAULT 0,
-  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
+  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL,
+  direct INTEGER NOT NULL DEFAULT 0);
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
 -- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; attente : en

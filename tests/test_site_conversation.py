@@ -941,6 +941,18 @@ def test_envoi_prepare_lu(tmp_path):
     assert exp.envois == []
 
 
+def test_envoyer_rend_la_recherche_visee_et_le_noyau_suit_les_differes(tmp_path):
+    """Deux clients au même numéro : la gestion reçoit la recherche que le courtier a choisie, si l'envoi en a une."""
+    app, _, _, url = serveur(tmp_path)
+    stockage.Contacts(url).noter(CLIENT, time.time() - 60)
+    preparer(app, recherche="r00000000a2")
+    with TestClient(app) as t:
+        assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json() == {
+            "etat": "envoye", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac", "recherche": "r00000000a2"}
+        t.portal.call(attendre(app))
+    assert callable(app.state.conversations.differe_parti)
+
+
 def test_envoyer_une_fois(tmp_path):
     app, _, exp, url = serveur(tmp_path)
     stockage.Contacts(url).noter(CLIENT, time.time() - 60)

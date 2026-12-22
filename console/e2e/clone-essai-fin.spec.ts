@@ -77,7 +77,7 @@ test("paiement en mode test : « Votre essai » après le Portrait, puis Stripe 
   });
 
   await inscrire(page, courriel);
-  // L'onboarding d'abord (l'essai n'est plus avant lui), puis l'écran 8 après « Entrer ».
+  // L'onboarding d'abord (l'essai n'est plus avant lui), puis l'écran 8 une fois la construction finie.
   await passerPremiersPas(page, APP, undefined, "/clone/essai");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(TC.essai.titre);
   // Le logiciel renvoie à l'écran 8 tant que rien n'est choisi ; l'onboarding fini aussi.

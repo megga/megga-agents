@@ -295,8 +295,8 @@ class Envois:
                     await self._retenir_envoi(personne, usage, "(mot de passe envoyé)")
                 else:
                     # Des messages regroupés en un texte : chacun retenu à part, pour qu'aucun ne se coupe dans le Contexte
-                    # (ceux d'un groupe dans sa place à part, _retenir_envoi).
-                    retenus = m.get("retenir") or [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
+                    # (ceux d'un groupe dans sa place à part, _retenir_envoi) ; « retenir » vide : l'appelant le tient lui-même.
+                    retenus = m["retenir"] if "retenir" in m else [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
                     for r in retenus:
                         await self._retenir_envoi(personne, usage, self.remplaceur.texte(nettoyer(r["texte"])), m.get("groupe"),
                                                   bool(r.get("a_suivre")))
@@ -351,9 +351,14 @@ class Envois:
                         log.error("message gardé non envoyé (%s) : %s", self.conf.id, _message(e))
                         self.noter_journal("envoi_echec", detail="differe")
                         rates.append(m)
-                if rates:
-                    await asyncio.to_thread(self.differes.garder, personne, rates, ligne["quand"])
-                await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                        continue
+                    if m.get("suite") and self.differe_parti is not None:  # parti, et lui seul : ni expiré, ni effacé
+                        await self._sans_echec(self.differe_parti(personne, m["suite"]))
+                # Ce qui n'est pas parti garde sa ligne : qui la suit (packs/immobilier/rappels_notes.py) ne le croit pas parti.
+                if not rates:
+                    await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                elif len(rates) < len(ligne["messages"]):
+                    await asyncio.to_thread(self.differes.remplacer, ligne["ligne"], rates)
         if self.rappels is None:
             return
         tutoie = self._tutoie(role if role is not None else await self._role_de(personne))

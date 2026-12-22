@@ -37,15 +37,15 @@ import { Construire, type Envoi, type EtatConstruction } from "./construction";
 import { appeler, ecrire, effacer, lire, prevenir, quitter, sortir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Portrait } from "./portrait";
-import { Pret } from "./pret";
 import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 
 // Le parcours de l'onboarding K après l'inscription (pré-production du 20.12.2026) : votre métier, vos outils, votre clone (et
-// son avatar), ses limites, puis le portrait (la construction, puis le clone prêt). Chaque écran a son adresse
-// (/clone/premiers-pas/metier…) et sa place dans l'historique : le bouton Précédent du navigateur revient à l'écran d'avant,
-// avec ses réponses ; une étape faite de la liste y mène aussi. Les réponses sont gardées dans le navigateur à chaque geste
-// (une clé par compte, version 3) ; /clone/premiers-pas seule reprend là où l'on s'était arrêté. Elles partent au clone en une
-// fois, à l'arrivée au portrait (décision C du 30.11.2026), dans la forme K du contrat O3.
+// son avatar), ses limites, puis le portrait et la construction ; finie, l'onboarding se termine et mène à « Votre essai » ou
+// au logiciel (lot O6). Chaque écran a son adresse (/clone/premiers-pas/metier…) et sa place dans l'historique : le bouton
+// Précédent du navigateur revient à l'écran d'avant, avec ses réponses ; une étape faite de la liste y mène aussi. Les réponses
+// sont gardées dans le navigateur à chaque geste (une clé par compte, version 3) ; /clone/premiers-pas seule reprend là où l'on
+// s'était arrêté. Elles partent au clone en une fois, à l'arrivée au portrait (décision C du 30.11.2026), dans la forme K du
+// contrat O3.
 
 /** Les réponses gardées, lues comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
 const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
@@ -69,25 +69,19 @@ const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
   avatar: { ici: 4, panneau: "lilas" },
   limites: { ici: 5, panneau: "rose" },
   portrait: { ici: 6, panneau: "rose" },
-  pret: { ici: 6, panneau: "rose" },
 };
 /** L'écran où mène une étape faite de la liste (les deux premières, l'inscription, ne mènent plus nulle part). */
 const CIBLES: Partial<Record<number, Etape>> = { 2: "metier", 3: "outils", 4: "clone", 5: "limites" };
 
-export function PremiersPas({ prenom, utilisateur, construction, profil, repli }: {
-  prenom: string;
+export function PremiersPas({ utilisateur, construction, profil }: {
   utilisateur: string;
-  /** Où en est la construction à la porte : déjà partie (portrait), finie (pret), ou pas encore (null). Elle prime sur le navigateur. */
-  construction: "portrait" | "pret" | null;
-  /** Le compte inscrit par e-mail (le repli) : la liste des étapes du repli. */
-  repli: boolean;
+  /** La construction déjà partie à la porte (portrait), finie ou non, ou pas encore (null). Elle prime sur le navigateur. */
+  construction: "portrait" | null;
   /** Le clone tel que la porte le garde, quand la construction est partie (null si elle ne le dit pas) : il prime sur le
    * navigateur qui n'a pas envoyé lui-même (un autre appareil, des réponses effacées). */
   profil: Profil | null;
 }) {
   const router = useRouter();
-  // Le clone prêt venu trop tôt (la construction pas finie à la porte) : la construction reprend.
-  const [revoir, setRevoir] = useState(false);
   // La porte avait déjà une construction quand ce navigateur a envoyé (un autre appareil, ou un envoi d'avant dont la
   // réponse s'est perdue) : le verrou reste, mais le clone montré est celui de la porte, et pas les outils de ce navigateur.
   const [construitAvant, setConstruitAvant] = useState(false);
@@ -103,22 +97,19 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
   const cheminServeur = usePathname();
   const stocke = useMemo(() => lireReponses(brut), [brut]);
   const avatar = useMemo(() => (avatarValide(image) ? image : null), [image]);
-  // L'écran : celui de l'adresse (Précédent, Suivant, une étape de la liste), sinon le dernier ouvert, où l'on reprend. Le
-  // portrait garde son adresse : le clone prêt s'y retrouve.
+  // L'écran : celui de l'adresse (Précédent, Suivant, une étape de la liste), sinon le dernier ouvert, où l'on reprend.
   const nommee = etapeDeLAdresse(chemin);
-  const demandee: Etape = nommee === "portrait" && stocke.etape === "pret" ? "pret" : (nommee ?? stocke.etape);
+  const demandee: Etape = nommee ?? stocke.etape;
   // Les réponses parties (la porte le dit, ou ce navigateur les a envoyées) : plus de retour aux questions, ni par l'adresse
-  // ni par Précédent ; la construction, ou le clone prêt.
-  const verrou = construction ?? (stocke.envoye ? (stocke.etape === "pret" ? "pret" : "portrait") : null);
+  // ni par Précédent ; la construction.
+  const verrou = construction ?? (stocke.envoye ? "portrait" : null);
   // La construction ne s'ouvre qu'après « Créer mon clone » : une adresse qui y mène plus tôt reste au dernier écran ouvert.
   const lue = apresEnvoi(demandee) && !apresEnvoi(stocke.etape) && !verrou ? stocke.etape : demandee;
-  // Le clone prêt se vérifie lui-même à la porte (la construction finie) ; sinon il rend la main à la construction.
-  const imposee: Etape = verrou === "pret" ? "pret" : verrou === "portrait" ? (lue === "pret" ? "pret" : "portrait") : lue;
+  const imposee: Etape = verrou ?? lue;
   // Un avatar sans son image (le stockage plein, ou l'image perdue) avant l'envoi : son écran reprend avant les limites, le
   // prénom rempli ; il ne part jamais comme une autre mascotte.
   const sansImage = !!stocke.clone && "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
-  const etape: Etape =
-    refuse && nommee === "portrait" ? "portrait" : revoir && imposee === "pret" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
+  const etape: Etape = refuse && nommee === "portrait" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
   const pret = brut !== undefined && chemin !== undefined;
   // Une autre adresse (Précédent, une étape) : le refus ne se lit plus.
   const [cheminVu, setCheminVu] = useState(chemin);
@@ -133,8 +124,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     if (pret && window.location.pathname !== adresseDe(etape)) window.history.replaceState({}, "", adresseDe(etape));
   }, [pret, etape]);
 
-  // Des réponses gardées, effacées par un autre onglet (« Entrer », la déconnexion) : le logiciel, ou la connexion ; jamais un
-  // geste de plus qui les réécrirait.
+  // Des réponses gardées, effacées par un autre onglet (la fin de l'onboarding, la déconnexion) : le logiciel, ou la connexion ;
+  // jamais un geste de plus qui les réécrirait.
   const gardees = useRef(false);
   useEffect(() => {
     if (!pret) return;
@@ -155,7 +146,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
     if (pret && estMascotte && etape !== "clone" && etape !== "avatar" && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
   }, [pret, estMascotte, etape, image, utilisateur]);
 
-  const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
+  // La liste de K sur tous les écrans d'après l'inscription, même pour un compte du repli par e-mail (la pré-production).
+  const liste = TC.onboarding.listeK;
   // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
   if (!pret) {
     const vue = etapeDeLAdresse(cheminServeur);
@@ -323,38 +315,17 @@ export function PremiersPas({ prenom, utilisateur, construction, profil, repli }
             }
             return { etat: corps };
           }}
-          pret={() => {
-            setRevoir(false);
-            remplacer("pret");
+          // La construction finie : l'onboarding se termine ; les réponses ont servi, rien ne reste dans le navigateur. Une
+          // vraie navigation vers /clone, qui mène à « Votre essai » ou au logiciel, l'écran figé.
+          terminer={async () => {
+            const x = await appeler(utilisateur, "/api/clone/premiers-pas/terminer", { method: "POST" });
+            if (!x?.ok) return false;
+            quitter();
+            return true;
           }}
           // Un refus du clone (une réponse qu'il ne prend pas) : retour à la question en cause.
           revenir={(e) => remplacer(e, { envoye: false })}
           ailleurs={ailleurs}
-        />
-      );
-      break;
-    case "pret":
-      ecran = (
-        <Pret
-          utilisateur={utilisateur}
-          prenom={prenom}
-          nom={nom}
-          mascotte={mascotte}
-          avatar={visage}
-          // Les outils, seulement s'ils sont partis au clone depuis ce navigateur, sans la question passée (Q10).
-          outils={r.envoye && !construitAvant && !r.passees.includes(NUMEROS.outils) ? r.outils : []}
-          pasFini={() => {
-            setRevoir(true);
-            remplacer("portrait");
-          }}
-          ailleurs={ailleurs}
-          entrer={async () => {
-            const x = await appeler(utilisateur, "/api/clone/premiers-pas/terminer", { method: "POST" });
-            if (!x?.ok) return TC.erreurGenerale;
-            // Les réponses ont servi : rien ne reste dans le navigateur. Une vraie navigation vers le logiciel, l'écran figé.
-            quitter();
-            return null;
-          }}
         />
       );
       break;

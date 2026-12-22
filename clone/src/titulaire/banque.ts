@@ -10,17 +10,21 @@
 
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
 import type { Dimension } from "../../commun/apprentissage";
+import { debutDuJour } from "./conversations";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
 
 export type DimensionSeance = Exclude<Dimension, "fidelite">;
 
-/** Où va une réponse. */
+/**
+ * Où va une réponse. expire : pour une question du moment, la fin de sa période (ms) ; la réponse sort des consignes une fois
+ * la période passée, et s'efface la nuit qui suit (choix de Julien du 21.12.2026).
+ */
 export type Stockage =
   | { genre: "exemple"; contexte: string }
-  | { genre: "decision"; domaine: string }
+  | { genre: "decision"; domaine: string; expire?: number }
   /** remplace : la clé d'une réponse qui remplace la précédente (une question du moment, un rappel). */
-  | { genre: "fait"; attribut: string; source: "seance" | "seance_habitude"; remplace?: string }
+  | { genre: "fait"; attribut: string; source: "seance" | "seance_habitude"; remplace?: string; expire?: number }
   /**
    * Une personne lue souvent : la réponse devient un fait sur elle. La personne n'est pas confirmée pour autant (la question
    * ne montre que son nom) : le « oui » du point du jour, qui montre son adresse, la confirme ; corriger son lien dans le
@@ -64,6 +68,21 @@ function semaineDe(m: Magasin, t: number): string {
   const jour = new Intl.DateTimeFormat("en-GB", { timeZone: m.config().fuseau, weekday: "short" }).format(new Date(t));
   const rang = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(jour);
   return jourDe(m, t - Math.max(0, rang) * JOUR_MS);
+}
+
+/**
+ * La fin de la période d'un instant, chez le titulaire : le lundi suivant à minuit pour la semaine, le 1er du mois suivant à
+ * minuit pour le mois. Compté sur la date du jour, jamais en heures : un changement d'heure ne la déplace pas.
+ */
+export function finDePeriode(m: Magasin, periode: "semaine" | "mois", t: number): number {
+  const jour = jourDe(m, t);
+  const minuit = Date.parse(`${jour}T00:00:00Z`);
+  const [annee, mois] = jour.split("-").map(Number);
+  const fin =
+    periode === "semaine"
+      ? new Date(minuit + (7 - ((new Date(minuit).getUTCDay() + 6) % 7)) * JOUR_MS).toISOString().slice(0, 10)
+      : new Date(Date.UTC(annee, mois, 1)).toISOString().slice(0, 10);
+  return debutDuJour(fin, m.config().fuseau) ?? Date.parse(`${fin}T00:00:00Z`);
 }
 
 // ---------- La banque fixe ----------
@@ -191,30 +210,35 @@ const SITUATIONS = situations();
 
 // ---------- Les questions du moment ----------
 
-/** Chaque semaine et chaque mois, des questions neuves : ce qui change dans la vie du titulaire. Chaque réponse remplace la précédente. */
+/**
+ * Chaque semaine et chaque mois, des questions neuves : ce qui change dans la vie du titulaire. Chaque réponse remplace la
+ * précédente, et ne vaut que pour sa période : elle porte sa fin (expire).
+ */
 function moment(m: Magasin, maintenant: number): Question[] {
   const s = semaineDe(m, maintenant);
   const mois = jourDe(m, maintenant).slice(0, 7);
+  const semaine = finDePeriode(m, "semaine", maintenant);
+  const finMois = finDePeriode(m, "mois", maintenant);
   return [
-    { id: `m:s1:${s}`, dimension: "connaissances", origine: "moment", texte: "Qu'est-ce qui vous occupe le plus cette semaine ?", stockage: { genre: "fait", attribut: "cette semaine", source: "seance", remplace: "m:s1" }, minimum: 2 },
+    { id: `m:s1:${s}`, dimension: "connaissances", origine: "moment", texte: "Qu'est-ce qui vous occupe le plus cette semaine ?", stockage: { genre: "fait", attribut: "cette semaine", source: "seance", remplace: "m:s1", expire: semaine }, minimum: 2 },
     {
       id: `m:s2:${s}`,
       dimension: "habitudes",
       origine: "moment",
       texte: "Avez-vous des contraintes particulières cette semaine : absences, déplacements, échéances ?",
-      stockage: { genre: "fait", attribut: "contraintes de la semaine", source: "seance_habitude", remplace: "m:s2" },
+      stockage: { genre: "fait", attribut: "contraintes de la semaine", source: "seance_habitude", remplace: "m:s2", expire: semaine },
       minimum: 2,
     },
-    { id: `m:m1:${mois}`, dimension: "connaissances", origine: "moment", texte: "Quels sont vos objectifs pour ce mois-ci ?", stockage: { genre: "fait", attribut: "objectifs du mois", source: "seance", remplace: "m:m1" }, minimum: 2 },
+    { id: `m:m1:${mois}`, dimension: "connaissances", origine: "moment", texte: "Quels sont vos objectifs pour ce mois-ci ?", stockage: { genre: "fait", attribut: "objectifs du mois", source: "seance", remplace: "m:m1", expire: finMois }, minimum: 2 },
     {
       id: `m:m2:${mois}`,
       dimension: "habitudes",
       origine: "moment",
       texte: "Votre rythme change-t-il ce mois-ci : horaires, congés, déplacements ?",
-      stockage: { genre: "fait", attribut: "rythme du mois", source: "seance_habitude", remplace: "m:m2" },
+      stockage: { genre: "fait", attribut: "rythme du mois", source: "seance_habitude", remplace: "m:m2", expire: finMois },
       minimum: 2,
     },
-    { id: `m:m3:${mois}`, dimension: "decisions", origine: "moment", texte: "Quelle décision avez-vous prise récemment, et pourquoi ?", stockage: de("memoire"), minimum: 2 },
+    { id: `m:m3:${mois}`, dimension: "decisions", origine: "moment", texte: "Quelle décision avez-vous prise récemment, et pourquoi ?", stockage: { genre: "decision", domaine: "memoire", expire: finMois }, minimum: 2 },
   ];
 }
 
@@ -346,13 +370,15 @@ export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): 
   if (st.genre === "exemple")
     m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'seance', ?, 1)", st.contexte, await m.c(t, "exemples:texte"), maintenant);
   else if (st.genre === "decision")
-    // vu 2 : une décision dite par le titulaire vaut une décision vue deux fois (elle entre dans la recherche par le sens).
+    // Dite par le titulaire (dit) : elle entre dans le dossier du tour et dans la recherche par le sens, certitude 1 pour
+    // toujours ; une décision du moment, jusqu'à la fin de sa période.
     m.sql(
-      "INSERT INTO decisions (domaine, situation_c, choix_c, source, vu, certitude, cree_le) VALUES (?, ?, ?, 'seance', 2, 1, ?)",
+      "INSERT INTO decisions (domaine, situation_c, choix_c, source, vu, certitude, cree_le, dit, expire_le) VALUES (?, ?, ?, 'seance', 2, 1, ?, 1, ?)",
       st.domaine,
       await m.c(q.texte, "decisions:situation"),
       await m.c(t, "decisions:choix"),
       maintenant,
+      st.expire ?? null,
     );
   else if (st.genre === "personne") {
     if (!m.sql("SELECT 1 FROM personnes WHERE id = ?", st.personne).length) throw new Error("question inconnue");
@@ -368,12 +394,13 @@ export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): 
     const avant = cle ? await ancienneLigne(m, mem, cle) : null;
     if (avant) m.sql("DELETE FROM faits WHERE id = ?", avant.id);
     m.sql(
-      "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, ?, 1, 1, ?, ?)",
+      "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, expire_le) VALUES (?, ?, ?, 1, 1, ?, ?, ?)",
       await m.c(st.attribut, "faits:attribut"),
       await m.c(t, "faits:valeur"),
       st.source,
       sensible,
       maintenant,
+      st.expire ?? null,
     );
     if (cle) mem.lignes[cle] = m.dernier();
   }

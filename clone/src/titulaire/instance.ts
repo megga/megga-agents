@@ -75,6 +75,7 @@ import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees 
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as journalJ2 from "./journal";
 import * as onboarding from "./onboarding";
 import * as portrait from "./portrait/calcul";
 import * as parrainage from "./parrainage";
@@ -1767,7 +1768,10 @@ export class Titulaire extends DurableObject<Env> {
     const j = await jetonsBoite(m);
     const f = (await compteBoite(m))?.fournisseur;
     const lignes = new Map(
-      m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number }>("SELECT genre, mois, etat, lus, estimation FROM sources").map((l) => [l.genre, l]),
+      m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number; direct: number }>("SELECT genre, mois, etat, lus, estimation, direct FROM sources").map((l) => [
+        l.genre,
+        l,
+      ]),
     );
     return (Object.keys(SOURCES) as GenreSource[]).map((genre) => {
       const l = lignes.get(genre);
@@ -1777,7 +1781,8 @@ export class Titulaire extends DurableObject<Env> {
         service: serviceDe(f ?? "google", SOURCES[genre].domaine),
         branche: brancheDe(j, SOURCES[genre].domaine),
         moisParDefaut: SOURCES[genre].mois,
-        ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation } : { etat: "non_choisie" }),
+        // direct : relue en direct par le mode Learning, au budget du mois (son « plafond » reprend le mois suivant).
+        ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation, direct: l.direct === 1 } : { etat: "non_choisie" }),
       };
     });
   }
@@ -1808,7 +1813,7 @@ export class Titulaire extends DurableObject<Env> {
       const jusqua = maintenant + 365 * 86_400_000;
       if (repart)
         m.sql(
-          "INSERT INTO sources (genre, mois, etat, page, lus, estimation, cree_le, maj_le, depuis, jusqua) VALUES (?, ?, 'en_cours', NULL, 0, 0, ?, ?, ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', page = NULL, lus = 0, estimation = 0, maj_le = excluded.maj_le, depuis = excluded.depuis, jusqua = excluded.jusqua",
+          "INSERT INTO sources (genre, mois, etat, page, lus, estimation, cree_le, maj_le, depuis, jusqua) VALUES (?, ?, 'en_cours', NULL, 0, 0, ?, ?, ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', page = NULL, lus = 0, estimation = 0, maj_le = excluded.maj_le, depuis = excluded.depuis, jusqua = excluded.jusqua, direct = 0",
           g,
           duree,
           maintenant,
@@ -2378,7 +2383,7 @@ export class Titulaire extends DurableObject<Env> {
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
   private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
-    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow arrêté (ses propositions
@@ -2437,12 +2442,13 @@ export class Titulaire extends DurableObject<Env> {
       // Une leçon (lot C5) : ce que le titulaire refuse.
       await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
       m.sql(
-        "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'refuse', ?)",
+        "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
         Date.now(),
+        v.etape,
       );
       // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
       await reprise.apresDecision(m, v.tache);
@@ -2474,9 +2480,11 @@ export class Titulaire extends DurableObject<Env> {
       // second « oui », ou le lot, ne la rejoue jamais.
       if ((x as Error).message?.startsWith("incertain")) {
         validation.clore(m, id, "incertain");
+        // Sa cause (lot J2) : une clé, comme moteur.incertaine.
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, 'incertain', ?, ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+          await m.c(JSON.stringify({ cle: "sans_reponse" }), "episodes:raison"), v.etape,
         );
         m.compter("validations_incertaines");
         await reprise.apresDecision(m, v.tache);
@@ -2484,8 +2492,9 @@ export class Titulaire extends DurableObject<Env> {
       // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
       if (x instanceof tiers.RefusTiers)
         m.sql(
-          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'echec', ?)",
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, 'echec', ?, ?, ?)",
           v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+          await m.c(JSON.stringify({ cle: "erreur_application" }), "episodes:raison"), v.etape,
         );
       throw x;
     }
@@ -2502,9 +2511,9 @@ export class Titulaire extends DurableObject<Env> {
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
     // Une leçon (lot C5) : un « oui » seul, ou une retouche avec le texte d'avant ; un « oui » en lot n'apprend rien de neuf.
-    if (resultat !== "valide_lot") await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant });
+    const lecon = resultat !== "valide_lot" ? await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant }) : null;
     m.sql(
-      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       v.tache,
       v.domaine,
       v.genre,
@@ -2512,9 +2521,12 @@ export class Titulaire extends DurableObject<Env> {
       resultat,
       dist,
       Date.now(),
+      v.etape,
     );
     const episode = m.dernier();
     mains.lier(m, episode);
+    // La leçon tient à son épisode : un envoi annulé dans sa fenêtre en fait un refus (apprendre.annulation).
+    if (lecon !== null) m.sql("UPDATE lecons SET episode = ? WHERE id = ?", episode, lecon);
     // Un mail parti chez Gmail attend dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler.
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
@@ -2534,15 +2546,62 @@ export class Titulaire extends DurableObject<Env> {
     return validation.journal(m);
   }
 
-  /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
+  /**
+   * Le Journal par jour (lot J2, journal.ts) : une ligne par racine, ses étapes, le tri en un passage. Les mails perdus sont
+   * relancés comme pour journal().
+   */
+  async journalTaches(avant?: number, agent?: number) {
+    const m = this.m;
+    m.titulaire;
+    if (m.compte("SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente' AND genre = 'mail' AND part_le < ?", Date.now() - 120_000))
+      await this.enSerie(() => mains.relancerPerdus(m));
+    return journalJ2.page(m, { avant, agent });
+  }
+
+  /** La recherche du Journal (lot J2, journal.ts) : sur ce que les lignes montrent, jamais le corps d'un mail. */
+  async journalRecherche(q: string, avant?: number, agent?: number) {
+    const m = this.m;
+    m.titulaire;
+    return journalJ2.recherche(m, q, { avant, agent });
+  }
+
+  /**
+   * Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. Le titulaire s'est ravisé : son
+   * « oui » devient un refus (apprendre.annulation ; choix de Julien du 21.12.2026), avant que son texte s'efface. Une leçon
+   * en panne est comptée : l'envoi reste annulé, et son texte s'efface quand même.
+   */
   async annulerEnvoi(episode: number): Promise<{ annule: true }> {
     const m = this.m;
     m.titulaire;
+    // Hors de la file, comme la tenue (lot J2) : un départ en attente derrière une longue tâche ne passe pas devant
+    // l'annulation que l'écran a promise ; enVol garde l'envoi déjà en route. Le texte s'efface ensuite, dans la file.
+    if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
     return this.enSerie(async () => {
-      if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
+      await apprendre.annulation(m, episode).catch(() => m.compter("apprentissage_annulations_pannes"));
       await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });
+  }
+
+  /**
+   * L'envoi d'un mail tenu pendant que la confirmation de son annulation est ouverte (lot J2, mains.tenir), rappelé par la
+   * console. Hors de la file : la tenue vaut tout de suite, même derrière une longue tâche.
+   */
+  async tenirEnvoi(episode: number): Promise<{ tenu: true; part: string }> {
+    const m = this.m;
+    m.titulaire;
+    const part = await mains.tenir(m, episode);
+    if (part === null) throw new Error("envoi introuvable ou déjà parti");
+    return { tenu: true as const, part: new Date(part).toISOString() };
+  }
+
+  /** « Laisser partir » (lot J2, mains.lacher) : l'envoi reprend le temps qui lui restait. Hors de la file, comme la tenue. */
+  async lacherEnvoi(episode: number): Promise<{ lache: true; part: string }> {
+    const m = this.m;
+    m.titulaire;
+    const part = await mains.lacher(m, episode);
+    if (part === null) throw new Error("envoi introuvable ou déjà parti");
+    return { lache: true as const, part: new Date(part).toISOString() };
   }
 
   async notifications() {

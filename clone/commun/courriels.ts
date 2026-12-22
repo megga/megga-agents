@@ -590,10 +590,10 @@ function modele(d: DonneesCourriel): Modele {
     case "n-bienvenue":
       return {
         sujet: "Bienvenue chez MEGGA",
-        apercu: `Votre agent ${d.agent.prenom}, essai jusqu'au ${d.finEssai}`,
+        apercu: `Votre clone ${d.agent.prenom}, essai jusqu'au ${d.finEssai}`,
         titre: d.prenom ? `Bienvenue, ${d.prenom}` : "Bienvenue",
         intro: "Votre compte MEGGA vient d'être créé.",
-        details: [["Votre agent", d.agent.prenom], ["Essai", `Jusqu'au ${d.finEssai}`]],
+        details: [["Votre clone", d.agent.prenom], ["Essai", `Jusqu'au ${d.finEssai}`]],
         bouton: b("Commencer", d.lien),
         aide: true,
       };

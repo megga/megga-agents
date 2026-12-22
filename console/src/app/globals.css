@@ -1083,6 +1083,9 @@
 .logiciel-clone .ag-fermer:hover { background: var(--c-champ); color: var(--c-texte); }
 /* display : .ag-tete d'Argent (admin.css) est cachée sous 1100 px de large, sans portée ; la planche la montre toujours. */
 .logiciel-clone .ag-tete { display: block; align-self: center; width: 128px; height: 128px; margin: 8px 0 18px; }
+/* Ce que chacun a appris, en une ligne sous le visage (docs/clones-et-agents.md) : la marge du visage remonte à 10 px. */
+.logiciel-clone .ag-tete:has(+ .ag-fait) { margin-bottom: 10px; }
+.logiciel-clone .ag-fait { margin: 0 12px 16px; text-align: center; font: 400 13px/18px var(--font-poppins), sans-serif; color: var(--c-texte-2); }
 /* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
 .logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }

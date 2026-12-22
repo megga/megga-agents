@@ -161,12 +161,19 @@ describe("la ligne du métier dit par le titulaire, nommée par l'instance", () 
       const { jeton, titulaire } = await inscrire(courriel);
       expect((await appel("/accueil/reponses", jeton, reponses(travail))).statut).toBe(202);
       expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
-      // L'instance nomme la ligne telle qu'elle est écrite dans les consignes, sauf pour un fait sensible, qui n'y est pas.
+      // L'instance nomme la ligne telle qu'elle est écrite dans les consignes, date comprise (le jour où elle a été notée,
+      // chez le titulaire), sauf pour un fait sensible, qui n'y est pas.
       const d = await dans(titulaire, async (m) => dossier(m as never));
       if (travail.includes("psychiatrie")) expect(d.stable).not.toContain(travail);
       else {
-        expect(d.stable).toContain(`\n- métier: ${travail}\n`);
-        expect(d.exemptes?.metiers).toEqual([`métier: ${travail}`]);
+        const jour = await dans(titulaire, async (m) => {
+          const { maintenantChez } = await import("../src/titulaire/lectures");
+          const fuseau = (m as unknown as { config(): { fuseau: string } }).config().fuseau;
+          return maintenantChez(fuseau, new Date(m.sql("SELECT cree_le FROM faits WHERE source = 'accueil'")[0].cree_le as number)).date;
+        });
+        expect(jour).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        expect(d.stable).toContain(`\n- métier: ${travail} (noted ${jour})\n`);
+        expect(d.exemptes?.metiers).toEqual([`métier: ${travail} (noted ${jour})`]);
       }
       const r = await appel("/messages", jeton, { texte: "Je préfère les réunions le matin." });
       expect({ travail, route: r.corps.route }).toEqual({ travail, route: attendue });

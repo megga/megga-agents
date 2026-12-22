@@ -46,6 +46,9 @@ Routes :
                        refusés {evenement, id, site, t, echeance?, echecs?} ; le courtier prévenu (clé SITE_CLE)
   POST /site/notes     le rappel d'une note posé, changé ou retiré dans la gestion {note} : la prochaine échéance relit
                        les rappels (clé SITE_CLE, 202 {signale: true})
+  POST /site/recherche une recherche de client enregistrée dans la gestion {recherche} : les recherches nouvelles de chaque
+                       compte relues et annoncées au courtier, l'identifiant ne sert que de déclencheur (clé SITE_CLE,
+                       202 {signale: true} ; réglage gestion.recherches_nouvelles éteint : 202 {signale: false}, rien de fait)
   GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
@@ -302,8 +305,9 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         if services is None:
             raise RuntimeError("outils de notes sans gestion du site (Config.gestion et GESTION_CLE)")
         from packs.immobilier.notes import outils as outils_notes
+        from packs.immobilier.relances import outils as outils_relances
 
-        liste += outils_notes(services)
+        liste += outils_notes(services) + outils_relances(services)
     if set(groupes) & {"partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail"}:
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
@@ -598,7 +602,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   choix=relations.choix if relations else None, echeances=relations.echeances if relations else None,
                                   fil_tenu=fil_tenu, etats=stockage.Etats(env["DATABASE_URL"]) if env.get("DATABASE_URL") else None,
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
-                                  seconde_passe=getattr(relations, "seconde_passe", None))
+                                  seconde_passe=getattr(relations, "seconde_passe", None),
+                                  differe_parti=getattr(relations, "differe_parti", None))
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
     # de chaque tour, posés par-dessus la version en service, sans redémarrer.
@@ -1030,6 +1035,23 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if rappels_notes is None:
             return erreur(404, "introuvable")
         rappels_notes.signaler()
+        return JSONResponse({"signale": True}, status_code=202)
+
+    @app.post("/site/recherche")
+    async def site_recherche(requete: Request):
+        """Une recherche de client enregistrée dans la gestion (21.12.2026) : les recherches nouvelles relues dans la gestion
+        et annoncées, en tâche de fond. L'identifiant reçu n'est qu'un déclencheur : rien n'est lu de lui."""
+        donnees, refus = await site(requete)
+        if refus is not None:
+            return refus
+        recherches = getattr(relations, "recherches", None)
+        if recherches is None:
+            return erreur(404, "introuvable")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(donnees.get("recherche") or "")):
+            return erreur(400, "recherche")
+        if not recherches.actif():
+            return JSONResponse({"signale": False}, status_code=202)
+        conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)
 
     @app.get("/site/journal")
@@ -1529,7 +1551,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         def rendu(etat: str, attente: dict | None) -> JSONResponse:
             a = envoi_rendu(attente) or {}
             return JSONResponse({"etat": etat, "nom": a.get("nom") or a.get("numero"), "numero": a.get("numero"),
-                                 "slug": a.get("slug")}, headers=sans_cache())
+                                 "slug": a.get("slug"),
+                                 # La recherche visée (proposer_bien_au_client) : le numéro seul ne départage pas deux clients.
+                                 **({"recherche": attente["recherche"]} if attente and attente.get("recherche") else {})},
+                                headers=sans_cache())
 
         controler = None
         if "quand" in donnees:

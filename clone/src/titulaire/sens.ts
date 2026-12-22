@@ -55,12 +55,12 @@ async function tous(m: Magasin): Promise<Map<string, Float32Array>> {
 /**
  * Les vecteurs de ce qui n'existe plus, effacés tout de suite (avec la source, une correction, une fusion) : un identifiant
  * réutilisé par une nouvelle ligne ne retrouve jamais le vecteur d'un texte effacé. Seule une décision vue deux fois au
- * moins garde le sien. Vrai si quelque chose a changé.
+ * moins, ou dite par le titulaire, garde le sien. Vrai si quelque chose a changé.
  */
 export function oublierVecteurs(m: Magasin): boolean {
   const avant = m.compte("SELECT COUNT(*) AS n FROM vecteurs");
   m.sql("DELETE FROM vecteurs WHERE genre = 'exemple' AND ref NOT IN (SELECT id FROM exemples)");
-  m.sql("DELETE FROM vecteurs WHERE genre = 'decision' AND ref NOT IN (SELECT id FROM decisions WHERE vu >= 2)");
+  m.sql("DELETE FROM vecteurs WHERE genre = 'decision' AND ref NOT IN (SELECT id FROM decisions WHERE vu >= 2 OR dit = 1)");
   m.sql("DELETE FROM vecteurs WHERE genre = 'fait' AND ref NOT IN (SELECT id FROM faits WHERE confirme = 1 AND sensible = 0)");
   const change = m.compte("SELECT COUNT(*) AS n FROM vecteurs") !== avant;
   if (change) changer(m);
@@ -102,15 +102,17 @@ async function calculer(m: Magasin, textes: string[]): Promise<number[][] | null
 }
 
 /**
- * Vectoriser ce qui ne l'est pas encore : les exemples, les décisions vues deux fois au moins (les seules que le dossier
- * prend), les faits confirmés et non sensibles ; `max` au plus.
+ * Vectoriser ce qui ne l'est pas encore : les exemples, les décisions vues deux fois au moins ou dites par le titulaire (le
+ * dossier ne prend que celles vues trois fois ou dites), les faits confirmés et non sensibles ; `max` au plus.
  * Une panne laisse le reste pour la prochaine fois (la consolidation de nuit y revient). Les vecteurs orphelins s'effacent.
  */
 export async function vectoriser(m: Magasin, max = 200): Promise<number> {
   oublierVecteurs(m);
   const manquants: { genre: GenreVecteur; ref: number }[] = [
     ...m.sql<{ ref: number }>("SELECT id AS ref FROM exemples WHERE id NOT IN (SELECT ref FROM vecteurs WHERE genre = 'exemple') ORDER BY id DESC LIMIT ?", max).map((x) => ({ genre: "exemple" as const, ref: x.ref })),
-    ...m.sql<{ ref: number }>("SELECT id AS ref FROM decisions WHERE vu >= 2 AND id NOT IN (SELECT ref FROM vecteurs WHERE genre = 'decision') ORDER BY id DESC LIMIT ?", max).map((x) => ({ genre: "decision" as const, ref: x.ref })),
+    ...m
+      .sql<{ ref: number }>("SELECT id AS ref FROM decisions WHERE (vu >= 2 OR dit = 1) AND id NOT IN (SELECT ref FROM vecteurs WHERE genre = 'decision') ORDER BY id DESC LIMIT ?", max)
+      .map((x) => ({ genre: "decision" as const, ref: x.ref })),
     ...m
       .sql<{ ref: number }>("SELECT id AS ref FROM faits WHERE confirme = 1 AND sensible = 0 AND id NOT IN (SELECT ref FROM vecteurs WHERE genre = 'fait') ORDER BY id DESC LIMIT ?", max)
       .map((x) => ({ genre: "fait" as const, ref: x.ref })),
