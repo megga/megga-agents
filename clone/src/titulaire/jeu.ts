@@ -151,8 +151,8 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
 
 /**
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
- * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu). Un mail dont
- * l'adresse ne se lit pas peut venir du titulaire comme d'un autre : le fil n'est pas joué.
+ * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu). Un mail
+ * reçu dont l'adresse ne se lit pas : rien ne dit de qui il vient, le fil n'est pas joué.
  */
 export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
   // Un fil supprimé chez Gmail rend [] : il n'est plus jouable.
@@ -162,11 +162,11 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
   if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
-  // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).
+  // Le mail reçu : d'un autre que le titulaire (ni un envoi, d'après sa boîte ; ni ses adresses, ni celle d'où part sa
+  // réponse, un alias compris).
   const sienne = adresseExpediteur(mails[i].de);
-  if (!sienne) return null;
-  nous.add(sienne);
-  const avant = mails.slice(0, i).reverse().map((mail) => ({ mail, de: adresseExpediteur(mail.de) }));
+  if (sienne) nous.add(sienne);
+  const avant = mails.slice(0, i).filter((x) => x.sens === "recu").reverse().map((mail) => ({ mail, de: adresseExpediteur(mail.de) }));
   const { mail: recu, de } = avant.find((x) => !x.de || !nous.has(x.de)) ?? {};
   if (!recu || !de) return null;
   const corpsRecu = propre(recu.corps).slice(0, 4000);

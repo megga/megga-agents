@@ -188,29 +188,38 @@ describe("le jeu « Qui a écrit ça ? »", () => {
 describe("la paire se lit sur la vraie adresse de chaque mail", () => {
   const MOI = "jeu-paire@exemple.fr";
   const JULIE = "Julie Martin <julie@exemple.fr>";
-  /** Un fil, du plus ancien à la réponse du titulaire : le champ « De » de chaque mail. Rend celui du mail reçu, ou null. */
-  const recu = (titulaire: string, ...des: string[]) =>
+  type Mail = string | { envoye: string };
+  /** Un fil, du plus ancien à la réponse du titulaire : le champ « De » de chaque mail, reçu ou envoyé selon la boîte. Rend celui du mail reçu, ou null. */
+  const recu = (titulaire: string, ...fil: Mail[]) =>
     dans(titulaire, async (m) => {
-      const mails = des.map((de, i) => ({ id: `m${i}`, fil: "f", sens: "recu", de, a: "", sujet: "Devis", date: i, corps: `Bonjour, voici le message numéro ${i} de ce fil.` }));
+      const mails = fil.map((x, i) => {
+        const envoye = typeof x !== "string";
+        return { id: `m${i}`, fil: "f", sens: envoye ? "envoye" : "recu", de: envoye ? x.envoye : x, a: "", sujet: "Devis", date: i, corps: `Bonjour, voici le message numéro ${i} de ce fil.` };
+      });
       const vu = Object.create(m, { env: { value: { RELAIS: { filGmail: async () => mails } } } }) as Parameters<typeof paire>[0];
-      return (await paire(vu, { fournisseur: "google", acces: "x" } as Parameters<typeof paire>[1], "f", `m${des.length - 1}`))?.recu.de ?? null;
+      return (await paire(vu, { fournisseur: "google", acces: "x" } as Parameters<typeof paire>[1], "f", `m${fil.length - 1}`))?.recu.de ?? null;
     });
 
   it("l'adresse écrite dans un nom ne fait passer personne pour un autre", async () => {
     const { titulaire } = await inscrire(MOI);
     // Un autre, qui écrit l'adresse du titulaire dans son nom : c'est bien le mail reçu.
     const faux = `"Camille <${MOI}>" <vrai@pirate.example>`;
-    expect(await recu(titulaire, JULIE, faux, `Camille <${MOI}>`)).toBe(faux);
+    expect(await recu(titulaire, JULIE, faux, { envoye: `Camille <${MOI}>` })).toBe(faux);
     // Le titulaire, d'un alias dont le nom porte l'adresse d'une autre : son mail d'avant n'est pas un mail reçu.
-    expect(await recu(titulaire, JULIE, "alias@exemple.fr", '"Camille <julie@exemple.fr>" <alias@exemple.fr>')).toBe(JULIE);
+    expect(await recu(titulaire, JULIE, "alias@exemple.fr", { envoye: '"Camille <julie@exemple.fr>" <alias@exemple.fr>' })).toBe(JULIE);
   });
 
-  it("un mail sans adresse lisible, reçu ou envoyé, rend le fil injouable", async () => {
+  it("un mail reçu sans adresse lisible rend le fil injouable : rien ne dit de qui il vient", async () => {
     const { titulaire } = await inscrire(`sans-${MOI}`);
-    // De qui vient ce mail, du titulaire ou d'un autre : rien ne le dit.
-    for (const de of ["Votre banque", `Votre banque <service@banque.example> <sans-${MOI}>`]) expect(await recu(titulaire, JULIE, de, `Camille <sans-${MOI}>`)).toBeNull();
-    // Sa réponse, partie d'une adresse illisible : un mail d'avant, parti de la même, passerait pour celui d'un autre.
-    expect(await recu(titulaire, "alias@exemple.fr", "Camille")).toBeNull();
-    expect(await recu(titulaire, JULIE, `Camille <sans-${MOI}>`)).toBe(JULIE);
+    for (const de of ["Votre banque", `Votre banque <service@banque.example> <sans-${MOI}>`]) expect(await recu(titulaire, JULIE, de, { envoye: `Camille <sans-${MOI}>` })).toBeNull();
+  });
+
+  it("un mail que la boîte range parmi les envoyés n'est jamais le mail reçu, quelle que soit son adresse", async () => {
+    const { titulaire } = await inscrire(`envoyes-${MOI}`);
+    const reponse = { envoye: `Camille <envoyes-${MOI}>` };
+    // Une relance du titulaire, à l'adresse illisible ou d'un autre alias, entre le mail de Julie et sa réponse.
+    for (const relance of ["Camille", "Camille <autre-alias@exemple.fr>"]) expect(await recu(titulaire, JULIE, { envoye: relance }, reponse)).toBe(JULIE);
+    // Sa réponse elle-même, à l'adresse illisible : le mail reçu reste celui de Julie.
+    expect(await recu(titulaire, JULIE, { envoye: "Camille <autre-alias@exemple.fr>" }, { envoye: "Camille" })).toBe(JULIE);
   });
 });
