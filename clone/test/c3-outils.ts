@@ -50,6 +50,15 @@ export async function jouer(titulaire: string, genre = "source", tours = 40): Pr
   return tours;
 }
 
+/** Du temps passe : les propositions, les reprises, les workflows et leurs échéances reculent d'autant. L'alarme n'est pas jouée. */
+export const passer = (titulaire: string, ms: number) =>
+  dans(titulaire, async (m) => {
+    m.sql("UPDATE a_valider SET cree_le = cree_le - ?1, expire_le = expire_le - ?1", ms);
+    m.sql("UPDATE reprises SET cree_le = cree_le - ?1, expire_le = expire_le - ?1", ms);
+    m.sql("UPDATE workflows SET cree_le = cree_le - ?1, maj_le = maj_le - ?1", ms);
+    m.sql("UPDATE echeances SET quand = quand - ?1 WHERE genre IN ('expiration', 'reprise', 'workflow')", ms);
+  });
+
 /** Les envoyés puis les reçus d'une boîte, lus et extraits jusqu'au bout. */
 export async function ingerer(jeton: string, titulaire: string, tours = 40) {
   await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
