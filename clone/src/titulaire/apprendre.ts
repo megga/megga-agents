@@ -26,6 +26,7 @@ import { QUESTIONS_MAX } from "./consolidation";
 import { oublierVecteur } from "./sens";
 import { arrete } from "./abonnement";
 import { nomBrutVu, nomDuService } from "./tiers";
+import { adresseExpediteur } from "../../commun/expediteur";
 import { NOM_TIERS_MAX } from "../../commun/gestes";
 import { PREFERENCES_MAX } from "./lectures";
 
@@ -51,7 +52,7 @@ async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>
   }
   if (outil === "archiver_mail" || outil === "etiqueter_mail") {
     const x = m.sql<{ de_c: string }>("SELECT de_c FROM mails WHERE id = ?", numero(e.id))[0];
-    const de = x ? adresse(await m.d(x.de_c, "mails:de")) : "";
+    const de = (x && adresseExpediteur(await m.d(x.de_c, "mails:de"))) ?? "";
     const quoi = outil === "archiver_mail" ? "Archiver" : "Étiqueter";
     return { cle: `${outil}|${de}`, texte: `${quoi} un mail de ${de || "quelqu'un"}`, personne: de };
   }
@@ -140,7 +141,8 @@ async function poserQuestion(m: Magasin, genre: string, ref: number, texte: stri
  * Les décisions tirées des « oui » et des « non » : une par situation, comptée. Une leçon contraire est comptée aussi
  * (contraires), même quand sa question n'a pas de place : tant que la preuve est mêlée, une question, jamais un écrasement ;
  * trois leçons contraires à la suite, et la décision bascule seule. Une décision dite par le titulaire ne bascule jamais
- * seule : elle attend sa réponse. Une leçon d'accord remet la série contraire à zéro.
+ * seule : elle attend sa réponse. Une leçon d'accord remet la série contraire à zéro. Un mail reçu dont l'expéditeur ne se
+ * lit pas n'en fait aucune : tous ces inconnus partageraient la même situation.
  */
 async function decisions(m: Magasin): Promise<void> {
   // La situation, en mots, sert de clé : elle se tire toujours de la même façon d'une action (situationDe).
@@ -150,7 +152,7 @@ async function decisions(m: Magasin): Promise<void> {
   ))
     connues.set(await m.d(d.situation_c, "decisions:situation"), { id: d.id, choix: await m.d(d.choix_c, "decisions:choix"), vu: d.vu, dit: d.dit, contraires: d.contraires });
   for (const l of m.sql<{ id: number; domaine: string; resultat: string; situation_c: string }>(
-    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') ORDER BY id",
+    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') AND NOT (outil IN ('archiver_mail', 'etiqueter_mail') AND personne_c IS NULL) ORDER BY id",
   )) {
     m.sql("UPDATE lecons SET traite = 1 WHERE id = ?", l.id);
     const cle = await m.d(l.situation_c, "lecons:situation");

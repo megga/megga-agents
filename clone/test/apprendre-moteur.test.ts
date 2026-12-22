@@ -11,7 +11,7 @@ import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import { consignesAgent } from "../src/titulaire/agents";
 import * as apprentissage from "../src/titulaire/apprentissage";
-import { SEUIL_AUTONOMIE } from "../src/titulaire/apprendre";
+import { noterLecon, SEUIL_AUTONOMIE } from "../src/titulaire/apprendre";
 import { finDePeriode, jourDe, ouvertes } from "../src/titulaire/banque";
 import { lotSource, PLAFOND_DIRECT_MOIS_MICRO, PLAFOND_INGESTION_MICRO } from "../src/titulaire/echeances";
 import { consignesClone, FAITS_DATES, SAVOIR } from "../src/titulaire/identite";
@@ -364,6 +364,43 @@ describe("un envoi annulé dans sa fenêtre est un refus (défaut 3)", () => {
     await dans(titulaire, async (m) => m.sql("UPDATE episodes SET resultat = 'valide' WHERE id = ?", oui.envoi));
     await nuit(titulaire);
     expect((await questions(jeton)).filter((x) => x.genre === "autonomie")).toHaveLength(1);
+  });
+});
+
+describe("la leçon d'un mail reçu nomme son vrai expéditeur, jamais une adresse écrite dans son nom", () => {
+  /** Un mail reçu avec ce champ d'expéditeur, dont le geste est validé ; ce que la leçon en garde. */
+  const lecon = (titulaire: string, outil: "archiver_mail" | "etiqueter_mail", de: string) =>
+    dans(titulaire, async (m) => {
+      m.sql(
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le) VALUES ('recu', ?, ?, ?, ?, ?)",
+        await m.c(de, "mails:de"), await m.c("camille@exemple.fr", "mails:a"), await m.c("Votre compte", "mails:sujet"), await m.c("Bonjour", "mails:corps"), Date.now(),
+      );
+      const id = await noterLecon(m, { domaine: "mails", genre: "agir", outil, resultat: "valide", entree: { id: m.dernier() } });
+      const x = m.sql<{ cle_c: string; situation_c: string; personne_c: string | null }>("SELECT cle_c, situation_c, personne_c FROM lecons WHERE id = ?", id)[0];
+      return { cle: await m.d(x.cle_c, "lecons:cle"), situation: await m.d(x.situation_c, "lecons:situation"), personne: x.personne_c && (await m.d(x.personne_c, "lecons:personne")) };
+    });
+
+  it.each([
+    ["une fausse adresse sans chevrons", '"service@banque.example" <vrai@pirate.example>'],
+    ["une fausse adresse entre chevrons", '"Votre banque <service@banque.example>" <Vrai@pirate.example>'],
+  ])("%s", async (_cas, de) => {
+    const { titulaire } = await inscrire(`moteur-de-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
+    const vrai = "vrai@pirate.example";
+    expect(await lecon(titulaire, "archiver_mail", de)).toEqual({ cle: `archiver_mail|${vrai}`, situation: `Archiver un mail de ${vrai}`, personne: vrai });
+    expect(await lecon(titulaire, "etiqueter_mail", de)).toEqual({ cle: `etiqueter_mail|${vrai}`, situation: `Étiqueter un mail de ${vrai}`, personne: vrai });
+  });
+
+  it("sans adresse lisible, la leçon ne vise personne, et plusieurs inconnus ne font pas une habitude", async () => {
+    const { titulaire } = await inscrire("moteur-de-inconnus@exemple.fr");
+    for (const de of [
+      "Votre banque",
+      "Votre banque <service@banque.example> <vrai@pirate.example>",
+      `"Votre banque <service@banque.example>${" ".repeat(300)}" <vrai@pirate.example>`.slice(0, 300),
+    ])
+      expect(await lecon(titulaire, "archiver_mail", de)).toEqual({ cle: "archiver_mail|", situation: "Archiver un mail de quelqu'un", personne: null });
+    await lecon(titulaire, "archiver_mail", "Julie Martin <julie@exemple.fr>");
+    await nuit(titulaire);
+    expect((await apprises(titulaire)).map((d) => d.situation)).toEqual(["Archiver un mail de julie@exemple.fr"]);
   });
 });
 

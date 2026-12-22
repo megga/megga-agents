@@ -4,6 +4,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
+import { paire } from "../src/titulaire/jeu";
 
 type Json = Record<string, any>;
 type Magasin = { d(t: string | null, ou: string): Promise<string>; sql(q: string, ...p: unknown[]): any[] };
@@ -181,5 +182,35 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     await appel("/comptes/google", jeton, undefined);
     await SELF.fetch("https://clone.megga.ai/comptes/google", { method: "DELETE", headers: { authorization: `Bearer ${jeton}` } });
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM jeu_tours WHERE a_c IS NOT NULL")[0].n)).toBe(0);
+  });
+});
+
+describe("la paire se lit sur la vraie adresse de chaque mail", () => {
+  const MOI = "jeu-paire@exemple.fr";
+  const JULIE = "Julie Martin <julie@exemple.fr>";
+  /** Un fil, du plus ancien à la réponse du titulaire : le champ « De » de chaque mail. Rend celui du mail reçu, ou null. */
+  const recu = (titulaire: string, ...des: string[]) =>
+    dans(titulaire, async (m) => {
+      const mails = des.map((de, i) => ({ id: `m${i}`, fil: "f", sens: "recu", de, a: "", sujet: "Devis", date: i, corps: `Bonjour, voici le message numéro ${i} de ce fil.` }));
+      const vu = Object.create(m, { env: { value: { RELAIS: { filGmail: async () => mails } } } }) as Parameters<typeof paire>[0];
+      return (await paire(vu, { fournisseur: "google", acces: "x" } as Parameters<typeof paire>[1], "f", `m${des.length - 1}`))?.recu.de ?? null;
+    });
+
+  it("l'adresse écrite dans un nom ne fait passer personne pour un autre", async () => {
+    const { titulaire } = await inscrire(MOI);
+    // Un autre, qui écrit l'adresse du titulaire dans son nom : c'est bien le mail reçu.
+    const faux = `"Camille <${MOI}>" <vrai@pirate.example>`;
+    expect(await recu(titulaire, JULIE, faux, `Camille <${MOI}>`)).toBe(faux);
+    // Le titulaire, d'un alias dont le nom porte l'adresse d'une autre : son mail d'avant n'est pas un mail reçu.
+    expect(await recu(titulaire, JULIE, "alias@exemple.fr", '"Camille <julie@exemple.fr>" <alias@exemple.fr>')).toBe(JULIE);
+  });
+
+  it("un mail sans adresse lisible, reçu ou envoyé, rend le fil injouable", async () => {
+    const { titulaire } = await inscrire(`sans-${MOI}`);
+    // De qui vient ce mail, du titulaire ou d'un autre : rien ne le dit.
+    for (const de of ["Votre banque", `Votre banque <service@banque.example> <sans-${MOI}>`]) expect(await recu(titulaire, JULIE, de, `Camille <sans-${MOI}>`)).toBeNull();
+    // Sa réponse, partie d'une adresse illisible : un mail d'avant, parti de la même, passerait pour celui d'un autre.
+    expect(await recu(titulaire, "alias@exemple.fr", "Camille")).toBeNull();
+    expect(await recu(titulaire, JULIE, `Camille <sans-${MOI}>`)).toBe(JULIE);
   });
 });
