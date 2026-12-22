@@ -22,6 +22,8 @@ const COMPTABLE = "finance-bookkeeper-controller";
 const enc = new TextEncoder();
 
 const suite = (l: unknown[]) => `SUITE ${JSON.stringify(l)}`;
+/** Un envoi proposé, qui attend l'accord : la demande peut reprendre, son fil reste (reprise.ts). */
+const ENVOI = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Note", corps: "Bonjour Julie." }];
 const lignes = (titulaire: string, requete: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(requete, ...p));
 /** Un appel au modèle de vision maison (passerelle/src/maison.ts, consigneVision). */
 const estVision = (x: { corps: string }) => x.corps.includes("You describe one image for an assistant that cannot see it");
@@ -332,10 +334,10 @@ describe("une pièce est un contenu reçu", () => {
     ]);
   });
 
-  it("avec une boîte branchée, le fil de la tâche reste gardé : une reprise retrouve la pièce", async () => {
+  it("avec une boîte branchée, le fil d'une tâche qui attend un accord reste gardé : une reprise retrouve la pièce", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-fil@exemple.fr");
     await brancherBoite(jeton, "camille");
-    expect((await envoyer(jeton, "/messages", "Lis.", [piece("Note.txt", "text/plain", "Note Okapi.")])).statut).toBe(200);
+    expect((await envoyer(jeton, "/messages", suite([ENVOI]), [piece("Note.txt", "text/plain", "Note Okapi.")])).statut).toBe(200);
     const [tache] = await lignes(t, "SELECT id, fil_c FROM taches ORDER BY cree_le DESC LIMIT 1");
     expect(tache.fil_c).not.toBeNull();
     expect(await dans(t, (m) => m.d(tache.fil_c, `taches:${tache.id}`))).toContain("Note Okapi.");
@@ -362,9 +364,9 @@ describe("ce qui est gardé, et où", () => {
     const td = await toutDechiffre(t);
     expect(td.echanges).not.toContain("Wapiti");
     expect(await lignes(t, "SELECT pieces FROM echanges WHERE pieces IS NOT NULL")).toEqual([{ pieces: JSON.stringify([a, b]) }]);
-    // Le texte de la pièce : dans le fil de la tâche et dans les morceaux du document (chiffrés à leur document), nulle part ailleurs.
-    for (const [table, texte] of Object.entries(td)) if (table !== "taches") expect({ table, livraison: texte.includes("Livraison le lundi") }).toEqual({ table, livraison: false });
-    expect(td.taches).toContain("Livraison le lundi");
+    // Le texte de la pièce : dans les morceaux du document (chiffrés à leur document), nulle part ailleurs, le fil de la tâche
+    // close compris (choix de Julien du 22.12.2026).
+    for (const [table, texte] of Object.entries(td)) expect({ table, livraison: texte.includes("Livraison le lundi") }).toEqual({ table, livraison: false });
     expect(await texteDuDocument(t, a)).toContain("Livraison le lundi");
     // Le fichier, tel quel.
     expect(await telecharger(jeton, a)).toEqual(contrat);
@@ -375,7 +377,7 @@ describe("ce qui est gardé, et où", () => {
 
   it("une pièce jointe à un agent devient son document : ni le clone ni un autre agent ne la voient", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-cloison@exemple.fr");
-    const r = await envoyer(jeton, "/agents/2/messages", "Range cette facture.", [piece("facture zanzibar.txt", "text/plain", "La facture du zanzibar, 1 200 euros.")]);
+    const r = await envoyer(jeton, "/agents/2/messages", suite([ENVOI]), [piece("facture zanzibar.txt", "text/plain", "La facture du zanzibar, 1 200 euros.")]);
     expect(r.statut).toBe(200);
     expect(await generations().then((l) => l.some((x) => x.corps.includes("facture du zanzibar")))).toBe(true);
 
@@ -398,11 +400,13 @@ describe("ce qui est gardé, et où", () => {
     expect(sorties.length).toBeGreaterThan(0);
     expect(sorties.some((x) => x.corps.includes("zanzibar"))).toBe(false);
 
-    // Le texte de la pièce vit seulement dans le fil de la tâche de l'agent 2.
+    // Le texte de la pièce vit seulement dans le fil de la tâche de l'agent 2, qui attend un accord ; les tâches closes n'en
+    // gardent aucun.
     const fils = await lignes(t, "SELECT id, agent, fil_c FROM taches WHERE fil_c IS NOT NULL");
     const avec = [];
     for (const f of fils) if ((await dans(t, (m) => m.d(f.fil_c, `taches:${f.id}`))).includes("zanzibar")) avec.push(f.agent);
     expect(avec).toEqual([2]);
+    expect(fils).toHaveLength(1);
   });
 });
 
@@ -595,7 +599,8 @@ describe("le dépôt dans la fiche de l'agent", () => {
   it("supprimer le document d'une pièce : il quitte la conversation, et le fil de la tâche qui l'a lu est vidé", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-supprimer@exemple.fr");
     await brancherBoite(jeton, "camille");
-    const r = await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", "text/plain", "Note Okapi."), piece("b.txt", "text/plain", "Note Gnou.")]);
+    const demande = suite([ENVOI]);
+    const r = await envoyer(jeton, "/messages", demande, [piece("a.txt", "text/plain", "Note Okapi."), piece("b.txt", "text/plain", "Note Gnou.")]);
     expect(r.statut).toBe(200);
     const [tache] = await lignes(t, "SELECT id, fil_c FROM taches ORDER BY cree_le DESC LIMIT 1");
     expect(tache.fil_c).not.toBeNull();
@@ -609,7 +614,7 @@ describe("le dépôt dans la fiche de l'agent", () => {
 
     expect((await appel(`/documents/${b}`, jeton, undefined, "DELETE")).statut).toBe(200);
     const apres = await moi();
-    expect(apres?.texte).toBe("Lis.");
+    expect(apres?.texte).toBe(demande);
     expect(apres).not.toHaveProperty("pieces");
   });
 });

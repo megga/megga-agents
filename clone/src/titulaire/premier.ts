@@ -11,6 +11,7 @@ import type { RechercheMail } from "../../commun/relais";
 import { contientA } from "../../passerelle/src/classes";
 import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
+import { remplir } from "./entetes";
 import { ADRESSE_OU_LIEN, injonction, normal, qualiteDe } from "./extraction";
 import { EXTRACTION_RECUS } from "./identite";
 import * as lectures from "./lectures";
@@ -157,8 +158,10 @@ export async function preparer(m: Magasin): Promise<{ prepares: number; raison?:
     let mail = x.id;
     if (!mail) {
       const deja = m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = ?", x.externe)[0];
-      if (deja) mail = deja.id;
-      else {
+      if (deja) {
+        mail = deja.id;
+        await remplir(m, mail, x);
+      } else {
         m.sql(
           "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, fil, source) VALUES ('recu', ?, ?, ?, ?, ?, 1, 1, ?, ?, 'premier_service')",
           await m.c(x.de, "mails:de"),
@@ -172,8 +175,10 @@ export async function preparer(m: Magasin): Promise<{ prepares: number; raison?:
         mail = m.dernier();
       }
     }
-    m.sql("INSERT OR IGNORE INTO brouillons (mail, texte_c, etat, cree_le, maj_le) VALUES (?, ?, 'propose', ?, ?)", mail, await m.c(texte.slice(0, 8000), "brouillons:texte"), Date.now(), Date.now());
-    m.sql("UPDATE mails SET attend = 0 WHERE id = ?", mail);
+    const cree = Date.now();
+    m.sql("INSERT OR IGNORE INTO brouillons (mail, texte_c, etat, cree_le, maj_le) VALUES (?, ?, 'propose', ?, ?)", mail, await m.c(texte.slice(0, 8000), "brouillons:texte"), cree, cree);
+    // Le brouillon cite son mail (entetes.ts), à sa date : écarté, il ne le cite plus (decider).
+    m.sql("UPDATE mails SET attend = 0, cite_le = COALESCE(cite_le, ?) WHERE id = ?", cree, mail);
     if (offerts < BROUILLONS_OFFERTS) m.poser("brouillons_offerts", offerts + 1);
     prepares++;
     m.compter("brouillons_prepares");
@@ -217,13 +222,15 @@ function ecart(a: string, b: string): number {
  * ni lien (ce qui vient du mail n'y entre pas), devient un exemple de son style, un seul par brouillon.
  */
 export async function decider(m: Magasin, id: number, etat: "garde" | "ecarte", texte?: string): Promise<void> {
-  const b = m.sql<{ texte_c: string; mail: number; etat: string }>("SELECT texte_c, mail, etat FROM brouillons WHERE id = ?", id)[0];
+  const b = m.sql<{ texte_c: string; mail: number; etat: string; cree_le: number }>("SELECT texte_c, mail, etat, cree_le FROM brouillons WHERE id = ?", id)[0];
   if (!b || b.etat === "ecarte") throw new Error("brouillon introuvable");
   const avant = await m.d(b.texte_c, "brouillons:texte");
   const corrige = etat === "garde" && texte !== undefined && texte.trim() && texte.trim() !== avant.trim() ? texte.trim().slice(0, 8000) : null;
   if (corrige && contientSecret(corrige)) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("UPDATE brouillons SET etat = ?, texte_c = ?, maj_le = ? WHERE id = ?", etat, corrige ? await m.c(corrige, "brouillons:texte") : b.texte_c, Date.now(), id);
   m.sql("UPDATE mails SET attend = 0 WHERE id = ?", b.mail);
+  // Écarté, il ne cite plus son mail : ses en-têtes se vident la nuit, sauf si une action ou une proposition l'a cité.
+  if (etat === "ecarte") m.sql("UPDATE mails SET cite_le = NULL WHERE id = ? AND cite_le = ?", b.mail, b.cree_le);
   const propre = corrige ? sansCitations(corrige) : "";
   if (
     corrige &&

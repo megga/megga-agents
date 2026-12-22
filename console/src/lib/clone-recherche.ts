@@ -196,9 +196,8 @@ export function oublierRecentes(s: Pick<Storage, "length" | "key" | "removeItem"
  * ne sont que l'activité et l'e-mail : les lignes vont à la section, et leur carte y ressort (« Nom et coordonnées », sans
  * carte de ce nom, ouvre la section seule). Laissées, faute de
  * place dans les Réglages de la console : la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de
- * mémoire, Point du jour, « Garder vos conversations », le parrainage, et les règles d'Autonomie de la planche (la console
- * règle l'autonomie par domaine). « repli » : ce qui ressort quand la ligne n'est pas montrée (les crédits épuisés d'un
- * abonné : leur groupe, s'il est là).
+ * mémoire, Point du jour, le parrainage, et les règles d'Autonomie de la planche (la console règle l'autonomie par domaine).
+ * « repli » : ce qui ressort quand la ligne n'est pas montrée (les crédits épuisés d'un abonné : leur groupe, s'il est là).
  */
 export type LigneReglages = { cle: string; titre: string; mots: string; section: string; page: string; ligne: string; repli: string };
 
@@ -210,6 +209,7 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
   ["portrait", "portrait", "", ""],
   ["autonomie", "autonomie", "", ""],
   ["applications", "applications", "", ""],
+  ["garder", "confidentialite", "", "titre"],
   ["donnees", "confidentialite", "", "titre"],
   ["supprimer", "confidentialite", "", "titre"],
   ["coordonnees", "compte", "", ""],

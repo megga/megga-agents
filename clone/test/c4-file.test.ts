@@ -280,6 +280,7 @@ describe("la file « À valider » (C4.1)", () => {
     await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
       // Une proposition close avant C4.1 gardait son entrée.
       e.storage.sql.exec("UPDATE a_valider SET etat = 'refuse' WHERE id = ?", a.aValider);
+      e.storage.sql.exec("DROP INDEX taches_demande");
       e.storage.sql.exec("ALTER TABLE taches DROP COLUMN cause_c");
       e.storage.sql.exec("ALTER TABLE a_valider DROP COLUMN motif");
       e.storage.sql.exec("UPDATE reglages SET valeur = '7' WHERE cle = 'schema'");

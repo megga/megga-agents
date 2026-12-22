@@ -216,7 +216,7 @@ describe("les lignes des Réglages", () => {
     expect(titres).toContain("Clés d’accès");
     expect(titres).toContain("Continuer à l’usage");
     // Ce qui n'a pas de place dans les Réglages de la console n'est pas cherché.
-    for (const t of ["Accent", "Langue", "Fuseau horaire", "Photo de profil", "Point du jour", "Garder vos conversations", "Parrainage", "Payer"]) expect(titres).not.toContain(t);
+    for (const t of ["Accent", "Langue", "Fuseau horaire", "Photo de profil", "Point du jour", "Parrainage", "Payer"]) expect(titres).not.toContain(t);
   });
 
   it("un compte dont le clone se supprime seul : « Supprimer le clone », trouvé par les mêmes mots", () => {
@@ -238,6 +238,7 @@ describe("les lignes des Réglages", () => {
     expect(trouvees("mot de passe")).toEqual(["Mot de passe"]);
     expect(trouvees("sombre")).toEqual(["Thème"]);
     expect(trouvees("passkey")).toEqual(["Clés d’accès"]);
+    expect(trouvees("historique")).toEqual(["Garder vos conversations"]);
   });
 
   it("font ressortir leur ligne, la ligne du compte ou rien", () => {
@@ -255,6 +256,7 @@ describe("les lignes des Réglages", () => {
       theme: TC.theme,
       bulles: TC.vosBulles,
       orthographe: TC.orthographe,
+      garder: TC.garderConversations,
       donnees: TC.toutesVosDonnees,
       supprimer: TC.supprimerLeCompte,
       cles: TS.cles,

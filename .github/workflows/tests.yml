@@ -132,6 +132,10 @@ jobs:
       # Les failles connues des dépendances (lot C1.7) : securite.yml, pour chaque paquet du dépôt.
       - run: npm run typecheck
       - run: npm test
+      # Les essais du paiement (test/paiement), que `npm test` laisse de côté : la porte en paiement ouvert, face au faux Stripe.
+      - run: npx vitest run
+        env:
+          PAIEMENT_ESSAI: "1"
       - run: npx wrangler deploy --dry-run --outdir /tmp/clone
       - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
       - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais

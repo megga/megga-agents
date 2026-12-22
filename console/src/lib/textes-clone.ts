@@ -287,6 +287,8 @@ export const TC = {
   orthographe: "Vérifier l'orthographe pendant la saisie",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
+  garderConversations: "Garder vos conversations",
+  conservations: { "30_jours": "30 jours", "1_an": "1 an", toujours: "Toujours" } satisfies Record<string, string>,
   toutesVosDonnees: "Toutes vos données",
   supprimerLeCompte: "Supprimer le compte",
   supprimerLeClone: "Supprimer le clone",
@@ -470,6 +472,7 @@ export const TC = {
       portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
       autonomie: ["Autonomie", "accord seul demander permission"],
       applications: ["Applications", "connecter intégrations outils comptes"],
+      garder: ["Garder vos conversations", "historique durée effacer"],
       donnees: ["Toutes vos données", "exporter télécharger copie"],
       supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
       // À la place de la précédente, pour un compte dont le clone se supprime seul (lignesReglages).

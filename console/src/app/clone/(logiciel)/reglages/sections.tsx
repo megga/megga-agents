@@ -13,6 +13,7 @@ import { pret } from "@/lib/base";
 import { aUnePlaceEnCours, auClone, prenomAPart, RefusPorte } from "@/lib/clone";
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
+import { estConservation } from "@/lib/clone-conservation";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
@@ -99,9 +100,26 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       };
     }
     case "confidentialite": {
-      // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
-      const [facteurs, p, cloneSeul] = await Promise.all([facteursDe(db, e.utilisateur), paiementDuClone(e.lien.titulaire), aUnePlaceEnCours(db, e.utilisateur)]);
-      return { contenu: <ReglagesConfidentialite facteurs={facteurs} abonnement={p ? { etat: p.etat, offre: p.offre } : null} cloneSeul={cloneSeul} /> };
+      const [facteurs, p, garde, cloneSeul] = await Promise.all([
+        facteursDe(db, e.utilisateur),
+        // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
+        paiementDuClone(e.lien.titulaire),
+        // « Garder vos conversations » : une panne, une lenteur, ou une porte d'avant ce réglage (404) taisent la ligne.
+        borne(
+          3_500,
+          () =>
+            auClone<{ garde?: unknown }>(e.lien.titulaire, "/reglages/conversations", undefined, process.env, 3_000).then(
+              (c) => (estConservation(c.garde) ? c.garde : null),
+              (x: unknown) => {
+                console.error("conservation dans Confidentialité :", x instanceof RefusPorte ? x.statut : "panne");
+                return null;
+              },
+            ),
+          null,
+        ),
+        aUnePlaceEnCours(db, e.utilisateur),
+      ]);
+      return { contenu: <ReglagesConfidentialite facteurs={facteurs} garde={garde} abonnement={p ? { etat: p.etat, offre: p.offre } : null} cloneSeul={cloneSeul} /> };
     }
     case "compte":
       if (page === "activite") return { contenu: await sectionActivite(e), sousPage: TC.activiteTitre };

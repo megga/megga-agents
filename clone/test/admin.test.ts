@@ -129,8 +129,9 @@ describe("la console de MEGGA côté Clones", () => {
     await appel("/interne/admin/relancer", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
     const repris = await lire();
     expect(repris.filter((e) => JSON.parse(e.donnees).coupee === 1)).toHaveLength(0);
-    // Celui qui n'était pas mis de côté garde son heure.
-    expect(repris.filter((e) => e.quand > Date.now() + 1000_000)).toHaveLength(1);
+    // Celui qui n'était pas mis de côté garde son heure. L'alarme pose aussi la nuit, qui passe même coupé (mesures.ts).
+    expect(repris.filter((e) => e.genre === "point_du_jour" && e.quand > Date.now() + 1000_000)).toHaveLength(1);
+    expect(mis.filter((e) => e.genre === "mesures")).toHaveLength(1);
   });
 });
 

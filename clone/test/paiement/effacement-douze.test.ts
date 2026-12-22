@@ -2,7 +2,8 @@
 // abonné qui résilie, passe en veille, reçoit l'avis des onze mois et ne revient pas, effacé le jour annoncé passé, une seule
 // fois ; à vide, rien ne bouge ; et tous les cas où il ne doit PAS l'être : trop tôt, une visite, une session ouverte par la
 // console, une connexion que l'annuaire n'a pas vue, un accès offert que l'annuaire n'a pas vu, un abonnement vivant chez
-// Stripe, un compte coupé. Puis un effacement interrompu, fini au passage suivant.
+// Stripe, un compte coupé. Puis un effacement interrompu, fini au passage suivant ; et le compte né en paiement réel et jamais
+// abonné, avec ou sans client chez Stripe.
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -87,6 +88,77 @@ async function averti() {
 
 const instanceVide = async (t: string) =>
   (await runInDurableObject(await instanceDe(env, t, "europe"), async (_i, etat) => etat.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().length)) === 0;
+
+/** Une page de paiement ouverte puis quittée : un client chez Stripe, aucun abonnement. Rend le client. */
+async function pageQuittee(t: { titulaire: string; jeton: string }): Promise<string> {
+  expect((await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } })).statut).toBe(200);
+  const l = await env.ANNUAIRE.prepare("SELECT stripe_client, stripe_mode, abonnement, statut, sans_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>();
+  expect(l).toEqual({ stripe_client: expect.any(String), stripe_mode: "reel", abonnement: null, statut: "sans", sans_le: null });
+  return l!.stripe_client;
+}
+
+/** Le même client, avec un abonnement chez Stripe que l'annuaire n'a jamais vu (ses événements perdus), dans l'état donné. */
+async function abonnementPerdu(client: string, status: string): Promise<void> {
+  const session = Object.values((await etatStripe()).sessions as Record<string, Json>).find((s) => s.customer === client)!;
+  const sub = (await (await faux("/__payer", { session: session.id })).json()) as Json;
+  await changer(sub.id, { status });
+}
+
+/**
+ * Un compte né en paiement réel il y a `jours` jours et jamais abonné, sans client chez Stripe ou (`client`) avec une page de
+ * paiement ouverte puis quittée, sans visite depuis autant, mis en veille par le vrai passage, la veille reculée de dix jours.
+ */
+async function jamaisEnVeille(jours: number, client = false) {
+  const t = await inscrire();
+  const cus = client ? await pageQuittee(t) : null;
+  const jour = client ? debutDuJour(Date.now() - jours * JOUR) : null;
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = ?, vu_le = ? WHERE id = ?").bind(Date.now() - jours * JOUR, jour, t.titulaire).run();
+  // La visite gardée par l'instance reculée de même (l'ouverture de la page l'a notée aujourd'hui).
+  if (client) await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => etat.storage.sql.exec("UPDATE reglages SET valeur = ? WHERE cle = 'vu_le'", String(jour)));
+  expect((await passageVeille(env, Date.now(), "ouverte")).veilles).toContain(t.titulaire);
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET veille_le = veille_le - ? WHERE id = ?").bind(10 * JOUR, t.titulaire).run();
+  const { cree_le } = (await env.ANNUAIRE.prepare("SELECT cree_le FROM titulaires WHERE id = ?").bind(t.titulaire).first<Json>())!;
+  return { t, id: t.titulaire, cus, cree_le: cree_le as number, vu_le: jour };
+}
+
+/** Le même, averti par le vrai passage des onze mois. */
+async function jamaisAverti(client = false) {
+  const x = await jamaisEnVeille(400, client);
+  expect((await passageAvis(env, Date.now(), "ouverte")).avis.map((a) => a.id)).toContain(x.id);
+  return { ...x, permis: await averti_permis(x.id) };
+}
+
+/**
+ * L'annuaire, avec un geste joué une fois, juste après la lecture des candidats : ce qui arrive entre la lecture et l'écriture.
+ */
+function entreLectureEtEcriture(geste: () => Promise<unknown>): typeof env {
+  let fait = false;
+  const base = env.ANNUAIRE;
+  const annuaire = new Proxy(base, {
+    get(o, c) {
+      if (c !== "prepare") {
+        const v = Reflect.get(o, c);
+        return typeof v === "function" ? v.bind(o) : v;
+      }
+      return (sql: string) => {
+        if (!/^SELECT .* WHERE etat = 'actif' .* ORDER BY id LIMIT/.test(sql)) return base.prepare(sql);
+        return {
+          bind: (...valeurs: unknown[]) => ({
+            all: async () => {
+              const r = await base.prepare(sql).bind(...valeurs).all();
+              if (r.results.length && !fait) {
+                fait = true;
+                await geste();
+              }
+              return r;
+            },
+          }),
+        };
+      };
+    },
+  });
+  return { ...env, ANNUAIRE: annuaire };
+}
 
 beforeEach(async () => {
   await faux("/__remettre", {});
@@ -360,6 +432,141 @@ describe("l'effacement à douze mois, paiement réel simulé", () => {
   });
 });
 
+describe("l'effacement d'un compte né en paiement réel et jamais abonné", () => {
+  const fermer = (id: string, etape: string, le: number, plus = "") =>
+    env.ANNUAIRE.prepare(`UPDATE titulaires SET etat = 'efface', efface_le = ?, efface_etape = ?${plus} WHERE id = ?`).bind(le, etape, id).run();
+  const finis = async () => (await appel("/interne/admin/effaces", { jeton: ADMIN })).corps.effaces.map((e: Json) => e.titulaire) as string[];
+
+  it.each([["sans client chez Stripe", false], ["avec un client sans abonnement", true]])("%s : à vide rien ne bouge ; ouvert, tout est effacé une fois, et la console le retrouve", async (_nom, client) => {
+    const { t, id, cus, permis } = await jamaisAverti(client);
+    expect(await ligne(id)).toMatchObject({ sans_le: null, stripe_client: cus });
+
+    expect(await passage(env, permis - 1, "ouverte")).toMatchObject({ effaces: [], refuses: [{ id, raison: "trop-tot" }] });
+    expect(await passage(env, permis, "a-vide")).toMatchObject({ effaces: [id], refuses: [], vivants: [], aFinir: [] });
+    expect((await ligne(id)).etat).toBe("actif");
+    expect(await instanceVide(id)).toBe(false);
+    expect(await finis()).not.toContain(id);
+
+    expect(await passage(env, permis, "ouverte")).toMatchObject({ effaces: [id], refuses: [], echecs: [], bouges: [] });
+    expect(await ligne(id)).toMatchObject({ etat: "efface", efface_etape: "decidee", empreinte_courriel: `efface:${id}`, stripe_client: null, sans_le: null, veille_le: null, avis_effacement_le: null });
+    expect(await instanceVide(id)).toBe(true);
+    if (client) expect((await etatStripe()).effaces).toEqual([cus]);
+    else expect(await (await faux("/__journal")).json()).toEqual([]);
+    expect((await appel("/moi", { jeton: t.jeton })).statut).toBe(401);
+    expect(await finis()).toContain(id);
+    expect(await passage(env, permis + JOUR, "ouverte")).toMatchObject({ examines: 0, effaces: [], aFinir: [] });
+  });
+
+  it("sans client, interrompu après la décision, ou après l'instance vidée : fini au passage suivant, et rendu à la console seulement alors", async () => {
+    for (const videe of [false, true]) {
+      const { id, permis } = await jamaisAverti();
+      await fermer(id, "decidee", permis);
+      if (videe) await (await instanceDe(env, id, "europe")).effacer();
+      expect(await finis()).not.toContain(id);
+      expect(await passage(env, permis, "a-vide")).toMatchObject({ aFinir: [id], finis: [] });
+      expect(await passage(env, permis, "ouverte")).toMatchObject({ aFinir: [id], finis: [id], effaces: [], echecs: [] });
+      expect(await instanceVide(id)).toBe(true);
+      expect(await ligne(id)).toMatchObject({ etat: "efface", empreinte_courriel: `efface:${id}`, stripe_client: null });
+      expect(await finis()).toContain(id);
+      expect((await passage(env, permis + JOUR, "ouverte")).aFinir).toEqual([]);
+    }
+  });
+
+  it("sans client, décidé puis coupé par l'équipe : jamais fini, montré, jamais rendu à la console", async () => {
+    const { id, permis } = await jamaisAverti();
+    await fermer(id, "decidee", permis, ", coupe = 1");
+    const r = await passage(env, permis, "ouverte");
+    // Un essai d'avant laisse aussi une ligne coupée : celle-ci y est, c'est ce qui compte.
+    expect(r.bloquees).toContain(id);
+    expect(r).toMatchObject({ aFinir: [], finis: [] });
+    expect(await instanceVide(id)).toBe(false);
+    expect(await finis()).not.toContain(id);
+    await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(id).run();
+  });
+
+  it("sans client, interrompu avant la seconde relecture : rouvert sur un refus, fini sur un accord", async () => {
+    const { id, permis } = await jamaisAverti();
+    const moi = await instanceDe(env, id, "europe");
+    await fermer(id, "a-relire", permis - 2 * 3_600_000);
+    await moi.offrirAcces("plus");
+    await moi.offrirAcces(null);
+    const r = await passage(env, permis, "ouverte");
+    expect(r.aRelire).toEqual([id]);
+    expect(r.refuses).toContainEqual({ id, raison: "abonnement-passe" });
+    expect(await ligne(id)).toMatchObject({ etat: "actif", efface_etape: null, efface_le: null });
+    expect(await instanceVide(id)).toBe(false);
+    await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("DELETE FROM reglages WHERE cle IN ('abo_offert', 'abo_offert_le')"));
+    await fermer(id, "a-relire", permis - 2 * 3_600_000);
+    expect(await passage(env, permis, "ouverte")).toMatchObject({ aRelire: [id], effaces: [id], echecs: [] });
+    expect(await instanceVide(id)).toBe(true);
+  });
+
+  it("la moindre trace d'un abonnement ou d'un accès offert dans l'instance : refus", async () => {
+    const { id, permis } = await jamaisAverti();
+    const moi = await instanceDe(env, id, "europe");
+    for (const [cle, valeur] of [["abo_id", "sub_1"], ["abo_mode", "test"], ["abo_essai_pris", "test"], ["abo_offert", ""]]) {
+      await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES (?, ?)", cle, valeur));
+      for (const mode of ["a-vide", "ouverte"] as const) expect(await passage(env, permis, mode)).toMatchObject({ effaces: [], refuses: [{ id, raison: "abonnement-passe" }] });
+      await runInDurableObject(moi, async (_i, etat) => etat.storage.sql.exec("DELETE FROM reglages WHERE cle = ?", cle));
+    }
+    expect((await ligne(id)).etat).toBe("actif");
+    // Les traces retirées, plus rien ne retient : les refus venaient bien d'elles.
+    expect((await passage(env, permis, "a-vide")).effaces).toEqual([id]);
+  });
+
+  it("un abonnement trouvé chez Stripe, vivant ou fini, ou un client que Stripe ne connaît plus : laissé", async () => {
+    for (const status of ["active", "canceled", null]) {
+      const { id, cus, permis } = await jamaisAverti(true);
+      if (status) await abonnementPerdu(cus!, status);
+      else await faux("/__panne", { methode: "GET", fin: "/v1/subscriptions", statut: 404 });
+      const r = await passage(env, permis, "ouverte");
+      expect(r.effaces).toEqual([]);
+      if (status === "active") expect(r.vivants).toEqual([id]);
+      else expect(r.refuses).toEqual([{ id, raison: status ? "stripe-abonnement" : "stripe-inconnu" }]);
+      expect((await ligne(id)).etat).toBe("actif");
+      expect(await instanceVide(id)).toBe(false);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(id).run();
+    }
+  });
+
+  it("une visite, une connexion que l'annuaire n'a pas vue, une coupure, un essai noté : laissé", async () => {
+    const visite = await jamaisAverti();
+    expect((await appel("/moi", { jeton: visite.t.jeton })).statut).toBe(200);
+    expect((await passage(env, visite.permis, "ouverte")).examines).toBe(0);
+
+    const connexion = await jamaisAverti();
+    await (await instanceDe(env, connexion.id, "europe")).noterConnexion();
+    expect((await passage(env, connexion.permis, "ouverte")).refuses).toEqual([{ id: connexion.id, raison: "retour" }]);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(connexion.id).run();
+    expect((await passage(env, connexion.permis, "ouverte")).examines).toBe(0);
+
+    const essai = await jamaisAverti();
+    await env.ANNUAIRE.prepare("INSERT INTO essais (empreinte, genre, titulaire, mode, le) SELECT empreinte_courriel, 'courriel', id, 'test', 1 FROM titulaires WHERE id = ?").bind(essai.id).run();
+    expect((await passage(env, essai.permis, "ouverte")).examines).toBe(0);
+
+    for (const x of [visite, connexion, essai]) expect((await ligne(x.id)).etat).toBe("actif");
+  });
+
+  it("le compte bouge entre la lecture et la première écriture : rien n'est fermé", async () => {
+    for (const champs of [
+      "stripe_client = 'cus_neuf', stripe_mode = 'reel'",
+      "abonnement = 'sub_neuf'",
+      "statut = 'essai'",
+      "cree_le = cree_le + 1",
+      `vu_le = ${debutDuJour(Date.now())}`,
+      "avis_effacement_le = avis_effacement_le + 1",
+      "coupe = 1",
+    ]) {
+      const { id, permis } = await jamaisAverti();
+      const e = entreLectureEtEcriture(() => env.ANNUAIRE.prepare(`UPDATE titulaires SET ${champs} WHERE id = ?`).bind(id).run());
+      expect(await passage(e, permis, "ouverte", "")).toMatchObject({ examines: 1, effaces: [], bouges: [id] });
+      expect((await ligne(id)).etat).toBe("actif");
+      expect(await instanceVide(id)).toBe(false);
+      await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = 1 WHERE id = ?").bind(id).run();
+    }
+  });
+});
+
 describe("doitEffacer, l'annuaire seul", () => {
   const base = {
     id: "t_1",
@@ -369,6 +576,9 @@ describe("doitEffacer, l'annuaire seul", () => {
     statut: "sans",
     stripe_mode: "reel",
     stripe_client: "cus_1",
+    abonnement: "sub_1",
+    offre: "aucune",
+    cree_le: Date.UTC(2025, 5, 1),
     sans_le: Date.UTC(2026, 0, 10),
     vu_le: null,
     veille_le: Date.UTC(2026, 1, 15),
@@ -403,6 +613,34 @@ describe("doitEffacer, l'annuaire seul", () => {
     ])
       expect(doitEffacer({ ...base, ...x }, tard)).toBe(false);
     expect(doitEffacer(base, tard)).toBe(true);
+  });
+  it("jamais abonné : douze mois depuis la naissance ; chaque condition manquante suffit à refuser", () => {
+    const jamais = { ...base, stripe_mode: null, stripe_client: null, abonnement: null, sans_le: null, cree_le: Date.UTC(2026, 0, 10) };
+    const tard = Date.UTC(2028, 0, 1);
+    for (const l of [jamais, { ...jamais, stripe_mode: "reel", stripe_client: "cus_1" }]) {
+      expect(doitEffacer(l, Date.UTC(2027, 0, 10) - 1)).toBe(false);
+      expect(doitEffacer(l, Date.UTC(2027, 0, 10))).toBe(true);
+    }
+    for (const x of [
+      { etat: "efface" },
+      { coupe: 1 },
+      { statut: null },
+      { statut: "offert" },
+      { offre: "free" },
+      { abonnement: "sub_1" },
+      { stripe_mode: "test", stripe_client: "cus_1" },
+      { stripe_client: "cus_1" },
+      { stripe_mode: "reel" },
+      { cree_le: Date.UTC(2027, 11, 1) },
+      { cree_le: Date.UTC(2029, 0, 1) },
+      { veille_le: null },
+      { veille_le: Date.UTC(2026, 0, 1) },
+      { vu_le: Date.UTC(2026, 2, 1) },
+      { avis_effacement_le: null },
+      { avis_effacement_le: Date.UTC(2026, 1, 1) },
+    ])
+      expect(doitEffacer({ ...jamais, ...x }, tard)).toBe(false);
+    expect(doitEffacer(jamais, tard)).toBe(true);
   });
 });
 
