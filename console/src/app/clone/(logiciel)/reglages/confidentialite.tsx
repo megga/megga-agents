@@ -22,8 +22,9 @@ export function ceQuiSArrete(a: { etat: EtatAbonnement; offre: Offre | null } | 
 
 /**
  * Combien de temps garder les conversations (la toile) : trois choix, appliqués dès le clic, sans confirmation. Le choix se
- * montre aussitôt ; un échec le ramène à ce que la porte garde, et le dit aux lecteurs d'écran, qui ne voient pas le fond
- * glisser. Au clavier, les flèches s'arrêtent aux bouts, comme pour l'autonomie : jamais de « Toujours » à « 30 jours » d'une flèche.
+ * montre aussitôt ; un échec le ramène à ce que la porte garde, et le dit sous la ligne, comme pour l'autonomie. Au clavier, les
+ * flèches s'arrêtent aux bouts, comme pour l'autonomie aussi : jamais de « Toujours » à « 30 jours » d'une flèche. Le texte garde
+ * 170 px (la toile, .c-ligne .r-txt) : plus serré, le choix passe dessous au lieu de le couvrir.
  */
 function GarderConversations({ gardee }: { gardee: Conservation }) {
   const [montree, setMontree] = useState(gardee);
@@ -42,9 +43,9 @@ function GarderConversations({ gardee }: { gardee: Conservation }) {
   };
   return (
     <div className={R_LIGNE}>
-      <span className={R_TXT}>{TC.garderConversations}</span>
+      <span className={`${R_TXT} min-w-[min(170px,100%)]!`}>{TC.garderConversations}</span>
       <Glisse libelle={TC.garderConversations} valeurs={CONSERVATIONS} nom={(c) => TC.conservations[c]} valeur={montree} choisir={choisir} boucle={false} className="flex-none @max-[700px]:flex-[1_1_100%]" />
-      <span role="status" className="sr-only">{echec ? TC.erreurGenerale : null}</span>
+      <span role="status" className={echec ? "basis-full text-[14px] text-c-texte-2" : "sr-only"}>{echec ? TC.erreurGenerale : null}</span>
     </div>
   );
 }
