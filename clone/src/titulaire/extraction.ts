@@ -2,6 +2,7 @@
 // sortie structurée, contrôlée ici avant toute écriture, chaque élément avec le mail d'où il vient et sa certitude. Puis le
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
@@ -124,8 +125,9 @@ export async function extraireLot(
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
     // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
     const classe = classer([sujet, texte], true).classe;
-    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : l'adresse seule.
-    const entete = (t: string) => (injonction(t) ? (t.match(/<([^>]+)>/)?.[1] ?? "(withheld)") : t);
+    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : la vraie adresse seule, ou rien si elle ne se lit pas ou
+    // s'il y a plusieurs destinataires.
+    const entete = (t: string) => (injonction(t) ? (adresseExpediteur(t) ?? "(withheld)") : t);
     lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
   }
   // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
