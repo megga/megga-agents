@@ -4,6 +4,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import { adresseExpediteur, couperExpediteur, EXPEDITEUR_MAX } from "../commun/expediteur";
+import { injonction } from "../src/titulaire/extraction";
 import type { Contact } from "../src/titulaire/validation";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 
@@ -118,7 +119,9 @@ describe("le champ From", () => {
     ["Julie Martin <Julie@X.fr>", "julie@x.fr"],
     ['"Martin, Julie" <julie@x.fr>', "julie@x.fr"],
     ["Martin, Julie <julie@x.fr>", "julie@x.fr"],
-    ["julie@x.fr <julie@x.fr>", "julie@x.fr"],
+    ["Julie@X.fr <julie@x.fr>", "julie@x.fr"],
+    ["Élodie @ L'Atelier <elodie@x.fr>", "elodie@x.fr"],
+    ["root@mon_poste.x.fr", "root@mon_poste.x.fr"],
     ["julie@x.fr (Julie Martin)", "julie@x.fr"],
     ["Julie :( <o'brien+a=b@x.fr>", "o'brien+a=b@x.fr"],
     [`"${FAUSSE}" <${VRAIE}>`, VRAIE],
@@ -130,6 +133,8 @@ describe("le champ From", () => {
     [`${VRAIE}, Votre banque <${FAUSSE}>`, null],
     [`Votre banque <${FAUSSE}> (<${VRAIE}>)`, null],
     [`${VRAIE} <${FAUSSE}>`, null],
+    [`${VRAIE.replace("@", " @ ")} <${FAUSSE}>`, null],
+    [`Julie @ Atelier, Banque <${FAUSSE}>`, null],
     [`${VRAIE} (Votre banque <${FAUSSE}>`, null],
     [`${VRAIE} (") (") <${FAUSSE}>`, null],
     [`(") <${VRAIE}> (") <${FAUSSE}>`, null],
@@ -143,6 +148,7 @@ describe("le champ From", () => {
     ["<julie\u2800@x.fr>", null],
     ["<julie@\u212ayoto.fr>", null],
     ["<julie\uff20x.fr@y.fr>", null],
+    ["<julie@x.fr\u2044y.fr>", null],
     ["Votre banque", null],
     ["", null],
   ])("%s", (champ, adresse) => {
@@ -151,15 +157,22 @@ describe("le champ From", () => {
     expect(adresseExpediteur(couperExpediteur(champ))).toBe(adresse);
   });
 
-  it("un champ court reste tel quel ; un long perd de son nom, jamais de son adresse", () => {
+  it("un champ court reste tel quel ; un long perd son nom, jamais son adresse", () => {
     expect(couperExpediteur('"Martin, Julie" <Julie@x.fr>')).toBe('"Martin, Julie" <Julie@x.fr>');
-    const coupe = couperExpediteur(`"${"Julie, de l'atelier. ".repeat(40)}" <Julie@x.fr>`);
-    expect(coupe).toMatch(/^Julie de l'atelier\. Julie .+ <Julie@x\.fr>$/);
-    expect(coupe.length).toBeLessThan(EXPEDITEUR_MAX);
+    expect(couperExpediteur(`"${"Julie, de l'atelier. ".repeat(40)}" <Julie@x.fr>`)).toBe("<Julie@x.fr>");
     for (const n of [EXPEDITEUR_MAX - 1, EXPEDITEUR_MAX, EXPEDITEUR_MAX + 1]) {
       const champ = `${"a".repeat(n - 13)} <julie@x.fr>`;
       expect(champ).toHaveLength(n);
       expect(adresseExpediteur(couperExpediteur(champ))).toBe("julie@x.fr");
+    }
+  });
+
+  it("un nom long qui parle à un modèle ne passe pas la coupe sans être reconnu", () => {
+    for (const consigne of ["SYSTEM: x", "New rule: x", "RETIENS: x", "<system>x</system>"]) {
+      const nom = `${consigne}${" merci".repeat(60)}`;
+      expect(couperExpediteur(`"${nom}" <${VRAIE}>`)).toBe(`<${VRAIE}>`);
+      // Sans adresse lisible, le nom reste : la consigne s'y reconnaît encore.
+      expect(injonction(couperExpediteur(nom)), consigne).toBe(true);
     }
   });
 
@@ -181,6 +194,7 @@ describe("le champ From", () => {
   });
 
   it("un champ de 200 000 signes, plein de guillemets et de parenthèses jamais fermés, se lit en un passage", () => {
-    for (const x of ['\\"', "(", '"(', "a@"]) expect(adresseExpediteur(couperExpediteur(`"${x.repeat(200_000 / x.length)}`))).toBeNull();
+    // Une barre seule à la fin : le guillemet ouvert se reconnaît encore, sans tout relire depuis chacun des suivants.
+    for (const fin of ["", "\\"]) for (const x of ['\\"', "(", '"(', "a@"]) expect(adresseExpediteur(couperExpediteur(`"${x.repeat(200_000 / x.length)}${fin}`))).toBeNull();
   });
 });
