@@ -294,6 +294,7 @@ export const TA = {
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
     "compte.nom": "Changer son nom",
+    "compte.cloneOuvert": "Ouvrir son clone, depuis le compte d'une entreprise", // nouveau (docs/clones-et-agents.md), à relire par Julien
     "compte.motDePasse": "Changer son mot de passe",
     "compte.courriel": "Changer son e-mail", // nouveau
     "compte.preuveFermee": "Session fermée après 5 codes faux", // nouveau, validé par Julien le 06.12.2026

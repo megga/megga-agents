@@ -3,6 +3,7 @@ import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { courrielDe, etapeClone } from "@/lib/clone-garde";
 import { contactSecurite } from "@/lib/courriel";
+import { clientDEntreprise } from "@/lib/deux-espaces";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
@@ -32,6 +33,21 @@ export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/
         <FormulaireClone key={`attente-${e.utilisateur}`} pays={paysTries()} compte={compte} />
       </>
     );
+  }
+  // Le compte d'une entreprise qui ouvre son clone (docs/clones-et-agents.md, règle 7) : « Presque fini » aussi, avec son
+  // adresse et son prénom, puis le code reçu à cette adresse, toujours (garantie : false ; api/clone/inscription/compte).
+  if (e.etape === "sans-clone") {
+    const u = await b.un<{ email: string; name: string }>('SELECT email, name FROM "user" WHERE id = ?', e.utilisateur);
+    if (u && (await clientDEntreprise(b, { id: e.utilisateur, email: u.email, name: u.name }))) {
+      const premier = u.name.trim().split(/\s+/)[0] ?? "";
+      const compte = { utilisateur: e.utilisateur, courriel: u.email, fournisseur: null, prenom: /^[\p{L}][\p{L}'-]{0,39}$/u.test(premier) ? premier : "", garantie: false, entreprise: true };
+      return (
+        <>
+          {children}
+          <FormulaireClone key={`entreprise-${e.utilisateur}`} pays={paysTries()} compte={compte} />
+        </>
+      );
+    }
   }
   return (
     <>

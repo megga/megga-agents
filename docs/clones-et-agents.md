@@ -133,18 +133,43 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 |---|---|---|---|
 | 1. Les mots | « clone » dans le lexique ; « votre clone » quand on parle de lui seul (l'e-mail de bienvenue) ; « agent » à la place de « spécialiste » et d'« équipe » ; « métier » pour ce qu'un agent a appris | `docs/VOIX.md`, console, e-mails | fait |
 | 2. Le logiciel | la conversation de chaque agent, comme le clone a la sienne ; la fiche qui dit ce que chacun a appris ; « Préparé par » dans « À valider » ; trois textes des premiers pas | console, et `GET /a-valider` dans le moteur | fait |
-| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait, pour un compte qui a déjà les deux |
+| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens ; ouvrir son clone depuis le compte d'une entreprise | console | fait |
 | 4. Le moteur | la mission confiée qui arrive à son agent (levier 4) ; « Transmettre » de l'agent au clone (levier 2) | `clone/`, console | fait |
 | 5. Le pont | le gestionnaire d'une entreprise relié à un compte, le passage à l'humain qui arrive au clone (levier 8), le point du jour commun (levier 10) | atelier, porte, `clone/` | à faire |
 
 Ce qui reste, par ordre d'utilité :
 
-1. **Ouvrir son clone depuis un compte d'entreprise.** L'inscription d'un clone refuse une adresse qui a déjà un compte (« Cet e-mail a déjà un compte. »). Le patron d'une PME ne peut donc pas ajouter son clone à son compte : la bascule du lot 3 ne sert encore qu'à un titulaire invité ensuite dans une entreprise. C'est un parcours d'identité (accords, âge, pays), à écrire avec sa relecture de sécurité.
-2. **Le pont** (lot 5), qui en dépend.
-3. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
-4. **La routine à relais** (levier 5).
-5. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-6. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+1. **Le pont** (lot 5) : le passage à l'humain de l'agent d'une entreprise qui arrive au clone de son gestionnaire.
+2. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
+3. **La routine à relais** (levier 5).
+4. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
+5. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+
+## Ouvrir son clone depuis le compte d'une entreprise
+
+Le patron d'une PME a un compte pour l'agent de son entreprise. L'inscription d'un clone refusait son adresse (« Cet e-mail a déjà un compte. »). Il ouvre maintenant son clone depuis ce compte : « Votre clone », dans le menu du compte de son espace, mène à « Presque fini ».
+
+| Règle | Pourquoi |
+|---|---|
+| Seul un client d'une entreprise passe : un membre externe, dont l'accès court | l'équipe de MEGGA n'ouvre pas de clone avec un compte de l'administration |
+| Le prénom, le pays et les deux accords, comme toute inscription | le compte de l'entreprise n'a jamais accepté les conditions du clone |
+| Le prénom est toujours montré, rempli du premier mot du nom du compte | il devient le nom du compte dans les deux espaces : la personne doit le voir et le choisir |
+| Un code reçu à l'adresse du compte, toujours | ouvrir un clone est un geste d'identité : une session ouverte ne prouve pas que la personne tient encore la boîte où son clone naît |
+| Ce code est lié au compte, et lui seul peut le demander | le code d'inscription d'une adresse se demande sans session : un tiers pourrait le remplacer ou en user les essais |
+| Rien n'efface le compte depuis l'inscription | ce compte ouvre aussi une entreprise : « Changer de compte », qui efface un compte pas fini, n'a pas sa place ici. La personne peut seulement renoncer |
+| L'ouverture est notée au journal de l'administration | un membre d'une entreprise a désormais un clone : MEGGA doit pouvoir le lire |
+
+Ce qui change pour un compte qui a les deux :
+
+- **Il arrive dans l'espace de son entreprise**, comme avant, et « Votre clone » l'attend dans le menu du compte. Arriver au clone l'aurait enfermé : un clone ouvert sans finir ses premiers pas ni choisir son offre mène à des écrans qui n'ont pas de retour vers l'espace. Un titulaire sans entreprise arrive à son clone, comme avant.
+- **Son compte se règle dans son clone** : nom, photo, mot de passe, adresse. « Mon compte » de l'espace y renvoie. Le prénom d'un clone change aussi dans son instance, et sa preuve n'est pas celle de l'espace ; sans ce renvoi, ces gestes échouaient en erreur.
+- **« Supprimer mon compte », dans le clone, efface tout le compte**, sa place dans l'entreprise comprise. C'est la règle d'avant (un compte, tout ou rien) ; l'agent de l'entreprise continue de servir. La confirmation ne le dit pas encore à qui a les deux : à écrire avant la beta.
+
+Ce qui reste ouvert sur ce parcours :
+
+- Un compte qui a déjà une clé d'accès ou la double authentification passe l'écran de la première protection et arrive dans le logiciel avant ses premiers pas, qui commencent à sa première visite de la conversation.
+- Une fois l'adresse prouvée, Google peut se lier de lui-même à ce compte quand il garantit cette adresse, comme pour tout clone. Qui tient l'identité Google de l'adresse entre alors aussi dans l'espace de l'entreprise.
+- Le parcours n'a pas été joué de bout en bout : il demande l'atelier, absent de la machine où il a été écrit.
 
 Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 

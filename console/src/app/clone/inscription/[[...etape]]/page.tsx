@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { pret } from "@/lib/base";
 import { etapeClone } from "@/lib/clone-garde";
+import { clientDEntreprise } from "@/lib/deux-espaces";
 import { attenteDe } from "@/lib/fournisseurs";
 import { offreVoulue } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
@@ -10,6 +11,13 @@ import { GarderOffreVoulue } from "../offre-voulue";
 // Une adresse par temps de l'inscription (/clone/inscription, /email, /accords, /code) : le formulaire vit dans la mise en page
 // (layout.tsx). La page refuse une adresse inconnue, mène plus loin un compte qui a déjà son clone, et garde l'offre venue du
 // site (lot 3 de l'audit) dans le navigateur pour « Votre essai ».
+
+/** Le compte de la session est-il celui d'un client d'une entreprise (lib/deux-espaces.ts) ? */
+async function estClient(utilisateur: string): Promise<boolean> {
+  const b = await pret();
+  const u = await b.un<{ email: string; name: string }>('SELECT email, name FROM "user" WHERE id = ?', utilisateur);
+  return !!u && (await clientDEntreprise(b, { id: utilisateur, email: u.email, name: u.name }));
+}
 
 const VUES = ["email", "accords", "code"];
 
@@ -20,7 +28,8 @@ const VUES = ["email", "accords", "code"];
 export async function generateMetadata({ params }: PageProps<"/clone/inscription/[[...etape]]">): Promise<Metadata> {
   const { etape } = await params;
   const e = await etapeClone();
-  const compte = e.etape === "sans-clone" && (await attenteDe(await pret(), e.utilisateur)) !== null;
+  // Un compte né d'un fournisseur, ou le compte d'une entreprise qui ouvre son clone : tous deux à « Vos accords ».
+  const compte = e.etape === "sans-clone" && ((await attenteDe(await pret(), e.utilisateur)) !== null || (await estClient(e.utilisateur)));
   const nom = compte ? TC.onboarding.listeK[1] : etape?.[0] === "code" ? TC.onboarding.listeR[1] : TC.onboarding.listeK[0];
   return { title: { absolute: TC.onboarding.titreOnglet(nom) } };
 }

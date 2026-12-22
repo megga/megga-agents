@@ -14,15 +14,17 @@ import { Compte } from "./compte";
 
 const ICONES: Record<Ecran, LucideIcon> = { accueil: House, conversations: MessagesSquare, alertes: Bell, reglages: SlidersHorizontal, versions: History, abonnement: CreditCard, parrainage: Gift };
 
-export function RailEspace({ client, entreprise, nom, image, megga, clone = false }: {
+export function RailEspace({ client, entreprise, nom, image, megga, clone = false, monCompte }: {
   client: string;
   entreprise: string;
   nom: string;
   image: string | null;
   /** Un membre de l'équipe de MEGGA, pas un compte du client : son menu du compte mène à l'administration. */
   megga: boolean;
-  /** Le compte a aussi son clone (lib/deux-espaces.ts) : le menu du compte y mène. */
+  /** Le compte a son clone, ou peut l'ouvrir d'ici (lib/deux-espaces.ts) : le menu du compte y mène. */
   clone?: boolean;
+  /** Où mène « Mon compte », s'il n'est pas dans l'espace : les Réglages du clone, pour un compte qui a le sien. */
+  monCompte?: string;
 }) {
   const chemin = usePathname();
   return (
@@ -31,7 +33,7 @@ export function RailEspace({ client, entreprise, nom, image, megga, clone = fals
       titre={entreprise}
       entrees={entreesEspace(client, megga).map((e) => ({ href: e.href, texte: e.texte, Icone: ICONES[e.ecran], on: entreeActive(chemin, e.ecran, e.href) }))}
       compte={<Compte entreprise={nom} image={image} lien={lienDuCompte(megga, clone, TA.administration)}
-        monCompte={megga ? undefined : `${cheminEspace(client)}/compte`} />}
+        monCompte={megga ? undefined : (monCompte ?? `${cheminEspace(client)}/compte`)} />}
     />
   );
 }
