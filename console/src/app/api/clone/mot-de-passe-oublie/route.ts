@@ -14,6 +14,7 @@ import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
 import { estMembreEquipe } from "@/lib/fournisseurs";
+import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
 import { TC } from "@/lib/textes-clone";
 
 // Le mot de passe oublié de l'espace client (docs/clone-agent/24, étape 4), sans session, pour qui s'y connecte (parIci) :
@@ -57,6 +58,18 @@ async function noterAuJournal(b: Base, u: Compte, ville?: string): Promise<void>
   } catch (e) {
     console.error("journal du mot de passe oublié :", e instanceof Error ? e.message : "panne");
   }
+}
+
+/** Le mot de passe a changé : l'activité du clone, le journal de l'admin et l'e-mail à l'adresse du compte le disent. */
+async function dire(b: Base, u: Compte, entetes: Headers): Promise<void> {
+  const lieu = contexteDe(entetes);
+  await noterActivite(b, u.id, "mot_de_passe_oublie", lieu);
+  await noterAuJournal(b, u, lieu.ville);
+  // « Votre mot de passe a changé » (s-mdp), dans le thème du compte ; « Contacter le support » mène au support du gabarit.
+  const quand = momentCourriel();
+  void themeCourrielDuCompte(b, u.id)
+    .then((theme) => envoyerCourriel(u.email, { id: "s-mdp", ...quand }, theme))
+    .catch((e) => console.error("alerte du mot de passe oublié :", e instanceof Error ? e.message : "panne"));
 }
 
 export async function POST(requete: Request): Promise<Response> {
@@ -107,16 +120,11 @@ export async function POST(requete: Request): Promise<Response> {
       await contexte.internalAdapter.deleteVerificationByIdentifier(identifiant).catch(() => undefined);
       await rendreCode(b, consomme);
       console.error("mot de passe oublié :", e instanceof Error ? e.message : "panne");
+      // La recopie n'a pas confirmé (lib/recopie-confirmee.ts) : le mot de passe, lui, a déjà changé. Cela se dit quand même.
+      if ((e as { body?: { code?: unknown } } | null)?.body?.code === CODE_RECOPIE) await dire(b, compte, requete.headers);
       return refus(503, TC.erreurGenerale);
     }
-    const lieu = contexteDe(requete.headers);
-    await noterActivite(b, compte.id, "mot_de_passe_oublie", lieu);
-    await noterAuJournal(b, compte, lieu.ville);
-    // « Votre mot de passe a changé » (s-mdp), dans le thème du compte ; « Contacter le support » mène au support du gabarit.
-    const quand = momentCourriel();
-    void themeCourrielDuCompte(b, compte.id)
-      .then((theme) => envoyerCourriel(courriel, { id: "s-mdp", ...quand }, theme))
-      .catch((e) => console.error("alerte du mot de passe oublié :", e instanceof Error ? e.message : "panne"));
+    await dire(b, compte, requete.headers);
     return repondre(204);
   }
 

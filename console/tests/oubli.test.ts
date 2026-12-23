@@ -402,6 +402,32 @@ describe("changer le mot de passe", () => {
     expect(await vivante(cookieDe(connexion))).toBe(false);
   });
 
+  it("une connexion arrêtée à l'étape du code avec l'ancien mot de passe ne se finit plus après le changement", async () => {
+    const { cookie } = await inscrire();
+    const { totpURI } = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: new Headers({ cookie }) })) as unknown as { totpURI: string };
+    await api().verifyTOTP({ body: { code: await codeDe(totpURI) }, headers: new Headers({ cookie }) });
+    const finir = async (etape: string) => (await api().verifyTOTP({ body: { code: await codeDe(totpURI) }, headers: new Headers({ cookie: etape }), asResponse: true })).status;
+    const avant = cookieDe(await seConnecter(MOT_DE_PASSE));
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    expect(await finir(avant)).toBe(401);
+    expect(await finir(cookieDe(await seConnecter(NOUVEAU)))).toBe(200);
+  });
+
+  it("changé sans que la recopie le confirme : 503, mais le journal, l'activité et l'alerte le disent", async () => {
+    const { id } = await inscrire();
+    await membre(etat.db, { utilisateur: id, role: "administration", externe: true, perimetre: ["garage-essai"] });
+    await demander();
+    const code = await codeRecu();
+    vi.stubEnv("MEGGA_RECOPIE", "1");
+    expect((await changer(code)).status).toBe(503);
+    vi.stubEnv("MEGGA_RECOPIE", "");
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+    expect(await etat.db.tous("SELECT action FROM admin_journal WHERE action = 'compte.motDePasse'")).toHaveLength(1);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/activite" && a.corps.genre === "mot_de_passe_oublie")).toHaveLength(1);
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: sujetDe("s-mdp") }));
+  });
+
   it("aucun lien de réinitialisation ne part par Better Auth, et /reset-password refuse un jeton inconnu", async () => {
     await inscrire();
     await expect(api().requestPasswordReset({ body: { email: COURRIEL } })).rejects.toMatchObject({ body: { code: "RESET_PASSWORD_DISABLED" } });

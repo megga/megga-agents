@@ -350,6 +350,76 @@ test("Précédent pendant l'envoi : un refus ne se dit pas sur l'autre écran, u
   await dansLEspace(page);
 });
 
+test("Précédent pendant l'envoi d'un code : le refus ne se dit pas sur l'autre écran ; le mot de passe changé se dit", async ({ page }) => {
+  let repondre = () => {};
+  let statut = 401;
+  const retenir = (chemin: string) =>
+    page.route(`**${chemin}`, async (route) => {
+      if (route.request().postDataJSON()?.geste === "demander") return route.fulfill({ status: 204 });
+      await new Promise<void>((f) => (repondre = f));
+      await (statut === 204 ? route.fulfill({ status: 204 }) : route.fulfill({ status: statut, json: { code: "INVALID_CODE", erreur: "Code incorrect." } }));
+    });
+  const alertes = page.locator("main").getByRole("alert");
+  /** Envoyer, revenir par Précédent, puis laisser partir la réponse. */
+  const quitter = async (chemin: string, bouton: string, retour: string) => {
+    const demande = page.waitForRequest(`**${chemin}`);
+    const reponse = page.waitForResponse(`**${chemin}`);
+    await page.getByRole("button", { name: bouton, exact: true }).click();
+    await demande;
+    await page.goBack();
+    await expect(page).toHaveURL(retour);
+    repondre();
+    await reponse;
+  };
+
+  const secours = "/api/auth/two-factor/verify-backup-code";
+  await retenir(secours);
+  await page.goto(`${APP}/connexion/code`);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Utiliser un code de secours", exact: true }).click();
+  await expect(page).toHaveURL(`${APP}/connexion/code/secours`);
+  await page.locator("#code").fill("aaaaa-bbbbb");
+  await quitter(secours, "Vérifier", `${APP}/connexion/code`);
+  await page.waitForTimeout(500);
+  await expect(alertes).toHaveCount(0);
+
+  const oubli = "/api/clone/mot-de-passe-oublie";
+  await retenir(oubli);
+  await page.goto(`${APP}/connexion/oublie`);
+  await page.waitForLoadState("networkidle");
+  await page.locator("#courriel").fill("camille@exemple.fr");
+  await page.locator("form button[type=submit]").click();
+  await expect(page).toHaveURL(`${APP}/connexion/oublie/code`);
+  const remplir = async () => {
+    await page.locator("#code").fill("123456");
+    await page.locator("#nouveau").fill(MOT_DE_PASSE);
+    await page.locator("#confirmation").fill(MOT_DE_PASSE);
+  };
+  const changer = (await page.locator("form button[type=submit]").innerText()).trim();
+  await remplir();
+  await quitter(oubli, changer, `${APP}/connexion/oublie`);
+  await page.waitForTimeout(500);
+  await expect(alertes).toHaveCount(0);
+
+  await page.goForward();
+  statut = 204;
+  await remplir();
+  await quitter(oubli, changer, `${APP}/connexion/oublie`);
+  await expect(page.locator("main").getByRole("status")).toBeVisible();
+  await expect(page.locator("#courriel")).toHaveCount(0);
+});
+
+test("un fournisseur en panne : la phrase générale, et le bouton repart", async ({ page }) => {
+  await refuser(page, "/api/auth/sign-in/social", "TOO_MANY", 429);
+  await page.goto(`${APP}/connexion`);
+  await page.waitForLoadState("networkidle");
+  const google = page.getByRole("button", { name: /Google/ });
+  test.skip((await google.count()) === 0, "aucun fournisseur allumé ici");
+  await google.click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Un souci est survenu. Réessayez.");
+  await expect(google).not.toHaveAttribute("aria-disabled", "true");
+});
+
 test("le réseau coupé : la phrase de panne, et le bouton repart, à la connexion comme au code", async ({ page }) => {
   await page.route("**/api/auth/**", (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
   await page.goto(`${APP}/connexion/email`);

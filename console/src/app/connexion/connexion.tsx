@@ -12,7 +12,7 @@ import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
 import { messageErreur } from "./erreurs";
-import { useSuite } from "./suite";
+import { surPlace, useSuite } from "./suite";
 
 export { messageErreur } from "./erreurs";
 export { retourSur } from "./retour";
@@ -31,7 +31,7 @@ type Vue = "moyens" | "email" | "inscription";
 const ADRESSES: Record<Vue, string> = { moyens: BASE, email: `${BASE}/email`, inscription: `${BASE}/inscription` };
 
 /** Une erreur, une phrase par ligne ; « le support » d'un compte suspendu mène à son adresse, quand elle est posée. */
-function Message({ id, texte, contact }: { id?: string; texte: string; contact: string | null }) {
+export function Message({ id, texte, contact }: { id?: string; texte: string; contact: string | null }) {
   const lignes = texte.replaceAll(". ", ".\n");
   const i = texte === T.compteSuspendu && contact ? lignes.lastIndexOf(T.leSupport) : -1;
   return (
@@ -126,12 +126,6 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     pousser(ADRESSES[v] + (p.size ? `?${p}` : ""));
   }
 
-  /** Un refus se dit à l'écran d'où la demande est partie ; quitté entre-temps (Précédent), il se tait. */
-  function surPlace() {
-    const depart = window.location.pathname;
-    return () => window.location.pathname === depart;
-  }
-
   function partir(provider: Fournisseur) {
     if (occupe) return;
     const ici = surPlace();
@@ -142,7 +136,9 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
       .social({ provider, callbackURL: "/", newUserCallbackURL: "/clone/inscription", errorCallbackURL: RETOUR_ERREUR, requestSignUp: true })
       .then(
         ({ error }) => {
-          if (error) setPart(null);
+          if (!error) return;
+          setPart(null);
+          if (ici()) setErreur(TC.erreurGenerale);
         },
         // Le réseau coupé.
         () => {

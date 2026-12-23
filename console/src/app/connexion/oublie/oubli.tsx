@@ -7,6 +7,7 @@ import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, LienDiscret, Pied, titreLie } from "@/components/clone/onboarding/coquille";
 import { TA } from "@/lib/admin/textes";
 import { TC } from "@/lib/textes-clone";
+import { surPlace } from "../suite";
 
 // Le mot de passe oublié (docs/clone-agent/24, étape 4), dans la coquille de l'onboarding (maquette validée par Julien le
 // 22.12.2026) : l'e-mail (/connexion/oublie), puis le code reçu et le nouveau mot de passe (/connexion/oublie/code). Après,
@@ -47,14 +48,15 @@ export function Oubli() {
   async function geste(corps: Record<string, unknown>): Promise<boolean> {
     setEnvoi(true);
     setErreur(null);
+    const ici = surPlace();
     try {
       const r = await fetch("/api/clone/mot-de-passe-oublie", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...corps, courriel }) });
       if (r.ok) return true;
       const c = (await r.json().catch(() => ({}))) as { erreur?: string };
-      refuser(c.erreur ?? TC.erreurGenerale);
+      if (ici()) refuser(c.erreur ?? TC.erreurGenerale);
       return false;
     } catch {
-      refuser(TC.erreurGenerale);
+      if (ici()) refuser(TC.erreurGenerale);
       return false;
     } finally {
       setEnvoi(false);
@@ -76,11 +78,12 @@ export function Oubli() {
   async function demander(e?: React.FormEvent) {
     e?.preventDefault();
     if (envoi) return;
+    const ici = surPlace();
     if (await geste({ geste: "demander" })) {
       setCode("");
       setFait(false);
       setCodePour(courriel.trim());
-      if (vue !== "code") pousser(CODE);
+      if (vue !== "code" && ici()) pousser(CODE);
     }
   }
 
@@ -89,11 +92,14 @@ export function Oubli() {
     if (envoi) return;
     setErreur(null);
     if (nouveau !== confirmation) return refuser(TA.confirmationDifferente);
+    const ici = surPlace();
     if (await geste({ geste: "changer", code, nouveau })) {
       // Rien du mot de passe ne reste dans la page.
       setNouveau("");
       setConfirmation("");
       setFait(true);
+      // Revenu à l'e-mail entre-temps : le mot de passe a changé, l'écran qui le dit se rouvre.
+      if (!ici() && window.location.pathname === BASE) pousser(CODE);
     }
   }
 

@@ -62,7 +62,7 @@ D'après docs/clone-agent/24, étape 4 (page `/connexion/oublie`, route `src/app
 
 1. « Mot de passe oublié ? », sur la connexion de l'espace client. Un code part au courriel s'il est celui d'un titulaire (la porte branchée) ou d'un client d'entreprise dont la place est en cours, avec ou sans clone ; jamais pour un membre de l'équipe, même s'il a aussi un clone (Julien, 23.12.2026). La réponse est la même dans tous les cas, et ce qui dépend du compte se fait après elle. Le code suit les règles de celui de l'inscription, lié au compte et à son adresse (`cleDeCode("oubli", …)`).
 2. Le code, puis le nouveau mot de passe. Un mot de passe refusé ne consomme pas le code. La console crée un jeton d'une minute, puis appelle `/reset-password` de Better Auth : il pose le mot de passe et ferme toutes les sessions (`revokeSessionsOnPasswordReset`) ; `onPasswordReset` révoque celles de la porte. Sans `sendResetPassword`, `/request-password-reset` reste fermé : aucun lien de réinitialisation ne part.
-3. L'activité du clone, s'il y en a un, le note (`mot_de_passe_oublie`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante les demande toujours.
+3. L'activité du clone, s'il y en a un, le note (`mot_de_passe_oublie`), le journal de l'admin aussi pour un client d'entreprise (`compte.motDePasse`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante les demande toujours.
 
 ## Lancer en local
 

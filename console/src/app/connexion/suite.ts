@@ -2,6 +2,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChemin } from "@/components/clone/onboarding/chemin";
 
+/** Un refus se dit à l'écran d'où la demande est partie ; quitté entre-temps (Précédent), il se tait. */
+export function surPlace(): () => boolean {
+  const depart = window.location.pathname;
+  return () => window.location.pathname === depart;
+}
+
 /**
  * La connexion acceptée mène à `vers`. Next garde la page de connexion derrière la suivante, avec son état : revue (Précédent,
  * Suivant), elle renvoie aussitôt à `vers`, par un chargement complet. La page neuve lit la session : fermée depuis, elle montre

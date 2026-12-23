@@ -6,7 +6,7 @@ import { Bouton, Coquille, Ecran, LienDiscret, Pied, titreLie } from "@/componen
 import { authClient } from "@/lib/auth-client";
 import { codeSecours } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { useSuite } from "../suite";
+import { surPlace, useSuite } from "../suite";
 
 // Le code de connexion, dans la coquille de l'onboarding (maquette validée par Julien le 22.12.2026) : celui de l'application
 // (/connexion/code) ou un code de secours (/connexion/code/secours), chacun à son adresse : le bouton Précédent du navigateur
@@ -35,6 +35,7 @@ export function Code() {
     if (envoi) return;
     setErreur(null);
     setEnvoi(true);
+    const ici = surPlace();
     const reponse = await (secours
       ? authClient.twoFactor.verifyBackupCode({ code: codeSecours(code) })
       : authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") })
@@ -42,11 +43,12 @@ export function Code() {
     // Le réseau coupé : le code n'est pas en cause.
     if (!reponse) {
       setEnvoi(false);
-      setErreur(TC.erreurGenerale);
+      if (ici()) setErreur(TC.erreurGenerale);
       return;
     }
     if (reponse.error) {
       setEnvoi(false);
+      if (!ici()) return;
       setErreur(TC.erreurCode);
       // Un code refusé : le curseur revient au champ, qui porte la phrase.
       requestAnimationFrame(() => document.getElementById("code")?.focus());

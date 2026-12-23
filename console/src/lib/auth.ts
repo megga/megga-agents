@@ -660,7 +660,11 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       minPasswordLength: 8,
       autoSignIn: true,
       revokeSessionsOnPasswordReset: true,
-      onPasswordReset: async ({ user }) => revoquerClone(b, user.id),
+      onPasswordReset: async ({ user }) => {
+        // Une connexion commencée avec l'ancien mot de passe, arrêtée à l'étape du code, ne se finit plus.
+        await b.ecrire("DELETE FROM verification WHERE value = ? AND identifier LIKE '2fa-%'", user.id);
+        await revoquerClone(b, user.id);
+      },
     },
     socialProviders: fournisseurs(env),
     account: {
