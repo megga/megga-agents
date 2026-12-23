@@ -6,7 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, type EnvMaison } from "./maison";
-import { composer, fuite, lectures, motifDe, nouvelleTable } from "./pseudonymes";
+import { composer, formes, fuite, lectures, motifDe, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -109,17 +109,15 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
   } catch {
     throw new EchecDetection("détecteur illisible", usage);
   }
-  const [lus, ecrit] = lectures(texte);
+  const lus = lectures(texte);
   const connus: Connu[] = [];
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
     const dite = typeof e?.valeur === "string" ? composer(e.valeur).trim() : "";
     // Le modèle dit la valeur comme il la lit, ou avec les échappements du JSON (« Andr\\u00e9 », « l'\\"Atelier\\" ») : la forme que le sas
-    // cherchera est celle que le texte dit sans eux.
-    const formes = lectures(dite).flat();
-    const presente = (textes: string[]) => formes.find((f) => textes.some((t) => t.includes(f)));
-    // L'écriture du texte, pas celle du modèle : une référence repart telle quelle vers un outil. Un mot entier seulement : le
-    // « julie » d'une adresse ne donne pas la sienne au nom « Julie ».
-    const ecrite = presente(lus) ?? presente(ecrit) ?? formes.flatMap((f) => [...lus, ...ecrit].map((t) => motifDe(f).exec(t)?.[0])).find(Boolean);
+    // cherchera est celle que le texte dit. Dans l'écriture du texte, pas dans celle du modèle : une référence repart telle quelle
+    // vers un outil. Un mot entier seulement : le « julie » d'une adresse ne donne pas la sienne au nom « Julie ».
+    const dites = formes(dite);
+    const ecrite = lus.flatMap((t) => dites.filter((f) => t.includes(f)))[0] ?? lus.flatMap((t) => dites.map((f) => motifDe(f).exec(t)?.[0])).find(Boolean);
     const valeur = (ecrite ?? dite).replace(/\s+/g, " ").trim();
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
     // Trois signes au moins, pas un mot courant, présent dans le texte (sans tenir compte de la casse ni des coupures de ligne).

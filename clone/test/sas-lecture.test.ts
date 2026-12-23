@@ -121,6 +121,16 @@ describe("un texte qui porte du JSON", () => {
       [enveloppe('{"a":"Bonjour\\npaul@exemple.fr'), "paul@exemple.fr", []],
       [enveloppe(JSON.stringify({ d: '{"a":"Bonjour\\npaul@exemple.fr"}' })), "paul@exemple.fr", []],
       ["Bonjour\\npaul@exemple.fr", "paul@exemple.fr", [PAUL]],
+      ["Bonjour,\\npaul@exemple.fr", "paul@exemple.fr", []],
+      // Les guillemets d'une phrase ne font pas du JSON ; un JSON indenté dans une chaîne en est un.
+      [enveloppe(JSON.stringify({ a: 'Bonjour, "urgent" : le compte AzureAD\\thomas.roy@exemple.fr' })), "thomas.roy@exemple.fr", []],
+      [enveloppe(JSON.stringify({ a: 'Il dit "oui", "AzureAD\\thomas.roy@exemple.fr"' })), "thomas.roy@exemple.fr", []],
+      [enveloppe(JSON.stringify([{ nom: '["x', login: "ACME\\thomas.roy@exemple.fr" }])), "thomas.roy@exemple.fr", []],
+      [enveloppe(JSON.stringify([{ nom: 'Le "Lac"', login: "ACME\\thomas.roy@exemple.fr" }]).slice(0, -2), COUPE), "thomas.roy@exemple.fr", []],
+      ['Mets ["urgent"] : AzureAD\\thomas.roy@exemple.fr', "thomas.roy@exemple.fr", []],
+      [enveloppe(JSON.stringify({ d: JSON.stringify({ a: 1, b: "Bonjour\npaul@exemple.fr" }, null, 2) })), "paul@exemple.fr", []],
+      [enveloppe(JSON.stringify({ d: JSON.stringify({ a: ["x", "Bonjour\npaul@exemple.fr"] }, null, "\t") }).slice(0, -6), COUPE), "paul@exemple.fr", []],
+      [enveloppe(JSON.stringify({ d: JSON.stringify({ a: "AzureAD\\thomas.roy@exemple.fr" }, null, 2) })), "thomas.roy@exemple.fr", []],
     ] as [string, string, Connu[]][]) expect(allerRetour(t, connus).table.jetons, t).toEqual({ "[COURRIEL_1]": valeur });
   });
 
@@ -130,6 +140,29 @@ describe("un texte qui porte du JSON", () => {
       expect(allerRetour(`Dr.${blancs}durand`).texte).toBe(`Dr.${blancs}[PERSONNE_1]`);
       expect(allerRetour(`Merci\n${blancs}69003 Lyon`).texte).toBe(`Merci\n${blancs}[ADRESSE_1]`);
     }
+  });
+
+  it("une valeur garde ses blancs, et les cellules d'un tableau restent deux", () => {
+    const loin = " ".repeat(20);
+    for (const t of [`12 rue des Lilas${loin}69003 Lyon`, `Dr. durand${loin}martin`, `Atelier${loin}Martin SARL`, `69003${loin}Lyon`]) expect(allerRetour(t).texte, t).not.toContain(loin);
+    const dit = 'Ajoute ces lignes : {"valeurs":"Nom\\tPrix\\nTable\\tChaise"}';
+    const recopier = (t: string) => aller(t, [], undefined, true).texte;
+    expect(recopier(dit)).toBe(dit);
+    expect(recopier('Range {"a":"Lieu\\n\\t69003 Lyon\\t12 rue des Lilas\\tBureau"}')).toBe('Range {"a":"Lieu\\n\\t[ADRESSE_2]\\t[ADRESSE_1]\\tBureau"}');
+  });
+
+  it("un accent écrit à part se lit aussi derrière une barre", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Rémi Brun" }];
+    expect(aller("Débloque CORP\\re\u0301mi", connus).texte).toBe("Débloque CORP\\[PRENOM_1]");
+  });
+
+  it("une très longue valeur est masquée et contrôlée", () => {
+    const liste = "Julie Martin\n".repeat(6000).trim();
+    const table = nouvelleTable();
+    expect(pseudonymiser(liste, table, []).texte).toBe("[PERSONNE_1]");
+    expect(pseudonymiser(`Encore :\n${liste}`, table, []).texte).toBe("Encore :\n[PERSONNE_1]");
+    expect(fuite("rien", table, [])).toBeNull();
+    expect(fuite(liste, table, [])).toBe("[PERSONNE_1]");
   });
 
   it("une valeur de blancs n'est nulle part", () => {
@@ -163,16 +196,56 @@ describe("un texte qui porte du JSON", () => {
   });
 
   it("un long texte échappé reste lu en un temps court", () => {
-    for (const t of [`{"a":"${"\\n".repeat(20_000)}"}`, `{"a":"${"\\r\\n".repeat(5_000)}dossier${"\\n".repeat(5_000)}"}`, `{"a":"${"x".repeat(200_000)}\\n"}`, `{"a":"${'\\"'.repeat(50_000)}"}`, "\\".repeat(200_000), `${"\\n".repeat(20_000)}nathan`, "Aa-".repeat(5_000), "AA-".repeat(5_000), "A & ".repeat(5_000)]) {
+    for (const t of [`{"a":"${"\\n".repeat(20_000)}"}`, `{"a":"${"\\r\\n".repeat(5_000)}dossier${"\\n".repeat(5_000)}"}`, `{"a":"${"x".repeat(200_000)}\\n"}`, `{"a":"${'\\"'.repeat(50_000)}"}`, "\\".repeat(200_000), `${"\\n".repeat(20_000)}nathan`, "Aa-".repeat(40_000), "AA-".repeat(40_000), "A".repeat(100_000), "A & ".repeat(5_000)]) {
       const t0 = Date.now();
       expect(aller(t).texte).toBe(t);
       fuite(JSON.stringify(t), nouvelleTable(), [JULIE], [t]);
       expect(Date.now() - t0, t.slice(0, 20)).toBeLessThan(2_000);
     }
+    const t0 = Date.now();
+    expect(aller("Aa ".repeat(40_000)).texte).toBe("[PERSONNE_1] ");
+    expect(Date.now() - t0).toBeLessThan(2_000);
   });
 });
 
 describe("les liens", () => {
+  it("un lien s'arrête au champ voisin, que sa propre règle masque", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "julie martin" }];
+    for (const [t, attendu] of [
+      ["Bureau,https://exemple.fr/u/julie,+41 79 555 01 23,Lyon", "Bureau,[LIEN_1],[TELEPHONE_1],Lyon"],
+      ["Atelier;www.exemple.fr;06 12 34 56 78", "Atelier;[LIEN_1];[TELEPHONE_1]"],
+      ['{"html":"Site : https://exemple.fr&nbsp;+41 79 555 01 23"}', '{"html":"Site : [LIEN_1]&nbsp;[TELEPHONE_1]"}'],
+      ["https://exemple.fr/u/julie,julie martin,Lyon", "[LIEN_1],[PERSONNE_1],Lyon"],
+      ["https://exemple.fr/u/julie,Paul Durand,Lyon", "[LIEN_1],[PERSONNE_1],Lyon"],
+      ["https://exemple.fr,12 rue des Lilas", "[LIEN_1],[ADRESSE_1]"],
+      ["https://exemple.fr;69003 Lyon", "[LIEN_1];[ADRESSE_1]"],
+      ["https://exemple.fr,dossier FR-2026-00123", "[LIEN_1],dossier [NUMERO_1]"],
+      ["https://exemple.fr/a,julie@exemple.fr,https://exemple.fr/b,+41795550123", "[LIEN_1],[COURRIEL_1],[LIEN_2],[TELEPHONE_1]"],
+      ["www.exemple.fr·+41 79 555 01 23", "[LIEN_1]·[TELEPHONE_1]"],
+      ["| https://exemple.fr/a|Paul Durand |", "| [LIEN_1]|[PERSONNE_1] |"],
+      ["Voir https://exemple.fr/@46.5,0.12775830,15z ici", "Voir [LIEN_1] ici"],
+    ]) expect(allerRetour(t, connus).texte).toBe(attendu);
+  });
+
+  it("l'italique autour d'une valeur ne la cache pas", () => {
+    for (const [v, jeton] of [["06 12 34 56 78", "[TELEPHONE_1]"], ["12 rue des Lilas", "[ADRESSE_1]"], ["Atelier Martin SARL", "[ORGANISATION_1]"], ["https://exemple.fr/a", "[LIEN_1]"]])
+      expect(allerRetour(`Voir _${v}_, merci`).texte.replace("_,", ","), v).toBe(`Voir _${jeton}, merci`);
+  });
+
+  it("une adresse garde la fin de son domaine, sans le tiret qui la précède ni l'adresse qui la suit", () => {
+    for (const [t, ...adresses] of [
+      ["Contact : claire@acme.co.Uk, merci", "claire@acme.co.Uk"],
+      ["Contact : jean@mail.dupont.Fr", "jean@mail.dupont.Fr"],
+      ["Contact : jean@mail.dupont.Com.Merci", "jean@mail.dupont.Com"],
+      ["Contact : jean@dupont.fr.Il attend", "jean@dupont.fr"],
+      ["Copie à paul@exemple.fr.Julie@autre.fr merci", "paul@exemple.fr", "Julie@autre.fr"],
+      ["Copie à paul@exemple.fr.julie@autre.fr merci", "paul@exemple.fr", "julie@autre.fr"],
+      ["-paul@exemple.fr\n.julie@autre.fr", "paul@exemple.fr", "julie@autre.fr"],
+    ]) expect(Object.values(allerRetour(t).table.jetons), t).toEqual(adresses);
+    const claire: Connu[] = [{ genre: "courriel", valeur: "claire@acme.co" }];
+    expect(allerRetour("claire@acme.co.Uk, claire@acme.co.Merci", claire).texte).toBe("[COURRIEL_2], [COURRIEL_1].Merci");
+  });
+
   it("un lien est masqué entier, avec l'adresse ou le numéro qu'il porte", () => {
     for (const lien of ["https://exemple.fr/u/paul@exemple.fr/dossier?cle=abc", "https://exemple.fr/t/06 12".replace(" ", "") + "345678/x", "www.exemple.fr/paul@exemple.fr"]) {
       const { texte, table } = allerRetour(`Voir ${lien}.`, [PAUL]);
@@ -287,7 +360,8 @@ describe("les accents écrits à part", () => {
     expect(await lire('{"a":"avec claire\\nbernard"}', "claire\\nbernard")).toEqual(["claire bernard"]);
     expect(await lire('{"a":"l\'association \\"les amis du lac\\""}', 'association \\"les amis du lac\\"')).toEqual(['association "les amis du lac"']);
     for (const dite of ["CORP\\nathan.b", "CORP\\\\nathan.b"]) expect(await lire('{"a":"CORP\\\\nathan.b"}', dite)).toEqual(["CORP\\nathan.b"]);
-    expect(await lire("Débloque CORP\\nathan.b", "CORP\\nathan.b")).toEqual(["CORP\\nathan.b"]);
+    for (const avant of ["", 'Answer {"ok":true}\n']) expect(await lire(`${avant}Débloque CORP\\nathan.b`, "CORP\\nathan.b")).toEqual(["CORP\\nathan.b"]);
+    expect(await lire('{"a":"avec claire\\nbernard", "b":"', "claire\\nbernard")).toEqual(["claire bernard"]);
     expect(await lire("rien ici", "Marc")).toEqual([]);
   });
 
