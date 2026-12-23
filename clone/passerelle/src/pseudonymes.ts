@@ -633,22 +633,29 @@ const APRES_INDICATIF = (q = "") =>
   `|${PAYS(3)}${SIX_CHIFFRES}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){2,8}${q}|${PAYS(2)}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){5,8}${q}` +
   `|\\d{1,3}${CELLULE}${MONTANT_PUIS_TELEPHONE(6)}(?!\\d{1,2}[-./]\\d{1,2}[-./]\\d{2}(?![-./]?\\d))\\d(?:${ENTRE}\\d){6,8}${q})`;
 /**
- * Un numéro en deux cellules : « 079 », « (079) » ou « +41 79 », puis « 555 01 23 » ; « 0475 », puis « 12 34 56 » ou « 012 345 ». `g` nomme son
+ * Un numéro en deux cellules : « 079 », « (079) » ou « +41 79 », puis « 555 01 23 » ; « 0475 », puis « 12 34 56 ». `g` nomme son
  * séparateur, `q` : « ? » pour s'arrêter au plus tôt.
  */
 const EN_DEUX_CELLULES = (g: string, q = "") =>
   `(?:(?:(?<!-)0[1-9]\\d{0,2}|\\(\\d{2,4}\\)|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<${g}>[ .-])\\d{2,4}(?:\\k<${g}>\\d{2,4})*${q}(?!\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})` +
-  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!0\\d(?:[ .-]\\d\\d){4}(?!\\d)|${UNE_DATE}|${JOUR_ET_MOIS})(?:\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d|0\\d\\d[ .-]\\d{3}(?![ .-]?\\d)))`;
+  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!0\\d(?:[ .-]\\d\\d){4}(?!\\d)|${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
 /** Un numéro national en trois cellules (« 079 », « 555 », « 01 23 ») : la dernière va par deux chiffres, ce qu'un montant ne fait pas. */
 const EN_TROIS_CELLULES =
   `(?<!-)0(?:[1-9]\\d[ \\t\\u2029]\\d{3}|[1-9]\\d\\d[ \\t\\u2029]\\d\\d|[1-9][ \\t\\u2029]\\d{3,4}|[1-9][ \\t\\u2029]\\d\\d(?=[\\t\\u2029]\\d\\d[ .-]\\d\\d[ .-]\\d\\d))[\\t\\u2029]` +
   `(?!${UNE_DATE}|${JOUR_ET_MOIS}|[1-9]${MONTANT})(?:\\d\\d(?<pas>[ .-])\\d\\d(?:\\k<pas>\\d\\d(?![./-]\\d))?|0\\d{3})(?!\\d)`;
 /**
+ * Ce qui suit n'est pas un « 0 » de la seconde cellule d'un numéro entier (« 06 », puis « 08 51 34 57 ») : il n'ouvre pas un autre
+ * numéro, qui prendrait les chiffres de la ligne suivante. Neuf chiffres dans cette cellule en font bien un (« 01 », puis « 06 12 34 56 78 »).
+ */
+const CHIFFRES = (n: string) => `(?:(?:${SUR_LA_LIGNE}|[.-])?\\d){${n}}`;
+const PAS_SECONDE_CELLULE =
+  `(?!0(?<=(?<![^\\W_]|-)(?:(?:0[1-9]|\\(\\d{2,4}\\))[\\t\\u2029](?=${CHIFFRES("7,8")}(?!${CHIFFRES("1")}))|(?:0[1-9]\\d\\d?|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?=${CHIFFRES("6,8")}(?!${CHIFFRES("1")})))${CHIFFRES("0,7")}(?:${SUR_LA_LIGNE}|[.-])?0))`;
+/**
  * Un téléphone (« (415) 555-0134 » aussi). Quand ses chiffres suffisent, il s'arrête devant ce qui le suit : dix pour un numéro en « 0 »,
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
-  `(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|${EN_DEUX_CELLULES("court", "?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
+  `${PAS_SECONDE_CELLULE}(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|${EN_DEUX_CELLULES("court", "?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
   `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /**
  * Un téléphone réparti dans des cellules que les règles d'avant ne connaissent pas (« +41 79 », puis « 555 01 23 ») : tout ce qui en a les
