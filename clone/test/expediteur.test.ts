@@ -60,6 +60,7 @@ describe("les adresses d'un champ de destinataires", () => {
     ["une virgule dans un nom, entre guillemets ou non", '"Durand, Paul" <paul@exemple.fr>, Petit, Anne <anne@exemple.fr>', ["paul@exemple.fr", "anne@exemple.fr"]],
     ["une adresse écrite dans un nom", '"julie@exemple.org, Paul" <paul@exemple.fr>', ["paul@exemple.fr"]],
     ["une adresse entre parenthèses", "(a (b), julie@exemple.org, c) <paul@exemple.fr>, anne@exemple.fr", ["anne@exemple.fr"]],
+    ["une parenthèse jamais fermée", "Paul :( <paul@exemple.fr>, Anne (Lyon) <anne@exemple.fr>", ["paul@exemple.fr", "anne@exemple.fr"]],
     ["un guillemet jamais fermé", 'anne@exemple.fr, "Paul, julie@exemple.org, <paul@exemple.fr>', ["anne@exemple.fr"]],
     ["aucune adresse", "(withheld)", []],
     ["rien", "", []],

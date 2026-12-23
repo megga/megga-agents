@@ -31,7 +31,7 @@ export async function consolider(m: Magasin): Promise<void> {
     "SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
   ))
     personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
-  const gardees = new Map<string, { id: number; nom_c: string; confirme: number; vu: number; source: string }>();
+  const gardees = new Map<string, { id: number; confirme: number; vu: number; source: string }>();
   let fondues = 0;
   for (const p of personnes) {
     const g = gardees.get(p.cle);
@@ -43,12 +43,9 @@ export async function consolider(m: Magasin): Promise<void> {
     if (p.confirme) continue;
     if (!g.confirme) {
       g.vu += p.vu;
-      // Vue dans les envoyés par l'une ou l'autre : la personne gardée tient aux envoyés, et leur nom remplace celui d'un reçu.
-      if (p.source === "gmail_envoyes") {
-        if (g.source === "gmail_recus") g.nom_c = p.nom_c;
-        g.source = p.source;
-      }
-      m.sql("UPDATE personnes SET nom_c = ?, vu = ?, source = ? WHERE id = ?", g.nom_c, g.vu, g.source, g.id);
+      // Vue dans les envoyés par l'une ou l'autre : la personne gardée tient aux envoyés.
+      if (p.source === "gmail_envoyes") g.source = p.source;
+      m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
     }
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
     // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.

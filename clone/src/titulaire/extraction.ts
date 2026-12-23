@@ -329,32 +329,33 @@ async function index(m: Magasin): Promise<Index> {
  */
 async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, cites: Lu[], recus: boolean, moi: Set<string>): Promise<void> {
   const nom = court(p.nom, 120);
-  const rendue = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
+  const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
   // « @ » sous toutes ses formes (NFKC) : un nom ne se lit pas comme une adresse.
-  if (!nom || nom.normalize("NFKC").includes("@") || (rendue && moi.has(normalCourriel(rendue)))) return;
-  // L'adresse rendue par le modèle ne vaut que si l'en-tête d'un mail cité la porte ; sinon la personne reste sans adresse.
-  const entetes = new Set(cites.flatMap((l) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a))).map(normalCourriel));
-  const courriel = rendue && entetes.has(normalCourriel(rendue)) ? rendue : null;
-  if (ix.refuses.has(clePersonne(nom, rendue)) || ix.refuses.has(clePersonne(nom, courriel))) return;
+  if (!nom || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
+  if (ix.refuses.has(clePersonne(nom, courriel))) return;
+  // L'adresse vient du modèle : seuls comptent les mails cités dont l'en-tête la porte. Sans aucun, rien n'est noté : gardée sans
+  // adresse, la personne se confondrait avec une autre du même nom.
+  const porte = (l: Lu) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a)).some((a) => normalCourriel(a) === normalCourriel(courriel ?? ""));
+  const mails = (courriel ? cites.filter(porte) : cites).map((l) => l.mail.id);
+  if (courriel && !mails.length) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
   const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
   const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normalCourriel(courriel) : y.nom === normal(nom) && !duRecu(y)));
   const id = x?.id ?? 0;
   // Seulement les mails pas encore comptés pour cette personne dans ce lot.
-  const neufs = (cites.length ? cites.map((l) => l.mail.id) : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
+  const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
   if (x) {
     if (!x.confirme && neufs.length) {
       x.vu += neufs.length;
       for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
       // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
-      // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), au nom qu'ils lui donnent : celui du reçu est écrit
-      // par l'expéditeur, et la question le montrerait.
+      // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
+      // Le nom du reçu ne reste que s'il commence par celui-là (« Paul », pour « Paul Durand »).
       const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
-      if (versEnvoyes) {
-        x.source = source;
-        x.nom = normal(nom);
-      }
+      const renommee = versEnvoyes && !x.nom.startsWith(`${normal(nom)} `);
+      if (versEnvoyes) x.source = source;
+      if (renommee) x.nom = normal(nom);
       // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
       // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
       const adresse = !recus && courriel && !x.courriel ? courriel : null;
@@ -363,7 +364,7 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
         "UPDATE personnes SET vu = ?, certitude = ?, nom_c = COALESCE(?, nom_c), lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0",
         x.vu,
         certitudeDe(x.vu),
-        versEnvoyes ? await m.c(nom, "personnes:nom") : null,
+        renommee ? await m.c(nom, "personnes:nom") : null,
         lien ? await m.c(lien, "personnes:lien") : null,
         adresse ? await m.c(adresse, "personnes:courriel") : null,
         x.source,

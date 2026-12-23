@@ -44,20 +44,31 @@ export const adresseExpediteur = (champ: string): string | null => (champ.length
 /** Les longueurs où un champ de destinataires a été coupé : à la garde d'un mail retrouvé (entetes.ts, mains.ts), et au relais. */
 const DESTINATAIRES_COUPES = [300, 1000];
 
+/** Où se ferme la parenthèse ouverte en `i` ; `i` si rien ne la ferme : « Paul :( » est un nom. */
+function fermeture(signes: string[], i: number): number {
+  let ouvertes = 0;
+  for (let j = i; j < signes.length; j++) {
+    if (signes[j] === "(") ouvertes++;
+    else if (signes[j] === ")" && --ouvertes === 0) return j;
+  }
+  return i;
+}
+
 /**
  * Les adresses d'un champ de destinataires, en minuscules : séparés par des virgules, hors guillemets et parenthèses, chacun se
  * lit comme un expéditeur, ou ne donne rien. D'un champ coupé, le dernier ne donne rien.
  */
 export function adressesDestinataires(champ: string): string[] {
+  const signes = champ.match(/"(?:[^"\\]|\\[^]?)*(?:"|$)|\\[^]|[^]/g) ?? [];
   const champs = [""];
-  let guillemets = false;
-  let parentheses = 0;
-  for (const [s] of champ.matchAll(/\\[^]|[^]/g)) {
-    if (s === '"' && !parentheses) guillemets = !guillemets;
-    else if (s === "(" && !guillemets) parentheses++;
-    else if (s === ")" && !guillemets) parentheses = Math.max(0, parentheses - 1);
-    if (s === "," && !guillemets && !parentheses) champs.push("");
-    else champs[champs.length - 1] += s;
+  for (let i = 0; i < signes.length; i++) {
+    if (signes[i] === ",") {
+      champs.push("");
+      continue;
+    }
+    const fin = signes[i] === "(" ? fermeture(signes, i) : i;
+    champs[champs.length - 1] += signes.slice(i, fin + 1).join("");
+    i = fin;
   }
   if (DESTINATAIRES_COUPES.includes(champ.length)) champs.pop();
   return champs.map(adresseExpediteur).filter((a) => a !== null);

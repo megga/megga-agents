@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { consolider, repondre } from "../src/titulaire/consolidation";
-import { certitudeDe, clePersonne, extraireLot, refuser } from "../src/titulaire/extraction";
+import { certitudeDe, extraireLot } from "../src/titulaire/extraction";
 
 type Json = Record<string, any>;
 type Magasin = { c(t: string, ou: string): Promise<string>; d(t: string | null, ou: string): Promise<string>; sql(q: string, ...p: unknown[]): any[]; dernier(): number };
@@ -225,16 +225,15 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé ; deux lignes fondues aussi", async () => {
+  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf s'il n'en est que le début", async () => {
     await avecModele("entete1@exemple.fr", async ({ m, lire, personnes, questions }) => {
       await lire(true, "Atelier Durand <paul@exemple.fr>", { nom: "Atelier Durand", courriel: "paul@exemple.fr" });
       for (let i = 0; i < 2; i++) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
       expect(await personnes()).toEqual([{ nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 3 }]);
       await consolider(m as never);
       expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
-      for (const [nom, source] of [["Atelier Petit", "gmail_recus"], ["Anne Petit", "gmail_envoyes"]])
-        m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, 0, 0, 1, 0.3)", await m.c(nom, "personnes:nom"), await m.c("anne@exemple.fr", "personnes:courriel"), source);
-      await consolider(m as never);
+      await lire(true, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr" });
+      await lire(false, "anne@exemple.fr", { nom: "Anne", courriel: "anne@exemple.fr" });
       expect((await personnes())[1]).toEqual({ nom: "Anne Petit", courriel: "anne@exemple.fr", vu: 2 });
     });
   });
@@ -246,7 +245,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
     });
   });
 
-  it("son adresse est celle d'un en-tête des mails cités, ou elle n'en a pas", async () => {
+  it("son adresse est dans l'en-tête d'un mail cité, ou rien n'est noté", async () => {
     await avecModele("entete3@exemple.fr", async ({ m, lire, personnes }) => {
       const adresse = async (recu: boolean, entete: string, personne: Json) => {
         m.sql("DELETE FROM personnes");
@@ -255,14 +254,18 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       };
       expect(await adresse(false, "Anne Petit <anne@exemple.fr>, Paul Durand <Paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
       expect(await adresse(true, "Paul Durand <paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
-      expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([null]);
-      expect(await adresse(true, "Paul Durand <paul@exemple.org>", {})).toEqual([null]);
-      expect(await adresse(false, "Paul Durand <paul@exemple.fr>", { mails: [] })).toEqual([null]);
-      // La sienne, même absente de l'en-tête : le titulaire n'est toujours pas une personne.
-      expect(await adresse(false, "Anne Petit <anne@exemple.fr>", { nom: "Camille", courriel: "entete3@exemple.fr" })).toEqual([]);
-      // Refusée sous son nom seul, elle ne revient pas parce que son adresse ne se retrouve pas.
-      await refuser(m as never, clePersonne("Paul Durand", null));
       expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
+      expect(await adresse(true, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
+      expect(await adresse(false, "Paul Durand <paul@exemple.fr>", { mails: [] })).toEqual([]);
+      // Un autre du même nom n'est pas vu pour autant.
+      const homonyme = { nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 1 };
+      await adresse(false, "Paul Durand <paul@exemple.fr>", {});
+      for (const recu of [true, false]) await lire(recu, "Site <site@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.org" });
+      expect(await personnes()).toEqual([homonyme]);
+      // De plusieurs mails cités, seuls comptent ceux dont l'en-tête la porte.
+      await mailEnvoye(m, "Bonjour,\n\nÀ demain.", "Anne Petit <anne@exemple.fr>");
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...homonyme, mails: [1, 2] });
+      expect(await personnes()).toEqual([{ ...homonyme, vu: 2 }]);
     });
   });
 
