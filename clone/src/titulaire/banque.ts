@@ -10,9 +10,11 @@
 
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
 import type { Dimension } from "../../commun/apprentissage";
+import { oublierQuestions } from "./consolidation";
 import { debutDuJour } from "./conversations";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
+import { oublierVecteur } from "./sens";
 
 export type DimensionSeance = Exclude<Dimension, "fidelite">;
 
@@ -392,7 +394,12 @@ export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): 
   } else {
     const cle = st.remplace;
     const avant = cle ? await ancienneLigne(m, mem, cle) : null;
-    if (avant) m.sql("DELETE FROM faits WHERE id = ?", avant.id);
+    if (avant) {
+      m.sql("DELETE FROM faits WHERE id = ?", avant.id);
+      // Le fait écrit ensuite peut reprendre son numéro : ni sa question ni son vecteur ne lui passent.
+      oublierQuestions(m, "fait", avant.id);
+      oublierVecteur(m, "fait", avant.id);
+    }
     m.sql(
       "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, expire_le) VALUES (?, ?, ?, 1, 1, ?, ?, ?)",
       await m.c(st.attribut, "faits:attribut"),
