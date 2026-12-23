@@ -35,9 +35,9 @@ const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
 const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 /**
- * Deux valeurs d'un genre sont-elles la même, donc un seul jeton ? Un nom se reconnaît sans sa casse ni ses accents. Une adresse
- * e-mail ou un numéro à un accent près en est un autre, et le chemin d'un lien distingue la casse : au retour, le jeton rend
- * une seule valeur, qui doit être celle du texte.
+ * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
+ * casse ni ses accents. Une adresse e-mail ou un numéro, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 »,
+ * le modèle doit y voir la même référence ; à un accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse.
  */
 const memeValeur = (a: string, b: string, genre: string): boolean =>
   genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? a.toLowerCase() === b.toLowerCase() : pareil(a, b);
