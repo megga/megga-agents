@@ -589,19 +589,21 @@ const EN_CAPITALES = "\\p{Lu}['’]?\\p{Lu}[\\p{Lu}'’]*(?:-[\\p{L}'’]+){0,8}
 /** Les autres mots du nom qui suit un titre ; en capitales, sur la même ligne seulement. */
 const SUITE_DU_NOM = `(?:${SUR_LA_LIGNE}+${PAS_UN_TITRE}${EN_CAPITALES}|${BLANC}+${PAS_UN_TITRE}${MOT_PROPRE})`;
 /**
- * Ce qui suit un nom écrit en minuscules, depuis un mot en capitales : souvent un sigle (« Martin CEO Suisse »). Une particule
- * seule n'est pas un nom (« Von ARX »).
+ * Ce qui suit un nom écrit en minuscules, depuis un sigle : deux à quatre capitales (« Martin CEO Suisse »). Dans « Claire
+ * BERNARD », le prénom seul n'a pas de jeton, qui prendrait aussi « claire ». Une particule seule n'est pas un nom (« Von ARX »).
  */
-const SIGLES = new RegExp(`(?<=(?:^|\\s)(?!(?:V[ao]n|De[nrs]?|Della?|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+${EN_CAPITALES}[^]*$`, "u");
+const SIGLES = new RegExp(`(?<=(?:^|\\s)(?!(?:V[ao]n|De[lnrs]?|Della|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+\\p{Lu}{2,4}(?![\\p{L}\\p{N}'’-])[^]*$`, "u");
 // Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
 const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
 /** Un numéro et sa voie (« 12 bis, rue »). */
 const VOIE = "\\d{1,4}(?:\\s?(?:bis|ter))?,?\\s+(?:rue|avenue|av\\.|boulevard|bd|chemin|ch\\.|route|impasse|place|all[ée]e|quai)\\s+";
+/** Un jour et un mois possibles : « 45.67.89 » n'est pas une date. */
+const JOUR_ET_MOIS = "(?:0?[1-9]|[12]\\d|3[01])\\.(?:0?[1-9]|1[0-2])\\.";
 /** Une date qui commence là. */
-const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2}(?![-./]?\\d)))";
+const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4})";
 /** Un téléphone entier qui commence là. */
-const AUTRE_TELEPHONE = "(?:\\+\\d|0(?:[\\s.-]?\\d){9}(?!\\d))";
+const AUTRE_TELEPHONE = "(?:\\+\\d|0(?:[\\s.-]?\\d){9}(?!\\d)|00[1-9](?:[\\s.-]?\\d){8})";
 /** Entre deux chiffres d'un téléphone : une espace, un point, un tiret ou une fin de ligne. Jamais une tabulation, qui sépare deux champs. */
 const ENTRE = `(?:${SUR_LA_LIGNE}|[.-]|[\\n\\r\\u2028](?!${AUTRE_TELEPHONE}))?`;
 /** Ce qui suit un téléphone sans en être : un autre, une adresse postale, une date. */
@@ -611,11 +613,23 @@ const APRES = `[\\s,.-]{1,9}(?:${AUTRE_TELEPHONE}|(?i:${VOIE})|\\d{1,2}[-./]\\d{
  * des groupes de chiffres qui ne sont ni une date, ni un autre téléphone.
  */
 const INDICATIF = `(?:\\+\\d{1,3}|(?<!-)00[1-9]\\d{0,2})[\\t\\u2029](?!${AUTRE_TELEPHONE})`;
+/** L'indicatif d'un pays, seul dans sa cellule : « +41 », « 0041 », « +423 ». « 002 » est le numéro d'une ligne. */
+const PAYS = (chiffres: 2 | 3) => `(?<=(?:\\+|00)[2-9]\\d{${chiffres - 1}}[\\t\\u2029])`;
+/** Un montant qui commence là (« 1250.00 »). */
+const MONTANT = "\\d+[.,]\\d{1,2}(?![\\d.])";
+/** Six chiffres au moins, d'une cellule à l'autre. */
+const SIX_CHIFFRES = `(?=\\d(?:(?:${ENTRE}|[\\t\\u2029])\\d){5})`;
+/** La cellule suivante, qui n'est ni un autre téléphone, ni une date, ni un montant. */
+const CELLULE = `[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|${MONTANT})`;
 /**
- * Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 », jamais un montant ni une date) ; `q` : « ? » pour
- * s'arrêter au plus tôt.
+ * Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 ») ; `q` : « ? » pour s'arrêter au plus tôt. Après
+ * l'indicatif d'un pays, un numéro a au moins sept chiffres, six si l'indicatif en a trois (« +352 26 12 34 »), et « 12.12.12 » en est
+ * la fin ; après le numéro d'une ligne, c'est une date.
  */
-const APRES_INDICATIF = (q = "") => `(?:\\d(?:${ENTRE}\\d){7,11}${q}|\\d{1,3}[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|\\d+[.,]\\d{1,2}(?![\\d.]))\\d(?:${ENTRE}\\d){6,8}${q})`;
+const APRES_INDICATIF = (q = "") =>
+  `(?:${PAYS(3)}(?!${MONTANT})\\d(?:${ENTRE}\\d){5,11}${q}|${PAYS(2)}(?!${MONTANT})\\d(?:${ENTRE}\\d){6,11}${q}|\\d(?:${ENTRE}\\d){7,11}${q}` +
+  `|${PAYS(3)}${SIX_CHIFFRES}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){2,8}${q}|${PAYS(2)}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){5,8}${q}` +
+  `|\\d{1,3}${CELLULE}(?!\\d{1,2}[-./]\\d{1,2}[-./]\\d{2}(?![-./]?\\d))\\d(?:${ENTRE}\\d){6,8}${q})`;
 const EN_DEUX_CELLULES =
   `(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!${UNE_DATE})(?=(?:[ .-]?\\d){7,9}(?!\\d))[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?![ .-]?\\d)`;
 /**
@@ -623,8 +637,8 @@ const EN_DEUX_CELLULES =
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
-  `(?:0(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:\\+\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
-  `|${EN_DEUX_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+  `(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
+  `|${EN_DEUX_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
 const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
@@ -902,7 +916,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = remplacer(
     t,
     new RegExp(
-      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})(?!\\.?\\d))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
+      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${JOUR_ET_MOIS}(?:19|20)?\\d{2}(?![./-]*[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
       "giu",
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),

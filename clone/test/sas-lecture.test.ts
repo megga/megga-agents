@@ -301,7 +301,7 @@ describe("un texte qui porte du JSON", () => {
       expect(table.jetons["[NUMERO_1]"], suite).toBe("48291");
       expect(aller(enveloppe(JSON.stringify({ a: `Facture 48291${suite}` }))).table.jetons["[NUMERO_1]"], suite).toBe("48291");
     }
-    expect(allerRetour("Dossier 48291.12.34").texte).toBe("Dossier [NUMERO_1]");
+    for (const n of ["48291.12.34", "24.12.2026-00123", "24.12.26/4512", "24.12.2026A4829", "45.67.89", "12.34.56", "24.12.2345"]) expect(allerRetour(`Dossier ${n} ouvert`).texte, n).toBe("Dossier [NUMERO_1] ouvert");
     for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG", "Date facture : 24.12.2026", "Contrat 01.01.2026 - 31.12.2026", "Facture 24.12.26 payée"]) expect(allerRetour(t).texte, t).toBe(t);
   });
 
@@ -317,6 +317,13 @@ describe("un texte qui porte du JSON", () => {
       ["claire@exemple.fr.www.exemple.org/julie?x=1", "[COURRIEL_1].[LIEN_1]"],
       ["claire@www.exemple.fr et claire@exemple.google.com", "[COURRIEL_1] et [COURRIEL_2]"],
     ]) expect(allerRetour(t).texte, t).toBe(attendu);
+  });
+
+  it("deux téléphones qui se suivent sont masqués entiers, quels que soient le pays, l'indicatif et les cellules", () => {
+    const numeros = ["+41 79 555 01 23", "0041 79 555 01 23", "079 555 01 23", "0041\t79\t555 01 23", "+423 235 12 34", "00423\t235 12 34", "+352\t26\t12 34", "+376\t312\t345", "0049 151 12345678", "+49\t30 12345", "+44\t7700\t900123"];
+    for (const a of numeros)
+      for (const b of numeros)
+        for (const entre of ["\n", "\t", " ", ", "]) expect(allerRetour(`${a}${entre}${b}`).texte.replace(/\[TELEPHONE_\d\]/g, ""), `${a}${entre}${b}`).toBe(entre);
   });
 
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {
@@ -341,6 +348,10 @@ describe("un texte qui porte du JSON", () => {
       ["+41\t79\t555 01 23 06 07 08 09 10 06 12 34 56 78", ["+41\t79\t555 01 23", "06 07 08 09 10", "06 12 34 56 78"]],
       ["+3\t12\t2026-12-24\n+4\t13\t24.12.2026\n001\t12\t24.12.26 12:30", []],
       ["001\t12\t1250.00\n002\t5\t125000\n003\t12\t12500.00\n+3\t12\t250 000", []],
+      ["Janssens\t+32\t475\t12 34 56\n0032\t475\t123456\n+352\t621\t12.12.12", ["+32\t475\t12 34 56", "0032\t475\t123456", "+352\t621\t12.12.12"]],
+      ["0044 20 7946 0958 24.12.2026\n00352\t1250.00\n0032\t12500.00\n00352\t12\t250", ["0044 20 7946 0958"]],
+      ["0044 20 7946 0958\t2026-12-24", ["0044 20 7946 0958"]],
+      ["0033 1 42 68 53 00\n12 rue des Lilas", ["0033 1 42 68 53 00", "12 rue des Lilas"]],
       ["2026-00123\t79 555 01 23", []],
       ["2026-01\t12 34 56 78", []],
       ["03\t2026-12-24\n04\t24.12.2026\n05\t12 345.67\n06\t250 000", []],
@@ -534,6 +545,9 @@ describe("les liens", () => {
       ["Vu M. Martin CEO hier. Martin est d'accord.", "Vu M. [PERSONNE_1] hier. [PERSONNE_2] est d'accord."],
       ["Dr Martin CHUV : Martin opère lundi", "Dr [PERSONNE_1] : [PERSONNE_2] opère lundi"],
       ["M. Martin CEO Suisse. Martin est d'accord.", "M. [PERSONNE_1]. [PERSONNE_2] est d'accord."],
+      // Un prénom seul n'a pas de jeton devant un nom en capitales, qui prendrait un mot courant du texte.
+      ["L'eau est claire. Madame Claire BERNARD est là", "L'eau est claire. Madame [PERSONNE_1] est là"],
+      ["M. Del REY : il rapporto del cliente", "M. [PERSONNE_1] : il rapporto del cliente"],
       // Un mot courant ou une particule n'a pas de jeton à lui seul.
       ["Mr. mon PDG et mon ami", "Mr. [PERSONNE_1] et mon ami"],
       ["Dr. Von ARX kommt von hier", "Dr. [PERSONNE_1] kommt von hier"],
