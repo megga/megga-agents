@@ -26,8 +26,8 @@ export const normal = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Une adresse comparable à une autre : en minuscules, rien de plus. Jamais `normal`, faite pour les noms et les valeurs. */
-export const normalCourriel = (a: string) => a.trim().toLowerCase();
+/** Une adresse comparable à une autre : une seule forme Unicode, en minuscules. Jamais `normal`, faite pour les noms et les valeurs. */
+export const normalCourriel = (a: string) => a.normalize("NFC").trim().toLowerCase();
 
 /** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
 export function court(v: unknown, max: number): string | null {
@@ -55,6 +55,19 @@ export async function refuser(m: Magasin, cle: string): Promise<void> {
   const l = await refuses(m);
   if (!l.includes(cle)) l.push(cle);
   m.poser("refuses_c", await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses"));
+}
+
+/**
+ * Écrire une question au titulaire (une seule par genre et par ligne). Son numéro est l'heure, ou le suivant du plus grand : celui
+ * d'une question effacée ne ressert pas, et un « oui » sur un écran d'avant ne répond jamais à une autre question.
+ */
+export async function ecrireQuestion(m: Magasin, q: { genre: string; ref: number; autre?: number; texte: string; source: string }): Promise<void> {
+  const texte = await m.c(q.texte, "questions:texte");
+  const le = Date.now();
+  m.sql(
+    "INSERT OR IGNORE INTO questions (id, genre, ref, autre, texte_c, source, cree_le) SELECT MAX(?, COALESCE(MAX(id), 0) + 1), ?, ?, ?, ?, ?, ? FROM questions",
+    le, q.genre, q.ref, q.autre ?? null, texte, q.source, le,
+  );
 }
 
 /** Une adresse ou un lien : jamais dans un exemple d'écriture (un piège recopié y mettrait sa consigne). */
@@ -411,7 +424,7 @@ async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string
   if (contredit && !sensible) {
     const avant = m.sql<{ valeur_c: string }>("SELECT valeur_c FROM faits WHERE id = ?", contredit.id)[0];
     const texte = `Vous m'avez dit « ${attribut} : ${await m.d(avant.valeur_c, "faits:valeur")} ». Un mail dit « ${valeur} ». Je remplace ?`;
-    m.sql("INSERT OR IGNORE INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', ?, ?, ?, ?, ?)", id, contredit.id, await m.c(texte, "questions:texte"), source, Date.now());
+    await ecrireQuestion(m, { genre: "conflit", ref: id, autre: contredit.id, texte, source });
     m.compter("questions_conflit");
   }
 }

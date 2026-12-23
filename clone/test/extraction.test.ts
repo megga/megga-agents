@@ -214,8 +214,8 @@ describe("la consolidation de nuit", () => {
         await extraireLot(m as never, lot(m) as never, false);
       };
       await ecrire(3);
-      // La même adresse, écrite en capitales : la même personne.
-      await mailEnvoye(m, "Bonjour,\n\nÀ demain.\n\nCamille", "Rene Blanc <RENE@exemple.fr>");
+      // La même adresse, écrite en capitales ou sous son autre forme Unicode : la même personne.
+      for (const a of ["Rene Blanc <RENE@exemple.fr>", "René Blanc <rené@exemple.fr>".normalize("NFD")]) await mailEnvoye(m, "Bonjour,\n\nÀ demain.\n\nCamille", a);
       await extraireLot(m as never, lot(m) as never, false);
       const lues = await courriels();
       await consolider(m as never);
@@ -250,21 +250,26 @@ describe("la consolidation de nuit", () => {
       const ancienne = await poser("Paul D.", null, 1);
       await poser("Paul Durand", "paul@exemple.fr", 3);
       await consolider(m as never);
+      // Une question d'avant, au premier numéro de la table.
+      m.sql("UPDATE questions SET id = 1");
       const avant = await questions();
       // L'adresse de la plus ancienne arrive : les deux n'en font qu'une, la plus ancienne.
       m.sql("UPDATE personnes SET courriel_c = ? WHERE id = ?", await m.c("paul@exemple.fr", "personnes:courriel"), ancienne);
       await consolider(m as never);
       const apres = await questions();
+      // Un écran resté ouvert montre encore la question d'avant : son numéro n'est celui d'aucune autre.
+      const surLAncienne = await repondre(m as never, avant[0].id, true).then(() => "fait", (e: Error) => e.message);
       await repondre(m as never, apres[0].id, true);
       // Fondue dans une personne déjà confirmée, elle n'a plus rien à demander.
       const doublon = await poser("P. Durand", "paul@exemple.fr", 3);
       m.sql("INSERT INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, 'gmail_envoyes', ?)", doublon, await m.c("?", "questions:texte"), Date.now());
       await consolider(m as never);
       const confirmees = await Promise.all(m.sql("SELECT nom_c FROM personnes WHERE confirme = 1").map((x) => m.d(x.nom_c, "personnes:nom")));
-      return { avant: avant.map((q) => q.texte), apres: apres.map((q) => q.texte), confirmees, reste: await questions() };
+      return { avant: avant.map((q) => q.texte), apres: apres.map((q) => q.texte), surLAncienne, confirmees, reste: await questions() };
     });
     expect(r.avant).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
     expect(r.apres).toEqual(["Paul D. (paul@exemple.fr) : je l'ai lu dans 4 de vos mails. C'est juste ?"]);
+    expect(r.surLAncienne).toBe("question introuvable");
     expect(r.confirmees).toEqual(["Paul D."]);
     expect(r.reste).toEqual([]);
   });

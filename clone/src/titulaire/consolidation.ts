@@ -2,7 +2,7 @@
 // modèle (rien ne sort). Elle fond les doublons, recalcule les certitudes, garde les meilleurs exemples et prépare au plus
 // trois questions pour le point du jour. Ce que le titulaire a dit ou confirmé gagne toujours.
 
-import { certitudeDe, cleFait, clePersonne, normal, normalCourriel, refuser } from "./extraction";
+import { certitudeDe, cleFait, clePersonne, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
@@ -48,7 +48,7 @@ export async function consolider(m: Magasin): Promise<void> {
       m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
     }
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
-    // Sa question la nomme, elle : elle s'efface, et la personne gardée a la sienne plus bas si elle n'est pas confirmée.
+    // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.
     m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", p.id);
     fondues++;
   }
@@ -113,7 +113,7 @@ export async function consolider(m: Magasin): Promise<void> {
       const courriel = p.courriel_c ? ` (${await m.d(p.courriel_c, "personnes:courriel")})` : "";
       const lien = p.lien_c ? `, ${LIENS_FR[await m.d(p.lien_c, "personnes:lien")] ?? "un contact"}` : "";
       const texte = `${nom}${courriel}${lien} : je l'ai lu dans ${p.vu} de vos mails. C'est juste ?`;
-      m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, ?, ?)", p.id, await m.c(texte, "questions:texte"), p.source, Date.now());
+      await ecrireQuestion(m, { genre: "personne", ref: p.id, texte, source: p.source });
       m.compter("questions_personne");
     }
   // Les vecteurs de ce qui n'en a pas encore (un lot en panne, un fait confirmé dans la journée), et plus d'orphelins.
