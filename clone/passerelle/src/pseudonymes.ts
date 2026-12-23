@@ -638,7 +638,7 @@ const APRES_INDICATIF = (q = "") =>
  */
 const EN_DEUX_CELLULES = (g: string, q = "") =>
   `(?:(?:(?<!-)0[1-9]\\d{0,2}|\\(\\d{2,4}\\)|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<${g}>[ .-])\\d{2,4}(?:\\k<${g}>\\d{2,4})*${q}(?!\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})` +
-  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
+  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!0\\d(?:[ .-]\\d\\d){4}(?!\\d)|${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
 /** Un numéro national en trois cellules (« 079 », « 555 », « 01 23 ») : la dernière va par deux chiffres, ce qu'un montant ne fait pas. */
 const EN_TROIS_CELLULES =
   `(?<!-)0(?:[1-9]\\d[ \\t\\u2029]\\d{3}|[1-9]\\d\\d[ \\t\\u2029]\\d\\d|[1-9][ \\t\\u2029]\\d{3,4}|[1-9][ \\t\\u2029]\\d\\d(?=[\\t\\u2029]\\d\\d[ .-]\\d\\d[ .-]\\d\\d))[\\t\\u2029]` +
