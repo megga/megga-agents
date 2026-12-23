@@ -382,7 +382,7 @@ describe("un texte qui porte du JSON", () => {
   it("la fin d'un téléphone coupé n'en ouvre pas un autre avec la date, le montant ou l'adresse qui la suit", () => {
     for (const x of ["020 7946\n0958", "020 7946\n0058", "0176\n040690", "+44 20 7946\n0958", "+1 415 555\n0134", "+49 171 392\n0056", "+41 79 555\n01 03", "06 39 98 56\n08", "(415) 555\n0134"])
       for (const suite of ["\t24.12.2026", "\t24.12.26", "\t2026-12-24", "\t1250.00", "\n1003 Lausanne", "\n24.12.2026", "\tMartin", ""]) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons), `${x}${suite}`).toContain(x);
-    for (const t of ["+33 6 39 98\n01 23| 12500", "0475\n01 23 45| 12500", "079\n012 34 56| 16.10.2026", "079\n012 34 56| 14h30", "0176\n040690 12| 14h30", "+33 6\n01 23 45 67| 24/12/2026"]) expect(allerRetour(t.replace("|", "")).texte, t).toBe(`[TELEPHONE_1]${t.split("|")[1]}`);
+    for (const [x, suite] of [["+33 6 39 98\n01 23", " 12500"], ["0475\n01 23 45", " 12500"], ["079\n012 34 56", " 16.10.2026"], ["079\n012 34 56", " 14h30"], ["0176\n040690 12", " 14h30"], ["+33 6\n01 23 45 67", " 24/12/2026"]]) expect(allerRetour(x + suite).texte, x + suite).toBe(`[TELEPHONE_1]${suite}`);
     expect(allerRetour("020 7946\n0095 / 021-555-01-23").texte).toBe("[TELEPHONE_1] / [TELEPHONE_2]");
   });
 
