@@ -225,9 +225,9 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf s'il n'en est que le début", async () => {
+  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf un prénom seul ou un envoi à plusieurs", async () => {
     await avecModele("entete1@exemple.fr", async ({ m, lire, personnes, questions }) => {
-      await lire(true, "Atelier Durand <paul@exemple.fr>", { nom: "Atelier Durand", courriel: "paul@exemple.fr" });
+      await lire(true, "Paul Durand Atelier <paul@exemple.fr>", { nom: "Paul Durand Atelier", courriel: "paul@exemple.fr" });
       for (let i = 0; i < 2; i++) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
       expect(await personnes()).toEqual([{ nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 3 }]);
       await consolider(m as never);
@@ -235,12 +235,16 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       await lire(true, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr" });
       await lire(false, "anne@exemple.fr", { nom: "Anne", courriel: "anne@exemple.fr" });
       expect((await personnes())[1]).toEqual({ nom: "Anne Petit", courriel: "anne@exemple.fr", vu: 2 });
+      await lire(true, "Luc Blanc <luc@exemple.fr>", { nom: "Luc Blanc", courriel: "luc@exemple.fr" });
+      await lire(false, "Anne Petit <anne@exemple.fr>, Atelier Blanc <luc@exemple.fr>", { nom: "Atelier Blanc", courriel: "luc@exemple.fr" });
+      expect((await personnes())[2]).toEqual({ nom: "Luc Blanc", courriel: "luc@exemple.fr", vu: 2 });
     });
   });
 
-  it("un nom qui se lit comme une adresse n'est pas noté", async () => {
+  it("un nom qui se lit comme une adresse, ou sans une lettre, n'est pas noté", async () => {
     await avecModele("entete2@exemple.fr", async ({ lire, personnes }) => {
       for (const a of ["@", "\uff20", "\ufe6b"]) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: `paul.durand${a}exemple.org`, courriel: "paul@exemple.fr" });
+      await lire(false, "paul@exemple.fr", { nom: "?", courriel: "paul@exemple.fr" });
       expect(await personnes()).toEqual([]);
     });
   });
@@ -257,6 +261,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
       expect(await adresse(true, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
       expect(await adresse(false, "Paul Durand <paul@exemple.fr>", { mails: [] })).toEqual([]);
+      for (const courriel of ["", "paul@exemple"]) expect(await adresse(true, "Paul Durand <paul@exemple.fr>", { courriel })).toEqual([]);
       // Un autre du même nom n'est pas vu pour autant.
       const homonyme = { nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 1 };
       await adresse(false, "Paul Durand <paul@exemple.fr>", {});

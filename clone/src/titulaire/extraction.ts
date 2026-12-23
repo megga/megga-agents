@@ -330,13 +330,14 @@ async function index(m: Magasin): Promise<Index> {
 async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, cites: Lu[], recus: boolean, moi: Set<string>): Promise<void> {
   const nom = court(p.nom, 120);
   const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
-  // « @ » sous toutes ses formes (NFKC) : un nom ne se lit pas comme une adresse.
-  if (!nom || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
+  // Un nom a une lettre, et ne se lit pas comme une adresse (« @ » sous toutes ses formes, NFKC).
+  if (!nom || !/\p{L}/u.test(nom) || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
   if (ix.refuses.has(clePersonne(nom, courriel))) return;
   // L'adresse vient du modèle : seuls comptent les mails cités dont l'en-tête la porte. Sans aucun, rien n'est noté : gardée sans
-  // adresse, la personne se confondrait avec une autre du même nom.
+  // adresse, la personne se confondrait avec une autre du même nom. De même dans un reçu, dont l'en-tête a toujours une adresse.
+  if (recus && !courriel) return;
   const porte = (l: Lu) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a)).some((a) => normalCourriel(a) === normalCourriel(courriel ?? ""));
-  const mails = (courriel ? cites.filter(porte) : cites).map((l) => l.mail.id);
+  const mails = courriel ? cites.filter(porte) : cites;
   if (courriel && !mails.length) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
@@ -344,16 +345,17 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normalCourriel(courriel) : y.nom === normal(nom) && !duRecu(y)));
   const id = x?.id ?? 0;
   // Seulement les mails pas encore comptés pour cette personne dans ce lot.
-  const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
+  const neufs = (mails.length ? mails.map((l) => l.mail.id) : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
   if (x) {
     if (!x.confirme && neufs.length) {
       x.vu += neufs.length;
       for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
       // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
       // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
-      // Le nom du reçu ne reste que s'il commence par celui-là (« Paul », pour « Paul Durand »).
+      // Le nom du reçu reste s'il commence par ce prénom seul (« Paul », pour « Paul Durand »), ou si le mail avait plusieurs
+      // destinataires : dans une réponse à tous, un tiers a pu écrire le nom des autres.
       const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
-      const renommee = versEnvoyes && !x.nom.startsWith(`${normal(nom)} `);
+      const renommee = versEnvoyes && x.nom.split(" ")[0] !== normal(nom) && mails.some((l) => adressesDestinataires(l.a).length === 1);
       if (versEnvoyes) x.source = source;
       if (renommee) x.nom = normal(nom);
       // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
