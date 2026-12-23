@@ -370,7 +370,7 @@ describe("un texte qui porte du JSON", () => {
       const lignes = (...x: string[]) => x.join(fin);
       for (const t of [
         lignes("Séances :", "05.01.27", "12.01.27"), lignes("Séances :", "05.01.27", "12.01.27", "02.02.27", "Zurich"), lignes("05-01-27", "12-01-27"), lignes("24.12.2026", "05.01.27"), lignes("05.01.27", "24.12.2026"), lignes("Du 05.01.27", "02.02.27 inclus"),
-        lignes("Total", "02.50", "03.20", "04.10"), lignes("02.50", "13.20", "104.10", "07.05"), lignes("01.05", "02.05", "03.05", "04.05"), lignes("01-05", "02-05", "03-05"), lignes("Prix : 02.50", "03.20", "04.10", "Merci"),
+        lignes("Total", "02.50", "03.20", "04.10"), lignes("02.50", "13.20", "104.10", "07.05"), lignes("13.20", "104.10", "05.20", "107.05"), lignes("01.05", "02.05", "03.05", "04.05"), lignes("01-05", "02-05", "03-05"), lignes("Prix : 02.50", "03.20", "04.10", "Merci"),
       ]) expect(allerRetour(t).texte, t).toBe(t);
       for (const x of [lignes("06.12.26", "56.78"), lignes("06.12", "26.56.78"), lignes("06.12", "34.56", "78"), lignes("+33 6.12.24", "05.01.27"), lignes("0033 6.12.24", "05.01.27")]) expect(allerRetour(`Tél. ${x}, merci`).texte, x).toBe("Tél. [TELEPHONE_1], merci");
     }
