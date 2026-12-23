@@ -203,6 +203,110 @@ describe("l'extraction riche", () => {
   });
 });
 
+describe("une personne lue, et l'en-tête des mails cités", () => {
+  /** Une instance où le modèle rend ces personnes, quel que soit le mail ; `lire` garde un mail de cet en-tête, puis l'extrait. */
+  const avecModele = async <T>(courriel: string, f: (x: { m: Magasin; lire: (recu: boolean, entete: string, personne: Json) => Promise<void>; personnes: () => Promise<Json[]>; questions: () => Promise<string[]> }) => Promise<T>) =>
+    dans((await inscrire(courriel)).titulaire, async (vrai) => {
+      let rendu: Json = {};
+      const generer = async () => ({ cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify({ personnes: [rendu] }) }] });
+      const env = { ...(vrai as unknown as { env: object }).env, PASSERELLE: { generer } };
+      const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? env : typeof t[k as keyof Magasin] === "function" ? (t[k as keyof Magasin] as () => unknown).bind(t) : t[k as keyof Magasin]) });
+      return f({
+        m,
+        lire: async (recu, entete, personne) => {
+          rendu = { mails: [1], ...personne };
+          const id = await mailEnvoye(m, "Bonjour,\n\nÀ demain.", recu ? "camille@gmail.example" : entete);
+          if (recu) m.sql("UPDATE mails SET sens = 'recu', source = 'gmail_recus', de_c = ? WHERE id = ?", await m.c(entete, "mails:de"), id);
+          expect(await extraireLot(m as never, lot(m) as never, recu)).toBe("fait");
+        },
+        personnes: () =>
+          Promise.all(m.sql("SELECT nom_c, courriel_c, vu FROM personnes ORDER BY id").map(async (x) => ({ nom: await m.d(x.nom_c, "personnes:nom"), courriel: x.courriel_c && (await m.d(x.courriel_c, "personnes:courriel")), vu: x.vu }))),
+        questions: () => Promise.all(m.sql("SELECT texte_c FROM questions WHERE genre = 'personne' ORDER BY id").map((q) => m.d(q.texte_c, "questions:texte"))),
+      });
+    });
+
+  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf un seul de ses mots ou un envoi à plusieurs", async () => {
+    await avecModele("entete1@exemple.fr", async ({ m, lire, personnes, questions }) => {
+      await lire(true, "Paul Durand Atelier <paul@exemple.fr>", { nom: "Paul Durand Atelier", courriel: "paul@exemple.fr" });
+      for (let i = 0; i < 2; i++) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([{ nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 3 }]);
+      await consolider(m as never);
+      expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+      const renommee = async (avant: string, apres: string, ...entetes: string[]) => {
+        m.sql("DELETE FROM personnes");
+        await lire(true, "luc@exemple.fr", { nom: avant, courriel: "luc@exemple.fr" });
+        for (const a of entetes.slice(1)) await mailEnvoye(m, "Bonjour,\n\nÀ demain.", a);
+        await lire(false, entetes[0], { nom: apres, courriel: "luc@exemple.fr", mails: entetes.map((_, i) => i + 1) });
+        return (await personnes())[0].nom;
+      };
+      expect(await renommee("Atelier", "Luc Blanc", "Blanc, Luc <luc@exemple.fr>")).toBe("Luc Blanc");
+      for (const avant of ["Luc Blanc", "Blanc, Luc"]) expect(await renommee(avant, "Luc", "luc@exemple.fr")).toBe(avant);
+      const a = "Atelier Blanc <luc@exemple.fr>";
+      // Un second destinataire, lisible, illisible ou coupé ; ou, parmi les mails cités, un envoi à plusieurs ou à un autre.
+      for (const entetes of [
+        [`Anne Petit <anne@exemple.fr>, ${a}`],
+        [`Anne Petit <anne exemple.fr>, ${a}`],
+        [`Anne " <anne@exemple.fr>, Atelier Blanc " <luc@exemple.fr>`],
+        [`${a}, "${"x".repeat(300)}`.slice(0, 300)],
+        [a, `${a}, anne@exemple.fr`],
+        [a, `Anne " <anne@exemple.fr>, ${a}`],
+        [a, "Atelier Blanc <anne@exemple.fr>"],
+      ])
+        expect(await renommee("Luc Blanc", "Atelier Blanc", ...entetes)).toBe("Luc Blanc");
+    });
+  });
+
+  it("un nom qui se lit comme une adresse, ou sans une lettre, n'est pas noté", async () => {
+    await avecModele("entete2@exemple.fr", async ({ lire, personnes }) => {
+      for (const a of ["@", "\uff20", "\ufe6b"]) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: `paul.durand${a}exemple.org`, courriel: "paul@exemple.fr" });
+      await lire(false, "paul@exemple.fr", { nom: "?", courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([]);
+    });
+  });
+
+  it("son adresse est dans l'en-tête d'un mail cité, ou rien n'est noté", async () => {
+    await avecModele("entete3@exemple.fr", async ({ m, lire, personnes }) => {
+      const adresse = async (recu: boolean, entete: string, personne: Json) => {
+        m.sql("DELETE FROM personnes");
+        await lire(recu, entete, { nom: "Paul Durand", courriel: "paul@exemple.fr", ...personne });
+        return (await personnes()).map((x) => x.courriel);
+      };
+      expect(await adresse(false, "Anne Petit <anne@exemple.fr>, Paul Durand <Paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
+      expect(await adresse(true, "Paul Durand <paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
+      expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
+      expect(await adresse(true, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
+      expect(await adresse(false, "Paul Durand <paul@exemple.fr>", { mails: [] })).toEqual([]);
+      for (const courriel of ["", "paul@exemple"]) expect(await adresse(true, "Paul Durand <paul@exemple.fr>", { courriel })).toEqual([]);
+      // Un autre du même nom n'est pas vu pour autant.
+      const homonyme = { nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 1 };
+      await adresse(false, "Paul Durand <paul@exemple.fr>", {});
+      for (const recu of [true, false]) await lire(recu, "Site <site@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.org" });
+      expect(await personnes()).toEqual([homonyme]);
+      // De plusieurs mails cités, seuls comptent ceux dont l'en-tête la porte.
+      await mailEnvoye(m, "Bonjour,\n\nÀ demain.", "Anne Petit <anne@exemple.fr>");
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...homonyme, mails: [1, 2] });
+      expect(await personnes()).toEqual([{ ...homonyme, vu: 2 }]);
+    });
+  });
+
+  it("un lien lu après la question : elle est reposée avec lui", async () => {
+    await avecModele("entete4@exemple.fr", async ({ m, lire, questions }) => {
+      const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
+      for (let i = 0; i < 3; i++) await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      await consolider(m as never);
+      expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...paul, lien: "client" });
+      expect(await questions()).toEqual([]);
+      await consolider(m as never);
+      const reposee = ["Paul Durand (paul@exemple.fr), un client : je l'ai lu dans 4 de vos mails. C'est juste ?"];
+      expect(await questions()).toEqual(reposee);
+      // Le lien ne change plus : la question reste.
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...paul, lien: "friend" });
+      expect(await questions()).toEqual(reposee);
+    });
+  });
+});
+
 describe("la consolidation de nuit", () => {
   it("deux adresses sont deux personnes : le « non » à l'une ne touche pas l'autre", async () => {
     const { titulaire } = await inscrire("andre@exemple.fr");
