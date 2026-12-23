@@ -947,7 +947,7 @@ function lanceurDe(m: Magasin, id: string): Lanceur {
 /**
  * Un workflow clos en échec ou abandonné (W4) : un élément de boucle qui échoue ne laisse pas partir ce que les éléments
  * d'avant ont proposé. Ses propositions encore en attente sont échues tout de suite : plus de « oui », ni seul ni pour tout le
- * workflow (instance.trancherUn et validerWorkflow refusent une proposition échue), et validation.expirerEchues les écrit au
+ * workflow (instance.trancherUn les refuse, même un « oui » reçu avant), et validation.expirerEchues les écrit au
  * journal et les clôt sans rien faire partir. Ses mails envoyés seuls, encore dans leur fenêtre d'annulation et jamais tentés,
  * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire aussi : un mail écrit après le
  * passage de l'arrêt de la demande (arret.annulerEnvois, qui tourne hors de la file) partirait sinon. Ceux-là sont comptés
@@ -2683,8 +2683,9 @@ export async function reprendre(m: Magasin, id: string, episode?: number, fin?: 
   try {
     const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string; maj_le: number }>("SELECT workflow, etape, attend, etat, etat_c, maj_le FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
-    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger).
-    if (l.maj_le <= Date.now() - PAUSE_MAX_MS) {
+    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger). De même
+    // relâché, son agent remis au repos, et la fin de sa tenue passée.
+    if (l.maj_le <= Date.now() - PAUSE_MAX_MS || (fin !== undefined && fin <= Date.now() && repos(m, agentDe(m, id)))) {
       await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
       return "abandonnee";
     }

@@ -364,10 +364,13 @@ export async function journal(m: Magasin, limite = 100) {
   return l;
 }
 
-/** Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes. */
-export async function expirerEchues(m: Magasin): Promise<number> {
+/**
+ * Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes.
+ * `maintenant` : l'heure d'avant la file ; un « oui » reçu avant l'échéance peut y attendre derrière (instance.ts, trancher).
+ */
+export async function expirerEchues(m: Magasin, maintenant = Date.now()): Promise<number> {
   let n = 0;
-  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now())) if (await expirer(m, id)) n++;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant)) if (await expirer(m, id)) n++;
   return n;
 }
 
