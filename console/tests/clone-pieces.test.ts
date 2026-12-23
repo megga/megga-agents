@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
 
 // Les pièces jointes d'un message (lot H) : ce que la console borne avant d'envoyer, ce qu'elle remet au clone (le formulaire
@@ -419,6 +420,10 @@ describe("un formulaire borné avant son analyse", () => {
       const remis = (vi.mocked(fetch).mock.calls.at(-1)![1]!.body as FormData).get("pieces") as File;
       expect(Buffer.from(await remis.arrayBuffer()).equals(contenu), String(pas)).toBe(true);
     }
+  });
+
+  it("refusé, le plus gros envoi admis tient dans le reste que l'amorce lit encore", () => {
+    expect(RESTE_MAX).toBeGreaterThan(CORPS_MAX);
   });
 
   it("une frontière hors des caractères admis : refusée sans lire le corps", async () => {

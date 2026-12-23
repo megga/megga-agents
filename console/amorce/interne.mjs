@@ -24,7 +24,7 @@ function delaiMs(nom, defaut) {
 export const ATTENTE_REQUETES_MS = delaiMs("MEGGA_ATTENTE_REQUETES_S", 20);
 // Le reste d'un corps, une fois sa réponse partie : lu sans être gardé, dans ces deux limites (octets reçus, durée) relues
 // toutes les RESTE_PAS_MS, puis la connexion est fermée. RESTE_MAX dépasse le plus gros envoi admis, celui des pièces (25 Mio,
-// src/lib/clone-pieces.ts) : refusé, il garde sa connexion.
+// src/lib/clone-pieces.ts) : refusé, il garde sa connexion si son reste arrive en RESTE_MS.
 export const RESTE_MAX = 32 * 1024 * 1024;
 export const RESTE_MS = 5000;
 const RESTE_PAS_MS = 10;

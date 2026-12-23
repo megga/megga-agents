@@ -201,6 +201,11 @@ describe("les routes internes de la console (interne.mjs)", () => {
             c.ecrire(...post(`/refus?lus=${lus}&attente=${attente}`, taille, annonce), SUIVANTE);
             await attendreQue(() => c.statuts().length === 2, 2000, 5);
             assert.deepEqual([c.statuts(), c.fermee], [["413", "200"], false], JSON.stringify({ lus, attente, taille, annonce }));
+            // Le reste jeté, la connexion reste ouverte : elle sert encore après le passage de la minuterie.
+            await pause(30);
+            c.ecrire(SUIVANTE);
+            await attendreQue(() => c.statuts().length === 3, 2000, 5);
+            assert.deepEqual([c.statuts(), c.fermee], [["413", "200", "200"], false], JSON.stringify({ lus, attente, taille, annonce }));
           }
   });
 
