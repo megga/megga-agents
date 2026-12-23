@@ -1538,8 +1538,9 @@ class Visiteurs:
                     raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui"
                                      + (f". {_dire_le_doute(attente)}" if _peut_etre_parti(attente) else ""))
                 refuser_apres_lecture(s, moi, run_context)
-                # Un oui ne vaut qu'un essai : remis, l'envoi en attend un autre, même si la boîte durable rejoue ce message.
-                attente["tour"] = tour_de(run_context)
+                # Un oui ne vaut qu'un essai : remis, l'envoi en attend un autre, écrit après la réponse à celui-ci, même si la
+                # boîte durable rejoue ce message.
+                attente.update(tour=tour_de(run_context), essaye=time.time())
 
             return await self.confirmer_l_envoi(moi, controler)
 

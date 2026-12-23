@@ -7,13 +7,14 @@ import json
 import threading
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_app import attendre
 from test_lot2 import FausseVoie
 from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
 from test_lot7_4 import GREG, MARC, message, poster
-from test_panneau_envois_retenus import GESTES, AgentAuxOutils, Panneau, TourNoyau, outils_de
+from test_panneau_envois_retenus import GESTES, VISITEUR, AgentAuxOutils, Panneau, TourNoyau, outils_de, poser
 
 from noyau import phrases, stockage
 from noyau.tour import tour_du_message
@@ -253,6 +254,38 @@ def test_ce_qui_part_de_soi_meme_pendant_le_tour_n_est_pas_l_apercu(envoi):
         w.client, w.portail = t, t.portal
         w.apercu(t, pendant)
         assert "Un visiteur a écrit." in w.dits() and len(w.agent.appels) == 2 and refuse(w)
+
+
+def test_un_second_oui_ecrit_pendant_l_essai_du_premier(envoi):
+    """Une réponse à un visiteur, préparée dans le panneau, reste préparée si son envoi est coupé : le second oui, écrit avant
+    de savoir ce que le premier avait donné, ne la fait pas repartir."""
+    w, texte, essais, ecrit = envoi, envoi.exp.texte, [], threading.Event()
+    poser(w.m)
+
+    async def coupe(qui, *a, **k):
+        if qui == VISITEUR:
+            essais.append(qui)
+            if len(essais) == 1:
+                while not ecrit.is_set():
+                    await asyncio.sleep(0.005)
+                raise httpx.ReadTimeout("coupé après le départ")
+        return await texte(qui, *a, **k)
+
+    w.exp.texte = coupe
+    with TestClient(w.app) as t:
+        w.repondre(t)
+        w.c.fil.noter(GREG, "envoye", "texte", "À confirmer (réponse à Anna Essai).", time.time())
+        w.ecrit(t, "Oui", "wamid.1")
+        assert jusqua(lambda: essais)
+        w.ecrit(t, "Oui", "wamid.2")
+        ecrit.set()
+        w.finir(t)
+        assert len(w.agent.vus) == 2 and len(essais) == 1
+        assert w.dits()[-1].startswith("Refus : la personne n'a pas encore répondu") and "peut-être déjà parti" in w.dits()[-1]
+        # Ce qui s'est passé vient d'être dit : le oui suivant le fait repartir.
+        w.ecrit(t, "Oui", "wamid.3")
+        w.finir(t)
+        assert len(essais) == 2 and len(w.recus(VISITEUR)) == 1
 
 
 # Les messages repris de la boîte durable après un arrêt
