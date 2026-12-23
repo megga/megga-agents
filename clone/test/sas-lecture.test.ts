@@ -365,6 +365,15 @@ describe("un texte qui porte du JSON", () => {
       "621 123 456", "612 345 678 CHF", "12 345 678", "125 250 000 2026", "250 300 2026", "350 000 1250", "12 250 300 4500", "REF-612-345-678", "612-345-678-90", "Mobile 12 345 678", "Mobile 12 345 678.50", "Mobile 125 000 000", "Mobile 125 250 300 CHF", "Mobile 4 320 182 13:45", "Mobilier 125 250 300", "telles que 612 345 678", "Hotel 612 345 678", "Mobile : 24.12.2026", "Mobile 2026-12-24", "Tél. 24 12 2026", "Tél. 1000-1200",
       "Réunion du 08/08\n04.06.2026 14h30", "Lot 08\n24.12.2026", "10/03\n07.08.2026 05:30", "0053\t24.12.2026\t16:30\t553", "Lot 12 (2026) 667\t864", "page 415 0\t973 18.05.26",
     ]) expect(allerRetour(t).texte, t).toBe(t);
+    // Des dates ou des prix, un par ligne, sont une liste ; une seule date suivie de deux groupes reste un téléphone coupé.
+    for (const fin of ["\n", "\r\n"]) {
+      const lignes = (...x: string[]) => x.join(fin);
+      for (const t of [
+        lignes("Séances :", "05.01.27", "12.01.27"), lignes("Séances :", "05.01.27", "12.01.27", "02.02.27", "Zurich"), lignes("05-01-27", "12-01-27"), lignes("24.12.2026", "05.01.27"), lignes("05.01.27", "24.12.2026"), lignes("Du 05.01.27", "02.02.27 inclus"),
+        lignes("Total", "02.50", "03.20", "04.10"), lignes("02.50", "13.20", "104.10", "07.05"), lignes("01.05", "02.05", "03.05", "04.05"), lignes("01-05", "02-05", "03-05"), lignes("Prix : 02.50", "03.20", "04.10", "Merci"),
+      ]) expect(allerRetour(t).texte, t).toBe(t);
+      for (const x of [lignes("06.12.26", "56.78"), lignes("06.12", "26.56.78"), lignes("06.12", "34.56", "78"), lignes("+33 6.12.24", "05.01.27"), lignes("0033 6.12.24", "05.01.27")]) expect(allerRetour(`Tél. ${x}, merci`).texte, x).toBe("Tél. [TELEPHONE_1], merci");
+    }
     // Ce qui est devant un téléphone entier n'en est pas le début.
     for (const [t, reste] of [["le 05/12 06 12 34 56 78", "le 05/12 "], ["lot 05/123 0475 12 34 56", "lot 05/123 "], ["45 079 555 01 23", "45 "], ["35 079/555 01 23", "35 "], ["Quantité 612 01 42 68 53 00", "Quantité 612 "], ["lot 012/345 0041 79 555 01 23", "lot 012/345 "], ["lot 012/1250 0041 79 555 01 23", "lot 012/1250 "], ["lot 012/34 56 06 12 34 56 78", "lot 012/34 56 "], ["Tél 2 079 555 01 23", "Tél 2 "], ["12\t06.12 079 555 01 23", "12\t06.12 "]]) expect(allerRetour(t).texte, t).toBe(`${reste}[TELEPHONE_1]`);
     expect(allerRetour("0475/12 34 56  25 %").texte).toBe("[TELEPHONE_1]  25 %");
