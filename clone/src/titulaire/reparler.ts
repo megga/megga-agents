@@ -15,6 +15,9 @@ export function estEcrit(nom: string, demande: readonly string[] = []): boolean 
   return lus.some((_, i) => lus.slice(i, i + mots.length).sort().join(" ") === forme);
 }
 
+/** Les noms des personnes oubliées. */
+const nomsRefuses = (l: string[]) => [...new Set(l.flatMap((cle) => (/^p[#*]/.test(cle) ? [cle.slice(2)] : cle.startsWith("p=") ? [cle.slice(cle.indexOf(" ") + 1)] : [])))];
+
 /** Les refus à lever pour ce nom et l'adresse qu'il a écrite : aucun si on ne sait pas laquelle il désigne ; null s'il ne désigne aucune personne oubliée. */
 function aLever(l: string[], nom: string, courriel: string | null): string[] | null {
   const formes = [nom, sansTitre(nom)].map(formeDe);
@@ -35,13 +38,16 @@ function aLever(l: string[], nom: string, courriel: string | null): string[] | n
 
 /**
  * Ce nom, avec l'adresse si le titulaire l'a écrite, désigne-t-il une personne oubliée ? null si c'est une autre, ou celle d'une
- * fiche qu'il a déjà ; « absent » si son nom n'est pas dans la demande. Sinon l'adresse à poser, et `lever`, après sa fiche.
+ * fiche qu'il a déjà ; « partiel » s'il n'est qu'un morceau de son nom ; « absent » si son nom n'est pas dans la demande. Sinon
+ * l'adresse à poser, et `lever`, après sa fiche.
  */
-export async function reparler(m: Magasin, nom: string, courriel: string | null, demande: readonly string[] = []): Promise<{ courriel: string | null; lever: () => Promise<void> } | "absent" | null> {
+export async function reparler(m: Magasin, nom: string, courriel: string | null, demande: readonly string[] = []): Promise<{ courriel: string | null; lever: () => Promise<void> } | "partiel" | "absent" | null> {
   const adresse = courriel && demande.some((t) => adresses(t.normalize("NFC")).includes(courriel)) ? courriel : null;
   const l = await refuses(m);
-  if (!estNom(nom) || !aLever(l, nom, adresse)) return null;
+  if (!estNom(nom)) return null;
   const mots = motsDuNom(nom);
+  const entier = !!aLever(l, nom, adresse);
+  if (!entier && (adresse || !nomsRefuses(l).some((x) => mots.every((mot) => motsDuNom(x).includes(mot))))) return null;
   for (const p of m.sql<{ nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT nom_c, courriel_c, confirme, source FROM personnes")) {
     const sien = await m.d(p.nom_c, "personnes:nom");
     if (adresse) {
@@ -54,6 +60,7 @@ export async function reparler(m: Magasin, nom: string, courriel: string | null,
       if ((p.confirme || p.source !== "gmail_recus") && mots.every((x) => siens.includes(x))) return null;
     }
   }
+  if (!entier) return "partiel";
   if (!estEcrit(nom, demande)) return "absent";
   return {
     courriel: adresse,
@@ -63,6 +70,12 @@ export async function reparler(m: Magasin, nom: string, courriel: string | null,
         return avant.filter((cle) => !siens.includes(cle));
       }),
   };
+}
+
+/** Cette phrase nomme-t-elle en entier une personne oubliée que le titulaire n'a pas nommée ? Le modèle la tient alors du fil. Un nom d'un seul mot peut être un mot courant. */
+export async function nommeeSansLui(m: Magasin, phrase: string, demande?: readonly string[]): Promise<boolean> {
+  for (const nom of nomsRefuses(await refuses(m))) if (motsDuNom(nom).length > 1 && estEcrit(nom, [phrase]) && (await reparler(m, nom, null, demande)) === "absent") return true;
+  return false;
 }
 
 /** La fiche d'une personne dite par le titulaire, donc confirmée : son adresse, s'il y en a une, devient sûre (adressesConfirmees). */

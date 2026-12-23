@@ -39,6 +39,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
   const FAIT = "Paul Durand est son associé.";
   const NOTE = "Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.";
   const PAUL = "paul@exemple.fr";
+  const ABSENT = "the user has to write this person's full name in their own message";
   const oublier = async (m: Magasin, id: number) => corrigerPortrait(m, { genre: "personne", id, supprimer: true });
   /** Le modèle appelle `outil` pendant cette demande du titulaire. */
   const dire = (m: Magasin, demande: string, entree: Record<string, unknown>, outil = "retenir") =>
@@ -50,7 +51,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
   it("par son nom seul : sa fiche revient, confirmée, avec le lien dit ; ses refus se lèvent, et la phrase n'est pas gardée en double", chez(async ({ m, personne, valeurs }) => {
     await oublier(m, await personne("Paul Durand", PAUL));
     expect(await dire(m, "Paul Durand est mon associé.", { personne: "Paul Durand", lien: "mon associé" })).toBe(
-      "Saved in the portrait: name, relation. The fact was not saved as a note. If the user said anything else that matters, call retenir again without personne.",
+      "Saved in the portrait: name, relation. Who this person is to the user is saved, never save it again. Only if the sentence also said something else, call retenir once more with that part alone, without personne.",
     );
     expect([await fiches(m), etats(m)]).toEqual([[["Paul Durand", null, "mon associé"]], [{ source: "accueil", confirme: 1, lien_dit: 1 }]]);
     expect(await refuses(m)).toEqual([]);
@@ -101,7 +102,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
       const avant = await refuses(m);
       expect(avant.length).toBeGreaterThan(0);
       await personne(connue, courriel);
-      expect(await dire(m, `${oubliee} est mon associé.`, { personne: oubliee, lien: "mon associé" })).toBe(NOTE);
+      expect(await dire(m, `${oubliee} est mon associé.`, { fait: `${oubliee} est son associé.`, personne: oubliee, lien: "mon associé" })).toBe(NOTE);
       expect(await fiches(m)).toEqual([[connue, courriel, null]]);
       expect(await valeurs()).toHaveLength(1);
       expect(await refuses(m)).toEqual(avant);
@@ -121,7 +122,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
     await oublier(m, await personne("Paul Durand", PAUL));
     const avant = await refuses(m);
     expect(await dire(m, "Paul Durand, paul@exemple.org, est mon voisin.", { personne: "Paul Durand", courriel: "paul@exemple.org", lien: "mon voisin" })).toBe(NOTE);
-    expect(await dire(m, "Anne Petit est ma voisine.", { personne: "Anne Petit", lien: "ma voisine" })).toBe(NOTE);
+    expect(await dire(m, "Anne Petit est ma voisine.", { fait: "Anne Petit est sa voisine.", personne: "Anne Petit", lien: "ma voisine" })).toBe(NOTE);
     expect(await fiches(m)).toEqual([]);
     expect(await valeurs()).toHaveLength(2);
     expect(await refuses(m)).toEqual(avant);
@@ -202,12 +203,46 @@ describe("une personne oubliée dont le titulaire reparle", () => {
       await oublier(m, await personne("Paul Durand", "paul.durand@exemple.fr"));
       const avant = await refuses(m);
       const entree = { personne: "Paul Durand", courriel: "paul.durand@exemple.fr", lien: "mon associé" };
-      const attendu = "ask the user to write this person's full name, then call retenir again";
+      const attendu = ABSENT;
       await expect(dire(m, demande, entree)).rejects.toThrow(attendu);
       // Sans aucun mot du titulaire, de même.
       await expect(faire(m, "retenir", { fait: FAIT, ...entree })).rejects.toThrow(attendu);
       expect([await fiches(m), await valeurs(), await refuses(m)]).toEqual([[], [], avant]);
     })());
+
+  it.each([
+    ["dans la phrase seulement", "C'est de nouveau mon associé.", { lien: "associé" }],
+    ["sous une autre écriture", "C'est de nouveau mon associé.", { fait: "DURAND, Paul : son associé." }],
+    ["à propos d'une autre personne", "Anne Petit travaille avec lui.", { fait: "Anne Petit travaille avec Paul Durand.", personne: "Anne Petit" }],
+  ])("son nom, lu plus haut dans le fil, %s : rien n'est écrit, le modèle le demande", (_, demande, entree) =>
+    chez(async ({ m, personne, valeurs }) => {
+      await oublier(m, await personne("Paul Durand", PAUL));
+      const avant = await refuses(m);
+      await expect(dire(m, demande, entree)).rejects.toThrow(ABSENT);
+      expect([await fiches(m), await valeurs(), await refuses(m)]).toEqual([[], [], avant]);
+      // Une fois écrit, la phrase est notée, même si le modèle ne dit pas de qui elle parle.
+      expect(await dire(m, "Paul Durand est mon associé.", {})).toBe(NOTE);
+    })());
+
+  it.each([["Paul est de nouveau mon associé.", "Paul"], ["M. Durand est mon associé.", "M. Durand"]])("un morceau de son nom (« %s ») : une note, et le modèle demande son nom complet", (demande, nom) =>
+    chez(async ({ m, personne, valeurs }) => {
+      await oublier(m, await personne("Paul Durand", PAUL));
+      const avant = await refuses(m);
+      expect(await dire(m, demande, { fait: demande, personne: nom, lien: "associé" })).toBe(`${NOTE} Then ask them for this person's full name.`);
+      expect([await fiches(m), (await valeurs()).length, await refuses(m)]).toEqual([[], 1, avant]);
+      // Une adresse jamais oubliée dit que c'est une autre personne.
+      expect(await dire(m, `${demande} paul@exemple.org`, { fait: demande, personne: nom, courriel: "paul@exemple.org" })).toBe(NOTE);
+    })());
+
+  it("la phrase nomme une fiche connue, ou un mot courant qui est aussi le nom d'une personne oubliée : une note", chez(async ({ m, personne, valeurs }) => {
+    for (const nom of ["Paul Durand", "Vert"]) await oublier(m, await personne(nom, `${nom.slice(-4)}@exemple.fr`));
+    const avant = await refuses(m);
+    expect(await dire(m, "Ma voiture a la couleur d'un sapin.", { fait: "Sa voiture est de couleur vert sapin." })).toBe(NOTE);
+    await personne("Paul Durand", "paul@exemple.org");
+    for (const entree of [{}, { personne: "Paul" }]) expect(await dire(m, "C'est mon associé, Paul.", entree)).toBe(NOTE);
+    expect(await valeurs()).toHaveLength(3);
+    expect(await refuses(m)).toEqual(avant);
+  }));
 
   it.each(["personne", "courriel", "lien"])("un secret dans « %s » : rien n'est écrit", (champ) =>
     chez(async ({ m, personne, valeurs }) => {
@@ -222,7 +257,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
     chez(async ({ m, personne }) => {
       await oublier(m, await personne("Paul Durand", PAUL));
       const avant = await refuses(m);
-      expect(await dire(m, `${nom} ${PAUL} est mon associé.`, { personne: nom, courriel: PAUL, lien: "mon associé" })).toBe(NOTE);
+      expect(await dire(m, `${nom} ${PAUL} est mon associé.`, { fait: "Un nouvel associé.", personne: nom, courriel: PAUL, lien: "mon associé" })).toBe(NOTE);
       expect(await fiches(m)).toEqual([]);
       expect(await refuses(m)).toEqual(avant);
     })());

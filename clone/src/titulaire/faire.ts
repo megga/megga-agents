@@ -16,7 +16,7 @@ import * as tiers from "./tiers";
 import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
-import { ecrirePersonne, estEcrit, reparler } from "./reparler";
+import { ecrirePersonne, estEcrit, nommeeSansLui, reparler } from "./reparler";
 
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
@@ -222,25 +222,27 @@ export async function faire(
 
 /**
  * Ce que le titulaire demande de retenir : une note à confirmer. S'il reparle d'une personne oubliée, sa fiche revient d'abord ;
- * avec le lien qu'il écrit, elle dit déjà l'essentiel, et la phrase n'est pas gardée en plus.
+ * avec le lien qu'il écrit, elle dit déjà l'essentiel, et la phrase n'est pas gardée en plus. Son nom lu ailleurs que dans la
+ * demande n'écrit rien ; un prénom seul reste une note. Dans les deux cas, le modèle demande le nom complet.
  */
 async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, maintenant: number, sesMots?: readonly string[]): Promise<string> {
   const nom = court(e.personne, 120);
   const personne = nom && (await reparler(m, nom, adresseSeule(e.courriel), sesMots));
-  if (personne === "absent") throw new Error("ask the user to write this person's full name, then call retenir again");
+  if (personne === "absent" || (await nommeeSansLui(m, fait, sesMots)))
+    throw new Error("the user has to write this person's full name in their own message. Ask them for one sentence with the full name and who this person is, and do not call retenir again before their answer");
   let ecrit = "";
-  if (nom && personne) {
+  if (nom && personne && typeof personne !== "string") {
     // Un lien qu'il n'a pas écrit vient du fil : il reste dans la note, à confirmer.
     const dit = court(e.lien, 80);
     const lien = dit && estEcrit(dit, sesMots) ? dit : null;
     await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
     await personne.lever();
     ecrit = `Saved in the portrait: ${["name", ...(personne.courriel ? ["email"] : []), ...(lien ? ["relation"] : [])].join(", ")}. `;
-    if (lien) return `${ecrit}The fact was not saved as a note. If the user said anything else that matters, call retenir again without personne.`;
+    if (lien) return `${ecrit}Who this person is to the user is saved, never save it again. Only if the sentence also said something else, call retenir once more with that part alone, without personne.`;
   }
   m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(fait, "faits:valeur"), maintenant);
   // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
-  return `${ecrit}Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.`;
+  return `${ecrit}Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.${personne === "partiel" ? " Then ask them for this person's full name." : ""}`;
 }
 
 /** Les écritures de l'agent d'accueil dans le modèle de soi : ce que le titulaire a dit, donc confirmé. */
@@ -262,7 +264,7 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       // Oubliée avant, ses refus se lèvent, une fois sa fiche écrite.
       const oubliee = await reparler(m, s("nom"), courriel, sesMots);
       await ecrirePersonne(m, { nom: s("nom"), courriel, lien: s("lien").slice(0, 80) || null, tutoiement: !!e.tutoiement });
-      if (oubliee && oubliee !== "absent") await oubliee.lever();
+      if (oubliee && typeof oubliee !== "string") await oubliee.lever();
       return "Noted.";
     }
     case "noter_corvee": {

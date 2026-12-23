@@ -100,7 +100,7 @@ export const OUTILS_CLONE: DefOutil[] = [
         fait: texte("One clear sentence"),
         personne: texte("Full name, if the user names someone; never for someone they want forgotten"),
         courriel: texte("Their email, if the user wrote it"),
-        lien: texte("Who they are to the user, in the user's words, if said"),
+        lien: texte("Who they are to the user now, if said: only the few words for it, copied exactly from the message, never translated; leave out what they no longer are"),
       },
       ["fait"],
     ),
