@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 36;
+export const VERSION_SCHEMA = 37;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -183,6 +183,10 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
     "UPDATE mails SET cite_le = le WHERE cite_le IS NULL AND source = 'premier_service'",
   ],
+  // À la fusion de deux personnes, l'ancien code passait la question de l'une à l'autre avec son texte : un « oui » pouvait
+  // confirmer une autre personne que celle qu'elle nomme (choix de Julien du 23.12.2026). La consolidation repose celles qui
+  // valent encore. Aucune colonne : rien à ajouter aux PREUVES.
+  37: ["DELETE FROM questions WHERE genre = 'personne'"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
