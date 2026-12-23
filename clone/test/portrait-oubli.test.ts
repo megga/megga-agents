@@ -234,6 +234,14 @@ describe("une personne oubliée dont le titulaire reparle", () => {
       expect(await dire(m, `${demande} paul@exemple.org`, { fait: demande, personne: nom, courriel: "paul@exemple.org" })).toBe(NOTE);
     })());
 
+  it.each(["Paul Durand n'est plus mon associé.", "N'écris plus jamais à Paul Durand."])("une rupture (« %s »), que le modèle note sans dire de qui : la note seule, ses refus restent", (demande) =>
+    chez(async ({ m, personne, valeurs }) => {
+      await oublier(m, await personne("Paul Durand", PAUL));
+      const avant = await refuses(m);
+      expect(await dire(m, demande, { fait: demande })).toBe(NOTE);
+      expect([await fiches(m), await valeurs(), await refuses(m)]).toEqual([[], [{ texte: demande, confirme: 0 }], avant]);
+    })());
+
   it("la phrase nomme une fiche connue, ou un mot courant qui est aussi le nom d'une personne oubliée : une note", chez(async ({ m, personne, valeurs }) => {
     for (const nom of ["Paul Durand", "Vert"]) await oublier(m, await personne(nom, `${nom.slice(-4)}@exemple.fr`));
     const avant = await refuses(m);
