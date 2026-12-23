@@ -10,7 +10,7 @@
 // de la tâche est rendu seulement si l'arrêt tombe avant son premier tour payé. Ce qui est fait reste fait (au journal), ce
 // qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande (ou un workflow qu'elle a lancé), encore dans sa fenêtre
 // d'annulation et jamais tenté (mains.ts, annuler), est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
-// en cours (instance.ts, regler). La pause ou l'archive d'un agent (lot M1 de la barre) arrête ses tâches et annule de même
+// en cours (instance.ts, regler), sauf une reprise dont l'état se lit encore et qu'elle tient (arreterParPause). La pause ou l'archive d'un agent (lot M1 de la barre) arrête ses tâches et annule de même
 // tous ses mails envoyés seuls encore dans leur fenêtre (annulerEnvoisDe ; mains.ts, partirSeul, le relit au départ).
 
 import { annuler, oublierTexte } from "./mains";

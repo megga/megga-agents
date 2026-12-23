@@ -1693,7 +1693,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * Une pause (celle du clone, ou de l'agent qui la mène) arrête la demande en cours. Une reprise qui se prépare encore et que
+   * Une pause (celle du clone, ou de l'agent qui la mène) arrête la demande en cours. Une reprise dont l'état se lit encore et que
    * cette pause tient (reprise.preparer) n'est pas arrêtée : rien n'est noté qui l'empêche de repartir.
    */
   private async arreterParPause(): Promise<number> {
@@ -2945,8 +2945,12 @@ export class Titulaire extends DurableObject<Env> {
         // La nuit des mesures et des purges (plan 29, lot S9), posée si elle manque : chaque titulaire a son point du jour.
         mesures.assurerNuit(m);
       }
-      // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante.
-      else if (e.genre === mesures.NUIT) await this.enSerie(() => mesures.nuit(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante. Son heure
+      // est celle d'avant la file : un « oui » reçu à temps peut y attendre derrière elle, et sa demande reprend ensuite.
+      else if (e.genre === mesures.NUIT) {
+        const entree = Date.now();
+        await this.enSerie(() => mesures.nuit(m, entree)).catch(() => this.reprendre(e.genre, donnees));
+      }
       else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
       // Le Portrait de l'onboarding K : ses appels au modèle hors de la file, ses lectures et écritures dedans. Il passe
       // malgré une coupure (il n'appelle alors rien et se dit en échec) et pour un compte qui attend (il ne coûte rien au

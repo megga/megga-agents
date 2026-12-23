@@ -11,6 +11,7 @@ import { instanceDe } from "../src/porte/instances";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as reprise from "../src/titulaire/reprise";
+import { NUIT } from "../src/titulaire/mesures";
 import { LOT_APRES } from "../src/titulaire/validation";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, inscrire, jouer, journal, passer, viderJournaux } from "./c3-outils";
@@ -171,6 +172,30 @@ describe("1. une réponse reçue avant l'échéance tient, même si elle attend 
     await bientot(async () => expect(await lignes(titulaire, "SELECT etat FROM workflows")).toEqual([{ etat: "finie" }]));
   });
 
+  it("la purge de nuit, entrée avant elle dans la file : elle tient, et sa demande reprend", async () => {
+    const { jeton, titulaire } = await inscrire("mineur-nuit@exemple.fr");
+    const [id] = await proposer(jeton, PAUL);
+    const r = await dans(titulaire, async (o) => {
+      const rendre = occuper(o);
+      const file = vi.spyOn(o, "enSerie");
+      o.m.sql("DELETE FROM echeances WHERE genre IN ('expiration', ?)", NUIT);
+      o.m.sql("INSERT INTO echeances (genre, quand) VALUES (?, ?)", NUIT, Date.now());
+      const nuit = o.alarm();
+      await bientot(async () => expect(file).toHaveBeenCalledTimes(1));
+      const fin = Date.now() + 100;
+      o.m.sql("UPDATE a_valider SET expire_le = ? WHERE id = ?", fin, id);
+      o.m.sql("UPDATE reprises SET expire_le = ?", fin);
+      const reponse = o.trancher(id, "oui").catch((e: Error) => e.message);
+      await apres(fin);
+      rendre();
+      await nuit;
+      return reponse;
+    });
+    expect(r).toMatchObject({ etat: "valide" });
+    expect(await lignes(titulaire, "SELECT etat FROM reprises")).not.toEqual([{ etat: "abandonnee" }]);
+    await suivie(titulaire);
+  });
+
   it("reçue à l'échéance, l'alarme pas encore passée : refusée, la proposition échue", async () => {
     const { jeton, titulaire } = await inscrire("mineur-tard@exemple.fr");
     const [id] = await proposer(jeton, PAUL);
@@ -192,28 +217,41 @@ describe("1. une réponse reçue avant l'échéance tient, même si elle attend 
     expect(r).toEqual({ valides: [], ecartes: [w.proposition] });
   });
 
-  // L'heure de la clôture est celle de l'échéance qu'elle écrit (workflows.ts, fermerAttentes) : après la réception.
+  // Par ses vraies clôtures (workflows.ts, clore et fermerAttentes) : l'échéance qu'elles écrivent est après la réception.
   for (const [nom, cle, clore] of [
     ["arrêté par le titulaire", "arrete", (o: Instance, id: string) => o.arreterTache(id)],
-    ["clos en échec", "echec", async (o: Instance, id: string) => o.m.sql("UPDATE workflows SET etat = 'echec' WHERE id = ?", id)],
-    ["abandonné", "abandonnee", async (o: Instance, id: string) => o.m.sql("UPDATE workflows SET etat = 'abandonnee' WHERE id = ?", id)],
+    ["clos en échec, son graphe changé", "echec", (o: Instance, id: string) => workflows.echouerGestesChanges(o.m, id, "graphe_change")],
+    [
+      "abandonné par la purge, ses sept jours passés", "abandonnee",
+      async (o: Instance, id: string) => {
+        o.m.sql("UPDATE workflows SET maj_le = ? WHERE id = ?", Date.now() - 8 * JOUR, id);
+        workflows.purger(o.m);
+      },
+    ],
   ] as const)
-    it(`son workflow ${nom} pendant qu'elle attend : refusée, la proposition échue`, async () => {
-      const { titulaire, agent } = await avecAgent(`mineur-clos-${cle}@exemple.fr`);
-      const w = await lancer(titulaire, agent);
-      const r = await dans(titulaire, async (o) => {
-        const rendre = occuper(o);
-        const reponse = o.trancher(w.proposition, "oui").catch((e: Error) => e.message);
-        await apres(Date.now());
-        await clore(o, w.id);
-        o.m.sql("UPDATE a_valider SET expire_le = MIN(expire_le, ?) WHERE tache = ?", Date.now(), w.id);
-        rendre();
-        return reponse;
+    for (const [reponse, repondre, attendu] of [
+      ["« oui »", (o: Instance, _: string, p: number) => o.trancher(p, "oui").catch((e: Error) => e.message), () => "proposition déjà expirée"],
+      ["« Tout valider »", (o: Instance, id: string, p: number) => o.validerWorkflow(id, [p]), (p: number) => ({ valides: [], ecartes: [p] })],
+    ] as const)
+      it(`son workflow ${nom} pendant que ${reponse} attend : refusé, la proposition échue`, async () => {
+        const { titulaire, agent } = await avecAgent(`mineur-clos-${cle}-${reponse === "« oui »" ? "oui" : "tout"}@exemple.fr`);
+        const w = await lancer(titulaire, agent);
+        const r = await dans(titulaire, async (o) => {
+          const rendre = occuper(o);
+          const recu = Date.now();
+          const p = repondre(o, w.id, w.proposition);
+          await apres(recu);
+          await clore(o, w.id);
+          expect(o.m.sql("SELECT etat FROM workflows WHERE id = ?", w.id)).toEqual([{ etat: cle === "echec" ? "echec" : "abandonnee" }]);
+          expect((o.m.sql("SELECT expire_le FROM a_valider WHERE id = ?", w.proposition)[0] as Json).expire_le).toBeGreaterThan(recu);
+          rendre();
+          return p;
+        });
+        expect(r).toEqual(attendu(w.proposition));
+        await dans(titulaire, (o) => o.aValider());
+        expect(await etats(titulaire)).toEqual([{ etat: "expire" }]);
+        expect(await lignes(titulaire, "SELECT id FROM evenements")).toEqual([]);
       });
-      expect(r).toBe("proposition déjà expirée");
-      expect(await etats(titulaire)).toEqual([{ etat: "expire" }]);
-      expect(await lignes(titulaire, "SELECT id FROM evenements")).toEqual([]);
-    });
 
   for (const [nom, cle] of [["la file « À valider » lue", "lue"], ["l'alarme", "alarme"]] as const)
     it(`une autre proposition échue, close par ${nom} juste avant dans la file : celle-ci tient`, async () => {
@@ -382,6 +420,29 @@ for (const genre of ["reprise", "workflow"] as const)
         await bientot(async () => expect(await t.lire()).toEqual(t.avant));
         await etat(t.jeton, t.agent, cle === "pause" ? { pause: false } : { archive: false });
         await repart(t, genre);
+      });
+
+    if (genre === "workflow")
+      it("4. relâché, il attend encore un mail dans sa fenêtre, puis l'agent est remis en pause : tenu jusqu'à la même fin", async () => {
+        const t = await unTenu("mineur-workflow-fenetre@exemple.fr", genre);
+        // Un mail de ce workflow, parti d'un « oui », encore dans sa fenêtre : son échéance le nomme (workflows.ts, reprendre).
+        await dUnTrait(t.titulaire, async (o) => {
+          const { id } = o.m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'envoyer', '', 'valide', ?) RETURNING id", t.id, Date.now())[0] as Json;
+          o.m.sql("INSERT INTO sorties (episode, genre, part_le, etat, cree_le) VALUES (?, 'mail', ?, 'en_attente', ?)", id, Date.now() + JOUR, Date.now());
+          o.m.sql("UPDATE echeances SET donnees = json_set(donnees, '$.episode', ?) WHERE genre = 'workflow'", id);
+          await o.etatAgent(t.agent, { pause: false });
+        });
+        await bientot(async () => expect((await t.lire()).quand).toBeGreaterThan(Date.now() + JOUR));
+        expect(await t.lire()).toMatchObject({ etat: "prete", repos: null });
+        expect(await tenues(t, genre)).toBe(1);
+        await dUnTrait(t.titulaire, async (o) => {
+          await o.etatAgent(t.agent, { pause: true });
+          o.m.sql("UPDATE echeances SET quand = ? WHERE genre = 'workflow'", Date.now());
+          await o.m.ctx.storage.setAlarm(Date.now());
+        });
+        await bientot(async () => expect(await tenues(t, genre)).toBe(2));
+        expect(await t.lire()).toEqual(t.avant);
+        expect(await appels()).toEqual([]);
       });
 
     it("4. l'agent remis en pause, cette fin passée quand l'alarme passe : abandonné, ni reparti ni tenu", async () => {
