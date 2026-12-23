@@ -519,6 +519,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         ["Claire Durand <claire@exemple.fr>", ["M. Durand", "Monsieur Durand", "Durand"]],
         ["Pierre Durand <pierre@exemple.fr>", ["P. Durand"]],
         ["Paul Dupont <pd@exemple.fr>", ["Paul D.", "M. Paul"]],
+        ["Claire Paul <cp@exemple.fr>", ["Paul"]],
       ] as const)
         for (const nom of noms) for (const elle of ["Paul Durand <paul@exemple.fr>", '"Durand, Paul" <paul@exemple.fr>']) await lire(false, `${elle}, ${autre}`, { nom });
       expect(await personnes()).toEqual([]);
@@ -537,8 +538,9 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       await oublier("Paul", "paul@durand.ch");
       await oublier("Paul Roux", "paul.roux@garage-martin.ch");
       await lire(false, "paul@durand.ch, Claire <claire@durand.ch>", { nom: "C. Durand" });
+      await lire(false, "paul@durand.ch, Pierre Durand <pierre@exemple.fr>", { nom: "M. P. Durand" });
       for (const nom of ["M. Martin", "Garage Martin"]) await lire(false, "Paul Roux <paul.roux@garage-martin.ch>, Anne Petit <anne@exemple.fr>", { nom });
-      expect((await personnes()).map((x) => x.nom)).toEqual(["C. Durand", "M. Martin", "Garage Martin"]);
+      expect((await personnes()).map((x) => x.nom)).toEqual(["C. Durand", "M. P. Durand", "M. Martin", "Garage Martin"]);
     });
   });
 
