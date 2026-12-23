@@ -9,6 +9,7 @@
 //    que l'objet demande (porte/src/agent.js, exporterDUneCellule) ; rend {cle, octets, lignes, duree_s}.
 // À SIGTERM, la même chose sans attendre la demande : les flux longs fermés tout de suite, puis, 20 s plus tard, ce qui reste
 // coupé, pour que Next finisse server.close() et sorte dans le délai de Litestream.
+// Et, pour toute requête de ce serveur, le reste d'un corps dont la réponse est déjà partie (jeterLeReste).
 
 import { timingSafeEqual } from "node:crypto";
 import { Server } from "node:http";
@@ -21,6 +22,12 @@ function delaiMs(nom, defaut) {
 
 // Le temps laissé aux requêtes en cours (hors flux longs) pour finir : à /interne/vider, puis après SIGTERM.
 export const ATTENTE_REQUETES_MS = delaiMs("MEGGA_ATTENTE_REQUETES_S", 20);
+// Le reste d'un corps, une fois sa réponse partie : lu sans être gardé, dans ces deux limites (octets reçus, durée) relues
+// toutes les RESTE_PAS_MS, puis la connexion est fermée. RESTE_MAX dépasse le plus gros envoi admis, celui des pièces (25 Mio,
+// src/lib/clone-pieces.ts) : refusé, il garde sa connexion.
+export const RESTE_MAX = 32 * 1024 * 1024;
+export const RESTE_MS = 5000;
+const RESTE_PAS_MS = 10;
 // Le corps d'une demande d'export : le registre d'effacements scellé y voyage (quelques Ko par millier d'effacements).
 const CORPS_MAX = 16 * 1024 * 1024;
 const ROUTES = new Set(["/interne/vider", "/interne/exporter"]);
@@ -82,13 +89,48 @@ function repondre(res, statut, corps) {
  * Pose les routes internes sur tout serveur HTTP de ce processus (celui de Next), et le relais de SIGTERM. `exporter(o)` :
  * l'export de la base, o = {genre, publique, effacements}. Rend {enCours, vider, fermerFlux, retirer} (les essais).
  */
-export function installer({ jeton = process.env.INTERNE_TOKEN, exporter = null, attenteMs = ATTENTE_REQUETES_MS, serveur = Server, surSigterm = true } = {}) {
+export function installer({
+  jeton = process.env.INTERNE_TOKEN,
+  exporter = null,
+  attenteMs = ATTENTE_REQUETES_MS,
+  resteMax = RESTE_MAX,
+  resteMs = RESTE_MS,
+  serveur = Server,
+  surSigterm = true,
+} = {}) {
+  let restes = new Set(); // les minuteries des restes en train d'être jetés ; null une fois retiré
+  let arret = false; // SIGTERM reçu : un reste ne retient plus sa connexion
+
+  /**
+   * Une réponse partie avant la fin du corps : le reste est jeté, pour que la requête suivante de la connexion soit lue. Par
+   * `_dump`, ce que Node fait lui-même d'un corps que rien n'a lu (lib/_http_server.js, resOnFinish), puis `resume` : une
+   * requête détruite en cours de lecture laisse sa connexion en pause. Détruite, elle n'émet plus rien et sa `socket` est nulle :
+   * d'où la minuterie, et la `socket` prise à l'arrivée.
+   */
+  const jeterLeReste = (req, socket) => {
+    if (req.complete || socket.destroyed || !restes) return;
+    const dejaLus = socket.bytesRead;
+    const debut = performance.now();
+    req._dump();
+    socket.resume();
+    const minuterie = setInterval(() => {
+      const assez = arret || socket.bytesRead - dejaLus > resteMax || performance.now() - debut > resteMs;
+      if (!req.complete && !socket.destroyed && !assez) return;
+      clearInterval(minuterie);
+      restes.delete(minuterie);
+      if (!req.complete) socket.destroy();
+    }, RESTE_PAS_MS).unref();
+    restes.add(minuterie);
+  };
+
   const enCours = new Map(); // la réponse, et sa requête
   const suivre = (req, res) => {
     enCours.set(res, req);
     const fin = () => enCours.delete(res);
     res.once("close", fin);
     res.once("finish", fin);
+    const { socket } = req;
+    res.once("finish", () => jeterLeReste(req, socket));
   };
   const autres = (sauf) => [...enCours.keys()].filter((r) => r !== sauf);
 
@@ -171,6 +213,7 @@ export function installer({ jeton = process.env.INTERNE_TOKEN, exporter = null, 
   // empêche le processus de mourir du signal, et personne d'autre ne le ferait sortir ; la porte ferait destroy() à 60 s,
   // sans dernière recopie. Alors la sortie tout de suite, en 0 : rien n'est en cours (relecture de la PR 301, point 1).
   const auSigterm = () => {
+    arret = true;
     const fermes = fermerFlux();
     const seul = process.listenerCount("SIGTERM") === 0;
     console.log(JSON.stringify({ evt: "console_sigterm", en_cours: enCours.size, fermes, ...(seul ? { avant_ecoute: true } : {}) }));
@@ -190,6 +233,8 @@ export function installer({ jeton = process.env.INTERNE_TOKEN, exporter = null, 
     retirer() {
       serveur.prototype.emit = emettre;
       process.off("SIGTERM", auSigterm);
+      for (const minuterie of restes ?? []) clearInterval(minuterie);
+      restes = null;
     },
   };
 }

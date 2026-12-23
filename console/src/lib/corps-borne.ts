@@ -1,4 +1,4 @@
-// La lecture bornée des corps reçus : le seul endroit de la console qui lit le corps d'une requête entrante (vérifié par
+// La lecture bornée des corps reçus : le seul endroit de console/src qui lit le corps d'une requête entrante (vérifié par
 // tests/corps-borne.test.ts). Un corps se lit en flux, et la lecture s'arrête dès qu'il dépasse sa limite, en octets, que sa
 // taille soit annoncée ou non. Rien ne lève ici : un corps trop lourd rend « trop », une lecture qui échoue en route rend null.
 
@@ -8,12 +8,16 @@ export const CORPS_MAX = 64 * 1024;
 /** Un tour de conversation de la console, l'historique compris : la borne de l'atelier (routes_accueil.py, CORPS_MAX). */
 export const TOUR_MAX = 5_000_000;
 
+/** La taille des blocs où un corps lu est gardé ; la limite du corps, si elle est plus petite. */
+export const BLOC = 64 * 1024;
+
 export type Morceaux = Uint8Array<ArrayBuffer>[];
 
 /**
- * Les morceaux du corps (aucun, s'il est absent). Annoncé au-delà de `max` octets (content-length), il n'est pas lu ; sinon la
- * lecture s'arrête au morceau qui dépasse, qui n'est pas gardé. `suivre` voit passer chaque morceau gardé : ce qu'il rend
- * arrête aussi la lecture, et devient la réponse.
+ * Le corps en blocs (aucun, s'il est absent) : ce qui arrive y est recopié, chaque bloc rempli avant le suivant, pour que leur
+ * nombre ne dépende pas du découpage reçu. Annoncé au-delà de `max` octets (content-length), le corps n'est pas lu ; sinon la
+ * lecture s'arrête au morceau qui dépasse, qui n'est pas gardé. `suivre` voit passer chaque morceau gardé, tel que reçu : ce
+ * qu'il rend arrête aussi la lecture, et devient la réponse.
  */
 export async function morceauxBornes<Arret extends string = never>(
   requete: Request,
@@ -21,21 +25,35 @@ export async function morceauxBornes<Arret extends string = never>(
   suivre?: (morceau: Uint8Array) => Arret | null,
 ): Promise<Morceaux | "trop" | Arret | null> {
   if (Number(requete.headers.get("content-length") ?? 0) > max) return "trop";
-  const morceaux: Morceaux = [];
-  if (!requete.body) return morceaux;
+  const blocs: Morceaux = [];
+  if (!requete.body) return blocs;
+  const taille = Math.min(BLOC, max);
+  let libre = 0; // ce qui reste à remplir du dernier bloc
   let total = 0;
   try {
     const lecteur = requete.body.getReader();
     for (;;) {
       const { done, value } = await lecteur.read();
-      if (done) return morceaux;
+      if (done) {
+        if (libre) blocs.push(blocs.pop()!.subarray(0, taille - libre));
+        return blocs;
+      }
       total += value.byteLength;
       const arret = total > max ? "trop" : (suivre?.(value) ?? null);
       if (arret) {
         void lecteur.cancel().catch(() => {}); // la réponse n'attend pas la fin de l'arrêt
         return arret;
       }
-      morceaux.push(value as Uint8Array<ArrayBuffer>);
+      for (let i = 0; i < value.byteLength; ) {
+        if (!libre) {
+          blocs.push(new Uint8Array(taille));
+          libre = taille;
+        }
+        const partie = value.subarray(i, i + libre);
+        blocs[blocs.length - 1].set(partie, taille - libre);
+        libre -= partie.byteLength;
+        i += partie.byteLength;
+      }
     }
   } catch {
     return null;
@@ -44,14 +62,14 @@ export async function morceauxBornes<Arret extends string = never>(
 
 /** Le corps entier, en octets ; « trop » ou null comme morceauxBornes. */
 export async function octetsBornes(requete: Request, max: number): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
-  const morceaux = await morceauxBornes(requete, max);
-  if (!morceaux || morceaux === "trop") return morceaux;
-  if (morceaux.length === 1) return morceaux[0];
-  const tout = new Uint8Array(morceaux.reduce((n, m) => n + m.byteLength, 0));
+  const blocs = await morceauxBornes(requete, max);
+  if (!blocs || blocs === "trop") return blocs;
+  if (blocs.length === 1) return blocs[0];
+  const tout = new Uint8Array(blocs.reduce((n, b) => n + b.byteLength, 0));
   let i = 0;
-  for (const m of morceaux) {
-    tout.set(m, i);
-    i += m.byteLength;
+  for (const b of blocs) {
+    tout.set(b, i);
+    i += b.byteLength;
   }
   return tout;
 }

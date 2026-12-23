@@ -1,22 +1,28 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as epingler } from "@/app/api/agents/[id]/route";
+import { POST as repondreCarte } from "@/app/api/clone/a-valider/route";
 import { POST as creerAgent } from "@/app/api/clone/agents/route";
 import { POIDS_MAX } from "@/app/api/clone/agents/reponses";
+import { POST as garderBrouillon } from "@/app/api/clone/brouillons/route";
 import { POST as codesSecours } from "@/app/api/clone/codes-secours/route";
 import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
 import { POST as message } from "@/app/api/clone/messages/route";
 import { POST as payer } from "@/app/api/clone/paiement/[geste]/route";
-import { CORPS_MAX, jsonBorne, lireJson, morceauxBornes, octetsBornes, requeteBornee } from "@/lib/corps-borne";
+import { POST as envoyerReponses } from "@/app/api/clone/premiers-pas/route";
+import { BLOC, CORPS_MAX, jsonBorne, lireJson, type Morceaux, morceauxBornes, octetsBornes, requeteBornee } from "@/lib/corps-borne";
 import { oublierSessions } from "@/lib/clone";
+import { AVATAR, VERSION, vides } from "@/lib/clone-premiers-pas";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { flux, requeteEnFlux, suite } from "./flux-aides";
 
-// La lecture bornée des corps reçus (lib/corps-borne.ts) : la limite en octets, l'arrêt de la lecture, les trois issues d'un
-// JSON, la requête refaite pour une bibliothèque ; puis les routes où un corps vide a un effet, qu'un corps trop lourd n'a
-// pas ; enfin les sources, où rien d'autre ne lit le corps d'une requête entrante. La porte du clone est simulée.
+// La lecture bornée des corps reçus (lib/corps-borne.ts) : la limite en octets, l'arrêt de la lecture, les blocs gardés, les
+// trois issues d'un JSON, la requête refaite pour une bibliothèque ; puis les routes où un corps vide a un effet, qu'un corps
+// trop lourd n'a pas, et celles dont un corps légitime approche la limite ; enfin les sources, où rien d'autre ne lit le corps
+// d'une requête entrante. La porte du clone est simulée.
 
 const etat = vi.hoisted(() => ({ epingles: [] as unknown[], codesLus: 0, activite: [] as unknown[], accords: 0 }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({}) }));
@@ -40,6 +46,7 @@ vi.mock("@/lib/clone", async (original) => ({
 }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => ({ utilisateur: "u1", lien: { titulaire: "t_essai", zone: "europe" } }),
+  titulaireDuCompte: async () => ({ utilisateur: "u1", lien: { titulaire: "t_essai", zone: "europe" } }),
   sessionDuCompte: async () => ({ user: { id: "u1" }, session: { preuveLe: Date.now(), forteLe: Date.now() } }),
   facteursDuTitulaire: async () => ({ cle: false, code: true }),
   preuvePlancher: async () => undefined,
@@ -121,6 +128,42 @@ describe("l'arrêt de la lecture", () => {
   });
 });
 
+describe("les blocs gardés", () => {
+  /** `n` octets tous reconnaissables à leur place, et les mêmes par morceaux de `pas`. */
+  const suivis = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + (i >> 8)) % 251);
+  function* coupe(o: Uint8Array, pas: number) {
+    for (let i = 0; i < o.length; i += pas) yield o.slice(i, i + pas);
+  }
+  const enFlux = (o: Uint8Array, pas: number) => requeteEnFlux(URL_ESSAI, flux(coupe(o, pas)));
+
+  it("envoyé octet par octet ou d'un trait, un corps tient dans les mêmes blocs, pleins sauf le dernier ; suivre voit les morceaux reçus", async () => {
+    for (const taille of [BLOC - 1, BLOC, BLOC + 1, 2 * BLOC + 5]) {
+      const corps = suivis(taille);
+      for (const pas of [1, 1000, BLOC - 1, BLOC + 1, taille]) {
+        const vus: Uint8Array[] = [];
+        const blocs = (await morceauxBornes(enFlux(corps, pas), taille, (m) => (vus.push(m), null))) as Morceaux;
+        expect([vus.length, Buffer.concat(vus).equals(corps)]).toEqual([Math.ceil(taille / pas), true]);
+        expect(blocs.length).toBe(Math.ceil(taille / BLOC));
+        expect(blocs.slice(0, -1).every((b) => b.length === BLOC)).toBe(true);
+        expect(Buffer.concat(blocs).equals(corps), `${taille} par ${pas}`).toBe(true);
+      }
+    }
+  });
+
+  it("un bloc ne dépasse pas la limite du corps", async () => {
+    const [bloc] = (await morceauxBornes(enFlux(suivis(40), 1), 100)) as Morceaux;
+    expect([bloc.length, bloc.buffer.byteLength]).toEqual([40, 100]);
+  });
+
+  it("le corps entier et la requête refaite rendent les mêmes octets, dernier bloc entamé ou non", async () => {
+    for (const taille of [0, 40, BLOC, BLOC + 40]) {
+      const corps = suivis(taille);
+      expect(Buffer.from((await octetsBornes(enFlux(corps, 7), 2 * BLOC)) as Uint8Array).equals(corps), String(taille)).toBe(true);
+      expect(Buffer.from(await ((await requeteBornee(enFlux(corps, 7), 2 * BLOC)) as Request).arrayBuffer()).equals(corps), String(taille)).toBe(true);
+    }
+  });
+});
+
 describe("un corps en JSON", () => {
   it("lu, trop lourd ou illisible : trois issues ; jsonBorne rend null pour les deux dernières", async () => {
     expect(await lireJson(poste('{"a":1}'), 100)).toEqual({ corps: { a: 1 } });
@@ -160,13 +203,17 @@ describe("la requête refaite pour une bibliothèque", () => {
   it("même adresse, même méthode, mêmes en-têtes, même signal, et son corps entier", async () => {
     const arret = new AbortController();
     const entetes = { "content-type": "application/json", cookie: "a=1; b=2", origin: "https://app.megga.ai", host: "app.megga.ai", "x-forwarded-for": "203.0.113.9" };
-    const recue = new Request(`${URL_ESSAI}?x=1&y=%C3%A9`, { method: "POST", headers: entetes, body: '{"nom":"Zoé"}', signal: arret.signal });
-    const r = (await requeteBornee(recue, 100)) as Request;
-    expect([r.url, r.method, Object.fromEntries(r.headers)]).toEqual([`${URL_ESSAI}?x=1&y=%C3%A9`, "POST", entetes]);
-    expect(await r.clone().json()).toEqual({ nom: "Zoé" });
-    expect(await r.text()).toBe('{"nom":"Zoé"}');
+    const refaites: Request[] = [];
+    for (const method of ["POST", "PATCH"]) {
+      const recue = new Request(`${URL_ESSAI}?x=1&y=%C3%A9`, { method, headers: entetes, body: '{"nom":"Zoé"}', signal: arret.signal });
+      const r = (await requeteBornee(recue, 100)) as Request;
+      expect([r.url, r.method, Object.fromEntries(r.headers)]).toEqual([`${URL_ESSAI}?x=1&y=%C3%A9`, method, entetes]);
+      expect(await r.clone().json()).toEqual({ nom: "Zoé" });
+      expect(await r.text()).toBe('{"nom":"Zoé"}');
+      refaites.push(r);
+    }
     arret.abort();
-    expect(r.signal.aborted).toBe(true);
+    expect(refaites.map((r) => r.signal.aborted)).toEqual([true, true]);
   });
 
   it("trop lourde : « trop » ; sans corps : la requête telle quelle ; interrompue : la bibliothèque échoue aussi à la lire", async () => {
@@ -225,6 +272,48 @@ describe("par les routes", () => {
     expect([f.demandes, f.annule, porte]).toEqual([65, true, []]);
   });
 
+  // Le plus gros corps légitime passe, entier ; au-delà de la limite, la lecture s'arrête et rien ne part.
+  const image = "A".repeat(AVATAR.poids - "data:image/webp;base64,".length);
+  const PLEINS: { nom: string; route: (r: Request) => Promise<Response>; max: number; statut: number; corps: unknown; recu: unknown }[] = [
+    {
+      nom: "les réponses de l'accueil et leur avatar",
+      route: envoyerReponses,
+      max: 600_000,
+      statut: 413,
+      corps: { reponses: { ...vides(), version: VERSION, clone: { avatar: true }, nom: "Lou" }, avatar: `data:image/webp;base64,${image}` },
+      recu: { chemin: "/profil/avatar", methode: "PUT", corps: { image, type: "image/webp" } },
+    },
+    {
+      nom: "une proposition modifiée",
+      route: repondreCarte,
+      max: CORPS_MAX,
+      statut: 400,
+      corps: { geste: "modifier", id: 7, corps: "€".repeat(20_000) },
+      recu: { chemin: "/a-valider/7", methode: "POST", corps: { decision: "modifier", corps: "€".repeat(20_000) } },
+    },
+    {
+      nom: "un brouillon gardé",
+      route: garderBrouillon,
+      max: CORPS_MAX,
+      statut: 400,
+      corps: { geste: "garde", id: 7, texte: "€".repeat(8000) },
+      recu: { chemin: "/brouillons/7", methode: "POST", corps: { etat: "garde", texte: "€".repeat(8000) } },
+    },
+  ];
+  it.each(PLEINS)("$nom : le plus gros corps légitime passe, au-delà la lecture s'arrête à la limite", async ({ route, max, statut, corps, recu }) => {
+    const plein = octets(JSON.stringify(corps));
+    for (const taille of [undefined, plein.length]) {
+      porte.length = 0;
+      expect((await route(requeteEnFlux(URL_ESSAI, flux([plein]), { entetes: ENTETES, taille }))).status).toBe(200);
+      expect(porte.some((p) => isDeepStrictEqual(p, recu))).toBe(true);
+    }
+    porte.length = 0;
+    const f = flux(suite(10_000, 1024));
+    const r = await route(requeteEnFlux(URL_ESSAI, f, { entetes: ENTETES }));
+    expect([r.status, await r.json()]).toEqual([statut, { erreur: TC.erreurChamps }]);
+    expect([f.demandes, f.annule, porte]).toEqual([Math.floor(max / 1024) + 1, true, []]);
+  });
+
   // Là où un corps vide fait quelque chose : trop lourd, il est refusé et rien n'est fait ; vide ou illisible, il garde son effet.
   const geste = (nom: string) => (r: Request) => payer(r, { params: Promise.resolve({ geste: nom }) });
   const effets = () => [...etat.epingles, ...(etat.codesLus ? ["codes montrés"] : []), ...etat.activite, ...(etat.accords ? ["accord retiré"] : []), ...porte.map((p) => `${p.methode} ${p.chemin}`)];
@@ -264,14 +353,27 @@ describe("les sources", () => {
   const sansCommentaires = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
   const LECTURES = "json|text|formData|arrayBuffer|blob|bytes";
-  /** Les noms sous lesquels un fichier reçoit une requête : les usuels, et tout paramètre ou constante typés Request. */
-  const noms = (code: string) => new Set(["requete", "request", "req", ...[...code.matchAll(/\b(\w+)\??\s*:\s*(?:Next)?Request\b/g)].map((m) => m[1])]);
+  /** La requête elle-même ou sa copie, sous l'un de ces noms ou au bout d'un chemin (c.requete), jamais une de ses propriétés. */
+  const laRequete = (noms: Set<string>) => String.raw`(?:\w+\s*[!?]?\.\s*)*(?:${[...noms].join("|")})\b\s*!?(?:\s*\.\s*clone\(\))?(?!\s*[!?]?[.([])`;
+  /** Les noms sous lesquels un fichier tient une requête : les usuels, tout paramètre ou constante typés Request, et leurs alias. */
+  function nomsDe(code: string): Set<string> {
+    const noms = new Set(["requete", "request", "req", ...[...code.matchAll(/\b(\w+)\??\s*:\s*(?:Next)?Request\b/g)].map((m) => m[1])]);
+    for (let avant = 0; avant < noms.size; ) {
+      avant = noms.size;
+      for (const m of code.matchAll(new RegExp(String.raw`\b(\w+)\s*=\s*${laRequete(noms)}`, "g"))) noms.add(m[1]);
+    }
+    return noms;
+  }
   function lecturesDirectes(code: string): string[] {
     const propre = sansCommentaires(code);
-    return [...noms(propre)].flatMap((n) => {
-      const debut = `(?<![\\w.])${n}\\s*[!?]?\\.\\s*(?:clone\\(\\)\\s*\\.\\s*)?`;
-      return [...propre.matchAll(new RegExp(`${debut}(?:(?:${LECTURES})\\s*\\(|body\\b)`, "g"))].map((m) => m[0]);
-    });
+    const noms = nomsDe(propre);
+    const args = String.raw`(?:[^()]|\((?:[^()]|\([^()]*\))*\))*`;
+    const formes = [
+      String.raw`(?<!\w)(?:${[...noms].join("|")})\s*[!?]?\.\s*(?:clone\(\)\s*\.\s*)?(?:(?:${LECTURES})\s*\(|body\b)`,
+      String.raw`\{(?:[^{}]*,)?\s*(?:body|${LECTURES})\b[^{}]*\}\s*=\s*${laRequete(noms)}`,
+      String.raw`\bnew\s+(?:Next)?Request\s*\((?:${args},)?\s*${laRequete(noms)}\s*(?=[,)])`,
+    ];
+    return formes.flatMap((f) => [...propre.matchAll(new RegExp(f, "g"))].map((m) => m[0]));
   }
 
   it("le relevé reconnaît une lecture directe, sous tous ces noms et après clone()", () => {
@@ -282,6 +384,30 @@ describe("les sources", () => {
     }
     expect(lecturesDirectes("const l = request.body!.getReader();")).toHaveLength(1);
     expect(lecturesDirectes("for await (const m of req.body) {}")).toHaveLength(1);
+    // Au bout d'un chemin, par une affectation décomposée, sous un alias ou une copie, dans une requête refaite.
+    for (const code of [
+      "await c.requete.json()",
+      "await this.o.requete!.clone().text()",
+      "const { body } = requete;",
+      "const { headers, body: corps } = c.requete;",
+      "const r = requete; await r.json();",
+      "const r = c.requete;\nconst s = r;\nawait s.text();",
+      "const copie = requete.clone(); await copie.json();",
+      "await traiter(new Request(url, requete));",
+      'new Request(new URL("/x", requete.url), requete)',
+      "new NextRequest(requete.clone(), { headers })",
+    ])
+      expect(lecturesDirectes(code), code).toHaveLength(1);
+    // Ni ses autres propriétés, ni une requête faite d'elles, ni un nom qui commence pareil.
+    for (const code of [
+      "const { headers, url: body } = requete;",
+      "const { body } = requete.nextUrl;",
+      "const h = requete.headers; h.text();",
+      "const lu = await jsonBorne(requete); lu.text();",
+      "new Request(requete.url, { method: requete.method })",
+      "requetes.json(); marequete.json();",
+    ])
+      expect(lecturesDirectes(code), code).toEqual([]);
     // Ni une réponse, ni un commentaire, ni ce que le module partagé lit pour la route.
     expect(lecturesDirectes("const r = await fetch(u); await r.json(); // requete.json()\nawait jsonBorne(requete);")).toEqual([]);
   });

@@ -30,6 +30,8 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: ici,
   cacheComponents: true,
   partialPrefetching: true,
+  // Devant les chemins de src/proxy.ts, Next garde le corps reçu en mémoire (10 Mo par défaut) : aucune route n'y en lit.
+  experimental: { proxyClientMaxBodySize: 64 * 1024 },
   turbopack: {
     root: ici,
     rules: {

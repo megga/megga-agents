@@ -403,6 +403,24 @@ describe("un formulaire borné avant son analyse", () => {
     expect(versLaPorte()).toEqual([]);
   });
 
+  it("une pièce arrive au clone avec tous ses octets, quel que soit le découpage reçu", async () => {
+    const contenu = Uint8Array.from({ length: 150_000 }, (_, i) => (i * 31 + (i >> 8)) % 251);
+    const envoi = new Response(formulaire("Bonjour", [fichier("a.txt", contenu, "text/plain")]));
+    const corps = new Uint8Array(await envoi.arrayBuffer());
+    for (const pas of [7, 1 << 16, corps.length]) {
+      const flux = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < corps.length; i += pas) c.enqueue(corps.slice(i, i + pas));
+          c.close();
+        },
+      });
+      const entetes = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": envoi.headers.get("content-type")! };
+      expect((await ecrire(new Request("https://app.megga.ai/api/clone/messages", { method: "POST", headers: entetes, body: flux, duplex: "half" } as RequestInit))).status).toBe(200);
+      const remis = (vi.mocked(fetch).mock.calls.at(-1)![1]!.body as FormData).get("pieces") as File;
+      expect(Buffer.from(await remis.arrayBuffer()).equals(contenu), String(pas)).toBe(true);
+    }
+  });
+
   it("une frontière hors des caractères admis : refusée sans lire le corps", async () => {
     const f = formulaire("Bonjour", [fichier("a.txt", "a", "text/plain")]);
     const corps = await new Response(f).arrayBuffer();

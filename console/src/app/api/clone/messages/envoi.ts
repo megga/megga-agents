@@ -86,7 +86,7 @@ function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
 }
 
 /**
- * Le corps lu en morceaux, jamais au-delà de CORPS_MAX octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
+ * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
  * « trop » ou « parties » sinon, dès que la borne est passée ; null s'il est illisible.
  */
 function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | null> {
@@ -94,12 +94,12 @@ function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" 
   return morceauxBornes(requete, CORPS_MAX, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : null));
 }
 
-/** Les morceaux lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié d'un bloc). */
-function fluxDe(morceaux: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
+/** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
+function fluxDe(blocs: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
   return new ReadableStream({
     pull(c) {
-      const m = morceaux.shift();
-      if (m) c.enqueue(m);
+      const b = blocs.shift();
+      if (b) c.enqueue(b);
       else c.close();
     },
   });
