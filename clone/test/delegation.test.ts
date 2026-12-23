@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { BORNES, bilan, delegation, resultat, sousTache } from "../src/titulaire/delegation";
 import { tacheDe, OUTILS_AGENT } from "../src/titulaire/agents";
+import { cleSansAdresse, refuser, refuses } from "../src/titulaire/extraction";
 import { type Delegation, executerTache, type ResultatTache, type Tache, texteDe } from "../src/titulaire/moteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
@@ -210,6 +211,20 @@ describe("confier une demande à un agent", () => {
     ]);
     expect(sans).toEqual([{ outil: "retenir", decision: "lu" }]);
     expect(apres).toEqual([{ outil: "retenir", decision: "refuser", raison: "mémoire hors demande du titulaire" }]);
+  });
+
+  it("une personne oubliée ne revient par un agent que si le titulaire a écrit son nom, et rien d'autre n'a été lu", async () => {
+    const { titulaire } = await titulaireAvecAgent("delegation-oubliee@exemple.fr");
+    const retenir = 'OUTIL retenir {"fait":"Julie Blanc est sa comptable.","personne":"Julie Blanc","lien":"comptable"}';
+    await vrai(titulaire, async (m) => {
+      await refuser(m, cleSansAdresse("Julie Blanc"));
+      const confiee = async (mots: string, lu = rienLu) => (await executerTache(m, sousTache(parent(mots), await tacheDe(m, 2, retenir, false), retenir, lu))).actions;
+      expect(await confiee("Confie à Margaux ce que je dis de Julie.")).toEqual([{ outil: "retenir", decision: "refuser", raison: "échec" }]);
+      expect(await confiee("Julie Blanc est ma comptable.", { aLu: true, aLuTiers: false })).toEqual([{ outil: "retenir", decision: "refuser", raison: "mémoire hors demande du titulaire" }]);
+      expect([m.sql("SELECT id FROM personnes"), m.sql("SELECT id FROM faits"), await refuses(m)]).toEqual([[], [], [cleSansAdresse("Julie Blanc")]]);
+      expect(await confiee("Julie Blanc est ma comptable.")).toEqual([{ outil: "retenir", decision: "lu" }]);
+      expect([m.sql("SELECT source, confirme, lien_dit FROM personnes"), m.sql("SELECT id FROM faits"), await refuses(m)]).toEqual([[{ source: "accueil", confirme: 1, lien_dit: 1 }], [], []]);
+    });
   });
 
   it("seul le clone confie : l'agent qui veut confier est refusé, une tâche à la profondeur 1 n'a pas l'outil", async () => {

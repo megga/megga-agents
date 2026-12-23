@@ -361,13 +361,13 @@ describe("oublier une personne l'oublie en entier", () => {
     await oublier(m, un);
     expect((await valeurs()).map((f) => f.texte)).toEqual(["mon cousin", "un voisin"]);
     // Le nom seul reste lisible dans les mails tant qu'une fiche le porte.
-    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr")]);
+    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr"), "p=paul@exemple.fr paul durand"]);
     await oublier(m, trois);
     expect(await noms(m)).toEqual(["Paul Durand"]);
-    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr"), cleSansAdresse("Paul Durand")]);
+    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr"), "p=paul@exemple.fr paul durand", cleSansAdresse("Paul Durand")]);
     await oublier(m, deux);
     expect(await valeurs()).toEqual([]);
-    expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), cleSansAdresse("Paul Durand"), clePersonne("", "paul@exemple.org"), clePersonne("Paul Durand", null)].sort());
+    expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), "p=paul@exemple.fr paul durand", cleSansAdresse("Paul Durand"), clePersonne("", "paul@exemple.org"), "p=paul@exemple.org paul durand", clePersonne("Paul Durand", null)].sort());
   }));
 
   it("un nom de famille lu dans un reçu n'est pas refusé, ni un nom que porte une autre fiche, avec ou sans titre", chez(async ({ m, personne }) => {
@@ -380,12 +380,12 @@ describe("oublier une personne l'oublie en entier", () => {
     const recu = await personne("M. Petit", "petit@exemple.org");
     m.sql("UPDATE personnes SET source = 'gmail_recus' WHERE id = ?", recu);
     await oublier(m, recu);
-    const attendus = [cleSansAdresse("Mme Marie Blanc"), clePersonne("", "luc@exemple.fr"), clePersonne("M. Luc Roux", null), clePersonne("", "durand@exemple.fr"), clePersonne("M. Durand", null), clePersonne("", "petit@exemple.org")];
+    const attendus = [cleSansAdresse("Mme Marie Blanc"), clePersonne("", "luc@exemple.fr"), clePersonne("M. Luc Roux", null), "p=luc@exemple.fr m. luc roux", clePersonne("", "durand@exemple.fr"), clePersonne("M. Durand", null), "p=durand@exemple.fr m. durand", clePersonne("", "petit@exemple.org")];
     expect(await refuses(m)).toEqual(attendus);
     // Une autre fiche du même nom, sans titre : le nom seul est aussi le sien.
     confirmer(m, await personne("Anne Roux", "anne@exemple.org"));
     await oublier(m, await personne("Mme Anne Roux", "anne@exemple.fr"));
-    expect(await refuses(m)).toEqual([...attendus, clePersonne("", "anne@exemple.fr")]);
+    expect(await refuses(m)).toEqual([...attendus, clePersonne("", "anne@exemple.fr"), "p=anne@exemple.fr mme anne roux"]);
   }));
 
   it("oublier « M. Camille Roux » laisse « Mme Camille Roux », et « Thomas Martin » laisse « Martin Thomas »", chez(async ({ m, personne }) => {

@@ -2,7 +2,7 @@
 // modèle (rien ne sort). Elle fond les doublons, recalcule les certitudes, garde les meilleurs exemples et prépare au plus
 // trois questions pour le point du jour. Ce que le titulaire a dit ou confirmé gagne toujours.
 
-import { certitudeDe, cleFait, clePersonne, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
+import { certitudeDe, cleFait, cleLien, clePersonne, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
@@ -180,7 +180,9 @@ export async function repondre(m: Magasin, id: number, oui: boolean): Promise<vo
     }
     if (oui) m.sql("UPDATE personnes SET confirme = 1, certitude = 1 WHERE id = ?", q.ref);
     else {
-      await refuser(m, clePersonne(await m.d(p.nom_c, "personnes:nom"), p.courriel_c ? await m.d(p.courriel_c, "personnes:courriel") : null));
+      const nom = await m.d(p.nom_c, "personnes:nom");
+      const courriel = p.courriel_c ? await m.d(p.courriel_c, "personnes:courriel") : null;
+      await refuser(m, clePersonne(nom, courriel), ...(courriel ? [cleLien(nom, courriel)] : []));
       m.sql("DELETE FROM personnes WHERE id = ?", q.ref);
     }
   } else if (q.genre === "conflit") {

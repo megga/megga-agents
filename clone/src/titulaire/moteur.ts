@@ -1040,7 +1040,7 @@ export async function executerOutil(
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
-      const contenu = await faire(m, a.nom, e, undefined, undefined, undefined, corpsPremier && a.nom === "chercher_mails");
+      const contenu = await faire(m, a.nom, e, undefined, undefined, undefined, corpsPremier && a.nom === "chercher_mails", undefined, liensDuTitulaire);
       servi();
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {

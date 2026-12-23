@@ -95,7 +95,15 @@ export const OUTILS_CLONE: DefOutil[] = [
   {
     nom: "retenir",
     description: "Remember a lasting fact about the user that they told or confirmed.",
-    schema: objet({ fait: texte("One clear sentence") }, ["fait"]),
+    schema: objet(
+      {
+        fait: texte("One clear sentence"),
+        personne: texte("Full name, if the user names someone; never for someone they want forgotten"),
+        courriel: texte("Their email, if the user wrote it"),
+        lien: texte("Who they are to the user, in the user's words, if said"),
+      },
+      ["fait"],
+    ),
     domaine: "memoire",
     genre: "agir",
   },
