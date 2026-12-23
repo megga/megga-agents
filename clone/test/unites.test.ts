@@ -55,6 +55,41 @@ describe("le sas de pseudonymisation", () => {
     const t3 = pseudonymiser("Marc Dupont", b, []).texte;
     expect(t3).toBe("[PERSONNE_2]");
   });
+  it("une adresse et un numéro ont leur jeton à la casse près, un lien au signe près, un nom sans ses accents", () => {
+    for (const [x, y] of [
+      ["Écris à rene@exemple.fr", "et à rené@exemple.fr"],
+      ["Lis https://exemple.fr/Notes", "puis https://exemple.fr/notes"],
+    ]) {
+      const table = nouvelleTable();
+      const textes = [x, y].map((t) => pseudonymiser(t, table, []).texte);
+      expect(textes.map((t) => reidentifier(t, table))).toEqual([x, y]);
+      expect(fuite(textes.join("\n"), table, [])).toBeNull();
+    }
+    // Une adresse connue ne se reconnaît que dans elle-même, pas dans une plus longue ni dans une lettre voisine.
+    for (const autre of ["rene@exemple.co.uk", "rene@exemple.co-op.fr", "rene@exemple.co\u017f", "ren\u212a@exemple.fr"]) {
+      const table = nouvelleTable();
+      const connus = ["rene@exemple.co", "rene@exemple.cos", "renk@exemple.fr"].map((valeur) => ({ valeur, genre: "courriel" as const }));
+      const { texte } = pseudonymiser(`Écris à ${autre}, pas à rene@exemple.co.`, table, connus);
+      expect(texte).toBe("Écris à [COURRIEL_2], pas à [COURRIEL_1].");
+      expect(reidentifier(texte, table)).toBe(`Écris à ${autre}, pas à rene@exemple.co.`);
+      expect(fuite(texte, table, connus)).toBeNull();
+    }
+    // Collée à la phrase ou à l'adresse suivante, elle reste elle-même, et la suite est masquée comme ailleurs.
+    for (const [colle, attendu] of [
+      ["rene@exemple.fr.Julie Martin répondra", "[COURRIEL_1].[PERSONNE_1] répondra"],
+      ["rene@exemple.fr.Dossier AB12345", "[COURRIEL_1].Dossier [NUMERO_1]"],
+      ["rene@exemple.fr-julie.martin@atelier.fr", "[COURRIEL_1][COURRIEL_2]"],
+    ])
+      expect(pseudonymiser(colle, nouvelleTable(), [{ valeur: "rene@exemple.fr", genre: "courriel" }]).texte).toBe(attendu);
+    const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
+    const t = nouvelleTable();
+    expect(reidentifier(pseudonymiser("Les comptes rene.b-2026 et rené.b-2026.", t, connus).texte, t)).toBe("Les comptes rene.b-2026 et rené.b-2026.");
+    // La casse ne fait ni deux personnes ni deux références ; un nom se reconnaît aussi sans ses accents.
+    const u = nouvelleTable();
+    expect(pseudonymiser("rene@exemple.fr, puis Rene@Exemple.fr", u, []).texte).toBe("[COURRIEL_1], puis [COURRIEL_1]");
+    expect(pseudonymiser("dossier ab12345, puis dossier AB12345", u, []).texte).toBe("dossier [NUMERO_1], puis dossier [NUMERO_1]");
+    expect(pseudonymiser("René Blanc", u, []).texte).toBe(pseudonymiser("Rene Blanc", u, []).texte);
+  });
   it("n'épargne que ses propres jetons : un nom entre crochets est masqué comme un autre", () => {
     const connus = [
       { valeur: "Dupont", genre: "personne" as const },
