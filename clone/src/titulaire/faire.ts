@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { clePersonne, cleSansAdresse, normal, normalCourriel, formeDe, refuser, sansTitre } from "./extraction";
+import { clePersonne, cleSansAdresse, normal, normalCourriel, refuser, sansTitre } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -310,8 +310,7 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
     toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
   const x = toutes.find((p) => p.id === id);
   if (!x) throw new Error("élément introuvable");
-  const memeNom = (p: (typeof toutes)[number]) => formeDe(p.nom) === formeDe(x.nom);
-  const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || memeNom(p) : !p.confirme && memeNom(p)));
+  const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || p.nom === x.nom : !p.confirme && p.nom === x.nom));
   const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
   // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas : n'importe qui
   // signe de ce nom, et un nom seul ne la désigne jamais (extraction.ts, duRecu).
@@ -323,8 +322,12 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
   // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle ; lu dans un reçu, s'il a plusieurs mots.
-  const refusables = noms(siennes.filter((p) => !duRecu(p) || sansTitre(p.nom).includes(" "))).filter((nom) => !autres.some((p) => formeDe(p.nom) === formeDe(nom) && !duRecu(p)));
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
+  // Sans son titre, s'il lui reste deux mots : « Marie Blanc » est alors refusée comme « Mme Marie Blanc ».
+  const entier = (nom: string) => (sansTitre(nom).includes(" ") ? sansTitre(nom) : nom);
+  const refusables = noms(siennes.filter((p) => !duRecu(p) || sansTitre(p.nom).includes(" ")))
+    .map(entier)
+    .filter((nom) => !autres.some((p) => entier(p.nom) === nom && !duRecu(p)));
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(entier(x.nom))]));
   // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
   if (x.courriel) await oublierPersonne(m, x.courriel);
   // Une réponse de séance a pu en dire un de plus entre-temps.
