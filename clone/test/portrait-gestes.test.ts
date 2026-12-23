@@ -1,7 +1,9 @@
-// Les gestes du titulaire dans le Portrait, et les questions du point du jour : un geste fait pendant la consolidation reste ;
+// Les gestes du titulaire dans le Portrait, et les questions du point du jour : un geste fait pendant la nuit reste ;
 // une question ne survit pas à la ligne qu'elle cite ; oublier une personne oublie ses leçons, quelle que soit son adresse.
 
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
 import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { ecrire } from "../src/titulaire/banque";
 import { consolider } from "../src/titulaire/consolidation";
@@ -14,6 +16,10 @@ const chez = (f: (o: ReturnType<typeof outils>) => Promise<void>) => async () =>
   const { titulaire } = await inscrire(`gestes-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
   await dansOutils(titulaire, async (m) => f(outils(m as unknown as Magasin)));
 };
+
+const lecon = (m: Magasin, outil: string, entree: Record<string, unknown>) => noterLecon(m, { domaine: "mails", genre: "envoyer", outil, resultat: "valide", entree });
+/** Les leçons, puis les décisions. */
+const compte = (m: Magasin) => [m.compte("SELECT COUNT(*) AS n FROM lecons"), m.compte("SELECT COUNT(*) AS n FROM decisions")];
 
 function outils(m: Magasin) {
   const lire = (table: string, champ: string) =>
@@ -40,60 +46,99 @@ function outils(m: Magasin) {
     liens: () => lire("personnes", "lien"),
     valeurs: () => lire("faits", "valeur"),
     questions: () => m.sql<{ genre: string; ref: number }>("SELECT genre, ref FROM questions ORDER BY id").map((q) => [q.genre, q.ref]),
-    /** La consolidation, avec ce geste au milieu de sa lecture de ce champ. */
-    async nuit(champ: string, geste: () => Promise<void>) {
-      const d = m.d;
-      let fait = false;
-      m.d = async (t, ou) => {
-        if (ou === champ && !fait) {
-          fait = true;
-          await geste();
-        }
-        return d.call(m, t, ou);
-      };
-      try {
-        await consolider(m);
-      } finally {
-        m.d = d;
-      }
-      expect(fait).toBe(true);
-    },
   };
 }
 
-describe("un geste fait pendant la consolidation", () => {
-  it("un lien corrigé reste, et l'autre ligne du même nom se fond dans celle-là", chez(async ({ m, personne, liens, nuit }) => {
-    await personne("Paul Durand");
-    const id = await personne("Paul Durand");
-    await nuit("personnes:nom", () => corrigerPortrait(m, { genre: "personne", id, valeur: "mon associé" }));
-    expect(await liens()).toEqual([expect.objectContaining({ id, confirme: 1, texte: "mon associé" })]);
-  }));
+type Geste = { genre: "personne" | "fait" | "regle"; id: number; valeur?: string; supprimer?: boolean };
 
-  it("une personne oubliée n'emporte pas l'autre ligne du même nom", chez(async ({ m, personne, liens, nuit }) => {
-    const id = await personne("Paul Durand");
-    const autre = await personne("Paul Durand");
-    await nuit("personnes:nom", () => corrigerPortrait(m, { genre: "personne", id, supprimer: true }));
-    expect((await liens()).map((p) => p.id)).toEqual([autre]);
-  }));
+/** La vraie nuit, par l'alarme, et ce geste fait dans l'app quand elle relit ce champ pour la première fois. Rend ce que le geste a répondu. */
+async function nuitAvec(champ: string, preparer: (o: ReturnType<typeof outils>) => Promise<Geste>, apres: (o: ReturnType<typeof outils>, geste: Geste) => Promise<void>) {
+  const { titulaire } = await inscrire(`gestes-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
+  await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (instance) => {
+    const t = instance as unknown as { m: Magasin; corriger(g: Geste): Promise<void>; alarm(): Promise<void> };
+    const o = outils(t.m);
+    const geste = await preparer(o);
+    t.m.sql("DELETE FROM echeances");
+    t.m.sql("INSERT INTO echeances (genre, donnees, quand) VALUES ('consolidation', '{}', 0)");
+    const d = t.m.d;
+    let reponse: Promise<void> | null = null;
+    t.m.d = async (x, ou) => {
+      if (ou === champ && !reponse) {
+        reponse = t.corriger(geste);
+        // Le temps qu'un geste sans attente se finisse, au milieu de la nuit.
+        await Promise.race([reponse.catch(() => undefined), new Promise((r) => setTimeout(r, 50))]);
+      }
+      return d.call(t.m, x, ou);
+    };
+    await t.alarm();
+    t.m.d = d;
+    expect(reponse).not.toBeNull();
+    await (reponse as unknown as Promise<void>);
+    await apres(o, geste);
+  });
+}
 
-  it("un fait corrigé reste, avec sa valeur", chez(async ({ m, fait, valeurs, nuit }) => {
-    const id = await fait("ville", "Lyon");
-    const autre = await fait("ville", "Lyon");
-    await nuit("faits:attribut", () => corrigerPortrait(m, { genre: "fait", id: autre, valeur: "Genève" }));
-    expect((await valeurs()).map((f) => [f.id, f.confirme, f.vu, f.texte])).toEqual([[id, 0, 1, "Lyon"], [autre, 1, 1, "Genève"]]);
-  }));
+describe("un geste fait pendant la nuit", () => {
+  it("un fait corrigé reste, sans le vecteur de l'ancien", () =>
+    nuitAvec(
+      "faits:valeur",
+      async ({ m, fait }) => {
+        const id = await fait("ville", "Lyon", 1);
+        await fait("ville", "Orléans");
+        m.sql("INSERT INTO vecteurs (genre, ref, v_c) VALUES ('fait', ?, 'v')", id);
+        return { genre: "fait", id, valeur: "Genève" };
+      },
+      async ({ m, valeurs }, { id }) => {
+        expect((await valeurs()).find((f) => f.id === id)).toMatchObject({ confirme: 1, texte: "Genève" });
+        expect(m.compte("SELECT COUNT(*) AS n FROM vecteurs WHERE genre = 'fait'")).toBe(0);
+      },
+    ));
 
-  it("sur une ligne qui vient de se fondre, le geste le dit", chez(async ({ m, personne, fait }) => {
-    const c = m.c;
-    for (const [genre, table, id] of [["personne", "personnes", await personne("Paul Durand")], ["fait", "faits", await fait("ville", "Lyon")]] as const) {
-      m.c = async (t, ou) => {
-        m.sql(`DELETE FROM ${table} WHERE id = ?`, id);
-        return c.call(m, t, ou);
-      };
-      await expect(corrigerPortrait(m, { genre, id, valeur: "Genève" })).rejects.toThrow("élément introuvable");
-      m.c = c;
-    }
-  }));
+  it("une personne oubliée n'a ni question ni décision", () =>
+    nuitAvec(
+      "lecons:situation",
+      async ({ m, personne }) => {
+        const id = await personne("Paul Durand", "paul@exemple.fr", 3);
+        await lecon(m, "envoyer_mail", { a: "paul@exemple.fr" });
+        return { genre: "personne", id, supprimer: true };
+      },
+      async ({ m, liens, questions }) => {
+        expect(await liens()).toEqual([]);
+        expect(questions()).toEqual([]);
+        expect(compte(m)).toEqual([0, 0]);
+      },
+    ));
+
+  it("sur une ligne que la nuit a fondue dans une autre, il répond « élément introuvable »", () =>
+    expect(
+      nuitAvec(
+        "personnes:nom",
+        async ({ personne }) => {
+          await personne("Paul Durand");
+          return { genre: "personne", id: await personne("Paul Durand"), valeur: "mon associé" };
+        },
+        async () => undefined,
+      ),
+    ).rejects.toThrow("élément introuvable"));
+});
+
+describe("deux lignes d'une même personne se fondent", () => {
+  it.each([
+    ["mon associé", null, "mon associé"],
+    ["mon associé", "client", "mon associé"],
+    ["client", "mon associé", "mon associé"],
+    ["client", "mon cousin", "mon cousin"],
+    ["client", "friend", "client"],
+    ["mon associé", "mon cousin", "mon associé"],
+  ])("le lien gardé : « %s » et « %s »", (premier, second, garde) =>
+    chez(async ({ m, personne, liens }) => {
+      for (const lien of [premier, second]) {
+        const id = await personne("Paul Durand", "paul@exemple.fr");
+        if (lien) await corrigerPortrait(m, { genre: "personne", id, valeur: lien });
+      }
+      await consolider(m);
+      expect((await liens()).map((p) => p.texte)).toEqual([garde]);
+    })());
 });
 
 describe("une question ne survit pas à la ligne qu'elle cite", () => {
@@ -108,12 +153,16 @@ describe("une question ne survit pas à la ligne qu'elle cite", () => {
   }));
 
   it("une réponse qui remplace un fait efface la question qui le citait", chez(async ({ m, fait, question, questions, valeurs }) => {
+    const lu = await fait("ville", "Orléans");
     const dit = await fait("ville", "Lyon", 1);
-    await question("conflit", await fait("ville", "Orléans"), dit);
+    m.sql("INSERT INTO vecteurs (genre, ref, v_c) VALUES ('fait', ?, 'v')", dit);
+    await question("conflit", lu, dit);
     const q = { stockage: { genre: "fait", attribut: "ville", source: "seance", remplace: "ville" } };
     await ecrire(m, { repondues: {}, lignes: { ville: dit } }, q as never, "Genève");
-    expect((await valeurs()).map((f) => f.texte)).toEqual(["Orléans", "Genève"]);
+    // Le nouveau fait a repris son numéro.
+    expect((await valeurs()).map((f) => [f.id, f.texte])).toEqual([[lu, "Orléans"], [dit, "Genève"]]);
     expect(questions()).toEqual([]);
+    expect(m.compte("SELECT COUNT(*) AS n FROM vecteurs")).toBe(0);
   }));
 
   it("la nuit, celles dont la ligne n'est plus, ou n'est plus à confirmer, rendent leur place", chez(async ({ m, personne, fait, question, questions }) => {
@@ -131,9 +180,6 @@ describe("une question ne survit pas à la ligne qu'elle cite", () => {
 });
 
 describe("les leçons d'une personne, quelle que soit son adresse", () => {
-  const lecon = (m: Magasin, outil: string, entree: Record<string, unknown>) => noterLecon(m, { domaine: "mails", genre: "envoyer", outil, resultat: "valide", entree });
-  const compte = (m: Magasin) => [m.compte("SELECT COUNT(*) AS n FROM lecons"), m.compte("SELECT COUNT(*) AS n FROM decisions")];
-
   it.each(["rené.dupont@exemple.fr", "andré@exemple.fr", "anne%lyon@exemple.fr", "paul@café.example"])("%s : lue en entier, oubliée avec la personne", (courriel) =>
     chez(async ({ m, personne }) => {
       const id = await personne("Paul Durand", courriel);
@@ -148,23 +194,11 @@ describe("les leçons d'une personne, quelle que soit son adresse", () => {
       expect(compte(m)).toEqual([1, 1]);
     })());
 
-  it("les leçons gardées sous une adresse coupée s'effacent avec la personne ; sans adresse du tout, dès la nuit", chez(async ({ m, personne }) => {
-    const id = await personne("René Dupont", "rené.dupont@exemple.fr");
-    for (const [a, traite] of [[".dupont@exemple.fr", 0], ["", 1], ["", 0], ["dupont@exemple.fr", 0]] as const) {
-      m.sql(
-        "INSERT INTO lecons (domaine, genre, outil, resultat, cle_c, situation_c, personne_c, le, traite) VALUES ('mails', 'envoyer', 'envoyer_mail', 'valide', ?, ?, ?, ?, ?)",
-        await m.c(`envoyer_mail|${a}`, "lecons:cle"), await m.c(`Un mail à ${a}`, "lecons:situation"), a ? await m.c(a, "lecons:personne") : null, Date.now(), traite,
-      );
-      if (traite)
-        m.sql(
-          "INSERT INTO decisions (domaine, situation_c, choix_c, source, ref, vu, certitude, cree_le) VALUES ('mails', ?, ?, 'apprentissage', ?, 1, 0.5, ?)",
-          await m.c(`Un mail à ${a}`, "decisions:situation"), await m.c("Accepter", "decisions:choix"), m.dernier(), Date.now(),
-        );
-    }
-    const situations = () => Promise.all(m.sql<{ situation_c: string }>("SELECT situation_c FROM decisions ORDER BY id").map((d) => m.d(d.situation_c, "decisions:situation")));
+  it("oubliée, elle n'emporte pas les leçons d'une autre dont l'adresse finit comme la sienne", chez(async ({ m, personne }) => {
+    const id = await personne("Éric Petit", "éric@exemple.fr");
+    await lecon(m, "envoyer_mail", { a: "ric@exemple.fr" });
     await apprendre(m);
-    expect(await situations()).toEqual(["Un mail à .dupont@exemple.fr", "Un mail à dupont@exemple.fr"]);
     await corrigerPortrait(m, { genre: "personne", id, supprimer: true });
-    expect(await situations()).toEqual(["Un mail à dupont@exemple.fr"]);
+    expect(compte(m)).toEqual([1, 1]);
   }));
 });

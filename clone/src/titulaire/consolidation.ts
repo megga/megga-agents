@@ -25,20 +25,24 @@ export async function consolider(m: Magasin): Promise<void> {
   // Les réponses du moment dont la semaine ou le mois est passé (banque.ts) : effacées d'abord.
   expirerMoment(m);
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
-  // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
-  // Un geste du Portrait n'attend pas cette consolidation (instance.corriger) : les clés d'abord, puis les lignes telles qu'il
-  // les a laissées, fondues sans plus rien attendre. De même pour les faits.
-  const cles = new Map<number, string>();
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null }>("SELECT id, nom_c, courriel_c FROM personnes"))
-    cles.set(p.id, p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}`);
-  const gardees = new Map<string, { id: number; confirme: number; vu: number; source: string }>();
+  // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée. Son lien passe à
+  // celle qui reste si elle n'en a pas, ou si le titulaire l'a écrit et que l'autre vient des mails (LIENS_FR).
+  const personnes = [];
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; confirme: number; vu: number; source: string }>(
+    "SELECT id, nom_c, courriel_c, lien_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
+  ))
+    personnes.push({
+      ...p,
+      /** 0 : aucun ; 1 : tiré des mails ; 2 : écrit par le titulaire. */
+      lien: p.lien_c === null ? 0 : Object.hasOwn(LIENS_FR, await m.d(p.lien_c, "personnes:lien")) ? 1 : 2,
+      cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}`,
+    });
+  const gardees = new Map<string, (typeof personnes)[number]>();
   let fondues = 0;
-  for (const p of m.sql<{ id: number; confirme: number; vu: number; source: string }>("SELECT id, confirme, vu, source FROM personnes ORDER BY confirme DESC, id")) {
-    const cle = cles.get(p.id);
-    if (!cle) continue;
-    const g = gardees.get(cle);
+  for (const p of personnes) {
+    const g = gardees.get(p.cle);
     if (!g) {
-      gardees.set(cle, p);
+      gardees.set(p.cle, p);
       continue;
     }
     // Deux personnes confirmées restent deux : le titulaire les a voulues.
@@ -49,6 +53,10 @@ export async function consolider(m: Magasin): Promise<void> {
       if (p.source === "gmail_envoyes") g.source = p.source;
       m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
     }
+    if (p.lien > g.lien) {
+      g.lien = p.lien;
+      m.sql("UPDATE personnes SET lien_c = ? WHERE id = ?", p.lien_c, g.id);
+    }
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
     // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.
     m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", p.id);
@@ -56,13 +64,9 @@ export async function consolider(m: Magasin): Promise<void> {
   }
 
   // Les faits déduits : le même attribut et la même valeur, un seul fait, vu autant de fois, sensible si l'un l'est.
-  const clesFaits = new Map<number, string>();
-  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string }>("SELECT id, attribut_c, valeur_c FROM faits WHERE confirme = 0"))
-    clesFaits.set(f.id, `${normal(await m.d(f.attribut_c, "faits:attribut"))}|${normal(await m.d(f.valeur_c, "faits:valeur"))}`);
   const faits = new Map<string, { id: number; vu: number; sensible: number }>();
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, vu, sensible FROM faits WHERE confirme = 0 ORDER BY id")) {
-    const cle = clesFaits.get(f.id);
-    if (!cle) continue;
+    const cle = `${normal(await m.d(f.attribut_c, "faits:attribut"))}|${normal(await m.d(f.valeur_c, "faits:valeur"))}`;
     const g = faits.get(cle);
     if (!g) {
       faits.set(cle, f);

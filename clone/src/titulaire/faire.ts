@@ -314,21 +314,17 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   }
   if (!c.valeur) throw new Error("valeur attendue");
   if (contientSecret(c.valeur)) throw new Error("valeur invalide : un secret n'est jamais retenu");
-  // La ligne a pu se fondre dans une autre pendant le chiffrement (consolidation.ts) : la correction le dit, jamais perdue en silence.
-  const corrigee = (l: unknown[]) => {
-    if (!l.length) throw new Error("élément introuvable");
-  };
   if (c.genre === "fait") {
     // Corrigé, il prend la date du jour : le dossier date chaque fait, et le plus récent l'emporte (identite.ts). Sa fin de
     // période, s'il en a une, reste.
-    corrigee(m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ? RETURNING id", await m.c(c.valeur, "faits:valeur"), Date.now(), c.id));
+    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", await m.c(c.valeur, "faits:valeur"), Date.now(), c.id);
     // Les questions qui citaient l'ancienne valeur n'ont plus lieu d'être, ni son vecteur.
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);
   }
   // Le Portrait ne montre que le nom et le lien : corriger le lien ne confirme pas une adresse lue dans un mail (moteur.ts).
   else if (c.genre === "personne") {
-    corrigee(m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ? RETURNING id", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id));
+    m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
     // Sa question dit l'ancien lien, ou n'a plus lieu d'être ; la consolidation la repose s'il reste une adresse à confirmer.
     oublierQuestions(m, "personne", c.id);
   }

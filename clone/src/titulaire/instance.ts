@@ -129,6 +129,7 @@ const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
+  private gestes: Promise<unknown> = Promise.resolve();
   /** Les calculs du Portrait qui tournent, et ce que leurs appels engagent (portrait/calcul.ts). Perdu à une relance. */
   private portraitMem = new portrait.Memoire();
   private fenetre: number[] = [];
@@ -178,6 +179,16 @@ export class Titulaire extends DurableObject<Env> {
   private enSerie<T>(f: () => Promise<T>): Promise<T> {
     const p = this.file.then(f, f);
     this.file = p.catch(() => undefined);
+    return p;
+  }
+
+  /**
+   * Le travail de nuit sur le Portrait et les gestes du titulaire, l'un après l'autre : il lit, attend, puis écrit, et un geste
+   * fait entre-temps se perdrait. À part de enSerie : un geste n'attend jamais la fin d'un tour.
+   */
+  private auPortrait<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.gestes.then(f, f);
+    this.gestes = p.catch(() => undefined);
     return p;
   }
 
@@ -837,13 +848,10 @@ export class Titulaire extends DurableObject<Env> {
     return lectures.portrait(this.m);
   }
 
-  /**
-   * Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé, sauf une personne qui a une
-   * adresse. Hors de la file (enSerie) : un geste n'attend pas la fin d'un tour ; la consolidation en tient compte.
-   */
+  /** Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé, sauf une personne qui a une adresse. */
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
     this.m.titulaire;
-    await corrigerPortrait(this.m, c);
+    await this.auPortrait(() => corrigerPortrait(this.m, c));
     // Une correction du titulaire, en mode Learning, est un apprentissage (oublier n'en est pas un).
     if (!c.supprimer) apprentissage.noter(this.m, "correction");
   }
@@ -2971,9 +2979,11 @@ export class Titulaire extends DurableObject<Env> {
         await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "consolidation")
         await this.enSerie(async () => {
-          await consolider(m);
-          // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
-          await apprendre.apprendre(m);
+          await this.auPortrait(async () => {
+            await consolider(m);
+            // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
+            await apprendre.apprendre(m);
+          });
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
