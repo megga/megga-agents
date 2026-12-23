@@ -588,13 +588,15 @@ class Conversations(Envois, Autour):
             return None
 
     async def _executer(self, personne: str, entendu: str, role: str = "public", images: list | None = None,
-                        brut: str | None = None, wamid: str = "", vocal: bool = False) -> tuple[str, bool]:
+                        brut: str | None = None, wamid: str = "", vocal: bool = False,
+                        vu: float | None = None) -> tuple[str, bool]:
         """Le tour du modèle (mémoire, outils) : (réponse, échec) ; l'excuse du noyau s'il échoue, jamais l'erreur. Une
         réponse vide ou coupée : un dernier appel, sans outil (M1, M2).
 
         Les outils reçoivent dans run_context.metadata le message de WhatsApp traité (`wamid`, « » par API), s'il vient
         d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour,
-        et le même encore quand le message est repris après un arrêt (tour_du_message).
+        et le même encore quand le message est repris après un arrêt (tour_du_message). `vu` : le `quand` du dernier message de
+        l'agent que la personne avait à l'écran en écrivant celui-ci, donné par le panneau (repondre_api), sinon None.
         Toujours donnés, même vides : ils l'emportent sur ce qu'Agno garderait de la session (agent < session < appel)."""
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
@@ -604,7 +606,7 @@ class Conversations(Envois, Autour):
         try:
             session = await self._session(personne)
             options = {"images": images} if images else {}
-            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid)}
+            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid), "vu": vu}
             sortie = await agent.arun(entendu, user_id=personne, session_id=session, metadata=metadata, **options)
             if en_echec(sortie):
                 log.error("tour en échec (%s)", self.conf.id)
@@ -640,7 +642,7 @@ class Conversations(Envois, Autour):
         """Un dernier appel, sur une consigne du système : la réponse, ou « » s'il échoue. `metadata` : celles du tour."""
         try:
             sortie = await agent.arun(consigne, user_id=personne, session_id=session,
-                                      metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex})
+                                      metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex, "vu": None})
             return "" if en_echec(sortie) else str(getattr(sortie, "content", None) or "").strip()
         except Exception as e:
             log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))
@@ -658,7 +660,7 @@ class Conversations(Envois, Autour):
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
                            trace: dict | None = None, delai: float | None = None,
-                           pieces: list | None = None, bien: str = "") -> tuple[str, bool] | None:
+                           pieces: list | None = None, bien: str = "", vu: float | None = None) -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
@@ -681,6 +683,9 @@ class Conversations(Envois, Autour):
 
         Lot 5 du panneau : `bien`, le slug d'un bien choisi parmi les cartes du panneau. Le modèle lit « Bien choisi : <slug> »
         en première ligne du message, avant les lignes des pièces ; le fil garde le texte seul.
+
+        `vu` : le `quand` du dernier message de l'agent que la personne avait à l'écran en écrivant (0 : aucun), pour les outils
+        (_executer) : un oui écrit avant un aperçu ne le confirme pas.
         """
         limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
@@ -700,7 +705,7 @@ class Conversations(Envois, Autour):
                 relues = await self._traces_relues(personne) if trace is not None else ""
                 lignes, images = await self._pieces_recues(personne, pieces or [])
                 self._noter_fil(personne, "recu", "texte", texte)
-                vu = "\n".join([*lignes, texte])
+                recu = "\n".join([*lignes, texte])
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
                     bienvenue = accueils.presentation(bienvenue)
@@ -708,12 +713,12 @@ class Conversations(Envois, Autour):
                     brute, echec = bienvenue, False
                 else:
                     try:
-                        entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
+                        entendu = f"{recu}\n{accueils.APRES_ACCUEIL}" if bienvenue else recu
                         brute, echec = await asyncio.wait_for(
                             # « Bien choisi : » reste la première ligne, avant les traces relues (consignes du panneau).
                             self._executer(personne, "\n".join([*([f"{BIEN_CHOISI}{bien}"] if bien else []),
                                                                f"{relues}\n\n{entendu}" if relues else entendu]),
-                                           role, images or None, brut=texte),
+                                           role, images or None, brut=texte, vu=vu),
                             limite)
                     except asyncio.TimeoutError:
                         log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)

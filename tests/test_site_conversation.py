@@ -191,6 +191,43 @@ def test_champ_inconnu_400(tmp_path):
     assert agents["gestionnaire"].appels == []
 
 
+def noter_metadata(agent) -> list:
+    """Les métadonnées de chaque tour que l'agent reçoit."""
+    recues, arun = [], agent.arun
+
+    async def note(texte, user_id=None, session_id=None, metadata=None, **options):
+        recues.append(metadata)
+        return await arun(texte, user_id, session_id, metadata, **options)
+
+    agent.arun = note
+    return recues
+
+
+def test_vu_hors_forme_400(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        for vu in ("true", "false", "null", '"12"', "[12]", "-1", "-0.001", "100000000001", "1e12", "NaN", "Infinity", "-Infinity"):
+            r = ecrire(t, f'{{"texte": "Bonjour", "vu": {vu}}}', signe(methode="POST", texte="Bonjour"))
+            assert r.status_code == 400 and r.json()["erreur"].startswith("vu : "), vu
+    assert agents["gestionnaire"].appels == []
+
+
+@pytest.mark.parametrize("tour", [{}, {"tour": "0123456789abcdef0123456789abcdef"}], ids=["sans tour", "avec tour"])
+def test_vu_arrive_aux_outils(tmp_path, tour):
+    """`vu`, tel quel, dans run_context.metadata ; sans lui, None. Il n'est pas signé."""
+    app, agents, _, _ = serveur(tmp_path)
+    recues, un = noter_metadata(agents["gestionnaire"]), dict(tour)
+    with TestClient(app) as t:
+        for i, vu in enumerate((0, 1766480000.123, 1766480000, 1e11, None)):
+            if tour:
+                un["tour"] = f"{i:032x}"
+            r = ecrire(t, {"texte": "Bonjour", **un, **({} if vu is None else {"vu": vu})})
+            assert r.status_code == 200, r.text
+            assert recues[-1]["vu"] == vu
+        t.portal.call(attendre(app))
+    assert len(recues) == 5
+
+
 def test_cartes_rendues(tmp_path):
     app, agents, exp, _ = serveur(tmp_path)
     agent = agents["gestionnaire"] = AgentQuiLitLaGestion("Le bien est masqué.")

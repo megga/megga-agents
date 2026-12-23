@@ -34,7 +34,8 @@ from noyau.whatsapp import chiffres, depart_incertain
 from . import fiche as fiches
 from .carnet import plat as a_plat
 from .annonces import (Services, bien_public, court, derniere_fiche, etat_de_l_annonce, fiche_designee, fiche_du_site,
-                       prenom_du_courtier, nomme_la_rue, refuser_apres_lecture, retenir_envoi, rue_de, slug_envoi, tour_de)
+                       oui_trop_tot, prenom_du_courtier, nomme_la_rue, refuser_apres_lecture, retenir_envoi, rue_de, slug_envoi,
+                       tour_de)
 from .blocage import bloquer_chez_meta
 from .gestion import GestionErreur, allume, en_essai
 from .reseau import (DUREE_ENVOI, JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme,
@@ -334,6 +335,16 @@ def _peut_etre_parti(attente: dict) -> bool:
     return bool(attente.get("doute") or attente.get("partis"))
 
 
+def _a_qui(envoi: dict) -> str:
+    """La destinataire d'un envoi, nommée au modèle."""
+    return avec_numero(envoi.get("nom") or (DU_SITE if par_api(envoi["numero"]) else envoi["numero"]), envoi["numero"])
+
+
+def _dire_le_doute(envoi: dict, avant: str = "de le préparer de nouveau") -> str:
+    """Un envoi en route, ou peut-être parti (_peut_etre_parti) : le modèle le dit avant d'en faire partir un autre."""
+    return f"L'envoi à {_a_qui(envoi)} est en route, ou peut-être déjà parti : dis-le avant {avant}"
+
+
 def _issue(attente: dict, etat: str) -> dict:
     """Ce qui reste d'un envoi pris, une fois son issue connue : ni son texte ni sa fiche."""
     return {**{k: attente.get(k) for k in ("quand", "nom", "numero", "slug", "par")}, "etat": etat, "fini": time.time(),
@@ -392,12 +403,13 @@ class Visiteurs:
 
     async def ecrire(self, personne: str, texte: str, usage: str, variables: list[str], langue: str = "", garder: bool = True,
                      secret: str = "", documents: list[dict] | None = None, partis: list[str] | None = None,
-                     suite: dict | None = None) -> str:
+                     suite: dict | None = None, retirer: bool = False) -> str:
         """`secret` : une ligne (le mot de passe d'un bien) qui part à part, marquée pour ne jamais entrer dans le fil.
         `documents` : {"document", "nom", "legende"} qui suivent le texte (la fiche PDF d'un bien) ; sans texte, eux seuls.
         `partis` : reçoit, même si l'envoi lève en route, les parties déjà parties (ou gardées pour la prochaine réponse) :
         « texte », « secret », « document ».
-        `suite` : ce que differe_parti recevra quand le bien (la fiche, sinon le texte) partira, s'il est gardé jusque-là."""
+        `suite` : ce que differe_parti recevra quand le bien (la fiche, sinon le texte) partira, s'il est gardé jusque-là.
+        `retirer`, avec `partis` : rien ne reste gardé si rien ne l'annonce (envoyer_de_soi_meme)."""
         avec_texte = bool(texte) or not (documents or secret)
         messages = ([{"texte": texte}] if avec_texte else []) + ([{"texte": secret, "secret": True}] if secret else [])
         messages += [dict(d) for d in documents or []]
@@ -411,7 +423,7 @@ class Visiteurs:
         indices: list[int] = []
         try:
             return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue, garder,
-                                                                  partis=indices)
+                                                                  partis=indices, retirer=retirer)
         finally:
             partis.extend(dict.fromkeys(noms[i] for i in indices))
 
@@ -445,32 +457,38 @@ class Visiteurs:
 
     async def ranger_l_envoi(self, moi: str, attente: dict) -> str:
         """Range l'envoi préparé à la place du précédent. Rend la phrase qui le dit au modèle, si le précédent valait ou se
-        montrait encore (encore_rendu) et n'était pas le même, corrigé ; sinon « »."""
+        montrait encore (encore_rendu) et n'était pas le même, corrigé ; et celle du doute, si un envoi à la même destinataire
+        est en route ou peut-être parti. Sinon « »."""
         au_panneau = tour_du_panneau.lance_du_panneau()
 
-        def ranger() -> dict | None:
+        def ranger() -> tuple[dict | None, list[dict]]:
             with self._envois(moi) as e:
                 self._reprendre(e)
-                avant = e.lire(PREPARE)
+                avant, issue = e.lire(PREPARE), _recente(e.lire(ISSUE))
                 e.ecrire(PREPARE, {**attente, "panneau": True} if au_panneau else attente)
-                return avant
+                douteux = list(e.lire(EN_COURS) or [])
+                if avant and avant["numero"] == attente["numero"]:
+                    douteux += [avant] if _peut_etre_parti(avant) else []
+                elif issue and issue.get("incertain"):  # une retouche ne redit pas l'issue
+                    douteux.append(issue)
+                return avant, [x for x in douteux if x["numero"] == attente["numero"]]
 
-        avant = await asyncio.to_thread(ranger)
-        if not avant or not encore_rendu(avant):
-            return ""
+        avant, douteux = await asyncio.to_thread(ranger)
+        doute = f"{_dire_le_doute(douteux[-1], 'de demander son oui')}." if douteux else ""
+        if not avant or avant in douteux or not encore_rendu(avant):
+            return doute
 
         def cible(a: dict) -> tuple:
             livraison = a.get("livraison") or {}
             return a.get("genre"), a.get("numero"), a.get("question") or "", livraison.get("demande"), livraison.get("rang")
 
         if cible(avant) == cible(attente):
-            return ""
-        qui = avec_numero(avant.get("nom") or (DU_SITE if par_api(avant["numero"]) else avant["numero"]), avant["numero"])
+            return doute
         # Sur WhatsApp, entre deux envois d'envoyer_a_un_contact dans les 15 minutes, le texte de l'outil reste celui d'avant.
         if not (au_panneau or avant.get("genre") or _age(avant) > VALIDITE_ENVOI):
-            return ""
+            return doute
         parti = "on ne sait pas s'il est parti" if _peut_etre_parti(avant) else "il n'est pas parti"
-        return f"L'envoi préparé avant pour {qui} est remplacé : {parti}. Dis-le."
+        return f"L'envoi préparé avant pour {_a_qui(avant)} est remplacé : {parti}. Dis-le. {doute}".strip()
 
     def _prendre(self, moi: str, par: str, controler=None, quand: float | None = None, issue: str = "") -> dict:
         """L'envoi préparé de `moi`, contrôlé (`controler(attente)`, qui lève pour le garder) et pris d'un seul geste : il passe
@@ -478,7 +496,7 @@ class Visiteurs:
         `quand` : le geste nomme l'envoi, et le prend tant qu'il se montre (encore_rendu) ; sans lui, 15 minutes. Un autre est
         préparé : EnvoiRefuse « aucun », avec celui qu'il nomme s'il est en route ou fini (`connu`), et rien n'est touché.
         Rien de préparé, ou trop vieux : EnvoiRefuse « aucun » ; trop vieux, il est effacé, sauf au oui si le panneau le montre
-        encore."""
+        encore. En route, peut-être parti, ou parti depuis moins de 15 minutes, le refus le dit."""
         with self._envois(moi) as e:
             self._reprendre(e)
             attente = e.lire(PREPARE)
@@ -487,6 +505,11 @@ class Visiteurs:
                 connu = next((x for x in connus if _nomme(x, quand)), None)
                 raise EnvoiRefuse("un autre envoi est préparé : rien n'est parti", "aucun", connu)
             if not attente:
+                if en_route := e.lire(EN_COURS):
+                    raise EnvoiRefuse(f"aucun envoi préparé. {_dire_le_doute(en_route[-1])}", "aucun")
+                fini = _recente(e.lire(ISSUE))
+                if fini and fini["etat"] in ("envoye", "ouverture") and time.time() - fini["fini"] <= VALIDITE_ENVOI:
+                    raise EnvoiRefuse(f"aucun envoi préparé : le dernier, à {_a_qui(fini)} est déjà parti. Dis-le.", "aucun")
                 raise EnvoiRefuse("aucun envoi préparé : prépare-le d'abord avec envoyer_a_un_contact", "aucun")
             if controler is not None:
                 controler(attente)
@@ -500,6 +523,9 @@ class Visiteurs:
                     e.ecrire(ISSUE, _issue(pris, issue))
                 e.ecrire(EN_COURS, [*en_cours, *([pris] if valable and not issue else [])] or None)
         if not valable:  # levé hors de la transaction, qui l'a effacé
+            if _peut_etre_parti(attente):
+                raise EnvoiRefuse("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable. "
+                                  + _dire_le_doute(attente), "aucun")
             raise EnvoiRefuse("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
                               "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui", "aucun")
         return self._de_l_essai(moi, pris)
@@ -566,7 +592,7 @@ class Visiteurs:
             etat = attente.get("depart") or ("incertain" if isinstance(x, TimeoutError) else "echec")
         if quand is None and etat == "change":
             return None
-        if etat in ("echec", "incertain"):  # il attend de nouveau : rien d'une issue
+        if etat in ("echec", "incertain"):  # il attend de nouveau, ou reste gardé : rien d'une issue
             return {**attente, "etat": "echec" if quand is None else etat}
         return _issue(attente, etat)
 
@@ -584,9 +610,9 @@ class Visiteurs:
     async def _envoyer(self, moi: str, attente: dict) -> tuple[str, str]:
         """Fait partir l'envoi pris, et range ce qu'il est devenu (_clore). Rend (état, texte de l'outil), l'état : envoye (dans
         les 24 heures), ouverture (le modèle d'ouverture est parti), echec (rien n'est parti), incertain (coupé après son
-        départ). Lève EnvoiRefuse quand rien n'est parti et que l'outil a toujours levé, et ce que lève l'envoi lui-même. Coupé
-        à DUREE_ENVOI (TimeoutError) : il ne peut plus partir ensuite, et attend de nouveau, incertain, passé EN_COURS_MAX
-        (_reprendre)."""
+        départ, ou gardé pour sa réponse sans savoir si l'annonce est partie). Lève EnvoiRefuse quand rien n'est parti et que
+        l'outil a toujours levé, et ce que lève l'envoi lui-même. Coupé à DUREE_ENVOI (TimeoutError) : il ne peut plus partir
+        ensuite, et attend de nouveau, incertain, passé EN_COURS_MAX (_reprendre)."""
         async with asyncio.timeout(DUREE_ENVOI):
             if attente.get("genre"):  # une réponse préparée dans le panneau : ni plafond du jour, ni modèle d'ouverture
                 return await self._confirmer_une_reponse(moi, attente)
@@ -644,15 +670,18 @@ class Visiteurs:
                 + (["document"] if documents else [])
             etat = await self.ecrire(vers, texte, "ouverture", variables, attente["langue"], secret=secret,
                                      documents=documents, partis=partis,
-                                     suite=self._suite(moi, attente))
+                                     suite=self._suite(moi, attente), retirer=True)
         except Exception as e:  # pas parti en entier : le geste peut réessayer ce qui reste
             if depart_incertain(e):  # la gestion ne lève que GestionErreur : c'est Meta qui n'a pas répondu
                 attente.update(depart="incertain", doute=True)
             await rate()
             raise
         if etat not in ("libre", "modele"):
-            # « attente » : tout est gardé pour sa prochaine réponse (partis) ; rate() ne le remet donc pas.
+            # « attente » : rien n'est parti ni gardé, il est remis ; « incertain » : tout est gardé (partis), il ne l'est pas.
             await rate()
+            if etat == "incertain":
+                return etat, (f"On ne sait pas si l'annonce de ton message est arrivée à {nom}. Il est gardé, et part dès sa réponse. "
+                              "Dis-le, sans le préparer de nouveau.")
             return "echec", f"L'envoi à {nom} n'a pas pu partir. Dis-le : il peut lui écrire lui-même ({lien_wa(vers)})."
         # Son agent sait ce qui lui a été écrit, jamais le mot de passe lui-même.
         note = attente["texte"] + ("\n(Le mot de passe du bien lui a été envoyé à part.)" if secret else "")
@@ -1505,8 +1534,9 @@ class Visiteurs:
 
             def controler(attente: dict) -> None:
                 # Le tour du noyau (tour_de), pas le run d'Agno : une relance du modèle dans le même message ne confirme pas.
-                if attente.get("tour") == tour_de(run_context):
-                    raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui")
+                if oui_trop_tot(run_context, attente):
+                    raise ValueError("la personne n'a pas encore répondu : montre ce qui va partir et attends son oui"
+                                     + (f". {_dire_le_doute(attente)}" if _peut_etre_parti(attente) else ""))
                 refuser_apres_lecture(s, moi, run_context)
                 # Un oui ne vaut qu'un essai : remis, l'envoi en attend un autre, même si la boîte durable rejoue ce message.
                 attente["tour"] = tour_de(run_context)

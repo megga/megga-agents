@@ -58,7 +58,7 @@ Routes :
                        le jeton d'ElevenLabs à usage unique (clé SITE_CLE ; sans ELEVENLABS_API_KEY, 404)
   POST /site/dictee/propre {texte, mots?} le texte dicté remis au propre par le modèle principal : {texte} (clé SITE_CLE)
                        Les deux : en-tête X-Gestion-Compte facultatif, débit par client et par compte (429, Retry-After)
-  POST /site/conversation {texte, tour?, pieces?, bien?} le panneau d'Alix de la gestion : un tour de la personne reliée au
+  POST /site/conversation {texte, tour?, pieces?, bien?, vu?} le panneau d'Alix de la gestion : un tour de la personne reliée au
                        compte (SITE_COMPTES), le même fil et la même mémoire que sur WhatsApp ; la réponse n'y part pas.
                        Sans tour : le tour attendu jusqu'au bout, {reponse, id, quand, cartes, liste} (vides), et un outil qui
                        envoie lui-même (fiche PDF, vidéo) écrit à la personne sur WhatsApp.
@@ -75,7 +75,9 @@ Routes :
                        (« panneau:<compte>:<cle> », lues dans la gestion au nom du compte GESTIONNAIRES de la personne,
                        et seulement celles du compte signé du tour) ; sinon 400. bien : un slug ([a-z0-9][a-z0-9-]{0,119},
                        sinon 400), le bien choisi parmi des cartes : « Bien choisi : <slug> » précède le texte vu par le
-                       modèle, le fil garde le texte seul
+                       modèle, le fil garde le texte seul. vu : un nombre de 0 à 1e11, sinon 400, le `quand` du dernier
+                       message de l'agent à l'écran quand la personne a écrit celui-ci (0 : aucun) ; un oui écrit avant
+                       l'aperçu d'une action ne la confirme pas
   GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, genre, texte, quand, echec?}], suite} ;
                        echec: true sur l'excuse d'un tour en échec, absent des autres messages
   GET  /site/conversation/tour?tour= un tour en tâche de fond : {en_cours: true, etapes: [{code, n}]}, puis ce que rend le
@@ -184,8 +186,9 @@ log = logging.getLogger("megga")
 DELAI_ARRET_RECOPIE = 15.0
 # L'écart de recopie se relève toutes les 5 secondes sous Litestream (base_locale.RELEVE, plan 5.12).
 ECHANTILLON_S = 5.0
-# Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
-EFFACEMENT_SECOND_S = 60.0
+# Les passages d'un effacement après le premier : ce qui s'écrit encore pour la personne hors de son tour, puis ce qu'écrit
+# en finissant un envoi en route pour elle, coupé au plus tard après 300 secondes.
+EFFACEMENT_REPASSE_S = (60.0, 330.0)
 # Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
 # au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
 BROUILLON_FICHE_OCTETS = 256 * 1024
@@ -203,6 +206,8 @@ PAGE_DU_PANNEAU = 30
 GENRES_DU_PANNEAU = ("texte", "vocal", "rappel", "trace", "bonjour", "demande", "veille", "zone")
 TRACE_MAX = 500
 BIEN_CHOISI = re.compile(r"[a-z0-9][a-z0-9-]{0,119}")
+# Le `vu` d'un message du panneau, en secondes depuis 1970 : au-delà, ce n'est pas une heure du fil.
+VU_MAX = 1e11
 # Les visiteurs WhatsApp mis en relation avec le courtier qui attendent son appel (GET /site/appels) : ceux des 7 derniers
 # jours (Visiteurs.appels_attendus).
 APPELS_JOURS = 7
@@ -1206,7 +1211,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return rendue
 
     async def tour_du_panneau(e: dict, id_tour: str, personne: str, compte: str, texte: str, medias: list[Media],
-                              bien: str = "") -> None:
+                              bien: str = "", vu: float | None = None) -> None:
         """Le tour, en tâche de fond : dans_le_tour enveloppe toute la tâche, et ce que le tour a gardé (cartes, pièces,
         messages) se lit avant qu'il ne se ferme. DELAI_PANNEAU borne tout le tour (traces relues, pièces lues et
         décrites, modèle) ; au-delà, l'échec d'un tour trop long. Annulée (POST …/arreter), elle ne rend rien. Fini, le
@@ -1219,7 +1224,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 with panneau.dans_le_tour(id_tour, personne, compte):
                     e["t"] = panneau.TOUR.get()
                     tour = await conversations.repondre_api(personne, texte, role, noter_contact=False, trace=trace,
-                                                            delai=DELAI_PANNEAU, pieces=medias, bien=bien)
+                                                            delai=DELAI_PANNEAU, pieces=medias, bien=bien, vu=vu)
                     cartes, liste = panneau.cartes(), panneau.liste()
                     pieces, messages = list(e["t"]["pieces"]), list(e["t"]["messages"])
         except asyncio.CancelledError:
@@ -1269,14 +1274,19 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         Lot 5 du panneau : la réponse porte aussi `liste`, les biens que montrer_biens a montrés en cartes pendant le tour (25
         au plus ; vide sans tour). `bien` du corps (facultatif, la forme d'un slug, non signé comme `tour`) : le bien choisi
         parmi des cartes ; le modèle lit alors « Bien choisi : <slug> » en première ligne, le fil garde le texte seul, et
-        la signature porte toujours sur le texte seul."""
+        la signature porte toujours sur le texte seul.
+
+        `vu` du corps (facultatif, avec ou sans `tour`, non signé comme eux) : le `quand` du dernier message de l'agent que la
+        personne avait à l'écran en écrivant, tel que rendu ici ou par GET /site/conversation ; 0 si elle n'en avait aucun. Il
+        passe aux outils tel quel (run_context.metadata) : un oui écrit pendant que l'agent préparait l'aperçu d'une action
+        ne la confirme pas."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, refus = await site(requete, corps_max=CORPS_CONVERSATION)
         if refus is not None:
             return refus
-        if set(donnees) - {"texte", "tour", "pieces", "bien"}:
-            return erreur(400, "corps : {texte, tour?, pieces?, bien?}")
+        if set(donnees) - {"texte", "tour", "pieces", "bien", "vu"}:
+            return erreur(400, "corps : {texte, tour?, pieces?, bien?, vu?}")
         bien = donnees.get("bien", "")
         if "bien" in donnees and not (isinstance(bien, str) and BIEN_CHOISI.fullmatch(bien)):
             return erreur(400, "bien : l'identifiant d'un bien (minuscules, chiffres, tirets)")
@@ -1285,6 +1295,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "tour : 32 caractères hexadécimaux")
         if "pieces" in donnees and not id_tour:
             return erreur(400, "pieces : avec tour seulement")
+        vu = donnees.get("vu")
+        if "vu" in donnees and (isinstance(vu, bool) or not isinstance(vu, (int, float)) or not 0 <= vu <= VU_MAX):
+            return erreur(400, "vu : un nombre de 0 à 1e11, l'heure du dernier message à l'écran")
         texte = donnees.get("texte")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
             return erreur(400, f"texte : de 1 à {entree_api.TEXTE_MAX} caractères")
@@ -1312,7 +1325,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop(conversations.plafond.attente(), "plafond du jour atteint")
         if not id_tour:
             trace: dict = {}
-            tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace, bien=bien)
+            tour = await conversations.repondre_api(personne, texte.strip(), role, noter_contact=False, trace=trace, bien=bien,
+                                                    vu=vu)
             if tour is None:  # un autre tour de la même personne est passé entre-temps
                 return trop(conversations.debit_attente(personne, role))
             reponse, echec = tour
@@ -1326,7 +1340,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(409, "tour déjà lancé", sans_cache())
         e = {"personne": personne, "tache": None, "t": None, "fini": None, "reponse": None}
         tours_du_panneau[id_tour] = e
-        e["tache"] = asyncio.create_task(tour_du_panneau(e, id_tour, personne, compte, texte.strip(), medias, bien))
+        e["tache"] = asyncio.create_task(tour_du_panneau(e, id_tour, personne, compte, texte.strip(), medias, bien, vu))
         await asyncio.wait({e["tache"]}, timeout=ATTENTE_PANNEAU)
         if e["reponse"] is None:
             return JSONResponse({"en_cours": True}, status_code=202, headers=sans_cache())
@@ -1570,12 +1584,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         recherche du client, la gestion l'inscrit elle-même. annuler : l'envoi est effacé, rien ne part. Rend {etat, nom, numero,
         slug, document, recherche?, incertain?} (envoi_nomme) ; etat :
         envoye, ouverture : parti, ou annoncé par le modèle d'ouverture.
-        echec : rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, gestion qui refuse le mot de passe, refus de
-        Meta, connexion jamais ouverte), l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; une partie
-        déjà partie (le texte avant la fiche) est marquée et ne repart pas, et l'envoi n'est compté au jour qu'une fois. Rien
-        n'est remis si un autre envoi a été préparé entre-temps, ou si tout est parti ou gardé pour la réponse de la personne.
+        echec : rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, ou qui le refuse, gestion qui refuse le mot de
+        passe, refus de Meta, connexion jamais ouverte), ni ne partira de lui-même : l'envoi reste tel qu'il était, `quand`
+        compris, et le même geste réessaie ; une partie déjà partie (le texte avant la fiche) est marquée et ne repart pas, et
+        l'envoi n'est compté au jour qu'une fois. Rien n'est remis si un autre envoi a été préparé entre-temps, ou si tout est
+        parti.
         incertain : coupé après le départ de la requête, ou une panne que Meta n'explique pas : elle a pu prendre le message ;
-        l'envoi reste comme pour echec.
+        l'envoi reste comme pour echec. Au-delà des 24 heures, on ne sait pas si l'annonce est partie : tout est gardé pour la
+        réponse de la personne, et rien n'est remis.
         bloque (un numéro bloqué depuis la préparation), plafond (celui du jour), change (la question ou la demande réglée
         entre-temps, le bien changé) : rien ne part, l'envoi est effacé.
         annule : effacé. aucun : rien de préparé, ou il y a trop longtemps ; nom, numero et slug à null.
@@ -1861,16 +1877,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         async with conversations._a_son_tour(personne):
             tables = await asyncio.to_thread(effacer_apres_vider, personne)
         conversations.oublier_en_memoire(personne)
-        # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement) : un second
-        # passage, une minute après (relecture de la phase 3).
-        async def plus_tard():
-            await asyncio.sleep(EFFACEMENT_SECOND_S)
+        # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
+        # route) : d'autres passages ensuite (relecture de la phase 3).
+        async def plus_tard(delai: float):
+            await asyncio.sleep(delai)
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(effacer_apres_vider, personne)
-        # Hors des tâches des tours : un arrêt n'attend pas ce second passage (au pire, le rejeu du registre s'en charge).
-        t = asyncio.create_task(plus_tard())
-        EN_FOND.add(t)
-        t.add_done_callback(EN_FOND.discard)
+        # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
+        for delai in EFFACEMENT_REPASSE_S:
+            t = asyncio.create_task(plus_tard(delai))
+            EN_FOND.add(t)
+            t.add_done_callback(EN_FOND.discard)
         try:
             confirme = await asyncio.to_thread(base_locale.confirmer, url)
         except base_locale.RecopieNonConfirmee as e:

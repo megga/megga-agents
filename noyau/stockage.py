@@ -1803,9 +1803,10 @@ class Differes:
         with ecriture(self._e) as c:
             c.execute(update(self._t).where(self._t.c.id == ligne).values(contenu=_json(contenu)))
 
-    def retirer(self, ligne: str) -> None:
+    def retirer(self, ligne: str) -> bool:
+        """Faux si elle n'y était déjà plus."""
         with ecriture(self._e) as c:
-            c.execute(delete(self._t).where(self._t.c.id == ligne))
+            return c.execute(delete(self._t).where(self._t.c.id == ligne)).rowcount > 0
 
     def effacer(self, personne: str) -> int:
         """Ce qui attendait cette personne ne lui partira pas (un partenaire retiré, un numéro bloqué)."""

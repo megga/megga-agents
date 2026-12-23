@@ -7,18 +7,20 @@ import concurrent.futures
 import contextlib
 import inspect
 import json
+import re
 import threading
 import time
 
 import httpx
 import pytest
+import test_site_conversation
 from fastapi.testclient import TestClient
 from test_app import attendre
-from test_lot7_4 import GREG, MARC, VISITEUR, Tour, _fiche_composee, run
+from test_lot7_4 import CONF_WA, GREG, MARC, VISITEUR, Tour, _fiche_composee, run
 from test_panneau_envois_retenus import PAUL, RIEN, Panneau, poser, prepare
 from test_site_conversation import CLIENT, appeler, geste, preparer
 
-from noyau import effacement, whatsapp
+from noyau import config as configuration, effacement, whatsapp
 from packs.immobilier import reseau, visiteurs
 from packs.immobilier.gestion import Gestion
 
@@ -236,6 +238,81 @@ def test_le_meme_oui_repris_apres_un_arret_ne_renvoie_rien(p, horloge):
         assert p.recus(CLIENT) == []
         assert oui("g3").startswith("Message envoyé à Paul Essai")
         t.portal.call(attendre(p.app))
+
+
+DOUTE = "envoi à Paul Essai, +41790000090 est en route, ou peut-être déjà parti"
+
+
+@pytest.mark.parametrize("minutes", [1, 7, 16])
+def test_le_oui_rejoue_apres_un_arret_dit_le_doute(p, horloge, minutes):
+    """Que le précédent soit encore en route, revenu incertain ou trop vieux, le modèle l'apprend avant de le préparer de nouveau."""
+    with TestClient(p.app) as t:
+        preparer(p.app)
+        arreter(p, lambda: p.outil(t, "confirmer_envoi", Tour(GREG, "g2"), panneau_ouvert=False))
+        horloge(minutes * MINUTE)
+        with pytest.raises(ValueError, match=re.escape(DOUTE)) as rejoue:
+            p.outil(t, "confirmer_envoi", Tour(GREG, "g2"), panneau_ouvert=False)
+        assert "le préparer de nouveau" in str(rejoue.value)
+        if minutes == 16:  # un autre oui, trop tard : rien n'affirme que rien n'est parti
+            with pytest.raises(ValueError, match="plus de 15 minutes") as tard:
+                p.outil(t, "confirmer_envoi", Tour(GREG, "g3"), panneau_ouvert=False)
+            assert DOUTE in str(tard.value) and "rien n'est parti" not in str(tard.value)
+    assert p.recus(CLIENT) == []
+
+
+def test_le_oui_rejoue_apres_le_depart_dit_qu_il_est_parti(p, horloge):
+    """L'arrêt vient après l'envoi, avant la réponse de l'agent : le même oui repris ne le fait pas préparer une seconde fois."""
+    with TestClient(p.app) as t:
+        preparer(p.app)
+        p.outil(t, "confirmer_envoi", Tour(GREG, "g2"), panneau_ouvert=False)
+        with pytest.raises(ValueError, match=re.escape("à Paul Essai, +41790000090 est déjà parti")):
+            p.outil(t, "confirmer_envoi", Tour(GREG, "g2"), panneau_ouvert=False)
+        horloge(16 * MINUTE)
+        with pytest.raises(ValueError, match="prépare-le d'abord"):
+            p.outil(t, "confirmer_envoi", Tour(GREG, "g3"), panneau_ouvert=False)
+        t.portal.call(attendre(p.app))
+    assert [e[0] for e in p.recus(CLIENT)] == ["texte", "document"]
+
+
+@pytest.mark.parametrize("ouvert", [True, False], ids=["panneau", "whatsapp"])
+@pytest.mark.parametrize("minutes", [0, 7, 16])
+def test_preparer_de_nouveau_apres_un_arret_dit_le_doute(p, horloge, minutes, ouvert):
+    """À la même destinataire seulement, une fois ; le nouvel envoi part à son oui."""
+    def ecrire_a(numero, tour):
+        return p.outil(t, "envoyer_a_un_contact", numero, Tour(GREG, tour), texte="Bonjour Paul, encore.", panneau_ouvert=ouvert)
+
+    with TestClient(p.app) as t:
+        preparer(p.app)
+        arreter(p, lambda: p.outil(t, "confirmer_envoi", Tour(GREG, "g2"), panneau_ouvert=ouvert))
+        horloge(minutes * MINUTE)
+        assert DOUTE in ecrire_a(CLIENT, "g3")
+        if minutes:  # une retouche : c'est déjà dit
+            assert "parti" not in ecrire_a(CLIENT, "g4").split("--- fin du message ---")[1]
+        p.contacts.noter(CLIENT, time.time())
+        assert p.outil(t, "confirmer_envoi", Tour(GREG, "g5"), panneau_ouvert=ouvert).startswith("Message envoyé à ")
+        assert DOUTE not in ecrire_a(AUTRE, "g6")
+        t.portal.call(attendre(p.app))
+    assert p.recus(CLIENT) == [("texte", CLIENT, "Bonjour Paul, encore.")]
+
+
+def test_le_doute_ne_cache_pas_l_envoi_remplace(p):
+    """Un envoi à Paul en route, un autre préparé pour Marie, puis de nouveau Paul : l'un est remplacé, l'autre peut-être parti."""
+    with TestClient(p.app) as t:
+        q = preparer(p.app)["quand"]
+        arreter(p, lambda: faire(t, "envoyer", q))
+        p.outil(t, "envoyer_a_un_contact", AUTRE, Tour(GREG, "g3"), texte="Bonjour Marie.")
+        r = p.outil(t, "envoyer_a_un_contact", CLIENT, Tour(GREG, "g4"), texte="Bonjour Paul.")
+    assert f"L'envoi préparé avant pour {AUTRE} est remplacé : il n'est pas parti. Dis-le." in r and DOUTE in r
+
+
+def test_preparer_de_nouveau_apres_une_coupure_dit_le_doute(p):
+    """Au oui, l'essai coupé n'est pas remis : seule son issue garde le doute."""
+    with TestClient(p.app) as t:
+        preparer(p.app)
+        with lever(p.exp, httpx.ReadTimeout("")), pytest.raises(httpx.ReadTimeout):
+            p.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
+        dits = [p.outil(t, "envoyer_a_un_contact", CLIENT, Tour(GREG, f"g{i}"), texte="Bonjour Paul.") for i in (3, 4)]
+        assert [DOUTE in dit for dit in dits] == [True, False]
 
 
 def test_un_oui_ne_vaut_qu_un_essai(p):
@@ -507,6 +584,135 @@ def test_hors_des_24_heures_l_issue_est_ouverture(p):
         p.repondre(t, visiteur="Paul")
         assert faire(t, "envoyer", p.lu(t)["quand"])["etat"] == "ouverture" == route(t)["issue"]["etat"]
         t.portal.call(attendre(p.app))
+
+
+# Hors des 24 heures : gardé pour la prochaine réponse de Paul, le modèle d'ouverture ou son repli l'annonce
+
+
+@pytest.fixture
+def loin(tmp_path, monkeypatch):
+    """Paul n'a jamais écrit ; `loin.annonces` : ce que lève chaque modèle Meta (None : il part), dans l'ordre des essais."""
+    modeles = {"ouverture": {"nom": "ouverture"}, "message": {"nom": "attente"}, "reponse_visiteur": {"nom": "reponse"}}
+    monkeypatch.setattr(test_site_conversation, "CONF_WA", configuration.Config.model_validate(
+        {**CONF_WA.model_dump(mode="json"), "modeles_meta": modeles}))
+    loin = Panneau(tmp_path)
+    loin.c = loin.app.state.conversations
+    loin.annonces, loin.pendant, modele = [], None, loin.exp.modele
+
+    async def essai(*a, **k):
+        if loin.pendant is not None:
+            await loin.pendant()
+        if e := loin.annonces.pop(0) if loin.annonces else None:
+            raise e
+        await modele(*a, **k)
+
+    async def il_ecrit():
+        """Paul écrit : son message rouvre les 24 heures, puis ce qui était gardé part (Conversations._tour)."""
+        loin.contacts.noter(CLIENT, time.time())
+        await loin.c._rappels_differes(CLIENT)
+
+    loin.exp.modele, loin.il_ecrit = essai, il_ecrit
+    return loin
+
+
+REFUS, SANS_REPONSE = RuntimeError("Meta 400"), httpx.ReadTimeout("")
+UNE_FOIS = ["texte", "document"]
+
+
+def test_ni_le_modele_ni_son_repli_ne_partent_rien_n_est_garde(loin):
+    with TestClient(loin.app) as t:
+        q = preparer(loin.app)["quand"]
+        envoi = route(t)["envoi"]
+        loin.annonces = [REFUS, REFUS]
+        assert faire(t, "envoyer", q)["etat"] == "echec"
+        assert loin.c.differes.a_envoyer(CLIENT) == []
+        # Il attend de nouveau, entier, et ne compte pas au jour.
+        assert route(t) == {"envoi": envoi, "issue": None} and not loin.m.etats.lire(GREG, "envois")
+        assert faire(t, "envoyer", q)["etat"] == "ouverture"
+        assert loin.m.etats.lire(GREG, "envois")["n"] == 1
+        t.portal.call(loin.il_ecrit)
+        t.portal.call(attendre(loin.app))
+    assert [e[0] for e in loin.recus(CLIENT)] == ["modele", *UNE_FOIS]
+
+
+def test_au_oui_rien_n_est_garde_non_plus(loin):
+    with TestClient(loin.app) as t:
+        preparer(loin.app)
+        loin.annonces = [REFUS, REFUS]
+        assert "n'a pas pu partir" in loin.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
+        issue = route(t)["issue"]
+        assert issue["etat"] == "echec" and "incertain" not in issue
+        t.portal.call(loin.il_ecrit)
+        t.portal.call(attendre(loin.app))
+    assert loin.recus(CLIENT) == []
+
+
+@pytest.mark.parametrize("quand", ["avant l'essai", "pendant le départ"])
+def test_il_ecrit_pendant_que_le_modele_est_refuse(loin, quand):
+    """Son message a fait partir ce qui était gardé : l'envoi n'est pas en échec, et ne repart pas."""
+    async def ecrit():
+        loin.pendant = None
+        if quand == "avant l'essai":
+            return await loin.il_ecrit()
+        # Le tour de Paul a relu ce qui est gardé et l'envoie encore quand le modèle est refusé.
+        loin.contacts.noter(CLIENT, time.time())
+        loin.tour = asyncio.create_task(loin.c._rappels_differes(CLIENT))
+
+    loin.pendant = ecrit
+    with TestClient(loin.app) as t:
+        q = preparer(loin.app)["quand"]
+        loin.annonces = [REFUS, REFUS]
+        assert faire(t, "envoyer", q)["etat"] == "ouverture"
+        assert route(t)["envoi"] is None and faire(t, "envoyer", q)["deja"]
+        t.portal.call(attendre(loin.app))
+        t.portal.call(loin.il_ecrit)
+    assert [e[0] for e in loin.recus(CLIENT)] == UNE_FOIS
+
+
+def test_ce_qui_etait_garde_n_y_est_plus(loin):
+    """Retiré par un autre que Paul (son numéro bloqué ; un autre conteneur) : personne ne dit que rien n'est parti."""
+    async def pris():
+        loin.pendant = None
+        loin.c.differes.prendre(CLIENT)
+
+    loin.pendant = pris
+    with TestClient(loin.app) as t:
+        q = preparer(loin.app)["quand"]
+        loin.annonces = [REFUS, REFUS]
+        assert faire(t, "envoyer", q)["etat"] == "incertain"
+
+
+@pytest.mark.parametrize("annonces", [[SANS_REPONSE, REFUS], [REFUS, SANS_REPONSE], [SANS_REPONSE, SANS_REPONSE]],
+                         ids=["le modèle", "le repli", "les deux"])
+@pytest.mark.parametrize("par", ["panneau", "fil"])
+def test_une_annonce_incertaine_garde_le_message(loin, annonces, par):
+    """Paul a peut-être reçu l'annonce : le message l'attend, une seule fois, et rien ne dit qu'il n'est pas parti."""
+    with TestClient(loin.app) as t:
+        q = preparer(loin.app)["quand"]
+        loin.annonces = list(annonces)
+        if par == "panneau":
+            assert faire(t, "envoyer", q)["etat"] == "incertain"
+        else:
+            dit = loin.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
+            assert "Paul Essai" in dit and "gardé" in dit and "n'a pas pu partir" not in dit
+        assert route(t)["issue"]["incertain"]
+        assert faire(t, "envoyer", q)["incertain"]  # rien de plus n'est gardé
+        assert len(loin.c.differes.a_envoyer(CLIENT)) == 1
+        t.portal.call(loin.il_ecrit)
+        t.portal.call(attendre(loin.app))
+    assert [e[0] for e in loin.recus(CLIENT)] == UNE_FOIS
+
+
+def test_la_reponse_a_un_visiteur_reste_gardee(loin):
+    """Seul l'envoi à un contact est retiré : la réponse à un visiteur part dès son prochain message, comme avant."""
+    poser(loin.m, CLIENT, "Paul Essai")
+    with TestClient(loin.app) as t:
+        loin.repondre(t, visiteur="Paul")
+        loin.annonces = [REFUS, REFUS]
+        assert faire(t, "envoyer", loin.lu(t)["quand"])["etat"] == "ouverture"
+        t.portal.call(loin.il_ecrit)
+        t.portal.call(attendre(loin.app))
+    assert [e[0] for e in loin.recus(CLIENT)] == ["texte"]
 
 
 def test_au_oui_dans_la_conversation(p):

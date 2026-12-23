@@ -1,6 +1,7 @@
 """L'effacement d'une personne et le rejeu du registre (phase 3 de la base chez Cloudflare, docs/base-cloudflare/README.md,
 5.9), sur SQLite et sur Postgres."""
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -12,11 +13,14 @@ import pytest
 from agno.run.agent import RunOutput
 from agno.run.base import RunStatus
 from agno.session import AgentSession
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from noyau import effacement, stockage
+from packs.immobilier.reseau import DUREE_ENVOI
 from packs.immobilier.visiteurs import EN_COURS, ISSUE, PREPARE
 from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
+from test_site_conversation import CLIENT, serveur
 
 CLE = "ab" * 32
 
@@ -357,3 +361,31 @@ def test_le_rejeu_du_registre_voile_les_identifiants_d_avant_la_demande(nouvelle
     empreinte = stockage.empreintes(url)["megga_vus"]
     assert effacement.rejouer(url, CLE, [entree]) == {"personnes": 2, "effacees": 0, "lignes": 0}
     assert stockage.empreintes(url)["megga_vus"] == empreinte and identifiants(url) == restes
+
+
+def test_l_effacement_repasse_apres_l_envoi_le_plus_long(tmp_path, monkeypatch):
+    """Un envoi en route pour la personne écrit encore, à son départ, son fil et ce que l'agent lui a envoyé de lui-même :
+    chaque passage les efface, le dernier après l'envoi le plus long."""
+    app, _, _, url = serveur(tmp_path)
+    etats, fil, vrai, attentes = stockage.Etats(url), stockage.Fil(url), asyncio.sleep, {}
+
+    async def dormir(secondes, *a):
+        if secondes < 30:
+            return await vrai(secondes, *a)
+        attentes[secondes] = asyncio.Event()
+        await attentes[secondes].wait()
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    with TestClient(app) as t:
+        r = t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT})
+        assert "tables" in r.json(), r.text
+        t.portal.call(vrai, 0.05)
+        assert max(attentes) > DUREE_ENVOI, attentes
+        for passage in sorted(attentes):
+            etats.ecrire(CLIENT, "de_soi", [{"quand": time.time(), "genre": "modele", "texte": "ouverture"}])
+            fil.noter(CLIENT, "envoye", "texte", "Bonjour Paul.")
+            t.portal.call(attentes[passage].set)
+            fin = time.monotonic() + 5
+            while (etats.lire(CLIENT, "de_soi") or fil.messages(CLIENT)) and time.monotonic() < fin:
+                time.sleep(0.02)
+            assert not etats.lire(CLIENT, "de_soi") and fil.messages(CLIENT) == [], passage
