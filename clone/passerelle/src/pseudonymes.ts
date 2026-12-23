@@ -589,10 +589,12 @@ const EN_CAPITALES = "\\p{Lu}['’]?\\p{Lu}[\\p{Lu}'’]*(?:-[\\p{L}'’]+){0,8}
 /** Les autres mots du nom qui suit un titre ; en capitales, sur la même ligne seulement. */
 const SUITE_DU_NOM = `(?:${SUR_LA_LIGNE}+${PAS_UN_TITRE}${EN_CAPITALES}|${BLANC}+${PAS_UN_TITRE}${MOT_PROPRE})`;
 /**
- * Ce qui suit un nom écrit en minuscules, depuis un sigle : deux à quatre capitales (« Martin CEO Suisse »). Dans « Claire
- * BERNARD », le prénom seul n'a pas de jeton, qui prendrait aussi « claire ». Une particule seule n'est pas un nom (« Von ARX »).
+ * Ce qui suit un nom écrit en minuscules, depuis un sigle : deux à quatre capitales (« Martin CEO Suisse »). Une particule
+ * seule n'est pas un nom (« Von ARX »).
  */
-const SIGLES = new RegExp(`(?<=(?:^|\\s)(?!(?:V[ao]n|De[lnrs]?|Della|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+\\p{Lu}{2,4}(?![\\p{L}\\p{N}'’-])[^]*$`, "u");
+const AVANT_CAPITALES = `(?<=(?:^|\\s)(?!(?:V[ao]n|De[lnrs]?|Della|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+`;
+const SIGLES = new RegExp(`${AVANT_CAPITALES}\\p{Lu}{2,4}(?![\\p{L}\\p{N}'’-])[^]*$`, "u");
+const CAPITALES = new RegExp(`${AVANT_CAPITALES}${EN_CAPITALES}[^]*$`, "u");
 // Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
 const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
@@ -600,14 +602,17 @@ const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 const VOIE = "\\d{1,4}(?:\\s?(?:bis|ter))?,?\\s+(?:rue|avenue|av\\.|boulevard|bd|chemin|ch\\.|route|impasse|place|all[ée]e|quai)\\s+";
 /** Un jour et un mois possibles : « 45.67.89 » n'est pas une date. */
 const JOUR_ET_MOIS = "(?:0?[1-9]|[12]\\d|3[01])\\.(?:0?[1-9]|1[0-2])\\.";
+const UN_JOUR = `${JOUR_ET_MOIS}(?:19|20)?\\d{2}`;
 /** Une date qui commence là. */
 const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4})";
 /** Un téléphone entier qui commence là. */
 const AUTRE_TELEPHONE = "(?:\\+\\d|0(?:[\\s.-]?\\d){9}(?!\\d)|00[1-9](?:[\\s.-]?\\d){8})";
 /** Entre deux chiffres d'un téléphone : une espace, un point, un tiret ou une fin de ligne. Jamais une tabulation, qui sépare deux champs. */
 const ENTRE = `(?:${SUR_LA_LIGNE}|[.-]|[\\n\\r\\u2028](?!${AUTRE_TELEPHONE}))?`;
+/** « 07 », puis une cellule, une ligne, une date ou un montant : la fin d'un numéro, pas le début d'un autre. */
+const PAS_SA_FIN = `(?!0(?!0[1-9])\\d{0,3}(?:[\\t\\n\\r\\u2028\\u2029]|${SUR_LA_LIGNE}+(?:${UNE_DATE}|\\d{1,2}\\.\\d{1,2}\\.\\d{2}(?!\\d)|\\d+[.,]\\d{1,2}(?![\\d.])|\\d{4,7}(?![ .-]?\\d))))`;
 /** Ce qui suit un téléphone sans en être : un autre, une adresse postale, une date. */
-const APRES = `[\\s,.-]{1,9}(?:${AUTRE_TELEPHONE}|(?i:${VOIE})|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4}(?!\\d))`;
+const APRES = `[\\s,.-]{1,9}(?:${PAS_SA_FIN}${AUTRE_TELEPHONE}|(?i:${VOIE})|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4}(?!\\d))`;
 /**
  * Un téléphone dont l'indicatif est seul dans sa cellule (« +41 », une tabulation, « 79 555 01 23 »), ou le début (« 022 ») : là, devant
  * des groupes de chiffres qui ne sont ni une date, ni un autre téléphone.
@@ -622,7 +627,7 @@ const SIX_CHIFFRES = `(?=\\d(?:(?:${ENTRE}|[\\t\\u2029])\\d){5})`;
 /** La cellule suivante, qui n'est ni un autre téléphone, ni une date, ni un montant. */
 const CELLULE = `[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|${MONTANT})`;
 /** Un montant de `n` chiffres au plus, puis un téléphone (« 125000 06 51 17 87 85 ») : le montant n'ouvre pas un numéro. */
-const MONTANT_PUIS_TELEPHONE = (n: number) => `(?!(?:\\d{4,${n}}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3}){1,2}(?=${SUR_LA_LIGNE}${AUTRE_TELEPHONE}(?![ .-]?\\d)))${SUR_LA_LIGNE}${AUTRE_TELEPHONE})`;
+const MONTANT_PUIS_TELEPHONE = (n: number) => `(?!(?:\\d{4,${n}}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3}){1,2}(?=${SUR_LA_LIGNE}${AUTRE_TELEPHONE}(?![ .-]?\\d)))${SUR_LA_LIGNE}${PAS_SA_FIN}${AUTRE_TELEPHONE})`;
 /**
  * Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 ») ; `q` : « ? » pour s'arrêter au plus tôt. Après
  * l'indicatif d'un pays, un numéro a au moins sept chiffres, six si l'indicatif en a trois (« +352 26 12 34 »), et « 12.12.12 » en est
@@ -632,8 +637,13 @@ const APRES_INDICATIF = (q = "") =>
   `(?:${PAYS(3)}(?!${MONTANT})\\d(?:${ENTRE}\\d){5,11}${q}|${PAYS(2)}(?!${MONTANT})\\d(?:${ENTRE}\\d){6,11}${q}|${MONTANT_PUIS_TELEPHONE(7)}\\d(?:${ENTRE}\\d){7,11}${q}` +
   `|${PAYS(3)}${SIX_CHIFFRES}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){2,8}${q}|${PAYS(2)}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){5,8}${q}` +
   `|\\d{1,3}${CELLULE}${MONTANT_PUIS_TELEPHONE(6)}(?!\\d{1,2}[-./]\\d{1,2}[-./]\\d{2}(?![-./]?\\d))\\d(?:${ENTRE}\\d){6,8}${q})`;
-const EN_DEUX_CELLULES =
-  `(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?!\\k<entre>?\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})`;
+/**
+ * Un numéro en deux cellules : « 079 », « (079) » ou « +41 79 », puis « 555 01 23 » ; « 0475 », puis « 12 34 56 ». `g` nomme son
+ * séparateur, `q` : « ? » pour s'arrêter au plus tôt.
+ */
+const EN_DEUX_CELLULES = (g: string, q = "") =>
+  `(?:(?:(?<!-)0[1-9]\\d{0,2}|\\(\\d{2,4}\\)|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<${g}>[ .-])\\d{2,4}(?:\\k<${g}>\\d{2,4})*${q}(?!\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})` +
+  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
 /** Un numéro national en trois cellules (« 079 », « 555 », « 01 23 ») : la dernière va par deux chiffres, ce qu'un montant ne fait pas. */
 const EN_TROIS_CELLULES =
   `(?<!-)0(?:[1-9]\\d[ \\t\\u2029]\\d{3}|[1-9]\\d\\d[ \\t\\u2029]\\d\\d|[1-9][ \\t\\u2029]\\d{3,4}|[1-9][ \\t\\u2029]\\d\\d(?=[\\t\\u2029]\\d\\d[ .-]\\d\\d[ .-]\\d\\d))[\\t\\u2029]` +
@@ -643,8 +653,34 @@ const EN_TROIS_CELLULES =
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
-  `(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
-  `|${EN_DEUX_CELLULES}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+  `(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|${EN_DEUX_CELLULES("court", "?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
+  `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+/**
+ * Un téléphone réparti dans des cellules que les règles d'avant ne connaissent pas (« +41 79 », puis « 555 01 23 ») : tout ce qui en a les
+ * chiffres, sauf une ligne de tableau. Celle-ci ouvre par un numéro court, et ses cellules sont des nombres, des montants ou des dates.
+ */
+const ENTRE_CELLULES = "(?:[^\\S\\n\\r\\u2028]|[.-])?";
+const EN_CELLULES = `(?<![^\\W_]|\\+|\\d[^\\S\\t\\n\\r\\u2028\\u2029]|\\d[.-])(?!${JOUR_ET_MOIS.replaceAll("\\.", "[-./]")}(?:\\d{4}|\\d{2})(?!\\d))(?:(?:\\+\\d{1,3}|0)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){6,9})(?![^\\W_])`;
+const LIGNE_DE_TABLEAU = new RegExp(
+  `^(?:\\+?\\d{1,3}|00\\d{2,3})(?:[\\t\\u2029](?:\\d{1,7}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3})*(?:[.,]\\d{1,2})?|\\d+[.,]\\d{1,2}|\\d{1,2}-\\d{1,2}|(?:\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2})|\\d{4}-\\d\\d(?:-\\d\\d)?)(?:${SUR_LA_LIGNE}.*)?))+$`,
+  "u",
+);
+/** Les téléphones d'un morceau, chacun avec les premières cellules qui portent assez de chiffres. */
+function enCellules(x: string): [debut: number, fin: number][] {
+  const motif = new RegExp(EN_CELLULES, "gu");
+  const trouves: [number, number][] = [];
+  for (let m = motif.exec(x); m; m = motif.exec(x)) {
+    const cellules = m[0].split(/([\t\u2029])/u);
+    let k = 3;
+    while (k < cellules.length && cellules.slice(0, k).join("").replace(/\D/g, "").length < 9) k += 2;
+    const tel = cellules.slice(0, k).join("");
+    const lisible = cellules.length === 1 || LIGNE_DE_TABLEAU.test(tel);
+    if (!lisible) trouves.push([m.index, m.index + tel.length]);
+    // Une ligne de tableau reste ; la recherche reprend à sa cellule suivante.
+    motif.lastIndex = m.index + (lisible ? cellules[0] : tel).length;
+  }
+  return trouves;
+}
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
 const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
@@ -913,6 +949,11 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     ),
     (m, _, _dans, la) => compter(jetonDe(table, telle(m, la), "ADRESSE")),
   );
+
+  // Le reste des téléphones répartis dans des cellules, quand l'adresse qui les suit a son jeton.
+  t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) =>
+    enCellules(x).map(([debut, fin]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), "TELEPHONE")), debut, fin]),
+  );
   // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
   // un montant (« facture 1250.00 € »), ni une date (« facture 24.12.2026 »), ni une quantité (« commande 150 pièces »). L'unité est
   // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
@@ -922,7 +963,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = remplacer(
     t,
     new RegExp(
-      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${JOUR_ET_MOIS}(?:19|20)?\\d{2}(?![./-]*[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
+      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${UN_JOUR}(?![./-]*(?!${UN_JOUR}(?!\\d))[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
       "giu",
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
@@ -941,8 +982,11 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     // Après un titre, un sigle peut suivre le nom (« M. Martin CEO ») : sans lui, le nom a aussi son jeton, pour la suite du texte.
     const personne = (nom: string): string => {
       const jeton = jetonDe(table, nom, "PERSONNE");
-      const seul = nom.replace(SIGLES, "");
-      if (seul !== nom && !PAS_DES_NOMS.has(seul)) jetonDe(table, seul, "PERSONNE");
+      const sigle = nom.replace(SIGLES, "");
+      if (sigle !== nom && !PAS_DES_NOMS.has(sigle)) jetonDe(table, sigle, "PERSONNE");
+      // Devant un nom en capitales (« Claire BERNARD »), sauf si le texte écrit aussi ce mot en minuscules (« claire »), que le jeton prendrait.
+      const seul = nom.replace(CAPITALES, "");
+      if (seul !== nom && !PAS_DES_NOMS.has(seul) && !new RegExp(`(?<![${LETTRE}])${echapper(seul.toLowerCase())}(?![${LETTRE}])`, "u").test(dite.texte)) jetonDe(table, seul, "PERSONNE");
       return jeton;
     };
     // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui

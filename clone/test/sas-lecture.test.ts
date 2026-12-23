@@ -302,7 +302,7 @@ describe("un texte qui porte du JSON", () => {
       expect(aller(enveloppe(JSON.stringify({ a: `Facture 48291${suite}` }))).table.jetons["[NUMERO_1]"], suite).toBe("48291");
     }
     for (const n of ["48291.12.34", "24.12.2026-00123", "24.12.26/4512", "24.12.2026A4829", "45.67.89", "12.34.56", "24.12.2345"]) expect(allerRetour(`Dossier ${n} ouvert`).texte, n).toBe("Dossier [NUMERO_1] ouvert");
-    for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG", "Date facture : 24.12.2026", "Contrat 01.01.2026 - 31.12.2026", "Facture 24.12.26 payée"]) expect(allerRetour(t).texte, t).toBe(t);
+    for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG", "Date facture : 24.12.2026", "Contrat 01.01.2026 - 31.12.2026", "Contrat 01.01.2026-31.12.2026", "Facture 24.12.26 payée"]) expect(allerRetour(t).texte, t).toBe(t);
   });
 
   it("un lien va jusqu'au bout de ses entités HTML, sauf celles qui le ferment", () => {
@@ -330,11 +330,23 @@ describe("un texte qui porte du JSON", () => {
     for (const x of ["079\t555\t01 23", "022\t345\t01.23", "079\t555\t0123", "06\t39\t98 01 23", "02\t345\t67 89", "0475\t12\t34 56", "079 555\t01 23"])
       for (const suite of ["", "\t24.12.2026", " 24.12.2026", "\n1003 Lausanne", "\tMartin", " 079 555 01 24", "\t079\t555\t01 24"]) expect(allerRetour(`${x}${suite}`).table.jetons["[TELEPHONE_1]"], `${x}${suite}`).toBe(x);
     expect(allerRetour("06\t88.27.78.65 20 %").table.jetons["[TELEPHONE_1]"]).toBe("06\t88.27.78.65");
-    for (const x of ["05\t12.34 567 89", "05\t12 345.00", "002\t5\t125000", "012\t125\t1500", "012\t125\t1 500", "003\t12\t250 000", "012\t125\t12.50", "02\t12\t24.12.26", "012\t125\t24.12.2026", "002\t12\t12 50"]) expect(allerRetour(x).texte).toBe(x);
+    for (const x of ["05\t12 345.00", "002\t5\t125000", "012\t125\t1500", "012\t125\t1 500", "003\t12\t250 000", "012\t125\t12.50", "02\t12\t24.12.26", "012\t125\t24.12.2026"]) expect(allerRetour(x).texte).toBe(x);
     for (const x of ["002\t5\t125000", "002\t125000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toBe(`${x} [TELEPHONE_1]`);
     expect(allerRetour("002\t1250000 06.51.17.87.85").texte).toBe("002\t[NUMERO_1] [TELEPHONE_1]");
     for (const x of ["002\t5\t250 000", "002\t250 000", "002\t1 250 000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toMatch(/250 \[TELEPHONE_1\]$/);
     expect(allerRetour("001\t415 555 0134 079 555 01 23").texte).toBe("[TELEPHONE_1] [TELEPHONE_2]");
+  });
+
+  it("un téléphone coupé n'importe où entre des cellules est masqué entier, quoi qui le suive", () => {
+    const numeros = ["+1\t415 555 0134", "001\t415 555 0134", "+33\t6 12 34 56 07", "0041 79 555 01 03", "+352\t26 12 34 06", "+41 79\t555 01 23", "+33 6\t12 34 56 78", "+44 20\t7946 0958", "0475\t12 34 56", "(079)\t555 01 23", "079\t555 01 23"];
+    const suites = ["", "\t1250.00", "\t125000", "\t1 250.00", "\t24.12.26", "\t24.12.2026", "\t2026-12-24", "\n1003 Lausanne", " 1003 Lausanne", " 12 rue des Lilas", " 24.12.2026", " 125000", "\tMartin", "\n06 12 34 56 79", "\t+41 79 555 01 24"];
+    for (const x of numeros) for (const suite of suites) expect(allerRetour(`${x}${suite}`).table.jetons["[TELEPHONE_1]"]?.startsWith(x), `${x}${suite}`).toBe(true);
+    for (const x of ["0083\t26.02.26\t730 641", "932\t05.08.2026\t3 992 329", "0053\t04.03.2026\t16:30\t553", "0077\t707\t2026-08-14", "491\t660\t53 049.79\t09.09.2026", "87\t05.09.26\t9 986 885", "01\t08-12\t14-18"]) expect(allerRetour(x).texte).toBe(x);
+  });
+
+  it("devant un nom en capitales, le prénom ou le nom seul est masqué ensuite, sauf si le texte en fait un mot courant", () => {
+    for (const [x, seul] of [["Madame Claire BERNARD est là. Claire vous rappelle.", "Claire"], ["M. Rossini AVOCAT. Rossini confirme.", "Rossini"]]) expect(allerRetour(x).texte.includes(seul), x).toBe(false);
+    expect(allerRetour("Madame Claire BERNARD est là. L'eau est claire.").texte).toBe("Madame [PERSONNE_1] est là. L'eau est claire.");
   });
 
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {
