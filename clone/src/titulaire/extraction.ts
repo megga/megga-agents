@@ -352,10 +352,10 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
       for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
       // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
       // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
-      // Le nom du reçu reste si l'autre n'est qu'un de ses mots (« Paul », pour « Paul Durand »), ou si un des mails avait plusieurs
-      // destinataires : dans une réponse à tous, un tiers a pu écrire le nom des autres.
+      // Le nom du reçu reste si l'autre n'est qu'un de ses mots (« Paul », pour « Paul Durand »), ou si un des mails cités
+      // n'a pas cette seule adresse dans son en-tête : dans une réponse à tous, un tiers a pu écrire le nom des autres.
       const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
-      const renommee = versEnvoyes && !x.nom.split(" ").includes(normal(nom)) && mails.every((l) => adresseExpediteur(l.a) !== null);
+      const renommee = versEnvoyes && !x.nom.split(" ").includes(normal(nom)) && cites.every((l) => l.a.split("@").length === 2 && adresseExpediteur(l.a) !== null && porte(l));
       if (versEnvoyes) x.source = source;
       if (renommee) x.nom = normal(nom);
       // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui

@@ -242,8 +242,16 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       expect(await renommee("Atelier", "Luc Blanc", "Blanc, Luc <luc@exemple.fr>")).toBe("Luc Blanc");
       for (const avant of ["Luc Blanc", "Blanc, Luc"]) expect(await renommee(avant, "Luc", "luc@exemple.fr")).toBe(avant);
       const a = "Atelier Blanc <luc@exemple.fr>";
-      // Un second destinataire, lisible, illisible ou coupé ; ou un envoi à plusieurs parmi les mails cités.
-      for (const entetes of [[`Anne Petit <anne@exemple.fr>, ${a}`], [`Anne Petit <anne exemple.fr>, ${a}`], [`${a}, "${"x".repeat(300)}`.slice(0, 300)], [a, `${a}, anne@exemple.fr`]])
+      // Un second destinataire, lisible, illisible ou coupé ; ou, parmi les mails cités, un envoi à plusieurs ou à un autre.
+      for (const entetes of [
+        [`Anne Petit <anne@exemple.fr>, ${a}`],
+        [`Anne Petit <anne exemple.fr>, ${a}`],
+        [`Anne " <anne@exemple.fr>, Atelier Blanc " <luc@exemple.fr>`],
+        [`${a}, "${"x".repeat(300)}`.slice(0, 300)],
+        [a, `${a}, anne@exemple.fr`],
+        [a, `Anne " <anne@exemple.fr>, ${a}`],
+        [a, "Atelier Blanc <anne@exemple.fr>"],
+      ])
         expect(await renommee("Luc Blanc", "Atelier Blanc", ...entetes)).toBe("Luc Blanc");
     });
   });
