@@ -22,7 +22,7 @@ from packs.immobilier.visiteurs import ENVOIS_PAR_JOUR, jour
 TOUR_P = "0123456789abcdef0123456789abcdef"
 PAUL = "+41790000077"
 AILLEURS = "un PDF ou une page d'un autre site a été lu dans ce message"
-CHAMPS = {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte"}
+CHAMPS = {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte", "depart"}
 RIEN = {"etat": "aucun", "nom": None, "numero": None, "slug": None}
 
 
@@ -98,11 +98,12 @@ def test_la_reponse_a_un_visiteur_attend_envoyer(p):
         assert set(envoi) == CHAMPS
         # Le texte exact qui partira : à la mise en forme de WhatsApp.
         assert envoi == {"nom": "Anna Essai", "numero": VISITEUR, "sujet": "une réponse", "document": None, "quand": envoi["quand"],
-                         "slug": None, "titre": None, "mot_de_passe": False, "texte": "Oui, *samedi* à 10 h."}
+                         "slug": None, "titre": None, "mot_de_passe": False, "texte": "Oui, *samedi* à 10 h.", "depart": None}
         r = geste(t, {"geste": "envoyer", "quand": envoi["quand"]})
-        assert r.json() == {"etat": "envoye", "nom": "Anna Essai", "numero": VISITEUR, "slug": None}
-        # Un second clic : rien.
-        assert geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json() == RIEN
+        assert r.json() == {"etat": "envoye", "nom": "Anna Essai", "numero": VISITEUR, "slug": None, "document": False}
+        # Un second clic : son issue, et rien ne repart.
+        second = geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json()
+        assert (second["etat"], second["deja"]) == ("envoye", True)
         t.portal.call(attendre(p.app))
     assert p.recus(VISITEUR) == [("texte", VISITEUR, envoi["texte"])]
     q = p.m.s.questions.lire(ident)
@@ -130,7 +131,7 @@ def test_deux_clics_au_meme_instant(p):
         [f.start() for f in fils]
         [f.join(10) for f in fils]
         t.portal.call(attendre(p.app))
-    assert sorted(etats) == ["aucun", "envoye"] and len(p.recus(VISITEUR)) == 1
+    assert sorted(etats) == ["en_cours", "envoye"] and len(p.recus(VISITEUR)) == 1
 
 
 def test_annuler_garde_la_question_ouverte(p):
@@ -143,11 +144,12 @@ def test_annuler_garde_la_question_ouverte(p):
 
 
 def test_quinze_minutes(p):
+    """Préparé dans le panneau, il se montre encore ; un geste qui ne le nomme pas garde ses quinze minutes."""
     poser(p.m)
     with TestClient(p.app) as t:
         p.repondre(t)
         p.m.etats.ecrire(GREG, "envoi_a_confirmer", {**prepare(p.m), "quand": time.time() - 901})
-        assert p.lu(t) is None
+        assert p.lu(t)["nom"] == "Anna Essai"
         assert geste(t, {"geste": "envoyer"}).json() == RIEN
         assert prepare(p.m) is None
     assert p.exp.envois == []
@@ -168,7 +170,7 @@ def test_une_panne_puis_un_nouvel_essai(p):
         # Par l'outil aussi : la panne garde l'envoi préparé.
         with pytest.raises(RuntimeError, match="meta en panne"):
             p.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
-        assert prepare(p.m) == avant
+        assert prepare(p.m) == {**avant, "tour": "g2"}  # un nouveau oui, au message suivant
         p.exp.texte = texte
         assert geste(t, {"geste": "envoyer", "quand": avant["quand"]}).json()["etat"] == "envoye"
         t.portal.call(attendre(p.app))
@@ -268,7 +270,7 @@ def test_un_visiteur_du_site_sans_identifiant(p):
         envoi = p.lu(t)
         assert envoi["numero"] is None and envoi["nom"] == "un visiteur du site"
         rendu = geste(t, {"geste": "envoyer"}).json()
-        assert rendu == {"etat": "ouverture", "nom": "un visiteur du site", "numero": None, "slug": None}
+        assert rendu == {"etat": "ouverture", "nom": "un visiteur du site", "numero": None, "slug": None, "document": False}
     assert "api:" not in r and p.exp.envois == []
     assert p.m.etats.lire("api:site-abc", "visiteur")["messages"][0]["remis"] is False
 
@@ -331,7 +333,7 @@ def test_quelques_lignes_a_un_partenaire(p):
         assert envoi["slug"] is None and envoi["document"] is None and envoi["titre"] == "Référence G8LR2DW8"
         assert "quelques lignes sur la référence G8LR2DW8" in envoi["texte"] and "Vue sur le lac" in envoi["texte"]
         assert geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json() == {
-            "etat": "envoye", "nom": "Marc Essai", "numero": MARC, "slug": None}
+            "etat": "envoye", "nom": "Marc Essai", "numero": MARC, "slug": None, "document": False}
         assert geste(t, {"geste": "envoyer"}).json() == RIEN
         t.portal.call(attendre(p.app))
     assert p.recus(MARC) == [("texte", MARC, envoi["texte"])]

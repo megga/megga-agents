@@ -15,6 +15,7 @@ from agno.session import AgentSession
 from sqlalchemy import func, select
 
 from noyau import effacement, stockage
+from packs.immobilier.visiteurs import EN_COURS, ISSUE, PREPARE
 from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
 
 CLE = "ab" * 32
@@ -166,6 +167,47 @@ def test_le_rejeu_date_garde_ce_qu_une_personne_effacee_ecrit_en_revenant(nouvel
         t = {tb.name: tb for tb in stockage._tables(e, c).sorted_tables}
         assert {l.session_id for l in c.execute(select(t["agno_sessions"].c.session_id).where(t["agno_sessions"].c.user_id == P1))} == {f"{P1}:{int(revient)}"}
         assert c.execute(select(func.count()).select_from(t["agno_memories"]).where(t["agno_memories"].c.user_id == P1)).scalar() == 0
+
+
+COURTIER, AUTRE_COURTIER = "+41790000051", "+41790000052"
+
+
+def un_envoi(vers: str, quand: float) -> dict:
+    return {"numero": vers, "nom": "Anna Essai", "texte": "Bonjour.", "quand": quand}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_l_envoi_prepare_part_avec_sa_destinataire(nouvelle, genre):
+    """L'état d'un courtier garde l'envoi préparé jusqu'à 30 jours, ceux en route, et la dernière issue sept jours : ceux de la
+    personne effacée en partent, ceux d'une autre restent."""
+    url = nouvelle(genre)
+    etats, t = stockage.Etats(url), time.time()
+    etats.ecrire(COURTIER, PREPARE, un_envoi(P1, t))
+    etats.ecrire(COURTIER, EN_COURS, [un_envoi(P2, t), un_envoi(P1, t)])
+    etats.ecrire(COURTIER, ISSUE, un_envoi(P1, t))
+    etats.ecrire(AUTRE_COURTIER, PREPARE, un_envoi(P2, t))
+    etats.ecrire(AUTRE_COURTIER, ISSUE, un_envoi(P2, t))
+    assert {P1, P2} <= effacement.personnes(url)
+    assert effacement.effacer(url, P1) == {"megga_etats": 3}
+    assert P1 not in effacement.personnes(url) and not any(P1 in v for v in valeurs(url))
+    assert etats.lire(COURTIER, PREPARE) is None and etats.lire(COURTIER, ISSUE) is None
+    assert etats.lire(COURTIER, EN_COURS) == [un_envoi(P2, t)]
+    assert etats.lire(AUTRE_COURTIER, PREPARE) == etats.lire(AUTRE_COURTIER, ISSUE) == un_envoi(P2, t)
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_rejeu_date_respecte_l_heure_de_l_envoi(nouvelle, genre):
+    url = nouvelle(genre)
+    etats, demande = stockage.Etats(url), time.time()
+    avant, apres = demande - 60, demande + 3600  # au-delà de la marge de 5 minutes
+    etats.ecrire(COURTIER, PREPARE, un_envoi(P1, apres))
+    etats.ecrire(COURTIER, EN_COURS, [un_envoi(P1, avant), un_envoi(P1, apres)])
+    etats.ecrire(COURTIER, ISSUE, un_envoi(P1, avant))
+    etats.ecrire(AUTRE_COURTIER, PREPARE, un_envoi(P1, avant))
+    r = effacement.rejouer(url, CLE, [{"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}])
+    assert r["effacees"] == 1
+    assert etats.lire(COURTIER, PREPARE) == un_envoi(P1, apres) and etats.lire(COURTIER, EN_COURS) == [un_envoi(P1, apres)]
+    assert etats.lire(COURTIER, ISSUE) is None and etats.lire(AUTRE_COURTIER, PREPARE) is None
 
 
 def test_l_heure_d_une_nouvelle_demande_et_les_colonnes_d_heure(tmp_path):

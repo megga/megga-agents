@@ -76,7 +76,8 @@ Routes :
                        et seulement celles du compte signé du tour) ; sinon 400. bien : un slug ([a-z0-9][a-z0-9-]{0,119},
                        sinon 400), le bien choisi parmi des cartes : « Bien choisi : <slug> » précède le texte vu par le
                        modèle, le fil garde le texte seul
-  GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, texte, quand}], suite}
+  GET  /site/conversation[?avant=] son fil, 30 messages par page : {messages: [{id, de, genre, texte, quand, echec?}], suite} ;
+                       echec: true sur l'excuse d'un tour en échec, absent des autres messages
   GET  /site/conversation/tour?tour= un tour en tâche de fond : {en_cours: true, etapes: [{code, n}]}, puis ce que rend le
                        POST une fois fini (200, 503 avec reponse, 429) ; inconnu, arrêté, oublié ou d'une autre personne : 404
   GET  /site/conversation/piece?tour=&n= les octets d'une pièce d'un tour fini, sous son type (no-store) ; sinon 404
@@ -89,13 +90,18 @@ Routes :
   GET  /site/appels   les visiteurs WhatsApp mis en relation avec le courtier ces 7 derniers jours, qui attendent son
                        appel : {appels: [{personne, nom, quand}]} (no-store)
   GET  /site/envoi     l'envoi préparé (envoyer_a_un_contact ; dans le panneau, repondre_visiteur et repondre_partenaire
-                       aussi) : {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte} | null},
-                       titre : celui du bien ou null, mot_de_passe : vrai s'il part avec l'envoi, texte : le message exact qui
-                       partira, sans le mot de passe, ou null (envoi null au-delà de 15 minutes)
+                       aussi) ou en route : {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte,
+                       depart} | null, issue}, titre : celui du bien ou null, mot_de_passe : vrai s'il part avec l'envoi, texte :
+                       le message exact qui partira, sans le mot de passe, ou null, depart : null, en_cours ou incertain ; envoi
+                       null au-delà de 15 minutes s'il n'a été ni préparé ni montré dans le panneau, sinon de 30 jours ;
+                       issue : {quand, etat, nom, numero, slug, document, recherche?, incertain?, par, fini} | null, la dernière
+                       connue, sept jours
   POST /site/envoi {geste: envoyer|annuler, quand?} le geste « Envoyer » ou « Annuler » de la gestion : le cœur de
                        confirmer_envoi, sans inscription dans la recherche du client (la gestion l'inscrit) : {etat: envoye |
-                       ouverture | echec | annule | aucun, nom, numero, slug} ; quand (un nombre, celui de GET /site/envoi) :
-                       un autre envoi préparé (comparés à la milliseconde) donne aucun, sans rien envoyer ni effacer
+                       ouverture | echec | incertain | bloque | plafond | change | annule | aucun, nom, numero, slug, document,
+                       recherche?, incertain?} ; quand (un nombre, celui de GET /site/envoi) nomme l'envoi (à la milliseconde) :
+                       déjà en route ou fini, son issue avec deja: true (etat en_cours tant qu'elle n'est pas connue) ; un
+                       autre, aucun ; dans les deux cas rien ne part et rien n'est effacé
                        Toutes : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
                        v3:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
                        SITE_PANNEAU_CLE) de v3, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
@@ -152,6 +158,7 @@ from . import dictee as dictees
 from . import config as configuration
 from . import licence as licences
 from . import panneau
+from . import phrases
 from . import pilotage as pilotages
 from . import stockage
 from . import suivi as suivi_agent
@@ -1407,7 +1414,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         """Le fil de la personne reliée au compte, pour le panneau : ses messages écrits ou dits (texte, vocal transcrit)
         et ceux d'Alix (texte, vocal, rappel envoyé en texte libre), du plus ancien au plus récent, 30 par page ; `suite` :
         l'`avant` de la page plus ancienne, ou null. Les fiches, vidéos, photos, modèles Meta et listes envoyés n'y sont
-        pas."""
+        pas. `echec: true` sur un message d'Alix : l'excuse d'un tour en échec (phrases.EXCUSE) ; absent des autres."""
         if relations is None or len(cle_site) < 32:
             return erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
@@ -1429,7 +1436,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         lignes = await asyncio.to_thread(conversations.fil.page, personne, GENRES_DU_PANNEAU, borne, PAGE_DU_PANNEAU + 1)
         page = lignes[:PAGE_DU_PANNEAU]
         messages = [{"id": l["id"], "de": "greg" if l["sens"] == "recu" else "alix", "genre": l["genre"], "texte": l["texte"],
-                     "quand": l["quand"]}
+                     "quand": l["quand"], **({"echec": True} if (l["sens"], l["genre"]) == ("envoye", "texte")
+                                             and l["texte"].strip() in phrases.EXCUSE else {})}
                     for l in reversed(page) if l["sens"] in ("recu", "envoye")]
         suite = page[-1]["quand"] if len(lignes) > PAGE_DU_PANNEAU else None
         return JSONResponse({"messages": messages, "suite": suite}, headers={"cache-control": "no-store"})
@@ -1503,7 +1511,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         (celui rangé à la préparation, sinon la légende de la fiche), ou None ; `mot_de_passe` : vrai quand le mot de passe
         du bien part avec l'envoi (relu dans la gestion au moment d'envoyer, jamais rangé ici) ; `texte` : le message tel
         qu'il partira (la mise en forme et les remplacements d'envoyer_de_soi_meme), ou None s'il n'y en a pas, ou s'il est
-        déjà parti lors d'un essai en panne ; `numero` : None pour un visiteur venu par un logiciel."""
+        déjà parti lors d'un essai en panne ; `numero` : None pour un visiteur venu par un logiciel ; `depart` : « en_cours »,
+        « incertain », ou None (Visiteurs.envoi_et_issue)."""
         if not attente:
             return None
         numero = attente.get("numero")
@@ -1515,47 +1524,74 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 "document": (document.get("nom") or None) if isinstance(document, dict) else None,
                 "quand": attente.get("quand"), "slug": attente.get("slug") or None,
                 "titre": attente.get("titre") or legende, "mot_de_passe": bool(attente.get("secret")),
-                "texte": conversations.remplaceur.texte(nettoyer(texte)) or None}
+                "texte": conversations.remplaceur.texte(nettoyer(texte)) or None, "depart": attente.get("depart")}
+
+    def envoi_nomme(a: dict) -> dict:
+        """Ce que les réponses de /site/envoi disent d'un envoi parti, arrêté ou refusé : son état, à qui, le bien, s'il porte une
+        fiche ; `recherche`, celle que le courtier a visée (proposer_bien_au_client : le numéro seul ne départage pas deux
+        clients) ; `incertain`, quand personne ne peut dire que rien n'est parti."""
+        numero = None if str(a.get("numero")).startswith("api:") else a.get("numero")
+        return {"etat": a["etat"], "nom": a.get("nom") or numero, "numero": numero, "slug": a.get("slug") or None,
+                "document": bool(a.get("document")), **{k: a[k] for k in ("recherche", "incertain") if a.get(k)}}
+
+    def issue_rendue(i: dict) -> dict:
+        """L'issue d'un envoi, ou l'envoi en route (`fini` null) : `quand`, celui de sa préparation ; `fini`, l'heure où elle a
+        été connue ; `par`, panneau (le geste) ou fil (au oui dans la conversation)."""
+        return {"quand": i["quand"], **envoi_nomme(i), "par": i["par"], "fini": i.get("fini")}
 
     @app.get("/site/envoi")
     async def site_envoi(requete: Request):
         """L'envoi préparé pour la personne reliée au compte (lot 4 du panneau, décision 6), que la gestion montre dans « À
         traiter » : par envoyer_a_un_contact ou, dans un tour du panneau, par repondre_visiteur et repondre_partenaire
-        (23.12.2026). {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte} | null}, `document` le
-        nom de la fiche ou null, `slug` le bien du site à inscrire dans la recherche du client, ou null (toujours null pour
-        une réponse), `texte` le message exact ou null (envoi_rendu) ; préparé il y a plus de 15 minutes : null."""
+        (23.12.2026). {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte, depart} | null, issue},
+        `document` le nom de la fiche ou null, `slug` le bien du site à inscrire dans la recherche du client, ou null
+        (toujours null pour une réponse), `texte` le message exact ou null (envoi_rendu).
+
+        `depart` : null (rien de tenté, ou un échec sûr) ; `en_cours` (pris, par le geste ou au oui dans la conversation, son
+        issue pas encore connue) ; `incertain` (le dernier essai s'est arrêté sans qu'on sache si Meta a pris le message).
+        L'envoi se rend, et « Envoyer » marche, 30 jours s'il a été préparé dans le panneau ou déjà rendu ici dans ses 15
+        minutes ; sinon il expire à 15 minutes (visiteurs.encore_rendu).
+
+        `issue` : la dernière connue, sept jours après `fini`, ou null (issue_rendue), sans le texte du message ; `etat` :
+        envoye | ouverture | echec | bloque | plafond | annule | change. Un envoi remis à envoyer n'en a pas."""
         if (refus := cle_du_site(requete)) is not None:
             return refus
         personne, refus = await personne_du_panneau(requete, "GET", "/site/envoi")
         if refus is not None:
             return refus
-        attente = await relations.visiteurs.envoi_prepare(personne)
-        return JSONResponse({"envoi": envoi_rendu(attente)}, headers=sans_cache())
+        envoi, issue = await relations.visiteurs.envoi_et_issue(personne)
+        return JSONResponse({"envoi": envoi_rendu(envoi), "issue": issue and issue_rendue(issue)}, headers=sans_cache())
 
     @app.post("/site/envoi")
     async def site_envoi_geste(requete: Request):
-        """« Envoyer » ou « Annuler » l'envoi préparé, depuis « À traiter » (lot 4 du panneau, décision 6) : {geste}.
-        envoyer : le cœur de l'outil confirmer_envoi (Visiteurs.confirmer_l_envoi), ses contrôles (15 minutes, plafond du
-        jour, fenêtre de 24 heures et modèle d'ouverture), sans celui du « même tour » ni celui des notes lues ; le bien
-        n'est pas inscrit dans la recherche du client, la gestion l'inscrit elle-même. annuler : l'envoi est effacé, rien ne
-        part. Rend {etat: envoye | ouverture | echec | bloque | plafond | annule | aucun, nom, numero, slug}. `bloque` (un
-        numéro bloqué depuis la préparation) et `plafond` (le plafond du jour) : rien ne part, l'envoi est effacé. `echec` :
-        rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, gestion qui refuse le mot de passe, envoi en panne),
-        l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; une partie déjà partie (le texte avant
-        la fiche) est marquée et ne repart pas, et l'envoi n'est compté au jour qu'une fois. Rien n'est remis si un autre
-        envoi a été préparé entre-temps, ou si tout est parti ou gardé pour la réponse de la personne
-        (Visiteurs.confirmer_l_envoi, `remettre`). `aucun` : rien de préparé (ou plus de 15 minutes), et un second
-        « Envoyer ». Pas un tour : ni débit ni plafond de tours. La signature porte sur le corps reçu, tel quel.
+        """« Envoyer » ou « Annuler » l'envoi préparé, depuis « À traiter » (lot 4 du panneau, décision 6) : {geste, quand?}, le
+        geste de Visiteurs.geste. envoyer : le cœur de l'outil confirmer_envoi, ses contrôles (plafond du jour, fenêtre de 24
+        heures et modèle d'ouverture), sans celui du « même tour » ni celui des notes lues ; le bien n'est pas inscrit dans la
+        recherche du client, la gestion l'inscrit elle-même. annuler : l'envoi est effacé, rien ne part. Rend {etat, nom, numero,
+        slug, document, recherche?, incertain?} (envoi_nomme) ; etat :
+        envoye, ouverture : parti, ou annoncé par le modèle d'ouverture.
+        echec : rien n'est parti (fenêtre de 24 heures sans modèle d'ouverture, gestion qui refuse le mot de passe, refus de
+        Meta, connexion jamais ouverte), l'envoi reste tel qu'il était, `quand` compris, et le même geste réessaie ; une partie
+        déjà partie (le texte avant la fiche) est marquée et ne repart pas, et l'envoi n'est compté au jour qu'une fois. Rien
+        n'est remis si un autre envoi a été préparé entre-temps, ou si tout est parti ou gardé pour la réponse de la personne.
+        incertain : coupé après le départ de la requête, ou une panne que Meta n'explique pas : elle a pu prendre le message ;
+        l'envoi reste comme pour echec.
+        bloque (un numéro bloqué depuis la préparation), plafond (celui du jour), change (la question ou la demande réglée
+        entre-temps, le bien changé) : rien ne part, l'envoi est effacé.
+        annule : effacé. aucun : rien de préparé, ou il y a trop longtemps ; nom, numero et slug à null.
+        `incertain: true` : annulé ou refusé après un essai incertain, ou une partie déjà partie.
+        Pas un tour : ni débit ni plafond de tours. La signature porte sur le corps reçu, tel quel.
 
         Une réponse à un visiteur ou à un partenaire, préparée dans le panneau (Visiteurs._confirmer_une_reponse) : ni plafond
         du jour ni modèle d'ouverture, donc jamais `plafond` ; `ouverture` : gardée jusqu'à son prochain message (plus de 24
-        heures), ou son prochain passage (un visiteur venu par un logiciel) ; `aucun` aussi quand la question ou la demande a
-        été réglée entre-temps, ou que le bien a changé : rien ne part, l'envoi est effacé.
+        heures), ou son prochain passage (un visiteur venu par un logiciel).
 
-        `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend.
-        Donné, il nomme l'envoi que le geste confirme ou annule : si l'envoi préparé n'a pas ce `quand` (comparés à la
-        milliseconde), sous le verrou qui le prend (Visiteurs._prendre_l_envoi), rien ne part, rien n'est effacé, et l'état
-        est `aucun`. Sans lui, comme avant."""
+        `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend. Il
+        nomme l'envoi que le geste confirme ou annule (à la milliseconde), tant qu'il se rend encore, sans la limite des 15
+        minutes. L'envoi préparé n'a pas ce `quand` : rien ne part, rien n'est effacé ; s'il est celui de l'envoi en route ou de
+        la dernière issue, la réponse est cette issue (issue_rendue) avec `deja: true`, `etat` à en_cours tant qu'elle n'est pas
+        connue, sinon `aucun`. Sans lui : l'envoi préparé depuis moins de 15 minutes, et ni en_cours, ni incertain (echec), ni
+        change (aucun)."""
         if licence_echue():
             return erreur(503, "licence échue")
         donnees, brut, refus = await site_brut(requete, corps_max=CORPS_CONVERSATION)
@@ -1570,61 +1606,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         personne, refus = await personne_du_panneau(requete, "POST", "/site/envoi", brut)
         if refus is not None:
             return refus
-        from packs.immobilier.visiteurs import VALIDITE_ENVOI, EnvoiRefuse
-
-        visiteurs = relations.visiteurs
-
-        def rendu(etat: str, attente: dict | None) -> JSONResponse:
-            a = envoi_rendu(attente) or {}
-            return JSONResponse({"etat": etat, "nom": a.get("nom") or a.get("numero"), "numero": a.get("numero"),
-                                 "slug": a.get("slug"),
-                                 # La recherche visée (proposer_bien_au_client) : le numéro seul ne départage pas deux clients.
-                                 **({"recherche": attente["recherche"]} if attente and attente.get("recherche") else {})},
-                                headers=sans_cache())
-
-        controler = None
-        if "quand" in donnees:
-            def controler(attente: dict) -> None:
-                """Sous le verrou de _prendre_l_envoi : l'envoi préparé est-il celui que le geste nomme ?"""
-                try:
-                    pareil = round(float(attente.get("quand") or 0), 3) == round(float(quand), 3)
-                except (TypeError, ValueError):
-                    pareil = False
-                if not pareil:
-                    raise EnvoiRefuse("un autre envoi est préparé : rien n'est parti", "aucun")
-
-        if donnees["geste"] == "annuler":
-            attente = await visiteurs.annuler_l_envoi(personne, controler)
-            return rendu("annule" if attente else "aucun", attente)
-        attente = await visiteurs.envoi_prepare(personne)
-        if attente is None:  # rien, ou échu : effacé sans rien envoyer
-            def echu(a: dict) -> None:
-                """Sous le verrou : n'efface qu'un envoi échu, jamais celui qu'un geste en panne vient de remettre."""
-                if controler is not None:
-                    controler(a)
-                if time.time() - float(a.get("quand") or 0) <= VALIDITE_ENVOI:
-                    raise EnvoiRefuse("un envoi valable est préparé : rien n'est effacé", "aucun")
-
-            await visiteurs.annuler_l_envoi(personne, echu)
-            return rendu("aucun", None)
-        if controler is not None:  # un autre envoi que celui montré : rien n'est touché (relu sous le verrou ensuite)
-            try:
-                controler(attente)
-            except EnvoiRefuse:
-                return rendu("aucun", None)
-        bloques = visiteurs.s.bloques
-        if bloques is not None and await asyncio.to_thread(bloques.bloque, attente.get("numero") or ""):
-            if await visiteurs.annuler_l_envoi(personne, controler) is None and controler is not None:
-                return rendu("aucun", None)
-            return rendu("bloque", attente)
-        try:
-            etat, _, _ = await visiteurs.confirmer_l_envoi(personne, inscrire=False, controler=controler, remettre=True)
-        except EnvoiRefuse as x:
-            etat = x.etat
-        except Exception as x:  # l'envoi lui-même en panne : rien de sûr n'est parti, l'envoi est remis s'il peut l'être
-            log.error("envoi préparé en échec (%s) : %s", conversations.conf.id, _message(x))
-            etat = "echec"
-        return rendu(etat, attente if etat != "aucun" else None)
+        envoi = await relations.visiteurs.geste(personne, donnees["geste"], quand)
+        if envoi is None:
+            rendu = {"etat": "aucun", "nom": None, "numero": None, "slug": None}
+        else:
+            rendu = {**issue_rendue(envoi), "deja": True} if envoi.get("deja") else envoi_nomme(envoi)
+        return JSONResponse(rendu, headers=sans_cache())
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).
     services_fiche = services if services is not None else getattr(getattr(relations, "reseau", None), "s", None)
