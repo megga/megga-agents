@@ -584,17 +584,22 @@ const TITRE = "(?:[Dd]r|[Dd]octeur|[Pp]rof|[Mm]onsieur|[Mm]adame|[Mm]ademoiselle
 const TITRE_POINT = "(?:[Dd]r|[Pp]rof|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra)\\.";
 /** Un autre titre ouvre la personne suivante (« Monsieur Durand », puis « Madame Martin » à la ligne). */
 const PAS_UN_TITRE = "(?!(?:Dr|Docteur|Prof|Monsieur|Madame|Mademoiselle|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra|Herr|Frau)(?![\\p{L}'’-]))";
-/** Un nom écrit en capitales (« Madame Claire BERNARD »). */
-const EN_CAPITALES = "\\p{Lu}['’]?\\p{Lu}[\\p{Lu}'’]*(?:-\\p{Lu}[\\p{Lu}'’]*){0,8}(?![\\p{L}\\p{N}])";
+/** Un nom écrit en capitales (« Madame Claire BERNARD », « BERNARD-Petit »). */
+const EN_CAPITALES = "\\p{Lu}['’]?\\p{Lu}[\\p{Lu}'’]*(?:-[\\p{L}'’]+){0,8}(?![\\p{L}\\p{N}])";
 /** Les autres mots du nom qui suit un titre ; en capitales, sur la même ligne seulement. */
 const SUITE_DU_NOM = `(?:${SUR_LA_LIGNE}+${PAS_UN_TITRE}${EN_CAPITALES}|${BLANC}+${PAS_UN_TITRE}${MOT_PROPRE})`;
+/**
+ * Ce qui suit un nom écrit en minuscules, depuis un mot en capitales : souvent un sigle (« Martin CEO Suisse »). Une particule
+ * seule n'est pas un nom (« Von ARX »).
+ */
+const SIGLES = new RegExp(`(?<=(?:^|\\s)(?!(?:V[ao]n|De[nrs]?|Della?|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+${EN_CAPITALES}[^]*$`, "u");
 // Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
 const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
 /** Un numéro et sa voie (« 12 bis, rue »). */
 const VOIE = "\\d{1,4}(?:\\s?(?:bis|ter))?,?\\s+(?:rue|avenue|av\\.|boulevard|bd|chemin|ch\\.|route|impasse|place|all[ée]e|quai)\\s+";
 /** Une date qui commence là. */
-const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4})";
+const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2}(?![-./]?\\d)))";
 /** Un téléphone entier qui commence là. */
 const AUTRE_TELEPHONE = "(?:\\+\\d|0(?:[\\s.-]?\\d){9}(?!\\d))";
 /** Entre deux chiffres d'un téléphone : une espace, un point, un tiret ou une fin de ligne. Jamais une tabulation, qui sépare deux champs. */
@@ -606,8 +611,11 @@ const APRES = `[\\s,.-]{1,9}(?:${AUTRE_TELEPHONE}|(?i:${VOIE})|\\d{1,2}[-./]\\d{
  * des groupes de chiffres qui ne sont ni une date, ni un autre téléphone.
  */
 const INDICATIF = `(?:\\+\\d{1,3}|(?<!-)00[1-9]\\d{0,2})[\\t\\u2029](?!${AUTRE_TELEPHONE})`;
-/** Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 ») ; `q` : « ? » pour s'arrêter au plus tôt. */
-const APRES_INDICATIF = (q = "") => `(?:\\d(?:${ENTRE}\\d){7,11}${q}|\\d{1,3}[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE})\\d(?:${ENTRE}\\d){5,8}${q})`;
+/**
+ * Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 », jamais un montant ni une date) ; `q` : « ? » pour
+ * s'arrêter au plus tôt.
+ */
+const APRES_INDICATIF = (q = "") => `(?:\\d(?:${ENTRE}\\d){7,11}${q}|\\d{1,3}[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|\\d+[.,]\\d{1,2}(?![\\d.]))\\d(?:${ENTRE}\\d){6,8}${q})`;
 const EN_DEUX_CELLULES =
   `(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!${UNE_DATE})(?=(?:[ .-]?\\d){7,9}(?!\\d))[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?![ .-]?\\d)`;
 /**
@@ -814,7 +822,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     return !!suites.get(texte.slice(i, bout).toLowerCase())?.some((v) => new RegExp(motifDe(v).source, "iuy").test(texte.slice(i, i + 2 * v.length + 1)));
   };
   const DEBUT_LIEN = "(?:https?:(?://|\\\\/\\\\/)|www\\.(?<![a-z\\d]www\\.)(?<![\\p{L}\\p{N}._%+-]@[\\p{L}\\p{N}.-]{0,64}www\\.)|(?<![\\w-]|[\\w-]\\.|[\\w.%+-]@)(?:[\\w-]+\\.)*google\\.com\\\\?/|(?<=@[\\p{L}\\p{N}.-]{1,64}\\.\\p{L}{2,24}[.-])(?:www\\.[\\w.-]+|(?:[\\w-]+\\.)*google\\.com)\\\\?/)";
-  const SUITE_LIEN = "[^\\s<>\"')\\]\\\\|&]|\\\\+(?![\\\\\"/bfnrtu])|\\\\(?=/)|&(?!(?:[lg]t|quot|apos|nbsp|#0{0,4}(?:34|39|60|62|160)|#x0{0,4}(?:22|27|3c|3e|a0));)";
+  const SUITE_LIEN = "[^\\s<>\"')\\]\\\\|&]|\\\\+(?![\\\\\"/bfnrtu])|\\\\(?=/)|&(?!(?:[lg]t|quot|apos|nbsp|#0{0,4}(?:9|10|13|32|34|39|60|62|160)|#x0{0,4}(?:9|a|d|20|22|27|3c|3e|a0));)";
   const AUTRE_LIEN = new RegExp(DEBUT_LIEN, "iuy");
   /** Une barre droite juste avant `ou` est-elle dans un lien que rien n'a ouvert ? */
   const dansUnLien = (texte: string, ou: number): boolean => {
@@ -886,15 +894,15 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     (m, _, _dans, la) => compter(jetonDe(table, telle(m, la), "ADRESSE")),
   );
   // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
-  // un montant (« facture 1250.00 € »), ni une quantité (« commande 150 pièces »). Puis toute suite d'au moins sept chiffres
-  // qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage. L'unité est sur la même ligne, en minuscule si elle n'a
-  // qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Les blancs qu'un motif relit en arrière sont bornés :
-  // depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
+  // un montant (« facture 1250.00 € »), ni une date (« facture 24.12.2026 »), ni une quantité (« commande 150 pièces »). L'unité est
+  // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
+  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage. Les blancs qu'un motif relit en
+  // arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
   const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|km|(?-i:[gmh])|min|jours?|mois)";
   t = remplacer(
     t,
     new RegExp(
-      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
+      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})(?!\\.?\\d))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
       "giu",
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
@@ -910,16 +918,23 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   );
 
   if (noms) {
+    // Après un titre, un sigle peut suivre le nom (« M. Martin CEO ») : sans lui, le nom a aussi son jeton, pour la suite du texte.
+    const personne = (nom: string): string => {
+      const jeton = jetonDe(table, nom, "PERSONNE");
+      const seul = nom.replace(SIGLES, "");
+      if (seul !== nom && !PAS_DES_NOMS.has(seul)) jetonDe(table, seul, "PERSONNE");
+      return jeton;
+    };
     // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
     //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
     t = remplacer(
       t,
       new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s{0,8})[\\p{L}'’-]{2,}(?:${SUITE_DU_NOM}{1,4}|${BLANC}+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)${PAS_UN_TITRE}[\\p{L}'’-]{2,})?`, "gu"),
-      (m, _, _dans, la) => compter(jetonDe(table, telle(m, la), "PERSONNE")),
+      (m, _, _dans, la) => compter(personne(telle(m, la))),
     );
     // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
     t = remplacer(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s{1,8})(?:${EN_CAPITALES}|${MOT_PROPRE})${SUITE_DU_NOM}{0,4}`, "gu"), (m, _, _dans, la) =>
-      PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? null : compter(jetonDe(table, telle(m, la), "PERSONNE")),
+      PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? null : compter(personne(telle(m, la))),
     );
     // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
     // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.

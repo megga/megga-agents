@@ -302,12 +302,12 @@ describe("un texte qui porte du JSON", () => {
       expect(aller(enveloppe(JSON.stringify({ a: `Facture 48291${suite}` }))).table.jetons["[NUMERO_1]"], suite).toBe("48291");
     }
     expect(allerRetour("Dossier 48291.12.34").texte).toBe("Dossier [NUMERO_1]");
-    for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG"]) expect(allerRetour(t).texte, t).toBe(t);
+    for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG", "Date facture : 24.12.2026", "Contrat 01.01.2026 - 31.12.2026", "Facture 24.12.26 payée"]) expect(allerRetour(t).texte, t).toBe(t);
   });
 
   it("un lien va jusqu'au bout de ses entités HTML, sauf celles qui le ferment", () => {
     for (const lien of ["https://exemple.fr/r?cle&#x3D;9f3ab7&amp;de&#x3D;claire", "https://exemple.fr/d?a=1&#038;client=claire-bernard", "https://exemple.fr/d?e=claire&#64;exemple.fr"])
-      for (const [avant, apres] of [["", " fin"], ["&#60;", "&#62; fin"], ["&#x3C;", "&#x3E;"], ["&#034;", "&#034;"], ["&#39;", "&#39;"], ["&#x22;", "&#x22;"], ["&#x27;", "&#x27;"], ["Voir ", "&#160;fin"], ["Voir ", "&#xA0;fin"]])
+      for (const [avant, apres] of [["", " fin"], ["&#60;", "&#62; fin"], ["&#x3C;", "&#x3E;"], ["&#034;", "&#034;"], ["&#39;", "&#39;"], ["&#x22;", "&#x22;"], ["&#x27;", "&#x27;"], ["Voir ", "&#160;fin"], ["Voir ", "&#xA0;fin"], ["", "&#10;à demain"], ["", "&#x0D;&#x0A;fin"], ["", "&#9;fin"], ["", "&#32;fin"]])
         expect(allerRetour(`${avant}${lien}${apres}`).texte, `${avant} ${lien}`).toBe(`${avant}[LIEN_1]${apres}`);
   });
 
@@ -339,7 +339,8 @@ describe("un texte qui porte du JSON", () => {
       ["+41\t79\t555 01 23\n12 rue des Lilas\n0041\t22\t5550123", ["+41\t79\t555 01 23", "12 rue des Lilas", "0041\t22\t5550123"]],
       ["+41\t79\t06 12 34 56 78", ["06 12 34 56 78"]],
       ["+41\t79\t555 01 23 06 07 08 09 10 06 12 34 56 78", ["+41\t79\t555 01 23", "06 07 08 09 10", "06 12 34 56 78"]],
-      ["+3\t12\t2026-12-24\n+4\t13\t24.12.2026", []],
+      ["+3\t12\t2026-12-24\n+4\t13\t24.12.2026\n001\t12\t24.12.26 12:30", []],
+      ["001\t12\t1250.00\n002\t5\t125000\n003\t12\t12500.00\n+3\t12\t250 000", []],
       ["2026-00123\t79 555 01 23", []],
       ["2026-01\t12 34 56 78", []],
       ["03\t2026-12-24\n04\t24.12.2026\n05\t12 345.67\n06\t250 000", []],
@@ -527,6 +528,16 @@ describe("les liens", () => {
       ["Madame BERNARD-PETIT, merci", "Madame [PERSONNE_1], merci"],
       ["M. Jean-Paul D'ARC est venu", "M. [PERSONNE_1] est venu"],
       ["Dr. Jean Paul DURAND\nRDV CONFIRMÉ", "Dr. [PERSONNE_1]\nRDV CONFIRMÉ"],
+      ["Dr. Claire BERNARD-Petit est là", "Dr. [PERSONNE_1] est là"],
+      ["Dr. jean DUPONT-Moret est là", "Dr. [PERSONNE_1] est là"],
+      // Un sigle peut suivre le nom, qui revient ensuite sans lui.
+      ["Vu M. Martin CEO hier. Martin est d'accord.", "Vu M. [PERSONNE_1] hier. [PERSONNE_2] est d'accord."],
+      ["Dr Martin CHUV : Martin opère lundi", "Dr [PERSONNE_1] : [PERSONNE_2] opère lundi"],
+      ["M. Martin CEO Suisse. Martin est d'accord.", "M. [PERSONNE_1]. [PERSONNE_2] est d'accord."],
+      // Un mot courant ou une particule n'a pas de jeton à lui seul.
+      ["Mr. mon PDG et mon ami", "Mr. [PERSONNE_1] et mon ami"],
+      ["Dr. Von ARX kommt von hier", "Dr. [PERSONNE_1] kommt von hier"],
+      ["Dr. Mon PDG et mon ami", "Dr. [PERSONNE_1] et mon ami"],
       // Un autre titre ouvre la personne suivante.
       ["Monsieur Durand\nMadame Martin\nMonsieur Petit", "Monsieur [PERSONNE_1]\nMadame [PERSONNE_2]\nMonsieur [PERSONNE_3]"],
       ["Dr. Durand\nDr. Martin", "Dr. [PERSONNE_1]\nDr. [PERSONNE_2]"],
