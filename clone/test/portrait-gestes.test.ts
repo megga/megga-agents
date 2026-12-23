@@ -370,6 +370,21 @@ describe("oublier une personne l'oublie en entier", () => {
     expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), cleSansAdresse("Paul Durand"), clePersonne("", "paul@exemple.org"), clePersonne("Paul Durand", null)].sort());
   }));
 
+  it("le titre de sa fiche ne change pas ce qui est refusé : le nom entier l'est, un nom de famille lu dans un reçu ne l'est pas", chez(async ({ m, personne }) => {
+    await oublier(m, await personne("Mme Marie Blanc"));
+    await oublier(m, await personne("M. Luc Roux", "luc@exemple.fr"));
+    await oublier(m, await personne("M. Durand", "durand@exemple.fr"));
+    const recu = await personne("M. Petit", "petit@exemple.org");
+    m.sql("UPDATE personnes SET source = 'gmail_recus' WHERE id = ?", recu);
+    await oublier(m, recu);
+    const attendus = [cleSansAdresse("Marie Blanc"), clePersonne("", "luc@exemple.fr"), clePersonne("Luc Roux", null), clePersonne("", "durand@exemple.fr"), clePersonne("M. Durand", null), clePersonne("", "petit@exemple.org")];
+    expect(await refuses(m)).toEqual(attendus);
+    // Une autre fiche du même nom, sans titre : le nom seul est aussi le sien.
+    confirmer(m, await personne("Anne Roux", "anne@exemple.org"));
+    await oublier(m, await personne("Mme Anne Roux", "anne@exemple.fr"));
+    expect(await refuses(m)).toEqual([...attendus, clePersonne("", "anne@exemple.fr")]);
+  }));
+
   it("sans adresse, deux personnes confirmées du même nom restent deux ; une fiche lue dans les mails part avec elle", chez(async ({ m, personne }) => {
     const [un, deux] = [await personne("Paul"), await personne("Paul")];
     for (const id of [un, deux]) confirmer(m, id);

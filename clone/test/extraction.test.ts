@@ -511,6 +511,37 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
     });
   });
 
+  it("oubliée, elle ne revient pas sous un nom que porte aussi un autre destinataire", async () => {
+    await avecModele("entete19@exemple.fr", async ({ m, lire, personnes }) => {
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+      for (const [autre, noms] of [
+        ["Claire Durand <claire@exemple.fr>", ["M. Durand", "Monsieur Durand", "Durand"]],
+        ["Pierre Durand <pierre@exemple.fr>", ["P. Durand"]],
+        ["Paul Dupont <pd@exemple.fr>", ["Paul D.", "M. Paul"]],
+      ] as const)
+        for (const nom of noms) for (const elle of ["Paul Durand <paul@exemple.fr>", '"Durand, Paul" <paul@exemple.fr>']) await lire(false, `${elle}, ${autre}`, { nom });
+      expect(await personnes()).toEqual([]);
+      // Un nom qui désigne mieux l'autre reste le sien.
+      await lire(false, "Paul Durand <paul@exemple.fr>, Claire Paul <cp@exemple.fr>", { nom: "Mme Paul" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Mme Paul"]);
+    });
+  });
+
+  it("oubliée, le domaine de son adresse ne désigne qu'elle, et seulement si l'en-tête n'a pas son nom entier", async () => {
+    await avecModele("entete20@exemple.fr", async ({ m, lire, personnes }) => {
+      const oublier = async (nom: string, courriel: string) => {
+        await lire(false, `${nom} <${courriel}>`, { nom, courriel });
+        await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes ORDER BY id DESC")[0].id as number, supprimer: true });
+      };
+      await oublier("Paul", "paul@durand.ch");
+      await oublier("Paul Roux", "paul.roux@garage-martin.ch");
+      await lire(false, "paul@durand.ch, Claire <claire@durand.ch>", { nom: "C. Durand" });
+      for (const nom of ["M. Martin", "Garage Martin"]) await lire(false, "Paul Roux <paul.roux@garage-martin.ch>, Anne Petit <anne@exemple.fr>", { nom });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["C. Durand", "M. Martin", "Garage Martin"]);
+    });
+  });
+
   it("confirmée pendant qu'un lot se lit, elle ne change plus", async () => {
     await avecModele("entete16@exemple.fr", async ({ m, lire, personnes }) => {
       const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };

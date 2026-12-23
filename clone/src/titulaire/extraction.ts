@@ -324,15 +324,24 @@ const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L
 const TITRES = "(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|pr|prof|professeur|me|maitre|mrs|ms|miss|sr|sra|herr|frau)";
 const TITRE = new RegExp(`^${TITRES}$`);
 /** Un nom sans le titre qui le précède (« M. Paul Durand »). */
-const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
-/** Un nom peut-il désigner ce destinataire : ses mots, leurs initiales ou un titre (« Paul », « P. Durand », « M. Durand ») ? */
-const designe = (nom: string, mots: string[]) => motsDe(nom).every((x) => TITRE.test(x) || mots.some((y) => (x.length === 1 ? y.startsWith(x) : y === x)));
+export const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
+/**
+ * À quel point un nom désigne un destinataire : 2 par ses mots, leurs initiales, ou un titre et son nom de famille ; 1 par un titre et
+ * son prénom, ou par le domaine d'une adresse écrite sans nom entier ; 0 sinon.
+ */
+const force = (nom: string, x: { mots: string[]; famille: string | undefined; domaine: string[] }): number => {
+  const tous = motsDe(nom);
+  const reste = tous.length > 1 && TITRE.test(tous[0]) ? tous.filter((y) => !TITRE.test(y)) : tous;
+  const sien = (y: string) => x.mots.some((z) => (y.length === 1 ? z.startsWith(y) : z === y));
+  if (reste.every(sien)) return reste === tous || reste.length > 1 || reste[0] === x.famille ? 2 : 1;
+  return reste.every((y) => sien(y) || x.domaine.includes(y)) ? 1 : 0;
+};
 
 /**
  * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
  * n'en rendre que le prénom : l'en-tête des mails cités compte aussi. Un destinataire y est refusé à son adresse, ou au nom qui
- * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si ces mails ne vont qu'à des personnes refusées. Un titre,
- * une initiale ou le domaine de l'adresse ne le désigne que si le nom n'est pas celui d'un autre destinataire.
+ * l'accompagne ; un nom seul est le sien s'il le désigne au moins autant qu'un autre destinataire (force), ou si ces mails ne vont
+ * qu'à des personnes refusées.
  */
 function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
   const refuse = (cle: (n: string) => string, n: string) => ix.refuses.has(cle(n)) || ix.refuses.has(cle(sansTitre(n)));
@@ -343,14 +352,15 @@ function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], r
       const a = adresseExpediteur(champ);
       if (a === null) return [];
       const sonNom = !connue(a) && refuse(cleSansAdresse, champ.replace(/<[^>]*>|"/g, " "));
-      return [{ a: normalCourriel(a), mots: motsDe(champ), domaine: motsDe(a.replace("@", " ")), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
+      const ecrits = motsDe(champ.replace(/<[^>]*>/g, " "));
+      return [{ a: normalCourriel(a), mots: motsDe(champ), famille: ecrits.at(/^\s*"?[^",]+,/.test(champ) ? 0 : -1), domaine: ecrits.length > 1 ? [] : motsDe(a.split("@")[1]), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
     });
   if (refuse(cleSansAdresse, nom)) return !courriel || !connue(courriel);
   if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
   const vises = mails.map(lire);
   const tous = vises.flat();
-  const autre = tous.some((x) => !x.refuse && designe(nom, x.mots));
-  const lui = tous.some((x) => x.refuse && (motsDe(nom).every((y) => x.mots.includes(y)) || (!autre && designe(nom, [...x.mots, ...x.domaine]))));
+  const plus = (refuse: boolean) => Math.max(0, ...tous.filter((x) => x.refuse === refuse).map((x) => force(nom, x)));
+  const lui = plus(true) > 0 && plus(true) >= plus(false);
   return lui || vises.every((l) => l.length > 0 && l.every((x) => x.refuse));
 }
 
