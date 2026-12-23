@@ -71,6 +71,13 @@ def ouvert() -> bool:
     return isinstance(t, dict) and bool(t.get("ouvert"))
 
 
+def lance_du_panneau() -> bool:
+    """Vrai pendant un tour du panneau, et encore pour une tâche lancée par lui qui finit après sa fermeture ; faux sur
+    WhatsApp et /api/messages. Ce qui écrit à un visiteur ou à un partenaire lit ceci plutôt qu'`ouvert` : un tour arrêté ou
+    trop long ne rend pas l'envoi direct (décision de Julien, 23.12.2026)."""
+    return isinstance(TOUR.get(), dict)
+
+
 def crochet_du_panneau(run_output) -> None:
     """Crochet de sortie d'Agno, dans le seul tour du panneau : Agno colle sans séparateur le texte que le modèle écrit
     avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message de l'assistant, celui
