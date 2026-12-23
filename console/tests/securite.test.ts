@@ -381,8 +381,8 @@ describe("les codes de secours", () => {
     // Better Auth les lit lui-même : un ancien code ne vaut plus, un nouveau oui.
     await expect(api().verifyBackupCode({ body: { code: secours[1] }, headers: entetes(double) })).rejects.toBeTruthy();
     await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
-    expect(genres()).toEqual(["codes_secours", "codes_secours_vus"]);
-    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(2));
+    expect(genres()).toEqual(["codes_secours", "codes_secours_vus", "code_secours"]);
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(3));
     // 5 renouvellements par heure : chacun part en alerte par e-mail.
     for (let i = 0; i < 4; i++) expect((await renouveler(double)).status).toBe(200);
     expect([(await renouveler(double)).status]).toEqual([429]);

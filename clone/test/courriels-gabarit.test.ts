@@ -64,8 +64,8 @@ const TB = (s: string) => echapper(lier(francais(s), false));
 const ou = (h: string, t: string) => Math.max(...[T, TL, TV, TB].map((f) => net(h).indexOf(`>${f(t)}<`)));
 
 describe("les textes de chaque e-mail", () => {
-  it("couvrent les 39 e-mails, un exemple chacun", () => {
-    expect(textes).toHaveLength(39);
+  it("couvrent les 40 e-mails, un exemple chacun", () => {
+    expect(textes).toHaveLength(40);
     expect(EXEMPLES.map((e) => e.id).sort()).toEqual(textes.map((m) => m.id).sort());
   });
 

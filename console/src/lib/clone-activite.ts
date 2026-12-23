@@ -29,6 +29,7 @@ export type GenreActivite =
   | "cle_renommee"
   | "codes_secours"
   | "codes_secours_vus"
+  | "code_secours"
   | "nom"
   | "courriel"
   | "sessions_fermees"
@@ -42,7 +43,9 @@ export type GenreActivite =
   | "apple_lie"
   | "google_delie"
   | "microsoft_delie"
-  | "apple_delie";
+  | "apple_delie"
+  // Le clone ouvert depuis le compte d'une entreprise (api/clone/inscription/compte) ; les autres sessions sont alors fermées.
+  | "clone_ouvert";
 
 /**
  * Les modifications qui partent aussi en courriel d'alerte à l'adresse du compte (docs/clone-agent/24 : chaque modification
@@ -61,6 +64,7 @@ const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_m
   cle_renommee: "Clé d'accès renommée",
   codes_secours: "Nouveaux codes de secours",
   codes_secours_vus: "Codes de secours affichés",
+  code_secours: "Code de secours utilisé",
   nom: "Prénom changé",
   sessions_fermees: "Autres appareils déconnectés",
   appareil_deconnecte: "Appareil déconnecté",
@@ -72,6 +76,7 @@ const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_m
   google_delie: "Google délié",
   microsoft_delie: "Microsoft délié",
   apple_delie: "Apple délié",
+  clone_ouvert: "Clone ouvert",
 };
 
 /** Ce que la console sait de l'appareil d'une requête : son navigateur et la ville que Cloudflare a vue. */

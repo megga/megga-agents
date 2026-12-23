@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auClone } from "@/lib/clone";
-import { etapeClone } from "@/lib/clone-garde";
+import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
 import { ADRESSE_PLACE, COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
 import { borne, etatDuClone, paiementDuClone } from "@/lib/clone-profil";
 import { GarderOffreVoulue } from "../inscription/offre-voulue";
@@ -17,6 +17,7 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
+  if (e.etape === "a-proteger") redirect(PAGE_SECURITE);
   const titulaire = e.lien.titulaire;
   const { session, offre, rythme } = await searchParams;
   if (typeof session === "string" && /^cs_\w{1,200}$/.test(session)) {
