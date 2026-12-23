@@ -3,6 +3,7 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
@@ -49,7 +50,7 @@ export type CauseLisible =
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
-async function annuaire(m: Magasin): Promise<Map<string, string>> {
+export async function annuaire(m: Magasin): Promise<Map<string, string>> {
   const a = new Map<string, string>();
   // Les personnes confirmées seulement : un nom tiré d'un mail reçu est écrit par son expéditeur. La première gagne.
   for (const p of m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE courriel_c IS NOT NULL AND confirme = 1 ORDER BY id")) {
@@ -59,14 +60,15 @@ async function annuaire(m: Magasin): Promise<Map<string, string>> {
   return a;
 }
 
+const nomme = (adresse: string, annu: Map<string, string>): Contact => ({ adresse, nom: annu.get(adresse.toLowerCase()) ?? null });
+
 /**
- * « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon aucun. Jamais le nom
- * écrit dans le champ : un expéditeur, ou un modèle qui a lu son mail, l'écrit comme il veut (« Votre banque »).
+ * L'expéditeur d'un mail, « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon
+ * aucun. Jamais le nom écrit dans le champ : l'expéditeur l'écrit comme il veut (« Votre banque »). Sans adresse lisible, vide.
  */
-function contact(champ: string, annu: Map<string, string>): Contact {
-  const adresse = adresseSeule(champ) ?? champ.trim();
-  return { adresse, nom: annu.get(adresse.toLowerCase()) ?? null };
-}
+export const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adresseExpediteur(champ) ?? "", annu);
+/** Un destinataire ou un invité, de même : son champ a passé moteur.adresseSeule avant d'être proposé. */
+const destinataire = (champ: string, annu: Map<string, string>): Contact => nomme(adresseSeule(champ) ?? champ.trim(), annu);
 
 /** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : un autre mail ne se montre pas à sa place. */
 async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>, fige?: unknown): Promise<MailVu> {
@@ -132,7 +134,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       const pieces = Array.isArray(e.pieces) && e.pieces.length ? (await piecesVues(m, agent, e.pieces)).map(({ nom, type, taille }) => ({ nom, type, taille })) : [];
       return {
         outil,
-        a: contact(s(e.a), annu),
+        a: destinataire(s(e.a), annu),
         sujet: s(e.sujet),
         corps: s(e.corps),
         reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu, e.gmail_reponse),
@@ -156,7 +158,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
     case "repondre_invitation":
       return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
-      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
+      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => destinataire(s(x), annu)) : [] };
     default: {
       // Un appel tiers (lot C4.6a) : le serveur, l'outil et les arguments exacts qui partiront, rien de plus.
       const t = estTiers(outil) ? aEnvoyer(m, outil, e) : null;
@@ -362,10 +364,13 @@ export async function journal(m: Magasin, limite = 100) {
   return l;
 }
 
-/** Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes. */
-export async function expirerEchues(m: Magasin): Promise<number> {
+/**
+ * Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes.
+ * `maintenant` : l'heure d'avant la file ; un « oui » reçu avant l'échéance peut y attendre derrière (instance.ts, trancher).
+ */
+export async function expirerEchues(m: Magasin, maintenant = Date.now()): Promise<number> {
   let n = 0;
-  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now())) if (await expirer(m, id)) n++;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant)) if (await expirer(m, id)) n++;
   return n;
 }
 

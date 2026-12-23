@@ -384,44 +384,87 @@ export function repos(m: Magasin, id: number): "agent archivé" | "agent en paus
   return !l ? null : l.archive_le !== null ? "agent archivé" : l.pause === 1 ? "agent en pause" : null;
 }
 
-/** Les tâches des agents en pause ou archivés, en sous-requête : leurs workflows prêts ne tiennent pas de place, et le Journal les lit en attente. */
-export const TACHES_AU_REPOS = "SELECT t.id FROM taches t JOIN agents a ON a.id = t.agent WHERE a.pause = 1 OR a.archive_le IS NOT NULL";
-
-/** La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé. */
+/**
+ * La marque d'une échéance (une reprise, un workflow) tenue tant que son agent est en pause ou archivé, puis, l'agent repris, tant
+ * que le clone est en pause.
+ */
 export const TENUE_PAR = "$.repos";
+/** Ce que tiennent les échéances marquées, en sous-requête : la tâche d'une reprise, le numéro d'un workflow. */
+const TENUS = `SELECT COALESCE(json_extract(donnees, '$.tache'), json_extract(donnees, '$.id')) FROM echeances WHERE json_extract(donnees, '${TENUE_PAR}')`;
 
 /**
- * Tenir la reprise d'une demande ou d'un workflow de cet agent en pause ou archivé (instance.ts, reprendreTache ;
- * workflows.ts, reprendre) : relu au moment où elle passerait, dans la file. Sa ligne porte la fin de la tenue, PAUSE_MAX_MS
- * depuis maintenant (reprises.expire_le, workflows.maj_le), et son échéance, marquée de l'agent, y tombe : passé ce délai,
- * l'appelant l'abandonne au lieu de la tenir encore. Vrai si elle est tenue.
+ * Les tâches des agents en pause ou archivés, et celles encore tenues pour un agent repris avant le clone (reveillerEcheances), en
+ * sous-requête : leurs workflows prêts ne tiennent pas de place, et le Journal les lit en attente.
  */
-export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: { tache: string } | { id: string; episode?: number }, agent: number): Promise<boolean> {
-  if (!repos(m, agent)) return false;
+export const TACHES_AU_REPOS = `SELECT t.id FROM taches t JOIN agents a ON a.id = t.agent WHERE a.pause = 1 OR a.archive_le IS NOT NULL UNION ${TENUS} IS NOT NULL`;
+
+/**
+ * Jusqu'à quand un travail prêt de cet agent est tenu, relu maintenant : l'agent en pause ou archivé, ou, pour un travail tenu
+ * puis relâché (`fin`, reveillerEcheances), le clone en pause. Jamais tenu, PAUSE_MAX_MS ; relâché, la même fin, jamais un
+ * délai neuf. null : il ne l'est pas, ou cette fin est passée.
+ */
+export function tenueJusque(m: Magasin, agent: number, fin?: number): number | null {
+  if (!repos(m, agent) && !(fin !== undefined && m.reglage("pause") === "1" && existe(m, agent))) return null;
   const maintenant = Date.now();
-  if ("tache" in donnees) m.sql("UPDATE reprises SET expire_le = ? WHERE tache = ? AND etat = 'prete'", maintenant + PAUSE_MAX_MS, donnees.tache);
-  else m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'prete'", maintenant, donnees.id);
-  await m.planifier(genre, maintenant + PAUSE_MAX_MS, { ...donnees, repos: agent });
+  const jusque = fin ?? maintenant + PAUSE_MAX_MS;
+  return jusque > maintenant ? jusque : null;
+}
+
+/**
+ * Tenir la reprise d'une demande ou d'un workflow encore prêts (instance.ts, reprendreTache ; reprise.ts, preparer ;
+ * workflows.ts, reprendre) : relu au moment où elle passerait, dans la file. Sa ligne porte la fin de la tenue (tenueJusque ;
+ * reprises.expire_le, workflows.maj_le), et son échéance, marquée de l'agent, y tombe : passé ce délai, l'appelant l'abandonne au
+ * lieu de la tenir encore. Vrai si elle est tenue.
+ */
+export async function tenir(m: Magasin, genre: "reprise" | "workflow", donnees: ({ tache: string } | { id: string; episode?: number }) & { fin?: number }, agent: number): Promise<boolean> {
+  const { fin, ...propres } = donnees;
+  const jusque = tenueJusque(m, agent, fin);
+  if (jusque === null) return false;
+  const prete =
+    "tache" in propres
+      ? m.sql("UPDATE reprises SET expire_le = ? WHERE tache = ? AND etat = 'prete' RETURNING tache", jusque, propres.tache)
+      : m.sql("UPDATE workflows SET maj_le = ? WHERE id = ? AND etat = 'prete' RETURNING id", jusque - PAUSE_MAX_MS, propres.id);
+  // Arrêtée entre-temps par le titulaire : rien à tenir.
+  if (!prete.length) return false;
+  await m.planifier(genre, jusque, { ...propres, repos: agent });
   m.compter(`${genre}s_tenues`);
   return true;
 }
 
-/** Les tâches d'un agent (?), en sous-requête. */
-const SES_TACHES = "SELECT id FROM taches WHERE agent = ?";
+/** Le clone en pause : ce qui est dû après une relâche (`fin`) est tenu de nouveau, avant que l'alarme d'un clone arrêté n'abandonne le reste. */
+export async function retenirDues(m: Magasin): Promise<void> {
+  for (const e of m.sql<{ id: number; genre: "reprise" | "workflow"; donnees: string }>(
+    "SELECT id, genre, donnees FROM echeances WHERE genre IN ('reprise', 'workflow') AND quand <= ? AND json_extract(donnees, '$.fin') IS NOT NULL",
+    Date.now(),
+  )) {
+    const d = JSON.parse(e.donnees) as { tache: string } | { id: string };
+    if (await tenir(m, e.genre, d, agentDeLaTache(m, "tache" in d ? d.tache : d.id))) m.sql("DELETE FROM echeances WHERE id = ?", e.id);
+  }
+}
 
 /**
  * L'agent repris (sa pause levée, désarchivé) : les reprises et les workflows tenus pour lui repartent tout de suite, leur
- * marque retirée, avec un délai neuf pour passer la file ; ceux dont la tenue est finie n'en reçoivent pas, l'alarme les
- * abandonne. Encore en pause ou archivé : rien. Tout s'écrit sans attente : une pause tombée ensuite trouve des échéances
- * dues, que l'alarme tient de nouveau.
+ * marque remplacée par la fin de leur tenue (`fin`), avec un délai neuf pour passer la file ; ceux dont la tenue est finie n'en
+ * reçoivent pas, l'alarme les abandonne. Encore en pause ou archivé : rien. Le clone en pause (par le titulaire, ou coupé par
+ * MEGGA) : rien non plus, ils restent tenus tels quels jusqu'à la levée de sa pause (reveillerTenus). Tout s'écrit sans attente :
+ * une pause tombée ensuite, celle de l'agent ou celle du clone, trouve des échéances dues, que l'alarme tient de nouveau (tenir).
  */
 export async function reveillerEcheances(m: Magasin, id: number): Promise<void> {
-  if (repos(m, id)) return;
+  if (repos(m, id) || m.reglage("pause") === "1") return;
   const maintenant = Date.now();
-  m.sql(`UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE etat = 'prete' AND expire_le > ? AND tache IN (${SES_TACHES})`, maintenant + reprise.CONNEXION_MS, maintenant, id);
-  m.sql(`UPDATE workflows SET maj_le = ? WHERE etat = 'prete' AND maj_le > ? AND id IN (${SES_TACHES})`, maintenant, maintenant - PAUSE_MAX_MS, id);
-  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, ?) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;
+  m.sql(`UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE etat = 'prete' AND expire_le > ? AND tache IN (${TENUS} = ?)`, maintenant + reprise.CONNEXION_MS, maintenant, id);
+  m.sql(`UPDATE workflows SET maj_le = ? WHERE etat = 'prete' AND maj_le > ? AND id IN (${TENUS} = ?)`, maintenant, maintenant - PAUSE_MAX_MS, id);
+  const n = m.sql("UPDATE echeances SET quand = ?, donnees = json_set(json_remove(donnees, ?), '$.fin', quand) WHERE json_extract(donnees, ?) = ? RETURNING id", maintenant, TENUE_PAR, TENUE_PAR, id).length;
   if (n) await m.ctx.storage.setAlarm(maintenant);
+}
+
+/**
+ * La pause du clone levée (instance.ts, regler et couperParMegga) : ce qui restait tenu pour les agents repris avant lui repart ;
+ * pour un agent encore au repos, rien. Chaque échéance est écrite avant la première attente.
+ */
+export async function reveillerTenus(m: Magasin): Promise<void> {
+  const ids = m.sql<{ id: number }>("SELECT DISTINCT json_extract(donnees, ?) AS id FROM echeances WHERE json_extract(donnees, ?) IS NOT NULL", TENUE_PAR, TENUE_PAR);
+  await Promise.all(ids.map((x) => reveillerEcheances(m, x.id)));
 }
 
 /**
@@ -732,7 +775,8 @@ export async function demander(
     await garder(reponse, 0, null);
     return { reponse, actions: [], credits: 0, echec: true, attente: attend };
   }
-  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts) : lue ici, fermée quand la tâche part.
+  // Une demande écrite au lieu d'un choix ferme sa question ouverte (lot G, reprise.ts) : lue ici, fermée juste avant la boucle, même
+  // si la boucle la refuse ensuite (la limite du jour, la jauge du mois vide, la coupure par MEGGA).
   const questions = await reprise.questionsOuvertes(m, id);
   // Ses derniers échanges, les siens seulement, lus avant que la demande ne soit gardée.
   const recents = await conversation(m, FIL_RECENT, undefined, true, id);

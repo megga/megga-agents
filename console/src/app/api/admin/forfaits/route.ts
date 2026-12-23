@@ -15,7 +15,7 @@ function resume(corps: unknown) {
   return { forfaits: corps.forfaits.slice(0, 20).map((f) => (estObjet(f) && typeof f.id === "string" && ID.test(f.id) ? f.id : null)) };
 }
 
-export const PUT = garde({ droit: "tarifs.regler", action: "forfaits.regler", detail: resume }, async ({ acces, corps }) => {
+export const PUT = garde({ droit: "tarifs.regler", action: "forfaits.regler", detail: resume, corpsMax: { octets: 256 * 1024, refus: TA.forfaitsInvalides } }, async ({ acces, corps }) => {
   if (!peutReglerForfaits(acces)) throw new Refus(403, TA.sansDroit);
   if (!estObjet(corps)) throw new Refus(400, TA.forfaitsInvalides);
   return atelier.reglerForfaits(corps);

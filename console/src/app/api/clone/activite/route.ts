@@ -5,6 +5,7 @@ import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { confirme } from "@/lib/donnees/recopie";
 import { sessionDuClone } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { navigateurDe } from "@/lib/navigateur";
 import { TC } from "@/lib/textes-clone";
 
@@ -24,7 +25,7 @@ export async function POST(requete: Request): Promise<Response> {
   const s = await sessionDuClone(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; session?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; session?: unknown } | null;
 
   if (c?.geste === "pas-moi") {
     const id = typeof c.session === "string" ? c.session : "";

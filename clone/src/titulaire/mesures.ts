@@ -74,7 +74,7 @@ export function mesurerGeste(m: Magasin, x: { geste: string; application: string
 }
 
 /** L'heure de la prochaine nuit des mesures : quatre heures, heure du titulaire (après la consolidation de trois heures). */
-const prochaineNuit = (m: Magasin, apres = Date.now()) => prochainHoraire("04:00", m.config().fuseau, apres + 60_000);
+const prochaineNuit = (m: Magasin) => prochainHoraire("04:00", m.config().fuseau, Date.now() + 60_000);
 
 /**
  * L'échéance de nuit, posée si elle manque : à la première mesure, et après chaque point du jour (instance.ts), pour que les
@@ -112,7 +112,8 @@ async function purges(m: Magasin, maintenant: number): Promise<void> {
 
 /**
  * La nuit des mesures, une fois par nuit : la poussée vers l'annuaire et l'alerte, puis les purges, puis la nuit suivante. Une
- * panne de l'annuaire ne casse rien : comptée, la poussée reprend la nuit suivante au jour qui suit la marque.
+ * panne de l'annuaire ne casse rien : comptée, la poussée reprend la nuit suivante au jour qui suit la marque. `maintenant` :
+ * l'heure d'avant la file (instance.ts, alarm) ; la nuit suivante se compte de sa fin.
  */
 export async function nuit(m: Magasin, maintenant = Date.now()): Promise<void> {
   try {
@@ -124,7 +125,7 @@ export async function nuit(m: Magasin, maintenant = Date.now()): Promise<void> {
     }
     await purges(m, maintenant);
   } finally {
-    if (!m.sql("SELECT 1 FROM echeances WHERE genre = ? LIMIT 1", NUIT).length) await m.planifier(NUIT, prochaineNuit(m, maintenant));
+    if (!m.sql("SELECT 1 FROM echeances WHERE genre = ? LIMIT 1", NUIT).length) await m.planifier(NUIT, prochaineNuit(m));
   }
 }
 

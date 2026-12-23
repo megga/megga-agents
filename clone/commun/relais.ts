@@ -149,6 +149,7 @@ export interface MailLu {
   id: string;
   fil: string;
   sens: "envoye" | "recu";
+  /** L'expéditeur, son adresse entière même après un nom très long (commun/expediteur.ts). */
   de: string;
   a: string;
   sujet: string;

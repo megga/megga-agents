@@ -14,6 +14,7 @@
 // chiffré : la chaîne vide brute ne vient que d'ici. Un outil qui retrouve le message, ou une action qui le vise, les remplit de
 // nouveau (mains.retenir, mains.lireMail, mains.viser).
 
+import { EXPEDITEUR_MAX } from "../../commun/expediteur";
 import type { Magasin } from "./magasin";
 import { GARDE, LOT_PURGE } from "./purges";
 
@@ -30,7 +31,7 @@ export function citer(m: Magasin, id: number, le = Date.now()): void {
 /** Un message déjà rangé, retrouvé : ses en-têtes vidés se remplissent. */
 export async function remplir(m: Magasin, id: number, x: { de: string; a?: string; sujet: string }): Promise<void> {
   const l = m.sql<{ de_c: string; a_c: string; sujet_c: string }>("SELECT de_c, a_c, sujet_c FROM mails WHERE id = ?", id)[0];
-  if (l?.de_c === "") m.sql("UPDATE mails SET de_c = ? WHERE id = ? AND de_c = ''", await m.c(x.de.slice(0, 300), "mails:de"), id);
+  if (l?.de_c === "") m.sql("UPDATE mails SET de_c = ? WHERE id = ? AND de_c = ''", await m.c(x.de.slice(0, EXPEDITEUR_MAX), "mails:de"), id);
   if (l?.a_c === "" && x.a !== undefined) m.sql("UPDATE mails SET a_c = ? WHERE id = ? AND a_c = ''", await m.c(x.a.slice(0, 300), "mails:a"), id);
   if (l?.sujet_c === "") m.sql("UPDATE mails SET sujet_c = ? WHERE id = ? AND sujet_c = ''", await m.c(x.sujet.slice(0, 300), "mails:sujet"), id);
 }

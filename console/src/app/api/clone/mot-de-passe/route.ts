@@ -7,6 +7,7 @@ import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { essaiPermis } from "@/lib/clone-code";
 import { sessionDuClone } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { confirme } from "@/lib/donnees/recopie";
 import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
@@ -30,7 +31,7 @@ export async function POST(requete: Request): Promise<Response> {
   const s = await sessionDuClone(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown; creer?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown; creer?: unknown } | null;
   // 5 essais de mot de passe par heure, comme l'effacement.
   if (!(await essaiPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
   // Un compte né de Google, Microsoft ou Apple crée son premier mot de passe : la preuve d'identité de moins de 10 minutes

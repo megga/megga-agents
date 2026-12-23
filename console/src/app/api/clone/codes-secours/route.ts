@@ -9,6 +9,7 @@ import { renouvellementPermis } from "@/lib/clone-code";
 import { manqueAuClone } from "@/lib/clone-facteur";
 import { changementEnCours, chiffrerCodes, creerSecours, nouveauxCodes } from "@/lib/clone-secours";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -60,7 +61,9 @@ export async function POST(requete: Request): Promise<Response> {
   const s = (await sessionDuCompte(requete)) as Session | null;
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return repondre(401, { erreur: TC.erreurGenerale });
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown } | null;
+  const lu = await lireJson(requete);
+  if (lu === "trop") return repondre(400, { erreur: TC.erreurChamps }); // jamais pris pour « sans geste »
+  const c = (lu?.corps ?? null) as { geste?: unknown } | null;
   if (c?.geste !== undefined && c.geste !== "renouveler" && c.geste !== "creer") return repondre(400, { erreur: TC.erreurChamps });
   const manque = await manqueAuClone(b, s);
   if (manque && !(manque === "codes" && c?.geste === "creer")) return repondre(401, { erreur: TC.erreurGenerale });

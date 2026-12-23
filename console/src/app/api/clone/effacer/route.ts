@@ -10,6 +10,7 @@ import { sessionDuCompte } from "@/lib/clone-session";
 import type { ThemeCourriel } from "@/lib/clone-theme";
 import { forteLe, recente } from "@/lib/preuve";
 import { COOKIE_OFFRE } from "@/lib/clone-paiement";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { unParUn } from "@/lib/un-par-un";
 
@@ -45,7 +46,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { raison?: unknown; precisions?: unknown; cloneSeul?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { raison?: unknown; precisions?: unknown; cloneSeul?: unknown } | null;
   if (!estRaisonDepart(c?.raison)) return refus(400, TC.erreurChamps);
   const raison = c.raison;
   const precisions = precisionsPropres(c.precisions);

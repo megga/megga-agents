@@ -4,6 +4,7 @@
 // titulaire peut l'annuler (Gmail n'a pas d'envoi programmé par son API). Sans compte Google branché, faire.ts garde la
 // boîte d'exemple, rangée dans l'instance.
 
+import { EXPEDITEUR_MAX } from "../../commun/expediteur";
 import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
 import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
@@ -220,7 +221,7 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
   m.sql(
     "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, externe, fil, source) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'outil')",
     x.sens,
-    await m.c(x.de.slice(0, 300), "mails:de"),
+    await m.c(x.de.slice(0, EXPEDITEUR_MAX), "mails:de"),
     await m.c(x.a.slice(0, 300), "mails:a"),
     await m.c(x.sujet.slice(0, 300), "mails:sujet"),
     await m.c("", "mails:corps"),
