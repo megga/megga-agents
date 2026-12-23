@@ -4,7 +4,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Connu, Message, RequeteModele } from "../commun/modele";
-import { fuite, lecturesDetecteur, lisible, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, sousEchappements, type Table } from "../passerelle/src/pseudonymes";
+import { fuite, lisible, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table } from "../passerelle/src/pseudonymes";
 import { jugerListes } from "../passerelle/src/listes";
 import { detecter } from "../passerelle/src/detecteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -60,47 +60,53 @@ describe("un texte qui porte du JSON", () => {
     expect(aller('{"a":"Julie","b":"Martin\\n","c":["Paul","Durand"]}').table.jetons).toEqual({});
   });
 
-  it("un texte sans JSON, ou sans échappement, est lu tel quel", () => {
-    for (const t of ["C:\\nathan\\rapport", "Voir C:\\nathan et C:\\temp", '{"a":"b"}', "Bonjour,\nà bientôt"]) {
-      const vus: string[] = [];
-      expect(sousEchappements(t, (x) => (vus.push(x), x))).toBe(t);
-      expect(vus).toEqual([t]);
-      expect(lisible(t)).toBe(t);
+  it("ce qui n'est pas masqué revient signe pour signe", () => {
+    for (const t of [
+      "C:\\nathan\\rapport", '{"a":"b"}', "Bonjour,\nà bientôt", '{"a":"x\\ty\\"z\\\\w\\n"}', enveloppe('{"a":"l1\\nl2","b":"C:\\\\nathan"}'), 'avant\n{"a":"b\\nc"}\naprès \\n fin',
+      '{"a":"b\\nc \\d \\u00', '{"a":"b\\nc \\u0000"}', '{"a":"x\\/y \\u200b\\n\\u2028"}', 'let a = {"b": 1};\tsplit("\\n")\r\n\tfin("\\t");', "été \u212a".normalize("NFD"),
+    ]) {
+      expect(aller(t, [JULIE]).texte).toBe(t);
+      expect(aller(`${t} Julie Martin\t{"c":"d\\/e\\n"}`, [JULIE]).texte).toBe(`${t} [PERSONNE_1]\t{"c":"d\\/e\\n"}`);
     }
   });
 
-  it("ce qui n'est pas masqué garde ses échappements", () => {
-    for (const t of ['{"a":"x\\ty\\"z\\\\w\\n"}', enveloppe('{"a":"l1\\nl2","b":"C:\\\\nathan"}'), 'avant\n{"a":"b\\nc"}\naprès \\n fin', '{"a":"b\\nc \\d \\u00', '{"a":"b\\nc \\u0000"}']) expect(sousEchappements(t, (x) => x)).toBe(t);
-  });
-
-  it("un morceau où rien n'est masqué revient signe pour signe, un vrai blanc compris", () => {
-    for (const t of ['{"a":"x\\/y \\u200b\\n"}', 'let a = {"b": 1};\tsplit("\\n")\r\n\tfin("\\t");']) expect(aller(t, [JULIE]).texte).toBe(t);
-    expect(aller('f("\\n");\tJulie Martin("\\t")', [JULIE]).texte).toBe('f("\\n");\t[PERSONNE_1]("\\t")');
-  });
-
-  it("une barre peut être celle d'un chemin : ce qui la suit se lit aussi avec sa lettre", () => {
+  it("une barre peut n'échapper rien : dans le doute, ce qui la suit se masque avec sa lettre", () => {
     const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }, { genre: "titulaire", valeur: "Thomas Roy" }, { genre: "organisation", valeur: "nestor-sa" }, { genre: "identifiant", valeur: "T4829-B" }];
-    for (const chemin of ["C:\\Users\\nathan\\bail.pdf", "C:\\temp\\nathan", "D:\\thomas", "\\\\serveur\\nestor-sa", "C:\\Clients\\t4829-B"])
-      for (const t of [`Le dossier "Bail" : ${chemin}, à classer`, `Range "${chemin}\\" stp`, JSON.stringify({ a: `"Bail" : ${chemin}\nfin` }), enveloppe(JSON.stringify({ a: `"Bail" : ${chemin}\nfin` }))]) {
+    for (const chemin of ["C:\\Users\\nathan\\bail.pdf", "C:\\temp\\nathan", "D:\\thomas", "\\\\serveur\\nestor-sa", "\\t4829-B", "CORP\\nathan", "..\\nathan\\x", "%HOME%\\nathan"])
+      for (const t of [
+        `Le dossier "Bail" : ${chemin}, à classer`, `Range "${chemin}\\" stp`, JSON.stringify({ a: `"Bail" :\n${chemin}\nfin` }), enveloppe(JSON.stringify({ a: `"Bail" :\n${chemin}\nfin` })),
+        enveloppe(JSON.stringify({ a: `"Bail" :\n${chemin}\nfin` }).slice(0, -2), COUPE), enveloppe(JSON.stringify({ d: JSON.stringify({ a: `${chemin}\nfin` }) })),
+      ]) {
         const { texte, table } = aller(t, connus);
         expect(reidentifier(texte, table).toLowerCase(), t).toBe(t.toLowerCase());
-        expect(Object.keys(table.jetons).length, t).toBeGreaterThan(0);
-        expect(fuite(texte, table, connus), t).toBeNull();
-        expect(fuite(JSON.stringify(texte), table, connus), t).toBeNull();
         expect(texte, t).not.toMatch(/nathan|thomas|nestor|4829/);
+        expect(fuite(JSON.stringify(texte), table, connus, [texte]), t).toBeNull();
         // Resté en clair, le contrôle de sortie le voit.
-        expect(fuite(JSON.stringify(t), nouvelleTable(), connus), t).not.toBeNull();
-        expect(lecturesDetecteur(t).join(" "), t).toMatch(/(?<![a-z])(?:nathan|thomas|nestor|t4829)/);
+        expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
       }
-    // Hors d'un chemin, ou après lui, une fin de ligne reste une fin de ligne.
+    // Dans du JSON valide, une fin de ligne est certaine.
     const nils: Connu[] = [{ genre: "personne", valeur: "Nils Berg" }];
-    for (const t of ['{"a":"Hier\\nils ont fini"}', 'x{"a":"C:\\\\Docs\\\\bail.pdf\\nils ont fini, A:\\nBon\\nils"}']) {
-      expect(aller(t, nils)).toEqual({ texte: t, table: nouvelleTable() });
-      expect(fuite(JSON.stringify(t), nouvelleTable(), nils)).toBeNull();
-    }
-    expect(aller('{"a":"voici\\nAthalie"}', [{ genre: "personne", valeur: "Nathalie" }]).table.jetons).toEqual({});
-    expect(fuite('{"a":"voici\\nAthalie"}', nouvelleTable(), [{ genre: "personne", valeur: "Nathalie" }])).toBeNull();
-    expect(lecturesDetecteur('{"a":"un\\ndeux"}')).toEqual(['{"a":"un\ndeux"}']);
+    const t = enveloppe('{"a":"Hier\\nils ont fini","n":4829173}');
+    expect(aller(t, nils).table.jetons).toEqual({ "[NUMERO_1]": "4829173" });
+    expect(fuite(JSON.stringify(t), nouvelleTable(), nils, [t])).toBeNull();
+    // Un jeton posé, avant ce JSON ou à la place d'un nombre, n'en fait pas une fuite.
+    const { texte, table } = aller(`Voir https://exemple.fr/x : ${t}`, nils);
+    expect(texte).toContain('[LIEN_1] : Third-party');
+    expect(fuite(JSON.stringify(texte), table, nils, [texte])).toBeNull();
+    // Derrière une barre aussi, la valeur la plus longue d'abord.
+    expect(aller("Bonjour Tom, CORP\\tom Martin, avec Tom Martin").texte).toBe("Bonjour [PRENOM_1], CORP\\[PERSONNE_2], avec [PERSONNE_2]");
+  });
+
+  it("une valeur se reconnaît à travers un guillemet, une vraie fin de ligne ou une fin de ligne échappée", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Claire Bernard" }, { genre: "organisation", valeur: 'Galerie "lumen"' }];
+    const { texte, table } = aller('"Dossier": C:\\temp\\bail.pdf, relu par Claire\nBernard, puis "Claire\\nBernard", au 06 12 34\n56 78, chez Galerie "lumen", {"g":"Galerie \\"lumen\\""}', connus);
+    expect(texte).toBe('"Dossier": C:\\temp\\bail.pdf, relu par [PERSONNE_1], puis "[PERSONNE_1]", au [TELEPHONE_1], chez [ORGANISATION_1], {"g":"[ORGANISATION_1]"}');
+    expect(fuite(JSON.stringify(texte), table, connus, [texte])).toBeNull();
+    expect(aller('{"a":"12 rue \\"des Lilas\\", Lyon","b":"8 rue des Lilas"}').table.jetons).toEqual({ "[ADRESSE_1]": '12 rue "des Lilas', "[ADRESSE_2]": "8 rue des Lilas" });
+  });
+
+  it("un jeton écrit par un tiers, même par ses codes, n'en est pas un", () => {
+    expect(aller('{"a":"[COURRIEL_1] \\u005bCOURRIEL_1\\u005d \\\\u005bCOURRIEL_\\u0031]\\n"}').texte).toBe('{"a":"(COURRIEL_1) (COURRIEL_1) (COURRIEL_\\u0031)\\n"}');
   });
 
   it("dans un message, une valeur trouvée dans un morceau est masquée dans tout le texte", () => {
@@ -109,24 +115,18 @@ describe("un texte qui porte du JSON", () => {
     expect(fuite(texte, table, [])).toBeNull();
   });
 
-  it("à part, les morceaux échappés sont reconnus ; un séparateur de ligne d'Unicode reste écrit par son code", () => {
-    const vus: [string, boolean][] = [];
-    const t = 'Voir {"a":"un\\u2028deux","b":"trois"}';
-    expect(sousEchappements(t, (x, echappe) => (vus.push([x, echappe]), x), true)).toBe(t);
-    expect(vus.map(([, e]) => e)).toEqual([false, true]);
-    expect(vus[1][0]).toBe("un\u2028deux");
-  });
-
-  it("se lit sans ses échappements, pour la classe et le détecteur", () => {
+  it("se lit sans ses échappements, pour la classe", () => {
     expect(lisible('{"a":"un\\ndeux"}')).toBe('{"a":"un\ndeux"}');
     expect(lisible(JSON.stringify({ d: '{"a":"un\\ndeux"}' }))).toBe('{"d":"{"a":"un\ndeux"}"}');
-    expect(lisible(JSON.stringify({ a: "C:\\nathan" }))).toBe('{"a":"C:\\nathan"}');
   });
 
-  it("un long texte échappé reste lu en un temps linéaire", () => {
-    const t0 = Date.now();
-    for (const t of [`{"a":"${"\\n".repeat(500_000)}"}`, `{"a":"${"x".repeat(1_000_000)}\\n"}`, `{"a":"${'\\"'.repeat(300_000)}"}`]) expect(sousEchappements(t, (x) => x)).toBe(t);
-    expect(Date.now() - t0).toBeLessThan(5_000);
+  it("un long texte échappé reste lu en un temps court", () => {
+    for (const t of [`{"a":"${"\\n".repeat(20_000)}"}`, `{"a":"${"\\r\\n".repeat(5_000)}dossier${"\\n".repeat(5_000)}"}`, `{"a":"${"x".repeat(200_000)}\\n"}`, `{"a":"${'\\"'.repeat(50_000)}"}`, "\\".repeat(200_000), `${"\\n".repeat(20_000)}nathan`]) {
+      const t0 = Date.now();
+      expect(aller(t).texte).toBe(t);
+      fuite(JSON.stringify(t), nouvelleTable(), [JULIE], [t]);
+      expect(Date.now() - t0, t.slice(0, 20)).toBeLessThan(2_000);
+    }
   });
 });
 
@@ -141,9 +141,12 @@ describe("les liens", () => {
 
   it("un lien s'arrête à un échappement resté dans le texte", () => {
     const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }];
-    const { texte, table } = allerRetour("{'corps': 'Bonjour,\\nhttps://exemple.fr/u/julie\\nNathan Brun'}", connus);
-    expect(table.jetons["[LIEN_1]"]).toBe("https://exemple.fr/u/julie");
-    expect(fuite(texte, table, connus)).toBe("personne");
+    for (const [avant, apres] of [["Bonjour,\\n", "\\n"], ["<", "|"], ["&lt;", "&gt;"], ["x,", ",paul@exemple.fr,"]]) {
+      const { texte, table } = allerRetour(`{'corps': '${avant}https://exemple.fr/u/julie${apres}Nathan Brun'}`, connus);
+      expect(table.jetons["[LIEN_1]"]).toBe("https://exemple.fr/u/julie");
+      expect(texte).toBe(`{'corps': '${avant}[LIEN_1]${apres.replace("paul@exemple.fr", "[COURRIEL_1]")}[PERSONNE_1]'}`);
+    }
+    expect(allerRetour("https://exemple.fr/a,b;c?d=1&gtm=2").table.jetons).toEqual({ "[LIEN_1]": "https://exemple.fr/a,b;c?d=1&gtm=2" });
     expect(allerRetour("Voir https://exemple.fr/u/julie\\_martin, merci").table.jetons).toEqual({ "[LIEN_1]": "https://exemple.fr/u/julie\\_martin" });
   });
 
@@ -218,7 +221,7 @@ describe("les accents écrits à part", () => {
     const seul = (t: string, c: Connu) => pseudonymiser(t, nouvelleTable(), [c], false, undefined, false).texte;
     expect(seul("avec zoé marchand et zoé".normalize("NFD"), zoe)).toBe("avec [PERSONNE_1] et [PRENOM_1]");
     expect(seul("avec zoé marchand", { ...zoe, valeur: zoe.valeur.normalize("NFD") })).toBe("avec [PERSONNE_1]");
-    expect(seul("민준 님".normalize("NFD"), { genre: "personne", valeur: "민준" })).toBe("[PERSONNE_1] 님");
+    expect(seul("민준 님".normalize("NFD"), { genre: "personne", valeur: "민준" })).toBe("[PERSONNE_1] 님".normalize("NFD"));
   });
 
   it("une adresse accentuée est masquée entière", () => {
@@ -226,9 +229,17 @@ describe("les accents écrits à part", () => {
   });
 
   it("le détecteur retrouve la valeur que le modèle recompose, dans l'écriture du texte", async () => {
-    const AI = { run: async () => ({ choices: [{ message: { content: JSON.stringify({ entites: [{ valeur: "ZOÉ92", genre: "personne" }] }) }, finish_reason: "stop" }], usage: {} }) };
-    const d = await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, "le pseudo zoé92".normalize("NFD"));
-    expect(d.connus).toEqual([{ valeur: "zoé92", genre: "personne" }]);
+    const lire = async (texte: string, valeur: string) => {
+      const AI = { run: async () => ({ choices: [{ message: { content: JSON.stringify({ entites: [{ valeur, genre: "personne" }] }) }, finish_reason: "stop" }], usage: {} }) };
+      return (await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, texte)).connus.map((c) => c.valeur);
+    };
+    expect(await lire("le pseudo zoé92".normalize("NFD"), "ZOÉ92")).toEqual(["zoé92"]);
+    expect(await lire('{"a":"Zo\\u00e9 est là"}', "Zoé")).toEqual(["Zoé"]);
+    // Le nom, pas le même mot dans une adresse ou au milieu d'un autre.
+    expect(await lire("De julie.martin@exemple.fr : bonjour, Julie", "Julie")).toEqual(["Julie"]);
+    expect(await lire("La démarche est validée par MARC", "Marc")).toEqual(["MARC"]);
+    expect(await lire('{"a":"avec claire\\nbernard"}', "Claire Bernard")).toEqual(["claire bernard"]);
+    expect(await lire("rien ici", "Marc")).toEqual([]);
   });
 
   it("une valeur de liste fermée n'est pas prise pour une valeur masquée", () => {
@@ -289,7 +300,7 @@ describe("à la passerelle", () => {
   });
 
   it("ce qu'un message donne à recopier garde ses fins de ligne", async () => {
-    const entree = { titre: "Contrat\nAlpha", objet: "Contrat\u2028Alpha", corps: "Ouverture\n\nVoir https://exemple.fr/offre\u2028Demain" };
+    const entree = { titre: "Contrat\nAlpha", objet: "Contrat\u2028Alpha", corps: "Ouverture\n\nVoir https://exemple.fr/offre\u2028Demain", note: "Dr Martin\nDemain", suite: "Dr. durand\nvoir", raison: "Atelier\nLumen SARL", tel: "06 12 34 56\n78" };
     const r = await env.PASSERELLE.generer(requete(message(`OUTIL t_essai__creer_note ${JSON.stringify(entree).replaceAll("\u2028", "\\u2028")}`)));
     expect(r.blocs).toMatchObject([{ type: "outil", entree }]);
   });

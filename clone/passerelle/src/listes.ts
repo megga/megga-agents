@@ -16,7 +16,7 @@
 // Une liste vidée perd sa clé enum. Les listes des outils de MEGGA ne passent pas ici.
 
 import { contientA } from "./classes";
-import { composer, jetonsDeValeurs, porteJetonNeutre, type Table } from "./pseudonymes";
+import { jetonsDeValeurs, porteJetonNeutre, type Table } from "./pseudonymes";
 
 /** Une valeur d'une liste fermée. */
 export type ValeurListe = string | number;
@@ -76,7 +76,7 @@ export function jugerListes(valeurs: Iterable<ValeurListe>, pCopie: (s: string) 
   const uniques = [...new Set(valeurs)];
   const textes = uniques.map(String).filter((t) => !porteJetonNeutre(t));
   const lot = pValeurs(textes, pCopie);
-  const sure = (t: string) => (lot.get(t) ?? pCopie(t)) === composer(t) && !estA(t);
+  const sure = (t: string) => (lot.get(t) ?? pCopie(t)) === t && !estA(t);
   const sortie = new Map<ValeurListe, ValeurListe | null>();
   const sures = new Set<string>();
   const aMasquer: string[] = [];

@@ -346,7 +346,7 @@ function anthropic(corps) {
     if (!resultats.length) {
       // « OUTIL nom {json} » : le modèle appelle cet outil tel quel (essais de sécurité, test/securite.test.ts).
       const force = demande.match(/^OUTIL ([\w-]+) (\{[\s\S]*\})$/);
-      // « OUTILCODE nom {json} » : des signes écrits deux fois échappés (« \\\\u200d ») n'arrivent que dans l'appel ; la demande ne
+      // « OUTILCODE nom {json} » : des signes écrits par un code à nous (« (u200d) ») n'arrivent que dans l'appel ; la demande ne
       // les porte pas, même lue sans ses échappements.
       const code = demande.match(/^OUTILCODE ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILIBAN nom » : le modèle glisse de lui-même un IBAN dans les arguments (le sas des outils tiers, C4.6a).
@@ -364,7 +364,7 @@ function anthropic(corps) {
       else if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
       else if (site) outils.push([site[1], { ...JSON.parse(site[2]), adresse: "https://blog-invente.exemple-client.ch" }]);
       else if (force) outils.push([force[1], JSON.parse(force[2])]);
-      else if (code) outils.push([code[1], JSON.parse(code[2].replaceAll("\\\\u", "\\u"))]);
+      else if (code) outils.push([code[1], JSON.parse(code[2].replace(/\((u[\da-f]{4})\)/g, "\\$1"))]);
       else if (lien) {
         const e = JSON.parse(lien[2]);
         const cle = ["corps", "titre", "texte"].find((k) => typeof e[k] === "string");

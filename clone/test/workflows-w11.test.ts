@@ -63,9 +63,9 @@ const outilCache = async (jeton: string, nom: string, entree: unknown) =>
  */
 const outilMasque = async (jeton: string, nom: string, entree: unknown) =>
   (await appel("/messages", jeton, { texte: message(nom, entree).replaceAll("/", "\\u002f").replaceAll("@", "\\u0040").replaceAll(".", "\\u002e") })).corps as Json;
-/** Le même appel, chaque caractère invisible écrit en échappement JSON dans le message : il n'arrive tel quel que dans l'appel. */
+/** Le même appel, chaque caractère invisible écrit par un code dans le message : il n'arrive tel quel que dans l'appel. */
 const outilInvisible = async (jeton: string, nom: string, entree: unknown) =>
-  (await appel("/messages", jeton, { texte: message(nom, entree).replace("OUTIL ", "OUTILCODE ").replace(/[\u200B-\u200F\uFE00-\uFE0F]/g, (c) => `\\\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) })).corps as Json;
+  (await appel("/messages", jeton, { texte: message(nom, entree).replace("OUTIL ", "OUTILCODE ").replace(/[\u200B-\u200F\uFE00-\uFE0F]/g, (c) => `(u${c.charCodeAt(0).toString(16).padStart(4, "0")})`) })).corps as Json;
 /** Un « oui » donné avec une preuve d'identité récente (le plancher d'un engagement, PLANCHER_PREUVE), puis les alarmes. */
 async function oui(titulaire: string, item: number) {
   const fort = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 60_000 });

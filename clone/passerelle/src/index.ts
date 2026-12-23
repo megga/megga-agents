@@ -21,7 +21,7 @@ import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { fuite, lecturesDetecteur, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -307,7 +307,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const lu = [descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, ""), ...listes[i].filter((v): v is string => typeof v === "string" && !estA(v))];
         parServeur.set(s, [...(parServeur.get(s) ?? []), lu.join("\n")]);
       });
-      const groupes = [[systemeLibre, req.variable ?? "", ...bruts.flatMap(lecturesDetecteur)], ...parServeur.values()];
+      const groupes = [[systemeLibre, req.variable ?? "", ...bruts], ...parServeur.values()];
       for (const groupe of groupes) {
         const aLire = await nouveauxDe(groupe);
         if (!aLire.length || route !== "exterieur") continue;
@@ -435,7 +435,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
             (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
         );
-        const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
+        const partants = ajouts.flatMap((a) => (typeof a.content === "string" ? [a.content] : (a.content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : b.type === "tool_result" && typeof b.content === "string" ? [b.content] : []))));
+        const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
         if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA)) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;

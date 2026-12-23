@@ -249,13 +249,16 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
 
 /**
  * Le message qui fait appeler un outil tel quel au faux modèle, chaque signe hors ASCII, chaque « / » et chaque « - » de
- * l'entrée écrits en échappement JSON : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
- * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel. Échappés deux fois (OUTILCODE) : le message ne
- * se lit comme un numéro ni tel quel, ni sans ses échappements ; une seule (`simple`), il se lit comme lui.
+ * l'entrée écrits par leur code : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
+ * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel. Le code est à nous (OUTILCODE) : le message ne se
+ * lit comme un numéro ni tel quel, ni sans ses échappements ; en échappement JSON (`simple`), il se lit comme lui.
  */
 const corpsEchappe = async (jeton: string, nom: string, entree: unknown, simple = false) => {
-  const barre = simple ? "\\" : "\\\\";
-  const texte = `${simple ? "OUTIL" : "OUTILCODE"} ${nom} ${JSON.stringify(entree).replaceAll("\\t", `${barre}u0009`).replace(/[^\x00-\x7F]|[/-]/g, (c) => `${barre}u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
+  const coder = (c: string) => {
+    const code = `u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    return simple ? `\\${code}` : `(${code})`;
+  };
+  const texte = `${simple ? "OUTIL" : "OUTILCODE"} ${nom} ${JSON.stringify(entree).replaceAll("\\t", coder("\t")).replace(/[^\x00-\x7F]|[/-]/g, coder)}`;
   expect(texte).toMatch(/^[\x00-\x7F]*$/);
   return (await appel("/messages", jeton, { texte })).corps as Json;
 };

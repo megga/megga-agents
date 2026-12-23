@@ -6,7 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, type EnvMaison } from "./maison";
-import { composer, fuite, nouvelleTable } from "./pseudonymes";
+import { composer, fuite, lisible, motifDe, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -109,15 +109,18 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
   } catch {
     throw new EchecDetection("détecteur illisible", usage);
   }
+  // Le texte tel qu'il est écrit, et sans les échappements du JSON qu'il porte (« Andr\\u00e9 ») : le modèle dit ce qu'il y lit.
+  const lectures = [texte, composer(lisible(texte))];
   const connus: Connu[] = [];
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
     const dite = typeof e?.valeur === "string" ? composer(e.valeur).trim() : "";
-    // L'écriture du texte, pas celle du modèle : une référence repart telle quelle vers un outil.
-    const ou = texte.toLowerCase().indexOf(dite.toLowerCase());
-    const valeur = ou >= 0 && texte.slice(ou, ou + dite.length).toLowerCase() === dite.toLowerCase() ? texte.slice(ou, ou + dite.length) : dite;
+    // L'écriture du texte, pas celle du modèle : une référence repart telle quelle vers un outil. Un mot entier seulement : le
+    // « julie » d'une adresse ne donne pas la sienne au nom « Julie ».
+    const ecrite = lectures.some((t) => t.includes(dite)) ? dite : lectures.map((t) => motifDe(dite).exec(t)?.[0]).find(Boolean);
+    const valeur = (ecrite ?? dite).replace(/\s+/g, " ");
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
-    // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
-    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre }) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
+    // Trois signes au moins, pas un mot courant, présent dans le texte (sans tenir compte de la casse ni des coupures de ligne).
+    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre }) || (!ecrite && !lectures.some((t) => t.toLowerCase().includes(valeur.toLowerCase())))) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
   return { connus, usage };
