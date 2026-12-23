@@ -26,6 +26,9 @@ export const normal = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Une adresse comparable à une autre : en minuscules, rien de plus. Jamais `normal`, faite pour les noms et les valeurs. */
+export const normalCourriel = (a: string) => a.trim().toLowerCase();
+
 /** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
 export function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
@@ -39,7 +42,7 @@ const LIENS = ["client", "supplier", "family", "friend", "colleague", "other", "
 const REGISTRES = ["pro", "proche"] as const;
 
 /** La clé d'une personne ou d'un fait refusé par le titulaire : sa forme comparable, gardée chiffrée. */
-export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normal(courriel)}` : `p#${normal(nom)}`);
+export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normalCourriel(courriel)}` : `p#${normal(nom)}`);
 export const cleFait = (attribut: string, valeur: string) => `f|${normal(attribut)}|${normal(valeur)}`;
 
 /** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
@@ -195,7 +198,7 @@ export async function extraireLot(
     const mailDe = (v: unknown) => (typeof v === "number" ? parNumero.get(v) : undefined);
     const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
     // Le titulaire lui-même n'est jamais une personne : son adresse d'inscription et celle du compte Google.
-    const moi = new Set([normal(await m.courriel()), normal((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
+    const moi = new Set([normalCourriel(await m.courriel()), normalCourriel((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
     const ix = await index(m);
 
     // « vu » compte des mails distincts : un modèle qui répète un numéro, ou un élément, ne le gonfle pas.
@@ -297,7 +300,7 @@ type Index = {
 async function index(m: Magasin): Promise<Index> {
   const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses: new Set(await refuses(m)) };
   for (const x of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes"))
-    ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normal(await m.d(x.courriel_c, "personnes:courriel")) : null, confirme: !!x.confirme, vu: x.vu, source: x.source });
+    ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normalCourriel(await m.d(x.courriel_c, "personnes:courriel")) : null, confirme: !!x.confirme, vu: x.vu, source: x.source });
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; confirme: number; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, confirme, vu, sensible FROM faits"))
     ix.faits.push({ id: f.id, attribut: normal(await m.d(f.attribut_c, "faits:attribut")), valeur: normal(await m.d(f.valeur_c, "faits:valeur")), confirme: !!f.confirme, vu: f.vu, sensible: !!f.sensible });
   for (const d of m.sql<{ id: number; situation_c: string; choix_c: string; vu: number }>("SELECT id, situation_c, choix_c, vu FROM decisions"))
@@ -314,12 +317,12 @@ async function index(m: Magasin): Promise<Index> {
 async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, mails: number[], recus: boolean, moi: Set<string>): Promise<void> {
   const nom = court(p.nom, 120);
   const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
-  if (!nom || nom.includes("@") || (courriel && moi.has(normal(courriel)))) return;
+  if (!nom || nom.includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
   if (ix.refuses.has(clePersonne(nom, courriel))) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
   const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
-  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom) && !duRecu(y)));
+  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normalCourriel(courriel) : y.nom === normal(nom) && !duRecu(y)));
   const id = x?.id ?? 0;
   // Seulement les mails pas encore comptés pour cette personne dans ce lot.
   const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
@@ -345,7 +348,7 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
         x.id,
       );
       if (adresse) {
-        x.courriel = normal(adresse);
+        x.courriel = normalCourriel(adresse);
         // Sa question, posée sans adresse, s'efface : la consolidation la repose avec l'adresse que le « oui » confirmera.
         m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
       }
@@ -366,7 +369,7 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   );
   const nouvel = m.dernier();
   for (const n of neufs) ix.comptes.add(`p|${nouvel}|${n}`);
-  ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normal(courriel) : null, confirme: false, vu, source });
+  ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normalCourriel(courriel) : null, confirme: false, vu, source });
   m.compter("ingestion_personnes");
 }
 

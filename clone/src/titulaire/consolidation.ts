@@ -2,7 +2,7 @@
 // modèle (rien ne sort). Elle fond les doublons, recalcule les certitudes, garde les meilleurs exemples et prépare au plus
 // trois questions pour le point du jour. Ce que le titulaire a dit ou confirmé gagne toujours.
 
-import { certitudeDe, cleFait, clePersonne, normal, refuser } from "./extraction";
+import { certitudeDe, cleFait, clePersonne, normal, normalCourriel, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
@@ -30,7 +30,7 @@ export async function consolider(m: Magasin): Promise<void> {
   for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>(
     "SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
   ))
-    personnes.push({ ...p, cle: p.courriel_c ? `@${normal(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
+    personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
   const gardees = new Map<string, { id: number; confirme: number; vu: number; source: string }>();
   let fondues = 0;
   for (const p of personnes) {
@@ -48,8 +48,7 @@ export async function consolider(m: Magasin): Promise<void> {
       m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
     }
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
-    // Sa question passe à la personne gardée (si elle n'en a pas déjà une), sinon elle s'efface.
-    m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'personne' AND ref = ?", g.id, p.id);
+    // Sa question la nomme, elle : elle s'efface, et la personne gardée a la sienne plus bas si elle n'est pas confirmée.
     m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", p.id);
     fondues++;
   }
@@ -67,7 +66,9 @@ export async function consolider(m: Magasin): Promise<void> {
     g.sensible = Math.max(g.sensible, f.sensible);
     m.sql("UPDATE faits SET vu = ?, sensible = ? WHERE id = ?", g.vu, g.sensible, g.id);
     m.sql("DELETE FROM faits WHERE id = ?", f.id);
-    m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'conflit' AND ref = ?", g.id, f.id);
+    // Sa question passe au fait gardé (s'il n'en a pas déjà une) avec la valeur qu'elle cite : le « oui » confirme celle-là.
+    if (m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'conflit' AND ref = ? RETURNING id", g.id, f.id).length)
+      m.sql("UPDATE faits SET attribut_c = ?, valeur_c = ? WHERE id = ? AND confirme = 0", f.attribut_c, f.valeur_c, g.id);
     m.sql("DELETE FROM questions WHERE genre = 'conflit' AND ref = ?", f.id);
     fondues++;
   }

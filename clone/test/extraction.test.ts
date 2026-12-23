@@ -5,7 +5,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
-import { consolider } from "../src/titulaire/consolidation";
+import { consolider, repondre } from "../src/titulaire/consolidation";
 import { certitudeDe, extraireLot } from "../src/titulaire/extraction";
 
 type Json = Record<string, any>;
@@ -204,6 +204,100 @@ describe("l'extraction riche", () => {
 });
 
 describe("la consolidation de nuit", () => {
+  it("deux adresses sont deux personnes : le « non » à l'une ne touche pas l'autre", async () => {
+    const { titulaire } = await inscrire("andre@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      const courriels = async () => (await Promise.all(m.sql("SELECT courriel_c FROM personnes ORDER BY id").map((x) => m.d(x.courriel_c, "personnes:courriel")))).sort();
+      const ecrire = async (n: number) => {
+        for (const a of ["René Blanc <rené@exemple.fr>", "Rene Blanc <rene@exemple.fr>", "André Roux <andré@exemple.fr>"])
+          for (let i = 0; i < n; i++) await mailEnvoye(m, "Bonjour,\n\nÀ demain.\n\nCamille", a);
+        await extraireLot(m as never, lot(m) as never, false);
+      };
+      await ecrire(3);
+      // La même adresse, écrite en capitales : la même personne.
+      await mailEnvoye(m, "Bonjour,\n\nÀ demain.\n\nCamille", "Rene Blanc <RENE@exemple.fr>");
+      await extraireLot(m as never, lot(m) as never, false);
+      const lues = await courriels();
+      await consolider(m as never);
+      const consolidees = await courriels();
+      for (const q of m.sql("SELECT id, texte_c FROM questions WHERE genre = 'personne'"))
+        if ((await m.d(q.texte_c, "questions:texte")).includes("(rené@exemple.fr)")) await repondre(m as never, q.id, false);
+      await ecrire(1);
+      return { lues, consolidees, apresLeNon: await courriels(), vu: m.sql("SELECT vu FROM personnes ORDER BY vu").map((x) => x.vu) };
+    });
+    const toutes = ["andré@exemple.fr", "rene@exemple.fr", "rené@exemple.fr"];
+    expect(r.lues).toEqual(toutes);
+    expect(r.consolidees).toEqual(toutes);
+    expect(r.apresLeNon).toEqual(["andré@exemple.fr", "rene@exemple.fr"]);
+    expect(r.vu).toEqual([4, 5]);
+  });
+
+  it("deux personnes fondues : la question est reposée, au nom et à l'adresse que le « oui » confirme", async () => {
+    const { titulaire } = await inscrire("consolidation3@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      const poser = async (nom: string, courriel: string | null, vu: number) => {
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, 'gmail_envoyes', 0, ?, ?, 0.3)",
+          await m.c(nom, "personnes:nom"),
+          courriel ? await m.c(courriel, "personnes:courriel") : null,
+          Date.now(),
+          vu,
+        );
+        return m.dernier();
+      };
+      const questions = async () =>
+        Promise.all(m.sql("SELECT id, texte_c FROM questions WHERE genre = 'personne'").map(async (q) => ({ id: q.id as number, texte: await m.d(q.texte_c, "questions:texte") })));
+      const ancienne = await poser("Paul D.", null, 1);
+      await poser("Paul Durand", "paul@exemple.fr", 3);
+      await consolider(m as never);
+      const avant = await questions();
+      // L'adresse de la plus ancienne arrive : les deux n'en font qu'une, la plus ancienne.
+      m.sql("UPDATE personnes SET courriel_c = ? WHERE id = ?", await m.c("paul@exemple.fr", "personnes:courriel"), ancienne);
+      await consolider(m as never);
+      const apres = await questions();
+      await repondre(m as never, apres[0].id, true);
+      // Fondue dans une personne déjà confirmée, elle n'a plus rien à demander.
+      const doublon = await poser("P. Durand", "paul@exemple.fr", 3);
+      m.sql("INSERT INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, 'gmail_envoyes', ?)", doublon, await m.c("?", "questions:texte"), Date.now());
+      await consolider(m as never);
+      const confirmees = await Promise.all(m.sql("SELECT nom_c FROM personnes WHERE confirme = 1").map((x) => m.d(x.nom_c, "personnes:nom")));
+      return { avant: avant.map((q) => q.texte), apres: apres.map((q) => q.texte), confirmees, reste: await questions() };
+    });
+    expect(r.avant).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+    expect(r.apres).toEqual(["Paul D. (paul@exemple.fr) : je l'ai lu dans 4 de vos mails. C'est juste ?"]);
+    expect(r.confirmees).toEqual(["Paul D."]);
+    expect(r.reste).toEqual([]);
+  });
+
+  it("deux faits fondus : le « oui » confirme la valeur que la question cite", async () => {
+    const { titulaire } = await inscrire("consolidation4@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      const poser = async (valeur: string, confirme: 0 | 1) => {
+        m.sql(
+          "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le, vu) VALUES (?, ?, ?, 0.3, ?, ?, 1)",
+          await m.c("ville", "faits:attribut"),
+          await m.c(valeur, "faits:valeur"),
+          confirme ? "accueil" : "gmail_envoyes",
+          confirme,
+          Date.now(),
+        );
+        return m.dernier();
+      };
+      const dit = await poser("Genève", 1);
+      await poser("orleans", 0);
+      const lu = await poser("Orléans", 0);
+      const texte = "Vous m'avez dit « ville : Genève ». Un mail dit « Orléans ». Je remplace ?";
+      m.sql("INSERT INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', ?, ?, ?, 'gmail_envoyes', ?)", lu, dit, await m.c(texte, "questions:texte"), Date.now());
+      await consolider(m as never);
+      const q = m.sql("SELECT id, texte_c FROM questions");
+      const posee = await Promise.all(q.map((x) => m.d(x.texte_c, "questions:texte")));
+      await repondre(m as never, q[0].id, true);
+      return { texte, posee, faits: await Promise.all(m.sql("SELECT valeur_c, confirme, vu FROM faits").map(async (f) => [await m.d(f.valeur_c, "faits:valeur"), f.confirme, f.vu])) };
+    });
+    expect(r.posee).toEqual([r.texte]);
+    expect(r.faits).toEqual([["Orléans", 1, 2]]);
+  });
+
   it("une adresse lue dans un reçu ne se pose jamais sur une personne connue ; posée depuis un envoyé, la question est reposée avec elle", async () => {
     const { titulaire } = await inscrire("consolidation2@exemple.fr");
     const r = await dans(titulaire, async (m) => {
@@ -235,7 +329,6 @@ describe("la consolidation de nuit", () => {
       const apresEnvoye = { courriel: await courriel(), questions: (await questions()).length };
       await consolider(m as never);
       const reposee = await questions();
-      const { repondre } = await import("../src/titulaire/consolidation");
       await repondre(m as never, reposee[0].id, true);
       const { adressesConfirmees } = await import("../src/titulaire/moteur");
       return { posee: posee.map((q) => q.texte), apresRecu, apresEnvoye, reposee: reposee.map((q) => q.texte), sures: [...(await adressesConfirmees(m as never))] };
