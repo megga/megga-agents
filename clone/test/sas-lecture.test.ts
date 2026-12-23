@@ -350,6 +350,12 @@ describe("un texte qui porte du JSON", () => {
   it("devant un nom en capitales, le prénom ou le nom seul est masqué ensuite, sauf si le texte en fait un mot courant", () => {
     for (const [x, seul] of [["Madame Claire BERNARD est là. Claire vous rappelle.", "Claire"], ["M. Rossini AVOCAT. Rossini confirme.", "Rossini"]]) expect(allerRetour(x).texte.includes(seul), x).toBe(false);
     for (const x of ["BERNARD", "PA"]) expect(allerRetour(`Madame Claire ${x} est là. L'eau est claire.`).texte).toBe("Madame [PERSONNE_1] est là. L'eau est claire.");
+    // Une particule ou un mot courant ne devient pas une valeur à masquer dans les messages suivants du fil.
+    for (const [nom, suite] of [["Von ARX", "Das ist von uns"], ["Del REY", "Il rapporto del cliente"], ["VON ARX", "Das ist von uns"], ["Mars DUPONT", "En mars prochain"]]) {
+      const table = nouvelleTable();
+      pseudonymiserLu(`Dr. ${nom} est là.`, table, []);
+      expect(pseudonymiserLu(suite, table, []).texte).toBe(suite);
+    }
   });
 
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {
