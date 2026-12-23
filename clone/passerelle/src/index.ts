@@ -435,7 +435,21 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
             (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
         );
-        const partants = ajouts.flatMap((a) => (typeof a.content === "string" ? [a.content] : (a.content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : b.type === "tool_result" && typeof b.content === "string" ? [b.content] : []))));
+        // Chaque texte comme le sas l'a lu : un résultat en JSON, valeur par valeur.
+        const partants = ajouts.flatMap((a) =>
+          (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).flatMap((b) => {
+            if (b.type === "text") return [b.text];
+            if (b.type !== "tool_result" || typeof b.content !== "string") return [];
+            const lus: string[] = [];
+            const lire = (x: string) => (lus.push(x), x);
+            try {
+              transformer(JSON.parse(b.content), lire, lire);
+            } catch {
+              lire(b.content);
+            }
+            return lus;
+          }),
+        );
         const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
         if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA)) || outilsA) {
           route = "maison";
