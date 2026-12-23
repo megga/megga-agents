@@ -34,13 +34,15 @@ const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // lent), pour le même verdict.
 const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
 const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
+/** Sans la casse de A à Z, et elle seule : `toLowerCase` et le drapeau « i » rapprochent aussi des lettres d'autres écritures. */
+const sansCasse = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
 /**
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
  * casse ni ses accents. Une adresse e-mail ou un numéro, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 »,
  * le modèle doit y voir la même référence ; à un accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse.
  */
 const memeValeur = (a: string, b: string, genre: string): boolean =>
-  genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? a.toLowerCase() === b.toLowerCase() : pareil(a, b);
+  genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? sansCasse(a) === sansCasse(b) : pareil(a, b);
 
 /** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
@@ -210,8 +212,11 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   //    d'une adresse (« julie.martin@… »).
   for (const c of connus.filter((x) => x.genre === "courriel" || x.genre === "telephone")) {
     if (!c.valeur || c.valeur.length < 3) continue;
-    const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}])`, "giu");
-    t = remplacerHorsJetons(t, motif, () => compter(jetonDe(table, c.valeur, GENRE_CONNU[c.genre])));
+    const genre = GENRE_CONNU[c.genre];
+    // Le début d'une adresse plus longue (« …@exemple.co » dans « …@exemple.co.uk ») en est une autre : le motif général la prend.
+    const suite = c.genre === "courriel" ? `|[.-][${LETTRE}]` : "";
+    const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}]${suite})`, "giu");
+    t = remplacerHorsJetons(t, motif, (m) => (memeValeur(m, c.valeur, genre) ? compter(jetonDe(table, c.valeur, genre)) : m));
   }
   // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé). Une adresse Google aussi sans protocole, quel que
   // soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G du plan 29),

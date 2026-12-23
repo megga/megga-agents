@@ -65,6 +65,15 @@ describe("le sas de pseudonymisation", () => {
       expect(textes.map((t) => reidentifier(t, table))).toEqual([x, y]);
       expect(fuite(textes.join("\n"), table, [])).toBeNull();
     }
+    // Une adresse connue ne se reconnaît que dans elle-même, pas dans une plus longue ni dans une lettre voisine.
+    for (const autre of ["rene@exemple.co.uk", "rene@exemple.co-op.fr", "rene@exemple.co\u017f", "ren\u212a@exemple.fr"]) {
+      const table = nouvelleTable();
+      const connus = ["rene@exemple.co", "rene@exemple.cos", "renk@exemple.fr"].map((valeur) => ({ valeur, genre: "courriel" as const }));
+      const { texte } = pseudonymiser(`Écris à ${autre}, pas à rene@exemple.co.`, table, connus);
+      expect(texte).toBe("Écris à [COURRIEL_2], pas à [COURRIEL_1].");
+      expect(reidentifier(texte, table)).toBe(`Écris à ${autre}, pas à rene@exemple.co.`);
+      expect(fuite(texte, table, connus)).toBeNull();
+    }
     const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
     const t = nouvelleTable();
     expect(reidentifier(pseudonymiser("Les comptes rene.b-2026 et rené.b-2026.", t, connus).texte, t)).toBe("Les comptes rene.b-2026 et rené.b-2026.");
