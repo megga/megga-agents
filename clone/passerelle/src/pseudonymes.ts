@@ -769,15 +769,17 @@ const RECONNU = "\uFDD0";
 const DEJA_LU = "\uFDD1";
 /** Un montant au-dessous de cent millions, ses milliers séparés d'une espace (« 12 345 678.90 »). */
 const MILLIERS = `(?:\\d{1,3}${SUR_LA_LIGNE}\\d{3}|\\d{1,2}(?:${SUR_LA_LIGNE}\\d{3}){2})(?:[.,]\\d{1,2})?(?!(?:${JOINT}|,)?\\d)`;
-/** Trois lignes au moins de la même forme courte (« 02.50 », « 03.20 », « 04.10 ») : la fin de ligne entre deux d'entre elles. */
-const EN_COLONNE = ["\\.", "-"]
-  .map((j) => {
-    const ligne = `\\d{1,3}${j}\\d\\d`;
-    return `(?<=(?<!\\S)${ligne})[\\n\\u2028](?=${ligne}[\\n\\u2028]${ligne}(?!\\S))|(?<=(?<!\\S)${ligne}[\\n\\u2028]${ligne})[\\n\\u2028](?=${ligne}(?!\\S))`;
+/** Devant le nombre qui commence une ligne d'une liste : ni un autre groupe du même numéro, ni l'indicatif d'un pays. */
+const DEBUT_DE_LIGNE = `(?<![^\\W_]|\\+|\\d[.-]|(?:\\+|00)${CODE}${SUR_LA_LIGNE})`;
+/** Trois lignes au moins de la même forme courte (« 02.50 », « 03.20 », « 04.10 », ou « 4.0 », « 5.1 », « 3.9 ») : la fin de ligne entre deux d'entre elles. */
+const EN_COLONNE = ["\\.\\d\\d", "-\\d\\d", "\\.\\d"]
+  .map((fin) => {
+    const ligne = `(?!0\\d\\d)\\d{1,3}${fin}`;
+    return `(?<=${DEBUT_DE_LIGNE}${ligne})[\\n\\u2028](?=${ligne}[\\n\\u2028]${ligne})|(?<=${DEBUT_DE_LIGNE}${ligne}[\\n\\u2028]${ligne})[\\n\\u2028](?=${ligne})`;
   })
   .join("|");
-/** Deux dates entières l'une sous l'autre (« 05.01.27 », « 12.01.27 »), douze chiffres par deux, ce qu'aucun numéro en « 0 » n'a ; pas derrière l'indicatif d'un pays. */
-const DATE_SOUS_DATE = `(?<=(?<![^\\W_]|[.,:/-]|(?:\\+|00)${CODE}${SUR_LA_LIGNE})${DATE_ENTIERE})[\\n\\u2028](?=${DATE_ENTIERE}(?![./-]\\d))`;
+/** Deux dates entières l'une sous l'autre (« 05.01.27 », « 12.01.27 »), douze chiffres par deux, ce qu'aucun numéro en « 0 » n'a. */
+const DATE_SOUS_DATE = `(?<=${DEBUT_DE_LIGNE}${DATE_ENTIERE})[\\n\\u2028](?=${DATE_ENTIERE}(?![./-]\\d))`;
 /** Les autres écritures d'un téléphone, une règle pour chacune : ce que TELEPHONE lit à la place. */
 const ECRITURES: [motif: RegExp, lu: (m: RegExpMatchArray) => string | null | false][] = [
   // « 079 555 01 », puis « 23 » : une fin de ligne en deux signes, ou « \r » seul.
