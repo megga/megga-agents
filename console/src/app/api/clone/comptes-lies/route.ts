@@ -5,6 +5,7 @@ import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { confirme } from "@/lib/donnees/recopie";
 import { estFournisseur, revoquerApple } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
@@ -29,7 +30,7 @@ export async function POST(requete: Request): Promise<Response> {
   const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; fournisseur?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; fournisseur?: unknown } | null;
   const f = c?.fournisseur;
   if (!estFournisseur(f) || (c?.geste !== "lier" && c?.geste !== "delier")) return refus(400, TC.erreurChamps);
   const comptes = await b.tous<{ id: string; providerId: string; refreshToken: string | null }>('SELECT id, "providerId", "refreshToken" FROM account WHERE "userId" = ?', s.user.id);

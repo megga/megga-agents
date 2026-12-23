@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { GENRES_SOURCE, type GenreSource, type Ingestion, PERIODES } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -26,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; genre?: unknown; mois?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; genre?: unknown; mois?: unknown } | null;
   const genre = c?.genre as GenreSource;
   if (!c || !GENRES_SOURCE.includes(genre) || !["lire", "arreter", "effacer"].includes(String(c.geste))) return refus(400, TC.erreurChamps);
   if (c.geste === "lire" && !PERIODES.includes(Number(c.mois) as (typeof PERIODES)[number])) return refus(400, TC.erreurChamps);

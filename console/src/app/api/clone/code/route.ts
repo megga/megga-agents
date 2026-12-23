@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
 import { demandePermise, nouveauCode } from "@/lib/clone-code";
+import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
@@ -14,7 +15,7 @@ const repondre = (statut: number, corps?: unknown) => (corps === undefined ? new
 export async function POST(requete: Request): Promise<Response> {
   if (!cloneBranche()) return repondre(503, { erreur: TC.erreurIndisponible });
   if (!origineAdmise(requete)) return repondre(403, { erreur: TC.erreurGenerale });
-  const c = (await requete.json().catch(() => null)) as { courriel?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { courriel?: unknown } | null;
   const courriel = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
   if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel)) return repondre(400, { erreur: TC.erreurChamps });
   const b = await pret();

@@ -44,7 +44,7 @@ const avant = (titulaire: string, ...garder: string[]) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(32|33|34|35|36|37)$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(32|33|34|35|36|37|38)$/m, "") };
 };
 const relire = async (titulaire: string) => ({ episodes: await lignes(titulaire, AVANT.episodes), a_valider: await lignes(titulaire, AVANT.a_valider) });
 
@@ -78,8 +78,8 @@ describe("la migration 32 → 33", () => {
 
     expect(MIGRATIONS[33]).toEqual(["ALTER TABLE episodes ADD COLUMN etape TEXT", "ALTER TABLE a_valider ADD COLUMN etape TEXT"]);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(37);
-    expect(await schema(titulaire)).toEqual([{ valeur: "37" }]);
+    expect(VERSION_SCHEMA).toBe(38);
+    expect(await schema(titulaire)).toEqual([{ valeur: "38" }]);
     for (const [table, colonne] of NEUVES) {
       expect((await colonnes(titulaire, table)).at(-1)).toBe(colonne);
       expect(await lignes(titulaire, `SELECT DISTINCT ${colonne} FROM ${table}`)).toEqual([{ [colonne]: null }]);
@@ -90,7 +90,7 @@ describe("la migration 32 → 33", () => {
     expect(await lignes(titulaire, "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%etape%' AND tbl_name IN ('episodes', 'a_valider')")).toEqual([]);
 
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "37" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "38" }]);
     for (const [table, colonne] of NEUVES) expect((await colonnes(titulaire, table)).filter((c) => c === colonne)).toEqual([colonne]);
     expect(await relire(titulaire)).toEqual(vues);
     expect(await tout(titulaire)).toEqual(donnees);
@@ -104,14 +104,14 @@ describe("la migration 32 → 33", () => {
     await avant(titulaire, "a_valider");
     const vues = await relire(titulaire);
     await reveiller(titulaire);
-    expect(await schema(titulaire)).toEqual([{ valeur: "37" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "38" }]);
     for (const [table, colonne] of NEUVES) expect((await colonnes(titulaire, table)).filter((c) => c === colonne)).toEqual([colonne]);
     expect(await relire(titulaire)).toEqual(vues);
   });
 
   it("un clone qui naît a les deux colonnes à leur place ; une instance pas encore née, construite sous la version 32, est reconnue", async () => {
     const { titulaire } = await inscrire("j2-etape-neuf@exemple.fr");
-    expect(await schema(titulaire)).toEqual([{ valeur: "37" }]);
+    expect(await schema(titulaire)).toEqual([{ valeur: "38" }]);
     expect((await colonnes(titulaire, "episodes")).slice(-2)).toEqual(["raison_c", "etape"]);
     expect((await colonnes(titulaire, "a_valider")).slice(-2)).toEqual(["noms_c", "etape"]);
     expect(PREUVES.filter(([v]) => v === 32)).toEqual([[32, "episodes", "etape"], [32, "a_valider", "etape"]]);

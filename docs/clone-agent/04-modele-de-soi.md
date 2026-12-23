@@ -169,7 +169,7 @@ Ces mesures sortent dans le relevé chiffré sous forme de nombres seulement.
 
 - **Le portrait** est la vue lisible de tout ceci, rangée par couche, avec les sources. Le titulaire y corrige en parlant ou d'un geste.
 - **« Qu'est ce que tu sais de Marc ? »** : le clone répond avec les faits et leurs sources.
-- **Oublier** : un fait, une personne, une source entière (« oublie tout ce que tu as lu dans mon Drive ») ; l'oubli efface aussi ce qui a été déduit de cette source seulement.
+- **Oublier** : un fait, une personne, une source entière (« oublie tout ce que tu as lu dans mon Drive ») ; l'oubli efface aussi ce qui a été déduit de cette source seulement. Une personne part en entier : ses autres fiches à la même adresse, les faits « à propos » d'elle, les décisions et les leçons qui la visaient ; les mails ne la ramènent pas. Redite à l'accueil, elle revient ; après l'accueil, ce que le titulaire en dit devient une note à confirmer.
 - **Exporter** : tout le modèle de soi, lisible (JSON et une version en pages), d'un clic. C'est aussi l'outil de déménagement entre zones, comme l'export d'un client entier déjà prévu dans le plan.
 - **Tout effacer** : les lignes, les fichiers, les sessions du coffre, les comptes branchés chez Composio, puis la destruction de la clé du titulaire. Un reçu d'effacement est rendu.
 

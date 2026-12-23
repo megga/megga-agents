@@ -4,6 +4,7 @@ import { pret } from "@/lib/base";
 import { changerPrenomALaPorte, cloneDe } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -26,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { prenom?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { prenom?: unknown } | null;
   const prenom = typeof c?.prenom === "string" ? c.prenom.trim().replace(/\s+/g, " ") : "";
   if (!PRENOM.test(prenom)) return refus(400, TC.nomInvalide);
   if (!recente(s.session.preuveLe) && !recente(s.session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
