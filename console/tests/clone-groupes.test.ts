@@ -59,9 +59,15 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const VENTES = { id: 3, nom: "Ventes", membres: [{ agent: 4 }, { agent: 2 }] };
 const ANNULER = { nom: "Ventes", rang: 1, membres: [{ agent: 4 }] };
 const LONG = "é".repeat(NOM_GROUPE_MAX + 1);
+/** Le drapeau noir suivi des étiquettes d'une région : « gbsct », l'Écosse. */
+const drapeau = (region: string) => `🏴${[...region].map((x) => String.fromCodePoint(0xe0000 + x.charCodeAt(0))).join("")}\u{e007f}`;
 // Les mêmes noms dans les essais du moteur (clone/test/groupes.test.ts) : gardés entiers, puis nettoyés.
-const EMOJIS = ["👩\u200d💻 Dev", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "👨\u200d👩\u200d👧 Famille", "❤\ufe0f", "1\ufe0f\u20e3"];
-const NETTOYES = [["\u3164Paie\u2800\ufe0f", "Paie"], ["Pa\ud83die", "Pa ie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["👩\u200dDev", "👩 Dev"], ["1\ufe0f", "1"], ["Ventes\u3164", "Ventes"]];
+const EMOJIS = ["👩\u200d💻 Dev", ...["gbeng", "gbsct", "gbwls"].map(drapeau), "👨\u200d👩\u200d👧 Famille", "👨🏽\u200d👩🏽\u200d👧🏽", "❤\ufe0f", "👩🏽\u200d⚕\ufe0f", "❤\ufe0e\u200d🔥\ufe0e", "\u{1f937}\u200d\u2642", "❤\u200d🔥 Feu", "#\ufe0f\u20e3*\ufe0f\u20e31\ufe0f\u20e3"];
+const NETTOYES = [
+  ...[..."\u0007\u115f\u1160\u200c\u2800\u3164\uffa0\ufff9\ud83d"].map((x) => [`Ven${x}tes`, "Ven tes"]),
+  ["\u3164Paie\u2800\ufe0f", "Paie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["葛\u{e0100}城市", "葛城市"], ["👩\u200dDev", "👩Dev"], ["a\u200b\u0301", "\u00e1"], ["1\ufe0f", "1"], [drapeau("ustx"), "🏴"],
+  ["Ventes\u3164", "Ventes"],
+];
 
 describe("ce que la porte rend", () => {
   it("ne garde que les champs de l'écran, dans l'ordre", () => {
@@ -70,7 +76,7 @@ describe("ce que la porte rend", () => {
   });
 
   it("relit à l'identique un nom gardé par la porte", () => {
-    for (const nom of [...EMOJIS, ...NETTOYES.map(([, garde]) => garde), "🎉".repeat(NOM_GROUPE_MAX)]) expect(groupesDe({ groupes: [{ ...VENTES, nom }] }), nom).toEqual([{ ...VENTES, nom }]);
+    for (const nom of [...EMOJIS, ...NETTOYES.map(([, garde]) => garde), "🎉".repeat(NOM_GROUPE_MAX), "\u1ec7".repeat(NOM_GROUPE_MAX)]) expect(groupesDe({ groupes: [{ ...VENTES, nom }] }), nom).toEqual([{ ...VENTES, nom }]);
   });
 
   it("refuse une liste ou un groupe parti qui ne se lit pas en entier", () => {
@@ -93,10 +99,16 @@ describe("ce que le navigateur envoie", () => {
     for (const v of [null, [], "Ventes", { nom: "Ventes", couleur: "bleu" }]) expect(creationDe(v)).toEqual({ champ: "corps" });
   });
 
-  it("un nom garde ses émojis composés entiers ; le reste de ce qui ne se voit pas devient une espace", () => {
+  it("un nom garde ses émojis composés entiers ; ce qui se lit comme un blanc devient une espace, ce qui n'a pas de largeur s'en va", () => {
     for (const nom of EMOJIS) expect(creationDe({ nom }), nom).toEqual({ nom });
     for (const [nom, garde] of NETTOYES) expect(creationDe({ nom }), JSON.stringify(nom)).toEqual({ nom: garde });
     for (const nom of ["\u3164", "\u2800 \ufe0f", "\ud83d", "\u{e0067}"]) expect(creationDe({ nom }), JSON.stringify(nom)).toEqual({ champ: "nom" });
+  });
+
+  it("un texte trop long est refusé avant d'être nettoyé ; un nom dont les lettres sont décomposées ne l'est pas", () => {
+    expect(creationDe({ nom: "e\u0323\u0302".repeat(NOM_GROUPE_MAX) })).toEqual({ nom: "\u1ec7".repeat(NOM_GROUPE_MAX) });
+    expect(creationDe({ nom: "Ventes".padEnd(6 * NOM_GROUPE_MAX) })).toEqual({ nom: "Ventes" });
+    expect(creationDe({ nom: "Ventes".padEnd(6 * NOM_GROUPE_MAX + 1) })).toEqual({ champ: "nom" });
   });
 
   it("une modification : un nom, une place en haut ou en bas, au moins un", () => {

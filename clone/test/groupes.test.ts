@@ -9,6 +9,7 @@ import { instanceDe } from "../src/porte/instances";
 import { AGENTS_MAX } from "../src/titulaire/agents";
 import { GROUPES_MAX, NOM_GROUPE_MAX } from "../src/titulaire/groupes";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { SECRET as REFUS_SECRET } from "../src/titulaire/onboarding";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { appel, inscrire, toutDechiffre, viderJournaux } from "./c3-outils";
 
@@ -28,6 +29,8 @@ const dans = async <T>(titulaire: string, f: (o: Instance) => Promise<T>): Promi
 const lignes = (titulaire: string, q: string, ...p: (string | number)[]) => dans(titulaire, async ({ m }) => m.sql(q, ...p) as Json[]);
 const places = (titulaire: string) => lignes(titulaire, "SELECT genre, ref, groupe, rang FROM places ORDER BY genre, ref");
 const membres = (...ids: number[]) => ids.map((agent) => ({ agent }));
+/** Le drapeau noir suivi des étiquettes d'une région : « gbsct », l'Écosse. */
+const drapeau = (region: string) => `🏴${[...region].map((x) => String.fromCodePoint(0xe0000 + x.charCodeAt(0))).join("")}\u{e007f}`;
 
 /** Un titulaire et `n` agents, numérotés à partir de 2. */
 async function equipe(courriel: string, n = 3) {
@@ -263,14 +266,32 @@ describe("les routes", () => {
   });
 
   // Les mêmes noms dans les essais de la console (console/tests/clone-groupes.test.ts).
-  it("un nom garde ses émojis composés entiers ; le reste de ce qui ne se voit pas devient une espace", async () => {
+  it("un nom garde ses émojis composés entiers ; ce qui se lit comme un blanc devient une espace, ce qui n'a pas de largeur s'en va", async () => {
     const { jeton } = await equipe("groupes-invisibles@exemple.fr", 0);
     await creer(jeton, "Neuf");
-    for (const nom of ["👩\u200d💻 Dev", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "👨\u200d👩\u200d👧 Famille", "❤\ufe0f", "1\ufe0f\u20e3"]) expect(court(await modifier(jeton, 1, { nom })), nom).toEqual([[1, nom, []]]);
-    for (const [nom, garde] of [["\u3164Paie\u2800\ufe0f", "Paie"], ["Pa\ud83die", "Pa ie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["👩\u200dDev", "👩 Dev"], ["1\ufe0f", "1"], ["Ventes", "Ventes"]])
+    for (const nom of ["👩\u200d💻 Dev", ...["gbeng", "gbsct", "gbwls"].map(drapeau), "👨\u200d👩\u200d👧 Famille", "👨🏽\u200d👩🏽\u200d👧🏽", "❤\ufe0f", "👩🏽\u200d⚕\ufe0f", "❤\ufe0e\u200d🔥\ufe0e", "\u{1f937}\u200d\u2642", "❤\u200d🔥 Feu", "#\ufe0f\u20e3*\ufe0f\u20e31\ufe0f\u20e3"])
+      expect(court(await modifier(jeton, 1, { nom })), nom).toEqual([[1, nom, []]]);
+    for (const [nom, garde] of [
+      ...[..."\u0007\u115f\u1160\u200c\u2800\u3164\uffa0\ufff9\ud83d"].map((x) => [`Ven${x}tes`, "Ven tes"]),
+      ["\u3164Paie\u2800\ufe0f", "Paie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["葛\u{e0100}城市", "葛城市"], ["👩\u200dDev", "👩Dev"], ["a\u200b\u0301", "\u00e1"], ["1\ufe0f", "1"], [drapeau("ustx"), "🏴"],
+      ["Ventes", "Ventes"],
+    ])
       expect(court(await modifier(jeton, 1, { nom })), JSON.stringify(nom)).toEqual([[1, garde, []]]);
     for (const nom of ["\u3164", "\u2800 \ufe0f", "\ud83d", "\u{e0067}"]) expect(await creer(jeton, nom), JSON.stringify(nom)).toEqual({ statut: 400, corps: { erreur: "nom invalide", champ: "nom" } });
     expect(await creer(jeton, "Ventes\u3164")).toEqual({ statut: 409, corps: { erreur: "nom déjà pris", champ: "nom", groupe: 1 } });
+  });
+
+  it("une clé coupée par un caractère sans largeur reste un secret", async () => {
+    const { jeton } = await equipe("groupes-cle@exemple.fr", 0);
+    for (const x of ["", "\ufe0f", "\u034f", "\u{e0100}", "\u200b", "\u00ad"])
+      expect(await creer(jeton, "ghp_" + "a1B2c3D4e5".repeat(2) + x + "F6g7H8i9J0a1B2c3"), JSON.stringify(x)).toEqual({ statut: 400, corps: { erreur: REFUS_SECRET, champ: "nom" } });
+  });
+
+  it("un texte trop long est refusé avant d'être nettoyé ; un nom dont les lettres sont décomposées ne l'est pas", async () => {
+    const { jeton } = await equipe("groupes-borne@exemple.fr", 0);
+    expect(court(await creer(jeton, "e\u0323\u0302".repeat(NOM_GROUPE_MAX)))).toEqual([[1, "\u1ec7".repeat(NOM_GROUPE_MAX), []]]);
+    expect(court(await modifier(jeton, 1, { nom: "Ventes".padEnd(6 * NOM_GROUPE_MAX) }))).toEqual([[1, "Ventes", []]]);
+    expect(await creer(jeton, "Paie".padEnd(6 * NOM_GROUPE_MAX + 1))).toEqual({ statut: 400, corps: { erreur: "nom trop long", champ: "nom" } });
   });
 
   it("la longueur d'un nom se compte par point de code", async () => {

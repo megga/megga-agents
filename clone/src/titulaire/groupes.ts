@@ -52,12 +52,19 @@ function autreCle(c: Record<string, unknown>, ...permises: string[]): Refus | nu
   return k === undefined ? null : non(400, k, `${k} inconnu`);
 }
 
-/** Un émoji composé, à garder entier, ou un caractère qui ne se voit pas (la console, clone-groupes.ts : la même règle). */
-const INVISIBLES = /(\p{RGI_Emoji})|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800]/gv;
-/** Un nom de groupe nettoyé : comme `propre` (agents.ts), et rien d'invisible hors d'un émoji. */
-const nomPropre = (t: string) => prenomNormal(t).replace(INVISIBLES, (_, emoji?: string) => emoji ?? " ").replace(/\s+/g, " ").trim();
+/**
+ * La règle d'un nom, la même des deux côtés (la console, clone-groupes.ts). Dans l'ordre : un émoji composé (une touche, un drapeau
+ * de région, une suite jointe), gardé entier ; ce qui se lit comme un blanc, devenu une espace ; ce qui n'a aucune largeur,
+ * retiré ; un autre signe de format, devenu une espace.
+ */
+const REGLE =
+  /([#*0-9]\ufe0f\u20e3|\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f}|\p{ExtPict}\p{EMod}?[\ufe0e\ufe0f]?(?:\u200d\p{ExtPict}\p{EMod}?[\ufe0e\ufe0f]?)*)|[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u115f\u1160\u200c\u2800\u3164\uffa0]|(\p{DI})|\p{Cf}/gu;
+/** Les lettres se composent après : un signe retiré peut séparer une lettre de son accent. */
+const nomPropre = (t: string) => prenomNormal(t.replace(REGLE, (_, emoji?: string, retire?: string) => emoji ?? (retire ? "" : " ")).replace(/\s+/g, " ").trim());
 
 function lireNom(v: unknown): string | Refus {
+  // Avant de le nettoyer : un signe composé s'écrit décomposé en six unités au plus.
+  if (typeof v === "string" && v.length > 6 * NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
   const nom = typeof v === "string" ? nomPropre(v) : "";
   if (!nom) return non(400, "nom");
   if ([...nom].length > NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
