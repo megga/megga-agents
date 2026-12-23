@@ -6,13 +6,14 @@ partir aucun envoi, sur WhatsApp aussi. Numéros et noms d'essai seulement."""
 import asyncio
 import threading
 import time
+from dataclasses import dataclass, field
 
 import pytest
 from fastapi.testclient import TestClient
-from test_app import attendre
+from test_app import FauxAgent, attendre
 from test_lot7_4 import GREG, MARC, VISITEUR, Monde, Tour, _fiche_composee, _partenaire_cherche, run
 from test_notes_alix import slug_de
-from test_site_conversation import appeler, geste, serveur
+from test_site_conversation import appeler, ecrire, geste, serveur
 
 from noyau import panneau, stockage
 from packs.immobilier.annonces import marquer_notes_lues, marquer_source_lue
@@ -22,7 +23,7 @@ from packs.immobilier.visiteurs import ENVOIS_PAR_JOUR, jour
 TOUR_P = "0123456789abcdef0123456789abcdef"
 PAUL = "+41790000077"
 AILLEURS = "un PDF ou une page d'un autre site a été lu dans ce message"
-CHAMPS = {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte"}
+CHAMPS = {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte", "depart"}
 RIEN = {"etat": "aucun", "nom": None, "numero": None, "slug": None}
 
 
@@ -98,11 +99,12 @@ def test_la_reponse_a_un_visiteur_attend_envoyer(p):
         assert set(envoi) == CHAMPS
         # Le texte exact qui partira : à la mise en forme de WhatsApp.
         assert envoi == {"nom": "Anna Essai", "numero": VISITEUR, "sujet": "une réponse", "document": None, "quand": envoi["quand"],
-                         "slug": None, "titre": None, "mot_de_passe": False, "texte": "Oui, *samedi* à 10 h."}
+                         "slug": None, "titre": None, "mot_de_passe": False, "texte": "Oui, *samedi* à 10 h.", "depart": None}
         r = geste(t, {"geste": "envoyer", "quand": envoi["quand"]})
-        assert r.json() == {"etat": "envoye", "nom": "Anna Essai", "numero": VISITEUR, "slug": None}
-        # Un second clic : rien.
-        assert geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json() == RIEN
+        assert r.json() == {"etat": "envoye", "nom": "Anna Essai", "numero": VISITEUR, "slug": None, "document": False}
+        # Un second clic : son issue, et rien ne repart.
+        second = geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json()
+        assert (second["etat"], second["deja"]) == ("envoye", True)
         t.portal.call(attendre(p.app))
     assert p.recus(VISITEUR) == [("texte", VISITEUR, envoi["texte"])]
     q = p.m.s.questions.lire(ident)
@@ -130,7 +132,7 @@ def test_deux_clics_au_meme_instant(p):
         [f.start() for f in fils]
         [f.join(10) for f in fils]
         t.portal.call(attendre(p.app))
-    assert sorted(etats) == ["aucun", "envoye"] and len(p.recus(VISITEUR)) == 1
+    assert sorted(etats) == ["en_cours", "envoye"] and len(p.recus(VISITEUR)) == 1
 
 
 def test_annuler_garde_la_question_ouverte(p):
@@ -143,11 +145,12 @@ def test_annuler_garde_la_question_ouverte(p):
 
 
 def test_quinze_minutes(p):
+    """Préparé dans le panneau, il se montre encore ; un geste qui ne le nomme pas garde ses quinze minutes."""
     poser(p.m)
     with TestClient(p.app) as t:
         p.repondre(t)
         p.m.etats.ecrire(GREG, "envoi_a_confirmer", {**prepare(p.m), "quand": time.time() - 901})
-        assert p.lu(t) is None
+        assert p.lu(t)["nom"] == "Anna Essai"
         assert geste(t, {"geste": "envoyer"}).json() == RIEN
         assert prepare(p.m) is None
     assert p.exp.envois == []
@@ -168,7 +171,7 @@ def test_une_panne_puis_un_nouvel_essai(p):
         # Par l'outil aussi : la panne garde l'envoi préparé.
         with pytest.raises(RuntimeError, match="meta en panne"):
             p.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
-        assert prepare(p.m) == avant
+        assert prepare(p.m) == {**avant, "tour": "g2"}  # un nouveau oui, au message suivant
         p.exp.texte = texte
         assert geste(t, {"geste": "envoyer", "quand": avant["quand"]}).json()["etat"] == "envoye"
         t.portal.call(attendre(p.app))
@@ -268,7 +271,7 @@ def test_un_visiteur_du_site_sans_identifiant(p):
         envoi = p.lu(t)
         assert envoi["numero"] is None and envoi["nom"] == "un visiteur du site"
         rendu = geste(t, {"geste": "envoyer"}).json()
-        assert rendu == {"etat": "ouverture", "nom": "un visiteur du site", "numero": None, "slug": None}
+        assert rendu == {"etat": "ouverture", "nom": "un visiteur du site", "numero": None, "slug": None, "document": False}
     assert "api:" not in r and p.exp.envois == []
     assert p.m.etats.lire("api:site-abc", "visiteur")["messages"][0]["remis"] is False
 
@@ -295,6 +298,92 @@ def test_le_oui_au_message_suivant(p):
             p.outil(t, "confirmer_envoi", Tour(GREG, "g3"))
         t.portal.call(attendre(p.app))
     assert len(p.recus(VISITEUR)) == 1
+
+
+# Un oui écrit avant l'aperçu : la gestion dit, dans `vu`, le dernier message que la personne avait à l'écran
+
+
+@dataclass
+class TourNoyau(Tour):
+    metadata: dict = field(default_factory=dict)
+
+
+class AgentAuxOutils(FauxAgent):
+    """Chaque message est le nom d'un outil de `gestes`, appelé avec les métadonnées du tour ; sa réponse, ou son refus."""
+
+    def __init__(self, gestes):
+        super().__init__()
+        self.gestes = gestes
+
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
+        try:
+            self.reponse = await self.gestes[texte](TourNoyau(user_id, "run", metadata)) if texte in self.gestes else "Bonjour."
+        except ValueError as e:
+            self.reponse = f"Refus : {e}."  # sans son point, le noyau la croirait coupée et la redemanderait
+        return await super().arun(texte, user_id, session_id, metadata)
+
+
+GESTES = {
+    "envoi": (lambda p: lambda rc: p.m.o["envoyer_a_un_contact"](VISITEUR, rc, nom="Anna Essai", texte="Bonjour Anna."),
+              lambda p: lambda rc: p.m.o["confirmer_envoi"](rc), lambda p: p.recus(VISITEUR)),
+    "action": (lambda p: lambda rc: outils_de(p.m)["masquer_annonce"]("cologny-villa-lac", True, rc),
+               lambda p: lambda rc: outils_de(p.m)["confirmer_action"]("cologny-villa-lac", rc),
+               lambda p: [a for a in p.m.site.appels if a[0] == "PUT"]),
+}
+
+
+def outils_de(m):
+    return {f.__name__: f for f in outils_annonces(m.s)}
+
+
+@pytest.fixture
+def parler(p):
+    """`parler(t, message, **corps)` : un message du panneau, et sa réponse {reponse, quand…}. L'agent joue GESTES."""
+    def poser_les_gestes(quoi):
+        prepare_, confirme, fait = GESTES[quoi]
+        agent = AgentAuxOutils({"Prépare": prepare_(p), "Oui": confirme(p)})
+        p.app.state.conversations.agents["gestionnaire"] = agent
+
+        def dire(t, message, **corps):
+            r = ecrire(t, {"texte": message, **corps})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        return dire, lambda: fait(p)
+
+    return poser_les_gestes
+
+
+@pytest.mark.parametrize("quoi", list(GESTES))
+@pytest.mark.parametrize("tour", [None, "a" * 32], ids=["sans tour", "avec tour"])
+def test_un_oui_ecrit_avant_l_apercu_ne_confirme_rien(parler, p, quoi, tour):
+    dire, fait = parler(quoi)
+    tour = {"tour": tour} if tour else {}
+    with TestClient(p.app) as t:
+        avant = dire(t, "Bonjour")["quand"]
+        montre = dire(t, "Prépare")
+        assert montre["reponse"].startswith("À confirmer"), montre
+        # Écrit pendant que l'agent préparait : sous un autre tour, mais sans avoir vu l'aperçu ; ou sans aucun message à l'écran.
+        for vu in (avant, 0):
+            r = dire(t, "Oui", vu=vu, **tour)
+            assert r["reponse"].startswith("Refus : la personne n'a pas encore répondu") and fait() == []
+            tour = {"tour": "b" * 32} if tour else {}
+        # L'aperçu à l'écran, son `quand` arrondi à la milliseconde comme le fait la gestion : ce oui confirme.
+        r = dire(t, "Oui", vu=round(montre["quand"], 3), **({"tour": "c" * 32} if tour else {}))
+        assert not r["reponse"].startswith("Refus"), r
+        t.portal.call(attendre(p.app))
+    assert len(fait()) == 1
+
+
+def test_le_oui_a_la_milliseconde_pres(p):
+    """La gestion arrondit à la milliseconde : un aperçu préparé dans la même milliseconde a été vu."""
+    with TestClient(p.app) as t:
+        p.outil(t, "envoyer_a_un_contact", VISITEUR, Tour(GREG, "g1"), texte="Bonjour Anna.")
+        p.m.etats.ecrire(GREG, "envoi_a_confirmer", {**prepare(p.m), "quand": 1766480000.1234})
+        for vu, refuse in ((1766480000.122, True), (1766480000.123, False)):
+            with pytest.raises(ValueError, match="pas encore répondu" if refuse else "plus de 15 minutes"):
+                p.outil(t, "confirmer_envoi", TourNoyau(GREG, "g2", {"tour": "g2", "vu": vu}))
+    assert p.exp.envois == []
 
 
 # Un second envoi préparé remplace le premier, et le dit
@@ -331,7 +420,7 @@ def test_quelques_lignes_a_un_partenaire(p):
         assert envoi["slug"] is None and envoi["document"] is None and envoi["titre"] == "Référence G8LR2DW8"
         assert "quelques lignes sur la référence G8LR2DW8" in envoi["texte"] and "Vue sur le lac" in envoi["texte"]
         assert geste(t, {"geste": "envoyer", "quand": envoi["quand"]}).json() == {
-            "etat": "envoye", "nom": "Marc Essai", "numero": MARC, "slug": None}
+            "etat": "envoye", "nom": "Marc Essai", "numero": MARC, "slug": None, "document": False}
         assert geste(t, {"geste": "envoyer"}).json() == RIEN
         t.portal.call(attendre(p.app))
     assert p.recus(MARC) == [("texte", MARC, envoi["texte"])]

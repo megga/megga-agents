@@ -202,6 +202,30 @@ def fenetre_ouverte(dernier_entrant: float | None, maintenant: float | None = No
     return bool(dernier_entrant) and (maintenant or time.time()) - dernier_entrant < FENETRE_S - MARGE_S
 
 
+# Levées avant que la requête ne parte : la connexion ne s'est pas ouverte, Meta n'a rien pu recevoir.
+JAMAIS_PARTI = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+
+class PanneMeta(RuntimeError):
+    """Meta a répondu 5xx sans dire son erreur (une passerelle, un corps vide) : elle a pu prendre le message quand même."""
+
+
+def _dit_son_erreur(r: httpx.Response) -> bool:
+    """Le refus que Meta explique, {"error": {…}} : le message n'est pas pris, même avec un 500."""
+    try:
+        corps = r.json()
+    except ValueError:
+        return False
+    return isinstance(corps, dict) and bool(corps.get("error"))
+
+
+def depart_incertain(e: BaseException) -> bool:
+    """Un envoi a levé `e` : Meta a-t-elle pu prendre le message quand même ? Vrai pour une coupure ou un délai passé après
+    le départ de la requête, pour une réponse illisible et pour une panne que Meta n'explique pas (PanneMeta) ; faux pour son
+    refus (RuntimeError, _envoyer) et pour une connexion jamais ouverte."""
+    return isinstance(e, (httpx.HTTPError, TimeoutError, json.JSONDecodeError, PanneMeta)) and not isinstance(e, JAMAIS_PARTI)
+
+
 class Expediteur:
     """Envoie au nom du numéro du client, avec le jeton de l'app Meta."""
 
@@ -226,7 +250,8 @@ class Expediteur:
             json=corps,
         )
         if r.status_code >= 400:
-            raise RuntimeError(f"Meta {r.status_code} {r.text[:300]}")
+            refus = RuntimeError if r.status_code < 500 or _dit_son_erreur(r) else PanneMeta
+            raise refus(f"Meta {r.status_code} {r.text[:300]}")
         return r.json() if r.content else {}
 
     async def texte(self, vers: str, texte: str, apercu: bool = False) -> dict:

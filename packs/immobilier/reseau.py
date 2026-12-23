@@ -29,7 +29,7 @@ from agno.run import RunContext
 
 from noyau import panneau
 from noyau.rappels import MOIS
-from noyau.whatsapp import chiffres
+from noyau.whatsapp import chiffres, depart_incertain
 
 from . import fiche as fiches
 from .annonces import Services, court, etat_de_l_annonce, fiche_du_site, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
@@ -45,6 +45,10 @@ PHOTOS_PARTENAIRE = 11
 RECHERCHES_PAR_TOUR = 3
 RECHERCHES_PAR_JOUR = 20  # recherches d'un partenaire par jour : chacune peut prévenir le courtier
 JOUR = 86400
+# Un envoi préparé (Visiteurs._envoyer) est coupé passé ce délai. Le plus long, la fiche d'un partenaire : trois appels à la
+# gestion (60 s chacun, Gestion) et deux messages à Meta (30 s chacun, Expediteur), soit 240 s ; le reste, pour la base.
+# Il faut le couper : les délais d'httpx valent par étape (connexion, écriture, lecture), jamais pour l'appel entier.
+DUREE_ENVOI = 5 * 60
 PREFIXE_CHOIX = "pc:"
 # Ce qui peut partir à un partenaire : (titre de la ligne, description, nom dans une phrase, accord du verbe).
 OPTIONS = {
@@ -795,7 +799,8 @@ class Reseau:
                              partis: list[str] | None = None) -> tuple[str, str, str]:
         """Le choix du gestionnaire (ou la règle) : (état, ce qu'on lui dit, la ligne d'une note). Retenu une fois ;
         un envoi qui échoue le libère, pour réessayer. `prepare` : l'envoi préparé dans le panneau (preparer_livraison), dont
-        partent le texte et la fiche déjà montrés, sauf ses `partis` ; si le bien a changé depuis, rien ne part (« change »).
+        partent le texte et la fiche déjà montrés, sauf ses `partis` ; si le bien a changé depuis, rien ne part (« change ») ;
+        coupé après son départ, l'état est « incertain » au lieu d'« echec » (depart_incertain).
         `partis` : reçoit alors ce qui est parti (« texte », « document »)."""
         s = self.s
         d = await asyncio.to_thread(s.reseau.lire, ident)
@@ -803,7 +808,9 @@ class Reseau:
         if d is None or x is None:
             t = "Je ne retrouve plus cette demande : elle a plus d'un mois, ou elle a été effacée."
             return "inconnue", t, t
-        r = await asyncio.to_thread(s.reseau.reserver, ident, rang, option)
+        # Un essai arrêté en route (le processus, « Arrêter ») a laissé son choix « en cours » : le nouvel essai le reprend.
+        perime = time.time() - DUREE_ENVOI if prepare and prepare.get("doute") else None
+        r = await asyncio.to_thread(s.reseau.reserver, ident, rang, option, perime)
         if not r["ok"]:
             t = f"C'est déjà décidé pour la référence {x['reference']} ({d['nom']}) : {OPTIONS.get(r.get('choix'), ('', '', r.get('choix')))[2]}."
             return "deja", t, t
@@ -859,7 +866,8 @@ class Reseau:
                 return ("echec", f"L'envoi à {d['nom']} n'a pas pu partir ({raison}).",
                         f"L'envoi de la référence {x['reference']} n'a pas pu partir ({raison}).")
             raison = court(str(e), 120)
-            return ("echec", f"L'envoi à {d['nom']} n'a pas pu partir ({raison}). Touche de nouveau ton choix pour réessayer.",
+            return ("incertain" if prepare and depart_incertain(e) else "echec",
+                    f"L'envoi à {d['nom']} n'a pas pu partir ({raison}). Touche de nouveau ton choix pour réessayer.",
                     f"L'envoi de la référence {x['reference']} n'a pas pu partir ({raison}) : dis-moi si je réessaie.")
 
     async def slug_par_reference(self, compte: str, reference: str) -> str:

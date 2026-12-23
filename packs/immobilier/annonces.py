@@ -322,6 +322,15 @@ def tour_de(rc: RunContext) -> str:
     return str((getattr(rc, "metadata", None) or {}).get("tour") or getattr(rc, "run_id", "") or "")
 
 
+def oui_trop_tot(rc: RunContext, prepare: dict) -> bool:
+    """Le oui de ce message ne vaut pas pour ce qui est préparé (`prepare` : son `tour`, son `quand`) : préparé dans ce tour,
+    ou après le dernier message que la personne avait à l'écran en écrivant (metadata["vu"], à la milliseconde près comme le
+    panneau l'arrondit ; None ailleurs)."""
+    vu = (getattr(rc, "metadata", None) or {}).get("vu")
+    return (prepare.get("tour") == tour_de(rc)
+            or (vu is not None and round(float(prepare.get("quand") or 0), 3) > round(float(vu), 3)))
+
+
 def marquer_notes_lues(s: Services, personne: str, rc: RunContext) -> None:
     """Note qu'un outil de notes (notes.py) a rendu au modèle, dans ce tour, le texte d'une note ou le nom d'un bien ou d'un
     client lié : une donnée qui peut venir d'un visiteur. Rangée dans les états (elle tient à un arrêt et au message repris,
@@ -1920,7 +1929,7 @@ def outils(s: Services, reglage=None) -> list:
         b = s.etats.lire(personne, "brouillon")
         if not b or not b.get("pret"):
             raise ValueError("aucun brouillon complet : prépare-le d'abord avec preparer_annonce")
-        if b.get("tour") == tour(run_context):
+        if oui_trop_tot(run_context, b):
             raise ValueError("la personne n'a pas encore vu le brouillon : montre-le et attends son oui")
         if time.time() - float(b.get("quand") or 0) > VALIDITE:
             s.etats.ecrire(personne, "brouillon", {**b, "pret": False})
@@ -2179,7 +2188,7 @@ def outils(s: Services, reglage=None) -> list:
         attente = s.etats.lire(personne, "a_confirmer")
         if not attente or attente.get("slug") != slug:
             raise ValueError("aucune action préparée pour celle-ci : prépare-la d'abord")
-        if attente.get("tour") == tour(run_context):
+        if oui_trop_tot(run_context, attente):
             raise ValueError("la personne n'a pas encore répondu : montre ce qui va se faire et attends son oui")
         executant = s.executants.get(attente.get("action"))
         if executant is not None:
