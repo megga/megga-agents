@@ -161,10 +161,13 @@ export function Coquille({
   police,
   reglages,
   entreprise = null,
+  cloneSeul = false,
   children,
 }: {
   /** L'espace de son entreprise, s'il en a un (lib/deux-espaces.ts) : un lien de la barre y mène. */
   entreprise?: string | null;
+  /** Le clone de ce compte se supprime seul (lib/clone.ts, aUnePlaceEnCours). */
+  cloneSeul?: boolean;
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
   /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
@@ -371,7 +374,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} cloneSeul={cloneSeul} />
             </Suspense>
           )}
         </div>

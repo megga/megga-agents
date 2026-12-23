@@ -7,7 +7,8 @@ import { estObjet } from "./champs";
 import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
-import { effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { delierDuClone, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { changementEnCours, liberer, prendre } from "@/lib/clone-secours";
 import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { noter } from "./journal";
@@ -307,7 +308,11 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * compte déjà fermé n'a plus de lien, il est passé sans bruit.
  *
  * Laissés, jamais fermés, avec leur raison :
- * - « equipe » : une ligne dans l'équipe (admin_membre, même échue), comme pour la suppression par l'équipe ;
+ * - « equipe » : une ligne dans l'équipe ou une entreprise (admin_membre, même échue), comme pour la suppression par l'équipe.
+ *   « ouverte » retire alors son lien au clone effacé (delierDuClone) : le compte, sa place et son mot de passe restent, il
+ *   retrouve son entreprise à la connexion et peut rouvrir un clone. Rien n'est inscrit au registre d'effacements : la personne
+ *   n'est pas effacée. Une base restaurée qui rend le lien le voit repartir au passage complet suivant (pas celui d'un
+ *   clone supprimé par la personne, absent de cette liste : docs/console-en-ligne.md) ;
  * - « agents » : des agents (une entreprise ; plus prudent que la suppression par l'équipe, qui ne le regarde que sans clone) ;
  * - « connexion » : une connexion à la console trop récente pour que le clone ait pu effacer s'il l'avait vue
  *   (`effacementAuPlusTotApres` ; une session ouverte par la console est un retour) : la console ne croit pas la porte sur
@@ -319,7 +324,8 @@ async function supprimerLeCompte(b: Base, a: Acces, id: string, titulaire: strin
  * invitation acceptée dans les quelques secondes entre les deux ne retient pas la fermeture).
  *
  * Au journal de l'admin (action comptes.supprime, par le serveur, cible `clone:<titulaire>`), puisque le journal du conteneur
- * n'arrive pas chez Cloudflare : chaque fermeture ; et au passage complet du jour seulement (`noterTout`), chaque échec, chaque
+ * n'arrive pas chez Cloudflare : chaque fermeture et chaque lien retiré (« laisse equipe », une seule fois : le passage suivant
+ * ne voit plus ce titulaire) ; et au passage complet du jour seulement (`noterTout`), chaque échec, chaque
  * compte laissé avec sa raison, et une lecture coupée (`pagesMax`), pour qu'un compte retenu à tort se voie sans que le
  * journal grossisse d'une ligne par heure.
  *
@@ -373,8 +379,10 @@ export type RapportFermeture = {
   fermes: string[];
   /** Laissés, avec la raison. */
   laisses: { titulaire: string; raison: RaisonLaisse }[];
+  /** Parmi les laissés « equipe », ceux dont ce passage a retiré le lien au clone (ouverte seulement). */
+  delies: string[];
   /**
-   * La fermeture a échoué ; le passage suivant reprend. Une panne de la recopie (RecopieNonConfirmee) peut arriver après la
+   * La fermeture, ou le retrait du lien, a échoué ; le passage suivant reprend. Une panne de la recopie (RecopieNonConfirmee) peut arriver après la
    * suppression : le compte est alors fermé, compté ici, et passé sans bruit au passage suivant.
    */
   echecs: string[];
@@ -409,7 +417,7 @@ export async function fermerComptesEffaces(
   noterTout = false,
 ): Promise<RapportFermeture> {
   const noterAussi = noterTout && mode === "ouverte";
-  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false };
+  const r: RapportFermeture = { mode, aFermer: [], fermes: [], laisses: [], delies: [], echecs: [], lotPlein: false, pagesMax: false, echecsMax: false };
   if (mode === "fermee") return r;
   let apres = "";
   for (let n = 0; n < PAGES_MAX; n++) {
@@ -421,6 +429,24 @@ export async function fermerComptesEffaces(
       const raison = await raisonDeLaisser(b, id, le);
       if (raison) {
         r.laisses.push({ titulaire, raison });
+        if (raison === "equipe" && mode === "ouverte") {
+          try {
+            if ((await delierDuClone(b, id, titulaire)) === "delie") {
+              r.delies.push(titulaire);
+              await noterFermeture(b, titulaire, "laisse equipe");
+            }
+          } catch (e) {
+            console.error("lien d'un clone effacé :", e instanceof Error ? e.name : "panne");
+            r.echecs.push(titulaire);
+            if (noterAussi) await noterFermeture(b, titulaire, "erreur");
+            if (r.echecs.length >= ECHECS_MAX) {
+              r.echecsMax = true;
+              if (noterAussi) await noterFermeture(b, "*", "echecs-max");
+              return r;
+            }
+          }
+          continue;
+        }
         if (noterAussi) await noterFermeture(b, titulaire, `laisse ${raison}`);
         continue;
       }
@@ -489,6 +515,7 @@ export function fermerEffacesAuPassage(b: Base, maintenant = Date.now(), env: En
         aFermer: mode === "a-vide" ? r.aFermer : r.aFermer.length,
         fermes: r.fermes.length,
         laisses: r.laisses.length,
+        delies: r.delies.length,
         echecs: r.echecs.length,
         lotPlein: r.lotPlein,
         pagesMax: r.pagesMax,
@@ -577,15 +604,24 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
 /**
  * Retirer sa double authentification (il a perdu son application et ses codes de secours) : sa clé et ses codes s'effacent,
  * ses sessions se ferment, en une transaction ; il se reconnecte par son mot de passe. Un compte de clone devra la reposer
- * avant d'entrer dans son espace (clone-garde.ts).
+ * avant d'entrer dans son espace (clone-garde.ts). Un geste sur ses facteurs, seul sur son compte (lib/clone-secours.ts) :
+ * refusé pendant celui du titulaire, qui remettrait l'application sans son secret ou retirerait sa dernière clé.
  */
 export async function retirerDoubleAuthentification(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
-  await b.transaction(async (tx) => {
-    await exigerCompte(tx, a, id, peutRetirerDoubleSur);
-    await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
-    await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
-    await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
-  });
+  if (changementEnCours(id)) throw new Refus(409, TA.erreurInterne);
+  const geste = prendre(id, "equipe");
+  try {
+    await b.transaction(async (tx) => {
+      await exigerCompte(tx, a, id, peutRetirerDoubleSur);
+      await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
+      await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
+      // Avec une clé d'accès, le clone d'une entreprise recevra d'autres codes (lib/clone-secours.ts).
+      await tx.ecrire("UPDATE clone_compte SET secours_le = NULL, jeu_gare = NULL WHERE utilisateur = ?", id);
+      await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
+    });
+  } finally {
+    liberer(geste);
+  }
   await revoquerClone(b, id);
   // D3 (phase 6 de la base, lot 4) : la double authentification retirée n'est acquittée que recopiée.
   await exigerRecopie();

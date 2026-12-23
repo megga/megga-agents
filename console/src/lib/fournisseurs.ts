@@ -189,8 +189,8 @@ export async function apresCompteFournisseur(b: Base, utilisateur: string, fourn
 /**
  * Les comptes nés d'un fournisseur et pas finis depuis 24 heures (attenteDe), effacés avec tout ce qui va avec (aucun accord
  * n'a été donné). `effacer` efface un compte (lib/clone.ts, effacerCompte) ; un clone, l'équipe, une entreprise, un compte à
- * mot de passe ne sont jamais touchés, sauf le compte d'une inscription défaite que le registre d'effacements avait refusé
- * d'effacer (clone_inscription_defaite, noté par api/clone/inscription), repris ici quel que soit son âge.
+ * mot de passe ne sont jamais touchés, ni un compte qui a déjà eu un clone (les conditions acceptées, notées avec le lien), sauf le compte d'une inscription défaite que le registre d'effacements avait refusé
+ * d'effacer (clone_inscription_defaite, noté par api/clone/inscription), repris ici quel que soit son âge s'il n'a ni clone ni place.
  */
 export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => Promise<unknown>, maintenant = new Date()): Promise<number> {
   const limite = maintenant.getTime() - ATTENTE_MS;
@@ -199,7 +199,8 @@ export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => 
      WHERE EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" IN (${LISTE_FOURNISSEURS}))
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" NOT IN (${LISTE_FOURNISSEURS}))
        AND NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = u.id)
-       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)`,
+       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)
+       AND NOT EXISTS (SELECT 1 FROM compte_accord x WHERE x.utilisateur = u.id AND x.accord = 'conditions')`,
   );
   let n = 0;
   for (const c of candidats) {
@@ -209,7 +210,7 @@ export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => 
     n++;
   }
   const defaites = await b.tous<{ utilisateur: string }>(
-    "SELECT d.utilisateur FROM clone_inscription_defaite d WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur) ORDER BY d.le",
+    "SELECT d.utilisateur FROM clone_inscription_defaite d WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur) AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = d.utilisateur) ORDER BY d.le",
   );
   for (const d of defaites) {
     await effacer(d.utilisateur);

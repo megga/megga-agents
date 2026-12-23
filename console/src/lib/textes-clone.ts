@@ -45,6 +45,7 @@ export const TC = {
     cle_renommee: "Clé d'accès renommée",
     codes_secours: "Nouveaux codes de secours",
     codes_secours_vus: "Codes de secours affichés",
+    code_secours: "Code de secours utilisé",
     nom: "Prénom changé",
     courriel: "E-mail changé",
     sessions_fermees: "Autres appareils déconnectés",
@@ -58,6 +59,7 @@ export const TC = {
     google_delie: "Google délié",
     microsoft_delie: "Microsoft délié",
     apple_delie: "Apple délié",
+    clone_ouvert: "Clone ouvert",
   } as Record<string, string>,
   activiteAutre: "Modification du compte",
   presDe: (ville: string) => `près de ${ville}`,
@@ -145,6 +147,7 @@ export const TC = {
   recommande: "Recommandé",
   confirmerMotDePasse: "Votre mot de passe",
   continuer: "Continuer",
+  codeQr: "Code QR", // la maquette du 22.12.2026, pour les lecteurs d'écran
   cle: "Clé",
   code: "Code à 6 chiffres",
   verifier: "Vérifier",
@@ -289,6 +292,7 @@ export const TC = {
   conservations: { "30_jours": "30 jours", "1_an": "1 an", toujours: "Toujours" } satisfies Record<string, string>,
   toutesVosDonnees: "Toutes vos données",
   supprimerLeCompte: "Supprimer le compte",
+  supprimerLeClone: "Supprimer le clone",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
   aideEcrireAMegga: "Écrire à MEGGA",
@@ -472,6 +476,8 @@ export const TC = {
       garder: ["Garder vos conversations", "historique durée effacer"],
       donnees: ["Toutes vos données", "exporter télécharger copie"],
       supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      // À la place de la précédente, pour un compte dont le clone se supprime seul (lignesReglages).
+      supprimerClone: ["Supprimer le clone", "fermer effacer mon compte"],
       coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
       cles: ["Clés d’accès", "passkey empreinte face id"],
       motDePasse: ["Mot de passe", "changer mot de passe"],
@@ -700,6 +706,7 @@ export const TC = {
   telechargerBouton: "Télécharger",
   // Supprimer le compte (décision de Julien du 27.11.2026) : pourquoi, des précisions, la confirmation, puis l'identité.
   pourquoiPartir: "Pourquoi partez-vous ?",
+  pourquoiSupprimerClone: "Pourquoi supprimez-vous votre clone ?",
   raisonsDepart: {
     cher: "Trop cher",
     "plus-besoin": "Je n’en ai plus besoin",
@@ -711,6 +718,8 @@ export const TC = {
   },
   precisions: "Précisions",
   supprimerConfirmer: "Supprimer définitivement votre compte ?",
+  // Un compte qui a aussi une place dans une entreprise : le clone seul (décision de Julien du 22.12.2026).
+  supprimerCloneConfirmer: "Supprimer définitivement votre clone ?",
   supprimerBouton: "Supprimer définitivement",
   // Ce qui s'arrête avec le compte (la toile, Reglages) : l'abonnement ou l'essai ; rien sans abonnement.
   abonnementArrete: (offre: string) => `Votre abonnement ${offre} s’arrête aussi.`,

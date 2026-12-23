@@ -117,7 +117,7 @@ Par le jeton `ADMIN_TOKEN` de la console (`authorization: Bearer …`), sur `htt
 | `POST /admin/console/base/geler` `{raison}` | le gel, puis l'arrêt doux : la page d'attente pour tous, `app.megga.ai` compris |
 | `POST /admin/console/base/degeler`, `…/acquitter` | le dégel (la veille relance la console) ; les alertes acquittées |
 | `POST /admin/console/base/activer` `[{base_vide: true}]` | la naissance d'une console sur l'option B, sur une base vide ; refusée sous le gel, et tant qu'une adresse Neon reste (`CONSOLE_BASE_URL` posée, ou celle de D9 dans l'objet), sauf avec `base_vide` ; au journal ; la console démarre à l'alarme qui suit |
-| `POST /admin/console/base/restaurer` `{quand}` ou `{export, cle_donnees}` | une restauration, dans une lignée neuve, sous le gel |
+| `POST /admin/console/base/restaurer` `{quand}` ou `{export, cle_donnees}` | une restauration, dans une lignée neuve, sous le gel ; un clone supprimé seul depuis l'instant choisi (compte gardé pour son entreprise) y retrouve son lien, et rien ne le retire tout seul : la personne refait « Supprimer » dans ses Réglages |
 | `POST /admin/console/base/exporter` `{genre}`, `GET …/exports[/<genre>/<nom>]` | un export chiffré à la demande ; la liste des exports, l'en-tête d'un export |
 | `POST /admin/console/inviter` `{courriel}` | l'invitation d'un superadmin (`npm run admin:inviter`) |
 

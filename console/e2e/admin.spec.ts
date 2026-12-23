@@ -13,6 +13,7 @@ import { TAG } from "../src/lib/admin/textes-argent";
 import { TE } from "../src/lib/admin/textes-entreprises";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
+import { tenir } from "./appui";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
 import { connexion, parEmail } from "./connexion";
 
@@ -788,7 +789,12 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   const cle = await page.getByRole("dialog").locator("code").first().innerText();
   await page.getByRole("dialog").getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
   await page.getByRole("dialog").getByRole("button", { name: TS.verifier, exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
+  // Un clic court ne fait rien ; tenu 3 s, le bouton finit.
+  const note = page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true });
+  await note.click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await tenir(page, note);
   await expect(toast(TS.activee)).toBeVisible();
   // « Active » en badge plein sur la ligne, devant « Retirer ».
   await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);

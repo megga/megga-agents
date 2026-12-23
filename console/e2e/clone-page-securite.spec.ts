@@ -152,7 +152,8 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   const cle = await page.locator("code").first().innerText();
   await page.getByLabel("Code à 6 chiffres").fill(await codeDe(cle));
   await page.getByRole("button", { name: "Vérifier" }).click();
-  await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
+  // Un clic sans appui (un lecteur d'écran) passe par la question.
+  await page.getByRole("button", { name: "J'ai noté mes codes" }).evaluate((b: HTMLElement) => b.click());
   await confirmer(page, "J'ai noté mes codes");
   await expect(page.getByText("Double authentification activée.")).toBeVisible();
   const secours = page.getByTestId("codes-secours");
