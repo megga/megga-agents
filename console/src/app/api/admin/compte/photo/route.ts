@@ -2,13 +2,14 @@ import { detailPhoto, lirePhotoEnvoyee } from "@/lib/admin/compte";
 import { gardeMembre } from "@/lib/admin/garde";
 import { poserPhoto, retirerPhoto } from "@/lib/admin/photo";
 import { refusSiSansPreuve } from "@/lib/admin/preuve-equipe";
+import { TA } from "@/lib/admin/textes";
 import { auth } from "@/lib/auth";
 
 // Sa propre photo de profil. PUT { donnees (base64), type } : vérifiée et rangée (photo.ts), puis le champ image du compte
 // (Better Auth) pointe vers elle. DELETE : retirée, le compte revient à son initiale. Le journal garde le type et la taille,
 // jamais les données. Pour un membre de l'équipe, l'un et l'autre attendent la preuve d'identité de moins de 10 minutes
-// (403 { erreur, preuve: true }).
-export const PUT = gardeMembre({ action: "compte.photo", detail: detailPhoto }, async ({ acces, corps, requete, db }) => {
+// (403 { erreur, preuve: true }). Une photo de 200 Ko fait 273 068 signes en base64.
+export const PUT = gardeMembre({ action: "compte.photo", detail: detailPhoto, corpsMax: { octets: 300_000, refus: TA.photoTropLourde } }, async ({ acces, corps, requete, db }) => {
   const refus = await refusSiSansPreuve(acces, requete);
   if (refus) return refus;
   const { donnees, type } = lirePhotoEnvoyee(corps);

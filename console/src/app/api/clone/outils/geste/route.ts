@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { COMPTES_DIRECTS, connexionAdmise, slugComposio, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Brancher, accepter la nouvelle liste, retirer un serveur d'outils (lots C4.6a et C4.6b du clone). Le titulaire confirme
@@ -17,7 +18,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; empreinte?: unknown; depuis?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; empreinte?: unknown; depuis?: unknown } | null;
   const serveur = id(c?.id);
   if (!c || !serveur || !["brancher", "accepter", "retirer"].includes(c.geste as string)) return refus(400, TC.erreurChamps);
   if (c.geste === "accepter" && !(typeof c.empreinte === "string" && /^[a-f0-9]{64}$/.test(c.empreinte))) return refus(400, TC.erreurChamps);

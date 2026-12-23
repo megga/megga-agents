@@ -7,6 +7,7 @@ import { lister } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { estClone } from "@/lib/clone";
+import { requeteBornee, TOUR_MAX } from "@/lib/corps-borne";
 import { enteteAgents, nonBranches, serveurAgents, urlAgui } from "@/lib/serveur-agents";
 
 // CopilotKit côté serveur : chaque requête ne voit que les agents du compte connecté,
@@ -59,7 +60,10 @@ async function traiter(requete: Request) {
   // Un tour accepté (réponse réussie : seuls ses en-têtes sont attendus, le flux part tel quel) à un agent du compte se
   // compte une fois la réponse finie (after) : jamais attendu, jamais un texte. Un tour refusé ne compte rien.
   const tour = agentDuTour(requete.method, new URL(requete.url).pathname);
-  const r = await gerer(requete);
+  const bornee = await requeteBornee(requete, TOUR_MAX);
+  if (bornee === "trop") return Response.json({ erreur: T.erreurGenerale }, { status: 413 });
+  utilisateurs.set(bornee, id); // le compte déjà vérifié : la session n'est pas relue pour la requête bornée
+  const r = await gerer(bornee);
   if (r.ok && tour && agents.some((a) => a.id === tour)) after(() => compterSansBloquer(pret, tour));
   return r;
 }
