@@ -346,9 +346,9 @@ describe("un texte qui porte du JSON", () => {
     for (const x of ["+41 79\t555 01 23", "0475\t12 34 56", "079\t555 01 23"]) expect(allerRetour(`${x} 12 rue des Lilas`).texte).toBe("[TELEPHONE_1] [ADRESSE_1]");
     for (const x of ["0083\t26.02.26\t730 641", "932\t05.08.2026\t3 992 329", "0053\t04.03.2026\t16:30\t553", "0077\t707\t2026-08-14", "491\t660\t53 049.79\t09.09.2026", "87\t05.09.26\t9 986 885", "01\t08-12\t14-18", "Table\t1\t1250.00\t0.00\t1250.00", "24.12.2026\tLoyer\t0.00\t1250.00\t8420.55", "0.85\t100\t85.00", "03.2026\t12\t4500.00"]) expect(allerRetour(x).texte).toBe(x);
     // Un numéro de client à quatre chiffres n'est pas le début du téléphone qui le suit.
-    for (const x of ["06 12 34 56 78", "01.42.68.53.00", "0041 79 555 01 23"]) expect(allerRetour(`0456\t${x}\tMartin`).texte).toBe("0456\t[TELEPHONE_1]\tMartin");
+    for (const x of ["06 12 34 56 78", "01.42.68.53.00", "079 555 01 23", "0041 79 555 01 23"]) expect(allerRetour(`0456\t${x}\tMartin`).texte).toBe("0456\t[TELEPHONE_1]\tMartin");
     // Le nombre de la cellule ou de la ligne suivante n'allonge pas sa seconde cellule.
-    for (const suite of ["\n1002\tDurand", "\n1000 Bruxelles", "\t1000 Bruxelles", "\t2026"]) expect(Object.values(allerRetour(`0475\t01 23 45${suite}`).table.jetons), suite).toContain("0475\t01 23 45");
+    for (const x of ["0475\t01 23 45", "0475\t012 345"]) for (const suite of ["\n1002\tDurand", "\n1000 Bruxelles", "\t1000 Bruxelles", "\t2026"]) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons), `${x}${suite}`).toContain(x);
   });
 
   it("devant un nom en capitales, le prénom ou le nom seul est masqué ensuite, sauf si le texte en fait un mot courant", () => {
