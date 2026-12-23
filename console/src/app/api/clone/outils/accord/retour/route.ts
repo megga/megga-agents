@@ -5,6 +5,7 @@ import { abandonnerAccord } from "@/lib/clone-accord";
 import { APPLICATIONS_ACCORD, type AvisCle, ETAT_ACCORD, genreDuRefus } from "@/lib/clone-cle";
 import { carteDuRetour, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 
 // Le retour d'une page d'accord (sous-lot 26.8), posté par la page de retour (/clone/accord) au nom du titulaire de
 // la session. WordPress revient avec l'adresse du site, l'identifiant et un mot de passe d'application : au clone, qui
@@ -27,7 +28,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!t) return Response.json({}, { status: 401, headers: SANS_CACHE });
   const effacer = temoinOutils(null);
   const carte = carteDuRetour(requete.headers.get("cookie"));
-  const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
+  const c = (await jsonBorne(requete)) as Record<string, unknown> | null;
   const application = typeof c?.application === "string" && APPLICATIONS_ACCORD.includes(c.application) ? c.application : null;
   const service = application ? `k-${application}` : null;
   /** Où revenir, l'application nommée, et l'avis à montrer dans sa fenêtre rouverte. */

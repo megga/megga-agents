@@ -7,9 +7,9 @@ import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, demandePermise, nouveauCode, rendreCode, sujetDeDemande, verificationPermise, verifierCode } from "@/lib/clone-code";
+import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
-import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), sans session :
 // - « demander » : un code part au courriel, s'il est celui d'un compte de clone. La réponse est la même dans tous les cas,
@@ -31,9 +31,7 @@ const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
-  const lu = await lireJsonBorne(requete, CORPS_ANONYME_MAX);
-  if (lu.tropGrand) return refus(413, TC.erreurChamps);
-  const c = lu.corps as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
   const courriel = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
   if (!COURRIEL.test(courriel)) return refus(400, TC.erreurChamps);
   const b = await pret();

@@ -7,6 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
+import { normalCourriel } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -283,6 +284,21 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
 export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
 /**
+ * Une personne, et les autres lignes de la même adresse que la consolidation fondra avec elle : celles pas encore confirmées ;
+ * si elle ne l'est pas non plus, la première confirmée, qui la recevra, tant que celle-là n'a pas son propre lien.
+ */
+async function lignesDe(m: Magasin, id: number): Promise<number[]> {
+  const x = m.sql<{ courriel_c: string | null; confirme: number }>("SELECT courriel_c, confirme FROM personnes WHERE id = ?", id)[0];
+  if (!x?.courriel_c) return [id];
+  const courriel = normalCourriel(await m.d(x.courriel_c, "personnes:courriel"));
+  const memes: { id: number; lien_c: string | null; confirme: number }[] = [];
+  for (const p of m.sql<{ id: number; courriel_c: string; lien_c: string | null; confirme: number }>("SELECT id, courriel_c, lien_c, confirme FROM personnes WHERE id <> ? AND courriel_c IS NOT NULL ORDER BY id", id))
+    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === courriel) memes.push(p);
+  const recoit = x.confirme ? undefined : memes.find((p) => p.confirme);
+  return [id, ...memes.filter((p) => !p.confirme || (p === recoit && !p.lien_c)).map((p) => p.id)];
+}
+
+/**
  * Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé, sauf
  * une personne qui a une adresse (le Portrait ne la montre pas).
  */
@@ -323,8 +339,14 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierVecteur(m, "fait", c.id);
   }
   // Le Portrait ne montre que le nom et le lien : corriger le lien ne confirme pas une adresse lue dans un mail (moteur.ts).
-  else if (c.genre === "personne")
-    m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
+  else if (c.genre === "personne") {
+    const lien = await m.c(c.valeur.slice(0, 80), "personnes:lien");
+    for (const id of await lignesDe(m, c.id)) {
+      m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", lien, id);
+      // Sa question dit l'ancien lien, ou n'a plus lieu d'être ; la consolidation la repose s'il reste une adresse à confirmer.
+      oublierQuestions(m, "personne", id);
+    }
+  }
   else if (c.genre === "regle") {
     m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
     // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.

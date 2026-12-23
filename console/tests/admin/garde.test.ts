@@ -7,6 +7,16 @@ import { Refus } from "@/lib/agents";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { config, proxy } from "@/proxy";
+import { PUT as reglesAlertes } from "@/app/api/admin/alertes/regles/route";
+import { POST as creerClient } from "@/app/api/admin/clients/route";
+import { PUT as logo } from "@/app/api/admin/clients/[id]/logo/route";
+import { POST as valider } from "@/app/api/admin/clients/[id]/valider/route";
+import { POST as preparer } from "@/app/api/admin/clients/[id]/versions/route";
+import { PUT as photo } from "@/app/api/admin/compte/photo/route";
+import { PUT as forfaits } from "@/app/api/admin/forfaits/route";
+import { PUT as tarifs } from "@/app/api/admin/tarifs/route";
+import { CORPS_MAX } from "@/lib/corps-borne";
+import { flux, requeteEnFlux, suite } from "../flux-aides";
 import { acces, baseEssai, compte, membre, roleVide } from "./aides";
 
 // La session vient de l'en-tête x-essai-qui (routes) ou de etat.qui (pages) ; la base est celle de l'essai.
@@ -257,6 +267,91 @@ describe("la garde des routes", () => {
     expect(origineAdmise(avec("https://app.megga.test"), env)).toBe(true);
     expect(origineAdmise(avec("https://console.megga.test"), env)).toBe(true);
     expect(origineAdmise(avec("https://autre.megga.test"), env)).toBe(false);
+  });
+});
+
+describe("le corps d'un geste, lu jusqu'à sa limite", () => {
+  const URL_ESSAI = "http://localhost/api/admin/essai/garage-essai";
+  const ENTETES = { origin: "http://localhost" };
+
+  it("trop lourd : 413 après la session, le membre, l'origine, le droit et le client, avant le geste, noté au journal", async () => {
+    await compte(etat.db, { id: "c", courriel: "c@megga.test" });
+    await membre(etat.db, { utilisateur: "l", role: "lecture" });
+    await membre(etat.db, { utilisateur: "p", role: "exploitation", perimetre: ["garage-essai"] });
+    let faits = 0;
+    const geste = garde({ droit: "clients.piloter", client: (p: { id: string }) => p.id, action: "essai.lourd" }, async () => ({ faits: ++faits }));
+    const envoi = async (id: string, qui: string | null, origin = "http://localhost") => {
+      const f = flux(suite(10_000, 1024));
+      const r = await geste(requeteEnFlux(URL_ESSAI, f, { entetes: { origin, ...(qui ? { "x-essai-qui": qui } : {}) } }), { params: Promise.resolve({ id }) });
+      return { statut: r.status, corps: await r.json(), demandes: f.demandes };
+    };
+    expect(await envoi("garage-essai", null)).toMatchObject({ statut: 401, demandes: 0 });
+    expect(await envoi("garage-essai", "c")).toMatchObject({ statut: 404 });
+    expect(await envoi("garage-essai", "p", "https://ailleurs.example")).toMatchObject({ statut: 403, corps: { erreur: TA.origineRefusee } });
+    expect(await envoi("garage-essai", "l")).toMatchObject({ statut: 403 });
+    expect(await envoi("boulangerie-essai", "p")).toMatchObject({ statut: 404 });
+    expect(await envoi("garage-essai", "p")).toEqual({ statut: 413, corps: { erreur: TA.corpsObjet }, demandes: 65 });
+    expect(faits).toBe(0);
+    expect((await lignes()).map((l) => [l.qui, l.cible, l.resultat, l.detail]).reverse()).toEqual([
+      ["p", "client:garage-essai", "refuse 403", null],
+      ["l", "client:garage-essai", "refuse 403", null],
+      ["p", "client:boulangerie-essai", "refuse 404", null],
+      ["p", "client:garage-essai", "refuse 413", null],
+    ]);
+  });
+
+  it("un corps illisible n'est pas trop lourd : le geste le reçoit null, comme un corps juste à la limite arrive entier", async () => {
+    await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+    const recus: unknown[] = [];
+    const geste = garde({ droit: "equipe.gerer" }, async ({ corps }) => void recus.push(corps));
+    const juste = "a".repeat(CORPS_MAX - 2);
+    for (const body of ["{", "", JSON.stringify(juste)])
+      expect((await geste(new Request(URL_ESSAI, { method: "POST", headers: { ...ENTETES, "x-essai-qui": "s" }, body }), { params: Promise.resolve({}) })).status).toBe(204);
+    expect(recus).toEqual([null, null, juste]);
+  });
+
+  it("gardeMembre et gardeSession aussi", async () => {
+    await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+    const traiter = vi.fn(async () => ({}));
+    for (const route of [gardeMembre({ action: "essai.membre" }, traiter), gardeSession({ action: "essai.session", detail: () => ({}) }, traiter)]) {
+      const envoi = (entetes: Record<string, string>) => route(requeteEnFlux(URL_ESSAI, flux(suite(10_000, 1024)), { entetes }), { params: Promise.resolve({}) });
+      expect((await envoi({ "x-essai-qui": "s", origin: "https://ailleurs.example" })).status).toBe(403);
+      const r = await envoi({ "x-essai-qui": "s", ...ENTETES });
+      expect([r.status, await r.json()]).toEqual([413, { erreur: TA.corpsObjet }]);
+    }
+    expect(traiter).not.toHaveBeenCalled();
+    expect((await lignes()).map((l) => [l.action, l.resultat])).toEqual([
+      ["essai.session", "refuse 413"],
+      ["essai.session", "refuse 403"],
+      ["essai.membre", "refuse 413"],
+      ["essai.membre", "refuse 403"],
+    ]);
+  });
+
+  type Route = (r: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
+  it.each([
+    { nom: "la photo", route: photo as Route, max: 300_000, refus: TA.photoTropLourde },
+    { nom: "le logo", route: logo as Route, max: 750_000, refus: TA.logoTropLourd },
+    { nom: "un client créé", route: creerClient as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "une version préparée", route: preparer as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "une version validée", route: valider as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "les tarifs", route: tarifs as Route, max: 262_144, refus: TA.tarifsInvalides },
+    { nom: "les forfaits", route: forfaits as Route, max: 262_144, refus: TA.forfaitsInvalides },
+    { nom: "les alertes", route: reglesAlertes as Route, max: 262_144, refus: TA.reglesInvalides },
+  ])("$nom : sa limite et la phrase de son refus", async ({ route, max, refus }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ erreur: "refusé par l'atelier simulé" }, { status: 422 })));
+    try {
+      await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+      const envoi = (octets: number) =>
+        route(new Request(URL_ESSAI, { method: "PUT", headers: { ...ENTETES, "x-essai-qui": "s" }, body: JSON.stringify("a".repeat(octets - 2)) }), { params: Promise.resolve({ id: "garage-essai" }) });
+      const trop = await envoi(max + 1);
+      expect([trop.status, await trop.json()]).toEqual([413, { erreur: refus }]);
+      // Juste à la limite, le corps arrive au geste, qui le refuse pour ce qu'il est (une phrase, pas un objet).
+      expect((await envoi(max)).status).not.toBe(413);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

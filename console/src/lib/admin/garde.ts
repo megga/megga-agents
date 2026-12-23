@@ -4,8 +4,8 @@ import { after, connection } from "next/server";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
-import { type CorpsLu, lireJsonBorne } from "@/lib/corps";
 import { pret } from "@/lib/base";
+import { lireJson } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
 import { cheminEspace } from "@/lib/espace";
@@ -27,6 +27,8 @@ export const GARDE = Symbol("garde");
 /**
  * detail : ce que le journal garde du geste (puis nettoyé et coupé), au lieu du corps entier ; pour un corps qui porte ce
  * qu'un autre membre ne doit pas lire au journal (les tarifs d'achat, réservés à couts.voir).
+ * corpsMax : la limite du corps, en octets, pour un geste qui en envoie plus de 64 Kio (CORPS_MAX, lib/corps-borne.ts), et la
+ * phrase de son refus (413) ; sans phrase, TA.corpsObjet.
  */
 export type Regle<P> = {
   droit: Droit;
@@ -34,6 +36,7 @@ export type Regle<P> = {
   action?: string;
   cible?: (p: P, corps: unknown) => string | null;
   detail?: (corps: unknown, params: P) => unknown;
+  corpsMax?: { octets: number; refus?: string };
 };
 /**
  * preciser : ce que le journal garde de ce geste, quand le traitement le sait mieux que la règle (la base réellement envoyée
@@ -62,12 +65,19 @@ export function origineAdmise(requete: Request, env: Record<string, string | und
 
 const lecture = (requete: Request) => requete.method === "GET" || requete.method === "HEAD";
 
-/** Le corps d'une écriture, 1 Mio au plus (lib/corps.ts) : il est lu avant de savoir si le compte est membre. */
-async function lireCorps(requete: Request): Promise<CorpsLu> {
-  return lecture(requete) ? { corps: null, tropGrand: false } : lireJsonBorne(requete);
+/**
+ * Le corps d'une écriture, lu jusqu'à sa limite : null s'il est illisible. Trop lourd, il est null aussi pour le journal, et
+ * borner lève son refus, à appeler juste avant traiter.
+ */
+async function lireCorps(requete: Request, max?: { octets: number; refus?: string }): Promise<{ corps: unknown; borner: () => void }> {
+  const lu = lecture(requete) ? null : await lireJson(requete, max?.octets);
+  return {
+    corps: lu && lu !== "trop" ? lu.corps : null,
+    borner: () => {
+      if (lu === "trop") throw new Refus(413, max?.refus ?? TA.corpsObjet);
+    },
+  };
 }
-
-const refusTropGrand = () => Response.json({ erreur: TA.corpsTropGrand }, { status: 413 });
 
 /** Un refus en JSON : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
 function reponseRefus(e: Refus): Response {
@@ -123,7 +133,10 @@ function cibleDe<P>(regle: Pick<Regle<P>, "cible" | "client">, params: P, corps:
 const marquer = <P>(f: (requete: Request, ctx: { params: Promise<P> }) => Promise<Response>): Gestionnaire<P> =>
   Object.assign(f, { [GARDE]: true as const });
 
-/** Ordre : session (401), membre en cours (404), hors GET l'origine (403), le droit (403), le client (404), puis traiter. */
+/**
+ * Ordre : session (401), membre en cours (404), hors GET l'origine (403), le droit (403), le client (404), le corps trop lourd
+ * (413), puis traiter.
+ */
 export function garde<P extends Record<string, string>>(regle: Regle<P>, traiter: (c: Contexte<P>) => Promise<unknown>): Gestionnaire<P> {
   return gardeDe(regle, traiter);
 }
@@ -154,9 +167,7 @@ function gardeDe<P extends Record<string, string>>(
     // Un membre qui n'a pas prouvé son adresse, même si sa session ne porte pas la marque : la table fait foi.
     if (await adresseAProuver(db, s.user.id)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const params = await ctx.params;
-    const lu = await lireCorps(requete);
-    if (lu.tropGrand) return refusTropGrand();
-    const corps = lu.corps;
+    const { corps, borner } = await lireCorps(requete, regle.corpsMax);
     let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
     let precis: { detail: unknown } | null = null;
     const detail = () => (precis ? precis.detail : regle.detail ? regle.detail(corps, params) : corps);
@@ -171,6 +182,7 @@ function gardeDe<P extends Record<string, string>>(
       if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
       if (regle.droit) exiger(acces, regle.droit);
       if (regle.client) exigerClient(acces, regle.client(params));
+      borner();
       const preciser = (d: unknown) => {
         precis = { detail: d };
       };
@@ -193,12 +205,11 @@ export function gardeSession<P extends Record<string, string>>(
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
     const db = await pret();
     const params = await ctx.params;
-    const lu = await lireCorps(requete);
-    if (lu.tropGrand) return refusTropGrand();
-    const corps = lu.corps;
+    const { corps, borner } = await lireCorps(requete);
     const compte = { id: s.user.id, email: s.user.email, name: s.user.name };
     return issue(async () => {
       if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
+      borner();
       return traiter({ compte, params, corps, db });
     }, journaliste(db, compte, regle.action, null, () => regle.detail(corps)));
   });

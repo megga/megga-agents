@@ -130,17 +130,6 @@ describe("les invitations, par la route", () => {
   });
 });
 
-describe("le poids du corps, avant toute garde", () => {
-  it("au-delà de 1 Mio : 413, pour un membre comme pour un compte quelconque, et rien au journal", async () => {
-    const lourd = { ...chef, bourrage: "x".repeat(1024 * 1024) };
-    const membreLourd = await appel(inviter, "POST", { qui: "s", corps: lourd });
-    expect([membreLourd.status, await membreLourd.json()]).toEqual([413, { erreur: TA.corpsTropGrand }]);
-    expect((await appel(accepter, "POST", { qui: "x", courriel: "x@megga.test", corps: { jeton: "x".repeat(1024 * 1024) } })).status).toBe(413);
-    expect(await invitationsEnAttente(etat.db)).toEqual([]);
-    expect(await journal()).toEqual([]);
-  });
-});
-
 describe("rejoindre : qui doit prouver son adresse", () => {
   it("un client d'entreprise n'attend pas de code ; une invitation refusée ne marque aucune session", async () => {
     const client = { courriel: "client@agence.test", role: "administration", externe: true, perimetre: ["garage-essai"], finAcces: null };

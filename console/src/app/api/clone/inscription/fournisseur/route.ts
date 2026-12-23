@@ -6,6 +6,7 @@ import { cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, lier, naitre
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
+import { jsonBorne } from "@/lib/corps-borne";
 import { attenteDe } from "@/lib/fournisseurs";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -37,7 +38,7 @@ export async function POST(requete: Request): Promise<Response> {
   const attente = await attenteDe(b, s.user.id);
   if (!attente) return refus(409, TC.erreurGenerale);
 
-  const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
+  const c = (await jsonBorne(requete)) as Record<string, unknown> | null;
   if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
   const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
   const code = typeof c.code === "string" ? c.code : "";

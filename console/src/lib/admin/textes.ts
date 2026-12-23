@@ -467,7 +467,6 @@ export const TA = {
   introuvable: "Introuvable.",
   sansDroit: "Votre rôle ne permet pas ce geste.",
   origineRefusee: "Requête refusée : elle ne vient pas de la console.",
-  corpsTropGrand: "Requête refusée : elle est trop lourde.",
   escalade: "Ce geste dépasse vos propres droits.",
   roleFixe: "Le rôle Superadmin ne se modifie pas.",
   rolePorte: "Ce rôle est encore porté par un membre.",

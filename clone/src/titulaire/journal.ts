@@ -16,6 +16,7 @@
 // RECHERCHE.jours jours. L'arbre d'une racine en a au plus ARBRE_MAX tâches. Les listes « IN » partent par paquets de
 // PAQUET identifiants.
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { AGENDA, MAIL } from "../../commun/relais";
 import { GESTES, gesteDe, nomTiers } from "../../commun/gestes";
 import { nomDuWorkflow, toutesLesEtapes, workflowDe } from "../../commun/workflows";
@@ -449,8 +450,9 @@ class Lecteur {
       if (!d || (d.cours === "attend" && v.cours === "marche")) this.vivantes.set(cle, v);
     };
     if (this.m.enCours) poser(this.racine(this.m.enCours.tache), { cours: "marche" });
-    // Un workflow ou une reprise prêts, tenus pour leur agent en pause ou archivé (lot M1 de la barre, agents.ts, tenir) : rien
-    // ne tourne, la ligne attend que le titulaire le reprenne, comme un workflow en pause sur une proposition (« validation »).
+    // Un workflow ou une reprise prêts, tenus pour leur agent en pause ou archivé, ou repris avant le clone (lot M1 de la barre,
+    // agents.ts, tenir) : rien ne tourne, la ligne attend que le titulaire reprenne l'agent ou le clone, comme un workflow en pause
+    // sur une proposition (« validation »).
     const tenue: Vivante = { cours: "attend", attend: "validation" };
     for (const w of this.m.sql<{ id: string; etat: string; tenu: number }>(`SELECT id, etat, id IN (${TACHES_AU_REPOS}) AS tenu FROM workflows WHERE etat IN ('en_cours', 'prete', 'en_pause')`))
       poser(this.racine(w.id), w.etat === "en_pause" ? { cours: "attend", attend: "validation" } : w.etat === "prete" && w.tenu ? tenue : { cours: "marche" });
@@ -491,11 +493,13 @@ class Lecteur {
     return a;
   }
 
-  /** Une adresse et le nom confirmé du portrait, sinon aucun : jamais le nom écrit dans le champ (validation.contact). */
-  private async contact(champ: string): Promise<Contact> {
-    const adresse = adresseSeule(champ) ?? champ.trim();
+  private async nomme(adresse: string): Promise<Contact> {
     return { adresse, nom: (await this.annuaire()).get(adresse.toLowerCase()) || null };
   }
+  /** L'expéditeur d'un mail : son adresse et le nom confirmé du portrait, jamais le nom écrit dans le champ (validation.contact). */
+  private contact = (champ: string) => this.nomme(adresseExpediteur(champ) ?? "");
+  /** Un destinataire ou un invité, de même (validation.destinataire). */
+  private destinataire = (champ: string) => this.nomme(adresseSeule(champ) ?? champ.trim());
 
   /** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : jamais un autre mail à sa place. */
   private async mail(id: unknown, fige?: unknown): Promise<{ de: Contact; sujet: string } | null> {
@@ -524,7 +528,7 @@ class Lecteur {
     };
     switch (outil) {
       case "envoyer_mail": {
-        if (s(e.a)) d.a = await this.contact(s(e.a));
+        if (s(e.a)) d.a = await this.destinataire(s(e.a));
         poser("sujet", s(e.sujet));
         if (Array.isArray(e.pieces) && e.pieces.length) {
           const noms = (await piecesVues(this.m, agent, e.pieces).catch(() => [])).map((p) => p.nom).filter(Boolean);
@@ -536,7 +540,7 @@ class Lecteur {
       case "etiqueter_mail": {
         const x = await this.mail(e.id, e.gmail);
         if (x) {
-          d.de = x.de;
+          if (x.de.adresse) d.de = x.de;
           poser("sujet", x.sujet);
         }
         if (outil === "etiqueter_mail") poser("etiquette", s(e.etiquette));
@@ -546,7 +550,7 @@ class Lecteur {
         poser("titre", s(e.titre));
         poser("debut", s(e.debut));
         poser("fin", s(e.fin));
-        if (Array.isArray(e.avec) && e.avec.length) d.avec = await Promise.all(e.avec.map((x) => this.contact(s(x))));
+        if (Array.isArray(e.avec) && e.avec.length) d.avec = await Promise.all(e.avec.map((x) => this.destinataire(s(x))));
         break;
       case "modifier_evenement":
         poser("titre", await this.evenement(e.id, e.avant));

@@ -1,8 +1,8 @@
 import { pret } from "@/lib/base";
 import { noterActivite } from "@/lib/clone-activite";
+import { jsonBorne } from "@/lib/corps-borne";
 import { lireNotificationApple } from "@/lib/fournisseurs";
 import { enMs } from "@/lib/preuve";
-import { CORPS_ANONYME_MAX, lireJsonBorne } from "@/lib/corps";
 
 // Les notifications d'Apple sur un compte « Se connecter avec Apple » (adresse inscrite par Julien dans l'App ID principal :
 // https://app.megga.ai/api/clone/apple). Le corps est {"payload": "<JWT signé par Apple>"}, vérifié (lib/fournisseurs.ts).
@@ -18,10 +18,7 @@ const COUPURES = ["consent-revoked", "account-delete", "account-deleted"];
 const repondre = (statut: number) => new Response(null, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function POST(requete: Request): Promise<Response> {
-  // Sans session ni origine (Apple appelle de serveur à serveur) : le corps est borné avant d'être lu.
-  const lu = await lireJsonBorne(requete, CORPS_ANONYME_MAX);
-  if (lu.tropGrand) return repondre(413);
-  const c = lu.corps as { payload?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { payload?: unknown } | null;
   const e = await lireNotificationApple(c?.payload);
   if (!e) return repondre(400);
   if (!COUPURES.includes(e.type)) return repondre(200);

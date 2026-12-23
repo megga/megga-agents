@@ -928,7 +928,13 @@ def test_envoi_prepare_lu(tmp_path):
         a = preparer(app)
         assert appeler(t, "GET", "/site/envoi").json() == {"envoi": {
             "nom": "Paul Essai", "numero": CLIENT, "sujet": "la fiche d'un bien", "document": "villa-cologny.pdf",
-            "quand": a["quand"], "slug": "cologny-villa-lac", "titre": "Villa au bord du lac", "mot_de_passe": False}}
+            "quand": a["quand"], "slug": "cologny-villa-lac", "titre": "Villa au bord du lac", "mot_de_passe": False,
+            "texte": "Bonjour Paul."}}
+        # La fiche seule, ou un texte déjà parti lors d'un essai en panne : plus de texte à partir.
+        preparer(app, texte="")
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["texte"] is None
+        preparer(app, partis=["texte"])
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["texte"] is None
         preparer(app, document=None, slug="", sujet="un message")
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["document"] is None
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["slug"] is None
@@ -1239,7 +1245,8 @@ def test_envoi_dit_le_mot_de_passe_sans_le_montrer(tmp_path):
         r = appeler(t, "GET", "/site/envoi")
         envoi = r.json()["envoi"]
         assert envoi["mot_de_passe"] is True and envoi["titre"] == "Villa au bord du lac"
-        assert set(envoi) == {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe"}
+        assert set(envoi) == {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte"}
+        assert envoi["texte"] == "Villa au bord du lac\nCologny"
         assert "Lac-2026" not in r.text and "motDePasse" not in r.text and "secret" not in r.text
         # Sans mot de passe : faux ; une fiche sans titre rangé : le titre de sa légende ; ni l'un ni l'autre : null.
         preparer(app)

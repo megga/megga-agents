@@ -31,6 +31,7 @@
 
 import type { Message } from "../../commun/modele";
 import { arrete } from "./abonnement";
+import { agentDeLaTache, repos, tenir } from "./agents";
 import { arreteeApres } from "./arret";
 import type { Magasin } from "./magasin";
 import { type EtatBoucle, type Lu, type ResultatTache, texteDe, TOURS_MAX } from "./moteur";
@@ -372,14 +373,17 @@ export function arret(m: Magasin): string | null {
 
 /**
  * Prendre une reprise prête : null si elle n'existe plus, a expiré, n'a plus son fil, ou si le clone est arrêté (abandonnée,
- * avant tout appel). Sinon, marquée en cours avant tout appel de modèle (une panne ne la rejoue jamais), l'état à remettre en
- * place et le message de MEGGA.
+ * avant tout appel), ou si une pause tombée pendant sa lecture la tient (agents.ts, tenir ; `fin` : celle de sa tenue, si elle a
+ * été tenue puis relâchée). Sinon, marquée en cours avant tout appel de modèle (une panne ne la rejoue jamais), l'état à
+ * remettre en place et le message de MEGGA.
  */
-export async function preparer(m: Magasin, tache: string): Promise<{ etat: EtatFige; message: Message } | null> {
+export async function preparer(m: Magasin, tache: string, fin?: number): Promise<{ etat: EtatFige; message: Message } | null> {
   const ligne = m.sql<Ligne>("SELECT * FROM reprises WHERE tache = ?", tache)[0];
   if (!ligne || ligne.etat !== "prete") return null;
   const maintenant = Date.now();
-  if (ligne.expire_le <= maintenant) {
+  const agent = agentDeLaTache(m, tache);
+  // Relâchée, son agent remis au repos, et la fin de sa tenue passée : échue aussi.
+  if (ligne.expire_le <= maintenant || (fin !== undefined && fin <= maintenant && repos(m, agent))) {
     abandonner(m, tache, "expiree");
     return null;
   }
@@ -395,9 +399,18 @@ export async function preparer(m: Magasin, tache: string): Promise<{ etat: EtatF
   }
   const etat = JSON.parse(await m.d(ligne.etat_c, ctx("etat", tache))) as EtatFige;
   const attend = await lireAttend(m, ligne);
+  // Son agent, ou le clone, mis en pause pendant le déchiffrement : tenue, comme un workflow (workflows.ts, reprendre).
+  if (await tenir(m, "reprise", { tache, fin }, agent)) return null;
   // Relue après le déchiffrement : abandonnée entre-temps (un arrêt, une expiration), elle ne part pas.
   if (!m.sql("UPDATE reprises SET etat = 'en_cours' WHERE tache = ? AND etat = 'prete' RETURNING tache", tache).length) return null;
-  const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? 1;
+  // Prise : une pause l'arrête désormais (instance.ts, arreterParPause).
+  delete m.enCours?.preparation;
+  // Le clone arrêté pendant le déchiffrement, et rien ne la tient : abandonnée. La boucle ne relit pas la pause du clone.
+  const depuis = arret(m);
+  if (depuis) {
+    abandonner(m, tache, depuis);
+    return null;
+  }
   etape(m, { trace: tache, tache, agent, genre: "reprise", nom: ligne.declencheur ?? undefined });
   return { etat: { ...etat, tours: Math.max(0, Math.min(etat.tours, TOURS_MAX - TOURS_RENDUS)) }, message: messageDe(m, attend) };
 }
@@ -472,7 +485,8 @@ export async function fermerQuestions(m: Magasin, agent: number): Promise<void> 
 
 /**
  * Les demandes de cet agent dont la reprise attend la réponse à une question, lues sans rien fermer : une demande d'un agent
- * les ferme seulement quand elle part (agents.ts, demander ; refusée avant, sa question reste ouverte).
+ * les ferme juste avant sa boucle (agents.ts, demander ; refusée avant, sa question reste ouverte ; refusée par la boucle, pour la
+ * limite du jour, la jauge du mois vide ou la coupure par MEGGA, sa question est fermée quand même).
  */
 export async function questionsOuvertes(m: Magasin, agent: number): Promise<string[]> {
   const taches: string[] = [];

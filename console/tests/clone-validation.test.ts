@@ -230,11 +230,18 @@ describe("l'action en mots", () => {
   const julie = { adresse: "julie@atelier.fr", nom: "Julie Martin" };
   const mail: Apercu = { outil: "envoyer_mail", a: julie, sujet: "Re: jeudi", corps: "Bonjour", reponseA: { de: julie, sujet: "jeudi" } };
 
+  const evenementVide: Apercu = { outil: "creer_evenement", titre: "", debut: "", fin: "", avec: [] };
+
   it("une phrase et un verbe pour chaque action", () => {
     expect(phrase(mail)).toBe("Répondre à Julie Martin");
     expect(phrase({ ...mail, reponseA: null, a: { adresse: "x@y.fr", nom: null } })).toBe("Écrire à x@y.fr");
     expect(phrase({ outil: "archiver_mail", mail: { de: { adresse: "info@lettre.fr", nom: "Lettre" }, sujet: "Novembre" } })).toBe("Archiver le mail de Lettre");
     expect(phrase({ outil: "archiver_mail", mail: null })).toBe(TC.actions.archiver);
+    // Un expéditeur sans adresse lisible : le mail se dit sans lui.
+    const sans = { de: { adresse: "", nom: null }, sujet: "Novembre" };
+    expect(phrase({ outil: "archiver_mail", mail: sans })).toBe(TC.actions.archiver);
+    expect(phrase({ outil: "etiqueter_mail", mail: sans, etiquette: "Lettres" })).toBe(TC.actions.etiqueter);
+    expect(causeEnMots({ genre: "mail", ...sans }, evenementVide)).toBe(TC.causes.mailRecu);
     const evenement: Apercu = { outil: "creer_evenement", titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:30", avec: [] };
     expect(phrase(evenement)).toBe("Créer « Point budget »");
     expect(verbe(evenement)).toBe(TC.creerEvenement);
@@ -274,6 +281,12 @@ describe("l'action en mots", () => {
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);
     // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
+    // De même quand l'adresse de l'expéditeur ne se lit pas.
+    const sans = { de: { adresse: "", nom: null }, sujet: "jeudi" };
+    expect(causeEnMots({ genre: "mail", ...sans }, { outil: "archiver_mail", mail: sans })).toBeNull();
+    // Une réponse qui part à une autre adresse que celle de l'expéditeur, ou à un expéditeur illisible : la cause reste.
+    expect(causeEnMots({ genre: "mail", ...sans }, { ...mail, reponseA: sans })).toBe(TC.causes.mailRecu);
+    expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { ...mail, a: { adresse: "compta@x.fr", nom: null } })).toBe("Mail de Julie Martin : jeudi");
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });

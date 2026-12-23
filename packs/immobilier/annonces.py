@@ -342,7 +342,7 @@ NOTES_LUES = "une note a été lue dans ce message"
 def marquer_source_lue(s: Services, personne: str, rc: RunContext) -> None:
     """Note qu'un PDF reçu ou une page d'un autre site a été lu dans ce tour (lire_pdf, lire_lien, fiche_pdf avec pdf ou
     lien) : un texte venu d'ailleurs, qui ne fait jamais enregistrer la fiche d'une annonce dans le même message (décision
-    de Julien du 16.12.2026, sur le modèle de notes_lues)."""
+    de Julien du 16.12.2026, sur le modèle de notes_lues), ni partir un envoi à quelqu'un d'autre (23.12.2026, lu_ailleurs)."""
     if tour := tour_de(rc):
         s.etats.ecrire(personne, "source_lue", {"tour": tour, "quand": time.time()})
 
@@ -352,22 +352,59 @@ def source_lue(s: Services, personne: str, rc: RunContext) -> bool:
     return bool(tour) and (s.etats.lire(personne, "source_lue") or {}).get("tour") == tour
 
 
+def marquer_page_lue(s: Services, personne: str, rc: RunContext) -> None:
+    """Note que des pages des portails ont été lues dans ce tour (chercher_marche, lire_annonce_marche) : à part de source_lue,
+    parce qu'elles retiennent les envois à quelqu'un d'autre (lu_ailleurs) sans gêner la fiche d'une annonce."""
+    if tour := tour_de(rc):
+        s.etats.ecrire(personne, "page_lue", {"tour": tour, "quand": time.time()})
+
+
+def page_lue(s: Services, personne: str, rc: RunContext) -> bool:
+    tour = tour_de(rc)
+    return bool(tour) and (s.etats.lire(personne, "page_lue") or {}).get("tour") == tour
+
+
+def lu_ailleurs(s: Services, personne: str, rc: RunContext) -> tuple[str, str] | None:
+    """Le tour a-t-il lu un texte qu'un autre a pu écrire (une note, un PDF, une page) ? (la cause, ce qu'il ne faut pas
+    relire avant de confirmer), pour le modèle ; None sinon. Rien ne part alors à un tiers sans un oui au message suivant."""
+    note, source = notes_lues(s, personne, rc), source_lue(s, personne, rc) or page_lue(s, personne, rc)
+    if note and source:
+        return ("une note et un PDF ou une page d'un autre site ont été lus dans ce message", "sans relire de note, de PDF ni de page avant")
+    if source:
+        return "un PDF ou une page d'un autre site a été lu dans ce message", "sans relire de PDF ni de page avant"
+    return (NOTES_LUES, "sans relire de note avant") if note else None
+
+
+def refuser_apres_lecture(s: Services, personne: str, rc: RunContext) -> None:
+    """Le contrôle de confirmer_envoi et de confirmer_action : lève si le tour du oui a lu un texte venu d'ailleurs."""
+    if lu := lu_ailleurs(s, personne, rc):
+        raise ValueError(f"{lu[0]} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                         f"message suivant, {lu[1]}")
+
+
 def slug_envoi(genre: str, *cible) -> str:
     """Le slug d'un envoi retenu, propre à son destinataire : deux envois retenus dans le même tour ne se remplacent pas
     sans bruit (preparer_action refuse le second) ; le même, refait, remplace le premier."""
     return f"envoi-{genre}-" + hashlib.sha256("|".join(map(str, cible)).encode()).hexdigest()[:6]
 
 
-def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str) -> str | None:
-    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note a été lue : préparé
-    (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme avant. Le texte d'une
-    note peut venir d'un visiteur (notes_de « visiteur ») : il ne fait jamais partir un message sans le oui du courtier."""
-    if not notes_lues(s, personne, rc):
+def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str, toujours: bool = False) -> str | None:
+    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note, un PDF ou une page d'un autre
+    site a été lu : préparé (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme
+    avant. Le texte d'une note peut venir d'un visiteur (notes_de « visiteur »), celui d'un PDF ou d'une page de n'importe
+    qui : il ne fait jamais partir un message sans le oui du courtier. `toujours` : retenu sans rien de lu (une règle
+    d'envoi d'office posée dans un tour du panneau de la gestion)."""
+    lu = lu_ailleurs(s, personne, rc)
+    if lu is None and not toujours:
         return None
     preparer_action(s, personne, rc, action)
-    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {NOTES_LUES}, et un envoi à quelqu'un d'autre "
+    if lu is None:
+        return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est fait : ce qui fera partir des envois à quelqu'un "
+                "d'autre attend son oui. Redis à qui et quoi, demande un oui explicite, puis confirmer_action "
+                f"(slug « {action['slug']} ») au message suivant.")
+    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {lu[0]}, et un envoi à quelqu'un d'autre "
             "attend alors son oui. Redis à qui il part et ce qu'il contient, demande un oui explicite, puis confirmer_action "
-            f"(slug « {action['slug']} ») au message suivant, sans relire de note avant.")
+            f"(slug « {action['slug']} ») au message suivant, {lu[1]}.")
 
 
 def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:
@@ -2145,9 +2182,8 @@ def outils(s: Services, reglage=None) -> list:
         if attente.get("tour") == tour(run_context):
             raise ValueError("la personne n'a pas encore répondu : montre ce qui va se faire et attends son oui")
         executant = s.executants.get(attente.get("action"))
-        if executant is not None and notes_lues(s, personne, run_context):
-            raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
-                             "message suivant, sans relire de note avant")
+        if executant is not None:
+            refuser_apres_lecture(s, personne, run_context)
         s.etats.ecrire(personne, "a_confirmer", None)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE:
             if (attente.get("acces") or {}).get("cible") == "personne":
@@ -4244,7 +4280,7 @@ def outils(s: Services, reglage=None) -> list:
         return await envoyer_demande(personne, demande)
 
     async def envoyer_demande(personne: str, demande: str) -> str:
-        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
+        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si retenir_envoi l'a retenue."""
         relais = getattr(s.gestion.reglage, "relais", None)
         numero = await asyncio.to_thread(numero_du_relais, personne)
         if not relais or numero is None or s.conversations is None:

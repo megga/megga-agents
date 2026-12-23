@@ -17,7 +17,7 @@
 import { DOMAINES, type Domaine, type Genre, GENRES } from "./autonomie";
 import { contientA } from "../../passerelle/src/classes";
 import { liens } from "./bornes";
-import { certitudeDe, HORS_STYLE, injonction, normal } from "./extraction";
+import { certitudeDe, ecrireQuestion, HORS_STYLE, injonction, normal, normalCourriel } from "./extraction";
 import { ecritureBoite } from "./comptes";
 import { numero } from "./entetes";
 import { contientSecret } from "./secrets";
@@ -26,6 +26,7 @@ import { QUESTIONS_MAX } from "./consolidation";
 import { oublierVecteur } from "./sens";
 import { arrete } from "./abonnement";
 import { nomBrutVu, nomDuService } from "./tiers";
+import { adresseExpediteur } from "../../commun/expediteur";
 import { NOM_TIERS_MAX } from "../../commun/gestes";
 import { PREFERENCES_MAX } from "./lectures";
 
@@ -41,7 +42,17 @@ const RETOUCHES_GARDEES = 20;
 const PREFERENCE_MAX = 200;
 
 const S = (v: unknown) => (typeof v === "string" ? v : "");
-export const adresse = (v: unknown) => (S(v).match(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "").toLowerCase();
+/** Une adresse dans un texte, avec les signes du sas (passerelle/src/pseudonymes.ts) et de moteur.adresseSeule, accents compris. */
+const ADRESSE = String.raw`(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}`;
+export const adresse = (v: unknown) => normalCourriel(S(v)).match(new RegExp(ADRESSE, "u"))?.[0] ?? "";
+
+/**
+ * L'adresse d'un expéditeur qu'une situation peut porter : le sas la masque en entier (passerelle/src/pseudonymes.ts), et
+ * l'oubli d'une personne la retrouve (oublierPersonne). De toute autre, un morceau écrit par l'expéditeur arriverait au modèle.
+ */
+const ADRESSE_MASQUEE = /^[\w.+-]+@[a-z\d.-]+\.[a-z]{2,}$/;
+/** Les situations qui ne visent personne : un mail reçu dont l'expéditeur ne se lit pas. */
+const SANS_PERSONNE = /^(?:Archiver|Étiqueter) un mail de quelqu'un$/;
 
 /** La situation d'une action, en mots, et sa clé : ce qu'on compare d'une décision à l'autre. */
 async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>): Promise<{ cle: string; texte: string; personne: string }> {
@@ -51,7 +62,8 @@ async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>
   }
   if (outil === "archiver_mail" || outil === "etiqueter_mail") {
     const x = m.sql<{ de_c: string }>("SELECT de_c FROM mails WHERE id = ?", numero(e.id))[0];
-    const de = x ? adresse(await m.d(x.de_c, "mails:de")) : "";
+    const lue = x ? adresseExpediteur(await m.d(x.de_c, "mails:de")) : null;
+    const de = lue && ADRESSE_MASQUEE.test(lue) ? lue : "";
     const quoi = outil === "archiver_mail" ? "Archiver" : "Étiqueter";
     return { cle: `${outil}|${de}`, texte: `${quoi} un mail de ${de || "quelqu'un"}`, personne: de };
   }
@@ -131,7 +143,7 @@ const questionsLibres = (m: Magasin, genre: string) => Math.max(0, QUESTIONS_MAX
 
 async function poserQuestion(m: Magasin, genre: string, ref: number, texte: string): Promise<boolean> {
   if (!questionsLibres(m, genre)) return false;
-  m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES (?, ?, ?, 'apprentissage', ?)", genre, ref, await m.c(texte, "questions:texte"), Date.now());
+  await ecrireQuestion(m, { genre, ref, texte, source: "apprentissage" });
   m.compter(`questions_${genre}`);
   return true;
 }
@@ -140,17 +152,26 @@ async function poserQuestion(m: Magasin, genre: string, ref: number, texte: stri
  * Les décisions tirées des « oui » et des « non » : une par situation, comptée. Une leçon contraire est comptée aussi
  * (contraires), même quand sa question n'a pas de place : tant que la preuve est mêlée, une question, jamais un écrasement ;
  * trois leçons contraires à la suite, et la décision bascule seule. Une décision dite par le titulaire ne bascule jamais
- * seule : elle attend sa réponse. Une leçon d'accord remet la série contraire à zéro.
+ * seule : elle attend sa réponse. Une leçon d'accord remet la série contraire à zéro. Un mail reçu dont l'expéditeur ne se
+ * lit pas n'en fait aucune : tous ces inconnus partageraient la même situation. Celles d'avant s'effacent, sauf dites par le
+ * titulaire : aucune leçon ne pourrait plus les renverser.
  */
 async function decisions(m: Magasin): Promise<void> {
   // La situation, en mots, sert de clé : elle se tire toujours de la même façon d'une action (situationDe).
   const connues = new Map<string, { id: number; choix: string; vu: number; dit: number; contraires: number }>();
   for (const d of m.sql<{ id: number; situation_c: string; choix_c: string; vu: number; dit: number; contraires: number }>(
     "SELECT id, situation_c, choix_c, vu, dit, contraires FROM decisions WHERE source = 'apprentissage' ORDER BY id",
-  ))
-    connues.set(await m.d(d.situation_c, "decisions:situation"), { id: d.id, choix: await m.d(d.choix_c, "decisions:choix"), vu: d.vu, dit: d.dit, contraires: d.contraires });
+  )) {
+    const situation = await m.d(d.situation_c, "decisions:situation");
+    if (!d.dit && SANS_PERSONNE.test(situation)) {
+      m.sql("DELETE FROM decisions WHERE id = ?", d.id);
+      m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", d.id);
+      continue;
+    }
+    connues.set(situation, { id: d.id, choix: await m.d(d.choix_c, "decisions:choix"), vu: d.vu, dit: d.dit, contraires: d.contraires });
+  }
   for (const l of m.sql<{ id: number; domaine: string; resultat: string; situation_c: string }>(
-    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') ORDER BY id",
+    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') AND NOT (outil IN ('archiver_mail', 'etiqueter_mail') AND personne_c IS NULL) ORDER BY id",
   )) {
     m.sql("UPDATE lecons SET traite = 1 WHERE id = ?", l.id);
     const cle = await m.d(l.situation_c, "lecons:situation");
@@ -441,13 +462,13 @@ export function oublierRegle(m: Magasin, id: number, effacer = true): void {
 
 /** Une personne oubliée : les décisions et les leçons qui la visaient s'effacent aussi. */
 export async function oublierPersonne(m: Magasin, courriel: string): Promise<void> {
-  const a = courriel.trim().toLowerCase();
+  const a = normalCourriel(courriel);
   if (!a) return;
   for (const l of m.sql<{ id: number; personne_c: string | null }>("SELECT id, personne_c FROM lecons WHERE personne_c IS NOT NULL"))
     if ((await m.d(l.personne_c as string, "lecons:personne")).split(",").includes(a)) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
   for (const d of m.sql<{ id: number; situation_c: string }>("SELECT id, situation_c FROM decisions WHERE source = 'apprentissage'")) {
     const situation = (await m.d(d.situation_c, "decisions:situation")).toLowerCase();
-    if (situation.match(/[\w.+-]+@[\w.-]+\.\w+/g)?.includes(a)) {
+    if (situation.match(new RegExp(ADRESSE, "gu"))?.includes(a)) {
       m.sql("DELETE FROM decisions WHERE id = ?", d.id);
       m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", d.id);
     }

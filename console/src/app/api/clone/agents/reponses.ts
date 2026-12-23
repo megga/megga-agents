@@ -1,8 +1,8 @@
 import { RefusPorte } from "@/lib/clone";
 import { AGENTS_MAX, type AgentVu, agentDe, agentsDe, type Refus } from "@/lib/clone-agents";
 import { nomSpecialiste } from "@/lib/clone-specialistes";
+import { lireJson } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
-import { lireJsonBorne } from "@/lib/corps";
 
 // Ce que les routes des agents rendent au navigateur : un agent ou la liste relus champ par champ (le nom français d'un
 // spécialiste à la place de celui de la porte), ou un refus avec son texte, jamais celui de la porte.
@@ -49,7 +49,6 @@ export function refusDeLaPorte(e: unknown): Response {
 /** Le corps d'une écriture : 600 000 octets au plus (une image de 400 Ko en base64 et son JSON), relu sans confiance. */
 export const POIDS_MAX = 600_000;
 export async function corpsBorne(requete: Request): Promise<{ corps: unknown } | Response> {
-  // Lu en flux et abandonné à la borne (lib/corps.ts) : jamais plus de POIDS_MAX octets en mémoire, même sans poids annoncé.
-  const lu = await lireJsonBorne(requete, POIDS_MAX);
-  return lu.tropGrand ? refus(413, TC.erreurChamps) : { corps: lu.corps };
+  const lu = await lireJson(requete, POIDS_MAX);
+  return lu === "trop" ? refus(413, TC.erreurChamps) : (lu ?? { corps: null });
 }

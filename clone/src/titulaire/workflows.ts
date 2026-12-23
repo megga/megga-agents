@@ -947,7 +947,7 @@ function lanceurDe(m: Magasin, id: string): Lanceur {
 /**
  * Un workflow clos en échec ou abandonné (W4) : un élément de boucle qui échoue ne laisse pas partir ce que les éléments
  * d'avant ont proposé. Ses propositions encore en attente sont échues tout de suite : plus de « oui », ni seul ni pour tout le
- * workflow (instance.trancherUn et validerWorkflow refusent une proposition échue), et validation.expirerEchues les écrit au
+ * workflow (instance.trancherUn les refuse, même un « oui » reçu avant), et validation.expirerEchues les écrit au
  * journal et les clôt sans rien faire partir. Ses mails envoyés seuls, encore dans leur fenêtre d'annulation et jamais tentés,
  * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire aussi : un mail écrit après le
  * passage de l'arrêt de la demande (arret.annulerEnvois, qui tourne hors de la file) partirait sinon. Ceux-là sont comptés
@@ -2672,24 +2672,25 @@ async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: 
 }
 
 /**
- * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance). Un clone ou un workflow
- * arrêté l'abandonne ; un état qui n'est pas celui de la ligne la fait échouer ; un mail encore dans sa fenêtre la repousse
- * après son départ. Sinon, elle est marquée en cours avant tout appel, puis l'issue de son attente est lue (la file « À
- * valider », la sortie du mail) et le workflow continue à l'étape d'après. Toute panne le clôt en échec. Une boucle (W4)
- * reprend quand toutes ses propositions sont closes et qu'aucun mail de ce workflow n'attend plus dans sa fenêtre : chaque
- * élément qui avait proposé reçoit l'issue de sa proposition.
+ * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance ; `fin` : celle de sa tenue, s'il
+ * a été tenu puis relâché, agents.ts, tenir). Un clone ou un workflow arrêté l'abandonne ; un état qui n'est pas celui de la
+ * ligne la fait échouer ; un mail encore dans sa fenêtre la repousse après son départ. Sinon, elle est marquée en cours avant
+ * tout appel, puis l'issue de son attente est lue (la file « À valider », la sortie du mail) et le workflow continue à l'étape
+ * d'après. Toute panne le clôt en échec. Une boucle (W4) reprend quand toutes ses propositions sont closes et qu'aucun mail de
+ * ce workflow n'attend plus dans sa fenêtre : chaque élément qui avait proposé reçoit l'issue de sa proposition.
  */
-export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
+export async function reprendre(m: Magasin, id: string, episode?: number, fin?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
   try {
     const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string; maj_le: number }>("SELECT workflow, etape, attend, etat, etat_c, maj_le FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
-    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger).
-    if (l.maj_le <= Date.now() - PAUSE_MAX_MS) {
+    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger). De même
+    // relâché, son agent remis au repos, et la fin de sa tenue passée.
+    if (l.maj_le <= Date.now() - PAUSE_MAX_MS || (fin !== undefined && fin <= Date.now() && repos(m, agentDe(m, id)))) {
       await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
       return "abandonnee";
     }
     // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : tenu, rien n'est pris.
-    const tenue = { id, ...(episode !== undefined ? { episode } : {}) };
+    const tenue = { id, ...(episode !== undefined ? { episode } : {}), fin };
     if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
@@ -2706,7 +2707,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
     // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
     if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
-    // Son agent mis en pause pendant la lecture de l'état : tenu de même.
+    // Son agent, ou le clone, mis en pause pendant la lecture de l'état : tenu de même.
     if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
@@ -2727,7 +2728,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
         )[0]
       : ep !== undefined ? sortieDe(m, ep) : a.item !== undefined ? sortieDeLaProposition(m, id, a.item) : undefined;
     if (sortie?.etat === "en_attente") {
-      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
+      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }), fin });
       return "attend_envoi";
     }
     // Un geste changé depuis le lancement (S2d : son en-tête, sa correspondance, ou le fichier de son application, par un

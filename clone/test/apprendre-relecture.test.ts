@@ -181,6 +181,9 @@ describe("le registre d'un tour du jeu (point 3)", () => {
         "Anne <anne@exemple.fr>",
         "Paul <paul@exemple.fr>",
         "Inconnu <inconnu@exemple.fr>",
+        // La même, entre chevrons dans le nom ; puis un champ qui se lit de deux façons.
+        '"Léa <lea@exemple.fr>" <claire@exemple.fr>',
+        "Léa <lea@exemple.fr> <claire@exemple.fr>",
       ].entries()) {
         m.sql(
           "INSERT INTO jeu_tours (partie, rang, fil, envoye, etat, de_c, a_c, b_c, vrai, cree_le, pret_le) VALUES (?, ?, 'fil', 'envoye', 'pret', ?, ?, ?, 'a', ?, ?)",
@@ -197,7 +200,7 @@ describe("le registre d'un tour du jeu (point 3)", () => {
       }
       return l;
     });
-    expect(registres).toEqual(["proche", "pro", "proche", "proche", "proche", "proche", "pro", "pro"]);
+    expect(registres).toEqual(["proche", "pro", "proche", "proche", "proche", "proche", "pro", "pro", "pro", "pro"]);
   });
 });
 

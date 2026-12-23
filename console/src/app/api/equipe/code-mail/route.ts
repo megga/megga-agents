@@ -4,6 +4,7 @@ import { TA } from "@/lib/admin/textes";
 import { auth, codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande, verifierCode } from "@/lib/clone-code";
+import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 import { adresseAProuver, adresseProuvee } from "@/lib/admin/membres";
@@ -27,7 +28,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   // La session attend le code, ou le membre n'a pas encore prouvé son adresse (même si cette session-ci ne porte pas la marque).
   if (!codeMailAttendu(s) && !(await adresseAProuver(b, s.user.id))) return refus(409, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; code?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; code?: unknown } | null;
   const courriel = s.user.email.toLowerCase();
   const cle = cleDeCode("connexion", s.user.id, courriel);
   const ville = (s.session as { ville?: unknown }).ville;
