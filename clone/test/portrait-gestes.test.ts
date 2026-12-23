@@ -7,7 +7,7 @@ import { instanceDe } from "../src/porte/instances";
 import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { ecrire } from "../src/titulaire/banque";
 import { consolider } from "../src/titulaire/consolidation";
-import { clePersonne, refuses } from "../src/titulaire/extraction";
+import { clePersonne, refuser, refuses } from "../src/titulaire/extraction";
 import { corrigerPortrait, faire } from "../src/titulaire/faire";
 import type { Magasin } from "../src/titulaire/magasin";
 import { dans as dansOutils, inscrire } from "./c3-outils";
@@ -320,6 +320,31 @@ describe("oublier une personne l'oublie en entier", () => {
     await oublier(m, un);
     expect(m.sql("SELECT id FROM personnes ORDER BY id").map((p) => p.id)).toEqual([deux, anne]);
   }));
+
+  it("deux refus qui se croisent restent tous les deux", chez(async ({ m }) => {
+    await Promise.all(["a", "b", "c"].map((cle) => refuser(m, cle)));
+    expect((await refuses(m)).sort()).toEqual(["a", "b", "c"]);
+  }));
+
+  it.each([
+    ["la réponse arrive pendant l'oubli", "reglages:refuses"],
+    ["l'oubli arrive pendant la réponse", "faits:valeur"],
+  ])("aucun fait ne reste d'elle : %s", (_, champ) =>
+    chez(async ({ m, personne, valeurs }) => {
+      const id = await personne("Paul Durand", "paul@exemple.fr");
+      const c = m.c;
+      let autre: Promise<unknown> | undefined;
+      m.c = async (t, ou) => {
+        const chiffre = await c.call(m, t, ou);
+        if (ou === champ && !autre) await (autre = (champ === "faits:valeur" ? oublier(m, id) : aPropos(m, id, "Paul Durand")).catch((e) => e));
+        return chiffre;
+      };
+      await (champ === "faits:valeur" ? expect(aPropos(m, id, "Paul Durand")).rejects.toThrow("question inconnue") : oublier(m, id));
+      m.c = c;
+      expect(await autre).toBeUndefined();
+      expect(await noms(m)).toEqual([]);
+      expect(await valeurs()).toEqual([]);
+    })());
 
   it("elle revient si le titulaire en reparle", chez(async ({ m, personne }) => {
     await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));

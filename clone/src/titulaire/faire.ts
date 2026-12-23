@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { clePersonne, normal, normalCourriel, refuser } from "./extraction";
+import { clePersonne, cleSansAdresse, normal, normalCourriel, refuser } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -305,9 +305,9 @@ async function lignesDe(m: Magasin, id: number): Promise<number[]> {
  * adresse reste si elle a un autre nom : le titulaire l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
  */
 async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
-  const toutes: { id: number; nom: string; courriel: string | null; confirme: number }[] = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number }>("SELECT id, nom_c, courriel_c, confirme FROM personnes"))
-    toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme });
+  const toutes: { id: number; nom: string; courriel: string | null; confirme: number; source: string }[] = [];
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes"))
+    toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
   const x = toutes.find((p) => p.id === id);
   if (!x) throw new Error("élément introuvable");
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || p.nom === x.nom : !p.confirme && p.nom === x.nom));
@@ -319,7 +319,11 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel)] : []), ...noms.map((nom) => clePersonne(nom, null)));
+  // Pour les mails, une fiche tirée d'un reçu ne compte pas : un nom seul ne la désigne jamais (extraction.ts, duRecu).
+  const refusables = [...new Set(siennes.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && (p.confirme || p.source !== "gmail_recus")));
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : refusables.map(cleSansAdresse)));
+  // Une réponse de séance a pu en dire un de plus entre-temps.
+  for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
   for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
     for (const n of ids) {
       m.sql(`DELETE FROM ${table} WHERE id = ?`, n);

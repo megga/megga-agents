@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { consolider, repondre } from "../src/titulaire/consolidation";
-import { certitudeDe, extraireLot } from "../src/titulaire/extraction";
+import { certitudeDe, extraireLot, refuser } from "../src/titulaire/extraction";
 import { corrigerPortrait } from "../src/titulaire/faire";
 
 type Json = Record<string, any>;
@@ -376,6 +376,41 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       // Un autre du même nom se note.
       await lire(false, "Paul Durand <paul@exemple.org>", { ...paul, courriel: "paul@exemple.org" });
       expect((await personnes()).map((x) => x.courriel)).toEqual(["paul@exemple.org"]);
+    });
+  });
+
+  it("oubliée sans adresse, elle ne revient avec aucune, même si un reçu porte son nom", async () => {
+    await avecModele("entete10@exemple.fr", async ({ m, lire, personnes }) => {
+      const [seul, recu] = [{ nom: "Paul Durand" }, { nom: "Paul Durand", courriel: "paul@exemple.org" }];
+      await lire(true, "Paul Durand <paul@exemple.org>", recu);
+      await lire(false, "Anne Petit <anne@exemple.fr>", seul);
+      expect((await personnes()).map((x) => x.courriel)).toEqual(["paul@exemple.org", null]);
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes WHERE courriel_c IS NULL")[0].id as number, supprimer: true });
+      await lire(false, "Anne Petit <anne@exemple.fr>", seul);
+      for (const r of [true, false]) await lire(r, "Paul Durand <paul@exemple.fr>", { ...seul, courriel: "paul@exemple.fr" });
+      expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([["paul@exemple.org", 1]]);
+      // La fiche déjà là, à son adresse, continue.
+      await lire(true, "Paul Durand <paul@exemple.org>", recu);
+      expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([["paul@exemple.org", 2]]);
+    });
+  });
+
+  it("oubliée pendant qu'un lot se lit, elle ne revient pas", async () => {
+    await avecModele("entete11@exemple.fr", async ({ m, lire, personnes }) => {
+      const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
+      await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      await refuser(m as never, "une autre");
+      const d = m.d;
+      let oubli: Promise<void> | undefined;
+      m.d = async (t, ou) => {
+        const clair = await d.call(m, t, ou);
+        if (ou === "reglages:refuses" && !oubli) await (oubli = corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true }));
+        return clair;
+      };
+      await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      m.d = d;
+      expect(oubli).toBeDefined();
+      expect(await personnes()).toEqual([]);
     });
   });
 });
