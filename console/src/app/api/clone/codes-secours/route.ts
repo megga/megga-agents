@@ -7,7 +7,7 @@ import { confirmer } from "@/lib/donnees/recopie";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { renouvellementPermis } from "@/lib/clone-code";
 import { manqueAuClone } from "@/lib/clone-facteur";
-import { changementEnCours, chiffrerCodes, creerSecours, nouveauxCodes } from "@/lib/clone-secours";
+import { chiffrerCodes, creerSecours, liberer, nouveauxCodes, prendre, rendre } from "@/lib/clone-secours";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { lireJson } from "@/lib/corps-borne";
 import { recente } from "@/lib/preuve";
@@ -40,10 +40,23 @@ const lire = async (utilisateur: string) => (await (auth().api as unknown as Api
 const remplacer = async (b: Base, id: string, avant: string, apres: string) =>
   (await b.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', apres, id, avant)).changements === 1;
 
-/** Les codes d'un compte remplacés par dix nouveaux, relus par Better Auth ; sinon les anciens remis, et une erreur. */
+/**
+ * Les codes d'un compte remplacés par dix nouveaux, relus par Better Auth ; sinon les anciens remis, et une erreur. Un geste sur
+ * les codes, seul sur son compte (lib/clone-secours.ts) : refusé pendant un autre.
+ */
 async function renouveler(b: Base, utilisateur: string): Promise<string[]> {
+  const geste = prendre(utilisateur, "renouveler");
+  try {
+    await b.transaction((tx) => rendre(tx, utilisateur));
+    return await remplacerTous(b, utilisateur);
+  } finally {
+    liberer(geste);
+  }
+}
+
+async function remplacerTous(b: Base, utilisateur: string): Promise<string[]> {
   const ligne = await b.un<{ id: string; backupCodes: string }>('SELECT id, "backupCodes" FROM "twoFactor" WHERE "userId" = ?', utilisateur);
-  if (!ligne || changementEnCours(utilisateur)) throw new Error("double authentification absente");
+  if (!ligne) throw new Error("double authentification absente");
   const codes = nouveauxCodes();
   const chiffres = await chiffrerCodes((await auth().$context).secretConfig, codes);
   if (!(await remplacer(b, ligne.id, ligne.backupCodes, chiffres))) throw new Error("codes de secours changés entre-temps");

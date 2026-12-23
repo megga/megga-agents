@@ -25,7 +25,7 @@ import { TS } from "@/lib/admin/textes-securite";
 import { optionsAuth } from "@/lib/auth";
 import { delierDuClone, ENTETE_CLONE, jetonInscriptionClone, lier, oublierSessions } from "@/lib/clone";
 import { etapeClone, gardeClone, PAGE_SECURITE } from "@/lib/clone-garde";
-import { chiffrerCodes, CODES_SEULS, creerSecours, garer, remettre } from "@/lib/clone-secours";
+import { changementEnCours, chiffrerCodes, CODES_SEULS, creerSecours, garer, liberer, remettre, reparer } from "@/lib/clone-secours";
 import { titulaireDe } from "@/lib/clone-session";
 import type { Base } from "@/lib/donnees/base";
 import { DERNIER_FACTEUR, type Facteurs, methodesDe } from "@/lib/preuve";
@@ -45,7 +45,7 @@ const COURRIEL = "lea@fleuriste.ch";
 type A = ReturnType<typeof betterAuth>;
 type Courriel = { a: string; sujet: string; texte: string };
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, cookie: "", courriels: [] as Courriel[] }));
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {}, after: (f: () => unknown) => void f() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000", cookie: etat.cookie }) }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -341,6 +341,7 @@ describe("l'appareil perdu", () => {
   });
 });
 
+const cleDuServeur = async () => ((await (etat.auth as A).$context) as unknown as { secretConfig: Parameters<typeof garer>[3] }).secretConfig;
 type LigneDouble = { secret: string; backupCodes: string; verified: number };
 const lignes = () => etat.db.tous<LigneDouble>('SELECT secret, "backupCodes", verified FROM "twoFactor"');
 const valables = async (id: string) => ((await (api().viewBackupCodes as unknown as (o: unknown) => Promise<{ backupCodes: string[] }>)({ body: { userId: id } })) as { backupCodes: string[] }).backupCodes;
@@ -414,7 +415,7 @@ describe("les codes de secours d'une clé d'accès seule", () => {
 
   it("la création relit ce que le compte attend : un clone d'entreprise, une clé, pas d'application", async () => {
     const { id, cookie } = await client();
-    const key = ((await (etat.auth as A).$context) as unknown as { secretConfig: Parameters<typeof garer>[4] }).secretConfig;
+    const key = await cleDuServeur();
     const creer = () => creerSecours(etat.db, id, key);
     expect(await creer()).toBeNull();
     await prouverParCourriel(cookie);
@@ -614,19 +615,21 @@ describe("un seul jeu de codes, de la clé à l'application et retour", () => {
 
   it("un code employé entre la lecture et la mise de côté reste employé", async () => {
     const { id, codes } = await aCleSeule();
-    const key = ((await (etat.auth as A).$context) as unknown as { secretConfig: Parameters<typeof garer>[4] }).secretConfig;
+    const key = await cleDuServeur();
     let lu = false;
-    const b = Object.assign(Object.create(etat.db) as typeof etat.db, {
-      un: async (sql: string, ...v: never[]) => {
-        const l = await etat.db.un(sql, ...v);
-        if (!lu && sql.includes("AS codes")) {
-          lu = true;
-          await etat.db.ecrire('UPDATE "twoFactor" SET "backupCodes" = ?', await chiffrerCodes(key, codes.slice(1)));
-        }
-        return l;
-      },
-    });
-    const g = await garer(b, id, "/two-factor/enable", false, key);
+    const espionnee = (tx: Base) =>
+      Object.assign(Object.create(tx) as Base, {
+        un: async (sql: string, ...v: never[]) => {
+          const l = await tx.un(sql, ...v);
+          if (!lu && sql.includes("AS codes")) {
+            lu = true;
+            await tx.ecrire('UPDATE "twoFactor" SET "backupCodes" = ?', await chiffrerCodes(key, codes.slice(1)));
+          }
+          return l;
+        },
+      });
+    const b = Object.assign(Object.create(etat.db) as Base, { transaction: <T,>(f: (tx: Base) => Promise<T>) => etat.db.transaction((tx) => f(espionnee(tx))) });
+    const g = await garer(b, id, "/two-factor/enable", key);
     expect(await valables(id)).toEqual([]);
     expect(await remettre(etat.db, g, true, key)).toEqual(codes.slice(1));
     expect([lu, await valables(id)]).toEqual([true, codes.slice(1)]);
@@ -653,6 +656,250 @@ describe("un seul jeu de codes, de la clé à l'application et retour", () => {
     const { secours } = await poserAppli(cookie);
     expect(await delierDuClone(etat.db, id, "t_lea")).toBe("delie");
     expect(await valables(id)).toEqual(secours);
+  });
+});
+
+type Ecriture = (o: { model: string }) => Promise<unknown>;
+/** Autour d'une écriture de Better Auth dans une table, une fois ou à chaque fois. */
+async function autour(ecriture: "update" | "delete", table: string, faire: (ecrire: () => Promise<unknown>) => Promise<unknown>): Promise<void> {
+  const { adapter } = (await (etat.auth as A).$context) as unknown as { adapter: Record<string, Ecriture> };
+  const origine = adapter[ecriture].bind(adapter);
+  vi.spyOn(adapter, ecriture).mockImplementation((o) => (o.model === table ? faire(() => origine(o)) : origine(o)));
+}
+const attendre = (ms: number) => new Promise<void>((f) => setTimeout(f, ms));
+const retirerCle = (cookie: string, id: string) => appelAuth("/passkey/delete-passkey", cookie, { id });
+const retirerAppli = (cookie: string, password = MOT_DE_PASSE) => appelAuth("/two-factor/disable", cookie, { password });
+/** Ce qui reste au compte : ses clés, et l'application. */
+const facteursRestants = async (id: string) =>
+  (await etat.db.tous('SELECT id FROM passkey WHERE "userId" = ?', id)).length + Number((await etat.db.un<{ v: number }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', id))!.v);
+
+/** Un clone d'entreprise avec une clé, l'application et ses codes. */
+async function aCleEtAppli() {
+  const a = await aCleSeule();
+  return { ...a, cookie: (await poserAppli(a.cookie)).cookie };
+}
+
+describe("un seul geste à la fois sur les facteurs d'un compte", () => {
+  it.each([0, 5, 15, 30])("l'application et la clé retirées à %i ms d'écart, dans les deux ordres : un facteur reste", async (ecart) => {
+    const { id, cookie } = await aCleEtAppli();
+    const cle = await uneCle();
+    // Des écritures lentes, pour que les deux gestes se croisent à chaque écart.
+    await autour("delete", "passkey", async (ecrire) => (await attendre(50), ecrire()));
+    const [a, b] = await Promise.all([retirerAppli(cookie), attendre(ecart).then(() => retirerCle(cookie, cle))]);
+    expect([a.status, b.status]).toEqual([200, 409]);
+    expect(await facteursRestants(id)).toBe(1);
+    const { cookie: deux } = await poserAppli(avec(cookie, a));
+    const [c, d] = await Promise.all([retirerCle(deux, cle), attendre(ecart).then(() => retirerAppli(deux))]);
+    expect([c.status, d.status]).toEqual([200, 409]);
+    expect(await facteursRestants(id)).toBe(1);
+  });
+
+  it.each([0, 5, 15, 30])("deux clés retirées à %i ms d'écart : une reste", async (ecart) => {
+    const { id, cookie } = await aCleSeule();
+    await poserCle(cookie);
+    const [une, deux] = (await etat.db.tous<{ id: string }>("SELECT id FROM passkey")).map((c) => c.id);
+    await autour("delete", "passkey", async (ecrire) => (await attendre(50), ecrire()));
+    const r = await Promise.all([retirerCle(cookie, une), attendre(ecart).then(() => retirerCle(cookie, deux))]);
+    expect(r.map((x) => x.status)).toEqual([200, 409]);
+    expect(await facteursRestants(id)).toBe(1);
+    // Le geste fini, le suivant relit l'état juste.
+    expect((await retirerCle(cookie, deux)).status).toBe(403);
+  });
+
+  it("un geste plus lent que 30 secondes tient encore son compte", async () => {
+    const { id, cookie } = await aCleEtAppli();
+    const cle = await uneCle();
+    const heure = Date.now.bind(Date);
+    let second = 0;
+    await autour("update", "user", async (ecrire) => {
+      const horloge = vi.spyOn(Date, "now").mockImplementation(() => heure() + 40_000);
+      second = (await retirerCle(cookie, cle)).status;
+      horloge.mockRestore();
+      return ecrire();
+    });
+    expect((await retirerAppli(cookie)).status).toBe(200);
+    expect(second).toBe(409);
+    expect(await facteursRestants(id)).toBe(1);
+  });
+
+  it("le compte est libéré après un refus du contrôle, de Better Auth, d'un corps invalide, une erreur ordinaire", async () => {
+    const { id, cookie } = await aCleSeule();
+    const statuts: number[] = [];
+    const note = async (r: Promise<Response>) => {
+      statuts.push((await r).status);
+      expect(changementEnCours(id)).toBe(false);
+    };
+    await note(retirerCle(cookie, await uneCle()));
+    await note(appelAuth("/passkey/delete-passkey", cookie, {}));
+    await poserCle(cookie);
+    await note(appelAuth("/passkey/delete-passkey", cookie, { id: 3 }));
+    await note(retirerCle(cookie, "inconnue"));
+    await note(appelAuth("/two-factor/enable", cookie, { password: "pas-le-bon" }));
+    await note(appelAuth("/two-factor/enable", cookie, { password: 3 }));
+    await note(appelAuth("/two-factor/generate-backup-codes", cookie, { password: MOT_DE_PASSE }));
+    expect(statuts).toEqual([403, 400, 400, 404, 400, 400, 400]);
+    await autour("delete", "passkey", async () => {
+      throw new Error("panne");
+    });
+    await retirerCle(cookie, await uneCle()).catch(() => null);
+    expect(changementEnCours(id)).toBe(false);
+    vi.mocked(((await (etat.auth as A).$context) as unknown as { adapter: Record<string, Ecriture> }).adapter.delete).mockRestore();
+    expect((await retirerCle(cookie, await uneCle())).status).toBe(200);
+  });
+
+  it("l'application qui s'active ne croise ni un autre geste ni la création des codes", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte } = await poserCle(cookie);
+    const { totpURI } = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(ouverte) })) as unknown as { totpURI: string };
+    const pendantElle: unknown[] = [];
+    await autour("update", "user", async (ecrire) => {
+      pendantElle.push((await appelAuth("/two-factor/enable", ouverte, { password: MOT_DE_PASSE })).status, await creerSecours(etat.db, id, await cleDuServeur()));
+      return ecrire();
+    });
+    const r = await appelAuth("/two-factor/verify-totp", ouverte, { code: await totp(totpURI) });
+    expect([r.status, pendantElle, changementEnCours(id)]).toEqual([200, [409, null], false]);
+    expect(await lignes()).toMatchObject([{ verified: 1 }]);
+  });
+});
+
+describe("un geste mort en route", () => {
+  const laisse = () => etat.db.un("SELECT jeu_gare FROM clone_compte WHERE jeu_gare IS NOT NULL");
+  const enable = (cookie: string) => appelAuth("/two-factor/enable", cookie, { password: MOT_DE_PASSE });
+  const preparerA = async (chemin: string) => (chemin === "/two-factor/enable" ? aCleSeule() : aCleEtAppli());
+  /** Le geste s'arrête à cette écriture, faite ou non : par une erreur ordinaire, ou avec le processus. */
+  async function mourir(chemin: string, cookie: string, faite: boolean, comment: "une erreur" | "un arrêt"): Promise<void> {
+    let atteint = () => {};
+    const la = new Promise<void>((f) => (atteint = f));
+    await autour(chemin === "/two-factor/enable" ? "update" : "delete", "twoFactor", async (ecrire) => {
+      if (faite) await ecrire();
+      atteint();
+      if (comment === "une erreur") throw new Error("panne");
+      return new Promise(() => {});
+    });
+    const r = (chemin === "/two-factor/enable" ? enable : retirerAppli)(cookie).catch(() => null);
+    await la;
+    if (comment === "une erreur") await r;
+    else (globalThis as unknown as { gestesFacteurs: Map<string, unknown> }).gestesFacteurs.clear();
+    // Le processus reparti : un Better Auth neuf sur la même base.
+    vi.mocked(((await (etat.auth as A).$context) as unknown as { adapter: Record<string, Ecriture> }).adapter[chemin === "/two-factor/enable" ? "update" : "delete"]).mockRestore();
+  }
+
+  it.each(
+    ["/two-factor/enable", "/two-factor/disable"].flatMap((c) => [true, false].flatMap((f) => (["une erreur", "un arrêt"] as const).map((m) => [c, f ? "faite" : "pas faite", m] as const))),
+  )("%s, son écriture %s, par %s : les codes notés reviennent, sans l'application, moins celui employé avant", async (chemin, faite, comment) => {
+    const { id, cookie, codes } = await preparerA(chemin);
+    await donnerSecours(codes[0], cookie);
+    await mourir(chemin, cookie, faite === "faite", comment);
+    expect(await laisse()).toBeDefined();
+    await reparer(etat.db, id);
+    expect(await laisse()).toBeUndefined();
+    expect(await valables(id)).toEqual(codes.slice(1));
+    expect(await lignes()).toMatchObject([{ secret: CODES_SEULS, verified: 0 }]);
+    // Le jeu rendu une fois ne revient pas : un code employé depuis reste employé.
+    const { cookie: neuve } = await entrer();
+    await donnerSecours(codes[1], neuve);
+    await reparer(etat.db);
+    expect(await valables(id)).toEqual(codes.slice(2));
+    expect((await secoursPar(neuve, codes[0])).status).toBe(401);
+  });
+
+  it("le retrait mort avant d'avoir rien fait : l'application et ses codes comme avant, dès la connexion par un code", async () => {
+    const { id, cookie, codes } = await aCleEtAppli();
+    await garer(etat.db, id, "/two-factor/disable", await cleDuServeur());
+    (globalThis as unknown as { gestesFacteurs: Map<string, unknown> }).gestesFacteurs.clear();
+    const e = await entrer();
+    expect(e.corps.twoFactorRedirect).toBe(true);
+    expect(await entre(await donnerSecours(codes[0], e.cookie))).toBe(true);
+    expect(await valables(id)).toEqual(codes.slice(1));
+    expect(await lignes()).toMatchObject([{ verified: 1 }]);
+    expect(await sessionVit(cookie)).toBe(true);
+  });
+
+  it.each(["entrer dans le clone", "les facteurs", "la preuve par un code", "les voir", "les renouveler", "activer", "la création"])("réparé avant : %s", async (quoi) => {
+    const { id, cookie, codes } = await aCleSeule();
+    await mourir("/two-factor/enable", cookie, true, "un arrêt");
+    if (quoi === "entrer dans le clone") expect(await entre(cookie)).toBe(true);
+    if (quoi === "les facteurs") expect(await (await appeler(facteursDuCompte, cookie)).json()).toEqual({ facteurs: { cle: true, code: false, secours: true } });
+    if (quoi === "la preuve par un code") {
+      expect((await secoursPar(cookie, codes[0])).status).toBe(200);
+      expect(await valables(id)).toEqual(codes.slice(1));
+      return;
+    }
+    if (quoi === "les voir") expect(await (await appeler(codesSecours, cookie, {})).json()).toEqual({ codes });
+    if (quoi === "les renouveler") {
+      const neufs = ((await (await appeler(codesSecours, cookie, { geste: "renouveler" })).json()) as { codes: string[] }).codes;
+      expect(neufs).toHaveLength(10);
+      await reparer(etat.db);
+      expect(await valables(id)).toEqual(neufs);
+      return;
+    }
+    if (quoi === "activer") expect((await poserAppli(cookie)).secours).toEqual(codes);
+    if (quoi === "la création") expect(await creerSecours(etat.db, id, await cleDuServeur())).toBeNull();
+    expect(await valables(id)).toEqual(codes);
+    expect(await laisse()).toBeUndefined();
+  });
+
+  it("jamais pendant un geste en cours ; un geste que Better Auth n'a pas commencé en 30 secondes ne compte plus", async () => {
+    const { id, codes } = await aCleSeule();
+    const key = await cleDuServeur();
+    const g = await garer(etat.db, id, "/two-factor/enable", key);
+    await reparer(etat.db);
+    expect(await valables(id)).toEqual([]);
+    const heure = Date.now.bind(Date);
+    const horloge = vi.spyOn(Date, "now").mockImplementation(() => heure() + 30_001);
+    await reparer(etat.db, id);
+    expect(await valables(id)).toEqual(codes);
+    // Un geste qui a perdu son compte n'écrit plus, et ne libère pas le suivant.
+    const suivant = await garer(etat.db, id, "/two-factor/enable", key);
+    expect(await remettre(etat.db, g, true, key)).toBeNull();
+    expect(await valables(id)).toEqual([]);
+    expect(changementEnCours(id)).toBe(true);
+    await remettre(etat.db, suivant, false, key);
+    expect(await valables(id)).toEqual(codes);
+    horloge.mockRestore();
+    liberer(suivant);
+  });
+});
+
+describe("les codes effacés pendant le retrait de l'application", () => {
+  it.each(["avant", "après"])("le clone supprimé %s l'effacement de Better Auth : aucun code ne revient au compte", async (quand) => {
+    const { id, cookie } = await aCleEtAppli();
+    await autour("delete", "twoFactor", async (ecrire) => {
+      if (quand === "après") await ecrire();
+      expect(await delierDuClone(etat.db, id, "t_lea")).toBe("delie");
+      if (quand === "avant") await ecrire();
+    });
+    expect((await retirerAppli(cookie)).status).toBe(200);
+    expect(await lignes()).toEqual([]);
+    // Rouvert depuis l'entreprise, ce compte attend d'autres codes.
+    await lier(etat.db, id, { titulaire: "t_neuf", zone: "europe" }, null, true);
+    await reparer(etat.db);
+    expect(await lignes()).toEqual([]);
+  });
+
+  it("le clone supprimé pendant un retrait refusé : l'application garde ses codes", async () => {
+    const { id, cookie, codes } = await aCleEtAppli();
+    const c = (await (etat.auth as A).$context) as unknown as { password: { verify: () => Promise<boolean> } };
+    vi.spyOn(c.password, "verify").mockImplementationOnce(async () => {
+      expect(await delierDuClone(etat.db, id, "t_lea")).toBe("delie");
+      return false;
+    });
+    expect((await retirerAppli(cookie)).status).toBe(400);
+    expect(await valables(id)).toEqual(codes);
+  });
+
+  it("la double authentification retirée par l'équipe au même instant : les codes ne reviennent pas", async () => {
+    const { id, cookie } = await aCleEtAppli();
+    await membre(etat.db, { utilisateur: "paul", role: "superadmin" });
+    await autour("delete", "twoFactor", async (ecrire) => {
+      await retirerDoubleAuthentification(etat.db, acces({ utilisateur: "paul", superadmin: true }), id);
+      return ecrire();
+    });
+    await retirerAppli(cookie).catch(() => null);
+    await reparer(etat.db);
+    expect(await lignes()).toEqual([]);
+    expect(await etat.db.un("SELECT secours_le, jeu_gare FROM clone_compte")).toEqual({ secours_le: null, jeu_gare: null });
   });
 });
 

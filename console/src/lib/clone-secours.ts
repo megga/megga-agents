@@ -1,5 +1,6 @@
 import "server-only";
-import { APIError } from "better-auth/api";
+import type { BetterAuthPlugin } from "better-auth";
+import { APIError, isAPIError } from "better-auth/api";
 import { generateRandomString, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import type { Base } from "./donnees/base";
 import { TC } from "./textes-clone";
@@ -12,7 +13,9 @@ import { TC } from "./textes-clone";
 //
 // Un compte n'a qu'un jeu, et ce jeu le suit : l'application activée ou retirée, les codes encore valables restent les mêmes.
 // Better Auth, lui, les remplace dès /two-factor/enable et les efface à /two-factor/disable. Le jeu est donc mis de côté avant
-// l'appel (garer) et remis après (remettre). Entre les deux, aucun code ne vaut : un code n'est jamais accepté puis remis.
+// l'appel (garer) et remis après (remettre). Entre les deux, aucun code ne vaut : un code n'est jamais accepté puis remis. Il
+// attend en base, toujours chiffré (clone_compte.jeu_gare) : un geste mort en route se répare avant que ses codes servent encore
+// (reparer).
 
 type Cle = Parameters<typeof symmetricEncrypt>[0]["key"];
 
@@ -55,6 +58,7 @@ export async function creerSecours(b: Base, utilisateur: string, key: Cle, maint
   const chiffres = await chiffrerCodes(key, codes);
   return b.transaction(async (tx) => {
     if (changementEnCours(utilisateur)) return null;
+    await rendre(tx, utilisateur, maintenant);
     const attendus = await tx.un(
       `SELECT 1 AS n FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur
        WHERE c.utilisateur = ? AND c.facteur_exige <> 0 AND COALESCE(u."twoFactorEnabled", 0) = 0
@@ -67,73 +71,172 @@ export async function creerSecours(b: Base, utilisateur: string, key: Cle, maint
   });
 }
 
-/** Les gestes de Better Auth qui écrivent les codes d'un compte. */
-export const CHEMINS_CODES_ECRITS = ["/two-factor/enable", "/two-factor/disable", "/two-factor/generate-backup-codes"];
-
-/** Le jeu d'un compte mis de côté : sa ligne, ses codes chiffrés, et ce qui en tient la place (aucun code). */
-export type Gare = { utilisateur: string; chemin: string; jeu: { id: string; codes: string; place: string } | null };
-
-/** Un seul changement des codes à la fois par compte ; la console tient dans un seul processus (hebergement/). */
-const enCours = new Map<string, number>();
-/** Un geste mort sans fin ne retient pas le suivant plus longtemps. */
-const GESTE_MAX_MS = 30_000;
-
-/** Les codes de ce compte changent-ils en ce moment (l'application qui s'active ou se retire) ? */
-export const changementEnCours = (utilisateur: string): boolean => Date.now() - (enCours.get(utilisateur) ?? 0) < GESTE_MAX_MS;
+/** Le premier code de l'application : dans une session ouverte, il l'active. */
+const ACTIVATION = "/two-factor/verify-totp";
+/** Les gestes de Better Auth qui changent les facteurs ou les codes d'un compte, un seul à la fois. */
+export const CHEMINS_UN_SEUL_GESTE = ["/two-factor/enable", "/two-factor/disable", "/two-factor/generate-backup-codes", "/passkey/delete-passkey"];
 
 /**
- * Avant un geste de Better Auth qui écrit les codes : le jeu à garder est mis de côté, par une écriture qui ne vaut que sur les
- * codes lus juste avant (un code employé au même instant gagne, et le jeu est relu sans lui ; sinon c'est lui qui est refusé).
- * Un second geste du même compte est refusé tant que le premier n'a pas fini. `appli` : le compte a l'application.
+ * Un geste qui tient son compte. `codes` : le jeu mis de côté, chiffré, s'il y en a un. `attend` : depuis quand il attend que
+ * Better Auth commence ; absent, il est à l'œuvre.
  */
-export async function garer(b: Base, utilisateur: string, chemin: string, appli: boolean, key: Cle): Promise<Gare> {
+export type Geste = { utilisateur: string; chemin: string; codes: string | null; attend?: number };
+
+/**
+ * Les gestes en cours, un par compte ; la console tient dans un seul processus (hebergement/). Sur globalThis, comme la base
+ * (lib/base.ts) : les pages et les routes n'ont pas toujours le même exemplaire de ce module.
+ */
+const globale = globalThis as unknown as { gestesFacteurs?: Map<string, Geste> };
+const enCours = (globale.gestesFacteurs ??= new Map());
+/** Un geste que Better Auth n'a jamais commencé ne retient pas le suivant plus longtemps ; à l'œuvre, il tient jusqu'à sa fin. */
+const GESTE_MAX_MS = 30_000;
+
+/** Les facteurs ou les codes de ce compte changent-ils en ce moment ? */
+export function changementEnCours(utilisateur: string): boolean {
+  const g = enCours.get(utilisateur);
+  return !!g && (g.attend === undefined || Date.now() - g.attend < GESTE_MAX_MS);
+}
+
+/** Prendre le compte pour un geste, refusé tant qu'un autre n'a pas fini. À libérer toujours (liberer). */
+export function prendre(utilisateur: string, chemin: string): Geste {
   if (changementEnCours(utilisateur)) throw new APIError("CONFLICT", { code: "CODES_EN_COURS", message: TC.erreurGenerale });
-  enCours.set(utilisateur, Date.now());
-  const g: Gare = { utilisateur, chemin, jeu: null };
+  const g: Geste = { utilisateur, chemin, codes: null };
+  enCours.set(utilisateur, g);
+  return g;
+}
+
+export function liberer(g: Geste): void {
+  if (enCours.get(g.utilisateur) === g) enCours.delete(g.utilisateur);
+}
+
+/** Le jeu mis de côté, tel qu'il attend en base : sa ligne, ses codes chiffrés, et ce qui en tient la place (aucun code). */
+type Jeu = { id: string; codes: string; place: string };
+
+/**
+ * Le jeu mis de côté rendu au compte, d'après ce que le geste a fait : l'application est toujours là, il revient à sa ligne ;
+ * elle n'y est pas (retirée, ou pas encore activée), il revient sans elle, et une connexion commencée avec elle ne se finit
+ * plus. Rien sans jeu en base : un compte dont le clone est parti ne reçoit pas de codes. `tx` : une transaction ouverte par
+ * l'appelant, qui sait qu'aucun autre geste n'est en cours.
+ */
+export async function rendre(tx: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
+  const l = await tx.un<{ jeu: string; exige: number; appli: unknown }>(
+    `SELECT c.jeu_gare AS jeu, c.facteur_exige AS exige, u."twoFactorEnabled" AS appli
+     FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur WHERE c.utilisateur = ? AND c.jeu_gare IS NOT NULL`,
+    utilisateur,
+  );
+  if (!l) return;
+  const jeu = JSON.parse(l.jeu) as Jeu;
+  await tx.ecrire("UPDATE clone_compte SET jeu_gare = NULL WHERE utilisateur = ?", utilisateur);
+  if (l.appli) {
+    await tx.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', jeu.codes, jeu.id, jeu.place);
+    return;
+  }
+  await tx.ecrire("DELETE FROM verification WHERE value = ? AND identifier LIKE '2fa-%'", utilisateur);
+  if (l.exige) await poser(tx, utilisateur, jeu.codes, maintenant);
+}
+
+/**
+ * Avant de lire ou d'employer les codes : le jeu qu'un geste mort a laissé de côté est rendu, jamais pendant un geste en cours.
+ * Sans compte (une connexion qui se finit par un code, avant de savoir de qui), tous les jeux laissés.
+ */
+export async function reparer(b: Base, utilisateur?: string): Promise<void> {
+  const laisses = await b.tous<{ u: string }>(
+    `SELECT utilisateur AS u FROM clone_compte WHERE jeu_gare IS NOT NULL${utilisateur === undefined ? "" : " AND utilisateur = ?"}`,
+    ...(utilisateur === undefined ? [] : [utilisateur]),
+  );
+  for (const { u } of laisses)
+    // Relu dans la transaction : un geste commencé après cette lecture attend son tour dans la file de la base.
+    await b.transaction(async (tx) => {
+      if (!changementEnCours(u)) await rendre(tx, u);
+    });
+}
+
+/**
+ * Avant un geste de Better Auth : le compte pris, le `controle` du geste passé, puis le jeu à garder mis de côté, par une
+ * écriture qui ne vaut que sur les codes lus juste avant (un code employé au même instant gagne, et le jeu est relu sans lui ;
+ * sinon c'est lui qui est refusé). Un second geste du même compte est refusé tant que le premier n'a pas fini.
+ */
+export async function garer(b: Base, utilisateur: string, chemin: string, key: Cle, controle?: () => Promise<void>): Promise<Geste> {
+  const g = prendre(utilisateur, chemin);
   try {
-    const garder = chemin === "/two-factor/disable" ? appli : chemin === "/two-factor/enable" && !appli && (await secoursSansAppli(b, utilisateur));
-    while (garder && !g.jeu) {
-      const l = await b.un<{ id: string; codes: string }>('SELECT id, "backupCodes" AS codes FROM "twoFactor" WHERE "userId" = ?', utilisateur);
-      if (!l) break;
-      const place = await chiffrerCodes(key, []);
-      const { changements } = await b.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', place, l.id, l.codes);
-      if (changements) g.jeu = { ...l, place };
-    }
+    await controle?.();
+    const place = await chiffrerCodes(key, []);
+    await b.transaction(async (tx) => {
+      await rendre(tx, utilisateur);
+      const appli = !!(await tx.un('SELECT 1 AS n FROM "user" WHERE id = ? AND "twoFactorEnabled" = 1', utilisateur));
+      const garder = chemin === "/two-factor/disable" ? appli : chemin === "/two-factor/enable" && !appli && (await secoursSansAppli(tx, utilisateur));
+      while (garder && !g.codes) {
+        const l = await tx.un<{ id: string; codes: string }>('SELECT id, "backupCodes" AS codes FROM "twoFactor" WHERE "userId" = ?', utilisateur);
+        if (!l) break;
+        const { changements } = await tx.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', place, l.id, l.codes);
+        if (!changements) continue;
+        await tx.ecrire("UPDATE clone_compte SET jeu_gare = ? WHERE utilisateur = ?", JSON.stringify({ ...l, place } satisfies Jeu), utilisateur);
+        g.codes = l.codes;
+      }
+    });
+    g.attend = Date.now();
     return g;
   } catch (e) {
-    enCours.delete(utilisateur);
+    liberer(g);
     throw e;
   }
 }
 
 /**
- * Après le geste : le jeu remis. `reussi` : Better Auth l'a fait.
+ * Après le geste : le jeu remis, le compte libéré. `reussi` : Better Auth l'a fait.
  * - L'application en cours d'activation : ses codes neufs cèdent la place à ceux du compte, rendus ici pour que l'écran montre
  *   ceux qui valent. Sans code encore valable, les neufs restent.
- * - L'application retirée : le jeu revient sans elle, avec la clé d'accès qui reste. Une connexion commencée avec elle ne se
- *   finit plus.
- * - Un geste refusé : tout est comme avant.
+ * - Sinon, le jeu revient selon ce que le geste a fait (rendre).
  */
-export async function remettre(b: Base, g: Gare, reussi: boolean, key: Cle, maintenant = new Date()): Promise<string[] | null> {
-  const { utilisateur, chemin, jeu } = g;
+export async function remettre(b: Base, g: Geste, reussi: boolean, key: Cle, maintenant = new Date()): Promise<string[] | null> {
+  const { utilisateur, chemin } = g;
+  // Un geste qui a perdu son compte n'y écrit plus.
+  if (enCours.get(utilisateur) !== g) return null;
   try {
-    if (!jeu) return null;
-    if (!reussi) {
-      await b.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', jeu.codes, jeu.id, jeu.place);
+    if (!g.codes) return null;
+    if (!reussi || chemin !== "/two-factor/enable") {
+      await b.transaction((tx) => rendre(tx, utilisateur, maintenant));
       return null;
     }
-    if (chemin === "/two-factor/disable") {
-      await b.transaction(async (tx) => {
-        await tx.ecrire("DELETE FROM verification WHERE value = ? AND identifier LIKE '2fa-%'", utilisateur);
-        await poser(tx, utilisateur, jeu.codes, maintenant);
-      });
-      return null;
-    }
-    const codes = await lireCodes(key, jeu.codes);
-    if (!codes.length) return null;
-    await b.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ?', jeu.codes, jeu.id);
-    return codes;
+    const codes = await lireCodes(key, g.codes);
+    return await b.transaction(async (tx) => {
+      const l = await tx.un<{ jeu: string }>("SELECT jeu_gare AS jeu FROM clone_compte WHERE utilisateur = ? AND jeu_gare IS NOT NULL", utilisateur);
+      if (!l) return null;
+      await tx.ecrire("UPDATE clone_compte SET jeu_gare = NULL WHERE utilisateur = ?", utilisateur);
+      if (!codes.length) return null;
+      const jeu = JSON.parse(l.jeu) as Jeu;
+      await tx.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ?', jeu.codes, jeu.id);
+      return codes;
+    });
   } finally {
-    enCours.delete(utilisateur);
+    liberer(g);
   }
+}
+
+/** Le geste d'une requête à Better Auth, d'un crochet à l'autre (lib/auth.ts), par son contexte. */
+export const GESTES = new WeakMap<object, Geste>();
+
+/**
+ * Une extension de Better Auth dont les gestes tiennent leur compte tant qu'ils sont à l'œuvre. Better Auth 1.7.25 ne passe pas
+ * ses crochets after quand un geste finit par une erreur ordinaire, qui n'est pas une APIError (api/dispatch.mjs) : le compte est
+ * alors libéré ici, et le jeu mis de côté, rendu avant la prochaine lecture des codes (reparer).
+ */
+export function gestesSuivis(extension: BetterAuthPlugin): BetterAuthPlugin {
+  const suivre = (e: NonNullable<BetterAuthPlugin["endpoints"]>[string]) => {
+    if (![...CHEMINS_UN_SEUL_GESTE, ACTIVATION].includes(e.path)) return e;
+    const suivi = async (ctx: { context: object }) => {
+      const g = GESTES.get(ctx.context);
+      if (!g) return e(ctx as never);
+      if (enCours.get(g.utilisateur) !== g || !changementEnCours(g.utilisateur)) throw new APIError("CONFLICT", { code: "CODES_EN_COURS", message: TC.erreurGenerale });
+      g.attend = undefined;
+      try {
+        return await e(ctx as never);
+      } catch (erreur) {
+        if (!isAPIError(erreur)) liberer(g);
+        throw erreur;
+      }
+    };
+    return Object.assign(suivi, { path: e.path, options: e.options }) as unknown as typeof e;
+  };
+  return { ...extension, endpoints: Object.fromEntries(Object.entries(extension.endpoints ?? {}).map(([nom, e]) => [nom, suivre(e)])) };
 }

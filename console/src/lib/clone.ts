@@ -3,6 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
 import { retirerAccord } from "./accords";
 import { enCours as accesEnCours, estJour } from "./admin/membres";
+import { rendre } from "./clone-secours";
 import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
 import { confirmer, inscrireEffacement } from "./donnees/recopie";
@@ -19,11 +20,12 @@ export function cloneBranche(env: Env = process.env): boolean {
   return !!env.CLONE_URL && (env.CLONE_JETON?.length ?? 0) >= 32;
 }
 
-/** Les colonnes ajoutées à clone_compte le 22.12.2026, et leur type. */
+/** Les colonnes ajoutées à clone_compte depuis le 22.12.2026, et leur type. */
 const AJOUTS = [
   ["prenom", "TEXT"],
   ["facteur_exige", "INTEGER NOT NULL DEFAULT 0"],
   ["secours_le", "TEXT"],
+  ["jeu_gare", "TEXT"],
 ] as const;
 const aColonne = async (b: Base, nom: string) => !!(await b.un("SELECT 1 AS n FROM pragma_table_info('clone_compte') WHERE name = ?", nom));
 
@@ -33,6 +35,7 @@ const aColonne = async (b: Base, nom: string) => !!(await b.un("SELECT 1 AS n FR
  * `facteur_exige` : 1 pour un clone ouvert depuis le compte d'une entreprise ; il attend une clé d'accès ou l'application
  * (lib/clone-facteur.ts ; décision de Julien du 22.12.2026). Posée à l'ouverture seulement, elle part avec le lien.
  * `secours_le` : quand ce compte a reçu des codes de secours sans l'application (lib/clone-secours.ts) ; vide sinon.
+ * `jeu_gare` : ses codes de secours mis de côté, chiffrés, le temps d'un geste sur l'application (lib/clone-secours.ts) ; vide sinon.
  */
 export async function creerTableClone(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS clone_compte (
@@ -42,9 +45,10 @@ export async function creerTableClone(b: Base): Promise<void> {
     cree_le TEXT NOT NULL,
     prenom TEXT,
     facteur_exige INTEGER NOT NULL DEFAULT 0,
-    secours_le TEXT
+    secours_le TEXT,
+    jeu_gare TEXT
   )`);
-  // Une base d'avant le 22.12.2026 n'a pas ces colonnes : chacune est ajoutée une fois, vide ou à 0. Relue sous le verrou de la
+  // Une base d'avant elles n'a pas ces colonnes : chacune est ajoutée une fois, vide ou à 0. Relue sous le verrou de la
   // transaction avant de l'ajouter, pour deux ouvertures simultanées du même fichier.
   for (const [nom, type] of AJOUTS)
     if (!(await aColonne(b, nom)))
@@ -515,6 +519,8 @@ export async function aUnePlaceEnCours(b: Base, utilisateur: string, maintenant 
 export function delierDuClone(b: Base, utilisateur: string, titulaire: string, { placeEnCours = false, maintenant = new Date() }: { placeEnCours?: boolean; maintenant?: Date } = {}): Promise<"delie" | "deja" | "sans-place"> {
   return b.transaction(async (tx) => {
     if (!(await (placeEnCours ? aUnePlaceEnCours(tx, utilisateur, maintenant) : aUnePlace(tx, utilisateur)))) return "sans-place";
+    // Un jeu mis de côté part avec le lien : rendu d'abord, il suit la règle des autres codes.
+    if (await tx.un("SELECT 1 AS n FROM clone_compte WHERE titulaire = ? AND utilisateur = ?", titulaire, utilisateur)) await rendre(tx, utilisateur, maintenant);
     // Avant le lien, qui dit que ces codes sont ceux du clone ; l'application, elle, garde les siens au compte.
     await tx.ecrire(
       `DELETE FROM "twoFactor" WHERE "userId" = ? AND EXISTS (SELECT 1 FROM clone_compte WHERE titulaire = ? AND utilisateur = ? AND secours_le IS NOT NULL)
