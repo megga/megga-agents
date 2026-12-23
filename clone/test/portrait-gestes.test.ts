@@ -147,6 +147,20 @@ describe("deux lignes d'une même adresse, que la nuit fond", () => {
   it("la ligne qui la reçoit a déjà le lien du titulaire", corriger(["mon cousin", 1], ["client", 0], "ami", ["mon cousin"]));
   it("deux personnes confirmées restent deux, chacune la sienne", corriger([null, 1], ["client", 1], "ami", [null, "ami"]));
 
+  it.each([
+    [[null, null], ["ami", null]],
+    [["mon cousin", null], ["mon cousin", null]],
+  ])("deux personnes confirmées à la même adresse (%j) : seule la première, qui reçoit la ligne, peut en prendre le lien", (avant, apres) =>
+    chez(async ({ m, personne, liens }) => {
+      for (const lien of avant) {
+        const id = await personne("Paul Durand", "cabinet@exemple.fr");
+        m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), id);
+      }
+      await corrigerPortrait(m, { genre: "personne", id: await personne("Cabinet", "cabinet@exemple.fr"), valeur: "ami" });
+      await consolider(m);
+      expect((await liens()).map((p) => p.texte)).toEqual(apres);
+    })());
+
   it("sans lien, celle qui reste prend celui de l'autre, sauf confirmée", chez(async ({ m, personne, question, liens, questions }) => {
     for (const [courriel, confirme] of [["paul@exemple.fr", 0], ["anne@exemple.fr", 1]] as const) {
       const id = await personne("Paul Durand", courriel);

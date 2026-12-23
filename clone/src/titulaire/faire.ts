@@ -285,16 +285,17 @@ export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
 /**
  * Une personne, et les autres lignes de la même adresse que la consolidation fondra avec elle : celles pas encore confirmées ;
- * si elle ne l'est pas non plus, celle qui la recevra, tant qu'elle n'a pas son propre lien.
+ * si elle ne l'est pas non plus, la première confirmée, qui la recevra, tant que celle-là n'a pas son propre lien.
  */
 async function lignesDe(m: Magasin, id: number): Promise<number[]> {
   const x = m.sql<{ courriel_c: string | null; confirme: number }>("SELECT courriel_c, confirme FROM personnes WHERE id = ?", id)[0];
-  const ids = [id];
-  if (!x?.courriel_c) return ids;
+  if (!x?.courriel_c) return [id];
   const courriel = normalCourriel(await m.d(x.courriel_c, "personnes:courriel"));
-  for (const p of m.sql<{ id: number; courriel_c: string }>("SELECT id, courriel_c FROM personnes WHERE id <> ? AND courriel_c IS NOT NULL AND (confirme = 0 OR (? = 0 AND lien_c IS NULL))", id, x.confirme))
-    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === courriel) ids.push(p.id);
-  return ids;
+  const memes: { id: number; lien_c: string | null; confirme: number }[] = [];
+  for (const p of m.sql<{ id: number; courriel_c: string; lien_c: string | null; confirme: number }>("SELECT id, courriel_c, lien_c, confirme FROM personnes WHERE id <> ? AND courriel_c IS NOT NULL ORDER BY id", id))
+    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === courriel) memes.push(p);
+  const recoit = x.confirme ? undefined : memes.find((p) => p.confirme);
+  return [id, ...memes.filter((p) => !p.confirme || (p === recoit && !p.lien_c)).map((p) => p.id)];
 }
 
 /**
