@@ -78,7 +78,7 @@ describe("le sas de pseudonymisation", () => {
     for (const [colle, attendu] of [
       ["rene@exemple.fr.Julie Martin répondra", "[COURRIEL_1].[PERSONNE_1] répondra"],
       ["rene@exemple.fr.Dossier AB12345", "[COURRIEL_1].Dossier [NUMERO_1]"],
-      ["rene@exemple.fr-julie.martin@atelier.fr", "[COURRIEL_1][COURRIEL_2]"],
+      ["rene@exemple.fr-julie.martin@atelier.fr", "[COURRIEL_1]-[COURRIEL_2]"],
     ])
       expect(pseudonymiser(colle, nouvelleTable(), [{ valeur: "rene@exemple.fr", genre: "courriel" }]).texte).toBe(attendu);
     const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
