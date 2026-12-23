@@ -296,8 +296,8 @@ describe("oublier une personne l'oublie en entier", () => {
   }));
 
   it("une fiche tirée d'un reçu ne désigne personne : elle ne retient pas les faits de la vraie, et n'emporte pas les siens", chez(async ({ m, personne, fait, valeurs }) => {
-    const recu = async (courriel: string) => {
-      const id = await personne("Paul Durand", courriel);
+    const recu = async (courriel: string, nom = "Paul Durand") => {
+      const id = await personne(nom, courriel);
       m.sql("UPDATE personnes SET source = 'gmail_recus' WHERE id = ?", id);
       return id;
     };
@@ -310,6 +310,9 @@ describe("oublier une personne l'oublie en entier", () => {
     expect((await valeurs()).map((f) => f.texte)).toEqual(["un voisin", "mon associé"]);
     // Son nom est refusé quand même : un mail qui le porte seul ne la ramène pas.
     expect(await refuses(m)).toEqual([clePersonne("", "inconnu@exemple.org"), clePersonne("Paul Durand", null)]);
+    // Un prénom seul, lu dans un reçu, est aussi celui d'autres personnes.
+    await oublier(m, await recu("boutique@exemple.org", "Marie"));
+    expect(await refuses(m)).not.toContain(clePersonne("Marie", null));
     await recu("autre@exemple.org");
     await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
     expect(await valeurs()).toEqual([]);

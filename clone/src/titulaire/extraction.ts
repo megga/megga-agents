@@ -321,29 +321,37 @@ type Index = {
 
 /** Les mots d'un nom ou d'un destinataire, sans le domaine de son adresse. */
 const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const TITRE = /^(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|me|maitre|mrs|ms|herr|frau)$/;
+const TITRES = "(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|pr|prof|professeur|me|maitre|mrs|ms|miss|sr|sra|herr|frau)";
+const TITRE = new RegExp(`^${TITRES}$`);
+/** Un nom sans le titre qui le précède (« M. Paul Durand »). */
+const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
 /** Un nom peut-il désigner ce destinataire : ses mots, leurs initiales ou un titre (« Paul », « P. Durand », « M. Durand ») ? */
 const designe = (nom: string, mots: string[]) => motsDe(nom).every((x) => TITRE.test(x) || mots.some((y) => (x.length === 1 ? y.startsWith(x) : y === x)));
 
 /**
  * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
  * n'en rendre que le prénom : l'en-tête des mails cités compte aussi. Un destinataire y est refusé à son adresse, ou au nom qui
- * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si ces mails ne vont qu'à des personnes refusées.
+ * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si ces mails ne vont qu'à des personnes refusées. Un titre,
+ * une initiale ou le domaine de l'adresse ne le désigne que si le nom n'est pas celui d'un autre destinataire.
  */
 function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
-  if (ix.refuses.has(clePersonne(nom, courriel))) return true;
+  const refuse = (cle: (n: string) => string, n: string) => ix.refuses.has(cle(n)) || ix.refuses.has(cle(sansTitre(n)));
+  if (refuse((n) => clePersonne(n, courriel), nom)) return true;
   const connue = (a: string) => ix.personnes.some((y) => y.courriel === normalCourriel(a));
   const lire = (l: Lu) =>
     (recus ? [l.de] : champsDestinataires(l.a)).flatMap((champ) => {
       const a = adresseExpediteur(champ);
       if (a === null) return [];
-      const sonNom = !connue(a) && ix.refuses.has(cleSansAdresse(champ.replace(/<[^>]*>|"/g, " ")));
-      return [{ a: normalCourriel(a), mots: motsDe(champ), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
+      const sonNom = !connue(a) && refuse(cleSansAdresse, champ.replace(/<[^>]*>|"/g, " "));
+      return [{ a: normalCourriel(a), mots: motsDe(champ), domaine: motsDe(a.replace("@", " ")), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
     });
-  if (ix.refuses.has(cleSansAdresse(nom))) return !courriel || !connue(courriel);
+  if (refuse(cleSansAdresse, nom)) return !courriel || !connue(courriel);
   if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
   const vises = mails.map(lire);
-  return vises.flat().some((x) => x.refuse && designe(nom, x.mots)) || vises.every((l) => l.length > 0 && l.every((x) => x.refuse));
+  const tous = vises.flat();
+  const autre = tous.some((x) => !x.refuse && designe(nom, x.mots));
+  const lui = tous.some((x) => x.refuse && (motsDe(nom).every((y) => x.mots.includes(y)) || (!autre && designe(nom, [...x.mots, ...x.domaine]))));
+  return lui || vises.every((l) => l.length > 0 && l.every((x) => x.refuse));
 }
 
 /** Le titulaire a pu oublier quelqu'un pendant le lot : à relire juste avant d'écrire, sans plus rien attendre ensuite. */

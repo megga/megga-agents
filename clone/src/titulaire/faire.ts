@@ -321,8 +321,9 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
-  // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle.
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...noms(siennes).map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
+  // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle ; lu dans un reçu, s'il a plusieurs mots.
+  const refusables = noms(siennes.filter((p) => !duRecu(p) || p.nom.includes(" ")));
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
   // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
   if (x.courriel) await oublierPersonne(m, x.courriel);
   // Une réponse de séance a pu en dire un de plus entre-temps.
