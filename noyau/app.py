@@ -115,6 +115,10 @@ Routes :
   POST /interne/oublier  {personne} sa conversation repart à neuf, le fil reste (jeton INTERNE_TOKEN)
   GET  /interne/rappels/{personne}   ses rappels en attente (jeton INTERNE_TOKEN)
   POST /interne/rappels/annuler      {personne, id} annule l'un d'eux (jeton INTERNE_TOKEN)
+  GET  /interne/pont/questions       les questions à déposer et à fermer chez les clones des gestionnaires
+                                     (docs/pont-agent-clone.md) (jeton INTERNE_TOKEN)
+  POST /interne/pont/reponse         {ref, reponse} la réponse validée dans un clone, rendue au visiteur sans modèle :
+                                     {etat: remise, gardee, deja ou inconnue} (jeton INTERNE_TOKEN)
   GET  /interne/suivi[?depuis=]                 volumes, modèles, échecs (jeton INTERNE_TOKEN)
   GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro, et les envois refusés
                                                 (code et titre de Meta) (jeton INTERNE_TOKEN)
@@ -1893,6 +1897,36 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41…")
         await conversations.oublier(personne)
         return {"oubliee": True}
+
+    # Le pont avec le clone d'un gestionnaire (docs/pont-agent-clone.md), par la porte (jeton interne) : elle lit les
+    # questions à déposer et à fermer chez les clones, et rapporte la réponse validée, rendue au visiteur sans modèle.
+    @app.get("/interne/pont/questions")
+    async def interne_pont_questions(requete: Request):
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        if relations is None:
+            return {"ouvertes": [], "closes": []}
+        return await relations.visiteurs.questions_du_pont(time.time())
+
+    @app.post("/interne/pont/reponse")
+    async def interne_pont_reponse(requete: Request):
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        d = await corps_json(requete)
+        ref, reponse = str(d.get("ref") or "").strip(), d.get("reponse")
+        if relations is None or not re.fullmatch(r"[A-Za-z0-9]{1,8}\.\d{1,12}\.[0-9A-Fa-f]{8}", ref):
+            return erreur(404, "introuvable")
+        if not isinstance(reponse, str):
+            return erreur(400, "reponse : un texte, 1 500 caractères au plus")
+        try:
+            return {"etat": await relations.visiteurs.repondre_par_le_pont(ref, reponse)}
+        except ValueError:  # vide, ou trop longue une fois nettoyée : elle ne partira pas, la porte ne la rapporte plus
+            return erreur(400, "reponse : un texte, 1 500 caractères au plus")
+        except Exception as e:
+            # L'envoi a échoué et la question est rouverte : la porte rapporte la réponse à son passage suivant. Le
+            # journal ne garde que la classe de l'erreur, jamais son texte (il peut porter celui de Meta).
+            log.error("réponse du pont non remise : %s", type(e).__name__)
+            return erreur(503, "envoi impossible, à rapporter de nouveau")
 
     @app.get("/interne/rappels/{personne}")
     async def interne_rappels_de(personne: str, requete: Request):
