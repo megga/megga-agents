@@ -1,13 +1,13 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
+import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
-import { prevenir, suivre } from "@/components/clone/premiers-pas/garde";
-import { LogoFournisseur } from "@/components/connexion/fournisseurs";
+import { Fournisseurs } from "@/components/clone/onboarding/fournisseurs";
 import { authClient } from "@/lib/auth-client";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -47,8 +47,6 @@ type Vue = "fournisseurs" | "email" | "accords" | "code";
 const ADRESSES: Record<Vue, string> = { fournisseurs: BASE, email: `${BASE}/email`, accords: `${BASE}/accords`, code: `${BASE}/code` };
 const vueDe = (chemin: string | null | undefined): Vue =>
   chemin === ADRESSES.email ? "email" : chemin === ADRESSES.accords ? "accords" : chemin === ADRESSES.code ? "code" : "fournisseurs";
-/** L'adresse lue comme une source extérieure (Précédent, Suivant) ; au rendu du serveur, celle que Next connaît. */
-const useChemin = () => useSyncExternalStore(suivre, () => window.location.pathname, () => null);
 
 /** Les retours de fournisseur qui disent un compte déjà là : l'écran 1 propose alors « Se connecter ». */
 const estCompteExistant = (code: string) => code.startsWith("USER_ALREADY_EXISTS") || code === "account_not_linked";
@@ -283,42 +281,6 @@ function Accords({ conditions, confidentialite, setConditions, setConfidentialit
   );
 }
 
-/**
- * Les boutons des fournisseurs (pré-production, .fourn) : deux par ligne, le dernier sur toute la largeur quand ils sont en
- * nombre impair ; le logo officiel en couleurs et le nom. Le bouton cliqué montre le mouvement (.mvt) à la place de son logo
- * et de son nom, qu'il garde pour les lecteurs d'écran ; un départ à la fois. Le bouton d'un retour en erreur porte un
- * contour rouge (.err).
- */
-function Fournisseurs({ fournisseurs, part, enErreur, partir }: {
-  fournisseurs: Fournisseur[];
-  part: Fournisseur | null;
-  enErreur: Fournisseur | null;
-  partir: (f: Fournisseur) => void;
-}) {
-  return (
-    <div className="ob-fourn">
-      {fournisseurs.map((f, i) => {
-        const nom = TC.onboarding.fournisseurs[f];
-        const classes = [fournisseurs.length % 2 === 1 && i === fournisseurs.length - 1 ? "ob-tout" : "", enErreur === f && part !== f ? "ob-err" : ""].filter(Boolean).join(" ");
-        return (
-          <Bouton key={f} second occupe={part === f} aria-label={part === f ? nom : undefined} className={classes || undefined} onClick={() => partir(f)}>
-            {part === f ? (
-              <span className="ob-mvt" aria-hidden="true">
-                <i />
-              </span>
-            ) : (
-              <>
-                <LogoFournisseur fournisseur={f} className="size-[18px] flex-none" />
-                {nom}
-              </>
-            )}
-          </Bouton>
-        );
-      })}
-    </div>
-  );
-}
-
 export function FormulaireClone({ pays, fournisseurs = [], compte = null, contact = "" }: {
   pays: Pays[];
   /** L'adresse du support, pour le lien d'un compte suspendu au retour d'un fournisseur. */
@@ -365,8 +327,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const [cree, setCree] = useState<string | null>(null);
   const preuve = usePreuveCompte();
   const router = useRouter();
-  const cheminServeur = usePathname();
-  const chemin = useChemin() ?? cheminServeur;
+  const chemin = useChemin();
   const ids = useId();
   // Le code MEGGA : toujours par e-mail et pour le compte d'une entreprise ; après un fournisseur, seulement si l'adresse n'est
   // pas garantie.
@@ -404,10 +365,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }, [chemin, vue]);
 
   /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis ; l'erreur reste au sien. */
-  const aller = (v: Vue) => {
-    window.history.pushState(null, "", ADRESSES[v] + window.location.search);
-    prevenir();
-  };
+  const aller = (v: Vue) => pousser(ADRESSES[v] + window.location.search);
 
   // L'erreur d'un retour de fournisseur se dit une fois : ?error= quitte l'adresse (le lien du parrain et l'offre restent).
   // Le bouton du fournisseur choisi porte l'erreur, sauf pour un compte déjà là.

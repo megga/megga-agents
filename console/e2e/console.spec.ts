@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { COMPTE_ESSAI } from "./compte";
+import { parEmail } from "./connexion";
 
 // Le parcours d'un client : inscription, création d'un agent, une question, sa réponse au fil de l'eau.
 test("de l'inscription à la première réponse d'un agent", async ({ page }) => {
@@ -11,14 +12,13 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   });
   await page.goto("/");
   await expect(page).toHaveURL(/\/connexion$/);
-  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   // Sans clés, ni Google ni Microsoft.
-  await expect(page.getByText("Continuer avec Google")).toHaveCount(0);
-  await expect(page.getByText("Continuer avec Microsoft")).toHaveCount(0);
-  await expect(page.getByText("Continuer avec Apple")).toHaveCount(0);
+  for (const nom of ["Google", "Microsoft", "Apple"]) await expect(page.getByRole("button", { name: nom, exact: true })).toHaveCount(0);
   await page.screenshot({ path: "captures/connexion.png" });
 
-  await page.getByRole("button", { name: "Créer un compte" }).click();
+  await page.getByRole("button", { name: "Pas encore de compte ?" }).click();
+  await expect(page).toHaveURL(/\/connexion\/inscription$/);
   await page.getByLabel("Nom de votre entreprise").fill(COMPTE_ESSAI.entreprise);
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
@@ -90,21 +90,23 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Se déconnecter", exact: true }).click(); // chaque geste se confirme
   await expect(page).toHaveURL(/\/connexion$/);
+  await parEmail(page);
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe", { exact: true }).fill("pas-le-bon-mot");
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "E-mail" })).toHaveText("E-mail ou mot de passe incorrect.");
   await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Vos agents" }).getByText("Léa", { exact: true })).toBeVisible();
   expect(ailleurs).toEqual([]);
 });
 
 test("sur téléphone, un agent épinglé reste dans la liste", async ({ page }) => {
   await page.goto("/connexion");
+  await parEmail(page);
   await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe", { exact: true }).fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   const rail = page.getByRole("navigation", { name: "Vos agents" });
   await expect(rail.getByRole("button", { name: /Léa/ })).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 844 });

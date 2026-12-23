@@ -115,7 +115,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // La connexion par la clé d'accès, sans mot de passe ni code.
   await seDeconnecter(page);
-  await page.getByRole("button", { name: "Se connecter avec une clé d'accès" }).click();
+  await page.getByRole("button", { name: "Clé d'accès", exact: true }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // La double authentification : le mot de passe, la clé lue à l'écran, le premier code, les codes de secours.
@@ -151,6 +151,11 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(/\/connexion\/code$/);
   await page.getByRole("button", { name: "Utiliser un code de secours" }).click();
+  // Le code de secours a son adresse : Précédent revient au code de l'application, Suivant au code de secours.
+  await expect(page).toHaveURL(/\/connexion\/code\/secours$/);
+  await page.goBack();
+  await expect(page.getByLabel("Le code de votre application")).toBeFocused();
+  await page.goForward();
   await page.getByLabel("Code de secours").fill(secours.replace("-", ""));
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
