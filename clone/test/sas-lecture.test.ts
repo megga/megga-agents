@@ -348,7 +348,7 @@ describe("un texte qui porte du JSON", () => {
     // Un numéro de client à quatre chiffres n'est pas le début du téléphone qui le suit.
     for (const x of ["06 12 34 56 78", "01.42.68.53.00", "079 555 01 23", "0041 79 555 01 23"]) expect(allerRetour(`0456\t${x}\tMartin`).texte).toBe("0456\t[TELEPHONE_1]\tMartin");
     expect(allerRetour("0475\t01 23 45\t1000 Bruxelles").texte).toBe("[TELEPHONE_1]\t[ADRESSE_1]");
-    expect(allerRetour("(0475)\t123 4567").texte).toBe("[TELEPHONE_1]");
+    expect(allerRetour("(0475)\t12 34 56 78").texte).toBe("[TELEPHONE_1]");
     expect(allerRetour("(0123)\t24.12.26").texte).toBe("(0123)\t24.12.26");
     // Une seconde cellule qui commence par 0, ou en a un au milieu, n'ouvre pas un autre numéro avec la ligne suivante.
     const enZero = ["06\t01 23 45 67", "06\t01234567", "06\t01 02 34 56", "+33 6\t01 23 45 67", "079\t012 34 56", "(079)\t012 34 56", "+41 79\t001 23 45", "+32 475\t01 23 45", "0475\t01 23 45", "0475\t012 345", "(0475)\t01 23 45", "(0475)\t123 456"];
