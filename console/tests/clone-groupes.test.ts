@@ -59,11 +59,18 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const VENTES = { id: 3, nom: "Ventes", membres: [{ agent: 4 }, { agent: 2 }] };
 const ANNULER = { nom: "Ventes", rang: 1, membres: [{ agent: 4 }] };
 const LONG = "é".repeat(NOM_GROUPE_MAX + 1);
+// Les mêmes noms dans les essais du moteur (clone/test/groupes.test.ts) : gardés entiers, puis nettoyés.
+const EMOJIS = ["👩\u200d💻 Dev", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "👨\u200d👩\u200d👧 Famille", "❤\ufe0f", "1\ufe0f\u20e3"];
+const NETTOYES = [["\u3164Paie\u2800\ufe0f", "Paie"], ["Pa\ud83die", "Pa ie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["👩\u200dDev", "👩 Dev"], ["1\ufe0f", "1"], ["Ventes\u3164", "Ventes"]];
 
 describe("ce que la porte rend", () => {
   it("ne garde que les champs de l'écran, dans l'ordre", () => {
     expect(groupesDe({ groupes: [{ ...VENTES, nom_c: "secret" }, { id: 1, nom: "Vide", membres: [] }], autre: 1 })).toEqual([VENTES, { id: 1, nom: "Vide", membres: [] }]);
     expect(dissocieDe({ dissocie: { ...VENTES, rang: 0, autre: 1 } })).toEqual({ ...VENTES, rang: 0 });
+  });
+
+  it("relit à l'identique un nom gardé par la porte", () => {
+    for (const nom of [...EMOJIS, ...NETTOYES.map(([, garde]) => garde), "🎉".repeat(NOM_GROUPE_MAX)]) expect(groupesDe({ groupes: [{ ...VENTES, nom }] }), nom).toEqual([{ ...VENTES, nom }]);
   });
 
   it("refuse une liste ou un groupe parti qui ne se lit pas en entier", () => {
@@ -86,6 +93,12 @@ describe("ce que le navigateur envoie", () => {
     for (const v of [null, [], "Ventes", { nom: "Ventes", couleur: "bleu" }]) expect(creationDe(v)).toEqual({ champ: "corps" });
   });
 
+  it("un nom garde ses émojis composés entiers ; le reste de ce qui ne se voit pas devient une espace", () => {
+    for (const nom of EMOJIS) expect(creationDe({ nom }), nom).toEqual({ nom });
+    for (const [nom, garde] of NETTOYES) expect(creationDe({ nom }), JSON.stringify(nom)).toEqual({ nom: garde });
+    for (const nom of ["\u3164", "\u2800 \ufe0f", "\ud83d", "\u{e0067}"]) expect(creationDe({ nom }), JSON.stringify(nom)).toEqual({ champ: "nom" });
+  });
+
   it("une modification : un nom, une place en haut ou en bas, au moins un", () => {
     expect(modificationDe({ nom: "Ventes", place: "haut" })).toEqual({ nom: "Ventes", place: "haut" });
     expect(modificationDe({ place: "bas" })).toEqual({ place: "bas" });
@@ -104,9 +117,9 @@ describe("ce que le navigateur envoie", () => {
   });
 
   it("une annulation : le nom, le rang et les membres, tous les trois", () => {
-    expect(retablissementDe(ANNULER)).toEqual(ANNULER);
+    for (const r of [ANNULER, { ...ANNULER, rang: 200 }]) expect(retablissementDe(r)).toEqual(r);
     for (const champ of ["nom", "rang", "membres"] as const) expect(retablissementDe({ ...ANNULER, [champ]: undefined })).toEqual({ champ });
-    for (const rang of [null, "1", -1, 0.5, 1e9]) expect(retablissementDe({ ...ANNULER, rang }), String(rang)).toEqual({ champ: "rang" });
+    for (const rang of [null, "1", -1, 0.5, 201, 1e9]) expect(retablissementDe({ ...ANNULER, rang }), String(rang)).toEqual({ champ: "rang" });
     expect(retablissementDe({ ...ANNULER, id: 3 })).toEqual({ champ: "corps" });
   });
 });
@@ -173,14 +186,25 @@ describe("api/clone/groupes", () => {
     expect(await (await creer(requete("POST", { nom: "Ventes" }))).json()).toEqual({ erreur: TC.erreurGenerale, champ: "groupes" });
   });
 
+  it("un refus 400 ou 404 de la porte nomme son champ, s'il est de ceux des groupes", async () => {
+    for (const [statut, erreur] of [[400, TC.erreurChamps], [404, TC.erreurGenerale]] as const)
+      for (const [champ, transmis] of [...["nom", "membres", "groupe", "place", "rang", "id"].map((c) => [c, true] as const), ["prenom", false], ["couleur", false], [undefined, false]] as const) {
+        porte.statut = statut;
+        porte.reponse = { erreur: "détail interne", champ };
+        const r = await modifier(requete("PUT", { nom: "Ventes" }), params("3"));
+        expect(r.status, `${statut} ${champ}`).toBe(statut);
+        expect(await r.json(), `${statut} ${champ}`).toEqual({ erreur, ...(transmis && { champ }) });
+      }
+  });
+
   it("les autres refus de la porte, au plus juste ; une réponse illisible n'arrive pas au navigateur (502)", async () => {
-    for (const [statut, attendu, erreur] of [[400, 400, TC.erreurChamps], [401, 401, TC.erreurGenerale], [404, 404, TC.erreurGenerale], [500, 503, TC.erreurGenerale]] as const) {
+    for (const [statut, attendu, rendu] of [[400, 400, { erreur: TC.erreurChamps, champ: "nom" }], [401, 401, { erreur: TC.erreurGenerale }], [404, 404, { erreur: TC.erreurGenerale, champ: "nom" }], [500, 503, { erreur: TC.erreurGenerale }]] as const) {
       porte.statut = statut;
       porte.reponse = { erreur: "détail interne", champ: "nom" };
       oublierSessions();
       const r = await modifier(requete("PUT", { nom: "Ventes" }), params("3"));
       expect(r.status, String(statut)).toBe(attendu);
-      expect(await r.json()).toEqual({ erreur });
+      expect(await r.json()).toEqual(rendu);
     }
     porte.statut = 200;
     porte.reponse = { ok: true };

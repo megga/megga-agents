@@ -164,6 +164,20 @@ describe("les routes", () => {
     expect(await lignes(titulaire, "SELECT 1 FROM places WHERE genre = 'agent' AND ref = 8")).toEqual([]);
   });
 
+  it("PUT /groupes/membres sans groupe, contre un repère : seul le groupe du repère bouge", async () => {
+    const { jeton } = await equipe("groupes-repere@exemple.fr", 7);
+    await creer(jeton, "Un", 2, 3, 4);
+    await creer(jeton, "Deux", 5, 6, 7);
+    const rend = async (corps: Json) => court(await ranger(jeton, corps)).map((g) => g[2]);
+    expect(await rend({ membres: membres(3, 5), place: { avant: { agent: 2 } } })).toEqual([[3, 2, 4], [5, 6, 7]]);
+    expect(await rend({ membres: membres(3, 5), place: { apres: { agent: 6 } } })).toEqual([[3, 2, 4], [6, 5, 7]]);
+    // Un seul agent, son repère dans l'autre groupe ; puis un repère, l'agent 8, hors de tout groupe.
+    expect(await rend({ membres: membres(3), place: { apres: { agent: 7 } } })).toEqual([[3, 2, 4], [6, 5, 7]]);
+    expect(await rend({ membres: membres(3, 6), place: { avant: { agent: 8 } } })).toEqual([[3, 2, 4], [6, 5, 7]]);
+    // Un repère lui-même déplacé vaut toujours la fin, dans son groupe seulement.
+    expect(await rend({ membres: membres(3, 6), place: { avant: { agent: 3 } } })).toEqual([[2, 4, 3], [6, 5, 7]]);
+  });
+
   it("« /groupes/membres » n'est jamais pris pour un groupe, ni l'inverse", async () => {
     const { jeton } = await equipe("groupes-chemins@exemple.fr", 2);
     await creer(jeton, "Un", 2);
@@ -246,6 +260,23 @@ describe("les routes", () => {
     // Libre de nouveau dès que son groupe en change.
     await modifier(jeton, 1, { nom: "Hiver" });
     expect((await creer(jeton, "équipe de l'été")).statut).toBe(201);
+  });
+
+  // Les mêmes noms dans les essais de la console (console/tests/clone-groupes.test.ts).
+  it("un nom garde ses émojis composés entiers ; le reste de ce qui ne se voit pas devient une espace", async () => {
+    const { jeton } = await equipe("groupes-invisibles@exemple.fr", 0);
+    await creer(jeton, "Neuf");
+    for (const nom of ["👩\u200d💻 Dev", "🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}", "👨\u200d👩\u200d👧 Famille", "❤\ufe0f", "1\ufe0f\u20e3"]) expect(court(await modifier(jeton, 1, { nom })), nom).toEqual([[1, nom, []]]);
+    for (const [nom, garde] of [["\u3164Paie\u2800\ufe0f", "Paie"], ["Pa\ud83die", "Pa ie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["👩\u200dDev", "👩 Dev"], ["1\ufe0f", "1"], ["Ventes", "Ventes"]])
+      expect(court(await modifier(jeton, 1, { nom })), JSON.stringify(nom)).toEqual([[1, garde, []]]);
+    for (const nom of ["\u3164", "\u2800 \ufe0f", "\ud83d", "\u{e0067}"]) expect(await creer(jeton, nom), JSON.stringify(nom)).toEqual({ statut: 400, corps: { erreur: "nom invalide", champ: "nom" } });
+    expect(await creer(jeton, "Ventes\u3164")).toEqual({ statut: 409, corps: { erreur: "nom déjà pris", champ: "nom", groupe: 1 } });
+  });
+
+  it("la longueur d'un nom se compte par point de code", async () => {
+    const { jeton } = await equipe("groupes-points@exemple.fr", 0);
+    expect((await creer(jeton, "🎉".repeat(NOM_GROUPE_MAX))).statut).toBe(201);
+    expect(await creer(jeton, "🎉".repeat(NOM_GROUPE_MAX + 1))).toEqual({ statut: 400, corps: { erreur: "nom trop long", champ: "nom" } });
   });
 
   it(`${GROUPES_MAX} groupes au plus, et ${NOM_GROUPE_MAX} caractères par nom`, async () => {
@@ -427,6 +458,23 @@ describe("la file des groupes", () => {
     });
     expect((await creer(jeton, "Un")).statut).toBe(500);
     expect(court(await creer(jeton, "Un"))).toEqual([[1, "Un", []]]);
+  });
+
+  it("une écriture qui échoue en cours de route ne laisse rien", async () => {
+    const { jeton, titulaire } = await equipe("groupes-moitie@exemple.fr", 2);
+    await creer(jeton, "Un", 2, 3);
+    const avant = await places(titulaire);
+    // Le groupe neuf et son premier membre sont écrits quand la place du second échoue.
+    await dans(titulaire, async ({ m }) => {
+      const vrai = m.sql.bind(m);
+      m.sql = ((q, ...p) => {
+        if (q.startsWith("INSERT INTO places") && p[0] === "agent" && p[1] === 3) throw new Error("panne d'essai");
+        return vrai(q, ...p);
+      }) as VraiMagasin["sql"];
+    });
+    expect((await creer(jeton, "Deux", 2, 3)).statut).toBe(500);
+    expect(await lignes(titulaire, "SELECT id FROM groupes")).toEqual([{ id: 1 }]);
+    expect(await places(titulaire)).toEqual(avant);
   });
 });
 

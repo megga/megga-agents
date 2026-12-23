@@ -23,8 +23,12 @@ export const rendreDissocie = (v: unknown): Response => {
 /** Un refus relu avant la porte. */
 export const refusAvant = (r: Refus): Response => refus(400, TC.erreurChamps, r.champ);
 
-/** Un refus de la porte : 409 avec son champ, et le groupe qui a le nom ; sinon comme pour les agents. */
+/** Les champs qu'un refus 400 ou 404 de la porte peut nommer au navigateur. */
+const CHAMPS = ["nom", "membres", "groupe", "place", "rang", "id"];
+
+/** Un refus de la porte : 409 avec son champ, et le groupe qui a le nom ; 400 et 404 avec le leur ; sinon comme pour les agents. */
 export function refusDeLaPorte(e: unknown): Response {
+  if (e instanceof RefusPorte && (e.statut === 400 || e.statut === 404)) return refus(e.statut, e.statut === 400 ? TC.erreurChamps : TC.erreurGenerale, CHAMPS.find((c) => c === e.champ));
   if (!(e instanceof RefusPorte) || e.statut !== 409) return refusDesAgents(e);
   return Response.json({ erreur: TC.erreurGenerale, champ: e.champ, groupe: e.groupe }, { status: 409, headers: SANS_CACHE });
 }

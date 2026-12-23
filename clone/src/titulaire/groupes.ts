@@ -6,9 +6,9 @@
 // agent : un agent peut donc être supprimé pendant qu'un nom se chiffre ou se déchiffre. Chaque écriture relit les agents et
 // le groupe dans sa transaction, après sa dernière attente : jamais une place orpheline.
 
-import { AGENTS_MAX, existe, PREMIER, propre } from "./agents";
+import { AGENTS_MAX, existe, PREMIER } from "./agents";
 import type { Magasin } from "./magasin";
-import { SECRET } from "./onboarding";
+import { prenomNormal, SECRET } from "./onboarding";
 import { contientSecret } from "./secrets";
 
 /** Les groupes d'un titulaire au plus. */
@@ -52,8 +52,13 @@ function autreCle(c: Record<string, unknown>, ...permises: string[]): Refus | nu
   return k === undefined ? null : non(400, k, `${k} inconnu`);
 }
 
+/** Un émoji composé, à garder entier, ou un caractère qui ne se voit pas (la console, clone-groupes.ts : la même règle). */
+const INVISIBLES = /(\p{RGI_Emoji})|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800]/gv;
+/** Un nom de groupe nettoyé : comme `propre` (agents.ts), et rien d'invisible hors d'un émoji. */
+const nomPropre = (t: string) => prenomNormal(t).replace(INVISIBLES, (_, emoji?: string) => emoji ?? " ").replace(/\s+/g, " ").trim();
+
 function lireNom(v: unknown): string | Refus {
-  const nom = typeof v === "string" ? propre(v) : "";
+  const nom = typeof v === "string" ? nomPropre(v) : "";
   if (!nom) return non(400, "nom");
   if ([...nom].length > NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
   return contientSecret(nom) ? non(400, "nom", SECRET) : nom;
@@ -106,7 +111,7 @@ export async function lister(m: Magasin): Promise<Groupe[]> {
 }
 
 /**
- * Un nom déjà pris (la toile, Rail : la casse ignorée en français ; `propre` a composé les lettres et resserré les blancs) :
+ * Un nom déjà pris (la toile, Rail : la casse ignorée en français ; `nomPropre` a composé les lettres et resserré les blancs) :
  * le refus dit quel groupe le porte. « Archivés », le dossier de la barre, l'est toujours. Les noms sont chiffrés, chacun
  * différemment : ils se comparent déchiffrés.
  */
@@ -200,7 +205,7 @@ export async function modifier(m: Magasin, id: number, c: Record<string, unknown
 /**
  * Ranger un agent ou une sélection : dans un groupe, à la fin sans `place` ; hors de tout groupe (`groupe` à null ; leur place
  * dans la liste viendra avec le lot M3) ; sans `groupe`, chacun dans le sien, ceux qu'on place gardant leur ordre (la toile,
- * Rail : placerLot).
+ * Rail : placerLot) ; contre un repère, seul le groupe du repère bouge.
  */
 export async function ranger(m: Magasin, c: Record<string, unknown>): Promise<Ecriture> {
   const membres = lireMembres(c.membres);
@@ -224,9 +229,11 @@ export async function ranger(m: Magasin, c: Record<string, unknown>): Promise<Ec
       if (!trouve(m, groupe)) return absent("groupe");
       return poser(m, placer(liste(m, groupe), lot, place), groupe);
     }
+    const repere = typeof place === "string" ? null : "avant" in place ? place.avant : place.apres;
     for (const g of new Set(membres.map((a) => groupeDe(m, a)))) {
       if (g === null) continue;
       const l = liste(m, g);
+      if (repere && rangDe(l, repere) < 0) continue;
       poser(m, placer(l, l.filter((x) => rangDe(lot, x) >= 0), place), g);
     }
   });

@@ -2,7 +2,7 @@
 // écriture ; la console relit chaque réponse et chaque envoi du navigateur, champ par champ. Des fonctions pures, sans React :
 // les routes, l'écran et les essais les partagent.
 
-import { AGENTS_MAX, estId, ligne, longueur, objet } from "./clone-agents";
+import { AGENTS_MAX, estId, longueur, objet } from "./clone-agents";
 
 /** Les groupes d'un titulaire au plus (la porte, GROUPES_MAX). */
 export const GROUPES_MAX = 100;
@@ -19,8 +19,12 @@ export type Place = "haut" | "bas" | { avant: Membre } | { apres: Membre };
 
 // ---------- Champ par champ ; undefined : illisible ----------
 
+/** Un émoji composé, à garder entier, ou un caractère qui ne se voit pas (la porte, groupes.ts : la même règle). */
+const INVISIBLES = new RegExp(String.raw`(\p{RGI_Emoji})|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800]`, "gv");
+const nomPropre = (t: string) => t.normalize("NFC").replace(INVISIBLES, (_, emoji?: string) => emoji ?? " ").replace(/\s+/g, " ").trim();
+
 function nomDe(v: unknown): string | undefined {
-  const nom = typeof v === "string" ? ligne(v) : "";
+  const nom = typeof v === "string" ? nomPropre(v) : "";
   return nom && longueur(nom) <= NOM_GROUPE_MAX ? nom : undefined;
 }
 
