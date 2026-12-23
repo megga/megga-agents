@@ -73,6 +73,8 @@ async function nuitAvec(champ: string, preparer: (o: ReturnType<typeof outils>) 
     await t.alarm();
     t.m.d = d;
     expect(reponse).not.toBeNull();
+    // La nuit est allée au bout.
+    expect(t.m.sql("SELECT nom FROM compteurs WHERE nom LIKE 'consolidation%' AND nom <> 'consolidation_fondus'").map((x) => x.nom)).toEqual(["consolidations"]);
     await (reponse as unknown as Promise<void>);
     await apres(o, geste);
   });
@@ -122,23 +124,41 @@ describe("un geste fait pendant la nuit", () => {
     ).rejects.toThrow("élément introuvable"));
 });
 
-describe("deux lignes d'une même personne se fondent", () => {
-  it.each([
-    ["mon associé", null, "mon associé"],
-    ["mon associé", "client", "mon associé"],
-    ["client", "mon associé", "mon associé"],
-    ["client", "mon cousin", "mon cousin"],
-    ["client", "friend", "client"],
-    ["mon associé", "mon cousin", "mon associé"],
-  ])("le lien gardé : « %s » et « %s »", (premier, second, garde) =>
-    chez(async ({ m, personne, liens }) => {
-      for (const lien of [premier, second]) {
-        const id = await personne("Paul Durand", "paul@exemple.fr");
-        if (lien) await corrigerPortrait(m, { genre: "personne", id, valeur: lien });
+describe("deux lignes d'une même adresse, que la nuit fond", () => {
+  /** Paul Durand sur deux lignes, chacune avec son lien et confirmée ou non ; le titulaire corrige la seconde, puis la nuit passe. */
+  const corriger = (premier: [string | null, 0 | 1], second: [string | null, 0 | 1], valeur: string, garde: (string | null)[]) =>
+    chez(async ({ m, personne, question, liens, questions }) => {
+      let id = 0;
+      for (const [lien, confirme] of [premier, second]) {
+        id = await personne("Paul Durand", "paul@exemple.fr");
+        m.sql("UPDATE personnes SET lien_c = ?, confirme = ? WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), confirme, id);
+        if (!confirme) await question("personne", id);
       }
+      const autre = await personne("Anne Petit", "anne@exemple.fr");
+      await corrigerPortrait(m, { genre: "personne", id, valeur });
       await consolider(m);
-      expect((await liens()).map((p) => p.texte)).toEqual([garde]);
-    })());
+      expect((await liens()).filter((p) => p.id !== autre).map((p) => p.texte)).toEqual(garde);
+      expect((await liens()).find((p) => p.id === autre)?.texte).toBeNull();
+      expect(questions()).toEqual([]);
+    });
+
+  it("un mot qui sert aussi aux mails : la correction reste", corriger(["client", 0], ["client", 0], "ami", ["ami"]));
+  it("la ligne qui la reçoit est confirmée, sans lien", corriger([null, 1], [null, 0], "ami", ["ami"]));
+  it("la ligne qui la reçoit a déjà le lien du titulaire", corriger(["mon cousin", 1], ["client", 0], "ami", ["mon cousin"]));
+  it("deux personnes confirmées restent deux, chacune la sienne", corriger([null, 1], ["client", 1], "ami", [null, "ami"]));
+
+  it("sans lien, celle qui reste prend celui de l'autre, sauf confirmée", chez(async ({ m, personne, question, liens, questions }) => {
+    for (const [courriel, confirme] of [["paul@exemple.fr", 0], ["anne@exemple.fr", 1]] as const) {
+      const id = await personne("Paul Durand", courriel);
+      m.sql("UPDATE personnes SET confirme = ? WHERE id = ?", confirme, id);
+      if (!confirme) await question("personne", id);
+      await personne("Paul Durand", courriel);
+      m.sql("UPDATE personnes SET lien_c = ? WHERE id = ?", await m.c("client", "personnes:lien"), m.sql<{ id: number }>("SELECT MAX(id) AS id FROM personnes")[0].id);
+    }
+    await consolider(m);
+    expect((await liens()).map((p) => [p.confirme, p.texte])).toEqual([[0, "client"], [1, null]]);
+    expect(questions()).toEqual([]);
+  }));
 });
 
 describe("une question ne survit pas à la ligne qu'elle cite", () => {

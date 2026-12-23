@@ -25,19 +25,13 @@ export async function consolider(m: Magasin): Promise<void> {
   // Les réponses du moment dont la semaine ou le mois est passé (banque.ts) : effacées d'abord.
   expirerMoment(m);
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
-  // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée. Son lien passe à
-  // celle qui reste si elle n'en a pas, ou si le titulaire l'a écrit et que l'autre vient des mails (LIENS_FR).
+  // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
   const personnes = [];
   for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; confirme: number; vu: number; source: string }>(
     "SELECT id, nom_c, courriel_c, lien_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
   ))
-    personnes.push({
-      ...p,
-      /** 0 : aucun ; 1 : tiré des mails ; 2 : écrit par le titulaire. */
-      lien: p.lien_c === null ? 0 : Object.hasOwn(LIENS_FR, await m.d(p.lien_c, "personnes:lien")) ? 1 : 2,
-      cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}`,
-    });
-  const gardees = new Map<string, (typeof personnes)[number]>();
+    personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
+  const gardees = new Map<string, { id: number; lien_c: string | null; confirme: number; vu: number; source: string }>();
   let fondues = 0;
   for (const p of personnes) {
     const g = gardees.get(p.cle);
@@ -51,11 +45,12 @@ export async function consolider(m: Magasin): Promise<void> {
       g.vu += p.vu;
       // Vue dans les envoyés par l'une ou l'autre : la personne gardée tient aux envoyés.
       if (p.source === "gmail_envoyes") g.source = p.source;
-      m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
-    }
-    if (p.lien > g.lien) {
-      g.lien = p.lien;
-      m.sql("UPDATE personnes SET lien_c = ? WHERE id = ?", p.lien_c, g.id);
+      // Sans lien, elle prend celui de l'autre ; sa question, posée sans lui, s'efface.
+      if (!g.lien_c && p.lien_c) {
+        g.lien_c = p.lien_c;
+        oublierQuestions(m, "personne", g.id);
+      }
+      m.sql("UPDATE personnes SET vu = ?, source = ?, lien_c = ? WHERE id = ?", g.vu, g.source, g.lien_c, g.id);
     }
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
     // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.
