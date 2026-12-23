@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
 import { tenir, tenirTouche } from "./appui";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
@@ -422,6 +422,44 @@ test("l'étape de sécurité : une adresse par temps, Précédent, et la suppres
   await page.getByRole("button", { name: "Supprimer le clone", exact: true }).click();
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByLabel("Précisions")).toHaveValue("");
+
+  // Quittée pendant la vérification du code, par « Annuler » ou par Précédent : rien ne se supprime.
+  const effacements: string[] = [];
+  page.on("request", (r) => void (new URL(r.url()).pathname === "/api/clone/effacer" && effacements.push(r.postData() ?? "")));
+  for (const par of ["Annuler", "Précédent"]) {
+    await page.getByRole("radio", { name: "Trop cher" }).click();
+    await continuer.click();
+    await page.getByRole("button", { name: "Supprimer définitivement", exact: true }).click();
+    await temps(page, "/supprimer/identite", "Confirmez votre identité", "#preuve-code");
+    await expect(page.getByRole("status").filter({ hasText: "Code envoyé à" })).toBeVisible();
+    // Le premier appel, sans la preuve, est refusé.
+    await expect.poll(() => effacements.length).toBe(1);
+    effacements.length = 0;
+    let repondre = () => {};
+    const retenue = new Promise<void>((fini) => (repondre = fini));
+    const bonCode = async (route: Route) => {
+      await retenue;
+      await route.fulfill({ status: 204 });
+    };
+    await page.route("**/api/clone/preuve", bonCode);
+    await page.getByLabel("Code reçu").fill("123456");
+    const partie = page.waitForRequest("**/api/clone/preuve");
+    const revenue = page.waitForResponse("**/api/clone/preuve");
+    await page.getByRole("button", { name: "Valider" }).click();
+    await partie;
+    if (par === "Annuler") await page.getByRole("button", { name: "Annuler" }).click();
+    else await page.goBack();
+    await expect(titre(page)).toHaveText(par === "Annuler" ? "Sécurisez votre compte" : /^Supprimer définitivement/);
+    repondre();
+    await (await revenue).finished();
+    // Le temps qu'une suppression parte, s'il en partait une.
+    await page.waitForTimeout(500);
+    expect(effacements).toEqual([]);
+    await page.unroute("**/api/clone/preuve", bonCode);
+    if (par !== "Annuler") await page.getByRole("button", { name: "Annuler" }).click();
+    await temps(page, "", "Sécurisez votre compte");
+    await page.getByRole("button", { name: "Supprimer le clone", exact: true }).click();
+  }
 
   // Menée au bout : le code reçu par e-mail, un mauvais d'abord ; ni la raison ni le code ne sont dans l'adresse.
   await page.getByRole("radio", { name: "Trop cher" }).click();

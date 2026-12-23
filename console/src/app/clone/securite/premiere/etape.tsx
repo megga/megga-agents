@@ -83,9 +83,14 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
   const [partie, setPartie] = useState<Vue | null>(null);
   const occupe = envoi !== null || partie !== null;
   const { apres, setApres, poster, demanderPreuve } = useAttentePreuve();
+  // « Annuler » pendant la vérification de l'identité : ce qu'elle devait permettre ne part plus.
+  const annule = useRef(false);
   const suppression = useSuppression({
     cloneSeul: supprimer?.cloneSeul ?? false,
-    demanderPreuve: () => avancerAvec("preuve", () => setPreuve(true)),
+    demanderPreuve: () => {
+      annule.current = false;
+      avancerAvec("preuve", () => setPreuve(true));
+    },
     partir: () => setPartie(vue),
   });
 
@@ -117,6 +122,7 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
   const origine = useRef<Vue>("depart");
   useEffect(() => {
     if (!apres) return;
+    annule.current = false;
     origine.current = vueDe(window.location.pathname) ?? "depart";
     avancer("identite");
   }, [apres]);
@@ -212,13 +218,14 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
 
   /** « Annuler » : l'étape, sans rien garder de la suppression commencée. */
   async function annulerSuppression() {
+    annule.current = true;
     await revenir("depart");
     suppression.oublier();
     setPreuve(false);
   }
 
   const entreprise = espace && <LienDiscret href={espace}>{TC.votreEntreprise}</LienDiscret>;
-  const annuler = (faire: () => void) => <LienDiscret onClick={faire}>{TC.annuler}</LienDiscret>;
+  const annuler = (faire: () => void, pris = false) => <LienDiscret disabled={pris} onClick={faire}>{TC.annuler}</LienDiscret>;
   const passer = obligatoire ? undefined : allerAuClone;
   const cloneSeul = supprimer?.cloneSeul ?? false;
   const nomSuppression = cloneSeul ? TC.supprimerLeClone : TC.supprimerLeCompte;
@@ -252,8 +259,12 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
         key="geste"
         temps={cle ? "choix" : "mail"}
         facteurs={cle ? { cle: true, code: false } : SANS_FACTEUR}
-        gauche={annuler(() => void revenir(origine.current).then(() => setApres(null)))}
-        reussie={async () => {
+        gauche={annuler(() => {
+          annule.current = true;
+          void revenir(origine.current).then(() => setApres(null));
+        })}
+        reussie={async (encoreLa) => {
+          if (annule.current || !encoreLa()) return;
           await revenir(origine.current);
           setApres(null);
           await apres?.();
@@ -289,8 +300,10 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
           temps="mail"
           facteurs={SANS_FACTEUR}
           secours={false}
-          gauche={annuler(() => void annulerSuppression())}
-          reussie={async () => {
+          // La suppression partie, il n'y a plus rien à annuler.
+          gauche={annuler(() => void annulerSuppression(), suppression.envoi || partie !== null)}
+          reussie={async (encoreLa) => {
+            if (annule.current || !encoreLa()) return;
             if (await suppression.supprimer()) return jamais();
             // Refusée : la confirmation le dit.
             await revenir("confirmer");

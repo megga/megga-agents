@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Bouton, Ecran, LienDiscret, Pied } from "@/components/clone/onboarding/coquille";
 import { usePreuve } from "@/components/compte/preuve";
 import { TS } from "@/lib/admin/textes-securite";
@@ -12,7 +12,7 @@ import { Panne, Rang } from "./rang";
  * « Confirmez votre identité » dans la carte, avec la logique de la fenêtre (components/compte/preuve.tsx) : les moyens du
  * compte, le code de l'application, un code de secours, ou, sans clé ni application, un code reçu par e-mail. Chaque temps a son
  * adresse, donc son écran. `secours` à false : au plancher (la suppression). `reussie` : la suite, l'écran reste pris
- * jusqu'à elle.
+ * jusqu'à elle ; `encoreLa` y dit si la personne n'a pas quitté cet écran pendant la vérification.
  */
 export function Identite({ temps, facteurs, secours = true, gauche, vers, reussie }: {
   temps: "choix" | "appli" | "secours" | "mail";
@@ -21,8 +21,15 @@ export function Identite({ temps, facteurs, secours = true, gauche, vers, reussi
   gauche?: React.ReactNode;
   /** L'adresse d'un code. */
   vers?: (temps: "appli" | "secours") => void;
-  reussie: () => Promise<void>;
+  reussie: (encoreLa: () => boolean) => Promise<void>;
 }) {
+  const la = useRef(true);
+  useEffect(() => {
+    la.current = true;
+    return () => {
+      la.current = false;
+    };
+  }, []);
   const [verifie, setVerifie] = useState(false);
   const [suite, setSuite] = useState(false);
   const occupe = verifie || suite;
@@ -38,7 +45,7 @@ export function Identite({ temps, facteurs, secours = true, gauche, vers, reussi
     reussie: async () => {
       setSuite(true);
       try {
-        await reussie();
+        await reussie(() => la.current);
       } finally {
         setSuite(false);
       }
