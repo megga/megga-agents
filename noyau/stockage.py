@@ -1793,6 +1793,11 @@ class Differes:
             lignes = list(c.execute(select(t).where(t.c.personne == personne).order_by(t.c.quand)))
         return [{"ligne": l.id, "quand": l.quand, "messages": _de_json(l.contenu) or []} for l in lignes]
 
+    def remplacer(self, ligne: str, contenu: list[dict]) -> None:
+        """Ce qui reste d'une ligne gardée : la même ligne, à la même heure ; rien si elle est déjà retirée."""
+        with ecriture(self._e) as c:
+            c.execute(update(self._t).where(self._t.c.id == ligne).values(contenu=_json(contenu)))
+
     def retirer(self, ligne: str) -> None:
         with ecriture(self._e) as c:
             c.execute(delete(self._t).where(self._t.c.id == ligne))

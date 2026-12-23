@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides } from "@/lib/clone-menu";
+import { borner, lignesDeCarte, lignesDeFait, lignesDeRoutine, lignesDuMessage, textesMenuJournal, lignesDuRail, type LigneMenu, placer, sansTraitsVides, texteTransmis } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 
 const lib = (l: LigneMenu[]) => l.map((x) => ("sep" in x ? "—" : x.lib));
@@ -44,6 +44,63 @@ describe("le menu du clic droit (toile, Main : ouvrirMenu, placerMenu, menuMsg)"
 
   it("n'offre rien pour une bulle sans texte ni document gardé : le menu du système reste", () => {
     expect(lignesDuMessage({ texte: "  " }, { copier: rien, telecharger: rien }, TC.menuMessage)).toEqual([]);
+  });
+
+  it("Transmettre n'est offert que là où son geste est donné, et remet ce que Copier copierait", () => {
+    // La réponse d'un agent remise au clone (docs/clones-et-agents.md, levier 2) : après Copier, avec son nom.
+    const transmis: string[] = [];
+    const textes = { ...TC.menuMessage, transmettre: TC.menuMessage.transmettreA("Nilo") };
+    const faire = { copier: rien, telecharger: rien, transmettre: (t: string) => transmis.push(t) };
+    const l = lignesDuMessage({ texte: "Trois factures en retard.", selection: " factures " }, faire, textes);
+    expect(lib(l)).toEqual(["Copier", "Transmettre à Nilo"]);
+    for (const x of l) if (!("sep" in x)) x.faire();
+    expect(transmis).toEqual(["factures"]);
+    // Sans le geste (un message du clone, le vôtre), ou sans son nom : la ligne n'est pas là.
+    expect(lib(lignesDuMessage({ texte: "Bonjour" }, { copier: rien, telecharger: rien }, textes))).toEqual(["Copier"]);
+    expect(lib(lignesDuMessage({ texte: "Bonjour" }, faire, TC.menuMessage))).toEqual(["Copier"]);
+    // Une bulle sans texte n'a rien à transmettre.
+    expect(lignesDuMessage({ texte: " " }, faire, textes)).toEqual([]);
+  });
+
+  it("ce qui arrive dans la saisie du clone dit de qui vient le texte, sans rien qui ne se voie, dans la borne de la saisie", () => {
+    const entete = TC.menuMessage.transmis("Lea");
+    expect(texteTransmis(entete, "Trois factures en retard.", 4000)).toBe("Lea a répondu\u00A0:\n\nTrois factures en retard.");
+    // Les signes qui ne se voient pas (largeur nulle, sens d'écriture forcé, contrôle, usage privé) ne passent pas : la
+    // personne relit tout ce qui partira. Les sauts de ligne et les tabulations restent.
+    expect(texteTransmis("", "a\u200Bb\u202Ec\u0007d\uE000e\n\tf\u2066g", 4000)).toBe("abcde\n\tfg");
+    // Plus long que la saisie : coupé à sa borne, avec les points de suspension.
+    const long = texteTransmis(entete, "é".repeat(5000), 4000);
+    expect(long.length).toBe(4000);
+    expect(long.endsWith("é…")).toBe(true);
+    // À la borne exacte : rien n'est coupé.
+    expect(texteTransmis("", "a".repeat(4000), 4000)).toBe("a".repeat(4000));
+  });
+
+  it("la borne se compte comme à l'envoi (la route, la porte, le champ) : ce qui est posé dans la saisie peut toujours partir", () => {
+    // Une réponse de 3 990 signes dont 20 émojis hors du plan de base : 4 010 unités, que l'envoi refuserait.
+    const reponse = `${"a".repeat(3970)}${"😀".repeat(20)}`;
+    expect([...reponse].length).toBe(3990);
+    expect(reponse.length).toBe(4010);
+    const pose = texteTransmis("", reponse, 4000);
+    expect(pose.length).toBeLessThanOrEqual(4000);
+    expect(pose.endsWith("…")).toBe(true);
+    // Un émoji ne se coupe jamais en deux : aucune moitié seule ne reste, que la borne tombe au milieu ou non.
+    for (const max of [5, 6, 7, 8]) {
+      const t = texteTransmis("", "😀".repeat(10), max);
+      expect(t.length, String(max)).toBeLessThanOrEqual(max);
+      expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t), String(max)).toBe(false);
+      expect(t.endsWith("😀…"), String(max)).toBe(true);
+    }
+    expect(texteTransmis("", "😀".repeat(10), 5)).toBe("😀😀…");
+  });
+
+  it("borner coupe un texte à la borne de la saisie sans casser un caractère, et laisse entier ce qui y tient", () => {
+    expect(borner("abc", 4000)).toBe("abc");
+    expect(borner("a".repeat(4001), 4000)).toBe("a".repeat(4000));
+    expect(borner(`${"a".repeat(3999)}😀`, 4000)).toBe("a".repeat(3999));
+    expect(borner(`${"a".repeat(3998)}😀`, 4000)).toBe(`${"a".repeat(3998)}😀`);
+    expect(borner("😀😀", 3)).toBe("😀");
+    expect(borner("😀", 0)).toBe("");
   });
 
   it("garde les mots de la toile", () => {

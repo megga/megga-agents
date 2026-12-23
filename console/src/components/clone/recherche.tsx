@@ -292,7 +292,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
   appel: number;
 }) {
   const router = useRouter();
-  const { agents, relire, ouvrirFiche, versions } = useAgents();
+  const { agents, relire, versions } = useAgents();
   const profil = useProfilClone();
   const [q, setQ] = useState("");
   // La ligne choisie, retenue par sa clé : des résultats arrivés après coup ne la déplacent pas sur une autre.
@@ -685,11 +685,8 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
     versResultat.current = true;
     fermer();
     if (x.vers === "clone") router.push("/clone");
-    else if (x.vers === "agent") {
-      // Sans focus retenu (un clic ne le donne pas à un bouton dans Safari), la loupe le reprend.
-      (avant.current ?? document.querySelector<HTMLElement>("[data-loupe]"))?.focus({ preventScroll: true });
-      ouvrirFiche(x.id);
-    }
+    // Un agent : sa conversation, comme le clone la sienne (docs/clones-et-agents.md, lot 2).
+    else if (x.vers === "agent") router.push(`/clone/agents/${x.id}`);
     else if (x.vers === "ecran") {
       viser({ ecran: x.ecran, id: x.id });
       router.push(x.chemin);

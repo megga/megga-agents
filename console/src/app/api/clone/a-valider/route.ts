@@ -80,6 +80,9 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.compteDebranche);
     if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
     if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
+    // Un agent en pause ou archivé (lot M1 de la barre) : la proposition reste en attente ; `repos` dit lequel à l'écran.
+    if (statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé) : rien ne part$/.test(e.message))
+      return Response.json({ erreur: TC.erreurGenerale, repos: e.message.startsWith("agent en pause") ? "pause" : "archive" }, { status: 409, headers: { "cache-control": "no-store" } });
     return refus(statut === 400 ? 409 : 503);
   }
 }

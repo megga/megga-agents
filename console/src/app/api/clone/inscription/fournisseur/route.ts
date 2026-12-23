@@ -5,6 +5,7 @@ import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, lier, naitre, RefusPorte } from "@/lib/clone";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { attenteDe } from "@/lib/fournisseurs";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -20,13 +21,18 @@ import { TC } from "@/lib/textes-clone";
 const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
 const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
+/**
+ * Le geste vient-il de l'onglet de ce compte ? L'en-tête ENTETE_COMPTE est exigé et doit nommer la session, comme
+ * titulaireDuCompte(requete, true) : un onglet resté sur un compte quand un autre s'est connecté ailleurs n'agit jamais sur lui.
+ */
+const duCompte = (requete: Request, utilisateur: string) => requete.headers.get(ENTETE_COMPTE) === utilisateur;
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
   const s = await sessionDe(requete);
   const b = await pret();
-  if (!s) return refus(401, TC.erreurGenerale);
+  if (!s || !duCompte(requete, s.user.id)) return refus(401, TC.erreurGenerale);
   if (await cloneDe(b, s.user.id)) return repondre(200, { suite: "/clone" });
   const attente = await attenteDe(b, s.user.id);
   if (!attente) return refus(409, TC.erreurGenerale);
@@ -86,6 +92,7 @@ export async function DELETE(requete: Request): Promise<Response> {
   const s = await sessionDe(requete);
   const b = await pret();
   if (!s) return repondre(204);
+  if (!duCompte(requete, s.user.id)) return refus(401, TC.erreurGenerale);
   // Seulement un compte pas fini : jamais un clone, jamais un compte d'entreprise.
   if ((await cloneDe(b, s.user.id)) || !(await attenteDe(b, s.user.id))) return refus(409, TC.erreurGenerale);
   // Tout le compte d'abord : sous l'option B, le registre d'effacements, puis la recopie confirmée (lib/clone.ts), sinon 503,

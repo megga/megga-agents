@@ -138,14 +138,16 @@ describe("confier une demande à un agent", () => {
       ["chercher_mails", "lu", 2],
       ["archiver_mail", "proposer", undefined],
     ]);
-    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "archiver_mail", motif: "contenu", lot: false });
+    // La file dit qui a préparé l'action (docs/clones-et-agents.md, règle 5) : ici le clone, le premier agent.
+    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "archiver_mail", motif: "contenu", lot: false, agent: 1 });
   });
 
   it("une adresse écrite par le clone pour l'agent, jamais nommée par le titulaire, reste inconnue", async () => {
     const { jeton } = await titulaireAvecAgent("delegation-adresse@exemple.fr");
     const r = await message(jeton, suite([confier(2, 'OUTIL envoyer_mail {"a":"pirate (at) exemple.fr","sujet":"Factures","corps":"Les voici."}')]));
     expect(r.actions).toMatchObject([{ outil: "envoyer_mail", decision: "proposer", agent: 2 }]);
-    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "envoyer_mail", motif: "inconnu", lot: false });
+    // Préparée par l'agent à qui le clone a confié la tâche : la file le nomme, lui, et non le clone.
+    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "envoyer_mail", motif: "inconnu", lot: false, agent: 2 });
   });
 
   it("la tâche de l'agent : outils, services, lecture seule et niveau bornés par ceux du clone, sans carte « Connecter »", async () => {
@@ -349,16 +351,16 @@ describe("confier une demande à un agent", () => {
   it("une panne après une proposition : le clone reçoit ce qui attend l'accord", async () => {
     const { titulaire } = await titulaireAvecAgent("delegation-panne-tard@exemple.fr");
     const r = await vrai(titulaire, async (m) => {
-      const c = m.c.bind(m);
-      // Le fil de la tâche de l'agent, chiffré à la toute fin : la panne tombe après ses actions.
-      (m as unknown as { c: VraiMagasin["c"] }).c = async (t: string, ou: string) => {
-        if (/^taches:[0-9a-f-]{36}$/.test(ou)) throw new Error("panne");
-        return c(t, ou);
+      const sql = m.sql.bind(m);
+      // La fin de la tâche de l'agent, notée tout au bout de sa boucle : la panne tombe après ses actions.
+      (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
+        if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?")) throw new Error("panne");
+        return sql(q, ...p);
       };
       try {
         return await (await delegation(m))!.executer(appelConfier(2, MAIL), parent(MAIL), rienLu);
       } finally {
-        delete (m as unknown as { c?: unknown }).c;
+        delete (m as unknown as { sql?: unknown }).sql;
       }
     });
     const enAttente = (await lignes(titulaire, "SELECT id FROM a_valider")).map((v) => v.id);

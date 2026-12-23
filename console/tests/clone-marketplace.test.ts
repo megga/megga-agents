@@ -13,7 +13,7 @@ import { TC } from "@/lib/textes-clone";
 // la question de l'ajout, et l'écran rendu avec les agents de la coquille.
 
 const rien = async () => ({ ok: false as const, erreur: "" });
-const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
+const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
 
 describe("les fiches", () => {
@@ -74,11 +74,11 @@ describe("le filtre de la planche", () => {
 
 describe("l'ajout", () => {
   it("pose la question de la planche, le nom en minuscule au début", () => {
-    expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à votre équipe\u00A0?");
-    expect(questionAjout("LinkedIn")).toBe("Ajouter LinkedIn à votre équipe\u00A0?");
-    expect(questionAjout("CV sur mesure")).toBe("Ajouter CV sur mesure à votre équipe\u00A0?");
-    expect(questionAjout("Instagram")).toBe("Ajouter Instagram à votre équipe\u00A0?");
-    expect(questionAjout("Apple Vision Pro")).toBe("Ajouter Apple Vision Pro à votre équipe\u00A0?");
+    expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à vos agents\u00A0?");
+    expect(questionAjout("LinkedIn")).toBe("Ajouter LinkedIn à vos agents\u00A0?");
+    expect(questionAjout("CV sur mesure")).toBe("Ajouter CV sur mesure à vos agents\u00A0?");
+    expect(questionAjout("Instagram")).toBe("Ajouter Instagram à vos agents\u00A0?");
+    expect(questionAjout("Apple Vision Pro")).toBe("Ajouter Apple Vision Pro à vos agents\u00A0?");
   });
 
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {
@@ -98,13 +98,13 @@ describe("l'écran", () => {
   it("dit le titre, le compte, la recherche, les puces, « Pour vous » et la grille", () => {
     const h = rendre([]);
     expect(h).toContain(`>${TC.marketplace.titre}</h1>`);
-    expect(h).toContain("283 spécialistes");
+    expect(h).toContain("283 agents");
     expect(h).toContain(`placeholder="${TC.marketplace.chercher}"`);
     expect(h).toContain(`aria-label="${TC.marketplace.domaines}"`);
     expect(h).toContain(`aria-pressed="true"`);
     expect(h).not.toContain(`role="tab"`);
     expect(h).toContain(TC.marketplace.pourVous);
-    expect(h).toContain(TC.marketplace.tousSpecialistes);
+    expect(h).toContain(TC.marketplace.tousAgents);
     // « Pour vous » ne se répète pas dans la grille : chaque nom une fois.
     expect(h.split(">Gardien de marque</b>").length - 1).toBe(1);
     expect(h).toContain(`aria-label="Voir la fiche\u00A0: Gardien de marque"`);
@@ -114,13 +114,15 @@ describe("l'écran", () => {
 
   it("montre « Ouvrir » pour un spécialiste déjà dans l'équipe, « Ajouter » pour les autres", () => {
     const agents: AgentVu[] = [
-      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
-      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null },
-      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null },
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null, pause: false, archive: false },
+      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null, pause: false, archive: false },
+      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null, pause: false, archive: false },
     ];
     const h = rendre(agents);
     expect(h.split(`>${TC.marketplace.ouvrir}</a>`).length - 1).toBe(1);
-    expect(h).toContain(`href="/clone"`);
+    // « Ouvrir » mène à la conversation de cet agent, jamais à celle du clone (docs/clones-et-agents.md, lot 2).
+    expect(h).toContain(`href="/clone/agents/2"`);
+    expect(h).not.toContain(`href="/clone"`);
     expect(h.split(`>${TC.marketplace.ajouter}</button>`).length - 1).toBe(282);
     expect(h).toContain(`aria-label="${TC.marketplace.ajouter} Comptable"`);
     expect(h).toContain(`aria-label="${TC.marketplace.ouvrir} Gardien de marque"`);

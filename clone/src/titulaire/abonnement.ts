@@ -15,6 +15,7 @@ import {
   PRIX,
   PRIX_CREDIT_MILLIEMES,
   prixDesCredits,
+  RAPPEL_ESSAI_JOURS,
   SEUIL_RESTE,
   TRANCHE,
   estPayante,
@@ -82,6 +83,12 @@ function etatStripe(m: Magasin, maintenant = Date.now()): Exclude<Etat, "ancien"
   }
   return "sans";
 }
+
+/**
+ * Ni abonnement, ni essai, ni accès offert, jamais, dans aucun mode : ce que l'instance prouve pour un compte sans date de fin
+ * (src/porte/veille.ts). Elle garde ce que l'annuaire oublie : un accès offert puis retiré, un abonnement de test d'avant le réel.
+ */
+export const jamaisAbonne = (m: Magasin): boolean => ["abo_id", "abo_mode", "abo_essai_pris", "abo_offert"].every((c) => m.reglage(c) === null);
 
 /** L'offre qui vaut : l'offre offerte par MEGGA, sinon celle de l'abonnement ; « aucune » sans rien. */
 function offreDe(m: Magasin): Offre {
@@ -435,7 +442,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   }
 
   // Les rappels : la fin de l'essai, 3 jours avant ; le renouvellement de l'annuel, 30 jours avant.
-  if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - 3 * JOUR > maintenant) await planifierUneFois(m, a.finEssai - 3 * JOUR, { quoi: "essai", fin: a.finEssai });
+  if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - RAPPEL_ESSAI_JOURS * JOUR > maintenant) await planifierUneFois(m, a.finEssai - RAPPEL_ESSAI_JOURS * JOUR, { quoi: "essai", fin: a.finEssai });
   if (a.etat === "actif" && a.rythme === "an" && !a.arret && a.fin - 30 * JOUR > maintenant) await planifierUneFois(m, a.fin - 30 * JOUR, { quoi: "renouvellement", fin: a.fin });
 
   recalculerOffre(m);

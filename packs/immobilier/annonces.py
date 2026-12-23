@@ -42,7 +42,7 @@ from noyau import panneau
 from .gestion import Gestion, GestionErreur
 from .redaction import CANDIDATES, FIN_COUPEE, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
 
-CATEGORIES = ("Villa", "Maison", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
+CATEGORIES = ("Villa", "Maison", "Chalet", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
               "Appartement terrasse", "Duplex", "Studio", "Attique", "Duplex en attique", "Immeuble", "Terrain", "Bureau")
 EQUIPEMENTS = ("air-conditioner", "cable-tv", "chimney", "dish-washer", "elevator", "fire-extinguisher", "garage", "garden",
                "grill", "gym", "heater", "internet", "iron", "kids-zone", "kitchen", "laundry", "lockpad", "microwave",
@@ -306,6 +306,9 @@ class Services:
     # Les rappels des notes (rappels_notes.py), posés par les relations : leur relecture après un rappel posé par Alix, et
     # qui reçoit les rappels d'un compte.
     rappels_notes: object | None = None
+    # Le suivi des recherches des clients (recherches.py), posé par les relations : une recherche dictée s'annonce juste
+    # après le tour (Config.gestion.recherches_nouvelles).
+    recherches: object | None = None
     # La lecture d'une annonce d'un autre site, d'après son lien (lien.Lecteur) : pour une fiche PDF.
     lecteur: object | None = None
     # Les enregistrements de fiche des dernières PLAFOND_DUREE secondes (modifier_fiche) : {("annonce", slug) ou ("compte",
@@ -1273,6 +1276,45 @@ def ecart_de_mots(avant: list[str], apres: list[str], debuts: set[int] = frozens
     return ""
 
 
+def resume_criteres(c: dict) -> str:
+    """Les critères d'une recherche de la gestion, en une ligne (« à acheter, villa, Cologny, 5 à 6 chambres »)."""
+    parts = []
+    if c.get("transaction"):
+        parts.append("à louer" if c["transaction"] == "location" else "à acheter")
+    if c.get("types"):
+        parts.append(" ou ".join(c["types"]))
+    if c.get("communes"):
+        parts.append(", ".join(c["communes"]))
+    d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
+    per = f" / {c['periode']}" if c.get("periode") else ""
+    if mn and mx:
+        parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
+    elif mx:
+        parts.append(f"jusqu'à {d} {montant(mx)}{per}")
+    elif mn:
+        parts.append(f"dès {d} {montant(mn)}{per}")
+    mn, mx = c.get("chambres"), c.get("chambresMax")
+    if mn and mx:
+        parts.append(f"{mn} chambres" if mn == mx else f"{mn} à {mx} chambres")
+    elif mn:
+        parts.append(f"{mn} chambres au moins")
+    elif mx:
+        parts.append(f"{mx} chambres au plus")
+    if c.get("surface"):
+        parts.append(f"{c['surface']} m² au moins")
+    if c.get("sdb"):
+        parts.append(f"{c['sdb']} salles de bains au moins")
+    if c.get("terrain"):
+        parts.append(f"terrain de {c['terrain']} m² au moins")
+    if c.get("piscine"):
+        parts.append("avec piscine")
+    if c.get("vue"):
+        parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
+    if c.get("mitoyen") is False:
+        parts.append("pas mitoyen")
+    return ", ".join(parts) or "sans critère"
+
+
 def court(t, n: int = 200) -> str:
     return " ".join(str(t or "").split())[:n]
 
@@ -1324,8 +1366,9 @@ def prix_site(prix: dict) -> dict:
     return {k: v for k, v in prix.items() if k in ("montant", "devise", "periode")}
 
 
-def outils(s: Services) -> list:
-    """Les outils d'annonces, liés aux services du client."""
+def outils(s: Services, reglage=None) -> list:
+    """Les outils d'annonces, liés aux services du client. `reglage` : la gestion telle qu'elle vaut pour qui les reçoit
+    (Gestion.pour) ; sans lui, celle du client."""
 
     def qui(rc: RunContext) -> tuple[str, str]:
         if not rc or not rc.user_id:
@@ -1698,7 +1741,7 @@ def outils(s: Services) -> list:
 
         Args:
             commune: la commune (celle du site, ou officielle).
-            categorie: Villa, Maison, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
+            categorie: Villa, Maison, Chalet, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
             transaction: vente ou location.
             adresse: l'adresse affichée.
             quartier: le quartier (exigé pour un bien d'un site à part).
@@ -3003,7 +3046,7 @@ def outils(s: Services) -> list:
     async def chercher_biens(run_context: RunContext, transaction: str = "", budget_min: int = 0, budget_max: int = 0,
                              devise: str = "CHF", chambres_min: int = 0, surface_min: int = 0, terrain_min: int = 0,
                              communes: list[str] | None = None, categories: list[str] | None = None,
-                             equipements: list[str] | None = None, mots: str = "") -> str:
+                             equipements: list[str] | None = None, mots: str = "", chambres_max: int = 0) -> str:
         """Cherche parmi les biens de l'agence par critères (budget, chambres, surface, communes, type, équipements, mots).
         Un budget se juge avec une marge : jusqu'à 120 % du budget, ceux au-dessus marqués.
 
@@ -3021,6 +3064,7 @@ def outils(s: Services) -> list:
                 studios, « maison » villas, propriétés, demeures, chalets et châteaux.
             equipements: les équipements exigés.
             mots: des mots à trouver (référence, nom de rue…).
+            chambres_max: le nombre de chambres maximum, seulement si le client en donne un (« 5 à 6 chambres » : 6).
         """
         _, compte = qui(run_context)
         r = await g(compte, "GET", "/resume")
@@ -3041,6 +3085,9 @@ def outils(s: Services) -> list:
             if (budget_min or budget_max) and m is not None and (d != devise or m < bas or (haut and m > haut)):
                 continue
             if chambres_min > 0 and (a.get("chambres") or 0) < chambres_min:
+                continue
+            # Un maximum écarte les biens au-dessus ; un bien sans nombre de chambres reste (biensPour de la gestion).
+            if chambres_max > 0 and (a.get("chambres") or 0) > chambres_max:
                 continue
             if surface_min > 0 and (a.get("surface") or 0) < surface_min:
                 continue
@@ -3147,42 +3194,11 @@ def outils(s: Services) -> list:
 
     # Les recherches des clients et les informations privées d'un bien (jamais pour un client, un partenaire, un visiteur)
 
-    def resume_criteres(c: dict) -> str:
-        parts = []
-        if c.get("transaction"):
-            parts.append("à louer" if c["transaction"] == "location" else "à acheter")
-        if c.get("types"):
-            parts.append(" ou ".join(c["types"]))
-        if c.get("communes"):
-            parts.append(", ".join(c["communes"]))
-        d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
-        per = f" / {c['periode']}" if c.get("periode") else ""
-        if mn and mx:
-            parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
-        elif mx:
-            parts.append(f"jusqu'à {d} {montant(mx)}{per}")
-        elif mn:
-            parts.append(f"dès {d} {montant(mn)}{per}")
-        if c.get("chambres"):
-            parts.append(f"{c['chambres']} chambres au moins")
-        if c.get("surface"):
-            parts.append(f"{c['surface']} m² au moins")
-        if c.get("sdb"):
-            parts.append(f"{c['sdb']} salles de bains au moins")
-        if c.get("terrain"):
-            parts.append(f"terrain de {c['terrain']} m² au moins")
-        if c.get("piscine"):
-            parts.append("avec piscine")
-        if c.get("vue"):
-            parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
-        if c.get("mitoyen") is False:
-            parts.append("pas mitoyen")
-        return ", ".join(parts) or "sans critère"
-
     async def recherche_client(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
                                communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
                                budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                               surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                               chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                               terrain_min: int | None = None,
                                piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
         Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
@@ -3192,12 +3208,13 @@ def outils(s: Services) -> list:
             client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
             transaction: vente ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
             budget_min: le budget minimum (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
             surface_min: la surface minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
             terrain_min: la surface de terrain minimum en m² (0 l'efface).
@@ -3207,17 +3224,20 @@ def outils(s: Services) -> list:
             notes: ce que le client a dit d'autre.
         """
         return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
-                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes)
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
+                                           chambres_max=chambres_max)
 
     async def enregistrer_recherche(run_context: RunContext, id: str, client: dict | None, transaction: str, communes: list[str] | None,
                                     types: list[str] | None, budget_min: int | None, budget_max: int | None, devise: str, periode: str,
                                     chambres_min: int | None, surface_min: int | None, sdb_min: int | None, terrain_min: int | None,
-                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None) -> str:
+                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None,
+                                    chambres_max: int | None = None) -> str:
         """Le corps de recherche_client ; `suivi` (panneau allumé seulement) part tel quel dans corps["suivi"]."""
         _, compte = qui(run_context)
         criteres = {k: v for k, v in {"transaction": transaction or None, "communes": (communes or [])[:20] or None,
                                       "types": types or None, "budgetMin": budget_min, "budgetMax": budget_max,
                                       "devise": devise or None, "periode": periode or None, "chambres": chambres_min,
+                                      "chambresMax": chambres_max,
                                       "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "piscine": piscine,
                                       "vue": (vue.strip().lower() or None) if vue else None, "mitoyen": mitoyen}.items() if v is not None}
         corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "notes": notes or None}.items() if v}
@@ -3225,6 +3245,8 @@ def outils(s: Services) -> list:
             corps["suivi"] = suivi
         if not id and not (client or {}).get("nom"):
             raise ValueError("Il me faut au moins le nom du client.")
+        if chambres_min and chambres_max and chambres_max < chambres_min:
+            raise ValueError("chambres_max : sous chambres_min ; redemande la fourchette de chambres.")
         r = await g(compte, "PUT" if id else "POST", f"/clients/recherches/{id}" if id else "/clients/recherches", corps=corps)
         rech = r.get("recherche") or {}
         n = len(rech.get("biens") or [])
@@ -3235,6 +3257,17 @@ def outils(s: Services) -> list:
             vues[rech["id"]] = list(dict.fromkeys([*(vues.get(rech["id"]) or []), *(rech.get("biens") or [])]))[-500:]
             s.etats.ecrire(qui(run_context)[0], "recherches_vues", vues)
         suite = f"{n} bien(s) correspondent : biens_pour_recherche pour les voir." if n else "Aucun bien ne correspond pour l'instant."
+        if not id and rech.get("id") and s.recherches is not None and s.recherches.actif(compte):
+            personne = qui(run_context)[0]
+            if panneau.ouvert():
+                # Dictée dans le panneau de la gestion : il vient de dire ses biens ; notée annoncée, sans message WhatsApp.
+                await asyncio.to_thread(s.recherches.marquer_muette, compte, rech["id"])
+            elif (s.conversations is not None and not personne.startswith("api:")
+                  and getattr(s.conversations.conf, "whatsapp", None) is not None):
+                # Dictée sur WhatsApp : annoncée comme une recherche saisie dans la gestion, en un message à part, une fois.
+                s.conversations.apres_le_tour(personne, lambda: s.recherches.apres_dictee(compte))
+                suite = ("Les biens qui y répondent, ou à défaut ce qui se trouve en ligne, partent dans un message à part juste "
+                         "après ta réponse : ne les liste pas.")
         return (f"Recherche {'modifiée' if id else 'enregistrée'} dans la gestion (id {rech.get('id')}) : "
                 f"{(rech.get('client') or {}).get('nom', '')}, {resume_criteres(rech.get('criteres') or {})}. {suite}")
 
@@ -3266,7 +3299,8 @@ def outils(s: Services) -> list:
     async def recherche_client_panneau(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
                                        communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
                                        budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                                       surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                                       chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                                       terrain_min: int | None = None,
                                        piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "",
                                        statut: str = "", dernier_contact: str = "", relance: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
@@ -3277,12 +3311,13 @@ def outils(s: Services) -> list:
             client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
             transaction: vente ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
             budget_min: le budget minimum (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
             surface_min: la surface minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
             terrain_min: la surface de terrain minimum en m² (0 l'efface).
@@ -3297,10 +3332,10 @@ def outils(s: Services) -> list:
         suivi = suivi_de(statut, dernier_contact, relance)
         return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
                                            periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
-                                           suivi=suivi)
+                                           suivi=suivi, chambres_max=chambres_max)
 
     recherche_client_panneau.__name__ = recherche_client_panneau.__qualname__ = "recherche_client"
-    if getattr(getattr(s.gestion, "reglage", None), "panneau", False):
+    if getattr(reglage or getattr(s.gestion, "reglage", None), "panneau", False):
         recherche_client = recherche_client_panneau  # noqa: F811
 
     async def lister_recherches_clients(run_context: RunContext, client: str = "") -> str:

@@ -50,6 +50,20 @@ beforeEach(async () => {
   await env.ANNUAIRE.prepare("DELETE FROM alertes_envoyees").run();
 });
 
+describe("la nuit suivante", () => {
+  it("la nuit entrée dans la file avant quatre heures, son tour venu après : la suivante est à venir, jamais déjà passée", async () => {
+    const { titulaire } = await inscrire("s9-nuit-file@exemple.fr");
+    const quand = await dans(titulaire, async (m) => {
+      m.sql("DELETE FROM echeances WHERE genre = ?", mesures.NUIT);
+      // Entrée hier à cette heure-ci : les quatre heures d'après sont passées, ou à moins d'une minute.
+      await mesures.nuit(m as unknown as VraiMagasin, Date.now() - JOUR_MS);
+      return (m.sql("SELECT quand FROM echeances WHERE genre = ?", mesures.NUIT) as Json[]).map((x) => x.quand as number);
+    });
+    expect(quand).toHaveLength(1);
+    expect(quand[0]).toBeGreaterThan(Date.now());
+  });
+});
+
 describe("la poussée vers l'annuaire", () => {
   it("les jours clos partent, ajoutés par zone ; aujourd'hui reste ; deux instances s'additionnent ; aucun titulaire dans l'annuaire", async () => {
     const a = await inscrire("s9-nuit-a@exemple.fr");

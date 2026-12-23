@@ -124,6 +124,8 @@ export async function appelerGoogle(
   reflexion: Reflexion = "moyen",
   /** Les appels du fil qui attendent encore leur résultat : leurs identifiants sont pris. */
   pris: Record<string, AppelGoogle> = tableAppels(),
+  /** La borne de sortie demandée par l'instance, déjà relue (index.ts) ; sans elle, 16 000 jetons. */
+  borne?: number,
 ): Promise<SortieGoogle> {
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
   const vide = (arret: SortieGoogle["arret"], facturationIncertaine = false): SortieGoogle => ({ contenu: [], blocs: [], arret, usage, long: false, appels: tableAppels(), facturationIncertaine });
@@ -133,7 +135,7 @@ export async function appelerGoogle(
     systemInstruction: { parts: [{ text: systeme.stable }, ...(systeme.variable ? [{ text: systeme.variable }] : [])] },
     contents,
     ...(outils.length ? { tools: [{ functionDeclarations: outils.map((o) => ({ name: o.nom, description: o.description, parametersJsonSchema: o.schema })) }] } : {}),
-    generationConfig: { maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: NIVEAU[reflexion] } },
+    generationConfig: { maxOutputTokens: borne ?? 16000, thinkingConfig: { thinkingLevel: NIVEAU[reflexion] } },
   });
 
   let reponse: ReponseGoogle | null = null;

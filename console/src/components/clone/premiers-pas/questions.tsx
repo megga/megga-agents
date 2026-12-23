@@ -1,53 +1,82 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { BOUTON, BOUTON2, CHAMP, CONTOUR, Erreur } from "@/components/clone/entree-styles";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { IconeClone } from "@/components/clone/icones";
-import {
-  ADRESSES,
-  type Adresse,
-  AVATAR,
-  avatarValide,
-  CORVEES,
-  type Corvee,
-  LIMITES,
-  LONGUEURS,
-  type Longueur,
-  MASCOTTES,
-  type Mascotte,
-  PRENOM_CLONE,
-  prenomNormal,
-  REGLES,
-  type Regle,
-} from "@/lib/clone-premiers-pas";
+import { AVATAR, avatarValide, LIMITES, LIMITES_SURES, MASCOTTES, type Mascotte, prenomDuClone, type Regle } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { Boutons, Carte } from "./cadre";
-import { CHOIX, type Scene } from "./scenes";
+import { Bouton, Ecran, Fa, LienDiscret, Pied } from "../onboarding/coquille";
+import { ecoute, eteint, type Phase } from "./dictee";
+import { CHOIX } from "./scenes";
+import { HAUTEURS, useDictee } from "./use-dictee";
 
-// Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
-// O2-Travail, O3-Corvees, O5-Ecriture, O6-Regles ; la question 4, les outils, est dans outils.tsx). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
-// et passe d'un écran à l'autre. Les valeurs de départ sont dans `vides` (clone-premiers-pas.ts).
+// Les écrans de l'onboarding K, dans la coquille commune (pré-production validée par Julien le 20.12.2026, écrans 3, 5 et 6) :
+// votre métier, votre clone et son avatar, ses limites ; vos outils (l'écran 4) sont dans outils.tsx. Chaque écran reçoit sa
+// réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses et passe d'un écran à l'autre.
 
 const P = TC.premiersPas;
 
-/** Le bouton plein éteint de la toile (.btn.off) : le gris des champs, le texte discret. */
-const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-faint cursor-default";
-/** Une puce de la toile : grise, blanche une fois choisie. */
-const PUCE =
-  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
-/** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
-const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
+/**
+ * Le fond d'une image transparente gardée en JPEG (Safari, sans WebP) : le fond de la zone de l'avatar, la place claire de la
+ * coquille, lu dans la page (la variable --ob-place, onboarding.css).
+ */
+let FOND_JPEG = "";
+function lireFond() {
+  FOND_JPEG = getComputedStyle(document.documentElement).getPropertyValue("--ob-place").trim();
+}
 
-/** 1. Choisir son clone : huit visages, un seul choisi ; ou un avatar importé (écran 1 bis). */
-export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
-  prenom: string;
-  /** La mascotte cochée ; aucune quand le clone est un avatar importé. */
+/**
+ * « Son prénom », le même champ à « Votre clone » et à l'avatar : un prénom que la porte refuserait se dit sous le champ, tout
+ * de suite, plutôt qu'après les questions.
+ */
+function ChampPrenom({ nom, ecrire, champ, requis }: { nom: string; ecrire: (v: string) => void; champ?: React.Ref<HTMLInputElement>; requis?: boolean }) {
+  const refuse = prenomDuClone(nom) === false;
+  return (
+    <>
+      <label className="ob-ch">
+        <span className="ob-lib">{P.sonPrenom}</span>
+        <input
+          ref={champ}
+          id="clone-prenom"
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={LIMITES.nom}
+          value={nom}
+          onChange={(e) => ecrire(e.target.value)}
+          aria-required={requis || undefined}
+          aria-invalid={refuse || undefined}
+          aria-describedby={refuse ? "clone-prenom-refus" : undefined}
+          className={`ob-in${refuse ? " ob-err" : ""}`}
+        />
+      </label>
+      {refuse && (
+        <p id="clone-prenom-refus" role="alert" className="ob-msg-err">
+          {TC.nomInvalide}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Votre clone : huit visages, aucun coché d'avance, et son prénom (facultatif : vide, le clone porte le nom de sa mascotte) ;
+ * ou un avatar importé (sa sous-adresse). « Continuer » attend un visage, ou l'avatar et son prénom.
+ */
+export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar, continuer }: {
+  /** La mascotte cochée ; aucune tant que rien n'est choisi, ou quand le clone est un avatar importé. */
   choisi: Mascotte | null;
+  /** Le clone est l'avatar importé. */
+  avatar: boolean;
+  nom: string;
+  ecrireNom: (v: string) => void;
   choisir: (m: Mascotte) => void;
   versAvatar: () => void;
   continuer: () => void;
 }) {
   const groupe = useRef<HTMLDivElement>(null);
+  const prenom = prenomDuClone(nom);
+  const pret = prenom !== false && (!!choisi || (avatar && prenom !== null));
   // Un groupe de boutons radio : les flèches passent d'un visage à l'autre et le choisissent ; Tab n'entre que sur le choisi.
   function clavier(e: React.KeyboardEvent) {
     // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas un autre visage.
@@ -55,7 +84,9 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
-    // Depuis le visage qui a la main (aucun n'est coché quand le clone est un avatar).
+    // Au clavier, l'anneau du focus revient même après un clic (la classe « souris » de layout.tsx ne part qu'avec Tab).
+    document.documentElement.classList.remove("souris");
+    // Depuis le visage qui a la main (aucun n'est coché tant que rien n'est choisi).
     const ici = (e.target as HTMLElement).closest<HTMLElement>("[data-mascotte]")?.dataset.mascotte;
     const i = Math.max(0, MASCOTTES.indexOf((ici ?? choisi ?? MASCOTTES[0]) as Mascotte));
     const m = MASCOTTES[(i + pas + MASCOTTES.length) % MASCOTTES.length];
@@ -63,32 +94,35 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
     groupe.current?.querySelector<HTMLButtonElement>(`[data-mascotte="${m}"]`)?.focus();
   }
   return (
-    <Carte large sansScene titre={P.choisirClone(prenom)}>
-      <div ref={groupe} role="radiogroup" aria-label={TC.votreClone} onKeyDown={clavier} className="grid grid-cols-4 gap-2.5 max-[700px]:gap-2">
+    <Ecran
+      titre={P.choisirClone}
+      pied={
+        <Pied gauche={<LienDiscret onClick={versAvatar}>{P.importerAvatar}</LienDiscret>}>
+          <Bouton eteint={!pret} onClick={continuer}>
+            {TC.continuer}
+          </Bouton>
+        </Pied>
+      }
+    >
+      <div ref={groupe} role="radiogroup" aria-label={P.choisirClone} aria-required="true" onKeyDown={clavier} className="ob-masc">
         {MASCOTTES.map((m, i) => {
           const coche = m === choisi;
           return (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={coche}
-              data-mascotte={m}
-              tabIndex={coche || (!choisi && i === 0) ? 0 : -1}
-              onClick={() => choisir(m)}
-              className="flex flex-col items-center gap-2.5 rounded-[16px] bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
-              <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} className="block h-[92px] w-auto max-w-full object-contain max-[700px]:h-[60px]" />
+            <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={() => choisir(m)}>
+              <span className="ob-place">
+                {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
+                <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} />
+                <span className="ob-coche" aria-hidden="true">
+                  <Fa nom="coche" />
+                </span>
+              </span>
               {m}
             </button>
           );
         })}
       </div>
-      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={versAvatar}>{P.importerAvatar}</button>}>
-        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
-      </Boutons>
-    </Carte>
+      <ChampPrenom nom={nom} ecrire={ecrireNom} />
+    </Ecran>
   );
 }
 
@@ -139,7 +173,7 @@ async function reduire(f: File): Promise<string | null> {
         const d = essai(dessiner(cote).toDataURL("image/png"), "image/png");
         if (d) return d;
       }
-    return essai(dessiner(AVATAR.cote, "#27292D").toDataURL("image/jpeg", 0.86), "image/jpeg");
+    return essai(dessiner(AVATAR.cote, FOND_JPEG).toDataURL("image/jpeg", 0.86), "image/jpeg");
   } catch {
     return null;
   } finally {
@@ -147,15 +181,15 @@ async function reduire(f: File): Promise<string | null> {
   }
 }
 
-/** 1 bis. Votre avatar : une image de la galerie (ou déposée sur l'ordinateur) devient le visage du clone, avec un prénom. */
-export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continuer }: {
+/** L'avatar : une image de la galerie (ou déposée sur l'ordinateur) devient le visage du clone, avec un prénom. */
+export function Avatar({ image: imageInitiale, nom, ecrireNom, continuer }: {
   image: string | null;
+  /** « Son prénom », le même que celui de l'écran « Votre clone » : obligatoire pour l'avatar. */
   nom: string;
-  retour: () => void;
-  continuer: (image: string, nom: string) => void;
+  ecrireNom: (v: string) => void;
+  continuer: (image: string) => void;
 }) {
   const [image, setImage] = useState<string | null>(imageInitiale);
-  const [nom, setNom] = useState(nomInitial);
   const [survol, setSurvol] = useState(false);
   // Le nombre de refus : chacun est annoncé, même le deuxième de suite.
   const [refus, setRefus] = useState(0);
@@ -165,6 +199,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
   async function prendre(f: File | undefined) {
     setSurvol(false);
     if (!f) return;
+    lireFond();
     const d = await reduire(f);
     if (!d) return setRefus((n) => n + 1);
     setRefus(0);
@@ -172,13 +207,26 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
     // « Choisir une image » s'en va : la main passe au prénom.
     requestAnimationFrame(() => champ.current?.focus());
   }
-  // Le prénom que la porte acceptera : sinon, le dire tout de suite, ici, plutôt qu'après les six questions.
-  const prenom = prenomNormal(nom);
-  const prenomRefuse = !!prenom && !PRENOM_CLONE.test(prenom);
-  const pret = !!image && !!prenom && !prenomRefuse;
+  // Le prénom, obligatoire ici, que la porte acceptera.
+  const pret = !!image && !!prenomDuClone(nom);
 
   return (
-    <Carte sansScene retour={retour} titre={P.avatarTitre}>
+    <Ecran
+      titre={P.avatarTitre}
+      pied={
+        image ? (
+          <Pied gauche={<LienDiscret onClick={() => fichier.current?.click()}>{P.changerImage}</LienDiscret>}>
+            <Bouton eteint={!pret} onClick={() => pret && continuer(image)}>
+              {TC.continuer}
+            </Bouton>
+          </Pied>
+        ) : (
+          <Pied>
+            <Bouton onClick={() => fichier.current?.click()}>{P.choisirImage}</Bouton>
+          </Pied>
+        )
+      }
+    >
       <input
         ref={fichier}
         type="file"
@@ -203,7 +251,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           e.preventDefault();
           void prendre(e.dataTransfer.files[0]);
         }}
-        className={`relative grid h-[368px] grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden rounded-[16px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+        className={`relative grid h-[240px] flex-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden rounded-[14px] transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
       >
         {image ? (
           <>
@@ -211,7 +259,7 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
             <img src={image} alt={P.avatarTitre} className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
             {/* Une autre image refusée : l'image d'avant reste, le refus se dit en bas de la zone. */}
             {refus > 0 && (
-              <span key={refus} role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
+              <span key={refus} role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-[10px] bg-eleve px-3 py-1.5 text-[14px] leading-5 whitespace-nowrap text-rouge">
                 {P.formatRefuse}
               </span>
             )}
@@ -220,215 +268,234 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           <span className="flex flex-col items-center gap-2.5">
             <IconeClone nom="image" className="size-11" />
             {refus > 0 && (
-              <span key={refus} role="alert" className="text-[14px] leading-5 font-medium text-rouge">
+              <span key={refus} role="alert" className="text-[14px] leading-5 text-rouge">
                 {P.formatRefuse}
               </span>
             )}
           </span>
         )}
       </div>
-      <label htmlFor="avatar-prenom" className="sr-only">{P.sonPrenom}</label>
-      <input
-        ref={champ}
-        id="avatar-prenom"
-        type="text"
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={LIMITES.nom}
-        placeholder={P.sonPrenom}
-        value={nom}
-        onChange={(e) => setNom(e.target.value)}
-        aria-invalid={prenomRefuse || undefined}
-        className={CHAMP}
-      />
-      {prenomRefuse && <Erreur texte={TC.nomInvalide} />}
-      {image ? (
-        <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
-          <button type="button" disabled={!pret} className={pret ? `${BOUTON} ${CONTOUR}` : ETEINT} onClick={() => pret && continuer(image, prenom)}>
-            {TC.continuer}
-          </button>
-        </Boutons>
-      ) : (
-        <Boutons>
-          <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
-        </Boutons>
-      )}
-    </Carte>
+      <ChampPrenom nom={nom} ecrire={ecrireNom} champ={champ} requis />
+    </Ecran>
   );
 }
 
-/** 2. Votre travail : en quelques mots, comme on le dirait. */
-export function Travail({ scene, texte, ecrire, retour, passer, continuer }: {
-  scene?: Scene;
+/** Les textes des trois refus de la porte, sous le champ ; le micro refusé n'en a pas (la pré-production). */
+const LIGNE_DU_REFUS: Partial<Record<Phase, string>> = {
+  "quota-compte": P.dictee.plafondCompte,
+  "quota-adresse": P.dictee.plafondAdresse,
+  indisponible: P.dictee.indisponible,
+};
+
+/**
+ * Votre métier : en quelques mots, comme on le dirait, au clavier ou à la voix. La carte haute (468 px), la zone en prend la
+ * place ; en bas à droite, le bouton « Dicter » (lot O4). Pendant l'écoute, la zone montre le texte et, en gris, la phrase en
+ * cours ; après, le champ revient, la main en fin de texte. « Continuer » attend un mot, comme la pré-production.
+ */
+export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
+  /** Le compte de l'onglet : la demande du jeton le dit. */
+  utilisateur: string;
   texte: string;
   ecrire: (v: string) => void;
-  retour: () => void;
   passer: () => void;
-  continuer: () => void;
+  /** Le texte complet, la phrase en cours comprise quand « Continuer » arrive pendant l'écoute. */
+  continuer: (travail: string) => void;
 }) {
-  return (
-    <Carte scene={scene} retour={retour} titre={P.travailTitre}>
-      <label htmlFor="premiers-pas-travail" className="sr-only">{P.travail}</label>
-      <textarea
-        id="premiers-pas-travail"
-        maxLength={LIMITES.travail}
-        value={texte}
-        onChange={(e) => ecrire(e.target.value)}
-        className={`block h-[132px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[120px] ${DEFILE}`}
-      />
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
-      </Boutons>
-    </Carte>
-  );
-}
+  const { etat, cliquer, saisir, clore, barre } = useDictee({ utilisateur, texte, ecrire });
+  const enEcoute = ecoute(etat.phase);
+  const horsService = eteint(etat.phase);
+  const ligne = LIGNE_DU_REFUS[etat.phase];
+  const vide = !texte.trim();
+  const champ = useRef<HTMLTextAreaElement>(null);
+  const zone = useRef<HTMLDivElement>(null);
 
-/** 3. Ce que vous ne voulez plus faire : des puces à choisir, et autre chose en mots. */
-export function Corvees({ scene, choisies, basculer, autre, ecrireAutre, retour, passer, continuer }: {
-  scene?: Scene;
-  choisies: Corvee[];
-  basculer: (c: Corvee) => void;
-  autre: string;
-  ecrireAutre: (v: string) => void;
-  retour: () => void;
-  passer: () => void;
-  continuer: () => void;
-}) {
-  return (
-    <Carte scene={scene} retour={retour} titre={P.corveesTitre}>
-      <div role="group" aria-label={P.corveesTitre} className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
-        {CORVEES.map((c) => (
-          <button key={c} type="button" aria-pressed={choisies.includes(c)} onClick={() => basculer(c)} className={PUCE}>
-            {P.corvees[c]}
-          </button>
-        ))}
-      </div>
-      <label htmlFor="premiers-pas-corvee" className="sr-only">{P.autreChose}</label>
-      <input
-        id="premiers-pas-corvee"
-        type="text"
-        maxLength={LIMITES.autre}
-        placeholder={P.autreChose}
-        value={autre}
-        onChange={(e) => ecrireAutre(e.target.value)}
-        className={CHAMP}
-      />
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
-      </Boutons>
-    </Carte>
-  );
-}
-
-/** Des puces dont une seule se choisit (un groupe de boutons radio) : les flèches passent de l'une à l'autre et la choisissent. */
-function PucesRadio<T extends string>({ id, etiquette, valeurs, libelles, valeur, choisir }: {
-  id: string;
-  etiquette: string;
-  valeurs: readonly T[];
-  libelles: Record<T, string>;
-  valeur: T;
-  choisir: (v: T) => void;
-}) {
-  const groupe = useRef<HTMLDivElement>(null);
-  function clavier(e: React.KeyboardEvent) {
-    // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas une autre puce.
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!pas) return;
-    e.preventDefault();
-    const v = valeurs[(valeurs.indexOf(valeur) + pas + valeurs.length) % valeurs.length];
-    choisir(v);
-    groupe.current?.querySelector<HTMLButtonElement>(`[data-valeur="${v}"]`)?.focus();
+  // L'écoute finie (le bouton, la limite, un refus) : le champ revient, la main en fin de texte.
+  const [etaitEnEcoute, setEtaitEnEcoute] = useState(enEcoute);
+  const [rendreLaMain, setRendreLaMain] = useState(false);
+  if (etaitEnEcoute !== enEcoute) {
+    setEtaitEnEcoute(enEcoute);
+    if (!enEcoute) setRendreLaMain(true);
   }
+  useEffect(() => {
+    if (!rendreLaMain || !champ.current) return;
+    setRendreLaMain(false);
+    // Seulement si la main était sur la dictée : passée sur « Continuer » ou « Passer » entre-temps, elle y reste.
+    const actif = document.activeElement;
+    if (actif && actif !== document.body && !actif.closest(".ob-zone")) return;
+    const c = champ.current;
+    c.focus({ preventScroll: true });
+    c.setSelectionRange(c.value.length, c.value.length);
+    c.scrollTop = c.scrollHeight;
+  }, [rendreLaMain]);
+  // Pendant l'écoute, la zone suit la fin du texte.
+  useEffect(() => {
+    if (enEcoute && zone.current) zone.current.scrollTop = zone.current.scrollHeight;
+  }, [enEcoute, etat.texte, etat.provisoire]);
+
   return (
-    <div className="flex flex-col gap-2">
-      <span id={id} className="text-[15px] font-medium text-ink">{etiquette}</span>
-      <div ref={groupe} role="radiogroup" aria-labelledby={id} onKeyDown={clavier} className="flex flex-wrap gap-2 max-[700px]:gap-1.5">
-        {valeurs.map((v) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={v === valeur}
-            data-valeur={v}
-            tabIndex={v === valeur ? 0 : -1}
-            onClick={() => choisir(v)}
-            className={`${PUCE} aria-checked:bg-ink aria-checked:text-bg`}
+    <Ecran
+      titre={P.travailTitre}
+      haute
+      pied={
+        <Pied passer={<LienDiscret onClick={passer}>{TC.passer}</LienDiscret>}>
+          <Bouton eteint={vide} onClick={() => continuer(clore())}>
+            {TC.continuer}
+          </Bouton>
+        </Pied>
+      }
+    >
+      <div className="ob-in ob-zone">
+        {enEcoute ? (
+          // Une zone de texte en lecture seule, muette pendant l'écoute : le texte fini se lit une fois, au retour dans le champ
+          // (choix de Julien, 20.12.2026 ; la pré-production l'annonçait à chaque mot).
+          <div
+            ref={zone}
+            id="premiers-pas-travail"
+            role="textbox"
+            aria-multiline="true"
+            aria-readonly="true"
+            aria-label={P.travail}
+            className="ob-vx-texte"
           >
-            {libelles[v]}
+            {etat.texte}
+            {etat.provisoire && (
+              <>
+                {etat.texte.trim() && !/\s$/.test(etat.texte) ? " " : ""}
+                <span className="ob-prov">{etat.provisoire}</span>
+              </>
+            )}
+          </div>
+        ) : (
+          <textarea
+            ref={champ}
+            id="premiers-pas-travail"
+            aria-label={P.travail}
+            maxLength={LIMITES.travail}
+            value={texte}
+            onChange={(e) => saisir(e.target.value)}
+            className="ob-vx-texte"
+          />
+        )}
+        <div className="ob-vx-bas">
+          <button
+            type="button"
+            className="ob-vx-micro"
+            aria-label={P.dictee.dicter}
+            aria-pressed={enEcoute}
+            aria-disabled={horsService || undefined}
+            aria-describedby={etat.phase === "refuse" ? "premiers-pas-dictee-micro" : ligne ? "premiers-pas-dictee-refus" : undefined}
+            onClick={(e) => {
+              // Le deuxième clic d'un double clic : une seule intention, l'écoute lancée par le premier continue.
+              if (e.detail > 1 || horsService) return;
+              cliquer();
+            }}
+            onKeyDown={(e) => {
+              // Entrée ou Espace maintenues : une seule bascule.
+              if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+            }}
+          >
+            <b>
+              <Fa nom={etat.phase === "refuse" ? "microBarre" : "micro"} className="ob-vx-icone" />
+              <span className="ob-vx-barres" aria-hidden="true">
+                {HAUTEURS.map((h, i) => (
+                  <i key={i} ref={barre(i)} style={{ "--h": h } as React.CSSProperties} />
+                ))}
+              </span>
+            </b>
           </button>
-        ))}
+        </div>
       </div>
-    </div>
+      {/* Le micro refusé : une description pour les lecteurs d'écran seulement, rien de visible (choix de Julien, 20.12.2026). */}
+      {etat.phase === "refuse" && (
+        <span id="premiers-pas-dictee-micro" className="ob-cache">
+          {P.dictee.microRefuse}
+        </span>
+      )}
+      {/* Toujours montée, vide hors refus : une région vivante ajoutée déjà remplie n'est pas annoncée partout. */}
+      <p id="premiers-pas-dictee-refus" role="status" className="ob-vx-refus">
+        {ligne}
+      </p>
+    </Ecran>
   );
 }
 
-/** 5. Votre façon d'écrire : la longueur des messages, tu ou vous, et un message déjà envoyé. */
-export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, passer, continuer }: {
-  scene?: Scene;
-  longueur: Longueur;
-  adresse: Adresse;
-  /** null : le champ n'a pas été touché, il montre l'exemple de la toile (jamais gardé ni envoyé). */
-  exemple: string | null;
-  changer: (c: { longueur?: Longueur; adresse?: Adresse; exemple?: string }) => void;
-  retour: () => void;
-  passer: () => void;
-  continuer: () => void;
-}) {
+/** La case de la pré-production (.case) : 20 px, liseré d'un point, noire une fois cochée ; fixe pour une protection. */
+function Case({ coche, fixe = false, basculer, children }: { coche: boolean; fixe?: boolean; basculer: () => void; children: React.ReactNode }) {
   return (
-    <Carte scene={scene} retour={retour} titre={P.ecritureTitre}>
-      <PucesRadio id="premiers-pas-longueur" etiquette={P.vosMessages} valeurs={LONGUEURS} libelles={P.longueur} valeur={longueur} choisir={(v) => changer({ longueur: v })} />
-      <PucesRadio id="premiers-pas-adresse" etiquette={P.avecVosClients} valeurs={ADRESSES} libelles={P.adresse} valeur={adresse} choisir={(v) => changer({ adresse: v })} />
-      <div className="flex flex-col gap-2">
-        <label htmlFor="premiers-pas-exemple" className="text-[15px] font-medium text-ink">{P.unMessage}</label>
-        <textarea
-          id="premiers-pas-exemple"
-          maxLength={LIMITES.exemple}
-          value={exemple ?? P.exempleEcriture}
-          onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-[16px] border-0 bg-champ py-3.5 pl-4 pr-[60px] text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
-        />
-      </div>
-      <Boutons avant={<button type="button" className={`${BOUTON2} ${CONTOUR}`} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={`${BOUTON} ${CONTOUR}`} onClick={continuer}>{TC.continuer}</button>
-      </Boutons>
-    </Carte>
+    <label className="ob-case">
+      <input type="checkbox" checked={coche} disabled={fixe} onChange={basculer} />
+      <b>
+        <Fa nom="coche" className="size-[11px] fill-current" />
+      </b>
+      <span>{children}</span>
+    </label>
   );
 }
 
-/** 6. Vos règles : ce que le clone ne fait jamais seul ; les trois limites sûres sont cochées d'avance. */
-export function Regles({ scene, choisies, basculer, autre, ecrireAutre, retour, passer, creer }: {
-  scene?: Scene;
-  choisies: Regle[];
+/**
+ * Ses limites : ce que le clone ne fait jamais seul. Les trois protections, cochées et fixes, puis les limites que les outils
+ * cochés rendent possibles (`proposees`) ; « Autre règle » ouvre le champ de la règle écrite.
+ */
+export function Regles({ proposees, choisies, basculer, autre, ecrireAutre, passer, continuer }: {
+  proposees: readonly Regle[];
+  choisies: readonly Regle[];
   basculer: (r: Regle) => void;
   autre: string;
   ecrireAutre: (v: string) => void;
-  retour: () => void;
   passer: () => void;
-  creer: () => void;
+  continuer: () => void;
 }) {
+  const [ouvert, setOuvert] = useState(autre !== "");
+  const champ = useRef<HTMLInputElement>(null);
   return (
-    <Carte scene={scene} retour={retour} titre={P.reglesTitre}>
-      <div role="group" aria-label={P.reglesTitre} className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
-        {REGLES.map((r) => (
-          <button key={r} type="button" aria-pressed={choisies.includes(r)} onClick={() => basculer(r)} className={PUCE}>
-            {P.regles[r]}
-          </button>
-        ))}
+    <Ecran
+      titre={P.reglesTitre}
+      pied={
+        <Pied passer={<LienDiscret onClick={passer}>{TC.passer}</LienDiscret>}>
+          <Bouton onClick={continuer}>{TC.continuer}</Bouton>
+        </Pied>
+      }
+    >
+      <div className="ob-lignes">
+        {proposees.map((r) => {
+          const fixe = LIMITES_SURES.includes(r);
+          return (
+            <Case key={r} coche={fixe || choisies.includes(r)} fixe={fixe} basculer={() => basculer(r)}>
+              {P.regles[r]}
+            </Case>
+          );
+        })}
       </div>
-      <label htmlFor="premiers-pas-regle" className="sr-only">{P.autreRegle}</label>
-      <input
-        id="premiers-pas-regle"
-        type="text"
-        maxLength={LIMITES.autre}
-        placeholder={P.autreRegle}
-        value={autre}
-        onChange={(e) => ecrireAutre(e.target.value)}
-        className={CHAMP}
-      />
-      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
-        <button type="button" className={BOUTON} onClick={creer}>{P.creerClone}</button>
-      </Boutons>
-    </Carte>
+      {ouvert ? (
+        <label className="ob-ch">
+          <span className="ob-lib">{P.autreRegle}</span>
+          <input
+            ref={champ}
+            id="premiers-pas-regle"
+            type="text"
+            autoComplete="off"
+            maxLength={LIMITES.autre}
+            value={autre}
+            onChange={(e) => ecrireAutre(e.target.value)}
+            className="ob-in"
+          />
+        </label>
+      ) : (
+        <div>
+          <button
+            type="button"
+            className="ob-puce ob-plus"
+            onClick={() => {
+              // Le champ prend la place de la puce, et la main.
+              flushSync(() => setOuvert(true));
+              champ.current?.focus();
+            }}
+          >
+            <Fa nom="plus" />
+            {P.autreRegle}
+          </button>
+        </div>
+      )}
+    </Ecran>
   );
 }

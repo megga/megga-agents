@@ -15,8 +15,8 @@ const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
 const COURRIEL = `parcours-apprendre-${Date.now()}@exemple.fr`;
 const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-apprendre";
-/** Les tiers de la boîte « camille » : l'expéditeur se montre par l'un de ces noms, jamais par son adresse. */
-const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
+/** Les tiers de la boîte « camille » : aucun n'est confirmé dans le portrait, l'expéditeur se montre par son adresse. */
+const TIERS = /^(paul@durand-btp|anna@weber-design|john@carter-studio|maman@famille-martin|tom@baker-friends|facture@free)\.example$/;
 
 async function codeRecu(): Promise<string> {
   for (let i = 0; i < 20; i++) {
@@ -45,19 +45,17 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
 
   // L'inscription, comme les autres parcours du clone.
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("option", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   // L'onboarding avant le logiciel (lot 6), un métier dit.
   await passerPremiersPas(page, APP, "Je suis graphiste.");

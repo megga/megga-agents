@@ -1,0 +1,611 @@
+/*
+ * Généré par design/generer.mjs depuis design/tokens.json : ne pas modifier à la main.
+ * Pour le refaire, depuis la racine du dépôt : node design/generer.mjs
+ * Rien ne s'applique sans attribut : [data-ds] porte les primitives et les composants, [data-ds="clair"] et
+ * [data-ds="graphite"] les rôles de chaque mode. « proposé » marque une valeur à trancher par Julien, dans le mode où
+ * elle l'est. Les styles de texte prennent --ds-famille quand la page la pose (la police chargée par next/font).
+ */
+
+[data-ds] {
+  /* Primitives. */
+  --ds-p-blanc: #ffffff;
+  --ds-p-gris-636262: #636262;
+  --ds-p-gris-929292: #929292;
+  --ds-p-gris-f7f7f7: #f7f7f7;
+  --ds-p-gris-f1f1f1: #f1f1f1;
+  --ds-p-gris-e6e6e6: #e6e6e6;
+  --ds-p-gris-e4e4e6: #e4e4e6;
+  --ds-p-gris-e1e1e1: #e1e1e1;
+  --ds-p-gris-dcdcdc: #dcdcdc;
+  --ds-p-gris-d1d5db: #d1d5db;
+  --ds-p-gris-6c6b6b: #6c6b6b;
+  --ds-p-gris-9b9da1: #9b9da1; /* proposé */
+  --ds-p-encre-010714: #010714;
+  --ds-p-bleu-0866ff: #0866ff;
+  --ds-p-bleu-0757d8: #0757d8;
+  --ds-p-bleu-dcebff: #dcebff;
+  --ds-p-bleu-4d8dff: #4d8dff; /* proposé */
+  --ds-p-rouge-c62e2e: #c62e2e;
+  --ds-p-rouge-ff6b6f: #ff6b6f;
+  --ds-p-graphite-121416: #121416;
+  --ds-p-graphite-232528: #232528;
+  --ds-p-graphite-1e2023: #1e2023;
+  --ds-p-graphite-27292d: #27292d;
+  --ds-p-graphite-2b2d31: #2b2d31;
+  --ds-p-graphite-2f3135: #2f3135;
+  --ds-p-graphite-34363b: #34363b; /* proposé */
+  --ds-p-graphite-37393e: #37393e;
+  --ds-p-graphite-5c5f66: #5c5f66;
+  --ds-p-graphite-7c7f87: #7c7f87;
+  --ds-p-graphite-a0a3aa: #a0a3aa;
+  --ds-p-graphite-ecedef: #ecedef;
+  --ds-p-graphite-08090a: #08090a; /* proposé */
+  --ds-p-degrade-f8d1c9: #f8d1c9;
+  --ds-p-degrade-ddccff: #ddccff;
+  --ds-p-degrade-8dc8ff: #8dc8ff;
+  --ds-p-degrade-9dffca: #9dffca;
+  --ds-p-degrade-ccedff: #ccedff;
+  --ds-p-degrade-c9a9ff: #c9a9ff;
+  --ds-p-agent-bleu-253856: #253856; /* proposé */
+  --ds-p-agent-bleu-d9e7fd: #d9e7fd; /* proposé */
+  --ds-p-agent-bleu-d2e2f9: #d2e2f9; /* proposé */
+  --ds-p-agent-bleu-bfd6fc: #bfd6fc; /* proposé */
+  --ds-p-agent-bleu-2656a5: #2656a5; /* proposé */
+  --ds-p-agent-bleu-1c2e4c: #1c2e4c; /* proposé */
+  --ds-p-agent-bleu-24467b: #24467b; /* proposé */
+  --ds-p-agent-bleu-94b8f2: #94b8f2; /* proposé */
+  --ds-p-agent-violet-e6e1fd: #e6e1fd; /* proposé */
+  --ds-p-agent-violet-dfdcf9: #dfdcf9; /* proposé */
+  --ds-p-agent-violet-d7cbfc: #d7cbfc; /* proposé */
+  --ds-p-agent-violet-593da5: #593da5; /* proposé */
+  --ds-p-agent-violet-2f254c: #2f254c; /* proposé */
+  --ds-p-agent-violet-382e56: #382e56; /* proposé */
+  --ds-p-agent-violet-48347b: #48347b; /* proposé */
+  --ds-p-agent-violet-bca4f2: #bca4f2; /* proposé */
+  --ds-p-agent-vert-168143: #168143; /* proposé */
+  --ds-p-agent-vert-196436: #196436; /* proposé */
+  --ds-p-agent-vert-d5f2e4: #d5f2e4; /* proposé */
+  --ds-p-agent-vert-ceece1: #ceece1; /* proposé */
+  --ds-p-agent-vert-b7eace: #b7eace; /* proposé */
+  --ds-p-agent-vert-163e27: #163e27; /* proposé */
+  --ds-p-agent-vert-1f4831: #1f4831; /* proposé */
+  --ds-p-agent-vert-87d9a6: #87d9a6; /* proposé */
+  --ds-p-agent-orange-533420: #533420; /* proposé */
+  --ds-p-agent-orange-f7e4d9: #f7e4d9; /* proposé */
+  --ds-p-agent-orange-f1dfd6: #f1dfd6; /* proposé */
+  --ds-p-agent-orange-f8d2b8: #f8d2b8; /* proposé */
+  --ds-p-agent-orange-a04c15: #a04c15; /* proposé */
+  --ds-p-agent-orange-492b16: #492b16; /* proposé */
+  --ds-p-agent-orange-7a3f16: #7a3f16; /* proposé */
+  --ds-p-agent-orange-f2b082: #f2b082; /* proposé */
+  --ds-p-agent-turquoise-d3eff0: #d3eff0; /* proposé */
+  --ds-p-agent-turquoise-cceaed: #cceaed; /* proposé */
+  --ds-p-agent-turquoise-b3e6e4: #b3e6e4; /* proposé */
+  --ds-p-agent-turquoise-0d7871: #0d7871; /* proposé */
+  --ds-p-agent-turquoise-123b39: #123b39; /* proposé */
+  --ds-p-agent-turquoise-1c4442: #1c4442; /* proposé */
+  --ds-p-agent-turquoise-135e57: #135e57; /* proposé */
+  --ds-p-agent-turquoise-80d2ca: #80d2ca; /* proposé */
+  --ds-p-agent-rose-462035: #462035; /* proposé */
+  --ds-p-agent-rose-973169: #973169; /* proposé */
+  --ds-p-agent-rose-f5deee: #f5deee; /* proposé */
+  --ds-p-agent-rose-efd8ea: #efd8ea; /* proposé */
+  --ds-p-agent-rose-f4c5e0: #f4c5e0; /* proposé */
+  --ds-p-agent-rose-4f2a3f: #4f2a3f; /* proposé */
+  --ds-p-agent-rose-742b51: #742b51; /* proposé */
+  --ds-p-agent-rose-ec9ac4: #ec9ac4; /* proposé */
+  --ds-espace-2: 2px;
+  --ds-espace-3: 3px;
+  --ds-espace-4: 4px;
+  --ds-espace-6: 6px;
+  --ds-espace-8: 8px;
+  --ds-espace-10: 10px;
+  --ds-espace-12: 12px;
+  --ds-espace-14: 14px;
+  --ds-espace-16: 16px;
+  --ds-espace-20: 20px;
+  --ds-espace-24: 24px;
+  --ds-espace-28: 28px;
+  --ds-espace-32: 32px;
+  --ds-espace-40: 40px;
+  --ds-espace-60: 60px;
+  --ds-police-12: 12px;
+  --ds-police-13: 13px;
+  --ds-police-14: 14px;
+  --ds-police-15: 15px;
+  --ds-police-16: 16px;
+  --ds-police-18: 18px;
+  --ds-police-22: 22px;
+  --ds-police-30: 30px;
+  --ds-police-56: 56px;
+  --ds-icone-10: 10px;
+  --ds-icone-11: 11px;
+  --ds-icone-12: 12px;
+  --ds-icone-13: 13px;
+  --ds-icone-14: 14px;
+  --ds-icone-15: 15px;
+  --ds-icone-18: 18px;
+  --ds-icone-26: 26px;
+  --ds-rayon-6: 6px;
+  --ds-rayon-8: 8px;
+  --ds-rayon-9: 9px;
+  --ds-rayon-10: 10px;
+  --ds-rayon-12: 12px;
+  --ds-rayon-14: 14px;
+  --ds-rayon-plein: 999px;
+  --ds-taille-36: 36px;
+  --ds-taille-48: 48px;
+  --ds-taille-64: 64px;
+  --ds-taille-80: 80px;
+  --ds-taille-88: 88px;
+  --ds-taille-112: 112px;
+  --ds-taille-164: 164px;
+  --ds-taille-280: 280px;
+  --ds-taille-468: 468px;
+  --ds-taille-520: 520px;
+  --ds-duree-50: 50ms;
+  --ds-duree-80: 80ms;
+  --ds-duree-100: 100ms;
+  --ds-duree-120: 120ms;
+  --ds-duree-150: 150ms;
+  --ds-duree-160: 160ms;
+  --ds-duree-180: 180ms;
+  --ds-duree-200: 200ms;
+  --ds-duree-220: 220ms;
+  --ds-duree-240: 240ms;
+  --ds-duree-250: 250ms;
+  --ds-duree-260: 260ms;
+  --ds-duree-280: 280ms;
+  --ds-duree-300: 300ms;
+  --ds-duree-400: 400ms;
+  --ds-duree-500: 500ms;
+  --ds-duree-600: 600ms;
+  --ds-duree-750: 750ms;
+  --ds-duree-800: 800ms;
+  --ds-duree-900: 900ms;
+  --ds-duree-1000: 1000ms;
+  --ds-duree-1200: 1200ms;
+  --ds-duree-1250: 1250ms;
+  --ds-duree-1600: 1600ms;
+  --ds-duree-1800: 1800ms;
+  --ds-duree-2000: 2000ms;
+  --ds-duree-2250: 2250ms;
+  --ds-duree-7000: 7000ms;
+  --ds-duree-10700: 10700ms;
+  --ds-duree-15070: 15070ms;
+  --ds-duree-60000: 60000ms;
+  --ds-duree-90000: 90000ms;
+  --ds-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ds-ease-survol: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ds-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ds-ease-ressort: cubic-bezier(0.19, 1, 0.22, 1);
+  --ds-ease-douce: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ds-ease-css-out: cubic-bezier(0, 0, 0.58, 1);
+  --ds-ease-css: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ds-ease-css-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --ds-ease-dessin: cubic-bezier(0.38, 0, 0.16, 1);
+  --ds-ease-dessin-lache: cubic-bezier(0.38, 0.01, 0.16, 0.98);
+  --ds-ease-lineaire: cubic-bezier(0, 0, 1, 1);
+
+  /* Composants. */
+  --ds-bouton-hauteur: var(--ds-taille-36);
+  --ds-bouton-cote: var(--ds-espace-12);
+  --ds-bouton-police: var(--ds-police-14);
+  --ds-bouton-rayon: var(--ds-rayon-10);
+  --ds-bouton-ecart: var(--ds-espace-8);
+  --ds-champ-hauteur: var(--ds-taille-48);
+  --ds-champ-cote: var(--ds-espace-16);
+  --ds-champ-rayon: var(--ds-rayon-10);
+  --ds-champ-code-hauteur: var(--ds-taille-64);
+  --ds-case-taille: var(--ds-espace-20);
+  --ds-case-rayon: var(--ds-rayon-6);
+  --ds-puce-hauteur: var(--ds-taille-36);
+  --ds-puce-cote: var(--ds-espace-14);
+  --ds-puce-rayon: var(--ds-rayon-10);
+  --ds-liste-rayon: var(--ds-rayon-12);
+  --ds-liste-retrait: var(--ds-espace-6);
+  --ds-liste-option-hauteur: var(--ds-espace-40);
+  --ds-liste-option-rayon: var(--ds-rayon-8);
+  --ds-liste-hauteur: var(--ds-taille-112);
+  --ds-liste-hauteur-390: var(--ds-taille-164);
+  --ds-outil-hauteur: var(--ds-taille-88);
+  --ds-outil-hauteur-390: var(--ds-taille-80);
+  --ds-outil-rayon: var(--ds-rayon-12);
+  --ds-carte-largeur: var(--ds-taille-520);
+  --ds-carte-hauteur-max: var(--ds-taille-468);
+  --ds-carte-rayon: var(--ds-rayon-14);
+  --ds-carte-retrait: var(--ds-espace-32);
+  --ds-carte-retrait-390: var(--ds-espace-16);
+  --ds-etapes-largeur: var(--ds-taille-280);
+  --ds-etapes-ligne: var(--ds-espace-40);
+  --ds-bascule-hauteur: var(--ds-taille-36);
+  --ds-bascule-rayon: var(--ds-rayon-12);
+  --ds-bascule-pastille-rayon: var(--ds-rayon-9);
+  --ds-micro-taille: var(--ds-taille-36);
+  --ds-pouce-largeur: var(--ds-espace-4);
+  --ds-mouvement-commun-survol-duree: var(--ds-duree-200);
+  --ds-mouvement-commun-survol-courbe: var(--ds-ease-survol);
+  --ds-mouvement-commun-focus-epaisseur: 1px;
+  --ds-mouvement-commun-focus-decalage: 2px;
+  --ds-mouvement-commun-champ-duree: var(--ds-duree-200);
+  --ds-mouvement-commun-champ-courbe: var(--ds-ease-survol);
+  --ds-mouvement-onboarding-survol-duree: var(--ds-duree-200);
+  --ds-mouvement-onboarding-survol-courbe: var(--ds-ease-survol);
+  --ds-mouvement-onboarding-survol-option-duree: var(--ds-duree-150);
+  --ds-mouvement-onboarding-survol-option-courbe: var(--ds-ease-survol);
+  --ds-mouvement-onboarding-appui-duree: var(--ds-duree-160);
+  --ds-mouvement-onboarding-appui-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-appui-echelle: 0.97;
+  --ds-mouvement-onboarding-appui-echelle-micro: 0.94;
+  --ds-mouvement-onboarding-entree-duree: var(--ds-duree-260);
+  --ds-mouvement-onboarding-entree-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-entree-distance: 12px;
+  --ds-mouvement-onboarding-entree-reduit-distance: 0px;
+  --ds-mouvement-onboarding-coche-duree: var(--ds-duree-180);
+  --ds-mouvement-onboarding-coche-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-coche-echelle-depart: 0.6;
+  --ds-mouvement-onboarding-selection-duree: var(--ds-duree-180);
+  --ds-mouvement-onboarding-selection-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-bascule-duree: var(--ds-duree-240);
+  --ds-mouvement-onboarding-bascule-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-egaliseur-courbe: var(--ds-ease-out);
+  --ds-mouvement-onboarding-egaliseur-barre-1: var(--ds-duree-240); /* pose --d */
+  --ds-mouvement-onboarding-egaliseur-barre-2: var(--ds-duree-280); /* pose --d */
+  --ds-mouvement-onboarding-egaliseur-barre-3: var(--ds-duree-260); /* pose --d */
+  --ds-mouvement-onboarding-egaliseur-barre-4: var(--ds-duree-220); /* pose --d */
+  --ds-mouvement-onboarding-chargement-duree: var(--ds-duree-900);
+  --ds-mouvement-onboarding-chargement-courbe: var(--ds-ease-in-out);
+  --ds-mouvement-onboarding-chargement-distance: 30px;
+  --ds-mouvement-onboarding-chargement-reduit-position: 15px;
+  --ds-mouvement-site-survol-duree: var(--ds-duree-300);
+  --ds-mouvement-site-survol-courbe: var(--ds-ease-survol);
+  --ds-mouvement-site-survol-duree-puce: var(--ds-duree-200);
+  --ds-mouvement-site-appui-duree-etiquette: var(--ds-duree-100);
+  --ds-mouvement-site-appui-duree-carte: var(--ds-duree-160);
+  --ds-mouvement-site-appui-courbe: var(--ds-ease-survol);
+  --ds-mouvement-site-titre-duree-transform: var(--ds-duree-1250);
+  --ds-mouvement-site-titre-courbe-transform: var(--ds-ease-ressort);
+  --ds-mouvement-site-titre-duree-opacite: var(--ds-duree-600);
+  --ds-mouvement-site-titre-courbe-opacite: var(--ds-ease-douce);
+  --ds-mouvement-site-titre-decalage: var(--ds-duree-400); /* pose --d */
+  --ds-mouvement-site-titre-seuil: 0.2;
+  --ds-mouvement-site-sous-duree-transform: var(--ds-duree-1250);
+  --ds-mouvement-site-sous-duree-opacite: var(--ds-duree-600);
+  --ds-mouvement-site-sous-decalage: var(--ds-duree-600);
+  --ds-mouvement-site-fondu-duree: var(--ds-duree-600);
+  --ds-mouvement-site-fondu-courbe: var(--ds-ease-douce);
+  --ds-mouvement-site-fondu-decalage: var(--ds-duree-1000);
+  --ds-mouvement-site-fondu-decalage-description: var(--ds-duree-750);
+  --ds-mouvement-site-media-duree-transform: var(--ds-duree-2250);
+  --ds-mouvement-site-media-duree-opacite: var(--ds-duree-1000);
+  --ds-mouvement-site-media-courbe-opacite: var(--ds-ease-css-out);
+  --ds-mouvement-site-ouverture-duree-icone: var(--ds-duree-1250);
+  --ds-mouvement-site-ouverture-duree-icone-opacite: var(--ds-duree-250);
+  --ds-mouvement-site-ouverture-duree-mot: var(--ds-duree-1600);
+  --ds-mouvement-site-ouverture-duree-mot-opacite: var(--ds-duree-600);
+  --ds-mouvement-site-ouverture-decalage-mot: var(--ds-duree-100);
+  --ds-mouvement-site-ouverture-attente-dessin: var(--ds-duree-120);
+  --ds-mouvement-site-ouverture-duree-dessin: var(--ds-duree-1000);
+  --ds-mouvement-site-ouverture-duree-dessin-long: var(--ds-duree-1200);
+  --ds-mouvement-site-ouverture-courbe-dessin: var(--ds-ease-dessin);
+  --ds-mouvement-site-ouverture-courbe-dessin-lache: var(--ds-ease-dessin-lache);
+  --ds-mouvement-site-ouverture-seuil: 0.5;
+  --ds-mouvement-site-perspective-duree-transform: var(--ds-duree-1800);
+  --ds-mouvement-site-perspective-duree-opacite: var(--ds-duree-1000);
+  --ds-mouvement-site-perspective-courbe-opacite: var(--ds-ease-css);
+  --ds-mouvement-site-perspective-decalage-offre: var(--ds-duree-80); /* pose --dl */
+  --ds-mouvement-site-perspective-seuil: 0.45;
+  --ds-mouvement-site-panneau-duree: var(--ds-duree-1600);
+  --ds-mouvement-site-panneau-courbe: var(--ds-ease-ressort);
+  --ds-mouvement-site-panneau-seuil: 0.1;
+  --ds-mouvement-site-atouts-duree-transform: var(--ds-duree-2000);
+  --ds-mouvement-site-atouts-duree-opacite: var(--ds-duree-1000);
+  --ds-mouvement-site-atouts-pas: var(--ds-duree-50); /* pose --delay */
+  --ds-mouvement-site-pied-duree-transform: var(--ds-duree-1600);
+  --ds-mouvement-site-pied-duree-opacite: var(--ds-duree-1000);
+  --ds-mouvement-site-integrations-duree-transform: var(--ds-duree-1000);
+  --ds-mouvement-site-integrations-duree-opacite: var(--ds-duree-600);
+  --ds-mouvement-site-integrations-distance: 14px;
+  --ds-mouvement-site-integrations-decalage: var(--ds-duree-150); /* pose --t */
+  --ds-mouvement-site-graphite-duree: var(--ds-duree-1000);
+  --ds-mouvement-site-graphite-courbe: var(--ds-ease-css);
+  --ds-mouvement-site-entete-duree: var(--ds-duree-300);
+  --ds-mouvement-site-entete-courbe: var(--ds-ease-survol);
+  --ds-mouvement-site-entete-decalage-fond: var(--ds-duree-300);
+  --ds-mouvement-site-ancre-duree: var(--ds-duree-1200); /* courbe en script : 1 - 2^(-10t) */
+  --ds-mouvement-site-ancre-lissage: 0.1;
+  --ds-mouvement-site-accordeon-duree: var(--ds-duree-500);
+  --ds-mouvement-site-accordeon-courbe: var(--ds-ease-ressort);
+  --ds-mouvement-site-liste-duree: var(--ds-duree-200);
+  --ds-mouvement-site-liste-courbe: var(--ds-ease-ressort);
+  --ds-mouvement-site-liste-duree-fleche: var(--ds-duree-250);
+  --ds-mouvement-site-liste-duree-resultats: var(--ds-duree-150);
+  --ds-mouvement-site-liste-courbe-resultats: var(--ds-ease-survol);
+  --ds-mouvement-site-liste-distance: -4px;
+  --ds-mouvement-site-carte-duree-souleve: var(--ds-duree-400);
+  --ds-mouvement-site-carte-duree-icone: var(--ds-duree-800);
+  --ds-mouvement-site-carte-duree-image: var(--ds-duree-800);
+  --ds-mouvement-site-carte-courbe: var(--ds-ease-ressort);
+  --ds-mouvement-site-carte-duree-fleche: var(--ds-duree-300);
+  --ds-mouvement-site-carte-courbe-fleche: var(--ds-ease-survol);
+  --ds-mouvement-site-filtre-duree-entree: var(--ds-duree-200);
+  --ds-mouvement-site-filtre-duree-sortie: var(--ds-duree-150);
+  --ds-mouvement-site-filtre-courbe: var(--ds-ease-out);
+  --ds-mouvement-site-filtre-attente: var(--ds-duree-150);
+  --ds-mouvement-site-offres-duree-largeur: var(--ds-duree-900);
+  --ds-mouvement-site-offres-duree-couleur: var(--ds-duree-250);
+  --ds-mouvement-site-offres-courbe-couleur: var(--ds-ease-douce);
+  --ds-mouvement-site-offres-retour: var(--ds-duree-150);
+  --ds-mouvement-site-bascule-duree: var(--ds-duree-500);
+  --ds-mouvement-site-bascule-courbe: var(--ds-ease-ressort);
+  --ds-mouvement-site-bascule-duree-texte: var(--ds-duree-300);
+  --ds-mouvement-site-defile-duree: var(--ds-duree-15070);
+  --ds-mouvement-site-defile-duree-integrations: var(--ds-duree-60000);
+  --ds-mouvement-site-defile-duree-specialistes: var(--ds-duree-90000);
+  --ds-mouvement-site-defile-courbe: var(--ds-ease-lineaire);
+  --ds-mouvement-site-flottement-duree: var(--ds-duree-7000);
+  --ds-mouvement-site-flottement-courbe: var(--ds-ease-css-in-out);
+  --ds-mouvement-site-flottement-distance: -14px;
+  --ds-mouvement-site-flottement-decalage: 0ms; /* pose --dl */
+  --ds-mouvement-site-caret-duree: var(--ds-duree-1000);
+  --ds-mouvement-site-caret-courbe: steps(1);
+  --ds-mouvement-site-tour-duree: var(--ds-duree-800);
+  --ds-mouvement-site-tour-courbe: var(--ds-ease-lineaire);
+  --ds-mouvement-site-flux-duree: var(--ds-duree-10700);
+  --ds-mouvement-logiciel-appui-duree: var(--ds-duree-160); /* proposé */
+  --ds-mouvement-logiciel-appui-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-appui-echelle: 0.97; /* proposé */
+  --ds-mouvement-logiciel-message-duree: var(--ds-duree-200); /* proposé */
+  --ds-mouvement-logiciel-message-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-message-distance: 8px; /* proposé */
+  --ds-mouvement-logiciel-message-reduit-distance: 0px; /* proposé */
+  --ds-mouvement-logiciel-depliage-duree-ouvre: var(--ds-duree-240); /* proposé */
+  --ds-mouvement-logiciel-depliage-duree-ferme: var(--ds-duree-200); /* proposé */
+  --ds-mouvement-logiciel-depliage-duree-reduit: var(--ds-duree-150); /* proposé */
+  --ds-mouvement-logiciel-depliage-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-fiche-duree-ouvre: var(--ds-duree-200); /* proposé */
+  --ds-mouvement-logiciel-fiche-duree-ferme: var(--ds-duree-160); /* proposé */
+  --ds-mouvement-logiciel-fiche-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-fiche-distance: 12px; /* proposé */
+  --ds-mouvement-logiciel-fenetre-duree-ouvre: var(--ds-duree-200); /* proposé */
+  --ds-mouvement-logiciel-fenetre-duree-ferme: var(--ds-duree-160); /* proposé */
+  --ds-mouvement-logiciel-fenetre-echelle-depart: 0.97; /* proposé */
+  --ds-mouvement-logiciel-fenetre-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-retrait-duree-sortie: var(--ds-duree-160); /* proposé */
+  --ds-mouvement-logiciel-retrait-duree-resserre: var(--ds-duree-200); /* proposé */
+  --ds-mouvement-logiciel-retrait-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-interrupteur-duree: var(--ds-duree-180); /* proposé */
+  --ds-mouvement-logiciel-interrupteur-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-interrupteur-distance: 18px; /* proposé */
+  --ds-mouvement-logiciel-menu-duree: var(--ds-duree-150); /* proposé */
+  --ds-mouvement-logiciel-menu-courbe: var(--ds-ease-out); /* proposé */
+  --ds-mouvement-logiciel-menu-echelle-depart: 0.97; /* proposé */
+  --ds-mouvement-logiciel-encours-duree: var(--ds-duree-900); /* proposé */
+  --ds-mouvement-logiciel-encours-courbe: var(--ds-ease-survol); /* proposé */
+  --ds-mouvement-logiciel-encours-decalage-2: var(--ds-duree-160); /* proposé */
+  --ds-mouvement-logiciel-encours-decalage-3: var(--ds-duree-300); /* proposé */
+  --ds-mouvement-logiciel-encours-largeur: 6px; /* proposé */
+  --ds-mouvement-logiciel-encours-hauteur: 2px; /* proposé */
+  --ds-mouvement-logiciel-encours-ecart: 3px; /* proposé */
+
+  /* Dégradés. */
+  --ds-rose: linear-gradient(90.01deg, var(--ds-p-degrade-f8d1c9) 0%, var(--ds-p-degrade-ddccff) 100%);
+  --ds-eau: linear-gradient(90deg, var(--ds-p-degrade-8dc8ff) 0%, var(--ds-p-degrade-9dffca) 100%);
+  --ds-lilas: linear-gradient(90deg, var(--ds-p-degrade-ccedff) 0%, var(--ds-p-degrade-c9a9ff) 100%);
+}
+
+/* Les courbes en linear(), là où le navigateur le comprend ; ailleurs, le cubic-bezier ci-dessus. */
+@supports (transition-timing-function: linear(0, 1)) {
+  [data-ds] {
+    --ds-ease-ressort: linear(0 0%,0.1296 2%,0.2424 4%,0.3406 6%,0.4261 8%,0.5005 10%,0.5945 13%,0.6708 16%,0.7507 20%,0.8113 24%,0.8572 28%,0.8993 33%,0.9291 38%,0.9536 44%,0.9697 50%,0.9817 57%,0.9899 65%,0.9951 74%,0.9982 85%,1 100%);
+    --ds-ease-douce: linear(0 0%,0.02 10%,0.08 20%,0.18 30%,0.32 40%,0.5 50%,0.68 60%,0.82 70%,0.92 80%,0.98 90%,1 100%);
+  }
+}
+
+[data-ds="clair"] {
+  --ds-fond: var(--ds-p-gris-f1f1f1);
+  --ds-carte: var(--ds-p-blanc);
+  --ds-champ: var(--ds-p-gris-f1f1f1);
+  --ds-survol: var(--ds-p-gris-f7f7f7);
+  --ds-place: var(--ds-p-gris-f1f1f1);
+  --ds-eteint: var(--ds-p-gris-e4e4e6);
+  --ds-choisi: var(--ds-p-bleu-dcebff);
+  --ds-bouton: var(--ds-p-bleu-0866ff);
+  --ds-bouton-survol: var(--ds-p-bleu-0757d8);
+  --ds-entete-fond: var(--ds-p-gris-e1e1e1);
+  --ds-coche: var(--ds-p-encre-010714);
+  --ds-voile: var(--ds-p-gris-9b9da1); /* proposé */
+  --ds-encre: var(--ds-p-encre-010714);
+  --ds-texte-2: var(--ds-p-gris-6c6b6b);
+  --ds-texte-eteint: var(--ds-p-gris-636262);
+  --ds-sur-bouton: var(--ds-p-blanc);
+  --ds-sur-coche: var(--ds-p-blanc);
+  --ds-bouton-texte: var(--ds-p-bleu-0866ff);
+  --ds-rouge-texte: var(--ds-p-rouge-c62e2e);
+  --ds-sur-degrade: var(--ds-p-encre-010714);
+  --ds-separateur: var(--ds-p-gris-e6e6e6);
+  --ds-trait: var(--ds-p-gris-dcdcdc);
+  --ds-trait-case: var(--ds-p-gris-929292);
+  --ds-trait-choisi: var(--ds-p-encre-010714);
+  --ds-focus: var(--ds-p-bleu-0866ff);
+  --ds-trait-erreur: var(--ds-p-rouge-c62e2e);
+  --ds-pouce: var(--ds-p-gris-d1d5db);
+  --ds-agent-bleu-bulle: var(--ds-p-agent-bleu-d9e7fd); /* proposé */
+  --ds-agent-bleu-tuile: var(--ds-p-agent-bleu-d2e2f9); /* proposé */
+  --ds-agent-bleu-place: var(--ds-p-agent-bleu-bfd6fc); /* proposé */
+  --ds-agent-bleu-nom: var(--ds-p-agent-bleu-2656a5); /* proposé */
+  --ds-agent-violet-bulle: var(--ds-p-agent-violet-e6e1fd); /* proposé */
+  --ds-agent-violet-tuile: var(--ds-p-agent-violet-dfdcf9); /* proposé */
+  --ds-agent-violet-place: var(--ds-p-agent-violet-d7cbfc); /* proposé */
+  --ds-agent-violet-nom: var(--ds-p-agent-violet-593da5); /* proposé */
+  --ds-agent-vert-bulle: var(--ds-p-agent-vert-d5f2e4); /* proposé */
+  --ds-agent-vert-tuile: var(--ds-p-agent-vert-ceece1); /* proposé */
+  --ds-agent-vert-place: var(--ds-p-agent-vert-b7eace); /* proposé */
+  --ds-agent-vert-nom: var(--ds-p-agent-vert-168143); /* proposé */
+  --ds-agent-orange-bulle: var(--ds-p-agent-orange-f7e4d9); /* proposé */
+  --ds-agent-orange-tuile: var(--ds-p-agent-orange-f1dfd6); /* proposé */
+  --ds-agent-orange-place: var(--ds-p-agent-orange-f8d2b8); /* proposé */
+  --ds-agent-orange-nom: var(--ds-p-agent-orange-a04c15); /* proposé */
+  --ds-agent-turquoise-bulle: var(--ds-p-agent-turquoise-d3eff0); /* proposé */
+  --ds-agent-turquoise-tuile: var(--ds-p-agent-turquoise-cceaed); /* proposé */
+  --ds-agent-turquoise-place: var(--ds-p-agent-turquoise-b3e6e4); /* proposé */
+  --ds-agent-turquoise-nom: var(--ds-p-agent-turquoise-0d7871); /* proposé */
+  --ds-agent-rose-bulle: var(--ds-p-agent-rose-f5deee); /* proposé */
+  --ds-agent-rose-tuile: var(--ds-p-agent-rose-efd8ea); /* proposé */
+  --ds-agent-rose-place: var(--ds-p-agent-rose-f4c5e0); /* proposé */
+  --ds-agent-rose-nom: var(--ds-p-agent-rose-973169); /* proposé */
+}
+
+[data-ds="graphite"] {
+  --ds-fond: var(--ds-p-graphite-121416);
+  --ds-carte: var(--ds-p-graphite-1e2023);
+  --ds-champ: var(--ds-p-graphite-27292d);
+  --ds-survol: var(--ds-p-graphite-232528);
+  --ds-place: var(--ds-p-graphite-27292d);
+  --ds-eteint: var(--ds-p-graphite-2f3135);
+  --ds-choisi: var(--ds-p-graphite-34363b); /* proposé */
+  --ds-bouton: var(--ds-p-bleu-0866ff);
+  --ds-bouton-survol: var(--ds-p-bleu-0757d8);
+  --ds-entete-fond: var(--ds-p-graphite-37393e);
+  --ds-coche: var(--ds-p-graphite-ecedef);
+  --ds-voile: var(--ds-p-graphite-08090a); /* proposé */
+  --ds-encre: var(--ds-p-graphite-ecedef);
+  --ds-texte-2: var(--ds-p-graphite-a0a3aa);
+  --ds-texte-eteint: var(--ds-p-graphite-a0a3aa);
+  --ds-sur-bouton: var(--ds-p-blanc);
+  --ds-sur-coche: var(--ds-p-graphite-121416);
+  --ds-bouton-texte: var(--ds-p-bleu-4d8dff); /* proposé */
+  --ds-rouge-texte: var(--ds-p-rouge-ff6b6f);
+  --ds-sur-degrade: var(--ds-p-encre-010714);
+  --ds-separateur: var(--ds-p-graphite-2b2d31);
+  --ds-trait: var(--ds-p-graphite-37393e);
+  --ds-trait-case: var(--ds-p-graphite-7c7f87);
+  --ds-trait-choisi: var(--ds-p-graphite-ecedef);
+  --ds-focus: var(--ds-p-bleu-0866ff);
+  --ds-trait-erreur: var(--ds-p-rouge-ff6b6f);
+  --ds-pouce: var(--ds-p-graphite-5c5f66);
+  --ds-agent-bleu-bulle: var(--ds-p-agent-bleu-1c2e4c); /* proposé */
+  --ds-agent-bleu-tuile: var(--ds-p-agent-bleu-253856); /* proposé */
+  --ds-agent-bleu-place: var(--ds-p-agent-bleu-24467b); /* proposé */
+  --ds-agent-bleu-nom: var(--ds-p-agent-bleu-94b8f2); /* proposé */
+  --ds-agent-violet-bulle: var(--ds-p-agent-violet-2f254c); /* proposé */
+  --ds-agent-violet-tuile: var(--ds-p-agent-violet-382e56); /* proposé */
+  --ds-agent-violet-place: var(--ds-p-agent-violet-48347b); /* proposé */
+  --ds-agent-violet-nom: var(--ds-p-agent-violet-bca4f2); /* proposé */
+  --ds-agent-vert-bulle: var(--ds-p-agent-vert-163e27); /* proposé */
+  --ds-agent-vert-tuile: var(--ds-p-agent-vert-1f4831); /* proposé */
+  --ds-agent-vert-place: var(--ds-p-agent-vert-196436); /* proposé */
+  --ds-agent-vert-nom: var(--ds-p-agent-vert-87d9a6); /* proposé */
+  --ds-agent-orange-bulle: var(--ds-p-agent-orange-492b16); /* proposé */
+  --ds-agent-orange-tuile: var(--ds-p-agent-orange-533420); /* proposé */
+  --ds-agent-orange-place: var(--ds-p-agent-orange-7a3f16); /* proposé */
+  --ds-agent-orange-nom: var(--ds-p-agent-orange-f2b082); /* proposé */
+  --ds-agent-turquoise-bulle: var(--ds-p-agent-turquoise-123b39); /* proposé */
+  --ds-agent-turquoise-tuile: var(--ds-p-agent-turquoise-1c4442); /* proposé */
+  --ds-agent-turquoise-place: var(--ds-p-agent-turquoise-135e57); /* proposé */
+  --ds-agent-turquoise-nom: var(--ds-p-agent-turquoise-80d2ca); /* proposé */
+  --ds-agent-rose-bulle: var(--ds-p-agent-rose-462035); /* proposé */
+  --ds-agent-rose-tuile: var(--ds-p-agent-rose-4f2a3f); /* proposé */
+  --ds-agent-rose-place: var(--ds-p-agent-rose-742b51); /* proposé */
+  --ds-agent-rose-nom: var(--ds-p-agent-rose-ec9ac4); /* proposé */
+}
+
+/* Styles de texte. */
+:where([data-ds]) .ds-titre-30 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-30);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+:where([data-ds]) .ds-titre-56 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-56);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+:where([data-ds]) .ds-code-22 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-22);
+  line-height: 1.3;
+  letter-spacing: 0.3em;
+}
+:where([data-ds]) .ds-offre-18 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-18);
+  line-height: 1.3;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-corps-15 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-15);
+  line-height: 1.3;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-corps-16 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-16);
+  line-height: 1.5;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-corps-15-lache {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-15);
+  line-height: 1.4;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-libelle-14 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-14);
+  line-height: 1.3;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-libelle-14-serre {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-14);
+  line-height: 1.35;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-action-14 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 500;
+  font-size: var(--ds-police-14);
+  line-height: 1;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-action-14-forte {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 600;
+  font-size: var(--ds-police-14);
+  line-height: 1;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-petit-12 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-12);
+  line-height: 1.2;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-petit-13 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-13);
+  line-height: 1.2;
+  letter-spacing: 0em;
+}
+:where([data-ds]) .ds-note-13 {
+  font-family: var(--ds-famille, Poppins, system-ui, sans-serif);
+  font-weight: 400;
+  font-size: var(--ds-police-13);
+  line-height: 1.3;
+  letter-spacing: 0em;
+}

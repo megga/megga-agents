@@ -10,15 +10,12 @@ export const TC = {
   motDePasse: "Mot de passe",
   pays: "Pays",
   choisirPays: "Choisir",
-  // La recherche du choix du pays (maquette connexion ; « Aucun pays » repris de la console).
+  // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
   rechercherPays: "Rechercher un pays",
   rechercher: "Rechercher",
-  aucunPays: "Aucun pays",
   // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
   accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
-  creer: "Créer mon compte",
-  creation: "Création en cours",
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
   renvoyer: "Renvoyer le code",
@@ -30,7 +27,6 @@ export const TC = {
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   nouveauCodeEnvoyeA: "Nouveau code envoyé à",
-  huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
@@ -204,6 +200,10 @@ export const TC = {
   navigation: "Navigation",
   conversations: "Conversations",
   votreClone: "Votre clone",
+  /** Dans la barre, pour qui a aussi l'agent de son entreprise : le lien vers cet espace (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
+  votreEntreprise: "Votre entreprise",
+  /** Sous son visage, dans sa fiche : ce qui le distingue des autres agents (docs/clones-et-agents.md ; proposé le 22.12.2026, à relire par Julien). */
+  cloneFait: "Il a appris de vous.",
   rabattreBarre: "Rabattre la barre",
   ouvrirBarre: "Ouvrir la barre",
   toutesConversations: "Toutes les conversations",
@@ -212,8 +212,10 @@ export const TC = {
     nouvelAgent: "Nouvel agent",
     fermer: "Fermer",
     sonPrenom: "Son prénom",
-    saSpecialite: "Sa spécialité",
-    specialites: "Spécialités",
+    // Ce qu'un agent a appris : son métier, le mot de la Marketplace (docs/clones-et-agents.md, règle 2 ; la toile écrit
+    // « Sa spécialité » et « Spécialités »).
+    saSpecialite: "Son métier",
+    specialites: "Métiers",
     autre: "Autre",
     /** La spécialité d'un agent créé sans en choisir une (la toile, Nouveau : son rôle). */
     generaliste: "Généraliste",
@@ -237,9 +239,16 @@ export const TC = {
     supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
     // Les refus de la porte (pas dans la toile : à valider par Julien)
     prenomRefuse: "Prénom refusé.",
-    specialiteRefusee: "Spécialité refusée.",
+    specialiteRefusee: "Métier refusé.",
     imageRefusee: "Image refusée.",
     tropDAgents: (n: number) => `${n} agents au plus.`,
+    // La conversation d'un agent (docs/clones-et-agents.md, lot 2 ; textes proposés le 22.12.2026, à relire par Julien).
+    /** L'annonce pendant qu'il répond, comme « Votre clone écrit ». */
+    ecrit: (prenom: string) => `${prenom} écrit`,
+    /** L'agent de l'adresse n'existe pas, ou plus. */
+    introuvable: "Cet agent n’existe plus.",
+    // Sa fiche : ce qu'il a appris, un métier, là où le clone a appris de vous ; et ce qu'il tient du clone.
+    sait: "Il connaît son métier, et ce que votre clone sait de vous.",
   },
   // Les états communs (toile, Main, réglage « Réseau » ; lot 5 de l'audit)
   chargement: "Chargement",
@@ -277,6 +286,8 @@ export const TC = {
   orthographe: "Vérifier l'orthographe pendant la saisie",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
+  garderConversations: "Garder vos conversations",
+  conservations: { "30_jours": "30 jours", "1_an": "1 an", toujours: "Toujours" } satisfies Record<string, string>,
   toutesVosDonnees: "Toutes vos données",
   supprimerLeCompte: "Supprimer le compte",
   supprimer: "Supprimer",
@@ -365,6 +376,11 @@ export const TC = {
     copier: "Copier",
     telecharger: "Télécharger",
     copie: "Copié",
+    // La réponse d'un agent remise au clone (docs/clones-et-agents.md, levier 2 ; proposé le 22.12.2026, à relire par Julien) :
+    // la ligne du menu, puis ce qui arrive dans la saisie du clone, que le titulaire complète et envoie lui-même.
+    transmettreA: (nom: string) => `Transmettre à ${nom}`,
+    /** L'en-tête de ce qui arrive dans la saisie ; le texte le suit (lib/clone-menu.ts, texteTransmis). */
+    transmis: (prenom: string) => `${prenom} a répondu\u00A0:\n\n`,
   },
   // Le menu d'un agent dans la barre (toile, Rail : menuDe).
   menuRail: {
@@ -399,16 +415,18 @@ export const TC = {
   jeuAucun: "Pas assez de réponses dans votre boîte.",
   // La file « À valider » et le journal (lot C4.1)
   aValider: "À valider",
+  /** Sous l'origine d'une action à valider : qui l'a préparée, le clone ou un agent (proposé le 22.12.2026, à relire par Julien). */
+  preparePar: (prenom: string) => `Préparé par ${prenom}`,
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).
   marketplace: {
     titre: "Marketplace",
-    compte: (n: number) => `${n} spécialistes`,
+    compte: (n: number) => `${n} agents`,
     chercher: "Chercher un métier",
     domaines: "Domaines",
     tous: "Tous",
     pourVous: "Pour vous",
-    tousSpecialistes: "Tous les spécialistes",
+    tousAgents: "Tous les agents",
     vide: "Aucun métier trouvé",
     ajouter: "Ajouter",
     ouvrir: "Ouvrir",
@@ -452,6 +470,7 @@ export const TC = {
       portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
       autonomie: ["Autonomie", "accord seul demander permission"],
       applications: ["Applications", "connecter intégrations outils comptes"],
+      garder: ["Garder vos conversations", "historique durée effacer"],
       donnees: ["Toutes vos données", "exporter télécharger copie"],
       supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
       coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
@@ -766,8 +785,7 @@ export const TC = {
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",
   outilDisparu: "Cet outil n'est plus connecté.",
-  // Le parrainage (docs/parrainage.md) : l'inscription avec un code, puis l'écran Parrainage du menu.
-  codeParrainage: "Code de parrainage (facultatif)",
+  // Le parrainage (docs/parrainage.md) : l'inscription avec le code du lien d'un parrain (sans champ), puis l'écran Parrainage du menu.
   parrainageIgnore: "Le code de parrainage n'a pas été reconnu. Votre compte est créé.",
   parrainage: "Parrainage",
   parrainageGains: "Ce que chacun gagne",
@@ -860,14 +878,24 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
+  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
+  // celle du repli par e-mail (R).
+  onboarding: {
+    etapes: "Étapes",
+    fait: "fait",
+    passee: "passée",
+    listeK: ["Connexion", "Vos accords", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    listeR: ["Connexion", "Votre e-mail", "Votre métier", "Vos outils", "Votre clone", "Ses limites", "Portrait", "Abonnement"],
+    titreOnglet: (etape: string) => `${etape} | MEGGA`,
+    ou: "ou",
+    // Les trois boutons de la connexion (pré-production, écran 1) : le nom du fournisseur seul, à côté de son logo.
+    fournisseurs: { google: "Google", microsoft: "Microsoft", apple: "Apple" },
+  },
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
-    // Le bouton de langue de l'en-tête et sa liste (la toile, Outils), au signe près.
-    langue: "Langue",
-    langues: ["Deutsch", "English", "العربية", "বাংলা", "Български", "Català", "简体中文", "繁體中文", "한국어", "Hrvatski", "Dansk", "Español", "Eesti", "Suomi", "Français", "Ελληνικά", "עברית", "हिन्दी", "Magyar", "Bahasa Indonesia", "Gaeilge", "Íslenska", "Italiano", "日本語", "Latviešu", "Lietuvių", "Bahasa Melayu", "Nederlands", "Norsk", "اردو", "فارسی", "Polski", "Português (Brasil)", "Português (Portugal)", "Română", "Rumantsch", "Русский", "Српски", "Slovenčina", "Slovenščina", "Svenska", "Kiswahili", "Filipino", "தமிழ்", "Čeština", "ไทย", "Türkçe", "Українська", "Tiếng Việt"],
-    question: (n: number) => `Question ${n} sur 6`,
-    choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
+    choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",
     sonPrenom: "Son prénom",
@@ -876,24 +904,17 @@ export const TC = {
     formatRefuse: "Format non pris en charge",
     travailTitre: "Que faites-vous dans la vie ?",
     travail: "Votre travail",
-    corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
-    autreChose: "Autre chose",
-    corvees: {
-      repondre_mails: "Répondre aux mails",
-      caler_rdv: "Caler les rendez-vous",
-      envoyer_devis: "Envoyer les devis",
-      relancer_factures: "Relancer les factures",
-      ranger_factures: "Ranger les factures",
-      formulaires: "Remplir des formulaires",
-      suivre_commande: "Suivre une commande",
-      resilier_abonnement: "Résilier un abonnement",
-      publier_reseaux: "Publier sur les réseaux",
-      comptes_rendus: "Rédiger des comptes rendus",
-      preparer_reunions: "Préparer les réunions",
-      chercher_info: "Chercher une information",
+    // La dictée de l'écran 3 (lot O4) : le nom du bouton, celui de la pré-production, et les trois refus.
+    dictee: {
+      dicter: "Dicter",
+      plafondCompte: "Limite de dictée atteinte",
+      plafondAdresse: "Limite de dictée atteinte sur ce réseau",
+      indisponible: "Dictée indisponible",
+      // Lu par les lecteurs d'écran seulement, sur le bouton éteint (choix de Julien, 20.12.2026).
+      microRefuse: "Micro refusé ou introuvable",
     },
+    autreChose: "Autre chose",
     outilsTitre: "Quels outils utilisez-vous ?",
-    chercherOutil: "Chercher une intégration",
     chercherParmi: (n: string) => `Chercher parmi ${n} intégrations`,
     familles: "Familles",
     famille: {
@@ -907,16 +928,8 @@ export const TC = {
       organisation: "Organisation",
       toutes: "Toutes",
     },
-    aucuneIntegration: "Aucune intégration à ce nom.",
-    choisis: (n: number) => (n > 1 ? "choisis" : "choisi"),
-    ecritureTitre: "Comment écrivez-vous ?",
-    vosMessages: "Vos messages",
-    longueur: { courts: "Courts", detailles: "Détaillés" },
-    avecVosClients: "Avec vos clients",
-    adresse: { tu: "Tu", vous: "Vous", selon: "Selon la personne" },
-    unMessage: "Un message que vous avez envoyé",
-    /** L'exemple de la toile (O5-Ecriture, T5-Ecriture), écrit d'avance dans le champ : il ne part jamais tel quel. */
-    exempleEcriture: "Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille",
+    effacer: "Effacer",
+    aucunResultat: "Aucun résultat",
     reglesTitre: "Que ne doit-il jamais faire seul ?",
     regles: {
       envoyer_message: "Envoyer un message",
@@ -927,8 +940,7 @@ export const TC = {
       repondre_week_end: "Répondre le week-end",
     },
     autreRegle: "Autre règle",
-    creerClone: "Créer mon clone",
-    // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
+    // La construction, après le Portrait (écran 7), et son échec
     seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
     construction: {
       reponses: "Vos réponses",
@@ -941,22 +953,39 @@ export const TC = {
     echec: "Échec",
     /** L'état d'une étape, pour les lecteurs d'écran (l'écran le montre par une icône). */
     etatEtape: { fait: "fait", en_cours: "en cours", attente: "en attente" },
-    voici: (prenom: string, nom: string) => {
-      const clone = nom ? `${nom}, votre clone` : "votre clone";
-      return prenom ? `${prenom}, voici ${clone}` : `Voici ${clone}`;
+    // Le Portrait (écran 7, lot O5b ; pré-production du 20.12.2026) : textes validés par Julien le 22.12.2026. « Corriger »,
+    // « Ajouter », « Autre chose », « Continuer » et « Réessayer » sont ceux qui existent déjà.
+    portrait: {
+      // Les gluons (U+2060) gardent « voulez-vous » sur une seule ligne.
+      titre: "Que voulez\u2060-\u2060vous confier\u00A0?",
+      // « Vos agents » : docs/clones-et-agents.md, règle 2, un seul mot, « agent ».
+      equipe: "Vos agents",
+      taches: "Pour votre clone",
+      livrable: "Un exemple pour votre métier",
+      vide: "Métier et outils non renseignés",
+      echec: "Un souci est survenu.",
+      plafond: "Limite atteinte",
+      chercher: "Chercher un métier",
+      correction: "Que faut-il changer\u00A0?",
+      autre: "Autre tâche",
+      etapeAgents: "Vos agents",
+      statutEnCours: "Propositions en préparation",
+      statutPret: "Propositions prêtes",
+      statutEchec: "Un souci est survenu.",
+      statutPlafond: "Propositions prêtes, limite d'exemples atteinte",
+      // Le nombre est BORNES_PORTRAIT.specialistes (clone-premiers-pas.ts), comparé dans les essais.
+      statutLimite: "20 agents au plus",
     },
-    cequIlFera: "Ce qu'il fera pour vous",
-    avecVotreAccord: "Avec votre accord",
-    retirer: (mission: string) => `Retirer « ${mission} »`,
-    outilsAConnecter: "Ses outils à connecter",
-    entrer: "Entrer",
   },
   // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.
   essai: {
     titre: "Votre essai",
     titreSans: "Votre offre",
     gratuit: (prix: string, jours: number) => `${prix} pendant ${jours}\u00A0jours`,
-    rythme: "Rythme de paiement",
+    /** La bascule du rythme, pour les lecteurs d'écran (la pré-production). */
+    rythme: "Facturation",
+    /** Le groupe des trois offres, pour les lecteurs d'écran (la pré-production). */
+    offres: "Offres",
     auMois: "Au mois",
     aLAnnee: "À l’année",
     deuxMois: "2 mois offerts",
@@ -964,7 +993,11 @@ export const TC = {
     parAn: (total: string) => `par mois, ${total} par an`,
     essayer: (offre: string) => `Essayer ${offre}`,
     choisir: (offre: string) => `Choisir ${offre}`,
-    toutDeSuite: "Je demande que le service commence tout de suite.",
+    toutDeSuite: "Je demande que le service\u00A0commence tout de suite.",
+    /** Les informations sous les offres (la pré-production, écran 8) : le premier prélèvement, le rappel, la résiliation. */
+    prelevement: "Premier paiement",
+    rappel: (date: string) => `Rappel le ${date}`,
+    resilier: "Résilier dans Réglages",
     noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
     /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
     lignes: {

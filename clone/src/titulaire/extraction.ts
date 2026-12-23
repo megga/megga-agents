@@ -2,8 +2,10 @@
 // sortie structurée, contrôlée ici avant toute écriture, chaque élément avec le mail d'où il vient et sa certitude. Puis le
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
+import { adresseExpediteur } from "../../commun/expediteur";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
+import { VIDER_ENTETES } from "./entetes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -107,9 +109,15 @@ type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; tex
 
 /**
  * Extraire un lot : les mails envoyés (personnes, faits, styles, exemples, décisions) ou reçus (qui écrit, les services
- * utilisés, ce qui attend une réponse). « reporte » : une panne ou un plafond, le lot reste à lire.
+ * utilisés, ce qui attend une réponse). « reporte » : une panne ou un plafond, le lot reste à lire. compter : où va le coût de
+ * l'extraction ; l'ingestion de l'historique, sauf pour la relecture en direct (echeances.ts), qui a son budget du mois.
  */
-export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): Promise<"fait" | "reporte"> {
+export async function extraireLot(
+  m: Magasin,
+  lot: MailBrut[],
+  recus: boolean,
+  compter: (cout: number) => void = (cout) => m.compter("ingestion_cout_micro", cout),
+): Promise<"fait" | "reporte"> {
   const lus: Lu[] = [];
   for (const [i, x] of lot.entries()) {
     const sujet = await m.d(x.sujet_c, "mails:sujet");
@@ -117,8 +125,9 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
     // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
     const classe = classer([sujet, texte], true).classe;
-    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : l'adresse seule.
-    const entete = (t: string) => (injonction(t) ? (t.match(/<([^>]+)>/)?.[1] ?? "(withheld)") : t);
+    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : la vraie adresse seule, ou rien si elle ne se lit pas ou
+    // s'il y a plusieurs destinataires.
+    const entete = (t: string) => (injonction(t) ? (adresseExpediteur(t) ?? "(withheld)") : t);
     lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
   }
   // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
@@ -148,7 +157,7 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     connus: await m.connus(),
   });
   m.depenser(r.cout);
-  m.compter("ingestion_cout_micro", r.cout);
+  compter(r.cout);
   m.compter(`route_${r.route}`);
   // Une extraction qui n'a pas pu se faire (une panne, un plafond, une sortie illisible) : le lot reste à lire, l'ingestion
   // reprend plus tard. Après trois échecs du même lot (un lot qui échoue toujours), il est passé, pour ne pas bloquer le
@@ -267,9 +276,9 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", await m.c(await m.d(x.corps_c, "mails:corps"), "exemples:texte"), source, Date.now());
   const vide = await m.c("", "mails:corps");
   for (const l of lus) {
+    // Lu chez Gmail : le corps s'efface, avec les en-têtes que rien n'attend (entetes.ts) ; l'original reste chez Gmail.
+    if (l.mail.source) m.sql(`UPDATE mails SET corps_c = ?, ${VIDER_ENTETES} WHERE id = ?`, vide, l.mail.id);
     m.sql("UPDATE mails SET lu_par_ingestion = 1, classe = ? WHERE id = ?", l.classe, l.mail.id);
-    // Lu chez Gmail : le corps s'efface, l'original reste chez Gmail.
-    if (l.mail.source) m.sql("UPDATE mails SET corps_c = ? WHERE id = ?", vide, l.mail.id);
   }
   return "fait";
 }
@@ -308,7 +317,9 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   if (!nom || nom.includes("@") || (courriel && moi.has(normal(courriel)))) return;
   if (ix.refuses.has(clePersonne(nom, courriel))) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
-  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom)));
+  // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
+  const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
+  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom) && !duRecu(y)));
   const id = x?.id ?? 0;
   // Seulement les mails pas encore comptés pour cette personne dans ce lot.
   const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));

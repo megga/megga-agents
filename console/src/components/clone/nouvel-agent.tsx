@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PREMIER } from "@/lib/clone-agents";
 import { MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
@@ -125,7 +126,8 @@ function Pastille({ s }: { s: Specialiste | null }) {
 }
 
 export default function NouvelAgent() {
-  const { agents, fermerCreation, creer, ouvrirFiche, creationSpecialite } = useAgents();
+  const { agents, fermerCreation, creer, creationSpecialite } = useAgents();
+  const router = useRouter();
   const profil = useProfilClone();
   const [sortie, setSortie] = useState(false);
   const [prenom, setPrenom] = useState("");
@@ -315,7 +317,8 @@ export default function NouvelAgent() {
         return;
       }
       fermer(false);
-      if (r.agent) ouvrirFiche(r.agent.id);
+      // L'agent créé : sa conversation s'ouvre, là où on lui parle (docs/clones-et-agents.md, lot 2).
+      if (r.agent) router.push(`/clone/agents/${r.agent.id}`);
     } catch {
       setSouci(TC.erreurGenerale);
     } finally {

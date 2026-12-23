@@ -22,8 +22,9 @@ SLUG = r"[a-z0-9][a-z0-9-]{0,119}"
 CHEMIN = re.compile(
     r"/(?:resume|clients|annonces|vitrine|vitrine/correspondances|alix/reglages|acces/site|acces/(?:porte|verrou)/[a-z0-9][a-z0-9-]{0,39}"
     rf"|annonces/{SLUG}(?:/(?:fiche|acces|cle|photos|documents|videos|visibilite|prive))?"
-    # Une recherche, ses biens, et un bien envoyé au client (POST …/envois, gestion/clients.mjs du site).
-    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens|/envois)?)?"
+    # Une recherche, ses biens, un bien envoyé au client (POST …/envois, gestion/clients.mjs du site) et sa réponse ou sa
+    # relance (PUT …/envois/<n>).
+    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens|/envois(?:/[0-9]{1,9})?)?)?"
     # Les accès nominatifs aux sites (gestion/personnes.mjs du site, 06.12.2026) : la liste, un accès, son mot de passe.
     r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?"
     # Les notes du courtier (gestion/notes.mjs du site, 14.12.2026) : la liste, une note, la corbeille, la remise, un ajout,
@@ -36,6 +37,18 @@ CHEMIN = re.compile(
 PIECE_DU_PANNEAU = re.compile(r"/alix/pieces/p[0-9a-f]{24}")
 # Une pièce du panneau, au plus : un PDF de 30 Mo (POIDS_DOCUMENT de la gestion).
 PIECE_MAX = 30 * 1024 * 1024
+
+
+def en_essai(gestion, compte: str | None) -> bool:
+    """Ce compte a-t-il les réglages en essai (Config.gestion.essai_comptes) ? Sans liste, tous."""
+    reglage = getattr(gestion, "reglage", None)
+    return reglage is None or reglage.en_essai(compte)
+
+
+def allume(gestion, nom: str, compte: str | None) -> bool:
+    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles, envois) vaut-il pour ce compte ?"""
+    reglage = getattr(gestion, "reglage", None)
+    return bool(getattr(reglage, nom, False)) and reglage.en_essai(compte)
 
 
 class GestionErreur(Exception):

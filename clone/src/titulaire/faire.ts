@@ -114,7 +114,7 @@ export async function faire(
     case "voir_agenda": {
       if (await mains.boiteConnue(m)) return mains.voirAgenda(m, e);
       const l = [];
-      for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? ORDER BY debut", s("du"), s("au")))
+      for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? AND titre_c <> '' ORDER BY debut", s("du"), s("au")))
         l.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin });
       return JSON.stringify(l);
     }
@@ -298,6 +298,12 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
     if (c.genre === "regle") {
       oublierTraduction(m, c.id);
+      // Les causes du Journal qui la citaient (lot J2, episodes.raison_c) : son texte et son numéro s'effacent avec elle, la
+      // clé reste. Au plus 30 jours de causes, par l'index partiel episodes_raison.
+      for (const e of m.sql<{ id: number; raison_c: string }>("SELECT id, raison_c FROM episodes WHERE raison_c IS NOT NULL")) {
+        const r = await m.d(e.raison_c, "episodes:raison").then((x) => JSON.parse(x) as { cle?: unknown; regle?: { id?: unknown } }, () => null);
+        if (r?.regle?.id === c.id) m.sql("UPDATE episodes SET raison_c = ? WHERE id = ?", await m.c(JSON.stringify({ cle: r.cle }), "episodes:raison"), e.id);
+      }
       // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
       if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
     }
@@ -309,7 +315,9 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!c.valeur) throw new Error("valeur attendue");
   if (contientSecret(c.valeur)) throw new Error("valeur invalide : un secret n'est jamais retenu");
   if (c.genre === "fait") {
-    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+    // Corrigé, il prend la date du jour : le dossier date chaque fait, et le plus récent l'emporte (identite.ts). Sa fin de
+    // période, s'il en a une, reste.
+    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", await m.c(c.valeur, "faits:valeur"), Date.now(), c.id);
     // Les questions qui citaient l'ancienne valeur n'ont plus lieu d'être, ni son vecteur.
     oublierQuestions(m, "fait", c.id);
     oublierVecteur(m, "fait", c.id);

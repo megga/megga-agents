@@ -79,7 +79,7 @@ import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
   adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeCorps, type EtapeOutil, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
@@ -89,7 +89,7 @@ import { arretee, noterArret, racineDe } from "./arret";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
-import { droitsDeLAgent, servicePermis, specialiteDuCatalogue } from "./agents";
+import { droitsAujourdhui, droitsDeLAgent, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
@@ -101,7 +101,7 @@ import { RAISON_ROUTINE } from "./routines";
 import { COUPE, estTiers, type Extrait, gardeDe, horsDemande, outilTiers, outilTiersDuPont, resultatTiers, texteDuResultat, utilisable } from "./tiers";
 import { etape } from "./trace";
 import { servicesDeDepart } from "./utilisation";
-import { type IssueGeste, type MotifWorkflow, versionMesure } from "../../commun/mesures";
+import { type IssueGeste, type MotifWorkflow, motifWorkflow, versionMesure } from "../../commun/mesures";
 import { type Lanceur, mesurerGeste, mesurerWorkflow } from "./mesures";
 
 /** La consigne de l'agent de rédaction : il écrit, il n'agit pas (aucun outil). */
@@ -145,8 +145,11 @@ export const ENTREE_MAX = 2000;
 export { RAISON_PIECES };
 /** Un workflow en cours sans nouvelles depuis ce temps est perdu (une instance redémarrée en pleine étape) : il ne tient plus sa place. */
 export const PERDU_MS = 30 * 60_000;
-/** Un workflow en pause ou prêt depuis ce temps (sa proposition close sans décision notée) est abandonné, la nuit. */
-const PAUSE_MAX_MS = 7 * 86_400_000;
+/**
+ * Un workflow en pause ou prêt depuis ce temps (sa proposition close sans décision notée) est abandonné, la nuit ; et ce que la
+ * pause d'un agent tient (agents.ts, tenir), passé ce temps.
+ */
+export const PAUSE_MAX_MS = 7 * 86_400_000;
 /** Après le départ prévu d'un mail : le temps laissé à l'alarme de l'envoi, qui passe avant (même alarme, plus tôt). */
 const APRES_ENVOI_MS = 1000;
 /** Un mail dont l'heure est passée sans départ attend sa relance (mains.relancerPerdus, au-delà de 120 s) : pas de réveil avant. */
@@ -307,8 +310,17 @@ const ctx = (id: string) => `workflows:etat:${id}`;
 /** L'agent qui a lancé le workflow (sa tâche le garde) ; absent : le clone. */
 const agentDe = (m: Magasin, id: string): number => m.sql<{ a: number | null }>("SELECT agent AS a FROM taches WHERE id = ?", id)[0]?.a ?? 1;
 const noter = (m: Magasin, id: string, e: { genre: "outil" | "reprise" | "fin"; nom?: string; decision?: string }) => etape(m, { trace: id, tache: id, agent: agentDe(m, id), ...e });
-/** Le workflow est-il arrêté : lui-même (sa tâche), ou la demande qui l'a lancé (sa tâche de départ) ? */
-const stoppe = (m: Magasin, id: string, etat: Etat): boolean => arretee(m, { id }) || (etat.racine !== undefined && arretee(m, { id: etat.racine }));
+/**
+ * Le workflow est-il arrêté : lui-même (sa tâche), la demande qui l'a lancé (sa tâche de départ), ou son agent mis en pause ou
+ * archivé (lot M1 de la barre), par quelque chemin qu'il tourne (une tâche confiée, l'alarme) ? Pour son agent, l'arrêt est noté
+ * sur sa propre tâche : le journal ne l'étend pas à la demande qui l'a lancé (journal.ts, seule).
+ */
+const stoppe = (m: Magasin, id: string, etat: Etat): boolean => {
+  if (arretee(m, { id }) || (etat.racine !== undefined && arretee(m, { id: etat.racine }))) return true;
+  if (!repos(m, agentDe(m, id))) return false;
+  noterArret(m, id);
+  return true;
+};
 /** Un dictionnaire sans prototype : aucune clé lue d'un graphe ou d'un état ne touche à Object.prototype. */
 const vide = <T>(o: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, o);
 
@@ -456,7 +468,8 @@ export async function lancer(
   const offre = OFFRES[(m.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
   // La borne compte les workflows qui tournent ou vont reprendre, pas ceux qui attendent une décision du titulaire : une
   // proposition laissée dans « À valider » ne bloque pas le suivant (choix de la session du 07.12.2026).
-  if (m.compte("SELECT COUNT(*) AS n FROM workflows WHERE etat IN ('en_cours', 'prete')") >= offre.tachesSimultanees) {
+  // Un workflow tenu pour son agent en pause ou archivé (lot M1 de la barre) ne tient pas la place.
+  if (m.compte(`SELECT COUNT(*) AS n FROM workflows WHERE etat IN ('en_cours', 'prete') AND id NOT IN (${TACHES_AU_REPOS})`) >= offre.tachesSimultanees) {
     m.compter("workflows_bornes");
     return { refus: "borne" };
   }
@@ -879,9 +892,9 @@ const journalEchec = (x: unknown): void =>
   console.log(JSON.stringify({ instance: "workflow-en-echec", genre: x instanceof Error ? x.name : "inconnue", ...(x instanceof Echec && x.motif ? { motif: x.motif } : {}) }));
 
 /**
- * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie (ou arrêtée par le titulaire). En échec ou
- * abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte reste à
- * retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
+ * Le workflow fini (ou en échec, ou abandonné) : son état effacé, sa tâche finie, en échec, ou arrêtée par le titulaire. En
+ * échec ou abandonné, ce qu'il a laissé en route ne part plus (fermerAttentes). Rend les mails qu'il a annulés, dont le texte
+ * reste à retirer du journal (oublier). `envois` faux : ses mails dans leur fenêtre sont laissés à l'arrêt qui suit (arreter).
  */
 function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: "finie" | "arretee" = "finie", envois = true, nom?: string, motif?: string): number[] {
   // La mesure (plan 29, lot S9) : lue avant la clôture, écrite une fois, seulement pour un workflow encore ouvert ; elle ne fait
@@ -889,7 +902,11 @@ function clore(m: Magasin, id: string, etat: Exclude<Issue, "en_pause">, tache: 
   const ouvert = m.sql<{ workflow: string; cree_le: number }>("SELECT workflow, cree_le FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", id)[0];
   m.sql("UPDATE workflows SET etat = ?, attend = NULL, etat_c = '', maj_le = ? WHERE id = ?", etat, Date.now(), id);
   if (ouvert) mesurerCloture(m, id, ouvert, etat, motif);
-  m.sql("UPDATE taches SET etat = ? WHERE id = ?", tache, id);
+  // Sa tâche (lot J2) : en échec, avec la clé de son motif (sans motif, workflow_panne). Un abandon (crédits, pause, plafond)
+  // aussi, comme une tâche coupée par la limite du jour (Julien, 21.12.2026) ; arrêtée par le titulaire, elle le reste. Une fin
+  // n'a pas de clé.
+  const cle = etat === "finie" ? null : motifWorkflow(motif) || (etat === "echec" ? "workflow_panne" : null);
+  m.sql("UPDATE taches SET etat = ?, raison = ? WHERE id = ?", etat !== "finie" && tache === "finie" ? "echec" : tache, cle, id);
   const annules = etat === "finie" ? [] : fermerAttentes(m, id, tache === "arretee", envois);
   noter(m, id, { genre: "fin", decision: etat, ...(nom ? { nom } : {}) });
   return annules;
@@ -930,7 +947,7 @@ function lanceurDe(m: Magasin, id: string): Lanceur {
 /**
  * Un workflow clos en échec ou abandonné (W4) : un élément de boucle qui échoue ne laisse pas partir ce que les éléments
  * d'avant ont proposé. Ses propositions encore en attente sont échues tout de suite : plus de « oui », ni seul ni pour tout le
- * workflow (instance.trancherUn et validerWorkflow refusent une proposition échue), et validation.expirerEchues les écrit au
+ * workflow (instance.trancherUn les refuse, même un « oui » reçu avant), et validation.expirerEchues les écrit au
  * journal et les clôt sans rien faire partir. Ses mails envoyés seuls, encore dans leur fenêtre d'annulation et jamais tentés,
  * sont annulés (mains.annuler), jamais un mail parti après un « oui ». Arrêté par le titulaire aussi : un mail écrit après le
  * passage de l'arrêt de la demande (arret.annulerEnvois, qui tourne hors de la file) partirait sinon. Ceux-là sont comptés
@@ -1802,7 +1819,7 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const r = await executerOutil(
     m, { type: "outil", id: crypto.randomUUID(), nom, entree: args }, [def], "mission", id, [], apresLu, !!etat.luTiers,
     avecPieces ? RAISON_PIECES : etat.parLeTitulaire ? undefined : RAISON_ROUTINE, () => stoppe(m, id, etat), vus, lectureSure, liensDonnes,
-    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits,
+    reecrireReponse(m, appel, debut), appel.coupeReponse, exacts, avecCorps, appel.extraits, etapeDuJournal(etat.workflow, e.id),
   );
   // L'issue de l'appel, pour sa mesure : un refus du relais sur sa table, une erreur classée par le sas (tiers.issueDAppel), une
   // proposition, une lecture ou une action faites ; tout autre refus du sas, avant l'application.
@@ -2655,17 +2672,26 @@ async function noterEnvoi(m: Magasin, id: string, etatC: string, envoi: { item: 
 }
 
 /**
- * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance). Un clone ou un workflow
- * arrêté l'abandonne ; un état qui n'est pas celui de la ligne la fait échouer ; un mail encore dans sa fenêtre la repousse
- * après son départ. Sinon, elle est marquée en cours avant tout appel, puis l'issue de son attente est lue (la file « À
- * valider », la sortie du mail) et le workflow continue à l'étape d'après. Toute panne le clôt en échec. Une boucle (W4)
- * reprend quand toutes ses propositions sont closes et qu'aucun mail de ce workflow n'attend plus dans sa fenêtre : chaque
- * élément qui avait proposé reçoit l'issue de sa proposition.
+ * La reprise d'un workflow prêt, par l'alarme (`episode` : le mail attendu, posé avec l'échéance ; `fin` : celle de sa tenue, s'il
+ * a été tenu puis relâché, agents.ts, tenir). Un clone ou un workflow arrêté l'abandonne ; un état qui n'est pas celui de la
+ * ligne la fait échouer ; un mail encore dans sa fenêtre la repousse après son départ. Sinon, elle est marquée en cours avant
+ * tout appel, puis l'issue de son attente est lue (la file « À valider », la sortie du mail) et le workflow continue à l'étape
+ * d'après. Toute panne le clôt en échec. Une boucle (W4) reprend quand toutes ses propositions sont closes et qu'aucun mail de
+ * ce workflow n'attend plus dans sa fenêtre : chaque élément qui avait proposé reçoit l'issue de sa proposition.
  */
-export async function reprendre(m: Magasin, id: string, episode?: number): Promise<Issue | "ignoree" | "attend_envoi"> {
+export async function reprendre(m: Magasin, id: string, episode?: number, fin?: number): Promise<Issue | "ignoree" | "attend_envoi" | "tenue"> {
   try {
-    const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string }>("SELECT workflow, etape, attend, etat, etat_c FROM workflows WHERE id = ?", id)[0];
+    const l = m.sql<{ workflow: string; etape: number; attend: number | null; etat: string; etat_c: string; maj_le: number }>("SELECT workflow, etape, attend, etat, etat_c, maj_le FROM workflows WHERE id = ?", id)[0];
     if (!l || l.etat !== "prete") return "ignoree";
+    // Prêt depuis trop longtemps (tenu par la pause de son agent) : abandonné, comme la nuit le ferait (purger). De même
+    // relâché, son agent remis au repos, et la fin de sa tenue passée.
+    if (l.maj_le <= Date.now() - PAUSE_MAX_MS || (fin !== undefined && fin <= Date.now() && repos(m, agentDe(m, id)))) {
+      await oublier(m, clore(m, id, "abandonnee", "finie", true, undefined, "pause_max"));
+      return "abandonnee";
+    }
+    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : tenu, rien n'est pris.
+    const tenue = { id, ...(episode !== undefined ? { episode } : {}), fin };
+    if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     const pourquoi = arret(m);
     if (pourquoi || arretee(m, { id })) {
       m.compter(`workflows_abandonnes_${pourquoi ?? "arret"}`);
@@ -2681,6 +2707,8 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
     if (!g || g.metadata.version !== etat.version) throw new Echec("graphe changé depuis le lancement", "graphe_change");
     // Un état qui n'est pas celui de cette ligne (autre workflow, autre étape) : une panne.
     if (etat.workflow !== l.workflow || etat.rang !== l.etape) throw new Echec("état d'une autre étape");
+    // Son agent, ou le clone, mis en pause pendant la lecture de l'état : tenu de même.
+    if (await tenir(m, "workflow", tenue, agentDe(m, id))) return "tenue";
     // La demande qui l'a lancé, arrêtée pendant la pause : abandonné, rien de plus ne part.
     if (stoppe(m, id, etat)) {
       m.compter("workflows_abandonnes_arret");
@@ -2700,7 +2728,7 @@ export async function reprendre(m: Magasin, id: string, episode?: number): Promi
         )[0]
       : ep !== undefined ? sortieDe(m, ep) : a.item !== undefined ? sortieDeLaProposition(m, id, a.item) : undefined;
     if (sortie?.etat === "en_attente") {
-      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }) });
+      await m.planifier("workflow", quandReprendre(sortie), { id, ...(ep === undefined || lot ? {} : { episode: ep }), fin });
       return "attend_envoi";
     }
     // Un geste changé depuis le lancement (S2d : son en-tête, sa correspondance, ou le fichier de son application, par un
@@ -2868,27 +2896,43 @@ export async function droitsAuOui(
   genrePropose: string,
 ): Promise<"droits" | "specialite_changee" | null> {
   const l = m.sql<{ etat_c: string }>("SELECT etat_c FROM workflows WHERE id = ? AND etat IN ('en_cours', 'en_pause', 'prete')", tache)[0];
+  // Une proposition qui n'est pas d'un workflow : celle d'une tâche d'un agent (sa demande, une tâche qu'on lui a confiée, sa
+  // routine), relue contre ses droits d'aujourd'hui, comme tacheDe les donnerait à sa tâche ; celle du clone, jamais.
+  if (!l && !m.sql("SELECT 1 FROM workflows WHERE id = ?", tache).length) {
+    const agent = agentDe(m, tache);
+    return agent === 1 ? null : permisAuOui(m, outil, entree, genrePropose, await droitsAujourdhui(m, agent));
+  }
   if (!l?.etat_c) return null;
   const gardes = (JSON.parse(await m.d(l.etat_c, ctx(tache))) as Etat).droits;
   if (!gardes) return null;
   const actuels = await droitsDeLAgent(m, agentDe(m, tache));
   if (!actuels) return "droits";
   if (await specialiteChangee(m, tache, gardes)) return "specialite_changee";
-  // Un agent qui ne fait que lire (au lancement ou maintenant) : seulement une lecture. Le genre du sas (pour un outil tiers,
-  // celui de sa liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort
-  // de celle d'un autre agent) et le genre écrit dans la proposition, les deux. Un outil inconnu : refusé.
-  if (gardes.lecture || actuels.lecture) {
+  return permisAuOui(m, outil, entree, genrePropose, {
+    outils: gardes.outils.filter((o) => actuels.outils.includes(o)),
+    applications: gardes.applications.filter((a) => actuels.applications.includes(a)),
+    lecture: gardes.lecture || actuels.lecture,
+  });
+}
+
+/**
+ * Une proposition permise par ces droits (droitsAuOui) ; null : aucun droit (l'agent supprimé, son spécialiste retiré du
+ * catalogue). Un agent qui ne fait que lire : seulement une lecture, par le genre du sas (pour un outil tiers, celui de sa
+ * liste gardée, quel que soit l'état de son serveur : à rebrancher ou en pause, la proposition suit le sort de celle d'un
+ * autre agent) et par le genre écrit dans la proposition, les deux. Un outil tiers : son service parmi les applications ; un
+ * autre : dans la liste. Un outil inconnu : refusé.
+ */
+function permisAuOui(m: Magasin, outil: string, entree: Record<string, unknown>, genrePropose: string, droits: Droits | null): "droits" | null {
+  if (!droits) return "droits";
+  if (droits.lecture) {
     const sas = estTiers(outil) ? gardeDe(m, outil)?.genre : (() => {
       const def = OUTILS_CLONE.find((o) => o.nom === outil);
       return def ? genreDe(def, entree) : undefined;
     })();
     if (sas !== "lire" || genrePropose !== "lire") return "droits";
   }
-  if (estTiers(outil)) {
-    const applications = gardes.applications.filter((a) => actuels.applications.includes(a));
-    return servicePermis(outil.slice(2, outil.indexOf("__")), applications) ? null : "droits";
-  }
-  return gardes.outils.includes(outil) && actuels.outils.includes(outil) ? null : "droits";
+  if (estTiers(outil)) return servicePermis(outil.slice(2, outil.indexOf("__")), droits.applications) ? null : "droits";
+  return droits.outils.includes(outil) ? null : "droits";
 }
 
 /**

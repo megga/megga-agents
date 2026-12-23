@@ -1,0 +1,456 @@
+{
+  "--ds-p-gris-9b9da1": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-bleu-4d8dff": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-graphite-34363b": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-graphite-08090a": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-253856": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-d9e7fd": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-d2e2f9": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-bfd6fc": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-2656a5": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-1c2e4c": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-24467b": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-bleu-94b8f2": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-e6e1fd": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-dfdcf9": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-d7cbfc": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-593da5": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-2f254c": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-382e56": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-48347b": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-violet-bca4f2": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-168143": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-196436": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-d5f2e4": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-ceece1": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-b7eace": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-163e27": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-1f4831": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-vert-87d9a6": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-533420": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-f7e4d9": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-f1dfd6": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-f8d2b8": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-a04c15": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-492b16": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-7a3f16": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-orange-f2b082": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-d3eff0": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-cceaed": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-b3e6e4": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-0d7871": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-123b39": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-1c4442": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-135e57": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-turquoise-80d2ca": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-462035": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-973169": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-f5deee": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-efd8ea": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-f4c5e0": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-4f2a3f": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-742b51": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-p-agent-rose-ec9ac4": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-choisi": [
+    "graphite"
+  ],
+  "--ds-voile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-bouton-texte": [
+    "graphite"
+  ],
+  "--ds-agent-bleu-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-bleu-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-bleu-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-bleu-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-violet-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-violet-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-violet-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-violet-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-vert-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-vert-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-vert-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-vert-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-orange-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-orange-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-orange-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-orange-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-turquoise-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-turquoise-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-turquoise-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-turquoise-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-rose-bulle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-rose-tuile": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-rose-place": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-agent-rose-nom": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-appui-duree": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-appui-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-appui-echelle": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-message-duree": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-message-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-message-distance": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-message-reduit-distance": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-depliage-duree-ouvre": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-depliage-duree-ferme": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-depliage-duree-reduit": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-depliage-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fiche-duree-ouvre": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fiche-duree-ferme": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fiche-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fiche-distance": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fenetre-duree-ouvre": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fenetre-duree-ferme": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fenetre-echelle-depart": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-fenetre-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-retrait-duree-sortie": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-retrait-duree-resserre": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-retrait-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-interrupteur-duree": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-interrupteur-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-interrupteur-distance": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-menu-duree": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-menu-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-menu-echelle-depart": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-duree": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-courbe": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-decalage-2": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-decalage-3": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-largeur": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-hauteur": [
+    "clair",
+    "graphite"
+  ],
+  "--ds-mouvement-logiciel-encours-ecart": [
+    "clair",
+    "graphite"
+  ]
+}

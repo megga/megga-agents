@@ -57,10 +57,12 @@ def _regrouper(messages: list[dict]) -> list[list[dict]]:
 class Envois:
     """Mélangé aux Conversations : il en utilise conf, exp, contacts, differes, rappels, etats, voie, journal, fil."""
 
-    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True) -> str:
+    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True,
+                                  modele: str | None = None) -> str:
         """Un message que l'agent envoie sans qu'on vienne de lui écrire (rappel, relance). Hors des 24 heures, le modèle
         Meta de cet usage reçoit `variable` (le texte lui-même, sans elle). `retenir` faux : l'appelant le tient lui-même
-        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus.
+        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus. `modele` : le modèle à prendre au
+        lieu de celui de l'usage (sa clé dans modeles_meta) ; le fil garde l'usage.
 
         Rend « libre » (dans les 24 heures), « modele » (par le modèle Meta de cet
         usage) ou « attente » (ni l'un ni l'autre : à remettre au prochain message).
@@ -73,10 +75,10 @@ class Envois:
             if retenir:
                 await self._retenir_envoi(personne, usage, texte)
             return "libre"
-        modele = self.conf.modeles_meta.get(usage)
-        if modele:
+        regle = self.conf.modeles_meta.get(modele or usage)
+        if regle:
             try:
-                await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(variable or texte)[:1000]])
+                await self.exp.modele(personne, regle.nom, regle.langue, [nettoyer(variable or texte)[:1000]])
                 self._noter_fil(personne, "envoye", "modele", texte[:1000])
                 if retenir:
                     await self._retenir_envoi(personne, usage, texte)
@@ -84,7 +86,7 @@ class Envois:
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les
                 # 5 minutes (relecture du 16.11.2026, I10).
-                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, _message(e))
+                log.error("modèle « %s » refusé (%s) : %s", modele or usage, self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Sans modèle de cet usage (ou refusé) : le modèle « message » annonce que quelque chose attend (le rappel part
         # au message suivant).
@@ -295,8 +297,8 @@ class Envois:
                     await self._retenir_envoi(personne, usage, "(mot de passe envoyé)")
                 else:
                     # Des messages regroupés en un texte : chacun retenu à part, pour qu'aucun ne se coupe dans le Contexte
-                    # (ceux d'un groupe dans sa place à part, _retenir_envoi).
-                    retenus = m.get("retenir") or [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
+                    # (ceux d'un groupe dans sa place à part, _retenir_envoi) ; « retenir » vide : l'appelant le tient lui-même.
+                    retenus = m["retenir"] if "retenir" in m else [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
                     for r in retenus:
                         await self._retenir_envoi(personne, usage, self.remplaceur.texte(nettoyer(r["texte"])), m.get("groupe"),
                                                   bool(r.get("a_suivre")))
@@ -351,9 +353,14 @@ class Envois:
                         log.error("message gardé non envoyé (%s) : %s", self.conf.id, _message(e))
                         self.noter_journal("envoi_echec", detail="differe")
                         rates.append(m)
-                if rates:
-                    await asyncio.to_thread(self.differes.garder, personne, rates, ligne["quand"])
-                await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                        continue
+                    if m.get("suite") and self.differe_parti is not None:  # parti, et lui seul : ni expiré, ni effacé
+                        await self._sans_echec(self.differe_parti(personne, m["suite"]))
+                # Ce qui n'est pas parti garde sa ligne : qui la suit (packs/immobilier/rappels_notes.py) ne le croit pas parti.
+                if not rates:
+                    await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                elif len(rates) < len(ligne["messages"]):
+                    await asyncio.to_thread(self.differes.remplacer, ligne["ligne"], rates)
         if self.rappels is None:
             return
         tutoie = self._tutoie(role if role is not None else await self._role_de(personne))

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
+import { oublierSaisie } from "@/components/clone/etats";
 import { authClient } from "@/lib/auth-client";
 import { T } from "@/lib/textes";
 import {
@@ -46,6 +47,8 @@ export function Compte({ entreprise, lien, image, monCompte }: {
   }
   async function sortir() {
     await authClient.signOut();
+    // Le titulaire d'un clone peut se déconnecter d'ici aussi : rien de ses brouillons ne reste dans l'onglet.
+    oublierSaisie();
     // Un rechargement complet : rien de la session (conversations gardées en mémoire) ne reste dans la page.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/connexion");

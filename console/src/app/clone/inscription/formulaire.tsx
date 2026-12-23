@@ -1,230 +1,536 @@
 "use client";
 
-import { Popover } from "@base-ui/react/popover";
-import { CheckIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
-import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON_ETEINT, CHAMP, CHAMP_15, CODE_TOILE, CONTOUR, CONTOUR_BOUTON, ETIQUETTE, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
-import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
-import { HautBas } from "@/components/console/icones";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
+import { prevenir, suivre } from "@/components/clone/premiers-pas/garde";
+import { LogoFournisseur } from "@/components/connexion/fournisseurs";
+import { authClient } from "@/lib/auth-client";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
-import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
+import { normaliserCode } from "@/lib/parrainage";
+import { filtrerPays } from "@/lib/pays-clone";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
-// L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
-// 1. Google, Microsoft, Apple, ou l'e-mail et le mot de passe ;
-// 2. « Presque fini » : le prénom, le pays et les deux accords (lot 1 de l'audit : les conditions acceptées, la politique lue,
-//    chacune avec le lien vers son texte sur megga.ai ; le bouton éteint tant qu'elles ne sont pas cochées) ; puis, sans fenêtre de confirmation (toile v272), le code
-//    reçu à l'adresse quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la
-//    naissance du clone.
-// Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
-// l'efface (aucun accord n'a été donné) et ramène au premier. Le code de parrainage (docs/parrainage.md), facultatif, est au
-// deuxième temps, commun aux deux chemins : prérempli par le lien d'un parrain (?parrain=CODE), il est gardé le temps de
-// l'aller-retour chez le fournisseur (l'onglet seulement), puis part avec l'inscription ; la porte décide.
+// L'inscription d'un clone (lot C1.4b), dans la coquille de l'onboarding K (pré-production validée le 20.12.2026). Chaque
+// temps a son adresse et sa place dans l'historique (le bouton Précédent du navigateur revient au temps d'avant, ses champs
+// remplis) :
+// 1. /clone/inscription : « Créer mon compte », Google et Microsoft côte à côte, Apple dessous, « ou », puis « E-mail » (sans
+//    fournisseur allumé, le repli directement) ;
+// 2. /clone/inscription/accords : « Presque fini », pour un compte né de Google, Microsoft ou Apple : le pays et les deux
+//    accords (le prénom vient du fournisseur ; son champ ne paraît que s'il n'en a pas donné, les routes en exigent un) ;
+// R1. /clone/inscription/email : le repli, « Créer mon compte » en une colonne : prénom, e-mail, mot de passe, pays, les deux
+//    accords ; « Continuer » demande le code ;
+// R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, ou un compte né d'un fournisseur dont
+//    l'adresse n'est pas garantie), puis la naissance du clone.
+// Les accords (lot 1 de l'audit) : les conditions acceptées, la politique lue, chacune avec le lien vers son texte sur
+// megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
+// Une adresse qui saute un temps (le code sans l'avoir demandé) revient au temps qui manque. Le code de parrainage
+// (docs/parrainage.md) n'a pas de champ : lu dans le lien d'un parrain (?parrain=CODE), gardé le temps de l'aller-retour chez
+// le fournisseur (l'onglet seulement), il part avec l'inscription ; la porte décide.
 
 const CLE_PARRAIN = "megga-parrain";
+// Le fournisseur choisi, gardé le temps de l'aller-retour : au retour d'une erreur, son bouton la porte.
+const CLE_FOURNISSEUR = "megga-fournisseur";
+// Le prénom, avec la règle des routes d'inscription.
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+const BASE = "/clone/inscription";
 
-type Pays = { code: string; nom: string; drap: string | null };
+type Pays = { code: string; nom: string };
+type Vue = "fournisseurs" | "email" | "accords" | "code";
+const ADRESSES: Record<Vue, string> = { fournisseurs: BASE, email: `${BASE}/email`, accords: `${BASE}/accords`, code: `${BASE}/code` };
+const vueDe = (chemin: string | null | undefined): Vue =>
+  chemin === ADRESSES.email ? "email" : chemin === ADRESSES.accords ? "accords" : chemin === ADRESSES.code ? "code" : "fournisseurs";
+/** L'adresse lue comme une source extérieure (Précédent, Suivant) ; au rendu du serveur, celle que Next connaît. */
+const useChemin = () => useSyncExternalStore(suivre, () => window.location.pathname, () => null);
 
-/** Le drapeau rond d'un pays, à gauche de son nom (maquette connexion, .drap : 20 px) ; décoratif, le nom le dit à côté. */
-function Drapeau({ src }: { src: string | null }) {
-  return <span aria-hidden className="size-5 flex-none rounded-full bg-[#2F3135] bg-cover bg-center" style={src ? { backgroundImage: `url(${src})` } : undefined} />;
-}
-
-/** Un nom sans accents ni majuscules, pour la recherche des pays. */
-const pourChercher = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("fr");
+/** Les retours de fournisseur qui disent un compte déjà là : l'écran 1 propose alors « Se connecter ». */
+const estCompteExistant = (code: string) => code.startsWith("USER_ALREADY_EXISTS") || code === "account_not_linked";
 
 /**
- * Le choix du pays (maquette connexion, .liste) : un champ, puis la liste dessinée sous lui, la recherche en haut, chaque pays
- * avec son drapeau à gauche. Jamais la liste déroulante du système.
+ * Une liste ouverte se montre entière (pré-production, montrerListes) : la carte défile juste assez pour la faire voir, rien
+ * d'autre ne bouge.
  */
-function ChoixPays({ pays, choix, onChoix }: { pays: Pays[]; choix: Pays | null; onChoix: (p: Pays) => void }) {
-  const [ouvert, setOuvert] = useState(false);
+function montrerEntiere(el: HTMLElement | null) {
+  const carte = el?.closest<HTMLElement>(".ob-contenu");
+  if (!el || !carte) return;
+  const d = el.getBoundingClientRect().bottom - carte.getBoundingClientRect().bottom + parseFloat(getComputedStyle(carte).paddingBottom);
+  if (d > 0.5) carte.scrollTop += Math.ceil(d);
+}
+
+/**
+ * Le choix du pays (pré-production, C.pays) : le modèle combobox de l'APG. Le bouton, puis la liste dessinée sous lui, dans la
+ * carte, la recherche en haut. La liste est ouverte en arrivant et le reste quand on choisit (pré-production) ; le bouton la
+ * ferme et la rouvre. Bas depuis le bouton active un pays ; dans la recherche, Haut et Bas l'activent (aria-activedescendant),
+ * Entrée le choisit, Échap rend le focus au bouton. Jamais la liste déroulante du système.
+ */
+function ChoixPays({ pays, choix, onChoix, ouvert, onOuvert }: {
+  pays: readonly Pays[];
+  choix: Pays | null;
+  onChoix: (p: Pays) => void;
+  ouvert: boolean;
+  onOuvert: (v: boolean) => void;
+}) {
+  const id = useId();
   const [q, setQ] = useState("");
+  const [actif, setActif] = useState<string | null>(null);
   const champ = useRef<HTMLInputElement | null>(null);
-  const t = pourChercher(q.trim());
-  const vus = t ? pays.filter((p) => pourChercher(p.nom).includes(t)) : pays;
+  const bouton = useRef<HTMLButtonElement | null>(null);
+  const liste = useRef<HTMLDivElement | null>(null);
+  const vus = filtrerPays(pays, q);
+  const vise = vus.find((p) => p.code === actif) ?? null;
+  // Ouverte par un geste (le bouton, Bas) : la recherche prend le focus, la liste se montre entière.
+  const [aOuvrir, setAOuvrir] = useState(false);
+
+  useEffect(() => {
+    if (!ouvert || !aOuvrir) return;
+    champ.current?.focus({ preventScroll: true });
+    montrerEntiere(liste.current);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- le geste est consommé une fois la liste montrée
+    setAOuvrir(false);
+  }, [ouvert, aOuvrir]);
+  useEffect(() => {
+    if (vise) liste.current?.querySelector(`[data-pays="${vise.code}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [vise]);
+
+  const ouvrir = (activer: string | null) => {
+    setActif(activer);
+    setAOuvrir(true);
+    onOuvert(true);
+  };
+  function clavier(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setActif(null);
+      return bouton.current?.focus();
+    }
+    if (e.key === "Enter") {
+      // Entrée dans la recherche ne soumet jamais le formulaire : elle choisit le pays actif, s'il y en a un.
+      e.preventDefault();
+      if (vise) onChoix(vise);
+      return;
+    }
+    const pas = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!pas) return;
+    e.preventDefault();
+    if (!vus.length) return;
+    const i = vise ? vus.indexOf(vise) : -1;
+    setActif(vus[i < 0 ? (pas > 0 ? 0 : vus.length - 1) : Math.max(0, Math.min(vus.length - 1, i + pas))].code);
+  }
+
   return (
-    <Popover.Root open={ouvert} onOpenChange={(o) => { setOuvert(o); if (!o) setQ(""); }}>
-      <Popover.Trigger
-        aria-labelledby="etiquette-pays valeur-pays"
-        className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]"
+    // Le focus qui arrive au pays (Tab, un clic) : la liste ouverte se montre entière.
+    <div className="ob-ch" onFocus={() => ouvert && montrerEntiere(liste.current)}>
+      <span className="ob-lib" id={`${id}-l`}>
+        {TC.pays}
+      </span>
+      <button
+        ref={bouton}
+        type="button"
+        aria-labelledby={`${id}-l ${id}-v`}
+        aria-haspopup="listbox"
+        aria-expanded={ouvert}
+        aria-controls={`${id}-o`}
+        onClick={() => (ouvert ? onOuvert(false) : ouvrir(null))}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const depart = (vus.find((p) => p.code === choix?.code) ?? vus[0])?.code ?? null;
+          if (!ouvert) return ouvrir(depart);
+          champ.current?.focus();
+          setActif(depart);
+        }}
+        className={`ob-in${ouvert ? " ob-ouvert" : ""}`}
       >
-        <span id="valeur-pays" className={`flex min-w-0 items-center gap-2.5 ${choix ? "" : "text-faint"}`}>
-          {choix && <Drapeau src={choix.drap} />}
-          <span className="truncate">{choix?.nom ?? TC.choisirPays}</span>
+        <span id={`${id}-v`} className={choix ? "" : "ob-indice"}>
+          {choix?.nom ?? TC.choisirPays}
         </span>
-        <HautBas className="size-4 text-muted-ink" />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner sideOffset={6} className="z-50">
-          <Popover.Popup initialFocus={champ} className="w-(--anchor-width) overflow-hidden rounded-2xl bg-[#232528] text-ink outline-none">
+        <Fa nom="chevronBas" className="ob-chev size-3 fill-current" />
+      </button>
+      {ouvert && (
+        <div ref={liste} className="ob-liste-d">
+          <label className="ob-in ob-chercher">
+            <Fa nom="loupe" className="size-[13px] flex-none fill-current text-(--ob-texte-2)" />
             <input
               ref={champ}
-              type="text"
+              type="search"
+              role="combobox"
+              aria-required="true"
+              aria-autocomplete="list"
+              aria-expanded="true"
+              aria-controls={`${id}-o`}
+              aria-activedescendant={vise ? `${id}-${vise.code}` : undefined}
               aria-label={TC.rechercherPays}
-              aria-controls="liste-pays"
-              placeholder={TC.rechercher}
+              placeholder={TC.rechercherPays}
               autoComplete="off"
               spellCheck={false}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="block h-11 w-full bg-[#2F3135] px-4 text-[15px] text-ink outline-none placeholder:text-faint"
+              onChange={(e) => {
+                setQ(e.target.value);
+                setActif(null);
+              }}
+              onKeyDown={clavier}
+              onBlur={() => setActif(null)}
             />
-            <div id="liste-pays" role="listbox" aria-labelledby="etiquette-pays" className="max-h-[232px] overflow-y-auto p-1.5">
-              {vus.map((p) => (
-                <button
-                  key={p.code}
-                  type="button"
-                  role="option"
-                  aria-selected={choix?.code === p.code}
-                  onClick={() => { onChoix(p); setOuvert(false); setQ(""); }}
-                  className={`flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-left text-[15px] text-ink outline-none hover:bg-[#2F3135] focus-visible:bg-[#2F3135] ${choix?.code === p.code ? "bg-[#2F3135]" : ""}`}
-                >
-                  <Drapeau src={p.drap} />
-                  <span className="flex-1">{p.nom}</span>
-                  {choix?.code === p.code && <CheckIcon className="size-4" />}
-                </button>
-              ))}
-              {vus.length === 0 && <p className="px-3 py-2.5 text-[15px] text-faint">{TC.aucunPays}</p>}
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+          </label>
+          <OptionsPays id={id} vus={vus} choix={choix} vise={vise} onChoix={onChoix} />
+        </div>
+      )}
+    </div>
   );
 }
 
-/** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
-export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+/** Les options, à hauteur fixe (112 px, 164 px au téléphone), qui défilent dedans avec le pouce dessiné. */
+function OptionsPays({ id, vus, choix, vise, onChoix }: { id: string; vus: readonly Pays[]; choix: Pays | null; vise: Pays | null; onChoix: (p: Pays) => void }) {
+  const { zone, pouce } = usePouce();
+  return (
+    <div className="ob-opts-w">
+      <div ref={zone} id={`${id}-o`} role="listbox" aria-labelledby={`${id}-l`} className="ob-opts">
+        {vus.map((p) => (
+          <div
+            key={p.code}
+            id={`${id}-${p.code}`}
+            data-pays={p.code}
+            role="option"
+            aria-selected={choix?.code === p.code}
+            className={vise?.code === p.code ? "ob-actif" : undefined}
+            // Le clic choisit sans prendre le focus : il reste où il était (la recherche, le bouton).
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onChoix(p)}
+          >
+            <span>{p.nom}</span>
+            <b className="ob-o-coche" aria-hidden="true">
+              <Fa nom="coche" className="size-[11px] fill-current" />
+            </b>
+          </div>
+        ))}
+      </div>
+      {/* Toujours rendue, remplie quand rien ne répond : une zone live créée avec son texte n'est pas toujours lue. */}
+      <p className={vus.length === 0 ? "ob-vide-res" : "ob-cache"} role="status">
+        {vus.length === 0 ? TC.recherche.aucun : ""}
+      </p>
+      <span ref={pouce} className="ob-pouce" aria-hidden="true" />
+    </div>
+  );
+}
 
 /**
- * Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche, centrée sur sa ligne (toile v252) ; la
- * case et son libellé ensemble. Un lien du libellé s'ouvre sans cocher la case.
+ * Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». `utilisateur` : son identifiant, que ses gestes
+ * portent (ENTETE_COMPTE) pour n'agir jamais sur un autre compte connecté depuis dans un autre onglet.
  */
-function Case({ id, coche, onChange, occupe = false, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
+export type CompteEnAttente = { utilisateur: string; courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+
+/** La case de la pré-production (.case) : 20 px, liseré de 1 px, noire une fois cochée. Un lien du libellé s'ouvre sans la cocher. */
+function Case({ coche, onChange, occupe = false, children }: { coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
-      <input id={id} type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
-        <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
-      </span>
+    <label className="ob-case">
+      <input type="checkbox" aria-required="true" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} />
+      <b>
+        <Fa nom="coche" className="size-[11px] fill-current" />
+      </b>
       <span>{children}</span>
     </label>
   );
 }
 
-/** Le lien vers un texte légal, sur le site (jamais une page du logiciel) : un nouvel onglet, souligné comme la toile. */
+/**
+ * Le lien vers un texte légal, sur le site (jamais une page du logiciel) : un nouvel onglet, souligné. Son clic ne coche pas
+ * la case de son libellé (pré-production, data-lien).
+ */
 function LienLegal({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-ink underline underline-offset-[3px] hover:text-white">
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
       {children}
     </a>
   );
 }
 
-export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "", contact = "" }: {
+/** Les deux accords, séparés d'un trait. */
+function Accords({ conditions, confidentialite, setConditions, setConfidentialite, occupe }: {
+  conditions: boolean;
+  confidentialite: boolean;
+  setConditions: (v: boolean) => void;
+  setConfidentialite: (v: boolean) => void;
+  occupe: boolean;
+}) {
+  return (
+    <div className="ob-lignes">
+      <Case coche={conditions} onChange={setConditions} occupe={occupe}>
+        {TC.accordConditions.avant}
+        <LienLegal href={LIENS_LEGAUX.conditions}>{TC.accordConditions.lien}</LienLegal>
+      </Case>
+      <Case coche={confidentialite} onChange={setConfidentialite} occupe={occupe}>
+        {TC.accordConfidentialite.avant}
+        <LienLegal href={LIENS_LEGAUX.confidentialite}>{TC.accordConfidentialite.lien}</LienLegal>
+      </Case>
+    </div>
+  );
+}
+
+/**
+ * Les boutons des fournisseurs (pré-production, .fourn) : deux par ligne, le dernier sur toute la largeur quand ils sont en
+ * nombre impair ; le logo officiel en couleurs et le nom. Le bouton cliqué montre le mouvement (.mvt) à la place de son logo
+ * et de son nom, qu'il garde pour les lecteurs d'écran ; un départ à la fois. Le bouton d'un retour en erreur porte un
+ * contour rouge (.err).
+ */
+function Fournisseurs({ fournisseurs, part, enErreur, partir }: {
+  fournisseurs: Fournisseur[];
+  part: Fournisseur | null;
+  enErreur: Fournisseur | null;
+  partir: (f: Fournisseur) => void;
+}) {
+  return (
+    <div className="ob-fourn">
+      {fournisseurs.map((f, i) => {
+        const nom = TC.onboarding.fournisseurs[f];
+        const classes = [fournisseurs.length % 2 === 1 && i === fournisseurs.length - 1 ? "ob-tout" : "", enErreur === f && part !== f ? "ob-err" : ""].filter(Boolean).join(" ");
+        return (
+          <Bouton key={f} second occupe={part === f} aria-label={part === f ? nom : undefined} className={classes || undefined} onClick={() => partir(f)}>
+            {part === f ? (
+              <span className="ob-mvt" aria-hidden="true">
+                <i />
+              </span>
+            ) : (
+              <>
+                <LogoFournisseur fournisseur={f} className="size-[18px] flex-none" />
+                {nom}
+              </>
+            )}
+          </Bouton>
+        );
+      })}
+    </div>
+  );
+}
+
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, contact = "" }: {
   pays: Pays[];
   /** L'adresse du support, pour le lien d'un compte suspendu au retour d'un fournisseur. */
   contact?: string;
-  /** Le code de parrainage venu du lien, déjà normalisé. */
-  parrain?: string;
   fournisseurs?: Fournisseur[];
   compte?: CompteEnAttente | null;
-  /** La phrase d'une erreur au retour d'un fournisseur. */
-  erreur?: string | null;
 }) {
+  const recherche = useSearchParams();
+  // Au retour d'un fournisseur : une phrase pour le code de l'erreur, jamais le texte reçu ; rien pour une connexion annulée.
+  // Un compte déjà là : la phrase de la pré-production, et « Se connecter ». Une erreur sans phrase propre : « Connexion
+  // impossible. », sur le bouton du fournisseur choisi.
+  const codeErreur = recherche.get("error");
+  const depuisLien = normaliserCode(recherche.get("parrain") ?? "");
+  const erreurRetour = (): string | null => {
+    if (!codeErreur || estAnnulation(codeErreur)) return null;
+    if (estCompteExistant(codeErreur)) return TC.erreurDejaInscrit;
+    const m = messageErreur(codeErreur);
+    return m === T.erreurGenerale ? TC.erreurBranchement : m;
+  };
+  // Le prénom : celui du fournisseur ; son champ ne paraît que s'il n'en a pas donné (les routes en exigent un).
+  const prenomDemande = !compte || compte.prenom === "";
   const [prenom, setPrenom] = useState(compte?.prenom ?? "");
   const [courriel, setCourriel] = useState(compte?.courriel ?? "");
   const [parrain, setParrain] = useState(depuisLien);
   const [motDePasse, setMotDePasse] = useState("");
   const [choix, setChoix] = useState<Pays | null>(null);
+  // La liste des pays, ouverte en arrivant (pré-production) ; fermée quand un champ est en erreur.
+  const [paysOuvert, setPaysOuvert] = useState(true);
   const [conditions, setConditions] = useState(false);
   const [confidentialite, setConfidentialite] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(erreurInitiale);
+  const [erreur, setErreur] = useState<string | null>(erreurRetour);
   const [envoi, setEnvoi] = useState(false);
-  // La création seule change le libellé du bouton ; envoi éteint les boutons pendant toute requête.
-  const [creation, setCreation] = useState(false);
-  // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
-  const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
+  // L'adresse (normalisée) à laquelle le code a été envoyé : son écran s'ouvre pour elle seule ; sinon son adresse revient au
+  // temps d'avant.
+  const [codePour, setCodePour] = useState<string | null>(null);
+  // Un code renvoyé : « Nouveau code envoyé à », comme ailleurs dans la console.
+  const [renvoye, setRenvoye] = useState(false);
   const [code, setCode] = useState("");
+  // Le fournisseur en partance (son bouton montre le mouvement), et celui d'un retour en erreur.
+  const [part, setPart] = useState<Fournisseur | null>(null);
+  const [enErreur, setEnErreur] = useState<Fournisseur | null>(null);
+  // Le compte créé : l'adresse d'après. Le formulaire revu ensuite (Précédent, la page gardée par Next) y renvoie aussitôt.
+  const [cree, setCree] = useState<string | null>(null);
   const router = useRouter();
+  const cheminServeur = usePathname();
+  const chemin = useChemin() ?? cheminServeur;
+  const ids = useId();
   // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
   const avecCode = !compte || !compte.garantie;
-  // « Presque fini » : prêt quand le pays est choisi et les deux cases cochées.
-  const pret = choix !== null && conditions && confidentialite;
+  const accordsDonnes = choix !== null && conditions && confidentialite;
+  // « Continuer » s'allume quand l'écran est rempli (pré-production, verifier) : à « Presque fini », le pays et les deux
+  // accords (et le prénom quand il est demandé) ; au repli, en plus, l'e-mail et le mot de passe. Leur forme se vérifie à
+  // l'envoi : l'adresse par le navigateur, la longueur du mot de passe par la phrase sous son champ.
+  const pret = accordsDonnes && (!prenomDemande || prenom.trim() !== "");
+  const pretRepli = pret && courriel.trim() !== "" && motDePasse !== "";
+  const adresse = courriel.trim().toLowerCase();
+  // L'écran du code ne vaut que pour l'adresse du code envoyé et un formulaire encore valable (Suivant du navigateur).
+  const pretCode = compte ? pret : pretRepli && motDePasse.length >= 8;
+  const codeValable = codePour === adresse && pretCode;
 
-  // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour (« Presque fini »).
+  // L'écran : celui de l'adresse, sauf un temps sauté, qui revient au temps qui manque.
+  const demandee = vueDe(chemin);
+  let vue: Vue = demandee;
+  if (compte) {
+    if (vue === "fournisseurs" || vue === "email" || (vue === "code" && !codeValable)) vue = "accords";
+  } else {
+    if (vue === "fournisseurs" && fournisseurs.length === 0) vue = "email";
+    if (vue === "accords" || (vue === "code" && !codeValable)) vue = "email";
+  }
+  // Une erreur se lit à son écran seulement : un autre écran (un geste, Précédent ou Suivant du navigateur) l'efface.
+  const [vueVue, setVueVue] = useState(vue);
+  if (vue !== vueVue) {
+    setVueVue(vue);
+    setErreur(null);
+    setEnErreur(null);
+  }
+  // L'adresse suit l'écran montré (sans entrée de plus dans l'historique) ; la requête reste (?parrain, ?offre).
+  useEffect(() => {
+    if (chemin && window.location.pathname !== ADRESSES[vue]) window.history.replaceState(null, "", ADRESSES[vue] + window.location.search);
+  }, [chemin, vue]);
+
+  /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis ; l'erreur reste au sien. */
+  const aller = (v: Vue) => {
+    window.history.pushState(null, "", ADRESSES[v] + window.location.search);
+    prevenir();
+  };
+
+  // L'erreur d'un retour de fournisseur se dit une fois : ?error= quitte l'adresse (le lien du parrain et l'offre restent).
+  // Le bouton du fournisseur choisi porte l'erreur, sauf pour un compte déjà là.
+  // Le fournisseur gardé s'efface à chaque arrivée, erreur ou non.
+  useEffect(() => {
+    let choisi: string | null = null;
+    try {
+      choisi = sessionStorage.getItem(CLE_FOURNISSEUR);
+      sessionStorage.removeItem(CLE_FOURNISSEUR);
+    } catch {
+      // stockage refusé : l'erreur se dit sans désigner de bouton
+    }
+    const u = new URL(window.location.href);
+    if (!u.searchParams.has("error")) return;
+    const code = u.searchParams.get("error") ?? "";
+    u.searchParams.delete("error");
+    window.history.replaceState(null, "", u.pathname + u.search + u.hash);
+    const f = fournisseurs.find((x) => x === choisi);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois au retour du fournisseur, après l'hydratation
+    if (f && !estAnnulation(code) && !estCompteExistant(code)) setEnErreur(f);
+  }, [fournisseurs]);
+
+  // Revenu du fournisseur par Précédent (la page sortie du cache du navigateur) : le mouvement s'arrête, les boutons repartent.
+  useEffect(() => {
+    const revenir = (e: PageTransitionEvent) => e.persisted && setPart(null);
+    window.addEventListener("pageshow", revenir);
+    return () => window.removeEventListener("pageshow", revenir);
+  }, []);
+
+  // Le compte créé, le formulaire ne se remontre plus : revu (Précédent depuis la page d'après, ou Next qui le rend de
+  // nouveau visible), il renvoie à l'adresse d'après, sans entrée de plus.
+  useEffect(() => {
+    if (!cree) return;
+    router.replace(cree);
+    router.refresh();
+  }, [cree, chemin, router]);
+
+  // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour.
   useEffect(() => {
     try {
       if (depuisLien) sessionStorage.setItem(CLE_PARRAIN, depuisLien);
-      else if (compte) {
+      else {
         const garde = normaliserCode(sessionStorage.getItem(CLE_PARRAIN) ?? "");
         // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois au retour du fournisseur, après l'hydratation
         if (garde) setParrain(garde);
       }
     } catch {
-      // stockage refusé : le champ reste à remplir à la main
+      // stockage refusé : l'inscription part sans parrain
     }
-  }, [depuisLien, compte]);
+  }, [depuisLien]);
 
-  function suite(e: React.FormEvent) {
-    e.preventDefault();
+  /** Le départ chez un fournisseur : un à la fois ; un compte neuf revient à /clone/inscription, une erreur avec ?error=. */
+  function partir(provider: Fournisseur) {
+    if (part) return;
+    setPart(provider);
+    setEnErreur(null);
     setErreur(null);
-    if (motDePasse.length < 8) {
-      // Comme le faisait la bulle du navigateur : le curseur revient dans le champ à reprendre.
-      document.getElementById("mot-de-passe")?.focus();
-      return setErreur(TC.erreurMotDePasseCourt);
+    try {
+      sessionStorage.setItem(CLE_FOURNISSEUR, provider);
+    } catch {
+      // stockage refusé : un retour en erreur ne désignera pas de bouton
     }
-    setEtape("presque");
+    void authClient.signIn.social({ provider, callbackURL: "/", newUserCallbackURL: BASE, errorCallbackURL: BASE, requestSignUp: true }).then(({ error }) => {
+      if (error) setPart(null);
+    });
+  }
+
+  async function suite(e: React.FormEvent) {
+    e.preventDefault();
+    // Le bouton éteint ne soumet rien (son clic est annulé, Entrée dans un champ aussi) ; ce garde le double.
+    if (!pretRepli) return;
+    setErreur(null);
+    if (!PRENOM.test(prenom.trim())) return setErreur(TC.erreurChamps);
+    if (motDePasse.length < 8) {
+      // Le champ en erreur, la phrase sous lui ; la liste des pays se ferme (pré-production) et le curseur revient au champ.
+      setPaysOuvert(false);
+      setErreur(TC.erreurMotDePasseCourt);
+      requestAnimationFrame(() => document.getElementById("mot-de-passe")?.focus());
+      return;
+    }
+    // Revenu du code par Précédent, la même adresse : son écran, sans renvoyer de code.
+    if (codePour === adresse) return aller("code");
+    if (await demanderCode()) aller("code");
   }
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
-    // Le bouton éteint ne soumet rien (son clic est annulé, Entrée dans un champ aussi) ; ce garde le double.
     if (!pret) return;
     setErreur(null);
-    // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
+    if (!PRENOM.test(prenom.trim())) return setErreur(TC.erreurChamps);
+    // Un simple choix ne se confirme pas (règle de Julien) : « Continuer » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
-    if (await demanderCode()) setEtape("code");
+    if (codePour === adresse) return aller("code");
+    if (await demanderCode()) aller("code");
   }
 
   /** Le code de vérification, envoyé à l'adresse ; la réponse ne dit rien de plus. */
   async function demanderCode(): Promise<boolean> {
+    if (envoi) return false;
+    // L'adresse de l'envoi : le champ est en lecture seule pendant l'envoi.
+    const pour = adresse;
     setErreur(null);
     setEnvoi(true);
     const r = await fetch("/api/clone/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courriel }) }).catch(() => null);
     setEnvoi(false);
-    if (r?.status === 204) return true;
+    if (r?.status === 204) {
+      setCodePour(pour);
+      setCode("");
+      return true;
+    }
     const corps = (await r?.json().catch(() => ({}))) as { erreur?: string };
     setErreur(corps.erreur ?? TC.erreurGenerale);
     return false;
   }
 
+  async function renvoyer() {
+    if (await demanderCode()) setRenvoye(true);
+  }
+
   async function creer(e?: React.FormEvent) {
     e?.preventDefault();
-    if (!choix) return;
+    if (!choix || envoi || !pretCode) return;
     setErreur(null);
     setEnvoi(true);
-    setCreation(true);
     const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string };
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
-      setCreation(false);
+      // Un code refusé : le curseur revient au champ, qui porte la phrase.
+      if (corps.erreur === TC.erreurCode) requestAnimationFrame(() => document.getElementById("code-courriel")?.focus());
+      // Un autre compte connecté depuis (401) : la page est relue, pour le compte de la session.
+      if (r?.status === 401) router.refresh();
       return;
     }
     try {
@@ -232,16 +538,24 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     } catch {
       // rien à effacer
     }
-    router.replace(corps.suite);
-    router.refresh();
+    // L'effet plus haut part vers la suite, et y revient si le formulaire se remontre.
+    setCree(corps.suite);
   }
 
-  /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
-  async function changerDeCompte() {
-    if (!compte) return (setErreur(null), setEtape("identifiants"));
+  /**
+   * « Changer d'adresse » : par e-mail, retour au repli (l'entrée d'avant dans l'historique), le code saisi oublié ; un compte né d'un fournisseur (« Changer de
+   * compte ») est effacé (aucun accord n'a été donné) et la page repart au premier écran.
+   */
+  async function changerDAdresse() {
     setErreur(null);
+    if (!compte) {
+      // Le code envoyé reste valable pour cette adresse ; une autre adresse l'oublie (changerCourriel).
+      setCode("");
+      setRenvoye(false);
+      return window.history.back();
+    }
     setEnvoi(true);
-    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    const r = await fetch("/api/clone/inscription/fournisseur", { method: "DELETE", headers: { [ENTETE_COMPTE]: compte.utilisateur } }).catch(() => null);
     // Un refus ou une panne (hors 409, un compte qui n'attend plus : la page le mène ailleurs) : on le dit et on reste, les
     // boutons rallumés. La page est relue : si le compte est encore là elle revient la même, avec l'erreur ; s'il est parti
     // malgré la réponse (l'effacement fait, sa recopie non confirmée), elle repart à neuf.
@@ -252,161 +566,242 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
       return;
     }
     // La session vient de se fermer : la page se refait à neuf, sans compte.
-    router.replace("/clone/inscription");
+    router.replace(BASE);
     router.refresh();
   }
 
-  /**
-   * Le lien sous la carte du code : le chemin de « Changer de compte ». Par e-mail, le code saisi est oublié et les deux
-   * accords sont à redonner (ils valaient pour l'adresse d'avant).
-   */
-  async function changerDAdresse() {
-    if (!compte) {
-      setCode("");
-      setConditions(false);
-      setConfidentialite(false);
-    }
-    await changerDeCompte();
+  /** L'adresse changée dans le champ : le code demandé et le code saisi valaient pour l'adresse d'avant. */
+  function changerCourriel(v: string) {
+    setCourriel(v);
+    if (v.trim() === courriel.trim()) return;
+    setCodePour(null);
+    setCode("");
+    setRenvoye(false);
   }
 
-  // Le code de l'inscription, aux mesures de la toile (D. Code d'inscription : Zephi et Ouma) : le titre et l'adresse au
-  // milieu, le bleu du bouton sur ses 36 px, et « Changer d'adresse » sous la carte, qui ramène au premier temps.
-  if (etape === "code")
-    return (
-      <EntreeClone
-        scene="verification"
+  // La liste et le dégradé de la pré-production : K pour un compte né d'un fournisseur et pour le premier écran ; le repli
+  // (R) pour l'e-mail. Dans le repli, « Connexion » mène au formulaire (R1) tant que le compte n'existe pas.
+  const repli = !compte && vue !== "fournisseurs";
+  const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
+  const place: { ici: number; panneau: Panneau } =
+    vue === "code" ? { ici: 1, panneau: "eau" } : vue === "accords" ? { ici: 1, panneau: "rose" } : { ici: 0, panneau: "rose" };
+  // Depuis le code, « Connexion » revient par l'entrée d'avant (l'e-mail), comme « Changer d'adresse ».
+  const versConnexion = repli && place.ici > 0 ? () => window.history.back() : null;
+  const dejaUnCompte = <LienDiscret href="/connexion">{TC.dejaUnCompte}</LienDiscret>;
+  // Les erreurs d'un champ se disent sous lui (aria-describedby) ; les autres en bas de la carte.
+  const erreurMotDePasse = erreur === TC.erreurMotDePasseCourt;
+  const erreurCode = erreur === TC.erreurCode;
+  // Sur l'écran du code, le champ du mot de passe n'est pas là : sa phrase se dit en bas de la carte.
+  const enChamp = vue === "code" ? erreurCode : erreurMotDePasse || erreurCode;
+  // Un compte suspendu : « le support » de la phrase devient le lien vers son adresse, quand elle est posée.
+  const lienSupport = erreur === T.compteSuspendu && contact ? erreur.lastIndexOf(T.leSupport) : -1;
+  const message = erreur && !enChamp && (
+    <p role="alert" className="ob-msg-err">
+      {lienSupport >= 0 ? (
+        <>
+          {erreur.slice(0, lienSupport)}
+          <a href={`mailto:${contact}`} className="underline underline-offset-2">
+            {T.leSupport}
+          </a>
+          {erreur.slice(lienSupport + T.leSupport.length)}
+        </>
+      ) : (
+        erreur
+      )}
+    </p>
+  );
+  // L'erreur en bas d'une carte qui défile se montre (la liste des pays ouverte peut la cacher).
+  const messageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (erreur && !enChamp) messageRef.current?.querySelector(".ob-msg-err")?.scrollIntoView({ block: "nearest" });
+  }, [erreur, enChamp]);
+
+  const choixPays = <ChoixPays pays={pays} choix={choix} onChoix={setChoix} ouvert={paysOuvert} onOuvert={setPaysOuvert} />;
+  const accords = (
+    <Accords conditions={conditions} confidentialite={confidentialite} setConditions={setConditions} setConfidentialite={setConfidentialite} occupe={envoi} />
+  );
+  const champPrenom = (
+    <label className="ob-ch">
+      <span className="ob-lib">{TC.prenom}</span>
+      <input id="prenom" required maxLength={40} autoComplete="given-name" value={prenom} onChange={(e) => setPrenom(e.target.value)} className="ob-in" />
+    </label>
+  );
+
+  let ecran: React.ReactNode;
+  if (vue === "code")
+    ecran = (
+      <Ecran
+        key="code"
         titre={TC.verificationTitre}
-        titreCentre
-        bas={
-          // Comme la toile (.lien) : rien ne change au survol.
-          // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
-          <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline! disabled:cursor-default`} onClick={() => void changerDAdresse()}>
-            {compte ? TC.changerDeCompte : TC.changerAdresse}
-          </button>
-        }
-      >
-        <form onSubmit={creer} className="flex flex-col gap-5">
-          <p className="m-0 text-center text-[15px] leading-6 text-muted-ink">
-            {TC.codeEnvoyeA} <b className="font-medium break-all text-ink">{courriel}</b>
-          </p>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="code-courriel" className="sr-only">{TC.codeCourrielTitre}</Label>
-            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE_TOILE} />
-          </div>
-          <Erreur texte={erreur} />
-          <Actions
-            lien={
-              <button type="button" disabled={envoi} className={`${LIEN} ${CONTOUR} hover:no-underline!`} onClick={() => void demanderCode()}>
+        envoyer={creer}
+        pied={
+          <Pied
+            renvoi
+            // Un compte né d'un fournisseur n'a pas d'adresse à changer : le geste efface ce compte, il garde son nom.
+            gauche={
+              <LienDiscret disabled={envoi} onClick={() => void changerDAdresse()}>
+                {compte ? TC.changerDeCompte : TC.changerAdresse}
+              </LienDiscret>
+            }
+            passer={
+              <LienDiscret disabled={envoi} onClick={() => void renvoyer()}>
                 {TC.renvoyer}
-              </button>
+              </LienDiscret>
             }
           >
-            <Button type="submit" disabled={envoi} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{creation ? TC.creation : TC.creer}</Button>
-          </Actions>
-        </form>
-      </EntreeClone>
-    );
-
-  // Le premier temps, aux mesures de la toile (O4-Creation, T-Creation) : le titre au milieu, les étiquettes et les champs de
-  // la connexion (15 px, sans liseré), l'œil du mot de passe, et le bleu de « Continuer » sur ses 36 px. La longueur du mot de
-  // passe n'est plus vérifiée par le navigateur (minLength) : sa bulle, dans la langue du navigateur, passait avant la phrase de
-  // la toile (O4-Etats), que `suite` dit. Un champ vide ou une adresse mal formée gardent la bulle (la toile n'a pas ces états).
-  if (etape === "identifiants")
-    return (
-      <EntreeClone
-        scene="creation"
-        titre={TC.titre}
-        titreCentre
-        serre
-        bas={
-          <>
-            {TC.dejaUnCompte}{" "}
-            {/* Comme la toile (.lien) : rien ne change au survol. */}
-            <a href="/connexion" className={`font-medium text-ink no-underline ${CONTOUR}`}>{TC.seConnecter}</a>
-          </>
+            <Bouton type="submit" occupe={envoi}>
+              {TC.verifier}
+            </Bouton>
+          </Pied>
         }
       >
-        {fournisseurs.length > 0 && (
-          <>
-            <BoutonsFournisseurs fournisseurs={fournisseurs} retour="/clone/inscription" />
-            <Ou />
-          </>
+        <p id={`${ids}-envoye`} role="status" className="ob-lib">
+          {renvoye ? TC.nouveauCodeEnvoyeA : TC.codeEnvoyeA} <span className="break-all text-(--ob-encre)">{courriel}</span>
+        </p>
+        <label className="ob-ch">
+          <span className="ob-lib">{TC.codeCourrielTitre}</span>
+          <input
+            id="code-courriel"
+            required
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={7}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className={`ob-in ob-code${erreurCode ? " ob-err" : ""}`}
+            aria-invalid={erreurCode || undefined}
+            aria-describedby={erreurCode ? `${ids}-envoye ${ids}-code` : `${ids}-envoye`}
+          />
+        </label>
+        {erreurCode && (
+          <p id={`${ids}-code`} role="alert" className="ob-msg-err">
+            {erreur}
+          </p>
         )}
-        <form onSubmit={suite} className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="courriel" className={ETIQUETTE_TOILE}>{TC.courriel}</Label>
-            <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_15} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{TC.motDePasse}</Label>
-            <ChampMotDePasse
-              id="mot-de-passe"
-              required
-              autoComplete="new-password"
-              placeholder={TC.huitCaracteres}
-              value={motDePasse}
-              onChange={(e) => setMotDePasse(e.target.value)}
-              className={CHAMP_15}
-            />
-          </div>
-          <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
-          <Actions>
-            <Button type="submit" className={`${BOUTON} ${CONTOUR_BOUTON} border-0!`}>{TC.continuer}</Button>
-          </Actions>
-        </form>
-      </EntreeClone>
+        <div ref={messageRef} className="contents">
+          {message}
+        </div>
+      </Ecran>
     );
-
-  return (
-    <EntreeClone scene="presque" titre={TC.presqueFini} titreCentre serre>
-      <form onSubmit={valider} className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="prenom" className={ETIQUETTE}>{TC.prenom}</Label>
-          <Input id="prenom" required maxLength={40} autoComplete="given-name" value={prenom} onChange={(e) => setPrenom(e.target.value)} className={CHAMP} />
+  else if (vue === "accords")
+    ecran = (
+      <Ecran
+        key="accords"
+        titre={TC.presqueFini}
+        envoyer={valider}
+        pied={
+          <Pied>
+            {/* Éteint, et non désactivé (pré-production, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée. */}
+            <Bouton type="submit" occupe={envoi} eteint={!pret}>
+              {TC.continuer}
+            </Bouton>
+          </Pied>
+        }
+      >
+        {prenomDemande && champPrenom}
+        {choixPays}
+        {accords}
+        <div ref={messageRef} className="contents">
+          {message}
         </div>
-        <div className="flex flex-col gap-2">
-          <span id="etiquette-pays" className={ETIQUETTE}>{TC.pays}</span>
-          <ChoixPays pays={pays} choix={choix} onChoix={setChoix} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="parrain" className={ETIQUETTE}>{TC.codeParrainage}</Label>
-          <Input
-            id="parrain"
-            maxLength={LONGUEUR_CODE}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            value={parrain}
-            onChange={(e) => setParrain(normaliserCode(e.target.value))}
-            className={CHAMP + " tracking-[0.12em]"}
+      </Ecran>
+    );
+  else if (vue === "email")
+    // La longueur du mot de passe n'est pas vérifiée par le navigateur (minLength) : sa bulle, dans la langue du navigateur,
+    // passerait avant la phrase de la pré-production, que `suite` dit sous le champ. Une adresse mal formée garde la bulle.
+    ecran = (
+      <Ecran
+        key="email"
+        titre={TC.titre}
+        envoyer={suite}
+        pied={
+          <Pied gauche={dejaUnCompte}>
+            <Bouton type="submit" occupe={envoi} eteint={!pretRepli}>
+              {TC.continuer}
+            </Bouton>
+          </Pied>
+        }
+      >
+        {champPrenom}
+        <label className="ob-ch">
+          <span className="ob-lib">{TC.courriel}</span>
+          <input
+            id="courriel"
+            type="email"
+            required
+            autoComplete="email"
+            readOnly={envoi}
+            value={courriel}
+            onChange={(e) => changerCourriel(e.target.value)}
+            className="ob-in"
+          />
+        </label>
+        <div className="ob-ch">
+          <label htmlFor="mot-de-passe" className="ob-lib">
+            {TC.motDePasse}
+          </label>
+          <ChampMotDePasse
+            id="mot-de-passe"
+            required
+            autoComplete="new-password"
+            maxLength={128}
+            value={motDePasse}
+            onChange={(e) => {
+              setMotDePasse(e.target.value);
+              if (erreurMotDePasse) setErreur(null);
+            }}
+            aria-invalid={erreurMotDePasse || undefined}
+            aria-describedby={erreurMotDePasse ? `${ids}-mdp` : undefined}
+            className={`ob-in${erreurMotDePasse ? " ob-err" : ""}`}
+            // La place de l'œil, à droite du champ (le cadre .ob-in fixe son propre retrait).
+            style={{ paddingRight: 52 }}
           />
         </div>
-        <div className="mt-1 flex flex-col gap-3">
-          <Case id="conditions" coche={conditions} onChange={setConditions} occupe={envoi}>
-            {TC.accordConditions.avant}
-            <LienLegal href={LIENS_LEGAUX.conditions}>{TC.accordConditions.lien}</LienLegal>
-          </Case>
-          <Case id="confidentialite" coche={confidentialite} onChange={setConfidentialite} occupe={envoi}>
-            {TC.accordConfidentialite.avant}
-            <LienLegal href={LIENS_LEGAUX.confidentialite}>{TC.accordConfidentialite.lien}</LienLegal>
-          </Case>
+        {erreurMotDePasse && (
+          <p id={`${ids}-mdp`} role="alert" className="ob-msg-err">
+            {erreur}
+          </p>
+        )}
+        {choixPays}
+        {accords}
+        <div ref={messageRef} className="contents">
+          {message}
         </div>
-        <Erreur texte={erreur} />
-        <Actions>
-          {/* Éteint, et non désactivé (toile, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée dans un champ. */}
-          <Button
-            type="submit"
-            disabled={envoi}
-            aria-disabled={!pret}
-            onClick={(e) => {
-              if (!pret) e.preventDefault();
-            }}
-            className={pret ? BOUTON : BOUTON_ETEINT}
-          >
-            {avecCode ? TC.continuer : TC.creer}
-          </Button>
-        </Actions>
-      </form>
-    </EntreeClone>
+      </Ecran>
+    );
+  else {
+    // Un compte déjà là : « Se connecter » remplace « Déjà un compte ? » (pré-production, Compte qui existe déjà).
+    const existe = erreur === TC.erreurDejaInscrit;
+    ecran = (
+      <Ecran
+        key="fournisseurs"
+        titre={TC.titre}
+        pied={
+          existe ? (
+            <Pied>
+              <a href="/connexion" className="ob-btn">
+                {TC.seConnecter}
+              </a>
+            </Pied>
+          ) : (
+            <Pied gauche={dejaUnCompte} />
+          )
+        }
+      >
+        <Fournisseurs fournisseurs={fournisseurs} part={part} enErreur={enErreur} partir={partir} />
+        {message}
+        <div className="ob-ou">{TC.onboarding.ou}</div>
+        <Bouton second large onClick={() => aller("email")}>
+          <Fa nom="enveloppe" className="ob-fa" />
+          {TC.courriel}
+        </Bouton>
+      </Ecran>
+    );
+  }
+
+  return (
+    <Coquille liste={liste} ici={place.ici} panneau={place.panneau} aller={(k) => (k === 0 ? versConnexion : null)}>
+      {ecran}
+    </Coquille>
   );
 }

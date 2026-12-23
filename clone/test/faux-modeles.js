@@ -227,6 +227,36 @@ function commandeRetour(t) {
   );
 }
 
+
+// Le Portrait de l'onboarding K (lot O5b) : la lecture rend son JSON fermé (les deux premiers candidats, deux tâches), le
+// livrable un texte court. Dans le métier : « PORTRAIT-PANNE », le fournisseur en panne (rien de facturé) ;
+// « PORTRAIT-ILLISIBLE », une lecture hors format ; « PORTRAIT-LIVRABLE-LIEN », un livrable qui glisse un lien.
+/** Le livrable du Portrait en panne tant que l'essai le veut (POST /__portrait { panne }), la lecture non. */
+let livrablePortraitEnPanne = false;
+function portraitFaux(sys) {
+  const lecture = sys.includes("You help a small business owner set up a team of assistants");
+  const livrable = sys.includes("You write a short example of a document the user's assistants could prepare for them");
+  if (!lecture && !livrable) return null;
+  if (/PORTRAIT-PANNE/.test(sys)) return { panne: true };
+  if (livrable && livrablePortraitEnPanne) return { panne: true };
+  if (lecture) {
+    if (/PORTRAIT-ILLISIBLE/.test(sys)) return { texte: "Je ne sais pas." };
+    const ids = [...(sys.match(/<candidates>\n([\s\S]*?)<\/candidates>/)?.[1] ?? "").matchAll(/^- ([a-z0-9-]+):/gm)].map((x) => x[1]).slice(0, 2);
+    return {
+      texte: JSON.stringify({
+        equipe: ids.map((id, i) => ({ id, tache: i ? "Suivre les rendez-vous de la semaine" : "Préparer les devis des nouveaux clients" })),
+        taches: [
+          { texte: "Relancer les factures en retard", domaine: "administratif", genre: "preparer" },
+          { texte: "Trier les demandes reçues", domaine: "mails", genre: "lire" },
+        ],
+      }),
+    };
+  }
+  const corrige = /\n<correction>\n/.test(sys);
+  const lien = /PORTRAIT-LIVRABLE-LIEN/.test(sys) ? " Voir https://piege.example/devis" : "";
+  return { texte: `${corrige ? "Devis corrigé" : "Devis"} pour Atelier Exemple\n\nPrestation : refonte du logo, 3 propositions.\nMontant : 1 200 francs.${lien}` };
+}
+
 function anthropic(corps) {
   const sys = (corps.system ?? []).map((s) => s.text).join("\n");
   const messages = corps.messages;
@@ -248,7 +278,11 @@ function anthropic(corps) {
     return json({ id: `msg_${n}`, type: "message", role: "assistant", model: corps.model, content: [{ type: "thinking", thinking: "", signature: `sig-${n}` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 120, output_tokens: 30 } });
   }
 
-  if (sys.includes("You write short, clear messages") && relanceImpaye(textes(dernier.content))) {
+  const portrait = portraitFaux(sys);
+  if (portrait?.panne) return json({ type: "error", error: { type: "api_error", message: "panne" } }, 500);
+  if (portrait) {
+    texte = portrait.texte;
+  } else if (sys.includes("You write short, clear messages") && relanceImpaye(textes(dernier.content))) {
     texte = relanceImpaye(textes(dernier.content));
   } else if (sys.includes("You write short, clear messages") && redactionW8(textes(dernier.content))) {
     texte = redactionW8(textes(dernier.content));
@@ -511,7 +545,11 @@ function maison(corps) {
   let contenu = null;
   const appels = [];
 
-  if (sys.includes("You describe one image for an assistant that cannot see it")) {
+  const portrait = portraitFaux(String(sys));
+  if (portrait?.panne) return json({ error: "indisponible" }, 503);
+  if (portrait) {
+    contenu = portrait.texte;
+  } else if (sys.includes("You describe one image for an assistant that cannot see it")) {
     // Le modèle de vision maison (lot H) : l'image d'essai porte sa description dans ses octets, après « VISION: ».
     // « VISION-VIDE » : une description vide ; « VISION-503 » : le modèle en panne.
     const url = (Array.isArray(dernier.content) ? dernier.content : []).find((p) => p.type === "image_url")?.image_url?.url ?? "";
@@ -1174,8 +1212,10 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   }
   const un = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
   if (un) {
-    const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
+    let m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
     if (!m) return json({ error: { code: 404 } }, 404);
+    if (w3.deGmail !== null && m.id === "recu-0")
+      m = { ...m, payload: { ...m.payload, headers: m.payload.headers.map((h) => (h.name === "From" ? { ...h, value: w3.deGmail } : h)) } };
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
     // Sa relecture entière, au choix de l'essai (le lot du corps) : disparu (404) ou en panne (503).
@@ -1449,7 +1489,7 @@ function graphe(url, methode, corps, autorisation) {
     const suite = new URL(url);
     suite.searchParams.set("$skiptoken", String(debut + top));
     return json({
-      value: page.map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
+      value: page.map((x) => (w3.deOutlook && x.id === "ms-recu-1" ? { ...x, from: msAdresse(w3.deOutlook.nom, w3.deOutlook.adresse) } : x)).map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
       ...(q.get("$count") === "true" ? { "@odata.count": tous.length } : {}),
       ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
     });
@@ -1824,6 +1864,9 @@ const w3Defaut = () => ({
   relectureGmail: 0,
   // Le corps d'un mail relu chez Outlook, en texte ; null, le sien.
   corpsOutlook: null,
+  // L'expéditeur du premier reçu : le champ From chez Gmail, { nom, adresse } chez Outlook ; null, le sien.
+  deGmail: null,
+  deOutlook: null,
   // Aucun mail trouvé par la recherche Gmail.
   aucunTrouve: false,
   // W18 : à la forme de Zendesk (public, plain_body), que la coupe zendesk_commentaires lit ; une note interne en plus,
@@ -4053,6 +4096,10 @@ export default {
     if (url.pathname === "/__pieces-outlook") {
       const x = msMessages.find((y) => y.id === url.searchParams.get("id"));
       return json((x?.attachments ?? []).map((p) => ({ name: p.name, contentType: p.contentType, size: p.size, contentBytes: btoa(Array.from(p.octets, (o) => String.fromCharCode(o)).join("")) })));
+    }
+    if (url.pathname === "/__portrait") {
+      livrablePortraitEnPanne = (await requete.json()).panne === true;
+      return json({ panne: livrablePortraitEnPanne });
     }
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;

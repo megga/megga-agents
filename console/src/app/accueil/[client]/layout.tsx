@@ -4,6 +4,7 @@ import { ficheDuRendu, gardeEspace } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { imageDe } from "@/lib/admin/photo";
 import { pret } from "@/lib/base";
+import { aSonClone } from "@/lib/deux-espaces";
 
 // L'espace du client (lot E4.1) : le menu à gauche, autour de sa conversation avec l'agent d'accueil (l'Accueil), puis ses
 // alertes et ses versions. La mise en page vérifie le membre pour dessiner le menu ; chaque page le revérifie elle-même (une
@@ -22,6 +23,7 @@ export default async function EspaceClient({ children, params }: LayoutProps<"/a
         nom={a.nom || a.courriel}
         image={await imageDe(await pret(), a.utilisateur)}
         megga={!a.externe}
+        clone={a.externe && (await aSonClone(a.utilisateur).catch(() => false))}
       />
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>

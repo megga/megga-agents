@@ -396,7 +396,7 @@ describe("un formulaire borné avant son analyse", () => {
 
   it("autant de parties que de pièces et le texte : le formulaire est analysé", async () => {
     const analyse = vi.spyOn(Response.prototype, "formData");
-    // Six champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
+    // Autant de champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
     const r = await ecrire(brut(PARTIES_MAX, "\r\n", 7));
     expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
     expect(analyse).toHaveBeenCalledTimes(1);
@@ -476,9 +476,19 @@ describe("un message à un agent", () => {
   it("un agent inconnu de la porte : 404 ; indisponible : 409 ; les pièces bornées de même ; origine et session", async () => {
     porte.statut = 404;
     porte.reponse = { erreur: "agent inconnu" };
-    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(404);
+    // Le refus dit pourquoi : supprimé ailleurs, ou son métier retiré du catalogue. Jamais « Réessayez », qui échouerait de même.
+    const inconnu = await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"));
+    expect([inconnu.status, await inconnu.json()]).toEqual([404, { erreur: TC.agents.introuvable }]);
     porte.statut = 409;
-    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(409);
+    const indisponible = await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"));
+    expect([indisponible.status, await indisponible.json()]).toEqual([409, { erreur: TC.routine.agentIndisponible }]);
+    expect(TC.routine.agentIndisponible).not.toBe(TC.erreurGenerale);
+    // En pause depuis l'envoi (un nouvel essai lève la pause), ou archivé (lot M1 de la barre) : 409, et lequel.
+    for (const [refuse, erreur, repos] of [["agent en pause", TC.erreurGenerale, "pause"], ["agent archivé", TC.routine.agentIndisponible, "archive"]]) {
+      porte.reponse = { erreur: refuse };
+      const r = await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour" }), params("2"));
+      expect([r.status, await r.json()]).toEqual([409, { erreur, repos }]);
+    }
     porte.appels.length = 0;
     const gros = await ecrireAgent(multipart("/api/clone/agents/2/messages", formulaire("", [fichier("gros.pdf", octets(BORNES_PIECES.piece + 1), "application/pdf")])), params("2"));
     expect([gros.status, ((await gros.json()) as Refus).code]).toEqual([413, CODES_PIECES.tropLourde]);

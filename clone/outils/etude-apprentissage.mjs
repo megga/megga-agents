@@ -1,5 +1,7 @@
 // L'étude du learning score (docs/clone-agent/20-learning.md) : six profils de titulaires simulés jour après jour pendant
-// un an, avec le calcul même de l'instance (commun/apprentissage.ts). Rien n'est lu ni écrit ailleurs.
+// un an, avec le calcul même de l'instance (commun/apprentissage.ts). Rien n'est lu ni écrit ailleurs. Comme l'instance
+// (src/titulaire/apprentissage.ts, acquis), la fidélité ne lit que les 30 jours qui finissent à la dernière mesure de son
+// genre, et seul compte ce que le clone peut servir dans ses réponses : ni fait déduit, ni décision vue moins de trois fois.
 //
 //   node outils/etude-apprentissage.mjs           le tableau en Markdown
 //   node outils/etude-apprentissage.mjs --json    les courbes jour par jour
@@ -10,15 +12,18 @@ import { calculer, RIEN } from "../commun/apprentissage.ts";
 /** Ce que l'accueil apprend le premier jour (docs/clone-agent/03) : quelques faits, personnes, une règle, deux missions. */
 const accueil = (a) => ({ ...a, faitsConfirmes: 8, personnesConfirmees: 3, regles: 1, missions: 2 });
 
-/** L'ingestion de Gmail et de l'agenda (C3) : 12 mois d'envoyés, 6 mois d'agenda, lus en un jour ou deux. */
+/**
+ * L'ingestion de Gmail et de l'agenda (C3) : 12 mois d'envoyés, 6 mois d'agenda, lus en un jour ou deux. Des 15 décisions
+ * lues, 8 vues trois fois au moins (hypothèse), dont 5 sûres ; les personnes déduites, 20 au plus comptent (le dossier n'en
+ * nomme pas plus), à 0,7 de certitude en moyenne (hypothèse).
+ */
 const ingestion = (a) => ({
   ...a,
   styles: a.styles + 3,
   exemples: a.exemples + 12,
-  decisions: a.decisions + 15,
+  decisions: a.decisions + 8,
   decisionsSures: a.decisionsSures + 5,
-  faitsDeduits: a.faitsDeduits + 25,
-  personnesDeduites: a.personnesDeduites + 40,
+  personnesDeduites: Math.min(14, a.personnesDeduites + 40),
   evenements: a.evenements + 250,
 });
 
@@ -76,11 +81,11 @@ const PROFILS = {
       const ouvre = semaine >= 1 && semaine <= 5;
       if (ouvre) {
         a.evenements += 1;
+        // Une décision de plus vue trois fois chaque semaine (hypothèse) ; les personnes déduites, bornées comme au dossier.
         if (j % 7 === 3) {
           a.exemples += 1;
-          a.decisions += 2;
-          a.faitsDeduits += 0.5;
-          a.personnesDeduites += 0.6;
+          a.decisions += 1;
+          a.personnesDeduites = Math.min(14, a.personnesDeduites + 0.6);
         }
       }
       if ([1, 3, 5].includes(semaine)) e.faites += seance(a, e.faites);
@@ -128,6 +133,12 @@ const PROFILS = {
 };
 
 const JOURS = [0, 1, 7, 14, 30, 60, 90, 120, 180, 365];
+/**
+ * La fidélité sur 30 jours (src/titulaire/apprentissage.ts, FIDELITE_JOURS) : les profils cumulent, l'étude lit la fenêtre.
+ * Chaque compte a sa mesure, les propositions ou le jeu : sa fenêtre finit au dernier jour où cette mesure a bougé.
+ */
+const FENETRE = 30;
+const FIDELITE = { validations: "validations", sansRetouche: "validations", jeuTours: "jeuTours", jeuTrompes: "jeuTours" };
 
 function simuler(profil) {
   let a = accueil({ ...RIEN });
@@ -135,12 +146,20 @@ function simuler(profil) {
   let jours = 0;
   let dernier = null;
   const courbe = [];
+  const cumuls = [];
   for (let j = 0; j <= 365; j++) {
     if (j > 0 && profil.jour(j, a, e)) {
       jours++;
       dernier = j;
     }
-    courbe.push({ jour: j, ...calculer(a, { joursApprentissage: jours, joursSansApprendre: dernier === null ? null : j - dernier }) });
+    cumuls.push(Object.fromEntries(Object.keys(FIDELITE).map((k) => [k, a[k]])));
+    const vu = { ...a };
+    for (const [k, g] of Object.entries(FIDELITE)) {
+      // Le dernier jour où la mesure a bougé : le premier où son cumul a déjà sa valeur d'aujourd'hui.
+      const fin = cumuls.findIndex((c) => c[g] === a[g]);
+      vu[k] = a[k] - (fin >= FENETRE ? cumuls[fin - FENETRE][k] : 0);
+    }
+    courbe.push({ jour: j, ...calculer(vu, { joursApprentissage: jours, joursSansApprendre: dernier === null ? null : j - dernier }) });
   }
   return courbe;
 }

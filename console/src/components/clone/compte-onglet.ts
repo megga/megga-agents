@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 
 // Le compte de cet onglet (la coquille du logiciel le dit à son montage) : les gestes et les relectures du logiciel le
@@ -16,3 +17,14 @@ export function retenirCompteOnglet(utilisateur: string): void {
 export function enteteCompte(): Record<string, string> {
   return compte ? { [ENTETE_COMPTE]: compte } : {};
 }
+
+/** Le compte de l'onglet, pour ce qui se fait à un geste (un clic, une touche) ; null avant la coquille. */
+export const compteOnglet = (): string | null => compte;
+
+/**
+ * Le compte que la coquille montre, connu dès le rendu : ce qu'un écran lit ou garde dans l'onglet à son arrivée (le message
+ * en cours, lib/clone-cible.ts) le porte. `compteOnglet` ne suffit pas là : la coquille ne le dit qu'après les effets de ses
+ * écrans, qui liraient encore le compte d'avant.
+ */
+export const CompteOnglet = createContext<string | null>(null);
+export const useCompteOnglet = () => useContext(CompteOnglet);

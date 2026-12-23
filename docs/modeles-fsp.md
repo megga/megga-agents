@@ -5,7 +5,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 ## Les règles du jeu
 
 - Toujours « Bonjour, » (ou « Bonjour {{1}}, » quand on a le nom), puis une phrase qui dit le fait, puis une phrase qui dit quoi faire.
-- Le vouvoiement partout, sauf `fsp_agent_greg_rappel`, écrit pour Greg seul, qui le tutoie (approuvé par Meta en utilitaire, sans bouton, lu sur le compte « FSP » le 14.12.2026). Il porte aussi les rappels des notes de la gestion.
+- Le vouvoiement partout, sauf `fsp_agent_greg_rappel` et `fsp_agent_greg_envois`, écrits pour Greg seul, qui le tutoient. Le premier est approuvé par Meta en utilitaire, sans bouton (lu sur le compte « FSP » le 14.12.2026) ; il porte aussi les rappels des notes de la gestion.
 - Pour un visiteur ou un partenaire, l'expéditeur se nomme « Four Seasons Properties ».
 - Un bouton seulement quand quelque chose attend : il s'appelle par ce qu'on reçoit (« Lire le message », « Voir la demande »). Sans rien qui attende, la dernière phrase invite à répondre ici.
 - Une variable ne porte jamais de retour à la ligne ; ni point médian, ni tiret long.
@@ -18,6 +18,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 | `message` (le repli de tous) | `fsp_agent_attente` | tous | Bonjour, {{1}} a une mise à jour concernant votre échange en cours. Touchez le bouton pour l'afficher. | Afficher |
 | `message_en` | `fsp_agent_attente` (en) | tous | Hello, {{1}} has an update on your ongoing conversation. Tap the button to view it. | View |
 | `rappel` | `fsp_agent_greg_rappel` | le gestionnaire (Greg) | Bonjour Greg,<br><br>Voici le rappel que tu as programmé : {{1}}.<br><br>Réponds-moi ici pour t'en occuper. | |
+| `relance_envoi` | `fsp_agent_greg_envois` (soumis à Meta le 22.12.2026, à poser une fois approuvé ; sans lui, `rappel`) | le gestionnaire (Greg) | Bonjour Greg,<br><br>As-tu eu une réponse sur tes envois : {{1}} ?<br><br>Réponds-moi ici et je le note. | |
 | `demande` | `fsp_agent_demande` | le gestionnaire | Bonjour, une demande d'information est arrivée pour votre agence.<br>Objet : {{1}}<br>De : {{2}}<br>Contact : {{3}}<br>Touchez le bouton pour la voir en entier. | Voir la demande |
 | `partenaire` | `fsp_agent_partenaire` | le gestionnaire | Bonjour, {{1}}, partenaire de votre réseau, vous adresse une demande pour un client ({{2}}). Touchez le bouton pour y répondre. | Répondre |
 | `veille`, `zone`, `rapprochement` | `fsp_agent_suivi_maj` | le gestionnaire | Bonjour, voici la mise à jour d'un de vos suivis : {{1}}. Touchez le bouton pour voir le détail. | Voir le détail |
@@ -33,6 +34,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 Ce que valent les variables, par exemple :
 - `message` : le nom de l'agent, « Alix » ;
 - `rappel` : « appeler M. Martin pour la villa de Cologny » ;
+- `relance_envoi` : « Marc Dupont pour « Villa contemporaine » ; Anne Roux pour « Chalet » » ; au-delà de 600 caractères, « 12 biens envoyés à tes clients » ;
 - `demande` : « information sur la villa MBOL-1E00 à Marbella », « Jeanne Martin », « jeanne@exemple.ch, +41 79 123 45 67 » ; ou « nouveau contact (acheteur) », « Marc Dupont », « +41 79 111 22 33 par WhatsApp » ; ou « question « le prix est-il négociable ? » », « un visiteur », « +971 50 123 4567 par WhatsApp » ;
 - `partenaire` : « Marc Dupont (Riviera Immobilier) », « G8LR-2DW8 et MBOL-1E00 » ;
 - `suivi_maj` : « 3 nouvelles annonces pour la veille villas à Cologny », « le suivi Marbella, villas se termine aujourd'hui », « le bien « Villa avec vue » pourrait intéresser un client » ;

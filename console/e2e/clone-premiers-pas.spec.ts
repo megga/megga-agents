@@ -1,9 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// L'onboarding du clone (lot 6 de l'audit), les six questions : choisir son clone (ou importer un avatar avec un prénom), son
-// travail, ses corvées, ses outils parmi tout le catalogue, sa façon d'écrire, ses règles. Les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend à la même
-// question, la flèche de la carte et le bouton Précédent du navigateur reviennent en arrière sans rien perdre. Sur ordinateur
-// et sur téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
+// L'onboarding du clone (onboarding K, pré-production du 20.12.2026) : votre métier, vos outils parmi tout le catalogue, votre
+// clone (ou un avatar importé avec un prénom), ses limites, puis le portrait et la construction. Chaque écran a
+// son adresse ; les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend au même écran, le bouton
+// Précédent du navigateur et une étape faite de la liste reviennent en arrière sans rien perdre. Sur ordinateur et sur
+// téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -32,180 +33,265 @@ async function capture(page: Page, nom: string) {
 }
 
 const titre = (page: Page) => page.getByRole("heading", { level: 1 });
-const barre = (page: Page) => page.getByRole("progressbar");
+const etapes = (page: Page) => page.getByRole("navigation", { name: "Étapes" });
+const ici = (page: Page) => etapes(page).locator('[aria-current="step"]');
+const PP = `${APP}/clone/premiers-pas`;
 
-test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+/** L'écran arrivé : son adresse, son étape dans la liste, le nom de l'onglet, et son titre qui a pris le focus. */
+async function arrive(page: Page, adresse: string, etape: string, texte: string | RegExp) {
+  await expect(page).toHaveURL(`${PP}/${adresse}`);
+  await expect(ici(page)).toHaveText(etape);
+  await expect(page).toHaveTitle(`${etape} | MEGGA`);
+  await expect(titre(page)).toHaveText(texte);
+  await expect(titre(page)).toBeFocused();
+}
+
+test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ page }) => {
+  test.setTimeout(6 * 60_000);
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
 
-  // L'inscription, sans fenêtre « Créer votre clone ? » : « Créer mon compte » (toile v272).
+  // L'inscription, sans fournisseur allumé : le repli directement, un seul écran (lot O2), puis le code, chacun à son adresse.
   await page.goto(`${APP}/clone/inscription`);
+  await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
   await expect(page.getByRole("heading", { name: "Créer mon compte" })).toBeVisible();
-  await page.getByLabel("E-mail").fill(COURRIEL);
-  await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(ici(page)).toHaveText("Connexion");
   await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe", { exact: true }).fill("court");
+  // La liste des pays est ouverte en arrivant ; choisir ne la ferme pas.
   await page.getByRole("option", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await expect(page.getByRole("button", { name: /Pays/ })).toHaveAttribute("aria-expanded", "true");
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
+  // Un mot de passe trop court : le champ en erreur, la phrase sous lui, reliée.
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  const mdp = page.getByLabel("Mot de passe", { exact: true });
+  await expect(mdp).toHaveAttribute("aria-invalid", "true");
+  await expect(mdp).toHaveAccessibleDescription("Le mot de passe fait 8 caractères au moins.");
+  await mdp.fill(MOT_DE_PASSE);
+  await capture(page, "inscription-email");
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  await expect(titre(page)).toHaveText("Vérification");
+  await expect(titre(page)).toBeFocused();
+  await expect(ici(page)).toHaveText("Votre e-mail");
+  // Précédent revient au formulaire, ses champs remplis ; Suivant revient au code.
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
+  await expect(page.getByLabel("E-mail")).toHaveValue(COURRIEL);
+  await expect(page.getByLabel("Votre prénom")).toHaveValue("Camille");
+  await page.goForward();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  // « Changer d'adresse » revient au formulaire par l'entrée d'avant ; la même adresse rouvre le code, sans renvoi.
+  await page.getByRole("button", { name: "Changer d'adresse" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/email`);
+  await expect(page.getByLabel("E-mail")).toHaveValue(COURRIEL);
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(page).toHaveURL(`${APP}/clone/inscription/code`);
+  await expect(page.getByText("Code envoyé à")).toBeVisible();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await capture(page, "inscription-code");
+  await page.getByRole("button", { name: "Vérifier" }).click();
+  await expect(page).toHaveURL(/\/clone\/securite\/premiere/);
+  // Le compte créé, Précédent ne rouvre plus le formulaire : la page repart plus loin, jamais sur « Presque fini ».
+  await page.goBack();
+  await expect(page).not.toHaveURL(/\/clone\/inscription/);
+  await expect(page.getByRole("heading", { name: "Presque fini" })).toHaveCount(0);
+  await page.goto(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
-  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini.
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
+  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : son premier écran.
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  // Le repli : la liste de K, comme pour tout compte (la pré-production) ; les deux premières étapes, faites, ne mènent plus
+  // nulle part.
+  await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Vos accords/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
+  await expect(etapes(page).getByRole("button")).toHaveCount(0);
 
-  // 1. Choisir son clone : Nilo coché d'avance, les flèches passent d'un visage à l'autre.
-  await page.goto(`${APP}/clone/premiers-pas`);
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
-  await expect(titre(page)).toHaveText("Camille, choisissez votre clone");
-  await expect(barre(page)).toHaveAccessibleName("Question 1 sur 6");
-  await expect(page.getByRole("radio", { name: "Nilo" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("radio", { name: "Nilo" }).focus();
+  // Votre métier : « Continuer » éteint tant que le champ est vide, ou n'a que des espaces ; « Passer » reste.
+  const continuer = () => page.getByRole("button", { name: "Continuer" });
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByLabel("Votre travail").fill("   ");
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: "Passer" })).toBeVisible();
+  // Gardé à chaque lettre : un rechargement reprend au même écran, et l'adresse seule aussi.
+  await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
+  await expect(continuer()).not.toHaveAttribute("aria-disabled");
+  await capture(page, "premiers-pas-metier");
+  await page.reload();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+  await continuer().click();
+
+  // Vos outils : rien de coché à l'arrivée ; une recherche, « Effacer », des familles, « Aucun résultat ».
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  const outil = (nom: string) => page.getByRole("checkbox", { name: nom, exact: true });
+  const chercher = page.getByRole("searchbox", { name: "Chercher parmi 1\u00a0737 intégrations" });
+  await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
+  await expect(outil("Gmail")).toBeVisible();
+  await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Effacer" })).toHaveCount(0);
+  await chercher.fill("quick books");
+  await expect(outil("QuickBooks")).toBeVisible();
+  // Un mot trop long passe à la ligne à la dernière majuscule intérieure qui tient (Julien, 20.12.2026), jamais sous 11 px
+  // (10 sur téléphone) : « CentralStation » puis « CRM » sur ordinateur, « Central » puis « StationCRM » sur téléphone.
+  await chercher.fill("centralstation");
+  const lignes = () =>
+    outil("CentralStationCRM").evaluate((b) => {
+      const parLigne = new Map<number, string>();
+      for (const m of b.querySelectorAll<HTMLElement>(".ob-mot")) {
+        const y = Math.round(m.getBoundingClientRect().top);
+        parLigne.set(y, (parLigne.get(y) ?? "") + m.textContent);
+      }
+      return { lignes: [...parLigne.entries()].sort((a, c) => a[0] - c[0]).map(([, t]) => t), taille: parseFloat(getComputedStyle(b.querySelector(".ob-nom")!).fontSize) };
+    });
+  await expect.poll(lignes).toEqual({ lignes: ["CentralStation", "CRM"], taille: 11 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(lignes).toEqual({ lignes: ["Central", "StationCRM"], taille: 10 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await chercher.fill("gmail");
+  await outil("Gmail").click();
+  await expect(outil("Gmail")).toHaveAttribute("aria-checked", "true");
+  await chercher.fill("google calendar");
+  await outil("Google Calendar").click();
+  await chercher.fill("zzzz introuvable");
+  await expect(page.locator(".ob-vide-res", { hasText: "Aucun résultat" })).toBeVisible();
+  // Annoncé par le statut toujours monté, que l'écran ne montre pas.
+  await expect(page.getByRole("status").filter({ hasText: "Aucun résultat" })).toHaveCount(1);
+  // « Effacer » vide la recherche et rend la main au champ : la famille revient.
+  await page.getByRole("button", { name: "Effacer" }).click();
+  await expect(chercher).toHaveValue("");
+  await expect(chercher).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Compta" }).click();
+  // La grille au clavier : un seul arrêt de Tab (la première tuile), les flèches pour circuler.
+  await expect(outil("Stripe")).toHaveAttribute("tabindex", "0");
+  await outil("Stripe").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(outil("QuickBooks")).toBeFocused();
+  await outil("Stripe").click();
+  await capture(page, "premiers-pas-outils");
+
+  // Une étape faite de la liste mène à son écran, ses réponses gardées ; Précédent revient à l'écran d'où l'on venait.
+  await etapes(page).getByRole("button", { name: /Votre métier/ }).click();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+  await page.goBack();
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  await page.getByRole("radio", { name: "Toutes" }).click();
+  await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(3);
+  await page.goBack();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await page.goForward();
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  await continuer().click();
+
+  // Votre clone : aucune mascotte cochée d'avance, « Continuer » éteint ; les flèches passent d'un visage à l'autre.
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
+  await expect(page.locator('[data-mascotte][aria-checked="true"]')).toHaveCount(0);
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("radio", { name: "Nilo" }).click();
+  await expect(continuer()).not.toHaveAttribute("aria-disabled");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Mimo" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Mimo" })).toBeFocused();
   await page.getByRole("radio", { name: "Zephi" }).click();
-  await capture(page, "premiers-pas-1");
+  // Son prénom, facultatif pour une mascotte : un prénom refusé se dit sous le champ et éteint « Continuer ».
+  await page.getByLabel("Son prénom").fill("R2D2");
+  await expect(page.locator("main").getByRole("alert")).toBeVisible();
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByLabel("Son prénom").fill("");
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+  await capture(page, "premiers-pas-clone");
 
-  // 1 bis. L'avatar : un fichier qui n'est pas une image est refusé ; « Continuer » attend l'image et son prénom.
+  // L'avatar, sous « Votre clone » : un fichier qui n'est pas une image est refusé ; « Continuer » attend l'image et son prénom.
   await page.getByRole("button", { name: "Importer un avatar" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
-  // Revenu plus tard, sans adresse d'écran : on reprend où l'on était (toile : « etape » 1b).
-  await page.goto(`${APP}/clone/premiers-pas`);
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
-  await expect(titre(page)).toHaveText("Votre avatar");
-  await expect(page.getByRole("button", { name: "Continuer" })).toHaveCount(0);
+  await arrive(page, "clone/avatar", "Votre clone", "Votre avatar");
+  // Revenu plus tard, à l'adresse seule : on reprend où l'on était.
+  await page.goto(PP);
+  await arrive(page, "clone/avatar", "Votre clone", "Votre avatar");
+  await expect(continuer()).toHaveCount(0);
   await page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("bonjour") });
   await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
   await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByRole("button", { name: "Changer d'image" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continuer" })).toBeDisabled();
-  await page.getByPlaceholder("Son prénom").fill("Lou");
-  await capture(page, "premiers-pas-1b");
-  // Une autre image refusée : celle d'avant reste, le refus se dit.
-  await page.locator('input[type="file"]').setInputFiles({ name: "note.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
-  await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
-  await expect(page.getByRole("img", { name: "Votre avatar" })).toBeVisible();
-  // Revenir au choix : la mascotte reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué.
-  await page.getByRole("button", { name: "Retour" }).click();
-  await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Continuer" }).click();
-
-  // 2. Le travail, gardé à chaque lettre : un rechargement reprend à la même question.
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  await expect(titre(page)).toHaveText(/Que faites-vous dans la vie/);
-  await expect(barre(page)).toHaveAccessibleName("Question 2 sur 6");
-  await expect(titre(page)).toBeFocused();
-  await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
-  await capture(page, "premiers-pas-2");
-  await page.goto(`${APP}/clone/premiers-pas`);
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
-
-  // La flèche revient en arrière comme Précédent du navigateur, sans ajouter d'écran à l'historique.
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
-  await page.getByRole("button", { name: "Retour" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  await page.goForward();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
+  await expect(continuer()).toHaveAttribute("aria-disabled", "true");
+  await page.getByLabel("Son prénom").fill("Lou");
+  await capture(page, "premiers-pas-avatar");
+  // Revenir au choix (Précédent, deux fois : la reprise par l'adresse seule a ajouté une entrée à l'historique) : la mascotte
+  // reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué ; le prénom, le même champ, est gardé.
   await page.goBack();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  // Repris à la question 2 (rien avant elle dans l'historique) : la flèche la remplace par le choix du clone.
-  await page.getByRole("button", { name: "Retour" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
+  await expect(page).toHaveURL(`${PP}/clone/avatar`);
+  await page.goBack();
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
-  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page.getByLabel("Son prénom")).toHaveValue("Lou");
+  // Vide, le clone porte le nom de sa mascotte.
+  await page.getByLabel("Son prénom").fill("");
+  await continuer().click();
 
-  // 3. Les corvées : rien de coché d'avance ; une puce se choisit, autre chose s'écrit.
-  await expect(titre(page)).toHaveText(/Qu'aimeriez-vous ne plus faire/);
-  await expect(page.getByRole("button", { pressed: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Envoyer les devis" }).click();
-  await expect(page.getByRole("button", { name: "Envoyer les devis" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByLabel("Autre chose").fill("Préparer mes notes de frais");
-  await capture(page, "premiers-pas-3");
-
-  // Sur téléphone : la même question, la carte à la largeur de l'écran.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("button", { name: "Envoyer les devis" })).toHaveAttribute("aria-pressed", "true");
-  await capture(page, "premiers-pas-3-tel");
-  await page.getByRole("button", { name: "Retour" }).click();
-  await capture(page, "premiers-pas-2-tel");
+  // Ses limites : les trois protections cochées et fixes, puis ce que les outils cochés rendent possible.
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  for (const l of ["Envoyer un message", "Payer", "Supprimer"]) {
+    await expect(page.getByRole("checkbox", { name: l })).toBeChecked();
+    await expect(page.getByRole("checkbox", { name: l })).toBeDisabled();
+  }
+  // Gmail (messages), Google Calendar (agenda) et Stripe (compta) : les trois autres limites. La case dessinée couvre la vraie :
+  // on coche par elle (force), comme aux accords.
+  for (const l of ["Accepter un rendez-vous", "Parler de mes tarifs", "Répondre le week-end"]) await expect(page.getByRole("checkbox", { name: l })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Accepter un rendez-vous" }).check({ force: true });
+  await page.getByRole("checkbox", { name: "Répondre le week-end" }).check({ force: true });
+  // Google Calendar décoché : « Accepter un rendez-vous » disparaît, et sort des réponses.
+  await page.goBack();
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
+  await page.goBack();
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  await chercher.fill("google calendar");
+  await outil("Google Calendar").click();
+  await expect(outil("Google Calendar")).toHaveAttribute("aria-checked", "false");
   await page.goForward();
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  await page.getByRole("button", { name: "Continuer" }).click();
-
-  // 4. Les outils : tout le catalogue, une recherche, des familles ; « Pour vous » part des corvées (les devis : QuickBooks) ;
-  // les quatre outils de la toile cochés d'avance.
-  await expect(titre(page)).toHaveText(/Quels outils utilisez-vous/);
-  await expect(page.getByText(/^4\s+choisis$/)).toBeVisible();
-  for (const nom of ["Gmail", "Google Calendar", "Notion", "Stripe"]) await expect(page.getByRole("button", { name: nom, exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
-  await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0739 intégrations/)).toBeVisible();
-  await page.getByLabel("Chercher une intégration").fill("quick books");
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
-  await page.getByLabel("Chercher une intégration").fill("gmail");
-  await page.getByRole("button", { name: "Gmail", exact: true }).click();
-  await page.getByLabel("Chercher une intégration").fill("google calendar");
-  await page.getByRole("button", { name: "Google Calendar", exact: true }).click();
-  await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
-  await expect(page.getByText("Aucune intégration à ce nom.")).toBeVisible();
-  await page.getByRole("radio", { name: "Compta" }).click();
-  await expect(page.getByLabel("Chercher une intégration")).toHaveValue("");
-  // La grille au clavier : un seul arrêt de Tab (la première tuile), les flèches pour circuler.
-  await expect(page.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("tabindex", "0");
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "-1");
-  await page.getByRole("button", { name: "Stripe", exact: true }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeFocused();
-  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "0");
-  await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
-  await capture(page, "premiers-pas-4");
-  await page.getByRole("button", { name: "Continuer" }).click();
-
-  // 5. La façon d'écrire : « Courts » et « Selon la personne » cochés d'avance, comme la toile.
-  await expect(titre(page)).toHaveText(/Comment écrivez-vous/);
-  await expect(page.getByRole("radio", { name: "Courts" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("radio", { name: "Selon la personne" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("radio", { name: "Vous", exact: true }).click();
-  // L'exemple de la toile, écrit d'avance dans le champ.
-  await expect(page.getByLabel("Un message que vous avez envoyé")).toHaveValue("Bonjour Julie,\nAvec plaisir\u00A0! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.\nBelle journée,\nCamille");
-  await capture(page, "premiers-pas-5-exemple");
-  await page.getByLabel("Un message que vous avez envoyé").fill("Bonjour Julie,\nAvec plaisir !\nCamille");
-  await capture(page, "premiers-pas-5");
-  await page.getByRole("button", { name: "Continuer" }).click();
-
-  // 6. Les règles : les trois limites sûres cochées d'avance, six puces, et « Créer mon clone ».
-  await expect(titre(page)).toHaveText(/Que ne doit-il jamais faire seul/);
-  await expect(barre(page)).toHaveAccessibleName("Question 6 sur 6");
-  for (const l of ["Envoyer un message", "Payer", "Supprimer"]) await expect(page.getByRole("button", { name: l })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Accepter un rendez-vous" })).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("Prendre un rendez-vous le mercredi")).toHaveCount(0);
-  await page.getByRole("button", { name: "Répondre le week-end" }).click();
+  await page.goForward();
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await expect(page.getByRole("checkbox", { name: "Accepter un rendez-vous" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Répondre le week-end" })).toBeChecked();
+  // « Autre règle » ouvre le champ de la règle écrite, qui prend la main.
+  await expect(page.getByLabel("Autre règle")).toHaveCount(0);
+  await page.getByRole("button", { name: "Autre règle" }).click();
+  await expect(page.getByLabel("Autre règle")).toBeFocused();
   await page.getByLabel("Autre règle").fill("Jamais après 20 heures");
-  await expect(page.getByRole("button", { name: "Créer mon clone" })).toBeVisible();
-  await capture(page, "premiers-pas-6");
+  await expect(page.getByRole("button", { name: "Créer mon clone" })).toHaveCount(0);
+  await capture(page, "premiers-pas-limites");
+  // Sur téléphone : la liste des étapes reste pour les lecteurs d'écran, sans bouton ; Précédent garde son rôle.
   await page.setViewportSize({ width: 390, height: 844 });
-  await capture(page, "premiers-pas-6-tel");
-  await page.getByRole("button", { name: "Retour" }).click();
-  await page.getByRole("button", { name: "Retour" }).click();
-  await capture(page, "premiers-pas-4-tel");
+  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await expect(ici(page)).toHaveText("Ses limites");
+  await capture(page, "premiers-pas-limites-tel");
+  await page.goBack();
+  await capture(page, "premiers-pas-clone-tel");
   await page.goForward();
-  await page.goForward();
+  // Un écran bas (720 × 450 : zoom, téléphone couché) : la page défile, le titre ne sort pas par le haut, la carte et son
+  // bouton restent atteignables ; la liste, masquée sous 960 px, n'est recouverte par rien.
+  await page.setViewportSize({ width: 720, height: 450 });
+  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await continuer().scrollIntoViewIfNeeded();
+  await expect(continuer()).toBeInViewport();
+  await capture(page, "premiers-pas-limites-720x450");
+  // 1280 × 600 : la liste et la colonne côte à côte, sans se recouvrir ; le titre entier, le bouton dans l'écran.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const liste = (await etapes(page).locator("ol").boundingBox())!;
+  const carte = (await page.locator(".ob-carte").boundingBox())!;
+  expect(liste.x + liste.width).toBeLessThanOrEqual(carte.x);
+  expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await expect(continuer()).toBeInViewport();
+  await capture(page, "premiers-pas-limites-1280x600");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
 
-  // Les réponses, telles que le navigateur les garde pour « Créer mon clone ».
+  // Les réponses, telles que le navigateur les garde (version 3, l'écran nommé).
   const lire = () =>
     page.evaluate(() => {
       for (let i = 0; i < localStorage.length; i++) {
@@ -215,35 +301,33 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
       return null;
     });
   expect(await lire()).toEqual({
-    etape: "6",
+    version: 3,
+    etape: "limites",
     le: expect.any(Number),
     clone: { mascotte: "Zephi" },
-    nomAvatar: "",
+    nom: "",
     travail: "Graphiste indépendante à Lausanne.",
-    corvees: ["envoyer_devis"],
-    corveeAutre: "Préparer mes notes de frais",
-    outils: ["notion", "stripe"],
-    longueur: "courts",
-    adresse: "vous",
-    exemple: "Bonjour Julie,\nAvec plaisir !\nCamille",
+    outils: ["gmail", "stripe"],
     regles: ["envoyer_message", "payer", "supprimer", "repondre_week_end"],
     regleAutre: "Jamais après 20 heures",
     passees: [],
     envoye: false,
   });
-  // 7. Le clone se construit. Les réponses partent vraiment à la porte (routes du contrat écrit pour Thomas, 30.11.2026) ; les
+  // Le portrait : le clone se construit. Les réponses partent vraiment à la porte (routes du contrat écrit pour Thomas, 30.11.2026) ; les
   // étapes de la construction, son échec et sa reprise sont joués ici, du côté du navigateur, pour les voir tous.
   const envoyees: unknown[] = [];
   const statutsPorte: number[] = [];
   let lectures = 0;
   let repris = false;
   const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
+  // « Vos réponses » comme la console le rend : la porte compte, dans la forme K, 3 − passées sur 3 (« Ses limites », passée ici).
+  const vosReponses = { nombre: 3 - 1, sur: 3 };
   const etat = () => {
     lectures++;
     // La forme que la console rend au navigateur (api/clone/premiers-pas : la construction relue, avec son échec).
-    if (!repris && lectures < 3) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false, echec: false };
-    if (!repris) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, echec: true };
-    return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), fait("outils", { nombre: 2 }), fait("missions")], finie: true, echec: false };
+    if (!repris && lectures < 3) return { etapes: [fait("reponses", vosReponses), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false, echec: false };
+    if (!repris) return { etapes: [fait("reponses", vosReponses), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, echec: true };
+    return { etapes: [fait("reponses", vosReponses), fait("outils", { nombre: 2 }), fait("missions")], finie: true, echec: false };
   };
   const missions = [
     { id: 11, description: "Préparer et envoyer les devis demandés", avecAccord: true },
@@ -252,8 +336,8 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.route("**/api/clone/premiers-pas", async (route) => {
     if (route.request().method() === "POST") {
       envoyees.push(route.request().postDataJSON());
-      // Le premier envoi, refusé par le clone (un secret dans le message de la question 5) ; le second part vraiment à la porte.
-      if (envoyees.length === 1) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "5" } });
+      // Les deux premiers envois, refusés par le clone (un secret dans le texte du métier) ; le troisième part vraiment à la porte.
+      if (envoyees.length <= 2) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "metier" } });
       // Vérifié plus bas : une attente ici bloquerait la requête au lieu d'échouer.
       statutsPorte.push((await route.fetch()).status());
     }
@@ -263,67 +347,270 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     repris = true;
     await route.fulfill({ json: { ok: true } });
   });
-  const retirees: unknown[] = [];
-  await page.route("**/api/clone/portrait", async (route) => {
-    retirees.push(route.request().postDataJSON());
-    await route.fulfill({ json: { ok: true } });
-  });
+  // La fin de l'onboarding refusée tant que la vraie construction n'est pas finie (la porte la refuserait aussi) : l'erreur se
+  // dit, « Réessayer » la reprend.
+  let finPermise = false;
   let termine = false;
   await page.route("**/api/clone/premiers-pas/terminer", async (route) => {
+    if (!finPermise) return route.fulfill({ status: 503, json: { erreur: "Un souci est survenu. Réessayez." } });
     termine = true;
     await route.continue();
   });
 
-  // Un refus du clone se dit sur l'écran 7, et la flèche ramène à la question en cause.
-  await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=7`);
-  await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
-  await capture(page, "premiers-pas-7-refus");
-  await page.getByRole("button", { name: "Retour" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=5`);
-  await expect(titre(page)).toHaveText(/Comment écrivez-vous/);
-  await page.getByRole("button", { name: "Continuer" }).click();
+  // Le Portrait (écran 7, lot O5b) : la porte simulée ici pour jouer chaque état (le calcul, l'échec, le plafond, sans livrable,
+  // rien à calculer) ; la dernière fois, la vraie porte calcule, et sa clé part avec les réponses.
+  const CLE = `p2_${"a".repeat(64)}`;
+  let modePortrait: "calcul" | "echec" | "plafond" | "absent" | "vide" | "relance" | "relancePlafond" | "coupure" | "reel" = "vide";
+  let envoisRelance = 0;
+  let coupee = true;
+  let lecturesPortrait = 0;
+  const lances: unknown[] = [];
+  const corrections: unknown[] = [];
+  const equipe = [
+    { specialiste: "design-brand-guardian", tache: "Garder vos visuels cohérents d'un client à l'autre" },
+    { specialiste: "finance-bookkeeper-controller", tache: "Ranger vos factures et suivre les paiements" },
+    { specialiste: "language-translator", tache: "Traduire vos propositions en allemand" },
+  ];
+  const taches = [
+    { rang: 0, texte: "Relancer les devis" },
+    { rang: 1, texte: "Préparer les factures du mois" },
+    { rang: 2, texte: "Répondre aux demandes de devis" },
+  ];
+  const LIVRABLE = "Bonjour Madame Favre,\n\nVoici le devis pour la refonte de votre logo, valable 30 jours.";
+  const vue = (livrable: Record<string, unknown>, x: Record<string, unknown> = {}) => ({
+    cle: CLE,
+    etapes: [fait("analyse"), fait("equipe"), { cle: "livrable", etat: livrable.etat === "fait" || livrable.etat === "plafond" ? "fait" : livrable.etat }],
+    equipe,
+    taches,
+    livrable: { specialistes: ["design-brand-guardian"], texte: "", ...livrable },
+    restantes: 1,
+    ...x,
+  });
+  const portrait = () => {
+    if (modePortrait === "vide") return { vide: true };
+    if (modePortrait === "echec") return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "echec" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (modePortrait === "plafond") return vue({ etat: "plafond" }, { restantes: 0 });
+    if (modePortrait === "absent") return vue({ etat: "absent", specialistes: [] });
+    // « Réessayer » sur un livrable en échec : le même calcul renvoyé ; la porte ne relance que le livrable (en cours, puis
+    // fait), ou dit le plafond quand il ne reste rien.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") {
+      if (envoisRelance < 2) return vue({ etat: "echec" });
+      if (modePortrait === "relancePlafond") return vue({ etat: "plafond" }, { restantes: 0 });
+      return envoisRelance === 2 ? vue({ etat: "en_cours" }) : vue({ etat: "fait", texte: LIVRABLE });
+    }
+    if (modePortrait === "coupure") return coupee ? vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] }) : vue({ etat: "fait", texte: LIVRABLE });
+    // Le calcul : l'équipe et les tâches à la deuxième lecture, le livrable à la quatrième.
+    lecturesPortrait++;
+    if (lecturesPortrait < 3) return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
+    if (lecturesPortrait < 5) return vue({ etat: "en_cours" });
+    return vue({ etat: "fait", texte: LIVRABLE });
+  };
+  await page.route("**/api/clone/premiers-pas/portrait", async (route) => {
+    if (modePortrait === "reel") return route.continue();
+    if (route.request().method() === "POST") lances.push(route.request().postDataJSON());
+    // Le premier envoi lance le calcul ; le second est « Réessayer » ; ensuite, les relectures.
+    if (modePortrait === "relance" || modePortrait === "relancePlafond") envoisRelance += route.request().method() === "POST" ? 1 : envoisRelance >= 2 ? 1 : 0;
+    if (modePortrait === "coupure" && route.request().method() === "GET") return route.fulfill({ status: 502, json: {} });
+    await route.fulfill({ json: portrait() });
+  });
+  await page.route("**/api/clone/premiers-pas/portrait/corriger", async (route) => {
+    corrections.push(route.request().postDataJSON());
+    // Refaite, la correction a pris le dernier livrable du compte : « Corriger » ne revient pas.
+    await route.fulfill({ json: vue({ etat: "fait", texte: `${LIVRABLE}\n\nCordialement.` }, { restantes: 0 }) });
+  });
 
-  // « Passer » la question 6 garde les limites sûres, sans fenêtre, et le clone se construit.
+  // Un refus du clone se dit au portrait, et « Retour » ramène à l'écran en cause.
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=7`);
+  await expect(page).toHaveURL(`${PP}/portrait`);
+  await expect(ici(page)).toHaveText("Portrait");
+  // Rien à calculer (pp-etat-7-vide) : le fait, et « Continuer ».
+  await expect(page.locator("main")).toContainText("Métier et outils non renseignés");
+  await capture(page, "portrait-vide");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-vide-tel");
+  // L'échec du calcul : « Réessayer » le relance ; « Continuer » reste.
+  modePortrait = "echec";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(continuer()).toBeEnabled();
+  await capture(page, "portrait-echec");
+  // La relecture coupée pendant le calcul : l'échec et « Réessayer », jamais les formes d'attente sans fin.
+  modePortrait = "coupure";
+  await page.reload();
+  await expect(page.locator("main")).toContainText("Un souci est survenu.");
+  await expect(page.locator(".ob-pt-forme")).toHaveCount(0);
+  coupee = false;
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre");
+  await expect(page.locator("#portrait-equipe")).toBeFocused();
+  // Le plafond : l'équipe et les tâches, le livrable dit plafond, sans « Corriger ».
+  modePortrait = "plafond";
+  await page.reload();
+  await expect(page.locator("main")).toContainText("Limite atteinte");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  await capture(page, "portrait-plafond");
+  // Sans livrable (pas d'adresse, ou rien à produire) : ni son titre ni sa carte.
+  modePortrait = "absent";
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible();
+  await expect(page.locator(".ob-pt-preuve")).toHaveCount(0);
+  await capture(page, "portrait-absent");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-equipe-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Un livrable en échec : « Réessayer » ne relance que lui ; l'équipe et ce qui est coché restent, le livrable arrive.
+  modePortrait = "relance";
+  envoisRelance = 0;
+  await page.reload();
+  const preuve = page.locator(".ob-pt-preuve");
+  await expect(preuve).toContainText("Un souci est survenu.");
+  await page.getByRole("checkbox", { name: /Comptable/ }).check({ force: true });
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await capture(page, "portrait-livrable-echec");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  // La main va à l'étiquette du livrable arrivé ; la région de statut dit « prêt ».
+  await expect(page.locator("#portrait-livrable")).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "prêt" })).toHaveCount(1);
+  await expect(page.getByRole("checkbox", { name: /Comptable/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Préparer les factures du mois" })).toHaveAttribute("aria-pressed", "true");
+  expect(lances.at(-1)).toEqual(lances.at(-2));
+  // Le même, quand il ne reste rien : le plafond, sans « Corriger ».
+  modePortrait = "relancePlafond";
+  envoisRelance = 0;
+  await page.reload();
+  await expect(preuve).toContainText("Un souci est survenu.");
+  await preuve.getByRole("button", { name: "Réessayer" }).click();
+  await expect(preuve).toContainText("Limite atteinte");
+  await expect(preuve.getByRole("button")).toHaveCount(0);
+  // Le calcul : les formes de la pré-production à la place de l'équipe, des tâches et du livrable ; rien ne bouge à l'arrivée.
+  modePortrait = "calcul";
+  await page.reload();
+  await expect(page.locator(".ob-pt-forme")).toHaveCount(3);
+  await capture(page, "portrait-calcul");
+  // L'entrée de l'écran (12 px) finie avant de mesurer ; le calcul, lui, dure deux relectures de 1,75 s.
+  await page.waitForTimeout(800);
+  const haut = (await page.locator(".ob-carte").boundingBox())!.y;
+  await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible({ timeout: 15_000 });
+  expect((await page.locator(".ob-carte").boundingBox())!.y).toBe(haut);
+  // Le métier repris, et sa correction possible.
+  await expect(page.locator(".ob-pt-resume")).toContainText("Graphiste indépendante à Lausanne.");
+  expect(lances.at(-1)).toEqual({ travail: "Graphiste indépendante à Lausanne.", outils: ["gmail", "stripe"] });
+  // Le clone d'abord, puis les agents, puis l'exemple (docs/clones-et-agents.md).
+  await expect(page.locator(".ob-carte").locator("#portrait-taches, #portrait-equipe, #portrait-livrable")).toHaveText(["Pour votre clone", "Vos agents", "Un exemple pour votre métier"]);
+  // L'équipe : on coche ; « Ajouter » ouvre les 283, une recherche, et la ligne choisie rejoint l'équipe.
+  await page.getByRole("checkbox", { name: /Gardien de marque/ }).check({ force: true });
+  await page.getByRole("button", { name: /^Ajouter/ }).click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await capture(page, "portrait-ajouter");
+  await page.getByRole("searchbox").fill("fiscal");
+  // Cochée, la ligne quitte la liste et rejoint l'équipe : un spécialiste n'apparaît qu'une fois.
+  await page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ }).click({ force: true });
+  await expect(page.locator("#portrait-liste").getByRole("checkbox", { name: /Fiscaliste/ })).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toHaveAccessibleName("Ajouter Fiscaliste");
+  await page.getByRole("searchbox").press("Escape");
+  await expect(page.getByRole("button", { name: /^Ajouter/ })).toBeFocused();
+  await expect(page.getByRole("checkbox", { name: /Fiscaliste/ })).toBeChecked();
+  // Les tâches : des puces à presser ; « Autre chose » ouvre son champ, qui prend la main.
+  await page.getByRole("button", { name: "Relancer les devis" }).click();
+  await expect(page.getByRole("button", { name: "Relancer les devis" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
+  await page.getByRole("button", { name: "Répondre aux demandes de devis" }).click();
+  await page.getByRole("button", { name: "Autre chose" }).click();
+  await page.keyboard.type("Les relances du lundi");
+  // Le livrable, puis sa correction : une seule.
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre", { timeout: 15_000 });
+  await capture(page, "portrait");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "portrait-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" }).click();
+  await page.keyboard.type("Ajouter une formule de politesse");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".ob-pt-texte")).toContainText("Cordialement.");
+  await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  expect(corrections).toEqual([{ correction: "Ajouter une formule de politesse" }]);
+  await continuer().click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
+  // Une question passée se lit « passée », un tiret à la place de la coche ; une question répondue, « fait ».
+  await expect(etapes(page).getByRole("listitem").filter({ hasText: "Ses limites" })).toHaveText(/Ses limites\s+passée/);
+  await expect(etapes(page).getByRole("listitem").filter({ hasText: "Votre métier" })).toHaveText(/Votre métier\s+fait/);
+  await capture(page, "premiers-pas-portrait-refus");
+  // Précédent puis Suivant : l'écran gardé est la question en cause ; la construction ne se rouvre pas, rien ne repart.
+  await page.goBack();
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await page.goForward();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  expect(envoyees).toHaveLength(1);
+  // Les choix du Portrait partent avec les réponses : des spécialistes du catalogue, des rangs, « Autre chose » ; jamais le
+  // texte d'une tâche.
+  expect((envoyees[0] as { portrait: unknown }).portrait).toEqual({
+    cle: CLE,
+    specialistes: ["design-brand-guardian", "finance-tax-strategist"],
+    taches: [0, 2],
+    autre: "Les relances du lundi",
+    livrable: true,
+  });
+  // Le deuxième refus : « Retour » ramène à l'écran en cause.
+  await page.goto(`${PP}/limites`);
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  await page.getByRole("button", { name: "Passer" }).click();
+  await continuer().click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
+  expect(envoyees).toHaveLength(2);
+  await page.getByRole("button", { name: "Retour" }).click();
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  // Les écrans d'après se reprennent, leurs réponses gardées.
+  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+  await continuer().click();
+  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
+  await continuer().click();
+  await arrive(page, "clone", "Votre clone", "Choisissez votre clone");
+  await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
+  await continuer().click();
+
+  // « Passer » les limites garde les trois protections, sans fenêtre ; le vrai Portrait, « Continuer », et le clone se construit.
+  await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);
+  modePortrait = "reel";
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${PP}/portrait`);
+  await continuer().click();
   await expect(titre(page)).toHaveText("Zephi se construit");
-  await expect(barre(page)).toHaveCount(0);
-  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("5 sur 6");
-  await capture(page, "premiers-pas-7");
-  // 7 bis. L'échec se dit sur sa ligne ; « Réessayer » reprend.
+  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("2 sur 3");
+  // Les réponses parties : les étapes faites ne mènent plus nulle part.
+  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await capture(page, "premiers-pas-portrait");
+  // L'échec se dit sur sa ligne ; « Réessayer » reprend.
   await expect(page.getByRole("listitem").filter({ hasText: "Ses outils" })).toContainText("Échec");
   await expect(page.getByText("Ses compétences")).toHaveCount(0);
-  await capture(page, "premiers-pas-7b");
+  await capture(page, "premiers-pas-portrait-echec");
   await page.getByRole("button", { name: "Réessayer" }).click();
-  // Les réponses sont parties une fois après le refus, telles que le navigateur les donne à la console.
-  expect(envoyees).toHaveLength(2);
-  expect(envoyees[1]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
+  // Les réponses sont parties une fois après les refus, telles que le navigateur les garde (version 3) : « Passer » les limites
+  // a gardé les trois protections, et la règle écrite.
+  expect(envoyees).toHaveLength(3);
+  expect(envoyees[2]).toMatchObject({ reponses: { version: 3, clone: { mascotte: "Zephi" }, nom: "", regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
-  // 8. Votre clone est prêt : les missions écrites par le clone, « Avec votre accord », les outils choisis, « Entrer ».
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=8`, { timeout: 10_000 });
-  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone");
-  await expect(page.getByText("Avec votre accord")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Notion" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Stripe" })).toBeVisible();
-  await capture(page, "premiers-pas-8");
-  // Les réponses parties, Précédent ne rouvre plus les questions.
+  // La construction finie, à la même adresse : l'onboarding se termine. Sa fin refusée se dit, « Réessayer » la reprend.
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Un souci est survenu. Réessayez.", { timeout: 10_000 });
+  await expect(titre(page)).toHaveText("Zephi se construit");
+  await expect(page).toHaveURL(`${PP}/portrait`);
+  await capture(page, "premiers-pas-fin-echec");
+  // Les réponses parties, Précédent ne rouvre plus les questions, ni l'adresse d'un écran d'avant.
   await page.goBack();
   await expect(titre(page)).not.toHaveText(/Que ne doit-il jamais faire seul/);
-  await page.goto(`${APP}/clone/premiers-pas?etape=3`);
-  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await capture(page, "premiers-pas-8-tel");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Retirer « Préparer mes notes de frais »" }).click();
-  await expect(page.getByText("Préparer mes notes de frais")).toHaveCount(0);
-  expect(retirees).toEqual([{ genre: "mission", id: 12, supprimer: true }]);
-  // Les réponses sont vraiment parties ; « Entrer » attend la vraie construction finie (la porte refuse la fin avant).
+  await page.goto(`${PP}/outils`);
+  await expect(titre(page)).toHaveText("Zephi se construit");
+  await expect(page).toHaveURL(`${PP}/portrait`);
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Un souci est survenu. Réessayez.", { timeout: 10_000 });
+  // Les réponses sont vraiment parties ; la fin attend la vraie construction finie (la porte refuse la fin avant).
   expect(statutsPorte).toEqual([200]);
   await expect
     .poll(async () => ((await (await page.request.get(`${APP}/api/clone/premiers-pas`)).json()) as { construction?: { finie?: boolean } }).construction?.finie, { timeout: 120_000 })
     .toBe(true);
-  await page.getByRole("button", { name: "Entrer" }).click();
+  finPermise = true;
+  await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
   expect(termine).toBe(true);
   // Les réponses ont servi : le navigateur n'en garde rien.
@@ -331,7 +618,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await expect(page.getByRole("textbox", { name: "Votre message" })).toBeVisible();
   // L'onboarding fini ne se rouvre plus : son adresse mène au logiciel.
-  await page.goto(`${APP}/clone/premiers-pas?etape=1b`);
+  await page.goto(`${PP}/clone/avatar`);
   await expect(page).toHaveURL(`${APP}/clone`);
 
   expect(erreurs).toEqual([]);

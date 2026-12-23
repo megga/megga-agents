@@ -79,6 +79,8 @@ export default defineConfig(async () => ({
           // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
           APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
+          // Le faux service de la dictée (src/porte/dictee.ts) : la porte n'appelle jamais le vrai en essai.
+          DICTEE_API: "faux-dictee",
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
@@ -180,6 +182,7 @@ export default defineConfig(async () => ({
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
+          { name: "faux-dictee", modules: true, scriptPath: "./test/faux-dictee.js", ...COMPAT },
         ],
       },
     }),
@@ -189,6 +192,8 @@ export default defineConfig(async () => ({
     setupFiles: ["./test/preparer.ts"],
     include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
-    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
+    // 15 s par essai : les plus longs (c4-plancher, securite) prennent 3 à 4 s dans la CI et passaient les 5 s par défaut
+    // quand la machine est lente (22.12.2026).
+    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : { testTimeout: 15_000 }),
   },
 }));
