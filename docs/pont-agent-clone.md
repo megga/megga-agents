@@ -66,7 +66,7 @@ Toutes sous `/pont/`, en `Bearer CLE_PONT`, sans cache.
 | `POST /pont/reponses/acquitter` | `{ client, refs: [] }` | `204` |
 
 - `client` : l'identifiant du client de l'atelier (minuscules, chiffres, tirets). `gestionnaire` : l'adresse de son compte, en minuscules.
-- `ref` : l'identifiant de la question chez l'entreprise, 40 signes au plus (lettres, chiffres, `_ . : -`). **Il ne se réutilise jamais.** L'identifiant court d'une question (3 signes) se libère après 30 jours chez l'entreprise : le `ref` lui joint donc l'heure de la question (`K7Q.1766400000`). Sans cela, une question nouvelle recevrait l'état, voire la réponse, d'une ancienne.
+- `ref` : l'identifiant de la question chez l'entreprise, 40 signes au plus (lettres, chiffres, `_ . : -`). **Il ne se réutilise jamais.** L'identifiant court d'une question (3 signes) se libère après 30 jours chez l'entreprise : le `ref` lui joint donc l'heure de la question, puis l'empreinte de l'adresse du gestionnaire (`K7Q.1766400000.3fa9c1d2`, voir « Le `ref` » plus bas). Sans cela, une question nouvelle recevrait l'état, voire la réponse, d'une ancienne.
 - `question` : 600 signes au plus. `nom` : celui du visiteur, 80 signes. `sujet` : 120 signes. `langue` : deux lettres.
 - Un dépôt est idempotent par `(client, ref)`.
 
@@ -105,9 +105,58 @@ Le lien a deux verrous : la ligne de l'annuaire, et l'accord rangé dans l'insta
 | Partie | Ce qu'elle fait | État |
 |---|---|---|
 | 5a. Le clone | les tables, les routes du pont, la préparation, la carte, les états, le relevé | fait (`clone/src/porte/pont.ts`, `clone/src/titulaire/pont.ts`, `clone/test/pont.test.ts`) |
-| 5b. L'agent d'entreprise | deux routes internes du noyau : lister les questions ouvertes d'un gestionnaire, recevoir une réponse et la rendre au visiteur sans modèle ; la prise exclusive d'une question (aujourd'hui `Questions.repondre` ajoute, et le message part avant l'écriture) | à faire |
+| 5b. L'agent d'entreprise | deux routes internes du noyau : lister les questions à déposer et à fermer, recevoir une réponse et la rendre au visiteur sans modèle ; la prise exclusive d'une question | fait (`noyau/app.py`, `noyau/stockage.py`, `packs/immobilier/visiteurs.py`, `tests/test_pont.py`) |
 | 5c. La porte de l'entreprise | à chaque passage (son déclencheur de 5 minutes) : déposer les questions nouvelles, relever les réponses, fermer celles qui ont eu leur réponse sur WhatsApp ; le secret `CLE_PONT` et l'adresse de la porte du clone, posés par Julien | à faire |
 | 5d. La console | l'interrupteur dans les Réglages du clone ; la carte de la question dans « À valider », corrigeable | à faire |
+
+## Le côté agent d'entreprise (5b)
+
+Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec son jeton interne (`x-megga-interne`), comme `/interne/rappels`.
+
+| Route | Rend |
+|---|---|
+| `GET /interne/pont/questions` | `{ ouvertes: [{ ref, gestionnaire, question, nom, sujet, langue }], closes: [ref] }` |
+| `POST /interne/pont/reponse` `{ ref, reponse }` | `{ etat }` : « remise », « gardee », « deja » ou « inconnue » |
+
+- **`ouvertes`** : les questions de moins de 48 heures, sans réponse ni prise en charge, d'un gestionnaire dont le compte est une adresse e-mail (c'est elle qui le relie à son clone). Un gestionnaire sans adresse ne passe pas le pont. Cinquante par passage, les plus récentes.
+- **`closes`** : celles des cinq derniers jours qui ont eu leur réponse, sur WhatsApp ou par le pont, que le gestionnaire prend en charge lui-même, ou dont le visiteur a été bloqué. La porte les ferme chez le clone. Cinq jours, parce qu'une question se dépose pendant deux jours et que sa carte vit deux jours de plus. Deux cents par passage.
+- Un dépôt ou une fermeture rejoués ne changent rien : la porte peut tout reporter à chaque passage.
+- Ni le numéro du visiteur ni celui du gestionnaire ne sortent : le clone reçoit la question, le nom du visiteur, le sujet et la langue (deux lettres, celle du visiteur, pour que le clone rédige dans la bonne).
+
+### Le `ref`
+
+`K7Q.1766400000.3fa9c1d2` : l'identifiant court de la question, l'heure où elle a été posée, et l'empreinte de l'adresse du gestionnaire. Une réponse n'est acceptée que sous le `ref` exact de la question, tel qu'il se calcule aujourd'hui.
+
+- L'heure : l'identifiant court d'une question effacée ressert après un mois. Une réponse rapportée sous l'ancien `ref` est « inconnue ».
+- L'adresse : si le compte d'un numéro passe à un successeur, la question se dépose de nouveau, chez le clone du successeur, sous un autre `ref`. La réponse validée dans le clone de l'ancien est « inconnue » et ne part pas.
+
+### Ce que la porte (5c) fait de chaque réponse
+
+| Réponse | Ce qui s'est passé | La porte |
+|---|---|---|
+| `remise` | la réponse est partie au visiteur | accuse réception au clone |
+| `gardee` | le visiteur n'a pas écrit depuis 24 heures, ou il est venu par un logiciel : la réponse l'attend | accuse réception |
+| `deja` | la question avait déjà sa réponse, le gestionnaire s'en charge, ou le visiteur est bloqué : rien n'est parti | accuse réception |
+| `inconnue` | aucune question sous ce `ref`, ou une question de plus de cinq jours | accuse réception |
+| `400`, `404` | une réponse vide ou de plus de 1 500 signes, un `ref` mal formé : elle ne partira jamais | accuse réception, et le signale |
+| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures | n'accuse pas, rapporte la réponse au passage suivant |
+
+### Les règles de ce côté
+
+**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont comme par WhatsApp : de deux réponses au même instant, une seule part. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
+
+**Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Si le serveur s'arrête entre la prise et l'envoi, la réponse est rangée sans être partie : rapportée de nouveau par la porte, elle part alors, parce que rien ne dit qu'elle a été écrite au visiteur.
+
+**La réponse part sans modèle, et sans être coupée.** C'est le texte que le gestionnaire a validé. Il passe par le nettoyage de tout message de l'agent (les tirets longs, le gras), et ses signes invisibles ou de contrôle sont retirés ici aussi, sans s'en remettre au clone.
+
+### Ce que ce côté laisse ouvert
+
+- **L'effacement d'un visiteur n'atteint pas sa question chez le clone.** `/interne/effacer` retire sa question de l'entreprise ; chez le clone, le texte et son nom restent jusqu'à la purge de 90 jours, et la carte n'est même pas fermée. À régler avant que le pont serve un premier utilisateur : une route de purge côté clone, que la porte appelle pour les `ref` de la personne effacée, et sans doute un texte retiré du clone dès que l'entreprise a accusé réception.
+- **La porte dépose pour tout gestionnaire qui a une adresse**, lié ou non. Sans lien, le clone refuse (`404`) et ne range rien, mais la question et le nom du visiteur ont fait le voyage, à chaque passage pendant 48 heures. À régler en 5c : demander d'abord au clone quels gestionnaires sont liés.
+- **Un envoi qui échoue après être parti** (Meta l'a accepté, l'écriture qui suit a levé) rouvre la question : le passage suivant peut l'envoyer une seconde fois. Le choix inverse perdrait une réponse validée sans que personne le sache.
+- **Une panne durable de Meta** fait rapporter la réponse toutes les cinq minutes, jusqu'aux cinq jours. La porte (5c) doit espacer ses essais.
+- **Le Contexte de l'agent du visiteur cite la réponse telle quelle**, retours à la ligne compris, comme il le fait déjà pour une réponse dictée sur WhatsApp. Celui qui écrit la réponse est le gestionnaire dans les deux cas.
+- **Le gestionnaire n'est pas prévenu sur WhatsApp** que la réponse de son clone est partie. Son agent le sait : la question passe dans ses « déjà répondues ».
 
 ## Ce que la relecture de sécurité a changé
 

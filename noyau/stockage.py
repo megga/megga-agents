@@ -1720,6 +1720,30 @@ class Questions:
                 valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
             c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
 
+    def repondre_si_ouverte(self, ident: str, reponse: str) -> bool:
+        """La réponse venue d'un autre canal que WhatsApp (le clone du gestionnaire, docs/pont-agent-clone.md) : rangée
+        seulement si la question est encore ouverte, sans réponse ni prise en charge. Une seule écriture, qui porte sa
+        condition : de deux réponses au même instant, une seule passe. Rend vrai si celle-ci a pris la question."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse.is_(None), t.c.prise.is_(None))
+                          .values(reponse=reponse, prevenir=None))
+            return r.rowcount == 1
+
+    def rendre(self, ident: str, reponse: str, prevenir: float | None = None) -> None:
+        """Défaire repondre_si_ouverte quand le message n'a pas pu partir : la question se rouvre, si sa réponse est
+        encore celle-là (un complément du gestionnaire, arrivé depuis, la garde). `prevenir` : l'heure de son suivi des
+        six heures, telle qu'elle était avant la prise ; le visiteur sera prévenu si la réponse ne repart pas."""
+        t = self._t
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse).values(reponse=None, prevenir=prevenir))
+
+    def depuis(self, quand: float) -> list[dict]:
+        """Toutes les questions posées depuis `quand`, de tous les gestionnaires, dans l'ordre."""
+        t = self._t
+        with self._e.connect() as c:
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.cree >= quand).order_by(t.c.cree))]
+
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
         t = self._t
         with self._e.connect() as c:

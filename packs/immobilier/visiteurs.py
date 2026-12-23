@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 import logging
 import re
 import threading
@@ -51,6 +52,13 @@ QUESTIONS_PAR_JOUR = 4
 ENVOIS_PAR_JOUR = 10  # envois à un contact, par gestionnaire
 VALIDITE_ENVOI = 15 * 60  # un envoi préparé se confirme dans ce délai, sinon il est à refaire
 DELAI_SUIVI = 6 * 3600
+# Le pont avec le clone d'un gestionnaire (docs/pont-agent-clone.md) : une question se dépose pendant 48 heures. La carte
+# du clone expire 48 heures après son dépôt : la question vit donc quatre jours au plus chez le clone, et sa clôture se
+# rapporte pendant cinq. Passé ce délai, une réponse ne part plus. 50 dépôts et 200 clôtures par passage de la porte.
+OUVERTES_DU_PONT, CLOSES_DU_PONT, LOT_DU_PONT, LOT_DES_CLOSES = 2 * JOUR, 5 * JOUR, 50, 200
+ADRESSE_DU_PONT = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}")
+REF_DU_PONT = re.compile(r"[A-Za-z0-9]{1,8}\.\d{1,12}\.[0-9A-Fa-f]{8}")
+REPONSE_MAX = 1500  # un message au visiteur : la réponse dictée sur WhatsApp y est coupée, celle du pont refusée au-delà
 RECENTS = 7 * JOUR  # une fiche ou une question récente : le visiteur que le courtier nomme, et ses questions ouvertes
 DEBUT, FIN = 9, 20  # le visiteur n'est jamais prévenu la nuit (heure du client)
 PROFILS = {"acheteur": "acheteur", "locataire": "locataire", "vendeur": "propriétaire qui vend", "bailleur": "propriétaire qui loue",
@@ -91,6 +99,32 @@ PROMESSE_NON_TENUE = ("{constat} que tu transmets {a_qui}, mais rien n'est parti
                       "transmettre_contact maintenant avec accord vrai (demande d'abord son nom s'il manque) ; pour une question, "
                       "demander_au_courtier. Sinon, réponds sans annoncer de transmission.")
 TOUR_MAX = 15 * 60  # une transmission faite dans le même tour que la réponse qui l'annonce, au plus ce délai avant elle
+
+
+def ref_du_pont(q: dict, adresse: str) -> str:
+    """Le nom d'une question pour le clone de son gestionnaire (« K7Q.1766400000.3fa9c1d2 ») : son identifiant court,
+    l'heure où elle a été posée, et l'empreinte de l'adresse du gestionnaire.
+    L'identifiant seul se libère après un mois (stockage.GARDE_QUESTION) et resservirait pour une autre question, que le
+    clone prendrait pour la première : avec l'heure, un `ref` ne se réutilise jamais. Avec l'adresse, la réponse ne vaut
+    que si elle vient du clone à qui la question a été déposée : le compte d'un gestionnaire remplacé par un autre, la
+    réponse de l'ancien ne part plus, et la question se dépose de nouveau, chez le clone du nouveau."""
+    return f"{q['id']}.{int(q['cree'])}.{hashlib.sha256(adresse.encode()).hexdigest()[:8]}"
+
+
+def texte_du_pont(t) -> str:
+    """La réponse venue du clone, telle qu'elle part : sans signe de contrôle ni signe invisible (largeur nulle, sens
+    d'écriture forcé, signes « tag », sélecteurs de variante), les retours à la ligne gardés. Le clone les retire déjà ;
+    ce côté ne s'en remet pas à lui."""
+    garde = "".join(c for c in unicodedata.normalize("NFC", str(t or "")).replace("\r\n", "\n").replace("\t", " ")
+                    if c == "\n" or not (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
+                                         or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c <= "\U000e01ef"))
+    return garde.strip()
+
+
+def langue_du_pont(langue) -> str:
+    """La langue du visiteur, pour la rédaction du clone : deux lettres (« de », « fr-ch » rend « fr »), le français sans elle."""
+    deux = str(langue or "").strip().lower()[:2]
+    return deux if re.fullmatch(r"[a-z]{2}", deux) else "fr"
 
 
 def promet(texte: str, courtier: str = "") -> bool:
@@ -317,6 +351,7 @@ class Visiteurs:
         self._prises: dict[str, int] = {}
         self._inscrit: dict[str, asyncio.Lock] = {}  # un seul passage des inscriptions à la fois, par gestionnaire
         self._purge_le = 0.0  # la prochaine purge des vieilles inscriptions
+        self._pont = asyncio.Lock()  # une réponse du pont à la fois : la même, rapportée deux fois, ne part qu'une fois
 
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
@@ -1089,8 +1124,17 @@ class Visiteurs:
 
         async def envoyer_reponse(question: str, vers: str, nom: str, message: str, langue: str) -> str:
             """La réponse part au visiteur : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
-            etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
-            if question:
+            # Une question encore ouverte est prise avant l'envoi, en une écriture, comme par le pont (repondre_par_le_pont) :
+            # la réponse validée dans le clone du gestionnaire, rapportée pendant cet envoi, ne part pas en plus.
+            avant = await asyncio.to_thread(s.questions.lire, question) if question else None
+            prise = bool(avant) and await asyncio.to_thread(s.questions.repondre_si_ouverte, question, message)
+            try:
+                etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
+            except BaseException:
+                if prise:  # rien n'est parti : la question reste ouverte, avec son suivi
+                    await asyncio.to_thread(s.questions.rendre, question, message, avant["prevenir"])
+                raise
+            if question and not prise:  # un complément à une réponse déjà donnée, ou après une prise en charge
                 await asyncio.to_thread(s.questions.repondre, question, message)
             await self.noter_message(vers, message, remis=etat != "aucune")
             # Le nom et le numéro : un nom de profil se choisit, le numéro dit à qui c'est vraiment parti.
@@ -1545,6 +1589,81 @@ class Visiteurs:
             if envoye:
                 await self.noter_message(q["visiteur"], texte, remis=True)
         return await asyncio.to_thread(s.questions.prochain)
+
+    # Le pont avec le clone d'un gestionnaire (docs/pont-agent-clone.md) : la porte vient lire les questions ouvertes pour
+    # les déposer chez le clone, puis rapporte la réponse que le gestionnaire y a validée. WhatsApp reste le premier canal :
+    # rien ne change à ce que le gestionnaire reçoit ni à ce qu'il peut répondre.
+
+    def adresse_du_pont(self, gestionnaire: str) -> str:
+        """L'adresse par laquelle un gestionnaire est relié à son clone : son compte (GESTIONNAIRES), quand c'est une
+        adresse e-mail. Vide sinon : ses questions ne passent pas le pont."""
+        compte = (self.s.personnes.compte(gestionnaire) or "").strip().lower()
+        return compte if ADRESSE_DU_PONT.fullmatch(compte) else ""
+
+    async def questions_du_pont(self, maintenant: float) -> dict:
+        """Ce que la porte dépose et ferme chez les clones. `ouvertes` : les questions de moins de 48 heures, sans réponse
+        ni prise en charge, d'un gestionnaire relié par une adresse ; le texte est celui du visiteur, une donnée.
+        `closes` : les `ref` de celles des cinq derniers jours qui ont eu leur réponse, sont prises en charge, ou dont le
+        visiteur est bloqué depuis (le clone ferme alors sa carte). Jamais le numéro du visiteur ni celui du gestionnaire.
+
+        `ref` nomme une question pour le clone, et ne se réutilise jamais (ref_du_pont)."""
+        ouvertes, closes = [], []
+        bloques = {b["personne"] for b in await asyncio.to_thread(self.s.bloques.lister)}
+        for q in await asyncio.to_thread(self.s.questions.depuis, maintenant - CLOSES_DU_PONT):
+            adresse = self.adresse_du_pont(q["gestionnaire"])
+            if not adresse:
+                continue
+            if q["reponse"] or q["prise"] or q["visiteur"] in bloques:
+                closes.append(ref_du_pont(q, adresse))
+            elif q["cree"] >= maintenant - OUVERTES_DU_PONT:
+                ouvertes.append({"ref": ref_du_pont(q, adresse), "gestionnaire": adresse, "question": court(q["question"], 600),
+                                 "nom": court(q["nom"], 80), "sujet": court(q["sujet"], 120), "langue": langue_du_pont(q["langue"])})
+        # Les plus récentes : la porte repasse toutes les cinq minutes, un dépôt ou une fermeture rejoués ne changent rien.
+        # Les clôtures se trient par l'heure de la question, pas par celle de sa réponse, que rien ne garde : au-delà de
+        # 200 questions closes en cinq jours, une ancienne close tard peut manquer. Sa carte reste alors chez le clone
+        # jusqu'à son échéance, et la valider ne fait rien partir (« deja »).
+        return {"ouvertes": ouvertes[-LOT_DU_PONT:], "closes": closes[-LOT_DES_CLOSES:]}
+
+    async def repondre_par_le_pont(self, ref: str, message: str) -> str:
+        """La réponse que le gestionnaire a validée dans son clone : rendue au visiteur par le chemin de repondre_visiteur,
+        sans modèle. La question est prise d'abord, en une écriture : si elle a déjà sa réponse (il a répondu sur
+        WhatsApp entre-temps) ou s'il s'en charge lui-même, rien ne part (« deja »). Rend « remise » (partie),
+        « gardee » (elle part au prochain message du visiteur, ou à son prochain passage par un logiciel), « deja »,
+        ou « inconnue » : aucune question sous ce `ref`, une question de plus de cinq jours, ou un `ref` qui n'est pas
+        celui du gestionnaire d'aujourd'hui (son identifiant court repris par une autre question, son compte changé)."""
+        s = self.s
+        ref = str(ref)
+        q = await asyncio.to_thread(s.questions.lire, ref.partition(".")[0]) if REF_DU_PONT.fullmatch(ref) else None
+        adresse = self.adresse_du_pont(q["gestionnaire"]) if q else ""
+        if not adresse or ref_du_pont(q, adresse).upper() != ref.upper() or q["cree"] < time.time() - CLOSES_DU_PONT:
+            return "inconnue"
+        # Jamais coupée : c'est le texte que le gestionnaire a validé. Le clone le borne à la même longueur.
+        message = texte_du_pont(message)
+        if not message or len(message) > REPONSE_MAX:
+            raise ValueError(f"la réponse est vide ou dépasse {REPONSE_MAX} caractères")
+        if await asyncio.to_thread(s.bloques.bloque, q["visiteur"]):
+            return "deja"  # bloqué depuis sa question : rien ne lui part
+        async with self._pont:
+            if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message):
+                # « deja », sauf une réponse que ce même chemin a prise sans que rien dise qu'elle est partie (le serveur
+                # arrêté entre la prise et l'envoi) : rapportée de nouveau par la porte, elle part cette fois.
+                actuelle = await asyncio.to_thread(s.questions.lire, q["id"])
+                if not actuelle or actuelle["reponse"] != message or await self.deja_ecrit(q["visiteur"], message):
+                    return "deja"
+            try:
+                etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
+                                         "" if langue_du_pont(q["langue"]) == "fr" else "en")
+            except BaseException:
+                # Rien n'est parti (un échec, ou le tour annulé) : la question se rouvre avec son suivi, le gestionnaire
+                # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.
+                await asyncio.to_thread(s.questions.rendre, q["id"], message, q["prevenir"])
+                raise
+            await self.noter_message(q["visiteur"], message, remis=etat != "aucune")
+        return "remise" if etat == "libre" else "gardee"
+
+    async def deja_ecrit(self, visiteur: str, message: str) -> bool:
+        """Ce message est-il noté parmi ceux que le courtier a fait écrire à cette personne (noter_message) ?"""
+        return any(m.get("texte") == court(message, 1500) for m in (await self.etat(visiteur)).get("messages") or [])
 
     async def demande_du_site(self, corps) -> int:
         """Une demande d'information laissée sur une fiche du site : au courtier du bien (sinon à tous les courtiers qui
