@@ -362,9 +362,9 @@ function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], r
       const a = adresseExpediteur(champ);
       if (a === null) return [];
       const sonNom = !connue(a) && refuse(cleSansAdresse, champ.replace(/<[^>]*>|"/g, " "));
-      const nomEcrit = champ.replace(/<[^>]*>|\([^)]*\)/g, " ");
+      const nomEcrit = champ.replace(/<[^>]*>|\([^)]*\)|\s[-–|]\s.*$/g, " ");
       const ecrits = motsDe(nomEcrit);
-      // « DURAND Paul », « "Durand, Paul" » ou « Paul Durand ».
+      // « DURAND Paul », « "Durand, Paul" » ou « Paul Durand », sans la société qui suit.
       const enCapitales = motsDe((nomEcrit.match(/(?<!\p{L})\p{Lu}[\p{Lu}'’-]+(?!\p{L})/gu) ?? []).join(" "));
       const famille = enCapitales.length ? enCapitales.at(-1) : ecrits.at(/^\s*"?[^",]+,/.test(champ) ? 0 : -1);
       return [{ a: normalCourriel(a), mots: motsDe(champ), famille, domaine: ecrits.length > 1 ? [] : motsDe(a.split("@")[1].replace(/(?:\.co)?\.[^.]*$/, "")), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
