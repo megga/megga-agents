@@ -41,6 +41,28 @@ function lire(champ: string): string | null {
  */
 export const adresseExpediteur = (champ: string): string | null => (champ.length === EXPEDITEUR_MAX ? null : (lire(champ)?.toLowerCase() ?? null));
 
+/** Les longueurs où un champ de destinataires a été coupé : à la garde d'un mail retrouvé (entetes.ts, mains.ts), et au relais. */
+const DESTINATAIRES_COUPES = [300, 1000];
+
+/**
+ * Les adresses d'un champ de destinataires, en minuscules : séparés par des virgules, hors guillemets et parenthèses, chacun se
+ * lit comme un expéditeur, ou ne donne rien. D'un champ coupé, le dernier ne donne rien.
+ */
+export function adressesDestinataires(champ: string): string[] {
+  const champs = [""];
+  let guillemets = false;
+  let parentheses = 0;
+  for (const [s] of champ.matchAll(/\\[^]|[^]/g)) {
+    if (s === '"' && !parentheses) guillemets = !guillemets;
+    else if (s === "(" && !guillemets) parentheses++;
+    else if (s === ")" && !guillemets) parentheses = Math.max(0, parentheses - 1);
+    if (s === "," && !guillemets && !parentheses) champs.push("");
+    else champs[champs.length - 1] += s;
+  }
+  if (DESTINATAIRES_COUPES.includes(champ.length)) champs.pop();
+  return champs.map(adresseExpediteur).filter((a) => a !== null);
+}
+
 /**
  * Un champ d'expéditeur ramené sous EXPEDITEUR_MAX : l'adresse seule, sans le nom. Un nom coupé et nettoyé ferait passer une
  * consigne à un modèle sans les signes qui la font reconnaître (extraction.ts, injonction). Sans adresse lisible, le champ est

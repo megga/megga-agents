@@ -6,7 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { consolider, repondre } from "../src/titulaire/consolidation";
-import { certitudeDe, extraireLot } from "../src/titulaire/extraction";
+import { certitudeDe, clePersonne, extraireLot, refuser } from "../src/titulaire/extraction";
 
 type Json = Record<string, any>;
 type Magasin = { c(t: string, ou: string): Promise<string>; d(t: string | null, ou: string): Promise<string>; sql(q: string, ...p: unknown[]): any[]; dernier(): number };
@@ -200,6 +200,87 @@ describe("l'extraction riche", () => {
     expect(d).not.toContain("EDF");
     expect(d).not.toContain("julie@exemple.fr");
     expect((await appel("/questions", jeton)).corps).toEqual([]);
+  });
+});
+
+describe("une personne lue, et l'en-tête des mails cités", () => {
+  /** Une instance où le modèle rend ces personnes, quel que soit le mail ; `lire` garde un mail de cet en-tête, puis l'extrait. */
+  const avecModele = async <T>(courriel: string, f: (x: { m: Magasin; lire: (recu: boolean, entete: string, personne: Json) => Promise<void>; personnes: () => Promise<Json[]>; questions: () => Promise<string[]> }) => Promise<T>) =>
+    dans((await inscrire(courriel)).titulaire, async (vrai) => {
+      let rendu: Json = {};
+      const generer = async () => ({ cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify({ personnes: [rendu] }) }] });
+      const env = { ...(vrai as unknown as { env: object }).env, PASSERELLE: { generer } };
+      const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? env : typeof t[k as keyof Magasin] === "function" ? (t[k as keyof Magasin] as () => unknown).bind(t) : t[k as keyof Magasin]) });
+      return f({
+        m,
+        lire: async (recu, entete, personne) => {
+          rendu = { mails: [1], ...personne };
+          const id = await mailEnvoye(m, "Bonjour,\n\nÀ demain.", recu ? "camille@gmail.example" : entete);
+          if (recu) m.sql("UPDATE mails SET sens = 'recu', source = 'gmail_recus', de_c = ? WHERE id = ?", await m.c(entete, "mails:de"), id);
+          expect(await extraireLot(m as never, lot(m) as never, recu)).toBe("fait");
+        },
+        personnes: () =>
+          Promise.all(m.sql("SELECT nom_c, courriel_c, vu FROM personnes ORDER BY id").map(async (x) => ({ nom: await m.d(x.nom_c, "personnes:nom"), courriel: x.courriel_c && (await m.d(x.courriel_c, "personnes:courriel")), vu: x.vu }))),
+        questions: () => Promise.all(m.sql("SELECT texte_c FROM questions WHERE genre = 'personne' ORDER BY id").map((q) => m.d(q.texte_c, "questions:texte"))),
+      });
+    });
+
+  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé ; deux lignes fondues aussi", async () => {
+    await avecModele("entete1@exemple.fr", async ({ m, lire, personnes, questions }) => {
+      await lire(true, "Atelier Durand <paul@exemple.fr>", { nom: "Atelier Durand", courriel: "paul@exemple.fr" });
+      for (let i = 0; i < 2; i++) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([{ nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 3 }]);
+      await consolider(m as never);
+      expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+      for (const [nom, source] of [["Atelier Petit", "gmail_recus"], ["Anne Petit", "gmail_envoyes"]])
+        m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, 0, 0, 1, 0.3)", await m.c(nom, "personnes:nom"), await m.c("anne@exemple.fr", "personnes:courriel"), source);
+      await consolider(m as never);
+      expect((await personnes())[1]).toEqual({ nom: "Anne Petit", courriel: "anne@exemple.fr", vu: 2 });
+    });
+  });
+
+  it("un nom qui se lit comme une adresse n'est pas noté", async () => {
+    await avecModele("entete2@exemple.fr", async ({ lire, personnes }) => {
+      for (const a of ["@", "\uff20", "\ufe6b"]) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: `paul.durand${a}exemple.org`, courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([]);
+    });
+  });
+
+  it("son adresse est celle d'un en-tête des mails cités, ou elle n'en a pas", async () => {
+    await avecModele("entete3@exemple.fr", async ({ m, lire, personnes }) => {
+      const adresse = async (recu: boolean, entete: string, personne: Json) => {
+        m.sql("DELETE FROM personnes");
+        await lire(recu, entete, { nom: "Paul Durand", courriel: "paul@exemple.fr", ...personne });
+        return (await personnes()).map((x) => x.courriel);
+      };
+      expect(await adresse(false, "Anne Petit <anne@exemple.fr>, Paul Durand <Paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
+      expect(await adresse(true, "Paul Durand <paul@exemple.fr>", {})).toEqual(["paul@exemple.fr"]);
+      expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([null]);
+      expect(await adresse(true, "Paul Durand <paul@exemple.org>", {})).toEqual([null]);
+      expect(await adresse(false, "Paul Durand <paul@exemple.fr>", { mails: [] })).toEqual([null]);
+      // La sienne, même absente de l'en-tête : le titulaire n'est toujours pas une personne.
+      expect(await adresse(false, "Anne Petit <anne@exemple.fr>", { nom: "Camille", courriel: "entete3@exemple.fr" })).toEqual([]);
+      // Refusée sous son nom seul, elle ne revient pas parce que son adresse ne se retrouve pas.
+      await refuser(m as never, clePersonne("Paul Durand", null));
+      expect(await adresse(false, "Paul Durand <paul@exemple.org>", {})).toEqual([]);
+    });
+  });
+
+  it("un lien lu après la question : elle est reposée avec lui", async () => {
+    await avecModele("entete4@exemple.fr", async ({ m, lire, questions }) => {
+      const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
+      for (let i = 0; i < 3; i++) await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      await consolider(m as never);
+      expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...paul, lien: "client" });
+      expect(await questions()).toEqual([]);
+      await consolider(m as never);
+      const reposee = ["Paul Durand (paul@exemple.fr), un client : je l'ai lu dans 4 de vos mails. C'est juste ?"];
+      expect(await questions()).toEqual(reposee);
+      // Le lien ne change plus : la question reste.
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...paul, lien: "friend" });
+      expect(await questions()).toEqual(reposee);
+    });
   });
 });
 
