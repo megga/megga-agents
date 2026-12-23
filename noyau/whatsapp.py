@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import httpx
@@ -30,6 +31,8 @@ FENETRE_S = 24 * 3600
 # Un message libre ne part que jusqu'à dix minutes avant la fin des 24 heures : Meta compte à sa façon, et un envoi
 # refusé à la dernière minute ne se rattrape pas (Alix FSP, demandes.js ; D16).
 MARGE_S = 10 * 60
+# L'heure que Meta donne à un message est tronquée à la seconde et vient de son horloge : une seconde pour chacun des deux.
+ECART_META = 2.0
 MEDIA_MAX = 16_000_000
 
 
@@ -90,6 +93,13 @@ class Entrant:
     choix: str = ""  # l'identifiant d'une ligne de liste ou d'un bouton choisi
     formulaire: str = ""  # un formulaire rempli (WhatsApp Flow), ses champs en JSON
     profil: str = ""  # le nom que la personne s'est donné sur WhatsApp
+    recu: float = field(default=0.0, compare=False)  # l'heure du noyau à l'arrivée du webhook (0 : inconnue)
+
+    def ecrit_avant(self) -> float:
+        """L'heure du noyau avant laquelle ce message a été écrit, au plus tard : `envoye`, l'heure de Meta, et ECART_META ;
+        jamais après son arrivée ici."""
+        bornes = [*([self.envoye + ECART_META] if self.envoye else []), *([self.recu] if self.recu else [])]
+        return min(bornes, default=math.inf)
 
     def frais(self, maintenant: float | None = None, limite: float = FRAICHEUR_S) -> bool:
         return not self.envoye or (maintenant or time.time()) - self.envoye <= limite
@@ -162,6 +172,7 @@ def _lire(m: dict, profil: str = "") -> Entrant | None:
         choix=str(choix)[:200],
         formulaire=str(formulaire or "")[:8000],
         profil=profil,
+        recu=time.time(),
     )
 
 

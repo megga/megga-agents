@@ -171,7 +171,8 @@ def test_une_panne_puis_un_nouvel_essai(p):
         # Par l'outil aussi : la panne garde l'envoi préparé.
         with pytest.raises(RuntimeError, match="meta en panne"):
             p.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
-        assert prepare(p.m) == {**avant, "tour": "g2"}  # un nouveau oui, au message suivant
+        garde = prepare(p.m)
+        assert garde == {**avant, "tour": "g2", "essaye": garde["essaye"]}  # un nouveau oui, au message suivant
         p.exp.texte = texte
         assert geste(t, {"geste": "envoyer", "quand": avant["quand"]}).json()["etat"] == "envoye"
         t.portal.call(attendre(p.app))

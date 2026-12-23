@@ -2282,6 +2282,19 @@ class Fil:
                                     .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
         return [dict(l._mapping) for l in reversed(lignes)]
 
+    def derniere_reponse(self, personne: str, avant: float, sauf: tuple[str, ...] = ()) -> float:
+        """Le `quand` de la dernière réponse de l'agent à cette personne (écrite ou dite, à la fin d'un tour), `avant` compris ;
+        0 s'il n'y en a pas. Ni ce qu'un outil envoie pendant un tour (une fiche, une photo), ni ce que l'agent envoie de
+        lui-même (un rappel, une demande de visiteur) : ils peuvent partir avant la réponse du tour en cours. `sauf` : les
+        textes qui n'en sont pas une (l'excuse d'un tour en échec, qui ne montre rien de ce qu'il a préparé)."""
+        from sqlalchemy import func
+
+        t = self._t
+        with self._e.connect() as c:
+            return float(c.execute(select(func.max(t.c.quand)).where(
+                t.c.personne == personne, t.c.sens == "envoye", t.c.genre.in_(("texte", "vocal")), t.c.quand <= avant,
+                t.c.texte.not_in(sauf))).scalar() or 0)
+
     def traces(self, personne: str, limite: int = 5) -> list[dict]:
         """Les traces (genre `trace`, écrites par le panneau de la gestion) de cette personne depuis son dernier message reçu,
         les `limite` plus récentes, de la plus ancienne à la plus récente ; rend {quand, texte}."""

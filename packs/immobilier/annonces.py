@@ -323,12 +323,12 @@ def tour_de(rc: RunContext) -> str:
 
 
 def oui_trop_tot(rc: RunContext, prepare: dict) -> bool:
-    """Le oui de ce message ne vaut pas pour ce qui est préparé (`prepare` : son `tour`, son `quand`) : préparé dans ce tour,
-    ou après le dernier message que la personne avait à l'écran en écrivant (metadata["vu"], à la milliseconde près comme le
-    panneau l'arrondit ; None ailleurs)."""
+    """Le oui de ce message ne vaut pas pour ce qui est préparé (`prepare` : son `tour`, son `quand`, et `essaye`, l'heure du
+    dernier oui qui l'a essayé) : préparé ou essayé dans ce tour, ou après le dernier message que la personne avait à l'écran
+    en écrivant (metadata["vu"], à la milliseconde près comme le panneau l'arrondit ; None par API)."""
     vu = (getattr(rc, "metadata", None) or {}).get("vu")
-    return (prepare.get("tour") == tour_de(rc)
-            or (vu is not None and round(float(prepare.get("quand") or 0), 3) > round(float(vu), 3)))
+    depuis = max(float(prepare.get("quand") or 0), float(prepare.get("essaye") or 0))
+    return prepare.get("tour") == tour_de(rc) or (vu is not None and round(depuis, 3) > round(float(vu), 3))
 
 
 def marquer_notes_lues(s: Services, personne: str, rc: RunContext) -> None:
