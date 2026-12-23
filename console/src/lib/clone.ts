@@ -82,12 +82,14 @@ export class RefusPorte extends Error {
   readonly piece?: number;
   /** Le plafond atteint, quand la porte refuse la dictée (429 quota, clone/src/porte/dictee.ts). */
   readonly epuise?: "compte" | "adresse" | "compte-et-adresse";
+  /** Le groupe d'agents qui porte déjà le nom demandé (409, clone/src/titulaire/groupes.ts) ; « archives » : le dossier de la barre. */
+  readonly groupe?: number | "archives";
   constructor(
     statut: number,
     message: string,
     champ?: string,
     rienPreleve = false,
-    detail: { code?: string; piece?: number; epuise?: "compte" | "adresse" | "compte-et-adresse" } = {},
+    detail: { code?: string; piece?: number; epuise?: "compte" | "adresse" | "compte-et-adresse"; groupe?: number | "archives" } = {},
   ) {
     super(message);
     this.statut = statut;
@@ -96,6 +98,7 @@ export class RefusPorte extends Error {
     this.code = detail.code;
     this.piece = detail.piece;
     this.epuise = detail.epuise;
+    this.groupe = detail.groupe;
   }
 }
 
@@ -313,12 +316,13 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
   if (o.vide && r.status === 204) return null as T;
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown; epuise?: unknown };
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown; epuise?: unknown; groupe?: unknown };
     const code = c.code ?? (c.champ === "pieces" ? c.erreur : undefined);
     const detail = {
       ...(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? { code } : {}),
       ...(Number.isInteger(c.rang) && (c.rang as number) >= 0 && (c.rang as number) < 100 ? { piece: c.rang as number } : {}),
       ...(c.epuise === "compte" || c.epuise === "adresse" || c.epuise === "compte-et-adresse" ? { epuise: c.epuise as "compte" | "adresse" | "compte-et-adresse" } : {}),
+      ...(c.groupe === "archives" || (Number.isSafeInteger(c.groupe) && (c.groupe as number) > 0) ? { groupe: c.groupe as number | "archives" } : {}),
     };
     throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true, detail);
   }

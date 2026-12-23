@@ -31,6 +31,7 @@ import {
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
 import * as agents from "./agents";
+import * as groupes from "./groupes";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
@@ -129,6 +130,8 @@ const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
+  /** Les écritures des groupes d'agents (ecrireGroupes). */
+  private fileGroupes: Promise<unknown> = Promise.resolve();
   /** Les calculs du Portrait qui tournent, et ce que leurs appels engagent (portrait/calcul.ts). Perdu à une relance. */
   private portraitMem = new portrait.Memoire();
   private fenetre: number[] = [];
@@ -1450,6 +1453,53 @@ export class Titulaire extends DurableObject<Env> {
   async imageAgent(id: number): Promise<{ type: string; image: string } | null> {
     this.m.titulaire;
     return agents.imageDe(this.m, id);
+  }
+
+  // ---------- Les groupes d'agents (lot M2 de la barre, groupes.ts) ----------
+
+  /**
+   * Une écriture de groupes à la fois, dans leur propre file : dans celle des tâches, renommer un groupe attendrait la fin de la
+   * demande d'un agent. Le compte peut donc s'effacer pendant qu'elle attend (effacer) : ses tables n'existent plus, elle échoue
+   * sans rien écrire, et la porte répond 401, comme à la requête suivante.
+   */
+  private ecrireGroupes<T>(f: () => Promise<T>): Promise<T | groupes.Refus> {
+    const p = this.fileGroupes.then(async () => {
+      try {
+        this.m.titulaire;
+        return await f();
+      } catch (e) {
+        if (!this.m.sql("SELECT 1 FROM sqlite_master WHERE name = 'reglages'").length) return { statut: 401 as const, erreur: "compte introuvable", champ: "compte" };
+        throw e;
+      }
+    });
+    this.fileGroupes = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Les groupes du titulaire et leurs membres, dans l'ordre. */
+  async groupes(): Promise<groupes.Groupe[]> {
+    this.m.titulaire;
+    return groupes.lister(this.m);
+  }
+
+  async creerGroupe(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.creer(this.m, corps));
+  }
+
+  async modifierGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.modifier(this.m, id, corps));
+  }
+
+  async rangerMembres(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.ranger(this.m, corps));
+  }
+
+  async dissocierGroupe(id: number): Promise<{ groupes: groupes.Groupe[]; dissocie: groupes.Dissocie } | groupes.Refus> {
+    return this.ecrireGroupes(() => groupes.dissocier(this.m, id));
+  }
+
+  async retablirGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.retablir(this.m, id, corps));
   }
 
   // ---------- Les documents des agents (lot D du multi-agents, documents.ts) ----------
@@ -2796,10 +2846,11 @@ export class Titulaire extends DurableObject<Env> {
 
   async exporter() {
     this.m.titulaire;
-    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
+    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun. Ses groupes (lot M2 de
+    // la barre) : leur nom, leurs membres dans l'ordre.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré. Ses mesures (plan 29, lot S9) : par jour, telles quelles.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), groupes: await groupes.lister(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
