@@ -2,6 +2,7 @@ import { pret } from "@/lib/base";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { prendreAccord } from "@/lib/clone-accord";
 import { ETAT_ACCORD } from "@/lib/clone-cle";
+import { octetsBornes } from "@/lib/corps-borne";
 
 // Le rappel de WooCommerce (sous-lot 26.8), à l'adresse que le clone donne à la boutique (ACCORD_RAPPEL) : une route publique, appelée par la boutique du titulaire, de serveur à serveur,
 // avant qu'elle ne le ramène sur la page de retour. Elle porte la clé créée pour MEGGA ({ key_id, user_id, consumer_key,
@@ -24,31 +25,9 @@ const RAPPEL_MAX = 4000;
 async function corps(requete: Request): Promise<Record<string, unknown> | null> {
   const annonce = requete.headers.get("content-length");
   const n = annonce !== null && /^\d{1,6}$/.test(annonce) ? Number(annonce) : -1;
-  if (n <= 0 || n > RAPPEL_MAX || !requete.body) return null;
-  const lecteur = requete.body.getReader();
-  const morceaux: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await lecteur.read();
-      if (done) break;
-      total += value.byteLength;
-      // Jamais plus que l'annonce, jamais plus que RAPPEL_MAX.
-      if (total > n) {
-        await lecteur.cancel().catch(() => undefined);
-        return null;
-      }
-      morceaux.push(value);
-    }
-  } catch {
-    return null;
-  }
-  const octets = new Uint8Array(total);
-  let i = 0;
-  for (const m of morceaux) {
-    octets.set(m, i);
-    i += m.byteLength;
-  }
+  if (n <= 0 || n > RAPPEL_MAX) return null;
+  const octets = await octetsBornes(requete, n);
+  if (!octets || octets === "trop") return null;
   try {
     const v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(octets)) as unknown;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;

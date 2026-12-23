@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createPrivateKey, createPublicKey, type JsonWebKey, sign as signer, verify as verificateur } from "node:crypto";
 import { purgerAppareils } from "./clone-activite";
 import { purgerCodes } from "./clone-code";
+import { CORPS_MAX, octetsBornes } from "./corps-borne";
 import type { Base } from "./donnees/base";
 import { enMs } from "./preuve";
 
@@ -314,8 +315,12 @@ const CHAMPS_RETOUR = ["code", "state", "error", "error_description", "user", "i
 export async function retourApple(requete: Request, env: Env = process.env): Promise<Response | null> {
   const app = env.APP_URL?.replace(/\/+$/, "");
   if (!app || requete.method !== "POST" || new URL(requete.url).pathname !== "/api/auth/callback/apple") return null;
-  if (!(requete.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return null;
-  const corps = await requete.clone().formData().catch(() => null);
+  const type = requete.headers.get("content-type") ?? "";
+  if (!type.includes("application/x-www-form-urlencoded")) return null;
+  // Une copie : le corps reste à lire pour Better Auth quand ce retour n'est pas pour ici.
+  const octets = await octetsBornes(requete.clone(), CORPS_MAX);
+  if (!octets || octets === "trop") return null;
+  const corps = await new Response(octets, { headers: { "content-type": type } }).formData().catch(() => null);
   if (!corps) return null;
   const champs = new URLSearchParams();
   for (const k of CHAMPS_RETOUR) {
