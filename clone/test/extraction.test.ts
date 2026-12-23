@@ -521,11 +521,30 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         ["Paul Dupont <pd@exemple.fr>", ["Paul D.", "M. Paul"]],
         ["Claire Paul <cp@exemple.fr>", ["Paul"]],
       ] as const)
-        for (const nom of noms) for (const elle of ["Paul Durand <paul@exemple.fr>", '"Durand, Paul" <paul@exemple.fr>']) await lire(false, `${elle}, ${autre}`, { nom });
+        for (const nom of noms) for (const elle of ["Paul Durand", '"Durand, Paul"', "DURAND Paul", "PAUL DURAND", "Paul Durand (Garage SA)"].map((x) => `${x} <paul@exemple.fr>`)) await lire(false, `${elle}, ${autre}`, { nom });
       expect(await personnes()).toEqual([]);
       // Un nom qui désigne mieux l'autre reste le sien.
       await lire(false, "Paul Durand <paul@exemple.fr>, Claire Paul <cp@exemple.fr>", { nom: "Mme Paul" });
-      expect((await personnes()).map((x) => x.nom)).toEqual(["Mme Paul"]);
+      await lire(false, "Paul Durand <paul@exemple.fr>, Claire Maître <cm@exemple.fr>", { nom: "Mme Maître" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Mme Paul", "Mme Maître"]);
+    });
+  });
+
+  it("oubliée sans adresse, elle ne revient pas sous une autre écriture de son nom", async () => {
+    await avecModele("entete21@exemple.fr", async ({ m, lire, personnes }) => {
+      for (const [nom, ...ecritures] of [
+        ["Jean-Marc Roux", "Jean Marc Roux", "ROUX Jean-Marc", '"Roux, Jean-Marc"'],
+        ["Paolo D’Angelo", "Paolo D'Angelo"],
+        ["Dr Blanc", "Dr. Blanc"],
+        ["Mme Anne Petit", "Anne Petit", "Madame Anne Petit"],
+      ]) {
+        await lire(false, "Luc Noir <luc@exemple.fr>", { nom });
+        await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+        for (const x of ecritures) await lire(false, `${x} <elle@exemple.org>`, { nom: x.replaceAll('"', ""), courriel: "elle@exemple.org" });
+      }
+      expect(await personnes()).toEqual([]);
+      await lire(false, "Mme Blanc <mb@exemple.org>", { nom: "Mme Blanc", courriel: "mb@exemple.org" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Mme Blanc"]);
     });
   });
 
@@ -536,6 +555,8 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes ORDER BY id DESC")[0].id as number, supprimer: true });
       };
       await oublier("Paul", "paul@durand.ch");
+      await lire(false, "paul@durand.ch, Anne Petit <anne@exemple.fr>", { nom: "Paul D." });
+      expect(await personnes()).toEqual([]);
       await oublier("Paul Roux", "paul.roux@garage-martin.ch");
       await lire(false, "paul@durand.ch, Claire <claire@durand.ch>", { nom: "C. Durand" });
       await lire(false, "paul@durand.ch, Pierre Durand <pierre@exemple.fr>", { nom: "M. P. Durand" });
