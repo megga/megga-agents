@@ -32,6 +32,7 @@ import {
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
@@ -552,6 +553,20 @@ function Champ({ nom, brut, children }: { nom: string; brut?: boolean; children:
 }
 
 /**
+ * Le début et la fin d'un événement, dans le fuseau du navigateur. Le serveur, à l'heure universelle, écrit une autre heure,
+ * et React garde ce texte-là quand il reprend la page (suppressHydrationWarning tait l'écart sans le corriger) : la clé
+ * change une fois le fuseau lu, et l'heure s'écrit de nouveau.
+ */
+function Heures({ debut, fin }: { debut: string; fin: string }) {
+  const fuseau = useSyncExternalStore(rien, lireFuseau, () => "");
+  return (
+    <span key={fuseau} suppressHydrationWarning>
+      {plage(debut, fin)}
+    </span>
+  );
+}
+
+/**
  * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
  * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
  */
@@ -568,7 +583,7 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
   if (estEvenement(a))
     return (
       <>
-        <Rangee nom={TC.quand}>{plage(a.debut, a.fin)}</Rangee>
+        <Rangee nom={TC.quand}><Heures debut={a.debut} fin={a.fin} /></Rangee>
         {a.avec.length > 0 && <Rangee nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Rangee>}
       </>
     );
@@ -587,14 +602,14 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
     return (
       <>
         {nouveauTitre && <Rangee nom={TC.nouveauTitre}>{nouveauTitre}</Rangee>}
-        {ev && changeHeure && <Rangee nom={TC.avant}>{plage(ev.debut, ev.fin)}</Rangee>}
-        {changeHeure && <Rangee nom={TC.apres}>{plage(a.debut!, a.fin!)}</Rangee>}
-        {ev && !changeHeure && <Rangee nom={TC.quand}>{plage(ev.debut, ev.fin)}</Rangee>}
+        {ev && changeHeure && <Rangee nom={TC.avant}><Heures debut={ev.debut} fin={ev.fin} /></Rangee>}
+        {changeHeure && <Rangee nom={TC.apres}><Heures debut={a.debut!} fin={a.fin!} /></Rangee>}
+        {ev && !changeHeure && <Rangee nom={TC.quand}><Heures debut={ev.debut} fin={ev.fin} /></Rangee>}
         {ev && ev.avec.length > 0 && <Rangee nom={TC.invites}>{ev.avec.join(", ")}</Rangee>}
       </>
     );
   }
-  if (estReponse(a)) return a.evenement ? <Rangee nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Rangee> : null;
+  if (estReponse(a)) return a.evenement ? <Rangee nom={TC.quand}><Heures debut={a.evenement.debut} fin={a.evenement.fin} /></Rangee> : null;
   // Un appel tiers : chaque argument, tel qu'il partira ; la phrase dit déjà le service et l'outil.
   if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Rangee key={k} nom={k} brut>{valeurArgument(v)}</Rangee>);
   return null;
