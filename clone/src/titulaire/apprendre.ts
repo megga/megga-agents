@@ -17,7 +17,7 @@
 import { DOMAINES, type Domaine, type Genre, GENRES } from "./autonomie";
 import { contientA } from "../../passerelle/src/classes";
 import { liens } from "./bornes";
-import { certitudeDe, HORS_STYLE, injonction, normal } from "./extraction";
+import { certitudeDe, ecrireQuestion, HORS_STYLE, injonction, normal } from "./extraction";
 import { ecritureBoite } from "./comptes";
 import { numero } from "./entetes";
 import { contientSecret } from "./secrets";
@@ -141,7 +141,7 @@ const questionsLibres = (m: Magasin, genre: string) => Math.max(0, QUESTIONS_MAX
 
 async function poserQuestion(m: Magasin, genre: string, ref: number, texte: string): Promise<boolean> {
   if (!questionsLibres(m, genre)) return false;
-  m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES (?, ?, ?, 'apprentissage', ?)", genre, ref, await m.c(texte, "questions:texte"), Date.now());
+  await ecrireQuestion(m, { genre, ref, texte, source: "apprentissage" });
   m.compter(`questions_${genre}`);
   return true;
 }
