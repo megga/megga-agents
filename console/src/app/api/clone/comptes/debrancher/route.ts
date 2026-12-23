@@ -4,6 +4,7 @@ import { pret } from "@/lib/base";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { FOURNISSEURS, type Fournisseur } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Débrancher la boîte (Google au lot C2.4, Microsoft au lot C4.5 du clone) : chez Google, la porte retire l'autorisation par
@@ -18,8 +19,10 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
+  const lu = await lireJson(requete);
+  if (lu === "trop") return refus(400);
   // Sans fournisseur dit : Google (l'écran d'avant le lot C4.5).
-  const c = (await requete.json().catch(() => null)) as { fournisseur?: unknown } | null;
+  const c = (lu?.corps ?? null) as { fournisseur?: unknown } | null;
   const f = c?.fournisseur ?? "google";
   if (!FOURNISSEURS.includes(f as Fournisseur)) return refus(400);
   try {

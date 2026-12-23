@@ -6,6 +6,7 @@ import { changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscript
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
+import { jsonBorne } from "@/lib/corps-borne";
 import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { confirme } from "@/lib/donnees/recopie";
@@ -152,6 +153,6 @@ export async function POST(requete: Request): Promise<Response> {
   // L'onglet du compte de la session seulement ; une session qui attend son code par e-mail n'agit pas.
   if (!s || requete.headers.get(ENTETE_COMPTE) !== s.user.id || codeMailAttendu(s)) return refus(401, TC.erreurGenerale);
   const b = await pret();
-  const corps: unknown = await requete.json().catch(() => null);
+  const corps = await jsonBorne(requete);
   return unParUn(s.user.id, () => ouvrir(b, s.user.id, s.session as Session, corps, requete.headers));
 }

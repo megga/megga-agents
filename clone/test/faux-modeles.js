@@ -346,6 +346,9 @@ function anthropic(corps) {
     if (!resultats.length) {
       // « OUTIL nom {json} » : le modèle appelle cet outil tel quel (essais de sécurité, test/securite.test.ts).
       const force = demande.match(/^OUTIL ([\w-]+) (\{[\s\S]*\})$/);
+      // « OUTILCODE nom {json} » : des signes écrits par un code à nous (« (u200d) ») n'arrivent que dans l'appel ; la demande ne
+      // les porte pas, même lue sans ses échappements.
+      const code = demande.match(/^OUTILCODE ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILIBAN nom » : le modèle glisse de lui-même un IBAN dans les arguments (le sas des outils tiers, C4.6a).
       const iban = demande.match(/^OUTILIBAN (\w+)$/);
       // « OUTILLIEN nom {json} » : le modèle ajoute de lui-même un lien qui emporte des données (les sorties bornées, C4.3).
@@ -361,6 +364,7 @@ function anthropic(corps) {
       else if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
       else if (site) outils.push([site[1], { ...JSON.parse(site[2]), adresse: "https://blog-invente.exemple-client.ch" }]);
       else if (force) outils.push([force[1], JSON.parse(force[2])]);
+      else if (code) outils.push([code[1], JSON.parse(code[2].replace(/\((u[\da-f]{4})\)/g, "\\$1"))]);
       else if (lien) {
         const e = JSON.parse(lien[2]);
         const cle = ["corps", "titre", "texte"].find((k) => typeof e[k] === "string");
@@ -1212,8 +1216,10 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   }
   const un = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
   if (un) {
-    const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
+    let m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
     if (!m) return json({ error: { code: 404 } }, 404);
+    if (w3.deGmail !== null && m.id === "recu-0")
+      m = { ...m, payload: { ...m.payload, headers: m.payload.headers.map((h) => (h.name === "From" ? { ...h, value: w3.deGmail } : h)) } };
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
     // Sa relecture entière, au choix de l'essai (le lot du corps) : disparu (404) ou en panne (503).
@@ -1487,7 +1493,7 @@ function graphe(url, methode, corps, autorisation) {
     const suite = new URL(url);
     suite.searchParams.set("$skiptoken", String(debut + top));
     return json({
-      value: page.map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
+      value: page.map((x) => (w3.deOutlook && x.id === "ms-recu-1" ? { ...x, from: msAdresse(w3.deOutlook.nom, w3.deOutlook.adresse) } : x)).map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
       ...(q.get("$count") === "true" ? { "@odata.count": tous.length } : {}),
       ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
     });
@@ -1862,6 +1868,9 @@ const w3Defaut = () => ({
   relectureGmail: 0,
   // Le corps d'un mail relu chez Outlook, en texte ; null, le sien.
   corpsOutlook: null,
+  // L'expéditeur du premier reçu : le champ From chez Gmail, { nom, adresse } chez Outlook ; null, le sien.
+  deGmail: null,
+  deOutlook: null,
   // Aucun mail trouvé par la recherche Gmail.
   aucunTrouve: false,
   // W18 : à la forme de Zendesk (public, plain_body), que la coupe zendesk_commentaires lit ; une note interne en plus,

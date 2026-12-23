@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
 import { adresseStripe, estEtat, estOffre, estRythme, usageDe, usageLisible } from "@/lib/clone-paiement";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Les gestes du paiement (lot 3 de l'audit ; docs/clone-agent/26-paiement.md), au nom du titulaire :
@@ -32,7 +33,10 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   if (!GESTES.has(geste)) return refus(404);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = ((await requete.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  // « maintenant », « portail » et « facture » partent sans corps ; trop lourd, il est refusé pour tous les gestes.
+  const lu = await lireJson(requete);
+  if (lu === "trop") return refus(400, TC.erreurChamps);
+  const c = (lu?.corps ?? {}) as Record<string, unknown>;
   const titulaire = t.lien.titulaire;
   try {
     if (geste === "commencer") {
