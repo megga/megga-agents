@@ -225,19 +225,26 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf un prénom seul ou un envoi à plusieurs", async () => {
+  it("lue d'abord dans un reçu, elle prend le nom de l'envoyé, sauf un seul de ses mots ou un envoi à plusieurs", async () => {
     await avecModele("entete1@exemple.fr", async ({ m, lire, personnes, questions }) => {
       await lire(true, "Paul Durand Atelier <paul@exemple.fr>", { nom: "Paul Durand Atelier", courriel: "paul@exemple.fr" });
       for (let i = 0; i < 2; i++) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
       expect(await personnes()).toEqual([{ nom: "Paul Durand", courriel: "paul@exemple.fr", vu: 3 }]);
       await consolider(m as never);
       expect(await questions()).toEqual(["Paul Durand (paul@exemple.fr) : je l'ai lu dans 3 de vos mails. C'est juste ?"]);
-      await lire(true, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr" });
-      await lire(false, "anne@exemple.fr", { nom: "Anne", courriel: "anne@exemple.fr" });
-      expect((await personnes())[1]).toEqual({ nom: "Anne Petit", courriel: "anne@exemple.fr", vu: 2 });
-      await lire(true, "Luc Blanc <luc@exemple.fr>", { nom: "Luc Blanc", courriel: "luc@exemple.fr" });
-      await lire(false, "Anne Petit <anne@exemple.fr>, Atelier Blanc <luc@exemple.fr>", { nom: "Atelier Blanc", courriel: "luc@exemple.fr" });
-      expect((await personnes())[2]).toEqual({ nom: "Luc Blanc", courriel: "luc@exemple.fr", vu: 2 });
+      const renommee = async (avant: string, apres: string, ...entetes: string[]) => {
+        m.sql("DELETE FROM personnes");
+        await lire(true, "luc@exemple.fr", { nom: avant, courriel: "luc@exemple.fr" });
+        for (const a of entetes.slice(1)) await mailEnvoye(m, "Bonjour,\n\nÀ demain.", a);
+        await lire(false, entetes[0], { nom: apres, courriel: "luc@exemple.fr", mails: entetes.map((_, i) => i + 1) });
+        return (await personnes())[0].nom;
+      };
+      expect(await renommee("Atelier", "Luc Blanc", "Blanc, Luc <luc@exemple.fr>")).toBe("Luc Blanc");
+      for (const avant of ["Luc Blanc", "Blanc, Luc"]) expect(await renommee(avant, "Luc", "luc@exemple.fr")).toBe(avant);
+      const a = "Atelier Blanc <luc@exemple.fr>";
+      // Un second destinataire, lisible, illisible ou coupé ; ou un envoi à plusieurs parmi les mails cités.
+      for (const entetes of [[`Anne Petit <anne@exemple.fr>, ${a}`], [`Anne Petit <anne exemple.fr>, ${a}`], [`${a}, "${"x".repeat(300)}`.slice(0, 300)], [a, `${a}, anne@exemple.fr`]])
+        expect(await renommee("Luc Blanc", "Atelier Blanc", ...entetes)).toBe("Luc Blanc");
     });
   });
 
