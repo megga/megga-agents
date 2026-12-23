@@ -259,6 +259,17 @@ describe("qui passe par ici", () => {
     expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
   });
 
+  it("un membre de l'équipe de MEGGA, un superadmin, qui a aussi un clone : la même réponse, rien ne part, rien ne change ; sa place retirée, son code", async () => {
+    const { id } = await inscrire();
+    for (const place of [EQUIPE, { role: "superadmin" }]) {
+      await placer(id, place);
+      await rien(id);
+    }
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
+    await etat.db.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", id);
+    expect(await envoyes()).toBe(1);
+  });
+
   it("une inscription pas finie, née d'un fournisseur : la même réponse, rien ne part, aucun mot de passe créé", async () => {
     const { id } = await inscrire(COURRIEL, false);
     await etat.db.ecrire(`UPDATE account SET "providerId" = 'google', "accountId" = 'g-1', password = NULL WHERE "userId" = ?`, id);

@@ -12,6 +12,7 @@ import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
+import { estMembreEquipe } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
 
 // Le mot de passe oublié de l'espace client (docs/clone-agent/24, étape 4), sans session, pour qui s'y connecte (parIci) :
@@ -37,12 +38,13 @@ const PERSONNE: Compte = { id: "", email: "", name: "" };
 
 /**
  * À qui sert ce chemin : un titulaire, la porte de son clone branchée ; un client d'entreprise (externe) dont la place est en
- * cours, avec ou sans clone. Une place dans l'équipe de MEGGA n'ouvre rien ici.
+ * cours, avec ou sans clone. Jamais un membre de l'équipe de MEGGA, même s'il a aussi un clone (Julien, 23.12.2026).
  */
 async function parIci(b: Base, u: Compte): Promise<boolean> {
   const clone = await cloneDe(b, u.id);
   const acces = await accesDe(b, u);
-  return (!!clone && cloneBranche()) || !!acces?.externe;
+  const equipe = await estMembreEquipe(b, u.id);
+  return !equipe && ((!!clone && cloneBranche()) || !!acces?.externe);
 }
 
 /** Au journal de l'admin, comme le changement depuis « Mon compte », pour qui a une place. Une panne ne défait rien. */
