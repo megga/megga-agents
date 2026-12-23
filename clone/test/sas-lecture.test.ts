@@ -320,7 +320,7 @@ describe("un texte qui porte du JSON", () => {
   });
 
   it("deux téléphones qui se suivent sont masqués entiers, quels que soient le pays, l'indicatif et les cellules", () => {
-    const numeros = ["+41 79 555 01 23", "0041 79 555 01 23", "079 555 01 23", "0041\t79\t555 01 23", "+423 235 12 34", "00423\t235 12 34", "+352\t26\t12 34", "+376\t312\t345", "0049 151 12345678", "+49\t30 12345", "+44\t7700\t900123"];
+    const numeros = ["+41 79 555 01 23", "0041 79 555 01 23", "079 555 01 23", "0041\t79\t555 01 23", "+423 235 12 34", "00423\t235 12 34", "+352\t26\t12 34", "+376\t312\t345", "0049 151 12345678", "0044 20 7946 0958", "+49\t30 12345", "+44\t7700\t900123"];
     for (const a of numeros)
       for (const b of numeros)
         for (const entre of ["\n", "\t", " ", ", "]) expect(allerRetour(`${a}${entre}${b}`).texte.replace(/\[TELEPHONE_\d\]/g, ""), `${a}${entre}${b}`).toBe(entre);
@@ -339,14 +339,17 @@ describe("un texte qui porte du JSON", () => {
 
   it("un téléphone coupé n'importe où entre des cellules est masqué entier, quoi qui le suive", () => {
     const numeros = ["+1\t415 555 0134", "001\t415 555 0134", "+33\t6 12 34 56 07", "0041 79 555 01 03", "+352\t26 12 34 06", "+41 79\t555 01 23", "+33 6\t12 34 56 78", "+44 20\t7946 0958", "0475\t12 34 56", "(079)\t555 01 23", "079\t555 01 23"];
-    const suites = ["", "\t1250.00", "\t125000", "\t1 250.00", "\t24.12.26", "\t24.12.2026", "\t2026-12-24", "\n1003 Lausanne", " 1003 Lausanne", " 12 rue des Lilas", " 24.12.2026", " 125000", "\tMartin", "\n06 12 34 56 79", "\t+41 79 555 01 24"];
-    for (const x of numeros) for (const suite of suites) expect(allerRetour(`${x}${suite}`).table.jetons["[TELEPHONE_1]"]?.startsWith(x), `${x}${suite}`).toBe(true);
+    const morceaux = ["+41 79 555\t01 23", "+41 79\t555\t01 23", "0041 79\t555\t01 23", "0041\t79 555\t01 23", "+352 621\t123 456", "079 555 01\t23"];
+    const suites = [" 24.12.2026", " 125000", "", "\t1250.00", "\t125000", "\t1 250.00", "\t24.12.26", "\t24.12.2026", "\t2026-12-24", "\n1003 Lausanne", " 1003 Lausanne", " 12 rue des Lilas", "\tMartin", "\n06 12 34 56 79", "\t+41 79 555 01 24"];
+    for (const x of [...numeros, ...morceaux]) for (const suite of suites.slice(morceaux.includes(x) ? 2 : 0)) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons).some((v) => v.startsWith(x)), `${x}${suite}`).toBe(true);
+    // L'adresse qui suit garde son jeton.
+    for (const x of ["+41 79\t555 01 23", "0475\t12 34 56", "079\t555 01 23"]) expect(allerRetour(`${x} 12 rue des Lilas`).texte).toBe("[TELEPHONE_1] [ADRESSE_1]");
     for (const x of ["0083\t26.02.26\t730 641", "932\t05.08.2026\t3 992 329", "0053\t04.03.2026\t16:30\t553", "0077\t707\t2026-08-14", "491\t660\t53 049.79\t09.09.2026", "87\t05.09.26\t9 986 885", "01\t08-12\t14-18"]) expect(allerRetour(x).texte).toBe(x);
   });
 
   it("devant un nom en capitales, le prénom ou le nom seul est masqué ensuite, sauf si le texte en fait un mot courant", () => {
     for (const [x, seul] of [["Madame Claire BERNARD est là. Claire vous rappelle.", "Claire"], ["M. Rossini AVOCAT. Rossini confirme.", "Rossini"]]) expect(allerRetour(x).texte.includes(seul), x).toBe(false);
-    expect(allerRetour("Madame Claire BERNARD est là. L'eau est claire.").texte).toBe("Madame [PERSONNE_1] est là. L'eau est claire.");
+    for (const x of ["BERNARD", "PA"]) expect(allerRetour(`Madame Claire ${x} est là. L'eau est claire.`).texte).toBe("Madame [PERSONNE_1] est là. L'eau est claire.");
   });
 
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {

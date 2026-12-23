@@ -588,13 +588,8 @@ const PAS_UN_TITRE = "(?!(?:Dr|Docteur|Prof|Monsieur|Madame|Mademoiselle|Mme|Mll
 const EN_CAPITALES = "\\p{Lu}['’]?\\p{Lu}[\\p{Lu}'’]*(?:-[\\p{L}'’]+){0,8}(?![\\p{L}\\p{N}])";
 /** Les autres mots du nom qui suit un titre ; en capitales, sur la même ligne seulement. */
 const SUITE_DU_NOM = `(?:${SUR_LA_LIGNE}+${PAS_UN_TITRE}${EN_CAPITALES}|${BLANC}+${PAS_UN_TITRE}${MOT_PROPRE})`;
-/**
- * Ce qui suit un nom écrit en minuscules, depuis un sigle : deux à quatre capitales (« Martin CEO Suisse »). Une particule
- * seule n'est pas un nom (« Von ARX »).
- */
-const AVANT_CAPITALES = `(?<=(?:^|\\s)(?!(?:V[ao]n|De[lnrs]?|Della|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+`;
-const SIGLES = new RegExp(`${AVANT_CAPITALES}\\p{Lu}{2,4}(?![\\p{L}\\p{N}'’-])[^]*$`, "u");
-const CAPITALES = new RegExp(`${AVANT_CAPITALES}${EN_CAPITALES}[^]*$`, "u");
+/** La suite d'un nom, depuis un mot en capitales (« Martin CEO Suisse »). Une particule seule n'est pas un nom (« Von ARX »). */
+const CAPITALES = new RegExp(`(?<=(?:^|\\s)(?!(?:V[ao]n|De[lnrs]?|Della|Dos|Zu[mr]?|Te[nr])\\s)${MOT_PROPRE})\\s+${EN_CAPITALES}[^]*$`, "u");
 // Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
 const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
@@ -672,7 +667,7 @@ function enCellules(x: string): [debut: number, fin: number][] {
   for (let m = motif.exec(x); m; m = motif.exec(x)) {
     const cellules = m[0].split(/([\t\u2029])/u);
     let k = 3;
-    while (k < cellules.length && cellules.slice(0, k).join("").replace(/\D/g, "").length < 9) k += 2;
+    while (k < cellules.length && cellules.slice(0, k).join("").replace(/\D/g, "").replace(/^00/, "").length < 9) k += 2;
     const tel = cellules.slice(0, k).join("");
     const lisible = cellules.length === 1 || LIGNE_DE_TABLEAU.test(tel);
     if (!lisible) trouves.push([m.index, m.index + tel.length]);
@@ -979,12 +974,10 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   );
 
   if (noms) {
-    // Après un titre, un sigle peut suivre le nom (« M. Martin CEO ») : sans lui, le nom a aussi son jeton, pour la suite du texte.
+    // Après un titre, devant un mot en capitales (« M. Martin CEO », « Claire BERNARD »), le nom ou le prénom a aussi son jeton, pour la
+    // suite du texte ; sauf si le texte écrit aussi ce mot en minuscules (« claire »), que le jeton prendrait.
     const personne = (nom: string): string => {
       const jeton = jetonDe(table, nom, "PERSONNE");
-      const sigle = nom.replace(SIGLES, "");
-      if (sigle !== nom && !PAS_DES_NOMS.has(sigle)) jetonDe(table, sigle, "PERSONNE");
-      // Devant un nom en capitales (« Claire BERNARD »), sauf si le texte écrit aussi ce mot en minuscules (« claire »), que le jeton prendrait.
       const seul = nom.replace(CAPITALES, "");
       if (seul !== nom && !PAS_DES_NOMS.has(seul) && !new RegExp(`(?<![${LETTRE}])${echapper(seul.toLowerCase())}(?![${LETTRE}])`, "u").test(dite.texte)) jetonDe(table, seul, "PERSONNE");
       return jeton;
