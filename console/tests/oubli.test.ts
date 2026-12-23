@@ -6,7 +6,7 @@ import { POST as route } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { cleDeCode, nouveauCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
@@ -133,6 +133,9 @@ describe("demander un code", () => {
   it("5 demandes par heure et par courriel, inscrit ou non ; un courriel mal formé, une autre origine : refusé", async () => {
     for (let i = 0; i < 5; i++) expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect(await (await demander("personne@exemple.fr")).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
+    // Comptées à part : la même adresse reçoit encore son code de connexion ou de preuve, et celui de l'inscription.
+    expect(await demandePermise(etat.db, "192.0.2.1", "personne@exemple.fr")).toBe(true);
+    expect(await demandePermise(etat.db, "192.0.2.2", "personne@exemple.fr", "inscription")).toBe(true);
     expect((await demander("pas-un-courriel")).status).toBe(400);
     expect((await geste({ geste: "demander", courriel: COURRIEL }, "https://pirate.test")).status).toBe(403);
     expect((await geste({ geste: "inconnu", courriel: COURRIEL })).status).toBe(400);
@@ -266,6 +269,10 @@ describe("qui passe par ici", () => {
       await rien(id);
     }
     expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
+    await finir(id, DEMAIN);
+    await rien(id);
+    await finir(id, HIER);
+    expect(await envoyes()).toBe(1);
     await etat.db.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", id);
     expect(await envoyes()).toBe(1);
   });

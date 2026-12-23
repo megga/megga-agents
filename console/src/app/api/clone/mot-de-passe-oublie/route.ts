@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { MOT_DE_PASSE_MAX, MOT_DE_PASSE_MIN } from "@/lib/admin/compte";
 import { origineAdmise } from "@/lib/admin/garde";
 import { noter } from "@/lib/admin/journal";
-import { accesDe } from "@/lib/admin/membres";
+import { accesDe, membreEnCours } from "@/lib/admin/membres";
 import { TA } from "@/lib/admin/textes";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -13,19 +13,19 @@ import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from
 import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
-import { estMembreEquipe } from "@/lib/fournisseurs";
 import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
 import { TC } from "@/lib/textes-clone";
 
 // Le mot de passe oublié de l'espace client (docs/clone-agent/24, étape 4), sans session, pour qui s'y connecte (parIci) :
 // - « demander » : un code part au courriel, s'il est celui d'un titulaire ou d'un client d'entreprise. La réponse est la même
 //   dans tous les cas, et tout ce qui dépend du compte se fait après elle : rien ne dit ici si une adresse est inscrite.
-//   5 demandes par heure et par adresse IP, et par courriel, comme à l'inscription.
+//   5 demandes par heure et par adresse IP, et par courriel, comptées à part de celles de l'inscription et des comptes connectés.
 // - « changer » : le code, puis le nouveau mot de passe. Better Auth le pose (/reset-password, appelé ici seulement, avec un
 //   jeton d'une minute créé après le bon code) et ferme toutes les sessions ; la porte révoque les siennes (lib/auth.ts).
 //   L'activité du clone, s'il y en a un, et le journal de l'admin, pour un client d'entreprise, le notent ; un courriel
 //   prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante
-//   les demande toujours.
+//   demande toujours le code de l'application, et un clone ouvert depuis une entreprise, son facteur. Une clé d'accès seule ne
+//   se demande pas ailleurs : qui l'a perdue entre par son mot de passe (Julien, 24.12.2026).
 // Les codes suivent les règles de celui de l'inscription (lib/clone-code.ts), liés au compte et à son adresse.
 
 const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -41,12 +41,14 @@ const PERSONNE: Compte = { id: "", email: "", name: "" };
 
 /**
  * À qui sert ce chemin : un titulaire, la porte de son clone branchée ; un client d'entreprise (externe) dont la place est en
- * cours, avec ou sans clone. Jamais un membre de l'équipe de MEGGA, même s'il a aussi un clone (Julien, 23.12.2026).
+ * cours, avec ou sans clone. Jamais un membre de l'équipe de MEGGA, même s'il a aussi un clone (Julien, 23.12.2026) ; sa place
+ * finie, il est un titulaire comme un autre (Julien, 24.12.2026).
  */
 async function parIci(b: Base, u: Compte): Promise<boolean> {
   const clone = await cloneDe(b, u.id);
   const acces = await accesDe(b, u);
-  const equipe = await estMembreEquipe(b, u.id);
+  const place = await membreEnCours(b, u.id);
+  const equipe = !!place && !place.externe;
   return !equipe && ((!!clone && cloneBranche()) || !!acces?.externe);
 }
 
@@ -84,7 +86,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (c?.geste === "demander") {
     // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, courriel, "oubli"))) return refus(429, TC.erreurTropDeDemandes);
     // « Changer de mot de passe » (c-oubli), dans le thème du compte.
     after(async () => {
       try {

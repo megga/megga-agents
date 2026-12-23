@@ -11,7 +11,7 @@ import { surPlace } from "../suite";
 
 // Le mot de passe oublié (docs/clone-agent/24, étape 4), dans la coquille de l'onboarding (maquette validée par Julien le
 // 22.12.2026) : l'e-mail (/connexion/oublie), puis le code reçu et le nouveau mot de passe (/connexion/oublie/code). Après,
-// tous les appareils sont déconnectés ; la connexion demande toujours la clé d'accès ou le code de l'application.
+// tous les appareils sont déconnectés ; la connexion demande toujours le code de l'application, s'il y en a une.
 
 const BASE = "/connexion/oublie";
 const CODE = `${BASE}/code`;

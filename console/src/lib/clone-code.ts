@@ -28,9 +28,13 @@ export async function creerTablesCode(b: Base): Promise<void> {
   await b.executer("CREATE INDEX IF NOT EXISTS clone_demande_adresse ON clone_demande (adresse, le)");
 }
 
-/** Une demande de code de plus pour cette adresse IP et ce courriel ; false au-delà de 5 dans l'heure pour l'un ou l'autre. */
-export async function demandePermise(b: Base, ip: string, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)], maintenant);
+/**
+ * Une demande de code de plus pour cette adresse IP et ce courriel ; false au-delà de 5 dans l'heure pour l'un ou l'autre.
+ * sansSession : ce que n'importe qui demande pour n'importe quelle adresse (l'inscription, le mot de passe oublié) se compte
+ * par motif, à part des codes d'un compte connecté (la connexion de l'équipe, la preuve, le changement d'adresse).
+ */
+export async function demandePermise(b: Base, ip: string, courriel: string, sansSession: "inscription" | "oubli" | null = null, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`courriel:${sansSession ? `${sansSession}:` : ""}${courriel}`, env)], maintenant);
 }
 
 /** Un export de plus pour ce compte (Mes données) ; false au-delà de 5 dans l'heure. À part des essais de mot de passe : l'un n'épuise jamais l'autre. */
