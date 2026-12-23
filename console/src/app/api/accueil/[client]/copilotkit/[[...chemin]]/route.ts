@@ -4,6 +4,7 @@ import { Refus } from "@/lib/agents";
 import { accesAccueil, entetesClient, urlAccueil } from "@/lib/accueil";
 import { atelierBranche } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
+import { requeteBornee, TOUR_MAX } from "@/lib/corps-borne";
 
 // CopilotKit pour l'accueil d'un client (lot E2) : un seul agent, « accueil », branché par AG-UI à l'agent d'accueil de
 // l'atelier, au nom du client (accesAccueil d'abord, puis l'en-tête X-Megga-Client). Le navigateur ne parle qu'à cette route.
@@ -22,12 +23,14 @@ async function traiter(requete: Request, ctx: { params: Promise<P> }) {
     if (e instanceof Refus) return Response.json({ erreur: e.message }, { status: e.statut });
     throw e;
   }
+  const bornee = await requeteBornee(requete, TOUR_MAX);
+  if (bornee === "trop") return Response.json({ erreur: TA.corpsObjet }, { status: 413 });
   const runtime = new CopilotRuntime({
     agents: async () => ({ accueil: new HttpAgent({ agentId: "accueil", url: urlAccueil(client), headers: entetesClient(client) }) }),
     identifyUser: async () => ({ id: utilisateur, name: utilisateur }),
   });
   const gerer = createCopilotRuntimeHandler({ runtime, basePath: `/api/accueil/${encodeURIComponent(client)}/copilotkit` });
-  return gerer(requete);
+  return gerer(bornee);
 }
 
 export { traiter as GET, traiter as POST, traiter as PUT, traiter as PATCH, traiter as DELETE };

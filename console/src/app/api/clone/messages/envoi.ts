@@ -2,6 +2,7 @@ import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
 import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { corpsDuMessage, lireTransmis, lireTransmisDuFormulaire } from "@/lib/clone-transmis";
+import { jsonBorne, type Morceaux, morceauxBornes } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Un message du titulaire, au clone (/messages) ou à l'un de ses agents (/agents/:id/messages) : du JSON { texte }, ou un
@@ -85,39 +86,20 @@ function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
 }
 
 /**
- * Le corps lu en morceaux, jamais au-delà de `max` octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
+ * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
  * « trop » ou « parties » sinon, dès que la borne est passée ; null s'il est illisible.
  */
-async function lireBorne(requete: Request, max: number, b: string): Promise<Uint8Array<ArrayBuffer>[] | "trop" | "parties" | null> {
-  if (!requete.body) return null;
-  const lecteur = requete.body.getReader();
+function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | null> {
   const delimiteurs = compteurDeDelimiteurs(b);
-  const morceaux: Uint8Array<ArrayBuffer>[] = [];
-  let n = 0;
-  try {
-    for (;;) {
-      const { done, value } = await lecteur.read();
-      if (done) break;
-      n += value.byteLength;
-      const trop = n > max ? "trop" : delimiteurs(value) - 1 > PARTIES_MAX ? "parties" : null;
-      if (trop) {
-        await lecteur.cancel().catch(() => {});
-        return trop;
-      }
-      morceaux.push(value as Uint8Array<ArrayBuffer>);
-    }
-  } catch {
-    return null;
-  }
-  return morceaux;
+  return morceauxBornes(requete, CORPS_MAX, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : null));
 }
 
-/** Les morceaux lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié d'un bloc). */
-function fluxDe(morceaux: Uint8Array<ArrayBuffer>[]): ReadableStream<Uint8Array<ArrayBuffer>> {
+/** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
+function fluxDe(blocs: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
   return new ReadableStream({
     pull(c) {
-      const m = morceaux.shift();
-      if (m) c.enqueue(m);
+      const b = blocs.shift();
+      if (b) c.enqueue(b);
       else c.close();
     },
   });
@@ -132,7 +114,7 @@ function fluxDe(morceaux: Uint8Array<ArrayBuffer>[]): ReadableStream<Uint8Array<
 export async function messageDe(requete: Request): Promise<Message | Response> {
   const entete = requete.headers.get("content-type") ?? "";
   if (!estFormulaire(entete)) {
-    const c = (await requete.json().catch(() => null)) as { texte?: unknown; transmis?: unknown } | null;
+    const c = (await jsonBorne(requete)) as { texte?: unknown; transmis?: unknown } | null;
     const texte = typeof c?.texte === "string" ? c.texte.trim() : "";
     const transmis = lireTransmis(c?.transmis);
     if (!texte || texte.length > BORNES_PIECES.texte || !transmis) return refus(400, TC.erreurChamps);
@@ -141,8 +123,7 @@ export async function messageDe(requete: Request): Promise<Message | Response> {
   const b = frontiere(entete);
   if (!b) return refus(400, TC.erreurChamps);
   // Annoncé trop lourd, il n'est pas lu ; lu, jamais au-delà des bornes.
-  if (Number(requete.headers.get("content-length") ?? 0) > CORPS_MAX) return refusPiece(CODES_PIECES.total);
-  const corps = await lireBorne(requete, CORPS_MAX, b);
+  const corps = await lireFormulaire(requete, b);
   if (corps === "trop") return refusPiece(CODES_PIECES.total);
   if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
   const lu = corps ? await new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null) : null;

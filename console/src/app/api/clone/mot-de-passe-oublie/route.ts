@@ -10,6 +10,7 @@ import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
+import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
 import { estMembreEquipe } from "@/lib/fournisseurs";
@@ -21,8 +22,9 @@ import { TC } from "@/lib/textes-clone";
 //   5 demandes par heure et par adresse IP, et par courriel, comme à l'inscription.
 // - « changer » : le code, puis le nouveau mot de passe. Better Auth le pose (/reset-password, appelé ici seulement, avec un
 //   jeton d'une minute créé après le bon code) et ferme toutes les sessions ; la porte révoque les siennes (lib/auth.ts).
-//   L'activité du clone, s'il y en a un, et le journal de l'admin, pour un client d'entreprise, le notent ; un courriel prévient l'adresse du compte. La double authentification et
-//   les clés d'accès ne changent pas : la connexion suivante les demande toujours.
+//   L'activité du clone, s'il y en a un, et le journal de l'admin, pour un client d'entreprise, le notent ; un courriel
+//   prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante
+//   les demande toujours.
 // Les codes suivent les règles de celui de l'inscription (lib/clone-code.ts), liés au compte et à son adresse.
 
 const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
@@ -59,7 +61,7 @@ async function noterAuJournal(b: Base, u: Compte, ville?: string): Promise<void>
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; courriel?: unknown; code?: unknown; nouveau?: unknown } | null;
   const courriel = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
   if (!COURRIEL.test(courriel)) return refus(400, TC.erreurChamps);
   const b = await pret();

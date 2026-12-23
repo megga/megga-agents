@@ -8,6 +8,7 @@ import { confirmer } from "@/lib/donnees/recopie";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { renouvellementPermis } from "@/lib/clone-code";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -59,7 +60,9 @@ export async function POST(requete: Request): Promise<Response> {
   const s = (await sessionDuCompte(requete)) as Session | null;
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return repondre(401, { erreur: TC.erreurGenerale });
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown } | null;
+  const lu = await lireJson(requete);
+  if (lu === "trop") return repondre(400, { erreur: TC.erreurChamps }); // jamais pris pour « sans geste »
+  const c = (lu?.corps ?? null) as { geste?: unknown } | null;
   if (c?.geste !== undefined && c.geste !== "renouveler") return repondre(400, { erreur: TC.erreurChamps });
   if (!(await facteursDe(b, s.user.id)).code) return repondre(409, { erreur: TC.secoursSansDouble });
   if (!recente(s.session.preuveLe) && !recente(s.session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
