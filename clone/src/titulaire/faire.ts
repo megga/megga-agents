@@ -271,7 +271,7 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       // une ligne tirée d'un contenu lu, qu'une correction rendrait confirmée.
       const genre = s("genre");
       if (genre === "fait" && !m.sql("SELECT 1 FROM faits WHERE id = ? AND confirme = 1 AND sensible = 0", Number(e.id)).length) throw new Error("no such line");
-      if (genre === "personne" && !m.sql("SELECT 1 FROM personnes WHERE id = ? AND confirme = 1", Number(e.id)).length) throw new Error("no such line");
+      if (genre === "personne" && !m.sql("SELECT 1 FROM personnes WHERE id = ? AND confirme = 1 AND source = 'accueil'", Number(e.id)).length) throw new Error("no such line");
       // Une mission s'accepte ou se refuse sur sa carte, par le titulaire seul : jamais par l'agent.
       if (genre === "mission") throw new Error("missions are accepted or declined by the user on their card");
       await corrigerPortrait(m, { genre: genre as "fait", id: Number(e.id), valeur: e.valeur === undefined ? undefined : s("valeur").slice(0, 2000), supprimer: e.supprimer === true });
@@ -312,17 +312,19 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   if (!x) throw new Error("élément introuvable");
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || p.nom === x.nom : !p.confirme && p.nom === x.nom));
   const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
-  // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne.
-  const noms = [...new Set(siennes.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom));
+  // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas : n'importe qui
+  // signe de ce nom, et un nom seul ne la désigne jamais (extraction.ts, duRecu).
+  const duRecu = (p: (typeof toutes)[number]) => !p.confirme && p.source === "gmail_recus";
+  const noms = [...new Set(siennes.filter((p) => !duRecu(p)).map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && !duRecu(p)));
   const attributs = new Set(noms.map((nom) => normal(`à propos de ${nom}`)));
   const faits: number[] = [];
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
-  // Avec une adresse, son nom seul n'est refusé que si aucune autre fiche ne le porte. Une fiche tirée d'un reçu ne compte pas : un
-  // nom seul ne la désigne jamais (extraction.ts, duRecu).
-  const refusables = [...new Set(siennes.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && (p.confirme || p.source !== "gmail_recus")));
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
+  // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle.
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...noms.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
+  // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
+  if (x.courriel) await oublierPersonne(m, x.courriel);
   // Une réponse de séance a pu en dire un de plus entre-temps.
   for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
   for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
@@ -330,7 +332,6 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
       m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
       oublierQuestions(m, genre, n);
     }
-  if (x.courriel) await oublierPersonne(m, x.courriel);
 }
 
 /**

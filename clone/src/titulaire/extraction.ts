@@ -2,7 +2,7 @@
 // sortie structurée, contrôlée ici avant toute écriture, chaque élément avec le mail d'où il vient et sa certitude. Puis le
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
-import { adresseExpediteur, adressesDestinataires } from "../../commun/expediteur";
+import { adresseExpediteur, adressesDestinataires, champsDestinataires } from "../../commun/expediteur";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
@@ -319,24 +319,31 @@ type Index = {
   refuses_c: string | null;
 };
 
+/** Les mots d'un nom ou d'un destinataire, à comparer. */
+const motsDe = (t: string) => normal(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
 /**
  * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
- * n'en rendre que le prénom : l'en-tête des mails cités compte aussi, son adresse ou le nom qui l'accompagne.
+ * n'en rendre que le prénom : l'en-tête des mails cités compte aussi. Un destinataire y est refusé à son adresse, ou au nom qui
+ * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si le mail ne va qu'à des personnes refusées.
  */
 function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
   if (ix.refuses.has(clePersonne(nom, courriel))) return true;
   const connue = (a: string) => ix.personnes.some((y) => y.courriel === normalCourriel(a));
-  const aSonNom = (l: Lu) => {
-    const champ = recus ? l.de : l.a;
-    const a = adresseExpediteur(champ);
-    return a !== null && !connue(a) && ix.refuses.has(cleSansAdresse(champ.replace(/<[^>]*>|"/g, " ")));
-  };
-  if (courriel) return !connue(courriel) && (ix.refuses.has(cleSansAdresse(nom)) || mails.some(aSonNom));
-  const aSonAdresse = (l: Lu) => {
-    const a = adressesDestinataires(l.a);
-    return a.length > 0 && a.every((x) => ix.refuses.has(clePersonne("", x)));
-  };
-  return ix.refuses.has(cleSansAdresse(nom)) || (mails.length > 0 && mails.every((l) => aSonAdresse(l) || aSonNom(l)));
+  const lire = (l: Lu) =>
+    (recus ? [l.de] : champsDestinataires(l.a)).flatMap((champ) => {
+      const a = adresseExpediteur(champ);
+      if (a === null) return [];
+      const sonNom = !connue(a) && ix.refuses.has(cleSansAdresse(champ.replace(/<[^>]*>|"/g, " ")));
+      return [{ a: normalCourriel(a), mots: motsDe(champ), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
+    });
+  if (ix.refuses.has(cleSansAdresse(nom))) return !courriel || !connue(courriel);
+  if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
+  return mails.every((l) => {
+    const vises = lire(l);
+    const refusables = vises.filter((x) => x.refuse);
+    return refusables.length > 0 && (refusables.length === vises.length || refusables.some((x) => motsDe(nom).every((mot) => x.mots.includes(mot))));
+  });
 }
 
 /** Le titulaire a pu oublier quelqu'un pendant le lot : à relire juste avant d'écrire, sans plus rien attendre ensuite. */
@@ -370,11 +377,12 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   // Un nom a une lettre, et ne se lit pas comme une adresse (« @ » sous toutes ses formes, NFKC).
   if (!nom || !/\p{L}/u.test(nom) || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
   // L'adresse vient du modèle : seuls comptent les mails cités dont l'en-tête la porte. Sans aucun, rien n'est noté : gardée sans
-  // adresse, la personne se confondrait avec une autre du même nom. De même dans un reçu, dont l'en-tête a normalement une adresse.
+  // adresse, la personne se confondrait avec une autre du même nom, ou serait une personne oubliée. De même dans un reçu, dont
+  // l'en-tête a normalement une adresse.
   if (recus && !courriel) return;
   const porte = (l: Lu) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a)).some((a) => normalCourriel(a) === normalCourriel(courriel ?? ""));
   const mails = courriel ? cites.filter(porte) : cites;
-  if ((courriel && !mails.length) || refusee(ix, nom, courriel, mails, recus)) return;
+  if (!mails.length || refusee(ix, nom, courriel, mails, recus)) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
   const tutoiement = !recus && p.tutoiement === true ? 1 : 0;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
@@ -385,7 +393,7 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
     (courriel ? ix.personnes.find((y) => y.courriel === normalCourriel(courriel)) : undefined) ??
     homonymes.find((y) => !y.courriel) ??
     (courriel ? undefined : homonymes.find((y) => !duRecu(y)));
-  const numeros = mails.length ? mails.map((l) => l.mail.id) : [0];
+  const numeros = mails.map((l) => l.mail.id);
   if (x) {
     // Confirmée, rien ne change. Un reçu ne compte pas pour un contact du titulaire : la question dit combien de fois il lui a
     // écrit. Un nom seul n'ajoute rien à une personne qui a une adresse : il peut être celui d'une autre.

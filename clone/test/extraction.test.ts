@@ -426,7 +426,16 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
       await oublier();
       await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul" });
+      // Dans un envoi à deux, ou sans mail cité.
+      for (const deux of ["Paul Durand <paul@exemple.fr>, Anne Petit <anne@exemple.fr>", "anne@exemple.fr, paul@exemple.fr"]) await lire(false, deux, { nom: "Paul" });
+      for (const mails of [[], [7]]) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul", mails });
+      // Dans un mail qui ne va qu'à elle, un surnom est le sien.
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Popaul" });
       expect(await personnes()).toEqual([]);
+      // Un en-tête sans adresse lisible ne désigne personne.
+      await lire(false, "Anne Petit", { nom: "Zoé" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Zoé"]);
+      await oublier();
       // Nommée dans un mail qui va aussi à quelqu'un d'autre, une autre personne se note.
       await lire(false, "paul@exemple.fr, Anne Petit <anne@exemple.fr>", { nom: "Luc" });
       expect((await personnes()).map((x) => x.nom)).toEqual(["Luc"]);
@@ -436,6 +445,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       await oublier();
       for (const recu of [true, false]) await lire(recu, '"Marie Blanc" <marie@exemple.fr>', { nom: "Marie", courriel: "marie@exemple.fr" });
       await lire(false, "Marie Blanc <marie@exemple.fr>", { nom: "Marie" });
+      for (const seule of [{ nom: "Marie", courriel: "marie@exemple.fr" }, { nom: "Marie" }]) await lire(false, "Marie Blanc <marie@exemple.fr>, Anne Petit <anne@exemple.fr>", seule);
       expect(await personnes()).toEqual([]);
       await lire(false, "Marie Blanc <marie@exemple.fr>, Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr" });
       expect((await personnes()).map((x) => x.nom)).toEqual(["Anne Petit"]);
@@ -459,6 +469,22 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       m.d = d;
       expect(oubli).toBeDefined();
       expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([[null, 1]]);
+    });
+  });
+
+  it("confirmée pendant qu'un lot se lit, elle ne change plus", async () => {
+    await avecModele("entete16@exemple.fr", async ({ m, lire, personnes }) => {
+      const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
+      await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      const c = m.c;
+      m.c = async (t, ou) => {
+        if (ou === "personnes:lien") m.sql("UPDATE personnes SET confirme = 1");
+        return c.call(m, t, ou);
+      };
+      await lire(false, "Paul Durand <paul@exemple.fr>", { ...paul, lien: "client" });
+      m.c = c;
+      expect(await personnes()).toEqual([{ ...paul, vu: 1 }]);
+      expect(m.sql("SELECT confirme, lien_c FROM personnes")).toEqual([{ confirme: 1, lien_c: null }]);
     });
   });
 

@@ -295,6 +295,59 @@ describe("oublier une personne l'oublie en entier", () => {
     expect(await valeurs()).toEqual([]);
   }));
 
+  it("une fiche tirée d'un reçu ne désigne personne : elle ne retient pas les faits de la vraie, et n'emporte pas les siens", chez(async ({ m, personne, fait, valeurs }) => {
+    const recu = async (courriel: string) => {
+      const id = await personne("Paul Durand", courriel);
+      m.sql("UPDATE personnes SET source = 'gmail_recus' WHERE id = ?", id);
+      return id;
+    };
+    // Un fait d'avant le schéma 38, puis un fait dont la fiche n'est plus.
+    await fait("à propos de Paul Durand", "un voisin", 1);
+    const avant = await personne("Paul Durand", "paul@exemple.fr");
+    await aPropos(m, avant, "Paul Durand");
+    m.sql("DELETE FROM personnes WHERE id = ?", avant);
+    await oublier(m, await recu("inconnu@exemple.org"));
+    expect((await valeurs()).map((f) => f.texte)).toEqual(["un voisin", "mon associé"]);
+    expect(await refuses(m)).toEqual([clePersonne("", "inconnu@exemple.org")]);
+    await recu("autre@exemple.org");
+    await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
+    expect(await valeurs()).toEqual([]);
+    expect(await noms(m)).toEqual(["Paul Durand"]);
+  }));
+
+  it("le fait d'une autre fiche reste, même s'il est écrit à son nom", chez(async ({ m, personne, valeurs }) => {
+    await aPropos(m, await personne("Paul D.", "paul@exemple.fr"), "Paul Durand");
+    await oublier(m, await personne("Paul Durand", "paul@exemple.org"));
+    expect((await valeurs()).map((f) => f.texte)).toEqual(["mon associé"]);
+  }));
+
+  it("arrêté en route, l'oubli se refait", chez(async ({ m, personne }) => {
+    const id = await personne("Paul Durand", "paul@exemple.fr");
+    for (let i = 0; i < 3; i++) await lecon(m, "envoyer_mail", { a: "paul@exemple.fr" });
+    await apprendre(m);
+    const sql = m.sql;
+    m.sql = ((q: string, ...p: never[]) => {
+      if (q.startsWith("DELETE FROM decisions")) throw new Error("arrêt");
+      return sql.call(m, q, ...p);
+    }) as typeof m.sql;
+    await expect(oublier(m, id)).rejects.toThrow("arrêt");
+    m.sql = sql;
+    expect(await noms(m)).toEqual(["Paul Durand"]);
+    await oublier(m, id);
+    expect([await noms(m), compte(m)]).toEqual([[], [0, 0]]);
+  }));
+
+  it("l'agent d'accueil n'oublie que la personne qu'il a pu montrer : dite à l'accueil, jamais lue dans un mail", chez(async ({ m, personne }) => {
+    const lue = await personne("Paul Durand", "paul@exemple.fr");
+    confirmer(m, lue);
+    await faire(m, "noter_personne", { nom: "Anne Petit" });
+    const dite = m.dernier();
+    const retirer = (id: number) => faire(m, "corriger_portrait", { genre: "personne", id, supprimer: true });
+    await expect(retirer(lue)).rejects.toThrow("no such line");
+    await retirer(dite);
+    expect(await noms(m)).toEqual(["Paul Durand"]);
+  }));
+
   it("un homonyme reste, avec ses faits et ceux dont rien ne dit de qui ils parlent", chez(async ({ m, personne, fait, valeurs }) => {
     const [un, deux, trois] = [await personne("Paul Durand", "paul@exemple.fr"), await personne("Paul Durand", "paul@exemple.org"), await personne("Paul Durand")];
     for (const id of [un, deux, trois]) confirmer(m, id);
