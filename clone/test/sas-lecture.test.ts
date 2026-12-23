@@ -326,6 +326,17 @@ describe("un texte qui porte du JSON", () => {
         for (const entre of ["\n", "\t", " ", ", "]) expect(allerRetour(`${a}${entre}${b}`).texte.replace(/\[TELEPHONE_\d\]/g, ""), `${a}${entre}${b}`).toBe(entre);
   });
 
+  it("un téléphone national en trois cellules est masqué entier, une ligne de tableau reste lisible", () => {
+    for (const x of ["079\t555\t01 23", "022\t345\t01.23", "079\t555\t0123", "06\t39\t98 01 23", "02\t345\t67 89", "0475\t12\t34 56", "079 555\t01 23"])
+      for (const suite of ["", "\t24.12.2026", " 24.12.2026", "\n1003 Lausanne", "\tMartin", " 079 555 01 24", "\t079\t555\t01 24"]) expect(allerRetour(`${x}${suite}`).table.jetons["[TELEPHONE_1]"], `${x}${suite}`).toBe(x);
+    expect(allerRetour("06\t88.27.78.65 20 %").table.jetons["[TELEPHONE_1]"]).toBe("06\t88.27.78.65");
+    for (const x of ["05\t12.34 567 89", "05\t12 345.00", "002\t5\t125000", "012\t125\t1500", "012\t125\t1 500", "003\t12\t250 000", "012\t125\t12.50", "02\t12\t24.12.26", "012\t125\t24.12.2026", "002\t12\t12 50"]) expect(allerRetour(x).texte).toBe(x);
+    for (const x of ["002\t5\t125000", "002\t125000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toBe(`${x} [TELEPHONE_1]`);
+    expect(allerRetour("002\t1250000 06.51.17.87.85").texte).toBe("002\t[NUMERO_1] [TELEPHONE_1]");
+    for (const x of ["002\t5\t250 000", "002\t250 000", "002\t1 250 000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toMatch(/250 \[TELEPHONE_1\]$/);
+    expect(allerRetour("001\t415 555 0134 079 555 01 23").texte).toBe("[TELEPHONE_1] [TELEPHONE_2]");
+  });
+
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {
     for (const [t, jetons] of [
       ["Tél. 06 12 34 56 78\n12 rue de la Paix\n75002 Paris", ["06 12 34 56 78", "12 rue de la Paix", "75002 Paris"]],

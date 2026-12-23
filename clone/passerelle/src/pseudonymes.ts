@@ -621,24 +621,30 @@ const MONTANT = "\\d+[.,]\\d{1,2}(?![\\d.])";
 const SIX_CHIFFRES = `(?=\\d(?:(?:${ENTRE}|[\\t\\u2029])\\d){5})`;
 /** La cellule suivante, qui n'est ni un autre téléphone, ni une date, ni un montant. */
 const CELLULE = `[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|${MONTANT})`;
+/** Un montant de `n` chiffres au plus, puis un téléphone (« 125000 06 51 17 87 85 ») : le montant n'ouvre pas un numéro. */
+const MONTANT_PUIS_TELEPHONE = (n: number) => `(?!(?:\\d{4,${n}}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3}){1,2}(?=${SUR_LA_LIGNE}${AUTRE_TELEPHONE}(?![ .-]?\\d)))${SUR_LA_LIGNE}${AUTRE_TELEPHONE})`;
 /**
  * Ses autres chiffres, ou deux cellules encore (« 79 », puis « 555 01 23 ») ; `q` : « ? » pour s'arrêter au plus tôt. Après
  * l'indicatif d'un pays, un numéro a au moins sept chiffres, six si l'indicatif en a trois (« +352 26 12 34 »), et « 12.12.12 » en est
  * la fin ; après le numéro d'une ligne, c'est une date.
  */
 const APRES_INDICATIF = (q = "") =>
-  `(?:${PAYS(3)}(?!${MONTANT})\\d(?:${ENTRE}\\d){5,11}${q}|${PAYS(2)}(?!${MONTANT})\\d(?:${ENTRE}\\d){6,11}${q}|\\d(?:${ENTRE}\\d){7,11}${q}` +
+  `(?:${PAYS(3)}(?!${MONTANT})\\d(?:${ENTRE}\\d){5,11}${q}|${PAYS(2)}(?!${MONTANT})\\d(?:${ENTRE}\\d){6,11}${q}|${MONTANT_PUIS_TELEPHONE(7)}\\d(?:${ENTRE}\\d){7,11}${q}` +
   `|${PAYS(3)}${SIX_CHIFFRES}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){2,8}${q}|${PAYS(2)}\\d{1,4}${CELLULE}\\d(?:${ENTRE}\\d){5,8}${q}` +
-  `|\\d{1,3}${CELLULE}(?!\\d{1,2}[-./]\\d{1,2}[-./]\\d{2}(?![-./]?\\d))\\d(?:${ENTRE}\\d){6,8}${q})`;
+  `|\\d{1,3}${CELLULE}${MONTANT_PUIS_TELEPHONE(6)}(?!\\d{1,2}[-./]\\d{1,2}[-./]\\d{2}(?![-./]?\\d))\\d(?:${ENTRE}\\d){6,8}${q})`;
 const EN_DEUX_CELLULES =
-  `(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!${UNE_DATE})(?=(?:[ .-]?\\d){7,9}(?!\\d))[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?![ .-]?\\d)`;
+  `(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?!\\k<entre>?\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})`;
+/** Un numéro national en trois cellules (« 079 », « 555 », « 01 23 ») : la dernière va par deux chiffres, ce qu'un montant ne fait pas. */
+const EN_TROIS_CELLULES =
+  `(?<!-)0(?:[1-9]\\d[ \\t\\u2029]\\d{3}|[1-9]\\d\\d[ \\t\\u2029]\\d\\d|[1-9][ \\t\\u2029]\\d{3,4}|[1-9][ \\t\\u2029]\\d\\d(?=[\\t\\u2029]\\d\\d[ .-]\\d\\d[ .-]\\d\\d))[\\t\\u2029]` +
+  `(?!${UNE_DATE}|${JOUR_ET_MOIS}|[1-9]${MONTANT})(?:\\d\\d(?<pas>[ .-])\\d\\d(?:\\k<pas>\\d\\d(?![./-]\\d))?|0\\d{3})(?!\\d)`;
 /**
  * Un téléphone (« (415) 555-0134 » aussi). Quand ses chiffres suffisent, il s'arrête devant ce qui le suit : dix pour un numéro en « 0 »,
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
   `(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
-  `|${EN_DEUX_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+  `|${EN_DEUX_CELLULES}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
 const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
