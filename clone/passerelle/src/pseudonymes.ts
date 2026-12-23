@@ -650,14 +650,14 @@ const EN_TROIS_CELLULES =
  */
 const CHIFFRES = (n: string) => `(?:(?:${SUR_LA_LIGNE}|[.-])?\\d){${n}}`;
 const PAS_SECONDE_CELLULE =
-  `(?!0(?<=(?<![^\\W_]|-)(?:(?:0[1-9]|\\(\\d{2,4}\\))[\\t\\u2029](?=${CHIFFRES("7,8")}(?!${CHIFFRES("1")}))|(?:0[1-9]\\d\\d?|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?=${CHIFFRES("6,8")}(?!${CHIFFRES("1")})))${CHIFFRES("0,7")}(?:${SUR_LA_LIGNE}|[.-])?0))`;
+  `(?!0(?<=(?<![^\\W_]|-|\\d${SUR_LA_LIGNE}|\\d[.-])(?:(?:0[1-9]|\\(\\d{2,4}\\))[\\t\\u2029](?=${CHIFFRES("7,8")}(?!${CHIFFRES("1")}))|(?:0[1-9]\\d(?:\\d|(?![\\t\\u2029]\\d{3}${SUR_LA_LIGNE}?\\d{3}(?!\\d)))|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?=${CHIFFRES("6,8")}(?!${CHIFFRES("1")})))${CHIFFRES("0,7")}(?:${SUR_LA_LIGNE}|[.-])?0))`;
 /**
  * Un téléphone (« (415) 555-0134 » aussi). Quand ses chiffres suffisent, il s'arrête devant ce qui le suit : dix pour un numéro en « 0 »,
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
-  `${PAS_SECONDE_CELLULE}(?:0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|${EN_DEUX_CELLULES("court", "?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
-  `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+  `(?:${PAS_SECONDE_CELLULE}0(?!0[1-9])(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:${PAS_SECONDE_CELLULE}(?:\\+|00(?=[1-9]))\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}${APRES_INDICATIF("?")}|${EN_DEUX_CELLULES("court", "?")}|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
+  `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|${PAS_SECONDE_CELLULE}(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /**
  * Un téléphone réparti dans des cellules que les règles d'avant ne connaissent pas (« +41 79 », puis « 555 01 23 ») : tout ce qui en a les
  * chiffres, sauf une ligne de tableau. Celle-ci ouvre par un numéro court, « 0.50 » ou un mois, et ses cellules sont des nombres, des montants ou des dates.
