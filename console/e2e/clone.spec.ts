@@ -12,6 +12,8 @@ import { fenetre } from "./fenetre";
 // sa porte les routes de l'onboarding (contrat du 30.11.2026).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.154" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const COURRIEL = `parcours-${Date.now()}@exemple.fr`;

@@ -15,6 +15,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // neuve de la porte porte forte_le. Le navigateur a une clé d'accès virtuelle (Chromium). Le clone tourne en local (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.153" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
