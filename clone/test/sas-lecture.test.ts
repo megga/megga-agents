@@ -4,7 +4,8 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Connu, Message, RequeteModele } from "../commun/modele";
-import { fuite, lisible, nouvelleTable, pseudonymiser, reidentifier, sousEchappements, type Table } from "../passerelle/src/pseudonymes";
+import { fuite, lecturesDetecteur, lisible, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, sousEchappements, type Table } from "../passerelle/src/pseudonymes";
+import { jugerListes } from "../passerelle/src/listes";
 import { detecter } from "../passerelle/src/detecteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { COUPE, filtre } from "../src/titulaire/tiers";
@@ -14,9 +15,9 @@ const JULIE: Connu = { genre: "personne", valeur: "Julie Martin" };
 const PAUL: Connu = { genre: "courriel", valeur: "paul@exemple.fr" };
 
 /** L'aller du sas, comme la passerelle le fait, avec sa table. */
-const aller = (texte: string, connus: Connu[] = [], table: Table = nouvelleTable()) => ({
+const aller = (texte: string, connus: Connu[] = [], table: Table = nouvelleTable(), message = false) => ({
   table,
-  texte: sousEchappements(texte, (x) => pseudonymiser(x, table, connus).texte),
+  texte: pseudonymiserLu(texte, table, connus, false, undefined, message).texte,
 });
 /** L'aller et le retour : le texte rendu est celui du départ. */
 const allerRetour = (texte: string, connus: Connu[] = []) => {
@@ -72,6 +73,42 @@ describe("un texte qui porte du JSON", () => {
     for (const t of ['{"a":"x\\ty\\"z\\\\w\\n"}', enveloppe('{"a":"l1\\nl2","b":"C:\\\\nathan"}'), 'avant\n{"a":"b\\nc"}\naprès \\n fin', '{"a":"b\\nc \\d \\u00', '{"a":"b\\nc \\u0000"}']) expect(sousEchappements(t, (x) => x)).toBe(t);
   });
 
+  it("un morceau où rien n'est masqué revient signe pour signe, un vrai blanc compris", () => {
+    for (const t of ['{"a":"x\\/y \\u200b\\n"}', 'let a = {"b": 1};\tsplit("\\n")\r\n\tfin("\\t");']) expect(aller(t, [JULIE]).texte).toBe(t);
+    expect(aller('f("\\n");\tJulie Martin("\\t")', [JULIE]).texte).toBe('f("\\n");\t[PERSONNE_1]("\\t")');
+  });
+
+  it("une barre peut être celle d'un chemin : ce qui la suit se lit aussi avec sa lettre", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }, { genre: "titulaire", valeur: "Thomas Roy" }, { genre: "organisation", valeur: "nestor-sa" }, { genre: "identifiant", valeur: "T4829-B" }];
+    for (const chemin of ["C:\\Users\\nathan\\bail.pdf", "C:\\temp\\nathan", "D:\\thomas", "\\\\serveur\\nestor-sa", "C:\\Clients\\t4829-B"])
+      for (const t of [`Le dossier "Bail" : ${chemin}, à classer`, `Range "${chemin}\\" stp`, JSON.stringify({ a: `"Bail" : ${chemin}\nfin` }), enveloppe(JSON.stringify({ a: `"Bail" : ${chemin}\nfin` }))]) {
+        const { texte, table } = aller(t, connus);
+        expect(reidentifier(texte, table).toLowerCase(), t).toBe(t.toLowerCase());
+        expect(Object.keys(table.jetons).length, t).toBeGreaterThan(0);
+        expect(fuite(texte, table, connus), t).toBeNull();
+        expect(fuite(JSON.stringify(texte), table, connus), t).toBeNull();
+        expect(texte, t).not.toMatch(/nathan|thomas|nestor|4829/);
+        // Resté en clair, le contrôle de sortie le voit.
+        expect(fuite(JSON.stringify(t), nouvelleTable(), connus), t).not.toBeNull();
+        expect(lecturesDetecteur(t).join(" "), t).toMatch(/(?<![a-z])(?:nathan|thomas|nestor|t4829)/);
+      }
+    // Hors d'un chemin, ou après lui, une fin de ligne reste une fin de ligne.
+    const nils: Connu[] = [{ genre: "personne", valeur: "Nils Berg" }];
+    for (const t of ['{"a":"Hier\\nils ont fini"}', 'x{"a":"C:\\\\Docs\\\\bail.pdf\\nils ont fini, A:\\nBon\\nils"}']) {
+      expect(aller(t, nils)).toEqual({ texte: t, table: nouvelleTable() });
+      expect(fuite(JSON.stringify(t), nouvelleTable(), nils)).toBeNull();
+    }
+    expect(aller('{"a":"voici\\nAthalie"}', [{ genre: "personne", valeur: "Nathalie" }]).table.jetons).toEqual({});
+    expect(fuite('{"a":"voici\\nAthalie"}', nouvelleTable(), [{ genre: "personne", valeur: "Nathalie" }])).toBeNull();
+    expect(lecturesDetecteur('{"a":"un\\ndeux"}')).toEqual(['{"a":"un\ndeux"}']);
+  });
+
+  it("dans un message, une valeur trouvée dans un morceau est masquée dans tout le texte", () => {
+    const { texte, table } = aller('{"note":"dossier AB-12345\\nfin"} puis relance sur AB-12345', [], nouvelleTable(), true);
+    expect(texte).toBe('{"note":"dossier [NUMERO_1]\\nfin"} puis relance sur [NUMERO_1]');
+    expect(fuite(texte, table, [])).toBeNull();
+  });
+
   it("à part, les morceaux échappés sont reconnus ; un séparateur de ligne d'Unicode reste écrit par son code", () => {
     const vus: [string, boolean][] = [];
     const t = 'Voir {"a":"un\\u2028deux","b":"trois"}';
@@ -100,6 +137,29 @@ describe("les liens", () => {
       expect(texte).toBe("Voir [LIEN_1].");
       expect(table.jetons).toEqual({ "[LIEN_1]": lien });
     }
+  });
+
+  it("un lien s'arrête à un échappement resté dans le texte", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }];
+    const { texte, table } = allerRetour("{'corps': 'Bonjour,\\nhttps://exemple.fr/u/julie\\nNathan Brun'}", connus);
+    expect(table.jetons["[LIEN_1]"]).toBe("https://exemple.fr/u/julie");
+    expect(fuite(texte, table, connus)).toBe("personne");
+    expect(allerRetour("Voir https://exemple.fr/u/julie\\_martin, merci").table.jetons).toEqual({ "[LIEN_1]": "https://exemple.fr/u/julie\\_martin" });
+  });
+
+  it("un lien aux accents écrits à part revient signe pour signe", () => {
+    const lien = "https://exemple.fr/d/Résumé.pdf".normalize("NFD");
+    expect(allerRetour(`Voir ${lien}`).table.jetons).toEqual({ "[LIEN_1]": lien });
+  });
+
+  it("une longue adresse pointée ne ralentit pas les suivantes", () => {
+    const t = [`${"aa.".repeat(4_400)}x@exemple.fr`, ...Array.from({ length: 480 }, (_, i) => `a${i}@b.fr`)].join(" ");
+    const t0 = Date.now();
+    allerRetour(t);
+    const longue = `${"aa.".repeat(4_400)}x`;
+    const courtes = Array.from({ length: 200 }, (_, i) => `societe${i}`);
+    aller([longue, ...courtes].join(" "), [longue, ...courtes].map((valeur) => ({ genre: "organisation", valeur })));
+    expect(Date.now() - t0).toBeLessThan(2_000);
   });
 
   it("l'italique autour d'un lien n'en fait pas partie, un trait bas à lui si", () => {
@@ -148,6 +208,7 @@ describe("un jeton rend sa seule valeur", () => {
     expect(texte).toBe("Écrire à [COURRIEL_1].Merci beaucoup");
     expect(table.jetons).toEqual({ "[COURRIEL_1]": "paul@exemple.fr" });
     expect(allerRetour("paul@exemple.co.uk et A@EXEMPLE.FR").table.jetons).toEqual({ "[COURRIEL_1]": "paul@exemple.co.uk", "[COURRIEL_2]": "A@EXEMPLE.FR" });
+    for (const entiere of ["paul@exemple.com.BR", "contact@mail.exemple.Dupont.CH"]) expect(allerRetour(entiere).table.jetons).toEqual({ "[COURRIEL_1]": entiere });
   });
 });
 
@@ -168,6 +229,13 @@ describe("les accents écrits à part", () => {
     const AI = { run: async () => ({ choices: [{ message: { content: JSON.stringify({ entites: [{ valeur: "ZOÉ92", genre: "personne" }] }) }, finish_reason: "stop" }], usage: {} }) };
     const d = await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, "le pseudo zoé92".normalize("NFD"));
     expect(d.connus).toEqual([{ valeur: "zoé92", genre: "personne" }]);
+  });
+
+  it("une valeur de liste fermée n'est pas prise pour une valeur masquée", () => {
+    const v = "Terminé".normalize("NFD");
+    const table = nouvelleTable();
+    const j = jugerListes([v, "Zoé Marchand".normalize("NFD")], (x) => pseudonymiser(x, structuredClone(table), []).texte, table, 10);
+    expect([...j.sortie.values()]).toEqual([v, "[VALEUR_1]"]);
   });
 
   it("le contrôle de sortie les voit", () => {
@@ -204,6 +272,19 @@ describe("à la passerelle", () => {
       expect(partis.length).toBeGreaterThan(0);
       for (const x of partis) for (const v of VALEURS) expect(x.corps).not.toContain(v);
       expect(partis[0].corps).toContain("[LIEN_1]");
+    }
+  });
+
+  it("un nom connu dans un chemin ne part pas", async () => {
+    const texte = 'Le dossier "Bail" : C:\\Users\\nathan\\bail.pdf, à classer';
+    for (const nouveaux of [message(texte), resultat(JSON.stringify({ texte })), resultat(enveloppe(JSON.stringify({ texte })))]) {
+      await viderJournaux();
+      const r = await env.PASSERELLE.generer({ ...requete(nouveaux), connus: [{ genre: "personne", valeur: "Nathan Brun" }] });
+      expect(r.route).toBe("exterieur");
+      const partis = (await journal()).filter((x) => x.chemin === "/v1/messages");
+      expect(partis.length).toBeGreaterThan(0);
+      for (const x of partis) expect(x.corps).not.toMatch(/nathan/i);
+      expect(partis[0].corps).toContain("[PRENOM_1]");
     }
   });
 
