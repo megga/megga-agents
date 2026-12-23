@@ -145,6 +145,8 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
     await expect(page).toHaveURL(`${APP}/clone`);
   };
   // Rechargé, il revient avec ce qu'il déclare ; les mots ajoutés autour n'y changent rien.
+  // Il est gardé dans l'onglet une fois la conversation lue : sans l'attendre, le rechargement passe avant.
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("clone-transmis:")))).toBe(true);
   await page.reload();
   await expect(saisie).toHaveValue(pose);
   await saisie.fill(`${pose}\n\nQu'en penses-tu ?`);

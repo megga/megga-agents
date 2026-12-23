@@ -195,7 +195,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.goto(`${APP}/clone`);
   await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  // Sans la tâche qui tourne : validé, le dernier mail la fait reprendre, et sa ligne « En cours » peut encore être là.
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"])');
   await expect(lignes).toHaveCount(10);
   await expect(lignes.filter({ hasText: "Validé avec vos retouches" })).toHaveCount(1);
   await expect(lignes.filter({ hasText: "Écarté" })).toHaveCount(2);
