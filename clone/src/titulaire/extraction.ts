@@ -326,10 +326,12 @@ const TITRE = new RegExp(`^${TITRES}$`);
 /** Un nom sans le titre qui le précède (« M. Paul Durand »). */
 export const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
 /** Deux écritures du même nom ont la même forme : sans ponctuation, ordre ni titre (« Jean-Marc Roux », « M. ROUX Jean Marc ») ; le titre reste devant un seul mot. */
-export const formeDe = (nom: string): string => {
+export const formeDe = (nom: string): string => nomSeul(nom).split(" ").sort().join(" ");
+/** La même, dans l'ordre où il est écrit. */
+export const nomSeul = (nom: string): string => {
   const mots = (t: string) => normal(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const reste = mots(sansTitre(nom));
-  return (reste.length > 1 ? reste : mots(nom)).sort().join(" ");
+  return (reste.length > 1 ? reste : mots(nom)).join(" ");
 };
 /** La même, pour la clé d'un refus ; une adresse se compare signe à signe. */
 const formeCle = (cle: string) => (cle.startsWith("p@") ? cle : cle.slice(0, 2) + formeDe(cle.slice(2)));
@@ -337,12 +339,12 @@ const formeCle = (cle: string) => (cle.startsWith("p@") ? cle : cle.slice(0, 2) 
  * À quel point un nom désigne un destinataire : 2 par ses mots, leurs initiales, ou un titre et son nom de famille ; 1 par un titre et
  * son prénom, ou par le domaine d'une adresse écrite sans nom entier ; 0 sinon.
  */
-const force = (nom: string, x: { mots: string[]; famille: string | undefined; domaine: string[] }): number => {
+const force = (nom: string, x: { mots: string[]; familles: (string | undefined)[]; domaine: string[] }): number => {
   const tous = motsDe(nom);
   const sans = tous.filter((y) => !TITRE.test(y));
-  const reste = sans.length && TITRE.test(tous[0]) ? sans : tous;
+  const reste = tous.length > 1 && TITRE.test(tous[0]) ? (sans.length ? sans : tous.slice(1)) : tous;
   const sien = (y: string) => x.mots.some((z) => (y.length === 1 ? z.startsWith(y) : z === y));
-  if (reste.every(sien)) return reste === tous || reste.length > 1 || reste[0] === x.famille ? 2 : 1;
+  if (reste.every(sien)) return reste === tous || reste.length > 1 || x.familles.includes(reste[0]) ? 2 : 1;
   return reste.every((y) => sien(y) || x.domaine.some((z) => (y.length === 1 ? z.startsWith(y) : z === y))) ? 1 : 0;
 };
 
@@ -362,12 +364,14 @@ function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], r
       const a = adresseExpediteur(champ);
       if (a === null) return [];
       const sonNom = !connue(a) && refuse(cleSansAdresse, champ.replace(/<[^>]*>|"/g, " "));
-      const nomEcrit = champ.replace(/<[^>]*>|\([^)]*\)|\s[-–|]\s.*$/g, " ");
-      const ecrits = motsDe(nomEcrit);
-      // « DURAND Paul », « "Durand, Paul" » ou « Paul Durand », sans la société qui suit.
-      const enCapitales = motsDe((nomEcrit.match(/(?<!\p{L})\p{Lu}[\p{Lu}'’-]+(?!\p{L})/gu) ?? []).join(" "));
-      const famille = enCapitales.length ? enCapitales.at(-1) : ecrits.at(/^\s*"?[^",]+,/.test(champ) ? 0 : -1);
-      return [{ a: normalCourriel(a), mots: motsDe(champ), famille, domaine: ecrits.length > 1 ? [] : motsDe(a.split("@")[1].replace(/(?:\.co)?\.[^.]*$/, "")), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
+      const ecrit = champ.replace(/<[^>]*>/g, " ");
+      const ecrits = motsDe(ecrit);
+      // Son nom de famille finit le champ (« Paul Durand », « Garage SA - Paul Durand »), précède la virgule, la société ou la
+      // parenthèse, ou s'écrit en capitales (« DURAND Paul »).
+      const avant = ecrit.split(",")[0];
+      const sansSociete = avant.replace(/\([^)]*\)|\s[-–|]\s.*$/g, " ");
+      const familles = [avant, sansSociete, (sansSociete.match(/(?<!\p{L})\p{Lu}[\p{Lu}'’-]+(?!\p{L})/gu) ?? []).join(" ")].map((t) => motsDe(t).at(-1));
+      return [{ a: normalCourriel(a), mots: motsDe(champ), familles, domaine: ecrits.length > 1 ? [] : motsDe(a.split("@")[1].replace(/(?:\.co)?\.[^.]*$/, "")), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
     });
   if (refuse(cleSansAdresse, nom)) return !courriel || !connue(courriel);
   if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
@@ -420,7 +424,9 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
   const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
   // Celle de cette adresse d'abord ; sinon la fiche de ce nom qui n'a pas d'adresse ; un nom seul peut encore en désigner une qui en a une.
-  const homonymes = ix.personnes.filter((y) => y.nom === normal(nom));
+  // Sans adresse, la fiche du même nom écrit autrement est la sienne ; une adresse ne se pose que sur le nom exact.
+  const exacts = ix.personnes.filter((y) => y.nom === normal(nom));
+  const homonymes = exacts.length || courriel ? exacts : ix.personnes.filter((y) => formeDe(y.nom) === formeDe(nom));
   const x =
     (courriel ? ix.personnes.find((y) => y.courriel === normalCourriel(courriel)) : undefined) ??
     homonymes.find((y) => !y.courriel) ??

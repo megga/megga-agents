@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { clePersonne, cleSansAdresse, normal, normalCourriel, formeDe, refuser, sansTitre } from "./extraction";
+import { clePersonne, cleSansAdresse, normal, normalCourriel, formeDe, nomSeul, refuser, sansTitre } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -310,7 +310,8 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
     toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
   const x = toutes.find((p) => p.id === id);
   if (!x) throw new Error("élément introuvable");
-  const memeNom = (p: (typeof toutes)[number]) => formeDe(p.nom) === formeDe(x.nom);
+  // Le même nom, au titre près si l'une n'en a pas : « M. Camille Roux » et « Mme Camille Roux » sont deux personnes.
+  const memeNom = (p: (typeof toutes)[number]) => p.nom === x.nom || ([p, x].some((y) => sansTitre(y.nom) === y.nom) && nomSeul(p.nom) === nomSeul(x.nom));
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || memeNom(p) : !p.confirme && memeNom(p)));
   const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
   // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas : n'importe qui

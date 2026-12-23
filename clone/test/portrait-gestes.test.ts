@@ -388,6 +388,16 @@ describe("oublier une personne l'oublie en entier", () => {
     expect(await refuses(m)).toEqual([...attendus, clePersonne("", "anne@exemple.fr")]);
   }));
 
+  it("oublier « M. Camille Roux » laisse « Mme Camille Roux », et « Thomas Martin » laisse « Martin Thomas »", chez(async ({ m, personne }) => {
+    for (const [nom, autre, courriel] of [["M. Camille Roux", "Mme Camille Roux"], ["Thomas Martin", "Martin Thomas"], ["M. Camille Roux", "Mme Camille Roux", "roux@exemple.fr"]]) {
+      const [id, reste] = [await personne(nom, courriel), await personne(autre, courriel)];
+      if (courriel) for (const x of [id, reste]) confirmer(m, x);
+      await oublier(m, id);
+      expect(m.sql("SELECT id FROM personnes").map((p) => p.id), nom).toEqual([reste]);
+      m.sql("DELETE FROM personnes");
+    }
+  }));
+
   it("sans adresse, deux personnes confirmées du même nom restent deux ; une fiche lue dans les mails part avec elle", chez(async ({ m, personne }) => {
     const [un, deux] = [await personne("Paul"), await personne("Paul")];
     for (const id of [un, deux]) confirmer(m, id);
