@@ -55,6 +55,24 @@ describe("le sas de pseudonymisation", () => {
     const t3 = pseudonymiser("Marc Dupont", b, []).texte;
     expect(t3).toBe("[PERSONNE_2]");
   });
+  it("une adresse, un lien et un numéro reviennent tels que le texte les porte ; un nom garde son jeton sans ses accents", () => {
+    for (const [x, y] of [
+      ["Écris à rene@exemple.fr", "et à rené@exemple.fr"],
+      ["Lis https://exemple.fr/Notes", "puis https://exemple.fr/notes"],
+    ]) {
+      const table = nouvelleTable();
+      const textes = [x, y].map((t) => pseudonymiser(t, table, []).texte);
+      expect(textes.map((t) => reidentifier(t, table))).toEqual([x, y]);
+      expect(fuite(textes.join("\n"), table, [])).toBeNull();
+    }
+    const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
+    const t = nouvelleTable();
+    expect(reidentifier(pseudonymiser("Les comptes rene.b-2026 et rené.b-2026.", t, connus).texte, t)).toBe("Les comptes rene.b-2026 et rené.b-2026.");
+    // La casse d'une adresse ne fait pas deux personnes ; un nom se reconnaît aussi sans ses accents.
+    const u = nouvelleTable();
+    expect(pseudonymiser("rene@exemple.fr, puis Rene@Exemple.fr", u, []).texte).toBe("[COURRIEL_1], puis [COURRIEL_1]");
+    expect(pseudonymiser("René Blanc", u, []).texte).toBe(pseudonymiser("Rene Blanc", u, []).texte);
+  });
   it("n'épargne que ses propres jetons : un nom entre crochets est masqué comme un autre", () => {
     const connus = [
       { valeur: "Dupont", genre: "personne" as const },

@@ -34,6 +34,13 @@ const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // lent), pour le même verdict.
 const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
 const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
+/**
+ * Deux valeurs d'un genre sont-elles la même, donc un seul jeton ? Un nom se reconnaît sans sa casse ni ses accents. Une adresse
+ * e-mail ou un numéro à un accent près en est un autre, et le chemin d'un lien distingue la casse : au retour, le jeton rend
+ * une seule valeur, qui doit être celle du texte.
+ */
+const memeValeur = (a: string, b: string, genre: string): boolean =>
+  genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? a.toLowerCase() === b.toLowerCase() : pareil(a, b);
 
 /** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
@@ -43,7 +50,7 @@ const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
  * message reste le titulaire, même si une liste porte « Camille ».
  */
 function jetonDe(table: Table, valeur: string, genre: string): string {
-  for (const [j, v] of Object.entries(table.jetons)) if (!estJetonValeur(j) && pareil(v, valeur) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
+  for (const [j, v] of Object.entries(table.jetons)) if (!estJetonValeur(j) && memeValeur(v, valeur, genre) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`))) return j;
   if (genre === "TITULAIRE") {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
