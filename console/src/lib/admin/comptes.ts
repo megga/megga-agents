@@ -8,6 +8,7 @@ import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
 import { delierDuClone, effacerALaPorte, RefusPorte, revoquerClone } from "@/lib/clone";
+import { changementEnCours, liberer, prendre } from "@/lib/clone-secours";
 import { effacesFinisALaPorte } from "./clones";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { noter } from "./journal";
@@ -603,17 +604,24 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
 /**
  * Retirer sa double authentification (il a perdu son application et ses codes de secours) : sa clé et ses codes s'effacent,
  * ses sessions se ferment, en une transaction ; il se reconnecte par son mot de passe. Un compte de clone devra la reposer
- * avant d'entrer dans son espace (clone-garde.ts).
+ * avant d'entrer dans son espace (clone-garde.ts). Un geste sur ses facteurs, seul sur son compte (lib/clone-secours.ts) :
+ * refusé pendant celui du titulaire, qui remettrait l'application sans son secret ou retirerait sa dernière clé.
  */
 export async function retirerDoubleAuthentification(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
-  await b.transaction(async (tx) => {
-    await exigerCompte(tx, a, id, peutRetirerDoubleSur);
-    await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
-    await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
-    // Avec une clé d'accès, le clone d'une entreprise recevra d'autres codes (lib/clone-secours.ts).
-    await tx.ecrire("UPDATE clone_compte SET secours_le = NULL, jeu_gare = NULL WHERE utilisateur = ?", id);
-    await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
-  });
+  if (changementEnCours(id)) throw new Refus(409, TA.erreurInterne);
+  const geste = prendre(id, "equipe");
+  try {
+    await b.transaction(async (tx) => {
+      await exigerCompte(tx, a, id, peutRetirerDoubleSur);
+      await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
+      await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
+      // Avec une clé d'accès, le clone d'une entreprise recevra d'autres codes (lib/clone-secours.ts).
+      await tx.ecrire("UPDATE clone_compte SET secours_le = NULL, jeu_gare = NULL WHERE utilisateur = ?", id);
+      await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
+    });
+  } finally {
+    liberer(geste);
+  }
   await revoquerClone(b, id);
   // D3 (phase 6 de la base, lot 4) : la double authentification retirée n'est acquittée que recopiée.
   await exigerRecopie();

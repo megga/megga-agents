@@ -25,7 +25,7 @@ import { flux, requeteEnFlux, suite } from "./flux-aides";
 // d'une requête entrante. La porte du clone est simulée.
 
 const etat = vi.hoisted(() => ({ epingles: [] as unknown[], codesLus: 0, activite: [] as unknown[], accords: 0 }));
-vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({}) }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({ transaction: (f: (tx: unknown) => unknown) => f({ un: async () => undefined }) }) }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   sessionDe: async () => ({ user: { id: "u1" }, session: {} }),

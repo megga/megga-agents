@@ -25,7 +25,7 @@ import { TS } from "@/lib/admin/textes-securite";
 import { optionsAuth } from "@/lib/auth";
 import { delierDuClone, ENTETE_CLONE, jetonInscriptionClone, lier, oublierSessions } from "@/lib/clone";
 import { etapeClone, gardeClone, PAGE_SECURITE } from "@/lib/clone-garde";
-import { changementEnCours, chiffrerCodes, CODES_SEULS, creerSecours, garer, liberer, remettre, reparer } from "@/lib/clone-secours";
+import { changementEnCours, chiffrerCodes, CODES_SEULS, creerSecours, garer, liberer, prendre, remettre, reparer } from "@/lib/clone-secours";
 import { titulaireDe } from "@/lib/clone-session";
 import type { Base } from "@/lib/donnees/base";
 import { DERNIER_FACTEUR, type Facteurs, methodesDe } from "@/lib/preuve";
@@ -593,8 +593,9 @@ describe("un seul jeu de codes, de la clé à l'application et retour", () => {
       statuts.push((await secoursPar(ouverte, codes[0])).status);
       statuts.push((await appelAuth(chemin, ouverte, { password: MOT_DE_PASSE })).status);
       statuts.push((await appeler(codesSecours, ouverte, { geste: "renouveler" })).status);
+      statuts.push((await appeler(codesSecours, ouverte, {})).status);
     });
-    expect([r.status, ...statuts]).toEqual([200, 401, 409, 503]);
+    expect([r.status, ...statuts]).toEqual([200, 401, 409, 503, 503]);
     expect(await valables(id)).toEqual(codes);
     expect(emploisNotes()).toEqual([0, 0]);
   });
@@ -763,6 +764,23 @@ describe("un seul geste à la fois sur les facteurs d'un compte", () => {
   });
 });
 
+describe("un code refusé parce qu'un autre geste tient le compte", () => {
+  it("n'est pas compté comme un mauvais code : la session reste ouverte, et le code passe ensuite", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte } = await poserCle(cookie);
+    const { totpURI } = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(ouverte) })) as unknown as { totpURI: string };
+    const donner = async () => (await appelAuth("/two-factor/verify-totp", ouverte, { code: await totp(totpURI) })).status;
+    const autre = prendre(id, "essai");
+    const statuts: number[] = [];
+    for (let i = 0; i < 7; i++) statuts.push(await donner());
+    liberer(autre);
+    expect(statuts).toEqual(Array(7).fill(409));
+    expect(genres).not.toContain("codes_faux");
+    expect(await donner()).toBe(200);
+  });
+});
+
 describe("un geste mort en route", () => {
   const laisse = () => etat.db.un("SELECT jeu_gare FROM clone_compte WHERE jeu_gare IS NOT NULL");
   const enable = (cookie: string) => appelAuth("/two-factor/enable", cookie, { password: MOT_DE_PASSE });
@@ -889,16 +907,25 @@ describe("les codes effacés pendant le retrait de l'application", () => {
     expect(await valables(id)).toEqual(codes);
   });
 
-  it("la double authentification retirée par l'équipe au même instant : les codes ne reviennent pas", async () => {
-    const { id, cookie } = await aCleEtAppli();
+  it("la double authentification retirée par l'équipe attend la fin du geste du titulaire, puis passe", async () => {
+    const { id, cookie } = await client();
+    await prouverParCourriel(cookie);
+    const { cookie: ouverte } = await poserCle(cookie);
+    const { totpURI } = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(ouverte) })) as unknown as { totpURI: string };
     await membre(etat.db, { utilisateur: "paul", role: "superadmin" });
-    await autour("delete", "twoFactor", async (ecrire) => {
-      await retirerDoubleAuthentification(etat.db, acces({ utilisateur: "paul", superadmin: true }), id);
+    const parLEquipe = () => retirerDoubleAuthentification(etat.db, acces({ utilisateur: "paul", superadmin: true }), id);
+    let refus: unknown;
+    await autour("update", "user", async (ecrire) => {
+      refus = await parLEquipe().catch((e: unknown) => e);
       return ecrire();
     });
-    await retirerAppli(cookie).catch(() => null);
-    await reparer(etat.db);
+    expect((await appelAuth("/two-factor/verify-totp", ouverte, { code: await totp(totpURI) })).status).toBe(200);
+    expect(refus).toMatchObject({ statut: 409 });
+    expect(await lignes()).toMatchObject([{ verified: 1 }]);
+    await parLEquipe();
+    expect(changementEnCours(id)).toBe(false);
     expect(await lignes()).toEqual([]);
+    expect(await etat.db.un('SELECT "twoFactorEnabled" AS n FROM "user" WHERE id = ?', id)).toEqual({ n: 0 });
     expect(await etat.db.un("SELECT secours_le, jeu_gare FROM clone_compte")).toEqual({ secours_le: null, jeu_gare: null });
   });
 });

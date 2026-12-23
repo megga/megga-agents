@@ -36,6 +36,20 @@ type ApiCodes = { viewBackupCodes: (o: { body: { userId: string } }) => Promise<
 
 const lire = async (utilisateur: string) => (await (auth().api as unknown as ApiCodes).viewBackupCodes({ body: { userId: utilisateur } })).backupCodes;
 
+/**
+ * Les codes à montrer, lus seuls sur leur compte (lib/clone-secours.ts) : pendant un geste, la ligne porte des codes qui ne
+ * vaudront plus une fois qu'il aura fini.
+ */
+async function voir(b: Base, utilisateur: string): Promise<string[]> {
+  const geste = prendre(utilisateur, "voir");
+  try {
+    await b.transaction((tx) => rendre(tx, utilisateur));
+    return await lire(utilisateur);
+  } finally {
+    liberer(geste);
+  }
+}
+
 /** Remplacer les codes chiffrés d'une ligne, seulement s'ils sont encore ceux qu'on a lus ; rend vrai si c'est fait. */
 const remplacer = async (b: Base, id: string, avant: string, apres: string) =>
   (await b.ecrire('UPDATE "twoFactor" SET "backupCodes" = ? WHERE id = ? AND "backupCodes" = ?', apres, id, avant)).changements === 1;
@@ -112,7 +126,13 @@ export async function POST(requete: Request): Promise<Response> {
       return repondre(503, { erreur: TC.erreurGenerale });
     }
   }
-  const codes = await lire(s.user.id);
+  let codes: string[];
+  try {
+    codes = await voir(b, s.user.id);
+  } catch (e) {
+    console.error("codes de secours lus :", e instanceof Error ? e.message : "panne");
+    return repondre(503, { erreur: TC.erreurGenerale });
+  }
   await noterActivite(b, s.user.id, "codes_secours_vus", contexteDe(requete.headers));
   return repondre(200, { codes });
 }

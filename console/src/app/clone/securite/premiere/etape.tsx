@@ -267,7 +267,8 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
           if (annule.current || !encoreLa()) return;
           await revenir(origine.current);
           setApres(null);
-          await apres?.();
+          // « Annuler » pendant ce retour l'arrête aussi.
+          if (!annule.current) await apres?.();
         }}
       />
     );

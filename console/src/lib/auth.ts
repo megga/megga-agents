@@ -213,6 +213,10 @@ export async function reserverEssai(b: Base, jeton: string): Promise<boolean> {
   return !!l;
 }
 
+/** Rend un essai réservé dont le code n'a pas été vérifié (un autre geste tient le compte) : il ne compte pas comme mauvais. */
+const rendreEssai = (b: Base, jeton: string) =>
+  b.ecrire('UPDATE session SET "echecsPreuve" = "echecsPreuve" - 1 WHERE token = ? AND "echecsPreuve" > 0', jeton);
+
 /** La session qui a donné un code, et de quoi noter sa fermeture. */
 export type SessionDuCode = { user: { id: string; email: string }; session: { token: string; ville?: unknown } };
 
@@ -796,7 +800,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           }
           // Le premier code de l'application l'active : un geste sur les facteurs, comme ceux de CHEMINS_UN_SEUL_GESTE.
           if (s && ctx.path === CODE_APPLI && (await facteurExige(b, s.user.id)) && !(await avecDoubleAuthentification(b, s.user.id)))
-            GESTES.set(ctx.context, await garer(b, s.user.id, ctx.path, ctx.context.secretConfig));
+            try {
+              GESTES.set(ctx.context, await garer(b, s.user.id, ctx.path, ctx.context.secretConfig));
+            } catch (e) {
+              await rendreEssai(b, s.session.token);
+              throw e;
+            }
           return;
         }
         // Un témoin d'appareil de confiance posé avant qu'il soit refusé : ce qui le rend valable s'efface, et le mot de passe
