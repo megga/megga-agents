@@ -10,6 +10,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.146" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -193,7 +195,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.goto(`${APP}/clone`);
   await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  // Sans la tâche qui tourne : validé, le dernier mail la fait reprendre, et sa ligne « En cours » peut encore être là.
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"])');
   await expect(lignes).toHaveCount(10);
   await expect(lignes.filter({ hasText: "Validé avec vos retouches" })).toHaveCount(1);
   await expect(lignes.filter({ hasText: "Écarté" })).toHaveCount(2);

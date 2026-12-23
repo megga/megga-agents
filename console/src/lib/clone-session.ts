@@ -2,6 +2,7 @@ import "server-only";
 import { facteursDe, sessionDe } from "./auth";
 import { pret } from "./base";
 import { cloneDe, type Lien } from "./clone";
+import { manqueAuClone } from "./clone-facteur";
 import { autreCompte, ENTETE_COMPTE } from "./clone-premiers-pas";
 import { type Facteurs, forteLe } from "./preuve";
 
@@ -20,7 +21,18 @@ export async function sessionDuCompte(requete: Request): Promise<Awaited<ReturnT
 }
 
 /**
- * Le titulaire d'une requête de l'espace du clone : une session et un clone (la double authentification est facultative).
+ * sessionDuCompte, pour les routes du compte de l'espace du clone (son activité, son adresse, son mot de passe…) : null aussi
+ * quand il manque à cette session ce que le clone exige (lib/clone-facteur.ts). La preuve d'identité, la suppression et la
+ * déconnexion restent ouvertes : elles ne la lisent pas.
+ */
+export async function sessionDuClone(requete: Request): Promise<Awaited<ReturnType<typeof sessionDe>>> {
+  const s = await sessionDuCompte(requete);
+  return s && !(await manqueAuClone(await pret(), s)) ? s : null;
+}
+
+/**
+ * Le titulaire d'une requête de l'espace du clone : une session et un clone (la double authentification est facultative, sauf
+ * pour un clone ouvert depuis le compte d'une entreprise : lib/clone-facteur.ts).
  * Sinon null (la route répond 401, sans rien dire de plus) ; null aussi quand l'écran dit un autre compte que la session
  * (sessionDuCompte). `forte` : l'heure de la dernière authentification forte de cette session (clé d'accès, code de
  * l'application, jamais un code de secours), si elle a moins de 12 heures ; la porte en a besoin au plancher (auCloneFort).
@@ -28,7 +40,7 @@ export async function sessionDuCompte(requete: Request): Promise<Awaited<ReturnT
  * de même.
  */
 export async function titulaireDe(requete: Request): Promise<Titulaire | null> {
-  const s = await sessionDuCompte(requete);
+  const s = await sessionDuClone(requete);
   if (!s) return null;
   const lien = await cloneDe(await pret(), s.user.id);
   const marques = s.session as { forteLe?: unknown; courrielLe?: unknown };

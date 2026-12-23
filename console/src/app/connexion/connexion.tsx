@@ -1,15 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
+import { useEffect, useId, useState } from "react";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
-import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON2, CHAMP_15, CONTOUR, CONTOUR_BOUTON, ETIQUETTE_TOILE, Erreur, LIEN } from "@/components/clone/entree-styles";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
+import { Bouton, Coquille, Ecran, Fa, LienDiscret, Pied } from "@/components/clone/onboarding/coquille";
+import { type Depart, Fournisseurs } from "@/components/clone/onboarding/fournisseurs";
 import { authClient } from "@/lib/auth-client";
 import { purgerPerimees } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -17,24 +12,44 @@ import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
 import { messageErreur } from "./erreurs";
+import { surPlace, useSuite } from "./suite";
 
 export { messageErreur } from "./erreurs";
-
-/** La clé, l'icône de la toile (A. Connexion : key de Font Awesome 6 Solid, 18 px), à la couleur du texte. */
-function IconeCle() {
-  return (
-    <svg viewBox="-64 -64 640 640" aria-hidden="true" className="size-[18px]">
-      <path
-        fill="currentColor"
-        d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24v-40h40c13.3 0 24-10.7 24-24v-40h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3m40-256a40 40 0 1 1 0 80a40 40 0 1 1 0-80"
-      />
-    </svg>
-  );
-}
 export { retourSur } from "./retour";
 
+// La connexion des clients, dans la coquille de l'onboarding (maquette validée par Julien le 22.12.2026). Chaque écran a son
+// adresse et sa place dans l'historique (le bouton Précédent du navigateur revient à celui d'avant) :
+// - /connexion : Google, Microsoft, Apple (ceux qui sont allumés) et la clé d'accès, « ou », puis « E-mail » ;
+// - /connexion/email : l'e-mail et le mot de passe ;
+// - /connexion/inscription : le compte d'une entreprise, quand l'inscription est ouverte hors de l'espace des clones.
+
+const BASE = "/connexion";
 /** L'adresse où Google, Microsoft ou Apple renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
-const RETOUR_ERREUR = "/connexion";
+const RETOUR_ERREUR = BASE;
+
+type Vue = "moyens" | "email" | "inscription";
+const ADRESSES: Record<Vue, string> = { moyens: BASE, email: `${BASE}/email`, inscription: `${BASE}/inscription` };
+
+/** Une erreur, une phrase par ligne ; « le support » d'un compte suspendu mène à son adresse, quand elle est posée. */
+export function Message({ id, texte, contact }: { id?: string; texte: string; contact: string | null }) {
+  const lignes = texte.replaceAll(". ", ".\n");
+  const i = texte === T.compteSuspendu && contact ? lignes.lastIndexOf(T.leSupport) : -1;
+  return (
+    <p id={id} role="alert" className="ob-msg-err whitespace-pre-line">
+      {i >= 0 ? (
+        <>
+          {lignes.slice(0, i)}
+          <a href={`mailto:${contact}`} className="underline underline-offset-2">
+            {T.leSupport}
+          </a>
+          {lignes.slice(i + T.leSupport.length)}
+        </>
+      ) : (
+        lignes
+      )}
+    </p>
+  );
+}
 
 /**
  * retour : déjà passé par retourSur (page.tsx) ; on y va après la connexion. erreur : la phrase d'une erreur au retour de
@@ -47,20 +62,38 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   retour: string;
   erreur?: string | null;
   inscription: boolean;
-  /** Le lien vers l'inscription d'un clone (l'espace client, la porte branchée). */
+  /** L'inscription d'un clone (l'espace client, la porte branchée) : « Pas encore de compte ? » y mène. */
   clone?: boolean;
   /** L'adresse du support (CONTACT_SECURITE) : « le support » d'un compte suspendu y mène ; sans elle, la phrase seule. */
   contact?: string | null;
 }) {
-  const [mode, setMode] = useState<"connexion" | "inscription">("connexion");
   const [entreprise, setEntreprise] = useState("");
   const [courriel, setCourriel] = useState("");
   const [motDePasse, setMotDePasse] = useState("");
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
+  // Le bouton en partance (un fournisseur, la clé d'accès) montre le mouvement ; la clé refusée porte le contour rouge.
+  const [part, setPart] = useState<Depart | null>(null);
+  const [cleRefusee, setCleRefusee] = useState(false);
   // repos, puis envoi (« Connexion en cours »), puis connecte (« Connecté ») le temps que la page suivante arrive.
-  const [etape, setEtape] = useState<"repos" | "envoi" | "connecte">("repos");
-  const inscription = inscriptionPossible && mode === "inscription";
-  const router = useRouter();
+  const [envoi, setEnvoi] = useState(false);
+  const [connecte, accepter] = useSuite(retour);
+  const etape = connecte ? "connecte" : envoi ? "envoi" : "repos";
+  const chemin = useChemin();
+  const ids = useId();
+
+  // L'écran : celui de l'adresse ; l'inscription fermée, ou celle d'un clone (elle a ses pages), revient au premier.
+  const inscriptionIci = inscriptionPossible && !clone;
+  const vue: Vue = chemin === ADRESSES.email ? "email" : chemin === ADRESSES.inscription && inscriptionIci ? "inscription" : "moyens";
+  // Une erreur se lit à son écran seulement : un autre écran (un geste, Précédent ou Suivant du navigateur) l'efface.
+  const [vueVue, setVueVue] = useState<Vue>(vue);
+  if (vue !== vueVue) {
+    setVueVue(vue);
+    setErreur(null);
+    setCleRefusee(false);
+  }
+  const inscription = vue === "inscription";
+  const occupe = etape !== "repos" || part !== null;
+
   // Un onboarding abandonné ne reste pas dans ce navigateur au-delà de trente jours (lot 6).
   useEffect(() => {
     try {
@@ -70,127 +103,202 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     }
   }, []);
 
+  // Revenu par Précédent d'un fournisseur ou de l'écran du code (la page sortie du cache du navigateur) : les boutons repartent,
+  // sans le mot de passe ; la session ouverte entre-temps mène à l'espace.
+  useEffect(() => {
+    const revenir = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setPart(null);
+      setEnvoi(false);
+      setMotDePasse("");
+      authClient.getSession().then(({ data }) => data && accepter(), () => {});
+    };
+    window.addEventListener("pageshow", revenir);
+    return () => window.removeEventListener("pageshow", revenir);
+  }, [accepter]);
+
+  /** Un écran de plus dans l'historique ; le retour demandé (?retour) reste, l'erreur d'un fournisseur a été dite. */
+  function aller(v: Vue) {
+    if (occupe) return;
+    const p = new URLSearchParams(window.location.search);
+    p.delete("error");
+    p.delete("error_description");
+    pousser(ADRESSES[v] + (p.size ? `?${p}` : ""));
+  }
+
+  function partir(provider: Fournisseur) {
+    if (occupe) return;
+    const ici = surPlace();
+    setPart(provider);
+    setErreur(null);
+    setCleRefusee(false);
+    void authClient.signIn
+      .social({ provider, callbackURL: "/", newUserCallbackURL: "/clone/inscription", errorCallbackURL: RETOUR_ERREUR, requestSignUp: true })
+      .then(
+        ({ error }) => {
+          if (!error) return;
+          setPart(null);
+          if (ici()) setErreur(TC.erreurGenerale);
+        },
+        // Le réseau coupé.
+        () => {
+          setPart(null);
+          if (ici()) setErreur(TC.erreurGenerale);
+        },
+      );
+  }
+
   /** La clé d'accès : la connexion préférée, sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
   async function avecCle() {
+    if (occupe) return;
     setErreur(null);
-    setEtape("envoi");
-    const { error } = await authClient.signIn.passkey();
+    setCleRefusee(false);
+    setPart("cle");
+    const ici = surPlace();
+    // Le réseau coupé : Better Auth ne le distingue pas d'une clé annulée quand la réponse de la clé ne part pas.
+    let coupe = false;
+    const customFetchImpl: typeof fetch = (url, options) =>
+      fetch(url, options).catch((e) => {
+        coupe = true;
+        throw e;
+      });
+    const { error } = await authClient.signIn.passkey({ fetchOptions: { customFetchImpl } }).catch(() => {
+      coupe = true;
+      return { error: {} };
+    });
     if (error) {
+      setPart(null);
+      if (!ici()) return;
+      if (coupe) return setErreur(TC.erreurGenerale);
       const code = "code" in error ? error.code : undefined;
-      if (code !== "AUTH_CANCELLED" && code !== "ERROR_CEREMONY_ABORTED") setErreur(code === "BANNED_USER" || code === "MOT_DE_PASSE_ET_CODE" ? messageErreur(code) : T.erreurCle);
-      setEtape("repos");
+      if (code !== "AUTH_CANCELLED" && code !== "ERROR_CEREMONY_ABORTED") {
+        const duCompte = code === "BANNED_USER" || code === "MOT_DE_PASSE_ET_CODE";
+        setErreur(duCompte ? messageErreur(code) : T.erreurCle);
+        setCleRefusee(!duCompte);
+      }
       return;
     }
-    setEtape("connecte");
-    router.replace(retour);
+    setMotDePasse("");
+    accepter();
   }
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
+    if (occupe) return;
     setErreur(null);
-    if (inscription && motDePasse.length < 8) return setErreur(T.erreurMotDePasse);
-    setEtape("envoi");
-    const { data, error } = inscription
-      ? await authClient.signUp.email({ name: entreprise.trim(), email: courriel.trim(), password: motDePasse })
-      : await authClient.signIn.email({ email: courriel.trim(), password: motDePasse });
+    if (inscription && motDePasse.length < 8) return refuser(T.erreurMotDePasse);
+    setEnvoi(true);
+    const ici = surPlace();
+    const { data, error } = await (inscription
+      ? authClient.signUp.email({ name: entreprise.trim(), email: courriel.trim(), password: motDePasse })
+      : authClient.signIn.email({ email: courriel.trim(), password: motDePasse })
+    ).catch(() => ({ data: null, error: { code: undefined } })); // le réseau coupé : la phrase générale
     if (error) {
-      setErreur(messageErreur(error.code));
-      setEtape("repos");
+      setEnvoi(false);
+      if (ici()) refuser(messageErreur(error.code));
       return;
     }
+    // Acceptée : rien du mot de passe ne reste dans la page.
+    setMotDePasse("");
     // La double authentification : la connexion finit sur /connexion/code (le client de Better Auth y mène).
     if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) return;
-    setEtape("connecte");
-    // Une seule navigation : la page suivante est rendue à la demande, avec la nouvelle session (pas de refresh en plus).
-    router.replace(retour);
+    accepter();
   }
 
-  const titre = inscription ? T.inscriptionTitre : T.connexionTitre;
-  const bas = clone && !inscription ? (
-    <>
-      {TC.pasDeCompte}{" "}
-      <Link href="/clone/inscription" className={`font-medium text-ink no-underline hover:underline ${CONTOUR}`}>{TC.titre}</Link>
-    </>
-  ) : inscriptionPossible ? (
-    <>
-      {inscription ? T.dejaUnCompte : T.pasDeCompte}{" "}
-      <button
-        type="button"
-        className="font-medium text-ink no-underline hover:underline"
-        onClick={() => {
-          setMode(inscription ? "connexion" : "inscription");
-          setErreur(null);
-        }}
-      >
-        {inscription ? T.seConnecter : T.inscriptionTitre}
-      </button>
-    </>
-  ) : undefined;
+  /** Une erreur du formulaire ; celle du mot de passe se dit sous son champ, où le curseur revient. */
+  const duMotDePasse = (texte: string | null) => texte === T.erreurIdentifiants || texte === T.erreurMotDePasse;
+  function refuser(texte: string) {
+    setErreur(texte);
+    if (duMotDePasse(texte)) requestAnimationFrame(() => document.getElementById("mot-de-passe")?.focus());
+  }
 
-  // La nouvelle DA (toile Logiciel du clone, A. Connexion : Nilo et Brio) : Google, Microsoft, Apple d'abord (décisions de Julien
-  // du 29.11.2026), puis « ou » et l'e-mail ; « Mot de passe oublié » à gauche, « Se connecter » à droite ; la clé d'accès en bas.
-  // La carte serrée de la toile (.carte.serre : 36 px autour, 14 px entre les blocs) : avec une erreur, l'écran tient encore
-  // dans 900 px de haut sans défiler.
+  if (vue === "moyens")
+    return (
+      <Coquille onglet={T.seConnecter} panneau="rose">
+        <Ecran
+          key="moyens"
+          titre={T.seConnecter}
+          pied={
+            <Pied
+              gauche={
+                clone ? (
+                  <LienDiscret href="/clone/inscription">{T.pasDeCompte}</LienDiscret>
+                ) : inscriptionIci ? (
+                  <LienDiscret onClick={() => aller("inscription")}>{T.pasDeCompte}</LienDiscret>
+                ) : undefined
+              }
+            />
+          }
+        >
+          <Fournisseurs fournisseurs={fournisseurs} part={part} enErreur={cleRefusee ? "cle" : null} partir={partir} cle={() => void avecCle()} />
+          {erreur && <Message texte={erreur} contact={contact} />}
+          <div className="ob-ou">{T.ou}</div>
+          <Bouton second large onClick={() => aller("email")}>
+            <Fa nom="enveloppe" className="ob-fa" />
+            {T.courriel}
+          </Bouton>
+        </Ecran>
+      </Coquille>
+    );
+
+  const enChamp = duMotDePasse(erreur);
+  const titre = inscription ? T.inscriptionTitre : T.seConnecter;
   return (
-    <EntreeClone scene="connexion" serre titre={inscription ? titre : undefined} bas={bas}>
-      {!inscription && <h1 className="sr-only">{titre}</h1>}
-      {!inscription && fournisseurs.length > 0 && (
-        <>
-          <BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR} desactive={etape !== "repos"} />
-          <Ou />
-        </>
-      )}
-
-      <form onSubmit={valider} className="flex flex-col gap-3.5">
+    <Coquille onglet={titre} panneau="rose">
+      <Ecran
+        key={vue}
+        titre={titre}
+        envoyer={valider}
+        pied={
+          <Pied
+            gauche={
+              inscription ? (
+                <LienDiscret disabled={occupe} onClick={() => aller("moyens")}>
+                  {T.dejaUnCompte}
+                </LienDiscret>
+              ) : // Un compte suspendu : pas de mot de passe à retrouver, seulement le support.
+              erreur !== T.compteSuspendu ? (
+                <LienDiscret href="/connexion/oublie">{TC.oubliLien}</LienDiscret>
+              ) : undefined
+            }
+          >
+            <Bouton type="submit" occupe={etape !== "repos"} aria-live="polite">
+              {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : TC.continuer}
+            </Bouton>
+          </Pied>
+        }
+      >
         {inscription && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="entreprise" className={ETIQUETTE_TOILE}>{T.entreprise}</Label>
-            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP_15} />
-          </div>
+          <label className="ob-ch">
+            <span className="ob-lib">{T.entreprise}</span>
+            <input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className="ob-in" />
+          </label>
         )}
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="courriel" className={ETIQUETTE_TOILE}>{T.courriel}</Label>
-          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP_15} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="mot-de-passe" className={ETIQUETTE_TOILE}>{T.motDePasse}</Label>
+        <label className="ob-ch">
+          <span className="ob-lib">{T.courriel}</span>
+          <input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className="ob-in" />
+        </label>
+        <div className="ob-ch">
+          <label htmlFor="mot-de-passe" className="ob-lib">
+            {T.motDePasse}
+          </label>
           <ChampMotDePasse
             id="mot-de-passe"
             required
             oeilEteint={etape !== "repos"}
             autoComplete={inscription ? "new-password" : "current-password"}
-            // Les huit points de la toile, à la connexion seulement (la création d'un compte n'a pas de planche).
-            placeholder={inscription ? undefined : "••••••••"}
             value={motDePasse}
             onChange={(e) => setMotDePasse(e.target.value)}
-            className={CHAMP_15}
+            aria-invalid={enChamp || undefined}
+            aria-describedby={enChamp ? `${ids}-mdp` : undefined}
+            className={`ob-in${enChamp ? " ob-err" : ""}`}
+            // La place de l'œil, à droite du champ (le cadre .ob-in fixe son propre retrait).
+            style={{ paddingRight: 52 }}
           />
+          {erreur && enChamp && <Message id={`${ids}-mdp`} texte={erreur} contact={contact} />}
         </div>
-        <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
-        <Actions
-          lien={
-            // Un compte suspendu : pas de mot de passe à retrouver, seulement le support.
-            clone && !inscription && erreur !== T.compteSuspendu ? (
-              <a href="/connexion/oublie" className={`${LIEN} ${CONTOUR}`}>
-                {TC.oubliLien}
-              </a>
-            ) : undefined
-          }
-        >
-          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={`${BOUTON} ${CONTOUR_BOUTON}`}>
-            {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : T.seConnecter}
-          </Button>
-        </Actions>
-      </form>
-
-      {!inscription && (
-        <div className="flex justify-center">
-          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} ${CONTOUR_BOUTON} gap-2`} onClick={avecCle}>
-            <IconeCle />
-            {T.avecCle}
-          </Button>
-        </div>
-      )}
-    </EntreeClone>
+        {erreur && !enChamp && <Message texte={erreur} contact={contact} />}
+      </Ecran>
+    </Coquille>
   );
 }

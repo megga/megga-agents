@@ -13,8 +13,9 @@ import { TAG } from "../src/lib/admin/textes-argent";
 import { TE } from "../src/lib/admin/textes-entreprises";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
+import { tenir } from "./appui";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
-import { connexion } from "./connexion";
+import { connexion, parEmail } from "./connexion";
 
 // Les parcours de l'admin, joués en série sur la même base (playwright.config.ts) : le superadmin du premier sert aux suivants,
 // le compte ordinaire du troisième au quatrième. L'atelier d'essai (agents/atelier_essai.py) fournit les clients.
@@ -391,7 +392,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
 test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page }) => {
   const ailleurs = requetesAilleurs(page);
   await page.goto("/connexion");
-  await page.getByRole("button", { name: T.inscriptionTitre }).click();
+  await page.getByRole("button", { name: T.pasDeCompte }).click();
   await page.getByLabel(T.entreprise).fill(ORDINAIRE_ESSAI.entreprise);
   await page.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
   await page.getByLabel(T.motDePasse, { exact: true }).fill(ORDINAIRE_ESSAI.motDePasse);
@@ -420,9 +421,10 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   const externe = await contexte.newPage();
   const seConnecter = async () => {
     await externe.goto(`${APP}/connexion`);
+    await parEmail(externe);
     await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
     await externe.getByLabel(T.motDePasse, { exact: true }).fill(EXTERNE_ESSAI.motDePasse);
-    await externe.getByRole("button", { name: T.seConnecter, exact: true }).click();
+    await externe.getByRole("button", { name: TC.continuer, exact: true }).click();
   };
   const session = async () => (await externe.request.get(`${APP}/api/auth/get-session`)).json();
   await seConnecter();
@@ -798,7 +800,12 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   const cle = await page.getByRole("dialog").locator("code").first().innerText();
   await page.getByRole("dialog").getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
   await page.getByRole("dialog").getByRole("button", { name: TS.verifier, exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
+  // Un clic court ne fait rien ; tenu 3 s, le bouton finit.
+  const note = page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true });
+  await note.click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(note).toBeVisible();
+  await tenir(page, note);
   await expect(toast(TS.activee)).toBeVisible();
   // « Active » en badge plein sur la ligne, devant « Retirer ».
   await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);

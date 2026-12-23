@@ -34,6 +34,7 @@ export const GESTES = [
   "Clé d'accès renommée",
   "Nouveaux codes de secours",
   "Codes de secours affichés",
+  "Code de secours utilisé",
   "Prénom changé",
   "Autres appareils déconnectés",
   "Appareil déconnecté",
@@ -45,6 +46,7 @@ export const GESTES = [
   "Google délié",
   "Microsoft délié",
   "Apple délié",
+  "Clone ouvert",
 ] as const;
 export type Geste = (typeof GESTES)[number];
 
@@ -113,7 +115,8 @@ export type DonneesCourriel =
   | { id: "n-achat"; credits: number; montant: string; date: string; carte: Carte; lien: string; lienRecu: string }
   | { id: "n-offerts"; credits: number; lien: string }
   | { id: "n-remboursement"; montant: string; date: string; carte: Carte; lien: string }
-  | ({ id: "n-suppression"; lien?: string } & Moment);
+  | ({ id: "n-suppression"; lien?: string } & Moment)
+  | ({ id: "n-suppression-clone"; lien?: string } & Moment);
 
 export type IdCourriel = DonneesCourriel["id"];
 
@@ -767,6 +770,17 @@ function modele(d: DonneesCourriel): Modele {
         sujet: "Votre compte MEGGA est supprimé",
         apercu: `Supprimé le ${d.date} à ${d.heure}`,
         titre: "Votre compte est supprimé",
+        details: [quand(d)],
+        corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."],
+        bouton: b(CONTACTER, d.lien ?? support),
+        aide: false,
+      };
+    // Le clone supprimé seul : le compte, qui sert aussi à une entreprise, reste.
+    case "n-suppression-clone":
+      return {
+        sujet: "Votre clone MEGGA est supprimé",
+        apercu: `Supprimé le ${d.date} à ${d.heure}`,
+        titre: "Votre clone est supprimé",
         details: [quand(d)],
         corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."],
         bouton: b(CONTACTER, d.lien ?? support),

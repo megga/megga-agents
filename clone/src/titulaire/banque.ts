@@ -383,20 +383,23 @@ export async function ecrire(m: Magasin, mem: Memoire, q: Question, t: string): 
       st.expire ?? null,
     );
   else if (st.genre === "personne") {
+    const [attribut, valeur] = [await m.c(st.attribut, "faits:attribut"), await m.c(t, "faits:valeur")];
+    // Relu au moment d'écrire : elle a pu être oubliée entre-temps.
     if (!m.sql("SELECT 1 FROM personnes WHERE id = ?", st.personne).length) throw new Error("question inconnue");
     m.sql(
-      "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'seance', 1, 1, ?, ?)",
-      await m.c(st.attribut, "faits:attribut"),
-      await m.c(t, "faits:valeur"),
+      "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, personne) VALUES (?, ?, 'seance', 1, 1, ?, ?, ?)",
+      attribut,
+      valeur,
       sensible,
       maintenant,
+      st.personne,
     );
   } else {
     const cle = st.remplace;
     const avant = cle ? await ancienneLigne(m, mem, cle) : null;
     if (avant) {
       m.sql("DELETE FROM faits WHERE id = ?", avant.id);
-      // Le fait écrit ensuite peut reprendre son numéro : ni sa question ni son vecteur ne lui passent.
+      // Ni sa question ni son vecteur ne restent.
       oublierQuestions(m, "fait", avant.id);
       oublierVecteur(m, "fait", avant.id);
     }

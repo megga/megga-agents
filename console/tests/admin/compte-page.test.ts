@@ -9,6 +9,8 @@ import type { Base } from "@/lib/donnees/base";
 import { MonCompte } from "@/components/admin/mon-compte";
 import { PreuveCompte } from "@/components/admin/preuve-compte";
 import { ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
+import { MotDePasseCompte, NomCompte, PhotoCompte } from "@/components/admin/compte-formulaires";
+import { lier } from "@/lib/clone";
 import { ClesAcces } from "@/components/compte/cles-acces";
 import { DoubleAuthentification } from "@/components/admin/double-authentification";
 import { acces, baseEssai, compte, membre, roleVide, T0 } from "./aides";
@@ -168,10 +170,11 @@ function trouver(n: unknown, t: unknown): ReactElement<Record<string, unknown>>[
 }
 
 describe("Mon compte dans l'espace d'un client (components/admin/mon-compte.tsx)", () => {
-  async function arbre(externe: boolean) {
+  async function arbre(externe: boolean, clone = false) {
     await compte(etat.db, { id: "m", courriel: "m@megga.test", nom: "M" });
     await etat.db.ecrire('INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
       "a-m", "m", "credential", "m", "empreinte", T0.toISOString(), T0.toISOString());
+    if (clone) await lier(etat.db, "m", { titulaire: "t-m", zone: "europe" }, "Emma");
     etat.qui = "m";
     return resoudre(await MonCompte({ a: acces({ utilisateur: "m", externe }) }));
   }
@@ -183,6 +186,17 @@ describe("Mon compte dans l'espace d'un client (components/admin/mon-compte.tsx)
     expect(preuve[0].props.facteurs).toEqual({ cle: false, code: false });
     // les formulaires sont sous elle : leurs refus { preuve: true } l'ouvrent
     expect(trouver(preuve[0].props.children, ClesAcces)).toHaveLength(1);
+    for (const t of [ClesAcces, DoubleAuthentification]) {
+      expect(trouver(a, t)[0].props, String(t.name)).toMatchObject({ parCourriel: true, routePreuve: ROUTE_PREUVE_EQUIPE });
+    }
+  });
+
+  it("un externe qui a aussi un clone : « Confirmez votre identité », comme un membre interne ; le nom montré est celui du compte", async () => {
+    const a = await arbre(true, true);
+    const preuve = trouver(a, PreuveCompte);
+    expect(preuve).toHaveLength(1);
+    for (const t of [PhotoCompte, NomCompte, MotDePasseCompte]) expect(trouver(preuve[0].props.children, t), String(t.name)).toHaveLength(1);
+    expect(trouver(a, NomCompte)[0].props.nom).toBe("M");
     for (const t of [ClesAcces, DoubleAuthentification]) {
       expect(trouver(a, t)[0].props, String(t.name)).toMatchObject({ parCourriel: true, routePreuve: ROUTE_PREUVE_EQUIPE });
     }

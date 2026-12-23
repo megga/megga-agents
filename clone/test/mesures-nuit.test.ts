@@ -129,7 +129,9 @@ describe("la poussée vers l'annuaire", () => {
     const maintenant = Date.now();
     await lignes(titulaire, "UPDATE echeances SET quand = ? WHERE genre = 'mesures'", maintenant - 1);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures' AND quand < ?", maintenant)).toEqual([{ n: 1 }]);
-    // Une autre échéance due, qui doit, elle, attendre la fin de la coupure.
+    // Une autre échéance due, qui doit, elle, attendre la fin de la coupure. À la place de celle de l'inscription : de 6 h 30 à
+    // 7 h 30, elle tombe dans l'heure.
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'point_du_jour'");
     await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", maintenant - 1);
     // Suivie par son id : l'inscription a déjà posé un point du jour à 7 h 30, qui passerait devant à certaines heures.
     const [{ id: due }] = await lignes(titulaire, "SELECT id FROM echeances WHERE genre = 'point_du_jour' AND quand = ?", maintenant - 1);

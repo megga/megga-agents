@@ -27,11 +27,12 @@ export async function consolider(m: Magasin): Promise<void> {
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
   // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
   const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; confirme: number; vu: number; source: string }>(
-    "SELECT id, nom_c, courriel_c, lien_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; lien_dit: number; confirme: number; vu: number; source: string }>(
+    "SELECT id, nom_c, courriel_c, lien_c, lien_dit, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
   ))
     personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
-  const gardees = new Map<string, { id: number; lien_c: string | null; confirme: number; vu: number; source: string }>();
+  const gardees = new Map<string, Omit<(typeof personnes)[number], "nom_c" | "courriel_c" | "cle">>();
+  const desRecus = (x: { source: string }) => x.source === "gmail_recus";
   let fondues = 0;
   for (const p of personnes) {
     const g = gardees.get(p.cle);
@@ -42,16 +43,25 @@ export async function consolider(m: Magasin): Promise<void> {
     // Deux personnes confirmées restent deux : le titulaire les a voulues.
     if (p.confirme) continue;
     if (!g.confirme) {
-      g.vu += p.vu;
-      // Vue dans les envoyés par l'une ou l'autre : la personne gardée tient aux envoyés.
-      if (p.source === "gmail_envoyes") g.source = p.source;
-      // Sans lien, elle prend celui de l'autre ; sa question, posée sans lui, s'efface.
-      if (!g.lien_c && p.lien_c) {
-        g.lien_c = p.lien_c;
-        oublierQuestions(m, "personne", g.id);
+      // Vue dans les envoyés par l'une ou l'autre, la personne gardée tient aux envoyés ; ses reçus ne comptent plus
+      // (extraction.ts, noterPersonne).
+      if (desRecus(g) && !desRecus(p)) {
+        g.vu = p.vu;
+        g.source = p.source;
+      } else if (desRecus(g) || !desRecus(p)) {
+        g.vu += p.vu;
+        if (p.source === "gmail_envoyes") g.source = p.source;
       }
-      m.sql("UPDATE personnes SET vu = ?, source = ?, lien_c = ? WHERE id = ?", g.vu, g.source, g.lien_c, g.id);
     }
+    // Un lien dit par le titulaire l'emporte sur un lien lu, même sur une fiche confirmée. Sinon, une fiche pas confirmée sans
+    // lien prend celui de l'autre. Sa question, posée sans lui, s'efface.
+    if ((p.lien_dit && !g.lien_dit) || (!g.confirme && !g.lien_c && p.lien_c)) {
+      g.lien_c = p.lien_c;
+      g.lien_dit = p.lien_dit;
+      oublierQuestions(m, "personne", g.id);
+    }
+    m.sql("UPDATE personnes SET vu = ?, source = ?, lien_c = ?, lien_dit = ? WHERE id = ?", g.vu, g.source, g.lien_c, g.lien_dit, g.id);
+    m.sql("UPDATE faits SET personne = ? WHERE personne = ?", g.id, p.id);
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
     // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.
     m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", p.id);
@@ -119,7 +129,9 @@ export async function consolider(m: Magasin): Promise<void> {
     )) {
       const nom = await m.d(p.nom_c, "personnes:nom");
       const courriel = p.courriel_c ? ` (${await m.d(p.courriel_c, "personnes:courriel")})` : "";
-      const lien = p.lien_c ? `, ${LIENS_FR[await m.d(p.lien_c, "personnes:lien")] ?? "un contact"}` : "";
+      // Un lien dit par le titulaire est repris avec ses mots.
+      const lu = p.lien_c ? await m.d(p.lien_c, "personnes:lien") : "";
+      const lien = lu ? `, ${LIENS_FR[lu] ?? lu}` : "";
       const texte = `${nom}${courriel}${lien} : je l'ai lu dans ${p.vu} de vos mails. C'est juste ?`;
       await ecrireQuestion(m, { genre: "personne", ref: p.id, texte, source: p.source });
       m.compter("questions_personne");

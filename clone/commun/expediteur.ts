@@ -55,10 +55,10 @@ function fermeture(signes: string[], i: number): number {
 }
 
 /**
- * Les adresses d'un champ de destinataires, en minuscules : séparés par des virgules, hors guillemets et parenthèses, chacun se
- * lit comme un expéditeur, ou ne donne rien. D'un champ coupé, le dernier ne donne rien.
+ * Les destinataires d'un champ, chacun comme il est écrit : séparés par des virgules, hors guillemets et parenthèses. D'un champ
+ * coupé, le dernier est ôté.
  */
-export function adressesDestinataires(champ: string): string[] {
+export function champsDestinataires(champ: string): string[] {
   const signes = champ.match(/"(?:[^"\\]|\\[^]?)*(?:"|$)|\\[^]|[^]/g) ?? [];
   const champs = [""];
   for (let i = 0; i < signes.length; i++) {
@@ -71,8 +71,11 @@ export function adressesDestinataires(champ: string): string[] {
     i = fin;
   }
   if (DESTINATAIRES_COUPES.includes(champ.length)) champs.pop();
-  return champs.map(adresseExpediteur).filter((a) => a !== null);
+  return champs;
 }
+
+/** Les adresses d'un champ de destinataires, en minuscules : chacun se lit comme un expéditeur, ou ne donne rien. */
+export const adressesDestinataires = (champ: string): string[] => champsDestinataires(champ).map(adresseExpediteur).filter((a) => a !== null);
 
 /**
  * Un champ d'expéditeur ramené sous EXPEDITEUR_MAX : l'adresse seule, sans le nom. Un nom coupé et nettoyé ferait passer une
