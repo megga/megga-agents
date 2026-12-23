@@ -63,6 +63,7 @@ TRACE_RELUE = 500
 # La première ligne d'un message du panneau dont le bien a été choisi parmi des cartes (lot 5 du panneau, décision 9), telle
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
+ATTENTE_FIL = 5.0  # secondes laissées aux écritures du fil en route, avant de le relire (_vu)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -206,6 +207,8 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
+        # Les écritures du fil en route, et leur personne : _vu les attend avant de le relire.
+        self._au_fil: dict[asyncio.Task, str] = {}
         # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
         self.boite = None
 
@@ -536,7 +539,7 @@ class Conversations(Envois, Autour):
             # deux arrêts, peuvent ranger les messages autrement : le même lot redonne le même identifiant.
             wamid = min((m.id for m in messages if m.id), default="")
             reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu,
-                                                  wamid=wamid, vocal=transcrit)
+                                                  wamid=wamid, vocal=transcrit, vu=await self._vu(personne, messages))
         finally:
             if sans_cartes is not None:
                 sans_cartes.discard(personne)
@@ -560,6 +563,24 @@ class Conversations(Envois, Autour):
                 await self._garder_offre(personne, not ecrit and bool(phrases.OFFRE_ECRIT.search(dit)))
                 return
         await self._ecrire(personne, reponse)
+
+    async def _vu(self, personne: str, messages: list[Entrant]) -> float | None:
+        """Ce que la personne avait lu en écrivant ces messages (metadata["vu"]) : le `quand` de la dernière réponse de l'agent
+        partie avant le plus ancien d'entre eux qui porte des mots (Entrant.ecrit_avant), le même quand la boîte durable les
+        reprend. 0 sans réponse avant, ou si le fil ne se lit pas : un oui se redemande plutôt que de valoir dans le doute.
+        None sans fil."""
+        if self.fil is None:
+            return None
+        avec_mots = [m for m in messages if m.texte or m.vocal] or messages
+        avant = min(m.ecrit_avant() for m in avec_mots)
+        # La réponse d'avant s'écrit au fil en arrière-plan : un oui venu aussitôt après elle la trouve.
+        if en_route := [t for t, p in self._au_fil.items() if p == personne]:
+            await asyncio.wait(en_route, timeout=ATTENTE_FIL)
+        try:
+            return await asyncio.to_thread(self.fil.derniere_reponse, personne, avant)
+        except Exception as e:
+            log.warning("fil illisible (%s) : %s", self.conf.id, _message(e))
+            return 0.0
 
     async def _numeroter(self, personne: str, media, provisoire: int) -> int:
         """Le numéro du média pour cette personne (stockage.Medias), ou son rang dans le tour sans base."""
@@ -596,7 +617,8 @@ class Conversations(Envois, Autour):
         Les outils reçoivent dans run_context.metadata le message de WhatsApp traité (`wamid`, « » par API), s'il vient
         d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour,
         et le même encore quand le message est repris après un arrêt (tour_du_message). `vu` : le `quand` du dernier message de
-        l'agent que la personne avait à l'écran en écrivant celui-ci, donné par le panneau (repondre_api), sinon None.
+        l'agent que la personne avait à l'écran en écrivant celui-ci, donné par le panneau (repondre_api) ou tiré du fil sur
+        WhatsApp (_vu) ; None sinon.
         Toujours donnés, même vides : ils l'emportent sur ce qu'Agno garderait de la session (agent < session < appel)."""
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
@@ -796,9 +818,9 @@ class Conversations(Envois, Autour):
             log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
 
-    def _plus_tard(self, f, *args) -> None:
+    def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""
-        self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
+        return self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
 
     # L'heure est prise ici, pas à l'écriture : en arrière-plan, l'ordre du fil resterait sinon au hasard.
 
@@ -837,11 +859,11 @@ class Conversations(Envois, Autour):
                    ident: str | None = None) -> None:
         if self.fil is None:
             return
-        if ident is None:
-            self._plus_tard(self._ecrire_fil, self.fil.noter, personne, sens, genre, texte or "", quand or time.time())
-        else:  # l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
-            self._plus_tard(self._ecrire_fil, functools.partial(self.fil.noter, ident=ident), personne, sens, genre, texte or "",
-                            quand or time.time())
+        # `ident` : l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
+        noter = self.fil.noter if ident is None else functools.partial(self.fil.noter, ident=ident)
+        t = self._plus_tard(self._ecrire_fil, noter, personne, sens, genre, texte or "", quand or time.time())
+        self._au_fil[t] = personne
+        t.add_done_callback(lambda t: self._au_fil.pop(t, None))
 
     def _ecrire_fil(self, noter, personne: str, sens: str, genre: str, texte: str, quand: float) -> None:
         """Un message écrit au fil, en arrière-plan. En échec, il ne se perd plus sans bruit : une erreur au journal du

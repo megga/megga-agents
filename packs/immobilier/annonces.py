@@ -325,7 +325,7 @@ def tour_de(rc: RunContext) -> str:
 def oui_trop_tot(rc: RunContext, prepare: dict) -> bool:
     """Le oui de ce message ne vaut pas pour ce qui est préparé (`prepare` : son `tour`, son `quand`) : préparé dans ce tour,
     ou après le dernier message que la personne avait à l'écran en écrivant (metadata["vu"], à la milliseconde près comme le
-    panneau l'arrondit ; None ailleurs)."""
+    panneau l'arrondit ; None par API)."""
     vu = (getattr(rc, "metadata", None) or {}).get("vu")
     return (prepare.get("tour") == tour_de(rc)
             or (vu is not None and round(float(prepare.get("quand") or 0), 3) > round(float(vu), 3)))

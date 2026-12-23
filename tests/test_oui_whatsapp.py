@@ -1,0 +1,268 @@
+"""Sur WhatsApp, chaque tour dit à ses outils ce que la personne avait lu en écrivant : metadata["vu"], l'heure de la
+dernière réponse de l'agent partie avant son message (Conversations._vu, noyau/tour.py). Un oui confirme un envoi, une action
+ou un brouillon dont elle avait lu l'aperçu (oui_trop_tot). Du webhook au geste, numéros et noms d'essai seulement."""
+
+import asyncio
+import json
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from test_app import attendre
+from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
+from test_lot7_4 import GREG, MARC, message, poster
+from test_panneau_envois_retenus import GESTES, AgentAuxOutils, Panneau, TourNoyau, outils_de
+
+from noyau import stockage
+from noyau.tour import tour_du_message
+from noyau.whatsapp import Entrant, entrant_de_json, entrant_en_json
+
+BROUILLON = {"categorie": "Villa", "transaction": "vente", "adresse": "1223 Cologny", "commune": "Cologny", "titre": "Villa au bord du lac",
+             "accroche": "Face au lac.", "description": "Une villa.", "prix": {"montant": 9500000, "devise": "CHF"},
+             "titre_en": "Lakeside villa", "accroche_en": "Facing the lake.", "description_en": "A villa."}
+
+
+def brouillon_pret(p):
+    async def preparer(rc):
+        """L'état que range preparer_annonce, sans la rédaction."""
+        p.m.etats.ecrire(GREG, "brouillon", {"champs": BROUILLON, "tour": rc.metadata["tour"], "pret": True, "quand": time.time()})
+        return "Brouillon prêt."
+    return preparer
+
+
+GESTES_WA = {**GESTES, "brouillon": (brouillon_pret, lambda p: lambda rc: outils_de(p.m)["creer_annonce"](rc),
+                                     lambda p: [a for a in p.m.site.appels if a[:2] == ("POST", "/annonces")])}
+
+
+class AgentPose(AgentAuxOutils):
+    """Le geste du dernier mot reconnu du message. Celui de « Prépare » fait, il attend `suite` avant de répondre : la
+    personne a le temps d'écrire."""
+
+    def __init__(self, gestes):
+        super().__init__(gestes)
+        self.prepare, self.suite, self.vus = threading.Event(), threading.Event(), []
+
+    async def arun(self, texte, user_id=None, session_id=None, metadata=None):
+        self.vus.append(metadata["vu"])
+        mot = next((m for m in ("Oui", "Prépare") if m in texte), "")
+        try:
+            self.reponse = str(await self.gestes[mot](TourNoyau(user_id, "run", metadata))) if mot else "Bonjour."
+        except ValueError as e:
+            self.reponse = f"Refus : {e}."
+        if mot == "Prépare":
+            self.prepare.set()
+            while not self.suite.is_set():
+                await asyncio.sleep(0.005)
+        self.appels.append((texte, user_id, session_id))
+        return type("Sortie", (), {"content": self.reponse, "status": "COMPLETED"})()
+
+
+class WhatsApp(Panneau):
+    """Le même serveur, par le webhook de Meta."""
+
+    def __init__(self, tmp_path, quoi="envoi"):
+        super().__init__(tmp_path)
+        preparer, confirmer, fait = GESTES_WA[quoi]
+        self.agent = AgentPose({"Prépare": preparer(self), "Oui": confirmer(self)})
+        self.c = self.app.state.conversations
+        self.c.agents["gestionnaire"] = self.agent
+        self.faits = lambda: fait(self)
+
+    def ecrit(self, t, texte, ident, quand=None, *avec):
+        """Un message de Greg, à l'heure de Meta : à la seconde, tronquée. `avec` : d'autres messages du même webhook."""
+        m = {**message(GREG, texte, ident), "timestamp": str(int(time.time() if quand is None else quand))}
+        assert poster(t, m, *avec).status_code == 200
+
+    def finir(self, t):
+        t.portal.call(attendre(self.app))
+
+    def dits(self):
+        return [e[2] for e in self.exp.envois if e[1] == GREG]
+
+    def apercu(self, t, avant=lambda: None):
+        """« Prépare », et sa réponse partie ; `avant` : ce qui arrive pendant le tour. Rend l'heure de l'aperçu au fil."""
+        self.ecrit(t, "Prépare", "wamid.1", time.time() - 8)
+        assert self.agent.prepare.wait(10)
+        avant()
+        self.agent.suite.set()
+        self.finir(t)
+        return next(m["quand"] for m in self.c.fil.messages(GREG) if m["sens"] == "envoye" and m["genre"] == "texte")
+
+
+@pytest.fixture(params=list(GESTES_WA))
+def w(tmp_path, request):
+    return WhatsApp(tmp_path, request.param)
+
+
+@pytest.fixture
+def envoi(tmp_path):
+    return WhatsApp(tmp_path)
+
+
+def refuse(w):
+    return w.dits()[-1].startswith("Refus : la personne n'a pas encore") and w.faits() == []
+
+
+def test_un_oui_recu_pendant_le_tour_ne_confirme_pas(w):
+    with TestClient(w.app) as t:
+        w.apercu(t, lambda: w.ecrit(t, "Oui", "wamid.2"))
+        assert len(w.agent.appels) == 2 and refuse(w)
+        # L'aperçu lu, le oui suivant confirme.
+        w.ecrit(t, "Oui", "wamid.3")
+        w.finir(t)
+        assert len(w.faits()) == 1
+
+
+def test_un_oui_ecrit_pendant_le_tour_et_livre_apres(w):
+    with TestClient(w.app) as t:
+        apercu = w.apercu(t)
+        w.ecrit(t, "Oui", "wamid.2", apercu - 5)
+        w.finir(t)
+        assert refuse(w)
+
+
+@pytest.mark.parametrize("ecart", [0, -1], ids=["à la seconde de l'aperçu", "l'horloge de Meta une seconde en retard"])
+def test_un_oui_ecrit_juste_apres_l_apercu_confirme_du_premier_coup(w, ecart):
+    with TestClient(w.app) as t:
+        apercu = w.apercu(t)
+        w.ecrit(t, "Oui", "wamid.2", apercu + ecart)
+        w.finir(t)
+        assert len(w.faits()) == 1 and not any(d.startswith("Refus : la personne") for d in w.dits())
+
+
+def test_le_fil_encore_en_ecriture_quand_le_oui_arrive(envoi):
+    """La réponse part, puis s'écrit au fil en arrière-plan : le oui venu entre les deux l'attend."""
+    w, noter = envoi, envoi.c.fil.noter
+
+    def lent(personne, sens, *a, **k):
+        if sens == "envoye":
+            time.sleep(0.4)
+        noter(personne, sens, *a, **k)
+
+    w.c.fil.noter = lent
+    with TestClient(w.app) as t:
+        w.ecrit(t, "Prépare", "wamid.1", time.time() - 8)
+        assert w.agent.prepare.wait(10)
+        w.agent.suite.set()
+        fin = time.monotonic() + 10
+        while not w.dits() and time.monotonic() < fin:
+            time.sleep(0.005)
+        assert w.dits() and not [m for m in w.c.fil.messages(GREG) if m["sens"] == "envoye"]
+        w.ecrit(t, "Oui", "wamid.2")
+        w.finir(t)
+        assert len(w.faits()) == 1
+
+
+def test_des_messages_regroupes_valent_a_l_heure_du_plus_ancien(envoi):
+    with TestClient(envoi.app) as t:
+        apercu = envoi.apercu(t)
+        merci = {**message(GREG, "Merci", "wamid.3"), "timestamp": str(int(apercu + 1))}
+        envoi.ecrit(t, "Oui", "wamid.2", apercu - 5, merci)
+        envoi.finir(t)
+        assert envoi.agent.appels[-1][0].splitlines()[:2] == ["Oui", "Merci"] and refuse(envoi)
+
+
+def test_une_photo_sans_legende_ne_date_pas_le_oui_qui_la_suit(envoi):
+    with TestClient(envoi.app) as t:
+        apercu = envoi.apercu(t)
+        photo = {"from": GREG[1:], "id": "wamid.2", "type": "image", "timestamp": str(int(apercu - 5)),
+                 "image": {"id": "m1", "mime_type": "image/jpeg"}}
+        oui = {**message(GREG, "Oui", "wamid.3"), "timestamp": str(int(apercu + 1))}
+        assert poster(t, photo, oui).status_code == 200
+        envoi.finir(t)
+        assert len(envoi.agent.appels) == 2 and len(envoi.faits()) == 1
+
+
+def test_ce_qui_part_de_soi_meme_pendant_le_tour_n_est_pas_l_apercu(envoi):
+    """Une demande de visiteur, une fiche envoyée par un outil : parties après la préparation, avant la réponse."""
+    w = envoi
+    w.contacts.noter(GREG, time.time() - 60)
+
+    def pendant():
+        # Avec TestClient, la boucle du serveur est dans un autre fil d'exécution : portal y joue la coroutine.
+        async def partent():
+            await w.c.envoyer_de_soi_meme(GREG, [{"texte": "Un visiteur a écrit."}], "demande")
+            w.c.noter_envoi(GREG, "document", "Fiche.pdf")
+        w.portail.call(partent)
+        w.ecrit(w.client, "Oui", "wamid.2")
+
+    with TestClient(w.app) as t:
+        w.client, w.portail = t, t.portal
+        w.apercu(t, pendant)
+        assert "Un visiteur a écrit." in w.dits() and len(w.agent.appels) == 2 and refuse(w)
+
+
+# Les messages repris de la boîte durable après un arrêt
+
+
+def reprendre(w, *messages):
+    vus = stockage.Vus(w.url)
+    for m in messages:
+        assert vus.nouveau(m.id, garder=(m.de, entrant_en_json(m)))
+    with TestClient(w.app) as t:
+        w.finir(t)
+
+
+def greg(texte, ident, envoye):
+    return Entrant(id=ident, de=GREG, texte=texte, envoye=float(int(envoye)), genre="text", recu=envoye)
+
+
+def range_l_envoi(w, quand, tour):
+    w.m.etats.ecrire(GREG, "envoi_a_confirmer", {"numero": MARC, "nom": "Marc Essai", "langue": "fr", "texte": "Bonjour.", "sujet": "un message",
+                                                 "document": None, "secret": "", "slug": "", "titre": "", "quand": quand, "tour": tour})
+
+
+def test_au_rejeu_un_oui_ecrit_avant_l_apercu_ne_confirme_pas(envoi):
+    """L'arrêt est venu entre la préparation et la réponse : les deux messages sont repris ensemble, sous l'identifiant du oui."""
+    maintenant = time.time()
+    range_l_envoi(envoi, maintenant - 10, tour_du_message("wamid.b"))
+    reprendre(envoi, greg("Prépare", "wamid.b", maintenant - 20), greg("Oui", "wamid.a", maintenant - 5))
+    assert len(envoi.agent.appels) == 1 and refuse(envoi) and envoi.recus(MARC) == []
+
+
+def test_au_rejeu_un_oui_ecrit_apres_l_apercu_confirme(envoi):
+    maintenant = time.time()
+    range_l_envoi(envoi, maintenant - 30, tour_du_message("wamid.1"))
+    stockage.Fil(envoi.url).noter(GREG, "envoye", "texte", "À confirmer (envoi à Marc Essai).", maintenant - 25)
+    reprendre(envoi, greg("Oui", "wamid.2", maintenant - 20))
+    assert envoi.recus(MARC) == [("texte", MARC, "Bonjour.")]
+
+
+# L'heure du message, et le fil
+
+
+def test_l_heure_avant_laquelle_un_message_est_ecrit():
+    def heure(envoye, recu):
+        return Entrant(id="w", de=GREG, texte="Oui", envoye=envoye, genre="text", recu=recu).ecrit_avant()
+
+    assert heure(100.0, 100.4) == 100.4  # arrivé aussitôt : l'horloge du noyau
+    assert heure(100.0, 160.0) == 102.0  # livré tard : l'heure de Meta, à la seconde et à l'écart des horloges près
+    assert heure(100.0, 0.0) == 102.0 and heure(0.0, 100.4) == 100.4
+    # Rangé dans la boîte durable avant ce champ : relu quand même.
+    m = greg("Oui", "w", 100.7)
+    ancien = {k: v for k, v in json.loads(entrant_en_json(m)).items() if k != "recu"}
+    assert entrant_de_json(json.dumps(ancien)).ecrit_avant() == 102.0 and entrant_de_json(entrant_en_json(m)).recu == 100.7
+
+
+def test_la_derniere_reponse_du_fil(base_neuve):  # noqa: F811
+    fil = stockage.Fil(base_neuve)
+    assert fil.derniere_reponse(GREG, 1000.0) == 0
+    for quand, qui, sens, genre in ((10.0, GREG, "envoye", "texte"), (20.0, GREG, "envoye", "vocal"), (21.0, GREG, "envoye", "document"),
+                                    (22.0, GREG, "envoye", "demande"), (23.0, GREG, "envoye", "trace"), (24.0, GREG, "recu", "texte"),
+                                    (25.0, MARC, "envoye", "texte"), (30.0, GREG, "envoye", "texte")):
+        fil.noter(qui, sens, genre, "x", quand)
+    assert [fil.derniere_reponse(GREG, a) for a in (9.0, 10.0, 29.0, 30.0, float("inf"))] == [0, 10.0, 20.0, 30.0, 30.0]
+
+
+def test_un_fil_illisible_redemande_le_oui(envoi):
+    with TestClient(envoi.app) as t:
+        envoi.apercu(t)
+
+        def en_panne(*a):
+            raise RuntimeError("base muette")
+
+        envoi.c.fil.derniere_reponse = en_panne
+        envoi.ecrit(t, "Oui", "wamid.2")
+        envoi.finir(t)
+        assert envoi.agent.vus[-1] == 0 and refuse(envoi)
