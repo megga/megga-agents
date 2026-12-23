@@ -6,7 +6,8 @@ le code perdent le commentaire d'attribution que portent les fichiers d'origine,
 ## Font Awesome Free 6, style Solid
 
 Les icônes du logiciel et de la console, recopiées comme tracés SVG dans `console/src/components/admin/icones.tsx`,
-`console/src/components/clone/icones.tsx` et les planches de la toile.
+`console/src/components/clone/icones.tsx`, `console/src/app/interne/design-systeme/icones.tsx` et les planches de la
+toile.
 
 Font Awesome Free place ses icônes sous CC BY 4.0, ses polices sous SIL OFL 1.1 et son code sous licence MIT. Ce dépôt
 ne reprend que des tracés d'icônes : c'est donc CC BY 4.0 qui s'applique ici. L'attribution est exigée par ces licences.

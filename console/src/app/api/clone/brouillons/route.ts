@@ -2,7 +2,9 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les brouillons du premier service (lot C3.4) : les préparer, les lire, en garder un (corrigé ou non) ou l'écarter. Rien
 // n'est jamais envoyé : le titulaire répond lui-même, depuis Gmail. Ses gestes partent au clic, à l'écran.
@@ -10,6 +12,7 @@ import { TC } from "@/lib/textes-clone";
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
@@ -24,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; texte?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; texte?: unknown } | null;
   try {
     if (c?.geste === "preparer") {
       // Trois brouillons écrits par le clone : jusqu'à 80 secondes, sous la limite des relais devant la console. Une

@@ -19,6 +19,8 @@ export const T = {
   avecApple: "Continuer avec Apple", // nouveau (29.11.2026)
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
+  /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
+  votreClone: "Votre clone",
   dejaUnCompte: "Déjà un compte ?",
   erreurIdentifiants: "E-mail ou mot de passe incorrect.",
   erreurDejaInscrit: "Cet e-mail a déjà un compte.",
@@ -76,7 +78,6 @@ export const T = {
   // Studio (maquette)
   sonPrenom: "Son prénom",
   prenomAgent: "Prénom de l'agent",
-  choisirMetier: "Choisir un métier",
   creer: "Créer",
   fermer: "Fermer",
   couleur: "Couleur",
@@ -171,6 +172,7 @@ export const T = {
     plafond: "Limite du jour atteinte",
     reponse_lente: "Réponse lente",
     fiche_defaut: "Fiche PDF imparfaite",
+    fil_echec: "Message non gardé au fil",
     conteneur_demarrage: "Panne au démarrage de l'agent",
     conteneur_transmission: "Message non transmis à l'agent",
     conteneur_rappels: "Rappels en panne",

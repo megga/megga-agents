@@ -1,7 +1,7 @@
 [
   {
     "nom": "rediger-post",
-    "specialistes": ["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-multi-platform-publisher"],
+    "specialistes": ["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"],
     "workflow": {
       "description": "Rédiger un post sur le sujet donné, avec les éléments, le ton et la langue donnés, et proposer sa publication sur le réseau social branché, au nom du compte connecté.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -41,7 +41,8 @@
       "marketing-instagram-curator",
       "marketing-content-creator",
       "marketing-carousel-growth-engine",
-      "marketing-growth-hacker"
+      "marketing-growth-hacker",
+      "marketing-global-podcast-strategist"
     ],
     "workflow": {
       "description": "Les résultats des publications : lire les statistiques du compte du jour − 30 au jour − 3 sur le réseau social branché, en totaux de la période, les résumer, envoyer le résumé au titulaire par e-mail.",

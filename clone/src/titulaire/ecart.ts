@@ -10,7 +10,7 @@ import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
 
 /** Un pseudonyme du sas (« [PERSONNE_2] ») resté dans un brouillon : la ré-identification l'a manqué. */
-const PSEUDONYME = /\[(?:TITULAIRE|[A-Z]{3,}_\d+)\]/g;
+const PSEUDONYME = /\[(?:TITULAIRE|PRENOM_TITULAIRE|[A-Z]{3,}_\d+)\]/g;
 
 const mots = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
 

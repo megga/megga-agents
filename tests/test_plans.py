@@ -42,12 +42,12 @@ def test_la_version_3_remplace_les_index_d_une_base_d_avant(nouvelle, genre):
         for t, col in (("megga_fil", "personne"), ("megga_fil", "quand"), ("megga_rappels", "quand"), ("megga_journal", "quand")):
             c.execute(text(f'CREATE INDEX "{ancien(t, col)}" ON {prefixe}"{t}" ({col})'))
         c.execute(text(f"UPDATE {prefixe}megga_schema SET version = 2"))
-    assert stockage.migrer(url) == 3
+    assert stockage.migrer(url) == stockage.SCHEMA_VERSION
     noms = {t: {i["name"] for i in inspect(e).get_indexes(t, schema=schema)} for t in ("megga_fil", "megga_rappels", "megga_journal")}
     assert noms == {"megga_fil": {"ix_megga_fil_personne_quand"},
                     "megga_rappels": {"ix_megga_rappels_attente", ancien("megga_rappels", "personne")},
                     "megga_journal": {"ix_megga_journal_quand_genre"}}
-    assert stockage.migrer(url) == 3  # rejouée sans effet
+    assert stockage.migrer(url) == stockage.SCHEMA_VERSION  # rejouée sans effet
     # Les classes s'en servent comme avant.
     stockage.Fil(url).noter("+41790000000", "recu", "texte", "bonjour")
     assert stockage.Fil(url).messages("+41790000000")[0]["texte"] == "bonjour"
@@ -97,4 +97,4 @@ def test_la_migration_n_attend_pas_sans_fin_derriere_une_lecture_longue(nouvelle
     assert not attend, "la migration attend derrière la lecture longue, sans délai"
     assert isinstance(issue.get("erreur"), RuntimeError) and "verrou" in str(issue["erreur"]), issue
     # Au démarrage suivant, la lecture finie : la migration se rejoue en entier.
-    assert stockage.migrer(url) == 3 and etat() == (3, {"ix_megga_fil_personne_quand"})
+    assert stockage.migrer(url) == stockage.SCHEMA_VERSION and etat() == (stockage.SCHEMA_VERSION, {"ix_megga_fil_personne_quand"})

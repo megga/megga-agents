@@ -15,7 +15,7 @@ import { TC } from "@/lib/textes-clone";
 const U = TC.utilisation;
 /** Un contexte d'agents sans gestes, pour rendre l'écran avec sa liste. */
 const rien = async () => ({ ok: false as const, erreur: "" });
-const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
+const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 
 /** Une utilisation telle que la porte la rend, avec des champs en trop et des valeurs à écarter. */
 const PORTE = {
@@ -266,8 +266,8 @@ describe("la vue des agents", () => {
       agents: [{ id: "clone", nom: "Zephi", credits: 8 }, { id: "agent-2", nom: "Mimo", credits: 4 }, { id: "agents-supprimes", nom: "Agents supprimés", credits: 2 }],
     })!;
     const agents: AgentVu[] = [
-      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
-      { id: 2, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: "#22c55e", image: { mascotte: "Mimo" } },
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null, pause: false, archive: false },
+      { id: 2, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: "#22c55e", image: { mascotte: "Mimo" }, pause: false, archive: false },
     ];
     const h = renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...AGENTS_VIDE, agents } }, createElement(EcranUtilisation, { u })));
     expect(h).toContain(TC.votreClone);

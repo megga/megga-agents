@@ -39,17 +39,27 @@ export type NomIconeClone =
   | "image"
   | "chercher"
   | "crayon"
+  | "prise"
   | "copierMessage"
   | "telecharger"
   | "fiche"
   | "pause"
   | "reprendre"
   | "refuser"
-  | "supprimer";
+  | "supprimer"
+  | "entreprise";
 
 const C = "currentColor";
 
 const TRACES: Record<NomIconeClone, ReactNode> = {
+  // L'espace de l'entreprise du titulaire, dans la barre (docs/clones-et-agents.md, règle 7) : dessinée ici, sur 24 × 24.
+  entreprise: (
+    <path
+      fill={C}
+      fillRule="evenodd"
+      d="M5 3h9a1 1 0 0 1 1 1v5h4a1 1 0 0 1 1 1v11H4V4a1 1 0 0 1 1-1Zm2 3v2h2V6Zm4 0v2h2V6Zm-4 4v2h2v-2Zm4 0v2h2v-2Zm-3 5v4h3v-4Zm8-3v2h1.5v-2Zm0 4v2h1.5v-2Z"
+    />
+  ),
   conversations: <path d="M512 240c0 114.9-114.6 208-256 208c-37.1 0-72.3-6.4-104.1-17.9c-11.9 8.7-31.3 20.6-54.3 30.6C73.6 471.1 44.7 480 16 480c-6.5 0-12.3-3.9-14.8-9.9s-1.1-12.8 3.4-17.4l.3-.3c.3-.3.7-.7 1.3-1.4c1.1-1.2 2.8-3.1 4.9-5.7c4.1-5 9.6-12.4 15.2-21.6c10-16.6 19.5-38.4 21.4-62.9C17.7 326.8 0 285.1 0 240C0 125.1 114.6 32 256 32s256 93.1 256 208" fill={C} />,
   // Le « + » qui crée un agent (la toile, Rail : .b-outil).
   plus: <path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32v144H48c-17.7 0-32 14.3-32 32s14.3 32 32 32h144v144c0 17.7 14.3 32 32 32s32-14.3 32-32V288h144c17.7 0 32-14.3 32-32s-14.3-32-32-32H256z" fill={C} />,
@@ -216,6 +226,8 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
   // La loupe de la recherche (la toile, Rail : le premier .b-outil ; Recherche : le champ).
   chercher: <path d="M416 208c0 45.9-14.9 88.3-40 122.7l126.6 126.7c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0s208 93.1 208 208M208 352a144 144 0 1 0 0-288a144 144 0 1 0 0 288" fill={C} />,
   // Une spécialité dite avec vos mots (la toile, Nouveau : .nv-pastille.libre).
+  // Connecter une application (la toile, Applications : .ap-blanc).
+  prise: <path d="M96 0C78.3 0 64 14.3 64 32v96h64V32c0-17.7-14.3-32-32-32m192 0c-17.7 0-32 14.3-32 32v96h64V32c0-17.7-14.3-32-32-32M32 160c-17.7 0-32 14.3-32 32s14.3 32 32 32v32c0 77.4 55 142 128 156.8V480c0 17.7 14.3 32 32 32s32-14.3 32-32v-67.2C297 398 352 333.4 352 256v-32c17.7 0 32-14.3 32-32s-14.3-32-32-32z" fill={C} />,
   crayon: <path d="m362.7 19.3l-48.4 48.4l130 130l48.4-48.4c25-25 25-65.5 0-90.5l-39.4-39.5c-25-25-65.5-25-90.5 0zm-71 71L58.6 323.5c-10.4 10.4-18 23.3-22.2 37.4L1 481.2c-2.5 8.5-.2 17.6 6 23.8s15.3 8.5 23.7 6.1L151 475.7c14.1-4.2 27-11.8 37.4-22.2l233.3-233.2z" fill={C} />,
 };
 
@@ -243,6 +255,7 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   image: "-64 -64 640 640",
   chercher: "-64 -64 640 640",
   crayon: "-64 -64 640 640",
+  prise: "-128 -64 640 640",
   pause: "-64 -64 640 640",
   reprendre: "-64 -64 640 640",
   refuser: "-64 -64 640 640",

@@ -63,6 +63,8 @@ def test_mesurer():
     journal = {"envoi_echec": {"nombre": 2}, "envoi_refuse": {"nombre": 1}, "secret_masque": {"nombre": 1}}
     c = client(jours={AUJOURDHUI: {**CHIFFRES, "journal": journal}})
     assert mesurer(c, "envois_en_echec", 1, MAINTENANT) == 3 and mesurer(c, "secrets_masques", 1, MAINTENANT) == 1
+    c = client(jours={AUJOURDHUI: {**CHIFFRES, "journal": {"fil_echec": {"nombre": 2}}}})
+    assert mesurer(c, "fil_echec", 1, MAINTENANT) == 2
     vieux = time.strftime("%Y-%m-%d", time.gmtime(MAINTENANT - 3 * 86400))
     c = client(jours={vieux: {**CHIFFRES}})
     assert mesurer(c, "tours", 1, MAINTENANT) == 0 and mesurer(c, "tours", 4, MAINTENANT) == 10
@@ -110,7 +112,7 @@ def test_l_e_mail_d_une_alerte_n_a_que_des_valeurs_bornees():
     assert c["apercu"] == "Coût des modèles et de la voix 84 CHF, seuil à partir de 50 CHF, 7 derniers jours"
     assert len(c["entreprise"]) == 80 and c["entreprise"].startswith("Exemple SA Bcc: x@y.ch")
     assert not re.search(r"[\x00-\x1f]", "".join(str(v) for v in c.values()))
-    assert c["lien"] == "https://console.megga.ai/admin/alertes"
+    assert c["lien"] == "https://console.megga.ai/admin/sante"
     # Rétabli, sans données : pas de seuil ; un rappel ; une valeur géante bornée.
     ok = message(r, "retabli", "ok", client(), 3.0, "CHF")["courriel"]
     assert ok["etat"] == "Rétabli" and "seuil" not in ok
@@ -236,7 +238,7 @@ def test_envoi_au_changement_d_etat_puis_retabli(atelier):
     assert t.porte.courriels[0][1:] == ("i-regle", {
         "id": "i-regle", "etat": "Alerte", "regle": "Tours en échec", "entreprise": "Entreprise exemple", "mesure": "Tours en échec",
         "valeur": "10 %", "seuil": "Au-delà de 5 %", "periode": "Le jour en cours",
-        "apercu": "Tours en échec 10 %, seuil au-delà de 5 %, jour en cours", "lien": "https://console.megga.ai/admin/alertes"})
+        "apercu": "Tours en échec 10 %, seuil au-delà de 5 %, jour en cours", "lien": "https://console.megga.ai/admin/sante"})
     assert t.post("/atelier/alertes/evaluer", headers=MEGGA).json()["envois"] == []  # toujours en alerte : rien de neuf
     etat = t.get("/atelier/alertes", headers=MEGGA).json()["etats"][0]
     assert etat["etat"] == "alerte" and etat["valeur"] == 10.0

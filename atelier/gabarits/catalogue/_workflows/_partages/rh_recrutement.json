@@ -1,7 +1,7 @@
 [
   {
     "nom": "candidatures-poste",
-    "specialistes": ["recruitment-specialist", "hr-onboarding"],
+    "specialistes": ["recruitment-specialist"],
     "workflow": {
       "description": "Les candidatures d'un poste : lire les candidatures en cours du poste donné (son numéro, tel que le titulaire l'a écrit) dans l'outil de recrutement branché, les regrouper par étape et résumer leurs réponses, sans note, classement ni avis, envoyer le point au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -84,7 +84,7 @@
   },
   {
     "nom": "postes-ouverts",
-    "specialistes": ["recruitment-specialist", "hr-onboarding"],
+    "specialistes": ["recruitment-specialist"],
     "workflow": {
       "description": "Les postes ouverts : lire les postes ouverts dans l'outil de recrutement branché, les lister et envoyer la liste au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -117,7 +117,7 @@
   },
   {
     "nom": "fiche-avant-entretien",
-    "specialistes": ["recruitment-specialist", "hr-onboarding"],
+    "specialistes": ["recruitment-specialist"],
     "workflow": {
       "description": "La fiche avant un entretien : trouver le candidat dans l'outil de recrutement branché, voir l'agenda, chercher les échanges avec lui, rédiger la fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -158,7 +158,7 @@
   },
   {
     "nom": "candidat-depuis-mail",
-    "specialistes": ["recruitment-specialist", "hr-onboarding"],
+    "specialistes": ["recruitment-specialist"],
     "workflow": {
       "description": "Un candidat depuis un e-mail : lire l'e-mail du candidat, en tirer son prénom et son nom, proposer de le créer dans l'outil de recrutement branché, sur le poste donné s'il y en a un.",
       "metadata": { "version": 1, "source": "MEGGA" },

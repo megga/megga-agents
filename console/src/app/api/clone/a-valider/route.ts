@@ -2,8 +2,10 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
 import { type Carte, carte } from "@/lib/clone-validation";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
 // d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; un engagement hors du
@@ -16,6 +18,7 @@ const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.j
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
@@ -30,7 +33,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown } | null;
   try {
     if (c?.geste === "lot") {
       const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
@@ -78,6 +81,9 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.compteDebranche);
     if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
     if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
+    // Un agent en pause ou archivé (lot M1 de la barre) : la proposition reste en attente ; `repos` dit lequel à l'écran.
+    if (statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé) : rien ne part$/.test(e.message))
+      return Response.json({ erreur: TC.erreurGenerale, repos: e.message.startsWith("agent en pause") ? "pause" : "archive" }, { status: 409, headers: { "cache-control": "no-store" } });
     return refus(statut === 400 ? 409 : 503);
   }
 }

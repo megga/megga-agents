@@ -159,6 +159,8 @@ const ajouterGarde = (titulaire: string, serveur: string, modele: string, nom: s
 async function reprendreAvec(jeton: string, titulaire: string, etat: { trouves: string[]; noms?: number }): Promise<string[]> {
   await appel("/messages", jeton, { texte: "Bonjour." });
   const tache = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
+  // Une demande que rien n'attend n'a plus son fil (choix de Julien du 22.12.2026) : un fil vide se pose, elle se fige à la main.
+  await dans(titulaire, async (m) => void m.sql("UPDATE taches SET fil_c = ? WHERE id = ?", await m.c(JSON.stringify({ v: 1, route: null, classe: "C", table: nouvelleTable(), neutre: [], natif: [] }), `taches:${tache}`), tache));
   const fige = await dans(titulaire, (m) =>
     reprise.figer(m as unknown as VraiMagasin, {
       tache, demande: "Bonjour.", faites: 0, cartes: [{ genre: "connexion", service: "essai-oauth" } as never],
@@ -303,6 +305,8 @@ describe("la table de W7 : relue au chargement", () => {
       // N2 : la liste Brevo, le groupe, l'adresse et le nom d'expéditeur MailerLite d'un brouillon de campagne.
       "proprietaires_github", "depots_github", "uuids", "bases_airtable", "tables_airtable", "lignes_airtable", "listes_brevo", "groupes_mailerlite", "expediteurs_mailerlite", "noms_expediteur_mailerlite", "litiges", "audiences_mailchimp",
       "documents_pandadoc", "destinataires_pandadoc", "roles_pandadoc",
+      // Le bloc P du plan 29 : la personne de Pipedrive, d'une fiche lue (test/workflows-pipedrive.test.ts).
+      "personnes_pipedrive", "affaires_pipedrive",
       // W16 : la fiche, l'affaire et l'étape de HubSpot (test/workflows-w16-ventes.test.ts).
       "contacts_hubspot", "affaires_hubspot", "etapes_hubspot",
       "proprietes_search_console", "formulaires_typeform",
@@ -361,7 +365,7 @@ describe("la table de W7 : relue au chargement", () => {
 
   it("les textes libres de W6 (et de W8, pour Mailchimp ; de W11, pour WordPress et PandaDoc) restent les seuls : un titre ou un corps de document Google, refusé", () => {
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "pipedrive", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -729,7 +733,8 @@ describe("l'horloge, une valeur de MEGGA", () => {
 describe("les workflows de W7 : relus au chargement", () => {
   it("chacun recopié sous ses spécialistes, réservé au titulaire, lit en premier ; le premier spécialiste porte la copie du clone", () => {
     const specialistes: Record<string, string[]> = {
-      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
+      // Le bloc RF du plan 29 retire marketing-agentic-search-optimizer.
+      "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations"],
       // Un spécialiste rattaché en fin de liste (workflows-rattachements.test.ts).
       "synthese-enquete": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     };

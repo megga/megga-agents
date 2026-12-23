@@ -1117,10 +1117,13 @@ describe("les workflows de W9 : relus au chargement", () => {
     // 88 à W9, puis douze rattachés en fin de liste (workflows-rattachements.test.ts).
     expect(specialistes).toHaveLength(100);
     expect(new Set(specialistes).size).toBe(100);
-    // Les mêmes que le tableau de la semaine, sauf ses deux derniers, rattachés au tableau seul.
+    // Les mêmes que le tableau de la semaine, sauf ses quatre derniers, rattachés au tableau seul (deux par le bloc R, deux par
+    // le bloc RF du plan 29).
     const publicite = ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"];
     expect(partage("alerte-budget-publicite").specialistes).toEqual(publicite);
-    expect(partage("tableau-publicite-semaine").specialistes).toEqual([...publicite, "paid-media-search-query-analyst", "paid-media-tracking-specialist"]);
+    expect(partage("tableau-publicite-semaine").specialistes).toEqual([
+      ...publicite, "paid-media-search-query-analyst", "paid-media-tracking-specialist", "paid-media-creative-strategist", "paid-media-paid-social-strategist",
+    ]);
     expect(partage("commenter-ticket").specialistes).toEqual(specialistes);
     const outils: Record<string, string[]> = {
       "alerte-budget-publicite": ["geste_publicite__budget", "clone_envoyer_mail"],
@@ -1169,22 +1172,30 @@ describe("les spécialistes rattachés (W9) : en fin de liste, la copie du clone
   const AJOUTS: Record<string, string[]> = {
     "fixer-rendez-vous": ["sales-coach", "sales-discovery-coach", "healthcare-customer-service", "hospitality-guest-services", "study-abroad-advisor", "loan-officer-assistant"],
     "preparer-rendez-vous": ["sales-coach", "sales-discovery-coach", "sales-proposal-strategist", "government-digital-presales-consultant", "specialized-french-consulting-market"],
-    "rediger-post": ["marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-multi-platform-publisher"],
+    // Le bloc RF du plan 29 retire marketing-multi-platform-publisher (workflows-rf.test.ts).
+    "rediger-post": ["marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate"],
     "repondre-prospect": ["sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant"],
     "repondre-litige": ["legal-billing-time-tracking", "medical-billing-coding-specialist"],
-    "taches-compte-rendu": [
-      "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager", "specialized-workflow-architect",
-    ],
+    // Le bloc RF retire specialized-workflow-architect.
+    "taches-compte-rendu": ["product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager"],
     "compte-rendu": ["product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant"],
     "compte-rendu-document": ["product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant"],
     "brouillon-campagne": ["marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
     "accueil-salarie": ["corporate-training-designer"],
   };
 
-  /** Rattachés après ceux de W9, à leur suite (workflows-rattachements.test.ts). */
-  const APRES: Record<string, string[]> = { "repondre-prospect": ["sales-outreach"] };
+  /** Rattachés après ceux de W9, à leur suite (workflows-rattachements.test.ts, puis le bloc RF du plan 29, workflows-rf.test.ts). */
+  const APRES: Record<string, string[]> = {
+    "fixer-rendez-vous": ["healthcare-aging-parent-care-companion"],
+    "rediger-post": ["marketing-global-podcast-strategist", "marketing-reddit-community-builder"],
+    "repondre-prospect": ["sales-outreach", "hospitality-guest-services"],
+    "repondre-litige": ["engineering-payments-billing-engineer"],
+    "taches-compte-rendu": ["engineering-incident-response-commander", "project-management-project-shepherd"],
+    "compte-rendu": ["engineering-incident-response-commander"],
+    "compte-rendu-document": ["project-management-project-shepherd"],
+  };
 
-  it("chaque ajout en fin de liste d'un workflow offert aux agents, recopié ; 24 spécialistes en tout", () => {
+  it("chaque ajout en fin de liste d'un workflow offert aux agents, recopié ; 22 spécialistes en tout", () => {
     for (const [nom, ajouts] of Object.entries(AJOUTS)) {
       const x = partage(nom);
       expect(x.workflow.metadata.parLeTitulaire, nom).toBeUndefined();
@@ -1196,7 +1207,7 @@ describe("les spécialistes rattachés (W9) : en fin de liste, la copie du clone
         expect(copieDuClone(g!), `${s}.${nom}`).toBe(false);
       }
     }
-    expect(new Set(Object.values(AJOUTS).flat()).size).toBe(24);
+    expect(new Set(Object.values(AJOUTS).flat()).size).toBe(22);
   });
 });
 

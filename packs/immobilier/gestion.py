@@ -12,6 +12,7 @@ import re
 
 import httpx
 
+from noyau import panneau
 from noyau.config import Gestion as ReglageGestion
 
 # Les routes de l'API de gestion que les outils appellent, et elles seules. Un identifiant venu du modèle y entre :
@@ -21,7 +22,9 @@ SLUG = r"[a-z0-9][a-z0-9-]{0,119}"
 CHEMIN = re.compile(
     r"/(?:resume|clients|annonces|vitrine|vitrine/correspondances|alix/reglages|acces/site|acces/(?:porte|verrou)/[a-z0-9][a-z0-9-]{0,39}"
     rf"|annonces/{SLUG}(?:/(?:fiche|acces|cle|photos|documents|videos|visibilite|prive))?"
-    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens)?)?"
+    # Une recherche, ses biens, un bien envoyé au client (POST …/envois, gestion/clients.mjs du site) et sa réponse ou sa
+    # relance (PUT …/envois/<n>).
+    r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens|/envois(?:/[0-9]{1,9})?)?)?"
     # Les accès nominatifs aux sites (gestion/personnes.mjs du site, 06.12.2026) : la liste, un accès, son mot de passe.
     r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?"
     # Les notes du courtier (gestion/notes.mjs du site, 14.12.2026) : la liste, une note, la corbeille, la remise, un ajout,
@@ -29,6 +32,23 @@ CHEMIN = re.compile(
     # groupe d'une note (contrat des groupes). Les routes qui renomment, défont ou jettent un groupe restent fermées à Alix.
     r"|notes(?:/(?:n[0-9a-f]{12}|fr[0-9a-f]{10})(?:/(?:corbeille|restaurer|ajouts|rappel|groupe))?)?|notes/groupes)"
 )
+# Une pièce déposée dans le panneau d'Alix (lot 4 du panneau, gestion/alix-pieces.mjs du site) : ses octets, lus par
+# l'aiguillage des envois (noyau/panneau.py) ; la gestion ne la sert qu'au compte dont le panneau est ouvert.
+PIECE_DU_PANNEAU = re.compile(r"/alix/pieces/p[0-9a-f]{24}")
+# Une pièce du panneau, au plus : un PDF de 30 Mo (POIDS_DOCUMENT de la gestion).
+PIECE_MAX = 30 * 1024 * 1024
+
+
+def en_essai(gestion, compte: str | None) -> bool:
+    """Ce compte a-t-il les réglages en essai (Config.gestion.essai_comptes) ? Sans liste, tous."""
+    reglage = getattr(gestion, "reglage", None)
+    return reglage is None or reglage.en_essai(compte)
+
+
+def allume(gestion, nom: str, compte: str | None) -> bool:
+    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles, envois) vaut-il pour ce compte ?"""
+    reglage = getattr(gestion, "reglage", None)
+    return bool(getattr(reglage, nom, False)) and reglage.en_essai(compte)
 
 
 class GestionErreur(Exception):
@@ -48,6 +68,14 @@ class Gestion:
         self._transport = transport
         self._delai = delai
 
+    def _entetes(self, compte: str) -> dict:
+        """La clé et le compte ; pendant un tour du panneau d'Alix (noyau/panneau.py), son identifiant en x-alix-tour, que
+        la gestion reporte sur les actions qu'elle écrit. Hors de ce tour, rien d'autre."""
+        entetes = {"authorization": f"Bearer {self._cle}", "x-gestion-compte": compte}
+        if (tour := panneau.TOUR.get()) is not None:
+            entetes["x-alix-tour"] = tour["tour"]
+        return entetes
+
     async def appel(self, compte: str, methode: str, chemin: str, corps=None, fichiers=None, params=None,
                     brut: tuple[bytes, str] | None = None, delai: float | None = None) -> dict:
         """Un appel à la gestion au nom de ce compte ; une panne ou un refus devient une GestionErreur (statut 0 : sans réponse).
@@ -58,7 +86,7 @@ class Gestion:
             raise GestionErreur(403, "aucun compte de gestion pour cette personne")
         if not CHEMIN.fullmatch(chemin):
             raise GestionErreur(400, "chemin de gestion")
-        entetes = {"authorization": f"Bearer {self._cle}", "x-gestion-compte": compte}
+        entetes = self._entetes(compte)
         options: dict = {"params": params}
         if brut is not None:
             options["content"], entetes["content-type"] = brut
@@ -77,15 +105,21 @@ class Gestion:
             donnees = {}
         if r.status_code >= 400:
             raise GestionErreur(r.status_code, str((donnees or {}).get("erreur") or f"la gestion répond {r.status_code}")[:300])
+        panneau.noter_chemin(chemin)  # pendant un tour du panneau seulement ; une carte pour ce qui a répondu
         return donnees if isinstance(donnees, dict) else {"donnees": donnees}
 
     async def octets(self, compte: str, chemin: str, maximum: int = 15_000_000) -> bytes:
-        """Un fichier du site lu sous la gestion (une photo : /gestion/images/<fichier>)."""
-        if not chemin.startswith("/gestion/") or ".." in chemin or re.search(r"[?#%\s\\]", chemin):
+        """Un fichier du site lu sous la gestion (une photo : /gestion/images/<fichier>), ou une pièce déposée dans le
+        panneau d'Alix (/alix/pieces/<clé>, sous l'API de la gestion)."""
+        if PIECE_DU_PANNEAU.fullmatch(chemin):
+            adresse = f"{self._url}/api/gestion{chemin}"
+        elif not chemin.startswith("/gestion/") or ".." in chemin or re.search(r"[?#%\s\\]", chemin):
             raise GestionErreur(400, "chemin de fichier")
+        else:
+            adresse = f"{self._url}{chemin}"
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=self._delai) as c:
-                r = await c.get(f"{self._url}{chemin}", headers={"authorization": f"Bearer {self._cle}", "x-gestion-compte": compte})
+                r = await c.get(adresse, headers=self._entetes(compte))
         except httpx.HTTPError as e:
             raise GestionErreur(0, f"la gestion ne répond pas ({type(e).__name__})") from e
         if r.status_code >= 400 or len(r.content) > maximum:

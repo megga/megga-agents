@@ -157,6 +157,16 @@ const TABLE_CODA: Forme = (v) => typeof v === "string" && /^(?:grid|table)-[A-Za
 const LIGNE_CODA: Forme = (v) => typeof v === "string" && /^i-[A-Za-z0-9_-]{1,32}$/.test(v);
 
 /**
+ * Les formes du lot P2 du plan 29 (Pipedrive, 17.12.2026) : un identifiant de Pipedrive (une affaire, une personne, une
+ * organisation), un entier positif ou les chiffres qui l'écrivent, sans zéro en tête, quinze au plus (le pont pose une fiche
+ * lue en chiffres) ; un nombre fini (le montant d'une affaire) ; une devise, trois lettres capitales (le code ISO 4217, que la
+ * documentation de Pipedrive donne pour ses devises, sans le dire du champ d'une affaire).
+ */
+const ID_PIPEDRIVE: Forme = (v) => (Number.isSafeInteger(v) && (v as number) > 0) || (typeof v === "string" && /^[1-9][0-9]{0,14}$/.test(v));
+const NOMBRE: Forme = (v) => typeof v === "number" && Number.isFinite(v);
+const DEVISE: Forme = (v) => typeof v === "string" && /^[A-Z]{3}$/.test(v);
+
+/**
  * Les formes qu'un fichier d'application peut nommer (« champs_fermes ») ; une liste de valeurs s'y écrit
  * `{ "choix": [...] }` (CHOIX).
  */
@@ -183,6 +193,9 @@ export const FORMES = Object.freeze({
   page_coda: PAGE_CODA,
   table_coda: TABLE_CODA,
   ligne_coda: LIGNE_CODA,
+  id_pipedrive: ID_PIPEDRIVE,
+  nombre: NOMBRE,
+  devise: DEVISE,
   // Le bloc G : l'adresse d'un classeur ou d'un document Google, dont l'identifiant s'extrait (extractionsDe).
   classeur_google: (v: unknown) => typeof v === "string" && ADRESSES_GOOGLE.classeur_google.test(v),
   document_google: (v: unknown) => typeof v === "string" && ADRESSES_GOOGLE.document_google.test(v),
@@ -213,7 +226,7 @@ function formeNommee(f: FormeNommee, ...ou: Parameters<typeof lieu>): Forme {
  * (choix de Julien du 12.12.2026) ; ni un auteur choisi par le modèle. Aucune modification n'est offerte : sur un article
  * déjà publié, elle mettrait le nouveau texte en ligne, quel que soit son statut. Un article seul (la piece, postOnlyProps)
  * n'a pas « acf » ; une page seule a les siens (pageOnlyProps). Un contact PandaDoc : son téléphone, et son adresse e-mail
- * avec sa forme. Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance seule ; son type
+ * avec sa forme. Une tâche Pipedrive (applications/sources/pipedrive/src/actions.ts) : sa date d'échéance, et l'affaire liée posée par une fiche lue ; son type
  * est posé par l'action, et aucune heure ne part. Une personne créée : son adresse e-mail, à sa forme.
  */
 export function tableChampsFermes(applications: readonly FichierApplication[]): Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, Forme>>>>>> {
@@ -913,7 +926,9 @@ export function descriptionControlee(application: string, outil: string, champ: 
   const champs = champsControles(application, outil);
   if (!champs || !Object.hasOwn(champs, champ)) return undefined;
   const sens = Object.hasOwn(SENS, application) && Object.hasOwn(SENS[application], champ) ? SENS[application][champ] : "";
-  return [sens, REGLES[champs[champ]], modifie(application, outil) ? "Leave empty to keep the current value." : ""].filter(Boolean).join(" ");
+  // Un champ « current_… » (P2, Pipedrive) porte la valeur lue, comparée avant d'écrire (choix 5) : jamais une nouvelle valeur.
+  const garde = modifie(application, outil) && !champ.startsWith("current_");
+  return [sens, REGLES[champs[champ]], garde ? "Leave empty to keep the current value." : ""].filter(Boolean).join(" ");
 }
 
 /**

@@ -424,6 +424,41 @@ def test_montrer_et_chercher(alix):
     assert "Aucun bien" in run(o["chercher_biens"](Tour(GREG, "t1"), chambres_min=9))
 
 
+def test_chercher_un_appartement_a_cologny_pour_8_millions(alix):
+    """Greg, 17.12.2026 : « une cliente cherche un appartement à Cologny, 8 millions de budget ». Alix n'avait rien vers
+    8 millions : la coupe au budget était nette, et un attique n'était pas un appartement."""
+    o, site, *_ = alix
+    cologny = [("duplex-attique", "Duplex en attique", 6_800_000), ("appartement-parc", "Appartement", 8_500_000),
+               ("appartement-byron", "Appartement", 9_500_000), ("attique-byron", "Attique", 10_500_000),
+               ("penthouse-lac", "Penthouse", 13_000_000), ("studio-port", "Studio", 2_100_000), ("villa-haute", "Villa", 8_000_000)]
+    for slug, categorie, montant in cologny:
+        site.annonces[slug] = {"slug": slug, "titre": f"{categorie} à Cologny", "localite": "Cologny", "categorie": categorie,
+                               "transaction": "vente", "prix": f"CHF {montant}", "montant": montant, "devise": "CHF", "courtier": "greg",
+                               "enLigne": True}
+    r = run(o["chercher_biens"](Tour(GREG, "t1"), transaction="vente", budget_max=8_000_000, communes=["Cologny"],
+                                categories=["appartement"]))
+    slugs = [l.split(" | ")[0] for l in r.splitlines()]
+    # Jusqu'à 120 % du budget, sans minimum, du moins cher au plus cher ; ni la villa, ni les biens trop chers
+    assert slugs == ["studio-port", "duplex-attique", "appartement-parc", "appartement-byron"]
+    lignes = dict(zip(slugs, r.splitlines()))
+    assert "au-dessus du budget (+6 %)" in lignes["appartement-parc"] and "au-dessus du budget (+19 %)" in lignes["appartement-byron"]
+    assert "au-dessus" not in lignes["duplex-attique"]
+    # Un budget de 6 millions garde un bien à 4 : aucun plancher sans fourchette
+    site.annonces["appartement-4m"] = dict(site.annonces["appartement-parc"], slug="appartement-4m", prix="CHF 4000000", montant=4_000_000)
+    assert "appartement-4m" in run(o["chercher_biens"](Tour(GREG, "t5"), budget_max=6_000_000, communes=["Cologny"], categories=["appartement"]))
+    del site.annonces["appartement-4m"]
+    # Les mots anglais : la même famille
+    assert "duplex-attique" in run(o["chercher_biens"](Tour(GREG, "t6"), communes=["Cologny"], categories=["apartments"]))
+    assert "villa-haute" in run(o["chercher_biens"](Tour(GREG, "t7"), communes=["Cologny"], categories=["houses"]))
+    # « Maisons » : la famille, villas comprises ; un type précis reste lui-même
+    assert "villa-haute" in run(o["chercher_biens"](Tour(GREG, "t2"), budget_max=8_000_000, communes=["Cologny"], categories=["maisons"]))
+    r = run(o["chercher_biens"](Tour(GREG, "t3"), communes=["Cologny"], categories=["attique"]))
+    assert {l.split(" | ")[0] for l in r.splitlines()} == {"duplex-attique", "attique-byron"}
+    # Une fourchette : de 90 % de son bas à 120 % de son haut
+    r = run(o["chercher_biens"](Tour(GREG, "t4"), budget_min=9_000_000, budget_max=10_000_000, communes=["Cologny"], categories=["appartement"]))
+    assert [l.split(" | ")[0] for l in r.splitlines()] == ["appartement-parc", "appartement-byron", "attique-byron"]
+
+
 def test_formulaire_message_client_et_recherche(alix):
     o, site, exp, *_ = alix
     assert "Formulaire envoyé" in run(o["formulaire_annonce"](Tour(GREG, "t1")))

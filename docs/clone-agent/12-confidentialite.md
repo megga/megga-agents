@@ -56,7 +56,7 @@ Avant tout appel à un modèle extérieur, le sas (dans la passerelle, dans la z
 4. **Généralise ce qui identifie par recoupement** : un métier rare, une petite commune, une date exacte deviennent « un artisan », « une ville de la région », « fin mars » quand la tâche n'en a pas besoin ;
 5. **Envoie**, puis **ré-identifie** la réponse dans la zone : chaque jeton reprend sa vraie valeur, avant que quoi que ce soit parte vers le titulaire ou un tiers.
 
-**La table de correspondance** (jeton et vraie valeur) ne quitte jamais la cellule, chiffrée avec la clé du titulaire (09), et s'efface à la fin de la tâche.
+**La table de correspondance** (jeton et vraie valeur) ne quitte jamais la cellule, chiffrée avec la clé du titulaire (09), et s'efface à la fin de la tâche. Une demande qui attend une validation, une connexion ou une réponse la garde jusqu'à sa reprise ou son abandon.
 
 **Quand la tâche a besoin de la vraie valeur** (remplir un formulaire avec une adresse, écrire à une personne par son prénom) : le modèle extérieur raisonne sur le jeton (« mettre [ADRESSE_1] dans le champ Adresse », « Bonjour [PERSONNE_1], ») ; ce sont nos outils, dans la zone, qui posent la vraie valeur. C'est le même principe que le coffre pour les mots de passe (05).
 

@@ -31,7 +31,7 @@
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
-import { PREMIER, peutTravailler, tacheDe } from "./agents";
+import { auRepos, PREMIER, peutTravailler, tacheDe } from "./agents";
 import { arreteeApres, pendant } from "./arret";
 import { rendre } from "./delegation";
 import { dossier, filRecent } from "./lectures";
@@ -435,7 +435,7 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
     // Lancer un workflow (sous-lot W1) : son entrée est un contenu reçu, un seul par passage (workflows.ts) ; seuls ceux qui
     // n'ont pas besoin du titulaire sont offerts.
     const lance = lanceur(m, undefined, undefined, { sansLeTitulaire: true });
-    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, outils: OUTILS_CLONE, tiers: true, ...(lance ? { workflow: lance } : {}) };
+    return { ...base, systeme: d.stable, variable: `${d.variable}${variable}`, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils: OUTILS_CLONE, tiers: true, ...(lance ? { workflow: lance } : {}) };
   }
   const t = await tacheDe(m, r.agent, consigne, false, { sansLeTitulaire: true });
   return { ...base, ...t, cartes: false, variable: `${t.variable}${variable}` };
@@ -475,14 +475,17 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
 }
 
 /** Ce qui saute une occurrence avant tout appel de modèle et tout crédit, ou null : la pause, la coupure par MEGGA, le clone qui
- * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. */
-function saut(m: Magasin): Etat | null {
-  return m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
+ * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. Son
+ * agent en pause ou archivé (lot M1 de la barre) la saute aussi, comme la pause : la routine reste active, la suivante
+ * planifiée, et elle reprend avec lui. */
+function saut(m: Magasin, agent: number): Etat | null {
+  if (m.reglage("pause") === "1" || auRepos(m, agent)) return "pause";
+  return m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
 }
 
 /** Une occurrence attendue, à mener : sautée avant tout crédit, ou sa tâche lancée et notée (l'horaire et « Lancer maintenant »). */
 async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Promise<void> {
-  const s = saut(m);
+  const s = saut(m, r.agent);
   if (s) {
     await noter(m, id, prevue, s);
     m.compter("routines_sautees");
@@ -569,7 +572,7 @@ export async function lancer(m: Magasin, id: number): Promise<Lancement> {
   if (!r) return { statut: 404, erreur: "routine introuvable", champ: "id" };
   if (r.active !== 1) return { statut: 409, erreur: "routine en pause", champ: "active" };
   if (!(await travaille(m, r.agent))) return indisponible;
-  const s = saut(m);
+  const s = saut(m, r.agent);
   if (s) return { statut: 409, erreur: `clone indisponible : ${s}`, champ: "etat" };
   const maintenant = Date.now();
   if (lancee(m, id, maintenant)) return { statut: 409, erreur: "routine déjà lancée", champ: "id" };
@@ -604,7 +607,8 @@ async function mener(m: Magasin, id: number, prevue: number, tache: Tache): Prom
   try {
     res = await executerTache(m, tache);
   } catch (x) {
-    // Des actions ont pu partir : la ligne de la tâche reste « en_cours », comme une tâche du clone en panne.
+    // Des actions ont pu partir. La tâche encore en cours (lot J2) : en échec, avec la clé de la panne d'une routine.
+    m.sql("UPDATE taches SET etat = 'echec', raison = 'routine_panne' WHERE id = ? AND etat = 'en_cours'", tache.id as string);
     m.compter("routines_pannes");
     console.log(JSON.stringify({ instance: "tache-en-panne", routine: true, genre: x instanceof Error ? x.name : "inconnue" }));
     await noter(m, id, prevue, "panne", tache.id as string);

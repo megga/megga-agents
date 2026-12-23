@@ -161,7 +161,7 @@ describe("la table de W6 : relue au chargement", () => {
     // Le titre sert à Linear (une tâche) et à Notion (une page). W8 ajoute les trois champs d'un brouillon Mailchimp ; W11, le
     // titre d'un article WordPress, le nom et le message d'un document à signer PandaDoc.
     expect(TEXTE_LIBRE_PAR_APPLICATION).toEqual({
-      title: ["linear", "notion", "wordpress", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
+      title: ["linear", "notion", "wordpress", "pipedrive", "microsoft_planner", "salesforce", "reddit", "pinterest", "ghost"], description: ["linear", "zendesk", "clickup", "jira", "capsule_crm", "dynamics365", "pinterest"], markdown: ["notion"], uncategorized_text: ["stripe"],
       settings__subject__line: ["mailchimp"], settings__preview__text: ["mailchimp"], settings__title: ["mailchimp"], message: ["pandadoc"],
       // N2 : le nom d'une campagne Brevo ou MailerLite, et le texte d'aperçu de Brevo.
       name: ["brevo", "mailerlite", "pandadoc", "trello", "asana", "clickup", "coda", "dynamics365"], preview_text: ["brevo"],
@@ -188,6 +188,8 @@ describe("la table de W6 : relue au chargement", () => {
       salesforce: "SALESFORCE_CREATE_NOTE", hubspot: "HUBSPOT_CREATE_DEAL",
       // A7 : l'article Ghost en brouillon.
       ghost: "ghost_create_post",
+      // P2 : le titre d'une affaire Pipedrive.
+      pipedrive: "create_deal",
     };
     // W16 : chez Dynamics 365, le nom va à l'affaire, le texte à la note.
     const DYNAMICS: Record<string, string> = { name: "DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", note_text: "DYNAMICS365_CREATE_ANNOTATION" };
@@ -269,13 +271,11 @@ describe("les workflows de W6 : relus au chargement", () => {
         expect(copieDuClone(g), g.id).toBe(i === 0);
       }
     }
-    // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts).
-    expect(partage("relancer-impaye").specialistes).toEqual([
-      "finance-bookkeeper-controller", "accounts-payable-agent", "support-finance-tracker", "chief-financial-officer", "legal-billing-time-tracking", "medical-billing-coding-specialist",
-    ]);
-    // W9 : deux spécialistes rattachés en fin de liste.
+    // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts) ; deux retirés par le bloc RF du plan 29.
+    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
+    // W9 : deux spécialistes rattachés en fin de liste ; le bloc RF retire chief-financial-officer et ajoute engineering-payments-billing-engineer.
     expect(partage("repondre-litige").specialistes).toEqual([
-      "finance-bookkeeper-controller", "support-finance-tracker", "chief-financial-officer", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist",
+      "finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
     ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];

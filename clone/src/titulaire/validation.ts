@@ -3,8 +3,11 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { adresseExpediteur } from "../../commun/expediteur";
+import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
 import { ecritureBoite } from "./comptes";
+import { citerDesigne, numero } from "./entetes";
 import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
@@ -47,7 +50,7 @@ export type CauseLisible =
   | { genre: "regle" };
 
 /** Le nom de chaque adresse confirmée du portrait. */
-async function annuaire(m: Magasin): Promise<Map<string, string>> {
+export async function annuaire(m: Magasin): Promise<Map<string, string>> {
   const a = new Map<string, string>();
   // Les personnes confirmées seulement : un nom tiré d'un mail reçu est écrit par son expéditeur. La première gagne.
   for (const p of m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE courriel_c IS NOT NULL AND confirme = 1 ORDER BY id")) {
@@ -57,18 +60,21 @@ async function annuaire(m: Magasin): Promise<Map<string, string>> {
   return a;
 }
 
-/**
- * « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon aucun. Jamais le nom
- * écrit dans le champ : un expéditeur, ou un modèle qui a lu son mail, l'écrit comme il veut (« Votre banque »).
- */
-function contact(champ: string, annu: Map<string, string>): Contact {
-  const adresse = adresseSeule(champ) ?? champ.trim();
-  return { adresse, nom: annu.get(adresse.toLowerCase()) ?? null };
-}
+const nomme = (adresse: string, annu: Map<string, string>): Contact => ({ adresse, nom: annu.get(adresse.toLowerCase()) ?? null });
 
-async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promise<MailVu> {
-  const x = m.sql<{ de_c: string; sujet_c: string }>("SELECT de_c, sujet_c FROM mails WHERE id = ?", Number(id))[0];
-  if (!x) return null;
+/**
+ * L'expéditeur d'un mail, « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon
+ * aucun. Jamais le nom écrit dans le champ : l'expéditeur l'écrit comme il veut (« Votre banque »). Sans adresse lisible, vide.
+ */
+export const contact = (champ: string, annu: Map<string, string>): Contact => nomme(adresseExpediteur(champ) ?? "", annu);
+/** Un destinataire ou un invité, de même : son champ a passé moteur.adresseSeule avant d'être proposé. */
+const destinataire = (champ: string, annu: Map<string, string>): Contact => nomme(adresseSeule(champ) ?? champ.trim(), annu);
+
+/** Un mail par son numéro ; `fige`, son identifiant noté à la proposition (mains.figer) : un autre mail ne se montre pas à sa place. */
+async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>, fige?: unknown): Promise<MailVu> {
+  const x = m.sql<{ externe: string | null; de_c: string; sujet_c: string }>("SELECT externe, de_c, sujet_c FROM mails WHERE id = ?", numero(id))[0];
+  // Des en-têtes vidés (entetes.ts) : un mail, sans rien à en montrer.
+  if (!x || (fige !== undefined && x.externe !== fige) || (x.de_c === "" && x.sujet_c === "")) return null;
   return { de: contact(await m.d(x.de_c, "mails:de"), annu), sujet: await m.d(x.sujet_c, "mails:sujet") };
 }
 
@@ -78,10 +84,11 @@ const s = (v: unknown) => (typeof v === "string" ? v : "");
 async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<EvenementVu> {
   // Figé à rien à la proposition (un numéro qui ne menait à aucun événement) : aucun événement, jamais un autre.
   if (avant === null) return null;
-  const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
+  const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", numero(id))[0];
   // Figé à la proposition (figer) : l'événement tel qu'il était avant l'action, même une fois changé.
   const a = avant && typeof avant === "object" ? (avant as { titre?: unknown; debut?: unknown; fin?: unknown }) : null;
-  if (!v && !a) return null;
+  // Vidé depuis (entetes.ts), et rien de figé : aucun événement à montrer.
+  if (!a && (!v || v.titre_c === "")) return null;
   return {
     titre: typeof a?.titre === "string" ? a.titre : v ? await m.d(v.titre_c, "evenements:titre") : "",
     debut: typeof a?.debut === "string" ? a.debut : (v?.debut ?? ""),
@@ -127,19 +134,19 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       const pieces = Array.isArray(e.pieces) && e.pieces.length ? (await piecesVues(m, agent, e.pieces)).map(({ nom, type, taille }) => ({ nom, type, taille })) : [];
       return {
         outil,
-        a: contact(s(e.a), annu),
+        a: destinataire(s(e.a), annu),
         sujet: s(e.sujet),
         corps: s(e.corps),
-        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
+        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu, e.gmail_reponse),
         // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
         ...((await ecritureBoite(m, "mail")) ? { signature: signature(m) } : {}),
         ...(pieces.length ? { pieces } : {}),
       };
     }
     case "archiver_mail":
-      return { outil, mail: await mailVu(m, e.id, annu) };
+      return { outil, mail: await mailVu(m, e.id, annu, e.gmail) };
     case "etiqueter_mail":
-      return { outil, mail: await mailVu(m, e.id, annu), etiquette: s(e.etiquette) };
+      return { outil, mail: await mailVu(m, e.id, annu, e.gmail), etiquette: s(e.etiquette) };
     case "modifier_evenement":
       return {
         outil,
@@ -151,7 +158,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
     case "repondre_invitation":
       return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
-      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
+      return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => destinataire(s(x), annu)) : [] };
     default: {
       // Un appel tiers (lot C4.6a) : le serveur, l'outil et les arguments exacts qui partiront, rien de plus.
       const t = estTiers(outil) ? aEnvoyer(m, outil, e) : null;
@@ -192,11 +199,12 @@ const groupe = (domaine: string, genre: string) => `${domaine}:${genre}`;
 
 /**
  * Un genre d'action est sûr quand les LOT_APRES dernières décisions du titulaire sur lui, prises une à une, ont toutes été
- * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes.
+ * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes. Un envoi
+ * annulé dans sa fenêtre compte comme un « non ».
  */
 export function sur(m: Magasin, domaine: string, genre: string): boolean {
   const l = m.sql<{ resultat: string }>(
-    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse') ORDER BY id DESC LIMIT ?",
+    "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse','annule') ORDER BY id DESC LIMIT ?",
     domaine,
     genre,
     LOT_APRES,
@@ -265,9 +273,13 @@ export async function attente(m: Magasin) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
-    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agentDeTache(m, v.tache)).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
+    // Qui a préparé l'action : le clone (1), ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Son seul identifiant :
+    // l'écran le nomme d'après la liste des agents, et un agent supprimé depuis n'a plus de nom à montrer.
+    const agent = agentDeTache(m, v.tache);
+    const apercuLu = avecNoms(m, await apercu(m, v.outil, entree, annu, agent).catch((): Apercu => ({ outil: v.outil })), await nomsDe(m, v.noms_c));
     l.push({
       id: v.id,
+      agent,
       domaine: v.domaine,
       genre: v.genre,
       outil: v.outil,
@@ -276,7 +288,8 @@ export async function attente(m: Magasin) {
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
       raison: v.raison,
-      lot: v.motif === "reglage" && !!surs.get(g),
+      // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
+      lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
       cree: new Date(v.cree_le).toISOString(),
       expire: new Date(v.expire_le).toISOString(),
     });
@@ -351,10 +364,13 @@ export async function journal(m: Magasin, limite = 100) {
   return l;
 }
 
-/** Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes. */
-export async function expirerEchues(m: Magasin): Promise<number> {
+/**
+ * Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes.
+ * `maintenant` : l'heure d'avant la file ; un « oui » reçu avant l'échéance peut y attendre derrière (instance.ts, trancher).
+ */
+export async function expirerEchues(m: Magasin, maintenant = Date.now()): Promise<number> {
   let n = 0;
-  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now())) if (await expirer(m, id)) n++;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant)) if (await expirer(m, id)) n++;
   return n;
 }
 
@@ -365,17 +381,21 @@ export function clore(m: Magasin, id: number, etat: string): void {
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
 export async function expirer(m: Magasin, id: number): Promise<boolean> {
-  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+  const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
   const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
+  const le = Date.now();
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'expire', ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'expire', ?, ?)",
     v.tache,
     v.domaine,
     v.genre,
     await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
-    Date.now(),
+    le,
+    v.etape,
   );
+  // Le Journal nomme le mail aussi longtemps que cette ligne.
+  citerDesigne(m, v.outil, entree, le);
   clore(m, id, "expire");
   m.compter("propositions_expirees");
   // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.

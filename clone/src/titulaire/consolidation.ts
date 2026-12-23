@@ -2,15 +2,19 @@
 // modèle (rien ne sort). Elle fond les doublons, recalcule les certitudes, garde les meilleurs exemples et prépare au plus
 // trois questions pour le point du jour. Ce que le titulaire a dit ou confirmé gagne toujours.
 
-import { certitudeDe, cleFait, clePersonne, normal, refuser } from "./extraction";
+import { certitudeDe, cleFait, clePersonne, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
 import { repondreApprentissage } from "./apprendre";
+import { expirerMoment } from "./apprentissage";
 
 /** Les exemples gardés par contexte, au plus. */
 export const EXEMPLES_PAR_CONTEXTE = 5;
-/** Les questions en attente, au plus. */
+/**
+ * Les questions en attente, au plus, par genre (personne, décision, préférence, autonomie) : une question d'un genre ne prend
+ * jamais la place d'une autre. Un fait lu qui contredit le titulaire (conflit) passe outre.
+ */
 export const QUESTIONS_MAX = 3;
 /** Une personne lue dans tant de mails mérite une question. */
 const VU_POUR_QUESTION = 3;
@@ -18,14 +22,17 @@ const VU_POUR_QUESTION = 3;
 const QUESTION_EXPIRE = 14 * 86_400_000;
 
 export async function consolider(m: Magasin): Promise<void> {
+  // Les réponses du moment dont la semaine ou le mois est passé (banque.ts) : effacées d'abord.
+  expirerMoment(m);
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
   // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
   const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>(
-    "SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; lien_dit: number; confirme: number; vu: number; source: string }>(
+    "SELECT id, nom_c, courriel_c, lien_c, lien_dit, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
   ))
-    personnes.push({ ...p, cle: p.courriel_c ? `@${normal(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
-  const gardees = new Map<string, { id: number; confirme: number; vu: number; source: string }>();
+    personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
+  const gardees = new Map<string, Omit<(typeof personnes)[number], "nom_c" | "courriel_c" | "cle">>();
+  const desRecus = (x: { source: string }) => x.source === "gmail_recus";
   let fondues = 0;
   for (const p of personnes) {
     const g = gardees.get(p.cle);
@@ -36,14 +43,27 @@ export async function consolider(m: Magasin): Promise<void> {
     // Deux personnes confirmées restent deux : le titulaire les a voulues.
     if (p.confirme) continue;
     if (!g.confirme) {
-      g.vu += p.vu;
-      // Vue dans les envoyés par l'une ou l'autre : la personne gardée tient aux envoyés.
-      if (p.source === "gmail_envoyes") g.source = p.source;
-      m.sql("UPDATE personnes SET vu = ?, source = ? WHERE id = ?", g.vu, g.source, g.id);
+      // Vue dans les envoyés par l'une ou l'autre, la personne gardée tient aux envoyés ; ses reçus ne comptent plus
+      // (extraction.ts, noterPersonne).
+      if (desRecus(g) && !desRecus(p)) {
+        g.vu = p.vu;
+        g.source = p.source;
+      } else if (desRecus(g) || !desRecus(p)) {
+        g.vu += p.vu;
+        if (p.source === "gmail_envoyes") g.source = p.source;
+      }
     }
+    // Un lien dit par le titulaire l'emporte sur un lien lu, même sur une fiche confirmée. Sinon, une fiche pas confirmée sans
+    // lien prend celui de l'autre. Sa question, posée sans lui, s'efface.
+    if ((p.lien_dit && !g.lien_dit) || (!g.confirme && !g.lien_c && p.lien_c)) {
+      g.lien_c = p.lien_c;
+      g.lien_dit = p.lien_dit;
+      oublierQuestions(m, "personne", g.id);
+    }
+    m.sql("UPDATE personnes SET vu = ?, source = ?, lien_c = ?, lien_dit = ? WHERE id = ?", g.vu, g.source, g.lien_c, g.lien_dit, g.id);
+    m.sql("UPDATE faits SET personne = ? WHERE personne = ?", g.id, p.id);
     m.sql("DELETE FROM personnes WHERE id = ?", p.id);
-    // Sa question passe à la personne gardée (si elle n'en a pas déjà une), sinon elle s'efface.
-    m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'personne' AND ref = ?", g.id, p.id);
+    // Sa question la nomme, elle : elle s'efface. Une personne gardée pas encore confirmée aura la sienne, dès qu'une place est libre.
     m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", p.id);
     fondues++;
   }
@@ -61,7 +81,9 @@ export async function consolider(m: Magasin): Promise<void> {
     g.sensible = Math.max(g.sensible, f.sensible);
     m.sql("UPDATE faits SET vu = ?, sensible = ? WHERE id = ?", g.vu, g.sensible, g.id);
     m.sql("DELETE FROM faits WHERE id = ?", f.id);
-    m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'conflit' AND ref = ?", g.id, f.id);
+    // Sa question passe au fait gardé (s'il n'en a pas déjà une) avec la valeur qu'elle cite : le « oui » confirme celle-là.
+    if (m.sql("UPDATE OR IGNORE questions SET ref = ? WHERE genre = 'conflit' AND ref = ? RETURNING id", g.id, f.id).length)
+      m.sql("UPDATE faits SET attribut_c = ?, valeur_c = ? WHERE id = ? AND confirme = 0", f.attribut_c, f.valeur_c, g.id);
     m.sql("DELETE FROM questions WHERE genre = 'conflit' AND ref = ?", f.id);
     fondues++;
   }
@@ -72,7 +94,8 @@ export async function consolider(m: Magasin): Promise<void> {
     for (const x of m.sql<{ id: number; vu: number; certitude: number }>(`SELECT id, vu, certitude FROM ${table} WHERE confirme = 0 AND source LIKE 'gmail_%'`))
       if (x.certitude !== certitudeDe(x.vu)) m.sql(`UPDATE ${table} SET certitude = ? WHERE id = ?`, certitudeDe(x.vu), x.id);
   }
-  for (const x of m.sql<{ id: number; vu: number; certitude: number }>("SELECT id, vu, certitude FROM decisions"))
+  // Une décision dite par le titulaire (une séance, sa réponse à une contradiction) garde sa certitude : ce sont ses mots.
+  for (const x of m.sql<{ id: number; vu: number; certitude: number }>("SELECT id, vu, certitude FROM decisions WHERE dit = 0"))
     if (x.certitude !== certitudeDe(x.vu)) m.sql("UPDATE decisions SET certitude = ? WHERE id = ?", certitudeDe(x.vu), x.id);
 
   // Les exemples tirés des mails : les meilleurs de chaque contexte (la qualité, puis les plus récents).
@@ -86,12 +109,18 @@ export async function consolider(m: Magasin): Promise<void> {
     for (const x of trop) m.sql("DELETE FROM exemples WHERE id = ?", x.id);
   }
 
-  // Les questions posées sans réponse depuis longtemps laissent la place.
-  m.sql("DELETE FROM questions WHERE etat = 'posee' AND cree_le < ?", Date.now() - QUESTION_EXPIRE);
+  // Les questions posées sans réponse depuis longtemps laissent la place ; une préférence proposée part avec la sienne (elle
+  // pourra revenir de nouvelles retouches).
+  const expire = Date.now() - QUESTION_EXPIRE;
+  m.sql("DELETE FROM regles WHERE dure = 0 AND active = 0 AND id IN (SELECT ref FROM questions WHERE genre = 'preference' AND etat = 'posee' AND cree_le < ?)", expire);
+  m.sql("DELETE FROM questions WHERE etat = 'posee' AND cree_le < ?", expire);
+  // De même celles dont la ligne n'est plus, ou n'est plus à confirmer.
+  m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref NOT IN (SELECT id FROM personnes WHERE confirme = 0)");
+  m.sql("DELETE FROM questions WHERE genre = 'conflit' AND (ref NOT IN (SELECT id FROM faits WHERE confirme = 0) OR autre NOT IN (SELECT id FROM faits))");
   // Les questions : une personne à qui le titulaire écrit souvent (lue dans ses mails envoyés, jamais seulement dans des
   // reçus : un expéditeur ne devient pas un contact sur une question), qu'il n'a pas confirmée, et pas encore demandée.
-  // Trois en attente au plus.
-  const enAttente = m.compte("SELECT COUNT(*) AS n FROM questions");
+  // Trois personnes en attente au plus.
+  const enAttente = m.compte("SELECT COUNT(*) AS n FROM questions WHERE genre = 'personne'");
   if (enAttente < QUESTIONS_MAX)
     for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; vu: number; source: string }>(
       "SELECT id, nom_c, courriel_c, lien_c, vu, source FROM personnes WHERE confirme = 0 AND source = 'gmail_envoyes' AND vu >= ? AND id NOT IN (SELECT ref FROM questions WHERE genre = 'personne') ORDER BY vu DESC LIMIT ?",
@@ -100,9 +129,11 @@ export async function consolider(m: Magasin): Promise<void> {
     )) {
       const nom = await m.d(p.nom_c, "personnes:nom");
       const courriel = p.courriel_c ? ` (${await m.d(p.courriel_c, "personnes:courriel")})` : "";
-      const lien = p.lien_c ? `, ${LIENS_FR[await m.d(p.lien_c, "personnes:lien")] ?? "un contact"}` : "";
+      // Un lien dit par le titulaire est repris avec ses mots.
+      const lu = p.lien_c ? await m.d(p.lien_c, "personnes:lien") : "";
+      const lien = lu ? `, ${LIENS_FR[lu] ?? lu}` : "";
       const texte = `${nom}${courriel}${lien} : je l'ai lu dans ${p.vu} de vos mails. C'est juste ?`;
-      m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, ?, ?)", p.id, await m.c(texte, "questions:texte"), p.source, Date.now());
+      await ecrireQuestion(m, { genre: "personne", ref: p.id, texte, source: p.source });
       m.compter("questions_personne");
     }
   // Les vecteurs de ce qui n'en a pas encore (un lot en panne, un fait confirmé dans la journée), et plus d'orphelins.
@@ -164,7 +195,8 @@ export async function repondre(m: Magasin, id: number, oui: boolean): Promise<vo
         // Les autres questions sur ce même fait citent une valeur qui n'est plus : elles s'effacent.
         m.sql("DELETE FROM questions WHERE genre = 'conflit' AND autre = ? AND id <> ?", q.autre, id);
       }
-      m.sql("UPDATE faits SET confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", q.ref);
+      // Confirmé, il prend la date du jour, comme un fait corrigé (faire.ts) : le dossier date chaque fait.
+      m.sql("UPDATE faits SET confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", Date.now(), q.ref);
     } else {
       await refuser(m, cleFait(await m.d(f.attribut_c, "faits:attribut"), await m.d(f.valeur_c, "faits:valeur")));
       m.sql("DELETE FROM faits WHERE id = ?", q.ref);

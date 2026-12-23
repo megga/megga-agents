@@ -15,6 +15,7 @@ import {
   PRIX,
   PRIX_CREDIT_MILLIEMES,
   prixDesCredits,
+  RAPPEL_ESSAI_JOURS,
   SEUIL_RESTE,
   TRANCHE,
   estPayante,
@@ -82,6 +83,12 @@ function etatStripe(m: Magasin, maintenant = Date.now()): Exclude<Etat, "ancien"
   }
   return "sans";
 }
+
+/**
+ * Ni abonnement, ni essai, ni accès offert, jamais, dans aucun mode : ce que l'instance prouve pour un compte sans date de fin
+ * (src/porte/veille.ts). Elle garde ce que l'annuaire oublie : un accès offert puis retiré, un abonnement de test d'avant le réel.
+ */
+export const jamaisAbonne = (m: Magasin): boolean => ["abo_id", "abo_mode", "abo_essai_pris", "abo_offert"].every((c) => m.reglage(c) === null);
 
 /** L'offre qui vaut : l'offre offerte par MEGGA, sinon celle de l'abonnement ; « aucune » sans rien. */
 function offreDe(m: Magasin): Offre {
@@ -435,7 +442,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   }
 
   // Les rappels : la fin de l'essai, 3 jours avant ; le renouvellement de l'annuel, 30 jours avant.
-  if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - 3 * JOUR > maintenant) await planifierUneFois(m, a.finEssai - 3 * JOUR, { quoi: "essai", fin: a.finEssai });
+  if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - RAPPEL_ESSAI_JOURS * JOUR > maintenant) await planifierUneFois(m, a.finEssai - RAPPEL_ESSAI_JOURS * JOUR, { quoi: "essai", fin: a.finEssai });
   if (a.etat === "actif" && a.rythme === "an" && !a.arret && a.fin - 30 * JOUR > maintenant) await planifierUneFois(m, a.fin - 30 * JOUR, { quoi: "renouvellement", fin: a.fin });
 
   recalculerOffre(m);
@@ -540,10 +547,10 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
   if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
-    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, total, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
+    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
 }
 
-// ---------- Les e-mails de l'abonnement (gabarit commun, maquette v55) ----------
+// ---------- Les e-mails de l'abonnement (gabarit commun, d'après la toile) ----------
 
 /** Un montant comme la maquette : « 199 CHF », « 9 900 CHF », « 0,60 CHF », « 42 € ». */
 export function somme(centimes: number, devise: Devise): string {
@@ -566,8 +573,16 @@ function offreEtPrix(m: Magasin): { offre: string; prix: string } {
 /** Les jours qui restent jusqu'à `fin`, au jour près (le rappel part 3 ou 30 jours avant ; une alarme en retard le dit juste). */
 const joursAvant = (fin: number) => Math.max(1, Math.round((fin - Date.now()) / JOUR));
 
-const courrielRefus = (m: Magasin, le: number) =>
-  ({ id: "a-refus", montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le), lien: lienConsole(m, "forfait") }) as const;
+/** Le refus et la pause qu'il annonce, 14 jours plus tard (l'échéance « pause »), comme la toile (Mail-Paiement-refuse). */
+const courrielRefus = async (m: Magasin, le: number) =>
+  ({
+    id: "a-refus",
+    agent: await agentCourriel(m),
+    montant: m.reglage("abo_refus") || offreEtPrix(m).prix,
+    date: dateCourriel(m, le, false),
+    datePause: dateCourriel(m, le + IMPAYE_JOURS * JOUR, false),
+    lien: lienConsole(m, "forfait"),
+  }) as const;
 
 const courrielPause = async (m: Magasin, le: number) =>
   ({ id: "a-pause", agent: await agentCourriel(m), montant: m.reglage("abo_refus") || offreEtPrix(m).prix, date: dateCourriel(m, le, false), lien: lienConsole(m, "forfait") }) as const;
@@ -591,10 +606,13 @@ export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);
     if (e !== "essai" || nombre(m, "abo_fin_essai") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // L'offre et son rythme (« Plus, au mois »), comme la toile (Mail-Essai).
+    const rythme = (m.reglage("abo_rythme") as Rythme | null) ?? "mois";
+    await envoyerService(m, () => ({ id: "a-essai", ...offreEtPrix(m), rythme, date: dateCourriel(m, fin, false), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
     if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;
-    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
+    // Seul l'annuel a ce rappel : son rythme est « an » (« Plus, à l'année », Mail-Renouvellement).
+    await envoyerService(m, () => ({ id: "a-renouvellement", ...offreEtPrix(m), rythme: "an", date: dateCourriel(m, fin), jours: joursAvant(fin), lien: lienConsole(m, "forfait") }));
   }
 }

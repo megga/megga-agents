@@ -50,6 +50,20 @@ beforeEach(async () => {
   await env.ANNUAIRE.prepare("DELETE FROM alertes_envoyees").run();
 });
 
+describe("la nuit suivante", () => {
+  it("la nuit entrée dans la file avant quatre heures, son tour venu après : la suivante est à venir, jamais déjà passée", async () => {
+    const { titulaire } = await inscrire("s9-nuit-file@exemple.fr");
+    const quand = await dans(titulaire, async (m) => {
+      m.sql("DELETE FROM echeances WHERE genre = ?", mesures.NUIT);
+      // Entrée hier à cette heure-ci : les quatre heures d'après sont passées, ou à moins d'une minute.
+      await mesures.nuit(m as unknown as VraiMagasin, Date.now() - JOUR_MS);
+      return (m.sql("SELECT quand FROM echeances WHERE genre = ?", mesures.NUIT) as Json[]).map((x) => x.quand as number);
+    });
+    expect(quand).toHaveLength(1);
+    expect(quand[0]).toBeGreaterThan(Date.now());
+  });
+});
+
 describe("la poussée vers l'annuaire", () => {
   it("les jours clos partent, ajoutés par zone ; aujourd'hui reste ; deux instances s'additionnent ; aucun titulaire dans l'annuaire", async () => {
     const a = await inscrire("s9-nuit-a@exemple.fr");
@@ -115,8 +129,10 @@ describe("la poussée vers l'annuaire", () => {
     const maintenant = Date.now();
     await lignes(titulaire, "UPDATE echeances SET quand = ? WHERE genre = 'mesures'", maintenant - 1);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures' AND quand < ?", maintenant)).toEqual([{ n: 1 }]);
-    // Une autre échéance due, qui doit, elle, attendre la fin de la coupure. L'inscription en a déjà posé une au prochain
-    // point du jour (07:30 locales) : c'est bien celle-ci, la due, dont l'essai suit le report, jamais la plus proche.
+    // Une autre échéance due, qui doit, elle, attendre la fin de la coupure. À la place de celle de l'inscription : de 6 h 30 à
+    // 7 h 30, elle tombe dans l'heure, et l'essai suivait alors son report à elle. Celle que l'essai pose est aussi relue par
+    // son identifiant, pour que l'assertion dise ce qu'elle veut dire même si une autre échéance du genre réapparaissait.
+    await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'point_du_jour'");
     await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", maintenant - 1);
     const due = (await lignes(titulaire, "SELECT MAX(id) AS id FROM echeances WHERE genre = 'point_du_jour'"))[0].id as number;
     await runInDurableObject(objet, async (o) => {

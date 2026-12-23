@@ -320,7 +320,9 @@ describe("les coupes des deux lectures", () => {
   });
 
   it("la règle ne vaut que pour la coupe qui la nomme ; une règle inconnue, reprise, vide ou sans « * » empêche le chargement", () => {
-    for (const [n, d] of Object.entries(COUPES_REPONSE)) if (n !== "formbricks_reponses") expect(d.ecarte, n).toBeUndefined();
+    // « pipedrive_affaire » : les champs personnalisés d'une affaire, en « * » (bloc P du plan 29, 17.12.2026).
+    expect(COUPES_REPONSE.pipedrive_affaire.ecarte).toEqual(["coordonnees"]);
+    for (const [n, d] of Object.entries(COUPES_REPONSE)) if (n !== "formbricks_reponses" && n !== "pipedrive_affaire") expect(d.ecarte, n).toBeUndefined();
     // Une autre coupe à « * » garde un e-mail et un numéro comme avant.
     const lignes = { records: [{ id: "rec1", createdTime: "2026-12-10T09:00:00.000Z", fields: { Nom: "Léa", "E-mail": "lea.rive@exemple.fr", Tel: "+41 22 555 01 02" } }] };
     expect(couperReponse(lignes, "airtable_lignes")).toEqual({ records: [{ createdTime: "2026-12-10T09:00:00.000Z", fields: { Nom: "Léa", "E-mail": "lea.rive@exemple.fr", Tel: "+41 22 555 01 02" } }] });

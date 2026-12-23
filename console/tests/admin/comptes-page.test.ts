@@ -1,27 +1,22 @@
-import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GestesCompte } from "@/app/admin/(espace)/clones/compte";
-import PageCompte from "@/app/admin/(espace)/comptes/[id]/page";
-import PageComptes from "@/app/admin/(espace)/comptes/page";
 import { GestesFicheMembre } from "@/app/admin/(espace)/equipe/gestes";
 import { FicheMembre } from "@/app/admin/(espace)/equipe/dossiers";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
-import { Barres } from "@/components/admin/barres";
-import { gestesDuClone, maisonDuCompte } from "@/lib/admin/comptes";
+import { gestesDuClone } from "@/lib/admin/comptes";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
-import { TS } from "@/lib/admin/textes-securite";
 import { compterTour } from "@/lib/admin/usage";
 import { creer } from "@/lib/agents";
 import { creerTableClone, lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, compte, membre } from "./aides";
 
-// Les comptes depuis que leur écran est fondu (lot D5) : les adresses d'avant mènent au dossier qui tient chaque compte ; les
-// gestes d'un membre de l'équipe dans son dossier, ceux d'un titulaire de clone dans sa fiche. Puis le bloc Console de la vue
+// Les comptes depuis que leur écran est fondu (lot D5) : les gestes d'un membre de l'équipe dans son dossier, ceux d'un
+// titulaire de clone dans sa fiche. Puis le bloc Console de la vue
 // d'ensemble et le Journal, appelés comme Next.js les rend (session, base et atelier simulés, un lien est un simple <a>). Sans
 // comptes.voir, ni courriel de client ni total ; les gestes seulement là où la bibliothèque les laissera passer.
 
@@ -75,7 +70,6 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 }
 
 
-const fiche = (id: string) => PageCompte({ params: Promise.resolve({ id }) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({ jours: "7" }) } as never);
 
 beforeEach(async () => {
@@ -105,37 +99,6 @@ async function titulaireClone() {
   await lier(etat.db, "clone", { titulaire: "t_abc123", zone: "europe" });
 }
 
-describe("les adresses d'avant des Comptes", () => {
-  it("la liste mène aux Clients ; un compte, au dossier qui le tient", async () => {
-    await titulaireClone();
-    etat.qui = "chef";
-    await expect(PageComptes()).rejects.toThrow("redirect:/admin/entreprises");
-    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/entreprises/garage-essai/acces"); // un externe : l'onglet Accès de son client
-    await expect(fiche("exploitant")).rejects.toThrow("redirect:/admin/equipe/membres/exploitant"); // l'équipe : son dossier
-    await expect(fiche("clone")).rejects.toThrow("redirect:/admin/clones?id=t_abc123"); // un clone : sa fiche
-    await expect(fiche("c")).rejects.toThrow("redirect:/admin/entreprises"); // sans dossier : les Clients
-  });
-
-  it("sans comptes.voir : 404 ; sans le droit du dossier qui le tient, les Clients", async () => {
-    await titulaireClone();
-    // L'adresse de la liste suit la même règle que celle d'un compte : sans comptes.voir, refusée ; sans clients.voir, la vue d'ensemble.
-    etat.qui = "suiveur";
-    await expect(PageComptes()).rejects.toThrow("404");
-    etat.qui = "compteur";
-    await expect(PageComptes()).rejects.toThrow(/^redirect:\/admin$/);
-    for (const qui of ["invite", "suiveur"]) {
-      etat.qui = qui;
-      await expect(fiche("c"), qui).rejects.toThrow("404");
-    }
-    const lecteur = acces({ droits: ["clients.voir", "comptes.voir"] });
-    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/entreprises"); // sans equipe.gerer
-    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/entreprises"); // sans clones.voir
-    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/entreprises");
-    // Sans clients.voir, ni la liste ni les dossiers des clients : la vue d'ensemble.
-    for (const id of ["invite", "exploitant", "c"]) expect(await maisonDuCompte(etat.db, acces({ droits: ["comptes.voir"] }), id), id).toBe("/admin");
-  });
-});
-
 describe("les gestes d'un compte, dans le dossier qui le tient", () => {
   it("un membre de l'équipe : le « … » de son dossier, à qui en a la main (un superadmin, jamais pour soi)", async () => {
     // Les gestes du compte passent à la fiche (le même « … » que Retirer de l'équipe) : ceux que le membre a la main de faire.
@@ -155,25 +118,6 @@ describe("les gestes d'un compte, dans le dossier qui le tient", () => {
     expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_abc123")).toEqual({ id: "clone", nom: "t_abc123", suspendu: false, sessions: 0,
       deuxFacteurs: false, main: true, supprimer: true });
     expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_inconnu")).toBeNull();
-  });
-});
-
-describe("les gestes sur un compte", () => {
-  /** Le bouton qui porte ce libellé, tel que le navigateur le reçoit. */
-  const bouton = (h: string, texte: string) => new RegExp(`<button[^>]*>${texte}</button>`).exec(h)?.[0] ?? "";
-
-  it("« Suspendre » est inactif tant que le motif est vide ; « Déconnecter partout » ne l'est pas", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: true }));
-    expect(bouton(h, TA.suspendre)).toMatch(/\sdisabled=""/);
-    expect(bouton(h, TA.deconnecterPartout)).not.toMatch(/\sdisabled=""/);
-    expect(h).toContain(TS.retirerDoubleAuthentification);
-  });
-
-  it("un compte suspendu : « Réactiver », actif, sans motif", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: true, sessions: 0, deuxFacteurs: false }));
-    expect(bouton(h, TA.reactiver)).not.toMatch(/\sdisabled=""/);
-    expect(h).not.toContain(TA.motif + "<");
-    expect(h).not.toContain(TS.retirerDoubleAuthentification);
   });
 });
 
@@ -237,24 +181,5 @@ describe("le Journal, qui note les gestes sur les comptes", () => {
     expect(h).toContain(enHtml(TA.raisons["403"]));
     expect(h).toMatch(/<h1[^>]*>Suspendre un compte<\/h1>/);
     expect(await html(await PageJournal({ searchParams: Promise.resolve({ g: "99" }) } as never))).not.toMatch(/<h1[^>]*>Suspendre/);
-  });
-});
-
-describe("les barres", () => {
-  it("une barre par jour et par légende, à l'échelle de sa légende, le nombre exact lisible", async () => {
-    const h = renderToStaticMarkup(createElement(Barres, {
-      jours: [{ jour: "2026-11-17", valeurs: [0, 4] }, { jour: "2026-11-18", valeurs: [2, 8] }],
-      legendes: ["Inscriptions", "Messages"],
-    }));
-    expect(h).toContain("Inscriptions");
-    const texte = enHtml(TA.barre(TA.jour("2026-11-18"), 8));
-    expect(h).toContain(texte);
-    // Le nombre n'est annoncé qu'une fois : le texte caché pour un lecteur d'écran, le title sur un élément aria-hidden.
-    expect(h.split(texte)).toHaveLength(3);
-    expect(h).toContain(`<span class="sr-only">${texte}</span><span aria-hidden="true" title="${texte}"`);
-    expect(h).not.toMatch(/<li[^>]*title=/);
-    expect(h).toContain("height:100%");
-    expect(h).toContain("height:50%");
-    expect(h).not.toMatch(/#[0-9a-f]{3,8}\b|rgb/i);
   });
 });

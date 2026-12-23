@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
 
 // Les pièces jointes d'un message (lot H) : ce que la console borne avant d'envoyer, ce qu'elle remet au clone (le formulaire
@@ -396,11 +397,33 @@ describe("un formulaire borné avant son analyse", () => {
 
   it("autant de parties que de pièces et le texte : le formulaire est analysé", async () => {
     const analyse = vi.spyOn(Response.prototype, "formData");
-    // Six champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
+    // Autant de champs « texte » : lus, puis refusés pour le texte répété, pas pour leur nombre.
     const r = await ecrire(brut(PARTIES_MAX, "\r\n", 7));
     expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(versLaPorte()).toEqual([]);
+  });
+
+  it("une pièce arrive au clone avec tous ses octets, quel que soit le découpage reçu", async () => {
+    const contenu = Uint8Array.from({ length: 150_000 }, (_, i) => (i * 31 + (i >> 8)) % 251);
+    const envoi = new Response(formulaire("Bonjour", [fichier("a.txt", contenu, "text/plain")]));
+    const corps = new Uint8Array(await envoi.arrayBuffer());
+    for (const pas of [7, 1 << 16, corps.length]) {
+      const flux = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < corps.length; i += pas) c.enqueue(corps.slice(i, i + pas));
+          c.close();
+        },
+      });
+      const entetes = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": envoi.headers.get("content-type")! };
+      expect((await ecrire(new Request("https://app.megga.ai/api/clone/messages", { method: "POST", headers: entetes, body: flux, duplex: "half" } as RequestInit))).status).toBe(200);
+      const remis = (vi.mocked(fetch).mock.calls.at(-1)![1]!.body as FormData).get("pieces") as File;
+      expect(Buffer.from(await remis.arrayBuffer()).equals(contenu), String(pas)).toBe(true);
+    }
+  });
+
+  it("refusé, le plus gros envoi admis tient dans le reste que l'amorce lit encore", () => {
+    expect(RESTE_MAX).toBeGreaterThan(CORPS_MAX);
   });
 
   it("une frontière hors des caractères admis : refusée sans lire le corps", async () => {
@@ -476,9 +499,19 @@ describe("un message à un agent", () => {
   it("un agent inconnu de la porte : 404 ; indisponible : 409 ; les pièces bornées de même ; origine et session", async () => {
     porte.statut = 404;
     porte.reponse = { erreur: "agent inconnu" };
-    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(404);
+    // Le refus dit pourquoi : supprimé ailleurs, ou son métier retiré du catalogue. Jamais « Réessayez », qui échouerait de même.
+    const inconnu = await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"));
+    expect([inconnu.status, await inconnu.json()]).toEqual([404, { erreur: TC.agents.introuvable }]);
     porte.statut = 409;
-    expect((await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"))).status).toBe(409);
+    const indisponible = await ecrireAgent(json("/api/clone/agents/9/messages", { texte: "Bonjour" }), params("9"));
+    expect([indisponible.status, await indisponible.json()]).toEqual([409, { erreur: TC.routine.agentIndisponible }]);
+    expect(TC.routine.agentIndisponible).not.toBe(TC.erreurGenerale);
+    // En pause depuis l'envoi (un nouvel essai lève la pause), ou archivé (lot M1 de la barre) : 409, et lequel.
+    for (const [refuse, erreur, repos] of [["agent en pause", TC.erreurGenerale, "pause"], ["agent archivé", TC.routine.agentIndisponible, "archive"]]) {
+      porte.reponse = { erreur: refuse };
+      const r = await ecrireAgent(json("/api/clone/agents/2/messages", { texte: "Bonjour" }), params("2"));
+      expect([r.status, await r.json()]).toEqual([409, { erreur, repos }]);
+    }
     porte.appels.length = 0;
     const gros = await ecrireAgent(multipart("/api/clone/agents/2/messages", formulaire("", [fichier("gros.pdf", octets(BORNES_PIECES.piece + 1), "application/pdf")])), params("2"));
     expect([gros.status, ((await gros.json()) as Refus).code]).toEqual([413, CODES_PIECES.tropLourde]);

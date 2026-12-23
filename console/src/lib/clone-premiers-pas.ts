@@ -1,54 +1,40 @@
-// L'onboarding du clone (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270) : les questions posées une par
-// écran avant le logiciel, et les réponses gardées dans le navigateur jusqu'à « Créer mon clone » (décision C de Julien du
-// 30.11.2026), puis envoyées au clone en une fois. Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
+// L'onboarding K du clone (pré-production validée par Julien le 20.12.2026 ; lot O3) : les écrans posés un par un avant le
+// logiciel, et les réponses gardées dans le navigateur jusqu'au portrait (décision C de Julien du 30.11.2026), puis envoyées
+// au clone en une fois. Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
 
-/** Les huit mascottes de la toile, dans l'ordre de l'écran 1 ; le nom du clone est celui de sa mascotte. */
+/** Les huit mascottes de la toile, dans l'ordre de l'écran « Votre clone » ; sans prénom donné, le clone porte son nom. */
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
-/** La mascotte cochée d'avance à l'écran 1 (toile). */
-export const MASCOTTE_DEFAUT: Mascotte = "Nilo";
 
 /**
- * Les écrans, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), une question par écran jusqu'à 6, puis 7 (le clone se
- * construit) et 8 (votre clone est prêt).
+ * Les écrans de l'onboarding K (Julien, 19-20.12.2026 ; pré-production) après l'inscription, dans l'ordre : votre métier, vos
+ * outils, votre clone (et son avatar, une sous-adresse de « Votre clone »), ses limites, puis le portrait et la construction
+ * (`portrait`), que suit « Votre essai » (lot O6) ou le logiciel. Chaque écran a son nom, et son adresse
+ * (/clone/premiers-pas/metier…).
  */
-export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6", "7", "8"] as const;
+export const ETAPES = ["metier", "outils", "clone", "avatar", "limites", "portrait"] as const;
 export type Etape = (typeof ETAPES)[number];
-/** Le nombre de questions que la barre de progression compte (1 bis est la question 1). */
-export const QUESTIONS = 6;
+/**
+ * La version des réponses gardées : 3 depuis le lot O3 (les numéros de l'onboarding K dans `passees`, plus de corvées ni
+ * d'écriture). La version 2 (lot O1) et l'ancien parcours (sans version) se relisent, leurs numéros ramenés à ceux de K.
+ */
+export const VERSION = 3;
 
-/** Les corvées proposées à la question 3 : leurs codes, que le clone reçoit tels quels (les mots sont dans textes-clone). */
-export const CORVEES = [
-  "repondre_mails",
-  "caler_rdv",
-  "envoyer_devis",
-  "relancer_factures",
-  "ranger_factures",
-  "formulaires",
-  "suivre_commande",
-  "resilier_abonnement",
-  "publier_reseaux",
-  "comptes_rendus",
-  "preparer_reunions",
-  "chercher_info",
-] as const;
-export type Corvee = (typeof CORVEES)[number];
+/** Les numéros des écrans qui se passent, tels que `passees` et la porte les connaissent (contrat O3 : 3, 4, 6). */
+export const NUMEROS = { metier: 3, outils: 4, limites: 6 } as const;
+const PASSABLES: readonly number[] = Object.values(NUMEROS);
+/** Les numéros de l'ancien parcours (et de la version 2) : 2 le travail, 4 les outils, 6 les règles ; 3 et 5 n'existent plus. */
+const ANCIENS: Record<number, number> = { 2: NUMEROS.metier, 4: NUMEROS.outils, 6: NUMEROS.limites };
 
-/** Les limites proposées à la question 6, par leurs codes ; les trois premières sont les limites sûres, cochées d'avance. */
+/** Les limites de l'écran « Ses limites », par leurs codes ; les trois premières sont les protections, toujours cochées. */
 export const REGLES = ["envoyer_message", "payer", "supprimer", "accepter_rdv", "parler_tarifs", "repondre_week_end"] as const;
 export type Regle = (typeof REGLES)[number];
-/** Envoyer, payer, supprimer attendent votre accord : cochées d'avance, et gardées quand on passe la question 6 (toile v270). */
+/** Envoyer, payer, supprimer attendent votre accord : cochées et fixes, gardées quand on passe l'écran. */
 export const LIMITES_SURES: readonly Regle[] = ["envoyer_message", "payer", "supprimer"];
 
-/** La question 5 : la longueur des messages, et comment on s'adresse aux clients (cochées d'avance comme dans la toile). */
-export const LONGUEURS = ["courts", "detailles"] as const;
-export type Longueur = (typeof LONGUEURS)[number];
-export const ADRESSES = ["tu", "vous", "selon"] as const;
-export type Adresse = (typeof ADRESSES)[number];
-
 /**
- * Les familles de la question 4 (toile O4-Outils), par les identifiants du catalogue des intégrations ; « Toutes » montre tout
- * le catalogue. « Pour vous » part des corvées choisies à la question 3, puis reprend la liste de la toile.
+ * Les familles de l'écran « Vos outils » (pré-production, FAMILLES), par les identifiants du catalogue des intégrations ;
+ * « Toutes » montre tout le catalogue.
  */
 export const FAMILLES = {
   messages: ["gmail", "outlook", "slack", "microsoft_teams", "whatsapp", "telegram", "discord", "intercom", "zendesk", "brevo", "mailchimp"],
@@ -59,75 +45,37 @@ export const FAMILLES = {
   reseaux: ["instagram", "linkedin", "facebook", "youtube", "tiktok", "pinterest", "twitter", "reddit"],
   organisation: ["trello", "asana", "jira", "clickup", "todoist", "linear", "monday", "notion", "github"],
 } as const;
-/**
- * Les outils cochés d'avance à la question 4, ceux de la toile (O4-Outils, T4-Outils) : Julien a fait passer la toile avant
- * sa décision du 30.11.2026 (« rien de prérempli »), issue #457 du 13.12.2026. Un choix gardé, même vide, n'est jamais rempli
- * de nouveau.
- */
-export const OUTILS_DEFAUT: readonly string[] = Object.freeze(["gmail", "googlecalendar", "notion", "stripe"]);
+export type FamilleOutils = keyof typeof FAMILLES;
+/** La première famille (« Pour vous ») : la liste de la toile, rien n'y est coché d'avance. */
+export const POUR_VOUS: readonly string[] = Object.freeze(["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"]);
 
 /**
- * Le message écrit d'avance à la question 5 est celui de la toile (O5-Ecriture, T5-Ecriture ; Julien, issue #457), affiché
- * par l'écran (`TC.premiersPas.exempleEcriture`) tant que le champ n'a pas été touché (`exemple: null`) : il n'est jamais
- * gardé tel quel, et ne part jamais au clone, qui apprendrait sinon la façon d'écrire de quelqu'un d'autre. Un texte qui le
- * garde en bonne partie (prénoms ou dates changés, une faute corrigée, un message ajouté dessous) ne part pas non plus :
- * plutôt aucun message qu'un message mêlé à celui de la toile. La mesure : la moitié au moins des paires de mots qui se
- * suivent dans l'exemple se retrouvent dans le texte. Les mots isolés ne suffisent pas (une formule polie en partage
- * beaucoup), les paires restent propres à l'exemple. Les exemples sont décrits ici par leurs mots, sans les textes de
- * l'écran, que le proxy n'a pas à charger ; un essai vérifie que le dernier est bien celui qui s'affiche.
- *
- * La liste ne fait que grandir : un exemple remplacé reste, car un navigateur peut encore le garder (champ touché puis
- * remis tel quel) et l'envoyer après la mise en ligne du suivant.
+ * Les limites que des outils rendent possibles (pré-production, REGLES) : accepter un rendez-vous avec un agenda, parler des
+ * tarifs avec un outil de ventes ou de compta, répondre le week-end avec une messagerie. Les protections n'en dépendent pas.
  */
-export const EXEMPLES_TOILE: readonly (readonly string[])[] = Object.freeze([
-  ["bonjour", "julie", "avec", "plaisir", "je", "vous", "envoie", "le", "devis", "d", "ici", "demain", "fin", "juin", "c", "est", "jouable", "belle", "journee", "camille"],
-]);
-/** Les mots d'un texte, dans l'ordre : minuscules, sans accents, coupés à tout ce qui n'est ni lettre ni chiffre. */
-export const motsDe = (t: string) =>
-  t
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    // L'apostrophe lettre (U+02BC) compte pour une lettre : coupée à la main, comme les autres apostrophes.
-    .replace(/ʼ/g, " ")
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-const paires = (mots: readonly string[]) => new Set(mots.slice(1).map((m, i) => `${mots[i]} ${m}`));
-/** Un texte qui porte encore, pour moitié au moins, un exemple de la toile. */
-export const estExempleDefaut = (t: string) => {
-  const dans = paires(motsDe(t));
-  return EXEMPLES_TOILE.some((e) => {
-    const p = [...paires(e)];
-    return p.length > 0 && p.filter((x) => dans.has(x)).length * 2 >= p.length;
-  });
-};
-
-const POUR_VOUS_TOILE = ["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"];
-const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
-  repondre_mails: ["gmail", "outlook"],
-  caler_rdv: ["googlecalendar", "calendly", "zoom"],
-  envoyer_devis: ["quickbooks", "docusign", "stripe"],
-  relancer_factures: ["stripe", "quickbooks", "xero"],
-  ranger_factures: ["googledrive", "dropbox", "quickbooks"],
-  formulaires: ["typeform", "docusign", "googledocs"],
-  suivre_commande: ["shopify", "gmail"],
-  resilier_abonnement: ["gmail", "paypal"],
-  publier_reseaux: ["linkedin", "instagram", "facebook", "canva"],
-  comptes_rendus: ["notion", "googledocs"],
-  preparer_reunions: ["googlecalendar", "zoom", "notion"],
-  chercher_info: ["notion", "googledrive"],
-};
-/**
- * « Pour vous » : les outils des corvées choisies d'abord, un par corvée à tour de rôle (aucune corvée ne perd son premier
- * outil), puis ceux de la toile ; seize au plus, et toujours les outils cochés d'avance : la première vue montre ce qui
- * partira.
- */
-export function pourVous(corvees: readonly Corvee[]): string[] {
-  const tours = Math.max(0, ...corvees.map((c) => OUTILS_DES_CORVEES[c].length));
-  const tires: string[] = [];
-  for (let i = 0; i < tours; i++) for (const c of corvees) if (OUTILS_DES_CORVEES[c][i]) tires.push(OUTILS_DES_CORVEES[c][i]);
-  let places = 16 - OUTILS_DEFAUT.length;
-  return [...new Set([...tires, ...POUR_VOUS_TOILE])].filter((s) => OUTILS_DEFAUT.includes(s) || places-- > 0);
+export const REGLES_DES_FAMILLES: Readonly<Partial<Record<Regle, readonly FamilleOutils[]>>> = Object.freeze({
+  accepter_rdv: ["agenda"],
+  parler_tarifs: ["ventes", "compta"],
+  repondre_week_end: ["messages"],
+});
+/** Les familles où l'on trouve ces outils. */
+export function famillesDe(outils: readonly string[]): Set<FamilleOutils> {
+  return new Set((Object.keys(FAMILLES) as FamilleOutils[]).filter((f) => (FAMILLES[f] as readonly string[]).some((s) => outils.includes(s))));
+}
+/** Les limites proposées à l'écran « Ses limites », dans l'ordre : les protections, puis celles que les outils rendent possibles. */
+export function reglesProposees(outils: readonly string[]): Regle[] {
+  const f = famillesDe(outils);
+  return REGLES.filter((r) => LIMITES_SURES.includes(r) || (REGLES_DES_FAMILLES[r] ?? []).some((x) => f.has(x)));
+}
+/** Les limites gardées, ramenées à celles qui sont proposées : les protections toujours, une règle plus proposée en sort. */
+export function reglesGardees(regles: readonly Regle[], outils: readonly string[]): Regle[] {
+  const p = reglesProposees(outils);
+  return p.filter((r) => LIMITES_SURES.includes(r) || regles.includes(r));
+}
+/** Un outil coché, ou décoché : les limites suivent les outils. */
+export function basculerOutil(r: Reponses, s: string): Reponses {
+  const outils = r.outils.includes(s) ? r.outils.filter((x) => x !== s) : [...r.outils, s];
+  return { ...r, outils, regles: reglesGardees(r.regles, outils) };
 }
 
 /** Un nombre écrit avec l'insécable des milliers, le même partout (Safari écrit 1'841 en fr-CH). */
@@ -145,67 +93,73 @@ export const compacte = (t: string) => t.toLowerCase().normalize("NFD").replace(
 export function chercher<T extends { n: string; s: string }>(liste: readonly T[], q: string): T[] {
   const nom = q.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/\.[a-z]{2,6}$/, "");
   const cherche = compacte(nom);
-  return cherche ? liste.filter((e) => compacte(e.n).includes(cherche) || compacte(e.s).includes(cherche)) : [];
+  if (!cherche) return [];
+  // Le nom exact d'abord, puis les noms qui commencent par la recherche, puis le reste, chacun dans l'ordre du catalogue :
+  // « gmail » donne Gmail avant Bigmailer.
+  const rang = (e: T) => {
+    const n = compacte(e.n);
+    return n === cherche ? 0 : n.startsWith(cherche) ? 1 : n.includes(cherche) || compacte(e.s).includes(cherche) ? 2 : 3;
+  };
+  return liste
+    .map((e, i) => ({ e, i, r: rang(e) }))
+    .filter((x) => x.r < 3)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.e);
 }
 
-/** Le clone choisi : une mascotte, ou un avatar importé avec son prénom. */
-export type CloneChoisi = { mascotte: Mascotte } | { avatar: true; nom: string };
+/** Le clone choisi : une mascotte, ou un avatar importé (son prénom est `nom`, le même champ que celui des mascottes). */
+export type CloneChoisi = { mascotte: Mascotte } | { avatar: true };
 
 export type Reponses = {
-  /** L'écran où reprendre (la dernière question ouverte). */
+  /** L'écran où reprendre (le dernier ouvert). */
   etape: Etape;
-  clone: CloneChoisi;
-  /** Le prénom donné à l'avatar, gardé même quand on revient à une mascotte (toile : il revient dans le champ). */
-  nomAvatar: string;
+  /** Rien tant qu'aucune mascotte ni aucun avatar n'est choisi (rien n'est coché d'avance). */
+  clone: CloneChoisi | null;
+  /** « Son prénom », le même champ à l'écran « Votre clone » et à celui de l'avatar : facultatif pour une mascotte. */
+  nom: string;
   travail: string;
-  corvees: Corvee[];
-  corveeAutre: string;
-  /** Les intégrations choisies à la question 4 : leurs identifiants dans le catalogue (gmail, notion…). */
+  /** Les intégrations cochées à l'écran « Vos outils » : leurs identifiants dans le catalogue (gmail, notion…). */
   outils: string[];
-  longueur: Longueur;
-  adresse: Adresse;
-  /** Un message envoyé par le titulaire, pour sa façon d'écrire ; null tant que le champ n'est pas touché (l'exemple de la toile s'affiche). */
-  exemple: string | null;
+  /** Les limites gardées : les protections toujours, puis celles que les outils rendent possibles (reglesGardees). */
   regles: Regle[];
   regleAutre: string;
-  /** Les questions passées (2 à 6) : l'écran 7 compte les réponses données. */
+  /** Les écrans passés (NUMEROS : 3, 4, 6). */
   passees: number[];
-  /** Les réponses parties au clone (« Créer mon clone ») : plus de retour aux questions. */
+  /** Les réponses parties au clone : plus de retour aux questions. */
   envoye: boolean;
 };
 
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
-export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
+export const LIMITES = { nom: 40, travail: 2000, autre: 500, outils: 100 } as const;
 
 /**
- * Le prénom d'un avatar, que la porte garde comme le nom sous lequel le clone se présente : des lettres (et leurs signes),
- * l'espace, l'apostrophe et le trait d'union, 40 au plus (la règle de la porte). Tapé sur un téléphone, l'apostrophe
- * typographique devient la droite.
+ * Le prénom du clone, que la porte garde comme le nom sous lequel il se présente : des lettres (et leurs signes), l'espace,
+ * l'apostrophe et le trait d'union, 40 au plus (la règle de la porte). Tapé sur un téléphone, l'apostrophe typographique
+ * devient la droite.
  */
 export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
+/** Le prénom saisi, s'il est accepté ; null s'il est vide ; false s'il est refusé (le refus se dit sous le champ). */
+export function prenomDuClone(nom: string): string | null | false {
+  const p = prenomNormal(nom);
+  return !p ? null : PRENOM_CLONE.test(p) ? p : false;
+}
+/** Le clone peut-il partir ? Une mascotte (prénom vide ou accepté), ou un avatar avec un prénom accepté. */
+export function clonePret(r: Pick<Reponses, "clone" | "nom">): boolean {
+  const p = prenomDuClone(r.nom);
+  if (!r.clone || p === false) return false;
+  return "mascotte" in r.clone || p !== null;
+}
+/** Le nom du clone : le prénom donné, sinon celui de sa mascotte ; vide sans clone. */
+export function nomDuClone(r: Pick<Reponses, "clone" | "nom">): string {
+  const p = prenomDuClone(r.nom);
+  if (p) return p;
+  return r.clone && "mascotte" in r.clone ? r.clone.mascotte : "";
+}
 
-/**
- * Les réponses de départ : Nilo à l'écran 1, les outils de la toile à l'écran 4, Courts, Selon la personne et l'exemple de la
- * toile à l'écran 5, les limites sûres à l'écran 6.
- */
+/** Les réponses de départ : rien de choisi, rien de coché d'avance sauf les trois protections. */
 export function vides(): Reponses {
-  return {
-    etape: "1",
-    clone: { mascotte: MASCOTTE_DEFAUT },
-    nomAvatar: "",
-    travail: "",
-    corvees: [],
-    corveeAutre: "",
-    outils: [...OUTILS_DEFAUT],
-    longueur: "courts",
-    adresse: "selon",
-    exemple: null,
-    regles: [...LIMITES_SURES],
-    regleAutre: "",
-    passees: [],
-    envoye: false,
-  };
+  return { etape: "metier", clone: null, nom: "", travail: "", outils: [], regles: [...LIMITES_SURES], regleAutre: "", passees: [], envoye: false };
 }
 
 const estEtape = (v: unknown): v is Etape => typeof v === "string" && (ETAPES as readonly string[]).includes(v);
@@ -214,14 +168,47 @@ const texte = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, m
 /** Un identifiant d'intégration du catalogue : des minuscules, des chiffres et des soulignés. */
 export const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 
-/** L'étape lue dans l'adresse (?etape=2), si c'en est une. */
+/** Une étape nommée (la réponse d'un refus de la route), si c'en est une. */
 export function etapeDe(v: string | null | undefined): Etape | null {
   return estEtape(v) ? v : null;
 }
 
+/** L'adresse d'un écran : le portrait garde la sienne pendant la construction ; l'avatar est sous « Votre clone ». */
+export const BASE_PREMIERS_PAS = "/clone/premiers-pas";
+export function adresseDe(e: Etape): string {
+  const bout = e === "avatar" ? "clone/avatar" : e;
+  return `${BASE_PREMIERS_PAS}/${bout}`;
+}
+
+/**
+ * L'écran que nomme une adresse (/clone/premiers-pas/outils) ; null pour l'adresse seule (on reprend là où l'on s'était
+ * arrêté) ou une adresse inconnue.
+ */
+export function etapeDeLAdresse(chemin: string | null | undefined): Etape | null {
+  if (!chemin?.startsWith(BASE_PREMIERS_PAS)) return null;
+  const bouts = chemin.slice(BASE_PREMIERS_PAS.length).split("/").filter(Boolean);
+  if (bouts.length === 2 && bouts[0] === "clone" && bouts[1] === "avatar") return "avatar";
+  if (bouts.length !== 1) return null;
+  const e = bouts[0];
+  return e === "metier" || e === "outils" || e === "clone" || e === "limites" || e === "portrait" ? e : null;
+}
+
+/** L'écran d'après l'envoi : la construction, à l'adresse du portrait. */
+export const apresEnvoi = (e: Etape) => e === "portrait";
+
+/**
+ * L'étape d'une réponse gardée par l'ancien parcours (sans version : 1 le clone, 1b l'avatar, 2 le travail, 3 les corvées,
+ * 4 les outils, 5 l'écriture, 6 les règles, 7 la construction, 8 le clone prêt). Envoyées, elles vont au portrait ; sinon,
+ * tout reprend à « Votre métier », les réponses gardées.
+ */
+function etapeAncienne(etape: unknown, envoye: boolean): Etape {
+  if (envoye && (etape === "7" || etape === "8")) return "portrait";
+  return "metier";
+}
+
 /**
  * Les réponses gardées, relues champ par champ : un stockage abîmé, d'une autre version ou modifié à la main ne donne jamais
- * qu'une valeur permise (le reste repart de zéro).
+ * qu'une valeur permise (le reste repart de zéro). Les champs de l'ancien parcours (corvées, écriture) sont laissés.
  */
 export function lireReponses(brut: string | null | undefined): Reponses {
   const r = vides();
@@ -233,60 +220,51 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   } catch {
     return r;
   }
-  if (estEtape(o.etape)) r.etape = o.etape;
+  r.envoye = o.envoye === true;
+  const k = o.version === VERSION;
+  if (k || o.version === 2) {
+    // Le clone prêt (`pret`, retiré au lot O7) reprend à la construction, qui mène à la suite.
+    if (estEtape(o.etape)) r.etape = o.etape;
+    else if (o.etape === "pret") r.etape = "portrait";
+  } else r.etape = etapeAncienne(o.etape, r.envoye);
   const c = o.clone && typeof o.clone === "object" ? (o.clone as Record<string, unknown>) : null;
   if (c && estMascotte(c.mascotte)) r.clone = { mascotte: c.mascotte };
-  else if (c && c.avatar === true) {
-    const nom = texte(c.nom, LIMITES.nom).trim();
-    if (nom) r.clone = { avatar: true, nom };
-  }
-  r.nomAvatar = texte(o.nomAvatar, LIMITES.nom);
+  else if (c && c.avatar === true) r.clone = { avatar: true };
+  // Le prénom : `nom` depuis la version 3 ; avant, le prénom de l'avatar (dans le clone, ou `nomAvatar`).
+  // Avant, `nomAvatar` restait gardé au retour à une mascotte : il ne vaut que pour un avatar.
+  r.nom = texte(k ? o.nom : typeof c?.nom === "string" && c.nom.trim() ? c.nom : c?.avatar === true ? o.nomAvatar : "", LIMITES.nom);
   r.travail = texte(o.travail, LIMITES.travail);
-  if (Array.isArray(o.corvees)) r.corvees = CORVEES.filter((x) => (o.corvees as unknown[]).includes(x));
-  r.corveeAutre = texte(o.corveeAutre, LIMITES.autre);
   if (Array.isArray(o.outils)) r.outils = [...new Set((o.outils as unknown[]).filter((x): x is string => typeof x === "string" && ID_OUTIL.test(x)))].slice(0, LIMITES.outils);
-  if ((LONGUEURS as readonly unknown[]).includes(o.longueur)) r.longueur = o.longueur as Longueur;
-  if ((ADRESSES as readonly unknown[]).includes(o.adresse)) r.adresse = o.adresse as Adresse;
-  // Un message gardé, même vide, reste tel quel ; sans texte, le champ n'a pas été touché et l'exemple de la toile s'affiche.
-  if (typeof o.exemple === "string") r.exemple = texte(o.exemple, LIMITES.exemple);
-  if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
+  if (Array.isArray(o.regles)) r.regles = reglesGardees(REGLES.filter((x) => (o.regles as unknown[]).includes(x)), r.outils);
+  else r.regles = reglesGardees([], r.outils);
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
-  r.envoye = o.envoye === true;
-  if (Array.isArray(o.passees)) r.passees = [...new Set((o.passees as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= QUESTIONS))].sort((a, b) => a - b);
+  if (Array.isArray(o.passees)) {
+    const n = (o.passees as unknown[]).filter((x): x is number => Number.isInteger(x)).map((x) => (k ? (PASSABLES.includes(x) ? x : undefined) : ANCIENS[x]));
+    r.passees = [...new Set(n.filter((x): x is number => x !== undefined))].sort((a, b) => a - b);
+  }
   return r;
 }
 
-/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1) ; null après les questions. */
-export function question(e: Etape): number | null {
-  const n = e === "1b" ? 1 : Number(e);
-  return n <= QUESTIONS ? n : null;
+/** Les réponses à garder dans le navigateur : la version, la date de l'écriture (trente jours au plus), les réponses. */
+export function aGarder(r: Reponses, maintenant: number): string {
+  return JSON.stringify({ ...r, version: VERSION, le: maintenant });
 }
 
-/**
- * L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1, ni une fois le clone en construction. Après
- * l'avatar, on revient au choix.
- */
-export function precedente(e: Etape): Etape | null {
-  if (e === "1" || e === "7" || e === "8") return null;
-  if (e === "1b" || e === "2") return "1";
-  return ETAPES[ETAPES.indexOf(e) - 1];
-}
-
-/** L'écran d'après ; null après le dernier. */
+/** L'écran d'après ; null après le portrait (la construction y suit). */
 export function suivante(e: Etape): Etape | null {
-  if (e === "1" || e === "1b") return "2";
-  return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
+  if (e === "metier") return "outils";
+  if (e === "outils") return "clone";
+  if (e === "clone" || e === "avatar") return "limites";
+  if (e === "limites") return "portrait";
+  return null;
 }
 
-/**
- * Passer la question 6 revient aux limites sûres, comme la toile (O6-Regles, v270) : envoyer, payer, supprimer attendent
- * votre accord ; une autre limite cochée se retire, une règle déjà écrite reste.
- */
+/** Passer « Ses limites » revient aux trois protections ; une autre limite cochée se retire, une règle déjà écrite reste. */
 export function passerRegles(r: Reponses): Reponses {
-  return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES] };
+  return { ...noterPassee(r, NUMEROS.limites, true), regles: [...LIMITES_SURES] };
 }
 
-/** Une question passée, ou répondue : elle entre dans `passees`, ou en sort. */
+/** Un écran passé, ou répondu : il entre dans `passees`, ou en sort. */
 export function noterPassee(r: Reponses, n: number, passee: boolean): Reponses {
   const p = r.passees.filter((x) => x !== n);
   return { ...r, passees: passee ? [...p, n].sort((a, b) => a - b) : p };
@@ -372,28 +350,33 @@ export function avatarValide(v: unknown): v is string {
 // la console envoie à « Créer mon clone », et ce qu'elle relit de la construction et du clone. Rien de la porte n'arrive au
 // navigateur sans être relu champ par champ ; une forme inconnue ne s'affiche pas (Q10 : seulement ce que le clone fait).
 
-/** Les réponses telles que la porte les reçoit (POST /accueil/reponses) : une question passée n'envoie rien d'elle. */
+/**
+ * Les réponses telles que la porte les reçoit (POST /accueil/reponses, forme K du contrat O3) : un écran passé n'envoie rien
+ * de lui ; les limites partent toujours (les protections, et celles que les outils envoyés rendent possibles). Null sans
+ * clone prêt : rien ne part.
+ */
+/** Les outils qui partent au clone : aucun si l'écran « Vos outils » a été passé. Les limites proposées en suivent. */
+export const outilsEnvoyes = (r: Reponses): string[] => (r.passees.includes(NUMEROS.outils) ? [] : r.outils);
+
 export function pourLaPorte(r: Reponses) {
+  if (!r.clone || !clonePret(r)) return null;
   const p = new Set(r.passees);
-  const si = <T>(n: number, v: T) => (p.has(n) ? undefined : v);
-  const sansVide = (v: string) => v.trim() || undefined;
+  const nom = prenomDuClone(r.nom) || undefined;
+  const outils = outilsEnvoyes(r);
   return {
-    clone: "mascotte" in r.clone ? { mascotte: r.clone.mascotte } : { avatar: true, nom: r.clone.nom },
-    travail: si(2, sansVide(r.travail)),
-    corvees: si(3, r.corvees),
-    corveeAutre: si(3, sansVide(r.corveeAutre)),
-    outils: si(4, r.outils),
-    // L'exemple de la toile, même retouché, n'est pas un message du titulaire : il ne part pas.
-    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: r.exemple === null || estExempleDefaut(r.exemple) ? undefined : sansVide(r.exemple) }),
-    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
-    regles: r.regles,
-    regleAutre: sansVide(r.regleAutre),
-    passees: r.passees,
+    parcours: "k" as const,
+    clone: "mascotte" in r.clone ? { mascotte: r.clone.mascotte, ...(nom ? { nom } : {}) } : { avatar: true as const, nom: nom! },
+    travail: p.has(NUMEROS.metier) ? undefined : r.travail.trim() || undefined,
+    outils,
+    regles: reglesGardees(r.regles, outils),
+    regleAutre: r.regleAutre.trim() || undefined,
+    passees: r.passees.filter((n) => PASSABLES.includes(n)),
   };
 }
 
-/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne. */
-export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions"] as const;
+/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne (`agents` : lot O5b, les spécialistes
+ * choisis au Portrait). */
+export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "agents", "missions"] as const;
 export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
 export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
 export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
@@ -415,8 +398,14 @@ export function lireConstruction(v: unknown): Construction | null {
     const x = e as Record<string, unknown>;
     if (!(CLES_CONSTRUCTION as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
     if (etapes.some((y) => y.cle === x.cle)) continue;
-    const nombre = entier(x.nombre);
-    const sur = entier(x.sur);
+    let nombre = entier(x.nombre);
+    let sur = entier(x.sur);
+    // L'ancienne forme compte six questions, les deux plus posées passées d'office : « Vos réponses » ne compte que les
+    // questions posées (sur 6 − 2). La forme K compte les siennes (sur 3) telles quelles.
+    if (x.cle === "reponses" && sur !== undefined && sur > 3) {
+      sur = Math.max(0, sur - 2);
+      if (nombre !== undefined) nombre = Math.min(nombre, sur);
+    }
     etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
   }
   return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };
@@ -443,25 +432,133 @@ export const PROFIL_DEFAUT: Profil = { nom: "Zephi", mascotte: "Zephi", avatar: 
 export function lireProfilOuNull(v: unknown): Profil | null {
   if (!v || typeof v !== "object") return null;
   const p = v as Record<string, unknown>;
-  if (estMascotte(p.mascotte)) return { nom: p.mascotte, mascotte: p.mascotte, avatar: false };
+  if (estMascotte(p.mascotte)) {
+    // Le nom donné à la mascotte (forme K), s'il est de ceux que la porte accepte ; sinon celui de la mascotte.
+    const donne = typeof p.nom === "string" ? prenomDuClone(p.nom.slice(0, LIMITES.nom)) : null;
+    return { nom: donne || p.mascotte, mascotte: p.mascotte, avatar: false };
+  }
   const nom = texte(p.nom, LIMITES.nom).trim();
   return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : null;
 }
 
-/** La question d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
+/** L'écran d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
 export function etapeDuChamp(champ: string | undefined): Etape {
-  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "6";
+  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "limites";
 }
+// Les champs de la forme K (contrat O3) ; un champ d'une forme passée (corvées, écriture) revient aux limites.
 const ETAPES_DES_CHAMPS = new Map<string, Etape>([
-  ["clone", "1"],
-  ["avatar", "1b"],
-  ["travail", "2"],
-  ["corvees", "3"],
-  ["corveeAutre", "3"],
-  ["outils", "4"],
-  ["longueur", "5"],
-  ["adresse", "5"],
-  ["exemple", "5"],
-  ["regles", "6"],
-  ["regleAutre", "6"],
+  ["clone", "clone"],
+  ["nom", "clone"],
+  ["avatar", "avatar"],
+  ["travail", "metier"],
+  ["outils", "outils"],
+  ["regles", "limites"],
+  ["regleAutre", "limites"],
+  ["passees", "limites"],
+  ["parcours", "limites"],
 ]);
+
+// Le Portrait (écran 7 de l'onboarding K, lot O5b ; contrat de la porte « B2 → D ») : l'équipe proposée, les tâches repérées
+// et le livrable, calculés par la porte (POST et GET /accueil/portrait), relus ici champ par champ avant d'aller au navigateur ;
+// puis les choix du client, qui partent avec les réponses. Les textes des tâches ne repartent jamais : seulement leurs rangs.
+
+export const CLES_PORTRAIT = ["analyse", "equipe", "livrable"] as const;
+export type ClePortrait = (typeof CLES_PORTRAIT)[number];
+export type EtatPortrait = (typeof ETATS_CONSTRUCTION)[number];
+export const ETATS_LIVRABLE = ["attente", "en_cours", "fait", "echec", "plafond", "absent"] as const;
+export type EtatLivrable = (typeof ETATS_LIVRABLE)[number];
+/** La clé d'un Portrait gardé par la porte : « p2_ » et 64 signes hexadécimaux (clone, portrait/calcul.ts, cleDe). */
+export const CLE_PORTRAIT = /^p2_[0-9a-f]{64}$/;
+/** Un identifiant du catalogue des spécialistes (clone/commun/specialistes.json). */
+export const ID_SPECIALISTE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** Les bornes de la relecture : celles de la porte (80 et 60 caractères), avec de la marge ; le livrable, 250 mots au plus. */
+export const BORNES_PORTRAIT = { equipe: 3, taches: 3, tache: 120, livrable: 4000, specialistes: 20, correction: 500 } as const;
+
+export type Portrait = {
+  vide: false;
+  cle: string;
+  etapes: { cle: ClePortrait; etat: EtatPortrait }[];
+  equipe: { specialiste: string; tache: string }[];
+  taches: { rang: number; texte: string }[];
+  livrable: { etat: EtatLivrable; texte: string; specialistes: string[] };
+  /** Les livrables qu'il reste à ce compte (une correction en coûte un). */
+  restantes: number;
+};
+/** Écrans 3 et 4 passés, ou rien à lire : rien n'est calculé. */
+export type PortraitVide = { vide: true };
+
+/** Un texte court de la porte, sur une ligne, sans signes de contrôle ; vide s'il n'en est pas un. */
+function ligne(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** Le Portrait rendu par la porte, relu champ par champ ; null s'il n'a pas la forme du contrat. */
+export function lirePortrait(v: unknown): Portrait | PortraitVide | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const p = v as Record<string, unknown>;
+  if (p.vide === true) return { vide: true };
+  if (typeof p.cle !== "string" || !CLE_PORTRAIT.test(p.cle)) return null;
+  const etapes: Portrait["etapes"] = [];
+  for (const e of (Array.isArray(p.etapes) ? p.etapes : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    if (!(CLES_PORTRAIT as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
+    if (!etapes.some((y) => y.cle === x.cle)) etapes.push({ cle: x.cle as ClePortrait, etat: x.etat as EtatPortrait });
+  }
+  const equipe: Portrait["equipe"] = [];
+  for (const e of (Array.isArray(p.equipe) ? p.equipe : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    if (typeof x.specialiste !== "string" || !ID_SPECIALISTE.test(x.specialiste) || equipe.some((y) => y.specialiste === x.specialiste)) continue;
+    if (equipe.length < BORNES_PORTRAIT.equipe) equipe.push({ specialiste: x.specialiste, tache: ligne(x.tache, BORNES_PORTRAIT.tache) });
+  }
+  const taches: Portrait["taches"] = [];
+  for (const e of (Array.isArray(p.taches) ? p.taches : []).slice(0, 10) as unknown[]) {
+    const x = e && typeof e === "object" ? (e as Record<string, unknown>) : {};
+    const texte = ligne(x.texte, BORNES_PORTRAIT.tache);
+    if (!Number.isInteger(x.rang) || (x.rang as number) < 0 || (x.rang as number) > 9 || !texte || taches.some((y) => y.rang === x.rang)) continue;
+    if (taches.length < BORNES_PORTRAIT.taches) taches.push({ rang: x.rang as number, texte });
+  }
+  const l = p.livrable && typeof p.livrable === "object" ? (p.livrable as Record<string, unknown>) : {};
+  const etatL: EtatLivrable = (ETATS_LIVRABLE as readonly unknown[]).includes(l.etat) ? (l.etat as EtatLivrable) : "absent";
+  // Le livrable garde ses retours à la ligne ; les autres signes de contrôle partent.
+  const texte =
+    typeof l.texte === "string"
+      ? l.texte.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, BORNES_PORTRAIT.livrable)
+      : "";
+  const specialistes = [...new Set((Array.isArray(l.specialistes) ? l.specialistes : []).filter((s): s is string => typeof s === "string" && ID_SPECIALISTE.test(s)))].slice(0, BORNES_PORTRAIT.equipe);
+  // Un livrable « fait » sans texte ne se montre pas comme fait.
+  const livrable = { etat: etatL === "fait" && !texte ? ("echec" as const) : etatL, texte, specialistes };
+  const restantes = Number.isInteger(p.restantes) && (p.restantes as number) >= 0 ? Math.min(p.restantes as number, 10) : 0;
+  return { vide: false, cle: p.cle, etapes, equipe, taches, livrable, restantes };
+}
+
+/** Ce que le client a choisi au Portrait : les spécialistes cochés (proposés ou ajoutés), les rangs des tâches, « Autre chose ». */
+export type ChoixPortrait = { cle: string; specialistes: string[]; taches: number[]; autre: string; livrable: boolean };
+
+/**
+ * Les choix du Portrait relus (le navigateur, puis la route) ; null s'ils n'ont pas la forme attendue. `catalogue` : les
+ * identifiants permis (le catalogue des spécialistes) ; un spécialiste hors de lui est retiré.
+ */
+export function lireChoixPortrait(v: unknown, catalogue: (id: string) => boolean): ChoixPortrait | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  if (typeof c.cle !== "string" || !CLE_PORTRAIT.test(c.cle)) return null;
+  const specialistes = [...new Set((Array.isArray(c.specialistes) ? c.specialistes : []).filter((s): s is string => typeof s === "string" && ID_SPECIALISTE.test(s) && catalogue(s)))].slice(0, BORNES_PORTRAIT.specialistes);
+  const taches = [...new Set((Array.isArray(c.taches) ? c.taches : []).filter((n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 10))].sort((a, b) => a - b).slice(0, 10);
+  return { cle: c.cle, specialistes, taches, autre: texte(c.autre, LIMITES.autre).trim(), livrable: c.livrable === true };
+}
+
+/** Les choix tels que la porte les reçoit (champ `portrait` de POST /accueil/reponses) : « Autre chose » vide ne part pas. */
+export function choixPourLaPorte(c: ChoixPortrait) {
+  return { cle: c.cle, specialistes: c.specialistes, taches: c.taches, ...(c.autre ? { autre: c.autre } : {}), livrable: c.livrable };
+}
+
+/** Le métier et les outils que le Portrait lit (POST /accueil/portrait) : rien d'un écran passé. */
+export function entreesPortrait(r: Reponses): { travail: string; outils: string[] } {
+  return { travail: r.passees.includes(NUMEROS.metier) ? "" : r.travail.trim(), outils: outilsEnvoyes(r) };
+}
+/** Écrans 3 et 4 passés (ou rien à lire) : le Portrait n'appelle pas la porte. */
+export const portraitVide = (r: Reponses) => {
+  const e = entreesPortrait(r);
+  return !e.travail && !e.outils.length;
+};

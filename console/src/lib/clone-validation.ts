@@ -27,6 +27,8 @@ export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: 
 
 export type Carte = {
   id: number;
+  /** Qui a préparé l'action : 1, le clone ; sinon l'un des agents (docs/clones-et-agents.md, règle 5). Absent d'un clone d'avant. */
+  agent?: number;
   domaine: string;
   genre: string;
   outil: string;
@@ -87,6 +89,7 @@ export const estTiers = (a: Apercu): a is ApercuTiers =>
 /** La valeur d'un argument, telle quelle : un texte tel qu'il est écrit, le reste en JSON. */
 export const valeurArgument = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v) ?? "");
 
+/** Le nom confirmé, sinon l'adresse ; vide pour un expéditeur dont le mail n'a pas d'adresse lisible. */
 export const qui = (c: Contact) => c.nom?.trim() || c.adresse;
 
 function heure(d: Date): string {
@@ -114,9 +117,9 @@ export function plage(debut: string, fin: string): string {
 /** L'action en mots simples. */
 export function phrase(a: Apercu): string {
   if (estMail(a)) return a.reponseA ? TC.actions.repondre(qui(a.a)) : TC.actions.ecrire(qui(a.a));
-  if (estArchive(a)) return a.mail ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
+  if (estArchive(a)) return a.mail && qui(a.mail.de) ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
   if (estEvenement(a)) return TC.actions.creer(a.titre);
-  if (estEtiquette(a)) return a.mail ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
+  if (estEtiquette(a)) return a.mail && qui(a.mail.de) ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
   if (estModification(a)) return a.evenement ? TC.actions.modifier(a.evenement.titre) : TC.actions.modifierUn;
   // Une réponse inconnue n'est jamais dite « accepter ».
   if (estReponse(a))
@@ -150,8 +153,8 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   if (!c.de) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
-  if (estMail(a) && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
-  return TC.causes.mail(qui(c.de), c.sujet ?? "");
+  if (estMail(a) && a.a.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
+  return qui(c.de) ? TC.causes.mail(qui(c.de), c.sujet ?? "") : TC.causes.mailRecu;
 }
 
 /** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, et rien d'autre ; les autres causes, telles quelles. */
@@ -163,7 +166,8 @@ function causeLue(c: Cause): Cause {
 
 /** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
 export function carte(x: Carte): Carte {
-  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
+  const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */

@@ -9,6 +9,7 @@ import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import * as reprise from "../src/titulaire/reprise";
 import { neutraliserMegga } from "../src/titulaire/neutraliser";
+import { nouvelleTable } from "../passerelle/src/pseudonymes";
 import { INDEX, MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
@@ -40,11 +41,18 @@ const instance = (titulaire: string) => instanceDe(env, titulaire, "europe");
 const reglage = (titulaire: string, cle: string, valeur: string) =>
   lignes(titulaire, "INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, valeur);
 const clone = async (jeton: string) => ((await appel("/conversation", jeton)).corps as Json[]).filter((e) => e.auteur === "clone" && e.canal === "app");
+/** Le fil d'une demande close, remis à la main : elle le vide en finissant (choix de Julien du 22.12.2026). */
+const poserFil = (titulaire: string, tache: string, fil: unknown) =>
+  vrai(titulaire, async (m) => {
+    m.sql("UPDATE taches SET fil_c = ? WHERE id = ?", await m.c(JSON.stringify(fil), `taches:${tache}`), tache);
+  });
 /** Figer à la main une demande déjà faite (sans proposition) sur une carte « connexion » : la reprise attend ce service. */
-const attendre = (titulaire: string, tache: string, service: string) =>
-  vrai(titulaire, async (m) =>
+const attendre = async (titulaire: string, tache: string, service: string) => {
+  await poserFil(titulaire, tache, { v: 1, route: null, classe: "C", table: nouvelleTable(), neutre: [], natif: [] });
+  return vrai(titulaire, async (m) =>
     reprise.figer(m, { tache, demande: "Bonjour.", r: { reponse: "", actions: [], credits: 0, etat: { tours: 1, depense: 0, ouverts: [], maison: false } }, faites: 0, cartes: [{ genre: "connexion", service } as never] }),
   );
+};
 const derniere = async (titulaire: string) => (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le DESC LIMIT 1"))[0].id as string;
 const envoi = (sujet: string) => ["envoyer_mail", { ...ENVOI, sujet }];
 
@@ -602,8 +610,9 @@ describe("l'effacement", () => {
 
   it("supprimer l'agent vide aussi le fil d'une demande d'avant le schéma 21 qui lui a confié", async () => {
     const { jeton, titulaire } = await titulaireAvecAgent("reprise-ancienne@exemple.fr");
-    await message(jeton, suite([confier(2, "Bonjour.")]));
-    await message(jeton, "Bonjour.");
+    // Deux demandes dont le fil est gardé : l'envoi proposé attend.
+    await message(jeton, suite([confier(2, "Bonjour."), envoi("Avec l'agent")]));
+    await message(jeton, suite([envoi("Sans l'agent")]));
     // Avant le schéma 21 : ni parent, ni trace.
     await lignes(titulaire, "UPDATE taches SET parent = NULL, trace = NULL");
     const [avec, sans] = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le")).map((x) => x.id);
@@ -615,9 +624,9 @@ describe("l'effacement", () => {
 
   it("les demandes d'avant le schéma 21 lues : nées après le lot B seulement, et un fil sans « confier » n'est pas analysé", async () => {
     const { jeton, titulaire } = await titulaireAvecAgent("reprise-ancienne-bornes@exemple.fr");
-    await message(jeton, suite([confier(2, "Bonjour.")]));
-    await message(jeton, suite([confier(2, "Encore.")]));
-    await message(jeton, "Bonjour.");
+    await message(jeton, suite([confier(2, "Bonjour."), envoi("Une")]));
+    await message(jeton, suite([confier(2, "Encore."), envoi("Deux")]));
+    await message(jeton, suite([envoi("Trois")]));
     await lignes(titulaire, "UPDATE taches SET parent = NULL, trace = NULL");
     const [vieille, recente, texte] = (await lignes(titulaire, "SELECT id FROM taches WHERE agent IS NULL ORDER BY cree_le")).map((x) => x.id as string);
     // Une demande née avant le lot B : jamais lue. Un fil qui n'est pas du JSON et ne nomme pas l'outil : gardé (non analysé).
@@ -664,7 +673,7 @@ describe("la migration 20 → 21", () => {
     });
   const tout = async (titulaire: string) => {
     const { reprises: _r, etapes: _e, ...t } = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^(2[0-9]|30)$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(2[0-9]|3[0-8])$/m, "") };
   };
 
   it("un clone au schéma 20, migré, garde ses données ; ses tâches d'avant n'ont pas de trace ; la reprise marche ensuite", async () => {
@@ -676,7 +685,7 @@ describe("la migration 20 → 21", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
-    expect(VERSION_SCHEMA).toBe(30);
+    expect(VERSION_SCHEMA).toBe(38);
     expect(await tout(titulaire)).toEqual({ ...donnees });
     expect(await lignes(titulaire, "SELECT parent, trace FROM taches")).toEqual([{ parent: null, trace: null }]);
 

@@ -231,10 +231,11 @@ const UTILE = Math.round((H - HAUT - BAS) * 100) / 100;
 /**
  * La carte des pages, depuis les repères du gabarit (début et fin de chaque élément, sa page et sa hauteur) : pour
  * chaque page, son genre, la hauteur que son texte utilise (en points, depuis le haut de la zone de texte) et ses blocs,
- * dans l'ordre. Un bloc commencé sur une page d'avant y est marqué `suite`. Une page de texte dit aussi `ecart_avant` :
- * l'espace qui aurait séparé son premier bloc du bas de la page d'avant (null si elle commence par la suite d'un bloc,
- * ou par un saut demandé). Une page ouverte par un saut demandé porte `saut: true`, et son premier bloc est
- * { genre: "saut", indice: <rang dans la description> }.
+ * dans l'ordre. Un bloc commencé sur une page d'avant y est marqué `suite` : depuis le 17.12.2026, seul un texte plus
+ * haut qu'une page se coupe (fiche.typ), un paragraphe ou une puce qui ne tient pas passe entier à la page suivante.
+ * Une page de texte dit aussi `ecart_avant` : l'espace qui aurait séparé son premier bloc du bas de la page d'avant (null
+ * si elle commence par la suite d'un bloc, ou par un saut demandé). Une page ouverte par un saut demandé porte
+ * `saut: true`, et son premier bloc est { genre: "saut", indice: <rang dans la description> }.
  */
 function carteDesPages(reperes, nPages, donnees) {
   const pages = Array.from({ length: nPages }, (_, i) => ({ page: i + 1, genre: i === 0 ? "couverture" : "photos", hauteur: null, blocs: [] }));

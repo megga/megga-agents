@@ -236,6 +236,10 @@ class Roles(Strict):
     refus: str | None = Field(default=None, max_length=1000)
 
 
+# Les réglages de Gestion que `essai_comptes` limite à quelques comptes.
+REGLAGES_EN_ESSAI = ("panneau", "recherches_nouvelles", "envois")
+
+
 class Gestion(Strict):
     """La gestion du site du client (son API /api/gestion), que les outils des packs appellent au nom d'un
     gestionnaire. La clé est un secret (GESTION_CLE), jamais ici. `sites` : les biens dont l'identifiant
@@ -250,7 +254,7 @@ class Gestion(Strict):
     # Le formulaire « Nouvelle annonce » publié chez Meta (WhatsApp Flow), s'il y en a un.
     formulaire_annonce: str | None = Field(default=None, pattern=r"^\d{6,30}$")
     # Les sites (préfixes de `sites`) dont les biens sont publics : un visiteur en voit le prix et le lien. Ceux
-    # du site principal et des autres sites se présentent en une ligne, sans prix ni lien (lot 7.4).
+    # du site principal et des autres sites se présentent avec leur prix, sans lien (décision du 18.12.2026).
     publics: tuple[str, ...] = ()
     # Le site principal, s'il s'ouvre au public et se referme comme les autres (porte_site) : {nom: adresse publique}.
     # Son nom n'est le préfixe d'aucun bien (Greg, 16.11.2026 : « geneve », fspgeneva.com).
@@ -263,6 +267,43 @@ class Gestion(Strict):
     # Le prénom du gestionnaire à qui l'agent transmet ce qu'il ne sait pas faire (transmettre_demande) : son numéro est
     # celui du gestionnaire dont le nom WhatsApp porte ce prénom. Sans lui, l'agent ne promet aucune transmission.
     relais: str | None = Field(default=None, pattern=r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$")
+    # Le panneau d'Alix est en service dans la gestion du site : recherche_client écrit le suivi d'une recherche (statut,
+    # dernier contact, relance), et un bien envoyé par confirmer_envoi s'inscrit dans la recherche du client. Éteint, les
+    # outils restent ceux d'avant, à l'octet près.
+    panneau: bool = False
+    # Une recherche de client nouvelle (saisie dans la gestion ou dictée) annoncée au courtier dans les minutes qui suivent,
+    # avec les biens qui y répondent, sinon ce qui se trouve en ligne ; et le message prêt pour le client, à son oui
+    # (packs/immobilier/recherches.py). Éteint, rien de cela : le rapprochement de 8 h et 18 h seul, comme avant.
+    recherches_nouvelles: bool = False
+    # La gestion suit les biens envoyés aux clients (son module « envois ») : le courtier répond aux relances par
+    # noter_reponse_envoi (packs/immobilier/relances.py). À allumer avec le module ; éteint, ni l'outil ni sa consigne.
+    envois: bool = False
+    # L'essai : les comptes de la gestion (ceux du secret GESTIONNAIRES) pour qui valent `panneau`, `recherches_nouvelles` et
+    # `envois` quand ils sont allumés. Pour tout autre gestionnaire, ils sont éteints (outils, consignes, Contexte, messages),
+    # et une relance d'envoi attend dans la gestion (plus d'un jour, elle passe en échec quand le compte entre). Absente : pas
+    # d'essai, allumés pour tous. Vide : personne. La liste n'allume rien elle-même. Des adresses : à poser dans l'atelier,
+    # jamais dans un fichier du dépôt, qui est public.
+    essai_comptes: tuple[str, ...] | None = Field(default=None, max_length=50)
+
+    def en_essai(self, compte: str | None) -> bool:
+        """Les réglages en essai (REGLAGES_EN_ESSAI) valent-ils pour ce compte ? Sans liste, pour tous ; une liste vide, personne."""
+        return self.essai_comptes is None or str(compte or "").strip().casefold() in {c.casefold() for c in self.essai_comptes}
+
+    def pour(self, compte: str | None) -> Gestion:
+        """La gestion telle qu'elle vaut pour ce compte : hors de la liste d'essai, ses réglages sont éteints. Le seul endroit
+        qui en décide ; None, une personne sans compte."""
+        if self.en_essai(compte) or not any(getattr(self, r) for r in REGLAGES_EN_ESSAI):
+            return self
+        return self.model_copy(update=dict.fromkeys(REGLAGES_EN_ESSAI, False))
+
+    @field_validator("essai_comptes")
+    @classmethod
+    def comptes(cls, v: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        if v is None:
+            return None
+        if any(not c.strip() or len(c) > 200 for c in v):  # un compte vide ferait une liste qui ne sert personne sans le dire
+            raise ValueError("essai_comptes : des comptes de la gestion, comme dans GESTIONNAIRES")
+        return tuple(c.strip() for c in v)
 
     @field_validator("sites", "principal")
     @classmethod
@@ -445,6 +486,11 @@ class Config(Strict):
             if "notes" in r.outils and "annonces" not in r.outils:
                 raise ValueError("Les outils de notes vont avec ceux d'annonces (la confirmation de plusieurs notes à la corbeille).")
         return self
+
+    def pour(self, compte: str | None) -> Config:
+        """La configuration telle qu'elle vaut pour ce compte de la gestion (Gestion.pour)."""
+        gestion = self.gestion.pour(compte) if self.gestion is not None else None
+        return self if gestion is self.gestion else self.model_copy(update={"gestion": gestion})
 
     def les_roles(self) -> dict[str, Role]:
         """Les rôles réglés : {nom: rôle}, vide sans rôles."""

@@ -194,29 +194,6 @@ describe("l'arrêt pendant un appel de modèle", () => {
   });
 });
 
-describe("le flux de la conversation", () => {
-  it("donne au départ l'identifiant de la tâche ; arrêtée par lui, la demande finit avec sa carte, sans texte", async () => {
-    const { jeton, titulaire } = await inscrire("arret-flux@exemple.fr");
-    await retenir("zz-arret-flux");
-    const reponse = SELF.fetch("https://clone.megga.ai/messages/agui", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${jeton}` },
-      body: JSON.stringify({ threadId: "fil-g", runId: "tour-g", messages: [{ id: "m1", role: "user", content: suite([["chercher_mails", { requete: "zz-arret-flux" }]]) }] }),
-    });
-    await attendreRetenue();
-    const tache = (await enCours(jeton)).corps!.tache as string;
-    expect((await arreter(jeton, tache)).statut).toBe(200);
-    await relacher();
-    const ev = (await (await reponse).text()).split("\n\n").filter((x) => x.startsWith("data: ")).map((x) => JSON.parse(x.slice(6)) as Json);
-    expect(ev[1]).toMatchObject({ type: "CUSTOM", name: "tache", value: { tache } });
-    expect(await lignes(titulaire, "SELECT id FROM taches")).toEqual([{ id: tache }]);
-    expect(ev.filter((e) => e.type === "TEXT_MESSAGE_CONTENT")).toEqual([]);
-    expect(ev.find((e) => e.type === "TOOL_CALL_START" && e.toolCallName === "carte_arret")).toBeTruthy();
-    expect(ev.find((e) => e.type === "STATE_SNAPSHOT")?.snapshot).toMatchObject({ arretee: true });
-    expect(ev.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
-  });
-});
-
 describe("une reprise, une routine, une demande figée", () => {
   it("une reprise en cours s'arrête : abandonnée « arret », jamais comptée faite", async () => {
     const { jeton, titulaire } = await inscrire("arret-reprise@exemple.fr");

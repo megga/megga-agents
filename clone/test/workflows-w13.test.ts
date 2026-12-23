@@ -106,6 +106,8 @@ const LECTEURS = [
   "finance-fpa-analyst", "support-finance-tracker", "sales-pipeline-analyst", "specialized-pricing-analyst", "project-management-experiment-tracker", "operations-manager",
   "gis-analyst", "gis-spatial-data-scientist", "marketing-x-twitter-intelligence-analyst", "engineering-data-visualization-engineer", "support-executive-summary-generator",
   "testing-test-results-analyzer",
+  // Le bloc RF du plan 29, en fin de liste.
+  "chief-financial-officer",
 ];
 
 /** Une ligne telle que la lecture la rend : son identifiant, sa date, ses valeurs. */

@@ -63,9 +63,9 @@ const outilCache = async (jeton: string, nom: string, entree: unknown) =>
  */
 const outilMasque = async (jeton: string, nom: string, entree: unknown) =>
   (await appel("/messages", jeton, { texte: message(nom, entree).replaceAll("/", "\\u002f").replaceAll("@", "\\u0040").replaceAll(".", "\\u002e") })).corps as Json;
-/** Le même appel, chaque caractère invisible écrit en échappement JSON dans le message : il n'arrive tel quel que dans l'appel. */
+/** Le même appel, chaque caractère invisible écrit par un code dans le message : il n'arrive tel quel que dans l'appel. */
 const outilInvisible = async (jeton: string, nom: string, entree: unknown) =>
-  (await appel("/messages", jeton, { texte: message(nom, entree).replace(/[\u200B-\u200F\uFE00-\uFE0F]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) })).corps as Json;
+  (await appel("/messages", jeton, { texte: message(nom, entree).replace("OUTIL ", "OUTILCODE ").replace(/[\u200B-\u200F\uFE00-\uFE0F]/g, (c) => `(u${c.charCodeAt(0).toString(16).padStart(4, "0")})`) })).corps as Json;
 /** Un « oui » donné avec une preuve d'identité récente (le plancher d'un engagement, PLANCHER_PREUVE), puis les alarmes. */
 async function oui(titulaire: string, item: number) {
   const fort = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 60_000 });
@@ -91,11 +91,8 @@ async function titulaireAvec(courriel: string, ...applis: ("wordpress" | "pandad
 }
 
 const W11 = ["preparer-signature", "envoyer-a-signer", "relancer-signature", "rediger-article"];
-const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "legal-document-review", "loan-officer-assistant", "real-estate-buyer-seller"];
-const ARTICLE = [
-  "marketing-content-creator", "marketing-seo-specialist", "marketing-multi-platform-publisher", "marketing-aeo-foundations", "marketing-agentic-search-optimizer",
-  "marketing-baidu-seo-specialist", "engineering-cms-developer",
-];
+const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "loan-officer-assistant", "real-estate-buyer-seller"];
+const ARTICLE = ["marketing-content-creator", "marketing-seo-specialist", "marketing-baidu-seo-specialist"];
 const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
 const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
@@ -421,7 +418,7 @@ describe("la couture des écritures contrôlées", () => {
     expect(ecritureSure("wordpress", "create_blog_post", { title: "Annonce", content: '<p><a href="javascript&#58;alert(1)">x</a></p>', status: "draft" })).toBe("content");
   });
 
-  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, deux de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
+  it("la table : deux écritures de WordPress (des créations), cinq de PandaDoc, huit de Pipedrive, deux de HubSpot, rien d'autre ; figée", () => {
     const article = { title: "titre", content: "article", excerpt: "article" };
     const contact = Object.fromEntries(["first_name", "last_name", "company", "job_title", "street_address", "city", "state", "postal_code", "country"].map((k) => [k, "texte"]));
     expect(ECRITURES_CONTROLEES).toEqual({
@@ -434,7 +431,14 @@ describe("la couture des écritures contrôlées", () => {
         update_contact: contact,
       },
       // La personne créée de Pipedrive et le contact de HubSpot, la tâche de HubSpot : P1 (décision de Julien du 13.12.2026).
-      pipedrive: { create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" } },
+      // P2 (17.12.2026) : la note, l'affaire, l'étape, la personne et ses champs personnalisés.
+      pipedrive: {
+        create_activity: { subject: "ligne", note: "texte" }, create_person: { first_name: "ligne", last_name: "ligne" }, add_note: { content: "texte" },
+        create_deal: { title: "ligne", pipeline: "ligne", stage: "ligne" }, update_deal_stage: { stage: "ligne", current_stage: "ligne" },
+        update_person: { first_name: "ligne", current_first_name: "ligne", last_name: "ligne", current_last_name: "ligne" },
+        update_deal_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+        update_person_field: { field: "ligne", field_value: "texte", current_field_value: "texte" },
+      },
       // W16 : la note et l'affaire de HubSpot ; la note de Salesforce, de Capsule et de Dynamics 365, l'affaire de Dynamics 365.
       hubspot: {
         HUBSPOT_CREATE_TASK: { hs_task_subject: "ligne", hs_task_body: "texte" }, HUBSPOT_CREATE_CONTACT: { firstname: "ligne", lastname: "ligne" },
@@ -503,7 +507,8 @@ describe("la couture des écritures contrôlées", () => {
     expect(Object.keys(CHAMPS_FERMES)).toEqual(["brevo", "mailerlite", "close", "folk", "wordpress", "pandadoc", "pipedrive", "coda", "capsule_crm", "freshservice", "ghost", "googlesheets", "googledocs"]);
     for (const a of ["wordpress", "pandadoc", "pipedrive"]) expect(Object.keys(CHAMPS_FERMES[a]), a).toEqual(Object.keys(ECRITURES_CONTROLEES[a]));
     // La tâche Pipedrive : sa date seule, en plus de ses deux textes ; ni son type ni une heure (posés par l'action, ou jamais).
-    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date"]);
+    // P3 : son affaire, un identifiant que seule une fiche lue pose (crm__creer_tache_affaire_lue).
+    expect(Object.keys(champsFermes("pipedrive", "create_activity")!)).toEqual(["due_date", "deal_id"]);
     expect(Object.isFrozen(CHAMPS_FERMES.wordpress.create_blog_post) && Object.isFrozen(CHAMPS_FERMES.wordpress.create_site_page) && Object.isFrozen(CHAMPS_FERMES.pandadoc.send_document)).toBe(true);
     // Ni l'auteur d'un article : refusé (« champ »).
     const article = ["status", "date", "slug", "featured_media", "comment_status", "ping_status", "categories", "tags", "sticky", "format"];

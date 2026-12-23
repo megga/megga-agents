@@ -4,7 +4,7 @@
 // livrée est déclarée dans le fichier de son application), la forme des expressions bâties, et chaque faute d'un fichier,
 // refusée à son lieu, sans réparation.
 import { describe, expect, it } from "vitest";
-import { CELLULES, type Correspondance, FORMES_FERMEES, GESTES } from "../commun/gestes";
+import { CELLULES, type Correspondance, FICHES_LUES, FORMES_FERMEES, GESTES } from "../commun/gestes";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, FORMES_NOMMEES, tableIdentifiants } from "../commun/identifiants";
 import { ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplication, lireApplications } from "../commun/tables-applications";
 
@@ -25,6 +25,8 @@ describe("les formes des fichiers des applications", () => {
       for (const [app, c] of Object.entries(g.applications))
         for (const f of Object.keys(FORMES_FERMEES)) if ((c as Correspondance)[f] !== undefined) nommees.push([app, f]);
     for (const [app, d] of Object.entries(CELLULES)) for (const f of Object.values(d.formes)) nommees.push([app, f]);
+    // Ou par une fiche lue (W16) : celle de Pipedrive attend le geste qui la recevra (bloc P du plan 29, lot P2).
+    for (const [app, o] of Object.entries(FICHES_LUES)) for (const d of Object.values(o)) nommees.push([app, d.forme]);
     expect(new Set(nommees.map(([, f]) => f)).size).toBe(Object.keys(FORMES_FERMEES).length);
     for (const [app, f] of nommees) expect(Object.hasOwn(copie(app).identifiants ?? {}, f), `${app} · ${f}`).toBe(true);
   });
@@ -47,10 +49,10 @@ describe("les formes des fichiers des applications", () => {
     // tableaux_monday : le lot A1 ; documents_coda, pages_coda et pages_confluence : ses documents ; organisations_zoho : le lot A2 ;
     // lignes_airtable, lignes_coda et tables_coda : W15 ; les fiches, les affaires et les étapes des CRM : W16 ;
     // annonceurs_tiktok, communautes_reddit, comptes_meta_ads et tableaux_pinterest : le lot A4 ; depots_bitbucket,
-    // espaces_bitbucket et shortcodes_workable : le lot A6 ; enquetes_formbricks : le lot A7.
+    // espaces_bitbucket et shortcodes_workable : le lot A6 ; enquetes_formbricks : le lot A7 ; personnes_pipedrive : le bloc P ; affaires_pipedrive : P2.
     expect(baties.map(([f]) => f).sort()).toEqual([
-      "affaires_dynamics", "affaires_hubspot", "affaires_salesforce", "annonceurs_tiktok", "audiences_mailchimp", "bases_airtable", "communautes_reddit", "comptes_meta_ads", "contacts_hubspot", "depots_bitbucket", "depots_github", "documents_coda", "enquetes_formbricks", "espaces_bitbucket", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
-      "listes_trello", "litiges", "organisations_zoho", "pages_coda", "pages_confluence", "plans_planner", "projets_asana", "projets_jira", "proprietaires_github", "shortcodes_workable", "tableaux_monday", "tableaux_pinterest", "tables_coda", "uuids",
+      "affaires_dynamics", "affaires_hubspot", "affaires_pipedrive", "affaires_salesforce", "annonceurs_tiktok", "audiences_mailchimp", "bases_airtable", "communautes_reddit", "comptes_meta_ads", "contacts_hubspot", "depots_bitbucket", "depots_github", "documents_coda", "enquetes_formbricks", "espaces_bitbucket", "etapes_hubspot", "fiches_capsule", "fiches_salesforce", "formulaires_typeform", "groupes_mailerlite", "lignes_airtable", "lignes_coda", "listes_brevo", "listes_clickup",
+      "listes_trello", "litiges", "organisations_zoho", "pages_coda", "pages_confluence", "personnes_pipedrive", "plans_planner", "projets_asana", "projets_jira", "proprietaires_github", "shortcodes_workable", "tableaux_monday", "tableaux_pinterest", "tables_coda", "uuids",
     ]);
     for (const [f, { re }] of baties) {
       const s = re.source;

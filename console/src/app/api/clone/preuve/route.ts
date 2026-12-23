@@ -3,8 +3,10 @@ import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { preuveParCourriel, refusPreuve, reponsePreuve } from "@/lib/preuve-courriel";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // La preuve d'identité d'un compte de clone sans clé d'accès ni application (docs/clone-agent/24, décision de Julien du
 // 26.11.2026) : un code reçu à l'adresse du compte.
@@ -23,6 +25,7 @@ import { TC } from "@/lib/textes-clone";
 // lib/clone-session.ts, preuvePlancher), par sa marque à lui (courrielLe), jamais par preuveLe.
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refusPreuve(401, TC.erreurGenerale);
@@ -40,7 +43,7 @@ export async function POST(requete: Request): Promise<Response> {
     b,
     requete,
     session: s as Parameters<typeof preuveParCourriel>[0]["session"],
-    corps: await requete.json().catch(() => null),
+    corps: await jsonBorne(requete),
     // Dans le thème du compte.
     theme: () => themeCourrielDuCompte(b, s.user.id),
     // Prouvée (preuveLe) et prouvée par courriel (courrielLe), la seule marque que le plancher accepte d'un tel compte.

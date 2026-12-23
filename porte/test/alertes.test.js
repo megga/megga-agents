@@ -14,7 +14,7 @@ const PERMIS = {
   "e-filleul": { ...exemple("e-filleul"), lien: "https://app.megga.ai" },
   "e-parrain": { ...exemple("e-parrain"), lien: "https://app.megga.ai" },
   "e-plafond": { ...exemple("e-plafond"), lien: "https://app.megga.ai" },
-  "i-regle": { ...exemple("i-regle"), lien: "https://console.megga.ai/admin/alertes" },
+  "i-regle": { ...exemple("i-regle"), lien: "https://console.megga.ai/admin/sante" },
 };
 
 function poster(corps, env, jeton = "admin") {

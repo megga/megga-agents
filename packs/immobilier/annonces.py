@@ -16,6 +16,7 @@ import asyncio
 import copy
 import hashlib
 import io
+import json
 import logging
 import re
 import secrets
@@ -36,16 +37,19 @@ from . import fiche_blocs
 from . import garde
 from . import lien as liens
 from . import photos_pdf
+from noyau import panneau
+
 from .gestion import Gestion, GestionErreur
 from .redaction import CANDIDATES, FIN_COUPEE, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
 
-CATEGORIES = ("Villa", "Maison", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
+CATEGORIES = ("Villa", "Maison", "Chalet", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
               "Appartement terrasse", "Duplex", "Studio", "Attique", "Duplex en attique", "Immeuble", "Terrain", "Bureau")
 EQUIPEMENTS = ("air-conditioner", "cable-tv", "chimney", "dish-washer", "elevator", "fire-extinguisher", "garage", "garden",
                "grill", "gym", "heater", "internet", "iron", "kids-zone", "kitchen", "laundry", "lockpad", "microwave",
                "pet-friendly", "pool", "refrigerator", "security-cameras", "smoking-area", "sports-fields")
 DEVISES = ("CHF", "EUR", "AED")
 PERIODES = ("mois", "semaine", "jour", "an")
+STATUTS_RECHERCHE = ("active", "en-attente", "suspendue", "conclue")  # STATUTS de gestion/clients.mjs du site
 MOTS = ("Leman", "Cedre", "Rive", "Jura", "Saleve", "Bise", "Voile", "Phare", "Iris", "Ambre", "Opale", "Saphir", "Topaze",
         "Azur", "Nacre", "Perle", "Chene", "Erable", "Tilleul", "Olivier", "Lavande", "Glycine", "Riviera", "Lavaux",
         "Coteau", "Verger", "Jardin", "Terrasse", "Horizon", "Aurore", "Zenith", "Boreal")
@@ -108,6 +112,16 @@ PHOTOS_REDACTION = 6
 DESCRIPTION_MONTREE = 2500
 LISTE_MAX = 25
 RECHERCHE_MAX = 15
+# La marge d'un budget dans la recherche du courtier (chercher_biens) : jusqu'à 120 % du budget au-dessus ; au-dessous,
+# 90 % du bas d'une fourchette (ecartBien de vitrine.mjs), aucun minimum sans elle.
+BUDGET_HAUT, BUDGET_MIN_MARGE = 1.2, 0.9
+# Les familles de types (FAMILLES de vitrine.mjs, élargies) : « appartement » trouve un attique, « maison » une villa.
+FAMILLES_TYPES = {
+    "appartement": ("appartement", "attique", "duplex", "triplex", "penthouse", "loft", "studio", "apartment", "flat"),
+    "maison": ("maison", "villa", "propriete", "demeure", "chalet", "chateau", "manoir", "ferme", "mas", "house"),
+}
+# Les mots anglais d'une famille (« apartments », « houses ») : la même famille.
+FAMILLES_EN = {"apartment": "appartement", "flat": "appartement", "house": "maison", "home": "maison", "villa": "maison"}
 # Une action préparée (modifier, réécrire, photos, vidéos, masquer, supprimer, mot de passe, recherche d'un client) ou un
 # brouillon prêt ne se confirme que dans ce délai :
 # un oui d'il y a une heure, ou une action abandonnée, ne se rejoue pas (relecture du 16.11.2026, I3).
@@ -140,6 +154,7 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Changer une fiche PDF déjà faite (« mets ça sur la page 3 », « enlève la page 4 », « mets un titre ici », « remonte la piscine », un texte, une ligne des détails, une photo) : tu sais le faire, ne réponds jamais que tu ne peux pas. Regarde-la d'abord avec voir_fiche (l'annonce par son slug ou sa référence ; sans eux, la dernière fiche d'un bien hors du site), puis modifier_fiche avec tous les changements en un seul appel : l'outil renvoie la fiche. Pour un autre changement ensuite, relis-la avec voir_fiche : les numéros ont bougé.
 - Une demande qui vise une page : regarde d'abord ce qui est dessus. Quelques lignes seules en haut d'une page (« la page 4 n'a que Type et Surface du terrain ») se remontent sur la page d'avant, en retirant un saut de page ou en déplaçant un bloc ; ne supprime jamais un texte, une ligne ou une photo pour vider une page. Si la demande peut viser plusieurs choses (« ça », « ici », une page qui porte du vrai contenu, « la piscine » qui peut être un texte ou une photo), une question courte qui dit ce que tu vois : ta réponse commence par elle (« Où… », « Qu'est-ce que… »), sans phrase avant, et finit sur son point d'interrogation (« En page 4, il y a le paragraphe sur la piscine et les équipements : je les remonte, ou tu veux les retirer ? »).
 - Après une fiche modifiée d'une annonce du site, si l'outil te le dit, demande-lui en une phrase si la correction vaut aussi pour l'annonce du site, et n'appelle modifier_annonce qu'après son oui. Un saut de page ou la place d'un tableau ne changent que la fiche : pas de question.
+- Les cases de la première page de la fiche d'une annonce du site (surface habitable, terrain, pièces, chambres, salles de bains, places de parc) reprennent les chiffres de l'annonce : modifier_fiche ne les change pas, et une ligne ajoutée aux détails ne monte pas en première page. Pour ajouter ou corriger un de ces chiffres, le courtier le fait lui-même dans la gestion du site : il ouvre le bien, clique sur Modifier, remplit la case (Terrain (m²), Chambres…), puis te redemande la fiche. Dis-le-lui ainsi, en une ou deux phrases, et ne propose jamais de passer par quelqu'un d'autre.
 - Devant le courtier, un passage se nomme par ses mots et sa page (« la ligne Surface du terrain, en page 4 »), jamais par un numéro de bloc ou de ligne. Si l'outil refuse (une fiche anonyme qui garde un téléphone ou un nom d'agence, la fiche enregistrée trop de fois en une minute), dis ce qui bloque avec ses mots et ce que tu proposes (retirer le passage, la faire à ses couleurs, réessayer dans une minute avec tout en une fois), puis attends sa réponse.
 - Envoyer un bien à un client (« envoie la villa de Cologny à un client ») : message_client, un message à transférer tel quel. Ne demande pas qui est le client ; la langue seulement si elle n'est pas claire (français par défaut). Pour l'envoyer toi-même à une personne, c'est envoyer_a_un_contact.
 - Les demandes d'information du site arrivent seules, avec une réponse prête. S'il veut une autre réponse, rédige-la, sans rien affirmer du bien que l'annonce ne dise.
@@ -291,6 +306,9 @@ class Services:
     # Les rappels des notes (rappels_notes.py), posés par les relations : leur relecture après un rappel posé par Alix, et
     # qui reçoit les rappels d'un compte.
     rappels_notes: object | None = None
+    # Le suivi des recherches des clients (recherches.py), posé par les relations : une recherche dictée s'annonce juste
+    # après le tour (Config.gestion.recherches_nouvelles).
+    recherches: object | None = None
     # La lecture d'une annonce d'un autre site, d'après son lien (lien.Lecteur) : pour une fiche PDF.
     lecteur: object | None = None
     # Les enregistrements de fiche des dernières PLAFOND_DUREE secondes (modifier_fiche) : {("annonce", slug) ou ("compte",
@@ -324,7 +342,7 @@ NOTES_LUES = "une note a été lue dans ce message"
 def marquer_source_lue(s: Services, personne: str, rc: RunContext) -> None:
     """Note qu'un PDF reçu ou une page d'un autre site a été lu dans ce tour (lire_pdf, lire_lien, fiche_pdf avec pdf ou
     lien) : un texte venu d'ailleurs, qui ne fait jamais enregistrer la fiche d'une annonce dans le même message (décision
-    de Julien du 16.12.2026, sur le modèle de notes_lues)."""
+    de Julien du 16.12.2026, sur le modèle de notes_lues), ni partir un envoi à quelqu'un d'autre (23.12.2026, lu_ailleurs)."""
     if tour := tour_de(rc):
         s.etats.ecrire(personne, "source_lue", {"tour": tour, "quand": time.time()})
 
@@ -334,22 +352,59 @@ def source_lue(s: Services, personne: str, rc: RunContext) -> bool:
     return bool(tour) and (s.etats.lire(personne, "source_lue") or {}).get("tour") == tour
 
 
+def marquer_page_lue(s: Services, personne: str, rc: RunContext) -> None:
+    """Note que des pages des portails ont été lues dans ce tour (chercher_marche, lire_annonce_marche) : à part de source_lue,
+    parce qu'elles retiennent les envois à quelqu'un d'autre (lu_ailleurs) sans gêner la fiche d'une annonce."""
+    if tour := tour_de(rc):
+        s.etats.ecrire(personne, "page_lue", {"tour": tour, "quand": time.time()})
+
+
+def page_lue(s: Services, personne: str, rc: RunContext) -> bool:
+    tour = tour_de(rc)
+    return bool(tour) and (s.etats.lire(personne, "page_lue") or {}).get("tour") == tour
+
+
+def lu_ailleurs(s: Services, personne: str, rc: RunContext) -> tuple[str, str] | None:
+    """Le tour a-t-il lu un texte qu'un autre a pu écrire (une note, un PDF, une page) ? (la cause, ce qu'il ne faut pas
+    relire avant de confirmer), pour le modèle ; None sinon. Rien ne part alors à un tiers sans un oui au message suivant."""
+    note, source = notes_lues(s, personne, rc), source_lue(s, personne, rc) or page_lue(s, personne, rc)
+    if note and source:
+        return ("une note et un PDF ou une page d'un autre site ont été lus dans ce message", "sans relire de note, de PDF ni de page avant")
+    if source:
+        return "un PDF ou une page d'un autre site a été lu dans ce message", "sans relire de PDF ni de page avant"
+    return (NOTES_LUES, "sans relire de note avant") if note else None
+
+
+def refuser_apres_lecture(s: Services, personne: str, rc: RunContext) -> None:
+    """Le contrôle de confirmer_envoi et de confirmer_action : lève si le tour du oui a lu un texte venu d'ailleurs."""
+    if lu := lu_ailleurs(s, personne, rc):
+        raise ValueError(f"{lu[0]} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                         f"message suivant, {lu[1]}")
+
+
 def slug_envoi(genre: str, *cible) -> str:
     """Le slug d'un envoi retenu, propre à son destinataire : deux envois retenus dans le même tour ne se remplacent pas
     sans bruit (preparer_action refuse le second) ; le même, refait, remplace le premier."""
     return f"envoi-{genre}-" + hashlib.sha256("|".join(map(str, cible)).encode()).hexdigest()[:6]
 
 
-def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str) -> str | None:
-    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note a été lue : préparé
-    (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme avant. Le texte d'une
-    note peut venir d'un visiteur (notes_de « visiteur ») : il ne fait jamais partir un message sans le oui du courtier."""
-    if not notes_lues(s, personne, rc):
+def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str, toujours: bool = False) -> str | None:
+    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note, un PDF ou une page d'un autre
+    site a été lu : préparé (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme
+    avant. Le texte d'une note peut venir d'un visiteur (notes_de « visiteur »), celui d'un PDF ou d'une page de n'importe
+    qui : il ne fait jamais partir un message sans le oui du courtier. `toujours` : retenu sans rien de lu (une règle
+    d'envoi d'office posée dans un tour du panneau de la gestion)."""
+    lu = lu_ailleurs(s, personne, rc)
+    if lu is None and not toujours:
         return None
     preparer_action(s, personne, rc, action)
-    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {NOTES_LUES}, et un envoi à quelqu'un d'autre "
+    if lu is None:
+        return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est fait : ce qui fera partir des envois à quelqu'un "
+                "d'autre attend son oui. Redis à qui et quoi, demande un oui explicite, puis confirmer_action "
+                f"(slug « {action['slug']} ») au message suivant.")
+    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {lu[0]}, et un envoi à quelqu'un d'autre "
             "attend alors son oui. Redis à qui il part et ce qu'il contient, demande un oui explicite, puis confirmer_action "
-            f"(slug « {action['slug']} ») au message suivant, sans relire de note avant.")
+            f"(slug « {action['slug']} ») au message suivant, {lu[1]}.")
 
 
 def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:
@@ -479,6 +534,11 @@ async def photo_du_site(s: Services, compte: str, chemin: str) -> bytes | None:
             return None
         await asyncio.sleep(PAUSE_RELECTURE)
     return None
+
+
+def a_regarder(sources: list, voulues: int | None) -> int:
+    """Le nombre de photos que lire_photos va lire : l'étape « photos » du panneau d'Alix (noyau/panneau.py)."""
+    return min(len(sources), voulues or len(sources))
 
 
 def a_lire(maximum: int | None, choisir: bool) -> int | None:
@@ -650,14 +710,126 @@ async def controler_anonyme(s: Services, fiche: dict, noms: list[str], version: 
         raise
 
 
+# La rue d'un bien ne part jamais à un client ni à un partenaire (décision du 18.12.2026) : la commune seule.
+# Les mots de voie, à leur forme pleine : en tête d'une adresse française ou espagnole (« Chemin Byron 12 »), en fin
+# d'une adresse anglaise (« 12 Byron Road »). Une partie d'adresse sans mot de voie ni numéro est un quartier
+# (« Champel », « Rive gauche », « Torre Bermeja ») : elle ne compte pas comme une rue.
+VOIES = {"chemin": "chemin", "ch": "chemin", "route": "route", "rte": "route", "rue": "rue", "avenue": "avenue", "av": "avenue",
+         "boulevard": "boulevard", "bd": "boulevard", "quai": "quai", "place": "place", "pl": "place", "allee": "allee",
+         "impasse": "impasse", "imp": "impasse", "promenade": "promenade", "prom": "promenade", "sentier": "sentier",
+         "rampe": "rampe", "passage": "passage", "square": "square", "esplanade": "esplanade", "montee": "montee",
+         "via": "via", "calle": "calle", "avenida": "avenida", "camino": "camino", "paseo": "paseo"}
+VOIES_EN = {"road": "road", "rd": "road", "street": "street", "avenue": "avenue", "ave": "avenue", "lane": "lane", "drive": "drive",
+            "way": "way", "close": "close", "crescent": "crescent", "boulevard": "boulevard", "place": "place"}
+ARTICLES = ("de", "du", "des", "la", "le", "les", "l", "d", "del", "el")
+CANTONS = {"ge", "vd", "vs", "ne", "fr", "be", "zh", "ti", "ju", "lu", "zg", "sz", "bs", "bl", "so", "ag", "tg", "sg", "gr", "sh",
+           "ar", "ai", "gl", "nw", "ow", "ur"}
+# Un nom seul trop courant pour dire la rue à lui seul (« Chemin du Lac » : « lac ») : seule la forme pleine compte.
+NOMS_COURANTS = {"suisse", "bellevue", "lac", "parc", "port", "mont", "bois", "plage", "mer", "soleil", "jardin", "jardins",
+                 "village", "eglise", "gare", "centre", "ville", "vignes", "vigne", "colline", "foret", "pont", "chateau", "moulin",
+                 "source", "fontaine", "rhone", "leman", "alpes", "jura", "montagne", "campagne", "lake", "park", "sea", "beach",
+                 "garden", "hill", "church", "station", "bridge", "mar", "playa", "golf", "marina"}
+
+
+def _jetons(t) -> list[str]:
+    """Les mots et nombres d'un texte, à plat, les mots de voie à leur forme pleine (« Ch. » : « chemin »)."""
+    return [VOIES.get(m, VOIES_EN.get(m, m)) for m in re.findall(r"[a-z]+|\d+", normaliser(t))]
+
+
+def rue_de(adresse, commune) -> list[str]:
+    """Les façons de nommer la rue d'une adresse, à plat, sans numéro (« Chemin Byron 12, 1223 Cologny » : « chemin
+    byron », « byron ») ; [] si l'adresse n'a pas de rue (« Champel, 1206 Genève », « Cologny, adresse sur demande »).
+    Chaque partie de l'adresse est lue : le numéro devant ou derrière (« 12A », « 12 bis »), le code postal et le canton
+    (« GE ») se retirent. Le nom seul ne compte que sans article (« de Thonon » nommerait une ville) et s'il n'est pas un
+    mot courant (« lac »)."""
+    de_la_commune = set(re.findall(r"[a-z]+", normaliser(commune)))
+    parties = [p for p in (x.strip() for x in str(adresse or "").split(",")) if p]
+    # « 12, chemin Byron » : le numéro seul se joint à la partie qui suit
+    jointes: list[str] = []
+    for p in parties:
+        if jointes and re.fullmatch(r"\d{1,4}\s*(?:[a-z]|bis|ter)?", normaliser(jointes[-1])):
+            jointes[-1] = f"{jointes[-1]} {p}"
+        else:
+            jointes.append(p)
+    facons: list[str] = []
+    for p in jointes:
+        jetons = _jetons(p)
+        if len(jetons) > 1 and jetons[-1] in CANTONS:
+            jetons = jetons[:-1]
+        if not jetons or re.fullmatch(r"\d{4,5}", jetons[0]) and len(jetons) > 1 and not any(j in VOIES.values() for j in jetons):
+            continue  # « 1223 Cologny » : le code postal et la commune
+        mots, numero, apres = [], False, False
+        for j in jetons:
+            if j.isdigit():
+                if mots and len(j) >= 4:
+                    break  # « Chemin Byron 12 1223 Cologny » : le code postal et la commune, en fin de partie
+                numero = apres = True
+                continue
+            if apres and (j in ("bis", "ter") or len(j) == 1):
+                apres = False
+                continue  # « 12 bis », « 12A »
+            apres = False
+            mots.append(j)
+        if not mots or set(mots) <= de_la_commune | set(ARTICLES):
+            continue
+        tete_fr, fin_en = mots[0] in VOIES.values(), mots[-1] in VOIES_EN.values() and len(mots) > 1
+        if not (tete_fr or fin_en or numero):
+            continue  # un quartier, un lieu-dit
+        if all(m in VOIES.values() or m in VOIES_EN.values() or m in ARTICLES for m in mots):
+            continue
+        facons.append(" ".join(mots))
+        nom = mots[1:] if tete_fr else mots[:-1] if fin_en else []
+        if nom and nom[0] not in ARTICLES and len("".join(nom)) >= 4 and not (len(nom) == 1 and nom[0] in NOMS_COURANTS):
+            facons.append(" ".join(nom))
+    return list(dict.fromkeys(facons))
+
+
+def _chaines(x):
+    """Les chaînes d'une valeur (fiche, liste, dict), parcourues une à une."""
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _chaines(v)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            yield from _chaines(v)
+
+
+def nomme_la_rue(x, facons: list[str]) -> bool:
+    """Une chaîne de `x` (un texte, un slug, une partie de fiche) nomme-t-elle la rue (une des `facons` de rue_de) ?"""
+    if not facons:
+        return False
+    for chaine in _chaines(x):
+        texte = " ".join(_jetons(chaine.replace("-", " ")))
+        if any(re.search(rf"(?<![a-z0-9]){re.escape(f)}(?![a-z0-9])", texte) for f in facons):
+            return True
+    return False
+
+
+def rue_citee(fiche: dict, facons: list[str]) -> str:
+    """Le champ de la fiche qui nomme la rue (« le titre », « la description »…), ou « »."""
+    champs = (("le titre", "titre"), ("l'accroche", "accroche"), ("la description", "description"), ("les détails", "details"),
+              ("les équipements", "equipements"), ("les chiffres", "chiffres"))
+    return next((nom for nom, cle in champs if nomme_la_rue(fiche.get(cle), facons)), "")
+
+
+def bien_public(s: Services, slug: str) -> bool:
+    """Le bien est sur un site public (Marbella, Dubaï) : son adresse y est déjà affichée."""
+    site = next((p for p in s.gestion.reglage.sites if str(slug or "").startswith(f"{p}-")), None)
+    return site in set(s.gestion.reglage.publics)
+
+
 async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
-                        choisir: bool = True, lue: dict | None = None, noter: bool = True) -> tuple[bytes, str, dict]:
+                        choisir: bool = True, lue: dict | None = None, noter: bool = True, commune: str = "") -> tuple[bytes, str, dict]:
     """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
     « photos_fiche »). Toutes ses photos, sauf si `maximum` en demande moins ; Claude choisit la couverture et l'ordre,
     sauf `choisir` faux (l'ordre de l'annonce). Une fiche rangée (enregistree, étape 2 du plan de la fiche PDF) garde
     l'ordre de ses photos, et sa version anonyme se contrôle (controler_anonyme) : ses textes ont pu être changés à la
     main. `lue` : la fiche déjà lue ({fiche, enregistree}), modifiée par modifier_fiche avant d'être rangée. `noter` faux :
-    les défauts ne vont pas au journal (le brouillon de l'éditeur, apercu_du_site)."""
+    les défauts ne vont pas au journal (le brouillon de l'éditeur, apercu_du_site). `commune` : la fiche qui part à un
+    client ou à un partenaire, anonyme ou à la marque ; son adresse devient la commune, et une fiche dont un texte nomme la
+    rue du bien ne part pas. La fiche du courtier pour lui-même (sans `commune`) garde l'adresse."""
     if not s.modele_fiche:
         raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
     if lue is None:
@@ -669,7 +841,17 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
     choisir = choisir and s.choisisseuse is not None and not enregistree
     if fiche.get("contact"):
         fiche["contact"]["site"] = s.gestion.site_du_bien(slug).removeprefix("https://")
+    if commune:
+        # Seule l'adresse d'un bien d'un site sous mot de passe est cachée : un site public la montre déjà sur sa page
+        # (une résidence de Dubaï ou de Marbella nommée dans un texte ne bloque rien).
+        facons = [] if bien_public(s, slug) else rue_de(fiche.get("adresse"), commune)
+        fiche["adresse"] = commune
+        if champ := rue_citee(fiche, facons):
+            raison = f"{champ} nomme la rue du bien"
+            raise fiches.FicheRefusee(f"la fiche n'est pas envoyée : {raison}. Dis-le au courtier : qu'il la retire de la "
+                                      "fiche (modifier_fiche), puis l'envoi se refait.", raison)
     toutes = fiche.get("photos") or []
+    panneau.etape("photos", a_regarder(toutes[:PHOTOS_FICHE], a_lire(maximum, choisir)))
     photos, illisibles, lourdes, non_traitees = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin),
                                                                   toutes[:PHOTOS_FICHE], a_lire(maximum, choisir))
     photos = await mettre_en_ordre(s, photos, maximum, choisir)
@@ -678,6 +860,7 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
         if enregistree:
             await controler_anonyme(s, fiche, fiches.noms_d_agence([], s.marque), version, sans_prix,
                                     await personnes_de_l_agence(s, compte))
+    panneau.etape("page")
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
     if noter:
         noter_defauts(s, pdf, slug)
@@ -697,6 +880,10 @@ FICHES_PAR_COMPTE = 10  # et au plus tant par compte (décision B de Julien du 1
 PLAFOND_DUREE = 60
 REGLAGES_GARDES = 30  # les réglages du dernier envoi de fiche, par annonce (fiche_reglages)
 CLE_FICHE_HORS_SITE = "fiche_hors_site"
+# La dernière fiche montrée dans le panneau de la gestion (lot 5 du panneau, décision 4) : envoyer_a_un_contact(fiche=True)
+# la reprend telle quelle pendant 24 heures, pour le même bien.
+CLE_DERNIERE_FICHE = "derniere_fiche"
+DERNIERE_FICHE_S = 24 * 3600
 
 
 class FicheModifiee(ValueError):
@@ -865,6 +1052,72 @@ def retenir_reglages(s: Services, personne: str, slug: str, version: str, sans_p
         logging.getLogger("megga").warning("réglages de la fiche non gardés (%s)", type(e).__name__)
 
 
+def garder_derniere_fiche(s: Services, personne: str, media: str, nom: str, legende: str, slug: str, *, client: bool = False,
+                          langue: str = "fr", sans_prix: bool = False, etat: dict | None = None) -> None:
+    """La fiche qui vient d'être montrée dans un tour ouvert du panneau (fiche_pdf, modifier_fiche), dans l'état de la
+    personne : une seule, la plus récente. `media` : l'identifiant chez Meta rendu par televerser (valable 30 jours) ;
+    `slug` vide pour un bien hors du site. `client` : elle peut partir telle quelle à un client (fiche_pour_client) ;
+    sinon envoyer_a_un_contact recompose la fiche anonyme du bien, avec la commune pour adresse, dans sa `langue` et
+    `sans_prix`. `etat` : l'état de l'annonce à la composition (etat_de_l_annonce) ; changé à l'envoi, la fiche est
+    recomposée. Hors d'un tour ouvert du panneau (WhatsApp), rien n'est écrit. Une panne de l'état ne change rien."""
+    if not panneau.ouvert() or not media:
+        return
+    try:
+        s.etats.ecrire(personne, CLE_DERNIERE_FICHE, {"media": str(media), "nom": str(nom or ""), "legende": str(legende or ""),
+                                                      "slug": str(slug or ""), "quand": time.time(), "client": bool(client),
+                                                      "langue": "en" if langue == "en" else "fr", "sans_prix": bool(sans_prix),
+                                                      "etat": etat if isinstance(etat, dict) else None})
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("megga").warning("dernière fiche non gardée (%s)", type(e).__name__)
+
+
+def fiche_pour_client(s: Services, slug: str, version: str, fiche: dict, commune: str = "") -> bool:
+    """Une fiche montrée au courtier peut-elle partir telle quelle à un client ? Anonyme, et son adresse vide ou la
+    `commune` du bien : son adresse ne part jamais à un client (décision du 18.12.2026), ni une résidence ou un quartier
+    que rue_de ne lit pas comme une rue, sauf celle d'un bien d'un site public, que sa page montre déjà (fiche_du_site,
+    `commune`). La fiche que fiche_pdf compose pour le courtier garde l'adresse du bien. Hors du site, pas de commune :
+    l'adresse vide seulement."""
+    if version != "anonyme":
+        return False
+    if slug and bien_public(s, slug):
+        return True
+    adresse = " ".join(re.findall(r"[a-z0-9]+", normaliser(fiche.get("adresse"))))
+    return not adresse or (bool(slug) and adresse == " ".join(re.findall(r"[a-z0-9]+", normaliser(commune))))
+
+
+def etat_de_l_annonce(s: Services, slug: str, lu: dict) -> dict:
+    """De quoi reconnaître l'annonce lue (GET /annonces/<slug>) : sa révision, son prix, sa visibilité, son site public, sa
+    commune. La fiche gardée d'un bien dont l'état a changé depuis sa composition ne part pas telle quelle."""
+    a = lu.get("annonce") if isinstance(lu, dict) and isinstance(lu.get("annonce"), dict) else {}
+    return {"sha": str(lu.get("sha") or "") if isinstance(lu, dict) else "", "prix": str(a.get("prix") or ""),
+            "masquee": bool(a.get("masquee")), "archivee": bool(a.get("archivee")), "enLigne": bool(a.get("enLigne")),
+            "public": bien_public(s, slug), "commune": str(a.get("localite") or "")}
+
+
+def fiche_designee(gardee: dict, texte: str) -> bool:
+    """Sans slug, la fiche gardée d'un bien hors du site n'est désignée que si le texte de l'envoi nomme son titre (sa
+    légende) ou son fichier sans « .pdf », mot pour mot aux accents et à la ponctuation près ; un titre de moins de deux
+    mots ne désigne rien."""
+    mots = re.findall(r"[a-z0-9]+", normaliser(texte))
+    dans = f" {' '.join(mots)} "
+    for nom in (gardee.get("legende"), re.sub(r"(-en)?\.pdf$", "", str(gardee.get("nom") or ""))):
+        cherche = re.findall(r"[a-z0-9]+", normaliser(nom))
+        if len(cherche) >= 2 and f" {' '.join(cherche)} " in dans:
+            return True
+    return False
+
+
+def derniere_fiche(s: Services, personne: str, slug: str) -> dict | None:
+    """La dernière fiche montrée dans le panneau (garder_derniere_fiche), si elle a moins de 24 heures et vise ce bien
+    (`slug` vide : un bien hors du site) ; sinon None."""
+    f = s.etats.lire(personne, CLE_DERNIERE_FICHE)
+    if not isinstance(f, dict) or not f.get("media") or str(f.get("slug") or "") != str(slug or ""):
+        return None
+    if not isinstance(f.get("quand"), (int, float)) or time.time() - f["quand"] >= DERNIERE_FICHE_S:
+        return None
+    return f
+
+
 def reglages_de(s: Services, personne: str, slug: str) -> dict:
     tous = s.etats.lire(personne, "fiche_reglages") or {}
     r = tous.get(slug) if isinstance(tous, dict) else None
@@ -962,6 +1215,18 @@ def normaliser(t) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", str(t or "").lower()) if unicodedata.category(c) != "Mn")
 
 
+def mots_du_type(categorie: str) -> tuple[str, ...]:
+    """Les mots qui trouvent un type demandé dans la catégorie d'une annonce : ceux de sa famille (« appartements » :
+    appartement, attique, duplex…), sinon le mot lui-même, au singulier."""
+    c = normaliser(categorie).strip()
+    seul = re.sub(r"(?<=[a-z])[sx]$", "", c)
+    seul = FAMILLES_EN.get(seul, seul)
+    for famille, mots in FAMILLES_TYPES.items():
+        if famille in (c, seul):
+            return mots
+    return (seul or c,)
+
+
 def texte_annonce(a: dict) -> str:
     """Ce que dit une annonce en ligne (titre, commune, type, prix, accroche, description, détails, équipements) : la
     source d'une réécriture ou d'un texte pour les réseaux."""
@@ -1048,6 +1313,45 @@ def ecart_de_mots(avant: list[str], apres: list[str], debuts: set[int] = frozens
     return ""
 
 
+def resume_criteres(c: dict) -> str:
+    """Les critères d'une recherche de la gestion, en une ligne (« à acheter, villa, Cologny, 5 à 6 chambres »)."""
+    parts = []
+    if c.get("transaction"):
+        parts.append("à louer" if c["transaction"] == "location" else "à acheter")
+    if c.get("types"):
+        parts.append(" ou ".join(c["types"]))
+    if c.get("communes"):
+        parts.append(", ".join(c["communes"]))
+    d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
+    per = f" / {c['periode']}" if c.get("periode") else ""
+    if mn and mx:
+        parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
+    elif mx:
+        parts.append(f"jusqu'à {d} {montant(mx)}{per}")
+    elif mn:
+        parts.append(f"dès {d} {montant(mn)}{per}")
+    mn, mx = c.get("chambres"), c.get("chambresMax")
+    if mn and mx:
+        parts.append(f"{mn} chambres" if mn == mx else f"{mn} à {mx} chambres")
+    elif mn:
+        parts.append(f"{mn} chambres au moins")
+    elif mx:
+        parts.append(f"{mx} chambres au plus")
+    if c.get("surface"):
+        parts.append(f"{c['surface']} m² au moins")
+    if c.get("sdb"):
+        parts.append(f"{c['sdb']} salles de bains au moins")
+    if c.get("terrain"):
+        parts.append(f"terrain de {c['terrain']} m² au moins")
+    if c.get("piscine"):
+        parts.append("avec piscine")
+    if c.get("vue"):
+        parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
+    if c.get("mitoyen") is False:
+        parts.append("pas mitoyen")
+    return ", ".join(parts) or "sans critère"
+
+
 def court(t, n: int = 200) -> str:
     return " ".join(str(t or "").split())[:n]
 
@@ -1099,8 +1403,9 @@ def prix_site(prix: dict) -> dict:
     return {k: v for k, v in prix.items() if k in ("montant", "devise", "periode")}
 
 
-def outils(s: Services) -> list:
-    """Les outils d'annonces, liés aux services du client."""
+def outils(s: Services, reglage=None) -> list:
+    """Les outils d'annonces, liés aux services du client. `reglage` : la gestion telle qu'elle vaut pour qui les reçoit
+    (Gestion.pour) ; sans lui, celle du client."""
 
     def qui(rc: RunContext) -> tuple[str, str]:
         if not rc or not rc.user_id:
@@ -1473,7 +1778,7 @@ def outils(s: Services) -> list:
 
         Args:
             commune: la commune (celle du site, ou officielle).
-            categorie: Villa, Maison, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
+            categorie: Villa, Maison, Chalet, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
             transaction: vente ou location.
             adresse: l'adresse affichée.
             quartier: le quartier (exigé pour un bien d'un site à part).
@@ -1802,6 +2107,20 @@ def outils(s: Services) -> list:
             slug: l'identifiant de l'annonce.
         """
         personne, compte = qui(run_context)
+        if panneau.ouvert():
+            # Le panneau de la gestion ne supprime pas (lot 5 du panneau, décision 2) : rien n'est préparé, l'archive est
+            # proposée. Sur WhatsApp, rien ne change.
+            try:
+                a = (await lire(compte, slug)).get("annonce") or {}
+            except ValueError:
+                a = {}
+            bien = ", ".join(x for x in (f"« {a['titre']} »" if a.get("titre") else "", str(a.get("categorie") or ""),
+                                         str(a.get("localite") or "")) if x)
+            return ("Rien n'est préparé, rien ne sera supprimé. Réponds exactement «\u00a0Je ne supprime pas de bien. Je peux "
+                    "archiver X.\u00a0», X étant le bien nommé comme le disent tes consignes (type et commune avec l'article, "
+                    "son titre entre guillemets si un autre bien du même type est dans la même commune), et rien d'autre. "
+                    "N'appelle ni confirmer_action ni archiver_annonce."
+                    + (f" Le bien : {bien}." if bien else ""))
         a = (await lire(compte, slug)).get("annonce") or {}
         preparer(personne, run_context, {"action": "supprimer", "slug": slug})
         return (f"À confirmer (supprimer) : « {a.get('titre', slug)} », {a.get('localite', '')} ({a.get('prix', '')}) ; "
@@ -1863,9 +2182,8 @@ def outils(s: Services) -> list:
         if attente.get("tour") == tour(run_context):
             raise ValueError("la personne n'a pas encore répondu : montre ce qui va se faire et attends son oui")
         executant = s.executants.get(attente.get("action"))
-        if executant is not None and notes_lues(s, personne, run_context):
-            raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
-                             "message suivant, sans relire de note avant")
+        if executant is not None:
+            refuser_apres_lecture(s, personne, run_context)
         s.etats.ecrire(personne, "a_confirmer", None)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE:
             if (attente.get("acces") or {}).get("cible") == "personne":
@@ -2709,6 +3027,26 @@ def outils(s: Services) -> list:
         periode = m.group(1) if (m := re.search(r"/\s*(mois|semaine|jour|an)", p)) else ""
         return (int(chiffres) if chiffres else None), devise, periode
 
+    async def montrer_dans_le_panneau(compte: str, slugs: list[str]) -> str:
+        """montrer_biens pendant un tour ouvert du panneau de la gestion (lot 5 du panneau, décisions 2, 9 et 10) : aucun
+        carrousel, les biens notés en liste de cartes (panneau.noter_liste), rendue avec la réponse du tour. /resume ne sert
+        qu'à vérifier que les biens existent ; masqués et archivés compris (/resume les porte), de 1 à 25."""
+        voulus = [sl for sl in dict.fromkeys(slugs or []) if isinstance(sl, str) and sl]
+        if not voulus:
+            return "Aucun bien à montrer : donne au moins un slug (lister_annonces)."
+        r = await g(compte, "GET", "/resume")
+        connus = {a.get("slug") for a in r.get("annonces") or []}
+        trouves = [sl for sl in voulus if sl in connus]
+        inconnus = [sl for sl in voulus if sl not in connus]
+        if not trouves:
+            return f"Aucun de ces biens n'est dans la gestion ({', '.join(inconnus[:10])}) : vérifie les slugs (lister_annonces)."
+        montres = trouves[:panneau.LISTE_MAX]
+        panneau.noter_liste(montres)
+        suite = (f" Au-delà de {panneau.LISTE_MAX}, non montrés : {len(trouves) - len(montres)}." if len(trouves) > len(montres) else "")
+        suite += f" Inconnus dans la gestion, non montrés : {', '.join(inconnus[:10])}." if inconnus else ""
+        return (f"{len(montres)} bien(s) montré(s) en cartes dans le panneau. Termine en une phrase au plus, sans répéter les "
+                "biens." + suite)
+
     async def montrer_biens(slugs: list[str], introduction: str, run_context: RunContext) -> str:
         """Montre plusieurs biens en carrousel (une carte par bien, avec sa photo et un bouton vers sa page).
 
@@ -2717,6 +3055,8 @@ def outils(s: Services) -> list:
             introduction: une phrase d'introduction.
         """
         personne, compte = qui(run_context)
+        if panneau.ouvert():
+            return await montrer_dans_le_panneau(compte, slugs)
         voulus = list(dict.fromkeys(slugs or []))[:10]
         if len(voulus) < 2:
             return "Un seul bien : présente-le simplement, sans carrousel."
@@ -2742,26 +3082,34 @@ def outils(s: Services) -> list:
     async def chercher_biens(run_context: RunContext, transaction: str = "", budget_min: int = 0, budget_max: int = 0,
                              devise: str = "CHF", chambres_min: int = 0, surface_min: int = 0, terrain_min: int = 0,
                              communes: list[str] | None = None, categories: list[str] | None = None,
-                             equipements: list[str] | None = None, mots: str = "") -> str:
+                             equipements: list[str] | None = None, mots: str = "", chambres_max: int = 0) -> str:
         """Cherche parmi les biens de l'agence par critères (budget, chambres, surface, communes, type, équipements, mots).
+        Un budget se juge avec une marge : jusqu'à 120 % du budget, ceux au-dessus marqués.
 
         Args:
             transaction: vente ou location.
-            budget_min: le budget minimum.
-            budget_max: le budget maximum.
+            budget_min: seulement si le client donne une fourchette (« entre 5 et 8 millions ») : son bas.
+            budget_max: le budget du client, en nombre (« 8 millions » = 8000000), tel quel : jamais une fourchette
+                serrée autour de lui, la marge est faite ici.
             devise: CHF, EUR ou AED.
             chambres_min: le nombre de chambres minimum.
             surface_min: la surface habitable minimum en m².
             terrain_min: la surface de terrain minimum en m².
             communes: les communes voulues.
-            categories: les types de bien voulus.
+            categories: les types de bien voulus ; « appartement » comprend attiques, duplex, penthouses, lofts et
+                studios, « maison » villas, propriétés, demeures, chalets et châteaux.
             equipements: les équipements exigés.
             mots: des mots à trouver (référence, nom de rue…).
+            chambres_max: le nombre de chambres maximum, seulement si le client en donne un (« 5 à 6 chambres » : 6).
         """
         _, compte = qui(run_context)
         r = await g(compte, "GET", "/resume")
         cs = [normaliser(c) for c in communes or [] if c]
-        cats = [normaliser(c).rstrip("s") for c in categories or [] if c]
+        cats = [mots_du_type(c) for c in categories or [] if c]
+        # Au-dessus, la marge va à 120 % : à 8 millions, un bien à 9,5 se montre au courtier, marqué (17.12.2026). Au-dessous,
+        # aucun minimum sans fourchette ; avec une fourchette, 90 % de son bas (ecartBien de vitrine.mjs).
+        bas = budget_min * BUDGET_MIN_MARGE if budget_min else 0
+        haut = budget_max * BUDGET_HAUT if budget_max else 0
         ms = [m for m in normaliser(mots).split() if len(m) >= 2]
         trouves = []
         for a in r.get("annonces") or []:
@@ -2770,9 +3118,12 @@ def outils(s: Services) -> list:
             if transaction and a.get("transaction") != transaction:
                 continue
             m, d, _ = montant_de(a)
-            if (budget_min or budget_max) and m is not None and (d != devise or (budget_min and m < budget_min) or (budget_max and m > budget_max)):
+            if (budget_min or budget_max) and m is not None and (d != devise or m < bas or (haut and m > haut)):
                 continue
             if chambres_min > 0 and (a.get("chambres") or 0) < chambres_min:
+                continue
+            # Un maximum écarte les biens au-dessus ; un bien sans nombre de chambres reste (biensPour de la gestion).
+            if chambres_max > 0 and (a.get("chambres") or 0) > chambres_max:
                 continue
             if surface_min > 0 and (a.get("surface") or 0) < surface_min:
                 continue
@@ -2781,7 +3132,7 @@ def outils(s: Services) -> list:
             loc = normaliser(a.get("localite"))
             if cs and not any(c in loc or loc in c for c in cs):
                 continue
-            if cats and not any(c in normaliser(a.get("categorie")) for c in cats):
+            if cats and not any(any(re.search(rf"\b{re.escape(x)}", normaliser(a.get("categorie"))) for x in c) for c in cats):
                 continue
             if any(e not in (a.get("equipements") or []) for e in equipements or []):
                 continue
@@ -2793,10 +3144,12 @@ def outils(s: Services) -> list:
             return "Aucun bien ne correspond. Propose d'élargir un critère (budget, commune, chambres)."
         trouves.sort(key=lambda t: (t[0], t[1]))
         lignes = []
-        for _, _, a in trouves[:RECHERCHE_MAX]:
+        for sans_prix, m, a in trouves[:RECHERCHE_MAX]:
             chiffres = ", ".join(x for x in (f"{a['chambres']} ch." if a.get("chambres") else "", f"{a['surface']} m²" if a.get("surface") else "",
                                              f"terrain {a['terrain']} m²" if a.get("terrain") else "") if x)
             etat = " | pas encore en ligne" if a.get("enLigne") is False else (" | off-market" if a.get("offMarket") else "")
+            if budget_max and not sans_prix and m > budget_max:
+                etat += f" | au-dessus du budget (+{round((m / budget_max - 1) * 100)} %)"
             lignes.append(f"{a.get('slug')} | {court(a.get('titre'), 70)}, {a.get('localite', '')} | {a.get('categorie', '')}, "
                           f"{'à louer' if a.get('transaction') == 'location' else 'à vendre'} | {a.get('prix') or 'prix sur demande'} | {chiffres}{etat}")
         return "\n".join(lignes)
@@ -2877,42 +3230,11 @@ def outils(s: Services) -> list:
 
     # Les recherches des clients et les informations privées d'un bien (jamais pour un client, un partenaire, un visiteur)
 
-    def resume_criteres(c: dict) -> str:
-        parts = []
-        if c.get("transaction"):
-            parts.append("à louer" if c["transaction"] == "location" else "à acheter")
-        if c.get("types"):
-            parts.append(" ou ".join(c["types"]))
-        if c.get("communes"):
-            parts.append(", ".join(c["communes"]))
-        d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
-        per = f" / {c['periode']}" if c.get("periode") else ""
-        if mn and mx:
-            parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
-        elif mx:
-            parts.append(f"jusqu'à {d} {montant(mx)}{per}")
-        elif mn:
-            parts.append(f"dès {d} {montant(mn)}{per}")
-        if c.get("chambres"):
-            parts.append(f"{c['chambres']} chambres au moins")
-        if c.get("surface"):
-            parts.append(f"{c['surface']} m² au moins")
-        if c.get("sdb"):
-            parts.append(f"{c['sdb']} salles de bains au moins")
-        if c.get("terrain"):
-            parts.append(f"terrain de {c['terrain']} m² au moins")
-        if c.get("piscine"):
-            parts.append("avec piscine")
-        if c.get("vue"):
-            parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
-        if c.get("mitoyen") is False:
-            parts.append("pas mitoyen")
-        return ", ".join(parts) or "sans critère"
-
     async def recherche_client(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
                                communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
                                budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                               surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                               chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                               terrain_min: int | None = None,
                                piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
         Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
@@ -2922,12 +3244,13 @@ def outils(s: Services) -> list:
             client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
             transaction: vente ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
             budget_min: le budget minimum (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
             surface_min: la surface minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
             terrain_min: la surface de terrain minimum en m² (0 l'efface).
@@ -2936,15 +3259,30 @@ def outils(s: Services) -> list:
             mitoyen: faux s'il ne veut pas de maison mitoyenne, vrai s'il l'accepte.
             notes: ce que le client a dit d'autre.
         """
+        return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
+                                           chambres_max=chambres_max)
+
+    async def enregistrer_recherche(run_context: RunContext, id: str, client: dict | None, transaction: str, communes: list[str] | None,
+                                    types: list[str] | None, budget_min: int | None, budget_max: int | None, devise: str, periode: str,
+                                    chambres_min: int | None, surface_min: int | None, sdb_min: int | None, terrain_min: int | None,
+                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None,
+                                    chambres_max: int | None = None) -> str:
+        """Le corps de recherche_client ; `suivi` (panneau allumé seulement) part tel quel dans corps["suivi"]."""
         _, compte = qui(run_context)
         criteres = {k: v for k, v in {"transaction": transaction or None, "communes": (communes or [])[:20] or None,
                                       "types": types or None, "budgetMin": budget_min, "budgetMax": budget_max,
                                       "devise": devise or None, "periode": periode or None, "chambres": chambres_min,
+                                      "chambresMax": chambres_max,
                                       "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "piscine": piscine,
                                       "vue": (vue.strip().lower() or None) if vue else None, "mitoyen": mitoyen}.items() if v is not None}
         corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "notes": notes or None}.items() if v}
+        if suivi:
+            corps["suivi"] = suivi
         if not id and not (client or {}).get("nom"):
             raise ValueError("Il me faut au moins le nom du client.")
+        if chambres_min and chambres_max and chambres_max < chambres_min:
+            raise ValueError("chambres_max : sous chambres_min ; redemande la fourchette de chambres.")
         r = await g(compte, "PUT" if id else "POST", f"/clients/recherches/{id}" if id else "/clients/recherches", corps=corps)
         rech = r.get("recherche") or {}
         n = len(rech.get("biens") or [])
@@ -2955,8 +3293,86 @@ def outils(s: Services) -> list:
             vues[rech["id"]] = list(dict.fromkeys([*(vues.get(rech["id"]) or []), *(rech.get("biens") or [])]))[-500:]
             s.etats.ecrire(qui(run_context)[0], "recherches_vues", vues)
         suite = f"{n} bien(s) correspondent : biens_pour_recherche pour les voir." if n else "Aucun bien ne correspond pour l'instant."
+        if not id and rech.get("id") and s.recherches is not None and s.recherches.actif(compte):
+            personne = qui(run_context)[0]
+            if panneau.ouvert():
+                # Dictée dans le panneau de la gestion : il vient de dire ses biens ; notée annoncée, sans message WhatsApp.
+                await asyncio.to_thread(s.recherches.marquer_muette, compte, rech["id"])
+            elif (s.conversations is not None and not personne.startswith("api:")
+                  and getattr(s.conversations.conf, "whatsapp", None) is not None):
+                # Dictée sur WhatsApp : annoncée comme une recherche saisie dans la gestion, en un message à part, une fois.
+                s.conversations.apres_le_tour(personne, lambda: s.recherches.apres_dictee(compte))
+                suite = ("Les biens qui y répondent, ou à défaut ce qui se trouve en ligne, partent dans un message à part juste "
+                         "après ta réponse : ne les liste pas.")
         return (f"Recherche {'modifiée' if id else 'enregistrée'} dans la gestion (id {rech.get('id')}) : "
                 f"{(rech.get('client') or {}).get('nom', '')}, {resume_criteres(rech.get('criteres') or {})}. {suite}")
+
+    def suivi_de(statut: str, dernier_contact: str, relance: str) -> dict:
+        """Le suivi d'une recherche tel que la gestion l'attend (suiviDe de gestion/clients.mjs) : les seuls champs donnés."""
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+
+        def date(v: str, champ: str) -> str:
+            try:
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    return dt.date.fromisoformat(v).isoformat()
+            except ValueError:
+                pass
+            raise ValueError(f"{champ} : une date AAAA-MM-JJ")
+
+        suivi = {}
+        if statut := (statut or "").strip():
+            suivi["statut"] = normaliser(statut).replace(" ", "-")
+            if suivi["statut"] not in STATUTS_RECHERCHE:
+                raise ValueError(f"statut : {', '.join(STATUTS_RECHERCHE)}")
+        if dernier := (dernier_contact or "").strip():
+            suivi["dernierContact"] = (dt.datetime.now(ZoneInfo(s.fuseau)).date().isoformat()
+                                       if normaliser(dernier).replace("’", "'") == "aujourd'hui" else date(dernier, "dernier_contact"))
+        if relance := (relance or "").strip():
+            suivi["relance"] = None if normaliser(relance) == "aucune" else date(relance, "relance")
+        return suivi
+
+    async def recherche_client_panneau(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
+                                       communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
+                                       budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
+                                       chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                                       terrain_min: int | None = None,
+                                       piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "",
+                                       statut: str = "", dernier_contact: str = "", relance: str = "") -> str:
+        """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
+        Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
+
+        Args:
+            id: l'identifiant d'une recherche existante, pour la modifier.
+            client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
+            transaction: vente ou location.
+            communes: les communes voulues (20 au plus).
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
+            budget_min: le budget minimum (0 l'efface).
+            budget_max: le budget maximum (0 l'efface).
+            devise: CHF, EUR ou AED.
+            periode: mois, semaine, jour ou an, pour une location.
+            chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
+            surface_min: la surface minimum en m² (0 l'efface).
+            sdb_min: le nombre de salles de bains minimum (0 l'efface).
+            terrain_min: la surface de terrain minimum en m² (0 l'efface).
+            piscine: vrai s'il veut une piscine, faux pour l'effacer.
+            vue: lac, mer, montagne ou degagee, s'il veut une vue (« aucune » l'efface).
+            mitoyen: faux s'il ne veut pas de maison mitoyenne, vrai s'il l'accepte.
+            notes: ce que le client a dit d'autre.
+            statut: le suivi de la recherche : active, en-attente, suspendue ou conclue.
+            dernier_contact: le jour du dernier échange avec le client, AAAA-MM-JJ, ou « aujourd'hui ».
+            relance: le jour où le relancer, AAAA-MM-JJ (« aucune » l'efface).
+        """
+        suivi = suivi_de(statut, dernier_contact, relance)
+        return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
+                                           suivi=suivi, chambres_max=chambres_max)
+
+    recherche_client_panneau.__name__ = recherche_client_panneau.__qualname__ = "recherche_client"
+    if getattr(reglage or getattr(s.gestion, "reglage", None), "panneau", False):
+        recherche_client = recherche_client_panneau  # noqa: F811
 
     async def lister_recherches_clients(run_context: RunContext, client: str = "") -> str:
         """Liste les recherches des clients enregistrées dans la gestion.
@@ -3126,8 +3542,9 @@ def outils(s: Services) -> list:
         src = "de la page" if page_lue else "du PDF"
         a_garder = None  # la fiche d'un bien hors du site, gardée après son envoi
         annoncees_page = int(page_lue.get("annoncees") or 0) if page_lue else 0
+        lu_annonce: dict = {}  # l'annonce lue : sa commune et son état, pour la fiche gardée dans le panneau
         if slug:
-            await lire(compte, slug)
+            lu_annonce = await lire(compte, slug)
             pdf, nom, fiche = await fiche_du_site(s, compte, slug, version, langue, sans_prix, maximum, choisir)
             n_photos, manque = photos_envoyees(**fiche["photos_fiche"], de="de l'annonce", courtier=prenom_du_courtier(s))
         else:
@@ -3147,6 +3564,7 @@ def outils(s: Services) -> list:
                     return None
 
             rangs: list[int] = []  # le rang dans `lot` de chaque photo lue : ses médias pour la fiche gardée
+            panneau.etape("photos", a_regarder(lot, a_lire(maximum, choisir)))
             photos, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, a_lire(maximum, choisir), rangs)
             if not photos:
                 raise ValueError("aucune des photos reçues ne se lit : demande-les de nouveau au courtier")
@@ -3226,6 +3644,7 @@ def outils(s: Services) -> list:
             if not textes["titre"] or (not description_pdf and len(textes["description"]) < 20):
                 if s.redactrice is None:
                     raise ValueError("donne un titre et une description, ou demande-les au courtier")
+                panneau.etape("texte")
                 r = garde.nettoyer(await s.redactrice.rediger(faits_fiche, notes, photos[:PHOTOS_REDACTION], texte_pdf=texte_pdf))
                 ecrits = {k: r[f"{k}{suffixe}"] for k in ("titre", "accroche") if not textes[k]}
                 if not description_pdf and len(textes["description"]) < 20:
@@ -3318,6 +3737,7 @@ def outils(s: Services) -> list:
                     pertes.append(controles_de_page(page_lue))
             lues = photos
             photos = await mettre_en_ordre(s, photos, maximum, choisir)
+            panneau.etape("page")
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             # La fiche composée, gardée pour la personne une fois partie (plus bas) : les médias de ses photos dans leur ordre.
             ordre = rangs_ordonnes(lues, photos)
@@ -3334,6 +3754,17 @@ def outils(s: Services) -> list:
                 n_photos = f"{bilan['posees']} photo(s) sur les {annoncees_page} que la page annonce"
         media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
+        # Montrée dans un tour ouvert du panneau : gardée pour envoyer_a_un_contact(fiche=True). Sur WhatsApp, rien.
+        if panneau.ouvert():
+            if slug:
+                commune = str((lu_annonce.get("annonce") or {}).get("localite") or "") if isinstance(lu_annonce, dict) else ""
+                client, etat = fiche_pour_client(s, slug, version, fiche, commune), etat_de_l_annonce(s, slug, lu_annonce)
+            else:
+                client, etat = (fiche_pour_client(s, "", version, fiche) and await anonyme_hors_site(
+                    personne, compte, fiche, a_garder[2] if a_garder is not None else None,
+                    [adresse, du_pdf.get("adresse"), page_lue.get("adresse") if page_lue else ""])), None
+            await asyncio.to_thread(garder_derniere_fiche, s, personne, media, nom, court(fiche.get("titre"), 1024), slug or "",
+                                    client=client, langue=langue, sans_prix=sans_prix, etat=etat)
         if a_garder is not None:
             # La fiche qui vient de partir (étape 2 du plan de la fiche PDF) : « enlève la page 4 » vise celle-ci. Un envoi
             # raté ne garde rien ; une panne de l'état ne change rien à la réponse.
@@ -3371,6 +3802,17 @@ def outils(s: Services) -> list:
             s.fiches_ecrites[cle] = [x for x in s.fiches_ecrites.get(cle, ()) if maintenant - x < PLAFOND_DUREE] + [maintenant]
         for cle in [k for k, v in s.fiches_ecrites.items() if not any(maintenant - x < PLAFOND_DUREE for x in v)]:
             del s.fiches_ecrites[cle]
+
+    async def anonyme_hors_site(personne: str, compte: str, fiche: dict, source, adresses: list) -> bool:
+        """La fiche anonyme d'un bien hors du site peut-elle partir telle quelle à un client ? Ni coordonnée, ni nom d'agence
+        ou de l'équipe (fiche_blocs.verifier_anonyme), et aucun de ses textes ne nomme la rue d'une des `adresses` connues
+        du bien (celle passée, celle du PDF ou de la page)."""
+        try:
+            fiche_blocs.verifier_anonyme(fiche, await noms_hors_site(personne, source), None, await personnes_de_l_agence(s, compte))
+        except fiches.FicheRefusee:
+            return False
+        facons = list(dict.fromkeys(f for a in adresses if a for f in rue_de(a, "")))
+        return not rue_citee(fiche, facons)
 
     async def noms_hors_site(personne: str, source) -> list[str]:
         """Les noms d'agence et de contact à chercher dans une fiche hors du site : la marque, et ceux de sa source déjà
@@ -3547,6 +3989,7 @@ def outils(s: Services) -> list:
                     return None
 
             rangs: list[int] = []
+            panneau.etape("photos", a_regarder(lot, maximum))
             lues, illisibles, lourdes, non_traitees = await lire_photos(media_ou_rien, lot, maximum, rangs)
             if not lues:
                 raise ValueError("aucune des photos de la fiche ne se lit plus : demande-les de nouveau au courtier")
@@ -3554,6 +3997,7 @@ def outils(s: Services) -> list:
             if version == "anonyme":
                 await controler_anonyme(s, composee, await noms_hors_site(personne, gardee.get("source")), version, sans_prix_,
                                         await personnes_de_l_agence(s, compte))
+            panneau.etape("page")
             pdf = await fiches.composer(composee, lues, s.modele_fiche, version, sans_prix_, s.marque)
             noter_defauts(s, pdf, "fiche modifiée")
             nom = fiches.nom_de_fichier(composee.get("titre"), c["langue"])
@@ -3575,6 +4019,22 @@ def outils(s: Services) -> list:
                 raise RuntimeError(f"la fiche modifiée est enregistrée, mais l'envoi a échoué ({type(e).__name__}) : "
                                    "renvoie-la avec fiche_pdf, sans refaire la modification") from e
             raise
+        if panneau.ouvert():  # montrée dans un tour ouvert du panneau : gardée pour envoyer_a_un_contact(fiche=True)
+            client, etat = False, None
+            if slug:
+                # L'annonce relue après l'enregistrement : sa commune et son état (une panne : la fiche sera recomposée).
+                try:
+                    lu_annonce = await lire(compte, slug)
+                    commune = str((lu_annonce.get("annonce") or {}).get("localite") or "")
+                    client, etat = fiche_pour_client(s, slug, version, composee, commune), etat_de_l_annonce(s, slug, lu_annonce)
+                except Exception as e:  # noqa: BLE001
+                    logging.getLogger("megga").warning("annonce non relue pour la fiche gardée (%s)", type(e).__name__)
+            else:
+                # Anonyme, elle a passé controler_anonyme ; ses textes ne nomment pas non plus la rue de la fiche d'avant.
+                client = (fiche_pour_client(s, "", version, composee)
+                          and not rue_citee(composee, rue_de(c["fiche"].get("adresse"), "")))
+            await asyncio.to_thread(garder_derniere_fiche, s, personne, media, nom, court(titre, 1024), slug or "",
+                                    client=client, langue=c["langue"], sans_prix=sans_prix_, etat=etat)
         if slug:
             await asyncio.to_thread(retenir_reglages, s, personne, slug, version, sans_prix_, c["photos_max"])
         else:
@@ -3820,7 +4280,7 @@ def outils(s: Services) -> list:
         return await envoyer_demande(personne, demande)
 
     async def envoyer_demande(personne: str, demande: str) -> str:
-        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
+        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si retenir_envoi l'a retenue."""
         relais = getattr(s.gestion.reglage, "relais", None)
         numero = await asyncio.to_thread(numero_du_relais, personne)
         if not relais or numero is None or s.conversations is None:

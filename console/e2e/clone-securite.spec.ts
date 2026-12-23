@@ -87,19 +87,17 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // L'inscription, puis la sécurité : la clé d'accès d'abord.
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByRole("option", { name: "France" }).click();
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
   await page.getByRole("button", { name: /^Clé d'accès/ }).click();
@@ -150,7 +148,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Une proposition à valider : les mails en « Proposer », un mail préparé.
-  await page.goto(`${APP}/clone/autonomie`);
+  await page.goto(`${APP}/clone/reglages/autonomie`);
   await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);

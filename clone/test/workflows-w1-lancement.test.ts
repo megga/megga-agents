@@ -528,7 +528,8 @@ describe("des crédits épuisés en plein workflow", () => {
       const r = await injecte(etapes, () => lancer(titulaire, { ...ENTREE, client: extrait({ nom: "Julie" }) }));
       expect(r.etat).toBe("abandonnee");
       expect(await lignes(titulaire, "SELECT etat, etape, attend, etat_c FROM workflows WHERE id = ?", r.id)).toEqual([{ etat: "abandonnee", etape: 1, attend: null, etat_c: "" }]);
-      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "finie" }]);
+      // Abandonné, sa tâche est en échec avec sa clé, comme une tâche coupée par la limite du jour (lot J2).
+      expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "echec" }]);
       // La tâche fille n'a pas même été écrite : rien n'est payé.
       expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE parent = ?", r.id)).toEqual([{ n: 0 }]);
       expect((await journal()).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions"))).toEqual([]);
@@ -630,12 +631,12 @@ describe("les essais que W0 laissait", () => {
     await injecte(FINI, async () => {
       expect(await lancer(titulaire, ENTREE)).toEqual({ refus: "borne" });
       expect((await etat(titulaire, premier.id)).etat).toBe("en_cours");
-      // Au-delà de PERDU_MS : clos en échec au lancement suivant, sa tâche finie, son état vidé ; la place est libre.
+      // Au-delà de PERDU_MS : clos en échec au lancement suivant, sa tâche en échec, son état vidé ; la place est libre.
       await lignes(titulaire, "UPDATE workflows SET maj_le = ? WHERE id = ?", Date.now() - workflows.PERDU_MS - 1, premier.id);
       expect((await lancer(titulaire, ENTREE)).etat).toBe("finie");
     });
     expect(await lignes(titulaire, "SELECT etat, etat_c FROM workflows WHERE id = ?", premier.id)).toEqual([{ etat: "echec", etat_c: "" }]);
-    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", premier.id)).toEqual([{ etat: "finie" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", premier.id)).toEqual([{ etat: "echec" }]);
     expect(await compteur(titulaire, "workflows_perdus")).toBe(1);
     expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), premier.id))).toBe("ignoree");
     expect((await propositions(titulaire, premier.id)).length).toBe(1);
@@ -827,7 +828,8 @@ describe("arrêter la demande qui a lancé le workflow", () => {
     const r = await proposerDepuis(titulaire, parent, courriel);
     const [envoi] = await propositions(titulaire, r.id);
     expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
-    expect((await appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" })).statut).toBe(200);
+    // Le graphe reste livré le temps du « oui » : sorti du catalogue, le « oui » serait refusé (graphe_change).
+    expect((await injecte(ENVOI, () => appel(`/a-valider/${envoi.id}`, jeton, { decision: "oui" }))).statut).toBe(200);
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
     await lignes(titulaire, "UPDATE taches SET etat = 'finie' WHERE id = ?", parent);
     expect((await appel("/taches/arreter", jeton, { tache: parent })).corps).toEqual({ etat: "abandonnee", annules: 0 });

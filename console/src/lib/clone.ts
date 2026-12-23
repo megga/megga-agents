@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { effacerUnCompte } from "../../amorce/compte.mjs";
 import type { ThemeCourriel } from "./clone-theme";
 import type { Base } from "./donnees/base";
@@ -80,13 +80,22 @@ export class RefusPorte extends Error {
    */
   readonly code?: string;
   readonly piece?: number;
-  constructor(statut: number, message: string, champ?: string, rienPreleve = false, detail: { code?: string; piece?: number } = {}) {
+  /** Le plafond atteint, quand la porte refuse la dictée (429 quota, clone/src/porte/dictee.ts). */
+  readonly epuise?: "compte" | "adresse" | "compte-et-adresse";
+  constructor(
+    statut: number,
+    message: string,
+    champ?: string,
+    rienPreleve = false,
+    detail: { code?: string; piece?: number; epuise?: "compte" | "adresse" | "compte-et-adresse" } = {},
+  ) {
     super(message);
     this.statut = statut;
     this.champ = champ;
     this.rienPreleve = rienPreleve;
     this.code = detail.code;
     this.piece = detail.piece;
+    this.epuise = detail.epuise;
   }
 }
 
@@ -257,16 +266,59 @@ export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulai
   return appel<T>(titulaire, chemin, formulaire, { env, delaiMs });
 }
 
-async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; vide?: true }): Promise<T> {
+/**
+ * L'adresse du visiteur relayée à la porte, qui la voit sinon comme celle de ce serveur, la même pour tous : dans
+ * ENTETE_ADRESSE_CLIENT, signée (clone/src/porte/dictee.ts, relayee) : l'instant en ms dans ENTETE_ADRESSE_LE, et
+ * HMAC-SHA256 hexadécimal de CLONE_JETON sur « dictee-adresse:<adresse>:<instant> » dans ENTETE_ADRESSE_SIGNATURE. Le jeton
+ * lui-même ne part pas ; la porte refuse une signature de plus de 60 s. Seulement pour la dictée ; jamais rendue au
+ * navigateur ni écrite au journal.
+ */
+export const ENTETE_ADRESSE_CLIENT = "x-megga-adresse-client";
+export const ENTETE_ADRESSE_LE = "x-megga-adresse-le";
+export const ENTETE_ADRESSE_SIGNATURE = "x-megga-adresse-signature";
+
+/** Les trois en-têtes de l'adresse relayée, signés avec le jeton de la console ; aucun sans jeton. */
+export function entetesAdresse(adresse: string, env: Env = process.env, maintenant = Date.now()): Record<string, string> {
+  const jeton = env.CLONE_JETON;
+  if (!jeton) return {};
+  const le = String(maintenant);
+  return {
+    [ENTETE_ADRESSE_CLIENT]: adresse,
+    [ENTETE_ADRESSE_LE]: le,
+    [ENTETE_ADRESSE_SIGNATURE]: createHmac("sha256", jeton).update(`dictee-adresse:${adresse}:${le}`).digest("hex"),
+  };
+}
+
+/**
+ * L'adresse du visiteur, lue dans x-forwarded-for, que seul le Worker d'hébergement écrit (cf-connecting-ip ; il l'efface
+ * sinon) : la première valeur, d'une forme d'IPv4 ou d'IPv6 ; undefined sans elle. La porte la revalide.
+ */
+export function adresseDuClient(entetes: Headers): string | undefined {
+  const a = (entetes.get("x-forwarded-for") ?? "").split(",")[0].trim();
+  if (!a || a.length > 45 || !/^[0-9a-fA-F:.]+$/.test(a)) return undefined;
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(a) || a.includes(":") ? a : undefined;
+}
+
+/**
+ * Un appel au clone d'un titulaire, comme auClone, qui relaie l'adresse du visiteur (adresseDuClient de `entetes`, ceux de
+ * la requête reçue : requete.headers, ou headers() de next/headers) : pour la dictée (POST /dictee/jeton), bornée par
+ * adresse. Sans adresse, l'appel part sans les en-têtes, et la porte refuse la dictée (sans_adresse).
+ */
+export function auCloneDepuis<T>(titulaire: string, chemin: string, corps: unknown, entetes: Headers, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, adresse: adresseDuClient(entetes) });
+}
+
+async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; vide?: true; adresse?: string }): Promise<T> {
   const r = await reponseDuClone(titulaire, chemin, corps, o);
   if (o.vide && r.status === 204) return null as T;
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown };
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown; code?: unknown; rang?: unknown; epuise?: unknown };
     const code = c.code ?? (c.champ === "pieces" ? c.erreur : undefined);
     const detail = {
       ...(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? { code } : {}),
       ...(Number.isInteger(c.rang) && (c.rang as number) >= 0 && (c.rang as number) < 100 ? { piece: c.rang as number } : {}),
+      ...(c.epuise === "compte" || c.epuise === "adresse" || c.epuise === "compte-et-adresse" ? { epuise: c.epuise as "compte" | "adresse" | "compte-et-adresse" } : {}),
     };
     throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true, detail);
   }
@@ -274,14 +326,16 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
 }
 
 /** La réponse brute du clone à un appel au nom du titulaire, sa session redemandée une fois si elle est refusée. */
-async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<Response> {
-  const { env, delaiMs, methode, forte } = o;
+async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number; adresse?: string }): Promise<Response> {
+  const { env, delaiMs, methode, forte, adresse } = o;
+  // Signés à chaque envoi : une session redemandée repart avec un instant neuf.
+  const relais = () => (adresse ? entetesAdresse(adresse, env) : {});
   // Un formulaire part tel quel : fetch pose son type, avec sa frontière ; il se relit à l'identique si la session est redemandée.
   const formulaire = corps instanceof FormData;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
       method: methode ?? (corps === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
+      headers: { authorization: `Bearer ${jeton}`, ...relais(), ...(corps === undefined || formulaire ? {} : { "content-type": "application/json" }) },
       body: corps === undefined ? undefined : formulaire ? corps : JSON.stringify(corps),
       signal: AbortSignal.timeout(delaiMs),
     });

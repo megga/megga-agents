@@ -6,6 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, type EnvMaison } from "./maison";
+import { composer, formes, fuite, lectures, motifDe, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -28,8 +29,28 @@ const CHEVAUCHEMENT = 200;
 /** Au-delà, le texte n'est pas lu : la tâche reste sur les modèles maison. */
 export const DETECTION_MAX = 200_000;
 
-/** Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. */
-const TROP_COURANTS = new Set("les des une the and und der die das von pour avec sans dans sur qui que est are was".split(" "));
+/**
+ * Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. Les mots de la
+ * forme des messages qui partent (« "role":"user" ») aussi : le contrôle de sortie les lit, et y verrait une fuite à chaque
+ * tour (V1 : une description d'outil tiers, lue par le détecteur, ne doit pas pouvoir y mener).
+ */
+const TROP_COURANTS = new Set(
+  "les des une the and und der die das von pour avec sans dans sur qui que est are was user text content type role tool_result tool_use_id is_error true false null".split(" "),
+);
+
+/**
+ * L'ossature de ce que le contrôle de sortie de la passerelle lit (index.ts, `sortant`, toujours au premier format, et les
+ * descriptions d'outils) : ses clés, ses valeurs fixes, les identifiants d'appel des deux fournisseurs et la description
+ * retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »), ou dont le premier
+ * mot y est (une personne : « Role Martin »), n'est pas une donnée à masquer : elle y ferait une fuite à chaque tour, et
+ * n'est jamais retenue (V1, une description d'outil tiers piégée). Les jetons n'y sont pas : `fuite` ne les lit pas.
+ */
+const OSSATURE = JSON.stringify([
+  { s: "", v: "", m: [{ role: "user", content: [{ type: "text", text: "" }, { type: "tool_result", tool_use_id: "toolu_ appel_", content: "", is_error: [false, true] }] }] },
+  "(description withheld)",
+  null,
+]);
+const dansOssature = (c: Connu) => fuite(OSSATURE, nouvelleTable(), [c]) !== null;
 
 type Usage = { entree: number; sortie: number; cache: number };
 
@@ -48,7 +69,9 @@ const ajouter = (a: Usage, b: Partial<Usage> | undefined) => {
   a.sortie += b?.sortie ?? 0;
 };
 
-export async function detecter(env: EnvMaison, texte: string): Promise<Detection> {
+export async function detecter(env: EnvMaison, brut: string): Promise<Detection> {
+  // Le modèle rend un accent réuni à sa lettre, même quand le texte l'écrit à part.
+  const texte = composer(brut);
   if (texte.length > DETECTION_MAX) throw new Error("texte trop long pour le détecteur");
   const usage = { entree: 0, sortie: 0, cache: 0 };
   const connus: Connu[] = [];
@@ -86,12 +109,19 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
   } catch {
     throw new EchecDetection("détecteur illisible", usage);
   }
+  const lus = lectures(texte);
   const connus: Connu[] = [];
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
-    const valeur = typeof e?.valeur === "string" ? e.valeur.trim() : "";
+    const dite = typeof e?.valeur === "string" ? composer(e.valeur).trim() : "";
+    // Le modèle dit la valeur comme il la lit, ou avec les échappements du JSON (« Andr\\u00e9 », « l'\\"Atelier\\" ») : la forme que le sas
+    // cherchera est celle que le texte dit. Dans l'écriture du texte, pas dans celle du modèle : une référence repart telle quelle
+    // vers un outil. Un mot entier seulement : « juliette » ne donne pas la sienne au nom « Julie ».
+    const dites = formes(dite);
+    const ecrite = lus.flatMap((t) => dites.filter((f) => t.includes(f)))[0] ?? lus.flatMap((t) => dites.map((f) => motifDe(f).exec(t)?.[0])).find(Boolean);
+    const valeur = (ecrite ?? dite).replace(/\s+/g, " ").trim();
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
-    // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
-    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
+    // Trois signes au moins, pas un mot courant, présent dans le texte (sans tenir compte de la casse ni des coupures de ligne).
+    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre }) || (!ecrite && !lus.some((t) => t.toLowerCase().includes(valeur.toLowerCase())))) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
   return { connus, usage };

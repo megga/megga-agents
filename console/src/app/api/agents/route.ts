@@ -3,9 +3,12 @@ import { creer, lister, Refus, retirer } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { estClone } from "@/lib/clone";
+import { jsonBorne } from "@/lib/corps-borne";
 import { inscrire, nonBranches, serveurAgents } from "@/lib/serveur-agents";
+import { connection } from "next/server";
 
 export async function GET(requete: Request) {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   if (!serveurAgents()) return nonBranches();
   const s = await sessionDe(requete);
   if (!s || (await estClone(await pret(), s.user.id))) return Response.json({ erreur: T.connectezVous }, { status: 401 });
@@ -18,7 +21,7 @@ export async function POST(requete: Request) {
   if (!s || (await estClone(await pret(), s.user.id))) return Response.json({ erreur: T.connectezVous }, { status: 401 });
   let agent;
   try {
-    agent = await creer(await pret(), s.user.id, await requete.json().catch(() => null));
+    agent = await creer(await pret(), s.user.id, await jsonBorne(requete));
   } catch (e) {
     if (e instanceof Refus) return Response.json({ erreur: e.message }, { status: e.statut });
     throw e;

@@ -97,8 +97,9 @@ beforeEach(async () => {
 
 describe("W16 : les quatre graphes, relus au chargement", () => {
   it("à la fin de crm.json, version 1, de MEGGA, recopiés sous leurs spécialistes, dans l'ordre", () => {
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-4).map((x) => x.nom)).toEqual(W16);
-    expect((PARTAGES as Json[]).some((x) => x.nom === "avancer-affaire")).toBe(false);
+    // P2 (17.12.2026) : avancer-affaire vient après les quatre de W16 ; P3, compte-rendu-visite et echeances-mandats après lui.
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-7, -3).map((x) => x.nom)).toEqual(W16);
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-3).map((x) => x.nom)).toEqual(["avancer-affaire", "compte-rendu-visite", "echeances-mandats"]);
     for (const nom of W16) {
       const x = partage(nom);
       expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
@@ -145,11 +146,15 @@ describe("W16 : les quatre graphes, relus au chargement", () => {
 
   it("les gestes : les applications de chacun, HubSpot à sa version relevée", () => {
     const apps = (g: string) => Object.keys(GESTES.get(g)!.applications);
-    expect(apps("crm__noter_contact")).toEqual(["hubspot", "salesforce", "capsule_crm"]);
+    // Pipedrive y entre au lot P2 du plan 29 (17.12.2026), par sa note et son affaire ; la note d'une affaire lue est un
+    // geste à part (crm__noter_affaire_lue), l'affaire tapée restant exigée ici.
+    expect(apps("crm__noter_contact")).toEqual(["hubspot", "salesforce", "capsule_crm", "pipedrive"]);
     expect(apps("crm__noter_affaire")).toEqual(["hubspot", "salesforce", "capsule_crm", "dynamics365"]);
-    expect(apps("crm__creer_affaire")).toEqual(["hubspot", "dynamics365"]);
-    expect(apps("crm__taches_ouvertes")).toEqual(["hubspot", "salesforce", "zoho", "dynamics365", "capsule_crm", "attio", "close", "folk"]);
-    expect(GESTES.has("crm__modifier_etape")).toBe(false);
+    expect(apps("crm__creer_affaire")).toEqual(["hubspot", "dynamics365", "pipedrive"]);
+    // Pipedrive : le bloc P du plan 29 (17.12.2026).
+    expect(apps("crm__taches_ouvertes")).toEqual(["hubspot", "salesforce", "zoho", "dynamics365", "capsule_crm", "attio", "close", "folk", "pipedrive"]);
+    // P2 : l'étape changée, chez Pipedrive seul (HubSpot garde sa question ouverte de W16).
+    expect(apps("crm__modifier_etape")).toEqual(["pipedrive"]);
     for (const [nom, x] of GESTES) if (nom.startsWith("crm__") && x.applications.hubspot) expect(x.applications.hubspot.version, nom).toBe("20261211_00");
     expect(GESTES.get("crm__creer_affaire")!.lus).toEqual(["montant"]);
   });
@@ -292,6 +297,36 @@ describe("noter-echange", () => {
     const routine = await dans(titulaire, async (m) => workflows.lancer(vrai(m), ID, ENTREE, { parLeTitulaire: false }));
     expect(routine).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
+  });
+
+  /** Les applications que l'état gardé a figées au lancement. */
+  const figees = (titulaire: string, id: string) =>
+    dans(titulaire, async (m) => (JSON.parse(await m.d((m.sql("SELECT etat_c FROM workflows WHERE id = ?", id) as Json[])[0].etat_c, `workflows:etat:${id}`)) as Json).applications as Json);
+
+  it("Salesforce seul, HubSpot branché pendant la pause : Salesforce reste figé, la note part chez lui, la tâche ne part jamais chez HubSpot", async () => {
+    const { jeton, titulaire } = await titulaireAvec("w16-noter-sf-pause@exemple.fr", "salesforce");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "salesforce" });
+    const [note] = await enAttente(titulaire, r.id);
+    expect(note.outil).toBe("t_c-salesforce__SALESFORCE_CREATE_NOTE");
+    await brancher(jeton, "hubspot");
+    await decider(jeton, titulaire, note.id as number, "oui");
+    expect((await executions()).map((x) => x.outil)).toEqual(["SALESFORCE_CREATE_NOTE"]);
+    expect((await propositions(titulaire, r.id)).map((x) => String(x.outil)).filter((o) => o.includes("HUBSPOT"))).toEqual([]);
+    expect(await etat(titulaire, r.id)).toBe("echec");
+    expect(await compteur(titulaire, "workflows_echecs_pont_non_connectee")).toBe(1);
+    expect(await compteur(titulaire, "workflows_echecs_pont_aucune")).toBe(0);
+  });
+
+  it("Salesforce puis Attio, dont aucun ne porte les trois gestes : le premier branché est figé, la fiche se lit chez lui seul", async () => {
+    const { titulaire } = await titulaireAvec("w16-noter-sf-attio@exemple.fr", "salesforce", "attio");
+    const r = await lancer(titulaire, ID, ENTREE);
+    expect(r).toMatchObject({ etat: "en_pause" });
+    expect(await figees(titulaire, r.id)).toEqual({ crm: "salesforce" });
+    expect((await executions()).map((x) => x.outil)).toEqual(["SALESFORCE_SEARCH_CONTACTS"]);
+    expect((await enAttente(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-salesforce__SALESFORCE_CREATE_NOTE"]);
+    expect(await compteur(titulaire, "workflows_echecs_pont_plusieurs")).toBe(0);
   });
 
   it("Salesforce nommé : refusé au lancement, il n'a pas de tâche pour la suite du workflow", async () => {

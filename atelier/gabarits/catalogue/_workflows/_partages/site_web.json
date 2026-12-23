@@ -4,11 +4,7 @@
     "specialistes": [
       "marketing-content-creator",
       "marketing-seo-specialist",
-      "marketing-multi-platform-publisher",
-      "marketing-aeo-foundations",
-      "marketing-agentic-search-optimizer",
-      "marketing-baidu-seo-specialist",
-      "engineering-cms-developer"
+      "marketing-baidu-seo-specialist"
     ],
     "workflow": {
       "description": "Rédiger un article : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de le créer en brouillon sur le site branché, sans le publier.",
@@ -42,7 +38,6 @@
   {
     "nom": "creer-page",
     "specialistes": [
-      "engineering-cms-developer",
       "marketing-content-creator",
       "marketing-seo-specialist",
       "sales-offer-lead-gen-strategist",

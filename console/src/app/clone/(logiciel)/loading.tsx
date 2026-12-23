@@ -1,5 +1,6 @@
 "use client";
 
+import { estConversation } from "@/lib/clone-agents";
 import { usePathname } from "next/navigation";
 import { Squelette } from "@/components/clone/etats";
 import { useOuReglages } from "@/components/clone/reglages";
@@ -10,5 +11,5 @@ import { useOuReglages } from "@/components/clone/reglages";
 export default function Attente() {
   const chemin = usePathname();
   if (useOuReglages()) return null;
-  return <Squelette conversation={chemin === "/clone"} />;
+  return <Squelette conversation={estConversation(chemin)} />;
 }

@@ -57,10 +57,12 @@ def _regrouper(messages: list[dict]) -> list[list[dict]]:
 class Envois:
     """Mélangé aux Conversations : il en utilise conf, exp, contacts, differes, rappels, etats, voie, journal, fil."""
 
-    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True) -> str:
+    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True,
+                                  modele: str | None = None) -> str:
         """Un message que l'agent envoie sans qu'on vienne de lui écrire (rappel, relance). Hors des 24 heures, le modèle
         Meta de cet usage reçoit `variable` (le texte lui-même, sans elle). `retenir` faux : l'appelant le tient lui-même
-        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus.
+        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus. `modele` : le modèle à prendre au
+        lieu de celui de l'usage (sa clé dans modeles_meta) ; le fil garde l'usage.
 
         Rend « libre » (dans les 24 heures), « modele » (par le modèle Meta de cet
         usage) ou « attente » (ni l'un ni l'autre : à remettre au prochain message).
@@ -73,10 +75,10 @@ class Envois:
             if retenir:
                 await self._retenir_envoi(personne, usage, texte)
             return "libre"
-        modele = self.conf.modeles_meta.get(usage)
-        if modele:
+        regle = self.conf.modeles_meta.get(modele or usage)
+        if regle:
             try:
-                await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(variable or texte)[:1000]])
+                await self.exp.modele(personne, regle.nom, regle.langue, [nettoyer(variable or texte)[:1000]])
                 self._noter_fil(personne, "envoye", "modele", texte[:1000])
                 if retenir:
                     await self._retenir_envoi(personne, usage, texte)
@@ -84,7 +86,7 @@ class Envois:
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les
                 # 5 minutes (relecture du 16.11.2026, I10).
-                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, _message(e))
+                log.error("modèle « %s » refusé (%s) : %s", modele or usage, self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Sans modèle de cet usage (ou refusé) : le modèle « message » annonce que quelque chose attend (le rappel part
         # au message suivant).
@@ -92,7 +94,7 @@ class Envois:
         return "attente"
 
     async def envoyer_de_soi_meme(self, personne: str, messages: list[dict], usage: str, variables: list[str] | None = None,
-                                  langue: str = "", garder: bool = True) -> str:
+                                  langue: str = "", garder: bool = True, partis: list[int] | None = None) -> str:
         """Des messages que l'agent envoie de lui-même à une personne (une demande pour un gestionnaire, une fiche
         pour un partenaire, une réponse pour un visiteur). `messages` : {"texte", "apercu"?}, {"document", "nom", "legende"}
         (un identifiant chez Meta), {"liste": {corps, bouton, section, lignes}} ou {"vocal": texte}.
@@ -100,21 +102,27 @@ class Envois:
         Dans les 24 heures, ils partent. Au-delà, ils sont gardés pour son prochain message (stockage.Differes, sauf `garder` faux),
         et le modèle Meta de cet usage (« <usage>_<langue> » d'abord) l'annonce s'il est réglé, avec `variables`.
         Rend « libre », « modele », « attente », ou « aucune » (pas de WhatsApp, ou une personne venue par API).
+        `partis` (facultatif) : reçoit, même si l'envoi lève en route, l'indice de chaque message déjà parti, ou de tous
+        dès qu'ils sont gardés ou que le modèle est parti : ce qu'un nouvel essai ne doit pas renvoyer.
         """
         if self.conf.whatsapp is None or personne.startswith("api:"):
             return "aucune"
         dernier = await asyncio.to_thread(self.contacts.dernier, personne) if self.contacts else None
         if fenetre_ouverte(dernier):
-            await self._envoyer_messages(personne, messages, usage)
+            await self._envoyer_messages(personne, messages, usage, partis)
             return "libre"
         if garder and self.differes is not None:
             await asyncio.to_thread(self.differes.garder, personne, messages)
+            if partis is not None:
+                partis[:] = range(len(messages))
         modele = self.conf.modeles_meta.get(f"{usage}_{langue}") or self.conf.modeles_meta.get(usage)
         if modele:
             try:
                 charge = CHARGE_VOCAL if usage == "vocal" else ""
                 await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(v)[:1000] for v in (variables or [])],
                                       **({"charge": charge} if charge else {}))
+                if partis is not None:
+                    partis[:] = range(len(messages))
                 self._noter_fil(personne, "envoye", "modele", " | ".join(variables or []))
                 await self._retenir_envoi(personne, "modele", f"{usage} : {' | '.join(variables or [])}")
                 return "modele"
@@ -253,19 +261,27 @@ class Envois:
             return True
         return fenetre_ouverte(await asyncio.to_thread(self.contacts.dernier, personne) if self.contacts else None)
 
-    async def _envoyer_messages(self, personne: str, messages: list[dict], usage: str) -> None:
-        for m in messages:
+    async def _envoyer_messages(self, personne: str, messages: list[dict], usage: str, partis: list[int] | None = None) -> None:
+        """`partis` : l'indice de chaque message noté dès que Meta l'a pris, avant ce qui le range ici."""
+        def parti(i: int) -> None:
+            if partis is not None:
+                partis.append(i)
+
+        for i, m in enumerate(messages):
             if m.get("vocal"):  # un vocal gardé hors des 24 heures (vocal_de_soi_meme) : en vocal seulement
                 if not await self._parler(personne, m["vocal"], "vocal"):
                     raise RuntimeError("vocal non parti")
+                parti(i)
                 await self._retenir_vocal(personne, m["vocal"])
             elif m.get("document"):
                 await self.exp.document(personne, m.get("nom") or "document.pdf", media_id=m["document"], legende=m.get("legende", ""))
+                parti(i)
                 self._noter_fil(personne, "envoye", "document", m.get("legende") or m.get("nom") or "")
                 await self._retenir_envoi(personne, "document", m.get("legende") or m.get("nom") or "")
             elif m.get("liste"):
                 l = m["liste"]
                 await self.exp.liste(personne, nettoyer(l["corps"]), l["bouton"], l["section"], l["lignes"])
+                parti(i)
                 self._noter_fil(personne, "envoye", "liste", nettoyer(l["corps"]))
                 await self._retenir_envoi(personne, usage, nettoyer(l["corps"]))
             elif m.get("texte"):
@@ -274,14 +290,15 @@ class Envois:
                     await self.exp.texte(personne, texte, apercu=True)
                 else:
                     await self.exp.texte(personne, texte)
+                parti(i)
                 # Un mot de passe ne se range jamais dans le fil (relu par la console et par le résumé du fil).
                 self._noter_fil(personne, "envoye", usage, "(mot de passe envoyé)" if m.get("secret") else texte)
                 if m.get("secret"):
                     await self._retenir_envoi(personne, usage, "(mot de passe envoyé)")
                 else:
                     # Des messages regroupés en un texte : chacun retenu à part, pour qu'aucun ne se coupe dans le Contexte
-                    # (ceux d'un groupe dans sa place à part, _retenir_envoi).
-                    retenus = m.get("retenir") or [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
+                    # (ceux d'un groupe dans sa place à part, _retenir_envoi) ; « retenir » vide : l'appelant le tient lui-même.
+                    retenus = m["retenir"] if "retenir" in m else [{"texte": m["texte"], "a_suivre": m.get("a_suivre")}]
                     for r in retenus:
                         await self._retenir_envoi(personne, usage, self.remplaceur.texte(nettoyer(r["texte"])), m.get("groupe"),
                                                   bool(r.get("a_suivre")))
@@ -336,9 +353,14 @@ class Envois:
                         log.error("message gardé non envoyé (%s) : %s", self.conf.id, _message(e))
                         self.noter_journal("envoi_echec", detail="differe")
                         rates.append(m)
-                if rates:
-                    await asyncio.to_thread(self.differes.garder, personne, rates, ligne["quand"])
-                await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                        continue
+                    if m.get("suite") and self.differe_parti is not None:  # parti, et lui seul : ni expiré, ni effacé
+                        await self._sans_echec(self.differe_parti(personne, m["suite"]))
+                # Ce qui n'est pas parti garde sa ligne : qui la suit (packs/immobilier/rappels_notes.py) ne le croit pas parti.
+                if not rates:
+                    await asyncio.to_thread(self.differes.retirer, ligne["ligne"])
+                elif len(rates) < len(ligne["messages"]):
+                    await asyncio.to_thread(self.differes.remplacer, ligne["ligne"], rates)
         if self.rappels is None:
             return
         tutoie = self._tutoie(role if role is not None else await self._role_de(personne))

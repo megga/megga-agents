@@ -229,7 +229,11 @@ test("le site d'un client : transmis tel quel, refusé sans réveiller le conten
   // Le rappel d'une note changé dans la gestion (étape 4 des notes) : la même route, la même clé, transmis tel quel.
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" })).status, 202);
   assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/notes", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ note: "n0123456789ab" }) });
+  // Une recherche de client enregistrée dans la gestion (21.12.2026) : la même route, la même clé, transmise telle quelle.
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" })).status, 202);
+  assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/recherche", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ recherche: "r0123456789" }) });
   journal.length = 0;
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "acces", avis, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "court")).status, 401);
@@ -280,6 +284,309 @@ test("le journal des conversations, pour la gestion du site : lu, jamais gardé"
   assert.equal((await lire("/site/cabinet/journal", CLE_SITE, "POST")).status, 405);
   assert.equal((await lire("/site/inconnu/journal")).status, 404);
   assert.deepEqual(journal, []);
+});
+
+test("le panneau d'Alix de la gestion : le fil et un tour relayés avec la clé et le compte signé, jamais gardés", async () => {
+  const journal = [];
+  let reponse = () => Response.json({ reponse: "Douze biens.", id: "a1", quand: 1766000000.5 }, { headers: { "x-interne": "non" } });
+  const e = await env(journal, () => reponse());
+  // Le compte signé par la gestion : la porte n'en vérifie que la forme, le conteneur la signature.
+  const SIGNE = `v2:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const lire = (requete, { cle = CLE_SITE, methode = "GET", id = "cabinet", compte = SIGNE } = {}) =>
+    recevoir(new Request(`https://porte/site/${id}/conversation${requete}`, {
+      method: methode, headers: { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) },
+    }), e);
+  const ecrire = (corps, { cle = CLE_SITE, id = "cabinet", longueur, compte = SIGNE } = {}) => {
+    const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
+    return recevoir(new Request(`https://porte/site/${id}/conversation`, {
+      method: "POST", body: texte,
+      headers: { authorization: `Bearer ${cle}`, "content-type": "application/json", "content-length": longueur ?? String(new TextEncoder().encode(texte).length),
+        ...(compte != null ? { "x-gestion-compte": compte } : {}) },
+    }), e);
+  };
+  const journaux = [];
+  const console0 = { log: console.log, error: console.error, warn: console.warn };
+  for (const k of Object.keys(console0)) console[k] = (...a) => journaux.push(a.join(" "));
+  // Un tour : le corps passe tel quel, avec la clé et l'en-tête tel quel ; la réponse revient telle quelle, sans en-tête du conteneur.
+  const corps = { texte: "Combien de biens à Cologny ?" };
+  const r = await ecrire(corps);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.deepEqual(await r.json(), { reponse: "Douze biens.", id: "a1", quand: 1766000000.5 });
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/conversation", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify(corps), compte: SIGNE }]);
+  journal.length = 0;
+  // Le fil : la borne seulement, rien d'autre de l'adresse ; le compte n'y passe plus, il reste dans l'en-tête.
+  reponse = () => Response.json({ messages: [], suite: null });
+  const fil = await lire("?compte=julien-essai&avant=1766000000.25&personne=%2B41790000001");
+  assert.equal(fil.status, 200);
+  assert.equal(fil.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await fil.json(), { messages: [], suite: null });
+  assert.deepEqual(journal.map((x) => [x.chemin, x.auth, x.corps, x.compte]), [["/site/conversation?avant=1766000000.25", `Bearer ${CLE_SITE}`, "", SIGNE]]);
+  journal.length = 0;
+  assert.equal((await lire("")).status, 200);
+  assert.equal(journal[0].chemin, "/site/conversation");
+  assert.equal((await lire("?compte=julien-essai")).status, 200);
+  assert.equal(journal[1].chemin, "/site/conversation");
+  journal.length = 0;
+  // La signature v3 (lot 5 du panneau) : même forme, l'en-tête tel quel, la borne telle quelle ; le conteneur la vérifie.
+  const SIGNE_V3 = `v3:julien-essai:1766000120:${"ab".repeat(32)}`;
+  assert.equal((await lire("?avant=1766000000.25", { compte: SIGNE_V3 })).status, 200);
+  assert.deepEqual(journal.map((x) => [x.chemin, x.compte]), [["/site/conversation?avant=1766000000.25", SIGNE_V3]]);
+  journal.length = 0;
+  assert.equal((await lire("", { compte: SIGNE_V3.replace("v3:", "v4:") })).status, 400);
+  assert.equal(journal.length, 0);
+  // Un débit dépassé passe avec son attente ; un refus du conteneur, tel quel.
+  reponse = () => Response.json({ erreur: "trop de messages pour cette personne", attente: 42 }, { status: 429, headers: { "retry-after": "42" } });
+  const trop = await ecrire(corps);
+  assert.equal(trop.status, 429);
+  assert.equal(trop.headers.get("retry-after"), "42");
+  assert.equal((await trop.json()).attente, 42);
+  reponse = () => Response.json({ erreur: "compte refusé" }, { status: 403 });
+  assert.equal((await ecrire({ texte: "Bonjour" }, { compte: `v2:inconnu:1766000120:${"ab".repeat(32)}` })).status, 403);
+  journal.length = 0;
+  // Ni clé, ni compte signé bien formé, ni méthode, ni paramètres, ni corps trop gros, ni client inconnu ne réveillent le conteneur.
+  assert.equal((await lire("", { cle: "court" })).status, 401);
+  assert.equal((await ecrire(corps, { cle: "court" })).status, 401);
+  for (const methode of ["PUT", "DELETE", "PATCH"]) assert.equal((await lire("", { methode })).status, 405, methode);
+  const malFormes = [null, "", "julien-essai", "v1:julien-essai:1766000120:" + "ab".repeat(32), "v2:Julien:1766000120:" + "ab".repeat(32),
+    "v2:+41790000001:1766000120:" + "ab".repeat(32), "v2:julien-essai:abc:" + "ab".repeat(32), "v2:julien-essai:1766000120:" + "AB".repeat(32),
+    "v2:julien-essai:1766000120:" + "ab".repeat(31), `${SIGNE}:x`];
+  for (const compte of malFormes) {
+    assert.equal((await lire("", { compte })).status, 400, String(compte));
+    assert.equal((await ecrire(corps, { compte })).status, 400, String(compte));
+  }
+  for (const mauvais of ["?avant=abc", "?avant=-1", "?avant=1e9"]) assert.equal((await lire(mauvais)).status, 400, mauvais);
+  assert.equal((await ecrire({ texte: "x".repeat(32 * 1024) })).status, 413);
+  assert.equal((await ecrire(corps, { longueur: "abc" })).status, 411);
+  assert.equal((await lire("", { id: "inconnu" })).status, 404);
+  assert.equal((await ecrire(corps, { id: "inconnu" })).status, 404);
+  assert.deepEqual(journal, []);
+  // La porte ne journalise ni le compte, ni sa signature.
+  Object.assign(console, console0);
+  assert.ok(journaux.every((l) => !l.includes("julien-essai") && !l.includes("ab".repeat(32))), journaux.join("\n"));
+});
+
+test("le panneau d'Alix de la gestion : 504 au-delà de 90 s, le temps qu'Alix se réveille et réponde", async (t) => {
+  const journal = [];
+  let rendre;
+  const e = await env(journal, () => new Promise((r) => (rendre = r)));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const texte = JSON.stringify({ texte: "Bonjour" });
+  const enCours = recevoir(new Request("https://porte/site/cabinet/conversation", {
+    method: "POST", body: texte,
+    headers: { authorization: `Bearer ${CLE_SITE}`, "content-type": "application/json", "content-length": String(texte.length),
+      "x-gestion-compte": `v2:julien-essai:1766000120:${"ab".repeat(32)}` },
+  }), e);
+  while (journal.length === 0) await new Promise((r) => setImmediate(r));
+  let fini = false;
+  enCours.then(() => (fini = true));
+  t.mock.timers.tick(89_999);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fini, false, "à 89,999 s, la porte attend encore");
+  t.mock.timers.tick(1);
+  const r = await enCours;
+  assert.equal(r.status, 504);
+  assert.equal(r.headers.get("cache-control"), null);
+  rendre(Response.json({ reponse: "trop tard" }));
+});
+
+test("le panneau d'Alix de la gestion : la trace d'une action et les rappels relayés avec la clé et le compte signé", async () => {
+  const journal = [];
+  let reponse = () => Response.json({ id: "t1", quand: 1766000000.5 }, { headers: { "x-interne": "non" } });
+  const e = await env(journal, () => reponse());
+  const SIGNE = `v2:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const demander = (chemin, { methode = "GET", corps, cle = CLE_SITE, id = "cabinet", compte = SIGNE } = {}) => {
+    const entetes = { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) };
+    if (corps != null) Object.assign(entetes, { "content-type": "application/json", "content-length": String(new TextEncoder().encode(corps).length) });
+    return recevoir(new Request(`https://porte/site/${id}/${chemin}`, { method: methode, body: corps, headers: entetes }), e);
+  };
+  // La trace : le corps tel quel, la clé et le compte signé ; la réponse telle quelle, sans en-tête du conteneur.
+  const corps = JSON.stringify({ texte: "Villa A masquée." });
+  const r = await demander("conversation/trace", { methode: "POST", corps });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.deepEqual(await r.json(), { id: "t1", quand: 1766000000.5 });
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/conversation/trace", auth: `Bearer ${CLE_SITE}`, corps, compte: SIGNE }]);
+  journal.length = 0;
+  // Les rappels : rien de l'adresse ne passe.
+  reponse = () => Response.json({ rappels: [] });
+  const l = await demander("rappels?personne=%2B41790000001&compte=autre");
+  assert.equal(l.status, 200);
+  assert.equal(l.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await l.json(), { rappels: [] });
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/rappels", auth: `Bearer ${CLE_SITE}`, corps: "", compte: SIGNE }]);
+  journal.length = 0;
+  // Un débit dépassé passe avec son attente.
+  reponse = () => Response.json({ erreur: "trop de messages pour cette personne", attente: 42 }, { status: 429, headers: { "retry-after": "42" } });
+  const trop = await demander("conversation/trace", { methode: "POST", corps });
+  assert.equal(trop.status, 429);
+  assert.equal(trop.headers.get("retry-after"), "42");
+  journal.length = 0;
+  // Une autre méthode, ni clé, ni compte signé bien formé, ni corps trop gros, ni client inconnu ne réveillent le conteneur.
+  for (const methode of ["GET", "PUT", "DELETE", "PATCH"]) assert.equal((await demander("conversation/trace", { methode })).status, 405, methode);
+  for (const methode of ["POST", "PUT", "DELETE", "PATCH"]) assert.equal((await demander("rappels", { methode })).status, 405, methode);
+  assert.equal((await demander("conversation/trace", { methode: "POST", corps, cle: "court" })).status, 401);
+  assert.equal((await demander("rappels", { cle: "court" })).status, 401);
+  for (const compte of [null, "", "julien-essai", `${SIGNE}:x`]) {
+    assert.equal((await demander("conversation/trace", { methode: "POST", corps, compte })).status, 400, String(compte));
+    assert.equal((await demander("rappels", { compte })).status, 400, String(compte));
+  }
+  assert.equal((await demander("conversation/trace", { methode: "POST", corps: JSON.stringify({ texte: "x".repeat(32 * 1024) }) })).status, 413);
+  assert.equal((await demander("conversation/trace", { methode: "POST", corps, id: "inconnu" })).status, 404);
+  assert.equal((await demander("rappels", { id: "inconnu" })).status, 404);
+  assert.equal((await demander("conversation/autre", { methode: "POST", corps })).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("le panneau d'Alix de la gestion : les appels attendus relayés en GET seul, sans rien de l'adresse (lot 5)", async () => {
+  const journal = [];
+  const appels = { appels: [{ personne: "+41790001111", nom: "Anne Essai", quand: 1766000000.5 }] };
+  const e = await env(journal, () => Response.json(appels, { headers: { "x-interne": "non" } }));
+  const SIGNE = `v3:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const demander = (chemin, { methode = "GET", cle = CLE_SITE, id = "cabinet", compte = SIGNE } = {}) => {
+    const entetes = { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) };
+    return recevoir(new Request(`https://porte/site/${id}/${chemin}`, { method: methode, headers: entetes }), e);
+  };
+  const r = await demander("appels?jours=30&personne=%2B41790001111");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.deepEqual(await r.json(), appels);
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/appels", auth: `Bearer ${CLE_SITE}`, corps: "", compte: SIGNE }]);
+  journal.length = 0;
+  for (const methode of ["POST", "PUT", "DELETE", "PATCH"]) assert.equal((await demander("appels", { methode })).status, 405, methode);
+  assert.equal((await demander("appels", { cle: "court" })).status, 401);
+  for (const compte of [null, "", "julien-essai", `${SIGNE}:x`]) assert.equal((await demander("appels", { compte })).status, 400, String(compte));
+  assert.equal((await demander("appels", { id: "inconnu" })).status, 404);
+  assert.equal((await demander("appels/autre")).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("le panneau d'Alix de la gestion : 504 au-delà de 90 s pour la trace et les rappels (réveil du conteneur)", async (t) => {
+  for (const [chemin, methode] of [["conversation/trace", "POST"], ["rappels", "GET"]]) {
+    const journal = [];
+    let rendre;
+    const e = await env(journal, () => new Promise((r) => (rendre = r)));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const corps = methode === "POST" ? JSON.stringify({ texte: "Bonjour" }) : undefined;
+    const enCours = recevoir(new Request(`https://porte/site/cabinet/${chemin}`, {
+      method: methode, body: corps,
+      headers: { authorization: `Bearer ${CLE_SITE}`, "x-gestion-compte": `v2:julien-essai:1766000120:${"ab".repeat(32)}`,
+        ...(corps ? { "content-type": "application/json", "content-length": String(corps.length) } : {}) },
+    }), e);
+    while (journal.length === 0) await new Promise((r) => setImmediate(r));
+    let fini = false;
+    enCours.then(() => (fini = true));
+    t.mock.timers.tick(89_999);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(fini, false, `${chemin} : à 89,999 s, la porte attend encore`);
+    t.mock.timers.tick(1);
+    assert.equal((await enCours).status, 504, chemin);
+    rendre(Response.json({}));
+    t.mock.timers.reset();
+  }
+});
+
+test("le panneau d'Alix de la gestion, lot 4 : le tour relu, sa pièce, son arrêt et l'envoi préparé, relayés tels quels", async () => {
+  const journal = [];
+  let reponse = () => Response.json({ en_cours: true, etapes: [{ code: "photos", n: 2 }] }, { headers: { "x-interne": "non" } });
+  const e = await env(journal, () => reponse());
+  const SIGNE = `v2:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const TOUR = "0123456789abcdef".repeat(2);
+  const demander = (chemin, { methode = "GET", corps, cle = CLE_SITE, id = "cabinet", compte = SIGNE } = {}) => {
+    const entetes = { authorization: `Bearer ${cle}`, ...(compte != null ? { "x-gestion-compte": compte } : {}) };
+    if (corps != null) Object.assign(entetes, { "content-type": "application/json", "content-length": String(new TextEncoder().encode(corps).length) });
+    return recevoir(new Request(`https://porte/site/${id}/${chemin}`, { method: methode, body: corps, headers: entetes }), e);
+  };
+  // Le tour relu : le tour seul passe de l'adresse ; la réponse telle quelle, sans en-tête du conteneur.
+  const r = await demander(`conversation/tour?tour=${TOUR}&compte=autre&personne=%2B41790000090`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.equal(r.headers.get("x-interne"), null);
+  assert.deepEqual(await r.json(), { en_cours: true, etapes: [{ code: "photos", n: 2 }] });
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: `/site/conversation/tour?tour=${TOUR}`, auth: `Bearer ${CLE_SITE}`, corps: "", compte: SIGNE }]);
+  journal.length = 0;
+  // La pièce : les octets et leur type tels quels, jamais gardés, jamais interprétés sous un autre type.
+  const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x00, 0xff]);
+  reponse = () => new Response(PDF, { headers: { "content-type": "application/pdf", "x-interne": "non" } });
+  const p = await demander(`conversation/piece?n=1&tour=${TOUR}`);
+  assert.equal(p.status, 200);
+  assert.equal(p.headers.get("content-type"), "application/pdf");
+  assert.equal(p.headers.get("cache-control"), "no-store");
+  assert.equal(p.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(p.headers.get("x-interne"), null);
+  assert.deepEqual(new Uint8Array(await p.arrayBuffer()), PDF);
+  assert.equal(journal[0].chemin, `/site/conversation/piece?tour=${TOUR}&n=1`);
+  journal.length = 0;
+  // L'arrêt et le geste : le corps tel quel, la clé et le compte signé.
+  reponse = () => Response.json({ arrete: true });
+  const arret = JSON.stringify({ tour: TOUR });
+  assert.deepEqual(await (await demander("conversation/arreter", { methode: "POST", corps: arret })).json(), { arrete: true });
+  reponse = () => Response.json({ etat: "envoye", nom: "Paul Essai" });
+  const geste = JSON.stringify({ geste: "envoyer" });
+  assert.deepEqual(await (await demander("envoi", { methode: "POST", corps: geste })).json(), { etat: "envoye", nom: "Paul Essai" });
+  // Avec `quand` (l'envoi montré par la gestion) : le corps tel quel aussi, octet pour octet.
+  const gesteQuand = JSON.stringify({ geste: "annuler", quand: 1766140000.123456 });
+  await demander("envoi", { methode: "POST", corps: gesteQuand });
+  reponse = () => Response.json({ envoi: null });
+  assert.deepEqual(await (await demander("envoi?numero=%2B41790000090")).json(), { envoi: null });
+  assert.deepEqual(journal.map((x) => [x.chemin, x.corps, x.compte]), [
+    ["/site/conversation/arreter", arret, SIGNE], ["/site/envoi", geste, SIGNE], ["/site/envoi", gesteQuand, SIGNE],
+    ["/site/envoi", "", SIGNE]]);
+  journal.length = 0;
+  // Ni méthode, ni tour ou numéro mal formés, ni clé, ni compte signé, ni corps trop gros, ni client inconnu ne réveillent
+  // le conteneur.
+  for (const methode of ["POST", "PUT", "DELETE"]) {
+    assert.equal((await demander(`conversation/tour?tour=${TOUR}`, { methode })).status, 405, methode);
+    assert.equal((await demander(`conversation/piece?tour=${TOUR}&n=1`, { methode })).status, 405, methode);
+  }
+  for (const methode of ["GET", "PUT", "DELETE"]) assert.equal((await demander("conversation/arreter", { methode })).status, 405, methode);
+  for (const methode of ["PUT", "DELETE", "PATCH"]) assert.equal((await demander("envoi", { methode })).status, 405, methode);
+  for (const mauvais of ["", "?tour=", "?tour=abc", `?tour=${TOUR.toUpperCase()}`, `?tour=${TOUR}0`]) {
+    assert.equal((await demander(`conversation/tour${mauvais}`)).status, 400, mauvais);
+  }
+  for (const mauvais of [`?tour=${TOUR}`, `?tour=${TOUR}&n=0`, `?tour=${TOUR}&n=-1`, `?tour=${TOUR}&n=1000`, `?tour=${TOUR}&n=x`, "?n=1"]) {
+    assert.equal((await demander(`conversation/piece${mauvais}`)).status, 400, mauvais);
+  }
+  assert.equal((await demander(`conversation/tour?tour=${TOUR}`, { cle: "court" })).status, 401);
+  assert.equal((await demander("envoi", { methode: "POST", corps: geste, cle: "court" })).status, 401);
+  for (const compte of [null, "", "julien-essai", `${SIGNE}:x`]) {
+    assert.equal((await demander(`conversation/piece?tour=${TOUR}&n=1`, { compte })).status, 400, String(compte));
+    assert.equal((await demander("envoi", { methode: "POST", corps: geste, compte })).status, 400, String(compte));
+  }
+  assert.equal((await demander("conversation/arreter", { methode: "POST", corps: JSON.stringify({ tour: "x".repeat(32 * 1024) }) })).status, 413);
+  assert.equal((await demander("envoi", { id: "inconnu" })).status, 404);
+  assert.equal((await demander("conversation/pieces", {})).status, 404);
+  assert.deepEqual(journal, []);
+});
+
+test("le panneau d'Alix de la gestion, lot 4 : 504 au-delà de 90 s pour les routes neuves (réveil du conteneur)", async (t) => {
+  const TOUR = "0123456789abcdef".repeat(2);
+  for (const [chemin, methode] of [[`conversation/tour?tour=${TOUR}`, "GET"], [`conversation/piece?tour=${TOUR}&n=1`, "GET"],
+    ["conversation/arreter", "POST"], ["envoi", "GET"], ["envoi", "POST"]]) {
+    const journal = [];
+    let rendre;
+    const e = await env(journal, () => new Promise((r) => (rendre = r)));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const corps = methode === "POST" ? JSON.stringify(chemin === "envoi" ? { geste: "envoyer" } : { tour: TOUR }) : undefined;
+    const enCours = recevoir(new Request(`https://porte/site/cabinet/${chemin}`, {
+      method: methode, body: corps,
+      headers: { authorization: `Bearer ${CLE_SITE}`, "x-gestion-compte": `v2:julien-essai:1766000120:${"ab".repeat(32)}`,
+        ...(corps ? { "content-type": "application/json", "content-length": String(corps.length) } : {}) },
+    }), e);
+    while (journal.length === 0) await new Promise((r) => setImmediate(r));
+    let fini = false;
+    enCours.then(() => (fini = true));
+    t.mock.timers.tick(89_999);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(fini, false, `${chemin} : à 89,999 s, la porte attend encore`);
+    t.mock.timers.tick(1);
+    assert.equal((await enCours).status, 504, chemin);
+    rendre(Response.json({}));
+    t.mock.timers.reset();
+  }
 });
 
 test("la fiche PDF d'une annonce, pour la gestion du site : paramètres vérifiés, PDF rendu tel quel, jamais gardé", async () => {

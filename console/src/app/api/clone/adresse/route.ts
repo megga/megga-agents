@@ -5,6 +5,7 @@ import { pret } from "@/lib/base";
 import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { sessionDuCompte } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { lienEspace } from "@/lib/courriel-modele";
 import { recente } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -35,7 +36,7 @@ export async function POST(requete: Request): Promise<Response> {
     b,
     requete,
     session: s,
-    corps: await requete.json().catch(() => null),
+    corps: await jsonBorne(requete),
     // La preuve d'identité de moins de 10 minutes, pour un compte qui a une clé d'accès ou l'application (lib/preuve.ts).
     prouve: async () => {
       const f = await facteursDe(b, utilisateur);

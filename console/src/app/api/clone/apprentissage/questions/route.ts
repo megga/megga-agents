@@ -2,7 +2,9 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { questionsSeance } from "@/lib/clone-apprentissage";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // Les questions d'une séance d'Apprendre : les cinq prochaines, puis une réponse, un « Passer » ou, pour un rappel, « Toujours
 // vrai ». La réponse est écrite telle que le titulaire l'a dite ; un mot de passe, un code ou une clé est refusé par le clone.
@@ -12,6 +14,7 @@ const ok = (corps: unknown) => Response.json(corps, { headers: { "cache-control"
 const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
@@ -26,7 +29,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { id?: unknown; reponse?: unknown; passer?: unknown; garder?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { id?: unknown; reponse?: unknown; passer?: unknown; garder?: unknown } | null;
   if (!c || typeof c.id !== "string" || !c.id || c.id.length > 40) return refus(400, TC.erreurChamps);
   const geste = c.passer === true ? { passer: true } : c.garder === true ? { garder: true } : typeof c.reponse === "string" && c.reponse.trim() && c.reponse.length <= 1000 ? { reponse: c.reponse.trim() } : null;
   if (!geste) return refus(400, TC.erreurChamps);

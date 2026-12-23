@@ -27,11 +27,12 @@ from zoneinfo import ZoneInfo
 
 from agno.run import RunContext
 
+from noyau import panneau
 from noyau.rappels import MOIS
 from noyau.whatsapp import chiffres
 
 from . import fiche as fiches
-from .annonces import Services, court, fiche_du_site, prenom_du_courtier, retenir_envoi, slug_envoi
+from .annonces import Services, court, etat_de_l_annonce, fiche_du_site, prenom_du_courtier, retenir_envoi, slug_envoi, tour_de
 from .gestion import GestionErreur
 
 TYPES = ("maison", "appartement", "terrain", "bureau")
@@ -334,10 +335,12 @@ def fourchette(x: dict) -> str:
     return f"{lieu}{quoi} {montant_de(x)}"
 
 
-def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[str] | None = None) -> str:
+def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[str] | None = None, par_bien: bool = False) -> str:
     """« Résumé : à Cologny, 12 biens, 10 à vendre et 2 à louer ; 7 maisons et 5 appartements ; de 3 à 8 chambres ; à
     Cologny, les maisons et appartements vont de CHF 6’800’000 à 48’000’000. » Le nombre se dit avec les communes de la
-    recherche (`communes`). `prix` faux (un partenaire) : ni fourchette ni prix sur demande."""
+    recherche (`communes`). `prix` faux (un partenaire) : ni fourchette ni prix sur demande. `par_bien` (un visiteur,
+    18.12.2026) : le prix de chaque bien se donne, une case écartée ne se dit plus « prix sur demande » ; seuls les biens
+    vraiment sans prix le sont."""
     n = r["total"]
     lieu = ou_dans(communes or [])
     tete = f"{lieu + ', ' if lieu else ''}{n} bien{'s' if n > 1 else ''}"
@@ -358,7 +361,7 @@ def ligne_resume(r: dict, proches: int = 0, prix: bool = True, communes: list[st
     if prix:
         morceaux += [fourchette(x) for x in r["prix"]]
         chiffres = r["total"] > r["sur_demande"]
-        if r["prix_ecartes"] or (chiffres and not r["prix"]):
+        if not par_bien and (r["prix_ecartes"] or (chiffres and not r["prix"])):
             # Des biens chiffrés sans case d'au moins trois : leur prix ne se dit pas, il est sur demande.
             morceaux.append("autres prix sur demande" if r["prix"] else "prix sur demande")
         elif r["sur_demande"]:
@@ -384,14 +387,14 @@ def masques_a_part(n: int, c: dict, ignores: list[str]) -> str:
 
 
 def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, classe: bool = False, proches: int = 0,
-                   c: dict | None = None, prix: bool = True) -> list[str]:
+                   c: dict | None = None, prix: bool = True, par_bien: bool = False) -> list[str]:
     """L'en-tête des biens montrés : le nombre de biens qui répondent, jamais seulement celui des biens montrés (décision
     du 15.12.2026), précédé du résumé de la vitrine quand elle le donne. `masques` : pour un partenaire, ses biens
     masqués qui répondent aussi, comptés sans le budget ni les chambres ; 0 pour un visiteur, qui n'en a aucune trace.
     Si la recherche (`c`) a un de ces critères, ils se disent à part, hors du total. `prix` faux : un partenaire, qui
     n'entend aucun prix, pas même une fourchette (décision du 15.12.2026). `classe` : la recherche a un budget, la vitrine
     a rangé les biens du plus proche au plus loin ; sans budget, elle ne range rien. `proches` : combien de biens chiffrés sont proches du
-    budget gardé du visiteur, quand sa recherche n'en a pas."""
+    budget gardé du visiteur, quand sa recherche n'en a pas. `par_bien` : le prix de chaque bien se donne (ligne_resume)."""
     c = c or {}
     ignores = [m for k, m in SANS_LES_MASQUES.items() if c.get(k)]
     a_part = bool(masques and ignores)
@@ -399,7 +402,7 @@ def tete_du_compte(v: dict, montres: int, colonnes: str, masques: int = 0, class
     affiches = v.get("total") or len(v.get("biens") or [])
     meles = masques if masques and not a_part else 0
     n = r["total"] if r else affiches + meles
-    lignes = [ligne_resume(r, proches, prix, c.get("communes"))] if r else []
+    lignes = [ligne_resume(r, proches, prix, c.get("communes"), par_bien)] if r else []
     if r and prix and r["prix"]:
         lignes.append(SUR_LA_FOURCHETTE)
     if a_part:
@@ -473,6 +476,8 @@ class Reseau:
         self._recherches: dict[str, int] = {}  # par tour : trois recherches au plus
         self._courtier: tuple[float, str, str] | None = None
         self.taches: set = set()
+        # Range l'envoi qui attend « Envoyer » dans le panneau de la gestion (Visiteurs.ranger_l_envoi, posé par Visiteurs).
+        self.ranger_l_envoi = None
 
     # Qui
 
@@ -534,12 +539,13 @@ class Reseau:
             await asyncio.to_thread(differes.effacer, personne)
 
     async def ecrire(self, personne: str, messages: list[dict], usage: str, variables: list[str] | None = None, garder: bool = True,
-                     langue: str = "") -> str:
+                     langue: str = "", partis: list[int] | None = None) -> str:
         if self.s.conversations is None:
             for m in messages:
                 await self.s.exp.texte(personne, m.get("texte") or json.dumps(m, ensure_ascii=False))
             return "libre"
-        return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue=langue, garder=garder)
+        return await self.s.conversations.envoyer_de_soi_meme(personne, messages, usage, variables, langue=langue, garder=garder,
+                                                              **({} if partis is None else {"partis": partis}))
 
     # Le partenaire
 
@@ -728,9 +734,69 @@ class Reseau:
         masques = self.mention_masques(d)
         return f"{entete}\n\nTa règle pour {d['nom']}\n{REGLE_DITE[regle]}\n\n" + "\n".join(lignes) + (f"\n\n{masques}" if masques else "")
 
-    async def executer_choix(self, gestionnaire: str, ident: str, rang: int, option: str) -> tuple[str, str, str]:
+    async def messages_livraison(self, compte: str, d: dict, x: dict, option: str, bien: dict) -> list[dict]:
+        """Ce qui part au partenaire pour ce choix : quelques lignes, ou un mot et la fiche, composée et déposée ici."""
+        s = self.s
+        # Le courtier par son prénom, s'il est réglé (partenaires/conversation.js d'Alix FSP).
+        prenom = prenom_du_courtier(s)
+        pourquoi = (f"Un nouveau bien{' de ' + prenom if prenom else ''} répond à la recherche de votre client ({d['recherche']}). "
+                    if d.get("suite") else "")
+        transmet = f"{prenom or 'Le courtier'} vous transmet"
+        if option == "lignes":
+            return [{"texte": f"{pourquoi}{transmet} quelques lignes sur la référence {x['reference']} :\n{lignes_bien(bien)}"}]
+        slug = await self.slug_par_reference(compte, x["reference"])
+        # La rue d'un bien ne part jamais à un partenaire (décision du 18.12.2026) : sa fiche, anonyme ou à la
+        # marque, porte la commune.
+        if not str(bien.get("commune") or "").strip():
+            raise ValueError("cette annonce n'a pas de commune")
+        pdf, fichier, _ = await fiche_du_site(s, compte, slug, "anonyme" if option == "partenaire" else "marque", "fr",
+                                              option == "partenaire", maximum=PHOTOS_PARTENAIRE, commune=str(bien["commune"]))
+        media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
+        return [{"texte": f"{pourquoi}{transmet} la fiche de la référence {x['reference']}."},
+                {"document": media, "nom": fichier, "legende": f"Référence {x['reference']}"}]
+
+    async def etat_du_bien(self, compte: str, reference: str) -> dict:
+        """De quoi voir qu'une annonce a changé entre la fiche montrée et son envoi (etat_de_l_annonce)."""
+        slug = await self.slug_par_reference(compte, reference)
+        return etat_de_l_annonce(self.s, slug, await self.s.gestion.appel(compte, "GET", f"/annonces/{slug}"))
+
+    async def preparer_livraison(self, gestionnaire: str, d: dict, x: dict, option: str, tour: str) -> str:
+        """repondre_partenaire dans un tour du panneau : le même choix, prêt à partir par « Envoyer » ou au oui du message
+        suivant (Visiteurs.confirmer_l_envoi). La fiche se compose ici : le courtier voit celle qui partira, et son geste ne
+        l'attend pas."""
+        s = self.s
+        compte = self.compte_de(gestionnaire)
+        bien = ((await self.vitrine(compte, criteres_de(reference=x["reference"]))).get("biens") or [None])[0]
+        if not bien:
+            return (f"La référence {x['reference']} n'est plus en ligne (vendue, masquée ou retirée) : rien n'est préparé pour "
+                    f"{d['nom']}, et la demande attend toujours ton choix.")
+        try:
+            # L'annonce lue avant la fiche : un changement pendant la composition se verra à l'envoi.
+            etat = None if option == "lignes" else await self.etat_du_bien(compte, x["reference"])
+            messages = await self.messages_livraison(compte, d, x, option, bien)
+            texte, document = messages[0]["texte"], messages[1] if len(messages) > 1 else None
+            if document:  # la fiche exacte qui partira, dans la conversation du panneau
+                await s.exp.document(gestionnaire, document["nom"], media_id=document["document"], legende=document["legende"])
+        except Exception as e:  # noqa: BLE001
+            raison = court(e.raison, 300) if isinstance(e, fiches.FicheRefusee) else court(str(e), 120)
+            return f"L'envoi à {d['nom']} n'a pas pu être préparé ({raison}) : rien ne part. Dis-le."
+        remplace = await self.ranger_l_envoi(gestionnaire, {
+            "genre": "partenaire", "numero": d["partenaire"], "nom": d["nom"], "langue": "", "texte": texte, "sujet": OPTIONS[option][2],
+            "document": document, "secret": "", "slug": "", "titre": f"Référence {x['reference']}", "quand": time.time(), "tour": tour,
+            "livraison": {"demande": d["id"], "rang": x["rang"], "choix": option, "annonce": etat}})
+        fiche = [f"La fiche PDF qui suivra ({document['nom']}) vient d'arriver dans la conversation."] if document else []
+        return "\n".join([f"À confirmer (envoi à {d['nom']}, {d['partenaire']}, {OPTIONS[option][2]} pour la référence {x['reference']}) : "
+                          "voici le message exact qui partira.", "--- début du message ---", texte, "--- fin du message ---", *fiche,
+                          *([remplace] if remplace else []),
+                          "Redis à qui il part et quoi, et demande un oui explicite. N'appelle confirmer_envoi qu'au message suivant, "
+                          "après ce oui."])
+
+    async def executer_choix(self, gestionnaire: str, ident: str, rang: int, option: str, prepare: dict | None = None,
+                             partis: list[str] | None = None) -> tuple[str, str, str]:
         """Le choix du gestionnaire (ou la règle) : (état, ce qu'on lui dit, la ligne d'une note). Retenu une fois ;
-        un envoi qui échoue le libère, pour réessayer."""
+        un envoi qui échoue le libère, pour réessayer. `prepare` : l'envoi préparé dans le panneau (preparer_livraison), dont
+        partent le texte et la fiche déjà montrés, sauf ses `partis` ; si le bien a changé depuis, rien ne part (« change »).
+        `partis` : reçoit alors ce qui est parti (« texte », « document »)."""
         s = self.s
         d = await asyncio.to_thread(s.reseau.lire, ident)
         x = next((p for p in (d or {}).get("propositions", []) if p["rang"] == int(rang)), None)
@@ -757,21 +823,27 @@ class Reseau:
                 await asyncio.to_thread(s.reseau.terminer, ident, rang, "indisponible")
                 return ("indisponible", f"La référence {x['reference']} n'est plus en ligne (vendue, masquée ou retirée) : je n'envoie rien à {d['nom']}.",
                         f"La référence {x['reference']} n'est plus en ligne : rien ne part.")
-            # Le courtier par son prénom, s'il est réglé (partenaires/conversation.js d'Alix FSP).
-            prenom = prenom_du_courtier(s)
-            pourquoi = (f"Un nouveau bien{' de ' + prenom if prenom else ''} répond à la recherche de votre client ({d['recherche']}). "
-                        if d.get("suite") else "")
-            transmet = f"{prenom or 'Le courtier'} vous transmet"
-            if option == "lignes":
-                messages = [{"texte": f"{pourquoi}{transmet} quelques lignes sur la référence {x['reference']} :\n{lignes_bien(bien)}"}]
+            if prepare is None:
+                messages = await self.messages_livraison(compte, d, x, option, bien)
+                etat = await self.ecrire(d["partenaire"], messages, "livraison", [x["reference"]])
             else:
-                slug = await self.slug_par_reference(compte, x["reference"])
-                pdf, fichier, _ = await fiche_du_site(s, compte, slug, "anonyme" if option == "partenaire" else "marque", "fr",
-                                                      option == "partenaire", maximum=PHOTOS_PARTENAIRE)
-                media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
-                messages = [{"texte": f"{pourquoi}{transmet} la fiche de la référence {x['reference']}."},
-                            {"document": media, "nom": fichier, "legende": f"Référence {x['reference']}"}]
-            etat = await self.ecrire(d["partenaire"], messages, "livraison", [x["reference"]])
+                if option == "lignes":
+                    change = (await self.messages_livraison(compte, d, x, option, bien))[0]["texte"] != prepare["texte"]
+                else:
+                    change = await self.etat_du_bien(compte, x["reference"]) != prepare["livraison"]["annonce"]
+                if change:
+                    await asyncio.to_thread(s.reseau.terminer, ident, rang, "liberer")
+                    t = f"Le bien {x['reference']} a changé depuis : rien n'est parti à {d['nom']}. Prépare l'envoi de nouveau."
+                    return "change", t, t
+                parties = {"texte": {"texte": prepare["texte"]}, "document": prepare.get("document")}
+                reste = [k for k, m in parties.items() if m and k not in (prepare.get("partis") or [])]
+                indices: list[int] = []
+                try:
+                    etat = await self.ecrire(d["partenaire"], [dict(parties[k]) for k in reste], "livraison", [x["reference"]],
+                                             partis=indices)
+                finally:
+                    if partis is not None:
+                        partis.extend(reste[i] for i in indices)
             etat = {"libre": "livree"}.get(etat, etat)
             await asyncio.to_thread(s.reseau.terminer, ident, rang, etat)
             if etat == "livree":
@@ -915,11 +987,12 @@ class Reseau:
             p, texte = await asyncio.to_thread(trouver, qui)
             if p is None:
                 return texte
-            # Une règle qui fait partir des fiches d'office : retenue, comme un envoi, si une note a été lue dans le tour.
+            # Une règle qui fait partir des fiches d'office : retenue, comme un envoi, si une note, un PDF ou une page a été lu
+            # dans le tour ; toujours dans un tour du panneau de la gestion (décision du 23.12.2026).
             if regle not in ("rien", "demander") and (retenue := await asyncio.to_thread(
                     retenir_envoi, s, moi, run_context, {"action": "régler les envois à un partenaire", "slug": slug_envoi("regle", p["personne"]),
                                                         "regle": {"personne": p["personne"], "nom": p["nom"], "regle": regle}},
-                    f"pour {p['nom']}, la règle « {REGLE_DITE[regle]} »")):
+                    f"pour {p['nom']}, la règle « {REGLE_DITE[regle]} »", panneau.lance_du_panneau())):
                 return retenue
             return await poser_regle(p["personne"], p["nom"], regle)
 
@@ -978,6 +1051,9 @@ class Reseau:
             if len({d["partenaire"] for d, _ in choisis}) > 1:
                 return f"Plusieurs partenaires attendent pour {court(reference, 40)} : {' ; '.join(sorted({d['nom'] for d, _ in choisis}))}. Demande pour lequel."
             d, x = choisis[0]
+            # Dans un tour du panneau de la gestion, rien ne part avant « Envoyer » (décision du 23.12.2026).
+            if choix != "rien" and panneau.lance_du_panneau():
+                return await self.preparer_livraison(moi, d, x, choix, tour_de(run_context))
             if choix != "rien" and (retenue := await asyncio.to_thread(
                     retenir_envoi, s, moi, run_context, {"action": "répondre à un partenaire", "slug": slug_envoi("partenaire", d["id"], x["rang"]),
                                                         "partenaire": {"demande": d["id"], "rang": x["rang"], "choix": choix}},

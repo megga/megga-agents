@@ -12,8 +12,10 @@ La règle. Une session qui finit un lot du plan 29 ajoute ici, dans la même PR,
 
 1. Il crée le compte d'essai chez l'éditeur, un par application (décision 6 du plan). Le compte ne porte aucune donnée d'un client réel. Il le remplit de données fictives assez nombreuses pour les cas du rejeu (plus de 20 éléments pour une lecture bornée à 20, une facture en retard, une tâche échue, un montant de 10 000,00 ou plus), et garde un moyen d'avoir une réponse vide (un second projet, une organisation vide, ou le rejeu fait avant de remplir).
 2. Pour une application à bouton, il branche le compte chez le fournisseur de connexions, dans le projet d'essai de MEGGA, et écrit les deux identifiants de la connexion dans `~/.config/megga/releve-comptes.json`, sous la forme `{"<application>": {"utilisateur": "…", "compte": "…"}}`, droits 600 (le script refuse un fichier plus ouvert). La clé d'essai du projet vit dans `CLE_ESSAI` ou dans `~/.config/megga/fournisseur-essai.env` (une ligne `CLE_ESSAI=…`), la même que pour la garde des gestes. L'endroit où Julien lit ces deux identifiants n'est écrit nulle part dans le dépôt.
-3. Pour une application à clé, il colle lui-même la clé de l'éditeur dans la fenêtre de clé de la console, sous la session du titulaire d'essai, une fois la voie à clé ouverte à ce titulaire (étape 1.4).
+3. Pour une application à clé, il colle lui-même la clé de l'éditeur dans la fenêtre de clé de la console, sous la session du titulaire d'essai, une fois la voie à clé ouverte à ce titulaire (étape 1.4). Pour le relevé (1.2 bis), il écrit aussi les champs de cette clé dans `~/.config/megga/releve-cles.json`, sous la forme `{"<application>": {"<champ>": "…"}}`, droits 600 (le script refuse un fichier plus ouvert). Les champs sont ceux de la section `cle` de `_applications/<application>.json` : `secret_text` pour Brevo, MailerLite, Klaviyo, Close et folk ; `base_url` et `access_token` pour Invoice Ninja ; `base_url`, `database`, `username` et `api_key` pour Odoo.
 4. Il décide de l'ouverture « en essai », puis de l'ouverture à tous.
+
+L'accès à l'API selon les pages publiques des éditeurs, lues le 17.12.2026 (N1), à confirmer à la création du compte. Brevo et Klaviyo l'ouvrent sur leur plan gratuit ; Brevo bloque d'office les adresses IP inconnues après sa période d'apprentissage, à couper pour la clé d'essai (Settings > Security > Authorized IPs), parce que les Workers sortent par des adresses changeantes. MailerLite gratuit a une API « limitée », sans envoi. Close n'a pas de plan gratuit et ouvre l'API à partir d'Essentials ; folk à partir de Premium ; l'essai de 14 jours de l'un et de l'autre doit être pris sur ce plan, et l'API pendant l'essai n'est écrite nulle part. Invoice Ninja hébergé n'ouvre l'API qu'en Pro, sans essai gratuit. Odoo Online ne l'ouvre qu'au plan Custom ; une base d'essai n'est pas documentée, et Odoo annonce la fin de `/xmlrpc` et `/jsonrpc` en Online 21.1, au profit d'une API JSON-2, ce qui touchera l'intégration d'Odoo.
 
 Une session ne tape, ne copie, n'affiche ni n'écrit jamais une clé, un identifiant de connexion, un mot de passe ou un jeton, même lu dans un fichier local. Le script de relevé les lit et ne les écrit pas.
 
@@ -27,6 +29,22 @@ Le script est `clone/outils/releve-structures.mjs`, lancé depuis `clone/`. Son 
 4. Le fichier écrit, `clone/test/schemas/<application>.json`, se relit en entier avant d'entrer dans le dépôt. Il ne porte aucune valeur : chaque chaîne y est remplacée par la valeur fabriquée de sa classe (texte, e-mail, adresse, date, date et heure, entier en chaîne, identifiant), chaque nombre par 42 ou 4,5, et un tableau par un seul élément type.
 
 Ce que le relevé ne dit pas, et qu'il faut demander au rejeu. Les arguments d'un appel sont faits du seul schéma d'entrée (`fabriquerArguments`) : les champs requis reçoivent « releve-megga », 1 ou une date du 01.01.2026, et une lecture borne sa page à 1. Le relevé n'envoie donc jamais les constantes d'un geste : ni la JQL de Jira, ni la SOQL de Salesforce, ni la requête de Teams, ni `status` « unpaid » de Zoho Invoice, ni l'organisation Zoho. Une lecture qui exige un identifiant reçoit « releve-megga » et échouera sans doute (supposé), sans structure relevée ; le script n'a pas d'option pour lui passer un vrai argument. Un point de la section 2 qui porte sur une requête, un filtre, un tri ou une limite se règle au rejeu, pas au relevé.
+
+### 1.2 bis Le relevé de S7, pour une application à clé
+
+Le même script, par sa seconde voie (`clone/outils/releve-cle.mjs`). Elle est prise d'office pour une application déclarée à clé que le fournisseur de connexions ne sert pas ; Stripe et Notion, sur les deux voies, demandent `--voie cle` ou `--voie fournisseur`. Le nom d'application est celui de `commun/applications.ts` (`brevo`, `invoiceninja`, `odoo`). Le script se lance depuis `clone/`, comme en 1.2.
+
+Les Workers d'applications n'ont pas d'adresse et ne gardent aucune clé : le script construit leur code pour Node, sur le Mac, et l'éditeur est joint depuis le Mac. Chaque appel passe par la classe du Worker, avec les mêmes actions offertes, les mêmes champs exclus, le même sas des valeurs et le même masque de la clé. Le code tourne sous Node et non dans workerd : un paquet peut s'y conduire autrement, et le rejeu reste la preuve. Odoo y sort par `node:https`, la plupart des autres par `fetch`. Le SDK de Stripe, qui sous workerd n'envoie rien, envoie ses requêtes sous Node : son relevé peut montrer une structure que la production n'obtient pas.
+
+Ce code tourne dans un processus enfant, lancé sous le modèle de permissions de Node (`--permission`, la lecture de son seul fichier construit, le réseau). L'essai `outils/releve-cle-garde.test.mjs` le vérifie de l'intérieur : `process.binding`, un sous-processus, un fil d'exécution et la lecture d'un autre fichier (celui des comptes de la première voie) y sont refusés (`ERR_ACCESS_DENIED`). Il n'écrit aucun fichier. Il part avec un environnement vide (macOS y ajoute seulement `__CF_USER_TEXT_ENCODING`) ; la clé lui arrive par son entrée, jamais par ses arguments ni l'environnement ; il ne rend que des lignes JSON, et le script ne lit pas ses erreurs. Le modèle de permissions ne ferme ni l'UDP ni la résolution des noms, et permet le réseau en entier : une garde, posée dans l'enfant, ferme l'UDP, remplace la résolution des noms par la sienne (un hôte de la clé seulement, `hotesDeLaCle`), et ne laisse s'ouvrir qu'une connexion TCP vers un hôte de la clé, sur le port 443, résolu par elle, jamais vers une adresse privée ou locale. Elle coupe à 5 Mo une réponse lue par `node:http` ou `node:https`, comme le Worker coupe celle de `fetch`. Le script refuse de partir si `NODE_DEBUG`, `NODE_OPTIONS` ou une option `--inspect` est présente, et une erreur non rattrapée sort en un message fixe, sans son contenu. `--delai` n'y vaut pas : le délai d'une action est celui du Worker.
+
+1. À blanc : `node outils/releve-structures.mjs --application <application> --a-blanc`. La liste vient du moteur ; la clé n'est pas lue. Le classement suit celui de l'intégration et du clone : une lecture est lue pour l'intégration et « lire » pour le clone (`genreTiers`) ; une lecture que le clone garde à valider est « ambigu » ; une destruction, une action au plancher du fichier de l'application, une action que le plancher du clone retient par son nom ou sa description (`auPlancher`) et toute écriture d'Odoo sont au plancher ; tout le reste est une écriture. Une lecture que le clone dit « lire » a déjà passé le plancher des lectures du clone, et `auPlancher` ne la juge plus, comme dans le clone (`auPlancherModele` ne juge que ce qui est à valider). Le classement du script, lu dans le nom (1.2, point 3), passe par-dessus quand il est plus strict : le plancher toujours, et une lecture que le nom laisse ambiguë reste ambiguë.
+2. Les lectures, puis les écritures une à une : les mêmes commandes qu'en 1.2, la même garde d'anonymisation, le même fichier `clone/test/schemas/<application>.json`, avec la version du paquet de l'intégration. Un outil à clé n'a pas de schéma de sortie : pour cette voie seulement, les noms des coupes de `_applications/<application>.json` (`chemins` et `exiges`) comptent comme déclarés ; la première voie ne les prend pas. Une réponse déjà écrite qui ne tient plus dans ces noms (un chemin retiré d'une coupe) part à la réécriture du fichier, sans le faire refuser. Une seule clé inconnue fait encore d'un objet un dictionnaire sans clés (1.3).
+3. Une clé refusée (la connexion à refaire, ou la clé invalide) arrête tout ; un accès refusé (403) ne vaut que pour l'outil (`erreur_outil`). Une panne du réseau, un refus de la garde, une limite de débit (429) et une erreur de l'éditeur (5xx) donnent `erreur_reseau`, avec un nouvel essai comme en 1.2.
+
+Toutes les écritures d'Odoo restent au plancher du relevé, alors que le clone juge les siennes à leurs arguments (`auPlancherOdoo`) : aucune n'est appelée, même nommée par l'opérateur, et `odoo_create_invoice` n'aura pas de structure relevée. C'est un écart à la ligne S7 (« les écritures une à une, nommées par l'opérateur »), à trancher par Julien avant le lot de la facture d'Odoo.
+
+Le plancher du script retient aussi tout nom qui porte `campaign`, `newsletter`, `bulk`, `batch`, `mass` ou `broadcast`, et `send` jusque dans un mot (`list_senders`). Les lectures de campagnes épinglées par `emailing__rapports_campagnes` (`list_email_campaigns` de Brevo, `list_campaigns` de MailerLite, et par la première voie `MAILCHIMP_LIST_CAMPAIGN_REPORTS` et `OMNISEND_LIST_CAMPAIGNS`) ne sont donc pas relevées, ni les écritures de campagne épinglées par `emailing__brouillon_campagne` (`create_email_campaign` de Brevo, `create_campaign_draft` de MailerLite). Choix de Julien du 17.12.2026 : le plancher reste tel quel, et ces quatre outils se vérifient au rejeu de `resultats-campagnes` et de `brouillon-campagne` (1.5), sans relevé de leur structure.
 
 ### 1.3 Ce qu'on vérifie dans le relevé
 
@@ -100,7 +118,7 @@ Dans chaque tableau, « Lit » et « Écrit » donnent le geste, l'outil épingl
 | Dynamics 365 (`dynamics365`) | bouton, A2 | `affaires` (`DYNAMICS365_QUERY_OPPORTUNITIES`, coupe `dynamics_affaires`) ; `taches_ouvertes` (`DYNAMICS365_QUERY_TASKS`, coupe `dynamics_taches`) | `creer_contact` (`DYNAMICS365_DYNAMICSCRM_CREATE_CONTACT`) ; `creer_tache` (`DYNAMICS365_CREATE_TASK`) ; `noter_affaire` (`DYNAMICS365_CREATE_ANNOTATION`) ; `creer_affaire` (`DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY`) | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `suivi-apres-rendez-vous`, `noter-echange`, `creer-affaire`, `affaires-dormantes`, `taches-du-jour` |
 | folk (`folk`) | clé, Worker « a », N | `chercher_contact` (`search_people`, coupe `folk_personnes`) ; `taches_ouvertes` (`list_tasks`, coupe `folk_taches`) | `creer_contact` (`create_person_ai`) | `repondre-prospect`, `relancer-prospect`, `fiche-avant-rendez-vous`, `noter-echange`, `taches-du-jour` |
 | HubSpot (`hubspot`) | bouton, avant le plan | `chercher_contact` (`HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA`, coupe `hubspot_contacts`) ; `affaires` (`HUBSPOT_LIST_DEALS`, sans coupe) ; `taches_ouvertes` (`HUBSPOT_SEARCH_CRM_OBJECTS_BY_CRITERIA`, coupe `hubspot_taches`) | `creer_contact` (`HUBSPOT_CREATE_CONTACT`) ; `creer_tache` (`HUBSPOT_CREATE_TASK`) ; `noter_contact` et `noter_affaire` (`HUBSPOT_CREATE_NOTE`) ; `creer_affaire` (`HUBSPOT_CREATE_DEAL`) | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`, `suivi-apres-rendez-vous`, `noter-echange`, `creer-affaire`, `affaires-dormantes`, `taches-du-jour` |
-| Pipedrive (`pipedrive`) | clé, Worker « a », avant le plan | `chercher_contact` (`search_persons`, sans coupe) ; `affaires` (`list_deals`, sans coupe) | `creer_contact` (`create_person`) ; `creer_tache` (`create_activity`) | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`, `suivi-apres-rendez-vous`, `noter-echange`, `affaires-dormantes` |
+| Pipedrive (`pipedrive`) | clé, Worker « a », avant le plan, bloc P | `chercher_contact` (`search_persons`, coupe `pipedrive_personnes`) ; `affaires` (`list_deals`, coupe `pipedrive_affaires`) ; `taches_ouvertes` (`list_activities`, coupe `pipedrive_taches`) ; `echeances_affaires` (`list_deals_due`, coupe `pipedrive_echeances`) | `creer_contact` (`create_person`) ; `creer_tache` et `creer_tache_affaire_lue` (`create_activity`) ; `noter_contact` et `noter_affaire_lue` (`add_note`) ; `creer_affaire` (`create_deal`) ; `modifier_etape` (`update_deal_stage`) ; sans geste : `update_person`, `update_deal_field`, `update_person_field` | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`, `suivi-apres-rendez-vous`, `affaires-dormantes`, `taches-du-jour`, `noter-echange`, `creer-affaire`, `avancer-affaire`, `compte-rendu-visite`, `echeances-mandats` |
 | Salesforce (`salesforce`) | bouton, A2 | `chercher_contact` (`SALESFORCE_SEARCH_CONTACTS`, coupe `salesforce_contacts`) ; `affaires` (`SALESFORCE_LIST_OPPORTUNITIES`, coupe `salesforce_affaires`) ; `taches_ouvertes` (`SALESFORCE_RUN_SOQL_QUERY`, coupe `salesforce_taches`) | `creer_contact` (`SALESFORCE_CREATE_CONTACT`) ; `noter_contact` et `noter_affaire` (`SALESFORCE_CREATE_NOTE`) | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`, `noter-echange`, `affaires-dormantes`, `taches-du-jour` |
 | Zoho CRM (`zoho`) | bouton, A2 | `chercher_contact` (`ZOHO_SEARCH_CONTACTS`, coupe `zoho_contacts`) ; `affaires` (`ZOHO_LIST_DEALS`, coupe `zoho_affaires`) ; `taches_ouvertes` (`ZOHO_SEARCH_TASKS`, coupe `zoho_taches`) | `creer_contact` (`ZOHO_CREATE_CONTACT`) | `repondre-prospect`, `relancer-prospect`, `revue-pipeline`, `fiche-avant-rendez-vous`, `noter-echange`, `affaires-dormantes`, `taches-du-jour` |
 
@@ -111,6 +129,9 @@ Points ouverts :
 - Attio (A2) : la forme réelle du filtre court, de `status.title` et de `currency_value`. La tâche part sans corps, l'outil n'ayant que `content`.
 - Attio et Dynamics 365 (W16) : une petite part des UUID passe en classe A, pris pour un IBAN ou une carte ; l'appel est alors refusé.
 - Capsule (A2) : la recherche est floue (`q`) et peut rendre une autre fiche que celle de l'adresse tapée ; les textes de `fiche-avant-rendez-vous` et `relancer-prospect` ne disent pas de garder la seule fiche exacte (texte de Julien). L'échéance d'une tâche (`dueOn`) est ramenée au jour du titulaire.
+- Pipedrive (bloc P, P1) : aucun relevé, chaque forme vient de la spécification publique. À relever : la présence de `additional_data.next_cursor` sur chaque liste et chaque recherche (absent, la lecture échoue) ; ce que `GET /v1/notes` rend pour une fiche sans note (un tableau vide d'après le schéma ; `null` ferait échouer `list_notes`), sa pagination et l'effet du filtre `user_id` (les notes d'un autre auteur sont aussi écartées dans l'action) ; la forme des `custom_fields` lus, type par type, et l'effet de `include_option_labels` ; la clé d'un champ personnalisé (40 signes d'après la doc) ; le fuseau de `due_date` et `due_time` (UTC en v1, non vérifié en v2) et la place des activités sans échéance dans le tri par `due_date` ; le type de `open_deals_count` ; le code d'une rafale dépassée. Cinq coupes attendent leur geste : `pipedrive_affaire` (`get_deal`), `pipedrive_notes` (`list_notes`), `pipedrive_affaires_personne`, `pipedrive_organisations`, `pipedrive_organisation`.
+- Pipedrive (P2) : aucune écriture faite sur un compte, chaque chemin, verbe et champ vient de la référence publique. À relever : le corps que rendent `POST /v1/notes`, `POST /api/v2/deals` et les `PATCH` des affaires et des personnes (l'action lit `data.id`) ; les balises que garde la note après le nettoyage annoncé par la doc (« Subject to sanitization »), et si `<p>` et `<br>` s'y affichent comme attendu ; si `/v1/notes` et `/api/v1/notes` sont le même point ; ce que fait `POST /api/v2/deals` sans `stage_id` (le tunnel et l'étape choisis), et si `stage_id` seul fait suivre le tunnel, à la création comme au `PATCH` ; si la devise d'une affaire est le code ISO 4217 et laquelle est prise sans `currency` ; si `PATCH /api/v2/persons/{id}` remplace la liste entière des `emails` et des `phones` (l'action envoie la liste lue, l'entrée principale remplacée) ; si `org_id` peut être retiré ; si une valeur `double` d'un champ personnalisé est refusée en chaîne, et si une clé de champ inconnue fait échouer tout le `PATCH` ; la forme de la valeur d'un champ `enum` lue par `GET /api/v2/deals/{id}` sans `include_option_labels` (l'action compare un identifiant ou un objet `{ id, label }`) ; si `GET /api/v2/deals?person_id=&status=open` filtre bien les deux ; si la note d'une activité (`note`, 100 000 signes) est du HTML, comme celle d'une note : elle part aujourd'hui en texte brut ; le fuseau de `due_time` en v2, qui bloque l'heure d'une visite (choix 6). Les coûts annoncés : 10 unités pour une note, 5 pour une affaire, une personne, les tunnels ou les étapes.
+- Pipedrive (P3) : à relever, la forme d'un champ date dans `custom_fields` d'une liste d'affaires (`GET /api/v2/deals`, la doc la décrit pour une affaire seule, AAAA-MM-JJ), l'effet du paramètre `custom_fields` (une seule clé demandée) et de `pipeline_id` avec `status=open` ensemble, le curseur de la seconde page ; que `POST /api/v2/activities` lie bien la tâche par `deal_id`. Rejouer `compte-rendu-visite` et `echeances-mandats` sur le tunnel et le champ réels de la cliente.
 - Capsule et HubSpot (W16) : leurs identifiants se recouvrent ; le pont refuse une fiche d'une autre application ou d'une autre forme. Le numéro Capsule part en entier quand le schéma de l'outil le demande.
 - Close (N2) : la forme des réponses ; le lead créé par Close sans `leadId` ; le format de `dueTo` (W16).
 - Close et folk (N2) : un prospect qui écrit deux fois donne deux leads chez Close et deux personnes chez folk, aucune création n'étant idempotente. La tâche (`crm__creer_tache`) attend le G2 de Thomas : un vrai identifiant de fiche a la forme d'un secret (`contientSecret`), et le relais viderait la réponse de la recherche ; la forme réelle des identifiants demande un compte d'essai.
@@ -355,41 +376,41 @@ Points ouverts :
 | Airtable | [ ] | [ ] | [ ] |
 | Asana | [ ] | [ ] | [ ] |
 | Attio | [ ] | [ ] | [ ] |
-| Brevo | sans outil (1.2) | [ ] | [ ] |
+| Brevo | [ ] | [ ] | [ ] |
 | Capsule | [ ] | [ ] | [ ] |
 | ClickUp | [ ] | [ ] | [ ] |
-| Close | sans outil (1.2) | [ ] | [ ] |
-| Coda | sans outil (1.2) | [ ] | [ ] |
+| Close | [ ] | [ ] | [ ] |
+| Coda | [ ] | [ ] | [ ] |
 | Confluence | [ ] | [ ] | [ ] |
 | Dynamics 365 | [ ] | [ ] | [ ] |
-| folk | sans outil (1.2) | [ ] | [ ] |
+| folk | [ ] | [ ] | [ ] |
 | FreeAgent | [ ] | [ ] | [ ] |
-| Formbricks | sans outil (1.2) | [ ] | [ ] |
-| Freshservice | sans outil (1.2) | [ ] | [ ] |
-| Ghost | sans outil (1.2) | [ ] | [ ] |
+| Formbricks | [ ] | [ ] | [ ] |
+| Freshservice | [ ] | [ ] | [ ] |
+| Ghost | [ ] | [ ] | [ ] |
 | GitHub | [ ] | [ ] | [ ] |
 | Google Ads | [ ] | [ ] | [ ] |
 | Google Analytics | [ ] | [ ] | [ ] |
 | Greenhouse | [ ] | [ ] | [ ] |
 | Harvest | [ ] | [ ] | [ ] |
 | HubSpot | [ ] | [ ] | [ ] |
-| Invoice Ninja | sans outil (1.2) | [ ] | [ ] |
+| Invoice Ninja | [ ] | [ ] | [ ] |
 | Jira | [ ] | [ ] | [ ] |
 | Kit | [ ] | [ ] | [ ] |
 | Linear | [ ] | [ ] | [ ] |
 | LinkedIn | [ ] | [ ] | [ ] |
 | Mailchimp | [ ] | [ ] | [ ] |
-| MailerLite | sans outil (1.2) | [ ] | [ ] |
+| MailerLite | [ ] | [ ] | [ ] |
 | Meta Ads | [ ] | [ ] | [ ] |
 | Microsoft Planner | [ ] | [ ] | [ ] |
 | Microsoft Teams | [ ] | [ ] | [ ] |
 | monday | [ ] | [ ] | [ ] |
 | Notion | [ ] | [ ] | [ ] |
-| Odoo | sans outil (1.2) | [ ] | [ ] |
+| Odoo | [ ] | [ ] | [ ] |
 | Omnisend | [ ] | [ ] | [ ] |
-| PandaDoc | sans outil (1.2) | [ ] | [ ] |
+| PandaDoc | [ ] | [ ] | [ ] |
 | Pinterest | [ ] | [ ] | [ ] |
-| Pipedrive | sans outil (1.2) | [ ] | [ ] |
+| Pipedrive | [ ] | [ ] | [ ] |
 | QuickBooks | [ ] | [ ] | [ ] |
 | Reddit | [ ] | [ ] | [ ] |
 | Salesforce | [ ] | [ ] | [ ] |
@@ -400,18 +421,18 @@ Points ouverts :
 | Toggl | [ ] | [ ] | [ ] |
 | Trello | [ ] | [ ] | [ ] |
 | Typeform | [ ] | [ ] | [ ] |
-| WooCommerce | sans outil (1.2) | [ ] | [ ] |
-| WordPress | sans outil (1.2) | [ ] | [ ] |
+| WooCommerce | [ ] | [ ] | [ ] |
+| WordPress | [ ] | [ ] | [ ] |
 | Zendesk | [ ] | [ ] | [ ] |
 | Zoho Books | [ ] | [ ] | [ ] |
 | Zoho CRM | [ ] | [ ] | [ ] |
 | Zoho Invoice | [ ] | [ ] | [ ] |
 
-Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` ne parle qu'à la voie du fournisseur de connexions, et N1 disait déjà qu'une seconde voie du script est à écrire avant le premier compte d'essai. Tant qu'elle n'existe pas, les quatorze applications à clé ne se vérifient que par le rejeu.
+Une application à clé se relève par la seconde voie du script (1.2 bis).
 
 ## 3. Les workflows
 
-84 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+87 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|
@@ -437,9 +458,12 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 | `fiche-avant-rendez-vous` | crm | T | Attio, Capsule, Close, folk, HubSpot, Pipedrive, Salesforce, Zoho CRM | boîte, agenda | [ ] | [ ] |
 | `suivi-apres-rendez-vous` | crm | T | Attio, Capsule, Dynamics 365, HubSpot, Pipedrive | agenda | [ ] | [ ] |
 | `noter-echange` | crm | T | Attio, Capsule, Close, Dynamics 365, folk, HubSpot, Pipedrive, Salesforce, Zoho CRM | boîte | [ ] | [ ] |
-| `creer-affaire` | crm | A | Dynamics 365, HubSpot | boîte | [ ] | [ ] |
+| `creer-affaire` | crm | A | Dynamics 365, HubSpot, Pipedrive | boîte | [ ] | [ ] |
 | `affaires-dormantes` | crm | T | Attio, Capsule, Close, Dynamics 365, HubSpot, Pipedrive, Salesforce, Zoho CRM | non | [ ] | [ ] |
-| `taches-du-jour` | crm | T | Attio, Capsule, Close, Dynamics 365, folk, HubSpot, Salesforce, Zoho CRM | non | [ ] | [ ] |
+| `taches-du-jour` | crm | T | Attio, Capsule, Close, Dynamics 365, folk, HubSpot, Pipedrive, Salesforce, Zoho CRM | non | [ ] | [ ] |
+| `avancer-affaire` | crm | T | Pipedrive | non | [ ] | [ ] |
+| `compte-rendu-visite` | crm | T | Pipedrive | non | [ ] | [ ] |
+| `echeances-mandats` | crm | T | Pipedrive | non | [ ] | [ ] |
 | `trier-ticket` | developpement | T | GitHub | non | [ ] | [ ] |
 | `commenter-ticket` | developpement | T | GitHub | non | [ ] | [ ] |
 | `resume-pr` | developpement | T | GitHub | non | [ ] | [ ] |
@@ -503,7 +527,7 @@ Le relevé d'une application à clé n'a pas d'outil : `releve-structures.mjs` n
 
 Sur une vraie boîte, à regarder pour les six workflows qui déclarent le corps du premier mail (`tache-depuis-mail`, `repondre-prospect`, `relancer-prospect`, `fixer-rendez-vous`, `preparer-rendez-vous`, `fiche-avant-rendez-vous`, lot du corps) : le corps coupé à 4 000 signes chez Gmail et chez Outlook, et l'échec `corps_absent` quand le mail a disparu entre la recherche et sa relecture. Reste ouvert d'avant ce lot : une boîte débranchée pendant la lecture laisse `boite` absent, et le contenu lu est alors écrit dans l'état.
 
-Pas encore livrés, donc absents du tableau : `avancer-affaire` (sorti de W16, attend Julien), `historique-client` (sorti de W18) et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
+Pas encore livrés, donc absents du tableau : `historique-client` (sorti de W18) et les seize de la réserve. Chaque session qui en livre un l'ajoute ici.
 
 ## 4. Les points transverses
 

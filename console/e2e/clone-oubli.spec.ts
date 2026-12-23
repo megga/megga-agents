@@ -39,19 +39,17 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
 
   // L'inscription, dans un premier navigateur qui reste connecté.
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
-  await page.getByRole("menuitem", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  await page.getByRole("option", { name: "France" }).click();
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
   // Un autre navigateur : le mot de passe oublié, depuis la connexion.
@@ -67,7 +65,8 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
   // Le deuxième temps garde sa forme : pas de retour sous la carte.
   await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
-  const code = (await recu((t) => t.includes("Changer de mot de passe"))).match(/\d{6}/)![0];
+  // Le titre lie les petits mots au suivant (espaces insécables, « mot\u00a0de\u00a0passe ») : \s les accepte.
+  const code = (await recu((t) => /Changer\sde\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);

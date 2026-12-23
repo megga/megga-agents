@@ -79,6 +79,8 @@ export default defineConfig(async () => ({
           // Le même, bâti comme la famille « a », avec la fausse intégration à la place de Notion.
           APPLICATIONS_ESSAI_SORTIE_A: { name: "megga-clone-applications-sortie", entrypoint: "ApplicationsA" },
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
+          // Le faux service de la dictée (src/porte/dictee.ts) : la porte n'appelle jamais le vrai en essai.
+          DICTEE_API: "faux-dictee",
         },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
@@ -180,6 +182,7 @@ export default defineConfig(async () => ({
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
+          { name: "faux-dictee", modules: true, scriptPath: "./test/faux-dictee.js", ...COMPAT },
         ],
       },
     }),
@@ -187,13 +190,14 @@ export default defineConfig(async () => ({
   // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
   test: {
     setupFiles: ["./test/preparer.ts"],
-    // Les cinq secondes par défaut de vitest sont trop courtes ici : les essais traversent plusieurs Workers et certains
-    // attendent de vraies reprises (300 ms puis 600 ms par palier). Sur un runner chargé, un de ces essais dépasse le délai,
-    // continue de tourner une fois abandonné, et laisse derrière lui un journal vidé ou une réservation de trésorerie que
-    // les essais suivants lisent : des échecs ailleurs, sur des assertions sans rapport (constat du 17.12.2026). Trente
-    // secondes, comme les essais qui posaient déjà le leur.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // Quinze secondes par essai et par crochet, au lieu des cinq de vitest : les essais traversent plusieurs Workers et les
+    // plus longs (c4-plancher, securite, la panne de Google et ses reprises de 300 ms puis 600 ms par palier) prennent 2 à
+    // 4 s quand la CI passe, et dépassaient les cinq secondes sur une machine lente (22.12.2026). Un essai qui dépasse son
+    // délai n'est pas arrêté pour autant : il continue de tourner une fois abandonné, et laisse derrière lui un journal vidé
+    // ou une réservation de trésorerie que les essais suivants lisent, d'où des échecs ailleurs, sur des assertions sans
+    // rapport (constat du 17.12.2026). Le crochet compte autant : les beforeEach d'ici appellent le réseau.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
     ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),

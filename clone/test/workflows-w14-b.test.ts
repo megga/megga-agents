@@ -112,8 +112,9 @@ beforeEach(async () => {
 
 describe("le suivi des rendez-vous d'hier : relu au chargement", () => {
   it("à la suite de crm.json avant W16, version 1, pour le titulaire seul, recopié sous ses spécialistes ; le premier sans garde-fou", () => {
-    // W16 ajoute ses quatre workflows après lui (test/workflows-w16-ventes.test.ts).
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-5)!.nom).toBe(NOM);
+    // W16 ajoute ses quatre workflows après lui (test/workflows-w16-ventes.test.ts), P2 avancer-affaire, P3
+    // compte-rendu-visite et echeances-mandats (test/workflows-p3-pipedrive.test.ts).
+    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-8)!.nom).toBe(NOM);
     const x = partage(NOM);
     expect(x.specialistes).toEqual(SPECIALISTES);
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });

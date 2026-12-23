@@ -105,9 +105,24 @@ const REJOUER_MS = 5_000;
 // sommeil est gardé et rejoué au réveil, une à deux minutes plus tard (fetch). Endormi, l'objet repasse toutes les
 // PASSE_SOMMEIL_MS sans toucher au conteneur : il signale qu'il dort (signalerSommeil, pour la règle « Agent silencieux »)
 // et ne le réveille que pour ce qui est dû (un rappel, un webhook gardé, l'export du jour).
+//
+// Depuis le 18.12.2026 (décision de Julien), un client nommé dans CLIENTS_TOUJOURS_EVEILLES ne dort plus, comme avant le
+// 06.12 : sa veille le relance s'il s'est arrêté, et le réveille à la passe suivante s'il dormait quand le réglage est
+// arrivé (endormir). C'est un secret du Worker, des identifiants séparés par des virgules (absent : tous les clients
+// dorment), pour qu'aucun identifiant de client ne soit écrit dans le dépôt et qu'il se pose ou se retire sans déployer
+// de code (npx wrangler secret put, depuis porte/). Mais un secret posé ou retiré crée une version sans étiquette : un
+// conteneur lancé ensuite n'a plus MEGGA_REVISION jusqu'au prochain déploiement étiqueté (lancerConteneur), et les
+// objets actifs sont relancés dans les 300 s ; le poser juste avant un déploiement. Un client désactivé ou retiré de
+// l'annuaire est aussi à retirer de la liste : sinon sa veille réessaie sans fin (environnement, « client inconnu »).
 const VEILLE_MS = 4 * 60 * 1000;
 const SOMMEIL_MS = 15 * 60 * 1000;
 const PASSE_SOMMEIL_MS = 15 * 60 * 1000;
+
+/** Les clients dont le conteneur ne dort jamais (CLIENTS_TOUJOURS_EVEILLES, plus haut) ; un ensemble vide sans le secret. */
+export function clientsToujoursEveilles(env) {
+  return new Set(String(env?.CLIENTS_TOUJOURS_EVEILLES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+}
+
 // Une cellule hors de l'option B qui garde des lignées abandonnées (une copie ratée depuis Neon, un retour arrière, avant
 // le retrait de Neon) : son alarme passe une fois par heure pour les supprimer à la fin de la fenêtre.
 const PASSE_LIGNEES_MS = 3_600_000;
@@ -138,7 +153,9 @@ export async function jetonInterne(admin, nom) {
 }
 // Les secrets propres à un client, posés par la route d'administration : pour un client qui a des rôles et une gestion de site (lot 7.1) ses gestionnaires et la clé de sa gestion, et celle de son site
 // pour /site/… (lot 7.4), et la clé du vocal que l'agent dit de lui-même à la demande de l'équipe (/vocal, VOCAL_CLE,
-// reprise d'Alix FSP le 17.11.2026).
+// reprise d'Alix FSP le 17.11.2026), et les comptes du panneau d'Alix de la gestion reliés à leur personne (SITE_COMPTES,
+// {"compte": "+41…"}, 18.12.2026), et la clé qui signe le compte de ce panneau (SITE_PANNEAU_CLE, la même valeur que
+// GESTION_PANNEAU_CLE de la gestion, jamais SITE_CLE).
 // Cloudflare refuse au conteneur une variable d'environnement de plus de 16 000 octets (journal du 17.11.2026 :
 // « the size of the env variable exceeds the limit of 16000 bytes »). Une configuration plus longue (consignes,
 // accueil, oral) part en parties, CLIENT_CONFIG_1 à CLIENT_CONFIG_<n>, que le noyau recolle (noyau/app.py).
@@ -164,7 +181,7 @@ export function variablesDeConfiguration(config) {
 // conteneur ; celles qu'un objet garde d'avant (DATABASE_URL sur Neon, DATABASE_URL_NEON gardée pour le retour arrière)
 // sont effacées de son stockage au démarrage suivant de son service (oublierNeon).
 export const ADRESSES_DE_BASE = ["DATABASE_URL", "DATABASE_URL_NEON"];
-export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
+export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE", "SITE_COMPTES", "SITE_PANNEAU_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
 // CLOUDFLARE_BROWSER_TOKEN et CLOUDFLARE_ACCOUNT_ID : le rendu dans un navigateur d'une annonce lue d'après son lien
 // (packs/immobilier/lien.py) ; absents, ce lecteur l'est aussi.
@@ -878,6 +895,18 @@ class AgentClient extends Conteneur {
     return jetonInterne(this.env.ADMIN_TOKEN, await this.nomConnu("nom de l'objet inconnu : pas de jeton interne"));
   }
 
+  /** Ce client ne dort jamais (CLIENTS_TOUJOURS_EVEILLES). Un objet dont le nom est inconnu (R46) dort comme les autres. */
+  async toujoursEveille() {
+    const nom = await this.nom().catch(() => undefined);
+    return Boolean(nom) && clientsToujoursEveilles(this.env).has(nom);
+  }
+
+  /** L'état, et le réglage du sommeil quand ce client ne dort jamais : GET /admin/clients le montre. */
+  async etat() {
+    const e = await super.etat();
+    return (await this.toujoursEveille()) ? { ...e, toujours_eveille: true } : e;
+  }
+
   /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
   async vider() {
     const r = await this.ctx.container
@@ -1585,10 +1614,10 @@ class AgentClient extends Conteneur {
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
-  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes), reçus par le conteneur (sous 400) : les
-  // rappels se vérifient sous peu.
+  // Un message, le rappel d'une note changé dans la gestion (/site/notes) ou une recherche de client enregistrée
+  // (/site/recherche), reçus par le conteneur (sous 400) : les rappels se vérifient sous peu.
   async apres(chemin, statut) {
-    if ((chemin === "/whatsapp" || chemin === "/site/notes") && statut < 400) await this.verifierBientot();
+    if ((chemin === "/whatsapp" || chemin === "/site/notes" || chemin === "/site/recherche") && statut < 400) await this.verifierBientot();
   }
 
   /** La veille : une alarme est toujours posée, au plus tard dans 4 minutes (VEILLE_MS). */
@@ -1761,12 +1790,16 @@ class AgentClient extends Conteneur {
   }
 
   /**
-   * Le sommeil d'un client (VEILLE_MS, plus haut). Rend faux s'il faut garder le conteneur ou le réveiller : une
-   * conversation depuis moins de SOMMEIL_MS, un webhook gardé, un rappel échu (qui compte comme une conversation : une
-   * réponse peut suivre). Sinon, l'arrête en douceur s'il tourne, après son dernier relevé, fait ce que l'option B demande
-   * (l'export du jour réveille le conteneur, seul), signale le sommeil, pose l'alarme suivante et rend vrai.
+   * Le sommeil d'un client (VEILLE_MS, plus haut). Rend faux s'il faut garder le conteneur ou le réveiller : un client
+   * toujours éveillé, une conversation depuis moins de SOMMEIL_MS, un webhook gardé, un rappel échu (qui compte comme une
+   * conversation : une réponse peut suivre). Sinon, l'arrête en douceur s'il tourne, après son dernier relevé, fait ce que
+   * l'option B demande (l'export du jour réveille le conteneur, seul), signale le sommeil, pose l'alarme suivante et rend
+   * vrai.
    */
   async endormir(maintenant = Date.now()) {
+    // Un client toujours éveillé (CLIENTS_TOUJOURS_EVEILLES) : jamais d'arrêt pour sommeil, ni de signal « endormi ».
+    // L'alarme suit le chemin d'un client éveillé (traiterAlarme), qui relance son conteneur s'il s'est arrêté ou dormait.
+    if (await this.toujoursEveille()) return false;
     const stock = this.ctx.storage;
     const activite = await stock.get("activite_le");
     if (activite == null) {

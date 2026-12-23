@@ -15,6 +15,9 @@ import * as paiement from "./porte/paiement";
 import * as veille from "./porte/veille";
 import * as effacement from "./porte/effacement";
 import * as effacementDouze from "./porte/effacement-douze";
+import * as dictee from "./porte/dictee";
+import * as portraitPorte from "./porte/portrait";
+import * as quotaPortrait from "./porte/quota-portrait";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -22,8 +25,10 @@ import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
+import { lireTransmis } from "../commun/transmis";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
+import { estGarde } from "./titulaire/garde";
 import { estTheme } from "./titulaire/theme";
 import { sansFournisseur } from "../commun/fournisseur";
 
@@ -98,22 +103,27 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
   return v.trim();
 };
 
-const instance = instanceDe;
-
 /**
- * L'entrée d'un tour en AG-UI (CopilotKit renvoie toute la conversation, 80 messages d'accueil au plus, cartes comprises) :
- * le texte du dernier message, qui doit être du titulaire (un tour relancé sans message neuf ne rejoue jamais l'ancien), et
- * les identifiants du fil et du tour.
+ * Les textes transmis d'un agent dans un message (commun/transmis.ts) : validés et bornés comme « texte » ; aucun, undefined.
+ * En formulaire, la liste arrive en JSON dans un champ.
  */
-async function entreeAgui(r: Request): Promise<{ brut: string; ids: { threadId: string; runId: string } }> {
-  const c = await lireCorps(r, 1024 * 1024);
-  const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
-  if (dernier?.role !== "user") throw new Refus("message attendu");
-  const contenu = dernier.content;
-  const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
-  const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
-  return { brut: brut.trim(), ids: { threadId: id(c.threadId), runId: id(c.runId) } };
+function transmisDe(v: unknown, enJson = false): string[] | undefined {
+  let brut = v;
+  if (enJson && typeof v === "string") {
+    try {
+      brut = JSON.parse(v);
+    } catch {
+      throw new Refus("transmis invalide");
+    }
+    // Une liste, jamais une chaîne JSON prise pour un champ absent.
+    if (brut === undefined || brut === null) throw new Refus("transmis invalide");
+  }
+  const l = lireTransmis(brut);
+  if (!l) throw new Refus("transmis invalide");
+  return l.length ? l : undefined;
 }
+
+const instance = instanceDe;
 
 /**
  * Le corps brut d'une requête, lu une fois : null au-delà de `max` octets, annoncés (content-length) ou reçus (la lecture
@@ -191,14 +201,16 @@ async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, 
     if (!lu.pieces.length) {
       rendre();
       const t = texte(lu.texte, "texte");
-      if (agent === 1) return reponse(await moi.message(t));
-      const x = await moi.messageAgent(agent, t);
+      const transmis = transmisDe(lu.transmis, true);
+      if (agent === 1) return reponse(await moi.message(t, "app", transmis));
+      const x = await moi.messageAgent(agent, t, transmis);
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     const brut = typeof lu.texte === "string" ? lu.texte : "";
     if (brut.length > 4000) throw new Refus("texte trop long");
+    const transmis = transmisDe(lu.transmis, true);
     // Les pièces partent avec l'appel (sérialisées à l'envoi) : la porte n'en garde plus rien pendant la tâche.
-    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces);
+    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces, transmis);
     lu.pieces = [];
     rendre();
     const x = await appel;
@@ -450,7 +462,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -710,14 +722,6 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.etat());
     case "POST /accueil":
       return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
-    case "POST /accueil/agui": {
-      // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
-      // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
-      // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
-      const a = await entreeAgui(r);
-      const flux = await moi.accueilFlux(texte(a.brut, "message"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
-    }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
     // L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026).
@@ -725,7 +729,22 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /accueil/reprendre": {
       const x = cle === "POST /accueil/reponses" ? await moi.repondreAccueil(await lireCorps(r)) : await moi.reprendreConstruction();
       if (x.statut === 202) return reponse({ construction: x.construction }, 202);
-      return reponse({ erreur: x.erreur, ...("champ" in x ? { champ: x.champ } : {}) }, x.statut);
+      return reponse({ erreur: x.erreur, ...("champ" in x ? { champ: x.champ } : {}), ...("code" in x && x.code ? { code: x.code } : {}) }, x.statut);
+    }
+    // Le Portrait de l'onboarding K (écran 7, lot O5b, src/porte/portrait.ts) : ouvert sans abonnement, borné par compte.
+    case "POST /accueil/portrait":
+    case "POST /accueil/portrait/corriger": {
+      const corps = await lireCorps(r);
+      const d = cle === "POST /accueil/portrait" ? portraitPorte.lireCalcul(corps) : portraitPorte.lireCorrection(corps);
+      if ("champ" in d) return reponse(d, 400);
+      const annuaire = await env.ANNUAIRE.prepare("SELECT coupe, empreinte_courriel FROM titulaires WHERE id = ?").bind(ligne.id).first<{ coupe: number; empreinte_courriel: string }>();
+      if (!annuaire) return erreur("compte introuvable", 401);
+      const x = await portraitPorte.demander(env, r, { id: ligne.id, ...annuaire }, moi, d);
+      return reponse(x.corps, x.statut);
+    }
+    case "GET /accueil/portrait": {
+      const x = portraitPorte.sortie(await moi.vuePortraitAccueil());
+      return reponse(x.corps, x.statut);
     }
     case "POST /accueil/terminer": {
       const x = await moi.terminerAccueil();
@@ -936,16 +955,12 @@ async function route(env: Env, r: Request): Promise<Response> {
         }),
       );
     }
-    case "POST /messages":
-      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
+    case "POST /messages": {
+      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant, et « transmis » quand le
+      // message porte la réponse d'un agent (commun/transmis.ts).
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
-      return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
-    // La même demande en AG-UI (lot C du multi-agents) : qui travaille, outil par outil, puis la réponse ; seul le dernier
-    // message du titulaire compte, comme pour l'accueil.
-    case "POST /messages/agui": {
-      const a = await entreeAgui(r);
-      const flux = await moi.messageFlux(texte(a.brut, "texte"), a.ids);
-      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+      const c = await lireCorps(r);
+      return reponse(await moi.message(texte(c.texte, "texte"), "app", transmisDe(c.transmis)));
     }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
@@ -981,6 +996,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r, 600 * 1024);
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
+    // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
+    case "PUT /agents/:id/etat": {
+      const x = await moi.etatAgent(id, await lireCorps(r));
+      return "agent" in x ? reponse(x.agent) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
     case "DELETE /agents/:id": {
       const x = await moi.supprimerAgent(id);
@@ -1055,7 +1076,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /agents/:id/messages": {
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
-      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
+      const c = await lireCorps(r);
+      const x = await moi.messageAgent(id, texte(c.texte, "texte"), transmisDe(c.transmis));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
@@ -1114,16 +1136,31 @@ async function route(env: Env, r: Request): Promise<Response> {
       const avant = Number(url.searchParams.get("avant"));
       return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
     }
-    case "GET /connexions":
-      return reponse(await moi.connexions());
     case "GET /activite":
       return reponse(await moi.activite());
     case "GET /utilisation":
       return reponse(await moi.utilisation());
     case "GET /journal":
       return reponse(await moi.journal());
+    // Le Journal par jour et sa recherche (lot J2) : `avant` (exclusif, en ms) et `agent`, des entiers positifs, sinon ignorés.
+    case "GET /journal/taches":
+    case "GET /journal/recherche": {
+      const entier = (nom: string) => {
+        const v = Number(url.searchParams.get(nom));
+        return Number.isInteger(v) && v > 0 ? v : undefined;
+      };
+      if (cle === "GET /journal/taches") return reponse(await moi.journalTaches(entier("avant"), entier("agent")));
+      const q = (url.searchParams.get("q") ?? "").slice(0, 200);
+      if (!q.trim()) throw new Refus("q attendu");
+      return reponse(await moi.journalRecherche(q, entier("avant"), entier("agent")));
+    }
     case "POST /journal/:id/annuler":
       return reponse(await moi.annulerEnvoi(id));
+    // L'envoi tenu le temps de la confirmation, puis lâché (lot J2) : `:id` est l'épisode, comme pour annuler.
+    case "POST /journal/:id/tenir":
+      return reponse(await moi.tenirEnvoi(id));
+    case "POST /journal/:id/lacher":
+      return reponse(await moi.lacherEnvoi(id));
     case "GET /notifications":
       return reponse(await moi.notifications());
     // Le paiement (lot 3 de l'audit) : l'essai et l'abonnement, le portail de Stripe, la facture d'un impayé.
@@ -1151,6 +1188,16 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!code) return erreur("Votre code de parrainage est suspendu par MEGGA : vous ne pouvez pas en créer un autre.", 409);
       return reponse(await parrainage.etat(env, ligne.id));
     }
+    // La dictée de l'onboarding (src/porte/dictee.ts) : ouverte sans abonnement ; un jeton à usage unique, jamais gardé.
+    case "POST /dictee/jeton": {
+      // La clé avant le corps : sans elle, 503, même pour un corps faux.
+      if (!env.DICTEE_CLE) return reponse({ erreur: "dictée indisponible", code: "sans_cle" }, 503);
+      const secondes = dictee.secondesDemandees((await lireCorps(r)).secondes);
+      if (secondes === null) throw new Refus(`secondes : un nombre, ramené entre ${dictee.MINIMUM_S} et ${dictee.MAXIMUM_S}`);
+      const coupe = (await env.ANNUAIRE.prepare("SELECT coupe FROM titulaires WHERE id = ?").bind(ligne.id).first<number>("coupe")) === 1;
+      const x = await dictee.jeton(env, r, ligne.id, coupe, secondes, () => moi.etatDictee(), (s) => moi.noterDictee(s, dictee.coutMicro(s)));
+      return reponse(x.corps, x.statut);
+    }
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
@@ -1161,6 +1208,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       const t = (await lireCorps(r)).theme;
       if (!estTheme(t)) throw new Refus("thème : clair, sombre ou systeme");
       return reponse({ theme: await moi.poserTheme(t) });
+    }
+    // Combien de temps les conversations sont gardées (Réglages, Confidentialité) : 30 jours, un an ou toujours ; la nuit suivante l'applique.
+    case "GET /reglages/conversations":
+      return reponse({ garde: await moi.gardeConversations() });
+    case "PUT /reglages/conversations": {
+      const g = (await lireCorps(r)).garde;
+      if (!estGarde(g)) throw new Refus("garde : 30_jours, 1_an ou toujours");
+      return reponse({ garde: await moi.poserGardeConversations(g) });
     }
     case "GET /confidentialite":
       return reponse(await moi.confidentialite());
@@ -1175,7 +1230,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {
@@ -1208,6 +1263,8 @@ export default {
       if (m.startsWith("trop d'essais")) return erreur(m, 429);
       // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
       if (m === "accord indisponible") return erreur(m, 409);
+      // Une proposition d'un agent en pause ou archivé (lot M1 de la barre) : elle reste en attente.
+      if (/^agent (en pause|archivé) : rien ne part$/.test(m)) return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);
@@ -1242,6 +1299,15 @@ export default {
       console.log(JSON.stringify({ porte: "cron-inconnu" }));
       return;
     }
+    // Les dictées sorties des 24 heures (src/porte/dictee.ts) : à part de la veille, qui ne fait rien tant qu'elle est fermée.
+    ctx.waitUntil(
+      dictee.purger(env).then(
+        () => undefined,
+        (e) => console.log(JSON.stringify({ porte: "purge-dictees-en-panne", genre: e instanceof Error ? e.name : "inconnue" })),
+      ),
+    );
+    // Les adresses des livrables du Portrait sorties des 48 heures (src/porte/quota-portrait.ts) ; la part du compte reste.
+    ctx.waitUntil(quotaPortrait.purgerPortraits(env).catch((e) => console.log(JSON.stringify({ porte: "purge-portraits-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))));
     ctx.waitUntil(
       veille.passageDuJour(env).catch((e) => console.log(JSON.stringify({ porte: "veille-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
     );
