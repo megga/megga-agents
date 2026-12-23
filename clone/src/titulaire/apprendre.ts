@@ -17,7 +17,7 @@
 import { DOMAINES, type Domaine, type Genre, GENRES } from "./autonomie";
 import { contientA } from "../../passerelle/src/classes";
 import { liens } from "./bornes";
-import { certitudeDe, ecrireQuestion, HORS_STYLE, injonction, normal } from "./extraction";
+import { certitudeDe, ecrireQuestion, HORS_STYLE, injonction, normal, normalCourriel } from "./extraction";
 import { ecritureBoite } from "./comptes";
 import { numero } from "./entetes";
 import { contientSecret } from "./secrets";
@@ -42,15 +42,17 @@ const RETOUCHES_GARDEES = 20;
 const PREFERENCE_MAX = 200;
 
 const S = (v: unknown) => (typeof v === "string" ? v : "");
-export const adresse = (v: unknown) => (S(v).match(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "").toLowerCase();
+/** Une adresse dans un texte : les signes du sas (passerelle/src/pseudonymes.ts) et de moteur.adresseSeule, jamais une partie d'elle. */
+const ADRESSE = String.raw`(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}`;
+export const adresse = (v: unknown) => normalCourriel(S(v)).match(new RegExp(ADRESSE, "u"))?.[0] ?? "";
 
 /**
  * L'adresse d'un expéditeur qu'une situation peut porter : le sas la masque en entier (passerelle/src/pseudonymes.ts), et
  * l'oubli d'une personne la retrouve (oublierPersonne). De toute autre, un morceau écrit par l'expéditeur arriverait au modèle.
  */
 const ADRESSE_MASQUEE = /^[\w.+-]+@[a-z\d.-]+\.[a-z]{2,}$/;
-/** Les situations qui ne visent personne : un mail reçu dont l'expéditeur ne se lit pas. */
-const SANS_PERSONNE = /^(?:Archiver|Étiqueter) un mail de quelqu'un$/;
+/** Les situations qui ne visent personne : un mail reçu dont l'expéditeur ne se lit pas, ou un envoi d'avant dont l'adresse ne se lisait pas. */
+const SANS_PERSONNE = /^(?:(?:Archiver|Étiqueter) un mail de quelqu'un|Un mail à )$/;
 
 /** La situation d'une action, en mots, et sa clé : ce qu'on compare d'une décision à l'autre. */
 async function situationDe(m: Magasin, outil: string, e: Record<string, unknown>): Promise<{ cle: string; texte: string; personne: string }> {
@@ -169,7 +171,7 @@ async function decisions(m: Magasin): Promise<void> {
     connues.set(situation, { id: d.id, choix: await m.d(d.choix_c, "decisions:choix"), vu: d.vu, dit: d.dit, contraires: d.contraires });
   }
   for (const l of m.sql<{ id: number; domaine: string; resultat: string; situation_c: string }>(
-    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') AND NOT (outil IN ('archiver_mail', 'etiqueter_mail') AND personne_c IS NULL) ORDER BY id",
+    "SELECT id, domaine, resultat, situation_c FROM lecons WHERE traite = 0 AND resultat IN ('valide', 'retouche', 'refuse') AND NOT (outil IN ('archiver_mail', 'etiqueter_mail', 'envoyer_mail') AND personne_c IS NULL) ORDER BY id",
   )) {
     m.sql("UPDATE lecons SET traite = 1 WHERE id = ?", l.id);
     const cle = await m.d(l.situation_c, "lecons:situation");
@@ -460,13 +462,15 @@ export function oublierRegle(m: Magasin, id: number, effacer = true): void {
 
 /** Une personne oubliée : les décisions et les leçons qui la visaient s'effacent aussi. */
 export async function oublierPersonne(m: Magasin, courriel: string): Promise<void> {
-  const a = courriel.trim().toLowerCase();
+  const a = normalCourriel(courriel);
   if (!a) return;
+  // Une adresse accentuée se lisait à partir de son dernier accent : les leçons gardées ainsi s'effacent aussi.
+  const lues = [a, a.match(/[\w.+-]+@[\w.-]+\.\w+/)?.[0]];
   for (const l of m.sql<{ id: number; personne_c: string | null }>("SELECT id, personne_c FROM lecons WHERE personne_c IS NOT NULL"))
-    if ((await m.d(l.personne_c as string, "lecons:personne")).split(",").includes(a)) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
+    if ((await m.d(l.personne_c as string, "lecons:personne")).split(",").some((x) => lues.includes(x))) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
   for (const d of m.sql<{ id: number; situation_c: string }>("SELECT id, situation_c FROM decisions WHERE source = 'apprentissage'")) {
     const situation = (await m.d(d.situation_c, "decisions:situation")).toLowerCase();
-    if (situation.match(/[\w.+-]+@[\w.-]+\.\w+/g)?.includes(a)) {
+    if (situation.match(new RegExp(ADRESSE, "gu"))?.some((x) => lues.includes(x))) {
       m.sql("DELETE FROM decisions WHERE id = ?", d.id);
       m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", d.id);
     }

@@ -26,17 +26,19 @@ export async function consolider(m: Magasin): Promise<void> {
   expirerMoment(m);
   // Les personnes : une adresse, une personne. Une personne déduite qui a la même adresse (ou, sans adresse, le même nom)
   // qu'une autre se fond dans la plus ancienne, ou dans celle que le titulaire a confirmée.
-  const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>(
-    "SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes ORDER BY confirme DESC, id",
-  ))
-    personnes.push({ ...p, cle: p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}` });
+  // Un geste du Portrait n'attend pas cette consolidation (instance.corriger) : les clés d'abord, puis les lignes telles qu'il
+  // les a laissées, fondues sans plus rien attendre. De même pour les faits.
+  const cles = new Map<number, string>();
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null }>("SELECT id, nom_c, courriel_c FROM personnes"))
+    cles.set(p.id, p.courriel_c ? `@${normalCourriel(await m.d(p.courriel_c, "personnes:courriel"))}` : `#${normal(await m.d(p.nom_c, "personnes:nom"))}`);
   const gardees = new Map<string, { id: number; confirme: number; vu: number; source: string }>();
   let fondues = 0;
-  for (const p of personnes) {
-    const g = gardees.get(p.cle);
+  for (const p of m.sql<{ id: number; confirme: number; vu: number; source: string }>("SELECT id, confirme, vu, source FROM personnes ORDER BY confirme DESC, id")) {
+    const cle = cles.get(p.id);
+    if (!cle) continue;
+    const g = gardees.get(cle);
     if (!g) {
-      gardees.set(p.cle, p);
+      gardees.set(cle, p);
       continue;
     }
     // Deux personnes confirmées restent deux : le titulaire les a voulues.
@@ -54,9 +56,13 @@ export async function consolider(m: Magasin): Promise<void> {
   }
 
   // Les faits déduits : le même attribut et la même valeur, un seul fait, vu autant de fois, sensible si l'un l'est.
+  const clesFaits = new Map<number, string>();
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string }>("SELECT id, attribut_c, valeur_c FROM faits WHERE confirme = 0"))
+    clesFaits.set(f.id, `${normal(await m.d(f.attribut_c, "faits:attribut"))}|${normal(await m.d(f.valeur_c, "faits:valeur"))}`);
   const faits = new Map<string, { id: number; vu: number; sensible: number }>();
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, vu, sensible FROM faits WHERE confirme = 0 ORDER BY id")) {
-    const cle = `${normal(await m.d(f.attribut_c, "faits:attribut"))}|${normal(await m.d(f.valeur_c, "faits:valeur"))}`;
+    const cle = clesFaits.get(f.id);
+    if (!cle) continue;
     const g = faits.get(cle);
     if (!g) {
       faits.set(cle, f);
@@ -99,6 +105,9 @@ export async function consolider(m: Magasin): Promise<void> {
   const expire = Date.now() - QUESTION_EXPIRE;
   m.sql("DELETE FROM regles WHERE dure = 0 AND active = 0 AND id IN (SELECT ref FROM questions WHERE genre = 'preference' AND etat = 'posee' AND cree_le < ?)", expire);
   m.sql("DELETE FROM questions WHERE etat = 'posee' AND cree_le < ?", expire);
+  // De même celles dont la ligne n'est plus, ou n'est plus à confirmer.
+  m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref NOT IN (SELECT id FROM personnes WHERE confirme = 0)");
+  m.sql("DELETE FROM questions WHERE genre = 'conflit' AND (ref NOT IN (SELECT id FROM faits WHERE confirme = 0) OR autre NOT IN (SELECT id FROM faits))");
   // Les questions : une personne à qui le titulaire écrit souvent (lue dans ses mails envoyés, jamais seulement dans des
   // reçus : un expéditeur ne devient pas un contact sur une question), qu'il n'a pas confirmée, et pas encore demandée.
   // Trois personnes en attente au plus.
