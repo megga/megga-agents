@@ -1,6 +1,7 @@
 "use client";
 
 import { Bouton, Ecran, LienDiscret, Pied, titreLie } from "@/components/clone/onboarding/coquille";
+import { AppuiLong } from "@/components/ui/appui-long";
 import { TC } from "@/lib/textes-clone";
 import { lier, Question } from "./question";
 import { Panne } from "./rang";
@@ -10,10 +11,12 @@ const PLACES = Array.from({ length: 10 }, (_, i) => i);
 /**
  * Les codes de secours à noter avant d'entrer dans le clone : après l'application, ou la première clé d'accès d'un clone
  * ouvert depuis le compte d'une entreprise. Attendus, leurs dix places sont déjà là ; refusés, ou la preuve annulée,
- * « Continuer » les redemande.
+ * « Continuer » les redemande. Notés : le bouton se tient, et la suite part ; un clic qui ne peut pas être tenu mène à la
+ * question. `occupe` : la page s'en va, les codes déjà oubliés.
  */
-export function Codes({ codes, enRoute, erreur, gauche, redemander, noter }: { codes: readonly string[] | null; enRoute: boolean; erreur: string | null; gauche?: React.ReactNode; redemander: () => void; noter: () => void }) {
-  const panne = !codes && !enRoute;
+export function Codes({ codes, enRoute, erreur, gauche, occupe, redemander, noter, demander }: { codes: readonly string[] | null; enRoute: boolean; erreur: string | null; gauche?: React.ReactNode; occupe: boolean; redemander: () => void; noter: () => void; demander: () => void }) {
+  const panne = !codes && !enRoute && !occupe;
+  const eteint = !codes && !occupe;
   return (
     <Ecran
       titre={titreLie(TC.codesSecours)}
@@ -22,9 +25,9 @@ export function Codes({ codes, enRoute, erreur, gauche, redemander, noter }: { c
           {panne ? (
             <Bouton onClick={redemander}>{TC.continuer}</Bouton>
           ) : (
-            <Bouton eteint={!codes} onClick={noter}>
+            <AppuiLong eteint={eteint} occupe={occupe} faire={noter} demander={demander} className={`ob-btn${eteint ? " ob-off" : ""}`}>
               {TC.codesNotes}
-            </Bouton>
+            </AppuiLong>
           )}
         </Pied>
       }
@@ -42,7 +45,7 @@ export function Codes({ codes, enRoute, erreur, gauche, redemander, noter }: { c
   );
 }
 
-/** « Avez-vous noté vos codes de secours ? » : le dernier moment où ils se revoient ici. */
+/** « Avez-vous noté vos codes de secours ? » : pour un clic qui ne peut pas être tenu ; le dernier moment où ils se revoient ici. */
 export const CodesNotes = ({ occupe, annuler, partir }: { occupe: boolean; annuler: () => void; partir: () => void }) => (
   <Question
     titre={lier(TC.codesNotesConfirmer)}

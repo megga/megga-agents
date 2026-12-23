@@ -1,0 +1,64 @@
+/*
+ * Le bouton qui se tient 3 secondes (components/ui/appui-long.tsx), par-dessus l'habit de son écran : pendant l'appui, le bleu
+ * foncé de MEGGA se remplit de son bleu vif, de gauche à droite. Deux aplats, le texte blanc à 4,5:1 au moins sur chacun.
+ */
+.appui {
+  --appui-fond: #05379a;
+  --appui-bleu: #0866ff;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Le bouton ne rétrécit pas : tenu par le bord, le pointeur en sortirait. */
+.appui:active {
+  transform: none;
+}
+.appui[data-appui] {
+  background: var(--appui-fond);
+  transition: none;
+}
+.appui-plein {
+  position: absolute;
+  inset: 0;
+  background: var(--appui-bleu);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* Presque zéro, jamais zéro : le navigateur raccourcirait le vidage, qu'il prendrait pour un simple retour. */
+.appui[data-appui="vide"] .appui-plein {
+  transform: scaleX(0.001);
+  transition: none;
+}
+/* Le temps passe à vitesse égale. */
+.appui[data-appui="plein"] .appui-plein {
+  transform: scaleX(1);
+  transition: transform var(--appui-duree) linear;
+}
+.appui[data-appui="fait"] .appui-plein {
+  transform: scaleX(1);
+  transition: none;
+}
+.appui-mot {
+  position: relative;
+}
+/* Le remplissage montre le temps, il reste ; relâché, il disparaît d'un coup. */
+@media (prefers-reduced-motion: reduce) {
+  .appui:not([data-appui]),
+  .appui:not([data-appui]) .appui-plein {
+    transition: none;
+  }
+}
+/* Couleurs forcées : une barre au bas du bouton, sous le texte. */
+@media (forced-colors: active) {
+  .appui-plein {
+    top: auto;
+    height: 4px;
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

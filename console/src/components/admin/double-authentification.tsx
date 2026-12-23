@@ -6,6 +6,7 @@ import { renderSVG } from "uqr";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { AppuiLong } from "@/components/ui/appui-long";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
@@ -98,6 +99,13 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
       return null;
     });
 
+  /** Les codes de secours sont notés. */
+  const finir = () => {
+    setSecours(null);
+    setFait(TS.activee);
+    router.refresh();
+  };
+
   const champMotDePasse = (
     <div className="flex max-w-[360px] flex-col gap-1.5">
       <Label htmlFor="double-mot-de-passe" className={h.etiquette}>{TS.motDePasse}</Label>
@@ -138,19 +146,9 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
           ))}
         </ul>
         <div>
-          <button
-            type="button"
-            className={h.bouton}
-            onClick={() =>
-              demander(TS.codesNotesConfirmer, TS.codesNotes, () => {
-                setSecours(null);
-                setFait(TS.activee);
-                router.refresh();
-              })
-            }
-          >
+          <AppuiLong className={h.bouton} faire={finir} demander={() => demander(TS.codesNotesConfirmer, TS.codesNotes, finir)}>
             {TS.codesNotes}
-          </button>
+          </AppuiLong>
         </div>
       </div>
     );

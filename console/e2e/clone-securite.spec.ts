@@ -1,6 +1,7 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
+import { tenir } from "./appui";
 import { reglerJauge } from "./autonomie";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
@@ -125,8 +126,13 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByRole("button", { name: "Vérifier" }).click();
   // Un code de secours noté, pour une connexion plus loin.
   const secours = (await page.getByRole("listitem").filter({ hasText: /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/ }).first().innerText()).trim();
-  await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
-  await confirmer(page, "J'ai noté mes codes");
+  // Un clic court ne fait rien ; tenu 3 s, le bouton finit, sans question.
+  const note = page.getByRole("button", { name: "J'ai noté mes codes" });
+  await note.click();
+  await tenir(page, note, 2_000);
+  await expect(note).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
+  await tenir(page, note);
   await expect(page.getByText("Double authentification activée.")).toBeVisible();
   await capture(page, "securite-gestion");
 

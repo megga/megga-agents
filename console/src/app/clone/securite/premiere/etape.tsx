@@ -26,7 +26,8 @@ import { ConfirmerSuppression, RaisonDepart } from "./suppression";
 // Facultative après une inscription publique (« Passer »), obligatoire pour un clone ouvert depuis le compte d'une entreprise :
 // - « Sécurisez votre compte » : la clé d'accès (le navigateur la demande), ou l'application ;
 // - l'application : le mot de passe, le code QR et son premier code ;
-// - les codes de secours, après l'application, ou après la clé quand l'étape est obligatoire, puis « Avez-vous noté… » ;
+// - les codes de secours, après l'application, ou après la clé quand l'étape est obligatoire ; leur bouton se
+//   tient 3 secondes, et « Avez-vous noté… » ne vient que pour un clic qui ne peut pas l'être (lib/appui-long.ts) ;
 // - « Confirmez votre identité » : les moyens du compte, quand cette session n'en a donné aucun ; ou la preuve qu'un geste
 //   attend (plus de 10 minutes après l'inscription), qui repart ensuite de lui-même ;
 // - la suppression du clone ou du compte : la raison, la confirmation, le code reçu par e-mail.
@@ -260,7 +261,7 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
       />
     );
   } else if (vue === "codes")
-    ecran = <Codes key="codes" codes={codes} enRoute={codesEnRoute} erreur={refus?.texte ?? null} gauche={entreprise} redemander={() => void creerCodes()} noter={() => avancer("notes")} />;
+    ecran = <Codes key="codes" codes={codes} enRoute={codesEnRoute} erreur={refus?.texte ?? null} gauche={entreprise} occupe={partie !== null} redemander={() => void creerCodes()} noter={allerAuClone} demander={() => avancer("notes")} />;
   else if (vue === "notes") ecran = <CodesNotes key="notes" occupe={partie !== null} annuler={() => void revenir("codes")} partir={allerAuClone} />;
   else if (vue === "application")
     ecran = <MotDePasseAppli key="application" valeur={mdp} saisir={setMdp} refus={refus} occupe={occupe} envoyer={() => void commencerAppli()} passer={passer} />;

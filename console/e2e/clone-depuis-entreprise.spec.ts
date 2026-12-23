@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { type Browser, type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { tenir, tenirTouche } from "./appui";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
@@ -93,18 +94,35 @@ async function ouvrirSonClone(page: Page, courriel: string, sauf?: string): Prom
   return code;
 }
 
-/** Les codes de secours, notés : l'étape mène au clone. */
-async function noterLesCodes(page: Page): Promise<string[]> {
+/**
+ * Les codes de secours, notés : l'étape mène au clone. Un clic court ou un appui relâché à 2 s n'y mène pas ; tenu 3 s, à la
+ * souris ou au clavier, si ; un clic sans appui (un lecteur d'écran) passe par la question.
+ */
+async function noterLesCodes(page: Page, par: "souris" | "Enter" | "Space" | "clic simulé" = "souris"): Promise<string[]> {
   await expect(page).toHaveURL(`${ETAPE}/codes`);
   const bouton = page.getByRole("button", { name: "J'ai noté mes codes" });
   await expect(bouton).toBeEnabled();
   const codes = await page.getByRole("list").getByRole("listitem").filter({ hasText: /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/ }).allInnerTexts();
   expect(codes).toHaveLength(10);
-  await bouton.click();
-  await expect(page).toHaveURL(`${ETAPE}/codes/notes`);
-  await expect(titre(page)).toContainText("Avez-vous noté");
-  await expect(page.getByText(codes[0])).toHaveCount(0);
-  await bouton.click();
+  if (par === "clic simulé") {
+    await bouton.evaluate((b: HTMLElement) => b.click());
+    await expect(page).toHaveURL(`${ETAPE}/codes/notes`);
+    await expect(titre(page)).toContainText("Avez-vous noté");
+    await expect(page.getByText(codes[0])).toHaveCount(0);
+    await bouton.click();
+    return codes;
+  }
+  if (par === "souris") {
+    await bouton.click();
+    await tenir(page, bouton, 2_000);
+  } else {
+    await bouton.press(par);
+    await tenirTouche(page, bouton, par, 2_000);
+  }
+  await page.waitForTimeout(1_500);
+  await expect(page).toHaveURL(`${ETAPE}/codes`);
+  await expect(page.getByText(codes[0])).toBeVisible();
+  await (par === "souris" ? tenir(page, bouton) : tenirTouche(page, bouton, par));
   return codes;
 }
 
@@ -196,7 +214,7 @@ for (const facteur of ["cle", "application"] as const)
       await capture(page, "etape-application-code");
       await page.getByRole("button", { name: "Vérifier" }).click();
     }
-    await noterLesCodes(page);
+    await noterLesCodes(page, facteur === "cle" ? "souris" : "Enter");
     await passerPremiersPas(page, APP);
 
     // Une session neuve. Par le mot de passe seul, l'espace s'ouvre et le clone demande la clé ; avec l'application, la connexion
@@ -250,7 +268,7 @@ for (const facteur of ["cle", "application"] as const)
     await expect.poll(() => dernier(courriel)).toContain("Votre clone est supprimé");
     await ouvrirSonClone(page, courriel, premier);
     // Le compte a déjà son facteur, donné il y a moins de 10 minutes : une clé sans l'application reçoit ses codes, c'est tout.
-    if (facteur === "cle") await noterLesCodes(page);
+    if (facteur === "cle") await noterLesCodes(page, "Space");
     await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
 
     expect(erreurs).toEqual([]);
@@ -272,7 +290,7 @@ test("la clé perdue : le mot de passe, un code de secours, une nouvelle clé, l
   await temps(page, "/codes", /^Codes de\ssecours$/);
   await expect(page.getByRole("link", { name: "Votre entreprise" })).toBeVisible();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  const codes = await noterLesCodes(page);
+  const codes = await noterLesCodes(page, "clic simulé");
   await passerPremiersPas(page, APP);
 
   // La clé perdue, une session neuve : le mot de passe, puis un code de secours. Un mauvais code se dit sous le champ.
