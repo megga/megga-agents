@@ -352,7 +352,7 @@ describe("un texte qui porte du JSON", () => {
     expect(allerRetour("(0123)\t24.12.26").texte).toBe("(0123)\t24.12.26");
     // Une seconde cellule qui commence par 0, ou en a un au milieu, n'ouvre pas un autre numéro avec la ligne suivante.
     const enZero = ["06\t01 23 45 67", "06\t01234567", "06\t01 02 34 56", "+33 6\t01 23 45 67", "079\t012 34 56", "(079)\t012 34 56", "+41 79\t001 23 45", "+32 475\t01 23 45", "0475\t01 23 45", "0475\t012 345", "(0475)\t01 23 45", "(0475)\t123 456"];
-    for (const x of enZero) for (const suite of ["\n1002\tDurand", "\n1000 Bruxelles", "\n75002 Paris", "\n24.12.2026", "\t1000 Bruxelles", "\t2026"]) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons), `${x}${suite}`).toContain(x);
+    for (const x of enZero) for (const suite of ["\n1002\tDurand", "\n1000 Bruxelles", "\n75002 Paris", "\n24.12.2026", "\n2026\n7 rue des Lilas", "\n24.12.2026\n7 rue des Lilas", "\t1000 Bruxelles", "\t2026"]) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons), `${x}${suite}`).toContain(x);
     // Un nombre, une date ou un prix juste avant n'empêche pas de lire un téléphone coupé par une cellule ou une fin de ligne.
     for (const [avant, x] of [["0456", "0041 79\t555 01 23"], ["044", "0041 79\t555 01 23"], ["0456", "079 555\t01 23"], ["24.05", "06 12 34 56\n78"], ["1250.05", "079 555 01\n23"], ["Lot 4 (56)", "06 12 34 56\n78"], ["012", "079 555\n01 23"]]) expect(allerRetour(`${avant}\t${x}\tMartin`).texte, `${avant}\t${x}`).toBe(`${avant}\t[TELEPHONE_1]\tMartin`);
     expect(Object.values(allerRetour("022 345 67 08\t079 555 01\n23").table.jetons).sort()).toEqual(["022 345 67 08", "079 555 01\n23"]);
