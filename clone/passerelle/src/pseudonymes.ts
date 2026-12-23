@@ -38,8 +38,9 @@ const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 const sansCasse = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
 /**
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
- * casse ni ses accents. Une adresse e-mail ou un numéro, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 »,
- * le modèle doit y voir la même référence ; à un accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse.
+ * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail ou un numéro, sans sa
+ * casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même référence ; à un accent près,
+ * c'en est une autre. Le chemin d'un lien distingue aussi la casse.
  */
 const memeValeur = (a: string, b: string, genre: string): boolean =>
   genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? sansCasse(a) === sansCasse(b) : pareil(a, b);
@@ -213,8 +214,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   for (const c of connus.filter((x) => x.genre === "courriel" || x.genre === "telephone")) {
     if (!c.valeur || c.valeur.length < 3) continue;
     const genre = GENRE_CONNU[c.genre];
-    // Le début d'une adresse plus longue (« …@exemple.co » dans « …@exemple.co.uk ») en est une autre : le motif général la prend.
-    const suite = c.genre === "courriel" ? `|[.-][${LETTRE}]` : "";
+    // Le début d'une adresse plus longue (« …@exemple.co » dans « …@exemple.co.uk ») en est une autre, laissée au motif général.
+    // Une majuscule (« …@exemple.fr.Julie ») ou une seconde adresse collée ouvrent autre chose : l'adresse connue s'arrête là.
+    const suite = c.genre === "courriel" ? `|(?-i:[.-][\\p{Ll}\\p{N}])(?![${LETTRE}._%+-]*@)` : "";
     const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}]${suite})`, "giu");
     t = remplacerHorsJetons(t, motif, (m) => (memeValeur(m, c.valeur, genre) ? compter(jetonDe(table, c.valeur, genre)) : m));
   }

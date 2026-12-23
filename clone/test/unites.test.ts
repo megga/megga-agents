@@ -74,6 +74,13 @@ describe("le sas de pseudonymisation", () => {
       expect(reidentifier(texte, table)).toBe(`Écris à ${autre}, pas à rene@exemple.co.`);
       expect(fuite(texte, table, connus)).toBeNull();
     }
+    // Collée à la phrase ou à l'adresse suivante, elle reste elle-même, et la suite est masquée comme ailleurs.
+    for (const [colle, attendu] of [
+      ["rene@exemple.fr.Julie Martin répondra", "[COURRIEL_1].[PERSONNE_1] répondra"],
+      ["rene@exemple.fr.Dossier AB12345", "[COURRIEL_1].Dossier [NUMERO_1]"],
+      ["rene@exemple.fr-julie.martin@atelier.fr", "[COURRIEL_1][COURRIEL_2]"],
+    ])
+      expect(pseudonymiser(colle, nouvelleTable(), [{ valeur: "rene@exemple.fr", genre: "courriel" }]).texte).toBe(attendu);
     const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
     const t = nouvelleTable();
     expect(reidentifier(pseudonymiser("Les comptes rene.b-2026 et rené.b-2026.", t, connus).texte, t)).toBe("Les comptes rene.b-2026 et rené.b-2026.");
