@@ -63,7 +63,7 @@ TRACE_RELUE = 500
 # La première ligne d'un message du panneau dont le bien a été choisi parmi des cartes (lot 5 du panneau, décision 9), telle
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
-ATTENTE_FIL = 5.0  # secondes laissées aux écritures du fil en route, avant de le relire (_vu)
+ATTENTE_FIL = 5.0  # secondes laissées aux réponses en route vers le fil, avant de le relire (_vu)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -207,7 +207,7 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
-        # Les écritures du fil en route, et leur personne : _vu les attend avant de le relire.
+        # Les réponses en route vers le fil, et leur personne : _vu les attend avant de le relire.
         self._au_fil: dict[asyncio.Task, str] = {}
         # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
         self.boite = None
@@ -566,9 +566,9 @@ class Conversations(Envois, Autour):
 
     async def _vu(self, personne: str, messages: list[Entrant]) -> float | None:
         """Ce que la personne avait lu en écrivant ces messages (metadata["vu"]) : le `quand` de la dernière réponse de l'agent
-        partie avant le plus ancien d'entre eux qui porte des mots (Entrant.ecrit_avant), le même quand la boîte durable les
-        reprend. 0 sans réponse avant, ou si le fil ne se lit pas : un oui se redemande plutôt que de valoir dans le doute.
-        None sans fil."""
+        partie avant le plus ancien d'entre eux qui porte des mots (Entrant.ecrit_avant), l'excuse d'un tour en échec mise à
+        part ; le même quand la boîte durable les reprend. 0 sans réponse avant, ou si le fil ne se lit pas : un oui se
+        redemande plutôt que de valoir dans le doute. None sans fil."""
         if self.fil is None:
             return None
         avec_mots = [m for m in messages if m.texte or m.vocal] or messages
@@ -577,7 +577,7 @@ class Conversations(Envois, Autour):
         if en_route := [t for t, p in self._au_fil.items() if p == personne]:
             await asyncio.wait(en_route, timeout=ATTENTE_FIL)
         try:
-            return await asyncio.to_thread(self.fil.derniere_reponse, personne, avant)
+            return await asyncio.to_thread(self.fil.derniere_reponse, personne, avant, phrases.EXCUSE)
         except Exception as e:
             log.warning("fil illisible (%s) : %s", self.conf.id, _message(e))
             return 0.0
@@ -862,8 +862,9 @@ class Conversations(Envois, Autour):
         # `ident` : l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
         noter = self.fil.noter if ident is None else functools.partial(self.fil.noter, ident=ident)
         t = self._plus_tard(self._ecrire_fil, noter, personne, sens, genre, texte or "", quand or time.time())
-        self._au_fil[t] = personne
-        t.add_done_callback(lambda t: self._au_fil.pop(t, None))
+        if sens == "envoye":
+            self._au_fil[t] = personne
+            t.add_done_callback(lambda t: self._au_fil.pop(t, None))
 
     def _ecrire_fil(self, noter, personne: str, sens: str, genre: str, texte: str, quand: float) -> None:
         """Un message écrit au fil, en arrière-plan. En échec, il ne se perd plus sans bruit : une erreur au journal du

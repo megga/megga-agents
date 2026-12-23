@@ -10,11 +10,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 from test_app import attendre
+from test_lot2 import FausseVoie
 from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
 from test_lot7_4 import GREG, MARC, message, poster
 from test_panneau_envois_retenus import GESTES, AgentAuxOutils, Panneau, TourNoyau, outils_de
 
-from noyau import stockage
+from noyau import phrases, stockage
 from noyau.tour import tour_du_message
 from noyau.whatsapp import Entrant, entrant_de_json, entrant_en_json
 
@@ -37,7 +38,9 @@ GESTES_WA = {**GESTES, "brouillon": (brouillon_pret, lambda p: lambda rc: outils
 
 class AgentPose(AgentAuxOutils):
     """Le geste du dernier mot reconnu du message. Celui de « Prépare » fait, il attend `suite` avant de répondre : la
-    personne a le temps d'écrire."""
+    personne a le temps d'écrire. `panne` : il échoue alors au lieu de répondre."""
+
+    panne = False
 
     def __init__(self, gestes):
         super().__init__(gestes)
@@ -54,6 +57,8 @@ class AgentPose(AgentAuxOutils):
             self.prepare.set()
             while not self.suite.is_set():
                 await asyncio.sleep(0.005)
+            if self.panne:
+                raise RuntimeError("modèle en panne")
         self.appels.append((texte, user_id, session_id))
         return type("Sortie", (), {"content": self.reponse, "status": "COMPLETED"})()
 
@@ -100,6 +105,13 @@ def envoi(tmp_path):
     return WhatsApp(tmp_path)
 
 
+def jusqua(condition, secondes=10):
+    fin = time.monotonic() + secondes
+    while not condition() and time.monotonic() < fin:
+        time.sleep(0.005)
+    return bool(condition())
+
+
 def refuse(w):
     return w.dits()[-1].startswith("Refus : la personne n'a pas encore") and w.faits() == []
 
@@ -131,27 +143,63 @@ def test_un_oui_ecrit_juste_apres_l_apercu_confirme_du_premier_coup(w, ecart):
         assert len(w.faits()) == 1 and not any(d.startswith("Refus : la personne") for d in w.dits())
 
 
+def test_l_excuse_d_un_tour_en_echec_n_est_pas_l_apercu(w):
+    w.agent.panne = True
+    with TestClient(w.app) as t:
+        w.apercu(t)
+        assert len(w.dits()) == 1 and w.dits()[0] in phrases.EXCUSE
+        w.ecrit(t, "Oui", "wamid.2")
+        w.finir(t)
+        assert refuse(w)
+        # Ce qui était préparé vient d'être redit : le oui suivant confirme.
+        w.ecrit(t, "Oui", "wamid.3")
+        w.finir(t)
+        assert len(w.faits()) == 1
+
+
 def test_le_fil_encore_en_ecriture_quand_le_oui_arrive(envoi):
     """La réponse part, puis s'écrit au fil en arrière-plan : le oui venu entre les deux l'attend."""
-    w, noter = envoi, envoi.c.fil.noter
+    w, noter, vu, libre = envoi, envoi.c.fil.noter, envoi.c._vu, threading.Event()
 
-    def lent(personne, sens, *a, **k):
+    def retenu(personne, sens, *a, **k):
         if sens == "envoye":
-            time.sleep(0.4)
+            libre.wait(20)
         noter(personne, sens, *a, **k)
 
-    w.c.fil.noter = lent
+    async def vu_avant_l_ecriture(*a):
+        asyncio.get_running_loop().call_later(0.2, libre.set)
+        return await vu(*a)
+
+    w.c.fil.noter = retenu
     with TestClient(w.app) as t:
         w.ecrit(t, "Prépare", "wamid.1", time.time() - 8)
         assert w.agent.prepare.wait(10)
         w.agent.suite.set()
-        fin = time.monotonic() + 10
-        while not w.dits() and time.monotonic() < fin:
-            time.sleep(0.005)
-        assert w.dits() and not [m for m in w.c.fil.messages(GREG) if m["sens"] == "envoye"]
+        assert jusqua(w.dits) and not [m for m in w.c.fil.messages(GREG) if m["sens"] == "envoye"]
+        w.c._vu = vu_avant_l_ecriture
         w.ecrit(t, "Oui", "wamid.2")
         w.finir(t)
         assert len(w.faits()) == 1
+
+
+def test_un_tour_n_attend_que_les_reponses_a_cette_personne(envoi, monkeypatch):
+    """Ni l'écriture du message qu'il traite, ni celle d'une réponse à quelqu'un d'autre."""
+    w, noter, libre = envoi, envoi.c.fil.noter, threading.Event()
+    monkeypatch.setattr("noyau.tour.ATTENTE_FIL", 60)
+
+    def retenu(personne, sens, *a, **k):
+        if (personne, sens) != (GREG, "envoye"):
+            libre.wait(30)
+        noter(personne, sens, *a, **k)
+
+    w.c.fil.noter = retenu
+    with TestClient(w.app) as t:
+        t.portal.call(w.c.noter_envoi, MARC, "texte", "Bonjour Marc.")
+        w.ecrit(t, "Quoi de neuf ?", "wamid.1")
+        repondu = jusqua(lambda: w.agent.vus)
+        libre.set()
+        w.finir(t)
+        assert repondu
 
 
 def test_des_messages_regroupes_valent_a_l_heure_du_plus_ancien(envoi):
@@ -161,6 +209,20 @@ def test_des_messages_regroupes_valent_a_l_heure_du_plus_ancien(envoi):
         envoi.ecrit(t, "Oui", "wamid.2", apercu - 5, merci)
         envoi.finir(t)
         assert envoi.agent.appels[-1][0].splitlines()[:2] == ["Oui", "Merci"] and refuse(envoi)
+
+
+def test_un_vocal_regroupe_compte_a_son_heure(envoi):
+    async def telecharger(media_id):
+        return b"OggS"
+
+    envoi.c.voie, envoi.exp.telecharger = FausseVoie("Oui", parle=False), telecharger
+    with TestClient(envoi.app) as t:
+        apercu = envoi.apercu(t)
+        vocal = {"from": GREG[1:], "id": "wamid.2", "type": "audio", "timestamp": str(int(apercu - 5)),
+                 "audio": {"id": "v1", "mime_type": "audio/ogg", "voice": True}}
+        assert poster(t, vocal, {**message(GREG, "Merci", "wamid.3"), "timestamp": str(int(apercu + 1))}).status_code == 200
+        envoi.finir(t)
+        assert "Oui" in envoi.agent.appels[-1][0] and "Merci" in envoi.agent.appels[-1][0] and refuse(envoi)
 
 
 def test_une_photo_sans_legende_ne_date_pas_le_oui_qui_la_suit(envoi):
@@ -253,6 +315,8 @@ def test_la_derniere_reponse_du_fil(base_neuve):  # noqa: F811
                                     (25.0, MARC, "envoye", "texte"), (30.0, GREG, "envoye", "texte")):
         fil.noter(qui, sens, genre, "x", quand)
     assert [fil.derniere_reponse(GREG, a) for a in (9.0, 10.0, 29.0, 30.0, float("inf"))] == [0, 10.0, 20.0, 30.0, 30.0]
+    fil.noter(GREG, "envoye", "texte", phrases.EXCUSE[1], 40.0)
+    assert [fil.derniere_reponse(GREG, 50.0, sauf) for sauf in ((), phrases.EXCUSE)] == [40.0, 30.0]
 
 
 def test_un_fil_illisible_redemande_le_oui(envoi):
