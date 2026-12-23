@@ -24,6 +24,8 @@ const JETON = new RegExp(`\\[(?:${GENRES_JETON})\\]`, "g");
 /** La forme d'un jeton neutralisé (« (TITULAIRE) ») : celle qu'un jeton écrit par un tiers prend dans le sas. */
 const JETON_NEUTRE = new RegExp(`\\((?:${GENRES_JETON})\\)`);
 const LETTRE = "\\p{L}\\p{N}";
+// Un mot à majuscule, dans tout alphabet (« Γιώργος »), composé compris (« Anne-Sophie »).
+const MOT_PROPRE = "\\p{Lu}[\\p{Ll}'’]+(?:-\\p{Lu}?[\\p{Ll}'’]+){0,8}";
 
 /** Un texte entrant qui a la forme d'un jeton n'en est pas un : ses crochets deviennent des parenthèses (« (COURRIEL_2) »). */
 export const neutraliserJetons = (s: string): string => s.replace(JETON, (j) => `(${j.slice(1, -1)})`);
@@ -220,12 +222,15 @@ const serrer = (l: Lecture) =>
  * Une fin de ligne et une tabulation échappées, dans un message : les séparateurs de ligne et de paragraphe d'Unicode, des blancs comme
  * les autres, qu'un nom trouvé par sa forme ne passe pas.
  */
-const GARDES: Record<string, string> = { "\n": "\u2028", "\r": "\u2028", "\t": "\u2029" };
+const GARDES: Record<string, string> = { "\n": "\u2028", "\r": "\u2028", "\t": "\u2029", "\u2028": "\u2028", "\u2029": "\u2029" };
 const BLANC = "[^\\S\\u2028\\u2029]";
 
-/** Ce que le sas cherche : une lecture, ses accents réunis et ses longs blancs serrés. `message` : ses fins de ligne et tabulations échappées sont gardées. */
+/**
+ * Ce que le sas cherche : une lecture, ses accents réunis et ses longs blancs serrés. `message` : ses fins de ligne et tabulations
+ * échappées sont gardées. Un séparateur d'Unicode que le texte porte lui-même est une fin de ligne comme une autre.
+ */
 const aChercher = (l: Lecture, message = false): Lecture =>
-  serrer(compose(message ? relire(l, /[\n\r\t]/g, (m) => (l.brut[place(l, m.index!)] === "\\" ? GARDES[m[0]] : null)) : l));
+  serrer(compose(relire(l, message ? /[\n\r\t\u2028\u2029]/g : /[\u2028\u2029]/g, (m) => (message && l.brut[place(l, m.index!)] === "\\" ? GARDES[m[0]] : m[0] > "\u2027" ? "\n" : null))));
 
 /** neutraliserJetons sur un texte qui peut porter du JSON : un jeton écrit par ses codes (« \\u005bCOURRIEL_2] ») n'en est pas un non plus. */
 function neutraliserLu(texte: string): string {
@@ -241,6 +246,8 @@ function neutraliserLu(texte: string): string {
   return t + brut.slice(i);
 }
 
+/** Une valeur ramenée à sa forme de comparaison : espaces ramassés, bords ôtés. */
+const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
 // lent), pour le même verdict.
@@ -256,16 +263,18 @@ const REFERENCE = /@|[\p{L}\p{N}]{2}\.[\p{L}\p{N}]|^(?=\S*\d)\S+$/u;
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
  * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail, un numéro ou une autre
  * référence, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
- * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse.
+ * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse. Une table entière se compare à une valeur : ce qui
+ * ne dépend que d'elle se calcule une fois.
  */
-const memeValeur = (a: string, b: string, genre: string): boolean =>
-  genre === "COURRIEL"
-    ? sansCasse(a) === sansCasse(b)
-    : genre === "LIEN" || LIEN_NU.test(a) || LIEN_NU.test(b)
-      ? a === b
-      : genre === "NUMERO" || REFERENCE.test(a) || REFERENCE.test(b)
-        ? sansCasse(a) === sansCasse(b)
-        : pareil(a, b);
+function memeValeurQue(a: string, genre: string): (b: string) => boolean {
+  if (genre === "LIEN" || (genre !== "COURRIEL" && LIEN_NU.test(a))) return (b) => a === b;
+  if (genre === "COURRIEL" || genre === "NUMERO" || REFERENCE.test(a)) {
+    const s = sansCasse(a);
+    return (b) => a.length === b.length && s === sansCasse(b);
+  }
+  return (b) => pareil(a, b) && !LIEN_NU.test(b) && !REFERENCE.test(b);
+}
+const memeValeur = (a: string, b: string, genre: string): boolean => memeValeurQue(a, genre)(b);
 
 /** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
@@ -275,7 +284,8 @@ const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
  * message reste le titulaire, même si une liste porte « Camille ».
  */
 function jetonDe(table: Table, valeur: string, genre: string): string {
-  for (const [j, v] of Object.entries(table.jetons)) if (!estJetonValeur(j) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`)) && memeValeur(v, valeur, genre)) return j;
+  const meme = memeValeurQue(valeur, genre);
+  for (const j in table.jetons) if (!estJetonValeur(j) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`)) && meme(table.jetons[j])) return j;
   if (genre === "TITULAIRE") {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
@@ -382,8 +392,20 @@ export const motifDe = (valeur: string) => {
   return new RegExp(`(?<![${LETTRE}])${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${longue ? "" : `(?![${LETTRE}])`}`, "giu");
 };
 
+/** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). */
+const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+/**
+ * Une valeur dont le premier mot n'est pas parmi ceux d'un texte n'y est nulle part (motifDe la prend entre deux signes qui ne sont ni
+ * lettre ni chiffre) : une longue table ne relit pas le texte à chacune de ses valeurs. Seulement un mot de A à Z et de 0 à 9 ; pour
+ * les autres, le motif seul juge.
+ */
+function absente(valeur: string, mots: Set<string>): boolean {
+  const mot = valeur.length <= VALEUR_LONGUE && composer(valeur).match(/[\p{L}\p{N}]+/u)?.[0];
+  return !!mot && /^[a-z\d]+$/i.test(mot) && !mots.has(mot.toLowerCase());
+}
+
 /** Une valeur trouvée à cette place d'une lecture, longue de tant de signes, est-elle à prendre ? */
-type Ici = (la: number, longueur: number) => boolean;
+type Ici = (la: number, longueur: number, jeton?: string, valeur?: string) => boolean;
 /** Elle passe un tel signe (« Claire\\nBernard »), ou en suit un. */
 const autour = (signes: RegExp) => (l: Lecture): Ici => (la, longueur) => {
   for (let i = Math.max(la - 1, 0); i < la + longueur; i++) if (signes.test(l.texte[i]) && l.brut[place(l, i)] === "\\") return true;
@@ -391,6 +413,20 @@ const autour = (signes: RegExp) => (l: Lecture): Ici => (la, longueur) => {
 };
 const autourDUnEchappement = autour(/[\b\f\n\r\t\u2028\u2029]/);
 const autourDUneBarre = autour(/\\/);
+/** Ce qui fait d'une référence, d'une adresse postale ou d'un nom le début d'un plus long, que les règles du sas prennent entier. */
+const SUITE_REFERENCE = /[^\s<>"')\]\\]{0,200}[\p{L}\p{N}]/uy;
+const SUITE_ADRESSE_POSTALE = /[^\n\r\u2028\u2029,.;"]{0,8}[\p{L}\p{N}]/uy;
+const SUITE_NOM = new RegExp(`(?:${BLANC}+|-)${MOT_PROPRE}`, "uy");
+const AVANT_NOM = new RegExp(`${MOT_PROPRE}(?:${BLANC}+|-)$`, "u");
+/** Ce qui se lit à cette place est-il la valeur du jeton `j`, entière ? */
+function entiere(texte: string, la: number, longueur: number, j: string, v: string): boolean {
+  const ecrit = texte.slice(la, la + longueur);
+  const genre = j.slice(1).replace(/_?\d*\]$/, "");
+  const reference = ["COURRIEL", "LIEN", "NUMERO", "TELEPHONE"].includes(genre) || REFERENCE.test(v);
+  const suite = reference ? SUITE_REFERENCE : genre === "ADRESSE" ? SUITE_ADRESSE_POSTALE : SUITE_NOM;
+  suite.lastIndex = la + longueur;
+  return memeValeur(ramasser(ecrit), ramasser(v), genre) && !suite.test(texte) && (reference || !AVANT_NOM.test(texte.slice(Math.max(la - 100, 0), la)));
+}
 /** La suite d'une adresse e-mail, derrière son début. */
 const SUITE_ADRESSE = new RegExp(`[${LETTRE}._%+-]{0,1000}@[${LETTRE}]`, "uy");
 
@@ -401,7 +437,8 @@ const SUITE_ADRESSE = new RegExp(`[${LETTRE}._%+-]{0,1000}@[${LETTRE}]`, "uy");
  */
 function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
   const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
-  for (const [j, v] of ordre) if (v && v.length >= 3 && v.length <= VALEUR_LONGUE) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length) ? compter(j) : null));
+  const mots = motsDe(l.flatMap((x) => (x.jeton ? [] : [x.texte])));
+  for (const [j, v] of ordre) if (v && v.length >= 3 && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
   return l;
 }
 
@@ -409,9 +446,9 @@ function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: 
  * Les valeurs connues que la lecture sûre couperait ou ne verrait pas, avant elle. Celles qui portent une barre (« CORP\\nathan.b ») se
  * cherchent telles quelles à chaque niveau d'échappement. Dans le doute, les autres se cherchent autour d'un échappement (« Claire\\nBernard »),
  * puis derrière une barre (« {"a":"CORP\\nathan », coupé). `masquer` : dans ces morceaux, à ces places, les valeurs à prendre ; `seule` :
- * les places où la valeur n'ouvre pas une adresse e-mail (« \\nclaire@… »).
+ * les places où la valeur n'ouvre pas une adresse e-mail (« \\nclaire@… ») ; `dit` : le texte de la lecture.
  */
-function dansLeDoute(texte: string, valeurs: string[], masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici) => Morceau[], message = false): string {
+function dansLeDoute(texte: string, valeurs: string[], masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici, dit: string) => Morceau[], message = false): string {
   const passer = (lue: Lecture, ici: (l: Lecture) => Ici, prise: (v: string) => boolean) => {
     const l = aChercher(lue, message);
     const la = ici(l);
@@ -419,7 +456,7 @@ function dansLeDoute(texte: string, valeurs: string[], masquer: (m: Morceau[], p
       SUITE_ADRESSE.lastIndex = debut + longueur;
       return la(debut, longueur) && !SUITE_ADRESSE.test(l.texte);
     };
-    texte = ecrire(l, masquer(morceaux(l), prise, seule, la));
+    texte = ecrire(l, masquer(morceaux(l), prise, seule, la, l.texte));
   };
   const barre = (v: string) => v.includes("\\");
   if (valeurs.some(barre)) for (let n = 0, l = niveaux(texte)[0]; l?.texte.includes("\\"); l = niveaux(texte)[++n]) passer(l, () => () => true, barre);
@@ -537,8 +574,6 @@ const PAS_DES_NOMS = new Set(
   ).split(" "),
 );
 
-// Un mot à majuscule, dans tout alphabet (« Γιώργος »), composé compris (« Anne-Sophie »).
-const MOT_PROPRE = "\\p{Lu}[\\p{Ll}'’]+(?:-\\p{Lu}?[\\p{Ll}'’]+){0,8}";
 // Un titre qui annonce un nom : suivi d'un mot à majuscule (« Dr Martin », « Me Dupont ») ; abrégé avec un point, il
 // annonce un nom même écrit sans majuscule (« dr. martin dupont »). Sans point, « M » ou « Me » sont trop courants.
 // « M. » ne précède qu'un mot à majuscule : en fin de phrase (« Taille M. Ensuite… »), il n'annonce rien d'autre.
@@ -567,10 +602,10 @@ const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
 /**
  * Le champ qui suit un lien collé à lui (« https://…,+41 79… », une ligne d'un tableau exporté) : ce qu'une autre règle masque, et que
- * le lien couperait à son premier blanc. « 0. » n'ouvre pas un téléphone : une carte en ligne a de telles coordonnées.
+ * le lien couperait à son premier blanc. « 0. » n'ouvre pas un téléphone (une carte en ligne a de telles coordonnées), une date non plus.
  */
 const CHAMP = new RegExp(
-  `[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,250}\\.\\p{L}{2}|(?!0\\.)${TELEPHONE}|(?i:${VOIE})|(?:(?:CH|F|D|B|L)-)?\\d{4,5}[ \\t]+\\p{Lu}\\p{Ll}|(?i:${ANNONCE.replaceAll("\\b", "")})\\s` +
+  `[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,250}\\.\\p{L}{2,}|(?!0\\.|${DATE.source.slice(1)})${TELEPHONE}|(?i:${VOIE})|(?:(?:CH|F|D|B|L)-)?\\d{4,5}[ \\t]+\\p{Lu}\\p{Ll}|(?i:${ANNONCE.replaceAll("\\b", "")})\\s` +
     `|${MOT_PROPRE}\\s+\\p{Lu}[\\p{Ll}'’]|(?:M\\.|${TITRE_POINT})\\s+\\p{L}|\\p{Lu}{2,40}\\s+${FORME_JURIDIQUE}`,
   "uy",
 );
@@ -592,9 +627,6 @@ export const VALEURS_FIXES: ReadonlySet<string> = new Set([
   "Organic Search", "Paid Search", "Organic Social", "Paid Social", "Organic Video", "Paid Video", "Organic Shopping",
   "Paid Shopping", "Paid Other", "Mobile Push Notifications",
 ]);
-
-/** Une valeur ramenée à sa forme de comparaison avec `fixes` : espaces ramassés, bords ôtés. */
-const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
  * Pseudonymise un texte. La table est complétée en place. `consignes` : les consignes du système, où la fin d'une ligne et
@@ -634,12 +666,13 @@ export function pseudonymiserLu(texte: string, table: Table, connus: Connu[], co
   let t = dansLeDoute(
     neutraliserLu(texte),
     valeurs,
-    (m, prise, seule, ici) => {
+    (m, prise, seule, ici, dit) => {
       const pris = connus.filter((c) => prise(c.valeur ?? ""));
       const poses = Object.entries(table.jetons).filter(([, v]) => prise(v));
       const mots = new Set([...valeursConnues(pris).map((v) => v.valeur), ...poses.map(([, v]) => composer(v))].map((v) => v.toLowerCase()));
       m = masquerCourriels(referencesConnues(m, pris, table, compter, ici), table, compter, (a, la) => ici(la, 0) && nommee(a, mots));
-      return masquerValeurs(autresConnues(m, pris, table, compter, seule), poses, compter, seule);
+      // Une valeur déjà posée ne prend que ce qui est elle, entière : le lien ou le nom dont elle est le début est aux règles qui suivent.
+      return masquerValeurs(autresConnues(m, pris, table, compter, seule), poses, compter, (la, longueur, j = "", v = "") => seule(la, longueur) && entiere(dit, la, longueur, j, v));
     },
     message,
   );
@@ -726,23 +759,24 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const ecrite = (la: number, fin: number) => dite.texte.slice(rang(dite, place(lecture, la)), rang(dite, place(lecture, fin)));
   const telle = (m: string, la: number) => (/\s{8}|[^\S ]|[\b]/.test(m) ? ecrite(la, la + m.length) : m);
 
-  // 1. Les liens d'abord : leur chemin dit souvent qui (un profil, un dossier partagé), et une adresse e-mail ou un téléphone
-  // qu'il porte ne doit pas le couper. « www. » au milieu d'un mot ou d'une adresse e-mail n'en ouvre pas un. Une adresse Google
-  // aussi sans protocole, quel que soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… »,
-  // « script.google.com/… », bloc G du plan 29), cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… »
-  // reste lue en un passage. Sa ponctuation finale reste dehors, comme l'italique qui l'entoure (« _https://…_ »). Il s'arrête à
-  // une entité HTML (« &gt; », « &nbsp; »), au champ voisin que masque une autre règle (« …/u,julie@… »), et à un échappement resté
-  // dans le texte, pas à une autre barre (« …/julie\\_martin »). Une barre droite le ferme quand un chevron ou une autre l'a ouvert
-  // (« <https://…|Julie> », une case de tableau) ; elle est à lui sinon (« ?noms=dupont|durand »). Son jeton garde ses accents
-  // comme ils sont écrits.
+  // 1. Les liens d'abord : leur chemin dit souvent qui (un profil, un dossier partagé), et une adresse e-mail ou un téléphone qu'il
+  // porte ne doit pas le couper. « www. » au milieu d'un mot ou d'une adresse e-mail n'en ouvre pas un. Une adresse Google aussi
+  // sans protocole, quel que soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G
+  // du plan 29), cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… » reste lue en un passage. Sa ponctuation
+  // finale reste dehors, comme l'italique qui l'entoure (« _https://…_ »). Il s'arrête à une entité HTML (« &gt; », « &nbsp; »), aux
+  // champs voisins que masquent d'autres règles (« …/u,julie@… »), et à un échappement resté dans le texte, pas à une autre barre
+  // (« …/julie\\_martin »). Une barre droite le ferme quand un chevron ou une autre l'a ouvert (« <https://…|Julie> », une case de
+  // tableau) ; elle est à lui sinon (« ?noms=dupont|durand », « ?a=https://…|https://…|durand »). Son jeton garde ses accents comme
+  // ils sont écrits.
   let suites: Map<string, string[]> | undefined;
   /**
-   * Un autre champ commence-t-il là ? Une valeur connue de plusieurs mots en est un : le lien, qui finit à un blanc, n'en a pris que
-   * le premier (`mot`).
+   * Ce qui suit un lien entre deux séparateurs (`i`, `fin`) est-il un autre champ : ce qu'une autre règle masque en entier, ou ce qui
+   * passe le blanc où le lien finit (`bout`) ? D'une valeur connue de plusieurs mots, le lien n'a pris que le premier.
    */
-  const champ = (texte: string, i: number, mot: string): boolean => {
+  const champ = (texte: string, i: number, fin: number, bout: number): boolean => {
     CHAMP.lastIndex = i;
-    if (CHAMP.test(texte)) return true;
+    if (CHAMP.test(texte) && (CHAMP.lastIndex > bout || /^[.:!?_]*$/.test(texte.slice(CHAMP.lastIndex, fin)))) return true;
+    if (fin < bout) return false;
     if (!suites) {
       suites = new Map();
       for (const x of new Set([...connus.map((c) => c.valeur ?? ""), ...Object.values(table.jetons)])) {
@@ -750,22 +784,41 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
         if (suite) suites.set(cle, [...(suites.get(cle) ?? []), x]);
       }
     }
-    return !!suites.get(mot.toLowerCase())?.some((v) => new RegExp(motifDe(v).source, "iuy").test(texte.slice(i, i + 2 * v.length + 1)));
+    return !!suites.get(texte.slice(i, bout).toLowerCase())?.some((v) => new RegExp(motifDe(v).source, "iuy").test(texte.slice(i, i + 2 * v.length + 1)));
   };
   const DEBUT_LIEN = "(?:https?:(?://|\\\\/\\\\/)|www\\.(?<![a-z\\d]www\\.)(?<![\\p{L}\\p{N}._%+-]@[\\p{L}\\p{N}.-]{0,64}www\\.)|(?<![\\w-]|[\\w-]\\.|[\\w.%+-]@)(?:[\\w-]+\\.)*google\\.com\\\\?/)";
   const SUITE_LIEN = "[^\\s<>\"')\\]\\\\|&]|\\\\+(?![\\\\\"/bfnrtu])|\\\\(?=/)|&(?!(?:[lg]t|quot|apos|nbsp|#\\w{2,6});)";
+  const AUTRE_LIEN = new RegExp(DEBUT_LIEN, "iuy");
+  /** Une barre droite juste avant `ou` est-elle dans un lien que rien n'a ouvert ? */
+  const dansUnLien = (texte: string, ou: number): boolean => {
+    const avant = texte.slice(Math.max(ou - 2_000, 0), ou);
+    const debut = avant.length - avant.split(/[\s<]/).at(-1)!.length;
+    const premier = debut + avant.slice(debut).search(new RegExp(DEBUT_LIEN, "iu"));
+    return premier >= debut && !/(?:[<|][ \t]{0,8}|&lt;)$/.test(avant.slice(0, premier));
+  };
   for (const motif of [`(?<=[<|][ \\t]{0,8}|&lt;)${DEBUT_LIEN}(?:${SUITE_LIEN})+`, `(?<![<|][ \\t]{0,8}|&lt;)${DEBUT_LIEN}(?:${SUITE_LIEN}|\\|)+`]) {
-    const lien = new RegExp(motif, "giu");
-    t = remplacer(t, lien, (m, ou, dans, la) => {
-      let l = m;
-      for (const x of m.matchAll(/[,;|·•]/g)) {
-        if (!champ(dans, ou + x.index + 1, m.slice(x.index + 1, x.index + 80))) continue;
-        l = m.slice(0, x.index);
-        lien.lastIndex = ou + x.index;
-        break;
+    t = remplacer(t, new RegExp(motif, "giu"), (m, ou, dans, la) => {
+      if (dans[ou - 1] === "|" && dansUnLien(dans, ou)) return null;
+      const bout = ou + m.length;
+      const debuts = [ou, ...[...m.matchAll(/[,;|·•]/g)].map((x) => ou + x.index + 1)];
+      const liens: [debut: number, fin: number][] = [];
+      // De la fin vers le début : un lien s'arrête (`arret`) devant un autre, ou là où tout ce qui le suit est fait d'autres champs. Un
+      // champ au milieu de lui (« ?a=julie@…,paul@…&objet=… ») est à lui : coupé là, son reste partirait en clair.
+      let arret = bout;
+      let champs = true;
+      for (let k = debuts.length - 1; k >= 0; k--) {
+        const i = debuts[k];
+        AUTRE_LIEN.lastIndex = i;
+        if (!k || AUTRE_LIEN.test(dans)) {
+          liens.push([i - ou, arret - ou]);
+          champs = true;
+        } else champs &&= champ(dans, i, (debuts[k + 1] ?? bout + 1) - 1, bout);
+        if (champs) arret = i - 1;
       }
-      const fin = l.length - (l.match(dans[ou - 1] === "_" ? /[.,;:!?_|·•]+$/ : /[.,;:!?|·•]+$/)?.[0].length ?? 0);
-      return [[compter(jetonDe(table, ecrite(la, la + fin), "LIEN")), 0, fin]];
+      return liens.reverse().map(([debut, arret]): Pose => {
+        const fin = arret - (m.slice(debut, arret).match(dans[ou - 1] === "_" ? /[.,;:!?_|·•]+$/ : /[.,;:!?|·•]+$/)?.[0].length ?? 0);
+        return [compter(jetonDe(table, ecrite(la + debut, la + fin), "LIEN")), debut, fin];
+      });
     });
   }
   //    Puis les courriels et les téléphones, connus ou non : un prénom ne doit pas être remplacé au milieu d'une adresse
@@ -900,8 +953,9 @@ export function fuite(sortantBrut: string, table: Table, connus: Connu[], textes
   const sortant = joindre([composer(lu), ...lus]);
   // Une valeur qui porte une barre se cherche aussi telle quelle, à chaque niveau d'échappement.
   const barres = valeurs.some(({ v }) => v?.includes("\\")) ? joindre(textes.flatMap((t) => niveaux(t).map((l) => composer(l.texte)))) : "";
+  const mots = motsDe([sortant, barres]);
   for (const { v, g } of valeurs) {
-    if (!v || v.length < 3) continue;
+    if (!v || v.length < 3 || absente(v, mots)) continue;
     if (motifDe(v).test(sortant) || (v.includes("\\") && motifDe(v).test(barres))) return g;
   }
   return null;

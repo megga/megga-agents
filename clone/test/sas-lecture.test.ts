@@ -193,6 +193,14 @@ describe("un texte qui porte du JSON", () => {
     }
   });
 
+  it("une valeur se voit quelle que soit l'écriture de ses lettres", () => {
+    for (const [valeur, texte] of [["Sophie", "vu \u017fophie ici"], ["Kelvin", "vu \u212aelvin ici"], ["Éric", "vu ÉRIC ici"], ["Straße 12", "vu STRA\u1e9eE 12 ici"], ["Straße 12", "vu straße 12 ici"], ["4829173", "vu 4829173 ici"]]) {
+      const table: Table = { jetons: { "[PERSONNE_1]": valeur }, compteurs: { PERSONNE: 1 } };
+      expect(fuite(JSON.stringify(texte), table, []), texte).toBe("[PERSONNE_1]");
+      expect(masquerValeursLues(texte, Object.entries(table.jetons)).texte, texte).toBe("vu [PERSONNE_1] ici");
+    }
+  });
+
   it("le contrôle de sortie ne prend pas la fin d'un texte et le début d'un autre pour une valeur", () => {
     const connus: Connu[] = [{ genre: "adresse", valeur: "12 rue des Lilas" }];
     const t = "Rue des Lilas, voir C:\\notes\\12";
@@ -218,6 +226,39 @@ describe("un texte qui porte du JSON", () => {
       [enveloppe('{"a":"D:\\nathalie@exemple.fr\\bail', COUPE), "nathalie@exemple.fr"],
     ])
       expect(aller(t, connus).table.jetons, t).toEqual({ "[COURRIEL_1]": adresse });
+  });
+
+  it("dans le doute, une valeur déjà masquée laisse entière la plus longue dont elle est une part", () => {
+    for (const [avant, corps, entiere] of [
+      ["Voir https://exemple.fr", "Voir\nhttps://exemple.fr/u/julie?a=1\nmerci", "https://exemple.fr/u/julie?a=1"],
+      ["Voir https://exemple.fr/d/1AbC", "Voir\nhttps://exemple.fr/d/1aBc\nmerci", "https://exemple.fr/d/1aBc"],
+      ["Voir https://exemple.fr/a", "Voir\nhttps://exemple.fr/a,b\nmerci", "https://exemple.fr/a,b"],
+      ["paul@exemple.co", "Voir\npaul@exemple.co.uk\nmerci", "paul@exemple.co.uk"],
+      ["dossier 4829173", "Dossier\n4829173-12/2026\nmerci", "4829173-12/2026"],
+      ["12 rue des Lilas", "Rendez-vous au\n12 rue des Lilas code 4471B\nmerci", "12 rue des Lilas code 4471B"],
+      ["Écris à Karim", "Bien à vous,\nKarim Benali\n", "Karim Benali"],
+      ["vu Dr Benali", "Bien à vous,\nKarim\nBenali\n", "Karim Benali"],
+    ])
+      for (const ecrit of [
+        enveloppe(JSON.stringify([{ corps }, { corps: "suite" }]).slice(0, -9), COUPE),
+        enveloppe(JSON.stringify({ corps, piece: "D:\\temp\\devis.pdf" })),
+        enveloppe(JSON.stringify({ corps })),
+      ]) {
+        const { table } = aller(avant);
+        expect(Object.keys(table.jetons)).toHaveLength(1);
+        const { texte } = aller(ecrit, [], table);
+        expect(Object.values(table.jetons).slice(1), ecrit).toEqual([entiere]);
+        expect(fuite(JSON.stringify(texte), table, [], [texte]), ecrit).toBeNull();
+      }
+  });
+
+  it("un séparateur d'Unicode est une fin de ligne comme une autre", () => {
+    for (const message of [false, true])
+      for (const s of ["\u2028", "\u2029"]) expect(aller(`Vu avec Julie${s}Martin puis Paul${s}Durand`, [JULIE], undefined, message).texte).toBe("Vu avec [PERSONNE_1] puis [PERSONNE_2]");
+    for (const s of ["\\u2028", "\\u2029"]) {
+      expect(aller(`{"titre":"Contrat${s}Alpha"}`, [], undefined, true).texte).toBe(`{"titre":"Contrat${s}Alpha"}`);
+      expect(aller(`{"titre":"Contrat${s}Alpha"}`).texte).toBe('{"titre":"[PERSONNE_1]"}');
+    }
   });
 
   it("dans un chemin, un dossier garde sa première lettre derrière un nom, une parenthèse ou un point", () => {
@@ -274,7 +315,7 @@ describe("un texte qui porte du JSON", () => {
   });
 
   it("deux téléphones qui se suivent sont deux téléphones", () => {
-    const numeros = ["06 12 34 56 78", "06 98 76 54 32", "+41 79 555 01 23", "022 345 67 89", "+33 6 12 34 56 79", "0142685300"];
+    const numeros = ["06 12 34 56 78", "06 98 76 54 32", "+41 79 555 01 23", "022 555 01 23", "+33 6 12 34 56 79", "0199001234"];
     for (const entre of ["\n", " ", "\t", "\r\n"]) expect(Object.values(allerRetour(numeros.join(entre)).table.jetons)).toEqual(numeros);
     expect(allerRetour("Au 06 12 34\n56 78 90").texte).toBe("Au [TELEPHONE_1]");
   });
@@ -373,6 +414,18 @@ describe("un texte qui porte du JSON", () => {
     const t0 = Date.now();
     expect(aller("Aa ".repeat(40_000)).texte).toBe("[PERSONNE_1] ");
     expect(Date.now() - t0).toBeLessThan(2_000);
+    // Autant de valeurs que tient un résultat, toutes différentes.
+    for (const valeur of [(i: number) => `${1_000_000 + i}`, (i: number) => `a${i}@exemple.fr`, (i: number) => `https://exemple.fr/${i}`]) {
+      const t = JSON.stringify([{ a: Array.from({ length: Math.floor(20_000 / valeur(1_000).length) }, (_, i) => valeur(i)).join("\n") }, { a: "" }]).slice(0, -5);
+      const t1 = Date.now();
+      const { texte, table } = allerRetour(t);
+      expect(fuite(JSON.stringify(texte), table, [], [texte])).toBeNull();
+      expect(Date.now() - t1, valeur(0)).toBeLessThan(2_000);
+    }
+    const longue: Table = { jetons: Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`[NUMERO_${i}]`, `${1_000_000 + i}`])), compteurs: {} };
+    const t2 = Date.now();
+    expect(fuite(JSON.stringify("mot ".repeat(50_000)), longue, [])).toBeNull();
+    expect(Date.now() - t2).toBeLessThan(2_000);
   });
 });
 
@@ -399,6 +452,25 @@ describe("les liens", () => {
       ["https://exemple.fr/u,Karim SAADI", "[LIEN_1] SAADI"],
       ["https://exemple.fr/u,karim@atelier ici", "[LIEN_1] ici"],
     ]) expect(allerRetour(t, connus).texte).toBe(attendu);
+  });
+
+  it("un champ au milieu d'un lien est à lui, et un lien suivi d'un autre s'y arrête", () => {
+    for (const lien of [
+      "https://exemple.fr/agenda?avec=paul@exemple.fr,julie@exemple.fr&titre=RDV%20Lyon",
+      "https://exemple.fr/ecrire?a=paul@exemple.fr;julie@exemple.fr&objet=RDV%20Lyon",
+      "https://exemple.fr/d?ids=12,0612345678&cle=abc",
+      "https://exemple.fr/rapport,05-11-2026-12345,julie.pdf",
+      "https://exemple.fr/rapport,05-11-2026-12",
+      "https://exemple.fr/a,julie@exemple.fr,b",
+    ])
+      for (const t of [`Voir ${lien}`, enveloppe(JSON.stringify({ corps: `Voir\n${lien}\nmerci` }))]) expect(aller(t).table.jetons, t).toEqual({ "[LIEN_1]": lien });
+    for (const [t, attendu] of [
+      ["https://exemple.fr/a,b,https://exemple.fr/c?d=1,julie@exemple.fr&e=f,06 12 34 56 78", "[LIEN_1],[LIEN_2],[TELEPHONE_1]"],
+      ["https://exemple.fr/?a=https://exemple.fr/b|https://exemple.fr/c|julie", "[LIEN_1]|[LIEN_2]"],
+      ["|https://exemple.fr/a|https://exemple.fr/b|Lyon|", "|[LIEN_1]|[LIEN_2]|Lyon|"],
+      ["| https://exemple.fr/a|https://exemple.fr/b|Lyon |", "| [LIEN_1]|[LIEN_2]|Lyon |"],
+      ["&lt;https://exemple.fr/a|https://exemple.fr/b|Lyon&gt;", "&lt;[LIEN_1]|[LIEN_2]|Lyon&gt;"],
+    ]) expect(allerRetour(t).texte, t).toBe(attendu);
   });
 
   it("l'italique autour d'une valeur ne la cache pas", () => {
@@ -562,7 +634,7 @@ describe("une carte dans un résultat en JSON", () => {
   };
 
   it("deux nombres de deux lignes ou de deux cellules n'en font pas une", () => {
-    for (const corps of ["Paul Durand\n079 298 63 38\n1003 Lausanne", "4111\t1111\n1111\t1111\n12\t7", "4111\r\n1111\r\n1111\r\n1111", "4111 11\n11 1111 1111"]) {
+    for (const corps of ["Paul Durand\n079 555 00 08\n1003 Lausanne", "4111\t1111\n1111\t1111\n12\t7", "4111\r\n1111\r\n1111\r\n1111", "4111 11\n11 1111 1111"]) {
       expect(contientA(corps), corps).toBe(true);
       expect(classe(corps), corps).toEqual({ classe: "B", raisons: [] });
     }
@@ -575,7 +647,7 @@ describe("une carte dans un résultat en JSON", () => {
   it("elle se reconnaît dans sa cellule, ou coupée une fois", () => {
     for (const corps of [
       "Visa\t4111 1111 1111 1111\t12/28", "Réf. 48291\n4111-1111-1111-1111", "Carte 4111 1111\n1111 1111", "4111\n1111 1111 1111 expire en mars", "Carte 4111-1111-1111 \r\n \r\n 1111", "3782 822463\n10005", "Payé avec 3782\n822463 10005",
-      "４１１１ １１１１\n１１１１ １１１１", "2026\n079 298 63 38\n4111 1111 1111\n1111 123",
+      "４１１１ １１１１\n１１１１ １１１１", "2026\n079 555 00 08\n4111 1111 1111\n1111 123",
     ])
       expect(classe(corps), corps).toEqual({ classe: "A", raisons: ["carte"] });
   });
@@ -657,7 +729,7 @@ describe("à la passerelle", () => {
   });
 
   it("une signature de mail lue par un outil laisse la tâche à l'extérieur", async () => {
-    const r = await env.PASSERELLE.generer(requete(resultat(JSON.stringify({ corps: "Merci\n079 298 63 38\n1003 Lausanne" }))));
+    const r = await env.PASSERELLE.generer(requete(resultat(JSON.stringify({ corps: "Merci\n079 555 00 08\n1003 Lausanne" }))));
     expect(r).toMatchObject({ route: "exterieur", classe: "B" });
   });
 
@@ -667,7 +739,8 @@ describe("à la passerelle", () => {
     expect(await juger("Suivi\nhttps://exemple.fr/u/julie")).toBe("personnel");
     expect(await juger("Suivi\ncancer du sein")).toBe("refus");
     expect(await juger("un\ndeux")).toBe("libre");
-    expect(await juger("Merci\n079 298 63 38\n1003 Lausanne")).toBe("personnel");
+    expect(await juger("Paul\u2028Durand")).toBe("personnel");
+    expect(await juger("Merci\n079 555 00 08\n1003 Lausanne")).toBe("personnel");
     expect(await juger("Carte 4111 1111\n1111 1111")).toBe("refus");
   });
 });
