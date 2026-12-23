@@ -213,9 +213,9 @@ describe("un texte qui porte du JSON", () => {
     const coupe = (corps: string) => enveloppe(JSON.stringify([{ corps }, { corps: "suite" }]).slice(0, -9), COUPE);
     const chemin = (corps: string) => enveloppe(JSON.stringify({ corps, piece: "D:\\temp\\devis.pdf" }));
     for (const [corps, jetons] of [
-      ["Merci\nclaire@cabinet-bernard.ch", { "[COURRIEL_1]": "claire@cabinet-bernard.ch" }],
+      ["Merci\nclaire@cabinet.exemple.ch", { "[COURRIEL_1]": "claire@cabinet.exemple.ch" }],
       ["Merci.\n\nClaire Bernard\nclaire.bernard@exemple.fr", { "[COURRIEL_1]": "claire.bernard@exemple.fr", "[PERSONNE_1]": "Claire Bernard" }],
-      ["Julie Martin\njulie@atelier-martin.fr", { "[COURRIEL_1]": "julie@atelier-martin.fr", "[TITULAIRE]": "Julie Martin" }],
+      ["Julie Martin\njulie@atelier.exemple.fr", { "[COURRIEL_1]": "julie@atelier.exemple.fr", "[TITULAIRE]": "Julie Martin" }],
       ["Claire\nbernard@exemple.fr", { "[COURRIEL_1]": "bernard@exemple.fr", "[PERSONNE_1]": "Claire Bernard", "[PRENOM_1]": "Claire" }],
     ] as [string, Record<string, string>][])
       for (const ecrit of [coupe, chemin, (c: string) => enveloppe(JSON.stringify({ d: JSON.stringify({ corps: c }) }).slice(0, -4), COUPE)]) expect(aller(ecrit(corps), connus).table.jetons, ecrit(corps)).toEqual(jetons);
@@ -279,7 +279,7 @@ describe("un texte qui porte du JSON", () => {
       ["UBS\nMarc Rochat", "[ORGANISATION_1]\n[PERSONNE_1]"],
       ["UBS\nréf. 48291", "[ORGANISATION_1]\nréf. [NUMERO_1]"],
       ["4829173\n0791234567", "[NUMERO_1]\n[TELEPHONE_1]"],
-      ["UBS\nmarc@rochat.ch", "[ORGANISATION_1]\n[COURRIEL_1]"],
+      ["UBS\nmarc@exemple.ch", "[ORGANISATION_1]\n[COURRIEL_1]"],
     ])
       expect(aller(enveloppe(JSON.stringify({ contact, ville: "Nyon" })), connus).texte, contact).toBe(enveloppe(JSON.stringify({ contact: masque, ville: "Nyon" })));
   });
@@ -293,6 +293,30 @@ describe("un texte qui porte du JSON", () => {
     }
     expect(aller("{'o': 'Durand \\/ Fils'}", [{ genre: "organisation", valeur: "Durand / Fils" }]).texte).toBe("{'o': '[ORGANISATION_1]'}");
     expect(aller(enveloppe('{"u":"https:\\/\\/exemple.fr\\/u"}')).table.jetons).toEqual({ "[LIEN_1]": "https://exemple.fr/u" });
+  });
+
+  it("un numéro annoncé est masqué, quoi qu'il y ait à la ligne ou dans la cellule suivante", () => {
+    for (const suite of ["\nM. Durand", " M. Durand", "\n12.50 CHF", "\n24.12.2026", " 24.12.2026", "\tG. Martin", "\n12 pièces", "\n€ : non"]) {
+      const { table } = allerRetour(`Facture 48291${suite}`);
+      expect(table.jetons["[NUMERO_1]"], suite).toBe("48291");
+      expect(aller(enveloppe(JSON.stringify({ a: `Facture 48291${suite}` }))).table.jetons["[NUMERO_1]"], suite).toBe("48291");
+    }
+    expect(allerRetour("Dossier 48291.12.34").texte).toBe("Dossier [NUMERO_1]");
+    for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG"]) expect(allerRetour(t).texte, t).toBe(t);
+  });
+
+  it("un lien va jusqu'au bout de ses entités HTML, sauf celles qui le ferment", () => {
+    for (const lien of ["https://exemple.fr/r?cle&#x3D;9f3ab7&amp;de&#x3D;claire", "https://exemple.fr/d?a=1&#038;client=claire-bernard", "https://exemple.fr/d?e=claire&#64;exemple.fr"])
+      for (const [avant, apres] of [["", " fin"], ["&#60;", "&#62; fin"], ["&#x3C;", "&#x3E;"], ["&#034;", "&#034;"], ["&#39;", "&#39;"], ["&#x22;", "&#x22;"], ["&#x27;", "&#x27;"], ["Voir ", "&#160;fin"], ["Voir ", "&#xA0;fin"]])
+        expect(allerRetour(`${avant}${lien}${apres}`).texte, `${avant} ${lien}`).toBe(`${avant}[LIEN_1]${apres}`);
+  });
+
+  it("un lien collé à une adresse e-mail est masqué entier, l'adresse aussi", () => {
+    for (const [t, attendu] of [
+      ["claire@exemple.ch-docs.google.com/document/d/1AbC", "[COURRIEL_1]-[LIEN_1]"],
+      ["claire@exemple.fr.www.exemple.org/julie?x=1", "[COURRIEL_1].[LIEN_1]"],
+      ["claire@www.exemple.fr et claire@exemple.google.com", "[COURRIEL_1] et [COURRIEL_2]"],
+    ]) expect(allerRetour(t).texte, t).toBe(attendu);
   });
 
   it("un téléphone s'arrête devant l'adresse, la date ou la colonne qui le suit", () => {
@@ -312,6 +336,10 @@ describe("un texte qui porte du JSON", () => {
       ["06\t12 34 56 78", ["06\t12 34 56 78"]],
       ["022\t555 01 23\n01\t06 12 34 56 78", ["022\t555 01 23", "06 12 34 56 78"]],
       ["+12\t06 12 34 56 78", ["06 12 34 56 78"]],
+      ["+41\t79\t555 01 23\n12 rue des Lilas\n0041\t22\t5550123", ["+41\t79\t555 01 23", "12 rue des Lilas", "0041\t22\t5550123"]],
+      ["+41\t79\t06 12 34 56 78", ["06 12 34 56 78"]],
+      ["+41\t79\t555 01 23 06 07 08 09 10 06 12 34 56 78", ["+41\t79\t555 01 23", "06 07 08 09 10", "06 12 34 56 78"]],
+      ["+3\t12\t2026-12-24\n+4\t13\t24.12.2026", []],
       ["2026-00123\t79 555 01 23", []],
       ["2026-01\t12 34 56 78", []],
       ["03\t2026-12-24\n04\t24.12.2026\n05\t12 345.67\n06\t250 000", []],
@@ -495,6 +523,10 @@ describe("les liens", () => {
       ["Cordialement, Mme Durand\nPaul Martin", "Cordialement, Mme [PERSONNE_1]"],
       ["Cordialement, Dr. durand\nPaul Martin", "Cordialement, Dr. [PERSONNE_1]"],
       ["Vu avec le Dr. Jean DURAND hier", "Vu avec le Dr. [PERSONNE_1] hier"],
+      ["Madame Claire BERNARD, merci", "Madame [PERSONNE_1], merci"],
+      ["Madame BERNARD-PETIT, merci", "Madame [PERSONNE_1], merci"],
+      ["M. Jean-Paul D'ARC est venu", "M. [PERSONNE_1] est venu"],
+      ["Dr. Jean Paul DURAND\nRDV CONFIRMÉ", "Dr. [PERSONNE_1]\nRDV CONFIRMÉ"],
       // Un autre titre ouvre la personne suivante.
       ["Monsieur Durand\nMadame Martin\nMonsieur Petit", "Monsieur [PERSONNE_1]\nMadame [PERSONNE_2]\nMonsieur [PERSONNE_3]"],
       ["Dr. Durand\nDr. Martin", "Dr. [PERSONNE_1]\nDr. [PERSONNE_2]"],
@@ -508,20 +540,20 @@ describe("les liens", () => {
 
   it("une adresse garde la fin de son domaine, sans le tiret qui la précède ni l'adresse qui la suit", () => {
     for (const [t, ...adresses] of [
-      ["Contact : claire@acme.co.Uk, merci", "claire@acme.co.Uk"],
-      ["Contact : jean@mail.dupont.Fr", "jean@mail.dupont.Fr"],
-      ["Contact : jean@mail.dupont.Com.Merci", "jean@mail.dupont.Com"],
-      ["Contact : jean@dupont.fr.Il attend", "jean@dupont.fr"],
-      ["Contact : jean@dupont.fr.Ok merci", "jean@dupont.fr"],
-      ["Contact : jean@dupont.fr.Vu hier", "jean@dupont.fr"],
-      ["Contact : jean@dupont.com.We agree", "jean@dupont.com"],
-      ["Contact : jean@dupont.com.Br", "jean@dupont.com.Br"],
+      ["Contact : claire@exemple.co.Uk, merci", "claire@exemple.co.Uk"],
+      ["Contact : jean@mail.exemple.Fr", "jean@mail.exemple.Fr"],
+      ["Contact : jean@mail.exemple.Com.Merci", "jean@mail.exemple.Com"],
+      ["Contact : jean@exemple.fr.Il attend", "jean@exemple.fr"],
+      ["Contact : jean@exemple.fr.Ok merci", "jean@exemple.fr"],
+      ["Contact : jean@exemple.fr.Vu hier", "jean@exemple.fr"],
+      ["Contact : jean@exemple.com.We agree", "jean@exemple.com"],
+      ["Contact : jean@exemple.com.Br", "jean@exemple.com.Br"],
       ["Copie à paul@exemple.fr.Julie@autre.fr merci", "paul@exemple.fr", "Julie@autre.fr"],
       ["Copie à paul@exemple.fr.julie@autre.fr merci", "paul@exemple.fr", "julie@autre.fr"],
       ["-paul@exemple.fr\n.julie@autre.fr", "paul@exemple.fr", "julie@autre.fr"],
     ]) expect(Object.values(allerRetour(t).table.jetons), t).toEqual(adresses);
-    const claire: Connu[] = [{ genre: "courriel", valeur: "claire@acme.co" }];
-    expect(allerRetour("claire@acme.co.Uk, claire@acme.co.Merci", claire).texte).toBe("[COURRIEL_2], [COURRIEL_1].Merci");
+    const claire: Connu[] = [{ genre: "courriel", valeur: "claire@exemple.co" }];
+    expect(allerRetour("claire@exemple.co.Uk, claire@exemple.co.Merci", claire).texte).toBe("[COURRIEL_2], [COURRIEL_1].Merci");
     const paul: Connu[] = [{ genre: "courriel", valeur: "paul@exemple.fr" }];
     for (const suite of [".It is fine", ".Vu hier", ".Es geht"]) expect(allerRetour(`Mail paul@exemple.fr${suite}`, paul).texte).toBe(`Mail [COURRIEL_1]${suite}`);
   });

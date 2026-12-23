@@ -245,6 +245,12 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
     // Le témoin : le même message sans numéro sort.
     expect(await env.PASSERELLE.generer(requete("Bonjour 👩‍💻, à demain ❤️, le 2026-12-12 au 079 123 45 67"))).toMatchObject({ route: "exterieur" });
   });
+
+  it("le dernier contrôle relit ce qui sort sans ses échappements : un IBAN coupé par eux dans les consignes du tour y reste", async () => {
+    const variable = (iban: string) => ({ ...requete("Bonjour"), variable: `Dernière note : {"a":"${iban}"}, à classer` });
+    expect(await env.PASSERELLE.generer(variable("CH93\\t0076\\t2011\\t6238\\t5295\\t7"))).toMatchObject({ route: "maison", motif: "fuite-evitee:classe-A" });
+    expect(await env.PASSERELLE.generer(variable("CH93\\t0076"))).toMatchObject({ route: "exterieur" });
+  });
 });
 
 /**
