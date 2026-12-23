@@ -161,9 +161,9 @@ describe("demander un code", () => {
     expect((await changer(code)).status).toBe(204);
   });
 
-  it("un corps de plus de 64 Kio est refusé avant d'être lu en entier : 413", async () => {
+  it("un corps de plus de 64 Kio n'est pas lu en entier : refusé comme un corps illisible, aucun e-mail", async () => {
     const r = await geste({ geste: "demander", courriel: COURRIEL, bourrage: "x".repeat(70_000) });
-    expect(r.status).toBe(413);
+    expect(r.status).toBe(400);
     expect(etat.courriels).toHaveLength(0);
   });
 
