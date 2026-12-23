@@ -311,7 +311,7 @@ CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL)
 -- Le modèle de soi.
 -- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
 -- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste ; personne : la personne
--- dont parle un fait dit en séance ; lien_dit : le lien vient du titulaire. Un numéro ne resert jamais (AUTOINCREMENT) : un
+-- dont parle un fait dit en séance ; lien_dit : le lien vient du titulaire. Un numéro ne ressert jamais (AUTOINCREMENT) : un
 -- geste sur un écran d'avant ne touche pas une autre ligne.
 CREATE TABLE IF NOT EXISTS faits (
   id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,

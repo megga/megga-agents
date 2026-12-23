@@ -319,9 +319,10 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
-  // Pour les mails, une fiche tirée d'un reçu ne compte pas : un nom seul ne la désigne jamais (extraction.ts, duRecu).
+  // Avec une adresse, son nom seul n'est refusé que si aucune autre fiche ne le porte. Une fiche tirée d'un reçu ne compte pas : un
+  // nom seul ne la désigne jamais (extraction.ts, duRecu).
   const refusables = [...new Set(siennes.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && (p.confirme || p.source !== "gmail_recus")));
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : refusables.map(cleSansAdresse)));
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
   // Une réponse de séance a pu en dire un de plus entre-temps.
   for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
   for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)

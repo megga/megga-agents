@@ -319,9 +319,33 @@ type Index = {
   refuses_c: string | null;
 };
 
-/** Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. */
-const refusee = (ix: Index, nom: string, courriel: string | null) =>
-  ix.refuses.has(clePersonne(nom, courriel)) || (ix.refuses.has(cleSansAdresse(nom)) && !(courriel && ix.personnes.some((y) => y.courriel === normalCourriel(courriel))));
+/**
+ * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
+ * n'en rendre que le prénom : l'en-tête des mails cités compte aussi, son adresse ou le nom qui l'accompagne.
+ */
+function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
+  if (ix.refuses.has(clePersonne(nom, courriel))) return true;
+  const connue = (a: string) => ix.personnes.some((y) => y.courriel === normalCourriel(a));
+  const aSonNom = (l: Lu) => {
+    const champ = recus ? l.de : l.a;
+    const a = adresseExpediteur(champ);
+    return a !== null && !connue(a) && ix.refuses.has(cleSansAdresse(champ.replace(/<[^>]*>|"/g, " ")));
+  };
+  if (courriel) return !connue(courriel) && (ix.refuses.has(cleSansAdresse(nom)) || mails.some(aSonNom));
+  const aSonAdresse = (l: Lu) => {
+    const a = adressesDestinataires(l.a);
+    return a.length > 0 && a.every((x) => ix.refuses.has(clePersonne("", x)));
+  };
+  return ix.refuses.has(cleSansAdresse(nom)) || (mails.length > 0 && mails.every((l) => aSonAdresse(l) || aSonNom(l)));
+}
+
+/** Le titulaire a pu oublier quelqu'un pendant le lot : à relire juste avant d'écrire, sans plus rien attendre ensuite. */
+async function relireRefus(m: Magasin, ix: Index): Promise<void> {
+  while (m.reglage("refuses_c") !== ix.refuses_c) {
+    ix.refuses_c = m.reglage("refuses_c");
+    ix.refuses = new Set(await refuses(m));
+  }
+}
 
 async function index(m: Magasin): Promise<Index> {
   const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses_c: m.reglage("refuses_c"), refuses: new Set(await refuses(m)) };
@@ -345,13 +369,12 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
   // Un nom a une lettre, et ne se lit pas comme une adresse (« @ » sous toutes ses formes, NFKC).
   if (!nom || !/\p{L}/u.test(nom) || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
-  if (refusee(ix, nom, courriel)) return;
   // L'adresse vient du modèle : seuls comptent les mails cités dont l'en-tête la porte. Sans aucun, rien n'est noté : gardée sans
   // adresse, la personne se confondrait avec une autre du même nom. De même dans un reçu, dont l'en-tête a normalement une adresse.
   if (recus && !courriel) return;
   const porte = (l: Lu) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a)).some((a) => normalCourriel(a) === normalCourriel(courriel ?? ""));
   const mails = courriel ? cites.filter(porte) : cites;
-  if (courriel && !mails.length) return;
+  if ((courriel && !mails.length) || refusee(ix, nom, courriel, mails, recus)) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
   const tutoiement = !recus && p.tutoiement === true ? 1 : 0;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
@@ -381,6 +404,9 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
     // Seulement les mails pas encore comptés pour elle dans ce lot.
     const neufs = adresse ? numeros : numeros.filter((n) => !ix.comptes.has(`p|${x.id}|${n}`));
     if (!neufs.length) return;
+    const chiffres = [renommee ? await m.c(nom, "personnes:nom") : null, lien ? await m.c(lien, "personnes:lien") : null, adresse ? await m.c(adresse, "personnes:courriel") : null];
+    await relireRefus(m, ix);
+    if (refusee(ix, nom, courriel, mails, recus)) return;
     if (adresse || versEnvoyes) x.vu = 0;
     x.vu += neufs.length;
     for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
@@ -391,10 +417,10 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
       `UPDATE personnes SET vu = ?, certitude = ?, nom_c = COALESCE(?, nom_c), lien_c = ${adresse ? "?" : "COALESCE(lien_c, ?)"}, tutoiement = COALESCE(?, tutoiement), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0`,
       x.vu,
       certitudeDe(x.vu),
-      renommee ? await m.c(nom, "personnes:nom") : null,
-      lien ? await m.c(lien, "personnes:lien") : null,
+      chiffres[0],
+      chiffres[1],
       adresse ? tutoiement : null,
-      adresse ? await m.c(adresse, "personnes:courriel") : null,
+      chiffres[2],
       x.source,
       x.id,
     );
@@ -410,12 +436,8 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
     courriel ? await m.c(courriel, "personnes:courriel") : null,
     lien ? await m.c(lien, "personnes:lien") : null,
   ];
-  // Oubliée pendant le lot : relu ici, sans plus rien attendre avant d'écrire.
-  while (m.reglage("refuses_c") !== ix.refuses_c) {
-    ix.refuses_c = m.reglage("refuses_c");
-    ix.refuses = new Set(await refuses(m));
-  }
-  if (refusee(ix, nom, courriel)) return;
+  await relireRefus(m, ix);
+  if (refusee(ix, nom, courriel, mails, recus)) return;
   m.sql(
     "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
     ...chiffres,

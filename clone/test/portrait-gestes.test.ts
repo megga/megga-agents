@@ -7,7 +7,7 @@ import { instanceDe } from "../src/porte/instances";
 import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { ecrire } from "../src/titulaire/banque";
 import { consolider } from "../src/titulaire/consolidation";
-import { clePersonne, refuser, refuses } from "../src/titulaire/extraction";
+import { clePersonne, cleSansAdresse, refuser, refuses } from "../src/titulaire/extraction";
 import { corrigerPortrait, faire } from "../src/titulaire/faire";
 import type { Magasin } from "../src/titulaire/magasin";
 import { dans as dansOutils, inscrire } from "./c3-outils";
@@ -307,9 +307,10 @@ describe("oublier une personne l'oublie en entier", () => {
     expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr")]);
     await oublier(m, trois);
     expect(await noms(m)).toEqual(["Paul Durand"]);
+    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr"), cleSansAdresse("Paul Durand")]);
     await oublier(m, deux);
     expect(await valeurs()).toEqual([]);
-    expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), clePersonne("", "paul@exemple.org"), clePersonne("Paul Durand", null)].sort());
+    expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), cleSansAdresse("Paul Durand"), clePersonne("", "paul@exemple.org"), clePersonne("Paul Durand", null)].sort());
   }));
 
   it("sans adresse, deux personnes confirmées du même nom restent deux ; une fiche lue dans les mails part avec elle", chez(async ({ m, personne }) => {
@@ -381,12 +382,14 @@ describe("oublier une personne l'oublie en entier", () => {
       expect(compte(m)).toEqual(avant);
     })());
 
-  it("une leçon illisible n'empêche pas d'effacer sa question", chez(async ({ m, personne, question, questions }) => {
+  it("une leçon illisible n'empêche pas d'effacer sa question ni les autres leçons", chez(async ({ m, personne, question, questions }) => {
     const id = await personne("Paul Durand", "paul@exemple.fr", 3);
     await question("personne", id);
-    await lecon(m, "envoyer_mail", { a: "paul@exemple.fr" });
-    m.sql("UPDATE lecons SET personne_c = 'illisible'");
-    await oublier(m, id).catch(() => undefined);
+    for (let i = 0; i < 3; i++) await lecon(m, "envoyer_mail", { a: "paul@exemple.fr" });
+    const illisible = m.sql<{ id: number }>("SELECT id FROM lecons ORDER BY id")[0].id;
+    m.sql("UPDATE lecons SET personne_c = 'illisible' WHERE id = ?", illisible);
+    await oublier(m, id);
+    expect(m.sql("SELECT id FROM lecons")).toEqual([{ id: illisible }]);
     expect(await noms(m)).toEqual([]);
     expect(questions()).toEqual([]);
   }));

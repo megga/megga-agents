@@ -465,18 +465,20 @@ const ADRESSE_COUPEE = /(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/;
 
 /**
  * Une personne oubliée : les décisions et les leçons qui la visaient s'effacent aussi, sous son adresse entière ou coupée (à une
- * apostrophe, ou à un accent autrefois). Pas sous la coupée si c'est l'adresse d'une autre personne.
+ * apostrophe, ou à un accent autrefois). Pas sous la coupée si c'est l'adresse d'une autre personne. Une ligne illisible reste, et
+ * n'arrête pas l'oubli des autres.
  */
 export async function oublierPersonne(m: Magasin, courriel: string): Promise<void> {
   const a = normalCourriel(courriel);
   if (!a) return;
+  const lire = (c: string, ou: string) => m.d(c, ou).catch(() => "");
   const formes = new Set([adresse(a), a.match(ADRESSE_COUPEE)?.[0] ?? ""].filter(Boolean));
-  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE courriel_c IS NOT NULL")) formes.delete(normalCourriel(await m.d(p.courriel_c, "personnes:courriel")));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE courriel_c IS NOT NULL")) formes.delete(normalCourriel(await lire(p.courriel_c, "personnes:courriel")));
   formes.add(a);
   for (const l of m.sql<{ id: number; personne_c: string | null }>("SELECT id, personne_c FROM lecons WHERE personne_c IS NOT NULL"))
-    if ((await m.d(l.personne_c as string, "lecons:personne")).split(",").some((x) => formes.has(x))) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
+    if ((await lire(l.personne_c as string, "lecons:personne")).split(",").some((x) => formes.has(x))) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
   for (const d of m.sql<{ id: number; situation_c: string }>("SELECT id, situation_c FROM decisions WHERE source = 'apprentissage'")) {
-    const situation = (await m.d(d.situation_c, "decisions:situation")).toLowerCase();
+    const situation = (await lire(d.situation_c, "decisions:situation")).toLowerCase();
     if (situation.match(new RegExp(ADRESSE, "gu"))?.some((x) => formes.has(x))) {
       m.sql("DELETE FROM decisions WHERE id = ?", d.id);
       m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", d.id);

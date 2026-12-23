@@ -395,6 +395,73 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
     });
   });
 
+  it("oubliée sans adresse alors qu'un homonyme a la sienne, elle ne revient pas ; lui reste lu", async () => {
+    await avecModele("entete12@exemple.fr", async ({ m, lire, personnes }) => {
+      const paul = (courriel: string) => lire(false, `Paul Durand <${courriel}>`, { nom: "Paul Durand", courriel });
+      await paul("paul@exemple.org");
+      m.sql("INSERT INTO personnes (nom_c, source, confirme, cree_le) VALUES (?, 'accueil', 1, ?)", await m.c("Paul Durand", "personnes:nom"), Date.now());
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes WHERE courriel_c IS NULL")[0].id as number, supprimer: true });
+      for (const courriel of ["paul@exemple.fr", "paul@exemple.org"]) await paul(courriel);
+      await lire(false, "paul@exemple.fr", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([["paul@exemple.org", 2]]);
+      // Un mail à cet homonyme peut nommer quelqu'un d'autre.
+      await lire(false, "Paul Durand <paul@exemple.org>", { nom: "Luc" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Paul Durand", "Luc"]);
+    });
+  });
+
+  it("un reçu qui porte son nom n'empêche pas de le refuser", async () => {
+    await avecModele("entete15@exemple.fr", async ({ m, lire, personnes }) => {
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      await lire(true, "Paul Durand <paul@exemple.org>", { nom: "Paul Durand", courriel: "paul@exemple.org" });
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes ORDER BY id")[0].id as number, supprimer: true });
+      await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Paul Durand" });
+      expect((await personnes()).map((x) => x.courriel)).toEqual(["paul@exemple.org"]);
+    });
+  });
+
+  it("oubliée, elle ne revient pas non plus sous une partie de son nom", async () => {
+    await avecModele("entete13@exemple.fr", async ({ m, lire, personnes }) => {
+      const oublier = () => corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      await oublier();
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul" });
+      expect(await personnes()).toEqual([]);
+      // Nommée dans un mail qui va aussi à quelqu'un d'autre, une autre personne se note.
+      await lire(false, "paul@exemple.fr, Anne Petit <anne@exemple.fr>", { nom: "Luc" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Luc"]);
+      await oublier();
+      // Sans adresse connue, le nom écrit dans l'en-tête la désigne.
+      await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Marie Blanc" });
+      await oublier();
+      for (const recu of [true, false]) await lire(recu, '"Marie Blanc" <marie@exemple.fr>', { nom: "Marie", courriel: "marie@exemple.fr" });
+      await lire(false, "Marie Blanc <marie@exemple.fr>", { nom: "Marie" });
+      expect(await personnes()).toEqual([]);
+      await lire(false, "Marie Blanc <marie@exemple.fr>, Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr" });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Anne Petit"]);
+    });
+  });
+
+  it("oubliée pendant qu'un lot se lit, son adresse ne se pose pas sur un homonyme", async () => {
+    await avecModele("entete14@exemple.fr", async ({ m, lire, personnes }) => {
+      const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
+      await lire(true, "Paul Durand <paul@exemple.fr>", paul);
+      await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Paul Durand" });
+      await refuser(m as never, "une autre");
+      const d = m.d;
+      let oubli: Promise<void> | undefined;
+      m.d = async (t, ou) => {
+        const clair = await d.call(m, t, ou);
+        if (ou === "reglages:refuses" && !oubli) await (oubli = corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes WHERE courriel_c IS NOT NULL")[0].id as number, supprimer: true }));
+        return clair;
+      };
+      await lire(false, "Paul Durand <paul@exemple.fr>", paul);
+      m.d = d;
+      expect(oubli).toBeDefined();
+      expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([[null, 1]]);
+    });
+  });
+
   it("oubliée pendant qu'un lot se lit, elle ne revient pas", async () => {
     await avecModele("entete11@exemple.fr", async ({ m, lire, personnes }) => {
       const paul = { nom: "Paul Durand", courriel: "paul@exemple.fr" };
