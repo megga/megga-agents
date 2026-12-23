@@ -21,7 +21,7 @@ import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { fuite, masquerValeurs, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeurs, neutraliserJetons, nouvelleTable, pseudonymiser, reidentifier, sousEchappements, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -255,7 +255,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     };
 
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
-    const c = classer([systemeClasse, variableClasse, ...textes(req.nouveaux)], true, req.sensibles);
+    // Un texte qui porte du JSON se juge aussi sans ses échappements : un mot collé à eux (« \\nMot ») n'y échappe pas.
+    const bruts = textes(req.nouveaux);
+    const lus = bruts.map(lisible);
+    const c = classer([...new Set([systemeClasse, variableClasse, ...bruts, ...lus])], true, req.sensibles);
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -305,7 +308,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const lu = [descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, ""), ...listes[i].filter((v): v is string => typeof v === "string" && !estA(v))];
         parServeur.set(s, [...(parServeur.get(s) ?? []), lu.join("\n")]);
       });
-      const groupes = [[systemeLibre, req.variable ?? "", ...textes(req.nouveaux)], ...parServeur.values()];
+      const groupes = [[systemeLibre, req.variable ?? "", ...lus], ...parServeur.values()];
       for (const groupe of groupes) {
         const aLire = await nouveauxDe(groupe);
         if (!aLire.length || route !== "exterieur") continue;
@@ -337,11 +340,19 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (route === "exterieur") {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
       // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
-      const p = (s: string, consignes = false) => {
-        const r = pseudonymiser(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES);
-        masques += r.masques;
-        return r.texte;
-      };
+      // Le JSON que porte un texte (un résultat tiers dans son enveloppe, une réponse coupée) est lu sans ses échappements.
+      // `message` : un texte que le modèle peut avoir à recopier tel quel (« {"titre":"Contrat\\nAlpha"} »). Un nom n'y passe
+      // pas une fin de ligne échappée, que le retour ne rendrait pas.
+      const p = (s: string, consignes = false, message = false) =>
+        sousEchappements(
+          s,
+          (x, echappe) => {
+            const r = pseudonymiser(x, fil.table, connus, consignes || echappe, consignes ? undefined : VALEURS_FIXES);
+            masques += r.masques;
+            return r.texte;
+          },
+          message,
+        );
       // Un résultat d'outil est souvent du JSON : on masque ses valeurs, pas son texte échappé (« \\nJulie ») ; ses clés, choisies
       // par le tiers, ne gardent pas la forme d'un jeton.
       const pJson = (s: string) => {
@@ -369,7 +380,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         content: m.blocs.map((b) =>
           b.type === "resultat"
             ? { type: "tool_result" as const, tool_use_id: b.id, content: pJson(b.contenu), is_error: b.erreur ?? false }
-            : { type: "text" as const, text: b.type === "texte" ? p(b.texte) : p(JSON.stringify(b.entree)) },
+            : { type: "text" as const, text: p(b.type === "texte" ? b.texte : JSON.stringify(b.entree), false, true) },
         ),
       }));
       // 3 bis. Les listes fermées des outils tiers, jugées après les messages (un nom qu'ils font masquer l'est aussi dans une
@@ -388,11 +399,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
         // fois dans `masques` : ces valeurs n'y étaient pas masquées.
         if (nouveaux.length) {
-          const m = (x: string) => {
-            const r = masquerValeurs(x, nouveaux);
-            masques += r.masques;
-            return r.texte;
-          };
+          const m = (x: string) =>
+            sousEchappements(x, (y) => {
+              const r = masquerValeurs(y, nouveaux);
+              masques += r.masques;
+              return r.texte;
+            });
           const mJson = (x: string) => {
             try {
               return JSON.stringify(transformer(JSON.parse(x), m));
@@ -433,7 +445,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
         );
         const fuiteTrouvee = fuite(sortant, fil.table, connus) ?? fuite(sortantOutils, fil.table, connus);
-        if (fuiteTrouvee || contientA(sortantA) || outilsA) {
+        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA)) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }

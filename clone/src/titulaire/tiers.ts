@@ -9,7 +9,7 @@ import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/co
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, extractionsDe, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { ADRESSES_ECRITES, ADRESSES_GOOGLE, identifiantGoogle } from "../../commun/adresses-google";
-import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
+import { lisible, nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
@@ -1364,13 +1364,16 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
 export async function filtre(m: Magasin, texte: string, choix?: { reste: string; valeurs: readonly string[] }): Promise<"refus" | "personnel" | "libre"> {
   // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
   const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
-  const t = sansCrochets(texte);
-  if (contientA(t) || contientSecret(t)) return "refus";
+  // Un argument qui porte du JSON se juge aussi sans ses échappements (« \\nJulie »).
+  const lus = (x: string) => [...new Set([x, lisible(x)].map(sansCrochets))];
+  const entiers = lus(texte);
+  if (entiers.some((t) => contientA(t) || contientSecret(t))) return "refus";
   const connus = await m.connus();
-  if (pseudonymiser(choix ? sansCrochets(choix.reste) : t, nouvelleTable(), connus).masques > 0) return "personnel";
+  if (lus(choix?.reste ?? texte).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0)) return "personnel";
   if (!choix) return "libre";
   // Le texte entier aussi, ces valeurs seules exemptées : un nom coupé entre deux valeurs (« Doris », « Day ») reste un nom.
-  if (pseudonymiser(t, nouvelleTable(), connus, false, new Set(choix.valeurs.map(sansCrochets))).masques > 0) return "personnel";
+  const fixes = new Set(choix.valeurs.map(sansCrochets));
+  if (entiers.some((t) => pseudonymiser(t, nouvelleTable(), connus, false, fixes).masques > 0)) return "personnel";
   for (const v of choix.valeurs) {
     const x = sansCrochets(v);
     if (pseudonymiser(x, nouvelleTable(), connus, false, new Set([x])).masques > 0) return "personnel";

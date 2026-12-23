@@ -29,6 +29,13 @@ const LETTRE = "\\p{L}\\p{N}";
 /** Un texte entrant qui a la forme d'un jeton n'en est pas un : ses crochets deviennent des parenthèses (« (COURRIEL_2) »). */
 export const neutraliserJetons = (s: string): string => s.replace(JETON, (j) => `(${j.slice(1, -1)})`);
 
+/**
+ * Les accents écrits à part (« e » suivi de son accent) réunis à leur lettre, comme les syllabes du coréen : la forme où le sas
+ * cherche. Jamais toute la forme NFC, qui remplace aussi une lettre par sa voisine (le signe kelvin par un « K ») : une autre
+ * adresse deviendrait celle d'un contact.
+ */
+export const composer = (s: string): string => s.replace(/\P{M}\p{M}+|[\u1100-\u11ff]+/gu, (x) => x.normalize("NFC"));
+
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
 // lent), pour le même verdict.
@@ -36,14 +43,22 @@ const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
 const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 /** Sans la casse de A à Z, et elle seule : `toLowerCase` et le drapeau « i » rapprochent aussi des lettres d'autres écritures. */
 const sansCasse = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
+/** Un lien écrit sans protocole (« exemple.fr/dossier »), quel que soit le genre que le détecteur lui donne. */
+const LIEN_NU = /[\p{L}\p{N}]{2}\.[\p{L}\p{N}][^\s/]*\//u;
+/** Un domaine, une adresse ou un pseudo (« exemple.fr », « julie92 ») : une référence, jamais un nom. */
+const REFERENCE = /@|[\p{L}\p{N}]{2}\.[\p{L}\p{N}]|^(?=\S*\d)\S+$/u;
 /**
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
- * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail ou un numéro, sans sa
- * casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même référence ; à un accent près,
- * c'en est une autre. Le chemin d'un lien distingue aussi la casse.
+ * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail, un numéro ou une autre
+ * référence, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
+ * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse.
  */
 const memeValeur = (a: string, b: string, genre: string): boolean =>
-  genre === "LIEN" ? a === b : genre === "COURRIEL" || genre === "NUMERO" ? sansCasse(a) === sansCasse(b) : pareil(a, b);
+  genre === "LIEN" || LIEN_NU.test(a) || LIEN_NU.test(b)
+    ? a === b
+    : genre === "COURRIEL" || genre === "NUMERO" || REFERENCE.test(a) || REFERENCE.test(b)
+      ? sansCasse(a) === sansCasse(b)
+      : pareil(a, b);
 
 /** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
@@ -58,7 +73,11 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
   }
-  const n = (table.compteurs[genre] ?? 0) + 1;
+  // [PERSONNE_n] et [PRENOM_n] vont ensemble (le prénom seul d'une personne connue porte son numéro) : aucun des deux ne prend
+  // un numéro que l'autre a déjà, sinon un prénom en remplacerait un autre dans la table.
+  const autre = genre === "PERSONNE" ? "PRENOM" : genre === "PRENOM" ? "PERSONNE" : null;
+  let n = (table.compteurs[genre] ?? 0) + 1;
+  while (table.jetons[`[${genre}_${n}]`] !== undefined || (autre && table.jetons[`[${autre}_${n}]`] !== undefined)) n++;
   table.compteurs[genre] = n;
   const j = `[${genre}_${n}]`;
   table.jetons[j] = valeur;
@@ -115,7 +134,7 @@ export function masquerValeurs(texte: string, entrees: [string, string][]): Resu
   const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
   for (const [j, v] of ordre) {
     if (!v || v.length < 3) continue;
-    const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
+    const motif = new RegExp(`(?<![${LETTRE}])${echapper(composer(v).trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
     t = remplacerHorsJetons(t, motif, () => {
       masques++;
       return j;
@@ -125,10 +144,10 @@ export function masquerValeurs(texte: string, entrees: [string, string][]): Resu
 }
 
 /** Remplace dans `texte`, hors des jetons déjà posés : seule la forme exacte d'un jeton du sas est épargnée (« [ACME] » ne l'est pas). */
-function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ...g: string[]) => string): string {
+function remplacerHorsJetons(texte: string, motif: RegExp, par: (m: string, ou: number, dans: string) => string): string {
   return texte
     .split(DECOUPE)
-    .map((morceau, i) => (i % 2 === 1 ? morceau : morceau.replace(motif, par as (m: string) => string)))
+    .map((morceau, i) => (i % 2 === 1 ? morceau : morceau.replace(motif, par)))
     .join("");
 }
 
@@ -196,8 +215,9 @@ const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
  * du détecteur, les formats et les valeurs déjà masquées dans la tâche le restent ; un nom de produit (« Invoice Ninja »,
  * « Google Drive ») n'y est pas pris pour une personne.
  */
-export function pseudonymiser(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>, noms = true): Resultat {
+export function pseudonymiser(texte: string, table: Table, valeursConnues: Connu[], consignes = false, fixes?: ReadonlySet<string>, noms = true): Resultat {
   let masques = 0;
+  const connus = valeursConnues.map((c) => ({ ...c, valeur: composer(c.valeur ?? "") }));
   const compter = (j: string) => {
     masques++;
     return j;
@@ -207,10 +227,23 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
   // Un texte entrant qui a la forme d'un jeton (« [COURRIEL_2] » écrit par un tiers) n'en est pas un : ses crochets deviennent
   // des parenthèses. Tout jeton du texte sortant est donc posé ici, et le retour ne ré-identifie que ceux-là.
-  let t = neutraliserJetons(texte);
+  let t = neutraliserJetons(composer(texte));
 
-  // 1. Les courriels et les téléphones d'abord, connus ou non : un prénom ne doit pas être remplacé au milieu
-  //    d'une adresse (« julie.martin@… »).
+  // 1. Les liens d'abord : leur chemin dit souvent qui (un profil, un dossier partagé), et une adresse e-mail ou un téléphone
+  // qu'il porte ne doit pas le couper. « www. » au milieu d'un mot ou d'une adresse e-mail n'en ouvre pas un. Une adresse Google
+  // aussi sans protocole, quel que soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… »,
+  // « script.google.com/… », bloc G du plan 29), cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… »
+  // reste lue en un passage. Sa ponctuation finale reste dehors, comme l'italique qui l'entoure (« _https://…_ »).
+  t = remplacerHorsJetons(
+    t,
+    /(?:https?:\/\/|www\.(?<![a-z\d]www\.)(?<!@[\p{L}\p{N}.-]{0,64}www\.)|(?<![\w.@-])(?:[\w-]+\.)*google\.com\/)[^\s<>"')\]]+/giu,
+    (m, ou, dans) => {
+      const fin = m.match(dans[ou - 1] === "_" ? /[.,;:!?_]+$/ : /[.,;:!?]+$/)?.[0] ?? "";
+      return compter(jetonDe(table, m.slice(0, m.length - fin.length), "LIEN")) + fin;
+    },
+  );
+  //    Puis les courriels et les téléphones, connus ou non : un prénom ne doit pas être remplacé au milieu d'une adresse
+  //    (« julie.martin@… »).
   for (const c of connus.filter((x) => x.genre === "courriel" || x.genre === "telephone")) {
     if (!c.valeur || c.valeur.length < 3) continue;
     const genre = GENRE_CONNU[c.genre];
@@ -220,12 +253,13 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}]${suite})`, "giu");
     t = remplacerHorsJetons(t, motif, (m) => (memeValeur(m, c.valeur, genre) ? compter(jetonDe(table, c.valeur, genre)) : m));
   }
-  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé). Une adresse Google aussi sans protocole, quel que
-  // soit son sous-domaine (« docs.google.com/… », « sheets.google.com/… », « script.google.com/… », bloc G du plan 29),
-  // cherchée seulement au début d'un mot pointé : une longue suite « a.a.a… » reste lue en un passage.
-  t = remplacerHorsJetons(t, /(?:\b(?:https?:\/\/|www\.)|(?<![\w.-])(?:[\w-]+\.)*google\.com\/)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
-  // Sans « @ », aucune adresse : le motif n'est pas lancé (il relit chaque mot depuis chacune de ses lettres).
-  if (t.includes("@")) t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
+  // Sans « @ », aucune adresse : le motif n'est pas lancé (il relit chaque mot depuis chacune de ses lettres). Des mots à
+  // majuscule collés après une adresse en minuscules (« …@exemple.fr.Merci ») sont ceux de la phrase suivante.
+  if (t.includes("@"))
+    t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => {
+      const a = m.match(/^[^@]+@[\p{Ll}\p{N}.-]+\.\p{Ll}{2,}(?=(?:\.\p{Lu}[\p{L}\p{N}-]*)+$)/u)?.[0] ?? m;
+      return compter(jetonDe(table, a, "COURRIEL")) + m.slice(a.length);
+    });
   // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
   // Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
   const telephones = (x: string): string => {
@@ -261,12 +295,13 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
   for (const v of valeurs) {
     // Une valeur connue est trouvée même coupée par une ligne (« Claire\nBernard ») : sinon son prénom seul serait masqué.
     const motif = new RegExp(`(?<![${LETTRE}])${echapper(v.valeur.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "giu");
-    t = remplacerHorsJetons(t, motif, () => {
+    t = remplacerHorsJetons(t, motif, (m) => {
       if (v.genre === "PRENOM" && v.prenomDe) {
-        // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom.
+        // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom. Une table d'une version d'avant a
+        // pu donner ce numéro à un autre prénom : celui-ci en prend alors un neuf.
         const plein = jetonDe(table, v.prenomDe, "PERSONNE");
         const j = plein.replace("PERSONNE", "PRENOM");
-        table.jetons[j] = v.valeur;
+        if (!pareil((table.jetons[j] ??= v.valeur), v.valeur)) return compter(jetonDe(table, v.valeur, "PRENOM"));
         return compter(j);
       }
       // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
@@ -276,7 +311,9 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
         table.jetons["[PRENOM_TITULAIRE]"] = v.valeur;
         return compter("[PRENOM_TITULAIRE]");
       }
-      return compter(jetonDe(table, v.valeur, v.genre));
+      // Une référence garde l'écriture du texte : c'est elle qui repart vers un outil. Un nom, celle que l'instance connaît.
+      const reference = v.genre === "NUMERO" || LIEN_NU.test(v.valeur) || REFERENCE.test(v.valeur);
+      return compter(jetonDe(table, reference ? m.replace(/\s+/g, " ") : v.valeur, v.genre));
     });
   }
 
@@ -331,7 +368,7 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
     );
     // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
     // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.
-    const ENTRE = consignes ? "[^\\S\\r\\n]+" : "\\s+";
+    const ENTRE = consignes ? "[^\\S\\r\\n\\u2028\\u2029]+" : "\\s+";
     t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
       const mots = [...m.matchAll(/\S+/g)];
       let i = 0;
@@ -372,20 +409,85 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
   return v;
 }
 
+/** Un échappement JSON. « \\u0000 » reste tel quel : son signe sépare les morceaux (sousEchappements). */
+const ECHAPPEMENT = /\\(?:(["\\/bfnrt])|u(?!0000)([\da-fA-F]{4}))/g;
+const SIGNES: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+const desechapper = (s: string) => s.replace(ECHAPPEMENT, (_, c?: string, u?: string) => (u ? String.fromCharCode(parseInt(u, 16)) : (SIGNES[c!] ?? c!)));
+const echappe = (s: string) => s.search(ECHAPPEMENT) >= 0;
+/** Une fin de ligne, une barre qui n'échappe rien (« \\d », une coupure), ou une suite de signes et d'échappements entiers. */
+const SUITES = new RegExp(`\\n|\\\\(?!${ECHAPPEMENT.source.slice(2)})|(?:[^\\\\\\n]+|${ECHAPPEMENT.source})+`, "g");
+/** Un texte qui porte du JSON, entier ou coupé, et un échappement. Un chemin (« C:\\nathan ») seul n'en est pas un. */
+const porteJson = (s: string) => /[[{,]\s*"|"\s*:|\\"/.test(s) && echappe(s);
+/** Du JSON dans du JSON : au-delà, le texte reste échappé, et sa lecture bornée. */
+const NIVEAUX_JSON = 4;
+
+/**
+ * Les morceaux d'un texte entre ses guillemets, chacun lu par `voir` sans ses échappements, puis rendu avec eux (`refaire`) ; un
+ * morceau qui porte lui-même du JSON est découpé à son tour. Une chaîne JSON n'a pas de vraie fin de ligne : un morceau échappé
+ * qui en a une (la dernière chaîne d'une réponse coupée, et ce qui la suit) est lu ligne à ligne.
+ */
+function morceler(s: string, voir: (morceau: string, echappe: boolean) => () => string, refaire: (s: string) => string, niveau = NIVEAUX_JSON): () => string {
+  if (!niveau || !porteJson(s)) return voir(s, niveau < NIVEAUX_JSON);
+  const l = (s.match(/"|\\$|(?:[^"\\]+|\\[\s\S])+/g) ?? [])
+    .flatMap((x) => (echappe(x) ? (x.match(SUITES) ?? []) : [x]))
+    .map((x): (() => string) => {
+      if (x === '"') return () => x;
+      if (!echappe(x)) return voir(x, niveau < NIVEAUX_JSON);
+      const rendre = morceler(desechapper(x), voir, refaire, niveau - 1);
+      return () => refaire(rendre());
+    });
+  return () => l.map((f) => f()).join("");
+}
+
+/** Entre deux morceaux passés ensemble par le sas : aucun de ses motifs ne le traverse (listes.ts, ENTRE_VALEURS). */
+const ENTRE_MORCEAUX = "\n\u0000\n";
+
+/**
+ * Passe par `f` (le sas) un texte qui peut porter du JSON sans en être : un résultat d'outil tiers dans son enveloppe
+ * (src/titulaire/tiers.ts), une réponse coupée. Lu échappé, le « n » d'un « \\n » se collerait au mot qui le suit : un lien, un
+ * nom, un téléphone en début de ligne ne se verraient pas. Les morceaux passent ensemble (chaque appel du sas relit toute la
+ * table) ; `aPart` : ceux qui étaient échappés dans un second appel, que `f` reconnaît (`echappe`).
+ */
+export function sousEchappements(texte: string, f: (s: string, echappe: boolean) => string, aPart = false): string {
+  if (!porteJson(texte)) return f(texte, false);
+  const lots: [string[], string[]] = [[], []];
+  const rendre = morceler(
+    texte.replaceAll("\u0000", " "),
+    (x, echappe) => {
+      const lot = lots[aPart && echappe ? 1 : 0];
+      const i = lot.push(x) - 1;
+      return () => lot[i];
+    },
+    // Un séparateur de ligne d'Unicode reste écrit par son code : tel quel, il couperait la ligne.
+    (x) => JSON.stringify(x).slice(1, -1).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`),
+  );
+  lots.forEach((lot, k) => {
+    if (!lot.length) return;
+    const rendus = f(lot.join(ENTRE_MORCEAUX), k === 1).split(ENTRE_MORCEAUX);
+    lot.splice(0, lot.length, ...(rendus.length === lot.length ? rendus : lot.map((x) => f(x, k === 1))));
+  });
+  return rendre();
+}
+
+/** Un texte tel qu'il se lit, sans les échappements du JSON qu'il porte : pour la classe et le détecteur. Il ne sort jamais. */
+export const lisible = (texte: string): string => morceler(texte, (x) => () => x, (x) => x)();
+
 /**
  * Le dernier contrôle avant la sortie : aucune valeur de la table ni aucune valeur connue ne doit apparaître en clair
  * dans ce qui part. Rend la première fuite trouvée (son genre, jamais sa valeur), ou null.
  */
 export function fuite(sortantBrut: string, table: Table, connus: Connu[]): string | null {
-  // Les échappements JSON (« \\n », « \\" », imbriqués) ne doivent pas cacher un nom collé à eux. Un jeton posé par le sas
-  // n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
-  const sortant = sortantBrut.replace(/\\+[nrt"/]/g, " ").replace(JETON, " ");
+  // Les échappements JSON (« \\n », « \\" », « \\u00e9 », imbriqués) ne doivent pas cacher un nom collé à eux ou écrit avec eux.
+  // Un jeton posé par le sas n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
+  const sortant = composer(
+    sortantBrut.replace(/\\+u([\da-fA-F]{4})/g, (_, x: string) => String.fromCharCode(parseInt(x, 16))).replace(/\\+[nrt"/]/g, " "),
+  ).replace(JETON, " ");
   const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: c.valeur, g: c.genre }))];
   // Le prénom seul d'une personne connue compte aussi.
   for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });
   for (const { v, g } of valeurs) {
     if (!v || v.length < 3) continue;
-    if (new RegExp(`(?<![${LETTRE}])${echapper(v.trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "iu").test(sortant)) return g;
+    if (new RegExp(`(?<![${LETTRE}])${echapper(composer(v).trim()).replace(/\s+/g, "\\s+")}(?![${LETTRE}])`, "iu").test(sortant)) return g;
   }
   return null;
 }

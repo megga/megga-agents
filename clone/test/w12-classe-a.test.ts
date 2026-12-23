@@ -250,10 +250,12 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
 /**
  * Le message qui fait appeler un outil tel quel au faux modèle, chaque signe hors ASCII, chaque « / » et chaque « - » de
  * l'entrée écrits en échappement JSON : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
- * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel.
+ * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel. Échappés deux fois (OUTILCODE) : le message ne
+ * se lit comme un numéro ni tel quel, ni sans ses échappements ; une seule (`simple`), il se lit comme lui.
  */
-const corpsEchappe = async (jeton: string, nom: string, entree: unknown) => {
-  const texte = `OUTIL ${nom} ${JSON.stringify(entree).replace(/[^\x00-\x7F]|[/-]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
+const corpsEchappe = async (jeton: string, nom: string, entree: unknown, simple = false) => {
+  const barre = simple ? "\\" : "\\\\";
+  const texte = `${simple ? "OUTIL" : "OUTILCODE"} ${nom} ${JSON.stringify(entree).replaceAll("\\t", `${barre}u0009`).replace(/[^\x00-\x7F]|[/-]/g, (c) => `${barre}u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
   expect(texte).toMatch(/^[\x00-\x7F]*$/);
   return (await appel("/messages", jeton, { texte })).corps as Json;
 };
@@ -279,7 +281,7 @@ const RETIRE = { reponse: "Je ne garde jamais un secret : votre message a été 
 const outilEchappe = async (jeton: string, nom: string, entree: unknown) => (await corpsEchappe(jeton, nom, entree)).actions as Json[];
 /** Jamais proposé : refusé par le sas, ou retiré dès le message (RETIRES_DES_LE_MESSAGE). */
 async function jamaisPropose(jeton: string, nom: string, entree: unknown, envoi: string) {
-  const corps = await corpsEchappe(jeton, nom, entree);
+  const corps = await corpsEchappe(jeton, nom, entree, RETIRES_DES_LE_MESSAGE.has(envoi));
   if (!RETIRES_DES_LE_MESSAGE.has(envoi)) return expect((corps.actions as Json[])[0], envoi).toMatchObject(REFUS);
   expect(corps, envoi).toMatchObject(RETIRE);
   expect(corps.actions ?? [], envoi).toEqual([]);

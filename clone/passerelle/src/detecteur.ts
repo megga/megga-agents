@@ -6,7 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, type EnvMaison } from "./maison";
-import { fuite, nouvelleTable } from "./pseudonymes";
+import { composer, fuite, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -69,7 +69,9 @@ const ajouter = (a: Usage, b: Partial<Usage> | undefined) => {
   a.sortie += b?.sortie ?? 0;
 };
 
-export async function detecter(env: EnvMaison, texte: string): Promise<Detection> {
+export async function detecter(env: EnvMaison, brut: string): Promise<Detection> {
+  // Le modèle rend un accent réuni à sa lettre, même quand le texte l'écrit à part.
+  const texte = composer(brut);
   if (texte.length > DETECTION_MAX) throw new Error("texte trop long pour le détecteur");
   const usage = { entree: 0, sortie: 0, cache: 0 };
   const connus: Connu[] = [];
@@ -109,7 +111,10 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
   }
   const connus: Connu[] = [];
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
-    const valeur = typeof e?.valeur === "string" ? e.valeur.trim() : "";
+    const dite = typeof e?.valeur === "string" ? composer(e.valeur).trim() : "";
+    // L'écriture du texte, pas celle du modèle : une référence repart telle quelle vers un outil.
+    const ou = texte.toLowerCase().indexOf(dite.toLowerCase());
+    const valeur = ou >= 0 && texte.slice(ou, ou + dite.length).toLowerCase() === dite.toLowerCase() ? texte.slice(ou, ou + dite.length) : dite;
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
     // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
     if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre }) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
