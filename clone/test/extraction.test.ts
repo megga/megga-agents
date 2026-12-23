@@ -521,7 +521,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         ["Paul Dupont <pd@exemple.fr>", ["Paul D.", "M. Paul"]],
         ["Claire Paul <cp@exemple.fr>", ["Paul"]],
       ] as const)
-        for (const nom of noms) for (const elle of ["Paul Durand", '"Durand, Paul"', "DURAND Paul", "PAUL DURAND", "Paul Durand (Garage SA)"].map((x) => `${x} <paul@exemple.fr>`)) await lire(false, `${elle}, ${autre}`, { nom });
+        for (const nom of noms) for (const elle of ["Paul Durand", '"Durand, Paul"', "DURAND Paul", "PAUL DURAND", "Paul Durand (Garage SA)", "Paul Durand - Garage SA"].map((x) => `${x} <paul@exemple.fr>`)) await lire(false, `${elle}, ${autre}`, { nom });
       expect(await personnes()).toEqual([]);
       // Un nom qui désigne mieux l'autre reste le sien.
       await lire(false, "Paul Durand <paul@exemple.fr>, Claire Paul <cp@exemple.fr>", { nom: "Mme Paul" });
@@ -536,6 +536,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         ["Jean-Marc Roux", "Jean Marc Roux", "ROUX Jean-Marc", '"Roux, Jean-Marc"'],
         ["Paolo D’Angelo", "Paolo D'Angelo"],
         ["Dr Blanc", "Dr. Blanc"],
+        ["Vert", "M. Vert"],
         ["Mme Anne Petit", "Anne Petit", "Madame Anne Petit"],
       ]) {
         await lire(false, "Luc Noir <luc@exemple.fr>", { nom });
