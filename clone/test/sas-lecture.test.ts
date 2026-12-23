@@ -301,7 +301,7 @@ describe("un texte qui porte du JSON", () => {
       expect(table.jetons["[NUMERO_1]"], suite).toBe("48291");
       expect(aller(enveloppe(JSON.stringify({ a: `Facture 48291${suite}` }))).table.jetons["[NUMERO_1]"], suite).toBe("48291");
     }
-    for (const n of ["48291.12.34", "24.12.2026-00123", "24.12.26/4512", "24.12.2026A4829", "45.67.89", "12.34.56", "24.12.2345"]) expect(allerRetour(`Dossier ${n} ouvert`).texte, n).toBe("Dossier [NUMERO_1] ouvert");
+    for (const n of ["48291.12.34", "24.12.2026-00123", "24.12.26/4512", "24.12.2026A4829", "45.67.89", "12.34.56", "24.12.2345", "01.01.2026-31.12.2026/4829173"]) expect(allerRetour(`Dossier ${n} ouvert`).texte, n).toBe("Dossier [NUMERO_1] ouvert");
     for (const t of ["Facture 12500.00 €", "Facture 12500,50", "Facture 12500 €", "Commande 15000 pièces", "Commande 15000 g", "Commande 15000 KG", "Date facture : 24.12.2026", "Contrat 01.01.2026 - 31.12.2026", "Contrat 01.01.2026-31.12.2026", "Facture 24.12.26 payée"]) expect(allerRetour(t).texte, t).toBe(t);
   });
 
@@ -344,11 +344,13 @@ describe("un texte qui porte du JSON", () => {
     for (const x of [...numeros, ...morceaux]) for (const suite of suites.slice(morceaux.includes(x) ? 2 : 0)) expect(Object.values(allerRetour(`${x}${suite}`).table.jetons).some((v) => v.startsWith(x)), `${x}${suite}`).toBe(true);
     // L'adresse qui suit garde son jeton.
     for (const x of ["+41 79\t555 01 23", "0475\t12 34 56", "079\t555 01 23"]) expect(allerRetour(`${x} 12 rue des Lilas`).texte).toBe("[TELEPHONE_1] [ADRESSE_1]");
-    for (const x of ["0083\t26.02.26\t730 641", "932\t05.08.2026\t3 992 329", "0053\t04.03.2026\t16:30\t553", "0077\t707\t2026-08-14", "491\t660\t53 049.79\t09.09.2026", "87\t05.09.26\t9 986 885", "01\t08-12\t14-18"]) expect(allerRetour(x).texte).toBe(x);
+    for (const x of ["0083\t26.02.26\t730 641", "932\t05.08.2026\t3 992 329", "0053\t04.03.2026\t16:30\t553", "0077\t707\t2026-08-14", "491\t660\t53 049.79\t09.09.2026", "87\t05.09.26\t9 986 885", "01\t08-12\t14-18", "Table\t1\t1250.00\t0.00\t1250.00", "24.12.2026\tLoyer\t0.00\t1250.00\t8420.55", "0.85\t100\t85.00", "03.2026\t12\t4500.00"]) expect(allerRetour(x).texte).toBe(x);
+    // Un numéro de client à quatre chiffres n'est pas le début du téléphone qui le suit.
+    for (const x of ["06 12 34 56 78", "01.42.68.53.00", "0041 79 555 01 23"]) expect(allerRetour(`0456\t${x}\tMartin`).texte).toBe("0456\t[TELEPHONE_1]\tMartin");
   });
 
   it("devant un nom en capitales, le prénom ou le nom seul est masqué ensuite, sauf si le texte en fait un mot courant", () => {
-    for (const [x, seul] of [["Madame Claire BERNARD est là. Claire vous rappelle.", "Claire"], ["M. Rossini AVOCAT. Rossini confirme.", "Rossini"]]) expect(allerRetour(x).texte.includes(seul), x).toBe(false);
+    for (const [x, seul] of [["Madame Claire BERNARD est là. Claire vous rappelle.", "Claire"], ["Madame Claire ROUX (claire.roux@exemple.fr) a signé. Claire vous rappelle.", "Claire"], ["M. Rossini AVOCAT. Rossini confirme.", "Rossini"]]) expect(allerRetour(x).texte.includes(seul), x).toBe(false);
     for (const x of ["BERNARD", "PA"]) expect(allerRetour(`Madame Claire ${x} est là. L'eau est claire.`).texte).toBe("Madame [PERSONNE_1] est là. L'eau est claire.");
     // Une particule ou un mot courant ne devient pas une valeur à masquer dans les messages suivants du fil.
     for (const [nom, suite] of [["Von ARX", "Das ist von uns"], ["Del REY", "Il rapporto del cliente"], ["VON ARX", "Das ist von uns"], ["Mars DUPONT", "En mars prochain"]]) {

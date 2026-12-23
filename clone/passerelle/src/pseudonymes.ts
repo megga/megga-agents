@@ -638,7 +638,7 @@ const APRES_INDICATIF = (q = "") =>
  */
 const EN_DEUX_CELLULES = (g: string, q = "") =>
   `(?:(?:(?<!-)0[1-9]\\d{0,2}|\\(\\d{2,4}\\)|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE}\\d{1,4})[\\t\\u2029](?!${UNE_DATE})[1-9]\\d{1,3}(?<${g}>[ .-])\\d{2,4}(?:\\k<${g}>\\d{2,4})*${q}(?!\\d|[.-]\\d)(?<=[\\t\\u2029](?:[ .-]?\\d){7,9})` +
-  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
+  `|(?<!-)0[1-9]\\d\\d[\\t\\u2029](?!${AUTRE_TELEPHONE}|${UNE_DATE}|${JOUR_ET_MOIS})\\d\\d(?<${g}4>[ .-])\\d\\d\\k<${g}4>\\d\\d)`;
 /** Un numéro national en trois cellules (« 079 », « 555 », « 01 23 ») : la dernière va par deux chiffres, ce qu'un montant ne fait pas. */
 const EN_TROIS_CELLULES =
   `(?<!-)0(?:[1-9]\\d[ \\t\\u2029]\\d{3}|[1-9]\\d\\d[ \\t\\u2029]\\d\\d|[1-9][ \\t\\u2029]\\d{3,4}|[1-9][ \\t\\u2029]\\d\\d(?=[\\t\\u2029]\\d\\d[ .-]\\d\\d[ .-]\\d\\d))[\\t\\u2029]` +
@@ -652,12 +652,12 @@ const TELEPHONE =
   `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /**
  * Un téléphone réparti dans des cellules que les règles d'avant ne connaissent pas (« +41 79 », puis « 555 01 23 ») : tout ce qui en a les
- * chiffres, sauf une ligne de tableau. Celle-ci ouvre par un numéro court, et ses cellules sont des nombres, des montants ou des dates.
+ * chiffres, sauf une ligne de tableau. Celle-ci ouvre par un numéro court, « 0.50 » ou un mois, et ses cellules sont des nombres, des montants ou des dates.
  */
 const ENTRE_CELLULES = "(?:[^\\S\\n\\r\\u2028]|[.-])?";
 const EN_CELLULES = `(?<![^\\W_]|\\+|\\d[^\\S\\t\\n\\r\\u2028\\u2029]|\\d[.-])(?!${JOUR_ET_MOIS.replaceAll("\\.", "[-./]")}(?:\\d{4}|\\d{2})(?!\\d))(?:(?:\\+\\d{1,3}|0)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){6,9})(?![^\\W_])`;
 const LIGNE_DE_TABLEAU = new RegExp(
-  `^(?:\\+?\\d{1,3}|00\\d{2,3})(?:[\\t\\u2029](?:\\d{1,7}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3})*(?:[.,]\\d{1,2})?|\\d+[.,]\\d{1,2}|\\d{1,2}-\\d{1,2}|(?:\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2})|\\d{4}-\\d\\d(?:-\\d\\d)?)(?:${SUR_LA_LIGNE}.*)?))+$`,
+  `^(?:\\+?\\d{1,3}|00\\d{2,3}|0\\.\\d{1,2}|0[1-9]\\.(?:19|20)\\d\\d)(?:[\\t\\u2029](?:\\d{1,7}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3})*(?:[.,]\\d{1,2})?|\\d+[.,]\\d{1,2}|\\d{1,2}-\\d{1,2}|(?:\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2})|\\d{4}-\\d\\d(?:-\\d\\d)?)(?:${SUR_LA_LIGNE}.*)?))+$`,
   "u",
 );
 /** Les téléphones d'un morceau, chacun avec les premières cellules qui portent assez de chiffres. */
@@ -958,7 +958,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = remplacer(
     t,
     new RegExp(
-      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${UN_JOUR}(?![./-]*(?!${UN_JOUR}(?!\\d))[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
+      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${UN_JOUR}(?![./-]*(?!${UN_JOUR}(?![./-]*[A-Z0-9]))[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
       "giu",
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
@@ -975,11 +975,12 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
 
   if (noms) {
     // Après un titre, devant un mot en capitales (« M. Martin CEO », « Claire BERNARD »), le nom ou le prénom a aussi son jeton, pour la
-    // suite du texte ; sauf si le texte écrit aussi ce mot en minuscules (« claire »), que le jeton prendrait.
+    // suite du texte ; sauf si le texte écrit aussi ce mot en minuscules (« claire »), hors de son adresse e-mail.
     const personne = (nom: string): string => {
       const jeton = jetonDe(table, nom, "PERSONNE");
       const seul = nom.replace(CAPITALES, "");
-      if (seul !== nom && !PAS_DES_NOMS.has(seul) && !new RegExp(`(?<![${LETTRE}])${echapper(seul.toLowerCase())}(?![${LETTRE}])`, "u").test(dite.texte)) jetonDe(table, seul, "PERSONNE");
+      const courant = new RegExp(`(?<![${LETTRE}])${echapper(seul.toLowerCase())}(?![${LETTRE}])`, "u");
+      if (seul !== nom && !PAS_DES_NOMS.has(seul) && !t.some((x) => !x.jeton && courant.test(x.texte))) jetonDe(table, seul, "PERSONNE");
       return jeton;
     };
     // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
