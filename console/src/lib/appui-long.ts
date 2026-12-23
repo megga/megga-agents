@@ -26,18 +26,19 @@ const clicSimule = (e: MouseEvent) => sansAppareil(e) || (e.detail === 0 && !(e 
 
 /** Une touche encore tenue après la suite ne presse pas le bouton qui prend le focus. */
 function oublierTouche(touche: string) {
+  const avant = { capture: true };
   const avaler = (e: KeyboardEvent) => {
     if (e.key !== touche) return;
     if (e.type === "keyup" || !e.repeat) {
-      window.removeEventListener("keydown", avaler, true);
-      window.removeEventListener("keyup", avaler, true);
+      window.removeEventListener("keydown", avaler, avant);
+      window.removeEventListener("keyup", avaler, avant);
       if (e.type === "keydown") return;
     }
     e.preventDefault();
     e.stopPropagation();
   };
-  window.addEventListener("keydown", avaler, true);
-  window.addEventListener("keyup", avaler, true);
+  window.addEventListener("keydown", avaler, avant);
+  window.addEventListener("keyup", avaler, avant);
 }
 
 /** Branche la conduite sur un bouton ; `gestes` est relu à chaque fois. Rend de quoi la débrancher. */
