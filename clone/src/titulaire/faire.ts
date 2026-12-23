@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { normalCourriel } from "./extraction";
+import { clePersonne, normal, normalCourriel, refuser } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -237,10 +237,11 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       const courriel = e.courriel ? adresseSeule(s("courriel")) : null;
       if (e.courriel && !courriel) throw new Error("invalid email address: give exactly one valid address, or leave it out");
       m.sql(
-        "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
+        "INSERT INTO personnes (nom_c, courriel_c, lien_c, lien_dit, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, ?, 'accueil', 1, ?)",
         await m.c(s("nom"), "personnes:nom"),
         courriel ? await m.c(courriel, "personnes:courriel") : null,
         e.lien ? await m.c(s("lien").slice(0, 80), "personnes:lien") : null,
+        e.lien ? 1 : 0,
         e.tutoiement ? 1 : 0,
         maintenant,
       );
@@ -285,17 +286,46 @@ export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
 
 /**
  * Une personne, et les autres lignes de la même adresse que la consolidation fondra avec elle : celles pas encore confirmées ;
- * si elle ne l'est pas non plus, la première confirmée, qui la recevra, tant que celle-là n'a pas son propre lien.
+ * si elle ne l'est pas non plus, la première confirmée, qui la recevra, tant que le titulaire n'a pas dit le lien de celle-là.
  */
 async function lignesDe(m: Magasin, id: number): Promise<number[]> {
   const x = m.sql<{ courriel_c: string | null; confirme: number }>("SELECT courriel_c, confirme FROM personnes WHERE id = ?", id)[0];
   if (!x?.courriel_c) return [id];
   const courriel = normalCourriel(await m.d(x.courriel_c, "personnes:courriel"));
-  const memes: { id: number; lien_c: string | null; confirme: number }[] = [];
-  for (const p of m.sql<{ id: number; courriel_c: string; lien_c: string | null; confirme: number }>("SELECT id, courriel_c, lien_c, confirme FROM personnes WHERE id <> ? AND courriel_c IS NOT NULL ORDER BY id", id))
+  const memes: { id: number; lien_dit: number; confirme: number }[] = [];
+  for (const p of m.sql<{ id: number; courriel_c: string; lien_dit: number; confirme: number }>("SELECT id, courriel_c, lien_dit, confirme FROM personnes WHERE id <> ? AND courriel_c IS NOT NULL ORDER BY id", id))
     if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === courriel) memes.push(p);
   const recoit = x.confirme ? undefined : memes.find((p) => p.confirme);
-  return [id, ...memes.filter((p) => !p.confirme || (p === recoit && !p.lien_c)).map((p) => p.id)];
+  return [id, ...memes.filter((p) => !p.confirme || (p === recoit && !p.lien_dit)).map((p) => p.id)];
+}
+
+/**
+ * Oublier une personne en entier (choix de Julien du 23.12.2026) : ses autres fiches (la même adresse ou, sans adresse, le même
+ * nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient. Une autre fiche confirmée à son
+ * adresse reste si elle a un autre nom : le titulaire l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
+ */
+async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
+  const toutes: { id: number; nom: string; courriel: string | null; confirme: number }[] = [];
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number }>("SELECT id, nom_c, courriel_c, confirme FROM personnes"))
+    toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme });
+  const x = toutes.find((p) => p.id === id);
+  if (!x) throw new Error("élément introuvable");
+  const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || p.nom === x.nom : !p.confirme && p.nom === x.nom));
+  const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
+  // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne.
+  const noms = [...new Set(siennes.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom));
+  const attributs = new Set(noms.map((nom) => normal(`à propos de ${nom}`)));
+  const faits: number[] = [];
+  for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
+    // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
+    if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel)] : []), ...noms.map((nom) => clePersonne(nom, null)));
+  for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
+    for (const n of ids) {
+      m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
+      oublierQuestions(m, genre, n);
+    }
+  if (x.courriel) await oublierPersonne(m, x.courriel);
 }
 
 /**
@@ -307,11 +337,10 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!table) throw new Error("genre inconnu");
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
-    // Une personne oubliée emporte les décisions et leçons qui la visaient (lot C5) : son adresse, lue avant de l'effacer.
-    const courriel = c.genre === "personne" ? m.sql<{ courriel_c: string | null }>("SELECT courriel_c FROM personnes WHERE id = ?", c.id)[0]?.courriel_c : null;
     // Une préférence apprise, retirée : son texte, gardé pour qu'elle ne revienne pas.
     const preference = c.genre === "regle" ? m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ? AND dure = 0", c.id)[0]?.texte_c : null;
-    m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    if (c.genre === "personne") await oublierEnEntier(m, c.id);
+    else m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
     if (c.genre === "regle") {
       oublierTraduction(m, c.id);
       // Les causes du Journal qui la citaient (lot J2, episodes.raison_c) : son texte et son numéro s'effacent avec elle, la
@@ -323,8 +352,7 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
       // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
       if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
     }
-    if (courriel) await oublierPersonne(m, await m.d(courriel, "personnes:courriel"));
-    if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
+    if (c.genre === "fait") oublierQuestions(m, "fait", c.id);
     oublierVecteurs(m);
     return;
   }
@@ -342,7 +370,7 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   else if (c.genre === "personne") {
     const lien = await m.c(c.valeur.slice(0, 80), "personnes:lien");
     for (const id of await lignesDe(m, c.id)) {
-      m.sql("UPDATE personnes SET lien_c = ?, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", lien, id);
+      m.sql("UPDATE personnes SET lien_c = ?, lien_dit = 1, confirme = CASE WHEN courriel_c IS NULL THEN 1 ELSE confirme END WHERE id = ?", lien, id);
       // Sa question dit l'ancien lien, ou n'a plus lieu d'être ; la consolidation la repose s'il reste une adresse à confirmer.
       oublierQuestions(m, "personne", id);
     }

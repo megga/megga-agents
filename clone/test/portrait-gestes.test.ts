@@ -7,7 +7,8 @@ import { instanceDe } from "../src/porte/instances";
 import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { ecrire } from "../src/titulaire/banque";
 import { consolider } from "../src/titulaire/consolidation";
-import { corrigerPortrait } from "../src/titulaire/faire";
+import { clePersonne, refuses } from "../src/titulaire/extraction";
+import { corrigerPortrait, faire } from "../src/titulaire/faire";
 import type { Magasin } from "../src/titulaire/magasin";
 import { dans as dansOutils, inscrire } from "./c3-outils";
 
@@ -131,7 +132,7 @@ describe("deux lignes d'une même adresse, que la nuit fond", () => {
       let id = 0;
       for (const [lien, confirme] of [premier, second]) {
         id = await personne("Paul Durand", "paul@exemple.fr");
-        m.sql("UPDATE personnes SET lien_c = ?, confirme = ? WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), confirme, id);
+        m.sql("UPDATE personnes SET lien_c = ?, lien_dit = ?, confirme = ? WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), confirme && lien ? 1 : 0, confirme, id);
         if (!confirme) await question("personne", id);
       }
       const autre = await personne("Anne Petit", "anne@exemple.fr");
@@ -154,7 +155,7 @@ describe("deux lignes d'une même adresse, que la nuit fond", () => {
     chez(async ({ m, personne, liens }) => {
       for (const lien of avant) {
         const id = await personne("Paul Durand", "cabinet@exemple.fr");
-        m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), id);
+        m.sql("UPDATE personnes SET lien_c = ?, lien_dit = ?, confirme = 1 WHERE id = ?", lien && (await m.c(lien, "personnes:lien")), lien ? 1 : 0, id);
       }
       await corrigerPortrait(m, { genre: "personne", id: await personne("Cabinet", "cabinet@exemple.fr"), valeur: "ami" });
       await consolider(m);
@@ -193,8 +194,8 @@ describe("une question ne survit pas à la ligne qu'elle cite", () => {
     await question("conflit", lu, dit);
     const q = { stockage: { genre: "fait", attribut: "ville", source: "seance", remplace: "ville" } };
     await ecrire(m, { repondues: {}, lignes: { ville: dit } }, q as never, "Genève");
-    // Le nouveau fait a repris son numéro.
-    expect((await valeurs()).map((f) => [f.id, f.texte])).toEqual([[lu, "Orléans"], [dit, "Genève"]]);
+    // Le nouveau fait a un numéro neuf.
+    expect((await valeurs()).map((f) => [f.id, f.texte])).toEqual([[lu, "Orléans"], [dit + 1, "Genève"]]);
     expect(questions()).toEqual([]);
     expect(m.compte("SELECT COUNT(*) AS n FROM vecteurs")).toBe(0);
   }));
@@ -230,9 +231,193 @@ describe("les leçons d'une personne, quelle que soit son adresse", () => {
 
   it("oubliée, elle n'emporte pas les leçons d'une autre dont l'adresse finit comme la sienne", chez(async ({ m, personne }) => {
     const id = await personne("Éric Petit", "éric@exemple.fr");
+    await personne("Ric Hochet", "ric@exemple.fr");
     await lecon(m, "envoyer_mail", { a: "ric@exemple.fr" });
     await apprendre(m);
     await corrigerPortrait(m, { genre: "personne", id, supprimer: true });
     expect(compte(m)).toEqual([1, 1]);
   }));
 });
+
+describe("oublier une personne l'oublie en entier", () => {
+  const oublier = (m: Magasin, id: number) => corrigerPortrait(m, { genre: "personne", id, supprimer: true });
+  /** Ce qu'une réponse de séance écrit d'une personne. */
+  const aPropos = (m: Magasin, id: number, nom: string, valeur = "mon associé") =>
+    ecrire(m, { repondues: {}, lignes: {} }, { stockage: { genre: "personne", personne: id, attribut: `à propos de ${nom}` } } as never, valeur);
+  const noms = async (m: Magasin) => Promise.all(m.sql<{ nom_c: string }>("SELECT nom_c FROM personnes ORDER BY id").map((p) => m.d(p.nom_c, "personnes:nom")));
+  const confirmer = (m: Magasin, id: number) => void m.sql("UPDATE personnes SET confirme = 1 WHERE id = ?", id);
+
+  it("ses autres fiches à la même adresse, leurs questions et les faits « à propos » d'elle partent ; les autres restent", chez(async ({ m, personne, fait, question, questions, valeurs }) => {
+    const paul = await personne("Paul Durand", "paul@exemple.fr");
+    confirmer(m, paul);
+    const doublon = await personne("Paul D.", "Paul@Exemple.fr", 3);
+    const anne = await personne("Anne Petit", "anne@exemple.fr", 3);
+    for (const id of [doublon, anne]) await question("personne", id);
+    await aPropos(m, paul, "Paul Durand");
+    // D'avant le schéma 38 : le fait ne dit pas de quelle fiche il vient.
+    await fait("à propos de  Paul  Durand", "un ancien collègue", 1);
+    await fait("à propos de Paul D.", "le même", 1);
+    await aPropos(m, anne, "Anne Petit", "ma voisine");
+    await fait("ville", "Lyon", 1);
+    m.sql("INSERT INTO vecteurs (genre, ref, v_c) SELECT 'fait', id, 'v' FROM faits");
+    await oublier(m, paul);
+    expect(await noms(m)).toEqual(["Anne Petit"]);
+    expect(questions()).toEqual([["personne", anne]]);
+    expect((await valeurs()).map((f) => f.texte)).toEqual(["ma voisine", "Lyon"]);
+    expect(m.compte("SELECT COUNT(*) AS n FROM vecteurs")).toBe(2);
+  }));
+
+  it("un fait suit sa fiche quand la nuit la fond dans une autre, sous un autre nom", chez(async ({ m, personne, valeurs }) => {
+    const paul = await personne("Paul D.", "paul@exemple.fr");
+    confirmer(m, paul);
+    await aPropos(m, await personne("Paul Durand", "paul@exemple.fr"), "Paul Durand");
+    await consolider(m);
+    expect(await noms(m)).toEqual(["Paul D."]);
+    await oublier(m, paul);
+    expect(await valeurs()).toEqual([]);
+  }));
+
+  it("à une adresse partagée, une autre personne confirmée reste, avec ses faits ; du même nom, elle part", chez(async ({ m, personne, valeurs }) => {
+    const [martin, cabinet, encore] = [await personne("Paul Martin", "cabinet@exemple.fr"), await personne("Cabinet", "cabinet@exemple.fr"), await personne("paul martin", "cabinet@exemple.fr")];
+    for (const id of [martin, cabinet, encore]) confirmer(m, id);
+    await aPropos(m, cabinet, "Cabinet", "ma comptable");
+    await oublier(m, martin);
+    expect(await noms(m)).toEqual(["Cabinet"]);
+    expect((await valeurs()).map((f) => f.texte)).toEqual(["ma comptable"]);
+  }));
+
+  it("un fait dit d'une fiche effacée depuis part avec la fiche revenue sous ce nom", chez(async ({ m, personne, valeurs }) => {
+    const avant = await personne("Paul Durand", "paul@exemple.fr");
+    await aPropos(m, avant, "Paul Durand");
+    // La source arrêtée efface la fiche, pas ce que le titulaire a dit.
+    m.sql("DELETE FROM personnes WHERE id = ?", avant);
+    await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
+    expect(await valeurs()).toEqual([]);
+  }));
+
+  it("un homonyme reste, avec ses faits et ceux dont rien ne dit de qui ils parlent", chez(async ({ m, personne, fait, valeurs }) => {
+    const [un, deux, trois] = [await personne("Paul Durand", "paul@exemple.fr"), await personne("Paul Durand", "paul@exemple.org"), await personne("Paul Durand")];
+    for (const id of [un, deux, trois]) confirmer(m, id);
+    await aPropos(m, un, "Paul Durand", "mon associé");
+    await aPropos(m, deux, "Paul Durand", "mon cousin");
+    await fait("à propos de Paul Durand", "un voisin", 1);
+    await oublier(m, un);
+    expect((await valeurs()).map((f) => f.texte)).toEqual(["mon cousin", "un voisin"]);
+    // Le nom seul reste lisible dans les mails tant qu'une fiche le porte.
+    expect(await refuses(m)).toEqual([clePersonne("", "paul@exemple.fr")]);
+    await oublier(m, trois);
+    expect(await noms(m)).toEqual(["Paul Durand"]);
+    await oublier(m, deux);
+    expect(await valeurs()).toEqual([]);
+    expect((await refuses(m)).sort()).toEqual([clePersonne("", "paul@exemple.fr"), clePersonne("", "paul@exemple.org"), clePersonne("Paul Durand", null)].sort());
+  }));
+
+  it("sans adresse, deux personnes confirmées du même nom restent deux ; une fiche lue dans les mails part avec elle", chez(async ({ m, personne }) => {
+    const [un, deux] = [await personne("Paul"), await personne("Paul")];
+    for (const id of [un, deux]) confirmer(m, id);
+    await personne("paul");
+    const anne = await personne("Anne");
+    await oublier(m, un);
+    expect(m.sql("SELECT id FROM personnes ORDER BY id").map((p) => p.id)).toEqual([deux, anne]);
+  }));
+
+  it("elle revient si le titulaire en reparle", chez(async ({ m, personne }) => {
+    await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
+    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr", lien: "mon associé" });
+    expect(m.sql("SELECT confirme, lien_dit FROM personnes")).toEqual([{ confirme: 1, lien_dit: 1 }]);
+  }));
+
+  it("son numéro ne ressert pas : un geste sur un écran d'avant ne touche pas une autre ligne", chez(async ({ m, personne, fait }) => {
+    const [paul, ville] = [await personne("Paul Durand", "paul@exemple.fr"), await fait("ville", "Lyon", 1)];
+    await oublier(m, paul);
+    await corrigerPortrait(m, { genre: "fait", id: ville, supprimer: true });
+    expect(await personne("Anne Petit", "anne@exemple.fr")).toBeGreaterThan(paul);
+    expect(await fait("ville", "Genève", 1)).toBeGreaterThan(ville);
+    await expect(oublier(m, paul)).rejects.toThrow("élément introuvable");
+  }));
+
+  it.each([
+    ["o'brien@exemple.ie", "brien@exemple.ie"],
+    ["éric@exemple.fr", "ric@exemple.fr"],
+  ])("%s : une leçon gardée sous son adresse coupée part aussi, sauf si une autre personne a cette adresse", (courriel, coupee) =>
+    chez(async ({ m, personne }) => {
+      const garder = async () => {
+        await lecon(m, "envoyer_mail", { a: coupee });
+        await lecon(m, "envoyer_mail", { a: "anne@exemple.fr" });
+        await apprendre(m);
+      };
+      await garder();
+      await oublier(m, await personne("Paul Durand", courriel));
+      expect(compte(m)).toEqual([1, 1]);
+      await personne("Anne Petit", coupee);
+      await garder();
+      const avant = compte(m);
+      await oublier(m, await personne("Paul Durand", courriel));
+      expect(compte(m)).toEqual(avant);
+    })());
+
+  it("une leçon illisible n'empêche pas d'effacer sa question", chez(async ({ m, personne, question, questions }) => {
+    const id = await personne("Paul Durand", "paul@exemple.fr", 3);
+    await question("personne", id);
+    await lecon(m, "envoyer_mail", { a: "paul@exemple.fr" });
+    m.sql("UPDATE lecons SET personne_c = 'illisible'");
+    await oublier(m, id).catch(() => undefined);
+    expect(await noms(m)).toEqual([]);
+    expect(questions()).toEqual([]);
+  }));
+});
+
+describe("un lien dit par le titulaire l'emporte sur un lien lu, quand la nuit fond deux fiches", () => {
+  const lien = async (m: Magasin, id: number, texte: string) => void m.sql("UPDATE personnes SET lien_c = ? WHERE id = ?", await m.c(texte, "personnes:lien"), id);
+
+  it("la personne est dite ensuite à l'agent d'accueil, sans lien", chez(async ({ m, personne, liens }) => {
+    await corrigerPortrait(m, { genre: "personne", id: await personne("Paul Durand", "paul@exemple.fr"), valeur: "mon associé" });
+    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+    await consolider(m);
+    expect((await liens()).map((p) => [p.confirme, p.texte])).toEqual([[1, "mon associé"]]);
+  }));
+
+  it("une fiche plus ancienne a reçu l'adresse après le geste, avec un lien lu", chez(async ({ m, personne, question, liens, questions }) => {
+    const ancienne = await personne("Paul D.");
+    await lien(m, ancienne, "client");
+    await question("personne", ancienne);
+    await corrigerPortrait(m, { genre: "personne", id: await personne("Paul Durand", "paul@exemple.fr"), valeur: "mon associé" });
+    m.sql("UPDATE personnes SET courriel_c = ? WHERE id = ?", await m.c("paul@exemple.fr", "personnes:courriel"), ancienne);
+    await consolider(m);
+    expect((await liens()).map((p) => [p.id, p.texte])).toEqual([[ancienne, "mon associé"]]);
+    expect(m.sql("SELECT lien_dit FROM personnes")).toEqual([{ lien_dit: 1 }]);
+    expect(questions()).toEqual([]);
+  }));
+
+  it("la fiche confirmée tenait son lien des mails ; dit par le titulaire, il reste", chez(async ({ m, personne, liens }) => {
+    const confirmee = await personne("Paul Durand", "paul@exemple.fr");
+    await lien(m, confirmee, "client");
+    m.sql("UPDATE personnes SET confirme = 1 WHERE id = ?", confirmee);
+    await corrigerPortrait(m, { genre: "personne", id: await personne("Paul D.", "paul@exemple.fr"), valeur: "mon associé" });
+    expect((await liens()).map((p) => p.texte)).toEqual(["mon associé", "mon associé"]);
+    await consolider(m);
+    const lue = await personne("Paul D.", "paul@exemple.fr");
+    await lien(m, lue, "friend");
+    await consolider(m);
+    expect((await liens()).map((p) => [p.id, p.texte])).toEqual([[confirmee, "mon associé"]]);
+  }));
+
+  it("la question reprend ses mots", chez(async ({ m, personne }) => {
+    await corrigerPortrait(m, { genre: "personne", id: await personne("Paul Durand", "paul@exemple.fr", 3), valeur: "mon associé" });
+    await consolider(m);
+    const q = m.sql<{ texte_c: string }>("SELECT texte_c FROM questions")[0];
+    expect(await m.d(q.texte_c, "questions:texte")).toBe("Paul Durand (paul@exemple.fr), mon associé : je l'ai lu dans 3 de vos mails. C'est juste ?");
+  }));
+});
+
+it("la nuit, des reçus fondus avec des envoyés ne comptent pas : seuls comptent les mails du titulaire", chez(async ({ m, personne, liens, questions }) => {
+  for (const [courriel, sources] of [["paul@exemple.fr", ["gmail_recus", "gmail_envoyes"]], ["anne@exemple.fr", ["gmail_envoyes", "gmail_recus"]]] as const)
+    for (const source of sources) {
+      const id = await personne("Paul Durand", courriel, source === "gmail_recus" ? 9 : 2);
+      m.sql("UPDATE personnes SET source = ? WHERE id = ?", source, id);
+    }
+  await consolider(m);
+  expect((await liens()).map((p) => p.vu)).toEqual([2, 2]);
+  expect(m.sql("SELECT DISTINCT source FROM personnes")).toEqual([{ source: "gmail_envoyes" }]);
+  expect(questions()).toEqual([]);
+}));

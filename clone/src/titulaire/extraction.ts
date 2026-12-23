@@ -51,9 +51,9 @@ export async function refuses(m: Magasin): Promise<string[]> {
   return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
 }
 
-export async function refuser(m: Magasin, cle: string): Promise<void> {
+export async function refuser(m: Magasin, ...cles: string[]): Promise<void> {
   const l = await refuses(m);
-  if (!l.includes(cle)) l.push(cle);
+  l.push(...cles.filter((cle) => !l.includes(cle)));
   m.poser("refuses_c", await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses"));
 }
 
@@ -324,8 +324,8 @@ async function index(m: Magasin): Promise<Index> {
 }
 
 /**
- * Une personne lue : déjà connue (même adresse, sinon même nom), elle est vue une fois de plus ; confirmée par le titulaire,
- * rien ne change. Jamais le titulaire lui-même.
+ * Une personne lue : déjà connue (même adresse, sinon même nom et pas encore d'adresse), elle est vue une fois de plus ;
+ * confirmée par le titulaire, rien ne change. Jamais le titulaire lui-même.
  */
 async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, cites: Lu[], recus: boolean, moi: Set<string>): Promise<void> {
   const nom = court(p.nom, 120);
@@ -340,59 +340,71 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
   const mails = courriel ? cites.filter(porte) : cites;
   if (courriel && !mails.length) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
+  const tutoiement = !recus && p.tutoiement === true ? 1 : 0;
   // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
   const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
-  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normalCourriel(courriel) : y.nom === normal(nom) && !duRecu(y)));
-  const id = x?.id ?? 0;
-  // Seulement les mails pas encore comptés pour cette personne dans ce lot.
-  const neufs = (mails.length ? mails.map((l) => l.mail.id) : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
+  // Celle de cette adresse d'abord ; sinon la fiche de ce nom qui n'a pas d'adresse ; un nom seul peut encore en désigner une qui en a une.
+  const homonymes = ix.personnes.filter((y) => y.nom === normal(nom));
+  const x =
+    (courriel ? ix.personnes.find((y) => y.courriel === normalCourriel(courriel)) : undefined) ??
+    homonymes.find((y) => !y.courriel) ??
+    (courriel ? undefined : homonymes.find((y) => !duRecu(y)));
+  const numeros = mails.length ? mails.map((l) => l.mail.id) : [0];
   if (x) {
-    if (!x.confirme && neufs.length) {
-      x.vu += neufs.length;
-      for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
-      // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
-      // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
-      // Le nom du reçu reste si l'autre n'est qu'un de ses mots (« Paul », pour « Paul Durand »), ou si un des mails cités
-      // n'a pas cette seule adresse dans son en-tête : dans une réponse à tous, un tiers a pu écrire le nom des autres.
-      const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
-      const renommee = versEnvoyes && !x.nom.split(" ").includes(normal(nom)) && cites.every((l) => l.a.split("@").length === 2 && adresseExpediteur(l.a) !== null && porte(l));
-      if (versEnvoyes) x.source = source;
-      if (renommee) x.nom = normal(nom);
-      // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
-      // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
-      const adresse = !recus && courriel && !x.courriel ? courriel : null;
-      // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
-      m.sql(
-        "UPDATE personnes SET vu = ?, certitude = ?, nom_c = COALESCE(?, nom_c), lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0",
-        x.vu,
-        certitudeDe(x.vu),
-        renommee ? await m.c(nom, "personnes:nom") : null,
-        lien ? await m.c(lien, "personnes:lien") : null,
-        adresse ? await m.c(adresse, "personnes:courriel") : null,
-        x.source,
-        x.id,
-      );
-      // Sa question, posée sans l'adresse ou sans le lien, s'efface : la consolidation la repose avec ce que le « oui » confirmera.
-      if (adresse || (lien && !x.lien)) m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
-      if (adresse) x.courriel = normalCourriel(adresse);
-      x.lien ||= !!lien;
-    }
+    // Confirmée, rien ne change. Un reçu ne compte pas pour un contact du titulaire : la question dit combien de fois il lui a
+    // écrit. Un nom seul n'ajoute rien à une personne qui a une adresse : il peut être celui d'une autre.
+    if (x.confirme || (recus && x.source !== source) || (!courriel && x.courriel)) return;
+    // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
+    // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
+    const adresse = !recus && courriel && !x.courriel ? courriel : null;
+    // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
+    // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
+    // Le nom du reçu reste si l'autre n'est qu'un de ses mots (« Paul », pour « Paul Durand »), ou si un des mails cités
+    // n'a pas cette seule adresse dans son en-tête : dans une réponse à tous, un tiers a pu écrire le nom des autres.
+    const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
+    const renommee = versEnvoyes && !x.nom.split(" ").includes(normal(nom)) && cites.every((l) => l.a.split("@").length === 2 && adresseExpediteur(l.a) !== null && porte(l));
+    // Avec sa première adresse, elle repart de zéro : le compte, le lien et le tutoiement d'avant peuvent être ceux d'une autre
+    // du même nom. Au passage des reçus aux envoyés, le compte seul.
+    // Seulement les mails pas encore comptés pour elle dans ce lot.
+    const neufs = adresse ? numeros : numeros.filter((n) => !ix.comptes.has(`p|${x.id}|${n}`));
+    if (!neufs.length) return;
+    if (adresse || versEnvoyes) x.vu = 0;
+    x.vu += neufs.length;
+    for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
+    if (versEnvoyes) x.source = source;
+    if (renommee) x.nom = normal(nom);
+    // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
+    m.sql(
+      `UPDATE personnes SET vu = ?, certitude = ?, nom_c = COALESCE(?, nom_c), lien_c = ${adresse ? "?" : "COALESCE(lien_c, ?)"}, tutoiement = COALESCE(?, tutoiement), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0`,
+      x.vu,
+      certitudeDe(x.vu),
+      renommee ? await m.c(nom, "personnes:nom") : null,
+      lien ? await m.c(lien, "personnes:lien") : null,
+      adresse ? tutoiement : null,
+      adresse ? await m.c(adresse, "personnes:courriel") : null,
+      x.source,
+      x.id,
+    );
+    // Sa question, posée sans l'adresse ou sans le lien, s'efface : la consolidation la repose avec ce que le « oui » confirmera.
+    if (adresse || (lien && !x.lien)) m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
+    if (adresse) x.courriel = normalCourriel(adresse);
+    x.lien ||= !!lien;
     return;
   }
-  const vu = neufs.length;
+  const vu = numeros.length;
   m.sql(
     "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
     await m.c(nom, "personnes:nom"),
     courriel ? await m.c(courriel, "personnes:courriel") : null,
     lien ? await m.c(lien, "personnes:lien") : null,
-    !recus && p.tutoiement === true ? 1 : 0,
+    tutoiement,
     source,
     Date.now(),
     vu,
     certitudeDe(vu),
   );
   const nouvel = m.dernier();
-  for (const n of neufs) ix.comptes.add(`p|${nouvel}|${n}`);
+  for (const n of numeros) ix.comptes.add(`p|${nouvel}|${n}`);
   ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normalCourriel(courriel) : null, lien: !!lien, confirme: false, vu, source });
   m.compter("ingestion_personnes");
 }
