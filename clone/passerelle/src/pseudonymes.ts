@@ -392,8 +392,9 @@ export const motifDe = (valeur: string) => {
   return new RegExp(`(?<![${LETTRE}])${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${longue ? "" : `(?![${LETTRE}])`}`, "giu");
 };
 
-/** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). */
-const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+/** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). U+0345 n'est pas une lettre, sa majuscule si. */
+const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.replace(/\u0345/g, " ").toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+const motsDesMorceaux = (l: Morceau[]) => motsDe(l.flatMap((x) => (x.jeton ? [] : [x.texte])));
 /**
  * Une valeur dont le premier mot n'est pas parmi ceux d'un texte n'y est nulle part (motifDe la prend entre deux signes qui ne sont ni
  * lettre ni chiffre) : une longue table ne relit pas le texte à chacune de ses valeurs. Seulement un mot de A à Z et de 0 à 9 ; pour
@@ -437,7 +438,7 @@ const SUITE_ADRESSE = new RegExp(`[${LETTRE}._%+-]{0,1000}@[${LETTRE}]`, "uy");
  */
 function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
   const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
-  const mots = motsDe(l.flatMap((x) => (x.jeton ? [] : [x.texte])));
+  const mots = motsDesMorceaux(l);
   for (const [j, v] of ordre) if (v && v.length >= 3 && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
   return l;
 }
@@ -579,6 +580,9 @@ const PAS_DES_NOMS = new Set(
 // « M. » ne précède qu'un mot à majuscule : en fin de phrase (« Taille M. Ensuite… »), il n'annonce rien d'autre.
 const TITRE = "(?:[Dd]r|[Dd]octeur|[Pp]rof|[Mm]onsieur|[Mm]adame|[Mm]ademoiselle|M\\.|Mme|Mlle|Me|Mr|Mrs|Ms|Herr|Frau)";
 const TITRE_POINT = "(?:[Dd]r|[Pp]rof|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra)\\.";
+/** Un autre titre ouvre la personne suivante (« Monsieur Durand », puis « Madame Martin » à la ligne). */
+const PAS_UN_TITRE = "(?!(?:Dr|Docteur|Prof|Monsieur|Madame|Mademoiselle|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra|Herr|Frau)(?![\\p{L}'’-]))";
+const MOT_DU_NOM = `${PAS_UN_TITRE}${MOT_PROPRE}`;
 // Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
 const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
@@ -591,12 +595,19 @@ const ENTRE = `(?:[^\\S\\t\\n\\r\\u2028\\u2029]|[.-]|[\\n\\r\\u2028](?!${AUTRE_T
 /** Ce qui suit un téléphone sans en être : un autre, une adresse postale, une date. */
 const APRES = `[\\s,.-]{1,9}(?:${AUTRE_TELEPHONE}|(?i:${VOIE})|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4}(?!\\d))`;
 /**
+ * Un téléphone dont l'indicatif est seul dans sa cellule (« +41 », une tabulation, « 79 555 01 23 »), ou le début (« 022 ») : là, devant
+ * des groupes de chiffres qui ne sont ni une date, ni un autre téléphone.
+ */
+const INDICATIF = `(?:\\+\\d{1,3}|(?<!-)00[1-9]\\d{0,2})[\\t\\u2029](?!${AUTRE_TELEPHONE})`;
+const EN_DEUX_CELLULES =
+  "(?<!-)0[1-9]\\d{0,2}[\\t\\u2029](?!\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4})(?=(?:[ .-]?\\d){7,9}(?!\\d))[1-9]\\d{1,3}(?<entre>[ .-])\\d{2,4}(?:\\k<entre>\\d{2,4})*(?![ .-]?\\d)";
+/**
  * Un téléphone (« (415) 555-0134 » aussi). Quand ses chiffres suffisent, il s'arrête devant ce qui le suit : dix pour un numéro en « 0 »,
  * en fin de ligne ; sinon, une ligne qui commence par un nombre et un mot (« 1003 Lausanne »).
  */
 const TELEPHONE =
-  `(?:0(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:\\+\\d(?:${ENTRE}\\d){9,13}?|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
-  `|(?:\\+\\d{1,3}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
+  `(?:0(?:${ENTRE}\\d){9}(?=[\\n\\r\\u2028]|${APRES})|(?:\\+\\d(?:${ENTRE}\\d){9,13}?|${INDICATIF}\\d(?:${ENTRE}\\d){7,11}?|\\(\\d{2,4}\\)(?:${ENTRE}\\d){7,10}?)(?=[\\n\\r\\u2028]\\s{0,8}\\d{1,5},?\\s+\\p{L}|${APRES})` +
+  `|${EN_DEUX_CELLULES}|(?:${INDICATIF}|(?:\\+\\d{1,3}|0)${ENTRE})\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
 const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
@@ -609,8 +620,12 @@ const CHAMP = new RegExp(
     `|${MOT_PROPRE}\\s+\\p{Lu}[\\p{Ll}'’]|(?:M\\.|${TITRE_POINT})\\s+\\p{L}|\\p{Lu}{2,40}\\s+${FORME_JURIDIQUE}`,
   "uy",
 );
-/** La fin d'un domaine écrite avec une majuscule (« …@exemple.co.Uk ») ; « .Il » ou « .Merci » ouvrent la phrase suivante. */
-const FIN_DE_DOMAINE = "\\.(?:(?!(?:Je|Tu|Il|On|Le|La|Un|Ce|Se|Me|Te|Ne|De|Du|Au|En|Et|Ou|Si|Ma|Ta|Sa|Re|Hi)(?![\\p{L}\\p{N}]))\\p{Lu}\\p{Ll}|Com|Net|Org|Edu|Gov|Info)(?![\\p{L}\\p{N}-])";
+/**
+ * La fin d'un domaine écrite avec une majuscule (« …@exemple.co.Uk »). « .It » ou « .Merci » ouvrent la phrase suivante, et après un pays
+ * (« …@exemple.fr ») rien ne continue.
+ */
+const DEBUT_DE_PHRASE = "Je|Tu|Il|On|Le|La|Un|Ce|Se|Me|Te|Ne|De|Du|Au|En|Et|Ou|Où|Si|Ma|Ta|Sa|Ça|Re|Hi|We|It|He|Es|Er|Im|In|Am|An|Ab|As|At|Be|By|Do|Da|Go|If|Is|Ja|My|No|Of|Oh|Ok|Or|So|To|Um|Up|Us|Wo|Zu|Mi|Ci|Di|Lo|El|Al|Mr|Ms|Dr|Pr";
+const FIN_DE_DOMAINE = `(?<!\\.(?!(?:ac|co|go|ne|or)\\.)\\p{Ll}{2})\\.(?:(?!(?:${DEBUT_DE_PHRASE})(?![\\p{L}\\p{N}]))\\p{Lu}\\p{Ll}|Com|Net|Org|Edu|Gov|Info)(?![\\p{L}\\p{N}-])`;
 
 export interface Resultat {
   texte: string;
@@ -696,9 +711,10 @@ export function pseudonymiserLu(texte: string, table: Table, connus: Connu[], co
 
 /** Les adresses e-mail et les téléphones connus. */
 function referencesConnues(t: Morceau[], connus: Connu[], table: Table, compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
+  const mots = motsDesMorceaux(t);
   for (const c of connus) {
     const valeur = composer(c.valeur ?? "").trim();
-    if ((c.genre !== "courriel" && c.genre !== "telephone") || valeur.length < 3) continue;
+    if ((c.genre !== "courriel" && c.genre !== "telephone") || valeur.length < 3 || absente(valeur, mots)) continue;
     const genre = GENRE_CONNU[c.genre];
     // Le début d'une adresse plus longue (« …@exemple.co » dans « …@exemple.co.uk ») en est une autre, laissée au motif général.
     // Une majuscule (« …@exemple.fr.Julie ») ou une seconde adresse collée ouvrent autre chose : l'adresse connue s'arrête là.
@@ -736,7 +752,9 @@ function nommee(adresse: string, mots: Set<string>): boolean {
 
 /** Les autres valeurs connues, les plus longues d'abord ; et le prénom seul d'une personne connue. */
 function autresConnues(t: Morceau[], connus: Connu[], table: Table, compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
+  const mots = motsDesMorceaux(t);
   for (const v of valeursConnues(connus)) {
+    if (absente(v.valeur, mots)) continue;
     // Une valeur connue est trouvée même coupée par une ligne (« Claire\nBernard ») : sinon son prénom seul serait masqué.
     t = remplacer(t, motifDe(v.valeur), (m, _ou, _dans, la) => (ici(la, m.length) ? compter(jetonConnu(table, v, m)) : null));
   }
@@ -841,10 +859,10 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // 2. Les autres valeurs connues de l'instance.
   t = autresConnues(t, connus, table, compter);
 
-  // Les adresses postales, sans le guillemet qui ferme une chaîne JSON.
+  // Les adresses postales, sans le guillemet qui ferme une chaîne JSON ni l'italique qui les entoure (« _12 rue des Lilas_ »).
   t = remplacer(
     t,
-    new RegExp(`(?<![${LETTRE}])${VOIE}(?:[^\\n\\r\\u2028\\u2029,.;"]|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}`, "giu"),
+    new RegExp(`(?<![${LETTRE}])${VOIE}(?:[^\\n\\r\\u2028\\u2029,.;"_]|_(?=[${LETTRE}])|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}`, "giu"),
     (m, _, _dans, la) => compter(jetonDe(table, telle(m, la), "ADRESSE")),
   );
 
@@ -886,11 +904,11 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
     t = remplacer(
       t,
-      new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s{0,8})[\\p{L}'’-]{2,}(?:${BLANC}+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)[\\p{L}'’-]{2,})?`, "gu"),
+      new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s{0,8})[\\p{L}'’-]{2,}(?:(?:${BLANC}+${MOT_DU_NOM}){1,4}|${BLANC}+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)${PAS_UN_TITRE}[\\p{L}'’-]{2,})?`, "gu"),
       (m, _, _dans, la) => compter(jetonDe(table, telle(m, la), "PERSONNE")),
     );
     // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
-    t = remplacer(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s{1,8})${MOT_PROPRE}(?:${BLANC}+${MOT_PROPRE})?`, "gu"), (m, _, _dans, la) =>
+    t = remplacer(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s{1,8})${MOT_PROPRE}(?:${BLANC}+${MOT_DU_NOM}){0,4}`, "gu"), (m, _, _dans, la) =>
       PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? null : compter(jetonDe(table, telle(m, la), "PERSONNE")),
     );
     // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
