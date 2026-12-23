@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Connu, Message, RequeteModele } from "../commun/modele";
 import { fuite, lisible, masquerValeursLues, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table } from "../passerelle/src/pseudonymes";
 import { jugerListes } from "../passerelle/src/listes";
+import { classer, contientA } from "../passerelle/src/classes";
 import { detecter } from "../passerelle/src/detecteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { COUPE, filtre } from "../src/titulaire/tiers";
@@ -552,6 +553,42 @@ describe("les accents écrits à part", () => {
   });
 });
 
+describe("une carte dans un résultat en JSON", () => {
+  const classe = (corps: string) => {
+    const brut = enveloppe(JSON.stringify({ corps }));
+    const c = classer([brut], true, [], [lisible(brut)]);
+    expect(contientA(lisible(brut), true), corps).toBe(c.classe === "A");
+    return c;
+  };
+
+  it("deux nombres de deux lignes ou de deux cellules n'en font pas une", () => {
+    for (const corps of ["Paul Durand\n079 298 63 38\n1003 Lausanne", "4111\t1111\n1111\t1111\n12\t7", "4111\r\n1111\r\n1111\r\n1111", "4111 11\n11 1111 1111"]) {
+      expect(contientA(corps), corps).toBe(true);
+      expect(classe(corps), corps).toEqual({ classe: "B", raisons: [] });
+    }
+  });
+
+  it("quatre groupes de quatre chiffres sans sa clé, ou séparés par un mot, n'en font pas une", () => {
+    for (const corps of ["Réf. 4111 1111\n1111 1112", "4111 1111 places\n1111 1111", "4111 1111\nPlace 1111 1111"]) expect(classe(corps), corps).toEqual({ classe: "B", raisons: [] });
+  });
+
+  it("elle se reconnaît dans sa cellule, ou coupée une fois", () => {
+    for (const corps of [
+      "Visa\t4111 1111 1111 1111\t12/28", "Réf. 48291\n4111-1111-1111-1111", "Carte 4111 1111\n1111 1111", "4111\n1111 1111 1111 expire en mars", "Carte 4111-1111-1111 \r\n \r\n 1111", "3782 822463\n10005", "Payé avec 3782\n822463 10005",
+      "４１１１ １１１１\n１１１１ １１１１", "2026\n079 298 63 38\n4111 1111 1111\n1111 123",
+    ])
+      expect(classe(corps), corps).toEqual({ classe: "A", raisons: ["carte"] });
+  });
+
+  it("un long tableau se juge en un temps court", () => {
+    for (const t of ["1234\t".repeat(20_000), "1 ".repeat(50_000), " \n".repeat(50_000), "1".repeat(100_000), "é1\n".repeat(30_000)]) {
+      const t0 = Date.now();
+      contientA(t, true);
+      expect(Date.now() - t0, t.slice(0, 10)).toBeLessThan(2_000);
+    }
+  });
+});
+
 describe("à la passerelle", () => {
   beforeEach(viderJournaux);
   const requete = (nouveaux: Message[], o: Partial<RequeteModele> = {}): RequeteModele => ({
@@ -619,11 +656,18 @@ describe("à la passerelle", () => {
     }
   });
 
+  it("une signature de mail lue par un outil laisse la tâche à l'extérieur", async () => {
+    const r = await env.PASSERELLE.generer(requete(resultat(JSON.stringify({ corps: "Merci\n079 298 63 38\n1003 Lausanne" }))));
+    expect(r).toMatchObject({ route: "exterieur", classe: "B" });
+  });
+
   it("un argument d'outil tiers qui porte du JSON se juge sur ce qui s'y lit", async () => {
     const { titulaire } = await inscrire("lecture-sas@exemple.fr");
     const juger = (corps: string) => dans(titulaire, (m) => filtre(m as unknown as VraiMagasin, JSON.stringify({ corps })));
     expect(await juger("Suivi\nhttps://exemple.fr/u/julie")).toBe("personnel");
     expect(await juger("Suivi\ncancer du sein")).toBe("refus");
     expect(await juger("un\ndeux")).toBe("libre");
+    expect(await juger("Merci\n079 298 63 38\n1003 Lausanne")).toBe("personnel");
+    expect(await juger("Carte 4111 1111\n1111 1111")).toBe("refus");
   });
 });

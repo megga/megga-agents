@@ -115,7 +115,7 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
     const dite = typeof e?.valeur === "string" ? composer(e.valeur).trim() : "";
     // Le modèle dit la valeur comme il la lit, ou avec les échappements du JSON (« Andr\\u00e9 », « l'\\"Atelier\\" ») : la forme que le sas
     // cherchera est celle que le texte dit. Dans l'écriture du texte, pas dans celle du modèle : une référence repart telle quelle
-    // vers un outil. Un mot entier seulement : le « julie » d'une adresse ne donne pas la sienne au nom « Julie ».
+    // vers un outil. Un mot entier seulement : « juliette » ne donne pas la sienne au nom « Julie ».
     const dites = formes(dite);
     const ecrite = lus.flatMap((t) => dites.filter((f) => t.includes(f)))[0] ?? lus.flatMap((t) => dites.map((f) => motifDe(f).exec(t)?.[0])).find(Boolean);
     const valeur = (ecrite ?? dite).replace(/\s+/g, " ").trim();

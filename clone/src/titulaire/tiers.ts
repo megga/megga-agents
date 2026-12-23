@@ -1367,7 +1367,7 @@ export async function filtre(m: Magasin, texte: string, choix?: { reste: string;
   // Un argument qui porte du JSON se juge aussi sans ses échappements (« \\nJulie »).
   const lus = (x: string) => [...new Set([x, lisible(x)].map(sansCrochets))];
   const entiers = lus(texte);
-  if (entiers.some((t) => contientA(t) || contientSecret(t))) return "refus";
+  if (entiers.some((t, i) => contientA(t, i > 0) || contientSecret(t))) return "refus";
   const connus = await m.connus();
   if (lus(choix?.reste ?? texte).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0)) return "personnel";
   if (!choix) return "libre";

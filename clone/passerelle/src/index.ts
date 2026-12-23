@@ -257,7 +257,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
     // Un texte qui porte du JSON se juge aussi sans ses échappements : un mot collé à eux (« \\nMot ») n'y échappe pas.
     const bruts = textes(req.nouveaux);
-    const c = classer([...new Set([systemeClasse, variableClasse, ...bruts, ...bruts.map(lisible)])], true, req.sensibles);
+    const c = classer([systemeClasse, variableClasse, ...bruts], true, req.sensibles, bruts.map(lisible));
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -451,7 +451,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           }),
         );
         const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
-        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA)) || outilsA) {
+        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }
