@@ -88,9 +88,10 @@ Routes :
                        rappel sans heure dite (celle du client) : {rappels: [{id, texte, quand, etat}], heure}
   GET  /site/appels   les visiteurs WhatsApp mis en relation avec le courtier ces 7 derniers jours, qui attendent son
                        appel : {appels: [{personne, nom, quand}]} (no-store)
-  GET  /site/envoi     l'envoi préparé par envoyer_a_un_contact : {envoi: {nom, numero, sujet, document, quand, slug, titre,
-                       mot_de_passe} | null}, titre : celui du bien ou null, mot_de_passe : vrai s'il part avec l'envoi
-                       (null au-delà de 15 minutes)
+  GET  /site/envoi     l'envoi préparé (envoyer_a_un_contact ; dans le panneau, repondre_visiteur et repondre_partenaire
+                       aussi) : {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte} | null},
+                       titre : celui du bien ou null, mot_de_passe : vrai s'il part avec l'envoi, texte : le message exact qui
+                       partira, sans le mot de passe, ou null (envoi null au-delà de 15 minutes)
   POST /site/envoi {geste: envoyer|annuler, quand?} le geste « Envoyer » ou « Annuler » de la gestion : le cœur de
                        confirmer_envoi, sans inscription dans la recherche du client (la gestion l'inscrit) : {etat: envoye |
                        ouverture | echec | annule | aucun, nom, numero, slug} ; quand (un nombre, celui de GET /site/envoi) :
@@ -164,7 +165,7 @@ from .memoire import Memoire
 from .rappels import outils as outils_rappels
 from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
-from .typographie import Remplaceur
+from .typographie import Remplaceur, nettoyer
 from .voix import Voie
 from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_echecs,
                        lire_entrants, signature_valide)
@@ -1498,23 +1499,31 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return JSONResponse({"appels": appels}, headers=sans_cache())
 
     def envoi_rendu(attente: dict | None) -> dict | None:
-        """L'envoi préparé, pour le panneau : à qui, quoi, depuis quand ; jamais son texte ni le mot de passe. `titre` : le
-        titre du bien (celui rangé à la préparation, sinon la légende de la fiche), ou None ; `mot_de_passe` : vrai quand
-        le mot de passe du bien part avec l'envoi (relu dans la gestion au moment d'envoyer, jamais rangé ici)."""
+        """L'envoi préparé, pour le panneau : à qui, quoi, depuis quand ; jamais le mot de passe. `titre` : le titre du bien
+        (celui rangé à la préparation, sinon la légende de la fiche), ou None ; `mot_de_passe` : vrai quand le mot de passe
+        du bien part avec l'envoi (relu dans la gestion au moment d'envoyer, jamais rangé ici) ; `texte` : le message tel
+        qu'il partira (la mise en forme et les remplacements d'envoyer_de_soi_meme), ou None s'il n'y en a pas, ou s'il est
+        déjà parti lors d'un essai en panne ; `numero` : None pour un visiteur venu par un logiciel."""
         if not attente:
             return None
+        numero = attente.get("numero")
+        texte = "" if "texte" in (attente.get("partis") or []) else attente.get("texte") or ""
         document = attente.get("document")
         legende = (document.get("legende") or None) if isinstance(document, dict) else None
-        return {"nom": attente.get("nom") or None, "numero": attente.get("numero"), "sujet": attente.get("sujet") or "",
+        return {"nom": attente.get("nom") or None, "numero": None if str(numero).startswith("api:") else numero,
+                "sujet": attente.get("sujet") or "",
                 "document": (document.get("nom") or None) if isinstance(document, dict) else None,
                 "quand": attente.get("quand"), "slug": attente.get("slug") or None,
-                "titre": attente.get("titre") or legende, "mot_de_passe": bool(attente.get("secret"))}
+                "titre": attente.get("titre") or legende, "mot_de_passe": bool(attente.get("secret")),
+                "texte": conversations.remplaceur.texte(nettoyer(texte)) or None}
 
     @app.get("/site/envoi")
     async def site_envoi(requete: Request):
-        """L'envoi préparé par envoyer_a_un_contact pour la personne reliée au compte (lot 4 du panneau, décision 6), que
-        la gestion montre dans « À traiter » : {envoi: {nom, numero, sujet, document, quand, slug} | null}, `document` le nom
-        de la fiche ou null, `slug` le bien du site ou null ; préparé il y a plus de 15 minutes : null."""
+        """L'envoi préparé pour la personne reliée au compte (lot 4 du panneau, décision 6), que la gestion montre dans « À
+        traiter » : par envoyer_a_un_contact ou, dans un tour du panneau, par repondre_visiteur et repondre_partenaire
+        (23.12.2026). {envoi: {nom, numero, sujet, document, quand, slug, titre, mot_de_passe, texte} | null}, `document` le
+        nom de la fiche ou null, `slug` le bien du site à inscrire dans la recherche du client, ou null (toujours null pour
+        une réponse), `texte` le message exact ou null (envoi_rendu) ; préparé il y a plus de 15 minutes : null."""
         if (refus := cle_du_site(requete)) is not None:
             return refus
         personne, refus = await personne_du_panneau(requete, "GET", "/site/envoi")
@@ -1537,6 +1546,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         envoi a été préparé entre-temps, ou si tout est parti ou gardé pour la réponse de la personne
         (Visiteurs.confirmer_l_envoi, `remettre`). `aucun` : rien de préparé (ou plus de 15 minutes), et un second
         « Envoyer ». Pas un tour : ni débit ni plafond de tours. La signature porte sur le corps reçu, tel quel.
+
+        Une réponse à un visiteur ou à un partenaire, préparée dans le panneau (Visiteurs._confirmer_une_reponse) : ni plafond
+        du jour ni modèle d'ouverture, donc jamais `plafond` ; `ouverture` : gardée jusqu'à son prochain message (plus de 24
+        heures), ou son prochain passage (un visiteur venu par un logiciel) ; `aucun` aussi quand la question ou la demande a
+        été réglée entre-temps, ou que le bien a changé : rien ne part, l'envoi est effacé.
 
         `quand` (facultatif, un nombre) : le `quand` de l'envoi que la gestion a montré, tel que GET /site/envoi le rend.
         Donné, il nomme l'envoi que le geste confirme ou annule : si l'envoi préparé n'a pas ce `quand` (comparés à la

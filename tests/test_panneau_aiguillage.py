@@ -204,7 +204,8 @@ def test_les_remplacements_du_client_s_appliquent_a_ce_qui_est_garde():
     assert t["pieces"][0]["legende"] == "Villa de M. D." and t["messages"] == ["Chez D., au lac."]
 
 
-def test_tiers_passe():
+def test_un_envoi_parti_vers_un_tiers_n_est_pas_garde_pour_le_panneau():
+    """L'aiguillage ne retient pas un envoi à quelqu'un d'autre : le confirmé (confirmer_envoi) part dans un tour du panneau."""
     async def scenario():
         dessous = Dessous()
         a = Aiguillage(dessous)
@@ -219,6 +220,30 @@ def test_tiers_passe():
     assert dessous.appels[1:] == [("document", (TIERS, "fiche.pdf"), {"media_id": media, "legende": "Pour vous"}),
                                   ("texte", (TIERS, "Bonjour"), {})]
     assert t["pieces"] == [] and t["messages"] == []
+
+
+def test_une_reponse_a_un_tiers_attend_pendant_un_tour(tmp_path):
+    """Ce qui retient est dans les outils : dans un tour du panneau, repondre_visiteur n'écrit à personne avant « Envoyer »
+    (décision de Julien, 23.12.2026 ; tests/test_panneau_envois_retenus.py)."""
+    from test_lot7_4 import GREG as COURTIER, VISITEUR, Monde
+    from test_lot7_4 import Tour as TourDuNoyau
+
+    m = Monde(f"sqlite:///{tmp_path}/tiers.db")
+    dessous = Dessous()
+    m.exp = m.s.exp = Aiguillage(dessous)
+    m.s.questions.poser(VISITEUR, COURTIER, "Libre ?", "la villa", "fr", None, "Anna Essai")
+
+    async def scenario():
+        m.conversations()
+        m.ecrit(VISITEUR)
+        with panneau.dans_le_tour(TOUR, COURTIER):
+            await m.o["repondre_visiteur"](TourDuNoyau(COURTIER, "g1"), visiteur="Anna", message="Oui.")
+            pendant = list(dessous.appels)
+        await m.o["confirmer_envoi"](TourDuNoyau(COURTIER, "g2"))
+        return pendant
+
+    assert run(scenario()) == []
+    assert [(n, a) for n, a, _ in dessous.appels] == [("texte", (VISITEUR, "Oui."))]
 
 
 def test_textes_gardes():
