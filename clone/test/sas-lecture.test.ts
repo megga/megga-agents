@@ -111,6 +111,100 @@ describe("un texte qui porte du JSON", () => {
     expect(aller('{"p":"C:\\u005cnathan"} fin', [{ genre: "personne", valeur: "Nathan Brun" }]).texte).toBe('{"p":"C:\\u005c[PRENOM_1]"} fin');
   });
 
+  it("un numéro annoncé et une adresse postale se voient dans un chemin, et reviennent avec leurs barres", () => {
+    for (const [dit, masque, valeur] of [
+      ["Range C:\\Clients\\facture 48291.pdf stp", "Range C:\\Clients\\facture [NUMERO_1].pdf stp", "48291"],
+      ["Voir D:\\2026\\réf. AB12345", "Voir D:\\2026\\réf. [NUMERO_1]", "AB12345"],
+      ["Voir \\\\srv\\compta\\ticket 48291", "Voir \\\\srv\\compta\\ticket [NUMERO_1]", "48291"],
+      ["Range C:\\Biens\\12 rue des Lilas\\factures\\bail.pdf stp", "Range C:\\Biens\\[ADRESSE_1].pdf stp", "12 rue des Lilas\\factures\\bail"],
+      ["Voir \\\\srv\\biens\\8 avenue du Lac\\travaux\\devis 2026.pdf", "Voir \\\\srv\\biens\\[ADRESSE_1].pdf", "8 avenue du Lac\\travaux\\devis 2026"],
+    ]) {
+      const json = (x: string) => JSON.stringify({ a: x });
+      for (const ecrit of [(x: string) => x, json, (x: string) => enveloppe(json(x)), (x: string) => enveloppe(json(x).slice(0, -2), COUPE), (x: string) => enveloppe(JSON.stringify({ d: json(x) }))])
+        for (const message of [false, true]) {
+          const { texte, table } = aller(ecrit(dit), [], undefined, message);
+          expect(texte, ecrit(dit)).toBe(ecrit(masque));
+          expect(Object.values(table.jetons), ecrit(dit)).toEqual([valeur]);
+        }
+    }
+  });
+
+  it("une fin de ligne écrite hors d'un JSON en reste une", () => {
+    expect(allerRetour('a: "Bonjour,\\nJulie Martin au 06 12 34 56 78\\nréf. AB12345\\n12 rue des Lilas\\n69003 Lyon"').texte).toBe('a: "Bonjour,\\n[PERSONNE_1] au [TELEPHONE_1]\\nréf. [NUMERO_1]\\n[ADRESSE_1]\\n[ADRESSE_2]"');
+    expect(allerRetour("{'a': 'Bonjour,\\n\\nthomas@exemple.fr\\r\\nnicolas@exemple.fr, lien\\ndocs.google.com/document/d/1AbC'}").table.jetons).toEqual({ "[COURRIEL_1]": "thomas@exemple.fr", "[COURRIEL_2]": "nicolas@exemple.fr", "[LIEN_1]": "docs.google.com/document/d/1AbC" });
+    expect(Object.values(allerRetour('a: "Adresse\\n12 rue des Lilas\\travaux"').table.jetons)).toEqual(["12 rue des Lilas\\travaux"]);
+    expect(allerRetour("Range C:\\temp, puis https://exemple.fr/u/paul@exemple.fr", [PAUL]).table.jetons).toEqual({ "[LIEN_1]": "https://exemple.fr/u/paul@exemple.fr" });
+    // Un nom trouvé là se masque aussi derrière une vraie barre.
+    expect(aller('a: "Merci\\nNathan Zorg", dossier CORP\\nathan zorg').texte).toBe('a: "Merci\\n[PERSONNE_1]", dossier CORP\\[PERSONNE_1]');
+  });
+
+  it("dans un JSON valide, seul un chemin ou un compte écrit sans doubler ses barres garde les siennes", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }, { genre: "personne", valeur: "Nils Berg" }, { genre: "organisation", valeur: "\\\\srv\\facturation" }];
+    for (const [t, masque] of [
+      ['Corrige {"login":"CORP\\nathan brun"}', 'Corrige {"login":"CORP\\[PERSONNE_1]"}'],
+      ['Corrige {"login":"CORP\\nathan"}', 'Corrige {"login":"CORP\\[PRENOM_1]"}'],
+      ['Corrige {"dossier":"D:\\nathan\\bail"}', 'Corrige {"dossier":"D:\\[PRENOM_1]\\bail"}'],
+      ['Corrige {"partage":"\\\\srv\\facturation"}', 'Corrige {"partage":"[ORGANISATION_1]"}'],
+      [enveloppe(JSON.stringify({ a: 'Bonjour, {"login":"CORP\\nathan"} ne marche pas' })), enveloppe(JSON.stringify({ a: 'Bonjour, {"login":"CORP\\[PRENOM_1]"} ne marche pas' }))],
+    ]) {
+      const { texte, table } = aller(t, connus);
+      expect(texte, t).toBe(masque);
+      expect(fuite(JSON.stringify(texte), table, connus, [texte]), t).toBeNull();
+      expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
+    }
+    const dit = JSON.stringify({ a: "Hier\nils ont fini" });
+    for (const t of [dit, enveloppe(JSON.stringify([{ type: "text", text: dit }]))]) {
+      expect(aller(t, connus), t).toEqual({ texte: t, table: nouvelleTable() });
+      expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).toBeNull();
+    }
+    // Un texte qui commence par une barre doublée, puis une fin de ligne.
+    expect(aller(JSON.stringify({ a: "\\temp\nthomas@exemple.fr, CORP\\nathan" }), connus).table.jetons).toMatchObject({ "[COURRIEL_1]": "thomas@exemple.fr", "[PRENOM_1]": "Nathan" });
+  });
+
+  it("dans un JSON coupé ou mal écrit, une valeur connue se masque aussi avec sa lettre", () => {
+    const connus: Connu[] = [{ genre: "personne", valeur: "Nathan Brun" }, { genre: "personne", valeur: "Claire Bernard" }];
+    for (const [t, masque] of [
+      ['Corrige {"dossier":"Voir D:\\nathan\\bail",}', 'Corrige {"dossier":"Voir D:\\[PRENOM_1]\\bail",}'],
+      [enveloppe('{"a":"Voir D:\\nathan\\bail', COUPE), enveloppe('{"a":"Voir D:\\[PRENOM_1]\\bail', COUPE)],
+      [enveloppe(JSON.stringify({ a: 'Voir D:\\nathan\\bail {"x":1}, merci' })), enveloppe(JSON.stringify({ a: 'Voir D:\\[PRENOM_1]\\bail {"x":1}, merci' }))],
+      ["Page 2\\fClaire Bernard", "Page 2\\f[PERSONNE_1]"],
+    ]) {
+      expect(aller(t, connus).texte, t).toBe(masque);
+      expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
+    }
+    const entrees: [string, string][] = [["[PERSONNE_1]", "Claire Bernard"], ["[PRENOM_1]", "Claire"], ["[PRENOM_2]", "Nathan"]];
+    expect(masquerValeursLues('Claire\\nBernard : {"a":"Voir D:\\nathan', entrees).texte).toBe('[PERSONNE_1] : {"a":"Voir D:\\[PRENOM_2]');
+  });
+
+  it("une valeur connue qui porte une barre se masque partout où elle est écrite", () => {
+    const connus: Connu[] = [{ genre: "identifiant", valeur: "CORP\\nathan.b" }, { genre: "organisation", valeur: "\\\\srv\\facturation" }];
+    for (const [t, masque] of [
+      ['{"a":"CORP\\nathan.b;"}', '{"a":"[NUMERO_1];"}'],
+      ['Corrige {"a":"voir \\\\srv\\facturation, merci",}', 'Corrige {"a":"voir [ORGANISATION_1], merci",}'],
+      [enveloppe(JSON.stringify({ a: "voir CORP\\nathan.b\nmerci" })), enveloppe(JSON.stringify({ a: "voir [NUMERO_1]\nmerci" }))],
+      [enveloppe(JSON.stringify({ d: JSON.stringify({ a: "voir \\\\srv\\facturation\nmerci" }) })), enveloppe(JSON.stringify({ d: JSON.stringify({ a: "voir [ORGANISATION_1]\nmerci" }) }))],
+    ]) {
+      const { texte, table } = aller(t, connus);
+      expect(texte, t).toBe(masque);
+      expect(connus.map((c) => c.valeur), t).toContain(Object.values(table.jetons)[0]);
+      expect(fuite(JSON.stringify(texte), table, connus, [texte]), t).toBeNull();
+      expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
+    }
+  });
+
+  it("le contrôle de sortie ne prend pas la fin d'un texte et le début d'un autre pour une valeur", () => {
+    const connus: Connu[] = [{ genre: "adresse", valeur: "12 rue des Lilas" }];
+    const t = "Rue des Lilas, voir C:\\notes\\12";
+    expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t])).toBeNull();
+    expect(fuite(JSON.stringify([t, "rue des Lilas"]), nouvelleTable(), connus, [t, "rue des Lilas"])).toBeNull();
+  });
+
+  it("deux téléphones qui se suivent sont deux téléphones", () => {
+    const numeros = ["06 12 34 56 78", "06 98 76 54 32", "+41 79 555 01 23", "022 345 67 89", "+33 6 12 34 56 79", "0142685300"];
+    for (const entre of ["\n", " ", "\t", "\r\n"]) expect(Object.values(allerRetour(numeros.join(entre)).table.jetons)).toEqual(numeros);
+    expect(allerRetour("Au 06 12 34\n56 78 90").texte).toBe("Au [TELEPHONE_1]");
+  });
+
   it("une adresse e-mail derrière une barre garde sa première lettre ; après une fin de ligne, elle n'en gagne pas", () => {
     const nathan: Connu = { genre: "courriel", valeur: "nathan@exemple.fr" };
     for (const [t, valeur, connus] of [
@@ -196,7 +290,7 @@ describe("un texte qui porte du JSON", () => {
   });
 
   it("un long texte échappé reste lu en un temps court", () => {
-    for (const t of [`{"a":"${"\\n".repeat(20_000)}"}`, `{"a":"${"\\r\\n".repeat(5_000)}dossier${"\\n".repeat(5_000)}"}`, `{"a":"${"x".repeat(200_000)}\\n"}`, `{"a":"${'\\"'.repeat(50_000)}"}`, "\\".repeat(200_000), `${"\\n".repeat(20_000)}nathan`, "Aa-".repeat(40_000), "AA-".repeat(40_000), "A".repeat(100_000), "A & ".repeat(5_000)]) {
+    for (const t of [`{"a":"${"\\n".repeat(20_000)}"}`, `{"a":"${"\\r\\n".repeat(5_000)}dossier${"\\n".repeat(5_000)}"}`, `{"a":"${"x".repeat(200_000)}\\n"}`, `{"a":"${'\\"'.repeat(50_000)}"}`, "\\".repeat(200_000), `${"\\n".repeat(20_000)}nathan`, "Aa-".repeat(40_000), "AA-".repeat(40_000), "A".repeat(100_000), `${"a".repeat(100_000)}@`, "A & ".repeat(5_000), `${"a".normalize("NFD")}${"\u0301\u0323".repeat(50_000)}`, "x\\nab@c.".repeat(12_000), '"\\\\'.repeat(40_000), '"D:\\a'.repeat(20_000)]) {
       const t0 = Date.now();
       expect(aller(t).texte).toBe(t);
       fuite(JSON.stringify(t), nouvelleTable(), [JULIE], [t]);
@@ -224,6 +318,12 @@ describe("les liens", () => {
       ["www.exemple.fr·+41 79 555 01 23", "[LIEN_1]·[TELEPHONE_1]"],
       ["| https://exemple.fr/a|Paul Durand |", "| [LIEN_1]|[PERSONNE_1] |"],
       ["Voir https://exemple.fr/@46.5,0.12775830,15z ici", "Voir [LIEN_1] ici"],
+      ["https://exemple.fr,12 Rue des Lilas", "[LIEN_1],[ADRESSE_1]"],
+      ["https://exemple.fr·69003 Lyon", "[LIEN_1]·[ADRESSE_1]"],
+      // Aucune règle ne masque ces champs : le lien les garde.
+      ["https://exemple.fr/u,Karim ici", "[LIEN_1] ici"],
+      ["https://exemple.fr/u,Karim SAADI", "[LIEN_1] SAADI"],
+      ["https://exemple.fr/u,karim@atelier ici", "[LIEN_1] ici"],
     ]) expect(allerRetour(t, connus).texte).toBe(attendu);
   });
 
