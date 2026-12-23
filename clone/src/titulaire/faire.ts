@@ -315,14 +315,14 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas : n'importe qui
   // signe de ce nom, et un nom seul ne la désigne jamais (extraction.ts, duRecu).
   const duRecu = (p: (typeof toutes)[number]) => !p.confirme && p.source === "gmail_recus";
-  const noms = [...new Set(siennes.filter((p) => !duRecu(p)).map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && !duRecu(p)));
-  const attributs = new Set(noms.map((nom) => normal(`à propos de ${nom}`)));
+  const noms = (l: typeof toutes) => [...new Set(l.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && !duRecu(p)));
+  const attributs = new Set(noms(siennes.filter((p) => !duRecu(p))).map((nom) => normal(`à propos de ${nom}`)));
   const faits: number[] = [];
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
   // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle.
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...noms.map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
+  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...noms(siennes).map((nom) => clePersonne(nom, null))] : [cleSansAdresse(x.nom)]));
   // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
   if (x.courriel) await oublierPersonne(m, x.courriel);
   // Une réponse de séance a pu en dire un de plus entre-temps.

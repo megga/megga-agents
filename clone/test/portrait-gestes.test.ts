@@ -308,7 +308,8 @@ describe("oublier une personne l'oublie en entier", () => {
     m.sql("DELETE FROM personnes WHERE id = ?", avant);
     await oublier(m, await recu("inconnu@exemple.org"));
     expect((await valeurs()).map((f) => f.texte)).toEqual(["un voisin", "mon associé"]);
-    expect(await refuses(m)).toEqual([clePersonne("", "inconnu@exemple.org")]);
+    // Son nom est refusé quand même : un mail qui le porte seul ne la ramène pas.
+    expect(await refuses(m)).toEqual([clePersonne("", "inconnu@exemple.org"), clePersonne("Paul Durand", null)]);
     await recu("autre@exemple.org");
     await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
     expect(await valeurs()).toEqual([]);

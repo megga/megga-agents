@@ -319,13 +319,16 @@ type Index = {
   refuses_c: string | null;
 };
 
-/** Les mots d'un nom ou d'un destinataire, à comparer. */
-const motsDe = (t: string) => normal(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Les mots d'un nom ou d'un destinataire, sans le domaine de son adresse. */
+const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const TITRE = /^(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|me|maitre|mrs|ms|herr|frau)$/;
+/** Un nom peut-il désigner ce destinataire : ses mots, leurs initiales ou un titre (« Paul », « P. Durand », « M. Durand ») ? */
+const designe = (nom: string, mots: string[]) => motsDe(nom).every((x) => TITRE.test(x) || mots.some((y) => (x.length === 1 ? y.startsWith(x) : y === x)));
 
 /**
  * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
  * n'en rendre que le prénom : l'en-tête des mails cités compte aussi. Un destinataire y est refusé à son adresse, ou au nom qui
- * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si le mail ne va qu'à des personnes refusées.
+ * l'accompagne ; un nom seul est le sien s'il en reprend les mots, ou si ces mails ne vont qu'à des personnes refusées.
  */
 function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
   if (ix.refuses.has(clePersonne(nom, courriel))) return true;
@@ -339,11 +342,8 @@ function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], r
     });
   if (ix.refuses.has(cleSansAdresse(nom))) return !courriel || !connue(courriel);
   if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
-  return mails.every((l) => {
-    const vises = lire(l);
-    const refusables = vises.filter((x) => x.refuse);
-    return refusables.length > 0 && (refusables.length === vises.length || refusables.some((x) => motsDe(nom).every((mot) => x.mots.includes(mot))));
-  });
+  const vises = mails.map(lire);
+  return vises.flat().some((x) => x.refuse && designe(nom, x.mots)) || vises.every((l) => l.length > 0 && l.every((x) => x.refuse));
 }
 
 /** Le titulaire a pu oublier quelqu'un pendant le lot : à relire juste avant d'écrire, sans plus rien attendre ensuite. */

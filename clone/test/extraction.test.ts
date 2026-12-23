@@ -428,6 +428,9 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul" });
       // Dans un envoi à deux, ou sans mail cité.
       for (const deux of ["Paul Durand <paul@exemple.fr>, Anne Petit <anne@exemple.fr>", "anne@exemple.fr, paul@exemple.fr"]) await lire(false, deux, { nom: "Paul" });
+      for (const nom of ["Paul D.", "P. Durand", "M. Durand", "Monsieur Durand"]) await lire(false, "Paul Durand <paul@exemple.fr>, Anne Petit <anne@exemple.fr>", { nom });
+      await mailEnvoye(m, "Bonjour,\n\nÀ demain.", "Anne Petit <anne@exemple.fr>");
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul", mails: [1, 2] });
       for (const mails of [[], [7]]) await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul", mails });
       // Dans un mail qui ne va qu'à elle, un surnom est le sien.
       await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Popaul" });
@@ -469,6 +472,15 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       m.d = d;
       expect(oubli).toBeDefined();
       expect((await personnes()).map((x) => [x.courriel, x.vu])).toEqual([[null, 1]]);
+    });
+  });
+
+  it("oubliée, elle n'emporte pas une autre personne nommée comme le domaine de son adresse, ou d'un seul de ses mots", async () => {
+    await avecModele("entete17@exemple.fr", async ({ m, lire, personnes }) => {
+      await lire(false, "Julie Roux <julie@durand.example>", { nom: "Julie Roux", courriel: "julie@durand.example" });
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+      for (const nom of ["Durand", "Julie Blanc", "Julie"]) await lire(false, "Marc Durand <marc@durand.example>, Julie Roux <julie@durand.example>", { nom });
+      expect((await personnes()).map((x) => x.nom)).toEqual(["Durand", "Julie Blanc"]);
     });
   });
 
