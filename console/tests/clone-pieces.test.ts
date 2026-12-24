@@ -458,9 +458,13 @@ describe("un formulaire borné avant son analyse", () => {
   const brut = (n: number, fin: string, pas?: number) => ecrit(`--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`.repeat(n) + `--${b}--${fin}`, pas);
   function ecrit(corps: string, pas = 1 << 16) {
     const octets = new TextEncoder().encode(corps);
+    return enMorceaux(Array.from({ length: Math.ceil(octets.length / pas) }, (_, i) => octets.slice(i * pas, (i + 1) * pas)));
+  }
+  /** Le même envoi, découpé là où l'essai le veut. */
+  function enMorceaux(morceaux: Uint8Array[]) {
     const flux = new ReadableStream<Uint8Array>({
       start(c) {
-        for (let i = 0; i < octets.length; i += pas) c.enqueue(octets.slice(i, i + pas));
+        for (const m of morceaux) c.enqueue(m);
         c.close();
       },
     });
@@ -513,6 +517,36 @@ describe("un formulaire borné avant son analyse", () => {
     expect(versLaPorte()).toEqual([]);
   });
 
+  it.each([
+    ["sans fin", [`--${b}\r\nContent-Disposition: form-data; name="`, ""]],
+    ["après un délimiteur coupé entre deux morceaux", [`--${b.slice(0, 4)}`, `${b.slice(4)}\r\nContent-Disposition: form-data; name="`]],
+    ["coupé après deux tirets", [`--${b}\r\nContent-Disposition: form-data; name="a--b`, ""]],
+  ])("l'en-tête d'une partie est borné avant l'analyse : %s", async (cas, [debut, suite]) => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const texte = `--${b}\r\nContent-Disposition: form-data; name="texte"\r\n\r\nBonjour\r\n`;
+    const fin = cas === "sans fin" ? "" : `"\r\n\r\na\r\n--${b}--\r\n`;
+    const morceaux = [texte + debut, `${suite}${"a".repeat(EN_TETE_MAX)}${fin}`];
+    const r = await ecrire(enMorceaux(morceaux.map((m) => new TextEncoder().encode(m))));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("le nombre d'en-têtes est borné avant l'analyse, où que soient les délimiteurs", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const colles = (n: number) => `--${b}\r\n\r\na`.repeat(n);
+    for (const pas of [1 << 16, 5]) {
+      const r = await ecrire(ecrit(colles(PARTIES_MAX + 3), pas));
+      expect([r.status, await r.json()], String(pas)).toEqual([400, { erreur: TC.erreurChamps }]);
+    }
+    expect(analyse).not.toHaveBeenCalled();
+    // Sous la borne, l'analyse tranche, comme avant.
+    const r = await ecrire(ecrit(colles(PARTIES_MAX + 2)));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(versLaPorte()).toEqual([]);
+  });
+
   it("un en-tête sous sa borne ne change rien : un nom de 64 Ko, la frontière dans un nom, des octets après la fin", async () => {
     const envoi = (nom: string, suite = "") =>
       `--${b}\r\nContent-Disposition: form-data; name="pieces"; filename="${nom}"\r\nContent-Type: text/plain\r\n\r\nnote\r\n--${b}--\r\n${suite}`;
@@ -525,7 +559,7 @@ describe("un formulaire borné avant son analyse", () => {
     }
   });
 
-  it("les délimiteurs se cherchent d'un seul tenant, pas à chaque saut de ligne", async () => {
+  it("les délimiteurs sont comptés, quel que soit le contenu", async () => {
     const recherche = vi.spyOn(Uint8Array.prototype, "indexOf");
     const r = await ecrire(ecrit(`--${b}\r\nContent-Disposition: form-data; name="autre"\r\n\r\n${"\n".repeat(50_000)}\r\n--${b}--\r\n`));
     expect(recherche.mock.calls.length).toBeLessThan(100);

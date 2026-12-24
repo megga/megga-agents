@@ -39,7 +39,7 @@ export function compterParties(o: Uint8Array, b: string): number {
     return j === d.length;
   };
   let n = ici(0) ? 1 : 0;
-  for (let i = o.indexOf(0x0a); i >= 0 && i + 1 <= o.length - d.length; i = o.indexOf(0x0a, i + 1)) if (ici(i + 1)) n++;
+  for (let i = 0; i < o.length - d.length; i++) if (o[i] === 0x0a && ici(i + 1)) n++;
   // Le dernier délimiteur ferme le corps.
   return Math.max(0, n - 1);
 }
@@ -69,7 +69,8 @@ export function reserverEnVol(octets: number): (() => void) | null {
  * « transmis » une fois au plus (les textes transmis d'un agent, une liste en JSON : commun/transmis.ts). Les fins de
  * ligne du texte, en CRLF dans un formulaire, sont ramenées à LF : la porte le borne comme celui du JSON. « transmis » est
  * rendu tel quel. Les pièces sont bornées en nombre, en taille, une à une et ensemble ; leur nom est celui que le navigateur
- * envoie, l'instance le nettoie et le borne ; au-delà de NOM_LU, il part vide, et l'instance le refuse de même.
+ * envoie, l'instance le nettoie et le borne ; au-delà de NOM_LU, il part vide, et l'instance le refuse de même. Au-delà de
+ * TYPE_LU, le type part en « ? », qu'elle refuse comme un type inconnu (vide, il serait lu d'après l'extension).
  */
 export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[]; transmis?: string } | RefusPiece> {
   const b = frontiere(type);
@@ -108,8 +109,8 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   if (total > BORNES_PIECES.total) return refusPiece("pieces_trop_lourdes");
   const pieces: PieceRecue[] = [];
   for (const f of fichiers) {
-    const type = f.type.split(";", 1)[0].trim().slice(0, TYPE_LU);
-    pieces.push({ nom: f.name.length > NOM_LU ? "" : f.name, type, octets: new Uint8Array(await f.arrayBuffer()) });
+    const type = f.type.split(";", 1)[0].trim();
+    pieces.push({ nom: f.name.length > NOM_LU ? "" : f.name, type: type.length > TYPE_LU ? "?" : type, octets: new Uint8Array(await f.arrayBuffer()) });
   }
   return { texte, pieces, ...(transmis === undefined ? {} : { transmis }) };
 }

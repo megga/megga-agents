@@ -86,14 +86,17 @@ function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
 }
 
 /**
- * Les en-têtes des parties, mesurés au fil des morceaux : vrai dès que l'un dépasse EN_TETE_MAX. Un en-tête va d'un délimiteur
- * à la première ligne vide, comme l'analyse le lit ; le délimiteur qui ferme le corps n'en a pas, et rien n'est lu après lui.
+ * Les en-têtes des parties, mesurés au fil des morceaux : vrai dès que l'un dépasse EN_TETE_MAX, ou qu'il y en a trop. Un
+ * en-tête va d'un délimiteur à la première ligne vide, comme l'analyse le lit ; le délimiteur qui ferme le corps n'en a pas, et
+ * rien n'est lu après lui. Un corps admis a PARTIES_MAX + 2 délimiteurs au plus : un par partie, celui qui le ferme, et le
+ * premier quand il suit un préambule sans saut de ligne.
  */
 function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
   const delimiteur = Buffer.from(`--${b}`);
   const ligneVide = Buffer.from("\r\n\r\n");
   let reste = Buffer.alloc(0); // la fin du morceau d'avant, où un motif peut commencer
   let lus = -1; // les octets déjà passés de l'en-tête en cours ; -1 hors d'un en-tête
+  let vus = 0; // les délimiteurs passés
   let ferme = false;
   return (morceau) => {
     if (ferme) return false;
@@ -105,6 +108,7 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
           reste = vue.subarray(Math.max(0, vue.length - delimiteur.length + 1));
           return false;
         }
+        if (++vus > PARTIES_MAX + 2) return true;
         vue = vue.subarray(d + delimiteur.length);
         lus = 0;
       }
@@ -128,7 +132,7 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
 
 /**
  * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
- * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès que la borne est passée ; null s'il est
+ * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès qu'une borne est passée ; null s'il est
  * illisible.
  */
 function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
