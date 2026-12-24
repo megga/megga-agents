@@ -11,6 +11,9 @@ import { BORNES_DOCUMENTS } from "../titulaire/documents";
  */
 export const MARGE_MULTIPART = 64 * 1024;
 
+/** Le texte d'un message au plus, celui que la porte admet (index.ts, texte). */
+const TEXTE_MAX = 4000;
+
 /** Le corps s'annonce multipart/form-data. */
 export const estMultipart = (r: Request) => /^multipart\/form-data\s*;/i.test(r.headers.get("content-type") ?? "");
 
@@ -85,7 +88,8 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   const fichiers: File[] = [];
   for (const [nom, v] of donnees.entries()) {
     if (nom === "texte" && typeof v === "string" && !vu) {
-      texte = v.replace(/\r\n?/g, "\n");
+      // Trop long même ses fins de ligne ramenées à une unité : rendu tel quel, la porte le refuse.
+      texte = v.length > 2 * TEXTE_MAX ? v : v.replace(/\r\n?/g, "\n");
       vu = true;
     } else if (nom === "transmis" && typeof v === "string" && transmis === undefined) transmis = v;
     else if (nom === "pieces" && typeof v !== "string") fichiers.push(v);

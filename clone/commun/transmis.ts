@@ -15,8 +15,11 @@
 // Le champ vient du navigateur du titulaire, qui est la personne protégée : il n'ouvre aucun droit (le déclarer ne fait que
 // retirer des mots à ceux qui comptent), et il est borné et validé à la porte comme « texte ».
 
-/** Les bornes du champ : le nombre de textes transmis d'un message, et la longueur de chacun (celle de « texte »). */
-export const BORNES_TRANSMIS = { nombre: 5, texte: 4000 } as const;
+/**
+ * Les bornes du champ : le nombre de textes transmis d'un message, et la longueur de chacun (celle de « texte »). `json` : la
+ * liste d'un formulaire, écrite en JSON (six signes par unité au plus, les guillemets et les virgules).
+ */
+export const BORNES_TRANSMIS = { nombre: 5, texte: 4000, json: 5 * (6 * 4000 + 3) + 2 } as const;
 
 /** Les fins de ligne d'un formulaire (CRLF) et les blancs autour ne font pas manquer un texte. */
 const net = (t: string) => t.replace(/\r\n?/g, "\n").trim();

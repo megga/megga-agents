@@ -346,6 +346,14 @@ describe("les bornes et les types", () => {
     expect(nomPropre(rempli)).toBe("Devis 2026.pdf");
     expect(Math.max(...recus(rempli))).toBeLessThanOrEqual(4 * max);
 
+    // Borné dès sa réception : au-delà de 64 Ko, il est refusé sans être lu ; jusque-là, ses blancs ne comptent pas.
+    const espion = vi.spyOn(String.prototype, "replace");
+    expect(nomPropre("a".repeat(200_000))).toBe("");
+    const longueurs = espion.mock.contexts.map((t) => String(t).length);
+    espion.mockRestore();
+    expect(longueurs).toEqual([]);
+    expect(nomPropre(`Devis${" ".repeat(64 * 1024 - 13)}2026.pdf`)).toBe("Devis 2026.pdf");
+
     // Le même nom qu'une composition suivie du nettoyage, sur des textes tirés au hasard ; un nom trop long reste refusé.
     const avant = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim();
     const SIGNES = [...["a", "E", "e\u0301", " \u0301", "\u200b\u0301", "o\u0302\u0323", "=\u0338", "=", EN_QUATRE, LETTRE, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\u{1d15e}", "\ud83c", "\u2019", " ", "\u2000", "\u3000", "\u200b", "\u200d", "\u00ad", "\n", "\u0000", "\u2028", "\ufeff"], "/", "\\", "/\u0338", "."];

@@ -110,6 +110,16 @@ const json = (chemin: string, corps: unknown, origine = "https://app.megga.ai") 
     body: JSON.stringify(corps),
   });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
+/** La plus longue chaîne donnée à `replace` pendant `f`. */
+async function plusLongue(f: () => unknown): Promise<number> {
+  const espion = vi.spyOn(String.prototype, "replace");
+  try {
+    await f();
+    return Math.max(0, ...espion.mock.contexts.map((t) => String(t).length));
+  } finally {
+    espion.mockRestore();
+  }
+}
 const versLaPorte = () => porte.appels.filter((a) => a.chemin !== "/interne/session");
 type Refus = { erreur: string; code?: string; piece?: number };
 
@@ -233,6 +243,22 @@ describe("les pièces, relues avant l'envoi", () => {
     }
   });
 
+  it("un nom et un type sont bornés dès leur réception : un long nom n'est lu que par ses deux bouts", async () => {
+    const long = `Devis ${"a".repeat(200_000)}.pdf`;
+    expect(await plusLongue(() => nomPiece(long))).toBeLessThanOrEqual(64 * 1024);
+    expect(nomPiece(long)).toBe(`Devis ${"a".repeat(BORNES_PIECES.nom - 10)}.pdf`);
+    // Jusqu'à 64 Ko, tout est lu, blancs compris.
+    const rempli = (n: number) => `Devis${" ".repeat(n - 13)}2026.pdf`.slice(0, n);
+    expect(nomPiece(rempli(64 * 1024))).toBe("Devis 2026.pdf");
+
+    const espion = vi.spyOn(String.prototype, "split");
+    const v = verifierPiece({ nom: "a.pdf", taille: 1, type: `application/pdf${";".repeat(1000)}` });
+    const morceaux = espion.mock.results.map((x) => (x.value as string[]).length);
+    espion.mockRestore();
+    expect(v).toEqual({ piece: { nom: "a.pdf", taille: 1, type: "application/pdf" } });
+    expect(Math.max(...morceaux)).toBe(1);
+  });
+
   it("les textes de l'écran viennent de TC ; le filtre du choix de fichier n'admet que les types acceptés", () => {
     expect(texteDuRefus(CODES_PIECES.tropLourde)).toBe(tropLourde());
     expect(texteDuRefus(CODES_PIECES.type)).toBe(TC.pieces.typeRefuse);
@@ -302,6 +328,21 @@ describe("un message avec ses pièces, au clone", () => {
       expect([r.status, ((await r.json()) as Refus).erreur]).toEqual([400, TC.erreurChamps]);
     }
     expect(versLaPorte()).toEqual([]);
+  });
+
+  it("le texte est borné dès sa réception ; à sa borne, ses fins de ligne et ses blancs ne comptent pas plus qu'avant", async () => {
+    const max = BORNES_PIECES.texte;
+    const trop = multipart("/api/clone/messages", formulaire("x".repeat(200_000), []));
+    let r: Response | undefined;
+    expect(await plusLongue(async () => (r = await ecrire(trop)))).toBeLessThanOrEqual(2 * max);
+    expect([r!.status, ((await r!.json()) as Refus).erreur]).toEqual([400, TC.erreurChamps]);
+    expect(versLaPorte()).toEqual([]);
+
+    // Une saisie de `max` signes, presque toute en sauts de ligne : le formulaire les porte en CRLF, deux signes chacun.
+    const saisie = (n: number) => `a${"\n".repeat(n - 2)}b`;
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(`${" \r\n".repeat(20_000)}${saisie(max)}${"\n ".repeat(20_000)}`, [])))).status).toBe(200);
+    expect(versLaPorte().at(-1)).toMatchObject({ json: { texte: saisie(max) } });
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(saisie(max + 1), [])))).status).toBe(400);
   });
 
   it("une pièce trop lourde est refusée avant l'envoi : 413, son code et son rang ; rien ne part", async () => {

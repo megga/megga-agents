@@ -106,13 +106,16 @@ export function extensionDe(nom: string): string {
 /** Le nom sans son extension (la toile, sansExt). */
 export const sansExtension = (nom: string) => nom.replace(/\.[^.]+$/, "");
 
+/** D'un nom reçu, ce qui se lit au plus à chaque bout, en unités : bien plus qu'un vrai nom. */
+const BOUT_LU = 32 * 1024;
+
 /**
  * Le nom d'une pièce : d'une ligne, sans caractère de contrôle ni invisible, ses blancs resserrés ; raccourci à
  * BORNES_PIECES.nom caractères en gardant son extension. null s'il ne reste rien.
  */
 export function nomPiece(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const t = uneLigne(v);
+  const t = uneLigne(v.length > 2 * BOUT_LU ? v.slice(0, BOUT_LU) + v.slice(-BOUT_LU) : v);
   // Borné avant le nettoyage : d'un nom trop long, seuls comptent son début et sa fin (l'extension).
   const long = tropLongAComposer(t, BORNES_PIECES.nom);
   const bout = 8 * BORNES_PIECES.nom;
@@ -136,7 +139,7 @@ export function verifierPiece(p: { nom: unknown; taille: number; type: string })
   if (!Number.isSafeInteger(p.taille) || p.taille > BORNES_PIECES.piece) return { code: CODES_PIECES.tropLourde };
   const nom = nomPiece(p.nom);
   const ext = nom ? extensionDe(nom) : "";
-  const type = p.type.split(";")[0].trim().toLowerCase();
+  const type = p.type.split(";", 1)[0].trim().toLowerCase();
   const admis: readonly string[] | null = Object.hasOwn(TYPES, ext) ? TYPES[ext as Extension] : null;
   if (!nom) return { code: CODES_PIECES.nom };
   if (!admis || !(SANS_TYPE.includes(type) || admis.includes(type))) return { code: CODES_PIECES.type };

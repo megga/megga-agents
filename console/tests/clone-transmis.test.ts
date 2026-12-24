@@ -6,7 +6,7 @@ import { cleSaisie, cleTransmis, oublierBrouillons, oublierBrouillonsPartis } fr
 import { oublierSessions } from "@/lib/clone";
 import { borner, texteTransmis } from "@/lib/clone-menu";
 import { BORNES_PIECES } from "@/lib/clone-pieces";
-import { aDeclarer, BORNES_TRANSMIS, composer, corpsDuMessage, lireGardes, lireTransmis, rendu, reprendre, saisir, type Saisie } from "@/lib/clone-transmis";
+import { aDeclarer, BORNES_TRANSMIS, composer, corpsDuMessage, lireGardes, lireTransmis, lireTransmisDuFormulaire, rendu, reprendre, saisir, type Saisie } from "@/lib/clone-transmis";
 import { TC } from "@/lib/textes-clone";
 import { BORNES_TRANSMIS as BORNES_DU_MOTEUR, lireTransmis as lireALaPorte, motsDuTitulaire } from "../../clone/commun/transmis";
 
@@ -410,6 +410,17 @@ describe("la route relaie le champ à la porte", () => {
     expect((await ecrire(multipart("/api/clone/messages", formulaire(plein)))).status).toBe(200);
     expect((await ecrire(multipart("/api/clone/messages", formulaire(`${plein}x`)))).status).toBe(400);
     expect(versLaPorte().map((a) => a.champs?.[0])).toEqual([["texte", plein]]);
+  });
+
+  it("en formulaire, la liste est bornée avant sa lecture : la plus longue permise se lit, une plus longue est refusée", () => {
+    // Chaque signe écrit en six (\u0001) : la plus longue écriture d'une liste permise.
+    const pleine = Array.from({ length: BORNES_TRANSMIS.nombre }, (_, i) => `${i}${"\u0001".repeat(BORNES_TRANSMIS.texte - 1)}`);
+    expect(lireTransmisDuFormulaire([JSON.stringify(pleine)])).toEqual(pleine);
+    const lecture = vi.spyOn(JSON, "parse");
+    expect(lireTransmisDuFormulaire([JSON.stringify(["x".repeat(200_000)])])).toBeNull();
+    const lus = lecture.mock.calls.length;
+    lecture.mockRestore();
+    expect(lus).toBe(0);
   });
 
   it("une liste mal formée ou hors bornes : refusée comme un champ invalide, rien ne part", async () => {

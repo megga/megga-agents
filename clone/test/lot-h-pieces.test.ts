@@ -12,7 +12,7 @@ import { BORNES_DOCUMENTS } from "../src/titulaire/documents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { deposerPieces } from "../src/titulaire/pieces";
 import { classer, contientA } from "../passerelle/src/classes";
-import { compterParties, PIECES_EN_VOL, reserverEnVol } from "../src/porte/pieces";
+import { compterParties, lireMultipart, PIECES_EN_VOL, reserverEnVol } from "../src/porte/pieces";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 import { docx, pdf } from "./documents-fichiers";
 
@@ -682,6 +682,9 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, plus: max });
     // Des ligatures, deux signes une fois composées : le secret gardé est lu aussi.
     expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toMatchObject({ retiree: true });
+    // Trois fois plus long une fois nettoyé, au plus : lu en entier. Au-delà, retiré comme s'il portait un secret.
+    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, plus: max });
+    expect(await depot("\u3300".repeat(max * 0.8))).toMatchObject({ retiree: true });
   });
 
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
@@ -753,6 +756,33 @@ describe("la porte, avant de lire un corps", () => {
     });
     expect({ statut: r.status, corps: await r.json() }).toEqual({ statut: 400, corps: { erreur: "trop_de_pieces", champ: "pieces" } });
     await rienGarde(t);
+  });
+
+  it("le texte d'un formulaire est borné dès sa réception : trop long, il est rendu tel quel, et refusé comme avant", async () => {
+    const { jeton } = await titulaire("pieces-texte-borne@exemple.fr");
+    const lire = async (texte: string) => {
+      const f = new FormData();
+      f.set("texte", texte);
+      const r = new Response(f);
+      const type = r.headers.get("content-type")!;
+      const octets = new Uint8Array(await r.arrayBuffer());
+      const espion = vi.spyOn(String.prototype, "replace");
+      try {
+        const lu = await lireMultipart({ octets }, type);
+        return { lu, plus: Math.max(0, ...espion.mock.contexts.map((t) => String(t).length)) };
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    const long = "x".repeat(200_000);
+    const trop = await lire(long);
+    expect(trop.lu).toEqual({ texte: long, pieces: [] });
+    expect(trop.plus).toBeLessThanOrEqual(8000);
+    // 4 000 signes de saisie, presque tous des sauts de ligne : deux signes chacun dans le formulaire.
+    const saisie = `a${"\n".repeat(3998)}b`;
+    expect((await lire(saisie.replaceAll("\n", "\r\n"))).lu).toEqual({ texte: saisie, pieces: [] });
+    for (const pieces of [[], [piece("note.txt", "text/plain", "Bonjour.")]])
+      expect(await envoyer(jeton, "/messages", long, pieces)).toMatchObject({ statut: 400, corps: { erreur: "texte trop long" } });
   });
 
   it("les octets en vol de l'isolat sont bornés, et rendus une fois", () => {
