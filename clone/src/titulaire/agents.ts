@@ -33,6 +33,7 @@ import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
+import { secretDOrigine } from "./secret-origine";
 import { tropLongAComposer, uneLigne } from "./texte-borne";
 import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
@@ -112,7 +113,8 @@ export function lireEntree(c: Record<string, unknown>, creation: boolean): Entre
     const t = propre(lu);
     if (!t) return refus(champ);
     if (longueur(t) > max) return refus(champ, `${champ} trop long`);
-    if (contientSecret(t)) return refus(champ, SECRET);
+    // Le secret se cherche aussi dans le texte d'origine.
+    if (contientSecret(t) || secretDOrigine(v)) return refus(champ, SECRET);
     return t;
   };
   const e: EntreeAgent = {};

@@ -18,7 +18,7 @@ import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
-import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
+import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomEnvoye, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
 import { confieeDuMessage, suivreConfiee, type TacheConfiee } from "@/lib/clone-taches";
 import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
@@ -589,7 +589,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       f.set("texte", t);
       // Une fois au plus, la liste en JSON (clone/commun/transmis.ts) ; sans texte transmis, le formulaire d'avant.
       if (declares.length) f.set("transmis", JSON.stringify(declares));
-      for (const p of jointes) f.append("pieces", p.fichier, p.nom);
+      for (const p of jointes) f.append("pieces", p.fichier, nomEnvoye(p.fichier.name));
       setProgres((x) => ({ ...x, [local]: 0 }));
       r = await posterFormulaire(voie, f, (v) => setProgres((x) => ({ ...x, [local]: v })));
       setProgres((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== local)));

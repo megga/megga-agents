@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
@@ -5,11 +6,12 @@ import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
 import { CORPS_MAX, EN_TETE_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
-import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
+import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomEnvoye, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
+import { texteDOrigine, uneLigne } from "../../clone/src/titulaire/texte-borne";
 
 // Les pièces jointes d'un message (lot H) : ce que la console borne avant d'envoyer, ce qu'elle remet au clone (le formulaire
 // tel quel, sans rien en garder), les refus de la porte qu'elle traduit, et les pièces relues dans la conversation. La porte est
@@ -122,6 +124,12 @@ async function plusLongue(f: () => unknown): Promise<number> {
 }
 const versLaPorte = () => porte.appels.filter((a) => a.chemin !== "/interne/session");
 type Refus = { erreur: string; code?: string; piece?: number };
+/** Le nom que le clone garde d'une pièce reçue (clone/src/titulaire/documents.ts, nomPropre). */
+const garde = (nom: string) => uneLigne(nom.replace(/[/\\]/g, " ")).normalize("NFC");
+/** Le texte où le clone cherche aussi un secret, sans ses invisibles. */
+const origine = (nom: string) => texteDOrigine(nom).replaceAll("\ufeff", "");
+const CLE = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
+const ECRITE = CLE.replace(/^.{14}/, "$&\u200b");
 
 describe("les pièces, relues avant l'envoi", () => {
   it("accepte pdf, docx, txt, md, csv, png, jpeg, webp, sous le type que reçoit le moteur ; l'extension décide quand le navigateur ne sait pas", () => {
@@ -231,7 +239,13 @@ describe("les pièces, relues avant l'envoi", () => {
     const fins = ["", ".pdf", ".PDF", ".pd\u200bf", ".e\u0301te\u0301", ".\u0130\u0130\u0130\u0130", ".neufsigne", ".dixsignesx", ` .${"x".repeat(1598)}`, `.${"x".repeat(1599)}`, `.${"x".repeat(1600)}`, `.${"x".repeat(5000)}`, `.${quatre.repeat(9)}`, `.${quatre.repeat(10)}`, ".", ".pdf.", " ."];
     for (const d of debuts)
       for (const fin of fins)
-        for (const n of [1, 199, 200, 201, 800, 801, 1601]) expect(nomPiece(d.repeat(n) + fin), JSON.stringify([d, n, fin.slice(0, 12)])).toBe(avant(d.repeat(n) + fin));
+        for (const n of [1, 199, 200, 201, 800, 801, 1601]) {
+          const nom = d.repeat(n) + fin;
+          expect([nomPiece(nom), garde(nomEnvoye(nom)) || null], JSON.stringify([d, n, fin.slice(0, 12)])).toEqual([avant(nom), avant(nom)]);
+        }
+    // Un invisible de deux unités dans l'extension compte comme l'espace qu'il devient.
+    const deux = `${"a".repeat(199)}.neuf\u{e0061}sign`;
+    expect([nomPiece(deux), garde(nomEnvoye(deux))]).toEqual([avant(deux), avant(deux)]);
 
     // Des textes tirés au hasard, courts et longs.
     const SIGNES = ["a", "E", "e\u0301", " \u0301", "\u200b\u0301", ".\u0301", "o\u0302\u0323", quatre, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\ud83c", " ", "\u2000", "\u200b", "\n", "\u0000", ".", ".p", "\u0130"];
@@ -239,7 +253,7 @@ describe("les pièces, relues avant l'envoi", () => {
     const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
     for (let i = 0; i < 300; i++) {
       const nom = Array.from({ length: tirer(2400) }, () => SIGNES[tirer(SIGNES.length)]).join("") + fins[tirer(fins.length)];
-      expect(nomPiece(nom), JSON.stringify(nom)).toBe(avant(nom));
+      expect([nomPiece(nom), garde(nomEnvoye(nom)) || null], JSON.stringify(nom)).toEqual([avant(nom), avant(nom)]);
     }
   });
 
@@ -297,6 +311,45 @@ describe("un message avec ses pièces, au clone", () => {
       { nom: "notes.md", type: "text/markdown", taille: 7, octets: "# Titre" },
     ]);
     expect(a.autres).toEqual([]);
+  });
+
+  /** Le nom d'une pièce, tel que la porte le reçoit. */
+  const nomRecu = async (f: FormData) => {
+    porte.appels.length = 0;
+    expect((await ecrire(multipart("/api/clone/messages", f))).status).toBe(200);
+    return versLaPorte()[0].pieces![0].nom;
+  };
+
+  it("le nom d'une pièce : le clone en garde le même texte, et le secret se cherche aussi dans le texte d'origine", async () => {
+    for (const nom of [`${ECRITE}.txt`, ` Devis/\u200b${ECRITE}\u0000\r\n\ufeff2026.txt`]) {
+      const recu = await nomRecu(formulaire("Lis", [fichier(nom, "a", "text/plain")]));
+      expect(origine(recu)).toContain(CLE);
+      expect(garde(recu)).toBe(garde(nomPiece(nom)!));
+      expect(recu).not.toMatch(/\p{Cc}/u);
+    }
+    expect(garde(await nomRecu(formulaire("Lis", [fichier("\u{1f469}\u200d\u{1f33e}.txt", "a", "text/plain")])))).toBe("\u{1f469} \u{1f33e}.txt");
+  });
+
+  it("un nom trop long part raccourci à la borne du clone, avec son extension ; le secret s'y cherche aussi dans le texte d'origine", async () => {
+    const recu = await nomRecu(formulaire("Lis", [fichier(`${ECRITE} ${"a".repeat(300)}.txt`, "a", "text/plain")]));
+    expect(origine(recu)).toContain(CLE);
+    expect([[...garde(recu)].length, extensionDe(garde(recu))]).toEqual([BORNES_PIECES.nom, "txt"]);
+    expect(nomEnvoye(`\u0416${"\u200b".repeat(9_000_000)}.txt`)).toBe("\u0416\u200b.txt");
+    // La coupe tombe sur un blanc ou un invisible : retiré, comme avant.
+    for (const signe of [" ", "\u200b", "\ufeff", " \u200b"]) expect(garde(await nomRecu(formulaire("Lis", [fichier(`${"a".repeat(195)}${signe}${"b".repeat(50)}.txt`, "a", "text/plain")])))).toBe(`${"a".repeat(195)}.txt`);
+  });
+
+  it("le nom que l'écran met dans le formulaire (conversation.tsx) arrive tel quel à la porte", async () => {
+    // La source de l'écran, pas son rendu : c'est ce nom-là qu'il y met.
+    expect(readFileSync("src/app/clone/(logiciel)/conversation.tsx", "utf8")).toContain('f.append("pieces", p.fichier, nomEnvoye(p.fichier.name))');
+    for (const nom of [`${ECRITE}.txt`, ` Devis\n${ECRITE}.txt`, `${ECRITE} ${"a".repeat(300)}.txt`]) {
+      const f = formulaire("Lis", []);
+      f.append("pieces", fichier(nom, "a", "text/plain"), nomEnvoye(nom));
+      const recu = await nomRecu(f);
+      expect(recu).toBe(nomEnvoye(nom));
+      expect(origine(recu)).toContain(CLE);
+      expect(garde(recu)).toBe(nomPiece(nom));
+    }
   });
 
   it("des pièces seules partent avec un texte vide ; un champ inconnu ne part pas ; la session redemandée renvoie le même formulaire", async () => {

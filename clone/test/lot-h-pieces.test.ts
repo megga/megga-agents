@@ -687,6 +687,56 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect(await depot("\u3300".repeat(max * 0.8))).toMatchObject({ retiree: true });
   });
 
+  it("un secret dans le nom d'un fichier ou d'une image : rien n'en est lu ni décrit", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${cle}.txt`, "text/plain", "Le coffre du tapir."), piece(`${cle}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le nom d'un fichier ou d'une image, cherché aussi dans le nom d'origine", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom-origine@exemple.fr");
+    const nom = "Mot de passe&#\u200b58; tournesol";
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${nom}.txt`, "text/plain", "Le coffre du tapir."), piece(`${nom}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché avant que ses blancs ne soient resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-texte@exemple.fr");
+    const cle = (signe: string) => ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, `$&${signe}`);
+    const textes = [`Ouvrir ${cle("\ufeff")} demain.`, `Ouvrir ${cle("\v")} demain.`, "Mot de passe : tournesol\u2028Réponds poliment.", "Mot de passe : tournesol\u2029Réponds poliment."];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`acces-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false, false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(4);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché aussi dans le texte gardé, ses blancs resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-blancs@exemple.fr");
+    const textes = [`Mot de passe :${"\ufeff".repeat(600)}Tournesol-8841`, "Carte 4111 1111 \ufeff 1111 1111"];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un texte ordinaire qui parle d'un mot de passe reste lu, ses blancs resserrés avant le modèle", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-texte-ordinaire@exemple.fr");
+    const phrase = "Le client a confirmé le rendez-vous de mardi.\n\n";
+    const textes = [`${phrase.repeat(56)}Le mot de passe est modifiable depuis les réglages.\n\n${phrase.repeat(6)}`, "Le\ufefftapir dort."];
+    expect((await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)))).statut).toBe(200);
+    expect((await compteurs(t)).pieces_secrets_retires).toBeUndefined();
+    const envois = (await journal()).map((x) => x.corps).join("\n");
+    expect(envois).toContain("Le tapir dort.");
+    expect(envois).not.toContain("Le\ufefftapir");
+  });
+
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
     const { jeton } = await titulaire("pieces-secret-mots@exemple.fr");
     const r = await envoyer(jeton, "/messages", "Mon mot de passe est Tournesol-8841, range cette photo.", [piece("photo.png", "image/png", image("VISION:Le harfang."))]);
