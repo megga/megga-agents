@@ -146,6 +146,11 @@ export type Carte =
    * avec son titre, son agent, sa fréquence, le fuseau du titulaire, sa prochaine occurrence (ISO), son état et sa borne.
    */
   | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; fuseau?: string; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
+  /**
+   * Une tâche que le clone a confiée à un agent (confiee.ts). Gardée avec son agent, son état et `confiee_c` seulement (l'objet,
+   * la demande et la réponse, chiffrés) ; lue (lectures.ts) avec ces trois textes, jamais son chiffré.
+   */
+  | { genre: "confiee"; agent: number; etat: "finie" | "arretee" | "interrompue"; confiee_c?: string; objet?: string; demande?: string; reponse?: string }
   /** Le plafond des routines atteint quand le modèle en proposait une : aucune carte de routine, celle-ci à la place. */
   | { genre: "routines_pleines" };
 

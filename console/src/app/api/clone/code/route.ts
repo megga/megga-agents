@@ -31,7 +31,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-  if (!(await demandePermise(b, ip, courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
+  if (!(await demandePermise(b, ip, courriel, "inscription"))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, courriel);
   // « Créer votre compte » (c-inscription), en clair, le compte n'existant pas encore ; « Confirmer votre identité » (c-preuve)
   // quand la session connectée ouvre son clone depuis son entreprise, à sa propre adresse. La réponse est la même.

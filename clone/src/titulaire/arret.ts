@@ -26,7 +26,7 @@ export const racineDe = (m: Magasin, tache: string): string | null =>
  * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
  */
 export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; preparation?: { fin?: number } }, f: () => Promise<T>): Promise<T> {
-  m.enCours = { ...x };
+  m.enCours = { ...x, debut: Date.now() };
   try {
     return await f();
   } finally {
@@ -105,6 +105,10 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
   }
   return n;
 }
+
+/** Un mail de la demande a-t-il été annulé avant de partir (par son arrêt, ou par le titulaire) ? */
+export const envoiAnnule = (m: Magasin, racine: string): boolean =>
+  m.sql(`SELECT 1 FROM sorties s JOIN episodes e ON s.episode = e.id WHERE s.genre = 'mail' AND s.etat = 'annule' AND e.tache IN (${DE_LA_DEMANDE}) LIMIT 1`, racine).length > 0;
 
 /**
  * Un agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) : les mails que ses tâches ont envoyés seuls

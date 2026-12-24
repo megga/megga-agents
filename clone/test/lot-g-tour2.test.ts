@@ -211,7 +211,7 @@ describe("5. l'arrêt avant toute tranche de l'usage", () => {
         const j = m.jauge();
         m.poser("credits_utilises", j.utilises + j.reste);
         // L'arrêt noté avant que la tâche ne commence.
-        m.enCours = { tache: id, agent: 1, genre: "demande", arret: true };
+        m.enCours = { debut: Date.now(), tache: id, agent: 1, genre: "demande", arret: true };
         return await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 1, systeme: "personal AI clone", outils: OUTILS_CLONE, nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: "Bonjour." }] }] });
       } finally {
         m.enCours = undefined;
@@ -250,14 +250,14 @@ describe("7. la demande en cours", () => {
   it("ne rend ni l'arrêt noté ni les envois annulés", async () => {
     const { titulaire } = await inscrire("g3-en-cours@exemple.fr");
     const t = await instance(titulaire, async (o) => {
-      o.m.enCours = { tache: "t-g3", agent: 2, genre: "routine", arret: true, annules: 3 };
+      o.m.enCours = { debut: Date.now(), tache: "t-g3", agent: 2, genre: "routine", arret: true, annules: 3 };
       try {
         return await o.tacheEnCours();
       } finally {
         o.m.enCours = undefined;
       }
     });
-    expect(t).toEqual({ tache: "t-g3", agent: 2, genre: "routine" });
+    expect(t).toEqual({ depuis: expect.any(Number), tache: "t-g3", agent: 2, genre: "routine" });
   });
 });
 

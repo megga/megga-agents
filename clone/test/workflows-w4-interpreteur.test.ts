@@ -779,7 +779,7 @@ describe("les clôtures d'un workflow et les mails envoyés seuls", () => {
     const liste = [{ nom: "Julie", courriel }, { nom: "Paul", courriel }];
     const bilan = await dans(titulaire, async (m) => {
       const v = vrai(m);
-      v.enCours = { tache: DEMANDE, agent: 1, genre: "demande" };
+      v.enCours = { debut: Date.now(), tache: DEMANDE, agent: 1, genre: "demande" };
       try {
         const r = (await injecte(parClient, () => workflows.lancer(v, ESSAI, { clients: liste }, { parLeTitulaire: true, parent: DEMANDE }))) as Json;
         // L'arrêt de la demande, rejoué après : plus rien à annuler.

@@ -56,13 +56,13 @@ D'après docs/clone-agent/24, étape 3 (`src/lib/clone-activite.ts`, crochets da
 - **Le nouvel appareil.** Chaque navigateur reçoit un témoin d'appareil (`megga_appareil`, 400 jours) ; seule son empreinte est gardée (`clone_appareil`). Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un envoie un courriel à l'adresse du compte, sans retarder la connexion.
 - **« Ce n'était pas moi ».** Depuis Sécurité, Activité et appareils (`/clone/securite/activite`, route `src/app/api/clone/activite/route.ts`) : l'autre appareil est déconnecté tout de suite, la porte aussi, sans preuve d'identité ; puis le mot de passe se change, l'actuel à l'appui, et les autres sessions se ferment.
 
-## Le mot de passe oublié (le clone)
+## Le mot de passe oublié (l'espace client)
 
 D'après docs/clone-agent/24, étape 4 (page `/connexion/oublie`, route `src/app/api/clone/mot-de-passe-oublie/route.ts`) :
 
-1. « Mot de passe oublié ? », sur la connexion de l'espace client, la porte branchée. Un code part au courriel s'il est celui d'un compte de clone. La réponse est la même dans tous les cas, et l'envoi ne la retarde pas. Le code suit les règles de celui de l'inscription, lié au compte et à son adresse (`cleDeCode("oubli", …)`).
+1. « Mot de passe oublié ? », sur la connexion de l'espace client. Un code part au courriel s'il est celui d'un titulaire (la porte branchée) ou d'un client d'entreprise dont la place est en cours, avec ou sans clone ; jamais pour un membre de l'équipe, même s'il a aussi un clone (Julien, 23.12.2026) ; sa place finie, il est un titulaire comme un autre (Julien, 24.12.2026). La réponse est la même dans tous les cas, et ce qui dépend du compte se fait après elle. Le code suit les règles de celui de l'inscription, lié au compte et à son adresse (`cleDeCode("oubli", …)`).
 2. Le code, puis le nouveau mot de passe. Un mot de passe refusé ne consomme pas le code. La console crée un jeton d'une minute, puis appelle `/reset-password` de Better Auth : il pose le mot de passe et ferme toutes les sessions (`revokeSessionsOnPasswordReset`) ; `onPasswordReset` révoque celles de la porte. Sans `sendResetPassword`, `/request-password-reset` reste fermé : aucun lien de réinitialisation ne part.
-3. L'activité du clone le note (`mot_de_passe_oublie`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante les demande toujours.
+3. L'activité du clone, s'il y en a un, le note (`mot_de_passe_oublie`), le journal de l'admin aussi pour un client d'entreprise (`compte.motDePasse`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante demande toujours le code de l'application, et un clone ouvert depuis une entreprise, son facteur. Une clé d'accès seule ne se demande pas ailleurs : qui l'a perdue entre par son mot de passe (Julien, 24.12.2026).
 
 ## Lancer en local
 

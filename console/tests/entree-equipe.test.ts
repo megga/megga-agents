@@ -10,6 +10,8 @@ import { CadreInvitation } from "@/app/admin/invitation/cadre";
 import PageInvitation from "@/app/admin/invitation/[jeton]/page";
 import PageReprise from "@/app/admin/invitation/page";
 import { Connexion } from "@/app/connexion/connexion";
+import PageOubli from "@/app/connexion/oublie/page";
+import { Oubli } from "@/app/connexion/oublie/oubli";
 import PageConnexion from "@/app/connexion/page";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
 import { adresseDeLEquipe, TEXTES_ENTREE } from "@/lib/admin/entree";
@@ -47,6 +49,19 @@ afterEach(() => vi.unstubAllEnvs());
 
 type Element = ReactElement<{ children?: ReactElement<Record<string, unknown>>; equipe?: boolean; retour?: string; erreur?: string | null }>;
 const avec = (p: Record<string, string | string[]> = {}) => ({ searchParams: Promise.resolve(p) }) as never;
+
+describe("le mot de passe oublié", () => {
+  it("s'ouvre sur l'espace client sans la porte du clone ; l'équipe garde son entrée", async () => {
+    vi.stubEnv("CLONE_URL", "");
+    etat.entetes = sur(APP);
+    expect(((await PageOubli()) as Element).type).toBe(Oubli);
+    etat.entetes = sur(CONSOLE);
+    await expect(PageOubli()).rejects.toThrow("redirect:/connexion");
+    etat.entetes = sur(APP);
+    etat.session = { user: { id: "u1" } };
+    await expect(PageOubli()).rejects.toThrow("redirect:/");
+  });
+});
 
 describe("l'adresse de l'équipe", () => {
   const env = { BETTER_AUTH_URL: `https://${CONSOLE}`, APP_URL: `https://${APP}` };
@@ -178,7 +193,8 @@ describe("le code de l'entrée", () => {
   });
 
   it("ni Google, ni Microsoft, ni Apple à l'entrée de l'équipe : ils sont réservés aux clients (Julien, 29.11.2026)", () => {
-    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\.social|avecGoogle|avecMicrosoft|avecApple/);
+    // Ni leur départ (signIn.social), ni leurs boutons ou leurs logos, ni leurs noms (TC.onboarding.fournisseurs).
+    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\s*\.social|Fournisseur|\.fournisseurs/);
     expect(lire("app/admin/connexion/page.tsx")).not.toContain("fournisseursActifs");
   });
 });

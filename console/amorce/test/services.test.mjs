@@ -278,7 +278,7 @@ const s = createServer((req, res) => {
   if (req.url === "/bloque") return;
   res.end("console");
 });
-// Les façons de sortir en 143 : process.exit(143) (Next 16.4.6), le code posé puis process.exit(), une fin naturelle.
+// Les façons de sortir en 143 : process.exit(143) (Next 16.5.3), le code posé puis process.exit(), une fin naturelle.
 const sortie = process.env.ESSAI_SORTIE ?? "exit";
 // Next pose son écouteur de SIGTERM à « listening », pas avant (ESSAI_DEMARRAGE_MS : un démarrage qui prend du temps).
 const ecouter = () => {

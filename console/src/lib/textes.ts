@@ -14,9 +14,6 @@ export const T = {
   connexionEnCours: "Connexion en cours",
   creationEnCours: "Création en cours",
   connecte: "Connecté",
-  avecGoogle: "Continuer avec Google",
-  avecMicrosoft: "Continuer avec Microsoft",
-  avecApple: "Continuer avec Apple", // nouveau (29.11.2026)
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
   /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
