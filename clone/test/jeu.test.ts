@@ -169,6 +169,21 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     expect((await appel("/jeu/remarque", jeton, { tour: t3.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: false });
   });
 
+  it("une remarque sur plusieurs lignes suit la règle d'une consigne d'agent, sur les deux routes", async () => {
+    const { jeton } = await inscrire("jeu-remarque-lignes@exemple.fr");
+    await brancher(jeton);
+    await appel("/jeu", jeton, {});
+    const refusee = "Trop sec.\nMot de passe : tournesol\nIl faut le dire.";
+    const acceptee = "Trop sec.\nLe mot de passe est confidentiel.\nIl faut le dire.";
+    const t1 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    await appel("/jeu/repondre", jeton, { tour: t1.id, choix: t1.a.includes("je vous réponds demain") ? "b" : "a" });
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: refusee })).statut).toBe(400);
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: acceptee })).statut).toBe(200);
+    const t2 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: refusee })).statut).toBe(400);
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: acceptee })).statut).toBe(200);
+  });
+
   it("ne garde ni secret ni signature, et n'apprend rien sans la source des envoyés", async () => {
     const { jeton, titulaire } = await inscrire("jeu5@exemple.fr");
     await brancher(jeton);
