@@ -56,7 +56,7 @@ def relances_ouvertes(gestion, compte: str | None) -> bool:
 def allume(gestion, nom: str, compte: str | None) -> bool:
     """Le réglage `nom` de la gestion (panneau, recherches_nouvelles) vaut-il pour ce compte ?"""
     reglage = getattr(gestion, "reglage", None)
-    return bool(getattr(reglage, nom, False)) and reglage.en_essai(compte)
+    return reglage is not None and bool(getattr(reglage.pour(compte), nom, False))
 
 
 class GestionErreur(Exception):

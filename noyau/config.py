@@ -236,9 +236,10 @@ class Roles(Strict):
     refus: str | None = Field(default=None, max_length=1000)
 
 
-# Les réglages de Gestion que `essai_comptes` limite à quelques comptes. `envois` et `envoi_match` n'en sont pas : la gestion
-# les ouvre elle-même, compte par compte (ses listes acces/envois-comptes.json et acces/envoi-match-comptes.json).
-REGLAGES_EN_ESSAI = ("panneau", "recherches_nouvelles")
+# Les réglages de Gestion que `essai_comptes` limite à quelques comptes. `panneau`, `envois` et `envoi_match` n'en sont pas :
+# la gestion les ouvre elle-même, compte par compte (ses listes acces/alix-panneau-comptes.json, acces/envois-comptes.json et
+# acces/envoi-match-comptes.json).
+REGLAGES_EN_ESSAI = ("recherches_nouvelles",)
 
 
 class Gestion(Strict):
@@ -270,7 +271,7 @@ class Gestion(Strict):
     relais: str | None = Field(default=None, pattern=r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$")
     # Le panneau d'Alix est en service dans la gestion du site : recherche_client écrit le suivi d'une recherche (statut,
     # dernier contact, relance), et un bien envoyé par confirmer_envoi s'inscrit dans la recherche du client. Éteint, les
-    # outils restent ceux d'avant, à l'octet près.
+    # outils restent ceux d'avant, à l'octet près. Hors de l'essai (essai_comptes) : la gestion dit quels comptes l'ont.
     panneau: bool = False
     # Une recherche de client nouvelle (saisie dans la gestion ou dictée) annoncée au courtier dans les minutes qui suivent,
     # avec les biens qui y répondent, sinon ce qui se trouve en ligne ; et le message prêt pour le client, à son oui
@@ -285,8 +286,8 @@ class Gestion(Strict):
     # gestion. Hors des 24 heures, il part par le modèle Meta « bien » (« bien_en »). Éteint, la route répond 404 et rien ne se suit.
     # Hors de l'essai (essai_comptes) : la gestion dit quels comptes l'ont.
     envoi_match: bool = False
-    # L'essai : les comptes de la gestion (ceux du secret GESTIONNAIRES) pour qui valent `panneau` et `recherches_nouvelles`
-    # quand ils sont allumés. Pour tout autre gestionnaire, ils sont éteints (outils, consignes, Contexte, messages) ; une
+    # L'essai : les comptes de la gestion (ceux du secret GESTIONNAIRES) pour qui valent les `recherches_nouvelles`
+    # quand elles sont allumées. Pour tout autre gestionnaire, elles sont éteintes (outils, consignes, Contexte, messages) ; une
     # relance d'envoi n'attend dans la gestion que si `envois` est éteint (plus d'un jour, elle passe en échec quand le compte
     # entre). Absente : pas d'essai, allumés pour tous. Vide : personne. La liste n'allume rien elle-même. Des adresses : à poser
     # dans l'atelier, jamais dans un fichier du dépôt, qui est public.
