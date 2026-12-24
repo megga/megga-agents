@@ -1,18 +1,61 @@
 // Une personne oubliée dont le titulaire reparle (choix de Julien du 23.12.2026) : elle revient, confirmée, et ses refus se
-// lèvent, les siens seulement. Seuls comptent les mots de sa demande, jamais ce que le modèle tient du fil.
+// lèvent, les siens seulement. Seuls comptent les mots de sa demande, jamais ce que le modèle tient du fil. Et ce qui, dans un
+// texte, nomme une personne qu'il oublie (nommeur).
 
-import { changerRefus, clePersonne, estNom, formeDe, nomSeul, normal, normalCourriel, refuses, sansTitre } from "./extraction";
+import { changerRefus, clePersonne, estNom, formeDe, nomSeul, normalCourriel, refuses, sansAccents, sansTitre, TITRE } from "./extraction";
 import type { Magasin } from "./magasin";
 import { adresses } from "./moteur";
 
 const motsDuNom = (nom: string) => nomSeul(sansTitre(nom)).split(" ");
 
-/** Un nom, ou un lien, écrit dans la demande : ses mots côte à côte, dans un ordre ou l'autre ; ceux d'une adresse ne comptent pas. */
+/** Les mots d'un texte, sans accents ; ceux d'une adresse ne comptent pas. */
+const motsLus = (t: string) => sansAccents(t).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Un nom, ou un lien, écrit dans la demande : ses mots côte à côte, dans un ordre ou l'autre. */
 export function estEcrit(nom: string, demande: readonly string[] = []): boolean {
   const mots = motsDuNom(nom);
-  const lus = normal(demande.join("\n")).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const lus = motsLus(demande.join("\n").toLowerCase());
   const forme = mots.sort().join(" ");
   return lus.some((_, i) => lus.slice(i, i + mots.length).sort().join(" ") === forme);
+}
+
+type Fiche = { ecrit: string; courriel: string | null; confirme: number; source: string };
+/** Tirée d'un reçu et pas confirmée, une fiche ne compte pas pour son nom : n'importe qui signe ainsi. */
+export const duRecu = (p: Pick<Fiche, "confirme" | "source">) => !p.confirme && p.source === "gmail_recus";
+
+/** Son prénom, puis tous ses mots, le prénom d'abord : « Jean-Marc Roux », « Durand, Paul », « DURAND Paul ». */
+function prenomEtNom(nom: string): [string[], string[]] {
+  const n = sansAccents(nom).slice(-sansTitre(nom).length);
+  const [, famille = "", prenom = n.split(" ")[0]] = n.match(/^([^,]+), ?(.+)$/) ?? n.match(/^((?:[\p{Lu}'’-]{2,} )+)(.*\p{Ll}.*)$/u) ?? [];
+  return [motsDuNom(prenom), motsDuNom(famille ? `${prenom} ${famille}` : n)];
+}
+/** Une initiale, un article ou le mot d'un service ne nomme personne : « P. Durand » n'est pas dans « P.S. », « M. Le Goff » dans « Le devis », ni « Service Client » dans « Service compris ». */
+const SANS_NOM = /^(?:.|le|la|les|de|du|des|the|el|los|las|al|der|die|das|den|von|service|support|equipe|team|cabinet|agence|banque|societe|groupe|hotel|restaurant|garage|direction|secretariat|customer)$/u;
+
+/**
+ * Ce qui nomme une de `siennes` dans un texte : son nom entier ; un titre et son nom de famille ; avec une majuscule, son prénom
+ * ou son seul nom ; son adresse. Pas ce qu'une des `autres` porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le
+ * nom entier ou l'adresse seulement.
+ */
+export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: string): (texte: string) => boolean {
+  const restent = [titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
+  const seules = (l: string[][]) => l.filter((mots) => !SANS_NOM.test(mots.join(" ")) && !restent.some((siens) => mots.every((x) => siens.includes(x))));
+  const entiers = seules(siennes.map((p) => motsDuNom(p.ecrit))).filter((mots) => mots.length > 1);
+  const dites = siennes.filter((p) => !duRecu(p)).map((p) => prenomEtNom(p.ecrit));
+  const prenoms = seules(dites.map(([prenom]) => prenom));
+  // « M. de la Tour », « Mme Blanc » pour « Marie Claire Blanc » : la fin de son nom, de plus en plus courte.
+  const familles = seules(dites.flatMap(([, mots]) => mots.map((_, i) => mots.slice(i))));
+  const courriels = siennes.map((p) => p.courriel).filter((a) => !autres.some((p) => p.courriel === a));
+  return (texte) => {
+    const lus = motsLus(texte);
+    const suivis = (l: string[][], ici: (i: number) => boolean) => lus.some((_, i) => ici(i) && l.some((mots) => mots.every((x, j) => lus[i + j]?.toLowerCase() === x)));
+    return (
+      entiers.some((mots) => estEcrit(mots.join(" "), [texte])) ||
+      suivis(familles, (i) => TITRE.test(lus[i - 1]?.toLowerCase() ?? "")) ||
+      suivis(prenoms, (i) => /^\p{Lu}/u.test(lus[i])) ||
+      adresses(texte.normalize("NFC")).some((a) => courriels.includes(a))
+    );
+  };
 }
 
 /** Les noms des personnes oubliées. */
@@ -55,9 +98,8 @@ export async function reparler(m: Magasin, nom: string, courriel: string | null,
       const meme = p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === adresse;
       if (meme && (!l.includes(clePersonne("", adresse)) || formeDe(sien) === formeDe(nom))) return null;
     } else {
-      // Tirée d'un reçu et pas confirmée, une fiche ne porte pas le nom d'une personne qu'il connaît.
       const siens = nomSeul(sien).split(" ");
-      if ((p.confirme || p.source !== "gmail_recus") && mots.every((x) => siens.includes(x))) return null;
+      if (!duRecu(p) && mots.every((x) => siens.includes(x))) return null;
     }
   }
   if (!entier) return "partiel";

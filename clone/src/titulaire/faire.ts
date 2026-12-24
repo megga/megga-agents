@@ -16,7 +16,7 @@ import * as tiers from "./tiers";
 import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
-import { ecrirePersonne, estEcrit, nommeeSansLui, reparler } from "./reparler";
+import { duRecu, ecrirePersonne, estEcrit, nommeeSansLui, nommeur, reparler } from "./reparler";
 
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
@@ -320,29 +320,32 @@ async function lignesDe(m: Magasin, id: number): Promise<number[]> {
 }
 
 /**
- * Oublier une personne en entier (choix de Julien du 23.12.2026) : ses autres fiches (la même adresse ou, sans adresse, le même
- * nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient. Une autre fiche confirmée à son
- * adresse reste si elle a un autre nom : le titulaire l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
+ * Oublier une personne en entier (choix de Julien des 23 et 24.12.2026) : ses autres fiches (la même adresse ou, sans adresse, le
+ * même nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient, et tout exemple, décision ou
+ * fait lu qui la nomme (reparler.ts, nommeur). Une autre fiche confirmée à son adresse reste si elle a un autre nom : le titulaire
+ * l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
  */
 async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
-  const toutes: { id: number; nom: string; courriel: string | null; confirme: number; source: string }[] = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes"))
-    toutes.push({ id: p.id, nom: normal(await m.d(p.nom_c, "personnes:nom")), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
+  const toutes: { id: number; ecrit: string; nom: string; courriel: string | null; confirme: number; source: string }[] = [];
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes")) {
+    const ecrit = await m.d(p.nom_c, "personnes:nom");
+    toutes.push({ id: p.id, ecrit, nom: normal(ecrit), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
+  }
   const x = toutes.find((p) => p.id === id);
   if (!x) throw new Error("élément introuvable");
   // Le même nom, au titre près si l'une n'en a pas : « M. Camille Roux » et « Mme Camille Roux » sont deux personnes.
   const memeNom = (p: (typeof toutes)[number]) => p.nom === x.nom || ([p, x].some((y) => sansTitre(y.nom) === y.nom) && nomSeul(p.nom) === nomSeul(x.nom));
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || memeNom(p) : !p.confirme && memeNom(p)));
   const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
-  // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas : n'importe qui
-  // signe de ce nom, et un nom seul ne la désigne jamais (extraction.ts, duRecu).
-  const duRecu = (p: (typeof toutes)[number]) => !p.confirme && p.source === "gmail_recus";
+  // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas (duRecu).
   const noms = (l: typeof toutes) => [...new Set(l.map((p) => p.nom))].filter((nom) => !autres.some((p) => p.nom === nom && !duRecu(p)));
   const attributs = new Set(noms(siennes.filter((p) => !duRecu(p))).map((nom) => normal(`à propos de ${nom}`)));
+  // Une ligne illisible reste, et n'arrête pas l'oubli.
+  const lire = async (c: string | null, ou: string) => (c ? m.d(c, ou).catch(() => "") : "");
   const faits: number[] = [];
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
-    if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await m.d(f.attribut_c, "faits:attribut")))) faits.push(f.id);
+    if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await lire(f.attribut_c, "faits:attribut")))) faits.push(f.id);
   // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle ; lu dans un reçu, s'il a plusieurs mots.
   const refusables = noms(siennes.filter((p) => !duRecu(p) || sansTitre(p.nom).includes(" "))).filter((nom) => !autres.some((p) => formeDe(p.nom) === formeDe(nom) && !duRecu(p)));
   // Son adresse est liée aux noms de ses fiches, pour qu'elle seule revienne si le titulaire en reparle.
@@ -350,6 +353,16 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null)), ...[...lies].map((nom) => cleLien(nom, x.courriel as string))] : [cleSansAdresse(x.nom)]));
   // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
   if (x.courriel) await oublierPersonne(m, x.courriel);
+  // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
+  const nommee = nommeur(siennes, autres, await m.prenom());
+  for (const [table, champs, ou] of [["exemples", ["texte"], "1"], ["decisions", ["situation", "choix", "raison"], "1"], ["faits", ["attribut", "valeur"], "confirme = 0 AND (source LIKE 'gmail_%' OR source = 'ingestion')"]] as const)
+    for (const l of m.sql<Record<string, string | null>>(`SELECT * FROM ${table} WHERE ${ou}`)) {
+      const textes = await Promise.all(champs.map((c) => lire(l[`${c}_c`], `${table}:${c}`)));
+      if (!textes.some(nommee)) continue;
+      m.sql(`DELETE FROM ${table} WHERE id = ?`, l.id);
+      if (table === "decisions") m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", l.id);
+      if (table === "faits") oublierQuestions(m, "fait", Number(l.id));
+    }
   // Une réponse de séance a pu en dire un de plus entre-temps.
   for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
   for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)

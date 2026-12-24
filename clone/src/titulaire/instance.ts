@@ -2139,7 +2139,8 @@ export class Titulaire extends DurableObject<Env> {
   async repondreQuestion(id: number, oui: boolean): Promise<void> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      await repondre(this.m, id, oui);
+      // Un « non » oublie comme un geste du Portrait : l'un après l'autre.
+      await this.auPortrait(() => repondre(this.m, id, oui));
       apprentissage.noter(this.m, "question");
     });
   }

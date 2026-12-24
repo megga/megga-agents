@@ -1,7 +1,10 @@
-// Ce que l'oubli laisse au titulaire : une personne oubliée revient s'il en reparle, elle seule et par ses mots seuls (reparler.ts) ;
-// un fait qu'il a retiré du Portrait ne revient pas par les mails.
+// Ce que l'oubli efface, et ce qu'il laisse au titulaire : tout ce qui nomme la personne part avec elle ; elle revient s'il en
+// reparle, elle seule et par ses mots seuls (reparler.ts) ; un fait qu'il a retiré du Portrait ne revient pas par les mails.
 
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
+import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { repondre } from "../src/titulaire/consolidation";
 import { cleFait, clePersonne, cleSansAdresse, refuser, refuses } from "../src/titulaire/extraction";
 import { corrigerPortrait, faire } from "../src/titulaire/faire";
@@ -14,6 +17,18 @@ const chez = (f: (o: ReturnType<typeof outils>) => Promise<void>) => async () =>
   await dans(titulaire, async (m) => f(outils(m as unknown as Magasin)));
 };
 
+/** De même, sur une seule instance vidée à chaque essai : un fichier d'essais n'a que cinquante inscriptions (PLACES_GRATUITES). */
+let commune: ReturnType<typeof inscrire> | undefined;
+const vide = async () => {
+  const { titulaire } = await (commune ??= inscrire("oubli-commune@exemple.fr"));
+  await dans(titulaire, async (m) => {
+    for (const table of ["personnes", "faits", "exemples", "decisions", "questions"]) m.sql(`DELETE FROM ${table}`);
+    (m as unknown as Magasin).poser("refuses_c", "");
+  });
+  return titulaire;
+};
+const chezVide = (f: (o: ReturnType<typeof outils>) => Promise<void>) => async () => dans(await vide(), async (m) => f(outils(m as unknown as Magasin)));
+
 function outils(m: Magasin) {
   return {
     m,
@@ -24,23 +39,207 @@ function outils(m: Magasin) {
       );
       return m.dernier();
     },
-    async fait(attribut: string, valeur: string) {
+    async fait(attribut: string, valeur: string, source = "seance", confirme = 1) {
       m.sql(
-        "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'seance', 1, 1, ?)",
-        await m.c(attribut, "faits:attribut"), await m.c(valeur, "faits:valeur"), Date.now(),
+        "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, ?, 1, ?, ?)",
+        await m.c(attribut, "faits:attribut"), await m.c(valeur, "faits:valeur"), source, confirme, Date.now(),
       );
       return m.dernier();
     },
+    async exemple(texte: string, source = "gmail_envoyes") {
+      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail:pro', ?, ?, ?)", await m.c(texte, "exemples:texte"), source, Date.now());
+      return m.dernier();
+    },
+    async decision(situation: string, choix = "Accepter", raison: string | null = null, source = "gmail_envoyes") {
+      m.sql(
+        "INSERT INTO decisions (domaine, situation_c, choix_c, raison_c, source, certitude, cree_le, dit) VALUES ('mails', ?, ?, ?, ?, 1, ?, ?)",
+        await m.c(situation, "decisions:situation"), await m.c(choix, "decisions:choix"), raison && (await m.c(raison, "decisions:raison")), source, Date.now(), source === "seance" ? 1 : 0,
+      );
+      return m.dernier();
+    },
+    async question(genre: "personne" | "conflit" | "decision", ref: number, autre: number | null = null) {
+      m.sql("INSERT INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES (?, ?, ?, ?, 'gmail_envoyes', ?)", genre, ref, autre, await m.c("C'est juste ?", "questions:texte"), Date.now());
+      return m.dernier();
+    },
+    textes: () => Promise.all(m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id").map((x) => m.d(x.texte_c, "exemples:texte"))),
+    ids: (table: string) => m.sql<{ id: number }>(`SELECT id FROM ${table} ORDER BY id`).map((x) => x.id),
     valeurs: () => Promise.all(m.sql<{ valeur_c: string; confirme: number }>("SELECT valeur_c, confirme FROM faits ORDER BY id").map(async (x) => ({ texte: await m.d(x.valeur_c, "faits:valeur"), confirme: x.confirme }))),
   };
 }
 
+const PAUL = "paul@exemple.fr";
+const oublier = async (m: Magasin, id: number) => corrigerPortrait(m, { genre: "personne", id, supprimer: true });
+
+describe("oublier une personne efface ce qui la nomme", () => {
+  /** Tout ce que l'instance garde du modèle de soi, déchiffré, sans les dates. */
+  const tout = async (m: Magasin) => {
+    const l: Record<string, unknown> = { refuses: await refuses(m), vecteurs: m.sql("SELECT genre, ref FROM vecteurs ORDER BY genre, ref") };
+    for (const table of ["personnes", "faits", "exemples", "decisions", "lecons", "questions", "regles", "missions"])
+      l[table] = await Promise.all(
+        m.sql<Record<string, string | number | null>>(`SELECT * FROM ${table} ORDER BY id`).map(async (x) =>
+          Object.fromEntries(await Promise.all(Object.entries(x).filter(([k]) => !["cree_le", "le"].includes(k)).map(async ([k, v]) => [k, k.endsWith("_c") && v !== null ? await m.d(v as string, `${table}:${k.slice(0, -2)}`) : v]))),
+        ),
+      );
+    return l;
+  };
+
+  it.each([PAUL, null])("« Non » à sa question laisse le même état que « Retirer » (adresse : %s)", async (courriel) => {
+    const etats: Record<string, unknown>[] = [];
+    for (const geste of ["non", "retirer"])
+      await chez(async ({ m, personne, fait, exemple, decision, question }) => {
+        const paul = await personne("Paul Durand", courriel);
+        const id = await question("personne", paul);
+        await question("personne", await personne("paul durand", courriel));
+        await question("personne", await personne("Anne Petit", "anne@exemple.fr"));
+        await fait("à propos de Paul Durand", "mon associé");
+        const dit = await fait("ville", "Lyon");
+        await question("conflit", await fait("ville", "chez Paul Durand", "gmail_envoyes", 0), dit);
+        await fait("ville", "Orléans", "gmail_envoyes", 0);
+        for (const texte of ["Salut Paul, à demain.", "Merci Anne, à demain."]) await exemple(texte);
+        await question("decision", await decision("Une demande de M. Durand"));
+        await decision("Une demande d'Anne");
+        for (const a of [PAUL, "anne@exemple.fr"]) await noterLecon(m, { domaine: "mails", genre: "envoyer", outil: "envoyer_mail", resultat: "valide", entree: { a } });
+        await apprendre(m);
+        m.sql("INSERT INTO vecteurs (genre, ref, v_c) SELECT 'exemple', id, 'v' FROM exemples UNION ALL SELECT 'fait', id, 'v' FROM faits WHERE confirme = 1");
+        await (geste === "non" ? repondre(m, id, false) : oublier(m, paul));
+        etats.push(await tout(m));
+      })();
+    expect(etats[0]).toEqual(etats[1]);
+    const lus = JSON.stringify({ ...etats[0], refuses: [], lecons: [], decisions: (etats[0].decisions as { source: string }[]).filter((d) => courriel || d.source !== "apprentissage") });
+    expect(lus).not.toMatch(/paul|durand/i);
+    expect(lus).toMatch(/Anne Petit.*Lyon.*Orléans.*Merci Anne.*Une demande d'Anne/);
+    expect(etats[0].refuses).toEqual(courriel ? [clePersonne("", PAUL), clePersonne("Paul Durand", null), "p=paul@exemple.fr paul durand"] : [cleSansAdresse("Paul Durand")]);
+  });
+
+  it("un « Non » attend la fin d'un « Retirer »", async () => {
+    await runInDurableObject(await instanceDe(env, await vide(), "europe"), async (instance) => {
+      const t = instance as unknown as { m: Magasin; corriger(g: object): Promise<void>; repondreQuestion(id: number, oui: boolean): Promise<void> };
+      const { personne, question, ids } = outils(t.m);
+      const id = await personne("Paul Durand", PAUL);
+      const q = await question("personne", id);
+      const [retirer, non] = await Promise.allSettled([t.corriger({ genre: "personne", id, supprimer: true }), t.repondreQuestion(q, false)]);
+      expect(retirer.status).toBe("fulfilled");
+      expect(non).toMatchObject({ status: "rejected", reason: { message: "question introuvable" } });
+      expect(ids("personnes")).toEqual([]);
+    });
+  });
+
+  // La fiche oubliée (son adresse est PAUL), les textes qui la nomment, ceux qui ne la nomment pas.
+  it.each<[string, string[], string[]]>([
+    ["Paul Durand", ["Je vois paul durand.", "DURAND Paul est là.", "Merci à M. Durand.", "merci à monsieur durand", "Salut Paul, à demain.", "Écris à : Paul@Exemple.fr."], ["La maison Durand.", "un paul, un durand", "Salut Pauline,", "Écris à : Paul.Durand@exemple.org."]],
+    ["M. Paul Durand", ["Je vois Paul Durand.", "Le Dr Durand est là.", "Salut Paul,"], ["La maison Durand."]],
+    ["Éric Petit", ["eric petit revient", "Salut Eric,", "Mme et M. PETIT"], ["Un Petit mot."]],
+    ["Anna Meier", ["Guten Tag Frau Meier,"], ["Meier & Co"]],
+    ["Marie Claire Blanc", ["Mme Blanc est là.", "Salut Marie,"], ["Salut Claire,"]],
+    ["Anne de la Tour", ["Mme de la Tour est là."], ["La Tour est haute.", "De rien."]],
+    ["Jean-Marc Roux", ["Salut Jean-Marc,", "Salut Jean Marc,"], ["Salut Jean,", "Salut Marc,"]],
+    ["Durand, Paul", ["Salut Paul,", "Je vois Paul Durand.", "M. Durand est là."], ["La maison Durand."]],
+    ["DURAND Paul", ["Salut Paul,", "M. Durand est là."], ["La maison Durand."]],
+    ["M. LE GOFF Paul", ["Salut Paul,", "M. Le Goff est là."], ["Le devis est prêt."]],
+    ["PAUL DURAND", ["Salut Paul,", "M. Durand est là."], ["La maison Durand."]],
+    ["M. Durand", ["m. durand est là", "Durand est là."], ["un durand"]],
+    ["M. Le Goff", ["M. Le Goff est là."], ["Le devis est prêt."]],
+    ["P. Durand", ["P. Durand est là.", "M. Durand est là."], ["P.S. : merci."]],
+    ["Paul D.", ["Salut Paul,"], ["M. D'Angelo est là."]],
+    ["Rose", ["Merci Rose !"], ["la rose est fanée"]],
+    ["Pierre Blanc", ["Salut Pierre,"], ["une pierre, un mur blanc"]],
+    ["Service Client", ["Le Service Client a répondu."], ["Service compris."]],
+  ])("« %s »", (nom, partent, restent) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      for (const texte of [...partent, ...restent]) await exemple(texte);
+      await oublier(m, await personne(nom, PAUL));
+      expect(await textes()).toEqual(restent);
+    })());
+
+  // Une autre fiche, qui reste : ce qu'elle porte aussi ne désigne pas que la personne oubliée.
+  it.each<[string, string, string | null, string, string[], string[]]>([
+    ["le même prénom", "Paul Martin", null, "gmail_envoyes", ["Je vois Paul Durand.", "M. Durand est là."], ["Salut Paul,"]],
+    ["le même nom de famille", "Anne Durand", null, "gmail_envoyes", ["Je vois Paul Durand.", "Salut Paul,"], ["M. Durand est là."]],
+    ["le même nom, à une autre adresse", "DURAND, Paul", "paul@exemple.org", "gmail_envoyes", ["Écris à paul@exemple.fr."], ["Je vois Paul Durand.", "Salut Paul,", "M. Durand est là."]],
+    ["la même adresse", "Cabinet", PAUL, "accueil", ["Je vois Paul Durand."], ["Écris à paul@exemple.fr."]],
+    ["le même nom, tiré d'un reçu", "Paul Durand", "paul@exemple.org", "gmail_recus", ["Je vois Paul Durand.", "Salut Paul,", "M. Durand est là."], []],
+  ])("une autre fiche a %s", (_, nom, courriel, source, partent, restent) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      await personne(nom, courriel, source);
+      m.sql("UPDATE personnes SET confirme = 1 WHERE source = 'accueil'");
+      for (const texte of [...partent, ...restent]) await exemple(texte);
+      await oublier(m, await personne("Paul Durand", PAUL));
+      expect(await textes()).toEqual(restent);
+    })());
+
+  it.each([
+    ["Paul Durand", ["Je vois Paul Durand.", "Écris à paul@exemple.fr."], ["Salut Paul,", "M. Durand est là."]],
+    ["Rose", ["Écris à paul@exemple.fr."], ["Merci Rose !"]],
+  ])("« %s », connue par un reçu seulement : son nom entier ou son adresse, rien d'autre", (nom, partent, restent) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      for (const texte of [...partent, ...restent]) await exemple(texte);
+      await oublier(m, await personne(nom, PAUL, "gmail_recus"));
+      expect(await textes()).toEqual(restent);
+    })());
+
+  it("le titulaire a le même prénom : ce qu'il signe reste", chezVide(async ({ m, personne, exemple, textes }) => {
+    const avant = m.reglage("prenom_c");
+    m.poser("prenom_c", await m.c("Paul", "reglages:prenom"));
+    for (const texte of ["Merci, à demain. Paul", "Je vois Paul Durand.", "M. Durand est là."]) await exemple(texte);
+    await oublier(m, await personne("Paul Durand", PAUL)).finally(() => m.poser("prenom_c", avant ?? ""));
+    expect(await textes()).toEqual(["Merci, à demain. Paul"]);
+  }));
+
+  it("son adresse, à un accent décomposé près", chezVide(async ({ m, personne, exemple, textes }) => {
+    await exemple("Écris à RENÉ@exemple.fr.".normalize("NFD"));
+    await oublier(m, await personne("Paul Durand", "rené@exemple.fr"));
+    expect(await textes()).toEqual([]);
+  }));
+
+  it("les exemples et les décisions de toutes les sources, les faits lus et pas confirmés, avec leurs questions ; ce qu'il a dicté reste", chezVide(async ({ m, personne, fait, exemple, decision, question, ids }) => {
+    const NOMMEE = "Je vois Paul Durand.";
+    for (const source of ["gmail_envoyes", "retouche", "seance", "jeu", "accueil", "ingestion"]) await exemple(NOMMEE, source);
+    for (const champs of [[NOMMEE], ["Un mail", NOMMEE], ["Un mail", "Accepter", NOMMEE]] as [string, string?, string?][]) for (const source of ["gmail_envoyes", "seance", "apprentissage"]) await question("decision", await decision(champs[0], champs[1], champs[2], source));
+    const dictes: number[] = [];
+    for (const source of ["accueil", "seance", "seance_habitude", "dit"]) dictes.push(await fait("agenda", NOMMEE, source));
+    // La note de retenir, et l'écran : pas confirmés, ni lus dans un mail.
+    for (const source of ["clone", "ecran"]) dictes.push(await fait("note", NOMMEE, source, 0));
+    dictes.push(await fait("agenda", NOMMEE, "gmail_envoyes", 1));
+    for (const source of ["gmail_envoyes", "gmail_recus", "ingestion"]) for (const [attribut, valeur] of [["agenda", NOMMEE], ["avis de Paul", "oui"]]) await question("conflit", await fait(attribut, valeur, source, 0), dictes[0]);
+    // Ce qui parle d'autre chose : le prénom finit un champ, le nom de famille commence l'autre.
+    const autres = [await exemple("Merci, à demain."), await decision("Un mail de paul", "Durand et fils"), await fait("un paul", "Durand et fils", "gmail_envoyes", 0)];
+    const gardees = [await question("decision", autres[1]), await question("conflit", autres[2], dictes[0])];
+    await oublier(m, await personne("Paul Durand", PAUL));
+    expect([ids("exemples"), ids("decisions"), ids("faits"), ids("questions")]).toEqual([[autres[0]], [autres[1]], [...dictes, autres[2]], gardees]);
+  }));
+
+  it("une ligne illisible reste, et n'arrête pas l'oubli", chezVide(async ({ m, personne, fait, exemple, decision, ids }) => {
+    const illisibles = [await exemple("?"), await decision("?"), await fait("?", "?", "gmail_envoyes", 0)];
+    for (const [table, champ] of [["exemples", "texte"], ["decisions", "situation"], ["faits", "attribut"]]) m.sql(`UPDATE ${table} SET ${champ}_c = 'illisible'`);
+    await exemple("Salut Paul,");
+    await decision("Un mail à Paul");
+    await fait("agenda", "voir Paul", "gmail_envoyes", 0);
+    await oublier(m, await personne("Paul Durand", PAUL));
+    expect([ids("personnes"), ids("exemples"), ids("decisions"), ids("faits")]).toEqual([[], ...illisibles.map((id) => [id])]);
+  }));
+
+  it.each(["exemples", "decisions", "faits"])("arrêté à ses %s, l'oubli se refait depuis ses fiches", (table) =>
+    chezVide(async ({ m, personne, fait, exemple, decision, ids }) => {
+      const id = await personne("Paul Durand", PAUL);
+      await exemple("Salut Paul,");
+      await decision("Un mail à Paul");
+      await fait("agenda", "voir Paul", "gmail_envoyes", 0);
+      const sql = m.sql;
+      m.sql = ((q: string, ...p: never[]) => {
+        if (q.startsWith(`DELETE FROM ${table}`)) throw new Error("arrêt");
+        return sql.call(m, q, ...p);
+      }) as typeof m.sql;
+      await expect(oublier(m, id).finally(() => (m.sql = sql))).rejects.toThrow("arrêt");
+      expect(ids("personnes")).toEqual([id]);
+      await oublier(m, id);
+      expect(["personnes", "exemples", "decisions", "faits"].map(ids)).toEqual([[], [], [], []]);
+    })());
+});
+
 describe("une personne oubliée dont le titulaire reparle", () => {
   const FAIT = "Paul Durand est son associé.";
   const NOTE = "Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.";
-  const PAUL = "paul@exemple.fr";
   const ABSENT = "the user has to write this person's full name in their own message";
-  const oublier = async (m: Magasin, id: number) => corrigerPortrait(m, { genre: "personne", id, supprimer: true });
   /** Le modèle appelle `outil` pendant cette demande du titulaire. */
   const dire = (m: Magasin, demande: string, entree: Record<string, unknown>, outil = "retenir") =>
     faire(m, outil, outil === "retenir" ? { fait: FAIT, ...entree } : entree, undefined, undefined, undefined, false, undefined, [demande]);
@@ -173,12 +372,10 @@ describe("une personne oubliée dont le titulaire reparle", () => {
     expect(await refuses(m)).toEqual([cleSansAdresse("Paul Durand")]);
   }));
 
-  it("après un « non » à sa question, avec ou sans adresse", chez(async ({ m, personne }) => {
+  it("après un « non » à sa question, avec ou sans adresse", chez(async ({ m, personne, question }) => {
     for (const courriel of [null, PAUL]) {
-      const ref = await personne("Paul Durand", courriel);
-      m.sql("INSERT INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, 'gmail_envoyes', ?)", ref, await m.c("C'est juste ?", "questions:texte"), Date.now());
-      await repondre(m, m.dernier(), false);
-      expect(await refuses(m)).toEqual(courriel ? [clePersonne("", courriel), "p=paul@exemple.fr paul durand"] : [clePersonne("Paul Durand", null)]);
+      await repondre(m, await question("personne", await personne("Paul Durand", courriel)), false);
+      expect(await refuses(m)).toEqual(courriel ? [clePersonne("", courriel), clePersonne("Paul Durand", null), "p=paul@exemple.fr paul durand"] : [cleSansAdresse("Paul Durand")]);
       await dire(m, "Paul Durand est mon associé.", { personne: "Paul Durand", lien: "mon associé" });
       expect(await fiches(m)).toEqual([["Paul Durand", null, "mon associé"]]);
       expect(await refuses(m)).toEqual([]);

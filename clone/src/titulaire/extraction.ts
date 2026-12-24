@@ -17,14 +17,10 @@ export type MailBrut = { id: number; de_c: string; a_c: string; sujet_c: string;
 /** La certitude d'un élément déduit, selon le nombre de mails qui le disent : 0,3 pour un seul, 0,9 au plus (jamais celle d'un fait dit). */
 export const certitudeDe = (vu: number) => Math.min(0.9, Math.round((1 - 0.7 ** Math.max(1, vu)) * 100) / 100);
 
-/** Une forme comparable : minuscules, sans accents, espaces simples. */
-export const normal = (t: string) =>
-  t
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+/** Un texte sans accents, espaces simples. */
+export const sansAccents = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
+/** Une forme comparable : la même, en minuscules. */
+export const normal = (t: string) => sansAccents(t).toLowerCase();
 
 /** Une adresse comparable à une autre : une seule forme Unicode, en minuscules. Jamais `normal`, faite pour les noms et les valeurs. */
 export const normalCourriel = (a: string) => a.normalize("NFC").trim().toLowerCase();
@@ -55,7 +51,7 @@ export async function refuses(m: Magasin): Promise<string[]> {
   return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
 }
 
-/** Un « non », un oubli et un retour peuvent se croiser (instance.ts, enSerie et auPortrait) : si l'autre a écrit entre-temps, elle reprend de sa liste. */
+/** Un oubli et un retour peuvent se croiser (instance.ts, auPortrait et enSerie) : si l'autre a écrit entre-temps, elle reprend de sa liste. */
 export async function changerRefus(m: Magasin, changer: (l: string[]) => string[]): Promise<void> {
   for (;;) {
     const avant = m.reglage("refuses_c");
@@ -326,7 +322,7 @@ export const estNom = (t: string) => /\p{L}/u.test(t) && !t.normalize("NFKC").in
 /** Les mots d'un nom ou d'un destinataire, sans le domaine de son adresse. */
 const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const TITRES = "(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|pr|prof|professeur|me|maitre|mrs|ms|miss|sr|sra|herr|frau)";
-const TITRE = new RegExp(`^${TITRES}$`);
+export const TITRE = new RegExp(`^${TITRES}$`);
 /** Un nom sans le titre qui le précède (« M. Paul Durand »). */
 export const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
 /** Deux écritures du même nom ont la même forme : sans ponctuation, ordre ni titre (« Jean-Marc Roux », « M. ROUX Jean Marc ») ; le titre reste devant un seul mot. */
