@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
-import { pousser, useChemin } from "@/components/clone/onboarding/chemin";
+import { pousser, useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
 import { Fournisseurs } from "@/components/clone/onboarding/fournisseurs";
 import { authClient } from "@/lib/auth-client";
@@ -281,14 +281,16 @@ function Accords({ conditions, confidentialite, setConditions, setConfidentialit
   );
 }
 
-export function FormulaireClone({ pays, fournisseurs = [], compte = null, contact = "" }: {
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, contact = "", adresse: demandeeAuServeur = null }: {
   pays: Pays[];
   /** L'adresse du support, pour le lien d'un compte suspendu au retour d'un fournisseur. */
   contact?: string;
   fournisseurs?: Fournisseur[];
   compte?: CompteEnAttente | null;
+  /** L'adresse demandée au serveur, sa recherche comprise, pour le premier rendu. */
+  adresse?: string | null;
 }) {
-  const recherche = useSearchParams();
+  const recherche = useRecherche(demandeeAuServeur);
   // Au retour d'un fournisseur : une phrase pour le code de l'erreur, jamais le texte reçu ; rien pour une connexion annulée.
   // Un compte déjà là : la phrase de la pré-production, et « Se connecter ». Une erreur sans phrase propre : « Connexion
   // impossible. », sur le bouton du fournisseur choisi.
@@ -327,7 +329,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   const [cree, setCree] = useState<string | null>(null);
   const preuve = usePreuveCompte();
   const router = useRouter();
-  const chemin = useChemin();
+  const chemin = useChemin(demandeeAuServeur);
   const ids = useId();
   // Le code MEGGA : toujours par e-mail et pour le compte d'une entreprise ; après un fournisseur, seulement si l'adresse n'est
   // pas garantie.
@@ -359,9 +361,10 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     setErreur(null);
     setEnErreur(null);
   }
-  // L'adresse suit l'écran montré (sans entrée de plus dans l'historique) ; la requête reste (?parrain, ?offre).
+  // L'adresse suit l'écran montré (sans entrée de plus dans l'historique) ; la requête reste (?parrain, ?offre). Un rendu en
+  // retard sur l'adresse (Précédent avant l'hydratation) ne la corrige pas : le suivant la lit.
   useEffect(() => {
-    if (chemin && window.location.pathname !== ADRESSES[vue]) window.history.replaceState(null, "", ADRESSES[vue] + window.location.search);
+    if (chemin === window.location.pathname && chemin !== ADRESSES[vue]) window.history.replaceState(null, "", ADRESSES[vue] + window.location.search);
   }, [chemin, vue]);
 
   /** Un temps de plus dans l'historique : Précédent revient au temps d'avant, ses champs remplis ; l'erreur reste au sien. */

@@ -22,8 +22,8 @@ Les relances des biens envoyés (auteur « envois », relances.py) venues ensemb
 d'envoi, elles restent réservées et leur reprise se tient dans la base du noyau (CLE_REPRISES), partagée entre conteneurs.
 Une relance s'y inscrit (« prise ») avant d'être réservée : un seul conteneur à la fois la tient, et une réservation dont la
 réponse s'est perdue est reconnue comme la sienne.
-Un compte hors de l'essai (Config.gestion.essai_comptes) n'a pas l'outil pour y répondre : ses relances attendent dans la
-gestion, ni réservées ni en échec, et ses autres rappels partent comme avant.
+Quand Config.gestion.envois est éteint, un compte hors de l'essai (essai_comptes) n'a pas l'outil pour y répondre : ses
+relances attendent dans la gestion, ni réservées ni en échec, et ses autres rappels partent comme avant.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from noyau.whatsapp import chiffres
 
 from . import relances
 from .annonces import Services
-from .gestion import GestionErreur, en_essai
+from .gestion import GestionErreur, relances_ouvertes
 from .notes import _date, _une_ligne
 
 log = logging.getLogger("megga")
@@ -229,8 +229,8 @@ class RappelsNotes:
             if n["supprimee"]:
                 continue
             le = instant(n["le"])
-            if n["fait_le"] is None and n.get("auteur") == relances.AUTEUR and not en_essai(self.s.gestion, compte):
-                continue  # hors de l'essai, il ne pourrait pas y répondre : elle attend dans la gestion (ABANDON si elle attend trop)
+            if n["fait_le"] is None and n.get("auteur") == relances.AUTEUR and not relances_ouvertes(self.s.gestion, compte):
+                continue  # il ne pourrait pas y répondre : elle attend dans la gestion (ABANDON si elle attend trop)
             if n["fait_le"] is None and n["etat"] == "programme" and le is not None:
                 if le > maintenant:
                     plus_tot(le)
@@ -261,7 +261,7 @@ class RappelsNotes:
                         plus_tot(maintenant + REESSAI)
                 elif fait is not None:
                     plus_tot(fait + RESERVATION_PERIMEE)
-        if reprises is not None and (dues or reprises) and en_essai(self.s.gestion, compte):
+        if reprises is not None and (dues or reprises) and relances_ouvertes(self.s.gestion, compte):
             if (t := await self._relancer(compte, [note for _, note in sorted(dues)], maintenant)) is not None:
                 plus_tot(t)
         return prochain
@@ -707,7 +707,7 @@ class RappelsNotes:
                     await self._livres(numero, entrees)
                     for e in [e for e in entrees if e.get("ligne") and e.get("relances")]:
                         restent = [r for r in e["relances"] if not changee(r)]
-                        if not en_essai(s.gestion, compte):  # sorti de l'essai : la question ne part plus, la gestion le montre
+                        if not relances_ouvertes(s.gestion, compte):  # fermées à ce compte : la question ne part plus, la gestion le montre
                             self._etats.update({(compte, r["note"]): ("en_echec", r["le"]) for r in restent})
                             arretees += [r["note"] for r in restent]
                             restent = []

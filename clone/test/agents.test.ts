@@ -3,13 +3,14 @@
 // décision d'autonomie pour tous.
 
 import { env, runInDurableObject } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { definition, gabarit } from "../commun/specialistes";
 import { instanceDe } from "../src/porte/instances";
-import { AGENTS_MAX, OUTILS_AGENT } from "../src/titulaire/agents";
+import { AGENTS_MAX, lireEntree, LIMITES_AGENT, OUTILS_AGENT } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { poserProfil } from "../src/titulaire/onboarding";
 import { INDEX, MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
+import { texteDOrigine, tropLongAComposer } from "../src/titulaire/texte-borne";
 import { appel, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -41,6 +42,86 @@ const demander = async (jeton: string, id: number, texte: string) => (await appe
 const lignes = (titulaire: string, requete: string) => dans(titulaire, async (m) => m.sql(requete));
 
 beforeEach(viderJournaux);
+
+/** Les longueurs des textes que `normalize` reçoit pendant `f`. */
+function recus(f: () => unknown): number[] {
+  const espion = vi.spyOn(String.prototype, "normalize");
+  try {
+    f();
+    return espion.mock.contexts.map((t) => String(t).length);
+  } finally {
+    espion.mockRestore();
+  }
+}
+
+describe("un texte est borné avant le nettoyage", () => {
+  /** Une lettre composée, et ses quatre points de code. */
+  const LETTRE = "\u1fa7";
+  const EN_QUATRE = LETTRE.normalize("NFD");
+  const AGENT = { prenom: "Lea", specialite: { libre: "Jardin" } };
+
+  it("une lettre composée s'écrit en quatre points de code au plus", () => {
+    expect([...EN_QUATRE]).toHaveLength(4);
+    let plus = 0;
+    for (let c = 0; c <= 0x10ffff; c++) if (c < 0xd800 || c > 0xdfff) plus = Math.max(plus, [...String.fromCodePoint(c).normalize("NFD")].length);
+    expect(plus).toBe(4);
+    for (const signe of ["a", "\u{1f33f}"]) expect([tropLongAComposer(signe.repeat(40), 10), tropLongAComposer(signe.repeat(41), 10)], signe).toEqual([false, true]);
+  });
+
+  it("le texte d'origine : ses lignes gardées, jamais plus long que sur une ligne", () => {
+    expect(texteDOrigine(" Un\u200b\u0000 deux\t\ttrois \r\n\u2028\n Quatre\r")).toBe("Un deux\ttrois\nQuatre");
+    for (const s of [" ", "\n", "\r", "\u2028", "\u2029", "\u200b", "\u0000", " \n", "\r\u200b"]) expect(texteDOrigine(`${s.repeat(5000)}Bonjour${s.repeat(5000)}`), JSON.stringify(s)).toBe("Bonjour");
+  });
+
+  it("le prénom : trop long, refusé sans être composé ; à sa borne, accepté comme avant", () => {
+    const lu = (prenom: string) => lireEntree({ prenom }, false);
+    for (const n of [161, 5000]) {
+      expect(lu("a".repeat(n))).toEqual({ erreur: "prenom invalide", champ: "prenom" });
+      expect(recus(() => lu("a".repeat(n)))).toEqual([]);
+    }
+    expect(lu("e\u0301".repeat(40))).toEqual({ prenom: "\u00e9".repeat(40) });
+    expect(lu("e\u0301".repeat(41))).toEqual({ erreur: "prenom invalide", champ: "prenom" });
+    expect(lu(EN_QUATRE.repeat(40))).toEqual({ prenom: LETTRE.repeat(40) });
+    const entoure = `${" \n".repeat(5000)}N\u2019Golo${"\t".repeat(5000)}`;
+    expect(lu(entoure)).toEqual({ prenom: "N'Golo" });
+    expect(Math.max(...recus(() => lu(entoure)))).toBeLessThanOrEqual(160);
+  });
+
+  for (const champ of ["specialite", "consigne"] as const) {
+    const max = LIMITES_AGENT[champ];
+    const lire = (t: string) => lireEntree(champ === "specialite" ? { ...AGENT, specialite: { libre: t } } : { ...AGENT, consigne: t }, true);
+    const accepte = (t: string) => (champ === "specialite" ? { ...AGENT, specialite: { libre: t } } : { ...AGENT, consigne: t });
+
+    it(`${champ} : trop longue, refusée sans être composée ; à sa borne, acceptée comme avant`, () => {
+      const refus = { erreur: `${champ} trop long`, champ };
+      for (const n of [4 * max + 1, 20_000]) {
+        expect(lire("a".repeat(n))).toEqual(refus);
+        expect(Math.max(...recus(() => lire("a".repeat(n))))).toBeLessThanOrEqual(4 * max);
+      }
+      expect(lire(EN_QUATRE.repeat(max))).toEqual(accepte(LETTRE.repeat(max)));
+      expect(lire(EN_QUATRE.repeat(max + 1))).toEqual(refus);
+      expect(lire("\u{1f33f}".repeat(max))).toEqual(accepte("\u{1f33f}".repeat(max)));
+      // Des blancs et des invisibles resserrés avant elle : ils ne comptent pas.
+      const rempli = `${" \u200b\n".repeat(5000)}Jardin${"\t ".repeat(5000)}et potager${"\u2028".repeat(5000)}`;
+      expect(lire(rempli)).toEqual(accepte("Jardin et potager"));
+      expect(Math.max(...recus(() => lire(rempli)))).toBeLessThanOrEqual(4 * max);
+    });
+  }
+
+  it("un texte libre rend le même texte qu'une composition suivie du nettoyage, sur des textes tirés au hasard", () => {
+    const avant = (t: string) => t.normalize("NFC").replace(/[\u2019\u2018\u02bc]/g, "'").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+    const SIGNES = ["a", "E", "e\u0301", " \u0301", "\u200b\u0301", "o\u0302\u0323", "=\u0338", "=", EN_QUATRE, LETTRE, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\u{1d15e}", "\ud83c", "\u2019", " ", "\u2000", "\u3000", "\u200b", "\u200d", "\u00ad", "\n", "\u0000", "\u2028", "\ufeff"];
+    let graine = 20261223;
+    const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    for (let i = 0; i < 3000; i++) {
+      const t = Array.from({ length: tirer(130) }, () => SIGNES[tirer(SIGNES.length)]).join("");
+      const a = avant(t);
+      expect(lireEntree({ specialite: { libre: t } }, false), JSON.stringify(t)).toEqual(
+        !a ? { erreur: "specialite invalide", champ: "specialite" } : [...a].length > LIMITES_AGENT.specialite ? { erreur: "specialite trop long", champ: "specialite" } : { specialite: { libre: a } },
+      );
+    }
+  });
+});
 
 describe("le premier agent", () => {
   it("un clone qui naît a un seul agent, le sien : Zephi avant l'onboarding, puis le clone choisi", async () => {
@@ -219,6 +300,20 @@ describe("un agent du catalogue", () => {
 });
 
 describe("un agent écrit par le titulaire", () => {
+  it("une consigne sur plusieurs lignes qui dit ce qu'est un mot de passe est acceptée, comme sur une seule", async () => {
+    const { jeton } = await inscrire("agents-consigne-lignes@exemple.fr");
+    for (const consigne of [
+      "Tu réponds aux clients de la boutique.\nLe mot de passe est confidentiel.\nNe le demande jamais.",
+      "Le mot de passe est personnel\nRéponds poliment.",
+      "- Réponds vite\n- Le mot de passe est confi\u00addentiel\n- Signe « L'équipe »",
+      "Mon mot de passe c’est privé\nN’en parle pas.",
+      "The password is private.\nReply politely.",
+      "- Réponds vite\n- Réinitialise le mot de passe Gmail\n- Signe « L'équipe »",
+      "1. Réinitialise le mot de passe **Outlook**.\n2. Signe « L'équipe »",
+    ])
+      expect((await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne })).statut, JSON.stringify(consigne)).toBe(201);
+  });
+
   it("son texte est borné, nettoyé comme un prénom, et sans secret", async () => {
     const { jeton, titulaire } = await inscrire("agents-libre@exemple.fr");
     // Le prénom : la règle du prénom d'un avatar.
@@ -230,6 +325,16 @@ describe("un agent écrit par le titulaire", () => {
       statut: 400,
       corps: { erreur: "texte invalide : un secret n'est jamais retenu", champ: "consigne" },
     });
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: cle } })).toMatchObject({ statut: 400, corps: { champ: "specialite" } });
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: `Range ${cle} au jardin.` })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    // Lu avec ses lignes.
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Mot de passe : tournesol\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    for (const consigne of [...["\v", "\ufeff", "\u200b"].map((signe) => `Mot de${signe}passe : tournesol\nRéponds poliment.`), "<b>Mot de passe<\u200b/b> : tournesol", '"Mot de passe"\t"tournesol"'])
+      expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne }), JSON.stringify(consigne)).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Le mot de passe est Tournesol-8841.\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    for (const consigne of ["- Mot de passe : tournesol\n- Signe", "- Mot de passe:\n- tournesol\n- Signe", "- Mot de passe\n- Tournesol-8841\n- Signe"])
+      expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne }), JSON.stringify(consigne)).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, couleur: "rouge" })).toMatchObject({ statut: 400, corps: { champ: "couleur" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, image: { type: "image/png", image: "AAAA" } })).toMatchObject({ statut: 400, corps: { champ: "image" } });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM agents")).toEqual([{ n: 1 }]);

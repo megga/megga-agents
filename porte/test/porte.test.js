@@ -156,6 +156,16 @@ test("les simples accusés de Meta ne réveillent pas le conteneur ; un envoi re
   assert.deepEqual(numerosDe(statut("failed")), ["100000000000001"]);
 });
 
+test("l'accusé d'un bien envoyé depuis Match (repère « bien:<clé> ») réveille le conteneur, remis ou lu ; aucun autre", () => {
+  const statut = (s, repere) => ({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "100000000000001" }, statuses: [{ status: s, ...(repere === undefined ? {} : { biz_opaque_callback_data: repere }) }] } }] }] });
+  const REPERE = `bien:${"0123456789abcdef".repeat(2)}`;
+  for (const s of ["delivered", "read", "failed"]) assert.deepEqual(numerosDe(statut(s, REPERE)), ["100000000000001"], s);
+  assert.deepEqual(numerosDe(statut("sent", REPERE)), [], "l'envoi lui-même a déjà rendu la main");
+  for (const repere of ["", "bien:", "bien:abc", `${REPERE}0`, `x${REPERE}`, REPERE.toUpperCase(), 12, null, {}]) {
+    for (const s of ["delivered", "read"]) assert.deepEqual(numerosDe(statut(s, repere)), [], String(repere));
+  }
+});
+
 test("une configuration trop longue pour une variable part en parties, et se recolle à l'identique", async () => {
   const { variablesDeConfiguration, OCTETS_MAX_VARIABLE } = await import("../src/agent.js");
   const courte = JSON.stringify({ id: "a", nom_agent: "Alix" });

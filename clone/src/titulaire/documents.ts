@@ -20,6 +20,7 @@
 // prénom d'agent.
 
 import { getDocumentProxy } from "unpdf";
+import { enForme } from "../../commun/formes-unicode";
 import type { Bloc } from "../../commun/modele";
 import { BORNES_PIECES } from "../../commun/relais";
 import { classer } from "../../passerelle/src/classes";
@@ -30,6 +31,7 @@ import { oublierLecteurs } from "./conversations";
 import { signatureValide } from "./onboarding";
 import type { DefOutil } from "./outils";
 import { decoder, encoder } from "./sens";
+import { tropLongAComposer, uneLigne } from "./texte-borne";
 
 /** Toutes les bornes des documents, en un seul endroit. Les tailles en octets. */
 export const BORNES_DOCUMENTS = {
@@ -615,8 +617,14 @@ export function decouper(texte: string): { morceaux: string[]; longueur: number 
 
 // ---------- Déposer, lire, supprimer ----------
 
-/** Le nom d'un fichier, sur une ligne, borné. */
-export const nomPropre = (v: unknown) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim() : "");
+/** Un nom reçu, en unités, au plus : au-delà, il n'est pas lu. Bien plus qu'un vrai nom. */
+export const NOM_LU = 64 * 1024;
+
+/** Le nom d'un fichier, sur une ligne, borné avant le nettoyage : vide s'il est trop long, et refusé comme un nom vide. */
+export function nomPropre(v: unknown): string {
+  const t = typeof v === "string" && v.length <= NOM_LU ? uneLigne(v.replace(/[/\\]/g, " ")) : "";
+  return tropLongAComposer(t, BORNES_DOCUMENTS.nom) ? "" : t.normalize("NFC");
+}
 
 const vue = (d: { id: number; agent: number; type: string; taille: number; origine: string; texte: number; cree_le: number }, nom: string): Document => ({
   id: d.id,
@@ -732,7 +740,7 @@ export async function deposer(m: Magasin, agent: number, entree: { nom: unknown;
   if (!agentExiste(m, agent)) return refus(404, "agent introuvable", "id");
   const nom = nomPropre(entree.nom);
   if (!nom || [...nom].length > BORNES_DOCUMENTS.nom) return refus(400, "nom invalide", "nom");
-  const type = typeof entree.type === "string" ? entree.type.split(";")[0].trim().toLowerCase() : "";
+  const type = typeof entree.type === "string" ? entree.type.split(";", 1)[0].trim().toLowerCase() : "";
   if (!estTypeRecu(type)) return refus(400, "type refusé", "type");
   if (!(entree.octets instanceof Uint8Array) || !entree.octets.length) return refus(400, "fichier invalide", "fichier");
   if (entree.octets.length > BORNES_DOCUMENTS.fichier) return refus(413, "fichier trop grand", "fichier");
@@ -910,8 +918,7 @@ export async function vectoriser(m: Magasin): Promise<number> {
 /** Les mots d'un texte, sans accents, en minuscules, de trois lettres au moins (ou d'un nombre de deux chiffres). */
 export const motsDe = (t: string) =>
   new Set(
-    t
-      .normalize("NFD")
+    enForme(t, "NFD")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)

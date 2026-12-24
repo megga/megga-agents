@@ -3,14 +3,15 @@ name: console
 # La console MEGGA (console/) : à part de tests.yml, que d'autres lots modifient.
 # L'atelier d'essai de l'admin (console/agents/atelier_essai.py) lance le vrai atelier, lit le noyau, les gabarits (packs/) et les dépendances Python (pyproject.toml) : leurs changements la relancent.
 # Les bornes et les codes des pièces jointes (clone/commun/pieces.ts) sont comparés par tests/clone-pieces.test.ts : leurs changements la relancent.
+# Le texte d'origine que lit le clone (clone/src/titulaire/texte-borne.ts) est comparé par tests/clone-agents.test.ts et tests/clone-pieces.test.ts : ses changements la relancent.
 # Les variables du design système (design/tokens.json, design/generer.mjs) sont comparées au CSS généré par tests/design-variables.test.ts : leurs changements la relancent.
 # Les sauvegardes de la console (console/sauvegarde) s'essaient contre la vraie entrée des exports de la porte (porte/src) et le vrai outil du noyau (noyau/sauvegarde.py) : leurs changements la relancent aussi.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read
@@ -81,7 +82,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker build -f console/Dockerfile --build-arg CONSOLE_REVISION=${{ github.sha }} -t megga-console:essai console
-      - name: Le conteneur démarre et répond à /api/sante et à /connexion
+      - name: Le conteneur démarre et répond à /api/sante, à /connexion et à un écran de l'onboarding
         run: |
           docker run -d --name console -p 3300:3000 -e BETTER_AUTH_SECRET=secret-de-la-ci-qui-ne-sert-qu-ici-et-nulle-part-ailleurs \
             -e BETTER_AUTH_URL=http://localhost:3300 -e CONSOLE_BASE=/console/.donnees/console.sqlite megga-console:essai
@@ -90,6 +91,8 @@ jobs:
           echo "$SANTE"
           test "$SANTE" = '{"ok":true,"revision":"${{ github.sha }}"}' || { docker logs console; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3300/connexion)" = 200 || { docker logs console; exit 1; }
+          # Réécrit par proxy.ts : Next prendrait l'adresse pour externe si le conteneur écoutait sur 127.0.0.1.
+          test "$(curl -s -m 20 -o /dev/null -w '%{http_code}' localhost:3300/clone/premiers-pas/metier)" = 200 || { docker logs console; exit 1; }
           test "$(docker inspect -f '{{.Config.User}}' megga-console:essai)" = node
       - name: Litestream est dans l'image, à sa version épinglée, et /data appartient à node
         run: |

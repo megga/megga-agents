@@ -104,11 +104,20 @@ Routes :
                        recherche?, incertain?} ; quand (un nombre, celui de GET /site/envoi) nomme l'envoi (à la milliseconde) :
                        déjà en route ou fini, son issue avec deja: true (etat en_cours tant qu'elle n'est pas connue) ; un
                        autre, aucun ; dans les deux cas rien ne part et rien n'est effacé
+  POST /site/match {cle, slug, numero, langue: fr|en, variables: [deux textes], texte} un bien envoyé au
+                       client depuis l'écran Match de la gestion (packs/immobilier/bien_au_client.py) : {etat, motif}. La réponse
+                       vient avant l'envoi : en_route, ou echec et son motif (plafond, bloque, numero, equipe, partenaire, bien,
+                       modele), et rien n'est alors gardé sous la clé ; la suite
+                       se pousse à la gestion, POST /clients/correspondances/envoi/etat {cle, etat, motif, reponse}, etat :
+                       en_route | incertain | echec | envoye | refuse | remis, sans jamais reculer dans cet ordre, motif : celui
+                       d'echec (fiche et meta en plus) ou de refuse (numero ou meta), reponse : null | fiche | non. cle : 32
+                       hexadécimaux tirés par la gestion ; connue, elle rend son état et rien ne repart ; celle d'un autre
+                       compte : 409. gestion.envoi_match éteint : 404 ; la gestion injoignable : 502
                        Toutes : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
                        v3:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
                        SITE_PANNEAU_CLE) de v3, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
                        /site/conversation/tour, /site/rappels, /site/envoi…), le SHA-256 hexadécimal du texte
-                       (POST /site/conversation et …/trace), du corps reçu tel quel (…/arreter, POST /site/envoi) ou vide
+                       (POST /site/conversation et …/trace), du corps reçu tel quel (…/arreter, POST /site/envoi, /site/match) ou vide
                        (un GET), et les paramètres de l'adresse (requete_canonique : triés par nom puis par valeur, chaque
                        nom=valeur encodé comme encodeURIComponent, joints par &, vide sans paramètre), joints par des
                        retours à la ligne ; v2 (sans la ligne des paramètres) passe encore pendant la transition, noté
@@ -176,7 +185,7 @@ from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
-from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_echecs,
+from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_accuses, lire_echecs,
                        lire_entrants, signature_valide)
 
 log = logging.getLogger("megga")
@@ -874,6 +883,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
             log.warning("envoi refusé par Meta : %s", echec)
             conversations.noter_journal("envoi_refuse", detail=echec)
+        suivi_bien = getattr(relations, "bien_au_client", None)
+        for cle, etat, code in lire_accuses(evenement, conf.whatsapp.numero_id) if suivi_bien is not None else ():
+            await suivi_bien.accuse(cle, etat, code)
         lus = 0
         for m in lire_entrants(evenement, conf.whatsapp.numero_id):
             if m.de in effaces:
@@ -1627,6 +1639,37 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             rendu = {"etat": "aucun", "nom": None, "numero": None, "slug": None}
         else:
             rendu = {**issue_rendue(envoi), "deja": True} if envoi.get("deja") else envoi_nomme(envoi)
+        return JSONResponse(rendu, headers=sans_cache())
+
+    @app.post("/site/match")
+    async def site_match(requete: Request):
+        """Un bien envoyé au client depuis l'écran Match de la gestion (24.12.2026) : {cle, slug, numero, langue, variables,
+        texte}, le corps signé tel quel. Rend {etat, motif} sans attendre l'envoi (BienAuClient.envoyer) : la fiche se
+        compose et le message part en tâche de fond, chaque état est poussé à la gestion. Pas un tour : ni débit ni plafond de
+        tours ; le plafond d'envois du jour est celui des envois d'Alix."""
+        if licence_echue():
+            return erreur(503, "licence échue")
+        donnees, brut, refus = await site_brut(requete, corps_max=CORPS_CONVERSATION)
+        if refus is not None:
+            return refus
+        if brut is None:
+            return erreur(400, "corps : du JSON en UTF-8")
+        personne, refus = await personne_du_panneau(requete, "POST", "/site/match", brut)
+        if refus is not None:
+            return refus
+        if conf.whatsapp is None or not relations.bien_au_client.ouvert(personnes.compte(personne)):
+            return erreur(404, "introuvable")
+        from packs.immobilier.bien_au_client import lire_corps
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            rendu = await relations.bien_au_client.envoyer(personne, lire_corps(donnees))
+        except ValueError as e:
+            return erreur(400, str(e)[:200])
+        except GestionErreur:
+            return erreur(502, "gestion du site injoignable")
+        if rendu is None:
+            return erreur(409, "clé déjà prise")
         return JSONResponse(rendu, headers=sans_cache())
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).

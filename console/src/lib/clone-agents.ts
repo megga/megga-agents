@@ -4,7 +4,8 @@
 // envoie est relu de même avant de partir à la porte. Des fonctions pures, sans React : les routes, l'écran et les essais les
 // partagent.
 
-import { MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
+import { LIMITES, MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
+import { ligneEnvoyee, tropLongAComposer } from "./texte-borne";
 
 /** Le premier agent : le clone. Son prénom et son image sont ceux du profil ; seule sa couleur se change. */
 export const PREMIER = 1;
@@ -124,7 +125,10 @@ export const specialiteDe = (a: AgentVu) => (a.specialite ? ("libre" in a.specia
 /** Un prénom d'agent permis (la règle de la porte, celle d'un avatar), ou null. */
 export function prenomAgent(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const p = prenomNormal(v);
+  // Borné avant le nettoyage.
+  const t = v.trim();
+  if (tropLongAComposer(t, LIMITES.nom)) return null;
+  const p = prenomNormal(t);
   return p && PRENOM_CLONE.test(p) ? p : null;
 }
 
@@ -165,7 +169,10 @@ export function creationDe(v: unknown, connu: (id: string) => boolean): { prenom
     if (!connu(s.catalogue)) return { champ: "specialite" };
     specialite = { catalogue: s.catalogue };
   } else if (s && typeof s.libre === "string") {
-    const libre = ligne(s.libre);
+    // Bornée avant le nettoyage ; ses blancs et ses invisibles ne comptent pas.
+    const t = ligneEnvoyee(s.libre);
+    if (tropLongAComposer(t, SPECIALITE_MAX)) return { champ: "specialite" };
+    const libre = t.normalize("NFC");
     if (!libre || longueur(libre) > SPECIALITE_MAX) return { champ: "specialite" };
     specialite = { libre };
   } else return { champ: "specialite" };

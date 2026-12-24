@@ -3,13 +3,19 @@
 // partent tels quels à l'instance, qui seule en tire le texte et les dépose en documents.
 
 import { BORNES_PIECES, type PieceRecue, type RefusPiece, refusPiece } from "../../commun/pieces";
-import { BORNES_DOCUMENTS } from "../titulaire/documents";
+import { BORNES_DOCUMENTS, NOM_LU } from "../titulaire/documents";
 
 /**
  * Ce qu'un corps multipart porte en plus des pièces, au plus : le texte (4 000 caractères, 16 000 octets en UTF-8), les
  * en-têtes de chaque partie et les délimiteurs.
  */
 export const MARGE_MULTIPART = 64 * 1024;
+
+/** Le texte d'un message au plus, celui que la porte admet (index.ts, texte). */
+const TEXTE_MAX = 4000;
+
+/** Le début d'un type déclaré, sans ses paramètres, au plus : bien plus qu'un type accepté. */
+const TYPE_LU = 200;
 
 /** Le corps s'annonce multipart/form-data. */
 export const estMultipart = (r: Request) => /^multipart\/form-data\s*;/i.test(r.headers.get("content-type") ?? "");
@@ -33,7 +39,7 @@ export function compterParties(o: Uint8Array, b: string): number {
     return j === d.length;
   };
   let n = ici(0) ? 1 : 0;
-  for (let i = o.indexOf(0x0a); i >= 0 && i + 1 <= o.length - d.length; i = o.indexOf(0x0a, i + 1)) if (ici(i + 1)) n++;
+  for (let i = 0; i < o.length - d.length; i++) if (o[i] === 0x0a && ici(i + 1)) n++;
   // Le dernier délimiteur ferme le corps.
   return Math.max(0, n - 1);
 }
@@ -63,7 +69,8 @@ export function reserverEnVol(octets: number): (() => void) | null {
  * « transmis » une fois au plus (les textes transmis d'un agent, une liste en JSON : commun/transmis.ts). Les fins de
  * ligne du texte, en CRLF dans un formulaire, sont ramenées à LF : la porte le borne comme celui du JSON. « transmis » est
  * rendu tel quel. Les pièces sont bornées en nombre, en taille, une à une et ensemble ; leur nom est celui que le navigateur
- * envoie, l'instance le nettoie et le borne.
+ * envoie, l'instance le nettoie et le borne ; au-delà de NOM_LU, il part vide, et l'instance le refuse de même. Au-delà de
+ * TYPE_LU, le type part en « ? », qu'elle refuse comme un type inconnu (vide, il serait lu d'après l'extension).
  */
 export async function lireMultipart(corps: { octets: Uint8Array | null }, type: string): Promise<{ texte: unknown; pieces: PieceRecue[]; transmis?: string } | RefusPiece> {
   const b = frontiere(type);
@@ -85,7 +92,8 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   const fichiers: File[] = [];
   for (const [nom, v] of donnees.entries()) {
     if (nom === "texte" && typeof v === "string" && !vu) {
-      texte = v.replace(/\r\n?/g, "\n");
+      // Trop long même ses fins de ligne ramenées à une unité : rendu tel quel, la porte le refuse.
+      texte = v.length > 2 * TEXTE_MAX ? v : v.replace(/\r\n?/g, "\n");
       vu = true;
     } else if (nom === "transmis" && typeof v === "string" && transmis === undefined) transmis = v;
     else if (nom === "pieces" && typeof v !== "string") fichiers.push(v);
@@ -100,6 +108,9 @@ export async function lireMultipart(corps: { octets: Uint8Array | null }, type: 
   }
   if (total > BORNES_PIECES.total) return refusPiece("pieces_trop_lourdes");
   const pieces: PieceRecue[] = [];
-  for (const f of fichiers) pieces.push({ nom: f.name, type: f.type, octets: new Uint8Array(await f.arrayBuffer()) });
+  for (const f of fichiers) {
+    const type = f.type.split(";", 1)[0].trim();
+    pieces.push({ nom: f.name.length > NOM_LU ? "" : f.name, type: type.length > TYPE_LU ? "?" : type, octets: new Uint8Array(await f.arrayBuffer()) });
+  }
   return { texte, pieces, ...(transmis === undefined ? {} : { transmis }) };
 }
