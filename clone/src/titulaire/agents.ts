@@ -32,6 +32,7 @@ import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
 import { type Carte, type DefOutil, OUTILS_CLONE } from "./outils";
 import { REPONSE_RETIRE, contientSecret, sansSecret } from "./secrets";
+import { tropLongAComposer, uneLigne } from "./texte-borne";
 import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, nettoyer, nomsDe, ouvrir, proposeur, servicePermis, serveursCle, texteVu } from "./tiers";
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
@@ -104,7 +105,10 @@ export function lireEntree(c: Record<string, unknown>, creation: boolean): Entre
   const refus = (champ: string, erreur = `${champ} invalide`): RefusChamp => ({ erreur, champ });
   const libre = (v: unknown, champ: string, max: number): string | RefusChamp => {
     if (typeof v !== "string") return refus(champ);
-    const t = propre(v);
+    // Borné avant le nettoyage ; ses blancs et ses invisibles ne comptent pas.
+    const lu = uneLigne(v);
+    if (tropLongAComposer(lu, max)) return refus(champ, `${champ} trop long`);
+    const t = propre(lu);
     if (!t) return refus(champ);
     if (longueur(t) > max) return refus(champ, `${champ} trop long`);
     if (contientSecret(t)) return refus(champ, SECRET);
@@ -115,7 +119,10 @@ export function lireEntree(c: Record<string, unknown>, creation: boolean): Entre
   if (c.prenom !== undefined || creation) {
     // La règle du prénom d'un avatar, telle quelle : des lettres, des espaces, l'apostrophe et le trait d'union. Rien n'en est
     // retiré avant de la lire : un retour à la ligne est refusé, pas effacé.
-    const p = typeof c.prenom === "string" ? prenomNormal(c.prenom).trim() : "";
+    const lu = typeof c.prenom === "string" ? c.prenom.trim() : "";
+    // Borné avant le nettoyage.
+    if (tropLongAComposer(lu, LIMITES.nom)) return refus("prenom");
+    const p = prenomNormal(lu);
     if (!p || longueur(p) > LIMITES.nom || !PRENOM.test(p)) return refus("prenom");
     if (contientSecret(p)) return refus("prenom", SECRET);
     e.prenom = p;

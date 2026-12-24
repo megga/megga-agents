@@ -3,7 +3,7 @@
 // « Entrer », le clone choisi et son avatar, jamais deux fois, et l'ancien accueil qui reste fini.
 
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
 import { dossier } from "../src/titulaire/lectures";
 import { lireReponsesAccueil } from "../src/titulaire/onboarding";
@@ -49,6 +49,37 @@ describe("l'onboarding de la console", () => {
     // Rien de construit, le clone d'avant l'onboarding.
     expect((await appel("/accueil", jeton)).corps).toMatchObject({ termine: false, construction: null, missions: [] });
     expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+  });
+
+  it("le nom du clone est borné avant le nettoyage : trop long, refusé sans être composé ; à sa borne, accepté comme avant", () => {
+    const lu = (nom: unknown) => {
+      const r = lireReponsesAccueil({ ...REPONSES, clone: { avatar: true, nom } });
+      return "clone" in r ? r.clone : r;
+    };
+    const recus = (nom: string) => {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      try {
+        lireReponsesAccueil({ clone: { avatar: true, nom } });
+        return espion.mock.contexts.map((t) => String(t).length);
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    for (const n of [161, 5000]) {
+      expect(lu("a".repeat(n))).toEqual({ erreur: "clone trop long", champ: "clone" });
+      expect(lireReponsesAccueil({ ...REPONSES, parcours: "k", clone: { mascotte: "Kumo", nom: "a".repeat(n) } })).toEqual({ erreur: "clone trop long", champ: "clone" });
+      expect(recus("a".repeat(n))).toEqual([]);
+    }
+    expect(lu("e\u0301".repeat(40))).toEqual({ avatar: true, nom: "\u00e9".repeat(40) });
+    expect(lu("e\u0301".repeat(41))).toEqual({ erreur: "clone trop long", champ: "clone" });
+    const quatre = "\u1fa7".normalize("NFD");
+    expect([...quatre]).toHaveLength(4);
+    expect(lu(quatre.repeat(40))).toEqual({ avatar: true, nom: "\u1fa7".repeat(40) });
+    const entoure = `${" \n".repeat(5000)}N\u2019Golo${"\t".repeat(5000)}`;
+    expect(lu(entoure)).toEqual({ avatar: true, nom: "N'Golo" });
+    expect(Math.max(...recus(entoure))).toBeLessThanOrEqual(160);
+    // Un nom vide ou qui n'est pas un texte se refuse comme avant.
+    for (const nom of ["", " \n ", null, 3]) expect(lu(nom)).toEqual({ erreur: "clone invalide", champ: "clone" });
   });
 
   it("construit le clone tout de suite : le portrait, le style, les limites, les outils souhaités, les missions", async () => {

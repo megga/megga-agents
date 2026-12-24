@@ -29,6 +29,7 @@ import { oublierLecteurs } from "./conversations";
 import { signatureValide } from "./onboarding";
 import type { DefOutil } from "./outils";
 import { decoder, encoder } from "./sens";
+import { tropLongAComposer, uneLigne } from "./texte-borne";
 
 /** Toutes les bornes des documents, en un seul endroit. Les tailles en octets. */
 export const BORNES_DOCUMENTS = {
@@ -614,8 +615,11 @@ export function decouper(texte: string): { morceaux: string[]; longueur: number 
 
 // ---------- Déposer, lire, supprimer ----------
 
-/** Le nom d'un fichier, sur une ligne, borné. */
-export const nomPropre = (v: unknown) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim() : "");
+/** Le nom d'un fichier, sur une ligne, borné avant le nettoyage : vide s'il est trop long, et refusé comme un nom vide. */
+export function nomPropre(v: unknown): string {
+  const t = typeof v === "string" ? uneLigne(v.replace(/[/\\]/g, " ")) : "";
+  return tropLongAComposer(t, BORNES_DOCUMENTS.nom) ? "" : t.normalize("NFC");
+}
 
 const vue = (d: { id: number; agent: number; type: string; taille: number; origine: string; texte: number; cree_le: number }, nom: string): Document => ({
   id: d.id,

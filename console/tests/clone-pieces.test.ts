@@ -5,7 +5,7 @@ import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
 import { ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
-import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
+import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
@@ -182,6 +182,53 @@ describe("les pièces, relues avant l'envoi", () => {
     expect(long.endsWith(".pdf")).toBe(true);
     expect(nomPiece("\u0000​")).toBeNull();
     expect(nomPiece(42)).toBeNull();
+  });
+
+  it("un nom trop long est coupé avant le nettoyage : son début et son extension restent ceux d'avant", () => {
+    // Le nom tel qu'il se lisait : composé en entier, puis nettoyé et raccourci.
+    const avant = (v: string): string | null => {
+      const n = v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+      if (!n) return null;
+      const lettres = [...n];
+      if (lettres.length <= BORNES_PIECES.nom) return n;
+      const ext = extensionDe(n);
+      const suite = ext && ext.length < 10 ? `.${ext}` : "";
+      return lettres.slice(0, BORNES_PIECES.nom - suite.length).join("").trimEnd() + suite;
+    };
+    const recus = (nom: string) => {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      try {
+        nomPiece(nom);
+        return espion.mock.contexts.map((t) => String(t).length);
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    const bout = 8 * BORNES_PIECES.nom;
+    for (const nom of [`${"a".repeat(5000)}.pdf`, "a".repeat(5000), `a.${"b".repeat(5000)}`]) expect(Math.max(...recus(nom)), nom.slice(0, 5)).toBeLessThanOrEqual(bout);
+    // Des blancs et des invisibles resserrés avant lui : ils ne comptent pas.
+    expect(Math.max(...recus(`Devis${" \u200b\n".repeat(5000)}2026.pdf`))).toBeLessThanOrEqual(bout);
+    expect(nomPiece(`${" \n".repeat(5000)}Devis${" \u200b\n".repeat(5000)}2026.pdf`)).toBe("Devis 2026.pdf");
+
+    // Des lettres décomposées en quatre points de code, des émojis : à la borne, puis au-delà.
+    const quatre = "\u1fa7".normalize("NFD");
+    expect([...quatre]).toHaveLength(4);
+    expect(nomPiece(quatre.repeat(BORNES_PIECES.nom))).toBe("\u1fa7".repeat(BORNES_PIECES.nom));
+    expect(nomPiece("\u{1f33f}".repeat(BORNES_PIECES.nom))).toBe("\u{1f33f}".repeat(BORNES_PIECES.nom));
+    const debuts = ["", "a", "Devis ", "e\u0301", quatre, "\u{1f33f}", "\u1112\u1161\u11ab"];
+    const fins = ["", ".pdf", ".PDF", ".pd\u200bf", ".e\u0301te\u0301", ".\u0130\u0130\u0130\u0130", ".neufsigne", ".dixsignesx", ` .${"x".repeat(1598)}`, `.${"x".repeat(1599)}`, `.${"x".repeat(1600)}`, `.${"x".repeat(5000)}`, `.${quatre.repeat(9)}`, `.${quatre.repeat(10)}`, ".", ".pdf.", " ."];
+    for (const d of debuts)
+      for (const fin of fins)
+        for (const n of [1, 199, 200, 201, 400, 799, 800, 801, 1601, 3000]) expect(nomPiece(d.repeat(n) + fin), JSON.stringify([d, n, fin.slice(0, 12)])).toBe(avant(d.repeat(n) + fin));
+
+    // Des textes tirés au hasard, courts et longs.
+    const SIGNES = ["a", "E", "e\u0301", " \u0301", "\u200b\u0301", ".\u0301", "o\u0302\u0323", quatre, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\ud83c", " ", "\u2000", "\u200b", "\n", "\u0000", ".", ".p", "\u0130"];
+    let graine = 20261223;
+    const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    for (let i = 0; i < 1500; i++) {
+      const nom = Array.from({ length: tirer(2400) }, () => SIGNES[tirer(SIGNES.length)]).join("") + fins[tirer(fins.length)];
+      expect(nomPiece(nom), JSON.stringify(nom)).toBe(avant(nom));
+    }
   });
 
   it("les textes de l'écran viennent de TC ; le filtre du choix de fichier n'admet que les types acceptés", () => {

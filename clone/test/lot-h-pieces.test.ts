@@ -5,10 +5,12 @@
 // action qui suit attend l'accord ; le JSON d'avant ne change pas.
 
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BORNES_PIECES, ERREURS_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import { BORNES_DOCUMENTS } from "../src/titulaire/documents";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { deposerPieces } from "../src/titulaire/pieces";
 import { classer, contientA } from "../passerelle/src/classes";
 import { compterParties, PIECES_EN_VOL, reserverEnVol } from "../src/porte/pieces";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
@@ -156,6 +158,10 @@ describe("les refus", () => {
     // Un fichier sans nom arrive comme un champ de texte : le corps est refusé.
     expect(await envoyer(jeton, "/messages", "Lis ça.", [piece("", "text/plain", "Bonjour.")])).toEqual({ statut: 400, corps: { erreur: "corps_invalide", champ: "pieces" } });
     expect(await envoyer(jeton, "/messages", "Lis ça.", [piece(`${"a".repeat(BORNES_DOCUMENTS.nom)}.txt`, "text/plain", "Bonjour.")])).toEqual({
+      statut: 400,
+      corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 },
+    });
+    expect(await envoyer(jeton, "/messages", "Lis ça.", [piece(`${"a".repeat(4 * BORNES_DOCUMENTS.nom)}.txt`, "text/plain", "Bonjour.")])).toEqual({
       statut: 400,
       corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 },
     });
@@ -650,6 +656,32 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     // Rien du secret dans ce que l'instance garde en clair ou chiffré, hors du fichier lui-même.
     for (const [table, texte] of Object.entries(await toutDechiffre(t)))
       if (table !== "documents_parts") expect({ table, secret: /Tournesol|Glycine|sk-AbCd/.test(texte) }).toEqual({ table, secret: false });
+  });
+
+  it("le texte d'une pièce est coupé à sa borne avant le nettoyage : ce qui est gardé est lu, ni plus ni moins", async () => {
+    const { titulaire: t } = await titulaire("pieces-secret-borne@exemple.fr");
+    const secret = "\nMot de passe : Tournesol-8841";
+    /** Une pièce déposée chez le clone : retirée ou non, et la plus grande longueur composée d'un coup en NFKC. */
+    const depot = (texte: string) =>
+      dans(t, async (m) => {
+        const espion = vi.spyOn(String.prototype, "normalize");
+        try {
+          const r = await deposerPieces(m as unknown as VraiMagasin, 1, [piece("long.txt", "text/plain", texte) as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> }]);
+          if (!("blocs" in r)) throw new Error(r.erreur);
+          const lus = espion.mock.contexts.filter((_, i) => espion.mock.calls[i][0] === "NFKC").map((x) => String(x).length);
+          return { retiree: r.blocs[0].texte.includes('removed="true"'), plus: Math.max(...lus) };
+        } finally {
+          espion.mockRestore();
+        }
+      });
+    const max = BORNES_DOCUMENTS.texte;
+    const mots = "mot libre ".repeat(max / 10);
+    // Juste au-dessus d'un million de signes : le secret est après ce qui est gardé.
+    expect(await depot(mots + secret)).toEqual({ retiree: false, plus: max });
+    // Le même secret, dernier de ce qui est gardé.
+    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, plus: max });
+    // Des ligatures, deux signes une fois composées : le secret gardé est lu aussi.
+    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toMatchObject({ retiree: true });
   });
 
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {

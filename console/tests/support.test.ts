@@ -5,7 +5,7 @@ import { lireJournal } from "@/lib/admin/journal";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 import { effacerCompte } from "@/lib/clone";
-import { courrielCherche, empreinteCourriel, identifiantSupport, identifiantSupportDe, supportDuTitulaire } from "@/lib/clone-support";
+import { courrielCherche, empreinteCourriel, identifiantSupport, identifiantSupportDe, morceauCherche, supportDuTitulaire } from "@/lib/clone-support";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, compte, membre } from "./admin/aides";
 
@@ -81,6 +81,46 @@ describe("retrouver un titulaire", () => {
     for (const rien of ["", "   ", "Paul", "paul.martin@exemple", "t_", "MG-", 42, null])
       await expect(chercherTitulaire(etat.db, rien), String(rien)).rejects.toThrow(TCA.rechercheInvalide);
     expect(courrielCherche(`${"a".repeat(250)}@exemple.ch`)).toBeNull();
+  });
+
+  it("une adresse, ou son morceau, est bornée avant le nettoyage ; à sa borne, elle se lit comme avant", () => {
+    const recus = (f: () => unknown) => {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      try {
+        f();
+        return espion.mock.contexts.map((t) => String(t).length);
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    // Une adresse trop longue : refusée sans être composée ; un morceau trop long : coupé avant de l'être.
+    for (const n of [4 * 254, 5000]) {
+      const longue = `${"a".repeat(n)}@exemple.ch`;
+      expect(courrielCherche(longue)).toBeNull();
+      expect(recus(() => courrielCherche(longue))).toEqual([]);
+      expect(morceauCherche(longue)).toBe("a".repeat(254));
+      expect(Math.max(...recus(() => morceauCherche(longue)))).toBeLessThanOrEqual(8 * 254);
+    }
+    // Des lettres décomposées en quatre points de code, des émojis, des blancs autour.
+    const quatre = "\u1fa7".normalize("NFD");
+    expect([...quatre]).toHaveLength(4);
+    expect(courrielCherche(`${quatre.repeat(243)}@exemple.ch`)).toBe(`${"\u1fa7".repeat(243)}@exemple.ch`);
+    expect(courrielCherche(`${quatre.repeat(244)}@exemple.ch`)).toBeNull();
+    expect(courrielCherche(`a${"\u{1f33f}".repeat(121)}@exemple.ch`)).toBe(`a${"\u{1f33f}".repeat(121)}@exemple.ch`);
+    const entouree = `${" \n".repeat(5000)}Andre\u0301@Exemple.fr${"\t".repeat(5000)}`;
+    expect(courrielCherche(entouree)).toBe("andr\u00e9@exemple.fr");
+    expect(recus(() => courrielCherche(entouree))).toEqual([17]);
+    // Le morceau tel qu'il se lisait : composé en entier, puis en minuscules et coupé.
+    const avant = (x: string) => x.trim().normalize("NFC").toLowerCase().slice(0, 254);
+    const SIGNES = ["a", "E", "e\u0301", " \u0301", "o\u0302\u0323", quatre, "\u212b", "\u0130", "\u03a3", "\u{1f33f}", " ", "\n", "@", "."];
+    let graine = 20261223;
+    const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    for (const x of ["", "   ", entouree, quatre.repeat(254), quatre.repeat(600), "\u{1f33f}".repeat(127), "\u{1f33f}".repeat(2000), `${"a".repeat(253)}\u0130`])
+      expect(morceauCherche(x), JSON.stringify(x.slice(0, 20))).toBe(avant(x));
+    for (let i = 0; i < 1500; i++) {
+      const x = Array.from({ length: tirer(3000) }, () => SIGNES[tirer(SIGNES.length)]).join("");
+      expect(morceauCherche(x), JSON.stringify(x)).toBe(avant(x));
+    }
   });
 
   it("la route : à clones.voir ; au journal, la voie, l'empreinte et le titulaire, jamais l'adresse ; rien trouvé : 404", async () => {

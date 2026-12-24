@@ -4,6 +4,7 @@
 // les garde chiffrées, en documents de l'agent (GET /documents/:id). Des fonctions pures, sans React : les routes, l'écran et
 // les essais les partagent.
 
+import { tropLongAComposer, uneLigne } from "./texte-borne";
 import { TC } from "./textes-clone";
 
 /**
@@ -111,11 +112,15 @@ export const sansExtension = (nom: string) => nom.replace(/\.[^.]+$/, "");
  */
 export function nomPiece(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const n = v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+  const t = uneLigne(v);
+  // Borné avant le nettoyage : d'un nom trop long, seuls comptent son début et sa fin (l'extension).
+  const long = tropLongAComposer(t, BORNES_PIECES.nom);
+  const bout = 8 * BORNES_PIECES.nom;
+  const n = (long ? t.slice(0, bout) : t).normalize("NFC");
   if (!n) return null;
   const lettres = [...n];
   if (lettres.length <= BORNES_PIECES.nom) return n;
-  const ext = extensionDe(n);
+  const ext = extensionDe(long ? t.slice(-bout).normalize("NFC") : n);
   const suite = ext && ext.length < 10 ? `.${ext}` : "";
   return lettres.slice(0, BORNES_PIECES.nom - suite.length).join("").trimEnd() + suite;
 }

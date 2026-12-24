@@ -135,10 +135,11 @@ const REPRISE = 200;
 
 /**
  * Un secret dans le texte d'une pièce (secrets.ts, contientSecret), cherché par fenêtres qui se chevauchent : le coût reste
- * proportionnel à la longueur, quel que soit le texte. Seul le texte gardé compte (BORNES_DOCUMENTS.texte).
+ * proportionnel à la longueur, quel que soit le texte. Seul le texte gardé compte : il est coupé avant le nettoyage
+ * (BORNES_DOCUMENTS.texte).
  */
 function secretDans(texte: string): boolean {
-  const t = texte.normalize("NFKC").slice(0, BORNES_DOCUMENTS.texte);
+  const t = texte.slice(0, BORNES_DOCUMENTS.texte).normalize("NFKC");
   for (let i = 0; i < t.length; i += FENETRE - REPRISE) {
     if (contientSecret(t.slice(i, i + FENETRE))) return true;
     if (i + FENETRE >= t.length) break;
