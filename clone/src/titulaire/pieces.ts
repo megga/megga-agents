@@ -21,6 +21,7 @@
 // devient pas un destinataire nommé, et une action qui suit attend l'accord (Lu.aLuPieces). La tâche est inscrite comme
 // lectrice de ces documents (documents_lus) : en supprimer un vide son fil, comme pour un document cherché.
 
+import { enForme } from "../../commun/formes-unicode";
 import { POIDS } from "../../commun/offres";
 import type { Bloc, Message, TypeImage } from "../../commun/modele";
 import { BORNES_PIECES, type ErreurPiece, type PieceRecue, type RefusPiece, refusPiece, type VuePiece } from "../../commun/pieces";
@@ -122,8 +123,7 @@ function parts(longueurs: number[]): number[] {
  */
 const neutre = (t: string) =>
   neutraliserMegga(
-    t
-      .normalize("NFKC")
+    enForme(t, "NFKC")
       .replace(/[<\u2329\u27E8\u3008]/g, "‹")
       .replace(/[>\u232A\u27E9\u3009]/g, "›"),
   );
@@ -144,7 +144,7 @@ const REPRISE = 200;
  * borne n'est pas relu : la pièce est retirée, comme si elle portait un secret.
  */
 function secretDans(texte: string): boolean {
-  const t = texte.slice(0, BORNES_DOCUMENTS.texte).normalize("NFKC");
+  const t = enForme(texte.slice(0, BORNES_DOCUMENTS.texte), "NFKC");
   if (t.length > 3 * BORNES_DOCUMENTS.texte) return true;
   for (let i = 0; i < t.length; i += FENETRE - REPRISE) {
     if (contientSecret(t.slice(i, i + FENETRE))) return true;

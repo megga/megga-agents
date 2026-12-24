@@ -6,6 +6,7 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MORCEAU_FORME } from "../commun/formes-unicode";
 import { BORNES_PIECES, ERREURS_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import { BORNES_DOCUMENTS, deposer } from "../src/titulaire/documents";
@@ -661,7 +662,7 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
   it("le texte d'une pièce est coupé à sa borne avant le nettoyage : ce qui est gardé est lu, ni plus ni moins", async () => {
     const { titulaire: t } = await titulaire("pieces-secret-borne@exemple.fr");
     const secret = "\nMot de passe : Tournesol-8841";
-    /** Une pièce déposée chez le clone : retirée ou non, et la plus grande longueur composée d'un coup en NFKC. */
+    /** Une pièce déposée chez le clone : retirée ou non, et si chaque texte composé d'un coup en NFKC tient dans un morceau. */
     const depot = (texte: string) =>
       dans(t, async (m) => {
         const espion = vi.spyOn(String.prototype, "normalize");
@@ -669,7 +670,7 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
           const r = await deposerPieces(m as unknown as VraiMagasin, 1, [piece("long.txt", "text/plain", texte) as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> }]);
           if (!("blocs" in r)) throw new Error(r.erreur);
           const lus = espion.mock.contexts.filter((_, i) => espion.mock.calls[i][0] === "NFKC").map((x) => String(x).length);
-          return { retiree: r.blocs[0].texte.includes('removed="true"'), plus: Math.max(...lus) };
+          return { retiree: r.blocs[0].texte.includes('removed="true"'), parMorceaux: lus.every((n) => n <= MORCEAU_FORME) };
         } finally {
           espion.mockRestore();
         }
@@ -677,14 +678,14 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     const max = BORNES_DOCUMENTS.texte;
     const mots = "mot libre ".repeat(max / 10);
     // Juste au-dessus d'un million de signes : le secret est après ce qui est gardé.
-    expect(await depot(mots + secret)).toEqual({ retiree: false, plus: max });
+    expect(await depot(mots + secret)).toEqual({ retiree: false, parMorceaux: true });
     // Le même secret, dernier de ce qui est gardé.
-    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, plus: max });
+    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, parMorceaux: true });
     // Des ligatures, deux signes une fois composées : le secret gardé est lu aussi.
-    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toMatchObject({ retiree: true });
+    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toEqual({ retiree: true, parMorceaux: true });
     // Trois fois plus long une fois nettoyé, au plus : lu en entier. Au-delà, retiré comme s'il portait un secret.
-    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, plus: max });
-    expect(await depot("\u3300".repeat(max * 0.8))).toMatchObject({ retiree: true });
+    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, parMorceaux: true });
+    expect(await depot("\u3300".repeat(max * 0.8))).toEqual({ retiree: true, parMorceaux: true });
   });
 
   it("un secret dans le nom d'un fichier ou d'une image : rien n'en est lu ni décrit", async () => {
