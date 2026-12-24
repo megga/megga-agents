@@ -75,6 +75,7 @@ import { retenue as retenueParDefaut } from "./defauts";
 import { contientSecret } from "../../commun/secrets";
 import { jsonCanonique } from "../../commun/empreinte";
 import { empreinteGeste } from "../../commun/empreintes-gestes";
+import { enForme } from "../../commun/formes-unicode";
 import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
@@ -2283,7 +2284,7 @@ function filtrerReponse(m: Magasin, contenu: string, filtres: readonly Filtre[],
     liste = undefined;
   }
   if (!Array.isArray(liste) || JSON.stringify(liste) !== texte) throw new Echec("réponse illisible pour son filtre", "filtre");
-  const pareil = (a: string) => a.normalize("NFKC").toLowerCase();
+  const pareil = (a: string) => enForme(a, "NFKC").toLowerCase();
   const lue = (x: unknown, chemin: readonly string[]) =>
     chemin.reduce<unknown>((o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), x);
   const passe = (x: unknown, f: Filtre): boolean => {
@@ -3091,7 +3092,7 @@ async function adressesDeLEntreeSures(m: Magasin, g: Graphe, entree: Record<stri
 }
 
 /** Un texte ramené à une forme simple pour le comparer : NFKC, minuscules, espaces repliés. */
-const normal = (t: string) => t.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+const normal = (t: string) => enForme(t, "NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
  * Une valeur de l'entrée écrite telle quelle par le titulaire dans sa demande (W3, relecture) : un texte qui y figure tel quel

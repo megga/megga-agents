@@ -8,6 +8,7 @@ import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee, valeurJson } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
+import { enForme } from "../../commun/formes-unicode";
 import { contientSecretEnLigne } from "../../commun/secrets";
 import { type LieuNonConfigure, nonConfigure } from "./journal";
 
@@ -119,7 +120,7 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   // Les secrets cherchés sur les textes tels que le modèle les lit (textesLus), chacun comme une ligne d'un texte plus long, tel
   // quel puis ramené à ses formes simples ; puis la borne, sur la réponse coupée en JSON et sur sa valeur. Un secret trouvé vide
   // la réponse coupée.
-  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(enForme(t, "NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
   return { ...reponseBornee(JSON.stringify(coupee), false, [coupee]), coupeReponse: d.coupeReponse };
 }
 

@@ -3,6 +3,7 @@
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
 import { adresseExpediteur, adressesDestinataires, champsDestinataires } from "../../commun/expediteur";
+import { enForme } from "../../commun/formes-unicode";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
@@ -18,12 +19,12 @@ export type MailBrut = { id: number; de_c: string; a_c: string; sujet_c: string;
 export const certitudeDe = (vu: number) => Math.min(0.9, Math.round((1 - 0.7 ** Math.max(1, vu)) * 100) / 100);
 
 /** Un texte sans accents, espaces simples. */
-export const sansAccents = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
+export const sansAccents = (t: string) => enForme(t, "NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim();
 /** Une forme comparable : la même, en minuscules. */
 export const normal = (t: string) => sansAccents(t).toLowerCase();
 
 /** Une adresse comparable à une autre : une seule forme Unicode, en minuscules. Jamais `normal`, faite pour les noms et les valeurs. */
-export const normalCourriel = (a: string) => a.normalize("NFC").trim().toLowerCase();
+export const normalCourriel = (a: string) => enForme(a, "NFC").trim().toLowerCase();
 
 /** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
 export function court(v: unknown, max: number): string | null {
@@ -100,7 +101,7 @@ const INJONCTIONS = [
 ];
 /** Les invisibles retirés et les formes de compatibilité ramenées (« Ig\u200bnore », lettres pleine chasse) avant de chercher. */
 export const injonction = (t: string) => {
-  const n = t.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  const n = enForme(t, "NFKC").replace(/\p{Cf}/gu, "");
   return INJONCTIONS.some((x) => x.test(n));
 };
 

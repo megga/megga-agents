@@ -2,6 +2,7 @@
 // lèvent, les siens seulement. Seuls comptent les mots de sa demande, jamais ce que le modèle tient du fil. Et ce qui, dans un
 // texte, nomme une personne qu'il oublie (nommeur).
 
+import { enForme } from "../../commun/formes-unicode";
 import { changerRefus, clePersonne, estNom, formeDe, nomSeul, normalCourriel, refuses, sansAccents, sansTitre, TITRE } from "./extraction";
 import type { Magasin } from "./magasin";
 import { adresses } from "./moteur";
@@ -53,7 +54,7 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
       entiers.some((mots) => estEcrit(mots.join(" "), [texte])) ||
       suivis(familles, (i) => TITRE.test(lus[i - 1]?.toLowerCase() ?? "")) ||
       suivis(prenoms, (i) => /^\p{Lu}/u.test(lus[i])) ||
-      adresses(texte.normalize("NFC")).some((a) => courriels.includes(a))
+      adresses(enForme(texte, "NFC")).some((a) => courriels.includes(a))
     );
   };
 }
@@ -85,7 +86,7 @@ function aLever(l: string[], nom: string, courriel: string | null): string[] | n
  * l'adresse à poser, et `lever`, après sa fiche.
  */
 export async function reparler(m: Magasin, nom: string, courriel: string | null, demande: readonly string[] = []): Promise<{ courriel: string | null; lever: () => Promise<void> } | "partiel" | "absent" | null> {
-  const adresse = courriel && demande.some((t) => adresses(t.normalize("NFC")).includes(courriel)) ? courriel : null;
+  const adresse = courriel && demande.some((t) => adresses(enForme(t, "NFC")).includes(courriel)) ? courriel : null;
   const l = await refuses(m);
   if (!estNom(nom)) return null;
   const mots = motsDuNom(nom);
