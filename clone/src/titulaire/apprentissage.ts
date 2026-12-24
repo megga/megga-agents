@@ -18,6 +18,7 @@ import type { Magasin } from "./magasin";
 import { GARDE } from "./purges";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
+import { tropLongAComposer } from "./texte-borne";
 
 /** Ce que le mode Learning observe. */
 export type Canal = "comptes" | "ecran";
@@ -485,7 +486,9 @@ export function lireObservations(brut: unknown): Observation[] {
   if (!Array.isArray(brut) || !brut.length || brut.length > OBSERVATIONS_MAX) throw new Error(`observations invalides : de 1 à ${OBSERVATIONS_MAX} attendues`);
   return brut.map((o) => {
     const x = (o ?? {}) as Record<string, unknown>;
-    const app = typeof x.app === "string" ? x.app.normalize("NFC").replace(/\s+/g, " ").trim() : "";
+    // Borné avant le nettoyage : un nom trop long est refusé comme un nom vide.
+    const lu = typeof x.app === "string" ? x.app.replace(/\s+/g, " ").trim() : "";
+    const app = tropLongAComposer(lu, 40) ? "" : lu.normalize("NFC");
     const debut = typeof x.debut === "string" ? Date.parse(x.debut) : Number(x.debut);
     const minutes = Number(x.minutes);
     if (!app || app.length > 40 || /[/\\@:]/.test(app)) throw new Error("observation invalide : le nom de l'application seulement (40 caractères)");

@@ -7,7 +7,9 @@
 // médian sont remplacés comme le noyau le fait pour tout ce qu'un agent écrit (noyau/typographie.py, sans_artefacts) ; un
 // texte qui en garde un après coup est retiré.
 
+import { enForme } from "../../../commun/formes-unicode";
 import { DOMAINES, GENRES, type Domaine, type Genre } from "../autonomie";
+import { neutraliserJetons, porteJetonNeutre } from "../../../passerelle/src/pseudonymes";
 import { contientSecret } from "../secrets";
 import { BORNES } from "./consignes";
 
@@ -77,7 +79,7 @@ export function recouvre(a: string, b: string): boolean {
 /** Un texte court du modèle, relu : sur une ligne, sans puce de tête, la typographie du produit ; null s'il ne passe pas. */
 function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
-  const t = sansArtefacts(v.normalize("NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
+  const t = sansArtefacts(enForme(v, "NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
     .replace(/^[\s\-•*]+/, "")
     .trim();
   if (!t || longueur(t) > max || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
@@ -136,11 +138,10 @@ export function relireLecture(texte: string, candidats: string[]): Lecture | nul
 }
 
 /** Le livrable relu : texte simple, la typographie du produit, 250 mots au plus (coupé à une fin de phrase) ; null s'il ne
- * passe pas (vide, un secret, un lien ou une adresse). */
+ * passe pas (vide, un secret, un lien, une adresse, ou un jeton du sas que la passerelle n'a pas pu rendre). */
 export function relireLivrable(texte: string): string | null {
   if (typeof texte !== "string") return null;
-  let t = texte
-    .normalize("NFC")
+  let t = enForme(texte, "NFC")
     .replace(/\r\n?/g, "\n")
     .replace(/^```[^\n]*\n?|\n?```\s*$/g, "")
     .replace(CONTROLE, " ")
@@ -152,7 +153,7 @@ export function relireLivrable(texte: string): string | null {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
+  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t) || porteJetonNeutre(neutraliserJetons(t))) return null;
   return couperMots(t, MOTS_MAX);
 }
 

@@ -47,3 +47,40 @@ export function parJour<T extends { le?: unknown }>(l: readonly T[], zone: Zone,
   });
   return groupes;
 }
+
+type Bulle = { id: number | string; cle?: string; auteur: string; texte: string };
+
+/**
+ * Les bulles à l'écran et celles relues à la porte, chacune une fois, dans l'ordre ; puis les bulles locales encore en
+ * attente. `retrouves` : chaque envoi local reconnu à la porte et l'identifiant de sa demande ; ses bulles locales (la
+ * demande, et `-r`, la réponse) s'en vont. Celles qui les remplacent gardent leur clé d'écran : le même échange n'est pas
+ * remonté, une ligne ouverte le reste et garde le focus.
+ */
+export function fusionnerBulles<T extends Bulle>(vues: readonly T[], relues: readonly T[], retrouves: ReadonlyMap<string, number>): T[] {
+  const parId = new Map<number, T>();
+  for (const x of [...vues, ...relues]) {
+    if (typeof x.id !== "number") continue;
+    const cle = x.cle ?? parId.get(x.id)?.cle;
+    parId.set(x.id, cle ? { ...x, cle } : x);
+  }
+  const l = [...parId.values()].sort((a, b) => (a.id as number) - (b.id as number));
+  const prises = new Set(l.map((x) => x.cle));
+  const nommer = (rang: number, cle: string) => {
+    if (rang < 0 || l[rang].cle || prises.has(cle)) return;
+    l[rang] = { ...l[rang], cle };
+    prises.add(cle);
+  };
+  for (const [local, id] of retrouves) {
+    const demande = l.findIndex((x) => x.id === id);
+    if (demande < 0) continue;
+    nommer(demande, local);
+    const reponse = vues.find((x) => x.id === `${local}-r`);
+    if (!reponse) continue;
+    // La réponse : la même bulle du clone avant la demande suivante, sinon la première (un autre message a pu s'y glisser).
+    const suivante = l.findIndex((x, i) => i > demande && x.auteur === "titulaire");
+    const siennes = l.slice(demande + 1, suivante < 0 ? undefined : suivante);
+    const pareille = siennes.findIndex((x) => x.texte === reponse.texte);
+    if (siennes.length) nommer(demande + 1 + Math.max(0, pareille), reponse.id as string);
+  }
+  return [...l, ...vues.filter((x) => typeof x.id === "string" && !retrouves.has(x.id.replace(/-r$/, "")))];
+}

@@ -1,29 +1,20 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Base, Ligne, Valeur } from "./base";
+import { basePourAuth } from "./pour-auth";
 
-// Le moteur SQLite (node:sqlite) : une seule connexion, et toute opération passe par un verrou (une file de promesses).
-// Une transaction garde le verrou de BEGIN IMMEDIATE à COMMIT ou ROLLBACK : une requête lancée pendant qu'elle attend un
-// await passe après elle, sans entrer dans la transaction ni être annulée avec elle.
+// Le moteur SQLite (node:sqlite) : une seule connexion, et toute opération, de la console ou de Better Auth, passe par un
+// verrou (une file de promesses). Une transaction garde le verrou de BEGIN IMMEDIATE à COMMIT ou ROLLBACK : une requête
+// lancée d'ailleurs pendant qu'elle attend un await passe après elle, sans y entrer ni être annulée avec elle. Une requête
+// lancée de l'intérieur (un crochet de Better Auth pendant la sienne) y entre, tant qu'elle est ouverte ; après, elle
+// reprend la file. L'inverse est refusé : Better Auth n'est jamais appelé dans une transaction ouverte par la console.
+// Il a ses propres attentes en mémoire (le verrou d'un jeton à usage unique, le contrôle du schéma), prises avant la
+// file : une autre requête qui en tient une et attend la file, et plus rien ne finit. Le refus tombe quand l'appel
+// atteint la base, donc à chaque fois qu'il est seul : un tel code ne passe aucun essai.
 
 const versSqlite = (params: Valeur[]): SQLInputValue[] => params.map((p) => (typeof p === "boolean" ? (p ? 1 : 0) : p));
-
-/** Les opérations directes sur la connexion, sans verrou : celles d'une transaction déjà ouverte. */
-function directe(db: DatabaseSync, dans: (f: (tx: Base) => Promise<unknown>) => Promise<unknown>, fermer: () => Promise<void>): Base {
-  return {
-    dialecte: "sqlite",
-    un: async <T extends Ligne>(sql: string, ...params: Valeur[]) => db.prepare(sql).get(...versSqlite(params)) as T | undefined,
-    tous: async <T extends Ligne>(sql: string, ...params: Valeur[]) => db.prepare(sql).all(...versSqlite(params)) as T[],
-    ecrire: async (sql: string, ...params: Valeur[]) => ({ changements: Number(db.prepare(sql).run(...versSqlite(params)).changes) }),
-    executer: async (sql: string) => {
-      db.exec(sql);
-    },
-    transaction: <T>(f: (tx: Base) => Promise<T>) => dans(f) as Promise<T>,
-    pourAuth: () => db,
-    fermer,
-  };
-}
 
 export function baseSqlite(chemin: string): Base {
   if (chemin !== ":memory:") mkdirSync(dirname(chemin), { recursive: true });
@@ -49,36 +40,53 @@ export function baseSqlite(chemin: string): Base {
     return r;
   }
 
-  const fermer = async () => {
-    await verrou(async () => {
-      if (db.isOpen) db.close();
-    });
-  };
+  // La transaction d'où vient l'appel, suivie par Node d'un await à l'autre.
+  const enCours = new AsyncLocalStorage<{ ouverte: boolean; par: "console" | "auth" }>();
+  const dedans = () => !!enCours.getStore()?.ouverte;
+  const passer = <T>(f: () => Promise<T>): Promise<T> => (dedans() ? f() : verrou(f));
 
-  // Dans une transaction : une transaction imbriquée n'en fait qu'une avec elle.
-  const tx: Base = directe(db, (f) => f(tx), fermer);
-
-  const transaction = <T>(f: (tx: Base) => Promise<T>): Promise<T> =>
-    verrou(async () => {
+  /** Dans une transaction ouverte, une autre n'en fait qu'une avec elle. */
+  function transaction<T>(f: () => Promise<T>, par: "console" | "auth"): Promise<T> {
+    if (dedans()) return f();
+    return verrou(async () => {
+      const t = { ouverte: true, par };
       db.exec("BEGIN IMMEDIATE");
       try {
-        const r = await f(tx);
+        const r = await enCours.run(t, f);
         db.exec("COMMIT");
         return r;
       } catch (e) {
         if (db.isTransaction) db.exec("ROLLBACK");
         throw e;
+      } finally {
+        t.ouverte = false; // sans await depuis COMMIT ou ROLLBACK : rien ne passe entre les deux
       }
     });
+  }
 
-  return {
-    dialecte: "sqlite",
-    un: <T extends Ligne>(sql: string, ...params: Valeur[]) => verrou(() => tx.un<T>(sql, ...params)),
-    tous: <T extends Ligne>(sql: string, ...params: Valeur[]) => verrou(() => tx.tous<T>(sql, ...params)),
-    ecrire: (sql, ...params) => verrou(() => tx.ecrire(sql, ...params)),
-    executer: (sql) => verrou(() => tx.executer(sql)),
-    transaction,
-    pourAuth: () => db,
-    fermer,
+  /** Better Auth appelé dans une transaction ouverte par la console : refusé par une erreur, à sa première requête. */
+  const pourAuthSeul = <T>(f: () => Promise<T>): Promise<T> => {
+    const t = enCours.getStore();
+    return t?.ouverte && t.par === "console" ? Promise.reject(new Error("Better Auth appelé dans une transaction de la console")) : f();
   };
+  const pourAuth = basePourAuth(db, {
+    passer: (f) => pourAuthSeul(() => passer(f)),
+    transaction: (f) => pourAuthSeul(() => transaction(f, "auth")),
+    dedans,
+  });
+
+  const base: Base = {
+    dialecte: "sqlite",
+    un: <T extends Ligne>(sql: string, ...params: Valeur[]) => passer(async () => db.prepare(sql).get(...versSqlite(params)) as T | undefined),
+    tous: <T extends Ligne>(sql: string, ...params: Valeur[]) => passer(async () => db.prepare(sql).all(...versSqlite(params)) as T[]),
+    ecrire: (sql, ...params) => passer(async () => ({ changements: Number(db.prepare(sql).run(...versSqlite(params)).changes) })),
+    executer: (sql) => passer(async () => db.exec(sql)),
+    transaction: (f) => transaction(() => f(base), "console"),
+    pourAuth: () => pourAuth,
+    fermer: () =>
+      verrou(async () => {
+        if (db.isOpen) db.close();
+      }),
+  };
+  return base;
 }
