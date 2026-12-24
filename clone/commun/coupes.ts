@@ -237,8 +237,8 @@ export const cleEtoile = (k: string): boolean => k !== "" && k !== "__proto__" &
 
 /** Le nom d'une colonne qui dit une coordonnée : un e-mail ou un téléphone (« verifiedEmail », « e-mail », « Téléphone »). */
 const NOM_COORDONNEE = /e[\s_.-]?mail|courriel|phone|t[ée]l[ée]phone/i;
-/** Une adresse e-mail, n'importe où dans la chaîne. */
-const EN_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+/** Une adresse e-mail, n'importe où dans la chaîne, cherchée autour de son « @ » : dit qu'il y en a une, sans la lire en entier. */
+const EN_EMAIL = /[^\s@]@[^\s@]+\.[^\s@]/;
 /** Une chaîne faite d'un numéro seul : un « + » au plus en tête, des chiffres et des séparateurs. */
 const EN_NUMERO = /^\+?[\d\s().\/-]+$/;
 /** Une date écrite en chiffres (« 2026-12-10 », « 2026/12/10 », « 10.12.2026 ») : jamais prise pour un numéro. */

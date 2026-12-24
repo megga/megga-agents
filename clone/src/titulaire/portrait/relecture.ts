@@ -149,7 +149,7 @@ export function relireLivrable(texte: string): string | null {
     .replace(/__(\S(?:[^_\n]*\S)?)__/g, "$1")
     .replace(/^[ \t]*[•*][ \t]+/gm, "- ");
   t = sansArtefacts(t)
-    .replace(/[ \t]+\n/g, "\n")
+    .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
