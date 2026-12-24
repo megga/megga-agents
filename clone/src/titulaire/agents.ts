@@ -15,7 +15,7 @@
 // outil d'un service passe par le même sas et la même décision que pour le clone.
 //
 // La délégation du clone à un agent (lot B) est dans delegation.ts. La conversation gardée de chaque agent (lot F) est dans
-// conversations.ts : demander la garde et la redonne, la suppression l'efface. Pas ici : les groupes.
+// conversations.ts : demander la garde et la redonne, la suppression l'efface. Les groupes de la barre sont dans groupes.ts.
 
 import { POIDS } from "../../commun/offres";
 import type { Exemptes } from "../../commun/modele";
@@ -477,10 +477,10 @@ export async function reveillerTenus(m: Magasin): Promise<void> {
 
 /**
  * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
- * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F) et le contenu de ses tâches (leur
- * fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses propositions encore en attente sont
- * closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans leur fenêtre d'annulation sont annulés,
- * leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
+ * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F), sa place dans
+ * un groupe et le contenu de ses tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses
+ * propositions encore en attente sont closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans
+ * leur fenêtre d'annulation sont annulés, leur texte retiré du journal, par le chemin de l'annulation du journal (mains.ts).
  * Restent : les nombres de ses tâches (crédits, coût, date, applications : le relevé et la page Utilisation, où ils ne portent
  * plus son prénom) ; le journal (episodes) de ce qui a été fait, proposé ou refusé dans les comptes du titulaire, comme
  * pour une proposition échue ; et ce qu'il a retenu au portrait à la demande du titulaire (les faits sont à lui).
@@ -531,6 +531,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     oublierPropositions(m, id);
     // Les missions qui lui étaient confiées (le Portrait de l'onboarding) reviennent au clone : elles sont au titulaire.
     m.sql("UPDATE missions SET agent = NULL WHERE agent = ?", id);
+    // Sa place dans un groupe (groupes.ts) ; le groupe reste, même vide.
+    m.sql("DELETE FROM places WHERE genre = 'agent' AND ref = ?", id);
     m.sql("DELETE FROM agents WHERE id = ?", id);
   });
   m.compter("agents_supprimes");
