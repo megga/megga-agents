@@ -49,7 +49,7 @@ const VAGUES = new Set(["", "application/octet-stream", "text/x-markdown", "appl
  * déclarée image dont les octets n'en sont pas une lisible (un SVG, du texte) n'a pas de type.
  */
 function typeDe(declare: string, nom: string): TypeRecu | null {
-  const t = declare.split(";")[0].trim().toLowerCase();
+  const t = declare.split(";", 1)[0].trim().toLowerCase();
   if (t.startsWith("image/")) return null;
   if (estTypeRecu(t) && genreDe(t) !== "image") return t;
   if (!VAGUES.has(t)) return null;
@@ -134,11 +134,13 @@ const FENETRE = 500;
 const REPRISE = 200;
 
 /**
- * Un secret dans le texte d'une pièce (secrets.ts, contientSecret), cherché par fenêtres qui se chevauchent : le coût reste
- * proportionnel à la longueur, quel que soit le texte. Seul le texte gardé compte (BORNES_DOCUMENTS.texte).
+ * Un secret dans le texte d'une pièce (secrets.ts, contientSecret), cherché par fenêtres qui se chevauchent. Seul le texte
+ * gardé compte : il est coupé avant le nettoyage (BORNES_DOCUMENTS.texte). Un texte qui s'y allonge de plus de trois fois sa
+ * borne n'est pas relu : la pièce est retirée, comme si elle portait un secret.
  */
 function secretDans(texte: string): boolean {
-  const t = texte.normalize("NFKC").slice(0, BORNES_DOCUMENTS.texte);
+  const t = texte.slice(0, BORNES_DOCUMENTS.texte).normalize("NFKC");
+  if (t.length > 3 * BORNES_DOCUMENTS.texte) return true;
   for (let i = 0; i < t.length; i += FENETRE - REPRISE) {
     if (contientSecret(t.slice(i, i + FENETRE))) return true;
     if (i + FENETRE >= t.length) break;

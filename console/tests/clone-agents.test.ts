@@ -4,8 +4,9 @@ import { PUT as poserEtat } from "@/app/api/clone/agents/[id]/etat/route";
 import { GET as image } from "@/app/api/clone/agents/[id]/image/route";
 import { GET as lister, POST as creer } from "@/app/api/clone/agents/route";
 import { oublierSessions } from "@/lib/clone";
-import { agentDe, agentsDe, couleurDe, creationDe, etatDe, idAgent, modificationDe } from "@/lib/clone-agents";
+import { agentDe, agentsDe, couleurDe, creationDe, etatDe, idAgent, modificationDe, prenomAgent, SPECIALITE_MAX } from "@/lib/clone-agents";
 import { SPECIALISTES } from "@/lib/clone-specialistes";
+import { tropLongAComposer } from "@/lib/texte-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Les agents du titulaire (lot A du multi-agents, l'écran) : la relecture des réponses de la porte, champ par champ, ce que le
@@ -114,6 +115,74 @@ describe("la relecture d'un agent", () => {
     expect(couleurDe({ id: 1, couleur: null })).toBe("#3b82f6");
     expect(couleurDe({ id: 1, couleur: "#ef4444" })).toBe("#ef4444");
     expect(couleurDe({ id: 7, couleur: null })).toBe(couleurDe({ id: 7, couleur: null }));
+  });
+});
+
+/** Les longueurs des textes que `normalize` reçoit pendant `f`. */
+function recus(f: () => unknown): number[] {
+  const espion = vi.spyOn(String.prototype, "normalize");
+  try {
+    f();
+    return espion.mock.contexts.map((t) => String(t).length);
+  } finally {
+    espion.mockRestore();
+  }
+}
+
+describe("un texte est borné avant le nettoyage", () => {
+  /** Une lettre composée, et ses quatre points de code. */
+  const LETTRE = "\u1fa7";
+  const EN_QUATRE = LETTRE.normalize("NFD");
+  const cree = (prenom: unknown, libre: unknown) => creationDe({ prenom, specialite: { libre }, image: { mascotte: "Kumo" } }, () => false);
+
+  it("une lettre composée s'écrit en quatre points de code au plus", () => {
+    expect([...EN_QUATRE]).toHaveLength(4);
+    let plus = 0;
+    for (let c = 0; c <= 0x10ffff; c++) if (c < 0xd800 || c > 0xdfff) plus = Math.max(plus, [...String.fromCodePoint(c).normalize("NFD")].length);
+    expect(plus).toBe(4);
+    for (const signe of ["a", "\u{1f33f}"]) expect([tropLongAComposer(signe.repeat(40), 10), tropLongAComposer(signe.repeat(41), 10)], signe).toEqual([false, true]);
+  });
+
+  it("la spécialité : trop longue, refusée sans être composée", () => {
+    for (const n of [4 * SPECIALITE_MAX + 1, 5000]) {
+      expect(cree("Lea", "a".repeat(n))).toEqual({ champ: "specialite" });
+      expect(Math.max(...recus(() => cree("Lea", "a".repeat(n))))).toBeLessThanOrEqual(4 * SPECIALITE_MAX);
+    }
+    // Des blancs et des invisibles resserrés avant elle : ils ne comptent pas.
+    expect(Math.max(...recus(() => cree("Lea", `Jardin${" \u200b\n".repeat(5000)}potager`)))).toBeLessThanOrEqual(4 * SPECIALITE_MAX);
+  });
+
+  it("la spécialité à sa borne : lettres décomposées, émojis, blancs, acceptés comme avant", () => {
+    const lue = (t: string) => (cree("Lea", t) as { specialite?: { libre: string } }).specialite?.libre;
+    expect(lue(EN_QUATRE.repeat(SPECIALITE_MAX))).toBe(LETTRE.repeat(SPECIALITE_MAX));
+    expect(cree("Lea", EN_QUATRE.repeat(SPECIALITE_MAX + 1))).toEqual({ champ: "specialite" });
+    expect(lue("\u{1f33f}".repeat(SPECIALITE_MAX))).toBe("\u{1f33f}".repeat(SPECIALITE_MAX));
+    expect(lue(`${" \u200b\n".repeat(5000)}Jardin${"\t ".repeat(5000)}et potager${"\u2028".repeat(5000)}`)).toBe("Jardin et potager");
+  });
+
+  it("la spécialité rend le même texte qu'une composition suivie du nettoyage, sur des textes tirés au hasard", () => {
+    const avant = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+    const SIGNES = ["a", "E", "e\u0301", " \u0301", "\u200b\u0301", "o\u0302\u0323", "=\u0338", "=", EN_QUATRE, LETTRE, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\u{1d15e}", "\ud83c", " ", "\u2000", "\u3000", "\u200b", "\u200d", "\u00ad", "\n", "\u0000", "\u2028", "\ufeff"];
+    let graine = 20261223;
+    const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    for (let i = 0; i < 1000; i++) {
+      const t = Array.from({ length: tirer(130) }, () => SIGNES[tirer(SIGNES.length)]).join("");
+      const a = avant(t);
+      expect(cree("Lea", t), JSON.stringify(t)).toEqual(a && [...a].length <= SPECIALITE_MAX ? { prenom: "Lea", specialite: { libre: a }, image: { mascotte: "Kumo" } } : { champ: "specialite" });
+    }
+  });
+
+  it("le prénom : trop long, refusé sans être composé ; à sa borne, accepté comme avant", () => {
+    for (const n of [161, 5000]) {
+      expect(cree("a".repeat(n), "Jardin")).toEqual({ champ: "prenom" });
+      expect(modificationDe({ prenom: "a".repeat(n) })).toEqual({ champ: "prenom" });
+      expect(recus(() => prenomAgent("a".repeat(n)))).toEqual([]);
+    }
+    expect(prenomAgent("e\u0301".repeat(40))).toBe("\u00e9".repeat(40));
+    expect(prenomAgent("e\u0301".repeat(41))).toBeNull();
+    expect(prenomAgent(EN_QUATRE.repeat(40))).toBe(LETTRE.repeat(40));
+    expect(prenomAgent(`${" \n".repeat(5000)}N\u2019Golo${"\t".repeat(5000)}`)).toBe("N'Golo");
+    expect(recus(() => prenomAgent(`${" ".repeat(5000)}Lea`))).toEqual([3]);
   });
 });
 
