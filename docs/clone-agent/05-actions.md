@@ -88,7 +88,7 @@ flowchart TD
 - qui vient d'une instruction trouvée dans un contenu (un mail, une page) plutôt que du titulaire ou d'une mission ;
 - vers un destinataire jamais vu, ou avec une pièce jointe sensible ;
 - qui sort de l'ordinaire (un montant, une heure, un volume inhabituels) ;
-- qui enverrait un mail avec un champ numéroté encore vide, comme « [COMMANDE_1] » (vu par le moteur, sans appel au modèle) ;
+- qui enverrait un mail avec un champ numéroté encore vide dans son sujet ou son corps, comme « [COMMANDE_1] » (vu par le moteur, sans appel au modèle ; déjà proposé, ce mail ne part pas non plus en lot) ;
 - que le clone n'a jamais faite pour ce titulaire (la première fois est toujours proposée ; pour tout ce qui change quelque chose, pas seulement un envoi : décision de Thomas du 26.11.2026).
 
 ## La file « À valider »
