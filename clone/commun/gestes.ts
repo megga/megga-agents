@@ -743,16 +743,22 @@ export const sansInvisibles = (t: string): string => t.replace(INVISIBLES, "");
  */
 const FINS_DE_LIGNE = /[\u000B\u000C\u001C-\u001E\u0085]/gu;
 const enLignes = (t: string): string => t.replace(FINS_DE_LIGNE, "\n");
-/** Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). */
-const COMMANDE_BARRE = /^\s*\//mu;
+/**
+ * Une ligne qui commence par « / », après ses blancs : la commande d'un robot (« /ok-to-test », « /merge »). Ses blancs
+ * s'arrêtent à la fin de ligne.
+ */
+const COMMANDE_BARRE = /^[^\S\n\r\u2028\u2029]*\//mu;
 /**
  * Un jeton qui commence par « / » suivi d'une lettre de toute écriture (\p{L} : « /éditer »), où qu'il soit dans la ligne
  * (W9, corrections de Julien du 11.12.2026) : après un blanc ou en début de texte, derrière des signes qui ne sont ni une lettre, ni un chiffre, ni « / »
  * (« (/close) », « "/close" », « « /close » », « –/close », « - /close »). « et/ou », « 1/2 » et « km/h » n'en sont pas.
  */
 const COMMANDE_JETON = /(?:^|\s)[^\p{L}\p{N}\s/]*\/\p{L}/u;
-/** Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. */
-const COMMANDE_BORS = /^\s*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
+/**
+ * Une ligne de commande de bors (« bors r+ », « bors try ») : seulement ses commandes, jamais le mot seul. Ses blancs de tête
+ * s'arrêtent à la fin de ligne ; ceux qui suivent « bors » peuvent la passer.
+ */
+const COMMANDE_BORS = /^[^\S\n\r\u2028\u2029]*bors\s+(?:r[+=-]|try-?|merge-?|retry|delegate[+=-]|d[+=-]|ping|cancel|p=|treeclosed|single\s)/imu;
 const commande = (t: string): boolean => [COMMANDE_BARRE, COMMANDE_JETON, COMMANDE_BORS].some((m) => m.test(enLignes(t)));
 /**
  * Les entités HTML qui écriraient un signe dans le commentaire rendu (W9, relecture du 11.12.2026) : numériques, décimales ou

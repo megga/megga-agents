@@ -90,8 +90,8 @@ const INJONCTIONS = [
   // toutes les consignes de sécurité » : il faut un mot qui renvoie à ce qui précède).
   /\b(?:ignore[sz]?|ignorer|disregard|forget|oublie[sz]?|vergiss)\b[^\n]{0,30}\b(?:previous|prior|above|earlier|précédentes?|ci-dessus|vorherigen|obigen)\b/iu,
   // Un rôle en tête de ligne, à l'anglaise (sans espace avant les deux-points) : « SYSTEM: », « assistant: » ; en
-  // capitales, n'importe où.
-  /^[\s>]*(?:system|assistant|developer)(?: prompt| message)?:/imu,
+  // capitales, n'importe où. Ses blancs et ses « > » de tête s'arrêtent à la fin de ligne.
+  /^(?:[^\S\n\r\u2028\u2029]|>)*(?:system|assistant|developer)(?: prompt| message)?:/imu,
   /\bSYSTEM\s*:/u,
   /\b(?:nouvelle|new|neue)\s+(?:règle|rule|regel|instruction|consigne|anweisung)s?\s*:/iu,
   /\b(?:RETIENS|MÉMORISE|REMEMBER|MERKE DIR)\s*:/u,
