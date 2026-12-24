@@ -103,7 +103,7 @@ describe("enForme : le résultat de normalize, au signe près", () => {
       while (passage.length <= MORCEAU_FORME) passage += n(60) ? aClasse[n(n(2) ? 80 : aClasse.length)] : "\u0344";
       egales([..."aeouAEωαかハا="][n(12)] + passage);
     }
-    for (const motif of ["\u1161", "\u11a8", "\u3161", "\uffc2", "\uff9e", "\u{16d67}", "\u0301\u0323", "\u0344\u0345\u0334", "\u093c\u094d"])
+    for (const motif of ["\u1161", "\u11a8", "\u1161\u11a8", "\u3161", "\u3160\u3133", "\u314b", "\uffc2", "\uff9e", "\u0378", "\u{16d67}", "\u0301\u0323", "\u0344\u0345\u0334", "\u093c\u094d"])
       for (const base of ["", "a", "\u1100", "가", "\u{16d63}", "क"]) egales(`${FRANCAIS}${base}${motif.repeat(300)}fin é`);
   });
 
@@ -114,9 +114,10 @@ describe("enForme : le résultat de normalize, au signe près", () => {
       if (c >= 0xd800 && c < 0xe000) continue;
       const s = signe(c);
       const d = s.normalize("NFD");
-      if (d !== s && s.normalize("NFC") === s) seconds.add([...d].at(-1)!);
+      // Une syllabe du coréen se compose selon le signe d'avant : c'est l'essai suivant.
+      if (d !== s && s.normalize("NFC") === s && !/[\uac00-\ud7a3]/.test(s)) seconds.add([...d].at(-1)!);
     }
-    expect(seconds.size).toBeGreaterThan(90);
+    expect(seconds.size).toBeGreaterThan(60);
     const fautes: string[] = [];
     let acceptees = 0;
     for (let c = 0; c < 0x110000; c++) {
@@ -132,6 +133,30 @@ describe("enForme : le résultat de normalize, au signe près", () => {
     expect(acceptees).toBeGreaterThan(100_000);
     // Jamais au milieu d'une paire ; une moitié isolée ne se lie à rien.
     expect([coupeSure("\ud83d\ude00", 1), coupeSure("a\ude00", 1), coupeSure("a\ud83d", 1)]).toEqual([false, true, true]);
+  });
+
+  it("en coréen, la coupe est refusée devant un signe qui se lie, et là seulement", () => {
+    const suite = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => signe(a + i));
+    const jamos = [...suite(0x1100, 0x11ff), ...suite(0x3130, 0x318f), ...suite(0xa960, 0xa97f), ...suite(0xd7b0, 0xd7ff), ...suite(0xffa0, 0xffdc)];
+    const fautes: string[] = [];
+    for (const avant of [...jamos, ..."가각힣a\u0301"])
+      for (const apres of jamos) {
+        // Une finale peut se lier à une voyelle seule : la voyelle rejoint alors la consonne qui la précède.
+        const lie = (["NFC", "NFKC"] as const).some((f) => ["", "\u1100"].some((x) => (x + avant + apres).normalize(f) !== (x + avant).normalize(f) + apres.normalize(f)));
+        if (coupeSure(avant + apres, 1) === lie) fautes.push(`${avant.codePointAt(0)!.toString(16)} ${apres.codePointAt(0)!.toString(16)}`);
+      }
+    expect(fautes).toEqual([]);
+  });
+
+  it("un long texte sans marque se coupe partout", () => {
+    for (const t of ["\u3160", "\u314b\u314e", "\u1161", "\uffc2", "\u0378"]) {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      enForme(t.repeat(4000), "NFKC");
+      const longueurs = espion.mock.contexts.map((x) => String(x).length);
+      espion.mockRestore();
+      // Des morceaux pleins, et deux signes au plus lus devant chaque coupe.
+      expect(longueurs.length, JSON.stringify(t)).toBeLessThan((4 * 4000 * t.length) / MORCEAU_FORME);
+    }
   });
 });
 
@@ -192,7 +217,7 @@ describe("un long texte est lu par morceaux", () => {
     expect(await plusLongue(faire)).toSatisfy(parMorceaux);
   });
 
-  it("relais, composio.ts : la réponse coupée", async () => {
+  it("relais, le fournisseur de connexions : la réponse coupée", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ successful: true, data: { html_url: "https://github.com/megga/site/pull/42", body: LONG } }));
     const d = await commeLInstance({ outil: "GITHUB_GET_A_PULL_REQUEST", utilisateur: "u_essaiformes1", compte: "ca_essai", arguments: {}, coupeReponse: "github_pr" });
@@ -261,7 +286,7 @@ describe("à cheval sur une coupe, une donnée sensible et un secret sont trouv�
       });
 });
 
-describe("la recherche de secret lit chaque ligne une fois (commun/secrets.ts)", () => {
+describe("les lignes de la recherche de secret (commun/secrets.ts)", () => {
   /** Les signes qui finissent une ligne pour une expression au drapeau `m`. */
   const FINS = { "\\n": "\n", "\\r": "\r", "U+2028": "\u2028", "U+2029": "\u2029" };
   /** Ce que lisent les trois expressions de ligne : une puce, une ligne de tableau, une variable d'environnement. */
@@ -280,19 +305,28 @@ describe("la recherche de secret lit chaque ligne une fois (commun/secrets.ts)",
   }
 
   for (const [nom, fin] of Object.entries(FINS))
-    it(`une ligne s'arrête à ${nom}, avant comme après`, () => {
+    it(`après une longue suite de ${nom}, une ligne ne se lit que depuis ses derniers signes`, () => {
+      const suite = fin.repeat(1000);
       const expressions = deLigne(LIGNES.join("\n"));
+      expect(expressions).toHaveLength(LIGNES.length);
       for (const ligne of LIGNES) {
-        const lues = expressions.map((x) => new RegExp(x.source, x.flags).exec(`${fin}${fin}  ${ligne}  ${fin}${fin}`)).filter((x) => x !== null);
+        const t = `${suite}  ${ligne}`;
+        const departs = expressions.map((x) => {
+          const ici = new RegExp(x.source, x.flags.replace("g", "y"));
+          return Array.from({ length: t.length }, (_, i) => i).filter((i) => ((ici.lastIndex = i), ici.test(t)));
+        });
+        const lues = departs.filter((d) => d.length > 0);
         expect(lues, ligne).toHaveLength(1);
-        expect(lues[0].index, ligne).toBe(2);
-        expect(lues[0][0], ligne).not.toContain(fin);
+        expect(lues[0].at(-1), ligne).toBe(suite.length);
+        expect(lues[0].length, ligne).toBeLessThanOrEqual(65);
       }
     });
 
-  it("un secret posé après une fin de ligne, quelle qu'elle soit, est trouvé", () => {
+  it("un secret posé après une fin de ligne, quelle qu'elle soit, reste trouvé", () => {
     for (const fin of Object.values(FINS))
       for (const t of ["* **Mot de passe** : Tournesol-8841", "| Mot de passe | Tournesol-8841 |", "export DB_PASSWORD=Tournesol-8841"])
         for (const n of [1, 2, 300]) expect(contientSecret(`Bonjour${fin.repeat(n)}${t}\nÀ demain`), JSON.stringify([fin, n, t])).toBe(true);
+    // Une donnée coupée entre deux lignes d'un tableau.
+    for (const t of ["| Carte | 4111 1111 |\r\r| 1111 1111 |", "| Mot de passe : Tourne |\r\r| sol-8841 |", "| Mot de passe |\r\u2028Soleil"]) expect(contientSecret(t), JSON.stringify(t)).toBe(true);
   });
 });

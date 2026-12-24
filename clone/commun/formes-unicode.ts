@@ -15,17 +15,29 @@ export type Forme = "NFC" | "NFD" | "NFKC" | "NFKD";
 export const MORCEAU_FORME = 256;
 
 /**
- * Les signes qui peuvent se lier à ce qui les précède, dans l'une des quatre formes : les marques, les voyelles et les finales
- * du coréen (de toutes les largeurs), les voyelles du kirat rai. Les jamos anciens et les signes sans attribution comptent
- * avec eux, par prudence.
+ * Les signes qui peuvent se lier à ce qui les précède, dans l'une des quatre formes : les marques, celles du japonais en
+ * demi-chasse (U+FF9E, U+FF9F), les voyelles du kirat rai.
  */
-const LIES = /[\p{M}\p{Cn}\u1160-\u11FF\u3130-\u318F\uD7B0-\uD7FF\uFF9E-\uFFDC\u{16D63}-\u{16D6A}]/u;
+const LIES = /[\p{M}\uFF9E\uFF9F\u{16D63}-\u{16D6A}]/u;
+
+/** Les jamos du coréen, de toutes les largeurs, hors des consonnes de tête : seuls une voyelle et une finale se lient. */
+const JAMOS = /[\u1160-\u11FF\u3130-\u318F\uD7B0-\uD7FF\uFFA0-\uFFDC]/;
+const TETE = /[\u1100-\u1112]$/;
+const VOYELLE = /[\u1161-\u1175]$/;
+const FINALE = /^[\u11A8-\u11C2]/;
+
+/** Un jamo se lie-t-il au signe d'avant ? Une voyelle à une consonne de tête, une finale à une voyelle ou à sa syllabe. */
+function jamoLie(avant: string, jamo: string): boolean {
+  const [a, b] = [avant.normalize("NFKD"), jamo.normalize("NFKD")];
+  return FINALE.test(b) ? VOYELLE.test(a) : VOYELLE.test(b) && TETE.test(a);
+}
 
 /** Le texte se coupe-t-il à `k` sans changer sa forme ? Jamais au milieu d'une paire, jamais devant un signe qui se lie. */
 export function coupeSure(t: string, k: number): boolean {
   const c = t.charCodeAt(k);
   if (c < 0x300) return true;
   if (c >= 0xdc00 && c <= 0xdfff && (t.charCodeAt(k - 1) & 0xfc00) === 0xd800) return false;
+  if (JAMOS.test(t[k])) return !jamoLie(t[k - 1], t[k]);
   return !LIES.test(String.fromCodePoint(t.codePointAt(k)!));
 }
 
