@@ -112,6 +112,7 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   // Le second navigateur n'est plus connecté ; ce navigateur-ci l'est toujours.
   await intrus.goto(`${APP}/clone`);
   await expect(intrus).toHaveURL(/\/connexion/);
+  await intrus.context().close();
   await page.goto(`${APP}/clone/securite/activite`);
   await expect(page.getByRole("heading", { name: "Activité et appareils" })).toBeVisible();
 

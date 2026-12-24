@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker build -f console/Dockerfile --build-arg CONSOLE_REVISION=${{ github.sha }} -t megga-console:essai console
-      - name: Le conteneur démarre et répond à /api/sante et à /connexion
+      - name: Le conteneur démarre et répond à /api/sante, à /connexion et à un écran de l'onboarding
         run: |
           docker run -d --name console -p 3300:3000 -e BETTER_AUTH_SECRET=secret-de-la-ci-qui-ne-sert-qu-ici-et-nulle-part-ailleurs \
             -e BETTER_AUTH_URL=http://localhost:3300 -e CONSOLE_BASE=/console/.donnees/console.sqlite megga-console:essai
@@ -90,6 +90,8 @@ jobs:
           echo "$SANTE"
           test "$SANTE" = '{"ok":true,"revision":"${{ github.sha }}"}' || { docker logs console; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3300/connexion)" = 200 || { docker logs console; exit 1; }
+          # Réécrit par proxy.ts : Next prendrait l'adresse pour externe si le conteneur écoutait sur 127.0.0.1.
+          test "$(curl -s -m 20 -o /dev/null -w '%{http_code}' localhost:3300/clone/premiers-pas/metier)" = 200 || { docker logs console; exit 1; }
           test "$(docker inspect -f '{{.Config.User}}' megga-console:essai)" = node
       - name: Litestream est dans l'image, à sa version épinglée, et /data appartient à node
         run: |
