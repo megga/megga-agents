@@ -133,18 +133,30 @@ describe("un crochet pendant une transaction de Better Auth", () => {
     expect([await comptes(), await lignes()]).toEqual([0, []]);
   });
 
-  it("à l'inverse, Better Auth appelé dans une transaction de la console y entre, la sienne comprise", async () => {
+  it("à l'inverse, Better Auth appelé dans une transaction de la console est refusé, sa transaction comprise", async () => {
     const { contexte } = await authSur();
-    await expect(
-      b.transaction(async (tx) => {
-        await tx.ecrire("INSERT INTO t VALUES (?)", "console");
-        await contexte.internalAdapter.createVerificationValue(jeton("seul"));
-        await contexte.adapter.transaction((trx) => trx.create({ model: "verification", data: jeton("en transaction") }));
-        expect(await jetons()).toEqual(["en transaction", "seul"]);
-        throw new Error("échec voulu");
-      }),
-    ).rejects.toThrow("échec voulu");
-    expect([await lignes(), await jetons()]).toEqual([[], []]);
+    const REFUS = "Better Auth appelé dans une transaction de la console";
+    await b.transaction(async (tx) => {
+      await tx.ecrire("INSERT INTO t VALUES (?)", "console");
+      await expect(contexte.internalAdapter.createVerificationValue(jeton("seul"))).rejects.toThrow(REFUS);
+      await expect(contexte.adapter.transaction((trx) => trx.create({ model: "verification", data: jeton("en transaction") }))).rejects.toThrow(REFUS);
+      // Une transaction ouverte dans celle-ci reste une transaction de la console.
+      await tx.transaction(async () => expect(contexte.internalAdapter.createVerificationValue(jeton("imbriquee"))).rejects.toThrow(REFUS));
+    });
+    // Le refus attrapé n'a rien écrit ni annulé, et la file est libre.
+    expect([await lignes(), await jetons()]).toEqual([["console"], []]);
+    await contexte.internalAdapter.createVerificationValue(jeton("apres"));
+    expect(await jetons()).toEqual(["apres"]);
+  });
+
+  // Pris entre deux requêtes, cet appel fige la base : la console tient la file et attend le verrou du jeton (en mémoire,
+  // chez Better Auth), que l'autre requête tient en attendant la file. Refusé même seul, il ne marche donc jamais.
+  it("un jeton consommé dans une transaction de la console, sans personne d'autre : refusé, la base répond encore", async () => {
+    const { contexte } = await authSur();
+    await contexte.internalAdapter.createVerificationValue(jeton("x"));
+    await expect(b.transaction(() => contexte.internalAdapter.consumeVerificationValue("x"))).rejects.toThrow("dans une transaction de la console");
+    expect(await jetons()).toEqual(["x"]);
+    expect(await contexte.internalAdapter.consumeVerificationValue("x")).toMatchObject({ identifier: "x" });
   });
 });
 
