@@ -137,6 +137,11 @@ describe("le livrable relu", () => {
     expect(relireLivrable(42 as unknown as string)).toBeNull();
   });
 
+  it("un jeton du sas resté dans le texte : rien ; un champ entre crochets passe", () => {
+    for (const j of ["[PERSONNE_1]", "[ORGANISATION_0]", "[TITULAIRE]", "[PRENOM_TITULAIRE]", "(PERSONNE_2)"]) expect(relireLivrable(`Relance\n\nVotre facture attend.\n\nCordialement,\n${j}`)).toBeNull();
+    expect(relireLivrable("Relance\n\nVotre facture du [date] attend (rappel 2).")).toBe("Relance\n\nVotre facture du [date] attend (rappel 2).");
+  });
+
   it("250 mots au plus, coupé à une fin de phrase quand c'est possible", () => {
     const phrase = "Un deux trois quatre cinq six sept huit neuf.";
     const long = Array.from({ length: 40 }, () => phrase).join(" ");
@@ -172,7 +177,7 @@ describe("les consignes", () => {
 
   it("le métier est borné ; la correction aussi, et n'apparaît que si elle est donnée", () => {
     expect([...donnee("é".repeat(3000), 2000)].length).toBe(2000);
-    const sans = consigneLivrable({ travail: "Boulanger", equipe: [{ specialiste: "customer-service", tache: "Répondre" }], taches: ["Livrer"] });
+    const sans = consigneLivrable({ travail: "Boulanger", equipe: [{ tache: "Répondre" }], taches: ["Livrer"] });
     expect(sans.variable).not.toContain("<correction>");
     const avec = consigneLivrable({ travail: "Boulanger", equipe: [], taches: [], correction: "Plus court ".repeat(100) });
     expect(avec.systeme).toBe(SYSTEME_LIVRABLE);
@@ -181,11 +186,9 @@ describe("les consignes", () => {
   });
 
   it("le livrable reçoit les tâches de l'équipe, jamais les noms du catalogue : le sas les masque comme des personnes, et le document en était signé", () => {
-    const { variable } = consigneLivrable({
-      travail: "Fiduciaire",
-      equipe: [{ specialiste: "finance-tax-strategist", tache: "Préparer les déclarations" }, { specialiste: "customer-service", tache: "Répondre aux clients" }],
-      taches: ["Relancer les pièces"],
-    });
+    // L'équipe telle que le calcul la garde, avec ses spécialistes.
+    const equipe = [{ specialiste: "finance-tax-strategist", tache: "Préparer les déclarations" }, { specialiste: "customer-service", tache: "Répondre aux clients" }];
+    const { variable } = consigneLivrable({ travail: "Fiduciaire", equipe, taches: ["Relancer les pièces"] });
     expect(variable).toBe("<work>\nFiduciaire\n</work>\n<team>\n- Préparer les déclarations\n- Répondre aux clients\n</team>\n<tasks>\n- Relancer les pièces\n</tasks>");
     const table = nouvelleTable();
     expect(pseudonymiserLu(variable, table, [], false, VALEURS_FIXES).texte).toBe(variable);
@@ -196,8 +199,9 @@ describe("les consignes", () => {
     for (const t of [SYSTEME_LECTURE, SYSTEME_LIVRABLE, DEMANDE_LECTURE]) expect(/[—–·]/.test(t)).toBe(false);
     for (const doc of ["fiche", "note", "relance", "compte rendu"]) expect(SYSTEME_LIVRABLE).toContain(`"${doc}"`);
     expect(SYSTEME_LIVRABLE).toContain("250 words");
+    expect(SYSTEME_LIVRABLE).toContain("Write every value out, leave no blank to fill in.");
     // Sans nom à signer, le modèle recopiait le jeton d'exemple de consigne-jetons.ts, que le titulaire lisait tel quel.
-    expect(SYSTEME_LIVRABLE).toContain("neither <work> nor <correction> gives the user's name, write their trade or their company, never a person");
+    expect(SYSTEME_LIVRABLE).toContain("write the user's own name if <work> or <correction> gives it, else their company if <work> names it, else their trade");
     expect(SORTIE_LECTURE).toBeLessThanOrEqual(2000);
     expect(SORTIE_LIVRABLE).toBe(4000);
   });

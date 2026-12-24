@@ -8,6 +8,7 @@
 // texte qui en garde un après coup est retiré.
 
 import { DOMAINES, GENRES, type Domaine, type Genre } from "../autonomie";
+import { neutraliserJetons, porteJetonNeutre } from "../../../passerelle/src/pseudonymes";
 import { contientSecret } from "../secrets";
 import { BORNES } from "./consignes";
 
@@ -136,7 +137,7 @@ export function relireLecture(texte: string, candidats: string[]): Lecture | nul
 }
 
 /** Le livrable relu : texte simple, la typographie du produit, 250 mots au plus (coupé à une fin de phrase) ; null s'il ne
- * passe pas (vide, un secret, un lien ou une adresse). */
+ * passe pas (vide, un secret, un lien, une adresse, ou un jeton du sas que la passerelle n'a pas pu rendre). */
 export function relireLivrable(texte: string): string | null {
   if (typeof texte !== "string") return null;
   let t = texte
@@ -152,7 +153,7 @@ export function relireLivrable(texte: string): string | null {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
+  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t) || porteJetonNeutre(neutraliserJetons(t))) return null;
   return couperMots(t, MOTS_MAX);
 }
 

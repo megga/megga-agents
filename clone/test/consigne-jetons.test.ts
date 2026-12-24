@@ -6,6 +6,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { CONSIGNE_JETONS } from "../passerelle/src/consigne-jetons";
+import { reidentifier, type Table } from "../passerelle/src/pseudonymes";
 import { coutMaximal } from "../passerelle/src/tresorerie";
 import { journal, viderJournaux } from "./c3-outils";
 
@@ -67,12 +68,14 @@ for (const [nom, titulaire, fournisseur] of [
       expect(rien).toMatchObject({ route: "exterieur", masques: 0 });
       expect(rien.motif).toBeUndefined();
       expect((JSON.parse(rien.fil) as Json).table.jetons).toEqual({});
-      // Un vrai nom prend le jeton que la phrase cite en exemple : un masque, une entrée, la phrase inchangée.
-      expect(JETONS_CITES).toContain("[PERSONNE_1]");
+      // Un vrai nom prend le numéro 1, jamais celui de l'exemple : recopié dans une réponse, l'exemple ne rend le nom de personne.
+      expect(JETONS_CITES).toEqual(["[PERSONNE_0]", "[ORGANISATION_0]"]);
       const une = await generer(requete(titulaire, "Rappelle Paul Durand.", { connus: [{ valeur: "Paul Durand", genre: "personne" }] }));
       expect(une).toMatchObject({ route: "exterieur", masques: 1 });
       expect(une.motif).toBeUndefined();
-      expect((JSON.parse(une.fil) as Json).table.jetons).toEqual({ "[PERSONNE_1]": "Paul Durand" });
+      const { table } = JSON.parse(une.fil) as Json;
+      expect(table.jetons).toEqual({ "[PERSONNE_1]": "Paul Durand" });
+      expect(reidentifier(CONSIGNE_JETONS, table as Table)).toBe(CONSIGNE_JETONS);
       for (const { consignes } of await dehors()) expect(fois(consignes[0], CONSIGNE_JETONS)).toBe(1);
     });
 
