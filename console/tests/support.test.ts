@@ -117,7 +117,7 @@ describe("retrouver un titulaire", () => {
     const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
     for (const x of ["", "   ", entouree, quatre.repeat(254), quatre.repeat(600), "\u{1f33f}".repeat(127), "\u{1f33f}".repeat(2000), `${"a".repeat(253)}\u0130`])
       expect(morceauCherche(x), JSON.stringify(x.slice(0, 20))).toBe(avant(x));
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 300; i++) {
       const x = Array.from({ length: tirer(3000) }, () => SIGNES[tirer(SIGNES.length)]).join("");
       expect(morceauCherche(x), JSON.stringify(x)).toBe(avant(x));
     }

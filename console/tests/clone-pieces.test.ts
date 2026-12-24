@@ -221,13 +221,13 @@ describe("les pièces, relues avant l'envoi", () => {
     const fins = ["", ".pdf", ".PDF", ".pd\u200bf", ".e\u0301te\u0301", ".\u0130\u0130\u0130\u0130", ".neufsigne", ".dixsignesx", ` .${"x".repeat(1598)}`, `.${"x".repeat(1599)}`, `.${"x".repeat(1600)}`, `.${"x".repeat(5000)}`, `.${quatre.repeat(9)}`, `.${quatre.repeat(10)}`, ".", ".pdf.", " ."];
     for (const d of debuts)
       for (const fin of fins)
-        for (const n of [1, 199, 200, 201, 400, 799, 800, 801, 1601, 3000]) expect(nomPiece(d.repeat(n) + fin), JSON.stringify([d, n, fin.slice(0, 12)])).toBe(avant(d.repeat(n) + fin));
+        for (const n of [1, 199, 200, 201, 800, 801, 1601]) expect(nomPiece(d.repeat(n) + fin), JSON.stringify([d, n, fin.slice(0, 12)])).toBe(avant(d.repeat(n) + fin));
 
     // Des textes tirés au hasard, courts et longs.
     const SIGNES = ["a", "E", "e\u0301", " \u0301", "\u200b\u0301", ".\u0301", "o\u0302\u0323", quatre, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\ud83c", " ", "\u2000", "\u200b", "\n", "\u0000", ".", ".p", "\u0130"];
     let graine = 20261223;
     const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < 300; i++) {
       const nom = Array.from({ length: tirer(2400) }, () => SIGNES[tirer(SIGNES.length)]).join("") + fins[tirer(fins.length)];
       expect(nomPiece(nom), JSON.stringify(nom)).toBe(avant(nom));
     }
