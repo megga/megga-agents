@@ -11,5 +11,11 @@ export function tropLongAComposer(t: string, max: number): boolean {
 /** Un texte sur une ligne, ses blancs et ses invisibles resserrés : le même résultat avant ou après sa forme composée. */
 export const uneLigne = (t: string) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
 
-/** Le texte d'origine sur une ligne, où un secret se cherche aussi : jamais plus long que `uneLigne`. */
-export const origineEnLigne = (t: string) => uneLigne(t.replace(/\p{Cf}/gu, ""));
+/** Le texte d'origine, ses lignes gardées, où un secret se cherche aussi : jamais plus long que sur une ligne (uneLigne). */
+export const texteDOrigine = (t: string) =>
+  t
+    .replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, "\n")
+    .replace(/(?![\t\n])[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n")
+    .trim();

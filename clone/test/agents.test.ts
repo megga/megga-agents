@@ -10,7 +10,7 @@ import { AGENTS_MAX, lireEntree, LIMITES_AGENT, OUTILS_AGENT } from "../src/titu
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { poserProfil } from "../src/titulaire/onboarding";
 import { INDEX, MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
-import { tropLongAComposer } from "../src/titulaire/texte-borne";
+import { texteDOrigine, tropLongAComposer } from "../src/titulaire/texte-borne";
 import { appel, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -66,6 +66,11 @@ describe("un texte est borné avant le nettoyage", () => {
     for (let c = 0; c <= 0x10ffff; c++) if (c < 0xd800 || c > 0xdfff) plus = Math.max(plus, [...String.fromCodePoint(c).normalize("NFD")].length);
     expect(plus).toBe(4);
     for (const signe of ["a", "\u{1f33f}"]) expect([tropLongAComposer(signe.repeat(40), 10), tropLongAComposer(signe.repeat(41), 10)], signe).toEqual([false, true]);
+  });
+
+  it("le texte d'origine : ses lignes gardées, jamais plus long que sur une ligne", () => {
+    expect(texteDOrigine(" Un\u200b\u0000 deux\t\ttrois \r\n\u2028\n Quatre\r")).toBe("Un deux trois\nQuatre");
+    for (const s of [" ", "\n", "\r", "\u2028", "\u2029", "\u200b", "\u0000", " \n", "\r\u200b"]) expect(texteDOrigine(`${s.repeat(5000)}Bonjour${s.repeat(5000)}`), JSON.stringify(s)).toBe("Bonjour");
   });
 
   it("le prénom : trop long, refusé sans être composé ; à sa borne, accepté comme avant", () => {
@@ -309,6 +314,8 @@ describe("un agent écrit par le titulaire", () => {
     const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: cle } })).toMatchObject({ statut: 400, corps: { champ: "specialite" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: `Range ${cle} au jardin.` })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    // Lu avec ses lignes.
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Mot de passe : tournesol\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, couleur: "rouge" })).toMatchObject({ statut: 400, corps: { champ: "couleur" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, image: { type: "image/png", image: "AAAA" } })).toMatchObject({ statut: 400, corps: { champ: "image" } });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM agents")).toEqual([{ n: 1 }]);

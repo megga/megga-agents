@@ -40,6 +40,7 @@ import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur
 import { type RefusChamp, SECRET } from "./onboarding";
 import { OUTILS_CLONE } from "./outils";
 import { contientSecret, sansSecret } from "./secrets";
+import { texteDOrigine } from "./texte-borne";
 import { expirer } from "./validation";
 import { lanceur } from "./workflows";
 
@@ -205,7 +206,7 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     const t = nettoyer(c.titre, false);
     if ([...t].length > TITRE_MAX) return { statut: 400, erreur: "titre trop long", champ: "titre" };
     // Le secret se cherche aussi dans le texte d'origine.
-    if (sansSecret(t, m.config().langue).retire || contientSecret(c.titre)) return { statut: 400, erreur: SECRET, champ: "titre" };
+    if (sansSecret(t, m.config().langue).retire || contientSecret(texteDOrigine(c.titre))) return { statut: 400, erreur: SECRET, champ: "titre" };
     e.titre = t ? couperTitre(t) : null;
   } else if (c.titre === null) e.titre = null;
   if (c.consigne !== undefined || creation) {
@@ -213,7 +214,7 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
     if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
     // Relue aussi d'une seule ligne, et dans le texte d'origine.
-    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " ")) || contientSecret(c.consigne as string)) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " ")) || contientSecret(texteDOrigine(c.consigne as string))) return { statut: 400, erreur: SECRET, champ: "consigne" };
     e.consigne = t;
   }
   if (c.frequence !== undefined || creation) {
