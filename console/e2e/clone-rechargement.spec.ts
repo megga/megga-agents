@@ -1,8 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
-import { preparerPrecedent, rechargerPuisPrecedent } from "./rechargement";
+import { preparerPrecedent, rechargerPuisPrecedent, sansRienRedemander } from "./rechargement";
 
-// Un écran rechargé, puis Précédent aussitôt : l'écran d'avant se montre, jamais une page vide (src/proxy.ts), à l'inscription
-// et à l'étape de sécurité. L'onboarding a son parcours (clone-premiers-pas.spec.ts).
+// Un écran rechargé, puis Précédent aussitôt : l'écran d'avant se montre, jamais une page vide, et rien n'est
+// redemandé au serveur (src/proxy.ts), à l'inscription et à l'étape de sécurité.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 // Sa propre adresse : ses codes par e-mail ne prennent rien à la limite d'envois des autres parcours.
@@ -52,30 +52,38 @@ test("un écran rechargé puis Précédent aussitôt : l'écran d'avant, jamais 
   // rend le formulaire.
   await page.goto(`${APP}/clone/inscription${PARRAIN}`);
   await demanderLeCode(page);
-  await rechargerPuisPrecedent(page);
-  await expect(page).toHaveURL(`${APP}/clone/inscription/email${PARRAIN}`);
-  await expect(titre(page)).toHaveText("Créer mon compte");
-  await expect(titre(page)).toBeVisible();
+  await sansRienRedemander(page, 1, async () => {
+    await rechargerPuisPrecedent(page);
+    await expect(page).toHaveURL(`${APP}/clone/inscription/email${PARRAIN}`);
+    await expect(titre(page)).toHaveText("Créer mon compte");
+    await expect(titre(page)).toBeVisible();
+  });
 
   // L'étape de sécurité : le mot de passe de l'application, puis Précédent.
   await demanderLeCode(page);
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${PREMIERE}?parrainage=ignore`);
-  // La phrase du code de parrainage vient de l'adresse, au rendu du serveur comme dans le navigateur.
-  await page.reload();
-  await expect(page.getByText("Le code de parrainage n'a pas été reconnu.")).toBeVisible();
+  const phrase = page.getByText("Le code de parrainage n'a pas été reconnu.");
+  await expect(phrase).toBeVisible();
   await page.getByRole("button", { name: "Application d'authentification" }).click();
   await expect(page).toHaveURL(`${PREMIERE}/application`);
   await expect(titre(page)).toHaveText("Application d'authentification");
-  await rechargerPuisPrecedent(page);
-  await expect(page).toHaveURL(`${PREMIERE}?parrainage=ignore`);
-  await expect(titre(page)).toHaveText("Sécurisez votre compte");
-  await expect(titre(page)).toBeVisible();
   // Suivant rend l'écran quitté.
-  await page.goForward();
-  await expect(page).toHaveURL(`${PREMIERE}/application`);
-  await expect(titre(page)).toHaveText("Application d'authentification");
-  await expect(titre(page)).toBeVisible();
+  await sansRienRedemander(page, 1, async () => {
+    await rechargerPuisPrecedent(page);
+    await expect(page).toHaveURL(`${PREMIERE}?parrainage=ignore`);
+    await expect(titre(page)).toHaveText("Sécurisez votre compte");
+    await expect(titre(page)).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(`${PREMIERE}/application`);
+    await expect(titre(page)).toHaveText("Application d'authentification");
+    await expect(titre(page)).toBeVisible();
+  });
+  // La phrase vient de l'adresse, au rendu du serveur comme dans le navigateur.
+  await page.goBack();
+  await expect(page).toHaveURL(`${PREMIERE}?parrainage=ignore`);
+  await page.reload();
+  await expect(phrase).toBeVisible();
   expect(erreurs).toEqual([]);
 });

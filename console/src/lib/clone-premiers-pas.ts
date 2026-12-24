@@ -306,7 +306,8 @@ export function cheminDecode(chemin: string): string {
 }
 /** L'adresse gardée dans l'en-tête, en deux : son chemin décodé (null : pas d'en-tête) et sa recherche. */
 export function lireAdresse(adresse: string | null): { chemin: string | null; recherche: URLSearchParams } {
-  const [chemin, recherche = ""] = (adresse ?? "").split("?");
+  // Coupée au premier « ? » : une recherche peut en porter d'autres.
+  const [, chemin, recherche] = /^([^?]*)(.*)$/.exec(adresse ?? "") ?? [];
   return { chemin: chemin ? cheminDecode(chemin) : null, recherche: new URLSearchParams(recherche) };
 }
 /** L'écran que nomme l'adresse demandée (null : l'adresse seule, ou inconnue), et sa recherche. */
