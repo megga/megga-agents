@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 38;
+export const VERSION_SCHEMA = 39;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -212,6 +212,9 @@ export const MIGRATIONS: Record<number, string[]> = {
     "DROP TABLE faits",
     "ALTER TABLE faits_38 RENAME TO faits",
   ],
+  // Les groupes d'agents (lot M2 de la barre, groupes.ts) : deux tables neuves (SCHEMA), rejouées à chaque réveil. Aucune colonne
+  // ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : aucun groupe ne naît d'une migration.
+  39: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -415,6 +418,16 @@ CREATE TABLE IF NOT EXISTS etapes (
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
   cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
+-- Les groupes d'agents (lot M2 de la barre, groupes.ts) : nom_c, le nom ; maj_le, l'heure de son dernier nom. Un identifiant ne
+-- resert jamais (AUTOINCREMENT), sauf pour rétablir le même groupe.
+CREATE TABLE IF NOT EXISTS groupes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL) STRICT;
+-- La place de chacun dans la barre : genre et ref, un agent (agents.id), une conversation ou un groupe (groupes.id) ; groupe, le
+-- groupe où il est (NULL : le premier niveau) ; rang, sa position dans cette liste. La clé primaire interdit d'être à deux
+-- places, le contrôle un groupe dans un autre. Le lot M2 n'y écrit que les groupes et leurs membres. Aucun index : 200 lignes.
+CREATE TABLE IF NOT EXISTS places (
+  genre TEXT NOT NULL CHECK (genre IN ('agent', 'conversation', 'groupe')), ref INTEGER NOT NULL, groupe INTEGER, rang INTEGER NOT NULL,
+  PRIMARY KEY (genre, ref), CHECK (genre <> 'groupe' OR groupe IS NULL)) STRICT, WITHOUT ROWID;
 -- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
 -- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
 -- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).

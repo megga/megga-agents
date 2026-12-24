@@ -29,6 +29,7 @@ import { lireTransmis } from "../commun/transmis";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
+import type { Ecriture as EcritureGroupes } from "./titulaire/groupes";
 import { estTheme } from "./titulaire/theme";
 import { sansFournisseur } from "../commun/fournisseur";
 
@@ -652,6 +653,13 @@ function securiteTxt(env: Env): Response {
   return new Response(`${lignes.join("\n")}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=86400" } });
 }
 
+/** Une écriture de groupes (groupes.ts) : la liste, ou le refus et ce qu'il nomme. */
+function rendreGroupes(x: EcritureGroupes, statut = 200): Response {
+  if ("groupes" in x) return reponse(x, statut);
+  const { statut: refuse, ...corps } = x;
+  return reponse(corps, refuse);
+}
+
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
@@ -1015,6 +1023,20 @@ async function route(env: Env, r: Request): Promise<Response> {
         headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
       });
     }
+    // Les groupes d'agents (lot M2 de la barre, groupes.ts) : chaque écriture rend la liste entière, dans l'ordre ; un nom pris
+    // rend le groupe qui le porte. « /groupes/membres » n'a pas de numéro : jamais pris pour un groupe.
+    case "GET /groupes":
+      return reponse({ groupes: await moi.groupes() });
+    case "POST /groupes":
+      return rendreGroupes(await moi.creerGroupe(await lireCorps(r)), 201);
+    case "PUT /groupes/membres":
+      return rendreGroupes(await moi.rangerMembres(await lireCorps(r)));
+    case "PUT /groupes/:id":
+      return rendreGroupes(await moi.modifierGroupe(id, await lireCorps(r)));
+    case "DELETE /groupes/:id":
+      return rendreGroupes(await moi.dissocierGroupe(id));
+    case "POST /groupes/:id/retablir":
+      return rendreGroupes(await moi.retablirGroupe(id, await lireCorps(r)));
     // Les documents d'un agent (lot D du multi-agents) : le fichier brut dans le corps, son type en content-type, son nom
     // encodé en URI dans x-nom ; 10 Mio au plus, refusé avant d'être lu en entier.
     case "POST /agents/:id/documents": {
