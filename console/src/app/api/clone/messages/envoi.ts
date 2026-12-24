@@ -35,28 +35,37 @@ export const EN_TETE_MAX = 200 * 1024;
 export const ENVOIS_SIMULTANES = 2;
 
 /**
- * Les octets de ces envois, tous titulaires réunis : deux des plus gros. Au-delà, refusé (429) de même, comme PIECES_EN_VOL à la
- * porte du clone. Réglé pour l'instance de hebergement/wrangler.jsonc.
+ * Les octets de ces envois, tous titulaires réunis : deux des plus gros, dont un au plus par titulaire. Au-delà, refusé (429) de
+ * même, comme PIECES_EN_VOL à la porte du clone. Réglé pour l'instance de hebergement/wrangler.jsonc.
  */
 export const ENVOIS_EN_VOL = 2 * CORPS_MAX;
 
+/** Un envoi avec pièces dont rien n'arrive pendant ce délai est refusé : il rend sa place. */
+export const SILENCE_MAX_MS = 15_000;
+
 /**
- * Ce qui est en cours ; la console tient dans un seul processus (hebergement/). Sur globalThis, comme la base (lib/base.ts) :
- * la réserve reste commune même si les routes du clone et des agents recevaient chacune leur exemplaire de ce module.
+ * Ce qui est en cours : les tailles réservées par chaque titulaire, et leur total. La console tient dans un seul processus
+ * (hebergement/). Sur globalThis, comme la base (lib/base.ts) : la réserve reste commune même si les routes du clone et des
+ * agents recevaient chacune leur exemplaire de ce module.
  */
-const globale = globalThis as unknown as { envoisAvecPieces?: { parTitulaire: Map<string, number>; octets: number } };
-const enCours = (globale.envoisAvecPieces ??= { parTitulaire: new Map(), octets: 0 });
+type EnCours = { parTitulaire: Map<string, number[]>; octets: number };
+const globale = globalThis as unknown as { envoisAvecPieces?: EnCours };
+const enCours: EnCours = (globale.envoisAvecPieces ??= { parTitulaire: new Map(), octets: 0 });
 
 /** Une place pour un envoi de `octets` : de quoi la rendre, ou null s'il n'y en a pas. */
 function prendrePlace(titulaire: string, octets: number): (() => void) | null {
-  const n = enCours.parTitulaire.get(titulaire) ?? 0;
-  if (n >= ENVOIS_SIMULTANES || enCours.octets + octets > ENVOIS_EN_VOL) return null;
-  enCours.parTitulaire.set(titulaire, n + 1);
+  const siens = enCours.parTitulaire.get(titulaire) ?? [];
+  if (siens.length >= ENVOIS_SIMULTANES || siens.reduce((n, x) => n + x, octets) > CORPS_MAX) return null;
+  if (enCours.octets + octets > ENVOIS_EN_VOL) {
+    console.error("envois avec pièces : réserve pleine");
+    return null;
+  }
+  siens.push(octets);
+  enCours.parTitulaire.set(titulaire, siens);
   enCours.octets += octets;
   return () => {
-    const reste = (enCours.parTitulaire.get(titulaire) ?? 1) - 1;
-    if (reste > 0) enCours.parTitulaire.set(titulaire, reste);
-    else enCours.parTitulaire.delete(titulaire);
+    siens.splice(siens.indexOf(octets), 1);
+    if (!siens.length) enCours.parTitulaire.delete(titulaire);
     enCours.octets -= octets;
   };
 }
@@ -161,13 +170,14 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
 
 /**
  * Le corps lu en blocs, jamais au-delà de `max` octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
- * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès qu'une borne est passée ; null s'il est
- * illisible.
+ * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès qu'une borne est passée ; « silence » si rien
+ * n'arrive pendant SILENCE_MAX_MS ; null s'il est illisible.
  */
-function lireFormulaire(requete: Request, b: string, max: number): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
+function lireFormulaire(requete: Request, b: string, max: number): Promise<Morceaux | "trop" | "parties" | "entete" | "silence" | null> {
   const delimiteurs = compteurDeDelimiteurs(b);
   const enTeteTropLong = mesureDesEnTetes(b);
-  return morceauxBornes(requete, max, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null));
+  const suivre = (m: Uint8Array) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null);
+  return morceauxBornes<"parties" | "entete" | "silence">(requete, max, suivre, { ms: SILENCE_MAX_MS, rend: "silence" });
 }
 
 /** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
@@ -204,6 +214,7 @@ export async function messageDe(requete: Request, max = CORPS_MAX): Promise<Mess
   if (corps === "trop") return refusPiece(CODES_PIECES.total);
   if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
   if (corps === "entete") return refus(400, TC.erreurChamps);
+  if (corps === "silence") return refus(400, TC.erreurGenerale); // 400 : l'écran garde le texte et les pièces
   const lu = corps ? await new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null) : null;
   if (!lu) return refus(400, TC.erreurChamps);
   const textes = lu.getAll("texte");
@@ -245,8 +256,8 @@ function refusDePiece(e: unknown, avecPieces: boolean): Response | null {
 
 /**
  * Le message de la requête, relu puis remis au clone (`chemin` : /messages, ou /agents/:id/messages). Un envoi avec pièces
- * prend une place avant que son corps ne soit lu, parmi les ENVOIS_SIMULTANES du titulaire et dans ENVOIS_EN_VOL, et la rend à
- * la fin. Annoncé trop lourd, il n'est pas lu : il ne prend aucun octet.
+ * prend une place avant que son corps ne soit lu, parmi les ENVOIS_SIMULTANES du titulaire et dans ENVOIS_EN_VOL, et la rend
+ * après la réponse du clone : le formulaire reste en mémoire jusque-là. Annoncé trop lourd, il n'est pas lu : il ne prend aucun octet.
  */
 export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
   const remettre = async (m: Message | Response) => (m instanceof Response ? m : envoyerAuClone(titulaire, chemin, m, o));

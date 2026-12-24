@@ -17,6 +17,7 @@
     { "pattern": "console.megga.ai", "custom_domain": true },
     { "pattern": "app.megga.ai", "custom_domain": true }
   ],
+  // Changer d'instance, c'est revoir ENVOIS_EN_VOL (src/app/api/clone/messages/envoi.ts), réglé pour la mémoire de celle-ci.
   // « basic » : 1/4 vCPU, 1 Gio. Toujours allumé (décision D5 du 30.11.2026) : la veille de l'objet le relance.
   // Un seul objet (« console ») et donc une seule console en service ; la deuxième place laisse démarrer le conteneur
   // d'une nouvelle image, comme pour l'atelier (porte/wrangler.jsonc) : avec une seule, le changement d'image restait

@@ -127,6 +127,35 @@ describe("l'arrêt de la lecture", () => {
     expect(await morceauxBornes(requeteEnFlux(URL_ESSAI, flux(suite(10_000, 400))), 1000, (m) => (vus.push(m.length), null))).toBe("trop");
     expect(vus).toEqual([400, 400]);
   });
+
+  it("silence arrête la lecture quand rien n'arrive pendant ce délai, compté depuis le dernier morceau ; sans lui, elle attend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const ouvert = () => {
+        const f = { annule: false, demandes: 0, envoyer: () => {}, corps: null as unknown as ReadableStream<Uint8Array> };
+        f.corps = new ReadableStream<Uint8Array>({ start: (c) => void (f.envoyer = () => c.enqueue(new Uint8Array(10))), cancel: () => void (f.annule = true) });
+        return f;
+      };
+      const [f, g] = [ouvert(), ouvert()];
+      const rendus: unknown[] = [];
+      void morceauxBornes(requeteEnFlux(URL_ESSAI, f), 1000, undefined, { ms: 1000, rend: "silence" }).then((x) => rendus.push(x));
+      void morceauxBornes(requeteEnFlux(URL_ESSAI, g), 1000).then((x) => rendus.push(["sans délai", x]));
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(900);
+        f.envoyer();
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1); // celle du morceau attendu, et elle seule
+      await vi.advanceTimersByTimeAsync(999);
+      expect([rendus, f.annule]).toEqual([[], false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect([rendus, f.annule]).toEqual([["silence"], true]);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect([rendus.length, vi.getTimerCount()]).toEqual([1, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("les blocs gardés", () => {

@@ -13,16 +13,29 @@ export const BLOC = 64 * 1024;
 
 export type Morceaux = Uint8Array<ArrayBuffer>[];
 
+/** Le morceau suivant, ou null si rien n'arrive en `ms` ; sans délai, la lecture attend. */
+async function morceauSuivant(lecteur: ReadableStreamDefaultReader<Uint8Array>, ms?: number) {
+  if (ms === undefined) return lecteur.read();
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([lecteur.read(), new Promise<null>((ok) => (minuterie = setTimeout(ok, ms, null)))]);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 /**
  * Le corps en blocs (aucun, s'il est absent) : ce qui arrive y est recopié, chaque bloc rempli avant le suivant, pour que leur
  * nombre ne dépende pas du découpage reçu. Annoncé au-delà de `max` octets (content-length), le corps n'est pas lu ; sinon la
  * lecture s'arrête au morceau qui dépasse, qui n'est pas gardé. `suivre` voit passer chaque morceau gardé, tel que reçu : ce
- * qu'il rend arrête aussi la lecture, et devient la réponse.
+ * qu'il rend arrête aussi la lecture, et devient la réponse. `silence` : le temps sans rien recevoir, depuis le début ou le
+ * dernier morceau, qui arrête la lecture, et la réponse alors ; sans lui, elle attend.
  */
 export async function morceauxBornes<Arret extends string = never>(
   requete: Request,
   max: number,
   suivre?: (morceau: Uint8Array) => Arret | null,
+  silence?: { ms: number; rend: Arret },
 ): Promise<Morceaux | "trop" | Arret | null> {
   if (Number(requete.headers.get("content-length") ?? 0) > max) return "trop";
   const blocs: Morceaux = [];
@@ -33,7 +46,12 @@ export async function morceauxBornes<Arret extends string = never>(
   try {
     const lecteur = requete.body.getReader();
     for (;;) {
-      const { done, value } = await lecteur.read();
+      const lu = await morceauSuivant(lecteur, silence?.ms);
+      if (!lu) {
+        void lecteur.cancel().catch(() => {});
+        return silence!.rend;
+      }
+      const { done, value } = lu;
       if (done) {
         if (libre) blocs.push(blocs.pop()!.subarray(0, taille - libre));
         return blocs;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { CORPS_MAX, EN_TETE_MAX, ENVOIS_EN_VOL, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, EN_TETE_MAX, ENVOIS_EN_VOL, ENVOIS_SIMULTANES, PARTIES_MAX, SILENCE_MAX_MS } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
@@ -640,10 +640,10 @@ describe("la réserve commune aux envois avec pièces", () => {
   const PLACES = Math.floor(ENVOIS_EN_VOL / CORPS_MAX);
   let ouverts: ReadableStreamDefaultController<Uint8Array>[] = [];
 
-  /** Un envoi d'un compte à lui, sa taille annoncée (`null` : aucune) ; son corps reste ouvert, ou arrive par `corps`. */
+  /** Un envoi d'un compte à lui, ou de `de` ; sa taille annoncée (`null` : aucune) ; son corps reste ouvert, ou arrive par `corps`. */
   let compte = 0;
-  function requete(annonce: string | null, corps?: (c: ReadableStreamDefaultController<Uint8Array>) => void) {
-    etat.titulaire = `t_reserve_${++compte}`;
+  function requete(annonce: string | null, corps?: (c: ReadableStreamDefaultController<Uint8Array>) => void, de = `t_reserve_${++compte}`) {
+    etat.titulaire = de;
     const flux = new ReadableStream<Uint8Array>({ start: (c) => (corps ? corps(c) : void ouverts.push(c)) });
     const headers = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": `multipart/form-data; boundary=${b}`, ...(annonce === null ? {} : { "content-length": annonce }) };
     return new Request("https://app.megga.ai/api/clone/messages", { method: "POST", headers, body: flux, duplex: "half" } as RequestInit);
@@ -726,6 +726,82 @@ describe("la réserve commune aux envois avec pièces", () => {
     for (const [nom, statut, corps, attendu] of issues) {
       porte.statut = statut;
       for (let i = 0; i < PLACES + 1; i++) expect((await ecrire(requete(String(CORPS_MAX), corps))).status, `${nom}, ${i}`).toBe(attendu);
+    }
+  });
+
+  it("un compte y prend un message plein au plus : le reste va aux autres, et sa place lui revient à la fin", async () => {
+    ouverts = [];
+    const entier = requete(String(CORPS_MAX), undefined, "t_seul");
+    const premier = ecrire(entier);
+    expect(await issue(entier, premier)).toBe("lu");
+    for (const annonce of [String(CORPS_MAX), "300"]) expect(await issue(requete(annonce, undefined, "t_seul")), annonce).toEqual(refusee);
+    const voisin = requete(String(CORPS_MAX));
+    const second = ecrire(voisin);
+    expect(await issue(voisin, second)).toBe("lu");
+    ecrit(complet)(ouverts[0]);
+    ecrit(complet)(ouverts.at(-1)!);
+    expect((await Promise.all([premier, second])).map((x) => x.status)).toEqual([200, 200]);
+    // Deux envois d'un demi-message : ses deux places, sa part entière.
+    ouverts = [];
+    const moities: Promise<Response>[] = [];
+    for (let i = 0; i < 2; i++) {
+      const q = requete(String(CORPS_MAX / 2), undefined, "t_seul");
+      moities.push(ecrire(q));
+      expect(await issue(q, moities[i])).toBe("lu");
+    }
+    for (const c of ouverts) ecrit(complet)(c);
+    expect((await Promise.all(moities)).map((x) => x.status)).toEqual([200, 200]);
+    expect((await ecrire(requete(String(CORPS_MAX), ecrit(complet), "t_seul"))).status).toBe(200);
+  });
+
+  it("la place est tenue pendant que le clone répond", async () => {
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((r) => (lacher = r));
+    const enCours: Promise<Response>[] = [];
+    for (let i = 0; i < PLACES; i++) {
+      enCours.push(ecrire(requete(String(CORPS_MAX), ecrit(complet))));
+      await vi.waitFor(() => expect(versLaPorte()).toHaveLength(i + 1));
+    }
+    expect(await issue(requete(String(CORPS_MAX)))).toEqual(refusee);
+    lacher();
+    for (const r of await Promise.all(enCours)) expect(r.status).toBe(200);
+    porte.retenue = null;
+    expect((await ecrire(requete(String(CORPS_MAX), ecrit(complet)))).status).toBe(200);
+  });
+
+  it("un envoi qui n'avance plus est refusé, et rend sa place", async () => {
+    const { reponses } = await remplir();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Le délai court depuis le début de la lecture, en temps réel : relancé par un morceau, il court en temps simulé.
+      for (const c of ouverts) c.enqueue(new TextEncoder().encode("--"));
+      await new Promise((r) => setImmediate(r));
+      const rendus: number[] = [];
+      for (const x of reponses) void x.then((r) => rendus.push(r.status));
+      await vi.advanceTimersByTimeAsync(SILENCE_MAX_MS - 1);
+      expect(rendus).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(rendus).toEqual(reponses.map(() => 400));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await (await reponses[0]).json()).toEqual({ erreur: TC.erreurGenerale });
+    expect(versLaPorte()).toEqual([]);
+    expect((await ecrire(requete(String(CORPS_MAX), ecrit(complet)))).status).toBe(200);
+  });
+
+  it("pleine, elle le dit au journal, sans nommer le compte ; la limite d'un compte n'y est pas", async () => {
+    const journal = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { reponses, finir } = await remplir();
+      expect(await issue(requete("300", undefined, etat.titulaire!))).toEqual(refusee);
+      expect(journal.mock.calls).toEqual([]);
+      expect(await issue(requete("300000"))).toEqual(refusee);
+      expect(journal.mock.calls).toEqual([["envois avec pièces : réserve pleine"]]);
+      finir();
+      await Promise.all(reponses);
+    } finally {
+      journal.mockRestore();
     }
   });
 
