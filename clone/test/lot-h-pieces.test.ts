@@ -684,6 +684,16 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toMatchObject({ retiree: true });
   });
 
+  it("un secret dans le nom d'un fichier ou d'une image : rien n'en est lu ni décrit", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${cle}.txt`, "text/plain", "Le coffre du tapir."), piece(`${cle}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
     const { jeton } = await titulaire("pieces-secret-mots@exemple.fr");
     const r = await envoyer(jeton, "/messages", "Mon mot de passe est Tournesol-8841, range cette photo.", [piece("photo.png", "image/png", image("VISION:Le harfang."))]);

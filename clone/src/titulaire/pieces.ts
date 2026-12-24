@@ -30,6 +30,7 @@ import { couper } from "./lectures";
 import type { Magasin } from "./magasin";
 import { neutraliserMegga } from "./neutraliser";
 import { contientSecret } from "./secrets";
+import { origineEnLigne } from "./texte-borne";
 
 /** Le type d'après l'extension du nom, quand le navigateur n'en donne pas un des nôtres. */
 const EXTENSIONS: Record<string, TypeRecu> = {
@@ -271,7 +272,8 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
       return refus("piece_illisible", l.rang);
     }
     if (!l.texte) return refus("piece_sans_texte", l.rang);
-    if (contientSecret(l.nom) || secretDans(l.texte)) retirer(l);
+    // Le secret se cherche aussi dans le nom d'origine.
+    if (contientSecret(l.nom) || contientSecret(origineEnLigne(recues[l.rang].nom)) || secretDans(l.texte)) retirer(l);
     else l.decoupe = decouper(l.texte);
   }
 
@@ -283,7 +285,7 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
 
   // Les images, décrites par le modèle de vision maison, sauf si aucune tâche ne partira (le clone attend, un secret dans les
   // mots du titulaire) : rien n'est dépensé. Une image au nom porteur d'un secret n'est pas décrite non plus.
-  for (const l of images) if (contientSecret(l.nom)) retirer(l);
+  for (const l of images) if (contientSecret(l.nom) || contientSecret(origineEnLigne(recues[l.rang].nom))) retirer(l);
   const aDecrire = images.filter((l) => !l.retiree);
   if (aDecrire.length && o.decrire && m.reglage("coupe_megga") !== "1" && !attenteAvantTache(m, POIDS.tache)) {
     if (m.depenseDuJour().atteint) return refus("plafond_atteint", aDecrire[0].rang);
