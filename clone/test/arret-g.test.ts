@@ -297,6 +297,27 @@ describe("ce qui est fait, ce qui attend", () => {
     expect(await lignes(titulaire, "SELECT etat FROM sorties ORDER BY id")).toEqual([{ etat: "annule" }, { etat: "en_attente" }]);
   });
 
+  it("l'agent a envoyé seul, puis l'arrêt annule son mail : aucune carte confiée de la demande ne garde de réponse", async () => {
+    const { jeton, titulaire } = await envoisSeuls("arret-confiee-envoi@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    // Le tour du clone qui suit ses deux tâches confiées est retenu : l'agent a déjà répondu.
+    await retenir("zz-arret-11", "zz-arret-12", "tool_result", "D'accord");
+    const envoi = suite([["envoyer_mail", JULIE]]);
+    const p = lancer(jeton, suite([["confier", { agent: 2, objet: "zz-arret-11", demande: envoi }], ["confier", { agent: 2, objet: "zz-arret-12", demande: "Bonjour." }]]));
+    await attendreRetenue();
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
+    const tache = (await enCours(jeton)).corps!.tache;
+    expect((await arreter(jeton, tache)).corps).toEqual({ etat: "arretee", annules: 1 });
+    await relacher();
+    const cartes = [
+      { genre: "confiee", agent: 2, etat: "finie", objet: "zz-arret-11", demande: envoi, reponse: "" },
+      { genre: "confiee", agent: 2, etat: "arretee", objet: "zz-arret-12", demande: "Bonjour.", reponse: "" },
+      { genre: "arret", tache, faites: 0, attente: 0, incertaines: 0, annules: 1 },
+    ];
+    expect((await p).corps.cartes).toEqual(cartes);
+    expect((await echangesApp(jeton)).at(-1)!.cartes).toEqual(cartes);
+  });
+
   it("une proposition reste dans « À valider » ; sa décision ne reprend pas la demande arrêtée", async () => {
     const { jeton, titulaire } = await inscrire("arret-propositions@exemple.fr");
     await retenir("zz-arret-9", "tool_result");

@@ -106,6 +106,10 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
   return n;
 }
 
+/** Un mail de la demande a-t-il été annulé avant de partir (par son arrêt, ou par le titulaire) ? */
+export const envoiAnnule = (m: Magasin, racine: string): boolean =>
+  m.sql(`SELECT 1 FROM sorties s JOIN episodes e ON s.episode = e.id WHERE s.genre = 'mail' AND s.etat = 'annule' AND e.tache IN (${DE_LA_DEMANDE}) LIMIT 1`, racine).length > 0;
+
 /**
  * Un agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) : les mails que ses tâches ont envoyés seuls
  * (ses demandes, celles qu'on lui a confiées, ses workflows et leurs étapes) et qui attendent encore dans leur fenêtre sont

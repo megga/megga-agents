@@ -6,6 +6,7 @@
 // vecteurs ne lisent echanges.cartes pour elle. Elle s'efface avec son échange (purges.ts), et avec un agent qui a travaillé pour
 // sa demande ou un document que cette demande a lu (oublierConfiees).
 
+import { envoiAnnule } from "./arret";
 import { boiteConnue } from "./mains";
 import type { Magasin } from "./magasin";
 import type { ResultatTache } from "./moteur";
@@ -18,6 +19,7 @@ type Textes = { objet?: string; demande: string; reponse: string };
 /** L'objet d'une tâche confiée, en signes au plus. */
 export const OBJET_MAX = 80;
 const CONTEXTE = "echanges:confiee";
+const chiffrer = (m: Magasin, t: Textes) => m.c(JSON.stringify(t), CONTEXTE);
 
 /** L'objet écrit par le modèle, sur une ligne ; absent, trop long ou porteur d'un secret : rien, la délégation a lieu quand même. */
 export function objetDe(v: unknown): string | undefined {
@@ -28,8 +30,9 @@ export function objetDe(v: unknown): string | undefined {
 }
 
 /**
- * La réponse de l'agent telle que la carte la garde. Vide, comme le fil d'une tâche (moteur.ts, garderFil), quand l'agent a lu un contenu alors qu'une boîte est connue : le
- * corps d'un mail ne reste pas dans l'instance. Un secret : le texte entier est remplacé, comme un message de la conversation.
+ * La réponse de l'agent telle que la carte la garde. Vide, comme le fil d'une tâche (moteur.ts, garderFil), quand l'agent a lu
+ * un contenu alors qu'une boîte est connue : le corps d'un mail ne reste pas dans l'instance. Un secret : le texte entier est
+ * remplacé, comme un message de la conversation.
  */
 export async function reponseGardee(m: Magasin, r: ResultatTache, max: number): Promise<string> {
   if (!r.reponse || (r.lu?.aLu && (await boiteConnue(m)))) return "";
@@ -45,19 +48,32 @@ export async function reponseGardee(m: Magasin, r: ResultatTache, max: number): 
 export async function poserConfiee(m: Magasin, x: { agent: number; etat: Confiee["etat"]; objet?: string; demande: string; reponse?: () => Promise<string> }): Promise<void> {
   try {
     const textes: Textes = { ...(x.objet ? { objet: x.objet } : {}), demande: x.demande, reponse: x.etat === "finie" && x.reponse ? await x.reponse() : "" };
-    m.cartes.push({ genre: "confiee", agent: x.agent, etat: x.etat, confiee_c: await m.c(JSON.stringify(textes), CONTEXTE) });
+    m.cartes.push({ genre: "confiee", agent: x.agent, etat: x.etat, confiee_c: await chiffrer(m, textes) });
   } catch {
     m.compter("confiees_pannes");
   }
 }
 
 /**
- * Les cartes du tour d'une demande : arrêtée, sa dernière tâche confiée se dit arrêtée, même si l'agent venait de finir. Son
- * chiffré ne change pas : la réponse déjà rendue par l'agent reste lisible.
+ * Les cartes du tour d'une demande : arrêtée, sa dernière tâche confiée se dit arrêtée, même si l'agent venait de finir, et la
+ * réponse déjà rendue reste lisible. Sauf si un mail de la demande a été annulé : aucune de ses cartes ne garde de réponse,
+ * elle peut annoncer cet envoi (comme celle du clone, arret.relire).
  */
-export function cartesDuTour(cartes: Carte[], arretee?: boolean): Carte[] {
-  const i = arretee ? cartes.findLastIndex((c) => c.genre === "confiee") : -1;
-  return cartes.map((c, j) => (j === i && c.genre === "confiee" ? { ...c, etat: "arretee" } : c));
+export async function cartesDuTour(m: Magasin, tache: string, cartes: Carte[], arretee?: boolean): Promise<Carte[]> {
+  if (!arretee) return [...cartes];
+  const derniere = cartes.findLastIndex((c) => c.genre === "confiee");
+  const muettes = envoiAnnule(m, tache);
+  return Promise.all(
+    cartes.map(async (c, i): Promise<Carte> => {
+      if (c.genre !== "confiee") return c;
+      const lue = muettes ? await lireConfiee(m, c) : null;
+      return {
+        ...c,
+        ...(i === derniere ? { etat: "arretee" as const } : {}),
+        ...(lue ? { confiee_c: await chiffrer(m, { ...(lue.objet ? { objet: lue.objet } : {}), demande: lue.demande ?? "", reponse: "" }) } : {}),
+      };
+    }),
+  );
 }
 
 /** La carte telle que l'app la lit, sans son chiffré ; null si elle ne se lit pas. */
@@ -74,26 +90,34 @@ export async function lireConfiee(m: Magasin, c: Confiee): Promise<Confiee | nul
 /**
  * Retirer du fil du clone les cartes confiées des demandes où cet agent a travaillé (il est supprimé), ou qui ont lu ce document :
  * toutes, quel que soit leur agent, dans chaque échange de la demande (ses reprises comprises), car le clone a pu recopier ce
- * qu'il rendait dans une demande suivante. Ces demandes : celles où l'agent a une carte, celles que `taches` relie à lui, et celles
- * de documents_lus (qui en garde trace après la purge des tâches). À appeler avant que documents_lus ne s'efface. La réponse
- * du clone et les autres cartes restent.
+ * qu'il rendait dans une autre tâche confiée de la même demande. Une copie dans une demande suivante reste : rien ne relie les
+ * deux. Ces demandes : celles où l'agent a une carte, celles que `taches` relie à lui, et celles de documents_lus (qui en garde
+ * trace après la purge des tâches). À appeler avant que documents_lus ne s'efface. La réponse du clone et les autres cartes
+ * restent. Seuls les échanges de ces demandes sont lus ; des cartes illisibles partent, elles ne font pas échouer la suppression.
  */
 export function oublierConfiees(m: Magasin, par: "agent" | "document", valeur: number): void {
-  const lecteurs = `SELECT tache AS t FROM documents_lus WHERE ${par} = ?1`;
-  const demandes = new Set(
-    m.sql<{ t: string }>(
-      `${lecteurs} UNION SELECT trace FROM taches WHERE trace IS NOT NULL AND (id IN (${lecteurs})${par === "agent" ? " OR agent = ?1" : ""})`,
-      valeur,
-    ).map((x) => x.t),
+  const confiees = `agent = 1 AND cartes LIKE '%"genre":"confiee"%'`;
+  const lecteurs = `SELECT tache FROM documents_lus WHERE ${par} = ?1`;
+  const siennes =
+    par === "agent"
+      ? ` UNION SELECT trace FROM taches WHERE agent = ?1
+          UNION SELECT tache FROM echanges WHERE ${confiees} AND CASE WHEN json_valid(cartes) THEN EXISTS (
+            SELECT 1 FROM json_each(cartes) WHERE json_extract(value, '$.genre') = 'confiee' AND json_extract(value, '$.agent') = ?1) END`
+      : "";
+  const lignes = m.sql<{ id: number; cartes: string }>(
+    `SELECT id, cartes FROM echanges WHERE ${confiees} AND tache IN (${lecteurs} UNION SELECT trace FROM taches WHERE id IN (${lecteurs})${siennes})`,
+    valeur,
   );
-  const lignes = m
-    .sql<{ id: number; tache: string | null; cartes: string }>(`SELECT id, tache, cartes FROM echanges WHERE agent = 1 AND cartes LIKE '%"genre":"confiee"%'`)
-    .map((l) => ({ ...l, cartes: JSON.parse(l.cartes) as Carte[] }));
-  const sienne = (c: Carte) => par === "agent" && c.genre === "confiee" && c.agent === valeur;
-  for (const l of lignes) if (l.tache && l.cartes.some(sienne)) demandes.add(l.tache);
   for (const l of lignes) {
-    const liee = l.tache !== null && demandes.has(l.tache);
-    const reste = l.cartes.filter((c) => c.genre !== "confiee" || !(liee || sienne(c)));
-    if (reste.length < l.cartes.length) m.sql("UPDATE echanges SET cartes = ? WHERE id = ?", reste.length ? JSON.stringify(reste) : null, l.id);
+    const reste = lireCartes(l.cartes).filter((c) => c.genre !== "confiee");
+    m.sql("UPDATE echanges SET cartes = ? WHERE id = ?", reste.length ? JSON.stringify(reste) : null, l.id);
+  }
+}
+
+function lireCartes(texte: string): Carte[] {
+  try {
+    return JSON.parse(texte) as Carte[];
+  } catch {
+    return [];
   }
 }

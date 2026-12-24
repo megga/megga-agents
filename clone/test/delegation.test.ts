@@ -733,12 +733,15 @@ describe("la tâche confiée visible dans le fil", () => {
     }
   });
 
-  /** La fin de la n-ième tâche menée pendant f tombe en panne. */
-  const panneALaFin = async <T>(m: VraiMagasin, n: number, f: () => Promise<T>): Promise<T> => {
+  /** La fin de la n-ième tâche menée pendant f tombe en panne, après `avant`. */
+  const panneALaFin = async <T>(m: VraiMagasin, n: number, f: () => Promise<T>, avant?: () => void): Promise<T> => {
     const sql = m.sql.bind(m);
     let fins = 0;
     (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
-      if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?") && ++fins === n) throw new Error("panne");
+      if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?") && ++fins === n) {
+        avant?.();
+        throw new Error("panne");
+      }
       return sql(q, ...p);
     };
     try {
@@ -748,18 +751,19 @@ describe("la tâche confiée visible dans le fil", () => {
     }
   };
 
-  it("une reprise en panne garde ce qu'elle a confié, dans une ligne sans texte", async () => {
-    const { jeton, titulaire } = await titulaireAvecAgent("confiee-reprise-panne@exemple.fr");
-    const r = await message(jeton, suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", confierObjet(2, RELANCE, "Bonjour.")]));
-    expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
-    await instance(titulaire, async (o, m) => {
-      m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
-      await panneALaFin(m, 2, () => o.alarm() as Promise<void>);
-      expect(m.cartes).toEqual([]);
+  for (const arrete of [false, true])
+    it(`une reprise en panne garde ce qu'elle a confié, dans une ligne sans texte${arrete ? " ; arrêtée juste avant, sa carte le dit" : ""}`, async () => {
+      const { jeton, titulaire } = await titulaireAvecAgent(`confiee-reprise-panne-${arrete}@exemple.fr`);
+      const r = await message(jeton, suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", confierObjet(2, RELANCE, "Bonjour.")]));
+      expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+      await instance(titulaire, async (o, m) => {
+        m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
+        await panneALaFin(m, 2, () => o.alarm() as Promise<void>, () => arrete && noterArret(m, m.enCours!.tache));
+        expect(m.cartes).toEqual([]);
+      });
+      expect(await lignes(titulaire, "SELECT etat FROM reprises")).toEqual([{ etat: "abandonnee" }]);
+      expect((await conversation(jeton)).at(-1)).toMatchObject({ auteur: "clone", texte: "", cartes: [{ genre: "confiee", agent: 2, etat: arrete ? "arretee" : "finie", objet: RELANCE, demande: "Bonjour.", reponse: "D'accord." }] });
     });
-    expect(await lignes(titulaire, "SELECT etat FROM reprises")).toEqual([{ etat: "abandonnee" }]);
-    expect((await conversation(jeton)).at(-1)).toMatchObject({ auteur: "clone", texte: "", cartes: [{ genre: "confiee", agent: 2, etat: "finie", objet: RELANCE, demande: "Bonjour.", reponse: "D'accord." }] });
-  });
 
   it("la demande arrêtée après la fin de l'agent, dans sa boucle ou pendant l'écriture : sa dernière carte se dit arrêtée, sa réponse reste lisible", async () => {
     for (const quand of ["boucle", "écriture"] as const)

@@ -1267,7 +1267,7 @@ export class Titulaire extends DurableObject<Env> {
         const duTour = m.cartes;
         m.cartes = [];
         r = arret.relire(m, id, r);
-        let cartes = [...cartesDuTour(duTour, r.arretee), ...(await cartesDeFin(m, id, r))];
+        let cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C
         // et G) : figée avant que sa réponse ne soit écrite, sa question se lit ouverte dès qu'elle paraît.
         if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: confier?.faites() ?? 0, cartes });
@@ -1276,7 +1276,7 @@ export class Titulaire extends DurableObject<Env> {
           reprise.abandonnerFigee(m, id);
           arret.arreteeApres(m, id);
           r = arret.relire(m, id, r);
-          cartes = [...cartesDuTour(duTour, r.arretee), ...(await cartesDeFin(m, id, r))];
+          cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         }
         // Arrêtée après sa boucle (lot G) : notée arrêtée, rien ne la reprendra (sur WhatsApp aussi, sans reprise à figer).
         if (canal !== "app") arret.arreteeApres(m, id);
@@ -1350,7 +1350,7 @@ export class Titulaire extends DurableObject<Env> {
     // Arrêtée par le titulaire (lot G), pendant sa boucle ou après : la reprise est close, jamais comptée faite ni figée de
     // nouveau ; sa carte d'arrêt à la place de la réponse du modèle (arret.relire).
     r = arret.relire(m, tache, r);
-    let cartes = [...cartesDuTour(duTour, r.arretee), ...(await cartesDeFin(m, tache, r))];
+    let cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
     if (r.arretee) {
       arret.arreteeApres(m, tache);
       reprise.abandonner(m, tache, "arret");
@@ -1372,7 +1372,7 @@ export class Titulaire extends DurableObject<Env> {
         reprise.abandonnerFigee(m, tache);
         arret.arreteeApres(m, tache);
         r = arret.relire(m, tache, r);
-        cartes = [...cartesDuTour(duTour, r.arretee), ...(await cartesDeFin(m, tache, r))];
+        cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
         continue;
       }
       m.sql(
@@ -1390,7 +1390,7 @@ export class Titulaire extends DurableObject<Env> {
     if (!confiees.length) return;
     const texte = await this.m.c("", "echanges:texte");
     // Un arrêt demandé entre-temps (relu sans attente jusqu'à l'écriture) se lit sur la dernière, comme pour une réponse.
-    const gardees = cartesDuTour(confiees, arret.arretee(this.m, { id: tache }));
+    const gardees = arret.arretee(this.m, { id: tache }) ? await cartesDuTour(this.m, tache, confiees, true) : confiees;
     this.m.sql(
       "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
       texte, Date.now(), JSON.stringify(gardees), tache,
