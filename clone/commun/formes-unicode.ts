@@ -95,19 +95,32 @@ function signeASigne(passage: string, forme: Forme): string {
   return sortie + base + reste;
 }
 
-/** Le texte dans la forme demandée, au signe près celui de `t.normalize(forme)`. */
+/** Un signe hors de l'ASCII : un texte qui n'en a aucun est déjà dans les quatre formes. */
+const HORS_ASCII = /[\u0080-\uFFFF]/;
+
+/**
+ * Le texte dans la forme demandée, au signe près celui de `t.normalize(forme)`. Seuls les morceaux que la forme change sont
+ * remplacés : un texte déjà dans sa forme est rendu tel quel, sans copie.
+ */
 export function enForme(t: string, forme: Forme): string {
   if (t.length <= MORCEAU_FORME) return t.normalize(forme);
+  if (!HORS_ASCII.test(t)) return t;
   const morceaux: string[] = [];
+  let garde = 0;
   for (let i = 0; i < t.length; ) {
     let j = Math.min(i + MORCEAU_FORME, t.length);
     while (j > i && j < t.length && !coupeSure(t, j)) j--;
-    if (j > i) morceaux.push(t.slice(i, j).normalize(forme));
-    else {
-      for (j = i + MORCEAU_FORME; j < t.length && !coupeSure(t, j); ) j++;
-      morceaux.push(signeASigne(t.slice(i, j), forme));
+    const entier = j > i;
+    if (!entier) for (j = i + MORCEAU_FORME; j < t.length && !coupeSure(t, j); ) j++;
+    const lu = t.slice(i, j);
+    const mis = entier ? lu.normalize(forme) : signeASigne(lu, forme);
+    if (mis !== lu) {
+      morceaux.push(t.slice(garde, i), mis);
+      garde = j;
     }
     i = j;
   }
+  if (!garde) return t;
+  morceaux.push(t.slice(garde));
   return morceaux.join("");
 }
