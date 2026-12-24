@@ -570,9 +570,8 @@ export async function adaptateurComptes(): Promise<AdaptateurComptes> {
 /**
  * Corps : { motif }. Le compte ne se connecte plus (l'extension refuse toute nouvelle session) et perd ses sessions. La
  * vérification du compte, le bannissement (les colonnes que l'extension admin de Better Auth écrit) et l'effacement de ses
- * sessions passent dans une même transaction, par sa seule connexion : tout ou rien, et un compte qu'on vient de nommer
- * superadmin n'est pas suspendu d'après ce qu'il était avant. Pas d'appel à l'adaptateur de Better Auth ici : il prendrait
- * une autre connexion pendant que celle-ci tient le verrou des transactions.
+ * sessions passent dans une même transaction : tout ou rien, et un compte qu'on vient de nommer superadmin n'est pas suspendu
+ * d'après ce qu'il était avant.
  */
 export async function suspendre(b: Base, a: Acces, id: string, corps: unknown, maintenant = new Date()): Promise<void> {
   await b.transaction(async (tx) => {

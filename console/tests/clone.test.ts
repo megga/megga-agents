@@ -93,6 +93,25 @@ describe("l'inscription d'un clone", () => {
     expect(porte.appels).toEqual([]);
   });
 
+  // Better Auth et la console partagent une seule connexion SQLite : sans une seule file pour les deux, le BEGIN de l'un tombait
+  // dans la transaction ouverte par l'autre, et une seule inscription sur quatre passait (24.12.2026).
+  it("quatre inscriptions au même instant réussissent toutes, chacune avec son compte, son clone, ses accords et sa session prouvée", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const adresses = ["un@exemple.fr", "deux@exemple.fr", "trois@exemple.fr", "quatre@exemple.fr"];
+    const corps = [];
+    for (const courriel of adresses) corps.push(await avecCode({ ...CORPS, courriel }));
+    const reponses = await Promise.all(corps.map(envoyer));
+    expect(vi.mocked(console.error).mock.calls).toEqual([]);
+    expect(reponses.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect((await comptes()).sort()).toEqual([...adresses].sort());
+    const liens = await etat.db.tous<{ email: string; titulaire: string }>('SELECT u.email, c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur');
+    expect(liens.map((l) => l.titulaire).sort()).toEqual(adresses.map((a) => `t_${a}`).sort());
+    expect(liens.every((l) => l.titulaire === `t_${l.email}`)).toBe(true);
+    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(8);
+    expect((await etat.db.un<{ n: number }>('SELECT count(*) AS n FROM session WHERE "preuveLe" IS NOT NULL'))?.n).toBe(4);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/effacer")).toEqual([]);
+  });
+
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
     const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
