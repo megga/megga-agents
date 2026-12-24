@@ -96,5 +96,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await oubli.goto(`${APP}/clone/securite/activite`);
   await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
 
+  // Fermé ici : laissé ouvert, il fournirait l'image de page d'un échec d'un parcours suivant (Playwright prend le premier).
+  await oubli.context().close();
   expect(erreurs).toEqual([]);
 });

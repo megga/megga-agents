@@ -8,7 +8,7 @@ import { agentDe, agentsDe, couleurDe, creationDe, etatDe, idAgent, modification
 import { SPECIALISTES } from "@/lib/clone-specialistes";
 import { tropLongAComposer } from "@/lib/texte-borne";
 import { TC } from "@/lib/textes-clone";
-import { origineEnLigne, uneLigne } from "../../clone/src/titulaire/texte-borne";
+import { texteDOrigine, uneLigne } from "../../clone/src/titulaire/texte-borne";
 
 // Les agents du titulaire (lot A du multi-agents, l'écran) : la relecture des réponses de la porte, champ par champ, ce que le
 // navigateur peut envoyer, et les routes de la console. La porte est simulée.
@@ -174,9 +174,9 @@ describe("un texte est borné avant le nettoyage", () => {
       const a = avant(t);
       const c = cree("Lea", t);
       const part = (c as { specialite?: { libre: string } }).specialite?.libre;
-      // Ce qui part, une fois nettoyé par le clone, est ce texte ; son texte d'origine est celui de la saisie.
+      // Ce qui part, une fois nettoyé par le clone, est ce texte ; son texte d'origine est celui de la saisie, sur une ligne.
       expect(part === undefined ? c : { ...c, specialite: { libre: garde(part) } }, JSON.stringify(t)).toEqual(a && [...a].length <= SPECIALITE_MAX ? { prenom: "Lea", specialite: { libre: a }, image: { mascotte: "Kumo" } } : { champ: "specialite" });
-      if (part !== undefined) expect(origineEnLigne(part).normalize("NFC"), JSON.stringify(t)).toBe(origineEnLigne(t).normalize("NFC"));
+      if (part !== undefined) expect(texteDOrigine(part).normalize("NFC"), JSON.stringify(t)).toBe(texteDOrigine(t).replace(/[\n\t]/g, " ").normalize("NFC"));
     }
   });
 
@@ -271,8 +271,9 @@ describe("api/clone/agents", () => {
     };
     const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
     const part = await recue(` Range\n${cle.replace(/^.{14}/, "$&\u200b")} \ufeff`);
-    expect(origineEnLigne(part)).toBe(`Range ${cle}`);
+    expect(texteDOrigine(part)).toBe(`Range ${cle.replace(/^.{14}/, "$&\ufeff")}`);
     expect(garde(part)).toBe(`Range ${cle.replace(/^.{14}/, "$& ")}`);
+    expect(texteDOrigine(await recue(cle.replace(/^.{14}/, "$&\u0000\u200b")))).toBe(cle.replace(/^.{14}/, "$&\ufeff"));
     expect(garde(await recue("Potager \u{1f469}\u200d\u{1f33e}"))).toBe("Potager \u{1f469} \u{1f33e}");
   });
 
