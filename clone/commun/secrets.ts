@@ -155,9 +155,10 @@ const EMPHASE = /[*_~`]/g;
 /**
  * Une puce « * » en tête de ligne, après des blancs, suivie d'un blanc : gardée comme puce (« - ») avant que l'emphase ne soit
  * retirée, pour qu'un élément de liste ouvre toujours une autre phrase (LISTE), comme à la première lecture (W10, seconde
- * relecture du 11.12.2026).
+ * relecture du 11.12.2026). Ses blancs s'arrêtent à la fin de ligne, quel que soit le signe qui la marque (\n, \r, U+2028,
+ * U+2029), comme ceux de LIGNE_DE_TABLEAU et de LIGNE_ENV.
  */
-const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
+const PUCE = /^([^\S\n\r\u2028\u2029]*)\*(?=[^\S\n])/gm;
 
 /**
  * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
@@ -468,7 +469,7 @@ function rendreHtml(t: string): string {
 }
 
 /** Une ligne de tableau Markdown : « | Mot de passe | … | ». */
-const LIGNE_DE_TABLEAU = /^[^\S\n]*\|.*\|[^\S\n]*$/gm;
+const LIGNE_DE_TABLEAU = /^[^\S\n\r\u2028\u2029]*\|.*\|[^\S\n\r\u2028\u2029]*$/gm;
 /** 4. Chaque cellule d'une ligne de tableau sur sa ligne. */
 const cellules = (t: string) => t.replace(LIGNE_DE_TABLEAU, (l) => l.split("|").map((c) => c.trim()).filter(Boolean).join("\n"));
 
@@ -497,7 +498,7 @@ const VALEUR_VIDE =
 const CLE_VALEUR =
   /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))/gu;
 /** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… ». */
-const LIGNE_ENV = /^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
+const LIGNE_ENV = /^[^\S\n\r\u2028\u2029]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n\r\u2028\u2029]*$/gm;
 
 const libelleDe = (cle: string) => LIBELLES_CLES.find(([r]) => r.test(cle))?.[1];
 /**

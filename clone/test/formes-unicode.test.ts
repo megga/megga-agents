@@ -260,3 +260,39 @@ describe("à cheval sur une coupe, une donnée sensible et un secret sont trouv�
         expect(contientSecret(sans)).toBe(false);
       });
 });
+
+describe("la recherche de secret lit chaque ligne une fois (commun/secrets.ts)", () => {
+  /** Les signes qui finissent une ligne pour une expression au drapeau `m`. */
+  const FINS = { "\\n": "\n", "\\r": "\r", "U+2028": "\u2028", "U+2029": "\u2029" };
+  /** Ce que lisent les trois expressions de ligne : une puce, une ligne de tableau, une variable d'environnement. */
+  const LIGNES = ["* Tournesol", "| Bonjour | Zoé |", "VILLE=Lausanne"];
+
+  /** Les expressions au drapeau `m` que la recherche passe à `replace`. */
+  function deLigne(t: string): RegExp[] {
+    const espion = vi.spyOn(String.prototype, "replace");
+    try {
+      contientSecret(t);
+      const vues = espion.mock.calls.map(([x]) => x as unknown).filter((x): x is RegExp => x instanceof RegExp && x.multiline);
+      return [...new Map(vues.map((x) => [x.source, x])).values()];
+    } finally {
+      espion.mockRestore();
+    }
+  }
+
+  for (const [nom, fin] of Object.entries(FINS))
+    it(`une ligne s'arrête à ${nom}, avant comme après`, () => {
+      const expressions = deLigne(LIGNES.join("\n"));
+      for (const ligne of LIGNES) {
+        const lues = expressions.map((x) => new RegExp(x.source, x.flags).exec(`${fin}${fin}  ${ligne}  ${fin}${fin}`)).filter((x) => x !== null);
+        expect(lues, ligne).toHaveLength(1);
+        expect(lues[0].index, ligne).toBe(2);
+        expect(lues[0][0], ligne).not.toContain(fin);
+      }
+    });
+
+  it("un secret posé après une fin de ligne, quelle qu'elle soit, est trouvé", () => {
+    for (const fin of Object.values(FINS))
+      for (const t of ["* **Mot de passe** : Tournesol-8841", "| Mot de passe | Tournesol-8841 |", "export DB_PASSWORD=Tournesol-8841"])
+        for (const n of [1, 2, 300]) expect(contientSecret(`Bonjour${fin.repeat(n)}${t}\nÀ demain`), JSON.stringify([fin, n, t])).toBe(true);
+  });
+});
