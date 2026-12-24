@@ -604,6 +604,8 @@ const JOUR_ET_MOIS = "(?:0?[1-9]|[12]\\d|3[01])\\.(?:0?[1-9]|1[0-2])\\.";
 const UN_JOUR = `${JOUR_ET_MOIS}(?:19|20)?\\d{2}`;
 /** Une date qui commence là. */
 const UNE_DATE = "(?:\\d{4}-\\d\\d-|\\d{1,2}[-./]\\d{1,2}[-./]\\d{4})";
+/** Le même jour sans son année (« 24.12 », « 24/12 »). */
+const UN_JOUR_SEUL = "(?:0?[1-9]|[12]\\d|3[01])[-./](?:0?[1-9]|1[0-2])";
 /** Un jour et son mois, sans l'année, qui se lisent comme un préfixe (« 06.12 »). */
 const JOUR_EN_ZERO = "0[1-9]\\.(?:0[1-9]|1[0-2])";
 /** Une date possible, l'année en deux ou quatre chiffres (« 24.12.26 », « 24/12/2026 »). */
@@ -687,6 +689,8 @@ const TELEPHONE =
   `|${EN_DEUX_CELLULES("entre")}|${EN_TROIS_CELLULES}|${INDICATIF}${APRES_INDICATIF()}|${PAS_SECONDE_CELLULE}(?:\\+\\d{1,3}|00[1-9]\\d{0,2}|0)${ENTRE}\\d(?:${ENTRE}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE}\\d(?:${ENTRE}\\d){6,9})(?![^\\W_])`;
 /** Entre deux groupes : une ou deux espaces, un point, une barre ou un tiret, aérés ou non. */
 const JOINT = `(?:${SUR_LA_LIGNE}{0,2}[/-]${SUR_LA_LIGNE}{0,2}|${SUR_LA_LIGNE}{1,2}|\\.)`;
+/** Des groupes séparés du même signe : une espace, un point ou un tiret (« _ »). */
+const EN_GROUPES = (...formes: string[]) => `(?:${formes.flatMap((g) => [SUR_LA_LIGNE, "\\.", "-"].map((j) => g.replaceAll("_", j))).join("|")})`;
 /** Un téléphone entier derrière une barre (« 03 / 020 7946 0958 »), un groupe de plus ou deux (« 05/12 06 12 34 56 78 ») : ce qui est devant lui est autre chose. */
 const DEVANT_UN_ENTIER =
   `(?!${JOINT}0(?:(?:${SUR_LA_LIGNE}|[.-])?\\d){8,10}(?!(?:${SUR_LA_LIGNE}|[.-])?\\d)` +
@@ -717,6 +721,8 @@ const PAS_PAR_GROUPES = [
   /(?:^\(?0(?!4\d\d\s?\/)\d{2,3}\D{1,5}|[^/]\s)(?:0?[1-9]|[12]\d|3[01])([./-])(?:0?[1-9]|1[0-2])\1\d\d$/,
   // Un numéro et un montant (« 012/125 250 », « (0123) 125 250 »).
   /^(?:0\d{1,2}\D+|\(0\d{3}\)\s*|0\d{3}\s+)\d{3}\D+\d{3}$/,
+  // Des mois ou des semaines (« 01/03/05/07/09 »), un numéro de TVA (« 0123/456.789 »).
+  /^(?:0\d\/){4}0\d$|^0(?!4)\d{3}\/\d{3}\.\d{3}$/,
   // Des heures (« 0800 - 1200 1300 »).
   /^(?:\D*(?:[01]\d|2[0-4])[0-5]\d){3}$/,
 ];
@@ -735,8 +741,8 @@ const SEUL = (x: string) =>
  * Un téléphone sans zéro ni « + », reconnu à ses groupes, qu'aucun montant n'a : derrière l'indicatif d'un pays (« 41 79 555 01 23 »,
  * « 33 6 12 34 56 78 », « 32 475 12 34 56 », « 49 171 123 4567 ») ; en Amérique (« 415-555-0134 »), en Italie (« 333 123 4567 ») ou en Espagne (« 612 34 56 78 »).
  */
-const SANS_ZERO = SEUL(
-  [SUR_LA_LIGNE, "\\.", "-"]
+const GROUPES_SANS_ZERO = (...joints: string[]) =>
+  joints
     .map((j) => {
       const quatre = `(?!${SUR_LA_LIGNE}(?:19|20)\\d\\d)${j}\\d{4}`;
       return (
@@ -744,21 +750,24 @@ const SANS_ZERO = SEUL(
         `|(?:1(?:${SUR_LA_LIGNE}|[.-]))?[2-9]\\d\\d${j}[2-9]\\d\\d${quatre}|3\\d\\d${j}(?!000)\\d{3}${quatre}|3\\d\\d(?:${j}\\d\\d){2}${j}\\d{3}|[6-9]\\d\\d(?:${j}\\d\\d){3}|9\\d${j}\\d{3}(?:${j}\\d\\d){2}`
       );
     })
-    .join("|") + `|3\\d\\d(?:${SUR_LA_LIGNE}|[./-])\\d{7}|[5-9]\\d\\d-\\d{3}-\\d{3}`,
-);
+    .join("|");
+const UNE_REFERENCE = `(?<!(?<!\\p{L})(?:pi[èe]ce|r[ée]f(?:[ée]rence)?|lot|dossier|commande|facture|article|s[ée]rie|n[°o])[ .:]{1,3})`;
+/** À l'espace, seul l'indicatif d'un pays et ses groupes par deux se passent d'un mot devant : « 850 920 1100 » est aussi une ligne de tableau. */
+const DERRIERE_SON_PAYS = EN_GROUPES("4[013-9]_[1-9]\\d_\\d{3}_\\d\\d_\\d\\d", "3[0-469]_[1-9](?:_\\d\\d){4}", "3[0-469]_[1-9]\\d\\d(?:_\\d\\d){3}");
+const SANS_ZERO = UNE_REFERENCE + SEUL(GROUPES_SANS_ZERO("\\.", "-") + `|${DERRIERE_SON_PAYS}` + "|3\\d\\d[./-]\\d{7}|[5-9]\\d\\d-\\d{3}-\\d{3}");
 /** Ce qui annonce un téléphone, à vingt signes au plus (« Tél. bureau : », « Natel », « "phone":" »). */
 const ANNONCE_TELEPHONE = `(?<=(?:(?<!\\p{L})(?:t[ée]l|mobile?|portable|gsm|cell|fax|sms|natel|handy|r?appele[rz]|joindre|joignable)(?!\\p{L})|phone|telefon|whats\\s?app)[^\\d\\n\\r\\u2028]{0,20})`;
 /** Là, d'autres groupes en sont un (« 621 123 456 », « 26 12 34 56 », « 79 555 01 23 », « 171 1234567 »), de huit à onze chiffres ; ni un montant, ni une date. */
 const ANNONCE_PUIS = `(?=[(\\d])${ANNONCE_TELEPHONE}${SEUL(
   [SUR_LA_LIGNE, "\\.", "-"]
     .map((j) => `(?!0|\\d{1,2}(?:${j}\\d{3}){2}(?!${j}?\\d)|(?:\\d{3}${j}){2}000|\\d{1,2}${j}\\d{1,2}${j}\\d{4}|(?:19|20)\\d\\d${j}|192\\.168\\.|\\d{1,4}${j}${AUTRE_TELEPHONE})(?=\\d{1,4}(?:${j}\\d{2,4}){2}(?!\\d))\\d(?:${j}?\\d){7,10}`)
-    .join("|") + `|\\d{2,3}${SUR_LA_LIGNE}\\d{7,8}|\\(0[1-9]\\d\\d\\)${SUR_LA_LIGNE}?\\d{3}${SUR_LA_LIGNE}?\\d{3}`,
+    .join("|") + `|${GROUPES_SANS_ZERO(SUR_LA_LIGNE)}|\\d{2,3}${SUR_LA_LIGNE}\\d{7,8}|\\(0[1-9]\\d\\d\\)${SUR_LA_LIGNE}?\\d{3}${SUR_LA_LIGNE}?\\d{3}`,
 )}`;
 /** Un préfixe seul dans sa cellule (« 079 », « (079) », « +41 79 ») ; `reste` : ses chiffres après le premier. */
 const PREFIXE = (reste: string) => `(?:(?:0|(?:\\+|00)[1-9]\\d{0,2}${SUR_LA_LIGNE})[1-9]\\d{${reste}}|\\(0[1-9]\\d{${reste}}\\))[\\t\\u2029]`;
 /** Des groupes séparés d'une espace, sauf deux, que sépare une fin de ligne. */
 const A_LA_LIGNE = (...groupes: string[]) =>
-  `(?:${groupes.slice(1).map((_, k) => groupes.reduce((avant, g, i) => avant + (i === k + 1 ? "[\\n\\r\\u2028]" : SUR_LA_LIGNE) + g)).join("|")})`;
+  `(?:${groupes.slice(1).map((_, k) => groupes.reduce((avant, g, i) => avant + (i === k + 1 ? `(?:${SUR_LA_LIGNE}?\\r\\n?|[\\n\\u2028])` : SUR_LA_LIGNE) + g)).join("|")})`;
 /** Un numéro en deux cellules dont la seconde passe à la ligne (« 079 », « 555 01 », puis « 23 »), avec le compte exact de ses groupes. */
 const CELLULE_A_LA_LIGNE =
   `(?<![^\\W_]|\\+|\\d[.,:/-]|\\d${SUR_LA_LIGNE})(?:${PREFIXE("0,1")}${A_LA_LIGNE("\\d{3}", "\\d\\d", "\\d\\d")}|${PREFIXE("0")}${A_LA_LIGNE("\\d\\d", "\\d\\d", "\\d\\d", "\\d\\d")}` +
@@ -767,43 +776,77 @@ const CELLULE_A_LA_LIGNE =
 const RECONNU = "\uFDD0";
 /** Une date, une heure ou un montant, déjà lu : un autre de ces signes. */
 const DEJA_LU = "\uFDD1";
+/**
+ * Les groupes d'un numéro national, dix chiffres ou onze (« 079 555 01 23 », « 06 12 34 56 78 », « 0478 513 928 », « 0475 12 34 56 »,
+ * « 030 123 4567 », « 0171 123 4567 », « 020 7946 0958 »), puis neuf, et onze par deux (« 02 555 01 23 », « 081 12 34 56 », « 030 12 34 56 78 »).
+ */
+const DIX = ["0[1-9]\\d_\\d{3}_\\d\\d_\\d\\d", "0[1-9](?:_\\d\\d){4}", "0[1-9]\\d\\d_\\d{3}_\\d{3}", "0[1-9]\\d\\d(?:_\\d\\d){3}", "0[1-9]\\d{1,2}_\\d{3}_\\d{4}", "0[1-9]\\d_\\d{4}_\\d{4}"];
+const NEUF = ["0[1-9]\\d(?:_\\d\\d){4}", "0[1-9]_\\d{3}_\\d\\d_\\d\\d", "0[1-9]\\d(?:_\\d\\d){3}"];
+/** Ceux d'un numéro derrière son pays (« +41 79 555 01 23 », « +33 6 12 34 56 78 », « +32 475 12 34 56 », « +44 20 7946 0958 », « +1 415 555 0134 »). */
+const PAR_PAYS = ["41_\\d\\d_\\d{3}_\\d\\d_\\d\\d", "33_\\d(?:_\\d\\d){4}", "32_4\\d\\d(?:_\\d\\d){3}", "44_[1-9]\\d_\\d{4}_\\d{4}", "1_\\d{3}_\\d{3}_\\d{4}"].map((g) => `(?:\\+|00)${g}`);
+/** Et derrière une parenthèse (« (079) 555 01 23 », « (0475) 12 34 56 », « (415) 555-0134 »). */
+const ENTRE_PARENTHESES = ["\\(0[1-9]\\d\\)_\\d{3}_\\d\\d_\\d\\d", "\\(0[1-9]\\d\\d\\)(?:_\\d\\d){3}", "\\([2-9]\\d\\d\\)_\\d{3}_\\d{4}"];
+/**
+ * Un numéro entier, à ses groupes exacts ou d'un seul bloc : ce qui le suit n'en est pas, une date, un code postal, un montant ou un autre
+ * numéro. Il ne commence ni dans un numéro déjà ouvert (« 079 », une cellule, « 555 01 23 »), ni aux décimales d'un montant.
+ */
+const ENTIER =
+  `(?<![^\\W_]|\\+|\\d[.:/-]|(?:\\+|(?<!\\d)00)${CODE}(?:\\)?[\\s/().-]{1,3}|(?:${SUR_LA_LIGNE}\\d{2,4}){1,2}${SUR_LA_LIGNE})|(?:(?<!\\d)0[1-9]\\d{0,2}|(?:\\+|(?<!\\d)00)${CODE}(?:${SUR_LA_LIGNE}\\d{1,4})?|\\))[\\t\\u2029](?:\\d{1,4}[\\t\\u2029 ]){0,2})(?!(?<=\\d,)\\d\\d${SUR_LA_LIGNE}${EN_GROUPES(...DIX)})` +
+  `(?:(?:${EN_GROUPES(...DIX, ...PAR_PAYS)}|\\(\\d{3}\\)${SUR_LA_LIGNE}?\\d{3}(?:${SUR_LA_LIGNE}|[.-])\\d{4}|0[1-9]\\d{8}|(?:\\+|00)(?:(?:41|33)${SUR_LA_LIGNE}?[1-9]|32${SUR_LA_LIGNE}?4)\\d{8})(?![.-]?\\d)|${EN_GROUPES(...NEUF)}(?!\\d)${PAS_UN_DE_PLUS})(?![^\\W_]|[/:]\\d)`;
+/** Une fin de ligne en deux signes, ou « \\r » seul. */
+const RETOUR = `${SUR_LA_LIGNE}?\\r\\n?`;
+/** La ligne d'après commence une adresse : « 1000 Bruxelles », « 12, rue du Lac ». */
+const UNE_ADRESSE = "\\d{1,5},?\\s+\\p{L}";
+/**
+ * Les mêmes groupes, dont une fin de ligne en deux signes sépare deux, sauf une date et un jour (« 05.01.27 », « 12.01 »). Derrière
+ * l'indicatif d'un autre pays, douze chiffres au plus : une première ligne de neuf chiffres est peut-être entière, et ne prend pas une
+ * adresse.
+ */
+const SUR_DEUX_LIGNES =
+  `(?:(?<![^\\W_]|\\+|\\d(?:${SUR_LA_LIGNE}|[.,:/-]))(?!${DATE_ENTIERE}${RETOUR}${UN_JOUR_SEUL}(?!\\.?\\d)|${UN_JOUR_SEUL}${RETOUR}${DATE_ENTIERE})(?:${[...DIX, ...NEUF, ...PAR_PAYS, ...ENTRE_PARENTHESES].flatMap((g) => [SUR_LA_LIGNE, "\\.", "-"].map((j) => g.replaceAll("_", `(?:${j}|${RETOUR})`))).join("|")})` +
+  `|(?<![^\\W_]|\\+)(?:\\+|00(?!\\d\\d${RETOUR}))[1-9](?=(?:(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d){8,11}(?!(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d))` +
+  `(?:${CHIFFRES("1,7")}${RETOUR}|${CHIFFRES("8,10")}${RETOUR}(?!${UNE_ADRESSE}))\\d${CHIFFRES("0,9")}(?:${RETOUR}(?!${UNE_ADRESSE})\\d${CHIFFRES("0,8")})?)(?!(?:${SUR_LA_LIGNE}|[.,:/-])?\\d|[^\\W_])`;
 /** Un montant au-dessous de cent millions, ses milliers séparés d'une espace (« 12 345 678.90 »). */
-const MILLIERS = `(?:\\d{1,3}${SUR_LA_LIGNE}\\d{3}|\\d{1,2}(?:${SUR_LA_LIGNE}\\d{3}){2})(?:[.,]\\d{1,2})?(?!(?:${JOINT}|,)?\\d)`;
+const MILLIERS = `(?:\\d{1,3}${SUR_LA_LIGNE}\\d{3}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3}){2})(?:[.,]\\d{1,2})?(?!(?:${JOINT}|,)?\\d)`;
 /** Devant le nombre qui commence une ligne d'une liste : ni un autre groupe du même numéro, ni l'indicatif d'un pays. */
 const DEBUT_DE_LIGNE = `(?<![^\\W_]|\\+|\\d[.-]|(?:\\+|00)${CODE}${SUR_LA_LIGNE})`;
 /** Trois lignes au moins de la même forme courte (« 02.50 », « 03.20 », « 04.10 », ou « 4.0 », « 5.1 », « 3.9 ») : la fin de ligne entre deux d'entre elles. */
 const EN_COLONNE = ["\\.\\d\\d", "-\\d\\d", "\\.\\d"]
   .map((fin) => {
     const ligne = `(?!0\\d\\d)\\d{1,3}${fin}`;
-    return `(?<=${DEBUT_DE_LIGNE}${ligne})[\\n\\u2028](?=${ligne}[\\n\\u2028]${ligne})|(?<=${DEBUT_DE_LIGNE}${ligne}[\\n\\u2028]${ligne})[\\n\\u2028](?=${ligne})`;
+    return `(?<=${DEBUT_DE_LIGNE}${ligne})[\\n\\u2028](?=${ligne}[\\n\\u2028]${ligne}(?!\\.(?:19|20)\\d\\d))|(?<=${DEBUT_DE_LIGNE}${ligne}[\\n\\u2028]${ligne})[\\n\\u2028](?=${ligne})`;
   })
   .join("|");
 /** Deux dates entières l'une sous l'autre (« 05.01.27 », « 12.01.27 »), douze chiffres par deux, ce qu'aucun numéro en « 0 » n'a. */
 const DATE_SOUS_DATE = `(?<=${DEBUT_DE_LIGNE}${DATE_ENTIERE})[\\n\\u2028](?=${DATE_ENTIERE}(?![./-]\\d))`;
 /** Les autres écritures d'un téléphone, une règle pour chacune : ce que TELEPHONE lit à la place. */
 const ECRITURES: [motif: RegExp, lu: (m: RegExpMatchArray) => string | null | false][] = [
-  // « 079 555 01 », puis « 23 » : une fin de ligne en deux signes, ou « \r » seul.
-  [/\r\n?/gu, () => "\n"],
+  // Un signe réservé, dans un texte reçu, n'est qu'un signe.
+  [new RegExp(RECONNU, "gu"), () => "\uFFFD"],
   // « 079&nbsp;555&nbsp;01&nbsp;23 ».
   [/&(?:nbsp|#160|#xa0);/giu, () => " "],
   // « + 41 79 555 01 23 », sauf dans une somme (« 100 + 41 », « + 12 345 678.90 »).
   [new RegExp(`(?<![^\\W_]|[+)%]|[\\d)%]${SUR_LA_LIGNE})\\+${SUR_LA_LIGNE}(?=\\d)(?!${MILLIERS})`, "gu"), () => "+"],
   // « 00 41 79 555 01 23 », trois groupes au moins après l'indicatif.
-  [new RegExp(`(?<![^\\W_]|\\+|\\d[.,:/-])00(${SUR_LA_LIGNE}|[.-])(?=${CODE}(?:\\1\\d{1,4}){3,6}(?!\\d))`, "gu"), () => "00"],
+  [new RegExp(`(?<![^\\W_]|\\+|\\d[.,:/-])00(${SUR_LA_LIGNE}|[.-])(?=${CODE}(?:(?:\\1\\d{1,4}){3,6}(?!\\d)|${SUR_LA_LIGNE}?\\(0\\)))`, "gu"), () => "00"],
   // « (+41) 79 555 01 23 », « (0041) 79 555 01 23 », devant sept chiffres au moins qui ne sont ni une date, ni un montant.
-  [new RegExp(`\\(((?:\\+|00)${CODE})\\)${SUR_LA_LIGNE}{0,2}(?=\\(|(?!${MILLIERS}|${UN_JOUR}(?!\\.?\\d)|${UNE_DATE})\\d(?:(?:${JOINT}|[\\n\\r\\u2028])?\\d){6})`, "gu"), (m) => `${m[1]} `],
+  [new RegExp(`\\(((?:\\+|00)${CODE})\\)${SUR_LA_LIGNE}{0,2}(?=\\(|(?!${MILLIERS}|${UN_JOUR}(?!\\.?\\d)|${UNE_DATE})\\d(?:(?:${JOINT}|\\r\\n?|[\\n\\u2028])?\\d){6})`, "gu"), (m) => `${m[1]} `],
   // « +41 (0)79 555 01 23 ».
   [new RegExp(`(?<=(?:\\+|(?<!\\d)00)${CODE}${SUR_LA_LIGNE}{0,2})\\(0\\)${SUR_LA_LIGNE}{0,2}(?=\\(?\\d)`, "gu"), () => ""],
   // « +41 (79) 555 01 23 ».
-  [new RegExp(`(?<=(?:\\+|(?<![\\d-])00)${CODE}${SUR_LA_LIGNE}{0,2})\\((0?[1-9]\\d{0,3})\\)${SUR_LA_LIGNE}{0,2}(?=\\d)(?!${UNE_DATE})`, "gu"), (m) => `${m[1]} `],
+  [new RegExp(`(?<=(?:\\+|(?<![\\d-]|\\d\\s)00)${CODE}${SUR_LA_LIGNE}{0,2})\\((0?[1-9]\\d{0,3})\\)${SUR_LA_LIGNE}{0,2}(?=\\d)(?!${UNE_DATE})`, "gu"), (m) => `${m[1]} `],
   // « (0)79 555 01 23 ».
   [/(?<![^\W_])\(0\)(?=[1-9])/gu, () => "0"],
   // « +41 », deux espaces, puis « 795550123 ».
   [new RegExp(`(?<=(?:\\+|(?<!\\d)00)${CODE})${SUR_LA_LIGNE}{2}(?=\\d{8})`, "gu"), () => " "],
   // « 079/555 01 23 », « 079 / 555.01.23 », « 06/12/34/56/78 », « 030/12345678 », « 079  555  01  23 ».
   [PAR_GROUPES, (m) => (LU_PAR_TELEPHONE.test(m[0]) ? null : !PAS_PAR_GROUPES.some((motif) => motif.test(m[0])) && !enColonnes(m) && RECONNU)],
+  // Un numéro entier garde ses bords : TELEPHONE ne lit que ce qui reste.
+  [new RegExp(ENTIER, "gu"), () => RECONNU],
+  // « 079 555 01 », puis « 23 » : une fin de ligne en deux signes, ou « \r » seul ; pas une colonne d'un nombre par ligne.
+  [new RegExp(SUR_DEUX_LIGNES, "gu"), ({ 0: x }) => (x.match(/\r/g)?.length ?? 0) <= (x.match(/[\d)](?:[^\S\n\r]|[.-])\d/g)?.length ?? 0) && RECONNU],
   // « 41 79 555 01 23 », « 333 123 4567 », « 415-555-0134 » ; « Tél. 621 123 456 ».
-  [new RegExp(SANS_ZERO, "gu"), () => RECONNU],
+  [new RegExp(SANS_ZERO, "giu"), () => RECONNU],
   [new RegExp(ANNONCE_PUIS, "giu"), () => RECONNU],
   // « 079 », une cellule, « 555 01 », une fin de ligne, « 23 ».
   [new RegExp(CELLULE_A_LA_LIGNE, "gu"), () => RECONNU],
@@ -848,7 +891,7 @@ const COMPTE =
  * Devant lui, pas de décimales, ni les milliers d'un montant (« 12 050 »). Derrière un nombre, ni deux chiffres ou une année entre parenthèses
  * (« Lot 2 (68) »), ni un « 0 » seul dans sa cellule, ni ce qui n'a pas ce compte.
  */
-const DEVANT_CELLULES = `(?<![^\\W_]|\\+|\\d[.,:/-]|(?<![\\d.,:])\\d{1,3}${SUR_LA_LIGNE}(?=0\\d\\d(?!\\d|${SUR_LA_LIGNE}\\d{4}))|\\d${SUR_LA_LIGNE}(?=\\((?:19|20)?\\d\\d\\)|0(?:[\\t\\u2029]|(?!${COMPTE}))|${UNE_FIN("[\\t\\u2029]")}))`;
+const DEVANT_CELLULES = `(?<![^\\W_]|\\+|\\d[.:/-]|(?<![\\d.,:])\\d{1,3}${SUR_LA_LIGNE}(?=0\\d\\d(?!\\d|${SUR_LA_LIGNE}\\d{4}))|\\d${SUR_LA_LIGNE}(?=\\((?:19|20)?\\d\\d\\)|0(?:[\\t\\u2029]|(?!${COMPTE}))|${UNE_FIN("[\\t\\u2029]")}))`;
 const EN_CELLULES = `${DEVANT_CELLULES}(?!${DATE_ENTIERE}|${JOUR_EN_ZERO}${SUR_LA_LIGNE}0|0\\d{1,3}[\\t\\u2029]${PAR_LE_PAYS}[\\t\\u2029])(?:(?:\\+\\d{1,3}|0)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){6,9})(?![^\\W_])`;
 const LIGNE_DE_TABLEAU = new RegExp(
   `^(?:\\+?\\d{1,3}|00\\d{2,3}|0\\.\\d{1,2}|0[1-9]\\.(?:19|20)\\d\\d)(?:[\\t\\u2029](?:\\d{1,7}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3})*(?:[.,]\\d{1,2})?|\\d+[.,]\\d{1,2}|\\d{1,2}-\\d{1,2}|(?:\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2})|\\d{4}-\\d\\d(?:-\\d\\d)?)(?:${SUR_LA_LIGNE}.*)?))+$`,

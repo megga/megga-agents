@@ -325,7 +325,7 @@ describe("un texte qui porte du JSON", () => {
       "+41 (0)79 555 01 23", "+41(0)795550123", "+41 (0) 79 555 01 23", "0041 (0)79 555 01 23", "+33 (0)6 12 34 56 78", "+44 (0)20 7946 0958", "+49 (0)30 12345678", "+32 (0)475/12 34 56", "(0)79 555 01 23",
       "(+41) 79 555 01 23", "(+41)795550123", "(0041) 79 555 01 23", "(+41) (0)79 555 01 23", "+41 (79) 555 01 23", "+1 (415) 555-0134", "+ 41 79 555 01 23", "+ 33 6.12.34.56.78", "00 41 79 555 01 23", "00 44 20 7946 0958", "00.33.6.12.34.56.78",
       // Une barre après le préfixe, ou entre les groupes ; un poste à la fin.
-      "079/555 01 23", "079 / 555 01 23", "079/5550123", "022/555.01.23", "(079)/555 01 23", "030/12345678", "030/1234 5678", "0171/123 4567", "0475/12.34.56", "0475/12.12.12", "0475/123456", "071/12.34.56", "02/123.45.67",
+      "079/555 01 23", "079 / 555 01 23", "079/5550123", "022/555.01.23", "(079)/555 01 23", "030/12345678", "030/1234 5678", "0171/123 4567", "0475/12.34.56", "0475/12.12.12", "0475/123.456", "0475/123456", "071/12.34.56", "02/123.45.67",
       "+32 475/12 34 56", "0032 475/12.34.56", "+41 79 / 555 01 23", "06/12/34/56/78", "06/12/12/12/12", "(06)/12 34 56 78", "079/555/01/23", "+33/6/12/34/56/78", "030/1234567-12",
       // Le préfixe entre parenthèses devant six chiffres, deux espaces, des insécables ou un tiret aéré entre les groupes.
       "(0475) 12 34 56", "(0475) 12.34.56", "079  555  01  23", "079 555 01  23", "06  12  34  56  78", "06 12 34  56 78", "+41  79 555 01 23", "+41  795550123", "+33 6  12  34  56  78", "079&nbsp;555&nbsp;01&nbsp;23", "+41&nbsp;79&nbsp;555&nbsp;01&nbsp;23", "079\u00a0555\u00a001\u00a023", "079 - 555 01 23",
@@ -342,6 +342,41 @@ describe("un texte qui porte du JSON", () => {
     expect(allerRetour("https://exemple.fr/@46.51234,0.63234567").texte).toBe("[LIEN_1]");
   });
 
+  it("un téléphone entier et son voisin restent deux valeurs, quel que soit ce qui les sépare", () => {
+    const numeros = ["079 555 01 23", "0479 55 01 23", "06 39 98 01 23", "02 555 01 23", "0478 555 012", "020 7946 0958", "030 555 0123", "+41 79 555 01 23", "+33 6 39 98 01 23", "+32 475 55 01 23", "0041 79 555 01 23", "0795550123", "+41795550123", "+32 475550123", "030 12 34 56 78", "081 12 34 56", "+44 20 7946 0958", "+1 415 555 0134", "(415) 555-0134", "079.555.01.23", "06-39-98-01-23"];
+    const voisins: [string, string?][] = [["022 555 01 24", "TELEPHONE"], ["0470 55 01 25", "TELEPHONE"], ["0225550124", "TELEPHONE"], ["+41 22 555 01 24", "TELEPHONE"], ["1000 Bruxelles", "ADRESSE"], ["24.12.2026"], ["24.12.26"], ["2026-12-24"], ["14:30"], ["14h30"], ["1250.00"], ["1 250.00"], ["12"], ["1250"], ["Durand"]];
+    for (const x of numeros)
+      for (const [y, genre] of voisins)
+        for (const s of [",", ";", "\t", " ", "\n", "\r\n"])
+          for (const apres of [true, false]) {
+            // Un numéro de neuf chiffres, ou par deux, puis une espace et deux autres chiffres : un numéro plus long s'écrit de même.
+            if (apres && s === " " && y === "12" && ["02 555 01 23", "081 12 34 56", "030 12 34 56 78"].includes(x)) continue;
+            for (const [lignes, fin] of [[1, ""], [3, "\n"], [3, "\r\n"]] as const) {
+              const t = Array(lignes).fill(apres ? x + s + y : y + s + x).join(fin);
+              const { texte, table } = allerRetour(t);
+              const jeton = (valeur: string) => Object.entries(table.jetons).find(([, v]) => v === valeur)?.[0] ?? `(${valeur} sans jeton)`;
+              const voisin = genre ? jeton(y) : y;
+              expect(texte, JSON.stringify(t)).toBe(Array(lignes).fill(apres ? jeton(x) + s + voisin : voisin + s + jeton(x)).join(fin));
+              if (genre) expect(voisin, JSON.stringify(t)).toContain(`[${genre}_`);
+            }
+          }
+    // Une liste de plusieurs colonnes.
+    for (const s of [",", ";", "\t"]) for (const fin of ["\n", "\r\n"])
+      expect(allerRetour([["mobile", "fixe", "date"], ["0470 55 01 23", "02 555 01 24", "24.12.2026"], ["0470 55 01 25", "02 555 01 26", "05.01.2027"]].map((l) => l.join(s)).join(fin)).texte).toBe([["mobile", "fixe", "date"], ["[TELEPHONE_1]", "[TELEPHONE_2]", "24.12.2026"], ["[TELEPHONE_3]", "[TELEPHONE_4]", "05.01.2027"]].map((l) => l.join(s)).join(fin));
+  });
+
+  it("un téléphone entier garde ses bords au milieu d'une phrase", () => {
+    for (const [t, attendu] of [
+      ["Marc 0478 513 928 1000 Bruxelles", "Marc [TELEPHONE_1] [ADRESSE_1]"], ["Marc 0800 234 567 1003 Lausanne", "Marc [TELEPHONE_1] [ADRESSE_1]"], ["Rappelez-moi au +41 79 555 01 23\r\n14:30 chez le notaire", "Rappelez-moi au [TELEPHONE_1]\r\n14:30 chez le notaire"],
+      ["Tél. 02 555 01 23\r\n1000 Bruxelles", "Tél. [TELEPHONE_1]\r\n[ADRESSE_1]"], ["022 555 01 24 079 555 01\n23 14h30", "[TELEPHONE_1] [TELEPHONE_2] 14h30"], ["Tél. 01.99.00.12.34 06.39.98\n01.23", "Tél. [TELEPHONE_1] [TELEPHONE_2]"],
+      ["020 7946 0080 (415) 555-0134", "[TELEPHONE_1] [TELEPHONE_2]"], ["(415) 555-0041 (415) 555-0134", "[TELEPHONE_1] [TELEPHONE_2]"], ["+ 0795550123", "[TELEPHONE_1]"], ["+39 312 345 0561 030 555 0123", "[TELEPHONE_1] [TELEPHONE_2]"], ["+49 30 555 0561 078 555 01 23", "[TELEPHONE_1] [TELEPHONE_2]"], ["+41 0795550123", "[TELEPHONE_1]"], ["0795550123-12", "[TELEPHONE_1]"], ["+ 079 555 01 23\r\nMerci", "[TELEPHONE_1]\r\nMerci"], ["06.39.98\n01.23 022 555 01 24", "[TELEPHONE_1] [TELEPHONE_2]"], ["Lot 4 (56) 020 7946 0958\n24.12.2026", "Lot 4 (56) [TELEPHONE_1]\n24.12.2026"], ["RDV 09.15 022 555 01 24", "RDV 09.15 [TELEPHONE_1]"],
+      ["au 079 555 01 \r\n23 toute la journée", "au [TELEPHONE_1] toute la journée"], ["00 41 (0)79 555 01 23", "[TELEPHONE_1]"], ["06\n12.34\n56.78\n24.12.2026", "[TELEPHONE_1]\n24.12.2026"],
+      ["(079) 555\r\n01 23 merci", "[TELEPHONE_1] merci"], ["(415) 555\r\n0134", "[TELEPHONE_1]"], ["(0475) 12\r\n34 56", "[TELEPHONE_1]"], ["(+41) 79 555 01\r\n23", "[TELEPHONE_1]"], ["(+33) 6 39\r\n98 01 23", "[TELEPHONE_1]"], ["0471/483.041-0795550123", "[TELEPHONE_1]-[TELEPHONE_2]"], ["05\t02 555 01 23-0041 79 555 01 24", "05\t[TELEPHONE_1]-[TELEPHONE_2]"], ["+39 312 345\r\n6789 merci", "[TELEPHONE_1] merci"], ["+352 26 12 34\r\n1204 Luxembourg", "[TELEPHONE_1]\r\n[ADRESSE_1]"], ["+352 26 12 34\r\n12 rue des Lilas", "[TELEPHONE_1]\r\n[ADRESSE_1]"], ["+49 30\r\n12 34 56\r\n12 rue des Lilas", "[TELEPHONE_1]\r\n[ADRESSE_1]"], ["+39 312\r\n345\r\n67 89", "[TELEPHONE_1]"],
+    ]) expect(allerRetour(t).texte, t).toBe(attendu);
+    expect(aller('{"q":"12,0489\\t432 979"}').texte).toBe('{"q":"12,[TELEPHONE_1]"}');
+    for (const t of ["Bonjour \uFDD0 merci", "le \uFDD0\uFDD0 mai"]) expect(allerRetour(t).texte, t).toBe(t);
+  });
+
   it("dans une ligne exportée, un nombre collé par une virgule n'empêche pas de reconnaître un téléphone", () => {
     for (const x of ["079 555 01 23", "079/555 01 23", "+41 79/555 01 23", "0041 79/555 01 23", "06/12/34/56/78", "+41 (0)79 555 01 23", "(0475) 12 34 56", "0475/12.34.56", "030/12345678", "079  555  01  23", "41 79 555 01 23", "415-555-0134", "1-415-555-0134"])
       for (const avant of ["", "12,", "24.12.2026,", "1250.50,", "12\t", '12,"'])
@@ -350,10 +385,10 @@ describe("un texte qui porte du JSON", () => {
   });
 
   it("un téléphone sans zéro ni « + » se reconnaît à ses groupes, ou au mot qui l'annonce", () => {
-    for (const x of ["41 79 555 01 23", "33 6 12 34 56 78", "32 475 12 34 56", "44 20 7946 0958", "44 7700 900 123", "49 171 123 4567", "333 123 4567", "333 12 34 567", "333 1234567", "333/1234567", "612 34 56 78", "612-345-678", "91 123 45 67", "415-555-0134", "415.555.0134", "1-415-555-0134"])
+    for (const x of ["41 79 555 01 23", "33 6 12 34 56 78", "32 475 12 34 56", "333/1234567", "333-123-4567", "612-345-678", "612.34.56.78", "415-555-0134", "415.555.0134", "1-415-555-0134"])
       for (const [avant, suite] of [["", ""], ["Tél. ", ", merci."], ["Zoé Durand\t", "\tLausanne"], ["Zoé Durand\n", "\n1003 Lausanne"], ["", " le 24.12.2026"], ["", " 1250.00"], ["", " 14h30"], ["", " 24.12.26"], ["", "\n079 555 01 24"]]) expect(Object.values(allerRetour(`${avant}${x}${suite}`).table.jetons), `${avant}${x}${suite}`).toContain(x);
     for (const mot of ["Tél. ", "Tel: ", "Téléphone : ", "Natel ", "Mobile : ", "Portable ", "Handy ", "GSM ", '{"phone":"', "Appelez-moi au "])
-      for (const x of ["621 123 456", "612 345 678", "26 12 34 56", "79 555 01 23", "6 12 34 56 78", "475 12 34 56", "20 7946 0958", "171 1234567", "(0475) 123 456"]) expect(Object.values(allerRetour(`${mot}${x}`).table.jetons), mot + x).toEqual([x]);
+      for (const x of ["621 123 456", "612 345 678", "26 12 34 56", "79 555 01 23", "6 12 34 56 78", "475 12 34 56", "20 7946 0958", "171 1234567", "(0475) 123 456", "44 20 7946 0958", "44 7700 900 123", "49 171 123 4567", "333 123 4567", "333 12 34 567", "333 1234567", "612 34 56 78", "91 123 45 67", "415 555 0134"]) expect(Object.values(allerRetour(`${mot}${x}`).table.jetons), mot + x).toEqual([x]);
   });
 
   it("une date, un montant, une référence ou des colonnes ne se lisent pas comme un téléphone", () => {
@@ -364,22 +399,26 @@ describe("un texte qui porte du JSON", () => {
       "012  34  567.89", "012  34  56  78  90  12", "079  555  01  23  1250.00", "05  12  34567", "012  125  1 250.00", "01  12.50  24.12.2026", "100 000 / 250 000", "1 250 000 / 2 500 000", "1 005 250 / 250 000", "0123/456/789/012", "0123/4567/8901/2345", "article 03/123.456-7", "1 250/1234/5678/9012", "105 030.42  81  66", "8'017.50 / 44 / 40",
       "621 123 456", "612 345 678 CHF", "12 345 678", "125 250 000 2026", "250 300 2026", "350 000 1250", "12 250 300 4500", "REF-612-345-678", "612-345-678-90", "Mobile 12 345 678", "Mobile 12 345 678.50", "Mobile 125 000 000", "Mobile 125 250 300 CHF", "Mobile 4 320 182 13:45", "Mobilier 125 250 300", "telles que 612 345 678", "Hotel 612 345 678", "Mobile : 24.12.2026", "Mobile 2026-12-24", "Tél. 24 12 2026", "Tél. 1000-1200",
       "Réunion du 08/08\n04.06.2026 14h30", "Lot 08\n24.12.2026", "10/03\n07.08.2026 05:30", "0053\t24.12.2026\t16:30\t553", "Lot 12 (2026) 667\t864", "page 415 0\t973 18.05.26",
+      // Sans mot devant, des groupes séparés d'une espace sont aussi une ligne de tableau.
+      "Janvier 850 920 1100", "Janvier 640 12 34 56", "Mars 333 123 4567 1250", "Pièce 345-678-9012", "Semaines 01/03/05/07/09", "TVA 0123/456.789", "Écart : + 125 000 000", "0830\r\n0915\r\n1045", "0630\r\n765\r\n774", "05.01\r\n12.01.27", "05.01.27\r\n12.01", "05/01\r\n12/01/27", "Écart\r\n+41\r\n23.0", "12.50\r\n0045\r\n88.6\r\n43.63",
     ]) expect(allerRetour(t).texte, t).toBe(t);
     // Des dates ou des prix, un par ligne, sont une liste ; une seule date suivie de deux groupes, ou un indicatif devant, reste un téléphone coupé.
     for (const fin of ["\n", "\r\n"]) {
       const lignes = (...x: string[]) => x.join(fin);
+      const coupes = [lignes("06.12.26", "56.78"), lignes("06.12", "26.56.78"), lignes("06.12", "34.56", "78"), lignes("+31.6.12", "05.01.27"), ...["+49 30.12", "0049 30.12", "+33 (0)6.12", "+33.6.12"].map((debut) => lignes(debut, "34.56.78"))];
+      if (fin === "\n") coupes.push("+33 6.12.24\n05.01.27", "0033 6.12.24\n05.01.27", "+33-6-12-24\n05-01-27", ...["+49 30.12", "0049 30.12", "(+49) 30.12", "+33 (0)6.12", "+33.6.12", "030.12"].map((debut) => lignes(debut, "34.56", "78.90")));
       for (const t of [
         lignes("Séances :", "05.01.27", "12.01.27"), lignes("Séances :", "05.01.27", "12.01.27", "02.02.27", "Zurich"), lignes("05-01-27", "12-01-27"), lignes("24.12.2026", "05.01.27"), lignes("05.01.27", "24.12.2026"), lignes("Du 05.01.27", "02.02.27 inclus"),
         lignes("Total", "02.50", "03.20", "04.10"), lignes("02.50", "13.20", "104.10", "07.05"), lignes("13.20", "104.10", "05.20", "107.05"), lignes("01.05", "02.05", "03.05", "04.05"), lignes("01-05", "02-05", "03-05"), lignes("Prix : 02.50", "03.20", "04.10", "Merci"),
         lignes("Heures", "08.30", "09.15", "10.45"), lignes("(02.50", "03.20", "04.10)"), lignes("Prix:02.50", "03.20", "04.10, merci"), lignes("Solde -02.50", "03.20", "04.10"), lignes("05.01", "12.01", "19.01.27"), lignes("Notes", "4.0", "5.1", "3.9", "4.2", "2.5", "5.5"),
       ]) for (const ecrit of [t, JSON.stringify({ a: t }), enveloppe(JSON.stringify({ a: t })), enveloppe(JSON.stringify({ d: JSON.stringify({ a: t }) }))]) expect(allerRetour(ecrit).texte, ecrit).toBe(ecrit);
-      for (const x of [lignes("06.12.26", "56.78"), lignes("06.12", "26.56.78"), lignes("06.12", "34.56", "78"), lignes("+33 6.12.24", "05.01.27"), lignes("0033 6.12.24", "05.01.27"), lignes("+31.6.12", "05.01.27"), lignes("+33-6-12-24", "05-01-27"), ...["+49 30.12", "0049 30.12", "(+49) 30.12", "+33 (0)6.12", "+33.6.12", "030.12"].map((debut) => lignes(debut, "34.56", "78.90"))]) {
+      for (const x of coupes) {
         expect(allerRetour(`Tél. ${x}, merci`).texte, x).toBe("Tél. [TELEPHONE_1], merci");
         expect(aller(enveloppe(JSON.stringify({ a: `Tél. ${x}` }))).texte, x).toBe(enveloppe(JSON.stringify({ a: "Tél. [TELEPHONE_1]" })));
       }
     }
     // Ce qui est devant un téléphone entier n'en est pas le début.
-    for (const [t, reste] of [["le 05/12 06 12 34 56 78", "le 05/12 "], ["lot 05/123 0475 12 34 56", "lot 05/123 "], ["45 079 555 01 23", "45 "], ["35 079/555 01 23", "35 "], ["Quantité 612 01 42 68 53 00", "Quantité 612 "], ["lot 012/345 0041 79 555 01 23", "lot 012/345 "], ["lot 012/1250 0041 79 555 01 23", "lot 012/1250 "], ["lot 012/34 56 06 12 34 56 78", "lot 012/34 56 "], ["Tél 2 079 555 01 23", "Tél 2 "], ["12\t06.12 079 555 01 23", "12\t06.12 "]]) expect(allerRetour(t).texte, t).toBe(`${reste}[TELEPHONE_1]`);
+    for (const [t, reste] of [["le 05/12 06 12 34 56 78", "le 05/12 "], ["lot 05/123 0475 12 34 56", "lot 05/123 "], ["45 079 555 01 23", "45 "], ["35 079/555 01 23", "35 "], ["Quantité 612 01 99 00 12 34", "Quantité 612 "], ["lot 012/345 0041 79 555 01 23", "lot 012/345 "], ["lot 012/1250 0041 79 555 01 23", "lot 012/1250 "], ["lot 012/34 56 06 12 34 56 78", "lot 012/34 56 "], ["Tél 2 079 555 01 23", "Tél 2 "], ["12\t06.12 079 555 01 23", "12\t06.12 "]]) expect(allerRetour(t).texte, t).toBe(`${reste}[TELEPHONE_1]`);
     expect(allerRetour("0475/12 34 56  25 %").texte).toBe("[TELEPHONE_1]  25 %");
   });
 
@@ -409,7 +448,7 @@ describe("un texte qui porte du JSON", () => {
     for (const x of ["079/555 01 23", "0475/12 34 56", "06/12/34/56/78"]) expect(allerRetour(`${x} 14:05`).texte, x).toBe("[TELEPHONE_1] 14:05");
     for (const [t, attendu] of [["0123 / 079/555 01 23", "0123 / [TELEPHONE_1]"], ["12 415-555-0134", "12 [TELEPHONE_1]"], ["1 415-555-0134", "[TELEPHONE_1]"], ["1 250 000\t41 79 555 01 23", "1 250 000\t[TELEPHONE_1]"],
       ["05/2026 079 / 555 01 23", "05/2026 [TELEPHONE_1]"], ["lot 012/345 079 / 555 01 23", "lot 012/345 [TELEPHONE_1]"], ["+44 20 7946 0958 / 125000", "[TELEPHONE_1] / 125000"], ["06/01 23 45 67 125000", "[TELEPHONE_1] 125000"],
-      ["079/555 01 23 06 12 34 56 78", "[TELEPHONE_1] [TELEPHONE_2]"], ["41 79 555 01 23 1003 Lausanne", "[TELEPHONE_1] [ADRESSE_1]"], ["333 123 4567 1250 CHF", "[TELEPHONE_1] 1250 CHF"]]) expect(allerRetour(t).texte, t).toBe(attendu);
+      ["079/555 01 23 06 12 34 56 78", "[TELEPHONE_1] [TELEPHONE_2]"], ["41 79 555 01 23 1003 Lausanne", "[TELEPHONE_1] [ADRESSE_1]"], ["Tél. 333 123 4567 1250 CHF", "Tél. [TELEPHONE_1] 1250 CHF"]]) expect(allerRetour(t).texte, t).toBe(attendu);
   });
 
   it("une date, une heure ou un montant devant un téléphone n'en est pas le début", () => {
@@ -426,9 +465,9 @@ describe("un texte qui porte du JSON", () => {
       for (const suite of ["", "\t24.12.2026", " 24.12.2026", "\n1003 Lausanne", "\tMartin", " 079 555 01 24", "\t079\t555\t01 24"]) expect(allerRetour(`${x}${suite}`).table.jetons["[TELEPHONE_1]"], `${x}${suite}`).toBe(x);
     expect(allerRetour("06\t88.27.78.65 20 %").table.jetons["[TELEPHONE_1]"]).toBe("06\t88.27.78.65");
     for (const x of ["05\t12 345.00", "002\t5\t125000", "012\t125\t1500", "012\t125\t1 500", "003\t12\t250 000", "012\t125\t12.50", "02\t12\t24.12.26", "012\t125\t24.12.2026"]) expect(allerRetour(x).texte).toBe(x);
-    for (const x of ["002\t5\t125000", "002\t125000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toBe(`${x} [TELEPHONE_1]`);
+    for (const x of ["002\t5\t125000", "002\t125000", "002\t5\t250 000", "002\t1 250 000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toBe(`${x} [TELEPHONE_1]`);
+    expect(allerRetour("002\t250 000 06.51.17.87.85").texte).toMatch(/250 \[TELEPHONE_1\]$/);
     expect(allerRetour("002\t1250000 06.51.17.87.85").texte).toBe("002\t[NUMERO_1] [TELEPHONE_1]");
-    for (const x of ["002\t5\t250 000", "002\t250 000", "002\t1 250 000"]) expect(allerRetour(`${x} 06.51.17.87.85`).texte).toMatch(/250 \[TELEPHONE_1\]$/);
     expect(allerRetour("001\t415 555 0134 079 555 01 23").texte).toBe("[TELEPHONE_1] [TELEPHONE_2]");
     // Une cellule qui finit comme un préfixe (« 01 »), puis un téléphone en deux cellules : la dernière a un groupe de plus.
     for (const avant of ["01", "Lot 05", "0456"]) for (const x of ["06\t12 34 56 78", "06\t12.34.56.78"]) for (const suite of ["", "\tMartin", " 24.12.2026", " 1250.00"]) expect(allerRetour(`${avant}\t${x}${suite}`).texte, `${avant}\t${x}${suite}`).toBe(`${avant}\t[TELEPHONE_1]${suite}`);
