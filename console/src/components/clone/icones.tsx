@@ -44,6 +44,7 @@ export type NomIconeClone =
   | "telecharger"
   | "fiche"
   | "pause"
+  | "arreter"
   | "reprendre"
   | "refuser"
   | "supprimer"
@@ -164,6 +165,8 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
       fill={C}
     />
   ),
+  // Arrêter une tâche confiée, dans le fil (maquette du 24.12.2026) : un carré plein, dessiné ici, sur 14 × 14.
+  arreter: <rect x="2" y="2" width="10" height="10" rx="2.5" fill={C} />,
   // Le menu d'une ligne du Journal (la toile, app.css : .i-pause, .i-reprendre, .i-refuser, .i-supprimer), Font Awesome 6 Solid.
   pause: (
     <path
@@ -257,6 +260,7 @@ const CADRES: Partial<Record<NomIconeClone, string>> = {
   crayon: "-64 -64 640 640",
   prise: "-128 -64 640 640",
   pause: "-64 -64 640 640",
+  arreter: "0 0 14 14",
   reprendre: "-64 -64 640 640",
   refuser: "-64 -64 640 640",
   supprimer: "-96 -64 640 640",

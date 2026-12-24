@@ -92,7 +92,7 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const e = await enCours(jeton);
     expect(e.statut).toBe(200);
     // Ce qu'elle fait, pour la ligne du Journal : la demande, sur une ligne et coupée comme le titre d'une routine.
-    expect(e.corps).toEqual({ tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
+    expect(e.corps).toEqual({ depuis: expect.any(Number), tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
     expect((e.corps!.quoi as string).length).toBeLessThanOrEqual(49);
     const tache = e.corps!.tache as string;
     const a = await arreter(jeton, tache);
@@ -165,14 +165,22 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const { jeton, titulaire } = await inscrire("arret-delegation@exemple.fr");
     expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
     await retenir("zz-arret-4", "handed to you by the user's clone");
-    const p = lancer(jeton, suite([["confier", { agent: 2, demande: suite([["chercher_mails", { requete: "zz-arret-4" }]]) }], ["chercher_mails", {}]]));
+    const demande = suite([["chercher_mails", { requete: "zz-arret-4" }]]);
+    const p = lancer(jeton, suite([["confier", { agent: 2, objet: "le tri des devis", demande }], ["chercher_mails", {}]]));
     await attendreRetenue();
     const e = (await enCours(jeton)).corps!;
     expect(e.agent).toBe(1);
+    // L'agent qui travaille et l'objet de sa tâche, pour la ligne du fil.
+    expect(e.confiee).toEqual({ agent: 2, objet: "le tri des devis" });
     expect((await arreter(jeton, e.tache)).statut).toBe(200);
     await relacher();
     const r = await p;
     expect(r.corps).toMatchObject({ reponse: "", arretee: true });
+    // La demande arrêtée garde la carte de la tâche confiée, avant son bilan.
+    const cartes = [{ genre: "confiee", agent: 2, etat: "arretee", objet: "le tri des devis", demande, reponse: "" }, { genre: "arret", tache: e.tache, faites: 0, attente: 0, incertaines: 0, annules: 0 }];
+    expect(r.corps.cartes).toEqual(cartes);
+    expect((await echangesApp(jeton)).at(-1)).toMatchObject({ auteur: "clone", texte: "", cartes });
+    expect((await enCours(jeton)).statut).toBe(204);
     // Le tour du clone et celui de l'agent ; aucun autre.
     expect(await toursMenes(titulaire)).toBe(2);
     expect(await lignes(titulaire, "SELECT agent, etat FROM taches ORDER BY cree_le")).toEqual([
@@ -180,6 +188,20 @@ describe("l'arrêt pendant un appel de modèle", () => {
       { agent: 2, etat: "arretee" },
     ]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM etapes WHERE genre = 'outil' AND nom = 'chercher_mails'")).toEqual([{ n: 0 }]);
+  });
+
+  it("l'agent mis en pause pendant qu'il travaille : sa carte est arrêtée, la demande continue sans lui", async () => {
+    const { jeton } = await inscrire("arret-confiee-pause@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    await retenir("zz-arret-10", "handed to you by the user's clone");
+    const p = lancer(jeton, suite([["confier", { agent: 2, demande: suite([["chercher_mails", { requete: "zz-arret-10" }]]) }]]));
+    await attendreRetenue();
+    expect((await appel("/agents/2/etat", jeton, { pause: true }, "PUT")).statut).toBe(200);
+    await relacher();
+    const r = await p;
+    expect(r.corps.reponse).toBe("Fini.");
+    expect(r.corps).not.toHaveProperty("arretee");
+    expect(r.corps.cartes).toMatchObject([{ genre: "confiee", agent: 2, etat: "arretee", reponse: "" }]);
   });
 
   it("la pause du titulaire arrête la demande en cours", async () => {
@@ -273,6 +295,27 @@ describe("ce qui est fait, ce qui attend", () => {
     const [racine] = await lignes(titulaire, "SELECT id FROM taches ORDER BY cree_le DESC LIMIT 1");
     expect((await arreter(jeton, racine.id)).corps).toEqual({ etat: "abandonnee", annules: 0 });
     expect(await lignes(titulaire, "SELECT etat FROM sorties ORDER BY id")).toEqual([{ etat: "annule" }, { etat: "en_attente" }]);
+  });
+
+  it("l'agent a envoyé seul, puis l'arrêt annule son mail : aucune carte confiée de la demande ne garde de réponse", async () => {
+    const { jeton, titulaire } = await envoisSeuls("arret-confiee-envoi@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    // Le tour du clone qui suit ses deux tâches confiées est retenu : l'agent a déjà répondu.
+    await retenir("zz-arret-11", "zz-arret-12", "tool_result", "D'accord");
+    const envoi = suite([["envoyer_mail", JULIE]]);
+    const p = lancer(jeton, suite([["confier", { agent: 2, objet: "zz-arret-11", demande: envoi }], ["confier", { agent: 2, objet: "zz-arret-12", demande: "Bonjour." }]]));
+    await attendreRetenue();
+    expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
+    const tache = (await enCours(jeton)).corps!.tache;
+    expect((await arreter(jeton, tache)).corps).toEqual({ etat: "arretee", annules: 1 });
+    await relacher();
+    const cartes = [
+      { genre: "confiee", agent: 2, etat: "finie", objet: "zz-arret-11", demande: envoi, reponse: "" },
+      { genre: "confiee", agent: 2, etat: "arretee", objet: "zz-arret-12", demande: "Bonjour.", reponse: "" },
+      { genre: "arret", tache, faites: 0, attente: 0, incertaines: 0, annules: 1 },
+    ];
+    expect((await p).corps.cartes).toEqual(cartes);
+    expect((await echangesApp(jeton)).at(-1)!.cartes).toEqual(cartes);
   });
 
   it("une proposition reste dans « À valider » ; sa décision ne reprend pas la demande arrêtée", async () => {
