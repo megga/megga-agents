@@ -138,8 +138,29 @@ export function styleSur(style: unknown): string | null {
   return traits.length ? traits.join(", ") : null;
 }
 
+/** Entre deux traits d'une description : devant une clé, une valeur peut avoir sa virgule. Les vieilles s'écrivent « ouverture : … ; clôture : … ». */
+const ENTRE_TRAITS = new RegExp(`\\s*[,;]\\s*(?=(?:${TRAITS_STYLE.join("|").replace("cloture", "cl[oô]ture")})\\s*:)`, "iu");
+/** Une description de style sans les traits qui nomment une personne ; vide s'il n'en reste aucun. */
+export function styleSans(description: string, nommee: (texte: string) => boolean): string {
+  const traits = description.split(ENTRE_TRAITS);
+  const restent = traits.filter((t) => !nommee(t));
+  return restent.length < traits.length ? restent.join(", ") : description;
+}
+
 /** La qualité d'un exemple : les passages d'une longueur moyenne (autour de 250 signes) montrent le mieux le style. */
 export const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
+
+const NOMS_MAX = 5;
+/** Garder les noms affichés de mails envoyés : le titulaire en signe ses textes, qui restent s'il retire une fiche à son nom (reparler.ts, nommeur). */
+async function garderNoms(m: Magasin, expediteurs: string[]): Promise<void> {
+  const noms = await m.nomsAffiches();
+  const [prenom, avant] = [await m.prenom(), noms.length];
+  for (const de of expediteurs) {
+    const nom = court(de.replace(/<[^>]*>|["\\]/g, " "), 120);
+    if (nom && estNom(nom) && !injonction(nom) && noms.length < NOMS_MAX && ![prenom, ...noms].some((x) => formeDe(x) === formeDe(nom))) noms.push(nom);
+  }
+  if (noms.length > avant) m.poser("noms_c", await m.c(JSON.stringify(noms), "reglages:noms"));
+}
 
 type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string; suspect: boolean };
 
@@ -155,7 +176,9 @@ export async function extraireLot(
   compter: (cout: number) => void = (cout) => m.compter("ingestion_cout_micro", cout),
 ): Promise<"fait" | "reporte"> {
   const lus: Lu[] = [];
+  const expediteurs: string[] = [];
   for (const [i, x] of lot.entries()) {
+    const de = await m.d(x.de_c, "mails:de");
     const sujet = await m.d(x.sujet_c, "mails:sujet");
     // Sans ce qui est cité : un mail piégé, cité dans une réponse, n'entre pas dans l'extraction.
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
@@ -164,8 +187,11 @@ export async function extraireLot(
     // Un nom affiché qui parle à un modèle n'arrive pas au modèle : la vraie adresse seule, ou rien si elle ne se lit pas ou
     // s'il y a plusieurs destinataires.
     const entete = (t: string) => (injonction(t) ? (adresseExpediteur(t) ?? "(withheld)") : t);
-    lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
+    lus.push({ mail: x, n: i + 1, de: entete(de), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
+    if (!injonction(de)) expediteurs.push(de);
   }
+  // Avant tout le reste : les en-têtes se vident avec ce lot, et une fiche qui en naît peut être retirée aussitôt.
+  if (!recus) await garderNoms(m, expediteurs);
   // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
   const suspects = lus.filter((l) => l.suspect).length;
   if (suspects) m.compter("ingestion_mails_suspects", suspects);
@@ -250,14 +276,23 @@ export async function extraireLot(
       for (const st of liste(e.styles)) {
         const langue = typeof st.langue === "string" && /^[a-z]{2}$/.test(st.langue) ? st.langue : null;
         const registre = REGISTRES.find((x) => x === st.registre);
-        const description = styleSur(st);
-        if (!langue || !registre || !description) continue;
+        const lue = styleSur(st);
+        if (!langue || !registre || !lue) continue;
+        let [description, chiffre] = ["", ""];
+        // Sans ce qui nomme une personne oubliée ; à refaire si le titulaire en oublie une pendant qu'il se chiffre.
+        for (;;) {
+          const reste = styleSans(lue, await nommeurDuLot(m, ix));
+          if (reste === description) break;
+          description = reste;
+          chiffre = await m.c(description, "styles:description");
+        }
+        if (!description) continue;
         // Le style tiré des mails de Gmail : celui du premier lot (les mails les plus récents) reste ; il remplace celui de
         // la boîte d'exemple, jamais l'inverse.
         m.sql(
           "INSERT INTO styles (contexte, description_c, maj_le, source) VALUES (?, ?, ?, ?) ON CONFLICT(contexte) DO UPDATE SET description_c = excluded.description_c, maj_le = excluded.maj_le, source = excluded.source WHERE styles.source IS NULL OR styles.source = 'ingestion'",
           `mail:${langue}:${registre}`,
-          await m.c(description, "styles:description"),
+          chiffre,
           Date.now(),
           source,
         );
@@ -345,13 +380,20 @@ export const estNom = (t: string) => /\p{L}/u.test(t) && !t.normalize("NFKC").in
 const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Les écritures de chaque titre ; la première vaut pour toutes. */
 const TITRES = new Map(
-  ["m mr monsieur herr signor sig sr", "mme madame mrs ms frau signora sigra sra", "mlle mademoiselle miss", "dr docteur doctor dott dottssa", "pr prof professeur professor", "me maitre"]
+  [
+    "m mr mm monsieur herr herrn signor signore sig senor sr senhor",
+    "mme madame mrs ms frau signora sigra senora sra senhora",
+    "mlle mademoiselle miss signorina senorita srta",
+    "dr dre dra docteur docteure doctor doctora dottor dottore dottoressa dott dottssa doutor doutora",
+    "pr prof professeur professor",
+    "me maitre avv avvocato avvocata",
+  ]
     .map((l) => l.split(" "))
     .flatMap((l) => l.map((x) => [x, l[0]] as const)),
 );
-/** Le titre qu'est ce mot, sans accents et en minuscules, sous une seule écriture. */
-export const titre = (mot: string) => TITRES.get(mot);
-const EN_TETE = new RegExp(`^(?:(?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+))+`, "i");
+/** Le titre qu'est ce mot, sans accents et en minuscules, sous une seule écriture ; « Ing. » avec son point seulement (« ING Direct »). */
+export const titre = (mot: string, point = false) => (point && mot === "ing" ? mot : TITRES.get(mot));
+const EN_TETE = new RegExp(`^(?:(?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+)|ing\\.\\s*)+`, "i");
 /** Derrière un titre, la spécialité en fait partie (« Dr. med. », « Prof. Dr. iur. »). */
 const SPECIALITE = new RegExp(`(?<!\\p{L})((?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+))(?:(?:med|dent|iur|phil|ing|dipl)\\.[\\s-]*)+`, "giu");
 /** « Sig.ra » et « Dott.ssa », en un seul mot ; un titre, sans sa spécialité. */
@@ -400,7 +442,7 @@ export const nomRange = (ecrit: string) => {
 };
 /** Un nom sans le titre qui le précède (« M. Paul Durand »). */
 export const sansTitre = (nom: string) => lireNom(nom).nom.toLowerCase();
-const titresDe = (nom: string) => motsNus(lireNom(nom).titres).map(titre);
+const titresDe = (nom: string) => motsNus(lireNom(nom).titres).map((x) => titre(x, true));
 /** Deux titres différents font deux personnes ; un nom sans titre va avec les deux. */
 export const titresVont = (a: string, b: string) => {
   const [x, y] = [a, b].map(titresDe);
@@ -471,15 +513,17 @@ async function relireRefus(m: Magasin, ix: Index): Promise<void> {
   }
 }
 
-/** Un de ces textes nomme-t-il une personne oubliée ? Avec les refus et les fiches du moment, sans plus rien attendre ensuite. */
-async function nommeOubliee(m: Magasin, ix: Index, ...textes: string[]): Promise<boolean> {
+/** Ce qui nomme une personne oubliée, avec les refus et les fiches du moment : sans plus rien attendre ensuite. */
+async function nommeurDuLot(m: Magasin, ix: Index): Promise<(texte: string) => boolean> {
   await relireRefus(m, ix);
   while (!ix.nommee) {
     ix.nommee = await nommeurDesRefus(m, [...ix.refuses]);
     await relireRefus(m, ix);
   }
-  return textes.some(ix.nommee);
+  return ix.nommee;
 }
+/** Un de ces textes nomme-t-il une personne oubliée ? */
+const nommeOubliee = async (m: Magasin, ix: Index, ...textes: string[]): Promise<boolean> => textes.some(await nommeurDuLot(m, ix));
 
 async function index(m: Magasin): Promise<Index> {
   const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses_c: m.reglage("refuses_c"), refuses: new Set(await refuses(m)), nommee: null };

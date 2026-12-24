@@ -292,6 +292,18 @@ export class Magasin {
     return this.d(this.reglage("prenom_c"), "reglages:prenom");
   }
 
+  /** Les noms affichés de ses mails envoyés (extraction.ts, garderNoms) ; illisibles, aucun. */
+  async nomsAffiches(): Promise<string[]> {
+    return this.d(this.reglage("noms_c"), "reglages:noms")
+      .then((t) => (t ? (JSON.parse(t) as string[]) : []))
+      .catch(() => []);
+  }
+
+  /** Les noms sous lesquels le titulaire écrit : son prénom, et ceux-là. */
+  async nomsDuTitulaire(): Promise<string[]> {
+    return [await this.prenom(), ...(await this.nomsAffiches())];
+  }
+
   async courriel(): Promise<string> {
     return this.d(this.reglage("courriel_c"), "reglages:courriel");
   }

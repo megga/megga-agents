@@ -698,9 +698,9 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
     const SALUT = "Salut Paul, je te confirme le rendez-vous de jeudi.";
     const CORPS = `${SALUT}\n\nPaul Durand reste mon associé.\n\nCamille`;
     const RESTE = {
-      faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }, { attribut: "avis de Paul", valeur: "favorable", mail: 1 }],
+      faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }, { attribut: "avis de M. Durand", valeur: "favorable", mail: 1 }],
       exemples: [{ mail: 1, registre: "pro", texte: SALUT }],
-      decisions: [["Paul Durand propose un rendez-vous", "Accepter"], ["Un rendez-vous", "Voir Paul"], ["Un devis", "Accepter", "Paul le demande"]].map(([situation, choix, raison]) => ({ situation, choix, raison, mail: 1 })),
+      decisions: [["Paul Durand propose un rendez-vous", "Accepter"], ["Un rendez-vous", "Voir M. Durand"], ["Un devis", "Accepter", "M. Durand le demande"]].map(([situation, choix, raison]) => ({ situation, choix, raison, mail: 1 })),
     };
     const ecrit = async (m: Magasin) => {
       const lire = async (table: string, champ: string) => Promise.all(m.sql(`SELECT ${champ}_c AS c FROM ${table} ORDER BY id`).map((x) => m.d(x.c, `${table}:${champ}`)));
@@ -754,7 +754,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         for (const nom of ["Paul Durand", "Camille Roux"]) await oublier(m, await personne(m, nom, `${nom.slice(0, 4).toLowerCase()}@exemple.fr`));
         const signe = "Merci pour tout, à demain. Camille";
         await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: { ...RESTE, exemples: [...RESTE.exemples, { mail: 1, texte: signe }] } }, `${CORPS}\n\n${signe}`);
-        expect(await ecrit(m)).toEqual({ personnes: ["Paul Martin"], faits: ["favorable"], exemples: [SALUT, signe], decisions: ["Un rendez-vous", "Un devis"] });
+        expect(await ecrit(m)).toEqual({ ...RIEN, personnes: ["Paul Martin"], exemples: [SALUT, signe] });
       });
     });
 
@@ -852,7 +852,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       const vrai = instance.m;
       vrai.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, 1)", await vrai.c("Paul Durand", "personnes:nom"), await vrai.c("paul@exemple.fr", "personnes:courriel"));
       const id = vrai.dernier();
-      const rendu = { personnes: [{ nom: "Paul Durand", courriel: "paul@exemple.fr", mails: [1] }], faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }], exemples: [{ mail: 1, texte: "Salut Paul, je te confirme le rendez-vous." }], decisions: [{ situation: "Une demande de Paul", choix: "Accepter", mail: 1 }] };
+      const rendu = { personnes: [{ nom: "Paul Durand", courriel: "paul@exemple.fr", mails: [1] }], faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }], exemples: [{ mail: 1, texte: "Salut Paul, je te confirme le rendez-vous." }], decisions: [{ situation: "Une demande de M. Durand", choix: "Accepter", mail: 1 }] };
       const generer = async () => (await instance.corriger({ genre: "personne", id, supprimer: true }), { cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify(rendu) }] });
       const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? { ...(t as unknown as { env: object }).env, PASSERELLE: { generer } } : typeof t[k as keyof Magasin] === "function" ? (t[k as keyof Magasin] as () => unknown).bind(t) : t[k as keyof Magasin]) });
       await mailEnvoye(m, "Salut Paul, je te confirme le rendez-vous.");

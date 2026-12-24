@@ -539,6 +539,7 @@ export async function exporter(m: Magasin) {
       offre: m.reglage("offre"),
       config: m.config(),
       courriel: await m.courriel(),
+      noms: await m.nomsAffiches(),
       theme: theme(m),
       conversations: gardeConversations(m),
     },

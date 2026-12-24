@@ -9,6 +9,7 @@ import { repondre } from "../src/titulaire/consolidation";
 import { cleFait, clePersonne, cleSansAdresse, refuser, refuses } from "../src/titulaire/extraction";
 import { corrigerPortrait, faire } from "../src/titulaire/faire";
 import type { Magasin } from "../src/titulaire/magasin";
+import { nommeur } from "../src/titulaire/reparler";
 import { appel, dans, inscrire } from "./c3-outils";
 
 /** Une instance neuve, et de quoi y poser des lignes et les relire. */
@@ -137,10 +138,10 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ["DURAND Paul", ["Salut Paul,", "M. Durand est là."], ["La maison Durand."]],
     ["M. LE GOFF Paul", ["Salut Paul,", "M. Le Goff est là."], ["Le devis est prêt."]],
     ["PAUL DURAND", ["Salut Paul,", "M. Durand est là."], ["La maison Durand."]],
-    ["M. Durand", ["m. durand est là", "Durand est là."], ["un durand"]],
+    ["M. Durand", ["m. durand est là"], ["Durand est là.", "un durand"]],
     ["M. Le Goff", ["M. Le Goff est là."], ["Le devis est prêt."]],
     ["P. Durand", ["P. Durand est là.", "M. Durand est là."], ["P.S. : merci."]],
-    ["Paul D.", ["Salut Paul,"], ["M. D'Angelo est là."]],
+    ["Paul D.", ["Salut Paul,"], ["M. D'Angelo est là.", "M. D. est là."]],
     ["Rose", ["Merci Rose !"], ["la rose est fanée"]],
     ["Pierre Blanc", ["Salut Pierre,"], ["une pierre, un mur blanc"]],
     ["Service Client", ["Le Service Client a répondu."], ["Service compris."]],
@@ -151,7 +152,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
       expect(await textes()).toEqual(restent);
     })());
 
-  // Dans le doute sur ce qu'est un nom, seuls comptent le nom entier et l'adresse, et son premier mot derrière un salut.
+  // Un mot seul ne nomme personne ; dans le doute sur ce qu'est un nom, un titre ne suffit pas non plus.
   it.each<[string, string[], string[]]>([
     ["AXA Suisse", ["AXA Suisse a répondu.", "Bonjour AXA, merci."], ["Je pars en Suisse demain, à lundi.", "AXA a répondu.", "M. Suisse est là."]],
     ["UBS Genève", ["Le compte UBS Genève est ouvert."], ["J'habite à Genève depuis dix ans.", "Bonjour,\n\nUBS a répondu."]],
@@ -160,21 +161,21 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ["Contact Presse", ["Écris au Contact Presse."], ["Écris au contact presse.", "Contact pris ce matin avec elle.", "Merci\nContact pris ce matin."]],
     ["JP Durand", ["Salut JP, à demain.", "Je vois JP Durand."], ["La rue Durand est barrée.", "M. Durand est là."]],
     ["SCI Roux", [], ["Salut Roux, à demain.", "La SCI est vendue."]],
-    ["BLANC Claire", ["On voit Claire lundi.", "Mme Blanc est là."], ["Claire et nette, merci.", "Blanc cassé."]],
-    ["Mme Florence Roux", ["On voit Florence lundi."], ["Florence, puis Rome."]],
-    ["Pierre-Yves Blanc", ["Pierre-Yves est là."], ["Pierre blanche, mur gris."]],
-    ["Pierre Blanc", ["Salut Pierre, à demain.", "MERCI Pierre", "J'ai vu Pierre hier.", "M. Blanc est là."], ["Pierre blanche, mur gris.", "salut pierre", "Merci ! Pierre blanche."]],
-    ["Vert", ["Je vois Vert demain."], ["Vert de rage.", "Merci. Vert de rage.", "Call me. Vert de rage.", "Merci,\nVert de rage.", "un sapin vert"]],
+    ["BLANC Claire", ["Salut Claire,", "Mme Blanc est là."], ["On voit Claire lundi.", "Claire et nette, merci.", "Blanc cassé."]],
+    ["Mme Florence Roux", ["Bonjour Florence,"], ["On voit Florence lundi.", "Florence, puis Rome."]],
+    ["Pierre-Yves Blanc", ["Salut Pierre-Yves,"], ["Pierre-Yves est là.", "Pierre blanche, mur gris."]],
+    ["Pierre Blanc", ["Salut Pierre, à demain.", "MERCI Pierre", "M. Blanc est là."], ["J'ai vu Pierre hier.", "Pierre blanche, mur gris.", "salut pierre", "Merci ! Pierre blanche."]],
+    ["Vert", ["Salut Vert,"], ["Je vois Vert demain.", "Vert de rage.", "Merci. Vert de rage.", "Call me. Vert de rage.", "Merci,\nVert de rage.", "un sapin vert"]],
     ["Vert S.A.", ["Vert S.A. a répondu."], ["Je vois Vert demain."]],
     ["Vert (Lyon)", ["Salut Vert,"], ["Merci Lyon."]],
     ["Étude Muller (Paul)", [], ["Paul est là."]],
     ["Durand, Zébulon", ["Cher Zébulon,"], ["Zébulon est là.", "Cher Durand,"]],
-    ["Thomas, Paul", ["Paul est là.", "M. Thomas est là."], ["Thomas est là."]],
-    ["Le Goff, Paul (Garage SA)", ["Paul est là.", "le dossier paul le goff"], ["Le Garage SA a répondu."]],
-    ["Zébulon D.", ["Zébulon est là."], ["zébulon"]],
-    ["Mme Zoubida Roux", ["Zoubida est là.", "Mme Roux est là."], ["La maison Roux."]],
+    ["Thomas, Paul", ["Salut Paul,", "M. Thomas est là."], ["Paul est là.", "Thomas est là."]],
+    ["Le Goff, Paul (Garage SA)", ["Salut Paul,", "le dossier paul le goff"], ["Paul est là.", "Le Garage SA a répondu."]],
+    ["Zébulon D.", ["Zébulon D. est là.", "Salut Zébulon,"], ["Zébulon est là.", "zébulon"]],
+    ["Mme Zoubida Roux", ["Salut Zoubida,", "Mme Roux est là."], ["Zoubida est là.", "La maison Roux."]],
     ["M. et Mme Durand", ["M. Durand est là.", "Mme Durand est là."], ["Et voilà."]],
-    ["Marie-Claire Blanc", ["Marie-Claire est là."], ["Marie est là.", "Je vois Marie. Claire aussi."]],
+    ["Marie-Claire Blanc", ["Chère Marie-Claire,"], ["Marie-Claire est là.", "Marie est là.", "Je vois Marie. Claire aussi."]],
     ["constructor", [], ["Un mot."]],
   ])("« %s », dans le doute ou non", (nom, partent, restent) =>
     chezVide(async ({ m, personne, exemple, textes }) => {
@@ -194,12 +195,12 @@ describe("oublier une personne efface ce qui la nomme", () => {
   it.each<[string, string[], string[]]>([
     ...[", Garage SA", " (Garage SA)", " | Garage SA", " - Garage SA", " – Garage SA", " via LinkedIn", ","].map((suite): [string, string[], string[]] => [`Kate Durand${suite}`, ["Kate Durand est là.", "Salut Kate,"], ["Le Garage SA a répondu.", "Vu sur LinkedIn.", "Kate est là."]]),
     ["Étude Muller, Genève", ["L'Étude Muller a répondu."], ["Merci Genève, à demain."]],
-    ["Garage SA - Paul Durand", ["Je vois Paul.", "Paul Durand est là."], ["Le Garage SA a répondu."]],
+    ["Garage SA - Paul Durand", ["Salut Paul,", "Paul Durand est là."], ["Je vois Paul.", "Le Garage SA a répondu."]],
     ["Garage SA | Paul Durand (Lyon)", ["Paul Durand est là."], ["Le Garage SA a répondu."]],
     ["Vert,", ["Salut Vert,"], ["Vert de rage."]],
     ["Vert - Garage SA", ["Salut Vert,"], ["Le Garage SA a répondu.", "Je vois Vert demain."]],
     ["Le Goff, Yannig", ["Cher Yannig,", "Je vois Yannig Le Goff."], ["La famille Le Goff."]],
-    ["van der Berg, Luc", ["Je vois Luc."], ["La famille van der Berg."]],
+    ["van der Berg, Luc", ["Salut Luc,", "M. van der Berg est là."], ["Je vois Luc.", "La famille van der Berg."]],
   ])("« %s », avec ou sans ce qui l'accompagne", (nom, partent, restent) =>
     chezVide(async ({ m, personne, exemple, textes }) => {
       for (const texte of [...partent, ...restent]) await exemple(texte);
@@ -255,13 +256,14 @@ describe("oublier une personne efface ce qui la nomme", () => {
       expect(await textes()).toEqual([reste]);
     })());
 
-  // Une initiale est une majuscule, sans apostrophe derrière ; la lettre d'une élision ou d'une liaison n'en est pas une.
+  // Une initiale est une majuscule, sans apostrophe derrière, avec son point si elle est aussi un mot ; la lettre d'une élision ou
+  // d'une liaison n'en est pas une.
   it.each<[string, string, string[], string[]]>([
     ["Marc A.", "Marc Dupont", ["Marc A. a répondu hier.", "Merci à Marc A."], ["Marc a répondu hier.", "Marc à Genève jeudi.", "À Marc de voir."]],
-    ["Marc A", "Marc Dupont", ["Marc A arrive."], ["Marc a répondu hier."]],
-    ["marc a", "Marc Dupont", ["Marc A arrive."], ["Marc a répondu hier."]],
-    ["Sophie L.", "Sophie Rey", ["Sophie L. attend le devis."], ["Sophie l'a envoyé hier.", "SOPHIE L'A ENVOYÉ"]],
-    ["Marc É. Petit", "Marc Dupont", ["Marc É. Petit est là."], ["Marc Petit est là ?"]],
+    ["Marc A", "Marc Dupont", ["Marc A. arrive."], ["Marc A arrive.", "Marc a répondu hier.", "A Marc de voir."]],
+    ["marc a", "Marc Dupont", ["Marc A. arrive."], ["Marc a répondu hier."]],
+    ["Sophie L.", "Sophie Rey", ["Sophie L. attend le devis.", "Sophie L attend le devis."], ["Sophie l'a envoyé hier.", "SOPHIE L'A ENVOYÉ", "Sophie l attend."]],
+    ["Marc É. Petit", "Marc Dupont", ["Marc É. Petit est là.", "Marc Petit est là ?"], ["Marc est là."]],
     ["J.-P. Durand", "Marc Dupont", ["J.-P. Durand est là.", "J. P. Durand est là."], ["j.-p. durand", "Durance."]],
     ["Marc O'Brien", "Marc Dupont", ["Marc O'Brien est là.", "marc o’brien"], ["Marc est là."]],
     ["Jeanne d'Arc", "Jeanne Rey", ["Jeanne d'Arc est là.", "JEANNE D'ARC"], ["Jeanne est là."]],
@@ -279,12 +281,12 @@ describe("oublier une personne efface ce qui la nomme", () => {
 
   // Un titre d'homme ou de femme contredit l'autre ; un prénom lié à un autre mot par un trait d'union est un autre nom.
   it.each<[string, string[], string[]]>([
-    ["Mme Andrea Roux", ["Mme Roux est là.", "Andrea Roux est là.", "M. et Mme Roux sont là.", "Le Dr Roux est là.", "Mlle Andrea est là.", "Merci monsieur. Andrea Roux est là.", "Bonjour monsieur, Andrea est là."], ["M. Roux est là.", "M. Andrea Roux est là.", "m. roux est là", "m. andrea roux est là", "Monsieur Andrea est là.", "Herr Dr. Roux ist da."]],
+    ["Mme Andrea Roux", ["Mme Roux est là.", "Andrea Roux est là.", "M. et Mme Roux sont là.", "Le Dr Roux est là.", "Merci monsieur. Andrea Roux est là."], ["Mlle Andrea est là.", "Bonjour monsieur, Andrea est là.", "M. Roux est là.", "M. Andrea Roux est là.", "m. roux est là", "m. andrea roux est là", "Monsieur Andrea est là.", "Herr Dr. Roux ist da."]],
     ["M. Roux", ["M. et Mme Roux sont là.", "Mme et M. Roux sont là."], ["Mme Roux est là.", "Frau Roux ist da."]],
     ["Andrea Roux", ["M. Roux est là.", "Mme Roux est là."], ["La maison Roux."]],
-    ["Jean Roux", ["Je vois Jean.", "Jean - Pierre aussi.", "Mme Roux-Blanc est là.", "-Jean arrive."], ["Jean-Pierre est là.", "À Saint-Jean demain.", "Salut Jean-Pierre, à demain.", "Jean‑Pierre est là."]],
+    ["Jean Roux", ["Salut Jean - Pierre aussi.", "Mme Roux-Blanc est là.", "-Jean Roux arrive."], ["Je vois Jean.", "Jean-Pierre est là.", "À Saint-Jean demain.", "Salut Jean-Pierre, à demain.", "Jean‑Pierre est là."]],
     ["Pierre Roux", ["Pierre Roux est là."], ["Jean-Pierre Roux est là.", "Roux Pierre-Yves est là.", "Je vois Saint-Pierre."]],
-    ["Jean-Pierre Roux", ["Jean-Pierre est là.", "Je vois Jean Pierre."], ["Je vois Jean.", "Je vois Pierre."]],
+    ["Jean-Pierre Roux", ["Salut Jean-Pierre,", "Salut Jean Pierre,"], ["Jean-Pierre est là.", "Je vois Jean Pierre.", "Salut Jean,", "Salut Pierre,"]],
   ])("« %s », ou quelqu'un d'autre", (nom, partent, restent) =>
     chezVide(async ({ m, personne, exemple, textes }) => {
       for (const texte of [...partent, ...restent]) await exemple(texte);
@@ -301,15 +303,82 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ["Marco Rossi", ["Signor Rossi è qui.", "la signora Rossi", "Sig. Rossi è qui.", "Sig.ra Rossi è qui.", "Dott. Rossi è qui.", "Dott.ssa Rossi è qui."], ["La casa Rossi."]],
     ["Hans Meier", ["Professor Meier ist da."], ["Meier ist da."]],
     ["John Smith", ["Doctor Smith is here."], ["Smith is here."]],
-    ["Dr. med. Paul Durand", ["Paul Durand est là.", "Je vois Paul.", "Le Dr. med. dent. Durand est là.", "Le Dr Durand est là."], ["La rue Durand est barrée."]],
-    ["Prof. Dr.iur. Zoubida Roux", ["Je vois Zoubida."], ["Je vois Iur."]],
-    ["Dr. Phil Roux", ["Je vois Phil."], ["Le Roux est là."]],
+    ["Dr. med. Paul Durand", ["Paul Durand est là.", "Salut Paul,", "Le Dr. med. dent. Durand est là.", "Le Dr Durand est là."], ["Je vois Paul.", "La rue Durand est barrée."]],
+    ["Prof. Dr.iur. Zoubida Roux", ["Salut Zoubida,"], ["Je vois Zoubida.", "Je vois Iur.", "Salut Iur,"]],
+    ["Dr. Phil Roux", ["Salut Phil,"], ["Je vois Phil.", "Le Roux est là."]],
   ])("« %s », avec un titre", (nom, partent, restent) =>
     chezVide(async ({ m, personne, exemple, textes }) => {
       for (const texte of [...partent, ...restent]) await exemple(texte);
       await oublier(m, await personne(nom, PAUL));
       expect(await textes()).toEqual(restent);
     })());
+
+  // Sur la règle seule, sans instance : ce qui nomme une personne, ce qui en nomme une autre ou personne.
+  describe("ce qui la nomme", () => {
+    const fiche = (ecrit: string, courriel = PAUL) => ({ ecrit, courriel, confirme: 0, source: "gmail_envoyes" });
+    const nomme = (nom: string, titulaire = ["Camille"], autres: string[] = []) => nommeur([fiche(nom)], autres.map((a, i) => fiche(a, `autre${i}@exemple.fr`)), titulaire);
+    const chacun = (nom: string, partent: string[], restent: string[]) => {
+      const lit = nomme(nom);
+      expect([...partent, ...restent].filter(lit)).toEqual(partent);
+    };
+
+    it.each<[string, string[], string[]]>([
+      ["Paul Durand", ["Durand Paul", "Salut Paul, à demain", "Hi Paul!", "Guten Morgen Paul", "Merci beaucoup Paul"], ["Paul a validé le devis", "Je vois Paul Martin demain", "12 rue Paul Bert", "avis de Paul", "Présents : Marc, Paul, Sophie.", "Paul et Marie viennent.", "Saint Paul de Vence", "Merci pour Paul"]],
+      ["Paul", ["Salut Paul", "Merci Paul !"], ["Paul a validé", "M. Paul est là"]],
+      ["Herr Sommer", ["Herr Sommer hat zugesagt.", "Ich habe Herrn Sommer getroffen."], ["Diesen Sommer renovieren wir.", "Hallo Sommer"]],
+      ["Mme Martin", ["Madame Martin"], ["Je vois Paul Martin demain.", "Le café Martin est fermé.", "M. Martin a répondu."]],
+      ["Francisco Silva", ["Hola Francisco,"], ["Viajo a San Francisco el lunes."]],
+      ["Jean Blanc", ["Je vois Jean Blanc demain."], ["un jean blanc en taille 40"]],
+      ["Team Zermatt", ["Team Zermatt ist da"], ["Hallo Team"]],
+      ["DURAND PAUL", ["M. Durand a confirmé.", "Paul Durand"], ["Salut Paul", "Paul a confirmé."]],
+      ["Rossi Mario", ["Il Sig. Rossi ha confermato."], ["Mario ha confermato."]],
+      ["Zoubida Bernard", ["Salut Zoubida,", "Mme Bernard"], ["Salut Bernard, à demain"]],
+      ["M. et Mme Durand", ["M. Durand", "M. et Mme Durand"], ["M. et Mme sont invités", "Mme et M. Roux"]],
+    ])("« %s » : un mot seul ne nomme personne", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Juan García López", ["Juan García ha confirmado.", "Juan López", "El Sr. García ha confirmado.", "Sr. López"], ["García López", "juan garcía", "Juan ha confirmado.", "Je vois Juan. García ne vient pas."]],
+      ["Marie Claire Blanc", ["Marie Blanc est là.", "Mme Blanc est là.", "Salut Marie Claire,"], ["Marie Claire", "J'ai lu Marie Claire hier.", "Mme Claire est là."]],
+      ["Anne de la Tour", ["Mme de la Tour est là.", "Mme Tour est là."], ["La Tour est haute.", "Anne de la compta est là."]],
+      ["Juan de la Cruz López", ["Sr. de la Cruz", "Juan Cruz"], ["la Cruz Roja"]],
+      ["Sr. de la Cruz López", ["El Sr. de la Cruz ha firmado."], ["la Cruz Roja"]],
+      ["Marie Martin-Dupont", ["Mme Martin-Dupont", "Mme Dupont"], ["Marie Martin est là."]],
+      ["Marie-Zoubida Roux", ["Mme Roux"], ["Mme Zoubida est là."]],
+      ["Sophie Durand-Roux", ["Mme Durand a signé.", "Mme Roux a signé.", "Mme Durand-Roux a signé."], ["Durand-Roux SA"]],
+    ])("« %s » : son prénom et un de ses noms de famille, ou un titre et l'un d'eux", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Paul Durand", ["Salut Paul Durand", "Salut Paul D. est là.", "Salut Paul,\nMartin arrive demain.", "Salut Paul\nMartin", "Salut Paul ! Martin arrive"], ["Salut Paul Martin", "Salut Paul M. est là.", "Merci à M. Paul Lefèvre.", "M. Durand Martin", "Bonjour M. Durand Martin, merci"]],
+      ["Juan García López", ["Sr. García López"], ["Juan García Márquez ha confirmado.", "Sr. García Márquez"]],
+      ["Paul Keller", ["Hallo Paul Vielen Dank für die Unterlagen.", "Sehr geehrter Herr Keller Vielen Dank", "Lieber Paul Herzlichen Dank"], ["Guten Tag Paul Meier, vielen Dank"]],
+      ["Anne Durand", ["Salut Anne Merci pour ton mail", "Salut Anne Merci", "Salut Anne J'ai bien reçu le devis.", "Bonjour Anne Voici le devis.", "Bonjour Mme Durand Merci pour votre retour."], ["Mme Durand Martin est là."]],
+    ])("« %s » : pas devant un autre nom ; derrière un salut, une phrase peut commencer", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Carmen Ruiz", ["Señora Ruiz", "la Srta. Ruiz", "La Dra. Ruiz", "Doctora Ruiz", "senhora Ruiz", "signorina Ruiz"], ["Ruiz ha firmado"]],
+      ["Marco Bianchi", ["Il signore Bianchi", "Dottor Bianchi", "l'avvocato Bianchi", "Avv. Bianchi", "El señor Bianchi", "O senhor Bianchi", "MM. Bianchi et Roux", "Ing. Bianchi"], ["Ing Bianchi"]],
+      ["ING Direct", ["ING Direct a répondu"], ["Direct a répondu", "M. Direct"]],
+      ["Ing. Marco Rossi", ["Marco Rossi", "Ciao Marco", "Sig. Rossi"], ["Marco è qui"]],
+    ])("« %s » : les titres d'autres langues, et « Ing. » avec son point", chacun);
+
+    it.each<[string, string]>([["P. S.", "P. S. : merci"], ["S. A.", "Losinger S.A. a répondu"], ["A. M.", "At 10 A.M. tomorrow"]])("« %s » : des initiales seules ne comptent que par l'adresse", (nom, texte) =>
+      expect([texte, `Écris à ${PAUL}`].map(nomme(nom))).toEqual([false, true]));
+
+    it("les noms sous lesquels le titulaire écrit restent, et sans aucun nom pour lui rien de plus ne part", () => {
+      const lui = nomme("Camille Roux", ["Camille", "ROUX Camille"]);
+      expect(["Bien à vous, Camille Roux", "Mme Roux", "Salut Camille", `Écris à ${PAUL}`].map(lui)).toEqual([false, false, false, true]);
+      const paul = nomme("Paul Durand", ["Paul", "Paul Moreau"]);
+      expect(["Je vois Paul Durand", "M. Durand", "Salut Paul", "Paul Moreau"].map(paul)).toEqual([true, true, false, false]);
+      for (const nom of ["Paul", "M. Durand"]) expect(["M. Roux est là", "Salut Anne", "Bonjour"].filter(nomme(nom, []))).toEqual([]);
+    });
+
+    it("un long texte sans lettres se lit aussi vite qu'un autre", () => {
+      const lit = nomme("Juan García López");
+      const debut = performance.now();
+      for (const x of [" ", ".", "'"]) lit(x.repeat(60_000));
+      expect(performance.now() - debut).toBeLessThan(1_000);
+    });
+  });
 
   it("son nom ne se lit pas à travers une fin de phrase ; une initiale, un titre, une virgule ou une ligne n'en font pas une", chezVide(async ({ m, personne, exemple, textes }) => {
     const restent = ["Je vois paul. Durand ne vient pas.", "Je vois paul ! Durand ne vient pas.", "\"Je vois paul.\" Durand ne vient pas.", "un mail à paul\n\nDurand ne vient pas.", "Merci, monsieur. Durand ne vient pas."];
@@ -382,7 +451,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
     // La note de retenir, et l'écran : pas confirmés, ni lus dans un mail.
     for (const source of ["clone", "ecran"]) dictes.push(await fait("note", NOMMEE, source, 0));
     dictes.push(await fait("agenda", NOMMEE, "gmail_envoyes", 1));
-    for (const source of ["gmail_envoyes", "gmail_recus", "ingestion"]) for (const [attribut, valeur] of [["agenda", NOMMEE], ["avis de Paul", "oui"]]) await question("conflit", await fait(attribut, valeur, source, 0), dictes[0]);
+    for (const source of ["gmail_envoyes", "gmail_recus", "ingestion"]) for (const [attribut, valeur] of [["agenda", NOMMEE], ["avis de Paul Durand", "oui"]]) await question("conflit", await fait(attribut, valeur, source, 0), dictes[0]);
     // Ce qui parle d'autre chose : le prénom finit un champ, le nom de famille commence l'autre.
     const autres = [await exemple("Merci, à demain."), await decision("Un mail de paul", "Durand et fils"), await fait("un paul", "Durand et fils", "gmail_envoyes", 0)];
     const gardees = [await question("decision", autres[1]), await question("conflit", autres[2], dictes[0])];
@@ -394,8 +463,8 @@ describe("oublier une personne efface ce qui la nomme", () => {
     const illisibles = [await exemple("?"), await decision("?"), await fait("?", "?", "gmail_envoyes", 0)];
     for (const [table, champ] of [["exemples", "texte"], ["decisions", "situation"], ["faits", "attribut"]]) m.sql(`UPDATE ${table} SET ${champ}_c = 'illisible'`);
     await exemple("Salut Paul,");
-    await decision("Un mail à Paul");
-    await fait("agenda", "voir Paul", "gmail_envoyes", 0);
+    await decision("Un mail à M. Durand");
+    await fait("agenda", "voir Paul Durand", "gmail_envoyes", 0);
     await oublier(m, await personne("Paul Durand", PAUL));
     expect([ids("personnes"), ids("exemples"), ids("decisions"), ids("faits")]).toEqual([[], ...illisibles.map((id) => [id])]);
   }));
@@ -404,8 +473,8 @@ describe("oublier une personne efface ce qui la nomme", () => {
     chezVide(async ({ m, personne, fait, exemple, decision, ids }) => {
       const id = await personne("Paul Durand", PAUL);
       await exemple("Salut Paul,");
-      await decision("Un mail à Paul");
-      await fait("agenda", "voir Paul", "gmail_envoyes", 0);
+      await decision("Un mail à M. Durand");
+      await fait("agenda", "voir Paul Durand", "gmail_envoyes", 0);
       const sql = m.sql;
       m.sql = ((q: string, ...p: never[]) => {
         if (q.startsWith(`DELETE FROM ${table}`)) throw new Error("arrêt");

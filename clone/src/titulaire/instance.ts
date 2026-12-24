@@ -2059,7 +2059,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une source ; avec effacer, tout ce qui en vient s'efface aussi : les mails et les événements gardés, les
    * personnes qu'elle a fait connaître et que le titulaire n'a pas confirmées, ses exemples, et le style tiré des mails
-   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste.
+   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste, et les noms sous lesquels il écrit.
    */
   async arreterSource(genre: string, effacer: boolean): Promise<void> {
     return this.enSerie(async () => {

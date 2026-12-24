@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu, normal, normalCourriel, formeDe, nomRange, nomSeul, refuser, refusGardes, sansTitre, titresVont } from "./extraction";
+import { cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu, normal, normalCourriel, formeDe, nomRange, nomSeul, refuser, refusGardes, sansTitre, styleSans, titresVont } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -322,8 +322,8 @@ async function lignesDe(m: Magasin, id: number): Promise<number[]> {
 
 /**
  * Oublier une personne en entier (choix de Julien des 23 et 24.12.2026) : ses autres fiches (la même adresse ou, sans adresse, le
- * même nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient, et tout exemple, décision ou
- * fait lu qui la nomme (reparler.ts, nommeur). Une autre fiche confirmée à son adresse reste si elle a un autre nom : le titulaire
+ * même nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient, et tout exemple, décision,
+ * trait de style ou fait lu qui la nomme (reparler.ts, nommeur). Une autre fiche confirmée à son adresse reste si elle a un autre nom : le titulaire
  * l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
  */
 async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
@@ -364,7 +364,7 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
     // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
     for (const a of courriels) await oublierPersonne(m, a);
     // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
-    const nommee = nommeur([...siennes, ...courriels.map((courriel) => ({ ...x, courriel }))], autres, await m.prenom());
+    const nommee = nommeur([...siennes, ...courriels.map((courriel) => ({ ...x, courriel }))], autres, await m.nomsDuTitulaire());
     for (const [table, champs, ou] of [["exemples", ["texte"], "1"], ["decisions", ["situation", "choix", "raison"], "1"], ["faits", ["attribut", "valeur"], "confirme = 0 AND (source LIKE 'gmail_%' OR source = 'ingestion')"]] as const)
       for (const l of m.sql<Record<string, string | null>>(`SELECT * FROM ${table} WHERE ${ou}`)) {
         const textes = await Promise.all(champs.map((c) => lire(l[`${c}_c`], `${table}:${c}`)));
@@ -373,6 +373,14 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
         if (table === "decisions") m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", l.id);
         if (table === "faits") oublierQuestions(m, "fait", Number(l.id));
       }
+    // Un style perd les traits qui la nomment ; réécrit entre-temps, il est déjà sans elle (extraireLot).
+    for (const l of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles")) {
+      const description = await lire(l.description_c, "styles:description");
+      const reste = styleSans(description, nommee);
+      if (reste === description) continue;
+      if (reste) m.sql("UPDATE styles SET description_c = ? WHERE contexte = ? AND description_c = ?", await m.c(reste, "styles:description"), l.contexte, l.description_c);
+      else m.sql("DELETE FROM styles WHERE contexte = ? AND description_c = ?", l.contexte, l.description_c);
+    }
     // Une réponse de séance a pu en dire un de plus entre-temps.
     for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
     for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)

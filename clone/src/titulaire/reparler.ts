@@ -3,23 +3,27 @@
 // texte, nomme une personne qu'il oublie (nommeur).
 
 import { enForme } from "../../commun/formes-unicode";
-import { PRENOMS_ET_MOTS } from "../../commun/prenoms";
 import { changerRefus, clePersonne, enVigueur, estNom, formeDe, lienLu, nomRange, nomSeul, normalCourriel, prenomClair, prenomConnu, refuses, sansTitre, titre, titresColles, titresVont } from "./extraction";
 import type { Magasin } from "./magasin";
 
 const motsDuNom = (nom: string) => nomSeul(sansTitre(nom)).split(" ");
 
-/** Un mot d'un texte, sans accents, et ce qui le sépare du précédent. */
-type Mot = { mot: string; bas: string; avant: string };
-/** Les mots d'un texte ; ceux d'une adresse ne comptent pas. « À », seul, n'est pas l'initiale « A. ». */
+/** Un mot d'un texte, sans accents, ce qui le sépare du précédent, et le signe qui le suit. */
+type Mot = { mot: string; bas: string; avant: string; apres: string };
+/** Les mots d'un texte ; ceux d'une adresse ne comptent pas. */
 function motsLus(t: string): Mot[] {
-  const nu = enForme(t, "NFD").replace(/(?<![\p{L}\p{N}])A\u0300(?![\p{L}\p{N}\p{M}])/gu, "a").replace(/\p{M}/gu, "");
-  const texte = titresColles(nu).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ");
-  return [...texte.matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map(([, avant, mot]) => ({ mot, bas: mot.toLowerCase(), avant }));
+  const texte = titresColles(enForme(t, "NFD").replace(/\p{M}/gu, "")).replace(/(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ");
+  let fin = 0;
+  return [...texte.matchAll(/[\p{L}\p{N}]+/gu)].map(({ 0: mot, index }) => {
+    const avant = texte.slice(fin, index);
+    fin = index + mot.length;
+    return { mot, bas: mot.toLowerCase(), avant, apres: texte[fin] ?? "" };
+  });
 }
 const majuscule = (x: Mot) => /^\p{Lu}/u.test(x.mot);
+const elidee = (x: Mot) => /['’]/.test(x.apres);
 /** Un titre abrégé d'une ou deux lettres veut sa majuscule, et pas d'apostrophe derrière : ni « m'honore », ni « me ». */
-const titreLu = (lus: Mot[], i: number) => i >= 0 && !!titre(lus[i].bas) && (lus[i].bas.length > 2 || (majuscule(lus[i]) && !/^['’]/.test(lus[i + 1]?.avant ?? "")));
+const titreLu = (lus: Mot[], i: number) => i >= 0 && !!titre(lus[i].bas, lus[i].apres === ".") && (lus[i].bas.length > 2 || (majuscule(lus[i]) && !elidee(lus[i])));
 /** Une phrase, ou un paragraphe, finit-elle devant ce mot ? Pas au point d'une initiale ni d'un titre abrégé. */
 const coupe = (lus: Mot[], i: number) => {
   const abrege = i > 0 && lus[i].avant[0] === "." && (lus[i - 1].mot.length === 1 || (lus[i - 1].mot.length < 5 && titreLu(lus, i - 1)));
@@ -41,7 +45,7 @@ const estEcrit = (nom: string, demande: readonly string[] = []): boolean => dema
 export const lienEcrit = (lien: string, demande: readonly string[] = []): boolean => demande.some((t) => cotes(motsLus(t), motsLus(lien).map((x) => x.bas)));
 
 /** Une adresse, apostrophe comprise (« o'brien@… ») ; derrière une élision (« d'anne@… »), les deux lectures. */
-const ADRESSE = /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+const ADRESSE = /(?<![\p{L}\p{N}._%+'-])[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 const ELISION = /^(?:'|(?:[cdjlmnst]|(?:jus|lors|puis|quoi)?qu|un|(?:[dn]e|a|da|su)ll)')/;
 const adressesLues = (t: string) => [...normalCourriel(t).replaceAll("’", "'").matchAll(ADRESSE)].flatMap(([a]) => [a, a.replace(ELISION, "")]);
 
@@ -53,8 +57,19 @@ export const duRecu = (p: Pick<Fiche, "confirme" | "source">) => !p.confirme && 
 const SANS_NOM = /^(?:.|et|und|and|le|la|les|de|du|des|the|el|los|las|al|der|die|das|den|von)$/u;
 /** Les petits mots d'un nom, écrits sans majuscule (« Banque de Genève », « Bank of Ireland »). */
 const PETIT = new RegExp(`${SANS_NOM.source}|^(?:of|au|aux|en|di|da|del|della|do|dos|van|zu|pour|for)$`, "u");
-/** Ce qui salue ou remercie : le mot d'après est une personne. */
-const SALUTS = new Set("salut bonjour bonsoir coucou cher chere chers cheres merci hello hi hey dear thanks hallo liebe lieber danke ciao caro cara grazie buongiorno hola querido querida estimado estimada gracias ola obrigado obrigada".split(" "));
+/** Ce qui salue ou remercie : le mot d'après est une personne, sauf A_TOUS (« Hallo Team »). */
+const SALUTS = new Set(
+  [
+    "salut|bonjour|rebonjour|bonsoir|coucou|cher|chere|chers|cheres|merci|merci beaucoup|merci bien|merci encore|grand merci",
+    "hello|hi|hey|dear|thanks|many thanks|thanks again|thank you|good morning|good afternoon|good evening",
+    "hallo|hoi|moin|servus|gruezi|liebe|lieber|geehrte|geehrter|geehrten|danke|vielen dank|besten dank|herzlichen dank|guten tag|guten morgen|guten abend",
+    "ciao|salve|caro|cara|grazie|grazie mille|mille grazie|buongiorno|buonasera",
+    "hola|querido|querida|estimado|estimada|gracias|muchas gracias|buenos dias|buenas tardes|buenas noches",
+    "ola|obrigado|obrigada|muito obrigado|muito obrigada|bom dia|boa tarde|boa noite",
+  ].flatMap((l) => l.split("|")),
+);
+const A_TOUS = /^(?:team|equipe|tous|all)$/;
+const salue = (lus: Mot[], i: number) => i > 0 && (SALUTS.has(lus[i - 1].bas) || (i > 1 && SALUTS.has(`${lus[i - 2].bas} ${lus[i - 1].bas}`)));
 
 /** Un titre qui dit un homme ou une femme ; « Dr » ou « Me » ne contredit ni l'un ni l'autre. */
 const GENRES = new Map([["m", "m"], ["mme", "f"], ["mlle", "f"]]);
@@ -65,81 +80,113 @@ const genresDe = (nom: string) => {
   const mots = motsLus(nom).map((x) => x.bas);
   return genres(mots.slice(0, mots.findIndex((x) => !titre(x) && !LIAISON.test(x))));
 };
-/** Ceux des titres écrits juste devant ce mot, même en minuscules avec leur point (« m. roux »). */
-function genresDevant(lus: Mot[], i: number): string[] {
+/** Où commencent les titres écrits juste devant ce mot, même en minuscules avec leur point (« m. roux »). */
+function debutTitres(lus: Mot[], i: number): number {
   let j = i;
   while (j > 0 && /^\.?[^\S\n]*$/.test(lus[j].avant) && !coupe(lus, j) && (titreLu(lus, j - 1) || LIAISON.test(lus[j - 1].bas) || (!!titre(lus[j - 1].bas) && lus[j].avant[0] === "."))) j--;
-  return genres(lus.slice(j, i).map((x) => x.bas));
+  return j;
 }
 /** Un trait d'union devant ce mot : « Pierre », dans « Jean-Pierre ». */
 const lie = (x?: Mot) => /^[-\u2010\u2011]$/.test(x?.avant ?? "");
 
 const lettre = (x: string) => /^\p{L}$/u.test(x);
-const elidee = (lus: Mot[], i: number) => /^['’]/.test(lus[i + 1]?.avant ?? "");
 /** Les lettres seules d'un nom qui n'en sont pas des initiales : « Jeanne d'Arc », « José Ortega y Gasset ». */
-function lettresLiees(nom: string): string[] {
-  const lus = motsLus(nom);
-  return lus.filter((x, i) => lettre(x.bas) && (elidee(lus, i) || (/^[eiy]$/.test(x.bas) && i > 0 && /^\s/.test(lus[i + 1]?.avant ?? "")))).map((x) => x.bas);
-}
+const lettresLiees = (nom: string): string[] =>
+  motsLus(nom).filter((x, i) => lettre(x.bas) && (elidee(x) || (/^[eiy]$/.test(x.bas) && i > 0 && /\s/.test(x.apres)))).map((x) => x.bas);
 
-/** Des mots qui nomment une personne, son prénom ou ce qui le remplace, ses lettres qui ne sont pas des initiales, et ce que disent ses titres. */
-type Forme = { mots: string[]; premier: string[]; liees: string[]; genres: string[] };
+/** Des mots qui nomment une personne ; tous ceux de son nom, son prénom, ses lettres qui ne sont pas des initiales, et ce que disent ses titres. */
+type Forme = { mots: string[]; nom: string[]; premier: string[]; liees: string[]; genres: string[] };
 /**
  * Écrits ici, nomment-ils quelqu'un d'autre, ou personne ? « M. Roux » pour Mme Roux, « Jean-Pierre » ou « Saint-Jean » pour Jean ; une
- * initiale est une majuscule sans apostrophe derrière (« Marc A. », pas « Marc a répondu »).
+ * initiale est une majuscule sans apostrophe derrière, et une lettre qui est aussi un mot a son point (« Marc A. », pas « A Marc de voir »).
  */
 function unAutre(lus: Mot[], i: number, { mots, premier, liees, genres: siens }: Forme): boolean {
   const fin = i + mots.length;
-  const initiales = lus.slice(i, fin).filter((x, j) => lettre(x.bas) && !/^\p{Ll}/u.test(x.mot) && !elidee(lus, i + j)).length;
+  const initiales = lus.slice(i, fin).filter((x) => lettre(x.bas) && !/^\p{Ll}/u.test(x.mot) && !elidee(x) && (x.apres === "." || !/[aeiouy]/.test(x.bas))).length;
   if (initiales < mots.filter((x) => lettre(x) && !liees.includes(x)).length) return true;
   if ((i > 0 && lie(lus[i]) && premier.includes(lus[i].bas)) || (lie(lus[fin]) && premier.includes(lus[fin - 1].bas))) return true;
-  const ecrits = siens.length ? genresDevant(lus, i) : [];
+  const ecrits = siens.length ? genres(lus.slice(debutTitres(lus, i), i).map((x) => x.bas)) : [];
   return ecrits.length > 0 && !ecrits.some((x) => siens.includes(x));
+}
+/**
+ * Le mot écrit là, à une espace près, est-il un autre nom ? « Salut Paul Martin », « M. Durand Martin » ; pas l'initiale d'un des
+ * `siens` (« Salut Paul D. »). Un exemple est gardé sans ses fins de ligne : derrière un salut, un mot suivi d'une minuscule, ou qui
+ * salue ou remercie, ouvre une phrase (« Salut Paul Merci pour ton mail »).
+ */
+function autreNom(lus: Mot[], i: number, siens: string[], salut: boolean): boolean {
+  const [x, apres] = [lus[i], lus[i + 1]];
+  if (!x || !majuscule(x) || !/^[^\S\n]+$/.test(x.avant)) return false;
+  if (siens.some((y) => (lettre(x.bas) ? y[0] : y) === x.bas)) return false;
+  return !salut || !(SALUTS.has(x.bas) || (apres && (SALUTS.has(`${x.bas} ${apres.bas}`) || (/^(?:[^\S\n]+|['’])$/.test(apres.avant) && /^\p{Ll}/u.test(apres.mot)))));
 }
 
 /**
- * Ce qui nomme une de `siennes` dans un texte : son nom entier ; son adresse ; avec une majuscule, son premier mot derrière un salut. Si
- * le nom est sûrement celui d'une personne (un titre, une initiale, un prénom connu), aussi un titre et son nom de famille, et son
- * prénom avec une majuscule. Sinon, dans le doute, un texte effacé ne se récupère pas : un nom d'un seul mot compte avec une majuscule,
- * sauf en tête de phrase, comme un prénom qui est aussi un mot (« Pierre »). Le nom entier veut ses majuscules (« Service Client »),
- * sauf avec un prénom qui n'est rien d'autre (« paul durand »). Jamais ce qui nomme quelqu'un d'autre (unAutre), ce qu'une des `autres`
- * porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le nom entier, toujours avec ses majuscules, s'il est sûrement
- * celui d'une personne, ou l'adresse : n'importe qui signe comme il veut.
+ * Ce qui nomme une de `siennes` dans un texte. Un mot seul ne nomme personne (choix de Julien du 24.12.2026) ; comptent :
+ * - son nom entier, avec ses majuscules (« Service Client »), sauf si son prénom n'est rien d'autre (« paul durand ») ;
+ * - d'un nom de trois mots ou plus, son prénom et un de ses noms de famille (« Juan García ») ;
+ * - un titre et un de ses noms de famille (« M. Durand ») ;
+ * - son prénom, ou le premier mot de son nom, derrière un salut (« Salut Paul ») ;
+ * - son adresse.
+ * Les trois du milieu ne comptent pas devant un autre nom (autreNom), et le nom de famille demande un nom qui soit sûrement celui
+ * d'une personne : un titre, une initiale, un prénom connu. Jamais ce qui nomme quelqu'un d'autre (unAutre), ni ce qu'une des
+ * `autres` porte aussi, ou le `titulaire`, qui signe de ses noms. Des initiales seules (« P. S. ») ne comptent que par l'adresse.
+ * D'un reçu, le nom entier, toujours avec ses majuscules, s'il est sûrement celui d'une personne, ou l'adresse : n'importe qui signe
+ * comme il veut.
  */
-export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: string): (texte: string) => boolean {
-  const restent = [titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
-  const seules = <T extends Forme>(l: T[]) => l.filter(({ mots }) => !SANS_NOM.test(mots.join(" ")) && !restent.some((siens) => mots.every((x) => siens.includes(x))));
-  const lues = siennes.map((p) => {
-    const [range, nom] = [nomRange(p.ecrit), sansTitre(p.ecrit)];
-    const titree = range !== nom;
-    const initiale = /(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(nom);
+export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: readonly string[]): (texte: string) => boolean {
+  const restent = [...titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
+  const seules = <T extends Forme>(l: T[]) => l.filter(({ mots }) => mots.length > 0 && !SANS_NOM.test(mots.join(" ")) && !restent.some((siens) => mots.every((x) => siens.includes(x))));
+  const lues = siennes.flatMap((p) => {
+    const ecrit = sansTitre(p.ecrit);
+    const nom = motsDuNom(ecrit);
+    if (nom.every((x) => /^\p{Script=Latin}$/u.test(x))) return [];
+    const titree = nomRange(p.ecrit) !== ecrit;
     const dite = !duRecu(p);
-    return { titree, sure: titree || initiale || prenomConnu(nom), clair: dite && prenomClair(nom), dite, premier: motsDuNom(nom.split(" ")[0]), mots: motsDuNom(nom), liees: lettresLiees(p.ecrit), genres: genresDe(p.ecrit) };
+    // « Mme Martin » n'a pas de prénom, « M. Le Goff » et « P. Durand » non plus.
+    const debut = titree && nom.length === 1 ? [] : motsDuNom(ecrit.trim().split(" ")[0]);
+    const premier = SANS_NOM.test(debut.join(" ")) ? [] : debut;
+    const sure = titree || /(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(ecrit) || prenomConnu(ecrit);
+    return [{ titree, dite, sure, clair: dite && prenomClair(ecrit), mots: nom, nom, premier, liees: lettresLiees(p.ecrit), genres: genresDe(p.ecrit) }];
   });
   const entiers = seules(lues.filter((p) => p.mots.length > 1 && (p.sure || p.dite)));
   const dites = lues.filter((p) => p.dite);
-  const sures = dites.filter((p) => p.sure);
-  const premiers = seules(dites.map((p) => ({ ...p, mots: p.premier })));
-  const [aussiMots, clairs] = [true, false].map((mot) => sures.filter((p) => PRENOMS_ET_MOTS.has(p.premier.join(" ")) === mot).map((p) => ({ ...p, mots: p.premier })));
-  const prenoms = seules(clairs);
-  // « M. de la Tour », « Mme Blanc » pour « Marie Claire Blanc » : la fin de son nom, de plus en plus courte.
-  const familles = seules(sures.flatMap((p) => p.mots.map((_, i) => ({ ...p, mots: p.mots.slice(i) }))));
-  const dansLaPhrase = seules([...aussiMots, ...dites.filter((p) => p.mots.length === 1)]);
-  // « M. Durand » : son nom entier a son titre, même en minuscules (« m. durand »).
+  // Ses noms de famille : le dernier mot, et ce qui n'est pas un prénom connu, même en tête (« DURAND PAUL », « Rossi Mario »).
+  const personnes = dites
+    .filter((p) => p.sure || prenomClair(p.nom.at(-1)!))
+    .map((p) => ({ p, familles: p.nom.flatMap((x, i) => (SANS_NOM.test(x) || titre(x) || (i < p.premier.length && p.premier.length > 1) || (prenomConnu(x) && (i < p.premier.length || i < p.nom.length - 1)) ? [] : [i])) }));
+  // « M. de la Tour » et « Mme Tour » ; « M. Martin-Dupont » en entier.
+  const familles = seules(
+    personnes.flatMap(({ p, familles: l }) => [
+      { ...p, mots: p.nom.slice(p.premier.length) },
+      ...l.flatMap((i) => {
+        let j = i;
+        while (j > p.premier.length && PETIT.test(p.nom[j - 1])) j--;
+        return [i, j].map((k) => ({ ...p, mots: p.nom.slice(k, i + 1) }));
+      }),
+    ]),
+  );
+  const courts = seules(personnes.flatMap(({ p, familles: l }) => (p.premier.length ? l.map((i) => ({ ...p, mots: [...p.premier, p.nom[i]] })) : [])));
+  const premiers = seules(dites.filter((p) => !A_TOUS.test(p.premier.join(" "))).map((p) => ({ ...p, mots: p.premier })));
+  // « m. durand » : son nom entier a son titre, même en minuscules.
   const titrees = seules(dites.filter((p) => p.titree));
   const courriels = siennes.map((p) => p.courriel).filter((a) => !autres.some((p) => p.courriel === a));
   return (texte) => {
     const lus = motsLus(texte);
-    const suivis = (l: Forme[], ici: (x: Mot, i: number) => boolean) =>
-      lus.some((lu, i) => ici(lu, i) && l.some((f) => f.mots.every((x, j) => lus[i + j]?.bas === x && !(j > 0 && coupe(lus, i + j))) && !unAutre(lus, i, f)));
     const majuscules = (i: number, n: number) => lus.slice(i, i + n).every((x) => PETIT.test(x.bas) || !/^\p{Ll}/u.test(x.mot));
+    const suivis = (l: Forme[], ici: (x: Mot, i: number, f: Forme) => boolean) =>
+      lus.some((lu, i) =>
+        l.some(
+          (f) =>
+            f.mots.every((x, j) => lus[i + j]?.bas === x && !(j > 0 && coupe(lus, i + j))) &&
+            ici(lu, i, f) && !unAutre(lus, i, f) && !autreNom(lus, i + f.mots.length, f.nom, salue(lus, debutTitres(lus, i))),
+        ),
+      );
     return (
       entiers.some((f) => cotes(lus, f.mots, (i) => (f.clair || majuscules(i, f.mots.length)) && !unAutre(lus, i, f))) ||
+      suivis(courts, (_, i, f) => majuscules(i, f.mots.length)) ||
       suivis(familles, (_, i) => titreLu(lus, i - 1) && !coupe(lus, i)) ||
       suivis(titrees, (x, i) => i > 0 && !!titre(lus[i - 1].bas) && x.avant[0] === ".") ||
-      suivis(prenoms, majuscule) ||
-      suivis(premiers, (x, i) => majuscule(x) && i > 0 && SALUTS.has(lus[i - 1].bas) && /^[^\S\n]+$/.test(x.avant)) ||
-      suivis(dansLaPhrase, (x, i) => majuscule(x) && i > 0 && !coupe(lus, i) && !x.avant.includes("\n")) ||
+      suivis(premiers, (x, i) => majuscule(x) && salue(lus, i) && /^[^\S\n]+$/.test(x.avant)) ||
       adressesLues(texte).some((a) => courriels.includes(a))
     );
   };
@@ -159,7 +206,7 @@ export async function nommeurDesRefus(m: Magasin, l: string[]): Promise<(texte: 
   const autres: Fiche[] = [];
   for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes"))
     if (!m.enOubli.has(p.id)) autres.push({ ecrit: await m.d(p.nom_c, "personnes:nom"), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
-  return nommeur(siennes, autres, await m.prenom());
+  return nommeur(siennes, autres, await m.nomsDuTitulaire());
 }
 
 /** Les noms des personnes oubliées. */
