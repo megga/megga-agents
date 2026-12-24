@@ -401,7 +401,13 @@ describe("un texte qui porte du JSON", () => {
       "Réunion du 08/08\n04.06.2026 14h30", "Lot 08\n24.12.2026", "10/03\n07.08.2026 05:30", "0053\t24.12.2026\t16:30\t553", "Lot 12 (2026) 667\t864", "page 415 0\t973 18.05.26",
       // Sans mot devant, des groupes séparés d'une espace sont aussi une ligne de tableau.
       "Janvier 850 920 1100", "Janvier 640 12 34 56", "Mars 333 123 4567 1250", "Pièce 345-678-9012", "Semaines 01/03/05/07/09", "TVA 0123/456.789", "Écart : + 125 000 000", "0830\r\n0915\r\n1045", "0630\r\n765\r\n774", "05.01\r\n12.01.27", "05.01.27\r\n12.01", "05/01\r\n12/01/27", "Écart\r\n+41\r\n23.0", "12.50\r\n0045\r\n88.6\r\n43.63",
+      // Un montant dont les milliers sont séparés, à côté d'une date ou d'un autre montant.
+      ...["\n", "\r\n", " "].flatMap((s) => ["2'017.08", "2’017.08", "2'017", "2 017.08", "1'009.65"].flatMap((x) => [`${x}${s}24.03.26`, `Loyer;${x}${s}07.06.2026;Achat;1'030.50${s}08.06.26`])),
+      "2'017.08\t24.03.26", "2’017.08\t24.03.26", "1'081.12\r\n34.56", "16’022\t27.08.2026\n29 420", "2'008.53\r\n9 512.52", "26 002.93\r\n14 273.48",
     ]) expect(allerRetour(t).texte, t).toBe(t);
+    // Un numéro derrière le même montant reste un numéro ; coupé, il n'est pas la fin d'un montant.
+    for (const [t, sortie] of [["2'079\n555 01 23", "2'[TELEPHONE_1]"], ["+33 6 398.98\n24.03.26", "[TELEPHONE_1]"]]) expect(allerRetour(t).texte, t).toBe(sortie);
+    for (const x of ["2'017.08", "2 017.08", "2'017"]) for (const s of ["\n", "\r\n", "\t"]) for (const y of ["079 555 01 23", "0041 79 555 01 23", "079 555 01\n23"]) expect(allerRetour(`${x}${s}${y}`).texte, `${x}${s}${y}`).toBe(`${x}${s}[TELEPHONE_1]`);
     // Des dates ou des prix, un par ligne, sont une liste ; une seule date suivie de deux groupes, ou un indicatif devant, reste un téléphone coupé.
     for (const fin of ["\n", "\r\n"]) {
       const lignes = (...x: string[]) => x.join(fin);

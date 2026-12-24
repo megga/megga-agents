@@ -803,8 +803,8 @@ const UNE_ADRESSE = "\\d{1,5},?\\s+\\p{L}";
  * adresse.
  */
 const SUR_DEUX_LIGNES =
-  `(?:(?<![^\\W_]|\\+|\\d(?:${SUR_LA_LIGNE}|[.,:/-]))(?!${DATE_ENTIERE}${RETOUR}${UN_JOUR_SEUL}(?!\\.?\\d)|${UN_JOUR_SEUL}${RETOUR}${DATE_ENTIERE})(?:${[...DIX, ...NEUF, ...PAR_PAYS, ...ENTRE_PARENTHESES].flatMap((g) => [SUR_LA_LIGNE, "\\.", "-"].map((j) => g.replaceAll("_", `(?:${j}|${RETOUR})`))).join("|")})` +
-  `|(?<![^\\W_]|\\+)(?:\\+|00(?!\\d\\d${RETOUR}))[1-9](?=(?:(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d){8,11}(?!(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d))` +
+  `(?:(?<![^\\W_]|\\+|\\d(?:${SUR_LA_LIGNE}|[.,:/'’-]))(?!${DATE_ENTIERE}${RETOUR}${UN_JOUR_SEUL}(?!\\.?\\d)|${UN_JOUR_SEUL}${RETOUR}${DATE_ENTIERE})(?:${[...DIX, ...NEUF, ...PAR_PAYS, ...ENTRE_PARENTHESES].flatMap((g) => [SUR_LA_LIGNE, "\\.", "-"].map((j) => g.replaceAll("_", `(?:${j}|${RETOUR})`))).join("|")})` +
+  `|(?<![^\\W_]|\\+|\\d['’])(?:\\+|(?<!\\d${SUR_LA_LIGNE}(?=00\\d(?:[.,]\\d\\d)?${RETOUR}))00(?!\\d\\d${RETOUR}))[1-9](?=(?:(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d){8,11}(?!(?:${SUR_LA_LIGNE}|[.-]|${RETOUR})?\\d))` +
   `(?:${CHIFFRES("1,7")}${RETOUR}|${CHIFFRES("8,10")}${RETOUR}(?!${UNE_ADRESSE}))\\d${CHIFFRES("0,9")}(?:${RETOUR}(?!${UNE_ADRESSE})\\d${CHIFFRES("0,8")})?)(?!(?:${SUR_LA_LIGNE}|[.,:/-])?\\d|[^\\W_])`;
 /** Un montant au-dessous de cent millions, ses milliers séparés d'une espace (« 12 345 678.90 »). */
 const MILLIERS = `(?:\\d{1,3}${SUR_LA_LIGNE}\\d{3}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3}){2})(?:[.,]\\d{1,2})?(?!(?:${JOINT}|,)?\\d)`;
@@ -819,12 +819,17 @@ const EN_COLONNE = ["\\.\\d\\d", "-\\d\\d", "\\.\\d"]
   .join("|");
 /** Deux dates entières l'une sous l'autre (« 05.01.27 », « 12.01.27 »), douze chiffres par deux, ce qu'aucun numéro en « 0 » n'a. */
 const DATE_SOUS_DATE = `(?<=${DEBUT_DE_LIGNE}${DATE_ENTIERE})[\\n\\u2028](?=${DATE_ENTIERE}(?![./-]\\d))`;
+/** Devant une date, la fin d'un montant dont une apostrophe ou une espace sépare les milliers (« 2'017.08 », « 2'017 », « 2 017.08 »). */
+const FIN_DE_MONTANT =
+  `(?:(?<=\\d['’])\\d{3}(?:[.,]\\d\\d)?|(?<=(?<![^\\W_]|[+.,:/'’-]|[\\d)]${SUR_LA_LIGNE})[1-9]\\d{0,2}${SUR_LA_LIGNE})\\d{3}\\.\\d\\d)(?=[^\\S\\t\\u2029]{1,2}${DATE_ENTIERE})`;
 /** Les autres écritures d'un téléphone, une règle pour chacune : ce que TELEPHONE lit à la place. */
 const ECRITURES: [motif: RegExp, lu: (m: RegExpMatchArray) => string | null | false][] = [
   // Un signe réservé, dans un texte reçu, n'est qu'un signe.
   [new RegExp(RECONNU, "gu"), () => "\uFFFD"],
   // « 079&nbsp;555&nbsp;01&nbsp;23 ».
   [/&(?:nbsp|#160|#xa0);/giu, () => " "],
+  // « 2'017.08 », « 2 017.08 », devant une date : la fin d'un montant n'ouvre pas un téléphone.
+  [new RegExp(FIN_DE_MONTANT, "gu"), () => DEJA_LU],
   // « + 41 79 555 01 23 », sauf dans une somme (« 100 + 41 », « + 12 345 678.90 »).
   [new RegExp(`(?<![^\\W_]|[+)%]|[\\d)%]${SUR_LA_LIGNE})\\+${SUR_LA_LIGNE}(?=\\d)(?!${MILLIERS})`, "gu"), () => "+"],
   // « 00 41 79 555 01 23 », trois groupes au moins après l'indicatif.
@@ -891,7 +896,7 @@ const COMPTE =
  * Devant lui, pas de décimales, ni les milliers d'un montant (« 12 050 »). Derrière un nombre, ni deux chiffres ou une année entre parenthèses
  * (« Lot 2 (68) »), ni un « 0 » seul dans sa cellule, ni ce qui n'a pas ce compte.
  */
-const DEVANT_CELLULES = `(?<![^\\W_]|\\+|\\d[.:/-]|(?<![\\d.,:])\\d{1,3}${SUR_LA_LIGNE}(?=0\\d\\d(?!\\d|${SUR_LA_LIGNE}\\d{4}))|\\d${SUR_LA_LIGNE}(?=\\((?:19|20)?\\d\\d\\)|0(?:[\\t\\u2029]|(?!${COMPTE}))|${UNE_FIN("[\\t\\u2029]")}))`;
+const DEVANT_CELLULES = `(?<![^\\W_]|\\+|\\d[.:/-]|\\d['’](?=\\d{3}[.,]\\d\\d[\\t\\u2029]${DATE_ENTIERE})|(?<![\\d.,:])\\d{1,3}${SUR_LA_LIGNE}(?=0\\d\\d(?!\\d|${SUR_LA_LIGNE}\\d{4}))|\\d${SUR_LA_LIGNE}(?=\\((?:19|20)?\\d\\d\\)|0(?:[\\t\\u2029]|(?!${COMPTE}))|${UNE_FIN("[\\t\\u2029]")}))`;
 const EN_CELLULES = `${DEVANT_CELLULES}(?!${DATE_ENTIERE}|${JOUR_EN_ZERO}${SUR_LA_LIGNE}0|0\\d{1,3}[\\t\\u2029]${PAR_LE_PAYS}[\\t\\u2029])(?:(?:\\+\\d{1,3}|0)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){7,11}|\\(\\d{2,4}\\)${ENTRE_CELLULES}\\d(?:${ENTRE_CELLULES}\\d){6,9})(?![^\\W_])`;
 const LIGNE_DE_TABLEAU = new RegExp(
   `^(?:\\+?\\d{1,3}|00\\d{2,3}|0\\.\\d{1,2}|0[1-9]\\.(?:19|20)\\d\\d)(?:[\\t\\u2029](?:\\d{1,7}|\\d{1,3}(?:${SUR_LA_LIGNE}\\d{3})*(?:[.,]\\d{1,2})?|\\d+[.,]\\d{1,2}|\\d{1,2}-\\d{1,2}|(?:\\d{1,2}[-./]\\d{1,2}[-./](?:\\d{4}|\\d{2})|\\d{4}-\\d\\d(?:-\\d\\d)?)(?:${SUR_LA_LIGNE}.*)?))+$`,
