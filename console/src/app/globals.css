@@ -1209,6 +1209,9 @@
    respirent à côté de « En cours », immobiles quand le mouvement est réduit. */
 .jr-ondes { display: flex; align-items: center; gap: 3px; height: 14px; flex: none; }
 .jr-ondes i { width: 3px; border-radius: 3px; background: color-mix(in srgb, var(--c-texte) 85%, var(--jr-sous, var(--c-fond))); }
+/* Les mêmes, plus fines, dans la ligne d'une tâche confiée (le fil de la conversation). */
+.jr-ondes.confiee { gap: 2px; margin: 0 4px 0 2px; }
+.jr-ondes.confiee i { width: 2px; background: var(--c-texte-2); }
 @media (prefers-reduced-motion: no-preference) {
   .jr-ondes i { animation: jr-onde 1.2s ease-in-out infinite; }
   .jr-ondes i:nth-child(2n) { animation-delay: 0.15s; }

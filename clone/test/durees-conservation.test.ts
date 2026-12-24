@@ -323,7 +323,7 @@ describe("le fil d'une tâche", () => {
       await poserReprise(titulaire, t, "en_cours", Date.now() + JOUR);
     }
     await vrai(titulaire, async (m) => {
-      m.enCours = { tache: "menee", agent: 1, genre: "reprise" };
+      m.enCours = { debut: Date.now(), tache: "menee", agent: 1, genre: "reprise" };
       try {
         await mesures.nuit(m);
       } finally {
