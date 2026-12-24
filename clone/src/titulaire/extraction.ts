@@ -4,6 +4,7 @@
 
 import { adresseExpediteur, adressesDestinataires, champsDestinataires } from "../../commun/expediteur";
 import { enForme } from "../../commun/formes-unicode";
+import { PRENOMS, PRENOMS_ET_MOTS } from "../../commun/prenoms";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
@@ -11,6 +12,7 @@ import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
 import { texteDe } from "./moteur";
+import { nommeurDesRefus } from "./reparler";
 import { contientSecret } from "./secrets";
 
 export type MailBrut = { id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; source: string | null; le: number };
@@ -46,18 +48,30 @@ export const cleSansAdresse = (nom: string) => `p*${normal(nom)}`;
 export const cleLien = (nom: string, courriel: string) => `p=${normalCourriel(courriel)} ${normal(nom)}`;
 export const cleFait = (attribut: string, valeur: string) => `f|${normal(attribut)}|${normal(valeur)}`;
 
-/** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
-export async function refuses(m: Magasin): Promise<string[]> {
+/** L'adresse d'un lien, et le nom qui allait avec. */
+export const lienLu = (cle: string) => ({ courriel: cle.slice(2, cle.indexOf(" ")), nom: cle.slice(cle.indexOf(" ") + 1) });
+/** Un lien ne vaut que si son adresse est refusée ; gardé au retour, il la dira si la personne est oubliée encore (faire.ts). */
+export const enVigueur = (l: string[]) => {
+  const tous = new Set(l);
+  return l.filter((cle) => !cle.startsWith("p=") || tous.has(clePersonne("", lienLu(cle).courriel)));
+};
+
+/** Ce que l'instance garde : les refus, et les liens dont l'adresse n'est plus refusée. */
+export async function refusGardes(m: Magasin): Promise<string[]> {
   const c = m.reglage("refuses_c");
   return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
 }
+/** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
+export const refuses = async (m: Magasin): Promise<string[]> => enVigueur(await refusGardes(m));
 
+const REFUS_MAX = 5000;
 /** Un oubli et un retour peuvent se croiser (instance.ts, auPortrait et enSerie) : si l'autre a écrit entre-temps, elle reprend de sa liste. */
 export async function changerRefus(m: Magasin, changer: (l: string[]) => string[]): Promise<void> {
   for (;;) {
     const avant = m.reglage("refuses_c");
-    const l = changer(await refuses(m));
-    const c = await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses");
+    const l = changer(await refusGardes(m));
+    // Trop longue, elle perd d'abord les liens qui ne valent plus, puis les plus vieux refus.
+    const c = await m.c(JSON.stringify((l.length > REFUS_MAX ? enVigueur(l) : l).slice(-REFUS_MAX)), "reglages:refuses");
     if (m.reglage("refuses_c") === avant) return m.poser("refuses_c", c);
   }
 }
@@ -257,10 +271,12 @@ export async function extraireLot(
         const registre = REGISTRES.find((r) => r === x.registre) ?? "pro";
         if (exemples >= 2 || !l || l.suspect || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t) || ADRESSE_OU_LIEN.test(t) || injonction(t)) continue;
         if (!l.texte.replace(/\s+/g, " ").includes(t)) continue;
+        const chiffre = await m.c(t, "exemples:texte");
+        if (await nommeOubliee(m, ix, t)) continue;
         m.sql(
           "INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES (?, ?, ?, ?, ?, ?)",
           `mail:${registre}`,
-          await m.c(t, "exemples:texte"),
+          chiffre,
           source,
           Date.now(),
           l.mail.id,
@@ -277,6 +293,13 @@ export async function extraireLot(
         if (!l || l.suspect || l.classe === "A" || !situation || !choix || contientA(`${situation} ${choix} ${raison ?? ""}`) || injonction(`${situation} ${choix} ${raison ?? ""}`)) continue;
         await noterDecision(m, ix, situation, choix, raison, source, l.mail.id);
       }
+      // Les exemples bruts de la boîte d'exemple (le prototype), comme avant.
+      if (!lot[0].source)
+        for (const x of lot.slice(0, 3)) {
+          const corps = await m.d(x.corps_c, "mails:corps");
+          const chiffre = await m.c(corps, "exemples:texte");
+          if (!(await nommeOubliee(m, ix, corps))) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", chiffre, source, Date.now());
+        }
     } else {
       for (const s of liste(e.services)) {
         const l = mailDe(s.mail);
@@ -292,10 +315,6 @@ export async function extraireLot(
       }
     }
   }
-  // Les exemples bruts de la boîte d'exemple (le prototype), comme avant.
-  if (!lot[0].source && !saute && !recus)
-    for (const x of lot.slice(0, 3))
-      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", await m.c(await m.d(x.corps_c, "mails:corps"), "exemples:texte"), source, Date.now());
   const vide = await m.c("", "mails:corps");
   for (const l of lus) {
     // Lu chez Gmail : le corps s'efface, avec les en-têtes que rien n'attend (entetes.ts) ; l'original reste chez Gmail.
@@ -316,23 +335,68 @@ type Index = {
   refuses: Set<string>;
   /** Le réglage d'où vient `refuses`, tel qu'il était : il change si le titulaire oublie quelqu'un pendant le lot. */
   refuses_c: string | null;
+  /** Ce qui nomme une personne oubliée ; null tant que rien ne l'a demandé, et quand les refus changent (nommeOubliee). */
+  nommee: ((texte: string) => boolean) | null;
 };
 
 /** Un nom a une lettre, et ne se lit pas comme une adresse (« @ » sous toutes ses formes, NFKC). */
 export const estNom = (t: string) => /\p{L}/u.test(t) && !t.normalize("NFKC").includes("@");
 /** Les mots d'un nom ou d'un destinataire, sans le domaine de son adresse. */
 const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const TITRES = "(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|pr|prof|professeur|me|maitre|mrs|ms|miss|sr|sra|herr|frau)";
-export const TITRE = new RegExp(`^${TITRES}$`);
+/** Les écritures de chaque titre ; la première vaut pour toutes. */
+const TITRES = new Map(
+  ["m mr monsieur herr signor sig sr", "mme madame mrs ms frau signora sigra sra", "mlle mademoiselle miss", "dr docteur doctor dott dottssa", "pr prof professeur professor", "me maitre"]
+    .map((l) => l.split(" "))
+    .flatMap((l) => l.map((x) => [x, l[0]] as const)),
+);
+/** Le titre qu'est ce mot, sans accents et en minuscules, sous une seule écriture. */
+export const titre = (mot: string) => TITRES.get(mot);
+const EN_TETE = new RegExp(`^(?:(?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+))+`, "i");
+/** « Sig.ra » et « Dott.ssa », en un seul mot. */
+export const titresColles = (t: string) => t.replace(/(?<!\p{L})(sig|dott)\.(ra|ssa)(?!\p{L})/giu, "$1$2");
+const motsNus = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Commence-t-il par un prénom connu ? « Jean-Pierre » par Jean. */
+export const prenomConnu = (t: string) => [PRENOMS, PRENOMS_ET_MOTS].some((l) => l.has(t.toLowerCase().match(/^\p{L}+/u)?.[0] ?? ""));
+
+/**
+ * Un nom écrit : ses titres, puis lui, le prénom d'abord, sans la société ni le diplôme qui le suivent (« Paul Durand, Garage SA »,
+ * « M. Durand (PhD) »). « DURAND Paul » et « Durand, Paul » ne se retournent que vers un prénom connu, ou si la virgule suit un seul
+ * mot ; dans le doute, il reste entier.
+ */
+function lireNom(ecrit: string): { titres: string; nom: string } {
+  const t = titresColles(sansAccents(ecrit));
+  const titres = t.match(EN_TETE)?.[0] ?? "";
+  const tout = t.slice(titres.length);
+  const droit = (x: string) => {
+    const [, famille, prenom] = x.match(/^((?:[\p{Lu}'’-]{2,} )+)(.*\p{Ll}.*)$/u) ?? [];
+    return famille && prenomConnu(prenom) ? `${prenom} ${famille.trim()}` : x;
+  };
+  const [, debut, signe, suite] = tout.match(/^([^,(]+?) ?([,(]) ?(.+)$/) ?? [];
+  const nom = droit(debut ?? tout);
+  if (!debut || (prenomConnu(nom) && nom.includes(" "))) return { titres, nom };
+  if (signe === "," && prenomConnu(suite)) return { titres, nom: `${suite.split(/ ?[,(]/)[0]} ${debut}` };
+  if (titres) return { titres, nom };
+  return { titres, nom: signe === "," && !debut.includes(" ") ? `${suite} ${debut}` : tout };
+}
+/** Le même, titre compris, en minuscules : ce qu'une clé garde, où l'ordre d'écriture ne se lit plus. */
+export const nomRange = (ecrit: string) => {
+  const { titres, nom } = lireNom(ecrit);
+  return `${titres}${nom}`.toLowerCase();
+};
 /** Un nom sans le titre qui le précède (« M. Paul Durand »). */
-export const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
+export const sansTitre = (nom: string) => lireNom(nom).nom.toLowerCase();
+const titresDe = (nom: string) => motsNus(lireNom(nom).titres).map(titre);
+/** Deux titres différents font deux personnes ; un nom sans titre va avec les deux. */
+export const titresVont = (a: string, b: string) => {
+  const [x, y] = [a, b].map(titresDe);
+  return !x.length || !y.length || x.some((t) => y.includes(t));
+};
 /** Deux écritures du même nom ont la même forme : sans ponctuation, ordre ni titre (« Jean-Marc Roux », « M. ROUX Jean Marc ») ; le titre reste devant un seul mot. */
 export const formeDe = (nom: string): string => nomSeul(nom).split(" ").sort().join(" ");
-/** La même, dans l'ordre où il est écrit. */
+/** La même, le prénom d'abord. */
 export const nomSeul = (nom: string): string => {
-  const mots = (t: string) => normal(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const reste = mots(sansTitre(nom));
-  return (reste.length > 1 ? reste : mots(nom)).join(" ");
+  const mots = motsNus(sansTitre(nom));
+  return (mots.length > 1 ? mots : [...titresDe(nom), ...mots]).join(" ");
 };
 /** La même, pour la clé d'un refus ; une adresse se compare signe à signe. */
 const formeCle = (cle: string) => (cle.startsWith("p@") ? cle : cle.slice(0, 2) + formeDe(cle.slice(2)));
@@ -342,8 +406,8 @@ const formeCle = (cle: string) => (cle.startsWith("p@") ? cle : cle.slice(0, 2) 
  */
 const force = (nom: string, x: { mots: string[]; familles: (string | undefined)[]; domaine: string[] }): number => {
   const tous = motsDe(nom);
-  const sans = tous.filter((y) => !TITRE.test(y));
-  const reste = tous.length > 1 && TITRE.test(tous[0]) ? (sans.length ? sans : tous.slice(1)) : tous;
+  const sans = tous.filter((y) => !titre(y));
+  const reste = tous.length > 1 && titre(tous[0]) ? (sans.length ? sans : tous.slice(1)) : tous;
   const sien = (y: string) => x.mots.some((z) => (y.length === 1 ? z.startsWith(y) : z === y));
   if (reste.every(sien)) return reste === tous || reste.length > 1 || x.familles.includes(reste[0]) ? 2 : 1;
   return reste.every((y) => sien(y) || x.domaine.some((z) => (y.length === 1 ? z.startsWith(y) : z === y))) ? 1 : 0;
@@ -388,11 +452,22 @@ async function relireRefus(m: Magasin, ix: Index): Promise<void> {
   while (m.reglage("refuses_c") !== ix.refuses_c) {
     ix.refuses_c = m.reglage("refuses_c");
     ix.refuses = new Set(await refuses(m));
+    ix.nommee = null;
   }
 }
 
+/** Un de ces textes nomme-t-il une personne oubliée ? Avec les refus et les fiches du moment, sans plus rien attendre ensuite. */
+async function nommeOubliee(m: Magasin, ix: Index, ...textes: string[]): Promise<boolean> {
+  await relireRefus(m, ix);
+  while (!ix.nommee) {
+    ix.nommee = await nommeurDesRefus(m, [...ix.refuses]);
+    await relireRefus(m, ix);
+  }
+  return textes.some(ix.nommee);
+}
+
 async function index(m: Magasin): Promise<Index> {
-  const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses_c: m.reglage("refuses_c"), refuses: new Set(await refuses(m)) };
+  const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses_c: m.reglage("refuses_c"), refuses: new Set(await refuses(m)), nommee: null };
   for (const x of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; confirme: number; vu: number; source: string }>("SELECT id, nom_c, courriel_c, lien_c, confirme, vu, source FROM personnes"))
     ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normalCourriel(await m.d(x.courriel_c, "personnes:courriel")) : null, lien: !!x.lien_c, confirme: !!x.confirme, vu: x.vu, source: x.source });
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; confirme: number; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, confirme, vu, sensible FROM faits"))
@@ -519,8 +594,7 @@ async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string
     return;
   }
   const chiffres = [await m.c(attribut, "faits:attribut"), await m.c(valeur, "faits:valeur")];
-  await relireRefus(m, ix);
-  if (ix.refuses.has(cleFait(attribut, valeur))) return;
+  if ((await nommeOubliee(m, ix, attribut, valeur)) || ix.refuses.has(cleFait(attribut, valeur))) return;
   // « service utilisé » a plusieurs valeurs : il ne contredit rien.
   const contredit = a === "service utilise" ? undefined : ix.faits.find((f) => f.attribut === a && f.confirme);
   m.sql(
@@ -555,11 +629,11 @@ async function noterDecision(m: Magasin, ix: Index, situation: string, choix: st
     m.sql("UPDATE decisions SET vu = ?, certitude = ? WHERE id = ?", meme.vu, certitudeDe(meme.vu), meme.id);
     return;
   }
+  const chiffres = [await m.c(situation, "decisions:situation"), await m.c(choix, "decisions:choix"), raison ? await m.c(raison, "decisions:raison") : null];
+  if (await nommeOubliee(m, ix, situation, choix, raison ?? "")) return;
   m.sql(
     "INSERT INTO decisions (domaine, situation_c, choix_c, raison_c, source, ref, vu, certitude, cree_le) VALUES ('mails', ?, ?, ?, ?, ?, 1, ?, ?)",
-    await m.c(situation, "decisions:situation"),
-    await m.c(choix, "decisions:choix"),
-    raison ? await m.c(raison, "decisions:raison") : null,
+    ...chiffres,
     source,
     ref,
     certitudeDe(1),

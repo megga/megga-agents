@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { cleFait, cleLien, clePersonne, cleSansAdresse, court, normal, normalCourriel, formeDe, nomSeul, refuser, sansTitre } from "./extraction";
+import { cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu, normal, normalCourriel, formeDe, nomRange, nomSeul, refuser, refusGardes, sansTitre, titresVont } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -227,14 +227,16 @@ export async function faire(
  */
 async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, maintenant: number, sesMots?: readonly string[]): Promise<string> {
   const nom = court(e.personne, 120);
-  const personne = nom && (await reparler(m, nom, adresseSeule(e.courriel), sesMots));
+  // Une adresse à apostrophe n'est pas de celles où l'on écrit d'office (adresseSeule) : elle compte ici s'il l'a écrite.
+  const personne = nom && (await reparler(m, nom, adresseSeule(e.courriel) ?? normalCourriel(court(e.courriel, 320) ?? ""), sesMots));
   if (personne === "absent" || (await nommeeSansLui(m, fait, sesMots)))
     throw new Error("the user has to write this person's full name in their own message. Ask them for one sentence with the full name and who this person is, and do not call retenir again before their answer");
   let ecrit = "";
   if (nom && personne && typeof personne !== "string") {
     // Un lien qu'il n'a pas écrit vient du fil : il reste dans la note, à confirmer.
     const dit = court(e.lien, 80);
-    const lien = dit && estEcrit(dit, sesMots) ? dit : null;
+    // Ce n'est pas un nom : sa virgule n'en coupe rien.
+    const lien = dit && estEcrit(dit.replace(/[,(]/g, " "), sesMots) ? dit : null;
     await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
     await personne.lever();
     ecrit = `Saved in the portrait: ${["name", ...(personne.courriel ? ["email"] : []), ...(lien ? ["relation"] : [])].join(", ")}. `;
@@ -334,7 +336,7 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   const x = toutes.find((p) => p.id === id);
   if (!x) throw new Error("élément introuvable");
   // Le même nom, au titre près si l'une n'en a pas : « M. Camille Roux » et « Mme Camille Roux » sont deux personnes.
-  const memeNom = (p: (typeof toutes)[number]) => p.nom === x.nom || ([p, x].some((y) => sansTitre(y.nom) === y.nom) && nomSeul(p.nom) === nomSeul(x.nom));
+  const memeNom = (p: (typeof toutes)[number]) => titresVont(p.nom, x.nom) && nomSeul(p.nom) === nomSeul(x.nom);
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || memeNom(p) : !p.confirme && memeNom(p)));
   const [siennes, autres] = [toutes.filter(sienne), toutes.filter((p) => !sienne(p))];
   // Un nom qu'une autre fiche porte encore ne désigne pas que la sienne. Une fiche tirée d'un reçu ne compte pas (duRecu).
@@ -346,15 +348,23 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
     if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await lire(f.attribut_c, "faits:attribut")))) faits.push(f.id);
+  // Revenue sans son adresse, les liens gardés la disent encore, sauf celle d'une fiche qui reste.
+  const gardes = x.courriel ? [] : await refusGardes(m);
+  const valent = enVigueur(gardes);
+  const memes = gardes.filter((cle) => !valent.includes(cle)).map(lienLu).filter((lien) => titresVont(lien.nom, x.nom) && formeDe(lien.nom) === formeDe(x.nom));
+  const courriels = x.courriel ? [x.courriel] : [...new Set(memes.map((lien) => lien.courriel))].filter((a) => !autres.some((p) => p.courriel === a));
   // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle ; lu dans un reçu, s'il a plusieurs mots.
-  const refusables = noms(siennes.filter((p) => !duRecu(p) || sansTitre(p.nom).includes(" "))).filter((nom) => !autres.some((p) => formeDe(p.nom) === formeDe(nom) && !duRecu(p)));
+  const refusables = siennes.filter((p) => (!duRecu(p) || sansTitre(p.nom).includes(" ")) && !autres.some((y) => formeDe(y.nom) === formeDe(p.nom) && !duRecu(y)));
   // Son adresse est liée aux noms de ses fiches, pour qu'elle seule revienne si le titulaire en reparle.
-  const lies = new Set(siennes.filter((p) => !duRecu(p)).map((p) => p.nom));
-  await refuser(m, ...(x.courriel ? [clePersonne("", x.courriel), ...refusables.map((nom) => clePersonne(nom, null)), ...[...lies].map((nom) => cleLien(nom, x.courriel as string))] : [cleSansAdresse(x.nom)]));
+  const lies = siennes.filter((p) => !duRecu(p));
+  // Une clé perd les majuscules : le prénom s'y range d'abord.
+  const cles = (l: typeof toutes, cle: (nom: string) => string) => [...new Set(l.map((p) => cle(nomRange(p.ecrit))))];
+  for (const p of siennes) m.enOubli.add(p.id);
+  await refuser(m, ...(courriels.length ? [...courriels.map((a) => clePersonne("", a)), ...cles(refusables, (nom) => clePersonne(nom, null)), ...courriels.flatMap((a) => cles(lies, (nom) => cleLien(nom, a)))] : cles([x], cleSansAdresse)));
   // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
-  if (x.courriel) await oublierPersonne(m, x.courriel);
+  for (const a of courriels) await oublierPersonne(m, a);
   // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
-  const nommee = nommeur(siennes, autres, await m.prenom());
+  const nommee = nommeur([...siennes, ...courriels.map((courriel) => ({ ...x, courriel }))], autres, await m.prenom());
   for (const [table, champs, ou] of [["exemples", ["texte"], "1"], ["decisions", ["situation", "choix", "raison"], "1"], ["faits", ["attribut", "valeur"], "confirme = 0 AND (source LIKE 'gmail_%' OR source = 'ingestion')"]] as const)
     for (const l of m.sql<Record<string, string | null>>(`SELECT * FROM ${table} WHERE ${ou}`)) {
       const textes = await Promise.all(champs.map((c) => lire(l[`${c}_c`], `${table}:${c}`)));
@@ -370,6 +380,7 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
       m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
       oublierQuestions(m, genre, n);
     }
+  for (const p of siennes) m.enOubli.delete(p.id);
 }
 
 /**

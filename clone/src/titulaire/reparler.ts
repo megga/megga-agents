@@ -3,71 +3,124 @@
 // texte, nomme une personne qu'il oublie (nommeur).
 
 import { enForme } from "../../commun/formes-unicode";
-import { changerRefus, clePersonne, estNom, formeDe, nomSeul, normalCourriel, refuses, sansAccents, sansTitre, TITRE } from "./extraction";
+import { PRENOMS_ET_MOTS } from "../../commun/prenoms";
+import { changerRefus, clePersonne, enVigueur, estNom, formeDe, lienLu, nomRange, nomSeul, normalCourriel, prenomConnu, refuses, sansTitre, titre, titresColles, titresVont } from "./extraction";
 import type { Magasin } from "./magasin";
-import { adresses } from "./moteur";
 
 const motsDuNom = (nom: string) => nomSeul(sansTitre(nom)).split(" ");
 
-/** Les mots d'un texte, sans accents ; ceux d'une adresse ne comptent pas. */
-const motsLus = (t: string) => sansAccents(t).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-/** Un nom, ou un lien, écrit dans la demande : ses mots côte à côte, dans un ordre ou l'autre. */
-export function estEcrit(nom: string, demande: readonly string[] = []): boolean {
-  const mots = motsDuNom(nom);
-  const lus = motsLus(demande.join("\n").toLowerCase());
-  const forme = mots.sort().join(" ");
-  return lus.some((_, i) => lus.slice(i, i + mots.length).sort().join(" ") === forme);
+/** Un mot d'un texte, sans accents, et ce qui le sépare du précédent. */
+type Mot = { mot: string; bas: string; avant: string };
+/** Les mots d'un texte ; ceux d'une adresse ne comptent pas. */
+function motsLus(t: string): Mot[] {
+  const texte = titresColles(enForme(t, "NFD").replace(/\p{M}/gu, "")).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ");
+  return [...texte.matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map(([, avant, mot]) => ({ mot, bas: mot.toLowerCase(), avant }));
 }
+const majuscule = (x: Mot) => /^\p{Lu}/u.test(x.mot);
+/** Un titre abrégé d'une ou deux lettres veut sa majuscule, et pas d'apostrophe derrière : ni « m'honore », ni « me ». */
+const titreLu = (lus: Mot[], i: number) => i >= 0 && !!titre(lus[i].bas) && (lus[i].bas.length > 2 || (majuscule(lus[i]) && !/^['’]/.test(lus[i + 1]?.avant ?? "")));
+/** Une phrase, ou un paragraphe, finit-elle devant ce mot ? Pas au point d'une initiale ni d'un titre abrégé. */
+const coupe = (lus: Mot[], i: number) => {
+  const abrege = i > 0 && lus[i].avant[0] === "." && (lus[i - 1].mot.length === 1 || (lus[i - 1].mot.length < 5 && titreLu(lus, i - 1)));
+  return !abrege && /[.!?…]["'»”’)\]]*\s|\n\s*\n/.test(lus[i].avant);
+};
+
+/** Ces mots, côte à côte dans une même phrase, dans un ordre ou l'autre. */
+function cotes(lus: Mot[], mots: string[]): boolean {
+  const forme = [...mots].sort().join(" ");
+  return lus.some((_, i) => {
+    const ici = lus.slice(i, i + mots.length);
+    return ici.map((x) => x.bas).sort().join(" ") === forme && !ici.some((_, j) => j > 0 && coupe(lus, i + j));
+  });
+}
+
+/** Un nom, ou un lien, écrit dans un des messages de la demande. */
+export const estEcrit = (nom: string, demande: readonly string[] = []): boolean => demande.some((t) => cotes(motsLus(t), motsDuNom(nom)));
+
+/** Une adresse, apostrophe comprise (« o'brien@… ») ; derrière une élision (« d'anne@… »), les deux lectures. */
+const ADRESSE = /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+const ELISION = /^(?:'|(?:[cdjlmnst]|(?:jus|lors|puis|quoi)?qu|un|(?:[dn]e|a|da|su)ll)')/;
+const adressesLues = (t: string) => [...normalCourriel(t).replaceAll("’", "'").matchAll(ADRESSE)].flatMap(([a]) => [a, a.replace(ELISION, "")]);
 
 type Fiche = { ecrit: string; courriel: string | null; confirme: number; source: string };
 /** Tirée d'un reçu et pas confirmée, une fiche ne compte pas pour son nom : n'importe qui signe ainsi. */
 export const duRecu = (p: Pick<Fiche, "confirme" | "source">) => !p.confirme && p.source === "gmail_recus";
 
-/** Son prénom, puis tous ses mots, le prénom d'abord : « Jean-Marc Roux », « Durand, Paul », « DURAND Paul ». */
-function prenomEtNom(nom: string): [string[], string[]] {
-  const n = sansAccents(nom).slice(-sansTitre(nom).length);
-  const [, famille = "", prenom = n.split(" ")[0]] = n.match(/^([^,]+), ?(.+)$/) ?? n.match(/^((?:[\p{Lu}'’-]{2,} )+)(.*\p{Ll}.*)$/u) ?? [];
-  return [motsDuNom(prenom), motsDuNom(famille ? `${prenom} ${famille}` : n)];
-}
-/** Une initiale, un article ou le mot d'un service ne nomme personne : « P. Durand » n'est pas dans « P.S. », « M. Le Goff » dans « Le devis », ni « Service Client » dans « Service compris ». */
-const SANS_NOM = /^(?:.|le|la|les|de|du|des|the|el|los|las|al|der|die|das|den|von|service|support|equipe|team|cabinet|agence|banque|societe|groupe|hotel|restaurant|garage|direction|secretariat|customer)$/u;
+/** Une initiale ou un article ne nomme personne : « P. Durand » n'est pas dans « P.S. », ni « M. Le Goff » dans « Le devis ». */
+const SANS_NOM = /^(?:.|et|und|and|le|la|les|de|du|des|the|el|los|las|al|der|die|das|den|von)$/u;
+/** Ce qui salue ou remercie : le mot d'après est une personne. */
+const SALUTS = new Set("salut bonjour bonsoir coucou cher chere chers cheres merci hello hi hey dear thanks hallo liebe lieber danke ciao caro cara grazie buongiorno hola querido querida estimado estimada gracias ola obrigado obrigada".split(" "));
 
 /**
- * Ce qui nomme une de `siennes` dans un texte : son nom entier ; un titre et son nom de famille ; avec une majuscule, son prénom
- * ou son seul nom ; son adresse. Pas ce qu'une des `autres` porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le
- * nom entier ou l'adresse seulement.
+ * Ce qui nomme une de `siennes` dans un texte : son nom entier ; son adresse ; avec une majuscule, son premier mot derrière un salut. Si
+ * le nom est sûrement celui d'une personne (un titre, une initiale, un prénom connu), aussi un titre et son nom de famille, et son
+ * prénom avec une majuscule. Sinon, dans le doute, un texte effacé ne se récupère pas : un nom d'un seul mot compte avec une majuscule,
+ * sauf en tête de phrase, comme un prénom qui est aussi un mot (« Pierre »). Jamais ce qu'une des `autres` porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le nom
+ * entier ou l'adresse seulement.
  */
 export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: string): (texte: string) => boolean {
   const restent = [titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
   const seules = (l: string[][]) => l.filter((mots) => !SANS_NOM.test(mots.join(" ")) && !restent.some((siens) => mots.every((x) => siens.includes(x))));
   const entiers = seules(siennes.map((p) => motsDuNom(p.ecrit))).filter((mots) => mots.length > 1);
-  const dites = siennes.filter((p) => !duRecu(p)).map((p) => prenomEtNom(p.ecrit));
-  const prenoms = seules(dites.map(([prenom]) => prenom));
+  const dites = siennes
+    .filter((p) => !duRecu(p))
+    .map((p) => {
+      const [range, nom] = [nomRange(p.ecrit), sansTitre(p.ecrit)];
+      const titree = range !== nom;
+      return { titree, sure: titree || prenomConnu(nom) || /(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(nom), premier: motsDuNom(nom.split(" ")[0]), mots: motsDuNom(nom) };
+    });
+  const sures = dites.filter((p) => p.sure);
+  const premiers = seules(dites.map((p) => p.premier));
+  const [aussiMots, clairs] = [true, false].map((mot) => sures.map((p) => p.premier).filter((x) => PRENOMS_ET_MOTS.has(x.join(" ")) === mot));
+  const prenoms = seules(clairs);
   // « M. de la Tour », « Mme Blanc » pour « Marie Claire Blanc » : la fin de son nom, de plus en plus courte.
-  const familles = seules(dites.flatMap(([, mots]) => mots.map((_, i) => mots.slice(i))));
+  const familles = seules(sures.flatMap(({ mots }) => mots.map((_, i) => mots.slice(i))));
+  const dansLaPhrase = seules([...aussiMots, ...dites.map((p) => p.mots)]);
+  // « M. Durand » : son nom entier a son titre, même en minuscules (« m. durand »).
+  const titrees = seules(dites.filter((p) => p.titree).map((p) => p.mots));
   const courriels = siennes.map((p) => p.courriel).filter((a) => !autres.some((p) => p.courriel === a));
   return (texte) => {
     const lus = motsLus(texte);
-    const suivis = (l: string[][], ici: (i: number) => boolean) => lus.some((_, i) => ici(i) && l.some((mots) => mots.every((x, j) => lus[i + j]?.toLowerCase() === x)));
+    const suivis = (l: string[][], ici: (x: Mot, i: number) => boolean) =>
+      lus.some((lu, i) => ici(lu, i) && l.some((mots) => mots.every((x, j) => lus[i + j]?.bas === x && !(j > 0 && coupe(lus, i + j)))));
     return (
-      entiers.some((mots) => estEcrit(mots.join(" "), [texte])) ||
-      suivis(familles, (i) => TITRE.test(lus[i - 1]?.toLowerCase() ?? "")) ||
-      suivis(prenoms, (i) => /^\p{Lu}/u.test(lus[i])) ||
-      adresses(enForme(texte, "NFC")).some((a) => courriels.includes(a))
+      entiers.some((mots) => cotes(lus, mots)) ||
+      suivis(familles, (_, i) => titreLu(lus, i - 1) && !coupe(lus, i)) ||
+      suivis(titrees, (x, i) => i > 0 && !!titre(lus[i - 1].bas) && x.avant[0] === ".") ||
+      suivis(prenoms, majuscule) ||
+      suivis(premiers, (x, i) => majuscule(x) && i > 0 && SALUTS.has(lus[i - 1].bas) && /^[^\S\n]+$/.test(x.avant)) ||
+      suivis(dansLaPhrase, (x, i) => majuscule(x) && i > 0 && !coupe(lus, i) && !x.avant.includes("\n")) ||
+      adressesLues(texte).some((a) => courriels.includes(a))
     );
   };
 }
 
-/** Les noms des personnes oubliées. */
-const nomsRefuses = (l: string[]) => [...new Set(l.flatMap((cle) => (/^p[#*]/.test(cle) ? [cle.slice(2)] : cle.startsWith("p=") ? [cle.slice(cle.indexOf(" ") + 1)] : [])))];
+/** Le même, tiré des refus : lié à une adresse ou oublié sans, un nom vaut sa fiche ; seul, il vient d'un reçu. Les autres sont les fiches qui restent. */
+export async function nommeurDesRefus(m: Magasin, l: string[]): Promise<(texte: string) => boolean> {
+  const sienne = (ecrit: string, courriel: string | null, dite: boolean): Fiche => ({ ecrit, courriel, confirme: 0, source: dite ? "" : "gmail_recus" });
+  const siennes = l.flatMap((cle) => {
+    const reste = cle.slice(2);
+    if (cle.startsWith("p@")) return [sienne("", reste, false)];
+    if (cle.startsWith("p#")) return [sienne(reste, null, false)];
+    if (cle.startsWith("p*")) return [sienne(reste, null, true)];
+    return cle.startsWith("p=") ? [sienne(lienLu(cle).nom, null, true)] : [];
+  });
+  if (!siennes.length) return () => false;
+  const autres: Fiche[] = [];
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes"))
+    if (!m.enOubli.has(p.id)) autres.push({ ecrit: await m.d(p.nom_c, "personnes:nom"), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
+  return nommeur(siennes, autres, await m.prenom());
+}
 
-/** Les refus à lever pour ce nom et l'adresse qu'il a écrite : aucun si on ne sait pas laquelle il désigne ; null s'il ne désigne aucune personne oubliée. */
+/** Les noms des personnes oubliées. */
+const nomsRefuses = (l: string[]) => [...new Set(l.flatMap((cle) => (/^p[#*]/.test(cle) ? [cle.slice(2)] : cle.startsWith("p=") ? [lienLu(cle).nom] : [])))];
+
+/** Les refus à lever pour ce nom et l'adresse qu'il a écrite : aucun si on ne sait pas laquelle il désigne, ou si son titre en fait une autre ; null s'il ne désigne aucune personne oubliée. */
 function aLever(l: string[], nom: string, courriel: string | null): string[] | null {
   const formes = [nom, sansTitre(nom)].map(formeDe);
-  const porte = (debut: string, nomDe = (cle: string) => cle.slice(2)) => l.filter((cle) => cle.startsWith(debut) && formes.includes(formeDe(nomDe(cle))));
-  const [seul, sansAdresse, lies] = [porte("p#"), porte("p*"), porte("p=", (cle) => cle.slice(cle.indexOf(" ")))];
-  const adressesLiees = [...new Set(lies.map((cle) => cle.slice(2, cle.indexOf(" "))))];
+  const porte = (debut: string, nomDe = (cle: string) => cle.slice(2)) => l.filter((cle) => cle.startsWith(debut) && formes.includes(formeDe(nomDe(cle))) && titresVont(nomDe(cle), nom));
+  const [seul, sansAdresse, lies] = [porte("p#"), porte("p*"), porte("p=", (cle) => lienLu(cle).nom)];
+  const adressesLiees = [...new Set(lies.map((cle) => lienLu(cle).courriel))];
   const deLAdresse = (a: string) => l.filter((cle) => cle === clePersonne("", a) || cle.startsWith(`p=${a} `));
   if (courriel) {
     const refusee = l.includes(clePersonne("", courriel));
@@ -76,7 +129,7 @@ function aLever(l: string[], nom: string, courriel: string | null): string[] | n
     const autre = adressesLiees.some((a) => a !== courriel) || (refusee && sansAdresse.length > 0);
     return [...(refusee ? deLAdresse(courriel) : sansAdresse), ...(autre ? [] : seul)];
   }
-  if (!seul.length && !sansAdresse.length && !lies.length) return null;
+  if (!seul.length && !sansAdresse.length && !lies.length) return nomsRefuses(l).some((x) => !titresVont(x, nom) && formeDe(sansTitre(x)) === formeDe(sansTitre(nom))) ? [] : null;
   return adressesLiees.length + sansAdresse.length > 1 ? [] : [...seul, ...sansAdresse, ...adressesLiees.flatMap(deLAdresse)];
 }
 
@@ -86,21 +139,22 @@ function aLever(l: string[], nom: string, courriel: string | null): string[] | n
  * l'adresse à poser, et `lever`, après sa fiche.
  */
 export async function reparler(m: Magasin, nom: string, courriel: string | null, demande: readonly string[] = []): Promise<{ courriel: string | null; lever: () => Promise<void> } | "partiel" | "absent" | null> {
-  const adresse = courriel && demande.some((t) => adresses(enForme(t, "NFC")).includes(courriel)) ? courriel : null;
+  const adresse = courriel && demande.some((t) => adressesLues(t).includes(courriel)) ? courriel : null;
   const l = await refuses(m);
   if (!estNom(nom)) return null;
   const mots = motsDuNom(nom);
   const entier = !!aLever(l, nom, adresse);
-  if (!entier && (adresse || !nomsRefuses(l).some((x) => mots.every((mot) => motsDuNom(x).includes(mot))))) return null;
+  if (!entier && (adresse || !nomsRefuses(l).some((x) => titresVont(x, nom) && mots.every((mot) => motsDuNom(x).includes(mot))))) return null;
   for (const p of m.sql<{ nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT nom_c, courriel_c, confirme, source FROM personnes")) {
     const sien = await m.d(p.nom_c, "personnes:nom");
+    const lui = titresVont(sien, nom);
     if (adresse) {
       // À une adresse oubliée, une autre personne a pu garder sa fiche.
       const meme = p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === adresse;
-      if (meme && (!l.includes(clePersonne("", adresse)) || formeDe(sien) === formeDe(nom))) return null;
+      if (meme && (!l.includes(clePersonne("", adresse)) || (lui && formeDe(sien) === formeDe(nom)))) return null;
     } else {
       const siens = nomSeul(sien).split(" ");
-      if (!duRecu(p) && mots.every((x) => siens.includes(x))) return null;
+      if (!duRecu(p) && lui && mots.every((x) => siens.includes(x))) return null;
     }
   }
   if (!entier) return "partiel";
@@ -109,15 +163,15 @@ export async function reparler(m: Magasin, nom: string, courriel: string | null,
     courriel: adresse,
     lever: () =>
       changerRefus(m, (avant) => {
-        const siens = aLever(avant, nom, adresse) ?? [];
-        return avant.filter((cle) => !siens.includes(cle));
+        const siens = aLever(enVigueur(avant), nom, adresse) ?? [];
+        return avant.filter((cle) => cle.startsWith("p=") || !siens.includes(cle));
       }),
   };
 }
 
 /** Cette phrase nomme-t-elle en entier une personne oubliée que le titulaire n'a pas nommée ? Le modèle la tient alors du fil. Un nom d'un seul mot peut être un mot courant. */
 export async function nommeeSansLui(m: Magasin, phrase: string, demande?: readonly string[]): Promise<boolean> {
-  for (const nom of nomsRefuses(await refuses(m))) if (motsDuNom(nom).length > 1 && estEcrit(nom, [phrase]) && (await reparler(m, nom, null, demande)) === "absent") return true;
+  for (const nom of nomsRefuses(await refuses(m))) if (motsDuNom(nom).length > 1 && estEcrit(nom, [phrase]) && (await reparler(m, sansTitre(nom), null, demande)) === "absent") return true;
   return false;
 }
 

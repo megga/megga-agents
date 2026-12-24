@@ -233,17 +233,18 @@ describe("l'extraction riche", () => {
 
 describe("une personne lue, et l'en-tête des mails cités", () => {
   /** Une instance où le modèle rend ces personnes, quel que soit le mail ; `lire` garde un mail de cet en-tête, puis l'extrait. */
-  const avecModele = async <T>(courriel: string, f: (x: { m: Magasin; lire: (recu: boolean, entete: string, personne: Json) => Promise<void>; personnes: () => Promise<Json[]>; questions: () => Promise<string[]> }) => Promise<T>) =>
-    dans((await inscrire(courriel)).titulaire, async (vrai) => {
+  const inscrits: Record<string, ReturnType<typeof inscrire>> = {};
+  const avecModele = async <T>(courriel: string, f: (x: { m: Magasin; lire: (recu: boolean, entete: string, personne: Json, corps?: string) => Promise<void>; personnes: () => Promise<Json[]>; questions: () => Promise<string[]> }) => Promise<T>) =>
+    dans((await (inscrits[courriel] ??= inscrire(courriel))).titulaire, async (vrai) => {
       let rendu: Json = {};
-      const generer = async () => ({ cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify({ personnes: [rendu, ...((rendu.plus as Json[]) ?? [])] }) }] });
+      const generer = async () => ({ cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify({ personnes: [rendu, ...((rendu.plus as Json[]) ?? [])], ...rendu.reste }) }] });
       const env = { ...(vrai as unknown as { env: object }).env, PASSERELLE: { generer } };
       const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? env : typeof t[k as keyof Magasin] === "function" ? (t[k as keyof Magasin] as () => unknown).bind(t) : t[k as keyof Magasin]) });
       return f({
         m,
-        lire: async (recu, entete, personne) => {
+        lire: async (recu, entete, personne, corps = "Bonjour,\n\nÀ demain.") => {
           rendu = { mails: [1], ...personne };
-          const id = await mailEnvoye(m, "Bonjour,\n\nÀ demain.", recu ? "camille@gmail.example" : entete);
+          const id = await mailEnvoye(m, corps, recu ? "camille@gmail.example" : entete);
           if (recu) m.sql("UPDATE mails SET sens = 'recu', source = 'gmail_recus', de_c = ? WHERE id = ?", await m.c(entete, "mails:de"), id);
           expect(await extraireLot(m as never, lot(m) as never, recu)).toBe("fait");
         },
@@ -668,6 +669,195 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       m.d = d;
       expect(oubli).toBeDefined();
       expect(await personnes()).toEqual([]);
+    });
+  });
+
+  it("oubliée, revenue par son nom seul, oubliée encore : un mail à son adresse ne la ramène pas", async () => {
+    await avecModele("entete25@exemple.fr", async ({ m, lire, personnes }) => {
+      const oublier = () => corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+      await lire(false, "Paul Durand <paul@exemple.fr>", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+      await oublier();
+      await faire(m as never, "retenir", { fait: "Paul Durand est son associé.", personne: "Paul Durand", lien: "associé" }, undefined, undefined, undefined, false, undefined, ["Paul Durand est mon associé."]);
+      await oublier();
+      for (const entete of ["paul@exemple.fr", "Garage SA <paul@exemple.fr>"]) for (const nom of ["Paul", "P. Durand"]) await lire(false, entete, { nom, courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([]);
+    });
+  });
+
+  it("oubliée sans adresse sous « Paul Durand, Garage SA », elle ne revient pas sans sa société", async () => {
+    await avecModele("entete26@exemple.fr", async ({ m, lire, personnes }) => {
+      await lire(false, "Luc Noir <luc@exemple.fr>", { nom: "Paul Durand, Garage SA" });
+      await corrigerPortrait(m as never, { genre: "personne", id: m.sql("SELECT id FROM personnes")[0].id as number, supprimer: true });
+      for (const nom of ["Paul Durand", "Paul Durand (Garage SA)"]) await lire(false, `${nom} <paul@exemple.fr>`, { nom, courriel: "paul@exemple.fr" });
+      expect(await personnes()).toEqual([]);
+    });
+  });
+
+  describe("ce qui nomme une personne oubliée ne s'écrit pas", () => {
+    const ENTETE = "Paul Durand <paul@exemple.fr>";
+    const SALUT = "Salut Paul, je te confirme le rendez-vous de jeudi.";
+    const CORPS = `${SALUT}\n\nPaul Durand reste mon associé.\n\nCamille`;
+    const RESTE = {
+      faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }, { attribut: "avis de Paul", valeur: "favorable", mail: 1 }],
+      exemples: [{ mail: 1, registre: "pro", texte: SALUT }],
+      decisions: [["Paul Durand propose un rendez-vous", "Accepter"], ["Un rendez-vous", "Voir Paul"], ["Un devis", "Accepter", "Paul le demande"]].map(([situation, choix, raison]) => ({ situation, choix, raison, mail: 1 })),
+    };
+    const ecrit = async (m: Magasin) => {
+      const lire = async (table: string, champ: string) => Promise.all(m.sql(`SELECT ${champ}_c AS c FROM ${table} ORDER BY id`).map((x) => m.d(x.c, `${table}:${champ}`)));
+      return { personnes: await lire("personnes", "nom"), faits: await lire("faits", "valeur"), exemples: await lire("exemples", "texte"), decisions: await lire("decisions", "situation") };
+    };
+    const RIEN = { personnes: [], faits: [], exemples: [], decisions: [] };
+    const personne = async (m: Magasin, nom: string, courriel: string | null, source = "gmail_envoyes", confirme = 0) => {
+      m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, ?, ?, ?)", await m.c(nom, "personnes:nom"), courriel && (await m.c(courriel, "personnes:courriel")), source, confirme, Date.now());
+      return m.dernier();
+    };
+    const oublier = (m: Magasin, id: number) => corrigerPortrait(m as never, { genre: "personne", id, supprimer: true });
+    /** Sur une seule instance, vidée à chaque essai : un fichier d'essais n'a que cinquante inscriptions (PLACES_GRATUITES). */
+    const vide = (f: Parameters<typeof avecModele<void>>[1]) =>
+      avecModele("nomme@exemple.fr", async (x) => {
+        for (const table of ["personnes", "faits", "exemples", "decisions", "questions", "mails"]) x.m.sql(`DELETE FROM ${table}`);
+        x.m.sql("DELETE FROM reglages WHERE cle = 'refuses_c'");
+        return f(x);
+      });
+
+    it.each<[string, string | null]>([
+      ["Paul Durand", "paul@exemple.fr"],
+      ["Paul Durand", null],
+      ["DURAND Paul", "paul@exemple.fr"],
+      ["DURAND Paul", null],
+      ["Durand, Paul", "paul@exemple.fr"],
+    ])("« %s » (adresse : %s), dans un mail lu après ; revenue, si", async (nom, courriel) => {
+      await vide(async ({ m, lire }) => {
+        await oublier(m, await personne(m, nom, courriel));
+        await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: RESTE }, CORPS);
+        expect(await ecrit(m)).toEqual(RIEN);
+        await faire(m as never, "retenir", { fait: "x", personne: "Paul Durand", lien: "associé" }, undefined, undefined, undefined, false, undefined, ["Paul Durand est mon associé."]);
+        await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: RESTE }, CORPS);
+        expect(await ecrit(m)).toEqual({ personnes: ["Paul Durand"], faits: RESTE.faits.map((f) => f.valeur), exemples: [SALUT], decisions: RESTE.decisions.map((d) => d.situation) });
+      });
+    });
+
+    it("connue par un reçu : son nom entier ou son adresse seulement, service utilisé compris", async () => {
+      await vide(async ({ m, lire }) => {
+        for (const nom of ["Paul Durand", "Crédit Agricole"]) await oublier(m, await personne(m, nom, `${nom.slice(0, 4).toLowerCase()}@exemple.fr`, "gmail_recus"));
+        const reste = { ...RESTE, faits: [...RESTE.faits, { attribut: "contact", valeur: "paul@exemple.fr", mail: 1 }] };
+        await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr", reste }, CORPS);
+        expect(await ecrit(m)).toEqual({ personnes: ["Anne Petit"], faits: ["favorable"], exemples: [SALUT], decisions: ["Un rendez-vous", "Un devis"] });
+        await lire(true, "Boutique <boutique@exemple.fr>", { nom: "Boutique", courriel: "boutique@exemple.fr", reste: { services: ["Crédit Agricole", "Crédit Mutuel"].map((nom) => ({ nom, mail: 1 })) } });
+        expect((await ecrit(m)).faits).toEqual(["favorable", "Crédit Mutuel"]);
+      });
+    });
+
+    it("ce que porte aussi une fiche qui reste, ou le prénom du titulaire, ne la désigne pas", async () => {
+      await vide(async ({ m, lire }) => {
+        await personne(m, "Paul Martin", "pm@exemple.fr");
+        for (const nom of ["Paul Durand", "Camille Roux"]) await oublier(m, await personne(m, nom, `${nom.slice(0, 4).toLowerCase()}@exemple.fr`));
+        const signe = "Merci pour tout, à demain. Camille";
+        await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: { ...RESTE, exemples: [...RESTE.exemples, { mail: 1, texte: signe }] } }, `${CORPS}\n\n${signe}`);
+        expect(await ecrit(m)).toEqual({ personnes: ["Paul Martin"], faits: ["favorable"], exemples: [SALUT, signe], decisions: ["Un rendez-vous", "Un devis"] });
+      });
+    });
+
+    it.each(["avant", "pendant qu'il se chiffre"])("dans les exemples de la boîte d'exemple non plus (oubliée %s)", async (quand) => {
+      await vide(async ({ m }) => {
+        const id = await personne(m, "Paul Durand", "paul@exemple.fr");
+        const c = m.c;
+        let oubli: Promise<void> | undefined;
+        if (quand === "avant") await (oubli = oublier(m, id));
+        m.c = async (t, ou) => {
+          const chiffre = await c.call(m, t, ou);
+          if (ou === "exemples:texte" && !oubli) await (oubli = oublier(m, id));
+          return chiffre;
+        };
+        for (const corps of [CORPS, "Merci Anne, à demain."]) m.sql("UPDATE mails SET source = NULL WHERE id = ?", await mailEnvoye(m, corps));
+        expect(await extraireLot(m as never, lot(m) as never, false)).toBe("fait");
+        m.c = c;
+        expect((await ecrit(m)).exemples).toEqual(["Merci Anne, à demain."]);
+      });
+    });
+
+    it.each(["personnes:nom", "faits:valeur", "exemples:texte", "decisions:choix", "les fiches relues"])("oubliée pendant un lot : « %s »", async (quand) => {
+      await vide(async ({ m, lire }) => {
+        const id = await personne(m, "Paul Durand", "paul@exemple.fr", "gmail_envoyes", 1);
+        // Un refus d'avant : les fiches se relisent déjà, et de nouveau quand la liste change.
+        await refuser(m as never, "p*anne petit");
+        const { c, d } = m;
+        let [oubli, faits]: [Promise<void> | undefined, number] = [undefined, 0];
+        m.c = async (t, ou) => {
+          const chiffre = await c.call(m, t, ou);
+          faits += ou === "faits:valeur" ? 1 : 0;
+          if (ou === quand && !oubli) await (oubli = oublier(m, id));
+          return chiffre;
+        };
+        m.d = async (x, ou) => {
+          const clair = await d.call(m, x, ou);
+          if (quand === "les fiches relues" && ou === "personnes:nom" && faits && !oubli) await (oubli = oublier(m, id));
+          return clair;
+        };
+        const mail = quand === "les fiches relues" ? RESTE : { ...RESTE, faits: [{ attribut: "ville", valeur: "Lyon", mail: 1 }, ...RESTE.faits] };
+        await lire(false, ENTETE, { nom: "Luc Noir", courriel: "paul@exemple.fr", plus: [{ nom: "Luc", mails: [1] }], reste: mail }, CORPS);
+        Object.assign(m, { c, d });
+        expect(oubli).toBeDefined();
+        expect({ ...(await ecrit(m)), personnes: [] }).toEqual({ ...RIEN, faits: quand === "les fiches relues" ? [] : ["Lyon"] });
+      });
+    });
+
+    it("sa fiche, qu'un oubli n'a pas encore effacée, ne la protège pas", async () => {
+      await vide(async ({ m, lire }) => {
+        const id = await personne(m, "Paul Durand", "paul@exemple.fr");
+        m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 1, 0, 1)", await m.c("ville", "faits:attribut"), await m.c("Lyon", "faits:valeur"));
+        // L'oubli a relu les exemples et les décisions ; il s'arrête au premier fait lu, le temps d'un lot.
+        let [arrive, repart] = [() => {}, () => {}];
+        const [aLui, auLot] = [new Promise<void>((r) => (arrive = r)), new Promise<void>((r) => (repart = r))];
+        let faits = 0;
+        const lent = new Proxy(m, { get: (t, k) => (k === "d" ? async (x: string, ou: string) => (ou === "faits:valeur" && !faits++ && (arrive(), await auLot), t.d(x, ou)) : t[k as keyof Magasin]) });
+        const oubli = oublier(lent, id);
+        await aLui;
+        await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr", reste: RESTE }, CORPS);
+        repart();
+        await oubli;
+        expect(await ecrit(m)).toEqual({ ...RIEN, personnes: ["Anne Petit"], faits: ["Lyon"] });
+        // Son numéro peut servir à une autre : elle compte.
+        m.sql("INSERT INTO personnes (id, nom_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, 1)", id, await m.c("Paul Martin", "personnes:nom"));
+        await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: { exemples: RESTE.exemples } }, CORPS);
+        expect((await ecrit(m)).exemples).toEqual([SALUT]);
+      });
+    });
+
+    it("les fiches se relisent une fois par lot, quel que soit le nombre d'éléments, et jamais sans refus", async () => {
+      await vide(async ({ m, lire }) => {
+        await personne(m, "Anne Petit", "anne@exemple.fr");
+        const id = await personne(m, "Paul Durand", "paul@exemple.fr");
+        const lus: number[] = [];
+        const d = m.d;
+        for (const n of [2, 1, 6]) {
+          if (n === 1) await oublier(m, id);
+          let k = 0;
+          m.d = (x, ou) => ((k += ou === "personnes:nom" ? 1 : 0), d.call(m, x, ou));
+          await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr", reste: { faits: Array.from({ length: n }, (_, i) => ({ attribut: `ville ${n} ${i}`, valeur: "Lyon", mail: 1 })) } });
+          m.d = d;
+          lus.push(k);
+        }
+        // Un lot lit chaque fiche deux fois (l'index, les noms connus), et une de plus pour les refus : deux fiches, puis une.
+        expect(lus).toEqual([4, 3, 3]);
+        expect((await ecrit(m)).faits).toHaveLength(9);
+      });
+    });
+  });
+
+  it("par l'instance : un « Retirer » pendant qu'un lot se lit", async () => {
+    const { titulaire } = await inscrire("retirer-instance@exemple.fr");
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const instance = o as unknown as { m: Magasin; enSerie<T>(f: () => Promise<T>): Promise<T>; corriger(g: object): Promise<void> };
+      const vrai = instance.m;
+      vrai.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, 1)", await vrai.c("Paul Durand", "personnes:nom"), await vrai.c("paul@exemple.fr", "personnes:courriel"));
+      const id = vrai.dernier();
+      const rendu = { personnes: [{ nom: "Paul Durand", courriel: "paul@exemple.fr", mails: [1] }], faits: [{ attribut: "associé", valeur: "Paul Durand", mail: 1 }], exemples: [{ mail: 1, texte: "Salut Paul, je te confirme le rendez-vous." }], decisions: [{ situation: "Une demande de Paul", choix: "Accepter", mail: 1 }] };
+      const generer = async () => (await instance.corriger({ genre: "personne", id, supprimer: true }), { cout: 0, route: "maison", arret: "fin", blocs: [{ type: "texte", texte: JSON.stringify(rendu) }] });
+      const m = new Proxy(vrai, { get: (t, k) => (k === "env" ? { ...(t as unknown as { env: object }).env, PASSERELLE: { generer } } : typeof t[k as keyof Magasin] === "function" ? (t[k as keyof Magasin] as () => unknown).bind(t) : t[k as keyof Magasin]) });
+      await mailEnvoye(m, "Salut Paul, je te confirme le rendez-vous.");
+      await instance.enSerie(() => extraireLot(m as never, lot(m) as never, false));
+      for (const table of ["personnes", "faits", "exemples", "decisions"]) expect([table, vrai.sql(`SELECT COUNT(*) AS n FROM ${table}`)[0].n]).toEqual([table, 0]);
     });
   });
 });

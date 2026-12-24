@@ -58,6 +58,9 @@ export class Magasin {
     this.cartes.push(c);
   }
 
+  /** Les fiches qu'un oubli est en train d'effacer (faire.ts) : elles ne comptent déjà plus (reparler.ts, nommeurDesRefus). */
+  readonly enOubli = new Set<number>();
+
   constructor(
     readonly ctx: DurableObjectState,
     readonly env: Env,
