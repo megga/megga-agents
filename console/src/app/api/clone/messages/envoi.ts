@@ -10,7 +10,7 @@ import { TC } from "@/lib/textes-clone";
 // « transmis », lib/clone-transmis.ts) : relus et bornés ici comme à la porte, puis relayés ; sans eux, rien ne change. Les pièces sont bornées ici avant de partir (taille, nombre, total,
 // type), puis remises au clone telles quelles, sous le type que le moteur reçoit ; la console n'en lit ni n'en garde rien, et
 // le moteur reste juge. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes relues : les
-// applications à connecter (lib/clone-outils.ts) et les routines proposées (lib/clone-routines.ts). Un tour peut prendre du
+// tâches confiées à un agent (lib/clone-confiee.ts), les applications à connecter (lib/clone-outils.ts) et les routines proposées (lib/clone-routines.ts). Un tour peut prendre du
 // temps : 2 minutes au plus.
 
 const SANS_CACHE = { "cache-control": "no-store" };

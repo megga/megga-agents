@@ -47,14 +47,14 @@ export type AgentVu = {
   archive: boolean;
 };
 
-const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+export const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const ID_SPECIALISTE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const COULEUR = /^#[0-9a-f]{6}$/i;
 /** Un texte d'une ligne : sans caractère de contrôle ni invisible, ses blancs resserrés. */
 const ligne = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
-const longueur = (t: string) => [...t].length;
+export const longueur = (t: string) => [...t].length;
 export const estMascotte = (v: unknown): v is Mascotte => typeof v === "string" && (MASCOTTES as readonly string[]).includes(v);
-const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;
+export const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;
 
 /**
  * Un agent rendu par la porte, champ par champ ; null s'il n'est pas lisible. `nomSpecialiste` : le nom français d'un

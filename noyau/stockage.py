@@ -220,7 +220,7 @@ ATTENTE_LENTE = 1.0
 
 
 @contextlib.contextmanager
-def ecriture(e: Engine, verrou: str | None = None) -> Iterator:
+def ecriture(e: Engine, verrou: str | None = None, *autres: str) -> Iterator:
     """Une transaction d'écriture (ADR-009).
 
     Sous SQLite, elle prend le verrou d'écriture dès son début (BEGIN IMMEDIATE, la recette de SQLAlchemy pour pysqlite) :
@@ -229,8 +229,8 @@ def ecriture(e: Engine, verrou: str | None = None) -> Iterator:
     perdue). L'attente du verrou est bornée par busy_timeout.
 
     Sous Postgres, une transaction ordinaire (READ COMMITTED) ; `verrou` y prend un verrou consultatif de transaction sur
-    ce nom, pour sérialiser les écritures d'une même chose (une facture, par exemple) que rien d'autre ne garde. Sous
-    SQLite, le verrou de la base suffit.
+    ce nom, pour sérialiser les écritures d'une même chose (une facture, par exemple) que rien d'autre ne garde ; `autres` :
+    d'autres noms, pris ensuite dans cet ordre. Sous SQLite, le verrou de la base suffit.
     """
     with e.begin() as c:
         if e.dialect.name == "sqlite":
@@ -242,8 +242,9 @@ def ecriture(e: Engine, verrou: str | None = None) -> Iterator:
             _noter_attente(attente)
             if attente >= ATTENTE_LENTE:
                 log.warning("verrou d'écriture attendu %.2f s", attente)
-        elif verrou:
-            c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:v, 0))"), {"v": verrou})
+        else:
+            for v in filter(None, (verrou, *autres)):
+                c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:v, 0))"), {"v": v})
         yield c
 
 
@@ -1552,12 +1553,16 @@ class Reseau:
         with ecriture(self._e) as c:
             c.execute(update(self._d).where(self._d.c.id == str(ident)).values(statut=statut))
 
-    def reserver(self, ident: str, rang: int, choix: str) -> dict:
+    def reserver(self, ident: str, rang: int, choix: str, perime: float | None = None) -> dict:
         """Retient le choix d'une proposition s'il n'y en a pas déjà un : {ok: True}, ou {ok: False, choix, etat}.
-        En une écriture conditionnelle : deux choix simultanés ne passent pas tous les deux."""
+        En une écriture conditionnelle : deux choix simultanés ne passent pas tous les deux. `perime` : un choix resté « en
+        cours » depuis avant cette heure se reprend (le processus qui l'envoyait s'est arrêté)."""
         p = self._p
+        libre = p.c.choix.is_(None)
+        if perime is not None:
+            libre = or_(libre, and_(p.c.etat == "en cours", p.c.decide < perime))
         with ecriture(self._e) as c:
-            n = c.execute(update(p).where(p.c.demande == str(ident), p.c.rang == int(rang), p.c.choix.is_(None))
+            n = c.execute(update(p).where(p.c.demande == str(ident), p.c.rang == int(rang), libre)
                           .values(choix=choix, etat="en cours", decide=time.time())).rowcount
             if n:
                 return {"ok": True}
@@ -1798,9 +1803,10 @@ class Differes:
         with ecriture(self._e) as c:
             c.execute(update(self._t).where(self._t.c.id == ligne).values(contenu=_json(contenu)))
 
-    def retirer(self, ligne: str) -> None:
+    def retirer(self, ligne: str) -> bool:
+        """Faux si elle n'y était déjà plus."""
         with ecriture(self._e) as c:
-            c.execute(delete(self._t).where(self._t.c.id == ligne))
+            return c.execute(delete(self._t).where(self._t.c.id == ligne)).rowcount > 0
 
     def effacer(self, personne: str) -> int:
         """Ce qui attendait cette personne ne lui partira pas (un partenaire retiré, un numéro bloqué)."""
@@ -2275,6 +2281,19 @@ class Fil:
             lignes = list(c.execute(select(t.c.quand, t.c.sens, t.c.genre, t.c.texte).where(t.c.personne == personne)
                                     .order_by(t.c.quand.desc(), t.c.id.desc()).limit(limite)))
         return [dict(l._mapping) for l in reversed(lignes)]
+
+    def derniere_reponse(self, personne: str, avant: float, sauf: tuple[str, ...] = ()) -> float:
+        """Le `quand` de la dernière réponse de l'agent à cette personne (écrite ou dite, à la fin d'un tour), `avant` compris ;
+        0 s'il n'y en a pas. Ni ce qu'un outil envoie pendant un tour (une fiche, une photo), ni ce que l'agent envoie de
+        lui-même (un rappel, une demande de visiteur) : ils peuvent partir avant la réponse du tour en cours. `sauf` : les
+        textes qui n'en sont pas une (l'excuse d'un tour en échec, qui ne montre rien de ce qu'il a préparé)."""
+        from sqlalchemy import func
+
+        t = self._t
+        with self._e.connect() as c:
+            return float(c.execute(select(func.max(t.c.quand)).where(
+                t.c.personne == personne, t.c.sens == "envoye", t.c.genre.in_(("texte", "vocal")), t.c.quand <= avant,
+                t.c.texte.not_in(sauf))).scalar() or 0)
 
     def traces(self, personne: str, limite: int = 5) -> list[dict]:
         """Les traces (genre `trace`, écrites par le panneau de la gestion) de cette personne depuis son dernier message reçu,

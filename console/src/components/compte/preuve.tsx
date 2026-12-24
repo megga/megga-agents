@@ -50,7 +50,7 @@ const TOILE = {
 type Habit = typeof TOILE;
 
 /**
- * Ailleurs (l'espace client, la première sécurité d'un clone) : les couleurs qui existent partout (:root comme .entree-clone),
+ * Ailleurs (l'espace client, la première sécurité d'un clone) : les couleurs qui existent partout (:root),
  * sur le fond de la fenêtre de Dialog ; le rouge de la marque, que chaque espace redit (globals.css, .text-marque). Le
  * logiciel du clone donne le sien (components/clone/styles.ts, HABITS_COMPTE).
  */
