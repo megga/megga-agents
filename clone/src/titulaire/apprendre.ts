@@ -17,7 +17,7 @@
 import { DOMAINES, type Domaine, type Genre, GENRES } from "./autonomie";
 import { contientA } from "../../passerelle/src/classes";
 import { liens } from "./bornes";
-import { certitudeDe, HORS_STYLE, injonction, normal } from "./extraction";
+import { certitudeDe, ecrireQuestion, HORS_STYLE, injonction, normal, normalCourriel } from "./extraction";
 import { ecritureBoite } from "./comptes";
 import { numero } from "./entetes";
 import { contientSecret } from "./secrets";
@@ -42,7 +42,9 @@ const RETOUCHES_GARDEES = 20;
 const PREFERENCE_MAX = 200;
 
 const S = (v: unknown) => (typeof v === "string" ? v : "");
-export const adresse = (v: unknown) => (S(v).match(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/)?.[0] ?? "").toLowerCase();
+/** Une adresse dans un texte, avec les signes du sas (passerelle/src/pseudonymes.ts) et de moteur.adresseSeule, accents compris. */
+const ADRESSE = String.raw`(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}`;
+export const adresse = (v: unknown) => normalCourriel(S(v)).match(new RegExp(ADRESSE, "u"))?.[0] ?? "";
 
 /**
  * L'adresse d'un expéditeur qu'une situation peut porter : le sas la masque en entier (passerelle/src/pseudonymes.ts), et
@@ -141,7 +143,7 @@ const questionsLibres = (m: Magasin, genre: string) => Math.max(0, QUESTIONS_MAX
 
 async function poserQuestion(m: Magasin, genre: string, ref: number, texte: string): Promise<boolean> {
   if (!questionsLibres(m, genre)) return false;
-  m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES (?, ?, ?, 'apprentissage', ?)", genre, ref, await m.c(texte, "questions:texte"), Date.now());
+  await ecrireQuestion(m, { genre, ref, texte, source: "apprentissage" });
   m.compter(`questions_${genre}`);
   return true;
 }
@@ -458,15 +460,26 @@ export function oublierRegle(m: Magasin, id: number, effacer = true): void {
   m.sql("DELETE FROM questions WHERE genre = 'preference' AND (ref = ? OR autre = ?)", id, id);
 }
 
-/** Une personne oubliée : les décisions et les leçons qui la visaient s'effacent aussi. */
+/** Une adresse comme les leçons la gardaient avant le 23.12.2026 : coupée à un accent. */
+const ADRESSE_COUPEE = /(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/;
+
+/**
+ * Une personne oubliée : les décisions et les leçons qui la visaient s'effacent aussi, sous son adresse entière ou coupée (à une
+ * apostrophe, ou à un accent autrefois). Pas sous la coupée si c'est l'adresse d'une autre personne. Une ligne illisible reste, et
+ * n'arrête pas l'oubli des autres.
+ */
 export async function oublierPersonne(m: Magasin, courriel: string): Promise<void> {
-  const a = courriel.trim().toLowerCase();
+  const a = normalCourriel(courriel);
   if (!a) return;
+  const lire = (c: string, ou: string) => m.d(c, ou).catch(() => "");
+  const formes = new Set([adresse(a), a.match(ADRESSE_COUPEE)?.[0] ?? ""].filter(Boolean));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE courriel_c IS NOT NULL")) formes.delete(normalCourriel(await lire(p.courriel_c, "personnes:courriel")));
+  formes.add(a);
   for (const l of m.sql<{ id: number; personne_c: string | null }>("SELECT id, personne_c FROM lecons WHERE personne_c IS NOT NULL"))
-    if ((await m.d(l.personne_c as string, "lecons:personne")).split(",").includes(a)) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
+    if ((await lire(l.personne_c as string, "lecons:personne")).split(",").some((x) => formes.has(x))) m.sql("DELETE FROM lecons WHERE id = ?", l.id);
   for (const d of m.sql<{ id: number; situation_c: string }>("SELECT id, situation_c FROM decisions WHERE source = 'apprentissage'")) {
-    const situation = (await m.d(d.situation_c, "decisions:situation")).toLowerCase();
-    if (situation.match(/[\w.+-]+@[\w.-]+\.\w+/g)?.includes(a)) {
+    const situation = (await lire(d.situation_c, "decisions:situation")).toLowerCase();
+    if (situation.match(new RegExp(ADRESSE, "gu"))?.some((x) => formes.has(x))) {
       m.sql("DELETE FROM decisions WHERE id = ?", d.id);
       m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", d.id);
     }

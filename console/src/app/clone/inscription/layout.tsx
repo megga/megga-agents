@@ -1,8 +1,10 @@
 import { connection } from "next/server";
-import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
+import { PreuveCompte } from "@/components/admin/preuve-compte";
+import { effacerCompteEnAttente, facteursDe, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { courrielDe, etapeClone } from "@/lib/clone-garde";
 import { contactSecurite } from "@/lib/courriel";
+import { espaceDuCompte, ouvertureDuClone } from "@/lib/deux-espaces";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
@@ -11,15 +13,29 @@ import { FormulaireClone } from "./formulaire";
 // adresse (la page [[...etape]] : /clone/inscription, /email le repli, /accords « Presque fini », /code), et le formulaire vit dans cette mise en page,
 // qui reste d'un temps à l'autre (ses champs survivent au bouton Précédent et à la page relue). Un compte qui a déjà son clone
 // va plus loin (la page le mène). Un compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec
-// son adresse et son prénom. Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion
+// son adresse et son prénom ; le client d'une entreprise qui ouvre son clone depuis son compte (lib/deux-espaces.ts) aussi, avec
+// le code reçu à son adresse et, s'il a une clé d'accès ou l'application, « Confirmez votre identité » par l'une des deux. Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion
 // (lib/fournisseurs.ts). Le code du lien d'un parrain (?parrain=CODE, docs/parrainage.md) part avec l'inscription, sans champ :
 // le formulaire le garde le temps de l'aller-retour chez le fournisseur.
 export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/clone/inscription">) {
   const e = await etapeClone();
-  if (e.etape === "pret") return children;
+  if (e.etape === "pret" || e.etape === "a-proteger") return children;
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
+  // Le compte d'une entreprise d'abord : jamais l'état fournisseur (« Changer de compte », qui efface) pour lui.
+  const ouverture = e.etape === "sans-clone" ? await ouvertureDuClone() : null;
+  if (ouverture) {
+    const [facteurs, espace] = await Promise.all([facteursDe(b, ouverture.utilisateur), espaceDuCompte().catch(() => null)]);
+    return (
+      <>
+        {children}
+        <PreuveCompte key={`entreprise-${ouverture.utilisateur}`} facteurs={facteurs} prouveJusqua={null} secours={false}>
+          <FormulaireClone pays={paysTries()} compte={{ ...ouverture, fournisseur: null, entreprise: { espace } }} />
+        </PreuveCompte>
+      </>
+    );
+  }
   const attente = e.etape === "sans-clone" ? await attenteDe(b, e.utilisateur) : null;
   if (attente && e.etape === "sans-clone") {
     const nom = (await b.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";

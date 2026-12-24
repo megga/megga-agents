@@ -207,7 +207,7 @@ def test_un_compte_sorti_de_l_essai_n_inscrit_plus(tmp_path, quand):
         if quand == "prepare":
             m.ecrit(CLIENT)
             sortir()
-            assert "inscrire" not in await m.relations.visiteurs.envoi_prepare(JULIEN)
+            assert "inscrire" not in (await m.relations.visiteurs.envoi_et_issue(JULIEN))[0]
         await outils["confirmer_envoi"](Tour(JULIEN, "j2"))
         if quand == "garde":
             sortir()
@@ -230,7 +230,7 @@ def test_le_geste_de_la_gestion_suit_le_compte(tmp_path, qui, attendu):
 
     async def essai():
         await m.par[qui]["envoyer_a_un_contact"](CLIENT, Tour(qui, "t"), nom="Paul Essai", slug="cologny-villa-lac")
-        assert (await m.relations.visiteurs.confirmer_l_envoi(qui, inscrire=False, remettre=True))[0] == "ouverture"
+        assert (await m.relations.visiteurs.geste(qui, "envoyer"))["etat"] == "ouverture"
         await repond(m, c)
         assert inscrits(site) == attendu
 

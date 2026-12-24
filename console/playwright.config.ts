@@ -63,7 +63,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: [["list"]],
-  use: { baseURL: `http://localhost:${PORT}`, locale: "fr-FR", viewport: { width: 1440, height: 900 } },
+  // Le fuseau d'un titulaire en France : les heures se lisent dans celui du navigateur, et la CI est en UTC.
+  use: { baseURL: `http://localhost:${PORT}`, locale: "fr-FR", timezoneId: "Europe/Paris", viewport: { width: 1440, height: 900 } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
   webServer: [
     ...(CLONE_DIR

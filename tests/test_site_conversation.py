@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from noyau import panneau, stockage
+from noyau import panneau, phrases, stockage
 from noyau.app import creer
 from noyau.config import Gestion as ReglageGestion
 from noyau.roles import lire_comptes_du_site
@@ -191,6 +191,43 @@ def test_champ_inconnu_400(tmp_path):
     assert agents["gestionnaire"].appels == []
 
 
+def noter_metadata(agent) -> list:
+    """Les métadonnées de chaque tour que l'agent reçoit."""
+    recues, arun = [], agent.arun
+
+    async def note(texte, user_id=None, session_id=None, metadata=None, **options):
+        recues.append(metadata)
+        return await arun(texte, user_id, session_id, metadata, **options)
+
+    agent.arun = note
+    return recues
+
+
+def test_vu_hors_forme_400(tmp_path):
+    app, agents, _, _ = serveur(tmp_path)
+    with TestClient(app) as t:
+        for vu in ("true", "false", "null", '"12"', "[12]", "-1", "-0.001", "100000000001", "1e12", "NaN", "Infinity", "-Infinity"):
+            r = ecrire(t, f'{{"texte": "Bonjour", "vu": {vu}}}', signe(methode="POST", texte="Bonjour"))
+            assert r.status_code == 400 and r.json()["erreur"].startswith("vu : "), vu
+    assert agents["gestionnaire"].appels == []
+
+
+@pytest.mark.parametrize("tour", [{}, {"tour": "0123456789abcdef0123456789abcdef"}], ids=["sans tour", "avec tour"])
+def test_vu_arrive_aux_outils(tmp_path, tour):
+    """`vu`, tel quel, dans run_context.metadata ; sans lui, None. Il n'est pas signé."""
+    app, agents, _, _ = serveur(tmp_path)
+    recues, un = noter_metadata(agents["gestionnaire"]), dict(tour)
+    with TestClient(app) as t:
+        for i, vu in enumerate((0, 1766480000.123, 1766480000, 1e11, None)):
+            if tour:
+                un["tour"] = f"{i:032x}"
+            r = ecrire(t, {"texte": "Bonjour", **un, **({} if vu is None else {"vu": vu})})
+            assert r.status_code == 200, r.text
+            assert recues[-1]["vu"] == vu
+        t.portal.call(attendre(app))
+    assert len(recues) == 5
+
+
 def test_cartes_rendues(tmp_path):
     app, agents, exp, _ = serveur(tmp_path)
     agent = agents["gestionnaire"] = AgentQuiLitLaGestion("Le bien est masqué.")
@@ -223,6 +260,38 @@ def test_tour_en_echec_503(tmp_path):
         r = ecrire(t, {"texte": "Bonjour"})
         t.portal.call(attendre(app))
     assert r.status_code == 503 and r.json()["reponse"] and exp.envois == []
+
+
+@pytest.mark.parametrize("tutoiement", [True, False])
+def test_l_excuse_d_un_tour_en_echec_se_reconnait(tmp_path, tutoiement):
+    """`echec` sur l'excuse d'un tour en échec, au tutoiement comme au vouvoiement, et sur elle seule."""
+    conf = CONF_WA.model_dump(mode="json")
+    conf["roles"]["gestionnaire"]["tutoiement"] = tutoiement
+    app, agents, _, _ = serveur(tmp_path, env_en_plus={"CLIENT_CONFIG": json.dumps(conf)})
+    with TestClient(app) as t:
+        agents["gestionnaire"].erreur = RuntimeError("panne")
+        assert ecrire(t, {"texte": "Combien de biens à Cologny ?"}).status_code == 503
+        agents["gestionnaire"].erreur = None
+        assert ecrire(t, {"texte": "Combien de biens à Cologny ?"}).status_code == 200
+        t.portal.call(attendre(app))
+        messages = lire(t).json()["messages"]
+    excuse = phrases.phrase(phrases.EXCUSE, tutoiement)
+    assert [m["texte"] for m in messages if m["de"] == "alix"] == [excuse, "Douze biens à Cologny."]
+    assert [{k: m[k] for k in ("de", "echec") if k in m} for m in messages] == [
+        {"de": "greg"}, {"de": "alix", "echec": True}, {"de": "greg"}, {"de": "alix"}]
+
+
+def test_ce_qui_n_est_pas_l_excuse(tmp_path):
+    app, _, _, url = serveur(tmp_path)
+    vous, tu = phrases.EXCUSE
+    lignes = [("envoye", "texte", f" {vous}\n", True), ("recu", "texte", tu, False), ("envoye", "trace", tu, False),
+              ("envoye", "vocal", vous, False), ("envoye", "texte", f"{tu} Il est 10 h.", False)]
+    fil = stockage.Fil(url)
+    for i, (sens, genre, texte, _) in enumerate(lignes):
+        fil.noter(GREG, sens, genre, texte, time.time() - 100 + i)
+    with TestClient(app) as t:
+        messages = lire(t).json()["messages"]
+    assert [m.get("echec", False) for m in messages] == [attendu for *_, attendu in lignes]
 
 
 def test_historique_pagine(tmp_path):
@@ -924,17 +993,23 @@ def test_envoi_prepare_lu(tmp_path):
     app, _, exp, _ = serveur(tmp_path)
     with TestClient(app) as t:
         r = appeler(t, "GET", "/site/envoi")
-        assert r.status_code == 200 and r.json() == {"envoi": None} and r.headers["cache-control"] == "no-store"
+        assert r.status_code == 200 and r.json() == {"envoi": None, "issue": None} and r.headers["cache-control"] == "no-store"
         a = preparer(app)
         assert appeler(t, "GET", "/site/envoi").json() == {"envoi": {
             "nom": "Paul Essai", "numero": CLIENT, "sujet": "la fiche d'un bien", "document": "villa-cologny.pdf",
-            "quand": a["quand"], "slug": "cologny-villa-lac", "titre": "Villa au bord du lac", "mot_de_passe": False}}
+            "quand": a["quand"], "slug": "cologny-villa-lac", "titre": "Villa au bord du lac", "mot_de_passe": False,
+            "texte": "Bonjour Paul.", "depart": None}, "issue": None}
+        # La fiche seule, ou un texte déjà parti lors d'un essai en panne : plus de texte à partir.
+        preparer(app, texte="")
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["texte"] is None
+        preparer(app, partis=["texte"])
+        assert appeler(t, "GET", "/site/envoi").json()["envoi"]["texte"] is None
         preparer(app, document=None, slug="", sujet="un message")
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["document"] is None
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["slug"] is None
         # Échu (plus de 15 minutes) : comme s'il n'y en avait pas.
         preparer(app, quand=time.time() - 901)
-        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None, "issue": None}
         # Refusé à un autre compte, à une signature d'une autre route.
         assert appeler(t, "GET", "/site/envoi", compte="visiteur-essai").status_code == 403
         assert t.get("/site/envoi", headers=signe()).status_code == 403
@@ -948,7 +1023,8 @@ def test_envoyer_rend_la_recherche_visee_et_le_noyau_suit_les_differes(tmp_path)
     preparer(app, recherche="r00000000a2")
     with TestClient(app) as t:
         assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json() == {
-            "etat": "envoye", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac", "recherche": "r00000000a2"}
+            "etat": "envoye", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac", "document": True,
+            "recherche": "r00000000a2"}
         t.portal.call(attendre(app))
     assert callable(app.state.conversations.differe_parti)
 
@@ -961,11 +1037,12 @@ def test_envoyer_une_fois(tmp_path):
     with TestClient(app) as t:
         r = appeler(t, "POST", "/site/envoi", {"geste": "envoyer"})
         assert r.status_code == 200, r.text
-        assert r.json() == {"etat": "envoye", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        assert r.json() == {"etat": "envoye", **TOUT}
         assert r.headers["cache-control"] == "no-store"
         assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json() == {"etat": "aucun", "nom": None, "numero": None,
                                                                                   "slug": None}
-        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        rendu = appeler(t, "GET", "/site/envoi").json()
+        assert rendu["envoi"] is None and rendu["issue"]["etat"] == "envoye"
         t.portal.call(attendre(app))
     # Parti une fois au client : le texte puis la fiche ; compté au plafond du jour ; la gestion n'est pas appelée pour
     # l'inscrire (elle le fait elle-même).
@@ -987,7 +1064,7 @@ def test_envoyer_controles(tmp_path):
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         # Hors des 24 heures, sans modèle d'ouverture : rien ne part, l'envoi reste (il part si la personne écrit d'ici là).
         a = preparer(app)
-        assert envoyer() == {"etat": "echec", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+        assert envoyer() == {"etat": "echec", **TOUT}
         assert m.etats.lire(GREG, "envoi_a_confirmer") == a
         # Le plafond du jour atteint.
         stockage.Contacts(url).noter(CLIENT, time.time() - 60)
@@ -1016,8 +1093,10 @@ def test_annuler_rien_ne_part(tmp_path):
     preparer(app)
     with TestClient(app) as t:
         r = appeler(t, "POST", "/site/envoi", {"geste": "annuler"})
-        assert r.status_code == 200 and r.json() == {"etat": "annule", "nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
-        assert appeler(t, "GET", "/site/envoi").json() == {"envoi": None}
+        assert r.status_code == 200 and r.json() == {"etat": "annule", "nom": "Paul Essai", "numero": CLIENT,
+                                                     "slug": "cologny-villa-lac", "document": True}
+        rendu = appeler(t, "GET", "/site/envoi").json()
+        assert rendu["envoi"] is None and rendu["issue"]["etat"] == "annule"
         assert appeler(t, "POST", "/site/envoi", {"geste": "annuler"}).json()["etat"] == "aucun"
         assert appeler(t, "POST", "/site/envoi", {"geste": "envoyer"}).json()["etat"] == "aucun"
         for corps in ({"geste": "oui"}, {}, {"geste": "envoyer", "numero": CLIENT}, "pas du json"):
@@ -1239,7 +1318,8 @@ def test_envoi_dit_le_mot_de_passe_sans_le_montrer(tmp_path):
         r = appeler(t, "GET", "/site/envoi")
         envoi = r.json()["envoi"]
         assert envoi["mot_de_passe"] is True and envoi["titre"] == "Villa au bord du lac"
-        assert set(envoi) == {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe"}
+        assert set(envoi) == {"nom", "numero", "sujet", "document", "quand", "slug", "titre", "mot_de_passe", "texte", "depart"}
+        assert envoi["texte"] == "Villa au bord du lac\nCologny"
         assert "Lac-2026" not in r.text and "motDePasse" not in r.text and "secret" not in r.text
         # Sans mot de passe : faux ; une fiche sans titre rangé : le titre de sa légende ; ni l'un ni l'autre : null.
         preparer(app)
@@ -1256,7 +1336,7 @@ def test_envoi_dit_le_mot_de_passe_sans_le_montrer(tmp_path):
 
 import threading
 
-TOUT = {"nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac"}
+TOUT = {"nom": "Paul Essai", "numero": CLIENT, "slug": "cologny-villa-lac", "document": True}
 
 
 def ouvert(url):
@@ -1317,9 +1397,9 @@ def test_geste_panne_garde_l_envoi(tmp_path):
         assert r.status_code == 200 and r.json() == {"etat": "echec", **TOUT}, r.text
         assert m.etats.lire(GREG, "envoi_a_confirmer") == a
         assert appeler(t, "GET", "/site/envoi").json()["envoi"]["quand"] == a["quand"]
-        # Sans `quand`, pareil.
+        # Sans `quand`, pareil ; GET l'a marqué comme montré dans le panneau.
         assert geste(t, {"geste": "envoyer"}).json()["etat"] == "echec"
-        assert m.etats.lire(GREG, "envoi_a_confirmer") == a
+        assert m.etats.lire(GREG, "envoi_a_confirmer") == {**a, "panneau": True}
         t.portal.call(attendre(app))
     assert exp.envois == []
     assert m.etats.lire(GREG, "envois") is None
@@ -1337,7 +1417,8 @@ def test_geste_panne_puis_nouvel_essai(tmp_path):
         r = geste(t, {"geste": "envoyer", "quand": a["quand"]})
         assert r.json() == {"etat": "envoye", **TOUT}, r.text
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
-        assert geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"] == "aucun"
+        second = geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()
+        assert (second["etat"], second["deja"]) == ("envoye", True)
         t.portal.call(attendre(app))
     assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
     assert m.etats.lire(GREG, "envois")["n"] == 1
@@ -1372,7 +1453,7 @@ def test_deux_gestes_simultanes_apres_une_panne(tmp_path):
             f.start()
         for f in fils:
             f.join(10)
-        assert sorted(etats) == ["aucun", "envoye"], etats
+        assert sorted(etats) == ["en_cours", "envoye"], etats
         assert m.etats.lire(GREG, "envoi_a_confirmer") is None
         t.portal.call(attendre(app))
     assert [e[:2] for e in exp.envois] == [("texte", CLIENT), ("document", CLIENT)]
@@ -1380,7 +1461,7 @@ def test_deux_gestes_simultanes_apres_une_panne(tmp_path):
 
 
 def test_panne_remet_l_envoi_sous_le_verrou(tmp_path):
-    """Pendant un envoi qui tombe en panne : un second geste rend `aucun` sans rien effacer, et l'envoi est remis ; un autre
+    """Pendant un envoi qui tombe en panne : un second geste rend `en_cours` sans rien effacer, et l'envoi est remis ; un autre
     envoi préparé entre-temps n'est pas écrasé ; un envoi préparé puis annulé entre-temps : rien n'est remis."""
     app, _, exp, url = serveur(tmp_path)
     ouvert(url)
@@ -1400,10 +1481,10 @@ def test_panne_remet_l_envoi_sous_le_verrou(tmp_path):
             assert sortie[0] == {"etat": "echec", **TOUT}
             return a
 
-        # Un second geste pendant la panne : rien de préparé à ce moment, `aucun` ; l'envoi revient ensuite.
+        # Un second geste pendant la panne : l'envoi est en route, `en_cours` ; il revient ensuite.
         seconds = []
         a = pendant_la_panne(lambda a: seconds.append(geste(t, {"geste": "envoyer", "quand": a["quand"]}).json()["etat"]))
-        assert seconds == ["aucun"]
+        assert seconds == ["en_cours"]
         assert m.etats.lire(GREG, "envoi_a_confirmer") == a
         # Un autre envoi préparé pendant la panne : il reste, l'ancien n'est pas remis.
         autres = []

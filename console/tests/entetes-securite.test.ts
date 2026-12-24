@@ -32,3 +32,9 @@ describe("les en-têtes de sécurité", () => {
     expect(h["cache-control"]).toBe("no-store");
   });
 });
+
+describe("le corps gardé devant le proxy", () => {
+  it("Next en garde 1 Kio au plus, pas ses 10 Mo par défaut", () => {
+    expect(config.experimental?.proxyClientMaxBodySize).toBe(1024);
+  });
+});

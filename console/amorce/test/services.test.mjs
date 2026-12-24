@@ -1,5 +1,6 @@
 // Les services à part de l'amorce et les routes internes de la console (phase 6, lot 3 ; docs/base-cloudflare/phase-6-lot-3.md) :
-// - interne.mjs : /interne/vider (les flux longs fermés, les autres requêtes attendues), /interne/exporter, le jeton interne ;
+// - interne.mjs : /interne/vider (les flux longs fermés, les autres requêtes attendues), /interne/exporter, le jeton interne, le
+//   reste d'un corps dont la réponse est partie ;
 // - console.mjs : à SIGTERM, une console à la Next sort à temps même avec un flux ouvert ou une requête qui ne finit pas ;
 // - restauration.mjs : un refus rendu à l'objet, avec sa raison, le conteneur sortant en échec (la migration depuis Neon
 //   est retirée avec Neon le 14.12.2026) ;
@@ -9,6 +10,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createServer, request } from "node:http";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
@@ -47,7 +49,45 @@ function requeteOuverte(port, chemin, { methode = "GET", entetes = {}, corps = u
 const interne = (port, chemin, { jeton = JETON, methode = "POST", corps } = {}) =>
   requeteOuverte(port, chemin, { methode, entetes: { ...(jeton ? { "x-megga-interne": jeton } : {}), "content-type": "application/json" }, corps: corps === undefined ? undefined : JSON.stringify(corps) }).fin;
 
+/** Une connexion tenue à la main, pour y écrire plusieurs requêtes : les statuts reçus, et sa fermeture. */
+function connexion(t, port) {
+  const socket = connect(port, "127.0.0.1");
+  const c = { recu: "", fermee: false, ecrire: (...m) => m.forEach((x) => socket.write(x)), statuts: () => c.recu.match(/(?<=HTTP\/1\.1 )\d+/g) ?? [] };
+  socket.on("data", (m) => (c.recu += m));
+  socket.on("error", () => {});
+  socket.on("close", () => (c.fermee = true));
+  t.after(() => socket.destroy());
+  return c;
+}
+
+/** L'en-tête d'un POST ; `taille` : celle qu'il annonce, sinon le corps vient en flux. */
+const entetePost = (chemin, taille) => `POST ${chemin} HTTP/1.1\r\nhost: console\r\n${taille === undefined ? "transfer-encoding: chunked" : `content-length: ${taille}`}\r\n\r\n`;
+/** Un POST entier de `taille` octets, annoncés ou en flux (par morceaux de 16 Kio). */
+function post(chemin, taille, annonce) {
+  const morceaux = [];
+  for (let reste = taille; reste > 0; reste -= 16_384) morceaux.push(Buffer.alloc(Math.min(reste, 16_384), 97));
+  if (annonce) return [entetePost(chemin, taille), ...morceaux];
+  return [entetePost(chemin), ...morceaux.flatMap((m) => [`${m.length.toString(16)}\r\n`, m, "\r\n"]), "0\r\n\r\n"];
+}
+const SUIVANTE = "GET /connexion HTTP/1.1\r\nhost: console\r\n\r\n";
+
 describe("les routes internes de la console (interne.mjs)", () => {
+  /** Une réponse sans lire tout le corps : `lus` morceaux par l'itérateur, qui détruit la requête en s'arrêtant (0 : aucun), puis `attente` ms. */
+  async function refuser(req, res, lus, attente) {
+    if (lus) {
+      const morceaux = req[Symbol.asyncIterator]();
+      for (let i = 0; i < lus; i++) await morceaux.next();
+      await morceaux.return();
+    }
+    if (attente) await pause(attente);
+    res.writeHead(413).end("trop");
+  }
+  async function lireTout(req) {
+    let n = 0;
+    for await (const m of req) n += m.length;
+    return n;
+  }
+
   /** Un serveur à la Next dans ce processus, les routes internes posées avant lui ; tout est retiré à la fin. */
   async function serveur(t, options = {}) {
     const pose = installer({ jeton: JETON, surSigterm: false, attenteMs: 400, ...options });
@@ -61,6 +101,8 @@ describe("les routes internes de la console (interne.mjs)", () => {
       }
       if (url.pathname === "/lent") return void setTimeout(() => res.end("fini"), 150);
       if (url.pathname === "/bloque") return void lents.add(res); // une requête qui ne finit jamais
+      if (url.pathname === "/refus") return void refuser(req, res, Number(url.searchParams.get("lus")), Number(url.searchParams.get("attente")));
+      if (url.pathname === "/lu") return void lireTout(req).then((n) => res.end(`${n} octets`));
       res.end("console");
     });
     await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
@@ -149,6 +191,69 @@ describe("les routes internes de la console (interne.mjs)", () => {
     assert.equal((await interne(port, "/interne/exporter", { corps: undefined })).statut, 400);
   });
 
+  it("une réponse partie avant la fin du corps arrive, et la requête suivante de la connexion répond", async (t) => {
+    const { port } = await serveur(t);
+    for (const lus of [2, 0])
+      for (const attente of [0, 20])
+        for (const taille of [200_000, 1_200_000])
+          for (const annonce of [true, false]) {
+            const c = connexion(t, port);
+            c.ecrire(...post(`/refus?lus=${lus}&attente=${attente}`, taille, annonce), SUIVANTE);
+            await attendreQue(() => c.statuts().length === 2, 2000, 5);
+            assert.deepEqual([c.statuts(), c.fermee], [["413", "200"], false], JSON.stringify({ lus, attente, taille, annonce }));
+            // Le reste jeté, la connexion reste ouverte : elle sert encore après le passage de la minuterie.
+            await pause(30);
+            c.ecrire(SUIVANTE);
+            await attendreQue(() => c.statuts().length === 3, 2000, 5);
+            assert.deepEqual([c.statuts(), c.fermee], [["413", "200", "200"], false], JSON.stringify({ lus, attente, taille, annonce }));
+          }
+  });
+
+  it("le reste d'un corps est lu dans une limite, en octets et en durée ; au-delà, la connexion est fermée", async (t) => {
+    for (const lus of [2, 0]) {
+      const refusee = async (options) => {
+        const s = await serveur(t, options);
+        const c = connexion(t, s.port);
+        c.ecrire(entetePost(`/refus?lus=${lus}`, 50_000_000), Buffer.alloc(200_000));
+        await attendreQue(() => c.statuts().length === 1, 2000, 5);
+        assert.deepEqual(c.statuts(), ["413"]);
+        return { c, ...s };
+      };
+      // En octets : ouverte sous la limite, fermée au-delà.
+      const octets = await refusee({ resteMax: 1_000_000, resteMs: 60_000 });
+      octets.c.ecrire(Buffer.alloc(300_000));
+      await pause(100);
+      assert.equal(octets.c.fermee, false);
+      octets.c.ecrire(Buffer.alloc(1_500_000));
+      assert.ok(await attendreQue(() => octets.c.fermee, 2000), "la connexion reste ouverte au-delà de la limite");
+      octets.pose.retirer();
+      // En durée : plus rien ne vient.
+      const t0 = Date.now();
+      const duree = await refusee({ resteMs: 200 });
+      assert.ok(await attendreQue(() => duree.c.fermee, 2000, 5), "la connexion reste ouverte après le délai");
+      assert.ok(Date.now() - t0 >= 200);
+      duree.pose.retirer();
+      // Retiré en route : plus rien ne ferme la connexion.
+      const retire = await refusee({ resteMs: 500 });
+      retire.pose.retirer();
+      await pause(700);
+      assert.equal(retire.c.fermee, false);
+    }
+  });
+
+  it("un corps entièrement lu ne change rien : la connexion sert encore", async (t) => {
+    const { port } = await serveur(t, { resteMax: 0, resteMs: 0 });
+    for (const annonce of [true, false]) {
+      const c = connexion(t, port);
+      c.ecrire(...post("/lu", 1_200_000, annonce));
+      assert.ok(await attendreQue(() => c.recu.includes("1200000 octets"), 2000), c.recu);
+      await pause(100);
+      c.ecrire(SUIVANTE);
+      assert.ok(await attendreQue(() => c.statuts().length === 2, 2000));
+      assert.deepEqual([c.statuts(), c.fermee], [["200", "200"], false]);
+    }
+  });
+
   it("le nom d'une erreur : un code de texte, celui de la cause d'abord ; jamais le code numérique d'un délai dépassé", () => {
     assert.equal(nomErreur(new DOMException("délai", "TimeoutError")), "TimeoutError");
     assert.equal(nomErreur(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } })), "ECONNREFUSED");
@@ -173,7 +278,7 @@ const s = createServer((req, res) => {
   if (req.url === "/bloque") return;
   res.end("console");
 });
-// Les façons de sortir en 143 : process.exit(143) (Next 16.4.6), le code posé puis process.exit(), une fin naturelle.
+// Les façons de sortir en 143 : process.exit(143) (Next 16.5.3), le code posé puis process.exit(), une fin naturelle.
 const sortie = process.env.ESSAI_SORTIE ?? "exit";
 // Next pose son écouteur de SIGTERM à « listening », pas avant (ESSAI_DEMARRAGE_MS : un démarrage qui prend du temps).
 const ecouter = () => {
@@ -241,6 +346,21 @@ setTimeout(() => s.listen(Number(process.env.PORT), "127.0.0.1", ecouter), Numbe
       p.kill("SIGTERM");
       assert.deepEqual(await p.fini, { code: attendu, signal: null }, sortie);
     }
+  });
+
+  it("le reste d'un corps en train d'être jeté ne retient ni /interne/vider, ni la sortie", async (t) => {
+    const { p, port } = await lancer(t, 1);
+    const c = connexion(t, port);
+    c.ecrire(entetePost("/connexion", 50_000_000), Buffer.alloc(200_000));
+    assert.ok(await attendreQue(() => c.statuts().length === 1, 2000), "la réponse n'arrive pas");
+    const vide = JSON.parse((await interne(port, "/interne/vider")).corps);
+    assert.deepEqual({ en_cours: vide.en_cours, restants: vide.restants }, { en_cours: 0, restants: 0 });
+    assert.equal(c.fermee, false);
+    const t0 = Date.now();
+    p.kill("SIGTERM");
+    assert.deepEqual(await p.fini, { code: 0, signal: null });
+    const tSortie = Date.now() - t0;
+    assert.ok(tSortie < 1000, `sortie en ${tSortie} ms`);
   });
 
   it("l'arrêt doux de la porte : /interne/vider d'abord, puis SIGTERM ; la sortie suit aussitôt", async (t) => {

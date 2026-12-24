@@ -20,7 +20,7 @@ function reglage(corps: unknown) {
   return { devise, modeles, voix: corps.voix_par_1000_caracteres != null, ecoute: corps.par_vocal_entendu != null };
 }
 
-export const PUT = garde({ droit: "tarifs.regler", action: "tarifs.regler", detail: reglage }, async ({ acces, corps }) => {
+export const PUT = garde({ droit: "tarifs.regler", action: "tarifs.regler", detail: reglage, corpsMax: { octets: 256 * 1024, refus: TA.tarifsInvalides } }, async ({ acces, corps }) => {
   if (!peutReglerTarifs(acces)) throw new Refus(403, TA.sansDroit);
   if (!estObjet(corps)) throw new Refus(400, TA.tarifsInvalides);
   return atelier.reglerTarifs(corps);

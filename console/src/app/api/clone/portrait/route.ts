@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import type { Portrait } from "@/lib/clone-accueil";
 import { titulaireDe, titulaireDuCompte } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -30,7 +31,7 @@ export async function POST(requete: Request): Promise<Response> {
   // Depuis l'onboarding (une mission retirée à l'écran 8), l'onglet dit son compte.
   const t = await titulaireDuCompte(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { genre?: unknown; id?: unknown; valeur?: unknown; supprimer?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { genre?: unknown; id?: unknown; valeur?: unknown; supprimer?: unknown } | null;
   const id = Number(c?.id);
   if (!c || !GENRES.includes(String(c.genre)) || !Number.isInteger(id) || id <= 0) return refus(400, TC.erreurChamps);
   const corps = c.supprimer === true ? { genre: c.genre, id, supprimer: true } : typeof c.valeur === "string" && c.valeur.trim() ? { genre: c.genre, id, valeur: c.valeur.trim().slice(0, 2000) } : null;
