@@ -1,11 +1,10 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ceQuiSArrete } from "@/app/clone/(logiciel)/reglages/confidentialite";
 import { useAttentePreuve } from "@/components/clone/avec-preuve";
-import { useChemin } from "@/components/clone/onboarding/chemin";
+import { useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Coquille, LienDiscret } from "@/components/clone/onboarding/coquille";
 import { useSuppression } from "@/components/clone/suppression";
 import { TS } from "@/lib/admin/textes-securite";
@@ -56,7 +55,7 @@ const avancerAvec = (v: Vue, poser: () => void) =>
   });
 const reprendreChamp = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
-export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espace, supprimer }: {
+export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espace, supprimer, adresse = null }: {
   obligatoire: boolean;
   manque: Manque;
   facteurs: Facteurs;
@@ -65,9 +64,11 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
   espace: string | null;
   /** Ce qui s'arrête avec le clone, et s'il part seul ; null : la suppression n'est pas proposée ici. */
   supprimer: { abonnement: Parameters<typeof ceQuiSArrete>[0]; cloneSeul: boolean } | null;
+  /** L'adresse demandée au serveur, sa recherche comprise, pour le premier rendu. */
+  adresse?: string | null;
 }) {
   // L'adresse perd sa requête au temps suivant : lue une fois.
-  const requete = useSearchParams();
+  const requete = useRecherche(adresse);
   const [ignore] = useState(() => requete.get("parrainage") === "ignore");
   // La clé posée ici : le compte attend ses codes, sans relire la page.
   const [attend, setAttend] = useState<EtatEtape["attend"]>(manque);
@@ -94,7 +95,7 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
     partir: () => setPartie(vue),
   });
 
-  const chemin = useChemin();
+  const chemin = useChemin(adresse);
   const demandee = vueDe(chemin);
   const vue: Vue =
     partie ??
@@ -108,9 +109,10 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
       raison: suppression.raison !== null,
       preuve,
     });
+  // Un rendu en retard sur l'adresse (Précédent avant l'hydratation) ne la corrige pas : le suivant la lit.
   useEffect(() => {
-    if (!partie && demandee && demandee !== vue) remplacer(vue);
-  }, [partie, demandee, vue]);
+    if (!partie && demandee && demandee !== vue && chemin === window.location.pathname) remplacer(vue);
+  }, [partie, demandee, vue, chemin]);
   // Une erreur ne vaut que pour son temps.
   const [vu, setVu] = useState(vue);
   if (vue !== vu) {

@@ -17,7 +17,7 @@ import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { POST as oubli } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { POST as nom } from "@/app/api/clone/nom/route";
 import { GET as facteursDuCompte, POST as preuve } from "@/app/api/clone/preuve/route";
-import PagePremiereFois, { generateMetadata } from "@/app/clone/securite/premiere/[[...etape]]/page";
+import PagePremiereFois, { generateMetadata } from "@/app/clone/securite/premiere/page";
 import { EtapeSecurite } from "@/app/clone/securite/premiere/etape";
 import MiseEnPage from "@/app/clone/securite/premiere/layout";
 import { retirerDoubleAuthentification } from "@/lib/admin/comptes";
@@ -44,9 +44,9 @@ const MOT_DE_PASSE = "un-bon-mot-de-passe";
 const COURRIEL = "lea@fleuriste.ch";
 type A = ReturnType<typeof betterAuth>;
 type Courriel = { a: string; sujet: string; texte: string };
-const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, cookie: "", courriels: [] as Courriel[] }));
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, cookie: "", ecran: "", courriels: [] as Courriel[] }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {}, after: (f: () => unknown) => void f() }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000", cookie: etat.cookie }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000", cookie: etat.cookie, ...(etat.ecran ? { "x-megga-ecran": etat.ecran } : {}) }) }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: () => {}, refresh: () => {} }),
@@ -985,15 +985,16 @@ describe("le dernier facteur", () => {
 describe("l'étape de sécurité à l'écran", () => {
   type Props = Parameters<typeof EtapeSecurite>[0];
   const page = async (cookie: string, ...etape: string[]) => {
-    etat.cookie = cookie;
-    return PagePremiereFois({ params: Promise.resolve(etape.length ? { etape } : {}) } as Parameters<typeof PagePremiereFois>[0]);
+    Object.assign(etat, { cookie, ecran: [PAGE_SECURITE, ...etape].join("/") });
+    return PagePremiereFois();
   };
   /** Ce que la mise en page donne à l'écran ; null quand elle le laisse à la page (qui mène plus loin). */
   const ecran = async (cookie: string): Promise<Props | null> => {
-    etat.cookie = cookie;
+    Object.assign(etat, { cookie, ecran: `${PAGE_SECURITE}/application` });
     const m = (await MiseEnPage({ children: null } as unknown as Parameters<typeof MiseEnPage>[0])) as ReactElement<{ children: [unknown, ReactElement<Props>] }> | null;
     if (!m) return null;
     expect(m.props.children[1].type).toBe(EtapeSecurite);
+    expect(m.props.children[1].props.adresse).toBe(`${PAGE_SECURITE}/application`);
     return m.props.children[1].props;
   };
   const rendu = (p: Partial<Props>) =>

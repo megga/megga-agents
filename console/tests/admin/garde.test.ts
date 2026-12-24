@@ -398,7 +398,7 @@ describe("le tri de /admin, avant toute page", () => {
     expect(vers("http://localhost/admin/connexions")).toBe("http://localhost/admin/connexion");
     const avecCookie = new NextRequest("http://localhost/admin/clients", { headers: { cookie: "better-auth.session_token=x" } });
     expect(proxy(avecCookie).headers.get("location")).toBeNull();
-    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone", "/clone/premiers-pas/:path*"]);
+    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone", "/clone/premiers-pas/:path*", "/clone/inscription/:path*", "/clone/securite/premiere/:path*"]);
   });
 
   it("marque la conversation du clone pour sa mise en page (l'onboarding décidé avant la page, lot 6), sans rien rediriger", () => {
@@ -407,12 +407,21 @@ describe("le tri de /admin, avant toute page", () => {
     expect(r.headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
   });
 
-  it("mène tous les écrans de l'onboarding à une seule page, sans recherche, l'adresse demandée gardée pour elle", () => {
-    for (const [chemin, recherche] of [["", ""], ["/metier", ""], ["/clone/avatar", ""], ["/portrait", "?offre=pro&rythme=an"]]) {
-      const r = proxy(new NextRequest(`http://localhost/clone/premiers-pas${chemin}${recherche}`));
+  it("mène tous les écrans d'un parcours à une seule page, sans recherche, l'adresse demandée gardée pour elle", () => {
+    for (const [page, chemin, recherche] of [
+      ["/clone/premiers-pas", "", ""],
+      ["/clone/premiers-pas", "/metier", ""],
+      ["/clone/premiers-pas", "/clone/avatar", ""],
+      ["/clone/premiers-pas", "/portrait", "?offre=pro&rythme=an"],
+      ["/clone/inscription", "", "?parrain=ABCD2345"],
+      ["/clone/inscription", "/code", ""],
+      ["/clone/securite/premiere", "", "?parrainage=ignore"],
+      ["/clone/securite/premiere", "/application/code", ""],
+    ]) {
+      const r = proxy(new NextRequest(`http://localhost${page}${chemin}${recherche}`));
       expect(r.headers.get("location")).toBeNull();
-      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost/clone/premiers-pas");
-      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`/clone/premiers-pas${chemin}${recherche}`);
+      expect(r.headers.get("x-middleware-rewrite")).toBe(`http://localhost${page}`);
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`${page}${chemin}${recherche}`);
     }
     // Une adresse encodée est le même écran ; l'en-tête la garde encodée (un en-tête ne porte pas « € »).
     for (const chemin of ["/clone/%70remiers-pas", "/clone/premiers-pas%2Fmetier", "/clone/premiers-pas/%E2%82%AC"]) {
