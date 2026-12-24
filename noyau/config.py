@@ -236,7 +236,8 @@ class Roles(Strict):
     refus: str | None = Field(default=None, max_length=1000)
 
 
-# Les réglages de Gestion que `essai_comptes` limite à quelques comptes.
+# Les réglages de Gestion que `essai_comptes` limite à quelques comptes. `envoi_match` n'en est pas : la gestion l'ouvre elle-même,
+# compte par compte (sa liste acces/envoi-match-comptes.json).
 REGLAGES_EN_ESSAI = ("panneau", "recherches_nouvelles", "envois")
 
 
@@ -278,8 +279,13 @@ class Gestion(Strict):
     # La gestion suit les biens envoyés aux clients (son module « envois ») : le courtier répond aux relances par
     # noter_reponse_envoi (packs/immobilier/relances.py). À allumer avec le module ; éteint, ni l'outil ni sa consigne.
     envois: bool = False
-    # L'essai : les comptes de la gestion (ceux du secret GESTIONNAIRES) pour qui valent `panneau`, `recherches_nouvelles` et
-    # `envois` quand ils sont allumés. Pour tout autre gestionnaire, ils sont éteints (outils, consignes, Contexte, messages),
+    # Le courtier envoie un bien à son client depuis l'écran Match de la gestion (POST /site/match,
+    # packs/immobilier/bien_au_client.py) : la fiche composée, le message, les accusés de Meta et chaque état poussé à la
+    # gestion. Hors des 24 heures, il part par le modèle Meta « bien » (« bien_en »). Éteint, la route répond 404 et rien ne se suit.
+    # Hors de l'essai (essai_comptes) : la gestion dit quels comptes l'ont.
+    envoi_match: bool = False
+    # L'essai : les comptes de la gestion (ceux du secret GESTIONNAIRES) pour qui valent `panneau`, `recherches_nouvelles`
+    # et `envois` quand ils sont allumés. Pour tout autre gestionnaire, ils sont éteints (outils, consignes, Contexte, messages),
     # et une relance d'envoi attend dans la gestion (plus d'un jour, elle passe en échec quand le compte entre). Absente : pas
     # d'essai, allumés pour tous. Vide : personne. La liste n'allume rien elle-même. Des adresses : à poser dans l'atelier,
     # jamais dans un fichier du dépôt, qui est public.
