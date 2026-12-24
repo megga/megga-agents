@@ -1,5 +1,5 @@
 import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
-import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
+import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, nomEnvoye, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { corpsDuMessage, lireTransmis, lireTransmisDuFormulaire } from "@/lib/clone-transmis";
 import { jsonBorne, type Morceaux, morceauxBornes } from "@/lib/corps-borne";
@@ -144,7 +144,7 @@ export async function messageDe(requete: Request): Promise<Message | Response> {
   const formulaire = new FormData();
   formulaire.set("texte", texte);
   if (transmis.length) formulaire.set("transmis", JSON.stringify(transmis));
-  v.pieces.forEach((p, i) => formulaire.append("pieces", new File([pieces[i]], p.nom, { type: p.type })));
+  v.pieces.forEach((p, i) => formulaire.append("pieces", new File([pieces[i]], nomEnvoye(pieces[i].name), { type: p.type })));
   return { formulaire };
 }
 

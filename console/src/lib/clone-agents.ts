@@ -5,7 +5,7 @@
 // partagent.
 
 import { LIMITES, MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
-import { tropLongAComposer, uneLigne } from "./texte-borne";
+import { ligneEnvoyee, tropLongAComposer } from "./texte-borne";
 
 /** Le premier agent : le clone. Son prénom et son image sont ceux du profil ; seule sa couleur se change. */
 export const PREMIER = 1;
@@ -170,9 +170,9 @@ export function creationDe(v: unknown, connu: (id: string) => boolean): { prenom
     specialite = { catalogue: s.catalogue };
   } else if (s && typeof s.libre === "string") {
     // Bornée avant le nettoyage ; ses blancs et ses invisibles ne comptent pas.
-    const t = uneLigne(s.libre);
+    const t = ligneEnvoyee(s.libre);
     if (tropLongAComposer(t, SPECIALITE_MAX)) return { champ: "specialite" };
-    const libre = ligne(t);
+    const libre = t.normalize("NFC");
     if (!libre || longueur(libre) > SPECIALITE_MAX) return { champ: "specialite" };
     specialite = { libre };
   } else return { champ: "specialite" };

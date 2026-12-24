@@ -10,3 +10,10 @@ export function tropLongAComposer(t: string, max: number): boolean {
 
 /** Un texte sur une ligne, ses blancs et ses invisibles resserrés : le même résultat avant ou après sa forme composée. */
 export const uneLigne = (t: string) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Un texte sur une ligne, tel qu'il part au clone : `uneLigne` en rend le même texte, de la même longueur, et le secret se
+ * cherche aussi dans le texte d'origine (clone/src/titulaire/texte-borne.ts, origineEnLigne).
+ */
+export const ligneEnvoyee = (t: string) =>
+  t.replace(/[\s\p{Cc}\p{Cf}]+/gu, (b) => (/[^\p{Cf}]/u.test(b) ? " " : "\u200b")).replace(/^[ \u200b]|[ \u200b]$/g, "");
