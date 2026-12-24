@@ -74,7 +74,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 `npm test` : 185 essais (et 7 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
-- **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
+- **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ; une consigne fixe (`passerelle/src/consigne-jetons.ts`), au bout des consignes stables, dit aux modèles extérieurs ce que sont ces jetons, et ne part jamais chez les modèles maison ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
 - **la porte et les instances n'appellent jamais l'extérieur** : seule la passerelle le peut, et seule elle a les clés ;
 - **un mail piégé ne fait rien partir**, même quand le titulaire a mis les mails en « agir » ;

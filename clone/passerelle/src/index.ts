@@ -20,6 +20,7 @@ import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs"
 import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
+import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
@@ -457,6 +458,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
       }
     }
+
+    // Ce que sont les jetons (consigne-jetons.ts), au bout des consignes stables : après le sas et le contrôle de sortie, qui ne
+    // la lisent pas, et avant la réservation, qui la compte. Une tâche en maison lit les vraies valeurs : elle n'y part pas.
+    if (route === "exterieur") systemeSortant += `\n\n${CONSIGNE_JETONS}`;
 
     // 4 bis. Le palier extérieur (lot C4.4) : le modèle léger d'abord ; le standard pour un texte dans le style du titulaire,
     // ou pour une tâche déjà montée ; le difficile seulement sur demande de l'instance. Tous reçoivent le même texte
