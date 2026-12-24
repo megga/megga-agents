@@ -255,7 +255,7 @@ test("l'aiguillage : une adresse encodée se trie comme sa forme décodée, sans
   const env = { BETTER_AUTH_URL: "https://console.megga.ai", APP_URL: "https://app.megga.ai" };
   const vers = (url) => aiguiller(new Request(url), env)?.headers.get("location") ?? null;
   const cas = [
-    ["https://console.megga.ai", "https://app.megga.ai", ["/clone%2Finscription", "/%63lone/inscription?x=1", "/api%2Fclone/inscription", "/%61ccueil/four-seasons", "/api/%61ccueil/four-seasons"]],
+    ["https://console.megga.ai", "https://app.megga.ai", ["/clone%2Finscription", "/%63lone/inscription?x=1", "/%63lone/premiers-pas/metier", "/api%2Fclone/inscription", "/%61ccueil/four-seasons", "/api/%61ccueil/four-seasons"]],
     ["https://app.megga.ai", "https://console.megga.ai", ["/%61dmin/clients", "/admin%2Fclients", "/api/%61dmin/comptes", "/admin/invitation%2F..%2Fclients"]],
   ];
   for (const [depart, arrivee, chemins] of cas)

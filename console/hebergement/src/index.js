@@ -724,8 +724,8 @@ export function estStatique(requete) {
  *  - sur l'admin, l'espace client (/accueil, /clone et leur API) part sur app.megga.ai ;
  *  - sur l'espace client, l'admin (/admin et son API) part sur console.megga.ai, sauf la page d'une invitation, qu'un
  *    client ouvre depuis son lien sur l'une ou l'autre adresse, et les routes de Mon compte (/api/admin/compte).
- * Le chemin est comparé tel quel et décodé, comme dans cheminInterne ; la redirection garde l'écriture reçue. Les exceptions
- * se lisent sur le chemin tel quel : une écriture encodée part sur l'admin, qui sert ces mêmes pages.
+ * Le chemin est comparé tel quel et décodé ; la redirection garde l'écriture reçue. Les exceptions se lisent sur le chemin
+ * tel quel : une écriture encodée part sur l'admin.
  * Une redirection (308, la méthode gardée), ou null pour transmettre. Sans APP_URL, rien ne change.
  */
 export function aiguiller(requete, env) {
