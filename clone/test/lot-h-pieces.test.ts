@@ -706,6 +706,15 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect((await compteurs(t)).pieces_secrets_retires).toBe(1);
   });
 
+  it("un secret dans le texte d'un fichier, cherché aussi dans le texte gardé, ses blancs resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-blancs@exemple.fr");
+    const textes = [`Mot de passe :${"\ufeff".repeat(600)}Tournesol-8841`, "Carte 4111 1111 \ufeff 1111 1111"];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
     const { jeton } = await titulaire("pieces-secret-mots@exemple.fr");
     const r = await envoyer(jeton, "/messages", "Mon mot de passe est Tournesol-8841, range cette photo.", [piece("photo.png", "image/png", image("VISION:Le harfang."))]);

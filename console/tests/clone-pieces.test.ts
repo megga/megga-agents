@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
@@ -125,6 +126,8 @@ const versLaPorte = () => porte.appels.filter((a) => a.chemin !== "/interne/sess
 type Refus = { erreur: string; code?: string; piece?: number };
 /** Le nom que le clone garde d'une pièce reçue (clone/src/titulaire/documents.ts, nomPropre). */
 const garde = (nom: string) => uneLigne(nom.replace(/[/\\]/g, " ")).normalize("NFC");
+/** Le texte où le clone cherche aussi un secret, sans ses invisibles. */
+const origine = (nom: string) => texteDOrigine(nom).replaceAll("\ufeff", "");
 const CLE = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
 const ECRITE = CLE.replace(/^.{14}/, "$&\u200b");
 
@@ -320,7 +323,7 @@ describe("un message avec ses pièces, au clone", () => {
   it("le nom d'une pièce : le clone en garde le même texte, et le secret se cherche aussi dans le texte d'origine", async () => {
     for (const nom of [`${ECRITE}.txt`, ` Devis/\u200b${ECRITE}\u0000\r\n\ufeff2026.txt`]) {
       const recu = await nomRecu(formulaire("Lis", [fichier(nom, "a", "text/plain")]));
-      expect(texteDOrigine(recu)).toContain(CLE);
+      expect(origine(recu)).toContain(CLE);
       expect(garde(recu)).toBe(garde(nomPiece(nom)!));
       expect(recu).not.toMatch(/\p{Cc}/u);
     }
@@ -329,19 +332,22 @@ describe("un message avec ses pièces, au clone", () => {
 
   it("un nom trop long part raccourci à la borne du clone, avec son extension ; le secret s'y cherche aussi dans le texte d'origine", async () => {
     const recu = await nomRecu(formulaire("Lis", [fichier(`${ECRITE} ${"a".repeat(300)}.txt`, "a", "text/plain")]));
-    expect(texteDOrigine(recu)).toContain(CLE);
+    expect(origine(recu)).toContain(CLE);
     expect([[...garde(recu)].length, extensionDe(garde(recu))]).toEqual([BORNES_PIECES.nom, "txt"]);
+    expect(nomEnvoye(`\u0416${"\u200b".repeat(9_000_000)}.txt`)).toBe("\u0416\u200b.txt");
     // La coupe tombe sur un blanc ou un invisible : retiré, comme avant.
     for (const signe of [" ", "\u200b", "\ufeff", " \u200b"]) expect(garde(await nomRecu(formulaire("Lis", [fichier(`${"a".repeat(195)}${signe}${"b".repeat(50)}.txt`, "a", "text/plain")])))).toBe(`${"a".repeat(195)}.txt`);
   });
 
   it("le nom que l'écran met dans le formulaire (conversation.tsx) arrive tel quel à la porte", async () => {
+    // La source de l'écran, pas son rendu : c'est ce nom-là qu'il y met.
+    expect(readFileSync("src/app/clone/(logiciel)/conversation.tsx", "utf8")).toContain('f.append("pieces", p.fichier, nomEnvoye(p.fichier.name))');
     for (const nom of [`${ECRITE}.txt`, ` Devis\n${ECRITE}.txt`, `${ECRITE} ${"a".repeat(300)}.txt`]) {
       const f = formulaire("Lis", []);
       f.append("pieces", fichier(nom, "a", "text/plain"), nomEnvoye(nom));
       const recu = await nomRecu(f);
       expect(recu).toBe(nomEnvoye(nom));
-      expect(texteDOrigine(recu)).toContain(CLE);
+      expect(origine(recu)).toContain(CLE);
       expect(garde(recu)).toBe(nomPiece(nom));
     }
   });

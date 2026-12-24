@@ -316,6 +316,8 @@ describe("un agent écrit par le titulaire", () => {
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: `Range ${cle} au jardin.` })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     // Lu avec ses lignes.
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Mot de passe : tournesol\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    for (const signe of ["\v", "\ufeff", "\u200b"])
+      expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: `Mot de${signe}passe : tournesol\nRéponds poliment.` }), JSON.stringify(signe)).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, couleur: "rouge" })).toMatchObject({ statut: 400, corps: { champ: "couleur" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, image: { type: "image/png", image: "AAAA" } })).toMatchObject({ statut: 400, corps: { champ: "image" } });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM agents")).toEqual([{ n: 1 }]);

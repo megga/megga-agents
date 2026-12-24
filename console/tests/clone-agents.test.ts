@@ -271,9 +271,9 @@ describe("api/clone/agents", () => {
     };
     const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
     const part = await recue(` Range\n${cle.replace(/^.{14}/, "$&\u200b")} \ufeff`);
-    expect(texteDOrigine(part)).toBe(`Range ${cle}`);
+    expect(texteDOrigine(part)).toBe(`Range ${cle.replace(/^.{14}/, "$&\ufeff")}`);
     expect(garde(part)).toBe(`Range ${cle.replace(/^.{14}/, "$& ")}`);
-    expect(texteDOrigine(await recue(cle.replace(/^.{14}/, "$&\u0000\u200b")))).toBe(cle);
+    expect(texteDOrigine(await recue(cle.replace(/^.{14}/, "$&\u0000\u200b")))).toBe(cle.replace(/^.{14}/, "$&\ufeff"));
     expect(garde(await recue("Potager \u{1f469}\u200d\u{1f33e}"))).toBe("Potager \u{1f469} \u{1f33e}");
   });
 

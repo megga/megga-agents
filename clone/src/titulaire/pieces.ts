@@ -84,7 +84,7 @@ function imageDe(o: Uint8Array): TypeImage | "autre" | null {
 const resserrer = (t: string) =>
   t
     .replace(/\r\n?/g, "\n")
-    .replace(/[^\S\n\ufeff]+/g, " ")
+    .replace(/[^\S\n]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
@@ -264,8 +264,10 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
   // Le texte des fichiers, tiré dans l'instance, sans aucun appel.
   for (const l of lues) {
     if (l.image) continue;
+    let brut: string;
     try {
-      l.texte = resserrer(await extraire(l.octets, l.type));
+      brut = await extraire(l.octets, l.type);
+      l.texte = resserrer(brut);
     } catch (e) {
       // Ses octets ne sont pas son type (un exécutable renommé) : refusé comme un type ; le reste ne se lit pas.
       if (e instanceof Illisible && e.message === "signature") return refus("type_refuse", l.rang);
@@ -273,8 +275,8 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
       return refus("piece_illisible", l.rang);
     }
     if (!l.texte) return refus("piece_sans_texte", l.rang);
-    // Le secret se cherche aussi dans le nom d'origine.
-    if (contientSecret(l.nom) || contientSecret(texteDOrigine(recues[l.rang].nom)) || secretDans(l.texte)) retirer(l);
+    // Le secret se cherche aussi dans le nom et le texte d'origine.
+    if (contientSecret(l.nom) || contientSecret(texteDOrigine(recues[l.rang].nom)) || secretDans(l.texte) || secretDans(texteDOrigine(brut))) retirer(l);
     else l.decoupe = decouper(l.texte);
   }
 
