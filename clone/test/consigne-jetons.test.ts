@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { CONSIGNE_JETONS } from "../passerelle/src/consigne-jetons";
 import { reidentifier, type Table } from "../passerelle/src/pseudonymes";
-import { coutMaximal } from "../passerelle/src/tresorerie";
+import { coutMaximal, lirePrix } from "../passerelle/src/tresorerie";
 import { journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -46,6 +46,10 @@ const fois = (t: string, x: string) => t.split(x).length - 1;
 /** La phrase telle qu'elle se lit dans un corps JSON. */
 const ECRITE = JSON.stringify(CONSIGNE_JETONS).slice(1, -1);
 const JETONS_CITES = CONSIGNE_JETONS.match(/\[[A-Z_]+\d*\]/g) ?? [];
+
+/** Un tarif de la passerelle d'essai, lu dans la configuration des essais : le changer là-bas suffit. */
+const [CONFIG] = Object.values(import.meta.glob("../vitest.config.ts", { query: "?raw", import: "default", eager: true }) as Record<string, string>);
+const tarif = (nom: string) => lirePrix(CONFIG.match(new RegExp(`\\b${nom}: "([^"]+)"`))?.[1]);
 
 beforeEach(viderJournaux);
 
@@ -138,6 +142,6 @@ it("la réservation du coût la compte", async () => {
   const avant = (await caisse("google").etat()).depense;
   await generer(requete("t_essai_google", "COUPURE-GOOGLE Bonjour."));
   const signes = JSON.stringify([`${STABLE}\n\n${CONSIGNE_JETONS}`, VARIABLE, [], [{ role: "user", content: [{ type: "text", text: "COUPURE-GOOGLE Bonjour." }] }], []]).length;
-  const attendu = coutMaximal([0.3, 2.5, 0.03], signes, 16_000) + coutMaximal([1.5, 7.5, 0.075], signes, 16_000);
+  const attendu = coutMaximal(tarif("PRIX_GOOGLE_LEGER"), signes, 16_000) + coutMaximal(tarif("PRIX_GOOGLE_STANDARD"), signes, 16_000);
   expect((await caisse("google").etat()).depense - avant).toBe(attendu);
 });

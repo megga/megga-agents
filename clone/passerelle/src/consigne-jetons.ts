@@ -8,7 +8,9 @@
 // Réglée avec le vrai modèle, elle tient à quelques mots. À remesurer avant d'en changer un :
 //  - la forme des jetons, et la dernière phrase : les autres crochets (« [Nom du client] ») sont de vrais champs vides, que le
 //    modèle doit signaler avant d'envoyer. Son exemple est en capitales, comme les jetons : sans lui, « [MONTANT] » partait
-//    tel quel. Il est en français, comme les deux autres : en anglais, des messages d'un workflow passaient à l'anglais ;
+//    tel quel. Il est en français, comme les deux autres : en anglais, des messages d'un workflow passaient à l'anglais. Un champ
+//    numéroté (« [COMMANDE_1] ») passe encore pour un jeton : donner ici la liste des vrais mots faisait inventer des jetons.
+//    Dans un mail, le moteur s'en charge (src/titulaire/champs.ts) ;
 //  - « Words », jamais « tokens » : le terme passait dans les notes gardées ;
 //  - en exemple, des numéros que la table ne donne jamais (jetonDe commence à 1) : recopié, un vrai numéro rendrait la valeur
 //    d'une autre personne ;
