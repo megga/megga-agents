@@ -617,7 +617,7 @@ export function decouper(texte: string): { morceaux: string[]; longueur: number 
 // ---------- Déposer, lire, supprimer ----------
 
 /** Un nom reçu, en unités, au plus : au-delà, il n'est pas lu. Bien plus qu'un vrai nom. */
-const NOM_LU = 64 * 1024;
+export const NOM_LU = 64 * 1024;
 
 /** Le nom d'un fichier, sur une ligne, borné avant le nettoyage : vide s'il est trop long, et refusé comme un nom vide. */
 export function nomPropre(v: unknown): string {

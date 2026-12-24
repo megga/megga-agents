@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { CORPS_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, EN_TETE_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomEnvoye, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
@@ -506,11 +506,11 @@ describe("un message avec ses pièces, au clone", () => {
 });
 
 describe("un formulaire borné avant son analyse", () => {
+  const b = "frontiere-des-essais";
   /** Un corps multipart écrit à la main : `n` parties de texte, séparées par `fin` (CRLF, ou LF seul), envoyé en morceaux de `pas` octets. */
-  function brut(n: number, fin: string, pas = 1 << 16) {
-    const b = "frontiere-des-essais";
-    const partie = `--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`;
-    const octets = new TextEncoder().encode(partie.repeat(n) + `--${b}--${fin}`);
+  const brut = (n: number, fin: string, pas?: number) => ecrit(`--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`.repeat(n) + `--${b}--${fin}`, pas);
+  function ecrit(corps: string, pas = 1 << 16) {
+    const octets = new TextEncoder().encode(corps);
     const flux = new ReadableStream<Uint8Array>({
       start(c) {
         for (let i = 0; i < octets.length; i += pas) c.enqueue(octets.slice(i, i + pas));
@@ -544,6 +544,45 @@ describe("un formulaire borné avant son analyse", () => {
     expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(versLaPorte()).toEqual([]);
+  });
+
+  it("l'en-tête d'une partie est borné avant l'analyse, coupé ou non entre deux morceaux", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const texte = `--${b}\r\nContent-Disposition: form-data; name="texte"\r\n\r\nBonjour\r\n`;
+    const long = "a".repeat(EN_TETE_MAX);
+    const enTetes = [
+      `Content-Disposition: form-data; name="pieces"; filename="${long}.txt"\r\nContent-Type: text/plain`,
+      `Content-Disposition: form-data; name="${long}"`,
+      `Content-Disposition: form-data; name="autre"; ${long}=a`,
+      `Content-Disposition: form-data; name="pieces"; filename="a.txt"\r\nContent-Type: text/plain;${long}`,
+      `Content-Disposition: form-data; name="autre"${"\r\na:".repeat(EN_TETE_MAX / 4)}`,
+    ];
+    for (const [i, e] of enTetes.entries())
+      for (const pas of [1 << 16, 4099]) {
+        const r = await ecrire(ecrit(`${texte}--${b}\r\n${e}\r\n\r\na\r\n--${b}--\r\n`, pas));
+        expect([r.status, await r.json()], `${i}, ${pas}`).toEqual([400, { erreur: TC.erreurChamps }]);
+      }
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("un en-tête sous sa borne ne change rien : un nom de 64 Ko, la frontière dans un nom, des octets après la fin", async () => {
+    const envoi = (nom: string, suite = "") =>
+      `--${b}\r\nContent-Disposition: form-data; name="pieces"; filename="${nom}"\r\nContent-Type: text/plain\r\n\r\nnote\r\n--${b}--\r\n${suite}`;
+    const nom = `${"\u65e5".repeat(64 * 1024 - 4)}.txt`;
+    for (const pas of [1 << 16, 7]) {
+      expect((await ecrire(ecrit(envoi(nom), pas))).status).toBe(200);
+      expect(versLaPorte().at(-1)!.pieces).toMatchObject([{ nom: `${"\u65e5".repeat(BORNES_PIECES.nom - 4)}.txt`, taille: 4 }]);
+      expect((await ecrire(ecrit(envoi(`a--${b}.txt`, "\n".repeat(2 * EN_TETE_MAX)), pas))).status).toBe(200);
+      expect(versLaPorte().at(-1)!.pieces).toMatchObject([{ nom: `a--${b}.txt`, taille: 4 }]);
+    }
+  });
+
+  it("les délimiteurs se cherchent d'un seul tenant, pas à chaque saut de ligne", async () => {
+    const recherche = vi.spyOn(Uint8Array.prototype, "indexOf");
+    const r = await ecrire(ecrit(`--${b}\r\nContent-Disposition: form-data; name="autre"\r\n\r\n${"\n".repeat(50_000)}\r\n--${b}--\r\n`));
+    expect(recherche.mock.calls.length).toBeLessThan(100);
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
   });
 
   it("une pièce arrive au clone avec tous ses octets, quel que soit le découpage reçu", async () => {

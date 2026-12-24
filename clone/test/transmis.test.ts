@@ -76,6 +76,10 @@ describe("la porte valide « transmis » comme « texte »", () => {
       expect(await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", brut]]), brut.slice(0, 40)).toEqual(refus);
       expect(await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", brut]], "Une note."), brut.slice(0, 40)).toEqual(refus);
     }
+    // La plus longue liste permise, chaque signe écrit en six (\u0001 à \u0005), se lit.
+    const pleine = await inscrire("transmis-pleine@exemple.fr");
+    const liste = JSON.stringify(Array.from({ length: 5 }, (_, i) => String.fromCharCode(i + 1).repeat(4000)));
+    for (const note of [undefined, "Une note."]) expect((await formulaire(pleine.jeton, "/messages", [["texte", "Bonjour."], ["transmis", liste]], note)).statut).toBe(200);
     // Bornée avant sa lecture : trop longue pour une liste permise, elle est refusée sans être lue.
     const lecture = vi.spyOn(JSON, "parse");
     const trop = await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", JSON.stringify(["a".repeat(200_000)])]], "Une note.");

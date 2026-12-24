@@ -413,8 +413,9 @@ describe("la route relaie le champ à la porte", () => {
   });
 
   it("en formulaire, la liste est bornée avant sa lecture : la plus longue permise se lit, une plus longue est refusée", () => {
-    // Chaque signe écrit en six (\u0001) : la plus longue écriture d'une liste permise.
-    const pleine = Array.from({ length: BORNES_TRANSMIS.nombre }, (_, i) => `${i}${"\u0001".repeat(BORNES_TRANSMIS.texte - 1)}`);
+    // Chaque signe écrit en six (\u0001 à \u0005) : la plus longue écriture d'une liste permise.
+    const pleine = Array.from({ length: BORNES_TRANSMIS.nombre }, (_, i) => String.fromCharCode(i + 1).repeat(BORNES_TRANSMIS.texte));
+    expect(JSON.stringify(pleine).length).toBe(5 * (6 * 4000 + 3) + 1);
     expect(lireTransmisDuFormulaire([JSON.stringify(pleine)])).toEqual(pleine);
     const lecture = vi.spyOn(JSON, "parse");
     expect(lireTransmisDuFormulaire([JSON.stringify(["x".repeat(200_000)])])).toBeNull();
