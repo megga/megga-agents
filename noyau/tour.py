@@ -373,8 +373,9 @@ class Conversations(Envois, Autour):
         livres = {"n": 0}
         await self._sans_echec(self._rappels_differes(personne, livres, role))
         # Le bouton d'un modèle Meta (« Afficher », « Voir la demande ») : ce qui attendait vient de partir, c'est la
-        # réponse ; son libellé n'est pas une question pour le modèle (relecture du 16.11.2026, I11).
-        if livres["n"] and all(m.genre == "button" for m in messages):
+        # réponse ; son libellé n'est pas une question pour le modèle (relecture du 16.11.2026, I11). Un choix qu'un pack
+        # traite lui-même (« Recevoir la fiche ») garde sa suite, même si un message attendait la personne.
+        if livres["n"] and all(m.genre == "button" and self._traitant(m.choix) is None for m in messages):
             for m in messages:
                 self._noter_fil(personne, "recu", "bouton", m.texte)
             return
@@ -437,9 +438,13 @@ class Conversations(Envois, Autour):
         langue = accueils.langue_sure(entendu, accueil)
         return accueils.texte_accueil(accueil, langue, accueils.prenom_du_profil(profil)) if langue else ""
 
+    def _traitant(self, charge: str | None):
+        """Ce qui traite ce choix dans un pack, ou None."""
+        return next((f for p, f in self.choix.items() if charge.startswith(p)), None) if charge else None
+
     async def _choisi(self, personne: str, role: str, charge: str) -> bool:
         """Un choix touché qu'un pack traite lui-même : sa réponse part, sans le modèle. Faux si aucun ne le connaît."""
-        traiter = next((f for p, f in self.choix.items() if charge.startswith(p)), None)
+        traiter = self._traitant(charge)
         if traiter is None:
             return False
         self._noter_fil(personne, "recu", "choix", charge)
