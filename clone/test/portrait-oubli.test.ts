@@ -214,7 +214,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
     expect(ids("personnes")).toEqual([]);
   }));
 
-  // Un nom entier veut ses majuscules, sauf avec une initiale ou un prénom qui n'est rien d'autre.
+  // Un nom entier veut ses majuscules, sauf avec un prénom qui n'est rien d'autre.
   it.each<[string, string[], string[]]>([
     ["Service Client", ["J'ai appelé le Service Client.", "SERVICE CLIENT"], ["Je transmets au service client.", "Je transmets au Service client."]],
     ["La Poste", ["J'ai appelé la Poste ce matin."], ["La poste est fermée."]],
@@ -222,7 +222,8 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ["Studio 54", ["Le Studio 54 a répondu."], ["Un studio 54 fois trop cher."]],
     ["Will Be", ["Je vois Will Be."], ["It will be fine."]],
     ["Mme Bonne Journée", ["Je vois Bonne Journée."], ["Je te souhaite une bonne journée."]],
-    ["Zébulon D. Roux", ["zébulon d. roux"], ["un zébulon roux"]],
+    ["Zébulon D. Roux", ["Le dossier ROUX Zébulon D. est là."], ["zébulon d. roux", "un zébulon roux"]],
+    ["A. Petit", ["A. Petit est là.", "Petit A. est là.", "M. Petit est là."], ["Vendu à petit prix.", "A petit prix.", "a. petit"]],
   ])("« %s », en majuscules ou non", (nom, partent, restent) =>
     chezVide(async ({ m, personne, exemple, textes }) => {
       for (const texte of [...partent, ...restent]) await exemple(texte);
@@ -232,7 +233,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
 
   it("d'un reçu jamais confirmé, un nom qui n'est pas sûrement celui d'une personne ne compte pas, son adresse si", chezVide(async ({ m, personne, exemple, textes }) => {
     const restent = ["Merci, bonne journée à toi.", "Bonne Journée !"];
-    for (const texte of [...restent, "paul durand est là.", "Écris à bonne@exemple.fr"]) await exemple(texte);
+    for (const texte of [...restent, "Paul Durand est là.", "Écris à bonne@exemple.fr"]) await exemple(texte);
     await oublier(m, await personne("Paul Durand", PAUL, "gmail_recus"));
     await oublier(m, await personne("Bonne Journée", "bonne@exemple.fr", "gmail_recus"));
     expect(await textes()).toEqual(restent);
@@ -241,6 +242,40 @@ describe("oublier une personne efface ce qui la nomme", () => {
     await oublier(m, confirmee);
     expect(await textes()).toEqual(restent.slice(0, 1));
   }));
+
+  it.each<[string, string, string]>([
+    ["Paul Est", "Paul Est a répondu.", "Paul est en retard."],
+    ["Paul Durand", "Paul DURAND a répondu.", "un mail de paul durand"],
+    ["C. Est", "C. Est a répondu.", "C'est bon pour moi."],
+    ["L. Équipe", "L. Équipe a répondu.", "Je vois avec l'Équipe, ou L'Équipe."],
+  ])("« %s », d'un reçu jamais confirmé, veut ses majuscules : « %s » part, « %s » reste", (nom, part, reste) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      for (const texte of [part, reste]) await exemple(texte);
+      await oublier(m, await personne(nom, PAUL, "gmail_recus"));
+      expect(await textes()).toEqual([reste]);
+    })());
+
+  // Une initiale est une majuscule, sans apostrophe derrière ; la lettre d'une élision ou d'une liaison n'en est pas une.
+  it.each<[string, string, string[], string[]]>([
+    ["Marc A.", "Marc Dupont", ["Marc A. a répondu hier.", "Merci à Marc A."], ["Marc a répondu hier.", "Marc à Genève jeudi.", "À Marc de voir."]],
+    ["Marc A", "Marc Dupont", ["Marc A arrive."], ["Marc a répondu hier."]],
+    ["marc a", "Marc Dupont", ["Marc A arrive."], ["Marc a répondu hier."]],
+    ["Sophie L.", "Sophie Rey", ["Sophie L. attend le devis."], ["Sophie l'a envoyé hier.", "SOPHIE L'A ENVOYÉ"]],
+    ["Marc É. Petit", "Marc Dupont", ["Marc É. Petit est là."], ["Marc Petit est là ?"]],
+    ["J.-P. Durand", "Marc Dupont", ["J.-P. Durand est là.", "J. P. Durand est là."], ["j.-p. durand", "Durance."]],
+    ["Marc O'Brien", "Marc Dupont", ["Marc O'Brien est là.", "marc o’brien"], ["Marc est là."]],
+    ["Jeanne d'Arc", "Jeanne Rey", ["Jeanne d'Arc est là.", "JEANNE D'ARC"], ["Jeanne est là."]],
+    ["José Ortega y Gasset", "José Rey", ["José Ortega y Gasset est là."], ["José est là."]],
+    ["josé ortega y gasset", "José Rey", ["José Ortega y Gasset est là."], ["José est là."]],
+    ["李 明", "Marc Dupont", ["Bonjour, 李 明 est là."], ["李 est là."]],
+    ["Studio 5", "Marc Dupont", ["Le Studio 5 est là."], ["Un studio à 5 minutes."]],
+  ])("« %s » oublié, « %s » gardé", (nom, garde, partent, restent) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      for (const texte of [...partent, ...restent]) await exemple(texte);
+      await personne(garde, "garde@exemple.fr");
+      await oublier(m, await personne(nom, PAUL));
+      expect(await textes()).toEqual(restent);
+    })());
 
   // Un titre d'homme ou de femme contredit l'autre ; un prénom lié à un autre mot par un trait d'union est un autre nom.
   it.each<[string, string[], string[]]>([
@@ -281,7 +316,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
     for (const texte of ["le dossier paul, durand", "le dossier paul\ndurand", "le dossier paul - durand", "Je vois M. Durand.", "Je vois Prof. Durand.", ...restent]) await exemple(texte);
     await oublier(m, await personne("Paul Durand", PAUL));
     expect(await textes()).toEqual(restent);
-    for (const texte of ["un mail à a. durand", "un mail à durand a. hier"]) await exemple(texte);
+    for (const texte of ["un mail à A. Durand", "un mail à Durand A. hier"]) await exemple(texte);
     await oublier(m, await personne("A. Durand", PAUL));
     expect(await textes()).toEqual(restent);
   }));

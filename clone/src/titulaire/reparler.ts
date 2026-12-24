@@ -11,9 +11,10 @@ const motsDuNom = (nom: string) => nomSeul(sansTitre(nom)).split(" ");
 
 /** Un mot d'un texte, sans accents, et ce qui le sépare du précédent. */
 type Mot = { mot: string; bas: string; avant: string };
-/** Les mots d'un texte ; ceux d'une adresse ne comptent pas. */
+/** Les mots d'un texte ; ceux d'une adresse ne comptent pas. « À », seul, n'est pas l'initiale « A. ». */
 function motsLus(t: string): Mot[] {
-  const texte = titresColles(enForme(t, "NFD").replace(/\p{M}/gu, "")).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ");
+  const nu = enForme(t, "NFD").replace(/(?<![\p{L}\p{N}])A\u0300(?![\p{L}\p{N}\p{M}])/gu, "a").replace(/\p{M}/gu, "");
+  const texte = titresColles(nu).replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+/gu, " ");
   return [...texte.matchAll(/([^\p{L}\p{N}]*)([\p{L}\p{N}]+)/gu)].map(([, avant, mot]) => ({ mot, bas: mot.toLowerCase(), avant }));
 }
 const majuscule = (x: Mot) => /^\p{Lu}/u.test(x.mot);
@@ -73,11 +74,24 @@ function genresDevant(lus: Mot[], i: number): string[] {
 /** Un trait d'union devant ce mot : « Pierre », dans « Jean-Pierre ». */
 const lie = (x?: Mot) => /^[-\u2010\u2011]$/.test(x?.avant ?? "");
 
-/** Des mots qui nomment une personne, son prénom ou ce qui le remplace, et ce que disent ses titres. */
-type Forme = { mots: string[]; premier: string[]; genres: string[] };
-/** Écrits ici, nomment-ils quelqu'un d'autre ? « M. Roux » pour Mme Roux, « Jean-Pierre » ou « Saint-Jean » pour Jean. */
-function unAutre(lus: Mot[], i: number, { mots, premier, genres: siens }: Forme): boolean {
+const lettre = (x: string) => /^\p{L}$/u.test(x);
+const elidee = (lus: Mot[], i: number) => /^['’]/.test(lus[i + 1]?.avant ?? "");
+/** Les lettres seules d'un nom qui n'en sont pas des initiales : « Jeanne d'Arc », « José Ortega y Gasset ». */
+function lettresLiees(nom: string): string[] {
+  const lus = motsLus(nom);
+  return lus.filter((x, i) => lettre(x.bas) && (elidee(lus, i) || (/^[eiy]$/.test(x.bas) && i > 0 && /^\s/.test(lus[i + 1]?.avant ?? "")))).map((x) => x.bas);
+}
+
+/** Des mots qui nomment une personne, son prénom ou ce qui le remplace, ses lettres qui ne sont pas des initiales, et ce que disent ses titres. */
+type Forme = { mots: string[]; premier: string[]; liees: string[]; genres: string[] };
+/**
+ * Écrits ici, nomment-ils quelqu'un d'autre, ou personne ? « M. Roux » pour Mme Roux, « Jean-Pierre » ou « Saint-Jean » pour Jean ; une
+ * initiale est une majuscule sans apostrophe derrière (« Marc A. », pas « Marc a répondu »).
+ */
+function unAutre(lus: Mot[], i: number, { mots, premier, liees, genres: siens }: Forme): boolean {
   const fin = i + mots.length;
+  const initiales = lus.slice(i, fin).filter((x, j) => lettre(x.bas) && !/^\p{Ll}/u.test(x.mot) && !elidee(lus, i + j)).length;
+  if (initiales < mots.filter((x) => lettre(x) && !liees.includes(x)).length) return true;
   if ((i > 0 && lie(lus[i]) && premier.includes(lus[i].bas)) || (lie(lus[fin]) && premier.includes(lus[fin - 1].bas))) return true;
   const ecrits = siens.length ? genresDevant(lus, i) : [];
   return ecrits.length > 0 && !ecrits.some((x) => siens.includes(x));
@@ -88,9 +102,9 @@ function unAutre(lus: Mot[], i: number, { mots, premier, genres: siens }: Forme)
  * le nom est sûrement celui d'une personne (un titre, une initiale, un prénom connu), aussi un titre et son nom de famille, et son
  * prénom avec une majuscule. Sinon, dans le doute, un texte effacé ne se récupère pas : un nom d'un seul mot compte avec une majuscule,
  * sauf en tête de phrase, comme un prénom qui est aussi un mot (« Pierre »). Le nom entier veut ses majuscules (« Service Client »),
- * sauf avec une initiale ou un prénom qui n'est rien d'autre (« paul durand »). Jamais ce qui nomme quelqu'un d'autre (unAutre), ce
- * qu'une des `autres` porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le nom entier s'il est sûrement celui d'une
- * personne, ou l'adresse : n'importe qui signe comme il veut.
+ * sauf avec un prénom qui n'est rien d'autre (« paul durand »). Jamais ce qui nomme quelqu'un d'autre (unAutre), ce qu'une des `autres`
+ * porte aussi, ni le prénom du `titulaire`, dont il signe. D'un reçu, le nom entier, toujours avec ses majuscules, s'il est sûrement
+ * celui d'une personne, ou l'adresse : n'importe qui signe comme il veut.
  */
 export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: string): (texte: string) => boolean {
   const restent = [titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
@@ -99,7 +113,8 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
     const [range, nom] = [nomRange(p.ecrit), sansTitre(p.ecrit)];
     const titree = range !== nom;
     const initiale = /(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(nom);
-    return { titree, sure: titree || initiale || prenomConnu(nom), clair: initiale || prenomClair(nom), dite: !duRecu(p), premier: motsDuNom(nom.split(" ")[0]), mots: motsDuNom(nom), genres: genresDe(p.ecrit) };
+    const dite = !duRecu(p);
+    return { titree, sure: titree || initiale || prenomConnu(nom), clair: dite && prenomClair(nom), dite, premier: motsDuNom(nom.split(" ")[0]), mots: motsDuNom(nom), liees: lettresLiees(p.ecrit), genres: genresDe(p.ecrit) };
   });
   const entiers = seules(lues.filter((p) => p.mots.length > 1 && (p.sure || p.dite)));
   const dites = lues.filter((p) => p.dite);
