@@ -69,6 +69,7 @@ import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
+import { cartesDuTour } from "./confiee";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import * as documents from "./documents";
@@ -1266,7 +1267,7 @@ export class Titulaire extends DurableObject<Env> {
         const duTour = m.cartes;
         m.cartes = [];
         r = arret.relire(m, id, r);
-        let cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+        let cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C
         // et G) : figée avant que sa réponse ne soit écrite, sa question se lit ouverte dès qu'elle paraît.
         if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: confier?.faites() ?? 0, cartes });
@@ -1275,7 +1276,7 @@ export class Titulaire extends DurableObject<Env> {
           reprise.abandonnerFigee(m, id);
           arret.arreteeApres(m, id);
           r = arret.relire(m, id, r);
-          cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+          cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         }
         // Arrêtée après sa boucle (lot G) : notée arrêtée, rien ne la reprendra (sur WhatsApp aussi, sans reprise à figer).
         if (canal !== "app") arret.arreteeApres(m, id);
@@ -1330,23 +1331,26 @@ export class Titulaire extends DurableObject<Env> {
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
+      const posees = m.cartes;
       m.cartes = [];
+      await this.garderConfiees(tache, posees);
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
       return;
     }
     const duTour = m.cartes;
     m.cartes = [];
-    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
-    // abandonnée, jamais comptée faite.
+    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation, sauf ce
+    // qu'elle a confié ; abandonnée, jamais comptée faite.
     if (r.echec) {
+      await this.garderConfiees(tache, duTour);
       reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
       return;
     }
     // Arrêtée par le titulaire (lot G), pendant sa boucle ou après : la reprise est close, jamais comptée faite ni figée de
     // nouveau ; sa carte d'arrêt à la place de la réponse du modèle (arret.relire).
     r = arret.relire(m, tache, r);
-    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    let cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
     if (r.arretee) {
       arret.arreteeApres(m, tache);
       reprise.abandonner(m, tache, "arret");
@@ -1368,7 +1372,7 @@ export class Titulaire extends DurableObject<Env> {
         reprise.abandonnerFigee(m, tache);
         arret.arreteeApres(m, tache);
         r = arret.relire(m, tache, r);
-        cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+        cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
         continue;
       }
       m.sql(
@@ -1378,6 +1382,19 @@ export class Titulaire extends DurableObject<Env> {
       await planifierVecteurs(m);
       return;
     }
+  }
+
+  /** Les tâches qu'une reprise sans réponse (une panne, un échec) a confiées : leurs cartes seules, dans le fil du clone (confiee.ts). */
+  private async garderConfiees(tache: string, cartes: Carte[]): Promise<void> {
+    const confiees = cartes.filter((c) => c.genre === "confiee");
+    if (!confiees.length) return;
+    const texte = await this.m.c("", "echanges:texte");
+    // Un arrêt demandé entre-temps (relu sans attente jusqu'à l'écriture) se lit sur la dernière, comme pour une réponse.
+    const gardees = arret.arretee(this.m, { id: tache }) ? await cartesDuTour(this.m, tache, confiees, true) : confiees;
+    this.m.sql(
+      "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
+      texte, Date.now(), JSON.stringify(gardees), tache,
+    );
   }
 
   // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
@@ -1639,9 +1656,11 @@ export class Titulaire extends DurableObject<Env> {
    * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
    * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
    * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
-   * d'une routine ; absent si rien ne se lit.
+   * d'une routine ; absent si rien ne se lit. `confiee` : l'agent à qui le clone a confié une tâche et son objet, seulement
+   * pendant que cet agent travaille. `depuis` : les millisecondes écoulées depuis qu'elle a commencé à tourner, une durée et non
+   * une date, pour que l'app n'ait pas à comparer deux horloges.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+  async tacheEnCours(): Promise<{ depuis: number; tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; confiee?: { agent: number; objet?: string } } | null> {
     const m = this.m;
     m.titulaire;
     const e = m.enCours;
@@ -1651,14 +1670,14 @@ export class Titulaire extends DurableObject<Env> {
       const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
       // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
       if (m.enCours !== e) return this.tacheEnCours();
-      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      if (brut === undefined) return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.confiee ? { confiee: e.confiee } : {}) };
       // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
       // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
       // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
       const ligne = brut ? routines.couperTitre(brut) : "";
       e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
     }
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+    return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}), ...(e.confiee ? { confiee: e.confiee } : {}) };
   }
 
   /**

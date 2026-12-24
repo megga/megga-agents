@@ -171,6 +171,14 @@ export const TC = {
   plusAnciens: "Messages plus anciens",
   sansReponse: "Pas encore de réponse.",
   enAttente: "Votre clone écrit",
+  // La tâche confiée à un agent, dans le fil (maquette et textes validés par Julien le 24.12.2026). « à » et le prénom ne se
+  // séparent pas en fin de ligne.
+  confiee: {
+    enCours: (clone: string, agent: string, objet?: string) => (objet ? `${clone} confie à\u00A0${agent} ${objet}` : `${clone} confie une tâche à\u00A0${agent}`),
+    faite: (clone: string, agent: string, objet?: string) => (objet ? `${clone} a confié à\u00A0${agent} ${objet}` : `${clone} a confié une tâche à\u00A0${agent}`),
+    arretee: "Arrêtée",
+    interrompue: "Interrompue",
+  },
   reglages: "Réglages",
   // Les pièces jointes d'un message (lot H ; toile, Main : .joindre, .pj-plateau, .doc-msg)
   pieces: {

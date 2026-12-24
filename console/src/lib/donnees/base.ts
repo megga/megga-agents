@@ -19,11 +19,13 @@ export interface Base {
   /** Du DDL : une seule instruction, sans paramètre. */
   executer(sql: string): Promise<void>;
   /**
-   * f tourne dans une transaction, tout ou rien, l'une après l'autre avec toutes les transactions de la console ; f n'utilise
-   * que tx. Une transaction ouverte dans une autre (tx.transaction) n'en fait qu'une avec elle.
+   * f tourne dans une transaction, tout ou rien, l'une après l'autre avec toutes les transactions de la console et de Better
+   * Auth. Ce que f appelle y entre, par tx ou par la base ; une transaction ouverte dans une autre n'en fait qu'une avec elle.
+   * f attend tout ce qu'elle lance : ce qui lui survit repasse par la file, une requête à la fois, hors de la transaction.
+   * f n'appelle jamais Better Auth (auth().api, son adaptateur) : l'appel est refusé par une erreur (sqlite.ts).
    */
   transaction<T>(f: (tx: Base) => Promise<T>): Promise<T>;
-  /** Ce que Better Auth reçoit dans `database` : la connexion SQLite. */
+  /** Ce que Better Auth reçoit dans `database` : la même connexion SQLite, par la même file (pour-auth.ts). */
   pourAuth(): unknown;
   fermer(): Promise<void>;
 }

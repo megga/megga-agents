@@ -11,6 +11,7 @@ import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, type Dossier, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
+import { lireConfiee } from "./confiee";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
@@ -342,13 +343,14 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
   const l: Echange[] = [];
   for (const e of (fin < 0 ? lignes : lignes.slice(0, fin)).reverse()) {
     const pieces = e.auteur === "titulaire" ? await piecesLues(m, e.agent, e.pieces) : undefined;
+    const cartes = e.cartes ? await cartesLues(m, JSON.parse(e.cartes) as Carte[]) : [];
     l.push({
       id: e.id,
       auteur: e.auteur as Echange["auteur"],
       canal: e.canal,
       texte: await m.d(e.texte_c, "echanges:texte"),
       le: new Date(e.le).toISOString(),
-      ...(e.cartes ? { cartes: await cartesLues(m, JSON.parse(e.cartes) as Carte[]) } : {}),
+      ...(cartes.length ? { cartes } : {}),
       ...(agent === null ? { agent: e.agent } : {}),
       ...(pieces ? { pieces } : {}),
     });
@@ -362,7 +364,8 @@ const LOGO = /^\/logos\/[a-z0-9_]{1,40}\.(svg|png|webp|jpg)$/;
 /**
  * Les cartes telles que l'app les lit (lot G) : une question à choix déchiffrée, avec son état et l'option choisie ; jamais
  * son chiffré. Une question illisible est montrée close, sans texte. Une routine proposée (routines-proposees.ts), relue dans
- * sa table : son titre, son agent, sa fréquence, sa prochaine occurrence, son état ; jamais sa consigne.
+ * sa table : son titre, son agent, sa fréquence, sa prochaine occurrence, son état ; jamais sa consigne. Une tâche confiée
+ * (confiee.ts), déchiffrée ; illisible, elle est omise.
  */
 export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> {
   const l: Carte[] = [];
@@ -381,6 +384,11 @@ export async function cartesLues(m: Magasin, cartes: Carte[]): Promise<Carte[]> 
       const f = c.parCle ? fenetreCle(c.service) : null;
       const adresse = adresse_c ? await m.d(adresse_c, ETIQUETTE_CARTE_ADRESSE).catch(() => "") : "";
       l.push({ ...reste, nom: sansFournisseur(c.nom, 60), ...(logo ? { logo } : {}), ...(f ? { champs: f.champs } : {}), ...(f?.accord ? { accord: true as const } : {}), ...(adresse ? { adresse } : {}) });
+      continue;
+    }
+    if (c.genre === "confiee") {
+      const lue = await lireConfiee(m, c);
+      if (lue) l.push(lue);
       continue;
     }
     if (c.genre !== "choix") {
@@ -406,14 +414,15 @@ export function couper(t: string, max: number): string {
 /**
  * Les échanges que le fil récent montre vraiment, une question à choix du modèle (lot G) avec sa réponse : un message écrit à
  * sa place la voit dans le fil. Un message qui porte une donnée de classe A ou un secret est écarté, comme la recherche dans la
- * conversation l'écarte ; celle-ci ne rend pas ceux qui sont montrés (conversations.ts).
+ * conversation l'écarte ; celle-ci ne rend pas ceux qui sont montrés (conversations.ts). Une réponse sans texte, faite seulement
+ * d'autres cartes, n'y vient pas.
  */
 export function montres(echanges: Echange[]): Echange[] {
   const avecQuestion = (e: Echange) => {
     const q = e.cartes?.find((c) => c.genre === "choix" && c.question);
     return q && q.genre === "choix" ? { ...e, texte: `${e.texte}\n(Question: ${q.question} ${(q.options ?? []).map((o, i) => `${i + 1}. ${o}`).join(" ")})`.trim() } : e;
   };
-  return echanges.map(avecQuestion).filter((e) => !contientA(e.texte) && !contientSecret(e.texte));
+  return echanges.map(avecQuestion).filter((e) => (e.texte || e.auteur === "titulaire") && !contientA(e.texte) && !contientSecret(e.texte));
 }
 
 /**
