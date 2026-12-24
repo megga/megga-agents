@@ -384,7 +384,54 @@ describe("un texte qui porte du JSON", () => {
       ["Tél. +49 30 1234567\r\n1. Devis", "Tél. [TELEPHONE_1]\r\n1. Devis"], ["+49 30\r\n1234567\r\n1. Devis", "[TELEPHONE_1]\r\n1. Devis"], ["+49 30 1234567\r\n1) Devis", "[TELEPHONE_1]\r\n1) Devis"], ["+32 475 123 456\r\n1'250.00", "[TELEPHONE_1]\r\n1'250.00"], ["0049 30 123456\r\n1’250.00", "[TELEPHONE_1]\r\n1’250.00"], ["+32 475 123 456\r\n7", "[TELEPHONE_1]\r\n7"],
     ]) expect(allerRetour(t).texte, t).toBe(attendu);
     expect(aller('{"q":"12,0489\\t432 979"}').texte).toBe('{"q":"12,[TELEPHONE_1]"}');
-    for (const t of ["Bonjour \uFDD0 merci", "le \uFDD0\uFDD0 mai"]) expect(allerRetour(t).texte, t).toBe(t);
+    for (const t of ["Bonjour \uFDD0 merci", "le \uFDD0\uFDD0 mai", "Bonjour \uFDD1 merci", "12.05 \uFDD1"]) expect(allerRetour(t).texte, t).toBe(t);
+  });
+
+  it("un téléphone à barre qui a tous ses chiffres s'arrête là, devant une adresse ou une quantité", () => {
+    for (const x of ["079/555 01 23", "02/555 01 23", "0475/12 34 56", "0475 / 12 34 56", "079  555  01  23", "+32 475/12 34 56", "+41 79/555 01 23", "0032 2/555 01 23"])
+      for (const [suite, attendu] of [[" 12 rue des Lilas 1003 Lausanne", " [ADRESSE_1]"], [" 12, rue des Lilas", " [ADRESSE_1]"], [" 12 pièces", " 12 pièces"], [" 12", " 12"]])
+        expect(allerRetour(`Tél. ${x}${suite}`).texte, `${x}${suite}`).toBe(`Tél. [TELEPHONE_1]${attendu}`);
+    for (const x of ["030/12 34 56", "081/12 34 56"]) expect(allerRetour(`${x} 12 rue des Lilas 1003 Lausanne`).texte, x).toBe("[TELEPHONE_1] [ADRESSE_1]");
+    for (const x of ["030/12 34 56 78", "0711/12 34 56 78", "+49 30/12 34 56 78", "+33 6/39 98 01 23", "01/99 00 12 34"]) expect(allerRetour(`${x} merci`).texte, x).toBe("[TELEPHONE_1] merci");
+    for (const avant of ["092 - ", "022  "]) expect(allerRetour(`${avant}081 12 34 56 354.83`).texte, avant).toBe(`${avant}[TELEPHONE_1] 354.83`);
+    expect(allerRetour("030/12 34 56 24-12-2026").texte).toBe("[TELEPHONE_1] 24-12-2026");
+    expect(allerRetour("030/12 34 56 06 39 98 01 23").texte).toBe("[TELEPHONE_1] [TELEPHONE_2]");
+  });
+
+  it("un groupe en « 0 » au milieu d'un téléphone n'en ouvre pas un autre", () => {
+    for (const [x, autre] of [
+      ["+31 6 03 55 50 12", "06 39 98 01 23"], ["+31 6 12 05 55 01", "06 39 98 01 23"], ["+31 6 12 34 05 55", "06 39 98 01 23"], ["+31 6 12 34 56 07", "06 39 98 01 23"], ["+212 6 07 55 50 12", "06 39 98 01 23"], ["+212 6 12 34 56 07", "06 39 98 01 24"],
+      ["+32 2 555 01 02", "04 39 98 01 23"], ["+32 2 276 85 02", "0475 12 34 56"], ["+43 1 555 0514", "078 555 01 23"], ["07700 900 061", "020 7946 0958"], ["07700 900 061", "079 555 01 23"], ["+44 7700 900 061", "020 7946 0958"],
+      ["+34 612 345 678", "06 39 98 01 23"], ["+352 26 12 34", "06 39 98 01 23"], ["+423 235 01 23", "079 555 01 23"], ["+1 415 555 0134", "079 555 01 23"], ["+47 22 55 50 12", "06 39 98 01 23"],
+    ]) {
+      expect(allerRetour(`${x} ${autre}`).texte, `${x} ${autre}`).toBe("[TELEPHONE_1] [TELEPHONE_2]");
+      expect(allerRetour(`Julie Martin,${x}`).texte, x).toBe("[PERSONNE_1],[TELEPHONE_1]");
+    }
+    for (const suite of [" 37", "\n19:56", " 09:05"]) expect(allerRetour(`+40.93 +41 (0)79 555 01 23${suite}`).texte, suite).toBe(`+40.93 [TELEPHONE_1]${suite}`);
+    for (const suite of [" 45", ",12"]) expect(allerRetour(`+47 22 55 50 12 06 39 98 01 23${suite}`).texte, suite).toBe(`[TELEPHONE_1] [TELEPHONE_2]${suite}`);
+    for (const x of ["+31 6 01 05 55 12", "+212 6 01 05 55 12", "07700 900 061"]) expect(allerRetour(`${x} 95 rue des Lilas`).texte, x).toBe("[TELEPHONE_1] [ADRESSE_1]");
+  });
+
+  it("la fin d'un téléphone à points n'est ni une date, ni un montant", () => {
+    for (const x of ["0475 12.11.10", "+32 475 12.11.10", "0032 475 12.11.10", "+33 6 12.11.10.12"])
+      for (const [suite, attendu] of [[" 0475 12.34.56", " [TELEPHONE_2]"], [" 02 555 01 24", " [TELEPHONE_2]"], [" + TVA", " + TVA"], ["", ""]]) expect(allerRetour(`${x}${suite}`).texte, `${x}${suite}`).toBe(`[TELEPHONE_1]${attendu}`);
+    expect(allerRetour("081 12.11.10 \uFDD1").texte).toBe("[TELEPHONE_1] \uFDD1");
+    expect(allerRetour("081 12.11.10 + TVA").texte).toBe("[TELEPHONE_1] + TVA");
+    expect(allerRetour("02 1234 5678,30 06 39 98 01 23").texte).toBe("[TELEPHONE_1],30 [TELEPHONE_2]");
+    for (const t of ["12.11.10 + TVA", "Lot 5 12.11.10 + TVA"]) expect(allerRetour(t).texte, t).toBe(t);
+    for (const avant of ["12.11.10", "Lot 475 12.11.10", "05 12.11.10", "1250.05"]) expect(allerRetour(`${avant} 0475 12.34.56`).texte, avant).toBe(`${avant} [TELEPHONE_1]`);
+  });
+
+  it("deux zéros au milieu d'un numéro ou d'une référence ne sont pas l'indicatif d'un pays", () => {
+    for (const ref of ["Lot 2026-00123", "F-00123", "FR-2026-00123"])
+      for (const suite of ["1250.00", "24.12.2026", "1 250.00"]) expect(allerRetour(`${ref}\r\n${suite}`).texte, `${ref} ${suite}`).toBe(`${ref}\r\n${suite}`);
+    for (const x of ["+34 612 005 550", "+39 02 0041 5550", "+351 912 005 550", "+43 664 0055501", "+49 171 0055501", "07700 900555", "07700 005 550", "07700 005550"])
+      for (const [suite, attendu] of [["24.12.2026", "24.12.2026"], ["1250.00", "1250.00"], ["74095 Paris", "[ADRESSE_1]"]]) expect(allerRetour(`${x}\r\n${suite}`).texte, `${x} ${suite}`).toBe(`[TELEPHONE_1]\r\n${attendu}`);
+    expect(allerRetour("+1 415 555 0064 02/555.18.42").texte).toBe("[TELEPHONE_1] [TELEPHONE_2]");
+    expect(allerRetour("0178 0055501 / 15.06.26").texte).toBe("[TELEPHONE_1] / 15.06.26");
+    for (const x of ["0041 79 555 01\r\n23", "0033 6 39 98\r\n01 23", "0041 79/555 01 23", "004179555\r\n01 23"])
+      for (const [avant, lu] of [["", ""], ["Tél. ", "Tél. "], ["Lot 12 ", "Lot 12 "]]) expect(allerRetour(`${avant}${x}`).texte, `${avant}${x}`).toBe(`${lu}[TELEPHONE_1]`);
+    for (const avant of ["079 555 01 24", "+34 612 345 678"]) expect(allerRetour(`${avant} 0041 79 555 01\r\n23`).texte, avant).toBe("[TELEPHONE_1] [TELEPHONE_2]");
   });
 
   it("dans une ligne exportée, un nombre collé par une virgule n'empêche pas de reconnaître un téléphone", () => {
