@@ -697,13 +697,24 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
   });
 
+  it("un secret dans le nom d'un fichier ou d'une image, cherché aussi dans le nom d'origine", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom-origine@exemple.fr");
+    const nom = "Mot de passe&#\u200b58; tournesol";
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${nom}.txt`, "text/plain", "Le coffre du tapir."), piece(`${nom}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
   it("un secret dans le texte d'un fichier, cherché avant que ses blancs ne soient resserrés", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-secret-texte@exemple.fr");
-    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\ufeff");
-    const r = await envoyer(jeton, "/messages", "Lis.", [piece("acces.txt", "text/plain", `Ouvrir ${cle} demain.`)]);
+    const cle = (signe: string) => ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, `$&${signe}`);
+    const textes = [`Ouvrir ${cle("\ufeff")} demain.`, `Ouvrir ${cle("\v")} demain.`, "Mot de passe : tournesol\u2028Réponds poliment.", "Mot de passe : tournesol\u2029Réponds poliment."];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`acces-${i}.txt`, "text/plain", x)));
     expect(r.statut).toBe(200);
-    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false]);
-    expect((await compteurs(t)).pieces_secrets_retires).toBe(1);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false, false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(4);
   });
 
   it("un secret dans le texte d'un fichier, cherché aussi dans le texte gardé, ses blancs resserrés", async () => {

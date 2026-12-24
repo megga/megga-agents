@@ -300,6 +300,18 @@ describe("un agent du catalogue", () => {
 });
 
 describe("un agent écrit par le titulaire", () => {
+  it("une consigne sur plusieurs lignes qui dit ce qu'est un mot de passe est acceptée, comme sur une seule", async () => {
+    const { jeton } = await inscrire("agents-consigne-lignes@exemple.fr");
+    for (const consigne of [
+      "Tu réponds aux clients de la boutique.\nLe mot de passe est confidentiel.\nNe le demande jamais.",
+      "Le mot de passe est personnel\nRéponds poliment.",
+      "- Réponds vite\n- Le mot de passe est confi\u00addentiel\n- Signe « L'équipe »",
+      "Mon mot de passe c’est privé\nN’en parle pas.",
+      "The password is private.\nReply politely.",
+    ])
+      expect((await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne })).statut, JSON.stringify(consigne)).toBe(201);
+  });
+
   it("son texte est borné, nettoyé comme un prénom, et sans secret", async () => {
     const { jeton, titulaire } = await inscrire("agents-libre@exemple.fr");
     // Le prénom : la règle du prénom d'un avatar.
@@ -318,6 +330,7 @@ describe("un agent écrit par le titulaire", () => {
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Mot de passe : tournesol\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     for (const consigne of [...["\v", "\ufeff", "\u200b"].map((signe) => `Mot de${signe}passe : tournesol\nRéponds poliment.`), "<b>Mot de passe<\u200b/b> : tournesol", '"Mot de passe"\t"tournesol"'])
       expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne }), JSON.stringify(consigne)).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, consigne: "Le mot de passe est Tournesol-8841.\nRéponds poliment." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, couleur: "rouge" })).toMatchObject({ statut: 400, corps: { champ: "couleur" } });
     expect(await creer(jeton, { prenom: "Léa", specialite: { libre: "Jardin" }, image: { type: "image/png", image: "AAAA" } })).toMatchObject({ statut: 400, corps: { champ: "image" } });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM agents")).toEqual([{ n: 1 }]);
