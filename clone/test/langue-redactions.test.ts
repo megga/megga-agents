@@ -113,6 +113,19 @@ describe("la rédaction d'un workflow connaît la langue du titulaire", () => {
   });
 });
 
+describe("un article ou une page du site : la langue de la demande passe avant le réglage", () => {
+  const PHRASE = "Write in the language of <request>: an English <request> gives an English text. When <request> asks for another language, write in that one.";
+  for (const nom of ["rediger-article", "creer-page"])
+    it(`${nom} : chaque copie le dit, avant les données`, () => {
+      const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(`.${nom}`)) as unknown as Json[];
+      expect(copies.length).toBeGreaterThan(0);
+      for (const g of copies) {
+        const demande: string = JSON.parse(g.graph.find((e: Json) => e.id === "consigne").mapConfig).prompt.template;
+        expect(demande.split("<request>${initData.sujet}")[0], g.id).toContain(PHRASE);
+      }
+    });
+});
+
 describe("seul le message part : ce que le modèle écrit autour de ses balises reste dehors", () => {
   const cas: [string, string, string][] = [
     ["une remarque avant et une note après", "Der Kunde schrieb auf Deutsch.\n\n<message>\nGuten Tag Julie\n</message>\n\nNote: kein Name.", "Guten Tag Julie"],
