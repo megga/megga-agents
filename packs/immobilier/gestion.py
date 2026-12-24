@@ -47,8 +47,14 @@ def en_essai(gestion, compte: str | None) -> bool:
     return reglage is None or reglage.en_essai(compte)
 
 
+def relances_ouvertes(gestion, compte: str | None) -> bool:
+    """Ce compte peut-il répondre aux relances des biens envoyés ? `envois` allumé, tous (la gestion n'en pose que pour les
+    comptes de sa liste) ; éteint, ceux de l'essai."""
+    return bool(getattr(getattr(gestion, "reglage", None), "envois", False)) or en_essai(gestion, compte)
+
+
 def allume(gestion, nom: str, compte: str | None) -> bool:
-    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles, envois) vaut-il pour ce compte ?"""
+    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles) vaut-il pour ce compte ?"""
     reglage = getattr(gestion, "reglage", None)
     return bool(getattr(reglage, nom, False)) and reglage.en_essai(compte)
 
