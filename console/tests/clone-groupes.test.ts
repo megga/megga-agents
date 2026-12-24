@@ -19,6 +19,7 @@ vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
 vi.mock("@/lib/clone", async (original) => ({
   ...(await original<typeof import("@/lib/clone")>()),
   cloneDe: async () => (etat.titulaire ? { titulaire: etat.titulaire, zone: "europe" } : undefined),
+  facteurExige: async () => false,
 }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 

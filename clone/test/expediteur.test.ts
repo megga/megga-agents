@@ -3,7 +3,7 @@
 
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { adresseExpediteur, couperExpediteur, EXPEDITEUR_MAX } from "../commun/expediteur";
+import { adresseExpediteur, adressesDestinataires, couperExpediteur, EXPEDITEUR_MAX } from "../commun/expediteur";
 import { injonction } from "../src/titulaire/extraction";
 import type { Contact } from "../src/titulaire/validation";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
@@ -51,6 +51,30 @@ const AUCUNE = { carte: { adresse: "", nom: null }, cause: { adresse: "", nom: n
 
 afterEach(async () => {
   await regler({ deGmail: null, deOutlook: null });
+});
+
+describe("les adresses d'un champ de destinataires", () => {
+  const deux = "Paul Durand <Paul@exemple.fr>, anne@exemple.fr";
+  it.each([
+    ["deux destinataires", deux, ["paul@exemple.fr", "anne@exemple.fr"]],
+    ["une virgule dans un nom, entre guillemets ou non", '"Durand, Paul" <paul@exemple.fr>, Petit, Anne <anne@exemple.fr>', ["paul@exemple.fr", "anne@exemple.fr"]],
+    ["une adresse écrite dans un nom", '"julie@exemple.org, Paul" <paul@exemple.fr>', ["paul@exemple.fr"]],
+    ["une adresse entre parenthèses", "(a (b), julie@exemple.org, c) <paul@exemple.fr>, anne@exemple.fr", ["anne@exemple.fr"]],
+    ["une parenthèse jamais fermée", "Paul :( <paul@exemple.fr>, Anne (Lyon) <anne@exemple.fr>", ["paul@exemple.fr", "anne@exemple.fr"]],
+    ["un guillemet jamais fermé", 'anne@exemple.fr, "Paul, julie@exemple.org, <paul@exemple.fr>', ["anne@exemple.fr"]],
+    ["aucune adresse", "(withheld)", []],
+    ["rien", "", []],
+  ])("%s", (_cas, champ, attendu) => {
+    expect(adressesDestinataires(champ)).toEqual(attendu);
+  });
+
+  it("un champ coupé perd son dernier destinataire", () => {
+    for (const n of [300, 1000]) {
+      const coupe = `${"anne@exemple.fr, ".repeat(100)}paul@exemple.fr`.slice(-n);
+      expect(adressesDestinataires(coupe)).not.toContain("paul@exemple.fr");
+      expect(adressesDestinataires(` ${coupe}`)).toContain("paul@exemple.fr");
+    }
+  });
 });
 
 describe("la carte et le Journal montrent la vraie adresse", () => {

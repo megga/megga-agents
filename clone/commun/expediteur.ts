@@ -41,6 +41,42 @@ function lire(champ: string): string | null {
  */
 export const adresseExpediteur = (champ: string): string | null => (champ.length === EXPEDITEUR_MAX ? null : (lire(champ)?.toLowerCase() ?? null));
 
+/** Les longueurs où un champ de destinataires a été coupé : à la garde d'un mail retrouvé (entetes.ts, mains.ts), et au relais. */
+const DESTINATAIRES_COUPES = [300, 1000];
+
+/** Où se ferme la parenthèse ouverte en `i` ; `i` si rien ne la ferme : « Paul :( » est un nom. */
+function fermeture(signes: string[], i: number): number {
+  let ouvertes = 0;
+  for (let j = i; j < signes.length; j++) {
+    if (signes[j] === "(") ouvertes++;
+    else if (signes[j] === ")" && --ouvertes === 0) return j;
+  }
+  return i;
+}
+
+/**
+ * Les destinataires d'un champ, chacun comme il est écrit : séparés par des virgules, hors guillemets et parenthèses. D'un champ
+ * coupé, le dernier est ôté.
+ */
+export function champsDestinataires(champ: string): string[] {
+  const signes = champ.match(/"(?:[^"\\]|\\[^]?)*(?:"|$)|\\[^]|[^]/g) ?? [];
+  const champs = [""];
+  for (let i = 0; i < signes.length; i++) {
+    if (signes[i] === ",") {
+      champs.push("");
+      continue;
+    }
+    const fin = signes[i] === "(" ? fermeture(signes, i) : i;
+    champs[champs.length - 1] += signes.slice(i, fin + 1).join("");
+    i = fin;
+  }
+  if (DESTINATAIRES_COUPES.includes(champ.length)) champs.pop();
+  return champs;
+}
+
+/** Les adresses d'un champ de destinataires, en minuscules : chacun se lit comme un expéditeur, ou ne donne rien. */
+export const adressesDestinataires = (champ: string): string[] => champsDestinataires(champ).map(adresseExpediteur).filter((a) => a !== null);
+
 /**
  * Un champ d'expéditeur ramené sous EXPEDITEUR_MAX : l'adresse seule, sans le nom. Un nom coupé et nettoyé ferait passer une
  * consigne à un modèle sans les signes qui la font reconnaître (extraction.ts, injonction). Sans adresse lisible, le champ est

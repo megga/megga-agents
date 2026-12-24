@@ -1,0 +1,49 @@
+name: parcours du clone
+
+# Les parcours du clone (console/e2e/clone*.spec.ts), que console.yml passe faute de porte : ici, la vraie porte tourne en local
+# (clone/e2e/demarrer.sh) avec ses faux services, sans clé ni secret. En quatre parts, chacune sur sa base neuve. À part de
+# console.yml : la porte, la passerelle et le relais les relancent aussi, sans relancer le reste de la console.
+on:
+  pull_request:
+    paths: ["console/**", "clone/src/**", "clone/passerelle/**", "clone/relais/**", "clone/commun/**", "clone/migrations/**", "clone/e2e/**", "clone/test/faux-modeles.js", "clone/package.json", "clone/package-lock.json", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/parcours-clone.yml"]
+  push:
+    branches: [main]
+    paths: ["console/**", "clone/src/**", "clone/passerelle/**", "clone/relais/**", "clone/commun/**", "clone/migrations/**", "clone/e2e/**", "clone/test/faux-modeles.js", "clone/package.json", "clone/package-lock.json", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/parcours-clone.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  parcours-clone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: console
+    env:
+      COPILOTKIT_TELEMETRY_DISABLED: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: uv venv --python 3.12 && uv pip install -e ".[test]" "ag-ui-protocol==1.0.0"
+        working-directory: .
+      - run: npm ci
+        working-directory: clone
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/clone --shard=${{ matrix.part }}/4
+        env:
+          CLONE_DIR: ${{ github.workspace }}/clone
+      - if: failure()
+        run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; sed -n "/^# Page snapshot/,/^# Test source/p" "$1"' _ {} \; 2>/dev/null || true

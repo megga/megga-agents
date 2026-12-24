@@ -6,12 +6,13 @@ import { renderSVG } from "uqr";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { AppuiLong } from "@/components/ui/appui-long";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
-import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { type Facteurs, DERNIER_FACTEUR, PREUVE_ATTENDUE } from "@/lib/preuve";
 import { useHabitsCompte } from "@/components/compte/habits";
 import { FenetrePreuve } from "@/components/compte/preuve";
 
@@ -90,12 +91,20 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
     geste(async () => {
       const { error } = await authClient.twoFactor.disable(avecMotDePasse ? { password: motDePasse } : {});
       if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => retirer), null);
+      if (error?.code === DERNIER_FACTEUR) return TS.sansFacteur;
       if (error) return TS.erreurMotDePasse;
       setMotDePasse("");
       setFait(TS.retiree);
       router.refresh();
       return null;
     });
+
+  /** Les codes de secours sont notés. */
+  const finir = () => {
+    setSecours(null);
+    setFait(TS.activee);
+    router.refresh();
+  };
 
   const champMotDePasse = (
     <div className="flex max-w-[360px] flex-col gap-1.5">
@@ -137,19 +146,9 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
           ))}
         </ul>
         <div>
-          <button
-            type="button"
-            className={h.bouton}
-            onClick={() =>
-              demander(TS.codesNotesConfirmer, TS.codesNotes, () => {
-                setSecours(null);
-                setFait(TS.activee);
-                router.refresh();
-              })
-            }
-          >
+          <AppuiLong className={h.bouton} faire={finir} demander={() => demander(TS.codesNotesConfirmer, TS.codesNotes, finir)}>
             {TS.codesNotes}
-          </button>
+          </AppuiLong>
         </div>
       </div>
     );

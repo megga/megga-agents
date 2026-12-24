@@ -7,6 +7,7 @@ import { TA } from "@/lib/admin/textes";
 import { ClesAcces } from "@/components/compte/cles-acces";
 import { PreuveCompte } from "@/components/admin/preuve-compte";
 import { ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
+import { externeAvecClone } from "@/lib/admin/preuve-equipe";
 import { prouveJusquaDe } from "@/components/admin/preuve-session";
 import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -21,7 +22,8 @@ import { DoubleAuthentification } from "./double-authentification";
 // par lib/auth.ts. Les clés d'accès (la connexion sans mot de passe) se posent et se retirent ici aussi. Un membre interne ne
 // change rien sans une preuve d'identité de moins de 10 minutes (lib/admin/preuve-equipe.ts) : « Confirmez votre identité »
 // s'ouvre alors, comme dans les Réglages (components/admin/preuve-compte.tsx), par sa clé, son application, ou un code reçu à
-// son adresse quand il n'a ni l'une ni l'autre. Un externe de l'admin garde la règle des autres comptes.
+// son adresse quand il n'a ni l'une ni l'autre. Un externe qui a aussi un clone suit la même règle ; un autre externe, celle
+// des autres comptes.
 export async function MonCompte({ a }: { a: Acces }) {
   const s = await session();
   const db = await pret();
@@ -35,9 +37,9 @@ export async function MonCompte({ a }: { a: Acces }) {
   const appareils = await appareilsDe(db, a.utilisateur, s?.session.id ?? null);
   const facteurs = await facteursDe(db, a.utilisateur);
   const cles = await clesDe(db, a.utilisateur);
-  const interne = !a.externe;
-  // Un membre interne sans clé ni application donne sa preuve par un code reçu à son adresse (route de l'équipe).
-  const preuve = interne ? { parCourriel: !facteurs.cle && !facteurs.code, routePreuve: ROUTE_PREUVE_EQUIPE } : {};
+  const prouve = !a.externe || (await externeAvecClone(db, a));
+  // Sans clé ni application, la preuve se donne par un code reçu à son adresse (api/admin/compte/preuve, ouverte à tout membre).
+  const preuve = prouve ? { parCourriel: !facteurs.cle && !facteurs.code, routePreuve: ROUTE_PREUVE_EQUIPE } : {};
   const contenu = (
     <>
       <header className="flex min-w-0 flex-col gap-1.5">
@@ -72,7 +74,7 @@ export async function MonCompte({ a }: { a: Acces }) {
       </section>
     </>
   );
-  return interne ? (
+  return prouve ? (
     <PreuveCompte facteurs={facteurs} prouveJusqua={prouveJusquaDe(s?.session)}>
       {contenu}
     </PreuveCompte>

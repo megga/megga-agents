@@ -19,9 +19,9 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction, normal, normalCourriel } from "./extraction";
 import { arrete } from "./abonnement";
-import { adresse, preferenceConnue } from "./apprendre";
+import { preferenceConnue } from "./apprendre";
 import { annuaire, contact } from "./validation";
 
 export const TOURS = 5;
@@ -310,7 +310,7 @@ async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "pro
   // Sans adresse (un nom seul), aucune personne du portrait ne peut être la sienne.
   if (!a) return "pro";
   for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
-    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
+    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === normalCourriel(a)) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
   return "pro";
 }
 

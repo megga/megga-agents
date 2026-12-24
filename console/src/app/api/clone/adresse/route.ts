@@ -4,7 +4,8 @@ import { parcoursAdresse } from "@/lib/adresse-parcours";
 import { pret } from "@/lib/base";
 import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte, themeCourrielDuTitulaire } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { lienEspace } from "@/lib/courriel-modele";
 import { recente } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -26,7 +27,7 @@ type Session = { user: { id: string; email: string }; session: { id: string; tok
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = (await sessionDuCompte(requete)) as Session | null;
+  const s = (await sessionDuClone(requete)) as Session | null;
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);
@@ -35,7 +36,7 @@ export async function POST(requete: Request): Promise<Response> {
     b,
     requete,
     session: s,
-    corps: await requete.json().catch(() => null),
+    corps: await jsonBorne(requete),
     // La preuve d'identité de moins de 10 minutes, pour un compte qui a une clé d'accès ou l'application (lib/preuve.ts).
     prouve: async () => {
       const f = await facteursDe(b, utilisateur);

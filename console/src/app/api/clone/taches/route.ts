@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneOuRien, RefusPorte } from "@/lib/clone";
 import { titulaireDe } from "@/lib/clone-session";
 import { estTache, tacheEnCoursDe } from "@/lib/clone-taches";
+import { jsonBorne } from "@/lib/corps-borne";
 import { refus } from "../routines/reponses";
 import { connection } from "next/server";
 
@@ -28,7 +29,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { tache?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { tache?: unknown } | null;
   if (!estTache(c?.tache)) return refus(400);
   try {
     await auClone<unknown>(t.lien.titulaire, "/taches/arreter", { tache: c.tache });

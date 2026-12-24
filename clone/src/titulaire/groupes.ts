@@ -96,7 +96,7 @@ function lirePlace(v: unknown): Place | Refus {
 // ---------- Lire ----------
 
 /**
- * Les places, dans l'ordre. Un agent s'y lit par sa jointure : le code de la version 36, s'il revenait un moment, supprimerait
+ * Les places, dans l'ordre. Un agent s'y lit par sa jointure : le code de la version 38, s'il revenait un moment, supprimerait
  * un agent sans retirer sa place, et cette ligne ne doit se voir nulle part.
  */
 const PLACES = "SELECT p.genre, p.ref, p.groupe FROM places p LEFT JOIN agents a ON p.genre = 'agent' AND a.id = p.ref WHERE (p.genre <> 'agent' OR a.id IS NOT NULL)";

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { fermerEffacesAuPassage } from "@/lib/admin/comptes";
@@ -9,9 +10,13 @@ import { contactSecurite } from "@/lib/courriel";
 import { purgerAuPassage } from "@/lib/fournisseurs";
 import { entetes, surApp } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
+import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
 import { Connexion } from "./connexion";
 import { estAnnulation, messageErreur } from "./erreurs";
 import { retourSur } from "./retour";
+
+export const metadata: Metadata = { title: { absolute: TC.onboarding.titreOnglet(T.seConnecter) } };
 
 // ?error= : le code d'une erreur au retour de Google, Microsoft ou Apple (un compte suspendu : BANNED_USER), dit par une phrase
 // de T, jamais tel quel. Les fournisseurs ne servent que l'espace client : l'équipe a sa propre entrée (/admin/connexion).

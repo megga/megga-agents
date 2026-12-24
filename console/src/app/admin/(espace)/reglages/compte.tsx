@@ -8,6 +8,7 @@ import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, CHAMP, ETIQUETTE, Fenetre, MenuPlus, PETIT, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
 import { useNote } from "@/components/admin/note";
 import type { Cle } from "@/components/compte/cles-acces";
+import { AppuiLong } from "@/components/ui/appui-long";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 import { cleDe } from "@/lib/cle-totp";
@@ -265,6 +266,14 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
       return null;
     });
 
+  /** Les codes de secours sont notés. */
+  const finir = () => {
+    fermer();
+    setSecours([]);
+    dire(TS.activee);
+    router.refresh();
+  };
+
   const champMotDePasse = (
     <Champ id="double-mdp" titre={TS.motDePasse}>
       <input id="double-mdp" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
@@ -317,18 +326,9 @@ export function DoubleAuthentificationLigne({ active }: { active: boolean }) {
           ))}
         </ul>
         <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              fermer();
-              setSecours([]);
-              dire(TS.activee);
-              router.refresh();
-            }}
-            className={PLEIN}
-          >
+          <AppuiLong className={PLEIN} faire={finir} demander={() => demander(TS.codesNotesConfirmer, TS.codesNotes, finir)}>
             {TS.codesNotes}
-          </button>
+          </AppuiLong>
         </div>
       </div>
     );

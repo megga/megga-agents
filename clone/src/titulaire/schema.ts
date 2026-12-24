@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 37;
+export const VERSION_SCHEMA = 39;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -183,9 +183,38 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
     "UPDATE mails SET cite_le = le WHERE cite_le IS NULL AND source = 'premier_service'",
   ],
+  // À la fusion de deux personnes, l'ancien code passait la question de l'une à l'autre avec son texte : un « oui » pouvait
+  // confirmer une autre personne que celle qu'elle nomme (choix de Julien du 23.12.2026). La consolidation repose celles qui
+  // valent encore. Aucune colonne : rien à ajouter aux PREUVES.
+  37: ["DELETE FROM questions WHERE genre = 'personne'"],
+  // Oublier une personne en entier (choix de Julien du 23.12.2026). lien_dit : le lien vient du titulaire, et l'emporte sur un
+  // lien lu ; d'avant, seul celui de l'accueil se reconnaît. faits.personne : la personne dont parle un fait dit en séance ;
+  // NULL pour ceux d'avant, que leur nom désigne. Les deux tables sont refaites avec AUTOINCREMENT, chaque ligne sous son numéro.
+  // Leurs colonnes sont celles de cette version : une colonne ajoutée plus tard passe par sa propre migration.
+  38: [
+    "ALTER TABLE personnes ADD COLUMN lien_dit INTEGER NOT NULL DEFAULT 0",
+    "UPDATE personnes SET lien_dit = 1 WHERE source = 'accueil' AND lien_c IS NOT NULL",
+    "ALTER TABLE faits ADD COLUMN personne INTEGER",
+    `CREATE TABLE personnes_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0)`,
+    `INSERT INTO personnes_38 (id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit)
+      SELECT id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit FROM personnes`,
+    "DROP TABLE personnes",
+    "ALTER TABLE personnes_38 RENAME TO personnes",
+    `CREATE TABLE faits_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+      certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER)`,
+    `INSERT INTO faits_38 (id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne)
+      SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne FROM faits`,
+    "DROP TABLE faits",
+    "ALTER TABLE faits_38 RENAME TO faits",
+  ],
   // Les groupes d'agents (lot M2 de la barre, groupes.ts) : deux tables neuves (SCHEMA), rejouées à chaque réveil. Aucune colonne
   // ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : aucun groupe ne naît d'une migration.
-  37: [],
+  39: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -275,6 +304,8 @@ export const PREUVES: [number, string, string][] = [
   [33, "decisions", "dit"],
   [34, "agents", "pause"],
   [35, "mails", "cite_le"],
+  [37, "personnes", "lien_dit"],
+  [37, "faits", "personne"],
 ];
 
 export const SCHEMA = `
@@ -282,15 +313,17 @@ CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL)
 
 -- Le modèle de soi.
 -- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
--- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste.
+-- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste ; personne : la personne
+-- dont parle un fait dit en séance ; lien_dit : le lien vient du titulaire. Un numéro ne ressert jamais (AUTOINCREMENT) : un
+-- geste sur un écran d'avant ne touche pas une autre ligne.
 CREATE TABLE IF NOT EXISTS faits (
-  id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
   certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER);
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER);
 CREATE TABLE IF NOT EXISTS personnes (
-  id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
+  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0);
 -- Une préférence (dure 0) : registre, celui des mails où elle vaut (pro, proche ; NULL : tous) ; contredit, proposée, la
 -- préférence qu'elle remplacerait au « oui » du titulaire.
 CREATE TABLE IF NOT EXISTS regles (

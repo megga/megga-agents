@@ -1,4 +1,4 @@
-// Les groupes d'agents (lot M2 de la barre) : la migration 37 (src/titulaire/schema.ts), les six routes de la porte
+// Les groupes d'agents (lot M2 de la barre) : la migration 39 (src/titulaire/schema.ts), les six routes de la porte
 // (src/index.ts), leurs écritures (src/titulaire/groupes.ts) et leur file à part (instance.ts, ecrireGroupes). Les agents y
 // entrent et en sortent par ces routes seulement ; un agent supprimé ou un compte effacé pendant qu'un nom se chiffre ne laisse
 // jamais une place orpheline.
@@ -66,29 +66,29 @@ const pendant = (titulaire: string, methode: "c" | "d", geste: (o: Instance) => 
 
 beforeEach(viderJournaux);
 
-describe("la migration 36 → 37", () => {
-  it("une instance née en 36, migrée deux fois, garde tout ; aucun groupe ne naît, ni d'elle ni d'un agent créé", async () => {
+describe("la migration 38 → 39", () => {
+  it("une instance née en 38, migrée deux fois, garde tout ; aucun groupe ne naît, ni d'elle ni d'un agent créé", async () => {
     const { jeton, titulaire } = await equipe("groupes-migration@exemple.fr", 1);
     await dans(titulaire, async ({ m }) => {
       m.sql("DROP TABLE places");
       m.sql("DROP TABLE groupes");
-      m.sql("UPDATE reglages SET valeur = '36' WHERE cle = 'schema'");
+      m.sql("UPDATE reglages SET valeur = '38' WHERE cle = 'schema'");
     });
     const tout = async () => {
       const t = await toutDechiffre(titulaire);
-      return { ...t, reglages: t.reglages.replace(/^3[67]$/m, "") };
+      return { ...t, reglages: t.reglages.replace(/^3[89]$/m, "") };
     };
     const avant = await tout();
-    expect(MIGRATIONS[37]).toEqual([]);
-    expect(PREUVES.filter(([v]) => v === 36)).toEqual([]);
+    expect(MIGRATIONS[39]).toEqual([]);
+    expect(PREUVES.filter(([v]) => v === 38)).toEqual([]);
     for (let i = 0; i < 2; i++)
       await dans(titulaire, async (o) => {
         o.m.ctx.storage.sql.exec(SCHEMA);
         o.migrer();
         o.m.ctx.storage.sql.exec(INDEX);
       });
-    expect(VERSION_SCHEMA).toBe(37);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "37" }]);
+    expect(VERSION_SCHEMA).toBe(39);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "39" }]);
     expect(await tout()).toEqual({ ...avant, groupes: "", places: "" });
     expect((await appel("/agents", jeton, { prenom: "Léa", specialite: { libre: "Fleuriste" } })).statut).toBe(201);
     expect(await appel("/groupes", jeton)).toEqual({ statut: 200, corps: { groupes: [] } });
