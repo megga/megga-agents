@@ -10,7 +10,7 @@ import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
-import { origineEnLigne, uneLigne } from "../../clone/src/titulaire/texte-borne";
+import { texteDOrigine, uneLigne } from "../../clone/src/titulaire/texte-borne";
 
 // Les pièces jointes d'un message (lot H) : ce que la console borne avant d'envoyer, ce qu'elle remet au clone (le formulaire
 // tel quel, sans rien en garder), les refus de la porte qu'elle traduit, et les pièces relues dans la conversation. La porte est
@@ -294,7 +294,7 @@ describe("un message avec ses pièces, au clone", () => {
   it("le nom d'une pièce : le clone en garde le même texte, et le secret se cherche aussi dans le texte d'origine", async () => {
     for (const nom of [`${ECRITE}.txt`, ` Devis/\u200b${ECRITE}\u0000\r\n\ufeff2026.txt`]) {
       const recu = await nomRecu(formulaire("Lis", [fichier(nom, "a", "text/plain")]));
-      expect(origineEnLigne(recu)).toContain(CLE);
+      expect(texteDOrigine(recu)).toContain(CLE);
       expect(garde(recu)).toBe(garde(nomPiece(nom)!));
       expect(recu).not.toMatch(/\p{Cc}/u);
     }
@@ -303,7 +303,7 @@ describe("un message avec ses pièces, au clone", () => {
 
   it("un nom trop long part raccourci à la borne du clone, avec son extension ; le secret s'y cherche aussi dans le texte d'origine", async () => {
     const recu = await nomRecu(formulaire("Lis", [fichier(`${ECRITE} ${"a".repeat(300)}.txt`, "a", "text/plain")]));
-    expect(origineEnLigne(recu)).toContain(CLE);
+    expect(texteDOrigine(recu)).toContain(CLE);
     expect([[...garde(recu)].length, extensionDe(garde(recu))]).toEqual([BORNES_PIECES.nom, "txt"]);
     // La coupe tombe sur un blanc ou un invisible : retiré, comme avant.
     for (const signe of [" ", "\u200b", "\ufeff", " \u200b"]) expect(garde(await nomRecu(formulaire("Lis", [fichier(`${"a".repeat(195)}${signe}${"b".repeat(50)}.txt`, "a", "text/plain")])))).toBe(`${"a".repeat(195)}.txt`);
@@ -315,7 +315,7 @@ describe("un message avec ses pièces, au clone", () => {
       f.append("pieces", fichier(nom, "a", "text/plain"), nomEnvoye(nom));
       const recu = await nomRecu(f);
       expect(recu).toBe(nomEnvoye(nom));
-      expect(origineEnLigne(recu)).toContain(CLE);
+      expect(texteDOrigine(recu)).toContain(CLE);
       expect(garde(recu)).toBe(nomPiece(nom));
     }
   });
