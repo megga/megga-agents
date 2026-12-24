@@ -8,6 +8,7 @@ import { agentDe, agentsDe, couleurDe, creationDe, etatDe, idAgent, modification
 import { SPECIALISTES } from "@/lib/clone-specialistes";
 import { tropLongAComposer } from "@/lib/texte-borne";
 import { TC } from "@/lib/textes-clone";
+import { origineEnLigne, uneLigne } from "../../clone/src/titulaire/texte-borne";
 
 // Les agents du titulaire (lot A du multi-agents, l'écran) : la relecture des réponses de la porte, champ par champ, ce que le
 // navigateur peut envoyer, et les routes de la console. La porte est simulée.
@@ -129,6 +130,9 @@ function recus(f: () => unknown): number[] {
   }
 }
 
+/** Ce que le clone garde d'un texte reçu : sur une ligne, puis composé (clone/src/titulaire/agents.ts, lireEntree). */
+const garde = (t: string) => uneLigne(t).normalize("NFC");
+
 describe("un texte est borné avant le nettoyage", () => {
   /** Une lettre composée, et ses quatre points de code. */
   const LETTRE = "\u1fa7";
@@ -168,7 +172,11 @@ describe("un texte est borné avant le nettoyage", () => {
     for (let i = 0; i < 1000; i++) {
       const t = Array.from({ length: tirer(130) }, () => SIGNES[tirer(SIGNES.length)]).join("");
       const a = avant(t);
-      expect(cree("Lea", t), JSON.stringify(t)).toEqual(a && [...a].length <= SPECIALITE_MAX ? { prenom: "Lea", specialite: { libre: a }, image: { mascotte: "Kumo" } } : { champ: "specialite" });
+      const c = cree("Lea", t);
+      const part = (c as { specialite?: { libre: string } }).specialite?.libre;
+      // Ce qui part, une fois nettoyé par le clone, est ce texte ; son texte d'origine est celui de la saisie.
+      expect(part === undefined ? c : { ...c, specialite: { libre: garde(part) } }, JSON.stringify(t)).toEqual(a && [...a].length <= SPECIALITE_MAX ? { prenom: "Lea", specialite: { libre: a }, image: { mascotte: "Kumo" } } : { champ: "specialite" });
+      if (part !== undefined) expect(origineEnLigne(part).normalize("NFC"), JSON.stringify(t)).toBe(origineEnLigne(t).normalize("NFC"));
     }
   });
 
@@ -253,6 +261,19 @@ describe("api/clone/agents", () => {
     expect(r.status).toBe(201);
     expect(porte.appels[0]).toEqual({ methode: "POST", chemin: "/agents", corps: { prenom: "Léa", specialite: { catalogue: spec.id }, image: { mascotte: "Nilo" } } });
     expect((await r.json()).id).toBe(5);
+  });
+
+  it("une spécialité écrite : le clone en garde le même texte, et le secret se cherche aussi dans le texte d'origine", async () => {
+    const recue = async (libre: string) => {
+      porte.appels.length = 0;
+      await creer(requete("/api/clone/agents", "POST", { prenom: "Léa", specialite: { libre }, image: { mascotte: "Nilo" } }));
+      return (porte.appels[0].corps as { specialite: { libre: string } }).specialite.libre;
+    };
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
+    const part = await recue(` Range\n${cle.replace(/^.{14}/, "$&\u200b")} \ufeff`);
+    expect(origineEnLigne(part)).toBe(`Range ${cle}`);
+    expect(garde(part)).toBe(`Range ${cle.replace(/^.{14}/, "$& ")}`);
+    expect(garde(await recue("Potager \u{1f469}\u200d\u{1f33e}"))).toBe("Potager \u{1f469} \u{1f33e}");
   });
 
   it("refuse une autre origine, et un champ douteux avant la porte, avec son texte", async () => {
