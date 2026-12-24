@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { CORPS_MAX, EN_TETE_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, EN_TETE_MAX, ENVOIS_EN_VOL, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
@@ -622,6 +622,112 @@ describe("un formulaire borné avant son analyse", () => {
   it("un refus avant l'envoi rend aussi sa place", async () => {
     for (let i = 0; i < ENVOIS_SIMULTANES + 1; i++) expect((await ecrire(brut(PARTIES_MAX + 1, "\r\n"))).status).toBe(400);
     expect((await ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])))).status).toBe(200);
+  });
+});
+
+describe("la réserve commune aux envois avec pièces", () => {
+  const b = "frontiere-des-essais";
+  const complet = `--${b}\r\nContent-Disposition: form-data; name="pieces"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\na\r\n--${b}--\r\n`;
+  const PLACES = Math.floor(ENVOIS_EN_VOL / CORPS_MAX);
+  let ouverts: ReadableStreamDefaultController<Uint8Array>[] = [];
+
+  /** Un envoi d'un compte à lui, sa taille annoncée (`null` : aucune) ; son corps reste ouvert, ou arrive par `corps`. */
+  let compte = 0;
+  function requete(annonce: string | null, corps?: (c: ReadableStreamDefaultController<Uint8Array>) => void) {
+    etat.titulaire = `t_reserve_${++compte}`;
+    const flux = new ReadableStream<Uint8Array>({ start: (c) => (corps ? corps(c) : void ouverts.push(c)) });
+    const headers = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": `multipart/form-data; boundary=${b}`, ...(annonce === null ? {} : { "content-length": annonce }) };
+    return new Request("https://app.megga.ai/api/clone/messages", { method: "POST", headers, body: flux, duplex: "half" } as RequestInit);
+  }
+  const ecrit = (texte: string) => (c: ReadableStreamDefaultController<Uint8Array>) => {
+    c.enqueue(new TextEncoder().encode(texte));
+    c.close();
+  };
+  /** Des envois dont le corps reste ouvert, jusqu'à remplir la réserve : leurs réponses, et de quoi les finir. */
+  async function remplir(annonce: string | null = String(CORPS_MAX)) {
+    ouverts = [];
+    const reponses: Promise<Response>[] = [];
+    for (let i = 0; i < PLACES; i++) {
+      const q = requete(annonce);
+      reponses.push(ecrire(q));
+      await vi.waitFor(() => expect(q.bodyUsed).toBe(true));
+    }
+    return { reponses, finir: () => ouverts.forEach((c) => ecrit(complet)(c)) };
+  }
+  /** Ce que devient un envoi : son statut et son refus ; « lu » si son corps l'a été sans réponse. */
+  async function issue(q: Request, envoi = ecrire(q)): Promise<unknown> {
+    let r: Response | undefined;
+    void envoi.then((x) => (r = x));
+    await vi.waitFor(() => expect(r !== undefined || q.bodyUsed).toBe(true));
+    return r ? [r.status, await r.json(), q.bodyUsed] : "lu";
+  }
+  const refusee = [429, { erreur: TC.erreurTropVite }, false];
+
+  it("pleine, elle refuse l'envoi suivant sans le lire, quel que soit son compte ; la place revient à la fin", async () => {
+    const { reponses, finir } = await remplir();
+    expect(await issue(requete(String(CORPS_MAX)))).toEqual(refusee);
+    // À un agent, la même réserve ; sans pièce, un message n'y prend rien.
+    const q = requete(String(CORPS_MAX));
+    expect(await issue(q, ecrireAgent(q, params("2")))).toEqual(refusee);
+    expect((await ecrire(json("/api/clone/messages", { texte: "Bonjour" }))).status).toBe(200);
+    finir();
+    for (const x of await Promise.all(reponses)) expect(x.status).toBe(200);
+    expect((await ecrire(requete(String(CORPS_MAX), ecrit(complet)))).status).toBe(200);
+  });
+
+  it("un envoi y prend la taille qu'il annonce ; sans annonce lisible, la plus grande admise", async () => {
+    ouverts = [];
+    const petits: Promise<Response>[] = [];
+    for (let i = 0; i < PLACES + 2; i++) {
+      const q = requete("1000");
+      petits.push(ecrire(q));
+      await vi.waitFor(() => expect(q.bodyUsed).toBe(true));
+    }
+    for (const c of ouverts) ecrit(complet)(c);
+    expect((await Promise.all(petits)).map((x) => x.status)).toEqual(petits.map(() => 200));
+    for (const annonce of [null, "0", "-1", "1.5", "abc"]) {
+      const { reponses, finir } = await remplir(annonce);
+      expect(await issue(requete(null)), String(annonce)).toEqual(refusee);
+      finir();
+      expect((await Promise.all(reponses)).map((x) => x.status), String(annonce)).toEqual(reponses.map(() => 200));
+    }
+  });
+
+  it("un corps plus long que sa taille annoncée est refusé comme trop lourd", async () => {
+    const r = await ecrire(requete("10", ecrit(complet)));
+    expect([r.status, ((await r.json()) as Refus).code]).toEqual([statutDuRefus(CODES_PIECES.total), CODES_PIECES.total]);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("annoncé trop lourd, un envoi garde son refus, même la réserve pleine", async () => {
+    const { reponses, finir } = await remplir();
+    const r = await ecrire(requete(String(CORPS_MAX + 1)));
+    expect([r.status, ((await r.json()) as Refus).code]).toEqual([statutDuRefus(CODES_PIECES.total), CODES_PIECES.total]);
+    finir();
+    await Promise.all(reponses);
+  });
+
+  it("la place revient après chaque issue : accepté, refusé, coupé en route, le clone en panne", async () => {
+    const issues: [string, number, (c: ReadableStreamDefaultController<Uint8Array>) => void, number][] = [
+      ["accepté", 200, ecrit(complet), 200],
+      ["refusé", 200, ecrit("illisible"), 400],
+      ["coupé en route", 200, (c) => c.error(new Error("coupé")), 400],
+      ["le clone en panne", 500, ecrit(complet), 503],
+    ];
+    for (const [nom, statut, corps, attendu] of issues) {
+      porte.statut = statut;
+      for (let i = 0; i < PLACES + 1; i++) expect((await ecrire(requete(String(CORPS_MAX), corps))).status, `${nom}, ${i}`).toBe(attendu);
+    }
+  });
+
+  it("elle est la même pour tous les exemplaires du module", async () => {
+    const { reponses, finir } = await remplir();
+    vi.resetModules();
+    const autre = await import("@/app/api/clone/agents/[id]/messages/route");
+    const q = requete(String(CORPS_MAX));
+    expect(await issue(q, autre.POST(q, params("2")))).toEqual(refusee);
+    finir();
+    await Promise.all(reponses);
   });
 });
 
