@@ -137,13 +137,15 @@ def test_la_reponse_perdue_puis_envoyer_puis_annuler(p):
 
 
 def test_l_issue_ne_garde_ni_le_texte_ni_la_fiche(p):
+    regler = lambda **g: setattr(p.m.s.gestion, "reglage", p.m.s.gestion.reglage.model_copy(update=g))  # noqa: E731
+    regler(panneau=True)
     with TestClient(p.app) as t:
         faire(t, "envoyer", preparer(p.app, recherche="r00000000a2")["quand"])
         assert route(t)["issue"]["recherche"] == "r00000000a2"
         t.portal.call(attendre(p.app))
         assert not [x for x in ("Bonjour Paul.", "MEDIA1", "villa-cologny.pdf") if x in gardes(p)]
-        # Un compte sorti de l'essai : plus de recherche visée, comme dans la réponse du geste.
-        p.m.s.gestion.reglage = p.m.s.gestion.reglage.model_copy(update={"essai_comptes": ("autre@agence.ch",)})
+        # Le panneau éteint : plus de recherche visée, comme dans la réponse du geste.
+        regler(panneau=False)
         assert "recherche" not in route(t)["issue"]
 
 

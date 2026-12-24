@@ -277,8 +277,8 @@ def test_l_essai_des_autres_reglages_ne_le_limite_pas(tmp_path, monkeypatch):
 
 def test_le_reglage_est_eteint_par_defaut_et_hors_de_l_essai():
     assert "envoi_match" not in configuration.REGLAGES_EN_ESSAI and CONF_WA.gestion.envoi_match is False
-    g = conf_de(essai_comptes=["julien@agence.ch"], panneau=True).gestion
-    assert g.pour("greg@agence.ch").envoi_match and not g.pour("greg@agence.ch").panneau
+    g = conf_de(essai_comptes=["julien@agence.ch"], recherches_nouvelles=True).gestion
+    assert g.pour("greg@agence.ch").envoi_match and not g.pour("greg@agence.ch").recherches_nouvelles
 
 
 def test_les_agents_ne_changent_pas(tmp_path):

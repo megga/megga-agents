@@ -1019,6 +1019,8 @@ def test_envoi_prepare_lu(tmp_path):
 def test_envoyer_rend_la_recherche_visee_et_le_noyau_suit_les_differes(tmp_path):
     """Deux clients au même numéro : la gestion reçoit la recherche que le courtier a choisie, si l'envoi en a une."""
     app, _, _, url = serveur(tmp_path)
+    gestion = app.state.monde.s.gestion
+    gestion.reglage = gestion.reglage.model_copy(update={"panneau": True})
     stockage.Contacts(url).noter(CLIENT, time.time() - 60)
     preparer(app, recherche="r00000000a2")
     with TestClient(app) as t:
