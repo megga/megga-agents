@@ -25,6 +25,7 @@ import { annulerEnvois, arretee, arreteeSeule } from "./arret";
 import { POIDS } from "../../commun/offres";
 import { attente } from "./abonnement";
 import { auRepos, lister, PREMIER, tacheDe } from "./agents";
+import { OBJET_MAX, objetDe, poserConfiee, reponseGardee } from "./confiee";
 import type { Magasin } from "./magasin";
 import { type ActionMenee, type Delegation, executerTache, type Lu, PROFONDEUR_MAX, type ResultatTache, type Tache, texteDe } from "./moteur";
 import type { DefOutil } from "./outils";
@@ -74,8 +75,16 @@ export async function delegation(
       "Whatever the status, the actions listed in done have taken place and no other: never say otherwise. With status unknown, actions may have taken place: tell the user so.",
     schema: {
       type: "object",
-      properties: { agent: { type: "integer", enum: agents.map((a) => a.id) }, demande: { type: "string", description: "The request, in full" } },
-      required: ["agent", "demande"],
+      properties: {
+        agent: { type: "integer", enum: agents.map((a) => a.id) },
+        // Montré au titulaire dans le fil (confiee.ts) ; absent ou refusé, la délégation a lieu quand même.
+        objet: {
+          type: "string",
+          description: `What is handed over, shown to the user: a short noun phrase with its article, in the user's language, without a final period, ${OBJET_MAX} characters at most. It reads after "handed over to the agent:", like "the reminders for the unpaid invoices"`,
+        },
+        demande: { type: "string", description: "The request, in full" },
+      },
+      required: ["agent", "objet", "demande"],
       additionalProperties: false,
     },
     domaine: "administratif",
@@ -134,9 +143,19 @@ export async function delegation(
       faites++;
       m.compter("delegations");
       const tache = sousTache(parent, sienne, texte, lu, bornes, route);
+      const objet = objetDe(e.objet);
+      // Sa carte dans le fil (confiee.ts) : dans l'app seulement (`cartes`), avec la réponse du clone.
+      const carte = async (etat: "finie" | "arretee" | "interrompue", reponse: () => Promise<string>) => {
+        if (parent.cartes) await poserConfiee(m, { agent: id, etat, objet, demande: texte, reponse });
+      };
+      // Pendant qu'il travaille, la demande en cours le dit (instance.ts, tacheEnCours) ; retiré dans tous les cas à la fin.
+      const cours = m.enCours?.tache === tache.trace ? m.enCours : undefined;
+      if (cours) cours.confiee = { agent: id, ...(objet ? { objet } : {}) };
       let r: ResultatTache;
       try {
-        r = await executerTache(m, tache);
+        r = await executerTache(m, tache).finally(() => {
+          if (cours) delete cours.confiee;
+        });
       } catch (x) {
         lusParLeClone(m, parent.id, tache.id as string);
         // Une panne de la tâche de l'agent ne fait pas tomber la demande. Sa ligne reste « en_cours », comme une tâche du clone
@@ -147,6 +166,7 @@ export async function delegation(
         // Ses actions retrouvées passent à la tâche du clone (qui n'est alors pas rendue) ; sa route est inconnue : la suite
         // reste sur les modèles maison, par prudence.
         const b = await bilan(m, tache.id as string);
+        await carte("interrompue", async () => "");
         return {
           contenu: JSON.stringify({ agent: id, status: b.status, done: b.done, pending: b.pending, answer: "" }),
           erreur: true,
@@ -156,6 +176,7 @@ export async function delegation(
         };
       }
       lusParLeClone(m, parent.id, tache.id as string);
+      const arretes = !!r.arretee;
       // Son agent mis en pause ou archivé pendant qu'il travaillait (lot M1 de la barre) : sa tâche s'est arrêtée seule, la
       // demande continue. Un mail qu'elle a envoyé seul, encore dans sa fenêtre, est annulé ; le clone reçoit « failed ».
       if (r.arretee && arreteeSeule(m, tache.id as string, parent.trace ?? parent.id)) {
@@ -170,8 +191,10 @@ export async function delegation(
       // refus, et rien d'incertain) : la délégation n'est pas facturée.
       if (r.coupure) m.compter("delegations_coupees");
       if (r.coupure && r.credits && !douteux && r.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, r.credits);
+      const rendu = resultat(id, r, bornes, douteux);
+      await carte(arretes ? "arretee" : rendu.status === "done" || rendu.status === "waiting_approval" ? "finie" : "interrompue", () => reponseGardee(m, r, bornes.reponse));
       return {
-        contenu: JSON.stringify(resultat(id, r, bornes, douteux)),
+        contenu: JSON.stringify(rendu),
         actions: r.actions.map((a): ActionMenee => ({ ...a, agent: id })),
         lu: r.lu ?? RIEN_LU,
         ...(r.route ? { route: r.route } : {}),

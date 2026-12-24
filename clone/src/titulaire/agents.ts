@@ -24,6 +24,7 @@ import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, FAITS_DATES, SAVOIR, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
 import { cartesLues, conversation, dossier, filRecent, montres } from "./lectures";
+import { oublierConfiees } from "./confiee";
 import { FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { type Delegation, executerTache, pourClient, type Propre, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
@@ -512,6 +513,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM routines WHERE agent = ?", id);
     // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).
     oublierAgent(m, id, anciennes);
+    // Les tâches que le clone lui a confiées, montrées dans son fil (confiee.ts).
+    oublierConfiees(m, id);
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);

@@ -1,0 +1,77 @@
+// La tâche confiée, visible dans le fil (docs/clones-et-agents.md, levier 1) : une carte par délégation lancée, gardée avec la
+// réponse du clone, dans l'app seulement (delegation.ts la pose, instance.ts la garde, lectures.ts la lit).
+//
+// Gardée avec l'agent et l'état en clair ; l'objet, la demande et la réponse dans un seul chiffré (`confiee_c`), jamais rendu.
+// Elle ne sort que vers le titulaire (la conversation, l'export) : ni le fil redonné au modèle, ni la recherche, ni les
+// vecteurs ne lisent echanges.cartes pour elle. Elle s'efface avec son échange (purges.ts), avec son agent, et avec un document
+// de cet agent que la demande a lu (oublierConfiees).
+
+import { boiteConnue } from "./mains";
+import type { Magasin } from "./magasin";
+import type { ResultatTache } from "./moteur";
+import type { Carte } from "./outils";
+import { contientSecret, sansSecret } from "./secrets";
+
+export type Confiee = Extract<Carte, { genre: "confiee" }>;
+type Textes = { objet?: string; demande: string; reponse: string };
+
+/** L'objet d'une tâche confiée, en signes au plus. */
+export const OBJET_MAX = 80;
+const CONTEXTE = "echanges:confiee";
+
+/** L'objet écrit par le modèle, sur une ligne ; absent, trop long ou porteur d'un secret : rien, la délégation a lieu quand même. */
+export function objetDe(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const l = v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+  if (!l || [...l].length > OBJET_MAX || contientSecret(v) || contientSecret(l)) return undefined;
+  return l;
+}
+
+/**
+ * La réponse de l'agent telle que la carte la garde. Vide quand la tâche a échoué (son texte est un message d'état, pas une
+ * réponse) et, comme le fil d'une tâche (moteur.ts, garderFil), quand l'agent a lu un contenu alors qu'une boîte est connue : le
+ * corps d'un mail ne reste pas dans l'instance. Un secret : le texte entier est remplacé, comme un message de la conversation.
+ */
+export async function reponseGardee(m: Magasin, r: ResultatTache, max: number): Promise<string> {
+  if (r.echec || !r.reponse || (r.lu?.aLu && (await boiteConnue(m)))) return "";
+  const { texte, retire } = sansSecret(r.reponse, m.config().langue);
+  if (retire) m.compter("secrets_retires");
+  return texte.slice(0, max);
+}
+
+/** Poser la carte d'une délégation finie. Une panne ici ne fait pas tomber la demande : la carte manque, comptée. */
+export async function poserConfiee(m: Magasin, x: { agent: number; etat: Confiee["etat"]; objet?: string; demande: string; reponse: () => Promise<string> }): Promise<void> {
+  try {
+    const textes: Textes = { ...(x.objet ? { objet: x.objet } : {}), demande: x.demande, reponse: await x.reponse() };
+    m.cartes.push({ genre: "confiee", agent: x.agent, etat: x.etat, confiee_c: await m.c(JSON.stringify(textes), CONTEXTE) });
+  } catch {
+    m.compter("confiees_pannes");
+  }
+}
+
+/** La carte telle que l'app la lit, sans son chiffré ; null si elle ne se lit pas. */
+export async function lireConfiee(m: Magasin, c: Confiee): Promise<Confiee | null> {
+  try {
+    const x = JSON.parse(await m.d(c.confiee_c as string, CONTEXTE)) as Textes;
+    if (typeof x.demande !== "string" || typeof x.reponse !== "string") return null;
+    return { genre: "confiee", agent: c.agent, etat: c.etat, ...(x.objet ? { objet: x.objet } : {}), demande: x.demande, reponse: x.reponse };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Retirer du fil du clone les cartes de cet agent : toutes (il est supprimé), ou celles des demandes qui ont lu ce document de
+ * lui (documents_lus : à appeler avant qu'il ne s'efface). La réponse et les autres cartes de l'échange restent.
+ */
+export function oublierConfiees(m: Magasin, agent: number, document?: number): void {
+  const lignes = m.sql<{ id: number; cartes: string }>(
+    `SELECT id, cartes FROM echanges WHERE agent = 1 AND cartes LIKE '%"genre":"confiee"%'${document === undefined ? "" : " AND tache IN (SELECT tache FROM documents_lus WHERE document = ?)"}`,
+    ...(document === undefined ? [] : [document]),
+  );
+  for (const l of lignes) {
+    const avant = JSON.parse(l.cartes) as Carte[];
+    const reste = avant.filter((c) => c.genre !== "confiee" || c.agent !== agent);
+    if (reste.length < avant.length) m.sql("UPDATE echanges SET cartes = ? WHERE id = ?", reste.length ? JSON.stringify(reste) : null, l.id);
+  }
+}

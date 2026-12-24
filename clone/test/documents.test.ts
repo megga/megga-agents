@@ -641,9 +641,13 @@ describe("la relecture du lot D : la mémoire, le temps, les traces", () => {
       ]);
       const fil = async (id: string) => ((await lignes(t, "SELECT fil_c IS NOT NULL AS garde FROM taches WHERE id = ?", id))[0] as { garde: number }).garde;
       expect(await fil(clone.id)).toBe(1);
+      // La carte de la tâche confiée (confiee.ts) porte la réponse de l'agent, et donc ses extraits : elle part avec le reste.
+      const cartes = async () => ((await appel("/conversation", jeton)).corps as Json[]).filter((x) => x.canal === "app").at(-1)!.cartes?.map((x: Json) => x.genre);
+      expect(await cartes()).toEqual(["confiee"]);
       if (geste === "document") expect((await appel(`/documents/${d.id}`, jeton, undefined, "DELETE")).statut).toBe(200);
       else expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
       expect(await fil(clone.id)).toBe(0);
+      expect(await cartes()).toBeUndefined();
       expect(await lignes(t, "SELECT COUNT(*) AS n FROM documents_lus")).toEqual([{ n: 0 }]);
     }
   });

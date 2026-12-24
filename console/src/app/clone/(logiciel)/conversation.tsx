@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, us
 import { enteteCompte, useCompteOnglet } from "@/components/clone/compte-onglet";
 import { cleSaisie, cleTransmis, Panne } from "@/components/clone/etats";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
+import { ConfieeEnCours, LigneConfiee } from "@/components/clone/confiee";
 import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, Interlocuteur, type MenuBulle, MESSAGE_MAX, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { type Ouverture, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
@@ -12,19 +13,21 @@ import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/c
 import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { joursDuFil } from "@/lib/clone-fil";
 import type { AgentVu } from "@/lib/clone-agents";
+import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
+import { suivreConfiee, tacheConfieeDe, type TacheConfiee } from "@/lib/clone-taches";
 import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteApp } from "./connexion";
 import { CarteRoutine } from "./routine";
 import { lireFuseau, rien } from "./argent-commun";
-import { lireJson } from "./gestes";
+import { lireJson, poster } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
 // /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026). Après un échec,
@@ -32,7 +35,8 @@ import { lireJson } from "./gestes";
 // des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils. Un message peut porter
 // des pièces jointes (lot H, components/clone/pieces.tsx) : choisies au trombone, elles attendent au-dessus du champ et partent
 // avec lui dans un formulaire. Comme la toile, chaque pièce a sa bulle (sa barre d'envoi dedans), puis vient celle du texte ;
-// un clic ouvre son aperçu. Le clone les garde en documents de l'agent. Une réponse peut aussi proposer une routine (la
+// un clic ouvre son aperçu. Le clone les garde en documents de l'agent. Quand le clone confie un travail à un agent, une
+// ligne le dit à la place de ses trois points, puis au-dessus de sa bulle (components/clone/confiee.tsx). Une réponse peut aussi proposer une routine (la
 // routine dite, routine.tsx) : sa carte, et dans la bulle, la borne de la demande ou les 20 routines atteintes (la toile).
 //
 // La même conversation sert pour un agent (docs/clones-et-agents.md, lot 2) : ses messages vont à /api/clone/agents/:id, ses
@@ -51,7 +55,7 @@ const SAISIE_VIDE: EtatSaisie = { texte: "", transmis: [], vides: [] };
 
 /** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
 /** `transmis` : sur un message pas encore parti (hors ligne), les textes d'agents qu'il porte, pour son renvoi. */
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; confiees?: CarteConfiee[]; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
 
 /**
  * Un message envoyé : son texte, ses pièces, et les textes d'agents qui y ont été posés (lib/clone-transmis.ts). Un renvoi,
@@ -123,10 +127,17 @@ async function lire(voie: string, avant?: number | string): Promise<Page | "intr
   // Les pièces d'un message du titulaire : leur nom et leur taille ; un message fait seulement d'elles se montre.
   const l = brut.map((e): Echange => {
     const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
-    const cartes = e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
+    const cartes = e.auteur === "clone" ? { confiees: voie === VOIE_CLONE ? cartesConfiees(e.cartes) : [], cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
     return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.le ? { le: e.le } : {}), ...cartes, ...(pieces.length ? { pieces } : {}) };
   });
-  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+  return { l: l.filter((e) => e.texte.trim() || e.confiees?.length || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+}
+
+/** Ce que le clone attend d'un agent ; null si rien, undefined sur une panne (la ligne reste comme elle était). */
+async function lireConfiee(): Promise<TacheConfiee | null | undefined> {
+  const r = await fetch("/api/clone/taches", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  const v: unknown = r?.ok ? await r.json().catch(() => undefined) : undefined;
+  return v === undefined ? undefined : tacheConfieeDe(v);
 }
 
 /** L'état de chaque application, relu dans la liste des outils : une carte sans état propose de la connecter. */
@@ -150,7 +161,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const compte = useCompteOnglet();
   const saisieGardee = compte ? cleSaisie(compte, agent?.id) : null;
   const transmisGardes = compte ? cleTransmis(compte, agent?.id) : null;
-  const { versions, relire: relireAgents } = useAgents();
+  const { agents, versions, relire: relireAgents } = useAgents();
   // Un texte remis par un agent est arrivé dans la saisie : le brouillon gardé du clone le suit, au lieu d'être écrasé.
   const transmisRecu = useRef(false);
   /** Une page de cette conversation, ou null ; l'agent disparu, la liste des agents est relue et l'écran le dit. */
@@ -177,6 +188,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const ecrire = useCallback((t: string, geste?: Geste) => setSaisie((s) => saisir(s, t, geste)), []);
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
+  // La tâche confiée à un agent pendant l'attente ; celle que le titulaire a demandé d'arrêter ; le souci de cet arrêt.
+  const [confiee, setConfiee] = useState<TacheConfiee | null>(null);
+  const [arret, setArret] = useState<string | null>(null);
+  const [souciArret, setSouciArret] = useState<string | null>(null);
   // Connectée, la carte le dit ; un souci s'écrit sur sa carte, ou ici quand on ne sait pas laquelle.
   const [erreur, setErreur] = useState<string | null>(service ? null : retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
   // Le retour sur sa carte, le temps de la session de l'écran (l'adresse redevient celle de la conversation).
@@ -193,6 +208,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const defile = useRef<HTMLDivElement>(null);
+  /** Le titulaire est au bas du fil : une ligne qui vient ou grandit y reste. Remonté lire, il n'est pas ramené. */
+  const auBas = useRef(true);
   // Une remontée en cours ; et, après elle, la hauteur d'avant, pour garder sous les yeux le message qu'on lisait.
   const remonte = useRef(false);
   const hauteurAvant = useRef<number | null>(null);
@@ -416,6 +433,30 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     fond.current?.scrollIntoView({ block: "end" });
   }, [echanges.length, attend]);
 
+  // Pendant que le clone répond, ce qu'il attend d'un agent ; plus rien n'est lu dès que la réponse est là.
+  useEffect(() => {
+    if (!attend || voie !== VOIE_CLONE) return;
+    return suivreConfiee(lireConfiee, setConfiee);
+  }, [attend, voie]);
+  // L'agent absent de la liste chargée : les trois points restent.
+  const executant = attend && confiee ? agentConfie(confiee.confiee, agents) : undefined;
+  // La ligne qui remplace les points, et celles d'avant quand la liste des agents arrive : le bas reste au bas.
+  const ligneVue = executant && confiee ? `${confiee.confiee.agent} ${confiee.confiee.objet ?? ""}` : "";
+  useLayoutEffect(() => {
+    if (auBas.current && hauteurAvant.current === null) fond.current?.scrollIntoView({ block: "end" });
+  }, [ligneVue, agents, souciArret]);
+
+  /** Arrêter, sans confirmation (rien n'est supprimé ni payé) : la ligne s'en va avec la réponse du clone, qui dit l'issue. */
+  async function arreter(tache: string) {
+    setArret(tache);
+    setSouciArret(null);
+    const tour = envois.current;
+    const r = await poster("/api/clone/taches", { tache });
+    if (r.ok || tour !== envois.current) return;
+    setArret(null);
+    setSouciArret(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+  }
+
   const remonter = useCallback(async () => {
     // D'où remonter : le plus ancien échange lu à la porte, même s'il n'est pas montré.
     const depuis = plusAncien.current ?? echanges[0]?.id;
@@ -521,6 +562,9 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
     if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
     enAttente.current.set(local, { t, n: jointes.length, connu, pieces: jointes });
+    setConfiee(null);
+    setArret(null);
+    setSouciArret(null);
     setAttend(true);
     setAnnonce(agent ? TC.agents.ecrit(agent.prenom) : TC.enAttente);
     let r: Retour;
@@ -584,11 +628,12 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (r?.ok) {
       // Le tour est fini (une réponse vide aussi : seules des actions) ; puis les identifiants de la porte, avant le suivant.
       setAttend(false);
-      setAnnonce(corps?.reponse ?? "");
+      const confiees = voie === VOIE_CLONE ? cartesConfiees(corps?.cartes) : [];
+      setAnnonce([...annonceDesConfiees(confiees, profil.nom, agents), corps?.reponse ?? ""].filter(Boolean).join("\n"));
       const cartes = cartesConnexion(corps?.cartes);
       const routines = cartesRoutine(corps?.cartes);
-      if (corps?.reponse || cartes.length || routines.length) {
-        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), cartes, routines }]);
+      if (corps?.reponse || confiees.length || cartes.length || routines.length) {
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), confiees, cartes, routines }]);
         signalerReponse();
       }
       // Une application proposée : son état, avant qu'on n'y touche.
@@ -624,8 +669,15 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
 
   return (
     <Interlocuteur.Provider value={agent ?? null}>
-      <p className="sr-only" aria-live="polite">{annonce}</p>
-      <div ref={defile} className={FIL}>
+      <p className="sr-only" aria-live="polite">{executant && confiee ? TC.confiee.enCours(profil.nom, executant.prenom, confiee.confiee.objet) : annonce}</p>
+      <div
+        ref={defile}
+        className={FIL}
+        onScroll={(e) => {
+          const d = e.currentTarget;
+          auBas.current = d.scrollHeight - d.scrollTop - d.clientHeight < 24;
+        }}
+      >
         <div className={COLONNE}>
           {plusAnciens && (
             <button type="button" onClick={() => void remonter()} className="self-center rounded-full px-3 py-1 text-[12.5px] font-medium text-c-texte-3 hover:bg-c-carte hover:text-c-texte">
@@ -685,6 +737,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 )}
               </>
             ) : (
+              <>
+              {m.confiees?.map((c, n) => <LigneConfiee key={n} carte={c} />)}
+              {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
+              {(m.texte.trim() || m.cartes?.length || m.routines?.length || !m.confiees?.length) && (
               <MessageClone
                 cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
                 menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
@@ -703,10 +759,19 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
               </MessageClone>
               )}
+              </>
+              )}
             </Fragment>
           ))}
           {/* Le clone écrit une fois les pièces parties : pendant l'envoi, leur barre suffit. */}
-          {attend && !Object.values(progres).some((v) => v < 100) && <CloneEcrit />}
+          {attend &&
+            !Object.values(progres).some((v) => v < 100) &&
+            (executant && confiee ? (
+              <ConfieeEnCours confiee={confiee.confiee} agent={executant} occupe={arret === confiee.tache} arreter={() => void arreter(confiee.tache)} rendreFocus={() => zone.current?.focus({ preventScroll: true })} />
+            ) : (
+              <CloneEcrit />
+            ))}
+          {attend && souciArret && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{souciArret}</p>}
           {erreur && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{erreur}</p>}
           <div ref={fond} />
         </div>

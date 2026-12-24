@@ -1330,16 +1330,19 @@ export class Titulaire extends DurableObject<Env> {
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
+      const posees = m.cartes;
       m.cartes = [];
+      await this.garderConfiees(tache, posees);
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
       return;
     }
     const duTour = m.cartes;
     m.cartes = [];
-    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
-    // abandonnée, jamais comptée faite.
+    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation, sauf ce
+    // qu'elle a confié ; abandonnée, jamais comptée faite.
     if (r.echec) {
+      await this.garderConfiees(tache, duTour);
       reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
       return;
     }
@@ -1378,6 +1381,16 @@ export class Titulaire extends DurableObject<Env> {
       await planifierVecteurs(m);
       return;
     }
+  }
+
+  /** Les tâches qu'une reprise sans réponse (une panne, un échec) a confiées : leurs cartes seules, dans le fil du clone (confiee.ts). */
+  private async garderConfiees(tache: string, cartes: Carte[]): Promise<void> {
+    const confiees = cartes.filter((c) => c.genre === "confiee");
+    if (!confiees.length) return;
+    this.m.sql(
+      "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
+      await this.m.c("", "echanges:texte"), Date.now(), JSON.stringify(confiees), tache,
+    );
   }
 
   // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
@@ -1639,9 +1652,10 @@ export class Titulaire extends DurableObject<Env> {
    * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
    * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
    * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
-   * d'une routine ; absent si rien ne se lit.
+   * d'une routine ; absent si rien ne se lit. `confiee` : l'agent à qui le clone a confié une tâche et son objet, seulement
+   * pendant que cet agent travaille.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; confiee?: { agent: number; objet?: string } } | null> {
     const m = this.m;
     m.titulaire;
     const e = m.enCours;
@@ -1651,14 +1665,14 @@ export class Titulaire extends DurableObject<Env> {
       const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
       // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
       if (m.enCours !== e) return this.tacheEnCours();
-      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.confiee ? { confiee: e.confiee } : {}) };
       // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
       // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
       // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
       const ligne = brut ? routines.couperTitre(brut) : "";
       e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
     }
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}), ...(e.confiee ? { confiee: e.confiee } : {}) };
   }
 
   /**

@@ -25,6 +25,7 @@ import { BORNES_PIECES } from "../../commun/relais";
 import { classer } from "../../passerelle/src/classes";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
+import { oublierConfiees } from "./confiee";
 import { oublierLecteurs } from "./conversations";
 import { signatureValide } from "./onboarding";
 import type { DefOutil } from "./outils";
@@ -814,7 +815,8 @@ export async function fichier(m: Magasin, id: number, agent?: number): Promise<{
 /**
  * Supprimer un document : sa ligne, son fichier, ses morceaux et leurs vecteurs, et le fil des tâches qui l'ont lu (ses
  * extraits y sont, documents_lus) ; les échanges de ces tâches, qui ont pu le citer, ne sont plus rendus par la recherche dans
- * la conversation ni redonnés par le fil récent (conversations.ts). Vrai s'il existait.
+ * la conversation ni redonnés par le fil récent (conversations.ts), et les cartes des tâches confiées à son agent dans ces
+ * demandes partent (confiee.ts). Vrai s'il existait.
  */
 export function supprimer(m: Magasin, id: number): boolean {
   const d = m.sql<{ agent: number }>("SELECT agent FROM documents WHERE id = ?", id)[0];
@@ -822,6 +824,7 @@ export function supprimer(m: Magasin, id: number): boolean {
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL WHERE id IN (SELECT tache FROM documents_lus WHERE document = ?)", id);
     oublierLecteurs(m, "document", id);
+    oublierConfiees(m, d.agent, id);
     m.sql("DELETE FROM documents_lus WHERE document = ?", id);
     m.sql("DELETE FROM morceaux WHERE document = ? AND agent = ?", id, d.agent);
     m.sql("DELETE FROM documents_parts WHERE document = ? AND agent = ?", id, d.agent);

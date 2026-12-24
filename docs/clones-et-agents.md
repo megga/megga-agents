@@ -94,7 +94,7 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 
 ### Dans le logiciel d'une personne
 
-**1. Une seule entrée, le bon exécutant.** La personne parle à son clone ; il confie à l'agent qu'il faut et rend le résultat. Elle n'a pas à savoir qui sait faire quoi. Le moteur le fait déjà. Il manque l'écran : le fil ne dit pas qu'une tâche a été confiée, ni à qui.
+**1. Une seule entrée, le bon exécutant.** La personne parle à son clone ; il confie à l'agent qu'il faut et rend le résultat. Elle n'a pas à savoir qui sait faire quoi. Le moteur le fait déjà, et le fil de l'app le montre : une ligne pendant que l'agent travaille, avec « Arrêter », puis la même au passé, qui s'ouvre sur l'échange (`console/src/components/clone/confiee.tsx`). Pendant le travail, `GET /taches/en-cours` donne l'agent et l'objet de la tâche (`confiee`) ; ensuite, une carte par tâche confiée reste avec la réponse du clone, avec son agent, son état (finie, arrêtée, interrompue), la demande et la réponse (`clone/src/titulaire/confiee.ts`). Elle ne va ni sur WhatsApp, ni au modèle, ni dans la recherche. Elle s'efface avec son échange, avec son agent, et avec un document de cet agent lu pour la demande. Quand une boîte est branchée et que l'agent a lu un contenu (mail, agenda, document, application), sa réponse n'y est pas gardée.
 
 **2. Le métier de l'agent, la voix du clone.** Un agent prépare le fond avec la méthode de son métier, le clone l'écrit comme la personne et l'envoie de ses comptes. Le comptable liste les factures en retard, le clone écrit les relances que chaque client reconnaîtra. Le relais n'existait que dans un sens, du clone vers l'agent. Dans l'autre, la personne reste dans la boucle : « Transmettre » pose la réponse de l'agent dans la saisie du clone, elle dit ce qu'elle en attend et l'envoie elle-même. Un agent ne commande jamais le clone seul : il lit des contenus écrits par d'autres et a moins de droits que lui, un ordre direct serait une élévation de droits.
 
@@ -139,10 +139,9 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 Ce qui reste, par ordre d'utilité :
 
 1. **Le pont** (lot 5).
-2. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
-3. **La routine à relais** (levier 5).
-4. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-5. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+2. **La routine à relais** (levier 5).
+3. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
+4. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
 
 Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 

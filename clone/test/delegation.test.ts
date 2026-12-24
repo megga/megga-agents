@@ -1,13 +1,18 @@
 // La délégation (lot B du multi-agents, src/titulaire/delegation.ts) : le clone confie une demande à l'un des agents du
 // titulaire ; l'agent ne fait jamais plus que le clone, sous les mêmes gardes, et ses bornes le coupent.
 
+import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
+import { pendant } from "../src/titulaire/arret";
+import { chercher } from "../src/titulaire/conversations";
+import { cartesLues } from "../src/titulaire/lectures";
 import { BORNES, bilan, delegation, resultat, sousTache } from "../src/titulaire/delegation";
 import { tacheDe, OUTILS_AGENT } from "../src/titulaire/agents";
 import { type Delegation, executerTache, type ResultatTache, type Tache, texteDe } from "../src/titulaire/moteur";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
-import { OUTILS_CLONE } from "../src/titulaire/outils";
-import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { type Carte, OUTILS_CLONE } from "../src/titulaire/outils";
+import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
@@ -520,3 +525,241 @@ describe("confier une demande à un agent", () => {
   });
 });
 
+
+describe("la tâche confiée visible dans le fil", () => {
+  const RELANCE = "la relance des factures impayées";
+  const confierObjet = (agent: number, objet: unknown, demande: string) => ["confier", { agent, objet, demande }];
+  const conversation = async (jeton: string) => ((await appel("/conversation", jeton)).corps as Json[]).filter((e) => e.canal === "app");
+  const instance = async <T>(titulaire: string, f: (o: Json, m: VraiMagasin) => Promise<T>) =>
+    runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f(o as unknown as Json, (o as unknown as { m: VraiMagasin }).m));
+  /** Le clone confie dans l'app, sans passer par un message : les cartes posées, lues. */
+  const cartesDe = async (m: VraiMagasin, entree: Json, bornes = BORNES, lu = rienLu) => {
+    m.cartes = [];
+    const r = await (await delegation(m, bornes))!.executer({ type: "outil", id: "toolu_x", nom: "confier", entree }, { ...parent(), cartes: true }, lu);
+    const cartes = await cartesLues(m, m.cartes);
+    m.cartes = [];
+    return { status: JSON.parse(r.contenu.startsWith("{") ? r.contenu : "{}").status as string | undefined, cartes: cartes as Json[] };
+  };
+  /** Tout ce que le modèle répond, remplacé par ce texte, le temps de f. */
+  const repondant = async <T>(m: VraiMagasin, texte: string, f: () => Promise<T>): Promise<T> => {
+    const e = m.env;
+    const passerelle = { generer: async (x: never) => ({ ...(await e.PASSERELLE.generer(x)), blocs: [{ type: "texte", texte }] }) };
+    (m as unknown as { env: unknown }).env = new Proxy(e, { get: (o, k) => (k === "PASSERELLE" ? passerelle : (o as unknown as Record<string | symbol, unknown>)[k]) });
+    try {
+      return await f();
+    } finally {
+      (m as unknown as { env: unknown }).env = e;
+    }
+  };
+
+  it("une carte par délégation, dans l'ordre, avec la réponse du message et dans la conversation ; ses textes chiffrés ; exportée", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-fil@exemple.fr");
+    const r = await message(jeton, suite([confierObjet(2, ` ${RELANCE}\n`, "Bonjour."), confierObjet(2, "un second envoi", MAIL)]));
+    const cartes = [
+      { genre: "confiee", agent: 2, etat: "finie", objet: RELANCE, demande: "Bonjour.", reponse: "D'accord." },
+      { genre: "confiee", agent: 2, etat: "finie", objet: "un second envoi", demande: MAIL, reponse: expect.any(String) },
+    ];
+    expect(r.cartes).toEqual(cartes);
+    const [, clone] = await conversation(jeton);
+    expect(clone).toMatchObject({ auteur: "clone", texte: "Fini." });
+    expect(clone.cartes).toEqual(cartes);
+    expect(((await appel("/export", jeton)).corps.conversation as Json[]).filter((e) => e.canal === "app").at(-1)!.cartes).toEqual(cartes);
+    const [brut] = await lignes(titulaire, "SELECT cartes FROM echanges WHERE cartes IS NOT NULL");
+    expect(JSON.parse(brut.cartes).map((c: Json) => Object.keys(c))).toEqual([["genre", "agent", "etat", "confiee_c"], ["genre", "agent", "etat", "confiee_c"]]);
+    for (const mot of ["relance", "Bonjour", "D'accord"]) expect(brut.cartes).not.toContain(mot);
+    // Une demande qui ne confie rien n'en a pas.
+    expect(await message(jeton, "Bonjour.")).not.toHaveProperty("cartes");
+  });
+
+  it("l'objet : absent, trop long ou porteur d'un secret, il est écarté ; la délégation a lieu", async () => {
+    const { titulaire } = await titulaireAvecAgent("confiee-objet@exemple.fr");
+    await vrai(titulaire, async (m) => {
+      const outil = (await delegation(m))!.outil;
+      expect(Object.keys((outil.schema as Json).properties)).toEqual(["agent", "objet", "demande"]);
+      for (const objet of [undefined, 12, "  ", "x".repeat(81), "le mot de passe Gmail est Tournesol-8841"]) {
+        const { status, cartes } = await cartesDe(m, { agent: 2, objet, demande: "Bonjour." });
+        expect(status).toBe("done");
+        expect(cartes).toEqual([{ genre: "confiee", agent: 2, etat: "finie", demande: "Bonjour.", reponse: "D'accord." }]);
+      }
+      expect((await cartesDe(m, { agent: 2, objet: "é".repeat(80), demande: "Bonjour." })).cartes[0].objet).toBe("é".repeat(80));
+    });
+  });
+
+  it("l'état : en attente de l'accord, finie ; coupée, en échec, incertaine ou en panne, interrompue ; refusée ou pas lancée, aucune carte", async () => {
+    const { titulaire } = await titulaireAvecAgent("confiee-etats@exemple.fr");
+    const demande = (d: string) => ({ agent: 2, objet: RELANCE, demande: d });
+    await vrai(titulaire, async (m) => {
+      const etat = ({ status, cartes }: { status?: string; cartes: Json[] }) => [status, ...cartes.map((c) => c.etat)];
+      expect(etat(await cartesDe(m, demande(MAIL)))).toEqual(["waiting_approval", "finie"]);
+      expect(etat(await cartesDe(m, demande(AGENDA)))).toEqual(["cut", "interrompue"]);
+      const incertaine = await enveloppe(m, () => cartesDe(m, demande("Bonjour.")), (req) => {
+        m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'envoyer', '', 'incertain', ?)", String(req.tache), Date.now());
+      });
+      expect(etat(incertaine)).toEqual(["unknown", "interrompue"]);
+      // En échec : le message d'état de MEGGA n'est pas une réponse de l'agent.
+      const echec = await enveloppe(m, () => cartesDe(m, demande(AGENDA)), () => {}, () => m.poser("coupe_megga", "1"));
+      expect(etat(echec)).toEqual(["failed", "interrompue"]);
+      expect(echec.cartes[0].reponse).toBe("");
+      // Pas lancée : le clone coupé.
+      expect(etat(await cartesDe(m, demande("Bonjour.")))).toEqual(["failed"]);
+      m.poser("coupe_megga", "0");
+      // Refusées : un agent inconnu, un secret, après un contenu lu.
+      expect((await cartesDe(m, { ...demande("Bonjour."), agent: 9 })).cartes).toEqual([]);
+      expect((await cartesDe(m, demande("Mon mot de passe Gmail est Tournesol-8841"))).cartes).toEqual([]);
+      expect((await cartesDe(m, demande("Bonjour."), BORNES, { aLu: true, aLuTiers: false })).cartes).toEqual([]);
+      const c = m.c.bind(m);
+      (m as unknown as { c: VraiMagasin["c"] }).c = async (t: string, ou: string) => {
+        if (ou === "taches:cause") throw new Error("panne");
+        return c(t, ou);
+      };
+      // Sans cause héritée, la tâche de l'agent chiffre la sienne : la panne tombe là.
+      const panne = await cartesDe(m, demande("Bonjour.")).finally(() => delete (m as unknown as { c?: unknown }).c);
+      expect(etat(panne)).toEqual(["unknown", "interrompue"]);
+      expect(panne.cartes[0]).toMatchObject({ objet: RELANCE, demande: "Bonjour.", reponse: "" });
+    });
+  });
+
+  it("un secret dans la réponse de l'agent n'est pas gardé : le texte entier est remplacé", async () => {
+    const { titulaire } = await titulaireAvecAgent("confiee-secret@exemple.fr");
+    await vrai(titulaire, async (m) => {
+      const { cartes } = await repondant(m, "Voilà.\nLe mot de passe Gmail est Tournesol-8841", () => cartesDe(m, { agent: 2, demande: "Bonjour." }));
+      expect(cartes).toEqual([{ genre: "confiee", agent: 2, etat: "finie", demande: "Bonjour.", reponse: "[Message retiré : il contenait un secret.]" }]);
+    });
+    expect(await compteur(titulaire, "secrets_retires")).toBe(1);
+  });
+
+  it("l'agent a lu un mail d'une boîte branchée : sa réponse n'est pas gardée ; sans lecture, elle l'est", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-boite@exemple.fr");
+    await brancherBoite(jeton, "camille");
+    await vrai(titulaire, async (m) => {
+      const lue = await cartesDe(m, { agent: 2, objet: RELANCE, demande: suite([["chercher_mails", {}]]) });
+      expect(lue.cartes).toMatchObject([{ etat: "finie", objet: RELANCE, reponse: "" }]);
+      expect((await cartesDe(m, { agent: 2, demande: "Bonjour." })).cartes).toMatchObject([{ reponse: "D'accord." }]);
+    });
+  });
+
+  it("supprimer un agent retire ses cartes du fil, dans la base aussi ; la réponse du clone et les cartes des autres agents restent", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-suppression@exemple.fr");
+    expect((await appel("/agents", jeton, { prenom: "Léonie", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    await message(jeton, suite([confierObjet(2, "un", "Bonjour."), confierObjet(3, "deux", "Bonjour.")]));
+    await message(jeton, suite([confierObjet(2, "trois", "Bonjour.")]));
+    expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+    const clone = (await conversation(jeton)).filter((e) => e.auteur === "clone");
+    expect(clone.map((e) => [e.texte, e.cartes?.map((c: Json) => [c.agent, c.objet])])).toEqual([["Fini.", [[3, "deux"]]], ["Fini.", undefined]]);
+    const bruts = (await lignes(titulaire, "SELECT cartes FROM echanges WHERE auteur = 'clone' AND canal = 'app' ORDER BY id")).map((l) => l.cartes && JSON.parse(l.cartes).map((c: Json) => c.agent));
+    expect(bruts).toEqual([[3], null]);
+  });
+
+  it("jamais sur WhatsApp, ni dans la réponse ni dans la conversation", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-whatsapp@exemple.fr");
+    const r = await instance(titulaire, (o) => o.message(suite([confierObjet(2, RELANCE, "Bonjour.")]), "whatsapp") as Promise<Json>);
+    expect(r).not.toHaveProperty("cartes");
+    expect(await tachesAgent(titulaire)).toBe(1);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echanges WHERE cartes IS NOT NULL")).toEqual([{ n: 0 }]);
+    // Rien n'en reste pour la demande suivante de l'app.
+    expect(await message(jeton, "Bonjour.")).not.toHaveProperty("cartes");
+  });
+
+  it("ni le fil redonné au modèle, ni la recherche, ni les vecteurs ne la lisent ; illisible, elle est omise", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-fil-modele@exemple.fr");
+    await message(jeton, "Bonjour.");
+    // Des mots que seule la carte porte.
+    const poser = (confiee: string) => vrai(titulaire, async (m) => {
+      m.sql("UPDATE echanges SET fil = 1, v_c = NULL, cartes = ? WHERE auteur = 'clone' AND canal = 'app'", JSON.stringify([{ genre: "confiee", agent: 2, etat: "finie", confiee_c: confiee }] satisfies Carte[]));
+    });
+    await poser(await vrai(titulaire, (m) => m.c(JSON.stringify({ objet: "la papaye", demande: "Pèse la goyave.", reponse: "Le litchi." }), "echanges:confiee")));
+    expect((await conversation(jeton))[1].cartes).toEqual([{ genre: "confiee", agent: 2, etat: "finie", objet: "la papaye", demande: "Pèse la goyave.", reponse: "Le litchi." }]);
+    await viderJournaux();
+    await jouer(titulaire, "conversations");
+    await message(jeton, "Et ensuite ?");
+    const partis = (await journal()).map((x) => x.corps).join("\n");
+    expect(partis).toContain("conversation_history");
+    for (const mot of ["papaye", "goyave", "litchi"]) expect(partis).not.toContain(mot);
+    expect(await vrai(titulaire, (m) => chercher(m, 1, "papaye goyave litchi", {}))).toEqual([]);
+
+    await poser("illisible");
+    const clone = (await conversation(jeton)).filter((e) => e.auteur === "clone");
+    expect(clone.length).toBeGreaterThan(0);
+    for (const e of clone) expect(e).not.toHaveProperty("cartes");
+  });
+
+  it("une reprise : sa carte vient avec sa réponse, jamais avec celle d'avant ; une reprise qui échoue garde ce qu'elle a confié", async () => {
+    for (const echoue of [false, true]) {
+      const { jeton, titulaire } = await titulaireAvecAgent(`confiee-reprise-${echoue}@exemple.fr`);
+      const r = await message(jeton, suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", confierObjet(2, RELANCE, "Bonjour.")]));
+      expect(r).not.toHaveProperty("cartes");
+      expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+      if (!echoue) await jouer(titulaire, "reprise");
+      else
+        await instance(titulaire, async (o, m) => {
+          m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
+          // Le plafond du jour, atteint pendant que l'agent travaille : le clone ne peut plus répondre.
+          await enveloppe(m, () => o.alarm() as Promise<void>, (req) => {
+            if (!String(req.systeme).includes("an AI agent working for")) return;
+            m.poser("depense_jour", new Date().toISOString().slice(0, 10));
+            m.poser("depense_micro", m.depenseDuJour().plafond);
+          });
+        });
+      expect(await tachesAgent(titulaire)).toBe(1);
+      const clone = (await conversation(jeton)).filter((e) => e.auteur === "clone");
+      expect(clone.map((e) => [e.texte, e.cartes])).toEqual([
+        ["Fini.", undefined],
+        [echoue ? "" : "Fini.", [{ genre: "confiee", agent: 2, etat: "finie", objet: RELANCE, demande: "Bonjour.", reponse: "D'accord." }]],
+      ]);
+    }
+  });
+
+  it("une panne de la tâche du clone, après avoir confié : aucune réponse, aucune carte, et rien pour la demande suivante", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-panne-clone@exemple.fr");
+    await instance(titulaire, async (o, m) => {
+      const sql = m.sql.bind(m);
+      let fins = 0;
+      (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
+        // La fin de la tâche de l'agent passe ; celle du clone tombe.
+        if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?") && ++fins === 2) throw new Error("panne");
+        return sql(q, ...p);
+      };
+      try {
+        await expect(o.message(suite([confierObjet(2, RELANCE, "Bonjour.")]))).rejects.toThrow("panne de la tâche");
+      } finally {
+        delete (m as unknown as { sql?: unknown }).sql;
+      }
+      expect(m.cartes).toEqual([]);
+    });
+    expect((await conversation(jeton)).map((e) => e.auteur)).toEqual(["titulaire"]);
+    expect(await message(jeton, "Bonjour.")).not.toHaveProperty("cartes");
+  });
+
+  it("GET /taches/en-cours : l'agent et l'objet pendant qu'il travaille seulement, retirés à la fin comme après une panne", async () => {
+    const { titulaire } = await titulaireAvecAgent("confiee-en-cours@exemple.fr");
+    await instance(titulaire, async (o, m) => {
+      for (const [objet, panne] of [[RELANCE, false], [undefined, true]] as const) {
+        const p = { ...parent(), cartes: true };
+        const vus: Json[] = [];
+        await pendant(m, { tache: p.id, agent: 1, genre: "demande", quoi: "Bonjour." }, async () => {
+          const base = { tache: p.id, agent: 1, genre: "demande", quoi: "Bonjour." };
+          expect(await o.tacheEnCours()).toEqual(base);
+          const e = m.env;
+          const passerelle = { generer: async (x: never) => { vus.push(await o.tacheEnCours()); return e.PASSERELLE.generer(x); } };
+          (m as unknown as { env: unknown }).env = new Proxy(e, { get: (c, k) => (k === "PASSERELLE" ? passerelle : (c as unknown as Record<string | symbol, unknown>)[k]) });
+          const sql = m.sql.bind(m);
+          if (panne)
+            (m as unknown as { sql: unknown }).sql = (q: string, ...x: never[]) => {
+              if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?")) throw new Error("panne");
+              return sql(q, ...x);
+            };
+          try {
+            const r = await (await delegation(m))!.executer({ type: "outil", id: "toolu_x", nom: "confier", entree: { agent: 2, ...(objet ? { objet } : {}), demande: "Bonjour." } }, p, rienLu);
+            expect(JSON.parse(r.contenu).status).toBe(panne ? "unknown" : "done");
+          } finally {
+            (m as unknown as { env: unknown }).env = e;
+            delete (m as unknown as { sql?: unknown }).sql;
+          }
+          expect(vus).toEqual([{ ...base, confiee: { agent: 2, ...(objet ? { objet } : {}) } }]);
+          expect(await o.tacheEnCours()).toEqual(base);
+        });
+        m.cartes = [];
+      }
+    });
+  });
+});
