@@ -66,6 +66,7 @@ import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
+import { champsDuMail } from "./champs";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
@@ -2567,9 +2568,9 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
-   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes, un lien que le titulaire n'a jamais donné ni
-   * une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une application tierce (validerWorkflow,
-   * W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
+   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes ou un champ numéroté encore vide, un lien que
+   * le titulaire n'a jamais donné ni une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une
+   * application tierce (validerWorkflow, W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
    * masque les autres : le contenu est revu ici, au clic. Une entrée illisible : écartée, seule.
    */
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {
@@ -2586,6 +2587,8 @@ export class Titulaire extends DurableObject<Env> {
       if (!x || typeof x !== "object" || Array.isArray(x)) return false;
       const e = x as Record<string, unknown>;
       if (v.outil === "envoyer_mail" && Array.isArray(e.pieces) && e.pieces.length) return false;
+      // Un champ numéroté resté dans le mail (champs.ts), masqué par le motif d'une routine ou d'un contenu lu.
+      if (v.outil === "envoyer_mail" && champsDuMail(e).length) return false;
       // Un lien jamais donné par le titulaire, revu comme moteur.ts le voit pour un envoi, sans les clés internes posées à la
       // proposition (mains.figer). Aucune demande du titulaire n'est relue : comme pour une routine, ses mots ne couvrent
       // aucun lien ici.

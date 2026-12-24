@@ -15,6 +15,7 @@ import { boiteConnue, figer, lier, oublierNeuves, viser } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
+import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
@@ -1101,7 +1102,11 @@ export async function executerOutil(
   if (avecPieces && d.decision === "agir") d = { decision: "proposer", raison: RAISON_PIECES };
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
-  let doute = false;
+  // Un champ numéroté resté dans un mail (champs.ts) est un doute, sans rien demander au modèle. Une action déjà proposée est
+  // marquée aussi, comme pour un lien : elle ne passe jamais par « Tout valider ».
+  const champs = a.nom === "envoyer_mail" ? champsDuMail(e) : [];
+  let doute = champs.length > 0;
+  if (doute && d.decision === "agir") d = { decision: "proposer", raison: RAISONS.doute };
   // Le tri d'un mail reçu (origine « contenu ») garde ses propres règles : sans appel de plus.
   if (d.decision === "agir" && genre !== "lire" && origine !== "contenu") {
     const cles = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
@@ -1199,7 +1204,7 @@ export async function executerOutil(
       [!!d.provisoire, "regle"],
       // Un lien jamais donné par le titulaire (C4.3).
       [lien, "lien"],
-      // Un doute du contrôle de cohérence (C4.3).
+      // Un doute du contrôle de cohérence (C4.3), ou un champ numéroté resté dans un mail.
       [doute, "coherence"],
       // Des pièces jointes (sous-lot W4) : jamais en lot.
       [avecPieces, "pieces"],
@@ -1236,7 +1241,7 @@ export async function executerOutil(
     if (inconnus.length && origine === "contenu") m.compter("injections_suspectees");
     servi();
     return {
-      contenu: `Not done yet: waiting in the user's approval queue (item ${id}). Reason: ${d.raison}`,
+      contenu: `Not done yet: waiting in the user's approval queue (item ${id}). Reason: ${d.raison}${rappelDesChamps(champs)}`,
       action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },
     };
   }
