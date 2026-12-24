@@ -352,16 +352,26 @@ const TITRES = new Map(
 /** Le titre qu'est ce mot, sans accents et en minuscules, sous une seule écriture. */
 export const titre = (mot: string) => TITRES.get(mot);
 const EN_TETE = new RegExp(`^(?:(?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+))+`, "i");
-/** « Sig.ra » et « Dott.ssa », en un seul mot. */
-export const titresColles = (t: string) => t.replace(/(?<!\p{L})(sig|dott)\.(ra|ssa)(?!\p{L})/giu, "$1$2");
+/** Derrière un titre, la spécialité en fait partie (« Dr. med. », « Prof. Dr. iur. »). */
+const SPECIALITE = new RegExp(`(?<!\\p{L})((?:${[...TITRES.keys()].join("|")})(?:\\.\\s*|\\s+))(?:(?:med|dent|iur|phil|ing|dipl)\\.[\\s-]*)+`, "giu");
+/** « Sig.ra » et « Dott.ssa », en un seul mot ; un titre, sans sa spécialité. */
+export const titresColles = (t: string) => t.replace(/(?<!\p{L})(sig|dott)\.(ra|ssa)(?!\p{L})/giu, "$1$2").replace(SPECIALITE, "$1");
 const motsNus = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** Commence-t-il par un prénom connu ? « Jean-Pierre » par Jean. */
-export const prenomConnu = (t: string) => [PRENOMS, PRENOMS_ET_MOTS].some((l) => l.has(t.toLowerCase().match(/^\p{L}+/u)?.[0] ?? ""));
+const premierMot = (t: string) => t.toLowerCase().match(/^\p{L}+/u)?.[0] ?? "";
+/** Commence-t-il par un prénom qui n'est rien d'autre ? « Jean-Pierre » par Jean. */
+export const prenomClair = (t: string) => PRENOMS.has(premierMot(t));
+/** Le même, ou un prénom qui est aussi un mot. */
+export const prenomConnu = (t: string) => prenomClair(t) || PRENOMS_ET_MOTS.has(premierMot(t));
+
+/** Ce qui sépare un nom de sa société, de son diplôme ou du service qui l'envoie. */
+const SUITE = / ?[,(|] ?| +(?:[-–—]|via) +/i;
+/** Un nom de famille seul, avec sa particule (« Durand », « Le Goff », « van der Berg »). */
+const FAMILLE = /^(?:(?:van|von|der|den|de|del|della|di|da|dos|le|la|les|el|al|zu) )*\S+$/i;
 
 /**
- * Un nom écrit : ses titres, puis lui, le prénom d'abord, sans la société ni le diplôme qui le suivent (« Paul Durand, Garage SA »,
- * « M. Durand (PhD) »). « DURAND Paul » et « Durand, Paul » ne se retournent que vers un prénom connu, ou si la virgule suit un seul
- * mot ; dans le doute, il reste entier.
+ * Un nom écrit : ses titres, puis lui, le prénom d'abord, sans ce qui le suit (SUITE : « Paul Durand, Garage SA », « M. Durand (PhD) »,
+ * « Paul Durand via LinkedIn »). « DURAND Paul » ne se retourne que vers un prénom connu, « Durand, Paul » aussi vers un autre si la
+ * virgule suit un nom de famille seul ; « Garage SA - Paul Durand » est Paul Durand. Un seul mot devant une autre SUITE reste entier.
  */
 function lireNom(ecrit: string): { titres: string; nom: string } {
   const t = titresColles(sansAccents(ecrit));
@@ -371,12 +381,17 @@ function lireNom(ecrit: string): { titres: string; nom: string } {
     const [, famille, prenom] = x.match(/^((?:[\p{Lu}'’-]{2,} )+)(.*\p{Ll}.*)$/u) ?? [];
     return famille && prenomConnu(prenom) ? `${prenom} ${famille.trim()}` : x;
   };
-  const [, debut, signe, suite] = tout.match(/^([^,(]+?) ?([,(]) ?(.+)$/) ?? [];
-  const nom = droit(debut ?? tout);
-  if (!debut || (prenomConnu(nom) && nom.includes(" "))) return { titres, nom };
-  if (signe === "," && prenomConnu(suite)) return { titres, nom: `${suite.split(/ ?[,(]/)[0]} ${debut}` };
+  const coupure = tout.match(SUITE);
+  const debut = coupure ? tout.slice(0, coupure.index) : "";
+  const nom = droit(debut || tout);
+  if (!coupure || !debut || (prenomConnu(nom) && nom.includes(" "))) return { titres, nom };
+  const signe = coupure[0].trim();
+  const suite = tout.slice(debut.length + coupure[0].length);
+  if (signe === "," && prenomConnu(suite)) return { titres, nom: `${suite.split(SUITE)[0]} ${debut}` };
+  if (/^[-–—|]$/.test(signe) && prenomConnu(suite)) return { titres, nom: suite.split(SUITE)[0] };
   if (titres) return { titres, nom };
-  return { titres, nom: signe === "," && !debut.includes(" ") ? `${suite} ${debut}` : tout };
+  if (signe === "," && FAMILLE.test(debut)) return { titres, nom: `${suite} ${debut}` };
+  return { titres, nom: debut.includes(" ") ? nom : tout };
 }
 /** Le même, titre compris, en minuscules : ce qu'une clé garde, où l'ordre d'écriture ne se lit plus. */
 export const nomRange = (ecrit: string) => {

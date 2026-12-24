@@ -737,14 +737,14 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-    it("connue par un reçu : son nom entier ou son adresse seulement, service utilisé compris", async () => {
+    it("connue par un reçu : son nom entier, s'il est sûrement celui d'une personne, ou son adresse, service utilisé compris", async () => {
       await vide(async ({ m, lire }) => {
         for (const nom of ["Paul Durand", "Crédit Agricole"]) await oublier(m, await personne(m, nom, `${nom.slice(0, 4).toLowerCase()}@exemple.fr`, "gmail_recus"));
         const reste = { ...RESTE, faits: [...RESTE.faits, { attribut: "contact", valeur: "paul@exemple.fr", mail: 1 }] };
         await lire(false, "Anne Petit <anne@exemple.fr>", { nom: "Anne Petit", courriel: "anne@exemple.fr", reste }, CORPS);
         expect(await ecrit(m)).toEqual({ personnes: ["Anne Petit"], faits: ["favorable"], exemples: [SALUT], decisions: ["Un rendez-vous", "Un devis"] });
-        await lire(true, "Boutique <boutique@exemple.fr>", { nom: "Boutique", courriel: "boutique@exemple.fr", reste: { services: ["Crédit Agricole", "Crédit Mutuel"].map((nom) => ({ nom, mail: 1 })) } });
-        expect((await ecrit(m)).faits).toEqual(["favorable", "Crédit Mutuel"]);
+        await lire(true, "Boutique <boutique@exemple.fr>", { nom: "Boutique", courriel: "boutique@exemple.fr", reste: { services: ["Paul Durand", "Crédit Agricole"].map((nom) => ({ nom, mail: 1 })) } });
+        expect((await ecrit(m)).faits).toEqual(["favorable", "Crédit Agricole"]);
       });
     });
 

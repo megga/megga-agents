@@ -16,7 +16,7 @@ import * as tiers from "./tiers";
 import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 import { oublierPersonne, oublierPreference } from "./apprendre";
-import { duRecu, ecrirePersonne, estEcrit, nommeeSansLui, nommeur, reparler } from "./reparler";
+import { duRecu, ecrirePersonne, lienEcrit, nommeeSansLui, nommeur, reparler } from "./reparler";
 
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
@@ -235,8 +235,7 @@ async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, mai
   if (nom && personne && typeof personne !== "string") {
     // Un lien qu'il n'a pas écrit vient du fil : il reste dans la note, à confirmer.
     const dit = court(e.lien, 80);
-    // Ce n'est pas un nom : sa virgule n'en coupe rien.
-    const lien = dit && estEcrit(dit.replace(/[,(]/g, " "), sesMots) ? dit : null;
+    const lien = dit && lienEcrit(dit, sesMots) ? dit : null;
     await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
     await personne.lever();
     ecrit = `Saved in the portrait: ${["name", ...(personne.courriel ? ["email"] : []), ...(lien ? ["relation"] : [])].join(", ")}. `;
@@ -360,27 +359,31 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   // Une clé perd les majuscules : le prénom s'y range d'abord.
   const cles = (l: typeof toutes, cle: (nom: string) => string) => [...new Set(l.map((p) => cle(nomRange(p.ecrit))))];
   for (const p of siennes) m.enOubli.add(p.id);
-  await refuser(m, ...(courriels.length ? [...courriels.map((a) => clePersonne("", a)), ...cles(refusables, (nom) => clePersonne(nom, null)), ...courriels.flatMap((a) => cles(lies, (nom) => cleLien(nom, a)))] : cles([x], cleSansAdresse)));
-  // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
-  for (const a of courriels) await oublierPersonne(m, a);
-  // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
-  const nommee = nommeur([...siennes, ...courriels.map((courriel) => ({ ...x, courriel }))], autres, await m.prenom());
-  for (const [table, champs, ou] of [["exemples", ["texte"], "1"], ["decisions", ["situation", "choix", "raison"], "1"], ["faits", ["attribut", "valeur"], "confirme = 0 AND (source LIKE 'gmail_%' OR source = 'ingestion')"]] as const)
-    for (const l of m.sql<Record<string, string | null>>(`SELECT * FROM ${table} WHERE ${ou}`)) {
-      const textes = await Promise.all(champs.map((c) => lire(l[`${c}_c`], `${table}:${c}`)));
-      if (!textes.some(nommee)) continue;
-      m.sql(`DELETE FROM ${table} WHERE id = ?`, l.id);
-      if (table === "decisions") m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", l.id);
-      if (table === "faits") oublierQuestions(m, "fait", Number(l.id));
-    }
-  // Une réponse de séance a pu en dire un de plus entre-temps.
-  for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
-  for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
-    for (const n of ids) {
-      m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
-      oublierQuestions(m, genre, n);
-    }
-  for (const p of siennes) m.enOubli.delete(p.id);
+  try {
+    await refuser(m, ...(courriels.length ? [...courriels.map((a) => clePersonne("", a)), ...cles(refusables, (nom) => clePersonne(nom, null)), ...courriels.flatMap((a) => cles(lies, (nom) => cleLien(nom, a)))] : cles([x], cleSansAdresse)));
+    // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
+    for (const a of courriels) await oublierPersonne(m, a);
+    // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
+    const nommee = nommeur([...siennes, ...courriels.map((courriel) => ({ ...x, courriel }))], autres, await m.prenom());
+    for (const [table, champs, ou] of [["exemples", ["texte"], "1"], ["decisions", ["situation", "choix", "raison"], "1"], ["faits", ["attribut", "valeur"], "confirme = 0 AND (source LIKE 'gmail_%' OR source = 'ingestion')"]] as const)
+      for (const l of m.sql<Record<string, string | null>>(`SELECT * FROM ${table} WHERE ${ou}`)) {
+        const textes = await Promise.all(champs.map((c) => lire(l[`${c}_c`], `${table}:${c}`)));
+        if (!textes.some(nommee)) continue;
+        m.sql(`DELETE FROM ${table} WHERE id = ?`, l.id);
+        if (table === "decisions") m.sql("DELETE FROM questions WHERE genre = 'decision' AND ref = ?", l.id);
+        if (table === "faits") oublierQuestions(m, "fait", Number(l.id));
+      }
+    // Une réponse de séance a pu en dire un de plus entre-temps.
+    for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
+    for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
+      for (const n of ids) {
+        m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
+        oublierQuestions(m, genre, n);
+      }
+  } finally {
+    // Arrêté sur une erreur, l'oubli rend sa fiche telle qu'elle était : il se refait depuis elle.
+    for (const p of siennes) m.enOubli.delete(p.id);
+  }
 }
 
 /**
