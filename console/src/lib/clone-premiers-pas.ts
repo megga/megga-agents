@@ -291,10 +291,15 @@ export function autreCompte(entetes: Headers | null | undefined, utilisateur: st
  */
 export const ENTETE_CONVERSATION = "x-megga-conversation";
 /**
- * L'en-tête où le proxy garde l'adresse demandée d'un écran de l'onboarding : tous mènent à la même page pour Next (proxy.ts),
- * qui ne connaît plus l'écran que par lui.
+ * L'en-tête où le proxy garde l'adresse demandée d'un écran de l'onboarding, sa recherche comprise (l'offre venue du site) :
+ * tous mènent à la même page pour Next (proxy.ts), qui ne connaît plus l'écran que par lui.
  */
 export const ENTETE_ECRAN = "x-megga-ecran";
+/** L'écran que nomme l'adresse demandée (null : l'adresse seule, ou inconnue), et sa recherche. */
+export function ecranDemande(entetes: Headers): { etape: Etape | null; recherche: Record<string, string> } {
+  const [chemin, recherche = ""] = (entetes.get(ENTETE_ECRAN) ?? "").split("?");
+  return { etape: etapeDeLAdresse(chemin), recherche: Object.fromEntries(new URLSearchParams(recherche)) };
+}
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 

@@ -407,12 +407,15 @@ describe("le tri de /admin, avant toute page", () => {
     expect(r.headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
   });
 
-  it("mène tous les écrans de l'onboarding à une seule page, l'adresse demandée gardée pour elle", () => {
+  it("mène tous les écrans de l'onboarding à une seule page, sans recherche, l'adresse demandée gardée pour elle", () => {
     for (const [chemin, recherche] of [["", ""], ["/metier", ""], ["/clone/avatar", ""], ["/portrait", "?offre=pro&rythme=an"]]) {
       const r = proxy(new NextRequest(`http://localhost/clone/premiers-pas${chemin}${recherche}`));
       expect(r.headers.get("location")).toBeNull();
-      expect(r.headers.get("x-middleware-rewrite")).toBe(`http://localhost/clone/premiers-pas${recherche}`);
-      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`/clone/premiers-pas${chemin}`);
+      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost/clone/premiers-pas");
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`/clone/premiers-pas${chemin}${recherche}`);
     }
+    // Un en-tête venu du navigateur ne passe pas.
+    const forge = new NextRequest("http://localhost/clone/premiers-pas/metier", { headers: { "x-megga-ecran": "/clone/premiers-pas/portrait" } });
+    expect(proxy(forge).headers.get("x-middleware-request-x-megga-ecran")).toBe("/clone/premiers-pas/metier");
   });
 });

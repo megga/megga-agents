@@ -18,12 +18,13 @@ export function proxy(requete: NextRequest) {
   // Les écrans de l'onboarding (/clone/premiers-pas/metier…) : une seule page pour Next. Le parcours change d'adresse dans le
   // navigateur (history.pushState), et Next recopie alors l'arbre de la page chargée : avec un paramètre par écran, l'arbre
   // d'une entrée de l'historique ne disait plus son adresse, et Précédent après un rechargement laissait l'écran vide ou
-  // rechargeait la page.
+  // rechargeait la page. La recherche (?offre=…) est dans cet arbre elle aussi : elle passe par l'en-tête, comme l'écran.
   if (chemin === BASE_PREMIERS_PAS || chemin.startsWith(`${BASE_PREMIERS_PAS}/`)) {
     const entetes = new Headers(requete.headers);
-    entetes.set(ENTETE_ECRAN, chemin);
+    entetes.set(ENTETE_ECRAN, chemin + requete.nextUrl.search);
     const page = requete.nextUrl.clone();
     page.pathname = BASE_PREMIERS_PAS;
+    page.search = "";
     return NextResponse.rewrite(page, { request: { headers: entetes } });
   }
   const sous = (racine: string) => chemin === racine || chemin.startsWith(`${racine}/`);
