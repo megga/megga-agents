@@ -845,7 +845,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
     expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
     // Lot 1 (20.12.2026) : le prénom du clone dans le récapitulatif, le bouton « Commencer ».
-    expect(bienvenue[0].texte).toContain("Votre agent\u00A0: Kumo");
+    expect(bienvenue[0].texte).toContain("Votre clone\u00A0: Kumo");
     expect(bienvenue[0].texte).toContain("Commencer\u00A0: https://app.megga.ai/clone");
     expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-carte-sombre.png"), expect.stringContaining("/courriels/logo-pied-sombre.png")]);
     expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
