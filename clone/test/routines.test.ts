@@ -371,6 +371,7 @@ describe("la vie d'une routine", () => {
     expect(await refus({ ...bon, consigne: "" })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     expect(await refus({ ...bon, consigne: "x".repeat(CONSIGNE_MAX + 1) })).toMatchObject({ statut: 400, corps: { erreur: "consigne trop longue", champ: "consigne" } });
     expect(await refus({ ...bon, consigne: "Mon mot de passe Gmail est Tournesol-8841" })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
+    for (const champ of ["titre", "consigne"]) expect(await refus({ ...bon, [champ]: '"Mot de passe"\t"tournesol"' }), champ).toMatchObject({ statut: 400, corps: { champ } });
     expect(await refus({ ...bon, consigne: `Vérifie ${cle} chaque lundi.` })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     for (const frequence of [{ jour: "24:00" }, { jour: "7:30" }, { mois: 29, heure: "09:00" }, { mois: 0, heure: "09:00" }, { semaine: [], heure: "09:00" }, { semaine: [8], heure: "09:00" }, { semaine: [1, 1], heure: "09:00" }, { une_fois: Date.now() - 1000 }, { cron: "* * * * *" }, { jour: "07:30", mois: 3 }])
       expect(await refus({ ...bon, frequence })).toMatchObject({ statut: 400, corps: { champ: "frequence" } });

@@ -12,12 +12,12 @@ export function tropLongAComposer(t: string, max: number): boolean {
 export const uneLigne = (t: string) => t.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
 
 /**
- * Le texte d'origine, ses lignes gardées, où un secret se cherche aussi : jamais plus long que sur une ligne (uneLigne). Des
- * invisibles y deviennent un seul U+FEFF, que la recherche lit comme un blanc et comme rien (secrets.ts, contientSecret).
+ * Le texte d'origine, où un secret se cherche aussi (secret-origine.ts) : ses lignes et ses tabulations gardées, jamais plus
+ * long que sur une ligne (uneLigne). Des invisibles y deviennent un seul U+FEFF.
  */
 export const texteDOrigine = (t: string) =>
   t
     .replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, "\n")
     .replace(/(?![\t\n])[\p{Cc}\p{Cf}]/gu, "\ufeff")
-    .replace(/\s+/g, (b) => (b.includes("\n") ? "\n" : /[^\ufeff]/.test(b) ? " " : "\ufeff"))
+    .replace(/\s+/g, (b) => (b.includes("\n") ? "\n" : b.includes("\t") ? "\t" : /[^\ufeff]/.test(b) ? " " : "\ufeff"))
     .trim();

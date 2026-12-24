@@ -715,6 +715,17 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
   });
 
+  it("un texte ordinaire qui parle d'un mot de passe reste lu, ses blancs resserrés avant le modèle", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-texte-ordinaire@exemple.fr");
+    const phrase = "Le client a confirmé le rendez-vous de mardi.\n\n";
+    const textes = [`${phrase.repeat(56)}Le mot de passe est modifiable depuis les réglages.\n\n${phrase.repeat(6)}`, "Le\ufefftapir dort."];
+    expect((await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)))).statut).toBe(200);
+    expect((await compteurs(t)).pieces_secrets_retires).toBeUndefined();
+    const envois = (await journal()).map((x) => x.corps).join("\n");
+    expect(envois).toContain("Le tapir dort.");
+    expect(envois).not.toContain("Le\ufefftapir");
+  });
+
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
     const { jeton } = await titulaire("pieces-secret-mots@exemple.fr");
     const r = await envoyer(jeton, "/messages", "Mon mot de passe est Tournesol-8841, range cette photo.", [piece("photo.png", "image/png", image("VISION:Le harfang."))]);

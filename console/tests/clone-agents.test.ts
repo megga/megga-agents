@@ -176,7 +176,7 @@ describe("un texte est borné avant le nettoyage", () => {
       const part = (c as { specialite?: { libre: string } }).specialite?.libre;
       // Ce qui part, une fois nettoyé par le clone, est ce texte ; son texte d'origine est celui de la saisie, sur une ligne.
       expect(part === undefined ? c : { ...c, specialite: { libre: garde(part) } }, JSON.stringify(t)).toEqual(a && [...a].length <= SPECIALITE_MAX ? { prenom: "Lea", specialite: { libre: a }, image: { mascotte: "Kumo" } } : { champ: "specialite" });
-      if (part !== undefined) expect(texteDOrigine(part).normalize("NFC"), JSON.stringify(t)).toBe(texteDOrigine(t).replaceAll("\n", " ").normalize("NFC"));
+      if (part !== undefined) expect(texteDOrigine(part).normalize("NFC"), JSON.stringify(t)).toBe(texteDOrigine(t).replace(/[\n\t]/g, " ").normalize("NFC"));
     }
   });
 
