@@ -274,17 +274,19 @@ describe("les routes", () => {
     for (const [nom, garde] of [
       ...[..."\u0007\u115f\u1160\u200c\u2800\u3164\uffa0\ufff9\ud83d"].map((x) => [`Ven${x}tes`, "Ven tes"]),
       ["\u3164Paie\u2800\ufe0f", "Paie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["葛\u{e0100}城市", "葛城市"], ["👩\u200dDev", "👩Dev"], ["a\u200b\u0301", "\u00e1"], ["1\ufe0f", "1"], [drapeau("ustx"), "🏴"],
-      ["Ventes", "Ventes"],
+      ["L’équipe d‘Anne ʼ", "L'équipe d'Anne '"], ["Ventes", "Ventes"],
     ])
       expect(court(await modifier(jeton, 1, { nom })), JSON.stringify(nom)).toEqual([[1, garde, []]]);
     for (const nom of ["\u3164", "\u2800 \ufe0f", "\ud83d", "\u{e0067}"]) expect(await creer(jeton, nom), JSON.stringify(nom)).toEqual({ statut: 400, corps: { erreur: "nom invalide", champ: "nom" } });
     expect(await creer(jeton, "Ventes\u3164")).toEqual({ statut: 409, corps: { erreur: "nom déjà pris", champ: "nom", groupe: 1 } });
   });
 
-  it("une clé coupée par un caractère sans largeur reste un secret", async () => {
+  it("une clé coupée par un caractère qui ne se voit pas reste un secret", async () => {
     const { jeton } = await equipe("groupes-cle@exemple.fr", 0);
-    for (const x of ["", "\ufe0f", "\u034f", "\u{e0100}", "\u200b", "\u00ad"])
+    for (const x of ["", "\ufe0f", "\u034f", "\u{e0100}", "\u200b", "\u00ad", "\u200c", "\u2800", "\u3164", "\u115f", "\uffa0", "\u0600", "\u0000"])
       expect(await creer(jeton, "ghp_" + "a1B2c3D4e5".repeat(2) + x + "F6g7H8i9J0a1B2c3"), JSON.stringify(x)).toEqual({ statut: 400, corps: { erreur: REFUS_SECRET, champ: "nom" } });
+    // Un numéro de carte sur deux lignes : seul le nom nettoyé le montre.
+    expect(await creer(jeton, "4242 4242\n4242 4242")).toEqual({ statut: 400, corps: { erreur: REFUS_SECRET, champ: "nom" } });
   });
 
   it("un texte trop long est refusé avant d'être nettoyé ; un nom dont les lettres sont décomposées ne l'est pas", async () => {

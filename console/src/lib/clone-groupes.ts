@@ -3,6 +3,7 @@
 // les routes, l'écran et les essais les partagent.
 
 import { AGENTS_MAX, estId, longueur, objet } from "./clone-agents";
+import { prenomNormal } from "./clone-premiers-pas";
 
 /** Les groupes d'un titulaire au plus (la porte, GROUPES_MAX). */
 export const GROUPES_MAX = 100;
@@ -27,7 +28,7 @@ export type Place = "haut" | "bas" | { avant: Membre } | { apres: Membre };
 const REGLE =
   /([#*0-9]\ufe0f\u20e3|\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f}|\p{ExtPict}\p{EMod}?[\ufe0e\ufe0f]?(?:\u200d\p{ExtPict}\p{EMod}?[\ufe0e\ufe0f]?)*)|[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u115f\u1160\u200c\u2800\u3164\uffa0]|(\p{DI})|\p{Cf}/gu;
 /** Les lettres se composent après : un signe retiré peut séparer une lettre de son accent. */
-const nomPropre = (t: string) => t.replace(REGLE, (_, emoji?: string, retire?: string) => emoji ?? (retire ? "" : " ")).replace(/\s+/g, " ").trim().normalize("NFC");
+const nomPropre = (t: string) => prenomNormal(t.replace(REGLE, (_, emoji?: string, retire?: string) => emoji ?? (retire ? "" : " ")).replace(/\s+/g, " "));
 
 function nomDe(v: unknown): string | undefined {
   // Trop long avant même de le nettoyer : un signe composé s'écrit décomposé en six unités au plus.

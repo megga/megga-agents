@@ -64,11 +64,13 @@ const nomPropre = (t: string) => prenomNormal(t.replace(REGLE, (_, emoji?: strin
 
 function lireNom(v: unknown): string | Refus {
   // Avant de le nettoyer : un signe composé s'écrit décomposé en six unités au plus.
-  if (typeof v === "string" && v.length > 6 * NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
-  const nom = typeof v === "string" ? nomPropre(v) : "";
+  const brut = typeof v === "string" ? v : "";
+  if (brut.length > 6 * NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
+  const nom = nomPropre(brut);
   if (!nom) return non(400, "nom");
   if ([...nom].length > NOM_GROUPE_MAX) return non(400, "nom", "nom trop long");
-  return contientSecret(nom) ? non(400, "nom", SECRET) : nom;
+  // Dans le texte d'origine aussi : le nettoyage peut couper une clé en deux.
+  return contientSecret(brut) || contientSecret(nom) ? non(400, "nom", SECRET) : nom;
 }
 
 /** { agent: 12 }, rien d'autre : une conversation à plusieurs n'existe pas encore dans le moteur. */

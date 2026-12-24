@@ -51,7 +51,7 @@ export const objet = (v: unknown): Record<string, unknown> | null => (v && typeo
 const ID_SPECIALISTE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const COULEUR = /^#[0-9a-f]{6}$/i;
 /** Un texte d'une ligne : sans caractère de contrôle ni invisible, ses blancs resserrés. */
-export const ligne = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
+const ligne = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
 export const longueur = (t: string) => [...t].length;
 export const estMascotte = (v: unknown): v is Mascotte => typeof v === "string" && (MASCOTTES as readonly string[]).includes(v);
 export const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;

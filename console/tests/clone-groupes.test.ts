@@ -10,7 +10,7 @@ import { TC } from "@/lib/textes-clone";
 // Les groupes d'agents (lot M2 de la barre) : la relecture de ce que la porte rend et de ce que le navigateur envoie, champ par
 // champ, et les routes de la console. La porte est simulée (comme dans clone-agents.test.ts).
 
-const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null, exige: false }));
 vi.mock("@/lib/auth", () => ({
   sessionDe: async () => (etat.titulaire ? { user: { id: "u1" }, session: {} } : null),
   facteursDe: async () => ({}),
@@ -19,7 +19,7 @@ vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
 vi.mock("@/lib/clone", async (original) => ({
   ...(await original<typeof import("@/lib/clone")>()),
   cloneDe: async () => (etat.titulaire ? { titulaire: etat.titulaire, zone: "europe" } : undefined),
-  facteurExige: async () => false,
+  facteurExige: async () => etat.exige,
 }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 
@@ -28,6 +28,7 @@ const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown
 beforeEach(() => {
   oublierSessions();
   etat.titulaire = "t_essai";
+  etat.exige = false;
   porte.appels.length = 0;
   porte.statut = 200;
   porte.reponse = { groupes: [] };
@@ -67,7 +68,7 @@ const EMOJIS = ["👩\u200d💻 Dev", ...["gbeng", "gbsct", "gbwls"].map(drapeau
 const NETTOYES = [
   ...[..."\u0007\u115f\u1160\u200c\u2800\u3164\uffa0\ufff9\ud83d"].map((x) => [`Ven${x}tes`, "Ven tes"]),
   ["\u3164Paie\u2800\ufe0f", "Paie"], ["Paie \u034f\u{e0100} RH", "Paie RH"], ["葛\u{e0100}城市", "葛城市"], ["👩\u200dDev", "👩Dev"], ["a\u200b\u0301", "\u00e1"], ["1\ufe0f", "1"], [drapeau("ustx"), "🏴"],
-  ["Ventes\u3164", "Ventes"],
+  ["L’équipe d‘Anne ʼ", "L'équipe d'Anne '"], ["Ventes\u3164", "Ventes"],
 ];
 
 describe("ce que la porte rend", () => {
@@ -164,11 +165,14 @@ describe("api/clone/groupes", () => {
       expect(porte.appels).toContainEqual(a);
   });
 
-  it("rien ne part sans session (401), d'un autre compte (401), d'une autre origine (403), à une adresse douteuse (404)", async () => {
+  it("rien ne part sans session (401), sans le second facteur que le clone exige (401), d'un autre compte (401), d'une autre origine (403), à une adresse douteuse (404)", async () => {
     const statuts = async (l: Promise<Response>[]) => (await Promise.all(l)).map((x) => x.status);
     expect(await statuts(ecritures((m, c) => requete(m, c, "https://ailleurs.test")))).toEqual([403, 403, 403, 403, 403]);
     expect(await statuts([lister(requete("GET", undefined, undefined, "u2")), ...ecritures((m, c) => requete(m, c, undefined, "u2"))])).toEqual([401, 401, 401, 401, 401, 401]);
     for (const id of ["0", "03", "x", "membres"]) expect(await statuts([modifier(requete("PUT", { nom: "Ventes" }), params(id)), dissocier(requete("DELETE"), params(id)), retablir(requete("POST", ANNULER), params(id))]), id).toEqual([404, 404, 404]);
+    etat.exige = true;
+    expect(await statuts([lister(requete("GET")), ...ecritures(requete)])).toEqual([401, 401, 401, 401, 401, 401]);
+    etat.exige = false;
     etat.titulaire = null;
     expect(await statuts([lister(requete("GET")), ...ecritures(requete)])).toEqual([401, 401, 401, 401, 401, 401]);
     expect(porte.appels).toHaveLength(0);
