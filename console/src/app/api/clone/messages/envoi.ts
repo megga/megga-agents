@@ -28,6 +28,9 @@ export const CORPS_MAX = BORNES_PIECES.total + 64 * 1024;
 /** Les parties d'un formulaire au plus : une par pièce, le texte, et les textes transmis. */
 export const PARTIES_MAX = BORNES_PIECES.nombre + 2;
 
+/** L'en-tête d'une partie au plus, en octets : un nom de pièce de 64 Ko y tient, à trois octets par signe. Bien plus qu'un vrai. */
+export const EN_TETE_MAX = 200 * 1024;
+
 /**
  * Les envois avec pièces en cours, par titulaire, dans ce processus : chacun garde son corps en mémoire le temps d'être relu
  * et remis au clone. Au-delà, refusé (429), comme à la porte du clone.
@@ -49,14 +52,11 @@ function frontiere(entete: string): string | null {
   return b && /^[0-9A-Za-z'()+_,\-./:=? ]*[0-9A-Za-z'()+_,\-./:=?]$/.test(b) ? b : null;
 }
 
-/** Les débuts du motif dans `o` (qui commence par un saut de ligne, absent du reste du motif : la recherche reste linéaire). */
+/** Les débuts du motif dans `o`, avant `debutsAvant` (il commence par un saut de ligne, absent de sa suite : aucun n'en couvre un autre). */
 function compter(o: Uint8Array, motif: Uint8Array, debutsAvant = o.length): number {
+  const vue = Buffer.from(o.buffer, o.byteOffset, o.byteLength);
   let n = 0;
-  for (let i = o.indexOf(0x0a); i >= 0 && i < debutsAvant && i <= o.length - motif.length; i = o.indexOf(0x0a, i + 1)) {
-    let j = 1;
-    while (j < motif.length && o[i + j] === motif[j]) j++;
-    if (j === motif.length) n++;
-  }
+  for (let i = vue.indexOf(motif); i >= 0 && i < debutsAvant; i = vue.indexOf(motif, i + motif.length)) n++;
   return n;
 }
 
@@ -86,12 +86,55 @@ function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
 }
 
 /**
- * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets ni de PARTIES_MAX parties (le dernier délimiteur ferme le corps) :
- * « trop » ou « parties » sinon, dès que la borne est passée ; null s'il est illisible.
+ * Les en-têtes des parties, mesurés au fil des morceaux : vrai dès que l'un dépasse EN_TETE_MAX. Un en-tête va d'un délimiteur
+ * à la première ligne vide, comme l'analyse le lit ; le délimiteur qui ferme le corps n'en a pas, et rien n'est lu après lui.
  */
-function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | null> {
+function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
+  const delimiteur = Buffer.from(`--${b}`);
+  const ligneVide = Buffer.from("\r\n\r\n");
+  let reste = Buffer.alloc(0); // la fin du morceau d'avant, où un motif peut commencer
+  let lus = -1; // les octets déjà passés de l'en-tête en cours ; -1 hors d'un en-tête
+  let ferme = false;
+  return (morceau) => {
+    if (ferme) return false;
+    let vue = Buffer.concat([reste, morceau]);
+    for (;;) {
+      if (lus < 0) {
+        const d = vue.indexOf(delimiteur);
+        if (d < 0) {
+          reste = vue.subarray(Math.max(0, vue.length - delimiteur.length + 1));
+          return false;
+        }
+        vue = vue.subarray(d + delimiteur.length);
+        lus = 0;
+      }
+      if (lus === 0 && vue[0] === 0x2d && vue[1] === 0x2d) {
+        ferme = true;
+        return false;
+      }
+      const fin = vue.indexOf(ligneVide);
+      if (fin < 0) {
+        const passes = Math.max(0, vue.length - ligneVide.length + 1);
+        lus += passes;
+        reste = vue.subarray(passes);
+        return lus > EN_TETE_MAX;
+      }
+      if (lus + fin > EN_TETE_MAX) return true;
+      vue = vue.subarray(fin + ligneVide.length);
+      lus = -1;
+    }
+  };
+}
+
+/**
+ * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
+ * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès que la borne est passée ; null s'il est
+ * illisible.
+ */
+function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
   const delimiteurs = compteurDeDelimiteurs(b);
-  return morceauxBornes(requete, CORPS_MAX, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : null));
+  const enTeteTropLong = mesureDesEnTetes(b);
+  return morceauxBornes(requete, CORPS_MAX, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null));
 }
 
 /** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
@@ -109,7 +152,7 @@ function fluxDe(blocs: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
  * Le message envoyé par l'écran, relu avant de partir : { texte } (JSON, comme avant le lot H), ou le formulaire à remettre
  * au clone (un champ « texte », 4 000 signes au plus, vide seulement s'il y a une pièce ; un champ « pieces » par pièce). Dans
  * l'un comme dans l'autre, « transmis » quand le message porte la réponse d'un agent : la liste relue, jamais vide. Sinon,
- * la réponse de refus, rien n'étant parti. Les parties sont comptées dans les octets, avant l'analyse du formulaire.
+ * la réponse de refus, rien n'étant parti. Les parties sont comptées, et leurs en-têtes bornés, avant l'analyse du formulaire.
  */
 export async function messageDe(requete: Request): Promise<Message | Response> {
   const entete = requete.headers.get("content-type") ?? "";
@@ -126,6 +169,7 @@ export async function messageDe(requete: Request): Promise<Message | Response> {
   const corps = await lireFormulaire(requete, b);
   if (corps === "trop") return refusPiece(CODES_PIECES.total);
   if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
+  if (corps === "entete") return refus(400, TC.erreurChamps);
   const lu = corps ? await new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null) : null;
   if (!lu) return refus(400, TC.erreurChamps);
   const textes = lu.getAll("texte");

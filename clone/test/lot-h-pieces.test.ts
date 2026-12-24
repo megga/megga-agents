@@ -8,7 +8,7 @@ import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BORNES_PIECES, ERREURS_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
-import { BORNES_DOCUMENTS } from "../src/titulaire/documents";
+import { BORNES_DOCUMENTS, deposer } from "../src/titulaire/documents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { deposerPieces } from "../src/titulaire/pieces";
 import { classer, contientA } from "../passerelle/src/classes";
@@ -685,6 +685,38 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     // Trois fois plus long une fois nettoyé, au plus : lu en entier. Au-delà, retiré comme s'il portait un secret.
     expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, plus: max });
     expect(await depot("\u3300".repeat(max * 0.8))).toMatchObject({ retiree: true });
+  });
+
+  it("le nom et le type d'une pièce sont bornés dès leur réception, et refusés ou acceptés comme avant", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-nom-borne@exemple.fr");
+    const long = "a".repeat(200_000);
+    const lire = async (p: Piece) => {
+      const f = new FormData();
+      f.append("pieces", new File([p.octets], p.nom, { type: p.type }));
+      const r = new Response(f);
+      const lu = await lireMultipart({ octets: new Uint8Array(await r.arrayBuffer()) }, r.headers.get("content-type")!);
+      return "pieces" in lu ? lu.pieces.map((x) => [x.nom.length, x.type.length]) : lu;
+    };
+    expect(await lire(piece(`${long}.txt`, `text/plain;${long}`, "Bonjour."))).toEqual([[0, 10]]);
+    expect(await lire(piece(`${"a".repeat(64 * 1024 - 4)}.txt`, long, "Bonjour."))).toEqual([[64 * 1024, 200]]);
+    expect(await envoyer(jeton, "/messages", "Lis.", [piece(`${long}.txt`, "text/plain", "Bonjour.")])).toEqual({ statut: 400, corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 } });
+    expect(await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", long, "Bonjour.")])).toMatchObject({ statut: 415, corps: { champ: "pieces", rang: 0 } });
+    expect((await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", `text/plain;${long}`, "Bonjour.")])).statut).toBe(200);
+
+    // Chez l'instance, une pièce comme un document : seul le début du type est lu.
+    const type = `text/plain${";".repeat(1000)}`;
+    const morceaux = await dans(t, async (m) => {
+      const espion = vi.spyOn(String.prototype, "split");
+      try {
+        const x = piece("a.txt", type, "Bonjour.") as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> };
+        const l = [await deposerPieces(m as unknown as VraiMagasin, 1, [x]), await deposer(m as unknown as VraiMagasin, 1, x)];
+        const n = espion.mock.contexts.flatMap((c, i) => (String(c) === type ? [(espion.mock.results[i].value as string[]).length] : []));
+        return { n, refus: l.filter((r) => "erreur" in r) };
+      } finally {
+        espion.mockRestore();
+      }
+    });
+    expect(morceaux).toEqual({ n: [1, 1], refus: [] });
   });
 
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
