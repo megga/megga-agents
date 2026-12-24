@@ -393,12 +393,14 @@ test("l'étape de sécurité : une adresse par temps, Précédent, et la suppres
   await expect(page).toHaveURL(`${ETAPE}/application/code`);
   await page.reload();
   await expect(page).toHaveURL(`${ETAPE}/application`);
-  await page.goBack();
-  await page.goBack();
+  // Précédent deux fois de suite, avant que la page rechargée ait fini : l'écran arrive et reste. Next 16.4.6 le cachait parfois
+  // pour de bon (page blanche), une fois le titre vu ; le clic borné le dit. Un retour que l'écran interrompt en corrigeant son
+  // adresse n'est pas un échec : la suite vérifie l'arrivée.
+  for (let i = 0; i < 2; i++) await page.goBack().catch((e: Error) => expect(e.message).toContain("net::ERR_ABORTED"));
   await temps(page, "", "Sécurisez votre compte");
 
   // La suppression : la raison au clavier, puis Précédent, qui la garde ; « Annuler » l'oublie et revient à l'étape.
-  await page.getByRole("button", { name: "Supprimer le clone", exact: true }).click();
+  await page.getByRole("button", { name: "Supprimer le clone", exact: true }).click({ timeout: 15_000 });
   await temps(page, "/supprimer", /^Pourquoi supprimez-vous votre\sclone\s\?$/);
   await expect(page.getByRole("navigation", { name: "Étapes" })).toHaveCount(0);
   const continuer = page.getByRole("button", { name: "Continuer", exact: true });
