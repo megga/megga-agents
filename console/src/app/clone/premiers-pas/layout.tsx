@@ -1,15 +1,16 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { PremiersPas } from "@/components/clone/premiers-pas/parcours";
 import { auClone } from "@/lib/clone";
 import { borne } from "@/lib/clone-profil";
 import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
-import { lireConstruction } from "@/lib/clone-premiers-pas";
+import { ENTETE_ECRAN, etapeDeLAdresse, lireConstruction } from "@/lib/clone-premiers-pas";
 import { paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
 import { ADRESSE_PLACE, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
 
 // L'onboarding du clone après l'inscription (onboarding K, pré-production du 20.12.2026) : après la première protection, avant
-// le logiciel, hors de sa coquille. Chaque écran a son adresse (/clone/premiers-pas/metier…, la page [[...etape]]) ; le
-// parcours (parcours.tsx) vit dans cette mise en page, qui reste d'un écran à l'autre (la page relue ne le refait pas). La
+// le logiciel, hors de sa coquille. Chaque écran a son adresse (/clone/premiers-pas/metier…), que le proxy
+// ramène à une seule page (proxy.ts) ; le parcours (parcours.tsx) vit dans cette mise en page, qui reste d'un écran à l'autre (la page relue ne le refait pas). La
 // porte dit où en est le clone : l'onboarding fini mène à « Votre essai » s'il y a à choisir (lot O6 : l'essai à la fin du
 // parcours), au logiciel sinon ; une construction déjà partie reprend au portrait, et finie, l'onboarding s'y termine. L'offre
 // venue du site reste gardée dans ce navigateur jusqu'à « Votre essai » (le logiciel l'oublie).
@@ -36,7 +37,7 @@ export default async function PremiersPasMiseEnPage({ children }: LayoutProps<"/
   return (
     <>
       {children}
-      <PremiersPas key={e.utilisateur} utilisateur={e.utilisateur} construction={c ? "portrait" : null} profil={profil} />
+      <PremiersPas key={e.utilisateur} utilisateur={e.utilisateur} construction={c ? "portrait" : null} profil={profil} adresse={etapeDeLAdresse((await headers()).get(ENTETE_ECRAN))} />
     </>
   );
 }

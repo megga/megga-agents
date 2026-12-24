@@ -290,6 +290,11 @@ export function autreCompte(entetes: Headers | null | undefined, utilisateur: st
  * avant la page ; la réponse (en flux) ne porte alors que la redirection, rien du logiciel.
  */
 export const ENTETE_CONVERSATION = "x-megga-conversation";
+/**
+ * L'en-tête où le proxy garde l'adresse demandée d'un écran de l'onboarding : tous mènent à la même page pour Next (proxy.ts),
+ * qui ne connaît plus l'écran que par lui.
+ */
+export const ENTETE_ECRAN = "x-megga-ecran";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 

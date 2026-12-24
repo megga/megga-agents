@@ -398,12 +398,21 @@ describe("le tri de /admin, avant toute page", () => {
     expect(vers("http://localhost/admin/connexions")).toBe("http://localhost/admin/connexion");
     const avecCookie = new NextRequest("http://localhost/admin/clients", { headers: { cookie: "better-auth.session_token=x" } });
     expect(proxy(avecCookie).headers.get("location")).toBeNull();
-    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone"]);
+    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone", "/clone/premiers-pas/:path*"]);
   });
 
   it("marque la conversation du clone pour sa mise en page (l'onboarding décidé avant la page, lot 6), sans rien rediriger", () => {
     const r = proxy(new NextRequest("http://localhost/clone"));
     expect(r.headers.get("location")).toBeNull();
     expect(r.headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
+  });
+
+  it("mène tous les écrans de l'onboarding à une seule page, l'adresse demandée gardée pour elle", () => {
+    for (const [chemin, recherche] of [["", ""], ["/metier", ""], ["/clone/avatar", ""], ["/portrait", "?offre=pro&rythme=an"]]) {
+      const r = proxy(new NextRequest(`http://localhost/clone/premiers-pas${chemin}${recherche}`));
+      expect(r.headers.get("location")).toBeNull();
+      expect(r.headers.get("x-middleware-rewrite")).toBe(`http://localhost/clone/premiers-pas${recherche}`);
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`/clone/premiers-pas${chemin}`);
+    }
   });
 });

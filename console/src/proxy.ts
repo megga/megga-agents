@@ -1,6 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
-import { ENTETE_CONVERSATION } from "@/lib/clone-premiers-pas";
+import { BASE_PREMIERS_PAS, ENTETE_CONVERSATION, ENTETE_ECRAN } from "@/lib/clone-premiers-pas";
 
 // Un premier tri, sans base : sans cookie de session, direction la connexion, celle de l'équipe pour l'admin (qui mène à /admin).
 // Passent : la page d'une invitation (avec son jeton, ou sans, au retour de la connexion), qu'on ouvre avant d'avoir un compte,
@@ -15,9 +15,20 @@ export function proxy(requete: NextRequest) {
     entetes.set(ENTETE_CONVERSATION, "1");
     return NextResponse.next({ request: { headers: entetes } });
   }
+  // Les écrans de l'onboarding (/clone/premiers-pas/metier…) : une seule page pour Next. Le parcours change d'adresse dans le
+  // navigateur (history.pushState), et Next recopie alors l'arbre de la page chargée : avec un paramètre par écran, l'arbre
+  // d'une entrée de l'historique ne disait plus son adresse, et Précédent après un rechargement laissait l'écran vide ou
+  // rechargeait la page.
+  if (chemin === BASE_PREMIERS_PAS || chemin.startsWith(`${BASE_PREMIERS_PAS}/`)) {
+    const entetes = new Headers(requete.headers);
+    entetes.set(ENTETE_ECRAN, chemin);
+    const page = requete.nextUrl.clone();
+    page.pathname = BASE_PREMIERS_PAS;
+    return NextResponse.rewrite(page, { request: { headers: entetes } });
+  }
   const sous = (racine: string) => chemin === racine || chemin.startsWith(`${racine}/`);
   if (sous("/admin/invitation") || sous("/admin/connexion") || getSessionCookie(requete)) return NextResponse.next();
   return NextResponse.redirect(new URL(chemin === "/" ? "/connexion" : "/admin/connexion", requete.url));
 }
 
-export const config = { matcher: ["/", "/admin/:path*", "/clone"] };
+export const config = { matcher: ["/", "/admin/:path*", "/clone", "/clone/premiers-pas/:path*"] };
