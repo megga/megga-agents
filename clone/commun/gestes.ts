@@ -42,6 +42,7 @@ import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, type CoupeReponse, type CoupeReponseDef } from "./coupes";
 import { applicationCle, applicationDesWorkflows, champsExclusDe } from "./applications";
 import { champsControles, champsFermes, cheminControle, cheminFermeListe, DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, ECRITURES_CONTROLEES, extractionsDe, luControlePermis, ROLE_PANDADOC, valeurFermee } from "./ecritures";
+import { enForme } from "./formes-unicode";
 import { definition } from "./specialistes";
 import { ADRESSES_ECRITES, formeAdresseGoogle, LETTRE_COLONNE_GOOGLE, LIGNE_GOOGLE, ONGLET_GOOGLE } from "./adresses-google";
 import { CLES_FACULTATIVES, CLES_REQUISES, FORMES_IDENTIFIANTS, formeDeLien, nomDeForme, PROPRIETE_SEARCH_CONSOLE, TABLE_AIRTABLE } from "./identifiants";
@@ -771,7 +772,7 @@ const sansEntites = (t: string): string =>
  * La seconde lecture d'un commentaire (W9) : en NFKC (« ＠ » devient « @ »), ses entités décodées une fois, comme au rendu,
  * puis de nouveau en NFKC (« &#xFF20; »), sans invisibles. Le commentaire proposé, lui, n'est pas réécrit.
  */
-export const texteControle = (t: string): string => sansInvisibles(sansEntites(t.normalize("NFKC")).normalize("NFKC"));
+export const texteControle = (t: string): string => sansInvisibles(enForme(sansEntites(enForme(t, "NFKC")), "NFKC"));
 /**
  * Les trois lectures d'un texte (W9, corrections de Julien du 11.12.2026) : ses entités décodées sans NFKC (« ™@x » reste
  * « ™@x », là où NFKC écrit « TM@x ») ; texteControle ; et le texte tel qu'il part, ni décodé ni en NFKC, où chaque « & »
@@ -814,7 +815,7 @@ const jetons = (t: string): Jeton[] =>
   [...t.matchAll(JETON)].map((m) => ({ brut: m[0], j: m[0].replace(/[.,!?]+$/u, ""), debut: m.index, fin: m.index + m[0].length }));
 /** Le motif du refus d'un jeton, ou null s'il passe : « mention » s'il porte un « @ », en NFKC aussi (« ＠ »), sinon « reference ». */
 const motifJeton = (brut: string): "reference" | "mention" | null =>
-  SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : brut.normalize("NFKC").includes("@") ? "mention" : "reference";
+  SIGNES_PERMIS.test(brut) && !ECRITURE_REFUSEE.test(brut) && !SHA.test(brut) ? null : enForme(brut, "NFKC").includes("@") ? "mention" : "reference";
 /** Le ticket commenté : le compte, le dépôt et le numéro qui partent dans l'appel. */
 export type TicketCommente = Readonly<{ compte: string; depot: string; numero: number }>;
 /** « #<n> », précédé ou non de « compte/dépôt » (aux formes proprietaires_github et depots_github), sans lettre ni chiffre ASCII après. */
@@ -841,7 +842,7 @@ const permisPar = (x: Jeton, siens: readonly Jeton[]): boolean => siens.some((y)
  * suivi d'une espace, d'une fin de ligne (\n ou \r\n) ou de la fin du texte (lienBienFini).
  */
 const LIEN = /:\/\/|www\./iu;
-const estLien = (x: Jeton): boolean => [x.brut, sansEntites(x.brut), x.brut.normalize("NFKC"), texteControle(x.brut)].some((v) => LIEN.test(v));
+const estLien = (x: Jeton): boolean => [x.brut, sansEntites(x.brut), enForme(x.brut, "NFKC"), texteControle(x.brut)].some((v) => LIEN.test(v));
 const lienBienFini = (t: string, x: Jeton): boolean => x.fin === t.length || t[x.fin] === " " || t[x.fin] === "\n" || t.startsWith("\r\n", x.fin);
 /**
  * La mention d'un robot (W9, correction de Julien du 11.12.2026) : un jeton qui commence par « @ », en tête de ligne (devant

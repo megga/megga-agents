@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ecrireAgent } from "@/app/api/clone/agents/[id]/messages/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { GET as lireDocument } from "@/app/api/clone/documents/[id]/route";
-import { CORPS_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
+import { CORPS_MAX, EN_TETE_MAX, ENVOIS_SIMULTANES, PARTIES_MAX } from "@/app/api/clone/messages/envoi";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomEnvoye, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
@@ -111,6 +111,16 @@ const json = (chemin: string, corps: unknown, origine = "https://app.megga.ai") 
     body: JSON.stringify(corps),
   });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
+/** La plus longue chaîne donnée à `replace` pendant `f`. */
+async function plusLongue(f: () => unknown): Promise<number> {
+  const espion = vi.spyOn(String.prototype, "replace");
+  try {
+    await f();
+    return Math.max(0, ...espion.mock.contexts.map((t) => String(t).length));
+  } finally {
+    espion.mockRestore();
+  }
+}
 const versLaPorte = () => porte.appels.filter((a) => a.chemin !== "/interne/session");
 type Refus = { erreur: string; code?: string; piece?: number };
 /** Le nom que le clone garde d'une pièce reçue (clone/src/titulaire/documents.ts, nomPropre). */
@@ -244,6 +254,22 @@ describe("les pièces, relues avant l'envoi", () => {
     }
   });
 
+  it("un nom et un type sont bornés dès leur réception : un long nom n'est lu que par ses deux bouts", async () => {
+    const long = `Devis ${"a".repeat(200_000)}.pdf`;
+    expect(await plusLongue(() => nomPiece(long))).toBeLessThanOrEqual(64 * 1024);
+    expect(nomPiece(long)).toBe(`Devis ${"a".repeat(BORNES_PIECES.nom - 10)}.pdf`);
+    // Jusqu'à 64 Ko, tout est lu, blancs compris.
+    const rempli = (n: number) => `Devis${" ".repeat(n - 13)}2026.pdf`.slice(0, n);
+    expect(nomPiece(rempli(64 * 1024))).toBe("Devis 2026.pdf");
+
+    const espion = vi.spyOn(String.prototype, "split");
+    const v = verifierPiece({ nom: "a.pdf", taille: 1, type: `application/pdf${";".repeat(1000)}` });
+    const morceaux = espion.mock.results.map((x) => (x.value as string[]).length);
+    espion.mockRestore();
+    expect(v).toEqual({ piece: { nom: "a.pdf", taille: 1, type: "application/pdf" } });
+    expect(Math.max(...morceaux)).toBe(1);
+  });
+
   it("les textes de l'écran viennent de TC ; le filtre du choix de fichier n'admet que les types acceptés", () => {
     expect(texteDuRefus(CODES_PIECES.tropLourde)).toBe(tropLourde());
     expect(texteDuRefus(CODES_PIECES.type)).toBe(TC.pieces.typeRefuse);
@@ -349,6 +375,21 @@ describe("un message avec ses pièces, au clone", () => {
       expect([r.status, ((await r.json()) as Refus).erreur]).toEqual([400, TC.erreurChamps]);
     }
     expect(versLaPorte()).toEqual([]);
+  });
+
+  it("le texte est borné dès sa réception ; à sa borne, ses fins de ligne et ses blancs ne comptent pas plus qu'avant", async () => {
+    const max = BORNES_PIECES.texte;
+    const trop = multipart("/api/clone/messages", formulaire("x".repeat(200_000), []));
+    let r: Response | undefined;
+    expect(await plusLongue(async () => (r = await ecrire(trop)))).toBeLessThanOrEqual(2 * max);
+    expect([r!.status, ((await r!.json()) as Refus).erreur]).toEqual([400, TC.erreurChamps]);
+    expect(versLaPorte()).toEqual([]);
+
+    // Une saisie de `max` signes, presque toute en sauts de ligne : le formulaire les porte en CRLF, deux signes chacun.
+    const saisie = (n: number) => `a${"\n".repeat(n - 2)}b`;
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(`${" \r\n".repeat(20_000)}${saisie(max)}${"\n ".repeat(20_000)}`, [])))).status).toBe(200);
+    expect(versLaPorte().at(-1)).toMatchObject({ json: { texte: saisie(max) } });
+    expect((await ecrire(multipart("/api/clone/messages", formulaire(saisie(max + 1), [])))).status).toBe(400);
   });
 
   it("une pièce trop lourde est refusée avant l'envoi : 413, son code et son rang ; rien ne part", async () => {
@@ -459,14 +500,18 @@ describe("un message avec ses pièces, au clone", () => {
 });
 
 describe("un formulaire borné avant son analyse", () => {
+  const b = "frontiere-des-essais";
   /** Un corps multipart écrit à la main : `n` parties de texte, séparées par `fin` (CRLF, ou LF seul), envoyé en morceaux de `pas` octets. */
-  function brut(n: number, fin: string, pas = 1 << 16) {
-    const b = "frontiere-des-essais";
-    const partie = `--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`;
-    const octets = new TextEncoder().encode(partie.repeat(n) + `--${b}--${fin}`);
+  const brut = (n: number, fin: string, pas?: number) => ecrit(`--${b}${fin}Content-Disposition: form-data; name="texte"${fin}${fin}a${fin}`.repeat(n) + `--${b}--${fin}`, pas);
+  function ecrit(corps: string, pas = 1 << 16) {
+    const octets = new TextEncoder().encode(corps);
+    return enMorceaux(Array.from({ length: Math.ceil(octets.length / pas) }, (_, i) => octets.slice(i * pas, (i + 1) * pas)));
+  }
+  /** Le même envoi, découpé là où l'essai le veut. */
+  function enMorceaux(morceaux: Uint8Array[]) {
     const flux = new ReadableStream<Uint8Array>({
       start(c) {
-        for (let i = 0; i < octets.length; i += pas) c.enqueue(octets.slice(i, i + pas));
+        for (const m of morceaux) c.enqueue(m);
         c.close();
       },
     });
@@ -497,6 +542,75 @@ describe("un formulaire borné avant son analyse", () => {
     expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
     expect(analyse).toHaveBeenCalledTimes(1);
     expect(versLaPorte()).toEqual([]);
+  });
+
+  it("l'en-tête d'une partie est borné avant l'analyse, coupé ou non entre deux morceaux", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const texte = `--${b}\r\nContent-Disposition: form-data; name="texte"\r\n\r\nBonjour\r\n`;
+    const long = "a".repeat(EN_TETE_MAX);
+    const enTetes = [
+      `Content-Disposition: form-data; name="pieces"; filename="${long}.txt"\r\nContent-Type: text/plain`,
+      `Content-Disposition: form-data; name="${long}"`,
+      `Content-Disposition: form-data; name="autre"; ${long}=a`,
+      `Content-Disposition: form-data; name="pieces"; filename="a.txt"\r\nContent-Type: text/plain;${long}`,
+      `Content-Disposition: form-data; name="autre"${"\r\na:".repeat(EN_TETE_MAX / 4)}`,
+    ];
+    for (const [i, e] of enTetes.entries())
+      for (const pas of [1 << 16, 4099]) {
+        const r = await ecrire(ecrit(`${texte}--${b}\r\n${e}\r\n\r\na\r\n--${b}--\r\n`, pas));
+        expect([r.status, await r.json()], `${i}, ${pas}`).toEqual([400, { erreur: TC.erreurChamps }]);
+      }
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it.each([
+    ["sans fin", [`--${b}\r\nContent-Disposition: form-data; name="`, ""]],
+    ["après un délimiteur coupé entre deux morceaux", [`--${b.slice(0, 4)}`, `${b.slice(4)}\r\nContent-Disposition: form-data; name="`]],
+    ["coupé après deux tirets", [`--${b}\r\nContent-Disposition: form-data; name="a--b`, ""]],
+  ])("l'en-tête d'une partie est borné avant l'analyse : %s", async (cas, [debut, suite]) => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const texte = `--${b}\r\nContent-Disposition: form-data; name="texte"\r\n\r\nBonjour\r\n`;
+    const fin = cas === "sans fin" ? "" : `"\r\n\r\na\r\n--${b}--\r\n`;
+    const morceaux = [texte + debut, `${suite}${"a".repeat(EN_TETE_MAX)}${fin}`];
+    const r = await ecrire(enMorceaux(morceaux.map((m) => new TextEncoder().encode(m))));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).not.toHaveBeenCalled();
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("le nombre d'en-têtes est borné avant l'analyse, où que soient les délimiteurs", async () => {
+    const analyse = vi.spyOn(Response.prototype, "formData");
+    const colles = (n: number) => `--${b}\r\n\r\na`.repeat(n);
+    for (const pas of [1 << 16, 5]) {
+      const r = await ecrire(ecrit(colles(PARTIES_MAX + 3), pas));
+      expect([r.status, await r.json()], String(pas)).toEqual([400, { erreur: TC.erreurChamps }]);
+    }
+    expect(analyse).not.toHaveBeenCalled();
+    // Sous la borne, l'analyse tranche, comme avant.
+    const r = await ecrire(ecrit(colles(PARTIES_MAX + 2)));
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("un en-tête sous sa borne ne change rien : un nom de 64 Ko, la frontière dans un nom, des octets après la fin", async () => {
+    const envoi = (nom: string, suite = "") =>
+      `--${b}\r\nContent-Disposition: form-data; name="pieces"; filename="${nom}"\r\nContent-Type: text/plain\r\n\r\nnote\r\n--${b}--\r\n${suite}`;
+    const nom = `${"\u65e5".repeat(64 * 1024 - 4)}.txt`;
+    for (const pas of [1 << 16, 7]) {
+      expect((await ecrire(ecrit(envoi(nom), pas))).status).toBe(200);
+      expect(versLaPorte().at(-1)!.pieces).toMatchObject([{ nom: `${"\u65e5".repeat(BORNES_PIECES.nom - 4)}.txt`, taille: 4 }]);
+      expect((await ecrire(ecrit(envoi(`a--${b}.txt`, "\n".repeat(2 * EN_TETE_MAX)), pas))).status).toBe(200);
+      expect(versLaPorte().at(-1)!.pieces).toMatchObject([{ nom: `a--${b}.txt`, taille: 4 }]);
+    }
+  });
+
+  it("les délimiteurs sont comptés, quel que soit le contenu", async () => {
+    const recherche = vi.spyOn(Uint8Array.prototype, "indexOf");
+    const r = await ecrire(ecrit(`--${b}\r\nContent-Disposition: form-data; name="autre"\r\n\r\n${"\n".repeat(50_000)}\r\n--${b}--\r\n`));
+    expect(recherche.mock.calls.length).toBeLessThan(100);
+    expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
   });
 
   it("une pièce arrive au clone avec tous ses octets, quel que soit le découpage reçu", async () => {
