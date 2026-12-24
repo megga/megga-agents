@@ -25,7 +25,7 @@ import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
-import { lireTransmis } from "../commun/transmis";
+import { BORNES_TRANSMIS, lireTransmis } from "../commun/transmis";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
@@ -110,6 +110,7 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 function transmisDe(v: unknown, enJson = false): string[] | undefined {
   let brut = v;
   if (enJson && typeof v === "string") {
+    if (v.length > BORNES_TRANSMIS.json) throw new Refus("transmis invalide");
     try {
       brut = JSON.parse(v);
     } catch {

@@ -8,7 +8,7 @@
 // message reste un seul bloc de texte, comme celui de la console, et le texte transmis s'y retrouve tel quel.
 
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BORNES_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import { appel, dans, inscrire, jouer, toutDechiffre, viderJournaux } from "./c3-outils";
@@ -76,6 +76,13 @@ describe("la porte valide « transmis » comme « texte »", () => {
       expect(await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", brut]]), brut.slice(0, 40)).toEqual(refus);
       expect(await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", brut]], "Une note."), brut.slice(0, 40)).toEqual(refus);
     }
+    // Bornée avant sa lecture : trop longue pour une liste permise, elle est refusée sans être lue.
+    const lecture = vi.spyOn(JSON, "parse");
+    const trop = await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", JSON.stringify(["a".repeat(200_000)])]], "Une note.");
+    const lus = Math.max(0, ...lecture.mock.calls.map((a) => String(a[0]).length));
+    lecture.mockRestore();
+    expect(trop).toEqual(refus);
+    expect(lus).toBeLessThan(200_000);
     expect((await formulaire(jeton, "/messages", [["texte", "Bonjour."], ["transmis", "[]"], ["transmis", "[]"]], "Une note.")).corps).toEqual({ erreur: "corps_invalide", champ: "pieces" });
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM echanges")).toEqual([{ n: 0 }]);
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM taches")).toEqual([{ n: 0 }]);

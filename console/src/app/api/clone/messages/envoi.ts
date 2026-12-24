@@ -132,7 +132,10 @@ export async function messageDe(requete: Request): Promise<Message | Response> {
   const fichiers = lu.getAll("pieces");
   if (textes.length > 1 || typeof (textes[0] ?? "") !== "string" || fichiers.some((f) => typeof f === "string")) return refus(400, TC.erreurChamps);
   // Un formulaire porte ses fins de ligne en CRLF : remises comme la saisie les compte, un saut de ligne pèse une unité.
-  const texte = String(textes[0] ?? "").replace(/\r\n?/g, "\n").trim();
+  // Borné avant : une fin de ligne y pèse deux unités au plus.
+  const brut = String(textes[0] ?? "").trim();
+  if (brut.length > 2 * BORNES_PIECES.texte) return refus(400, TC.erreurChamps);
+  const texte = brut.replace(/\r\n?/g, "\n");
   const transmis = lireTransmisDuFormulaire(lu.getAll("transmis"));
   if (texte.length > BORNES_PIECES.texte || !transmis) return refus(400, TC.erreurChamps);
   const pieces = fichiers as File[];
