@@ -9,6 +9,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // répondre, préparer, garder et écarter s'appliquent au clic. « Qui a écrit ça ? » se joue dans Apprendre (e2e/clone-apprendre.spec.ts). Le clone tourne en local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.145" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -33,8 +35,8 @@ async function capture(page: Page, nom: string) {
   await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
 }
 
-/** Les tiers de la boîte « camille » : l'expéditeur se montre par l'un de ces noms, jamais par son adresse. */
-const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
+/** Les tiers de la boîte « camille » : aucun n'est confirmé dans le portrait, l'expéditeur se montre par son adresse. */
+const TIERS = /^(paul@durand-btp|anna@weber-design|john@carter-studio|maman@famille-martin|tom@baker-friends|facture@free)\.example$/;
 
 test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async ({ page }) => {
   test.setTimeout(10 * 60_000);
@@ -116,7 +118,7 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await expect(cartes.first()).toBeVisible({ timeout: 60_000 });
   const avant = await cartes.count();
   expect(avant).toBeGreaterThanOrEqual(2);
-  // Chaque expéditeur par son nom, sans son adresse.
+  // Chaque expéditeur par son adresse, sans le nom qu'il a écrit.
   for (const e of await page.getByTestId("expediteur").all()) await expect(e).toHaveText(TIERS);
   await capture(page, "c3-4-brouillons");
   // Deux brouillons nommés : l'un gardé après correction, l'autre écarté.

@@ -4,7 +4,7 @@ Demande de Thomas du 22.12.2026 : cadrer l'usage des clones et des agents, les d
 
 ## La définition
 
-**Un clone est un agent.** Ce qui le distingue des autres, c'est ce qu'il a appris. Il a appris de vous, là où les autres ont appris un métier, comptable par exemple (précision de Thomas, 22.12.2026). Il écrit et décide donc comme vous, dans vos comptes. Chaque personne en a un seul. Il naît à l'inscription et ne se supprime qu'avec le compte.
+**Un clone est un agent.** Ce qui le distingue des autres, c'est ce qu'il a appris. Il a appris de vous, là où les autres ont appris un métier, comptable par exemple (précision de Thomas, 22.12.2026). Il écrit et décide donc comme vous, dans vos comptes. Chaque personne en a un seul. Il naît à l'inscription et ne se supprime qu'avec le compte. Une exception, décision de Julien du 22.12.2026 : quand le compte a aussi une place en cours dans une entreprise, le clone se supprime seul et le compte reste ; une place dont l'accès est fini ne le retient plus, tout le compte part.
 
 **Les autres agents ont appris un métier.** Ils travaillent pour quelqu'un : une personne, aux côtés de son clone, ou une entreprise, face à ses clients. On en a autant qu'on veut. On les choisit, on les nomme, on les supprime.
 
@@ -43,7 +43,7 @@ Choix de Thomas : ses réponses à quatre questions, et une précision donnée e
 4. **Un agent n'a jamais plus de droits que le clone.** C'est déjà la règle du moteur quand le clone confie une tâche (`clone/src/titulaire/delegation.ts`).
 5. **Tout ce qui est fait dit par qui.** L'autonomie, la file « À valider », le Journal et les crédits restent communs à la personne ; chaque ligne nomme le clone ou l'agent qui l'a produite.
 6. **Le clone est l'entrée par défaut.** On lui parle sans se demander qui fera le travail : il répond, ou il confie. On s'adresse à un agent quand on veut son métier.
-7. **Un compte, deux espaces.** Une personne qui a son clone et une entreprise garde un seul compte (décision de Julien du 21.11.2026, `clone-agent/11-espace-client.md`) et passe de l'un à l'autre sans se reconnecter.
+7. **Un compte, deux espaces.** Une personne qui a son clone et une entreprise garde un seul compte (décision de Julien du 21.11.2026, `clone-agent/11-espace-client.md`) et passe de l'un à l'autre sans se reconnecter. Un clone ouvert depuis le compte d'une entreprise demande une clé d'accès ou l'application d'authentification (décision de Julien du 22.12.2026) ; la première clé vient avec des codes de secours, comme l'application ; pour les autres clones, elle reste facultative.
 
 ## Quand prendre le clone, quand prendre un agent
 
@@ -71,7 +71,6 @@ Relevé le 22.12.2026 sur `c5c3d7ee`.
 | Aucune fiche ne dit ce que l'agent a appris : la personne pour le clone, un métier pour les autres | `fiche-agent.tsx` |
 | « À valider » ne dit pas qui a préparé l'action | `GET /a-valider` ne rend pas l'agent |
 | Le Journal ne montre l'agent que sur la tâche en cours. Le Journal par jour du moteur (lot J2, `GET /journal/taches`) rend déjà l'agent de chaque ligne : son écran le montrera | `journal/ecran.tsx` |
-| L'étape des agents dans les premiers pas attend ses textes (« [à fournir] ») | `textes-clone.ts` |
 | Le catalogue s'appelle « Marketplace » et parle de « spécialistes » et d'« équipe » | `marketplace/` |
 
 ### Le moteur du clone
@@ -133,18 +132,17 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 |---|---|---|---|
 | 1. Les mots | « clone » dans le lexique ; « votre clone » quand on parle de lui seul (l'e-mail de bienvenue) ; « agent » à la place de « spécialiste » et d'« équipe » ; « métier » pour ce qu'un agent a appris | `docs/VOIX.md`, console, e-mails | fait |
 | 2. Le logiciel | la conversation de chaque agent, comme le clone a la sienne ; la fiche qui dit ce que chacun a appris ; « Préparé par » dans « À valider » ; trois textes des premiers pas | console, et `GET /a-valider` dans le moteur | fait |
-| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait, pour un compte qui a déjà les deux |
+| 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait ; un client membre d'une seule entreprise ouvre son clone depuis son compte |
 | 4. Le moteur | la mission confiée qui arrive à son agent (levier 4) ; « Transmettre » de l'agent au clone (levier 2) | `clone/`, console | fait |
 | 5. Le pont | le gestionnaire d'une entreprise relié à un compte, le passage à l'humain qui arrive au clone (levier 8), le point du jour commun (levier 10) | atelier, porte, `clone/` | à faire |
 
 Ce qui reste, par ordre d'utilité :
 
-1. **Ouvrir son clone depuis un compte d'entreprise.** L'inscription d'un clone refuse une adresse qui a déjà un compte (« Cet e-mail a déjà un compte. »). Le patron d'une PME ne peut donc pas ajouter son clone à son compte : la bascule du lot 3 ne sert encore qu'à un titulaire invité ensuite dans une entreprise. C'est un parcours d'identité (accords, âge, pays), à écrire avec sa relecture de sécurité.
-2. **Le pont** (lot 5), qui en dépend.
-3. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
-4. **La routine à relais** (levier 5).
-5. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-6. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+1. **Le pont** (lot 5).
+2. **La tâche confiée visible dans le fil** (levier 1) : le moteur garde l'agent de chaque étape, le fil ne le montre pas.
+3. **La routine à relais** (levier 5).
+4. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
+5. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
 
 Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 

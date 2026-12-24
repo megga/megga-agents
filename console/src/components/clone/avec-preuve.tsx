@@ -13,6 +13,25 @@ import { TC } from "@/lib/textes-clone";
  * null quand la preuve est demandée, et lève l'erreur dite par la route sinon.
  */
 export function useAvecPreuve(facteurs: Facteurs) {
+  const { apres, setApres, poster, demanderPreuve } = useAttentePreuve();
+  const fenetre = (
+    <FenetrePreuve
+      facteurs={facteurs}
+      parCourriel
+      ouvert={apres !== null}
+      fermer={() => setApres(null)}
+      fait={async () => {
+        const f = apres;
+        setApres(null);
+        await f?.();
+      }}
+    />
+  );
+  return { poster, demanderPreuve, fenetre };
+}
+
+/** Le geste qui attend sa preuve (`apres`), sans la fenêtre : l'étape de sécurité la demande dans sa carte. */
+export function useAttentePreuve() {
   const [apres, setApres] = useState<(() => Promise<void>) | null>(null);
 
   async function poster(url: string, corps: unknown, refaire: () => Promise<void>): Promise<Response | null> {
@@ -29,18 +48,5 @@ export function useAvecPreuve(facteurs: Facteurs) {
   /** Un refus de Better Auth (son client) qui demande la preuve : la fenêtre s'ouvre, puis `refaire`. */
   const demanderPreuve = (refaire: () => Promise<void>) => setApres(() => refaire);
 
-  const fenetre = (
-    <FenetrePreuve
-      facteurs={facteurs}
-      parCourriel
-      ouvert={apres !== null}
-      fermer={() => setApres(null)}
-      fait={async () => {
-        const f = apres;
-        setApres(null);
-        await f?.();
-      }}
-    />
-  );
-  return { poster, demanderPreuve, fenetre };
+  return { apres, setApres, poster, demanderPreuve };
 }

@@ -2,8 +2,10 @@
 // sortie structurée, contrôlée ici avant toute écriture, chaque élément avec le mail d'où il vient et sa certitude. Puis le
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
+import { adresseExpediteur, adressesDestinataires, champsDestinataires } from "../../commun/expediteur";
 import { classer, contientA } from "../../passerelle/src/classes";
 import { compteBoite } from "./comptes";
+import { VIDER_ENTETES } from "./entetes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -24,6 +26,9 @@ export const normal = (t: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** Une adresse comparable à une autre : une seule forme Unicode, en minuscules. Jamais `normal`, faite pour les noms et les valeurs. */
+export const normalCourriel = (a: string) => a.normalize("NFC").trim().toLowerCase();
+
 /** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret (repris par les workflows, W1). */
 export function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
@@ -37,7 +42,9 @@ const LIENS = ["client", "supplier", "family", "friend", "colleague", "other", "
 const REGISTRES = ["pro", "proche"] as const;
 
 /** La clé d'une personne ou d'un fait refusé par le titulaire : sa forme comparable, gardée chiffrée. */
-export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normal(courriel)}` : `p#${normal(nom)}`);
+export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normalCourriel(courriel)}` : `p#${normal(nom)}`);
+/** Oubliée sans qu'on sache son adresse : un mail à ce nom, avec une adresse ou sans, peut être le sien. */
+export const cleSansAdresse = (nom: string) => `p*${normal(nom)}`;
 export const cleFait = (attribut: string, valeur: string) => `f|${normal(attribut)}|${normal(valeur)}`;
 
 /** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
@@ -46,10 +53,28 @@ export async function refuses(m: Magasin): Promise<string[]> {
   return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
 }
 
-export async function refuser(m: Magasin, cle: string): Promise<void> {
-  const l = await refuses(m);
-  if (!l.includes(cle)) l.push(cle);
-  m.poser("refuses_c", await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses"));
+/** Un « non » et un oubli peuvent se croiser (instance.ts, enSerie et auPortrait) : si l'autre a écrit entre-temps, elle reprend de sa liste. */
+export async function refuser(m: Magasin, ...cles: string[]): Promise<void> {
+  for (;;) {
+    const avant = m.reglage("refuses_c");
+    const l = await refuses(m);
+    l.push(...cles.filter((cle) => !l.includes(cle)));
+    const c = await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses");
+    if (m.reglage("refuses_c") === avant) return m.poser("refuses_c", c);
+  }
+}
+
+/**
+ * Écrire une question au titulaire (une seule par genre et par ligne). Son numéro est l'heure, ou le suivant du plus grand : celui
+ * d'une question effacée ne ressert pas, et un « oui » sur un écran d'avant ne répond jamais à une autre question.
+ */
+export async function ecrireQuestion(m: Magasin, q: { genre: string; ref: number; autre?: number; texte: string; source: string }): Promise<void> {
+  const texte = await m.c(q.texte, "questions:texte");
+  const le = Date.now();
+  m.sql(
+    "INSERT OR IGNORE INTO questions (id, genre, ref, autre, texte_c, source, cree_le) SELECT MAX(?, COALESCE(MAX(id), 0) + 1), ?, ?, ?, ?, ?, ? FROM questions",
+    le, q.genre, q.ref, q.autre ?? null, texte, q.source, le,
+  );
 }
 
 /** Une adresse ou un lien : jamais dans un exemple d'écriture (un piège recopié y mettrait sa consigne). */
@@ -123,8 +148,9 @@ export async function extraireLot(
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
     // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
     const classe = classer([sujet, texte], true).classe;
-    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : l'adresse seule.
-    const entete = (t: string) => (injonction(t) ? (t.match(/<([^>]+)>/)?.[1] ?? "(withheld)") : t);
+    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : la vraie adresse seule, ou rien si elle ne se lit pas ou
+    // s'il y a plusieurs destinataires.
+    const entete = (t: string) => (injonction(t) ? (adresseExpediteur(t) ?? "(withheld)") : t);
     lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
   }
   // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
@@ -192,13 +218,13 @@ export async function extraireLot(
     const mailDe = (v: unknown) => (typeof v === "number" ? parNumero.get(v) : undefined);
     const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
     // Le titulaire lui-même n'est jamais une personne : son adresse d'inscription et celle du compte Google.
-    const moi = new Set([normal(await m.courriel()), normal((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
+    const moi = new Set([normalCourriel(await m.courriel()), normalCourriel((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
     const ix = await index(m);
 
     // « vu » compte des mails distincts : un modèle qui répète un numéro, ou un élément, ne le gonfle pas.
     for (const p of liste(e.personnes)) {
       const mails = [...new Set((Array.isArray(p.mails) ? p.mails : []).map(mailDe).filter((l): l is Lu => !!l))];
-      await noterPersonne(m, ix, p, source, mails.map((l) => l.mail.id), recus, moi);
+      await noterPersonne(m, ix, p, source, mails, recus, moi);
     }
     if (!recus) {
       for (const f of liste(e.faits)) {
@@ -273,28 +299,83 @@ export async function extraireLot(
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", await m.c(await m.d(x.corps_c, "mails:corps"), "exemples:texte"), source, Date.now());
   const vide = await m.c("", "mails:corps");
   for (const l of lus) {
+    // Lu chez Gmail : le corps s'efface, avec les en-têtes que rien n'attend (entetes.ts) ; l'original reste chez Gmail.
+    if (l.mail.source) m.sql(`UPDATE mails SET corps_c = ?, ${VIDER_ENTETES} WHERE id = ?`, vide, l.mail.id);
     m.sql("UPDATE mails SET lu_par_ingestion = 1, classe = ? WHERE id = ?", l.classe, l.mail.id);
-    // Lu chez Gmail : le corps s'efface, l'original reste chez Gmail.
-    if (l.mail.source) m.sql("UPDATE mails SET corps_c = ? WHERE id = ?", vide, l.mail.id);
   }
   return "fait";
 }
 
 /** Ce qui est déjà noté, déchiffré une fois par lot (et non à chaque élément) : sa forme comparable. */
 type Index = {
-  personnes: { id: number; nom: string; courriel: string | null; confirme: boolean; vu: number; source: string }[];
+  personnes: { id: number; nom: string; courriel: string | null; lien: boolean; confirme: boolean; vu: number; source: string }[];
   faits: { id: number; attribut: string; valeur: string; confirme: boolean; vu: number; sensible: boolean }[];
   decisions: { id: number; cle: string; vu: number }[];
   /** Ce qui a déjà été compté pour un mail dans ce lot (genre, ligne, mail). */
   comptes: Set<string>;
   /** Ce que le titulaire a refusé : jamais noté de nouveau. */
   refuses: Set<string>;
+  /** Le réglage d'où vient `refuses`, tel qu'il était : il change si le titulaire oublie quelqu'un pendant le lot. */
+  refuses_c: string | null;
 };
 
+/** Les mots d'un nom ou d'un destinataire, sans le domaine de son adresse. */
+const motsDe = (t: string) => normal(t.replace(/@[^\s<>]*/g, " ")).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const TITRES = "(?:m|mr|mme|mlle|monsieur|madame|mademoiselle|dr|docteur|pr|prof|professeur|me|maitre|mrs|ms|miss|sr|sra|herr|frau)";
+const TITRE = new RegExp(`^${TITRES}$`);
+/** Un nom sans le titre qui le précède (« M. Paul Durand »). */
+export const sansTitre = (nom: string) => normal(nom).replace(new RegExp(`^(?:${TITRES}(?:\\.\\s*|\\s+))+`), "");
+/**
+ * À quel point un nom désigne un destinataire : 2 par ses mots, leurs initiales, ou un titre et son nom de famille ; 1 par un titre et
+ * son prénom, ou par le domaine d'une adresse écrite sans nom entier ; 0 sinon.
+ */
+const force = (nom: string, x: { mots: string[]; famille: string | undefined; domaine: string[] }): number => {
+  const tous = motsDe(nom);
+  const reste = tous.length > 1 && TITRE.test(tous[0]) ? tous.filter((y) => !TITRE.test(y)) : tous;
+  const sien = (y: string) => x.mots.some((z) => (y.length === 1 ? z.startsWith(y) : z === y));
+  if (reste.every(sien)) return reste === tous || reste.length > 1 || reste[0] === x.famille ? 2 : 1;
+  return reste.every((y) => sien(y) || x.domaine.includes(y)) ? 1 : 0;
+};
+
+/**
+ * Le titulaire l'a-t-il refusée ? Oubliée sans adresse, elle ne revient avec aucune, sauf celle d'une fiche déjà là. Le modèle peut
+ * n'en rendre que le prénom : l'en-tête des mails cités compte aussi. Un destinataire y est refusé à son adresse, ou au nom qui
+ * l'accompagne ; un nom seul est le sien s'il le désigne au moins autant qu'un autre destinataire (force), ou si ces mails ne vont
+ * qu'à des personnes refusées.
+ */
+function refusee(ix: Index, nom: string, courriel: string | null, mails: Lu[], recus: boolean): boolean {
+  const refuse = (cle: (n: string) => string, n: string) => ix.refuses.has(cle(n)) || ix.refuses.has(cle(sansTitre(n)));
+  if (refuse((n) => clePersonne(n, courriel), nom)) return true;
+  const connue = (a: string) => ix.personnes.some((y) => y.courriel === normalCourriel(a));
+  const lire = (l: Lu) =>
+    (recus ? [l.de] : champsDestinataires(l.a)).flatMap((champ) => {
+      const a = adresseExpediteur(champ);
+      if (a === null) return [];
+      const sonNom = !connue(a) && refuse(cleSansAdresse, champ.replace(/<[^>]*>|"/g, " "));
+      const ecrits = motsDe(champ.replace(/<[^>]*>/g, " "));
+      return [{ a: normalCourriel(a), mots: motsDe(champ), famille: ecrits.at(/^\s*"?[^",]+,/.test(champ) ? 0 : -1), domaine: ecrits.length > 1 ? [] : motsDe(a.split("@")[1]), refuse: sonNom || ix.refuses.has(clePersonne("", a)) }];
+    });
+  if (refuse(cleSansAdresse, nom)) return !courriel || !connue(courriel);
+  if (courriel) return mails.some((l) => lire(l).some((x) => x.refuse && x.a === normalCourriel(courriel)));
+  const vises = mails.map(lire);
+  const tous = vises.flat();
+  const plus = (refuse: boolean) => Math.max(0, ...tous.filter((x) => x.refuse === refuse).map((x) => force(nom, x)));
+  const lui = plus(true) > 0 && plus(true) >= plus(false);
+  return lui || vises.every((l) => l.length > 0 && l.every((x) => x.refuse));
+}
+
+/** Le titulaire a pu oublier quelqu'un pendant le lot : à relire juste avant d'écrire, sans plus rien attendre ensuite. */
+async function relireRefus(m: Magasin, ix: Index): Promise<void> {
+  while (m.reglage("refuses_c") !== ix.refuses_c) {
+    ix.refuses_c = m.reglage("refuses_c");
+    ix.refuses = new Set(await refuses(m));
+  }
+}
+
 async function index(m: Magasin): Promise<Index> {
-  const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses: new Set(await refuses(m)) };
-  for (const x of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes"))
-    ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normal(await m.d(x.courriel_c, "personnes:courriel")) : null, confirme: !!x.confirme, vu: x.vu, source: x.source });
+  const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses_c: m.reglage("refuses_c"), refuses: new Set(await refuses(m)) };
+  for (const x of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; confirme: number; vu: number; source: string }>("SELECT id, nom_c, courriel_c, lien_c, confirme, vu, source FROM personnes"))
+    ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normalCourriel(await m.d(x.courriel_c, "personnes:courriel")) : null, lien: !!x.lien_c, confirme: !!x.confirme, vu: x.vu, source: x.source });
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; confirme: number; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, confirme, vu, sensible FROM faits"))
     ix.faits.push({ id: f.id, attribut: normal(await m.d(f.attribut_c, "faits:attribut")), valeur: normal(await m.d(f.valeur_c, "faits:valeur")), confirme: !!f.confirme, vu: f.vu, sensible: !!f.sensible });
   for (const d of m.sql<{ id: number; situation_c: string; choix_c: string; vu: number }>("SELECT id, situation_c, choix_c, vu FROM decisions"))
@@ -305,63 +386,96 @@ async function index(m: Magasin): Promise<Index> {
 }
 
 /**
- * Une personne lue : déjà connue (même adresse, sinon même nom), elle est vue une fois de plus ; confirmée par le titulaire,
- * rien ne change. Jamais le titulaire lui-même.
+ * Une personne lue : déjà connue (même adresse, sinon même nom et pas encore d'adresse), elle est vue une fois de plus ;
+ * confirmée par le titulaire, rien ne change. Jamais le titulaire lui-même.
  */
-async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, mails: number[], recus: boolean, moi: Set<string>): Promise<void> {
+async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, cites: Lu[], recus: boolean, moi: Set<string>): Promise<void> {
   const nom = court(p.nom, 120);
   const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
-  if (!nom || nom.includes("@") || (courriel && moi.has(normal(courriel)))) return;
-  if (ix.refuses.has(clePersonne(nom, courriel))) return;
+  // Un nom a une lettre, et ne se lit pas comme une adresse (« @ » sous toutes ses formes, NFKC).
+  if (!nom || !/\p{L}/u.test(nom) || nom.normalize("NFKC").includes("@") || (courriel && moi.has(normalCourriel(courriel)))) return;
+  // L'adresse vient du modèle : seuls comptent les mails cités dont l'en-tête la porte. Sans aucun, rien n'est noté : gardée sans
+  // adresse, la personne se confondrait avec une autre du même nom, ou serait une personne oubliée. De même dans un reçu, dont
+  // l'en-tête a normalement une adresse.
+  if (recus && !courriel) return;
+  const porte = (l: Lu) => (recus ? [adresseExpediteur(l.de) ?? ""] : adressesDestinataires(l.a)).some((a) => normalCourriel(a) === normalCourriel(courriel ?? ""));
+  const mails = courriel ? cites.filter(porte) : cites;
+  if (!mails.length || refusee(ix, nom, courriel, mails, recus)) return;
   const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
-  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom)));
-  const id = x?.id ?? 0;
-  // Seulement les mails pas encore comptés pour cette personne dans ce lot.
-  const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
+  const tutoiement = !recus && p.tutoiement === true ? 1 : 0;
+  // Un nom seul, dans un envoyé, ne rejoint pas une personne qui n'a son adresse que d'un reçu : n'importe qui signe de ce nom.
+  const duRecu = (y: Index["personnes"][number]) => !recus && !!y.courriel && !y.confirme && y.source === "gmail_recus";
+  // Celle de cette adresse d'abord ; sinon la fiche de ce nom qui n'a pas d'adresse ; un nom seul peut encore en désigner une qui en a une.
+  const homonymes = ix.personnes.filter((y) => y.nom === normal(nom));
+  const x =
+    (courriel ? ix.personnes.find((y) => y.courriel === normalCourriel(courriel)) : undefined) ??
+    homonymes.find((y) => !y.courriel) ??
+    (courriel ? undefined : homonymes.find((y) => !duRecu(y)));
+  const numeros = mails.map((l) => l.mail.id);
   if (x) {
-    if (!x.confirme && neufs.length) {
-      x.vu += neufs.length;
-      for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
-      // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
-      // désormais aux envoyés (l'effacement des reçus ne l'emporte plus).
-      const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
-      if (versEnvoyes) x.source = source;
-      // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
-      // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
-      const adresse = !recus && courriel && !x.courriel ? courriel : null;
-      // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
-      m.sql(
-        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0",
-        x.vu,
-        certitudeDe(x.vu),
-        lien ? await m.c(lien, "personnes:lien") : null,
-        adresse ? await m.c(adresse, "personnes:courriel") : null,
-        x.source,
-        x.id,
-      );
-      if (adresse) {
-        x.courriel = normal(adresse);
-        // Sa question, posée sans adresse, s'efface : la consolidation la repose avec l'adresse que le « oui » confirmera.
-        m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
-      }
-    }
+    // Confirmée, rien ne change. Un reçu ne compte pas pour un contact du titulaire : la question dit combien de fois il lui a
+    // écrit. Un nom seul n'ajoute rien à une personne qui a une adresse : il peut être celui d'une autre.
+    if (x.confirme || (recus && x.source !== source) || (!courriel && x.courriel)) return;
+    // Une adresse ne se pose sur une personne connue que depuis un envoyé : lue dans un reçu, elle peut venir d'un tiers qui
+    // signe du nom d'un vrai contact, et le « oui » à la question de la personne la rendrait sûre.
+    const adresse = !recus && courriel && !x.courriel ? courriel : null;
+    // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
+    // désormais aux envoyés (l'effacement des reçus ne l'emporte plus), et au nom qui s'y lit, celui que la question montrera.
+    // Le nom du reçu reste si l'autre n'est qu'un de ses mots (« Paul », pour « Paul Durand »), ou si un des mails cités
+    // n'a pas cette seule adresse dans son en-tête : dans une réponse à tous, un tiers a pu écrire le nom des autres.
+    const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
+    const renommee = versEnvoyes && !x.nom.split(" ").includes(normal(nom)) && cites.every((l) => l.a.split("@").length === 2 && adresseExpediteur(l.a) !== null && porte(l));
+    // Avec sa première adresse, elle repart de zéro : le compte, le lien et le tutoiement d'avant peuvent être ceux d'une autre
+    // du même nom. Au passage des reçus aux envoyés, le compte seul.
+    // Seulement les mails pas encore comptés pour elle dans ce lot.
+    const neufs = adresse ? numeros : numeros.filter((n) => !ix.comptes.has(`p|${x.id}|${n}`));
+    if (!neufs.length) return;
+    const chiffres = [renommee ? await m.c(nom, "personnes:nom") : null, lien ? await m.c(lien, "personnes:lien") : null, adresse ? await m.c(adresse, "personnes:courriel") : null];
+    await relireRefus(m, ix);
+    if (refusee(ix, nom, courriel, mails, recus)) return;
+    if (adresse || versEnvoyes) x.vu = 0;
+    x.vu += neufs.length;
+    for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
+    if (versEnvoyes) x.source = source;
+    if (renommee) x.nom = normal(nom);
+    // « confirme = 0 » relu dans la requête : une personne confirmée pendant le lot (un geste du Portrait) ne change plus.
+    m.sql(
+      `UPDATE personnes SET vu = ?, certitude = ?, nom_c = COALESCE(?, nom_c), lien_c = ${adresse ? "?" : "COALESCE(lien_c, ?)"}, tutoiement = COALESCE(?, tutoiement), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ? AND confirme = 0`,
+      x.vu,
+      certitudeDe(x.vu),
+      chiffres[0],
+      chiffres[1],
+      adresse ? tutoiement : null,
+      chiffres[2],
+      x.source,
+      x.id,
+    );
+    // Sa question, posée sans l'adresse ou sans le lien, s'efface : la consolidation la repose avec ce que le « oui » confirmera.
+    if (adresse || (lien && !x.lien)) m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref = ?", x.id);
+    if (adresse) x.courriel = normalCourriel(adresse);
+    x.lien ||= !!lien;
     return;
   }
-  const vu = neufs.length;
-  m.sql(
-    "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+  const vu = numeros.length;
+  const chiffres = [
     await m.c(nom, "personnes:nom"),
     courriel ? await m.c(courriel, "personnes:courriel") : null,
     lien ? await m.c(lien, "personnes:lien") : null,
-    !recus && p.tutoiement === true ? 1 : 0,
+  ];
+  await relireRefus(m, ix);
+  if (refusee(ix, nom, courriel, mails, recus)) return;
+  m.sql(
+    "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+    ...chiffres,
+    tutoiement,
     source,
     Date.now(),
     vu,
     certitudeDe(vu),
   );
   const nouvel = m.dernier();
-  for (const n of neufs) ix.comptes.add(`p|${nouvel}|${n}`);
-  ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normal(courriel) : null, confirme: false, vu, source });
+  for (const n of numeros) ix.comptes.add(`p|${nouvel}|${n}`);
+  ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normalCourriel(courriel) : null, lien: !!lien, confirme: false, vu, source });
   m.compter("ingestion_personnes");
 }
 
@@ -403,7 +517,7 @@ async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string
   if (contredit && !sensible) {
     const avant = m.sql<{ valeur_c: string }>("SELECT valeur_c FROM faits WHERE id = ?", contredit.id)[0];
     const texte = `Vous m'avez dit « ${attribut} : ${await m.d(avant.valeur_c, "faits:valeur")} ». Un mail dit « ${valeur} ». Je remplace ?`;
-    m.sql("INSERT OR IGNORE INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', ?, ?, ?, ?, ?)", id, contredit.id, await m.c(texte, "questions:texte"), source, Date.now());
+    await ecrireQuestion(m, { genre: "conflit", ref: id, autre: contredit.id, texte, source });
     m.compter("questions_conflit");
   }
 }

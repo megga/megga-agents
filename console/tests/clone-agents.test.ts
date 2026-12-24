@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE as supprimer, PUT as modifier } from "@/app/api/clone/agents/[id]/route";
+import { PUT as poserEtat } from "@/app/api/clone/agents/[id]/etat/route";
 import { GET as image } from "@/app/api/clone/agents/[id]/image/route";
 import { GET as lister, POST as creer } from "@/app/api/clone/agents/route";
 import { oublierSessions } from "@/lib/clone";
-import { agentDe, agentsDe, couleurDe, creationDe, idAgent, modificationDe } from "@/lib/clone-agents";
+import { agentDe, agentsDe, couleurDe, creationDe, etatDe, idAgent, modificationDe } from "@/lib/clone-agents";
 import { SPECIALISTES } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
 vi.mock("@/lib/clone", async (original) => ({
   ...(await original<typeof import("@/lib/clone")>()),
   cloneDe: async () => (etat.titulaire ? { titulaire: etat.titulaire, zone: "europe" } : undefined),
+  facteurExige: async () => false,
 }));
 
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
@@ -77,7 +79,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 describe("la relecture d'un agent", () => {
   it("ne garde que les champs de l'écran, le nom français du spécialiste, la couleur en minuscules", () => {
     const a = agentDe(NILO, (id) => (id === spec.id ? spec.nom : undefined));
-    expect(a).toEqual({ id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: spec.nom }, couleur: "#22c55e", image: { mascotte: "Nilo" } });
+    expect(a).toEqual({ id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: spec.nom }, couleur: "#22c55e", image: { mascotte: "Nilo" }, pause: false, archive: false });
     expect(a).not.toHaveProperty("consigne");
     expect(a).not.toHaveProperty("outils");
   });
@@ -86,10 +88,17 @@ describe("la relecture d'un agent", () => {
     for (const v of [null, [], "x", { id: 0, prenom: "A" }, { id: 1.5, prenom: "A" }, { id: "2", prenom: "A" }, { id: 2 }, { id: 2, prenom: "   " }, { id: 2, prenom: "x".repeat(41) }])
       expect(agentDe(v), JSON.stringify(v)).toBeNull();
     const a = agentDe({ id: 3, prenom: " Al\u0000ix\n ", specialite: { libre: "x".repeat(81) }, couleur: "rouge", image: { mascotte: "Inconnu" } });
-    expect(a).toEqual({ id: 3, premier: false, prenom: "Al ix", specialite: null, couleur: null, image: null });
+    expect(a).toEqual({ id: 3, premier: false, prenom: "Al ix", specialite: null, couleur: null, image: null, pause: false, archive: false });
     expect(agentDe({ id: 4, prenom: "A", image: { importee: true, url: "https://ailleurs.test" } })?.image).toEqual({ importee: true });
     // Le clone n'a jamais de spécialité.
     expect(agentDe({ ...CLONE, specialite: { libre: "x" } })?.specialite).toBeNull();
+  });
+
+  it("lit la pause et l'archive en booléens stricts ; le clone n'est jamais archivé", () => {
+    expect(agentDe({ ...NILO, pause: true, archive: true })).toMatchObject({ pause: true, archive: true });
+    for (const [pause, archive] of [[1, 1], ["true", "oui"], [null, undefined], [{}, []]])
+      expect(agentDe({ ...NILO, pause, archive }), JSON.stringify([pause, archive])).toMatchObject({ pause: false, archive: false });
+    expect(agentDe({ ...CLONE, pause: true, archive: true })).toMatchObject({ pause: true, archive: false });
   });
 
   it("garde une liste propre : lisibles, un par identifiant, le clone d'abord", () => {
@@ -288,5 +297,67 @@ describe("api/clone/agents/[id]", () => {
     porte.entetes = { "content-type": "text/html" };
     r = await image(requete("/api/clone/agents/2/image", "GET"), params("2"));
     expect(r.status).toBe(404);
+  });
+});
+
+describe("api/clone/agents/[id]/etat", () => {
+  it("relit l'état avant la porte : pause et/ou archive, des booléens, rien d'autre", () => {
+    expect(etatDe({ pause: true })).toEqual({ pause: true });
+    expect(etatDe({ archive: false })).toEqual({ archive: false });
+    expect(etatDe({ pause: false, archive: true })).toEqual({ pause: false, archive: true });
+    for (const v of [null, [], "pause", {}, { pause: true, couleur: "#ef4444" }, { prenom: "Léa" }, { pause: "oui" }, { archive: 1 }, { pause: null }, { pause: true, archive: "non" }])
+      expect(etatDe(v), JSON.stringify(v)).toHaveProperty("champ");
+  });
+
+  it("relaie l'état à la porte et rend l'agent relu", async () => {
+    porte.reponse = { ...NILO, pause: true, archive: false };
+    const r = await poserEtat(requete("/api/clone/agents/2/etat", "PUT", { pause: true }), params("2"));
+    expect(r.status).toBe(200);
+    expect(porte.appels).toEqual([{ methode: "PUT", chemin: "/agents/2/etat", corps: { pause: true } }]);
+    const a = await r.json();
+    expect(a).toMatchObject({ id: 2, pause: true, archive: false });
+    expect(a).not.toHaveProperty("consigne");
+    porte.reponse = { ...NILO, pause: true, archive: true };
+    expect(await (await poserEtat(requete("/api/clone/agents/2/etat", "PUT", { archive: true }), params("2"))).json()).toMatchObject({ archive: true });
+    expect(porte.appels[1]).toEqual({ methode: "PUT", chemin: "/agents/2/etat", corps: { archive: true } });
+  });
+
+  it("la pause du clone passe par ici ; son archive est refusée avant la porte (409)", async () => {
+    porte.reponse = { ...CLONE, pause: true };
+    const r = await poserEtat(requete("/api/clone/agents/1/etat", "PUT", { pause: true }), params("1"));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ id: 1, premier: true, pause: true, archive: false });
+    expect(porte.appels).toEqual([{ methode: "PUT", chemin: "/agents/1/etat", corps: { pause: true } }]);
+    for (const corps of [{ archive: true }, { pause: true, archive: false }])
+      expect((await poserEtat(requete("/api/clone/agents/1/etat", "PUT", corps), params("1"))).status).toBe(409);
+    expect(porte.appels).toHaveLength(1);
+  });
+
+  it("refuse avant la porte : une autre origine (403), sans session (401), une adresse douteuse (404), un corps faux (400)", async () => {
+    expect((await poserEtat(requete("/api/clone/agents/2/etat", "PUT", { pause: true }, "https://ailleurs.test"), params("2"))).status).toBe(403);
+    expect((await poserEtat(requete("/api/clone/agents/2/etat", "PUT", { pause: true }, "https://app.megga.ai", "u2"), params("2"))).status).toBe(401);
+    etat.titulaire = null;
+    expect((await poserEtat(requete("/api/clone/agents/2/etat", "PUT", { pause: true }), params("2"))).status).toBe(401);
+    etat.titulaire = "t_essai";
+    for (const id of ["x", "01", "0"]) expect((await poserEtat(requete(`/api/clone/agents/${id}/etat`, "PUT", { pause: true }), params(id))).status).toBe(404);
+    for (const corps of [{}, { pause: true, prenom: "Léa" }, { couleur: "#ef4444" }, { pause: "oui" }, { archive: 1 }])
+      expect((await poserEtat(requete("/api/clone/agents/2/etat", "PUT", corps), params("2"))).status, JSON.stringify(corps)).toBe(400);
+    expect(porte.appels).toHaveLength(0);
+  });
+
+  it("rend les refus de la porte au plus juste : introuvable (404), coupé par MEGGA (409), session (401), panne (503)", async () => {
+    for (const [statut, reponse, attendu] of [
+      [404, { erreur: "agent introuvable", champ: "id" }, 404],
+      [409, { erreur: "clone coupé par MEGGA : relance impossible", champ: "pause" }, 409],
+      [401, { erreur: "session" }, 401],
+      [500, { erreur: "erreur interne" }, 503],
+    ] as const) {
+      porte.statut = statut;
+      porte.reponse = reponse;
+      oublierSessions();
+      const r = await poserEtat(requete("/api/clone/agents/1/etat", "PUT", { pause: false }), params("1"));
+      expect(r.status, String(statut)).toBe(attendu);
+      expect(JSON.stringify(await r.json())).not.toContain("MEGGA");
+    }
   });
 });

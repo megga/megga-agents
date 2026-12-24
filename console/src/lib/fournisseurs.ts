@@ -1,5 +1,8 @@
 import "server-only";
 import { createHash, createPrivateKey, createPublicKey, type JsonWebKey, sign as signer, verify as verificateur } from "node:crypto";
+import { purgerAppareils } from "./clone-activite";
+import { purgerCodes } from "./clone-code";
+import { CORPS_MAX, octetsBornes } from "./corps-borne";
 import type { Base } from "./donnees/base";
 import { enMs } from "./preuve";
 
@@ -186,8 +189,8 @@ export async function apresCompteFournisseur(b: Base, utilisateur: string, fourn
 /**
  * Les comptes nés d'un fournisseur et pas finis depuis 24 heures (attenteDe), effacés avec tout ce qui va avec (aucun accord
  * n'a été donné). `effacer` efface un compte (lib/clone.ts, effacerCompte) ; un clone, l'équipe, une entreprise, un compte à
- * mot de passe ne sont jamais touchés, sauf le compte d'une inscription défaite que le registre d'effacements avait refusé
- * d'effacer (clone_inscription_defaite, noté par api/clone/inscription), repris ici quel que soit son âge.
+ * mot de passe ne sont jamais touchés, ni un compte qui a déjà eu un clone (les conditions acceptées, notées avec le lien), sauf le compte d'une inscription défaite que le registre d'effacements avait refusé
+ * d'effacer (clone_inscription_defaite, noté par api/clone/inscription), repris ici quel que soit son âge s'il n'a ni clone ni place.
  */
 export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => Promise<unknown>, maintenant = new Date()): Promise<number> {
   const limite = maintenant.getTime() - ATTENTE_MS;
@@ -196,7 +199,8 @@ export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => 
      WHERE EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" IN (${LISTE_FOURNISSEURS}))
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" NOT IN (${LISTE_FOURNISSEURS}))
        AND NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = u.id)
-       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)`,
+       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)
+       AND NOT EXISTS (SELECT 1 FROM compte_accord x WHERE x.utilisateur = u.id AND x.accord = 'conditions')`,
   );
   let n = 0;
   for (const c of candidats) {
@@ -206,7 +210,7 @@ export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => 
     n++;
   }
   const defaites = await b.tous<{ utilisateur: string }>(
-    "SELECT d.utilisateur FROM clone_inscription_defaite d WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur) ORDER BY d.le",
+    "SELECT d.utilisateur FROM clone_inscription_defaite d WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur) AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = d.utilisateur) ORDER BY d.le",
   );
   for (const d of defaites) {
     await effacer(d.utilisateur);
@@ -220,13 +224,16 @@ let dernierePurge = 0;
 const PURGE_MS = 10 * 60_000;
 
 /**
- * La purge des comptes pas finis (purgerAttentes), faite au passage par les pages d'entrée (connexion, inscription), au plus
- * une fois toutes les 10 minutes ; une panne ne bloque jamais la page.
+ * Ce qui a fait son temps, purgé au passage par les pages d'entrée (connexion, inscription), au plus une fois toutes les 10
+ * minutes : les comptes pas finis (purgerAttentes), les codes par e-mail expirés, les appareils oubliés. Une panne de l'une
+ * n'arrête pas les autres, et ne bloque jamais la page.
  */
 export async function purgerAuPassage(b: Base, effacer: (utilisateur: string) => Promise<unknown>, maintenant = Date.now()): Promise<void> {
   if (maintenant - dernierePurge < PURGE_MS) return;
   dernierePurge = maintenant;
   await purgerAttentes(b, effacer, new Date(maintenant)).catch(() => console.error("comptes pas finis : purge en panne"));
+  await purgerCodes(b, new Date(maintenant)).catch(() => console.error("codes expirés : purge en panne"));
+  await purgerAppareils(b, new Date(maintenant)).catch(() => console.error("appareils oubliés : purge en panne"));
 }
 
 /** Les comptes liés d'un compte : le fournisseur, son adresse, la date de la liaison. */
@@ -309,8 +316,12 @@ const CHAMPS_RETOUR = ["code", "state", "error", "error_description", "user", "i
 export async function retourApple(requete: Request, env: Env = process.env): Promise<Response | null> {
   const app = env.APP_URL?.replace(/\/+$/, "");
   if (!app || requete.method !== "POST" || new URL(requete.url).pathname !== "/api/auth/callback/apple") return null;
-  if (!(requete.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return null;
-  const corps = await requete.clone().formData().catch(() => null);
+  const type = requete.headers.get("content-type") ?? "";
+  if (!type.includes("application/x-www-form-urlencoded")) return null;
+  // Une copie : le corps reste à lire pour Better Auth quand ce retour n'est pas pour ici.
+  const octets = await octetsBornes(requete.clone(), CORPS_MAX);
+  if (!octets || octets === "trop") return null;
+  const corps = await new Response(octets, { headers: { "content-type": type } }).formData().catch(() => null);
   if (!corps) return null;
   const champs = new URLSearchParams();
   for (const k of CHAMPS_RETOUR) {

@@ -543,5 +543,20 @@
    ]
   ],
   "bouton": "Contacter le support"
+ },
+ {
+  "id": "n-suppression-clone",
+  "sujet": "Votre clone MEGGA est supprimé",
+  "titre": "Votre clone est supprimé",
+  "corps": [
+   "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
+  ],
+  "details": [
+   [
+    "Quand",
+    "1er décembre 2026, 22:41"
+   ]
+  ],
+  "bouton": "Contacter le support"
  }
 ]

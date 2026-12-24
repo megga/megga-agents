@@ -14,7 +14,7 @@ import time
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import phrases
 from .typographie import nettoyer
-from .whatsapp import fenetre_ouverte
+from .whatsapp import depart_incertain, fenetre_ouverte
 
 log = logging.getLogger("megga")
 
@@ -57,10 +57,12 @@ def _regrouper(messages: list[dict]) -> list[list[dict]]:
 class Envois:
     """Mélangé aux Conversations : il en utilise conf, exp, contacts, differes, rappels, etats, voie, journal, fil."""
 
-    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True) -> str:
+    async def ecrire_de_soi_meme(self, personne: str, texte: str, usage: str, variable: str | None = None, retenir: bool = True,
+                                  modele: str | None = None) -> str:
         """Un message que l'agent envoie sans qu'on vienne de lui écrire (rappel, relance). Hors des 24 heures, le modèle
         Meta de cet usage reçoit `variable` (le texte lui-même, sans elle). `retenir` faux : l'appelant le tient lui-même
-        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus.
+        pour le Contexte (les rappels des notes), il n'entre pas dans les envois retenus. `modele` : le modèle à prendre au
+        lieu de celui de l'usage (sa clé dans modeles_meta) ; le fil garde l'usage.
 
         Rend « libre » (dans les 24 heures), « modele » (par le modèle Meta de cet
         usage) ou « attente » (ni l'un ni l'autre : à remettre au prochain message).
@@ -73,10 +75,10 @@ class Envois:
             if retenir:
                 await self._retenir_envoi(personne, usage, texte)
             return "libre"
-        modele = self.conf.modeles_meta.get(usage)
-        if modele:
+        regle = self.conf.modeles_meta.get(modele or usage)
+        if regle:
             try:
-                await self.exp.modele(personne, modele.nom, modele.langue, [nettoyer(variable or texte)[:1000]])
+                await self.exp.modele(personne, regle.nom, regle.langue, [nettoyer(variable or texte)[:1000]])
                 self._noter_fil(personne, "envoye", "modele", texte[:1000])
                 if retenir:
                     await self._retenir_envoi(personne, usage, texte)
@@ -84,7 +86,7 @@ class Envois:
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les
                 # 5 minutes (relecture du 16.11.2026, I10).
-                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, _message(e))
+                log.error("modèle « %s » refusé (%s) : %s", modele or usage, self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Sans modèle de cet usage (ou refusé) : le modèle « message » annonce que quelque chose attend (le rappel part
         # au message suivant).
@@ -92,7 +94,8 @@ class Envois:
         return "attente"
 
     async def envoyer_de_soi_meme(self, personne: str, messages: list[dict], usage: str, variables: list[str] | None = None,
-                                  langue: str = "", garder: bool = True, partis: list[int] | None = None) -> str:
+                                  langue: str = "", garder: bool = True, partis: list[int] | None = None,
+                                  retirer: bool = False) -> str:
         """Des messages que l'agent envoie de lui-même à une personne (une demande pour un gestionnaire, une fiche
         pour un partenaire, une réponse pour un visiteur). `messages` : {"texte", "apercu"?}, {"document", "nom", "legende"}
         (un identifiant chez Meta), {"liste": {corps, bouton, section, lignes}} ou {"vocal": texte}.
@@ -102,6 +105,9 @@ class Envois:
         Rend « libre », « modele », « attente », ou « aucune » (pas de WhatsApp, ou une personne venue par API).
         `partis` (facultatif) : reçoit, même si l'envoi lève en route, l'indice de chaque message déjà parti, ou de tous
         dès qu'ils sont gardés ou que le modèle est parti : ce qu'un nouvel essai ne doit pas renvoyer.
+        `retirer` : pour l'appelant qui dit alors que rien n'est parti. Ni le modèle ni son repli ne part : ce qui vient d'être
+        gardé est retiré, et « attente » veut dire que rien ne partira (_retirer_le_garde). L'un des deux est incertain
+        (depart_incertain) : la personne a peut-être reçu l'annonce, tout reste gardé, et rend « incertain ».
         """
         if self.conf.whatsapp is None or personne.startswith("api:"):
             return "aucune"
@@ -109,8 +115,9 @@ class Envois:
         if fenetre_ouverte(dernier):
             await self._envoyer_messages(personne, messages, usage, partis)
             return "libre"
+        ligne, doute = None, False
         if garder and self.differes is not None:
-            await asyncio.to_thread(self.differes.garder, personne, messages)
+            ligne = await asyncio.to_thread(self.differes.garder, personne, messages)
             if partis is not None:
                 partis[:] = range(len(messages))
         modele = self.conf.modeles_meta.get(f"{usage}_{langue}") or self.conf.modeles_meta.get(usage)
@@ -127,10 +134,31 @@ class Envois:
             except Exception as e:
                 log.error("modèle refusé (%s) : %s", self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
+                doute = depart_incertain(e)
+        if ligne is None:
+            return "attente"
         # Le repli : le modèle « message » (« Vous avez un message de… ») annonce ce qui est gardé.
-        if garder and self.differes is not None and await self._annoncer(personne, langue):
+        annonce = await self._annoncer(personne, langue)
+        if annonce:
             return "modele"
-        return "attente"
+        if not retirer:
+            return "attente"
+        etat = "incertain" if doute or annonce is None else await self._retirer_le_garde(personne, ligne)
+        if etat == "attente" and partis is not None:
+            partis.clear()
+        return etat
+
+    async def _retirer_le_garde(self, personne: str, ligne: str) -> str:
+        """Rien n'a annoncé ce qui vient d'être gardé (`ligne`) : retiré, il ne partira pas (« attente »). La personne a écrit
+        entre-temps : son tour l'envoie (_rappels_differes), comme après une annonce (« modele »). Il n'y est plus sans
+        qu'elle ait écrit, ou la base ne répond pas : « incertain »."""
+        try:
+            if fenetre_ouverte(await asyncio.to_thread(self.contacts.dernier, personne) if self.contacts else None):
+                return "modele"
+            return "attente" if await asyncio.to_thread(self.differes.retirer, ligne) else "incertain"
+        except Exception as e:
+            log.error("message gardé non retiré (%s) : %s", self.conf.id, _message(e))
+            return "incertain"
 
     async def vocal_de_soi_meme(self, personne: str, texte: str) -> str:
         """Un vocal que l'agent dit de lui-même, à la demande de l'équipe (route /vocal, noyau/app.py ; repris de la méthode
@@ -218,9 +246,10 @@ class Envois:
         return ("Tu as envoyé de toi-même à cette personne, à la demande de ton équipe, ce message vocal : "
                 f"« {str(v.get('texte') or '')[:1500]} ». Elle peut t'en parler.")
 
-    async def _annoncer(self, personne: str, langue: str = "") -> bool:
+    async def _annoncer(self, personne: str, langue: str = "") -> bool | None:
         """Le modèle Meta « message » (« message_<langue> » d'abord), s'il est réglé : il annonce un message qui attend, sa
-        réponse rouvre les 24 heures et ce qui était gardé part aussitôt. Sa variable : le nom de l'agent."""
+        réponse rouvre les 24 heures et ce qui était gardé part aussitôt. Sa variable : le nom de l'agent. Vrai s'il est
+        parti, faux sinon, None si on ne le sait pas (depart_incertain)."""
         modele = self.conf.modeles_meta.get(f"message_{langue}") or self.conf.modeles_meta.get("message")
         if modele is None:
             return False
@@ -247,7 +276,7 @@ class Envois:
         except Exception as e:
             log.error("modèle « message » refusé (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail="modele")
-            return False
+            return None if depart_incertain(e) else False
 
     async def peut_ecrire(self, personne: str, usage: str, langue: str = "") -> bool:
         """Un message libre (dans les 24 heures) ou le modèle Meta de cet usage peut-il partir à cette personne ?"""

@@ -1,10 +1,13 @@
 import { betterAuth } from "better-auth";
+import { NextRequest } from "next/server";
 import { generateKeyPairSync, sign as signerRsa, verify as verificateur } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as authGet, POST as authPost } from "@/app/api/auth/[...all]/route";
 import { POST as notifierApple } from "@/app/api/clone/apple/route";
 import { POST as gesteLie } from "@/app/api/clone/comptes-lies/route";
 import { DELETE as abandonner, POST as finir } from "@/app/api/clone/inscription/fournisseur/route";
 import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
+import { messageErreur } from "@/app/connexion/erreurs";
 import { VERSIONS } from "@/lib/accords";
 import { optionsAuth } from "@/lib/auth";
 import { ENTETE_CLONE, effacerCompte, jetonInscriptionClone } from "@/lib/clone";
@@ -22,12 +25,15 @@ import {
   oublierSecretApple,
   politiqueFournisseur,
   purgerAttentes,
+  purgerAuPassage,
   retourApple,
   revoquerApple,
   secretApple,
 } from "@/lib/fournisseurs";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
+import { flux, requeteEnFlux, suite } from "./flux-aides";
 import { sousOptionB } from "./recopie-aides";
 
 // Créer son compte et se connecter avec Google, Microsoft ou Apple (décisions de Julien du 29.11.2026). Les fournisseurs, la
@@ -280,6 +286,24 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await purgerAttentes(etat.db, effacer, new Date(Date.now() + 48 * 3600_000))).toBe(0);
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id)).toBeTruthy();
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', ent.id)).toBeTruthy();
+  });
+
+  it("au passage d'une page d'entrée, les codes expirés et les appareils oubliés partent aussi, même si les comptes pas finis sont en panne", async () => {
+    const poser = async () => {
+      await etat.db.ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le) VALUES ('a@exemple.fr', 'e', ?)", new Date().toISOString());
+      await etat.db.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES ('u', 'e', ?)", new Date().toISOString());
+    };
+    const restent = async () => [(await etat.db.tous("SELECT 1 FROM clone_code")).length, (await etat.db.tous("SELECT 1 FROM clone_appareil")).length];
+    await allerRetour("google", GMAIL);
+    await poser();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const tard = Date.now() + 401 * 86_400_000;
+    await purgerAuPassage(etat.db, () => Promise.reject(new Error("panne")), tard);
+    expect(await restent()).toEqual([0, 0]);
+    // Une fois toutes les 10 minutes au plus.
+    await poser();
+    await purgerAuPassage(etat.db, async () => undefined, tard + 9 * 60_000);
+    expect(await restent()).toEqual([1, 1]);
   });
 
   it("un compte qui attend « Presque fini » ne lie rien : ni Google par l'adresse, ni depuis Comptes liés", async () => {
@@ -557,5 +581,56 @@ describe("Apple", () => {
       expect((await envoyer("account-delete", lie + 1000)).status).toBe(200);
       expect(await comptes(id)).toEqual(["credential"]);
     });
+  });
+});
+
+describe("la route de Better Auth (/api/auth), son corps borné à 64 Kio", () => {
+  const CONNEXION = `${BASE}/api/auth/sign-in/email`;
+  const corps = { email: "ondine@gmail.com", password: "un-bon-mot-de-passe" };
+
+  it("une connexion normale passe : l'adresse, les en-têtes et le corps arrivent inchangés, puis la session se relit", async () => {
+    const { id } = await cloneParCourriel();
+    const recues: Request[] = [];
+    const handler = auth().handler;
+    vi.spyOn(auth(), "handler").mockImplementation((r: Request) => (recues.push(r.clone()), handler(r)));
+    const entetes = { origin: BASE, cookie: "a=1; b=2", "x-forwarded-for": "203.0.113.9", "user-agent": "essai", "content-type": "application/json", host: "localhost:3000" };
+    // Comme Next.js la remet : une NextRequest, son corps en flux.
+    const envoi = new NextRequest(`${CONNEXION}?depuis=essai`, { method: "POST", headers: entetes, body: flux([new TextEncoder().encode(JSON.stringify(corps))]).corps, duplex: "half" } as never);
+    const r = await authPost(envoi);
+    expect(r.status).toBe(200);
+    expect([recues[0].url, recues[0].method, Object.fromEntries(recues[0].headers), await recues[0].json()]).toEqual([`${CONNEXION}?depuis=essai`, "POST", entetes, corps]);
+    const lue = await authGet(new NextRequest(`${BASE}/api/auth/get-session`, { headers: { cookie: cookies("", r) } }));
+    expect((await lue.json()).user.id).toBe(id);
+  });
+
+  it("les contrôles de Better Auth restent : une autre origine est refusée, un mauvais mot de passe aussi", async () => {
+    // Better Auth ne vérifie pas l'origine sous un essai : rallumé, comme en ligne.
+    const options = optionsAuth(etat.db, ENV);
+    etat.auth = betterAuth({ ...options, advanced: { ...options.advanced, disableOriginCheck: false }, secret: SECRET, baseURL: BASE });
+    const { cookie } = await cloneParCourriel();
+    const envoi = (c: object, origin: string) => authPost(new Request(CONNEXION, { method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(c) }));
+    expect((await envoi(corps, "https://ailleurs.example")).status).toBe(403);
+    const r = await envoi({ ...corps, password: "un-autre-mot-de-passe" }, BASE);
+    expect([r.status, messageErreur((await r.json()).code)]).toEqual([401, "E-mail ou mot de passe incorrect."]);
+  });
+
+  it("trop lourd : 413 sans rien remettre à Better Auth ni au retour d'Apple ; l'écran montre sa phrase générale", async () => {
+    vi.stubEnv("APP_URL", "https://app.megga.test");
+    const handler = vi.spyOn(auth(), "handler");
+    for (const [url, type] of [[CONNEXION, "application/json"], [`${BASE}/api/auth/callback/apple`, "application/x-www-form-urlencoded"]]) {
+      const f = flux(suite(10_000, 1024));
+      const r = await authPost(requeteEnFlux(url, f, { entetes: { origin: BASE, "content-type": type } }));
+      const refus = await r.json();
+      expect([r.status, refus, r.headers.get("cache-control")]).toEqual([413, { erreur: TC.erreurChamps }, "no-store"]);
+      expect([f.demandes, f.annule]).toEqual([65, true]);
+      expect(messageErreur(refus.code)).toBe(T.erreurGenerale);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("le retour d'Apple passe par la même route, ses champs entiers", async () => {
+    vi.stubEnv("APP_URL", "https://app.megga.test");
+    const r = await authPost(new Request(`${BASE}/api/auth/callback/apple`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: "c1", state: "é&=" }) }));
+    expect([r.status, Object.fromEntries(new URL(r.headers.get("location")!).searchParams)]).toEqual([303, { code: "c1", state: "é&=" }]);
   });
 });

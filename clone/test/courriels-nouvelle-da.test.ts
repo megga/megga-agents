@@ -1,4 +1,4 @@
-// La mise en page des 39 e-mails (lots 1 et 2, Julien, 20.12.2026), d'après les maquettes validées : carte de 600 px, logo
+// La mise en page des 40 e-mails (lots 1 et 2, Julien, 20.12.2026), d'après les maquettes validées : carte de 600 px, logo
 // dans la carte, vrai pied sur le fond. Les textes restent ceux de Julien (courriels-textes.json) ; ceux qui manquent
 // (TEXTES_A_FOURNIR) ne se rendent pas tant qu'ils sont vides.
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ const LIEN = "https://app.megga.ai/clone/credits";
 const DONNEES = Object.fromEntries(EXEMPLES.map((e) => [e.id, e])) as Record<DonneesCourriel["id"], DonneesCourriel>;
 const texte = (id: string) => TOUS.find((t) => t.id === id)!;
 /** Les e-mails dont le bouton écrit déjà au support : pas de lien « Aide » au pied. */
-const SANS_AIDE = new Set(["s-mdp", "s-adresse", "n-suppression"]);
+const SANS_AIDE = new Set(["s-mdp", "s-adresse", "n-suppression", "n-suppression-clone"]);
 /** Le texte d'un rendu sans ses balises, espaces insécables comprises comme des espaces. */
 const nu = (h: string) => {
   // Lecture caractère par caractère (pas de retrait de balises par expression régulière) : commentaires et balises sautés, `<br>` en espace.
@@ -81,8 +81,8 @@ describe("TEXTES_A_FOURNIR", () => {
       libelleFin: "",
     });
   });
-  it("les 39 e-mails, un exemple chacun", () => {
-    expect(IDS).toHaveLength(39);
+  it("les 40 e-mails, un exemple chacun", () => {
+    expect(IDS).toHaveLength(40);
     expect(EXEMPLES.map((e) => e.id).sort()).toEqual([...IDS].sort());
   });
 });

@@ -63,6 +63,7 @@ TRACE_RELUE = 500
 # La première ligne d'un message du panneau dont le bien a été choisi parmi des cartes (lot 5 du panneau, décision 9), telle
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
+ATTENTE_FIL = 5.0  # secondes laissées aux réponses en route vers le fil, avant de le relire (_vu)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -123,6 +124,9 @@ class _Boite:
     dernier: float = 0.0  # time.monotonic() du dernier message rangé
 
 
+ESSAI = ", essai"  # après le nom d'un rôle : l'agent des comptes de l'essai (Conversations.agent_du_role)
+
+
 class Conversations(Envois, Autour):
     """Les conversations d'un client, une file par personne."""
 
@@ -130,12 +134,14 @@ class Conversations(Envois, Autour):
                  attente: float = 2.5, seuil_regard: float = 8.0, rappels=None, debit: Debit | None = None,
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
-                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None,
+                 juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None, en_essai=None,
                  calme_photos: float = 15.0, plafond_photos: float = 90.0):
         self.conf = conf
-        # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent}.
+        # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent} ; « <rôle>, essai » : celui des
+        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît.
         self.agent = agent
         self.agents = agents or {}
+        self.en_essai = en_essai
         # async f() appelée pendant l'attente d'un tour (packs/immobilier/reglages.py) ; aucune par défaut.
         self.avant_le_tour = None
         # Les médias reçus, numérotés par personne (stockage.Medias) ; sans eux, numérotés dans le tour seulement.
@@ -201,6 +207,8 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
+        # Les réponses en route vers le fil, et leur personne : _vu les attend avant de le relire.
+        self._au_fil: dict[asyncio.Task, str] = {}
         # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
         self.boite = None
 
@@ -296,7 +304,10 @@ class Conversations(Envois, Autour):
 
         self._lancer(ensuite())
 
-    def agent_du_role(self, role: str):
+    def agent_du_role(self, role: str, personne: str = ""):
+        essai = self.agents.get(role + ESSAI)
+        if essai is not None and self.en_essai is not None and self.en_essai(personne):
+            return essai
         return self.agents.get(role, self.agent)
 
     def vocal_seul(self, personne: str) -> bool:
@@ -528,7 +539,7 @@ class Conversations(Envois, Autour):
             # deux arrêts, peuvent ranger les messages autrement : le même lot redonne le même identifiant.
             wamid = min((m.id for m in messages if m.id), default="")
             reponse, echec = await self._executer(personne, "\n".join([entendu, *consignes]), role, images, brut=brut or entendu,
-                                                  wamid=wamid, vocal=transcrit)
+                                                  wamid=wamid, vocal=transcrit, vu=await self._vu(personne, messages))
         finally:
             if sans_cartes is not None:
                 sans_cartes.discard(personne)
@@ -552,6 +563,24 @@ class Conversations(Envois, Autour):
                 await self._garder_offre(personne, not ecrit and bool(phrases.OFFRE_ECRIT.search(dit)))
                 return
         await self._ecrire(personne, reponse)
+
+    async def _vu(self, personne: str, messages: list[Entrant]) -> float | None:
+        """Ce que la personne avait lu en écrivant ces messages (metadata["vu"]) : le `quand` de la dernière réponse de l'agent
+        partie avant le plus ancien d'entre eux qui porte des mots (Entrant.ecrit_avant), l'excuse d'un tour en échec mise à
+        part ; le même quand la boîte durable les reprend. 0 sans réponse avant, ou si le fil ne se lit pas : un oui se
+        redemande plutôt que de valoir dans le doute. None sans fil."""
+        if self.fil is None:
+            return None
+        avec_mots = [m for m in messages if m.texte or m.vocal] or messages
+        avant = min(m.ecrit_avant() for m in avec_mots)
+        # La réponse d'avant s'écrit au fil en arrière-plan : un oui venu aussitôt après elle la trouve.
+        if en_route := [t for t, p in self._au_fil.items() if p == personne]:
+            await asyncio.wait(en_route, timeout=ATTENTE_FIL)
+        try:
+            return await asyncio.to_thread(self.fil.derniere_reponse, personne, avant, phrases.EXCUSE)
+        except Exception as e:
+            log.warning("fil illisible (%s) : %s", self.conf.id, _message(e))
+            return 0.0
 
     async def _numeroter(self, personne: str, media, provisoire: int) -> int:
         """Le numéro du média pour cette personne (stockage.Medias), ou son rang dans le tour sans base."""
@@ -580,23 +609,26 @@ class Conversations(Envois, Autour):
             return None
 
     async def _executer(self, personne: str, entendu: str, role: str = "public", images: list | None = None,
-                        brut: str | None = None, wamid: str = "", vocal: bool = False) -> tuple[str, bool]:
+                        brut: str | None = None, wamid: str = "", vocal: bool = False,
+                        vu: float | None = None) -> tuple[str, bool]:
         """Le tour du modèle (mémoire, outils) : (réponse, échec) ; l'excuse du noyau s'il échoue, jamais l'erreur. Une
         réponse vide ou coupée : un dernier appel, sans outil (M1, M2).
 
         Les outils reçoivent dans run_context.metadata le message de WhatsApp traité (`wamid`, « » par API), s'il vient
         d'un vocal transcrit (`vocal`) et l'identifiant de ce tour (`tour`), le même pour chaque appel du modèle du tour,
-        et le même encore quand le message est repris après un arrêt (tour_du_message).
+        et le même encore quand le message est repris après un arrêt (tour_du_message). `vu` : le `quand` du dernier message de
+        l'agent que la personne avait à l'écran en écrivant celui-ci, donné par le panneau (repondre_api) ou tiré du fil sur
+        WhatsApp (_vu) ; None sinon.
         Toujours donnés, même vides : ils l'emportent sur ce qu'Agno garderait de la session (agent < session < appel)."""
         self._entendus[personne] = brut if brut is not None else entendu
         _borner(self._entendus)
         self._roles.setdefault(personne, role)
-        agent = self.agent_du_role(role)
+        agent = self.agent_du_role(role, personne)
         debut = time.time()
         try:
             session = await self._session(personne)
             options = {"images": images} if images else {}
-            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid)}
+            metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid), "vu": vu}
             sortie = await agent.arun(entendu, user_id=personne, session_id=session, metadata=metadata, **options)
             if en_echec(sortie):
                 log.error("tour en échec (%s)", self.conf.id)
@@ -632,7 +664,7 @@ class Conversations(Envois, Autour):
         """Un dernier appel, sur une consigne du système : la réponse, ou « » s'il échoue. `metadata` : celles du tour."""
         try:
             sortie = await agent.arun(consigne, user_id=personne, session_id=session,
-                                      metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex})
+                                      metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex, "vu": None})
             return "" if en_echec(sortie) else str(getattr(sortie, "content", None) or "").strip()
         except Exception as e:
             log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))
@@ -650,7 +682,7 @@ class Conversations(Envois, Autour):
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
                            trace: dict | None = None, delai: float | None = None,
-                           pieces: list | None = None, bien: str = "") -> tuple[str, bool] | None:
+                           pieces: list | None = None, bien: str = "", vu: float | None = None) -> tuple[str, bool] | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
@@ -673,6 +705,9 @@ class Conversations(Envois, Autour):
 
         Lot 5 du panneau : `bien`, le slug d'un bien choisi parmi les cartes du panneau. Le modèle lit « Bien choisi : <slug> »
         en première ligne du message, avant les lignes des pièces ; le fil garde le texte seul.
+
+        `vu` : le `quand` du dernier message de l'agent que la personne avait à l'écran en écrivant (0 : aucun), pour les outils
+        (_executer) : un oui écrit avant un aperçu ne le confirme pas.
         """
         limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
@@ -692,7 +727,7 @@ class Conversations(Envois, Autour):
                 relues = await self._traces_relues(personne) if trace is not None else ""
                 lignes, images = await self._pieces_recues(personne, pieces or [])
                 self._noter_fil(personne, "recu", "texte", texte)
-                vu = "\n".join([*lignes, texte])
+                recu = "\n".join([*lignes, texte])
                 bienvenue = self._bienvenue(role, texte) if premier else ""
                 if bienvenue and not accueils.est_salutation(texte):
                     bienvenue = accueils.presentation(bienvenue)
@@ -700,12 +735,12 @@ class Conversations(Envois, Autour):
                     brute, echec = bienvenue, False
                 else:
                     try:
-                        entendu = f"{vu}\n{accueils.APRES_ACCUEIL}" if bienvenue else vu
+                        entendu = f"{recu}\n{accueils.APRES_ACCUEIL}" if bienvenue else recu
                         brute, echec = await asyncio.wait_for(
                             # « Bien choisi : » reste la première ligne, avant les traces relues (consignes du panneau).
                             self._executer(personne, "\n".join([*([f"{BIEN_CHOISI}{bien}"] if bien else []),
                                                                f"{relues}\n\n{entendu}" if relues else entendu]),
-                                           role, images or None, brut=texte),
+                                           role, images or None, brut=texte, vu=vu),
                             limite)
                     except asyncio.TimeoutError:
                         log.error("tour par API trop long (%s), abandonné après %.0f s", self.conf.id, limite)
@@ -783,9 +818,9 @@ class Conversations(Envois, Autour):
             log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
 
-    def _plus_tard(self, f, *args) -> None:
+    def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""
-        self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
+        return self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
 
     # L'heure est prise ici, pas à l'écriture : en arrière-plan, l'ordre du fil resterait sinon au hasard.
 
@@ -824,11 +859,12 @@ class Conversations(Envois, Autour):
                    ident: str | None = None) -> None:
         if self.fil is None:
             return
-        if ident is None:
-            self._plus_tard(self._ecrire_fil, self.fil.noter, personne, sens, genre, texte or "", quand or time.time())
-        else:  # l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
-            self._plus_tard(self._ecrire_fil, functools.partial(self.fil.noter, ident=ident), personne, sens, genre, texte or "",
-                            quand or time.time())
+        # `ident` : l'identifiant que l'appelant rend (le panneau d'Alix de la gestion)
+        noter = self.fil.noter if ident is None else functools.partial(self.fil.noter, ident=ident)
+        t = self._plus_tard(self._ecrire_fil, noter, personne, sens, genre, texte or "", quand or time.time())
+        if sens == "envoye":
+            self._au_fil[t] = personne
+            t.add_done_callback(lambda t: self._au_fil.pop(t, None))
 
     def _ecrire_fil(self, noter, personne: str, sens: str, genre: str, texte: str, quand: float) -> None:
         """Un message écrit au fil, en arrière-plan. En échec, il ne se perd plus sans bruit : une erreur au journal du

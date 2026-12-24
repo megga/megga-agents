@@ -41,6 +41,10 @@ export type AgentVu = {
   specialite: SpecialiteAgent;
   couleur: string | null;
   image: ImageAgent;
+  /** En pause (lot M1 de la barre) : pour le clone, la pause du titulaire. */
+  pause: boolean;
+  /** Archivé : jamais le clone. */
+  archive: boolean;
 };
 
 const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -82,6 +86,8 @@ export function agentDe(v: unknown, nomSpecialiste: (id: string) => string | und
     specialite,
     couleur: typeof a.couleur === "string" && COULEUR.test(a.couleur) ? a.couleur.toLowerCase() : null,
     image,
+    pause: a.pause === true,
+    archive: !premier && a.archive === true,
   };
 }
 
@@ -126,7 +132,7 @@ export function prenomAgent(v: unknown): string | null {
 
 export type EcritureImage = { mascotte: Mascotte } | { type: TypeImage; image: string };
 /** Pourquoi une écriture est refusée avant la porte : le champ en cause. */
-export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "corps" };
+export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "pause" | "archive" | "corps" };
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Les octets d'une image en base64, comptés sans la décoder. */
@@ -190,6 +196,24 @@ export function modificationDe(v: unknown): { prenom?: string; image?: EcritureI
   return Object.keys(m).length ? m : { champ: "corps" };
 }
 
+/**
+ * L'état d'un agent écrit par le navigateur (PUT /agents/:id/etat, lot M1 de la barre) : pause et/ou archive, des booléens,
+ * au moins un, et aucune autre clé ; sinon le champ refusé.
+ */
+export function etatDe(v: unknown): { pause?: boolean; archive?: boolean } | Refus {
+  const c = objet(v);
+  if (!c) return { champ: "corps" };
+  const autre = Object.keys(c).find((k) => k !== "pause" && k !== "archive");
+  if (autre !== undefined) return { champ: "corps" };
+  const e: { pause?: boolean; archive?: boolean } = {};
+  for (const k of ["pause", "archive"] as const) {
+    if (c[k] === undefined) continue;
+    if (typeof c[k] !== "boolean") return { champ: k };
+    e[k] = c[k];
+  }
+  return Object.keys(e).length ? e : { champ: "corps" };
+}
+
 /** L'adresse est-elle celle d'une conversation : celle du clone (/clone), ou celle d'un autre agent (/clone/agents/12) ? */
 export const estConversation = (chemin: string): boolean => chemin === "/clone" || /^\/clone\/agents\/[1-9]\d{0,8}$/.test(chemin);
 
@@ -197,4 +221,28 @@ export const estConversation = (chemin: string): boolean => chemin === "/clone" 
 export function idAgent(v: unknown): number | null {
   if (typeof v !== "string" || !/^[1-9]\d{0,8}$/.test(v)) return null;
   return Number(v);
+}
+
+/**
+ * Ce que montre l'adresse d'un agent : la forme de l'écran tant que la liste des agents n'est pas lue ; sa conversation ; le
+ * retour à celle du clone quand le titulaire vient de le supprimer dans cet onglet (depuis sa fiche) ; sinon l'écran dit qu'il
+ * n'existe plus (une adresse qui n'est pas celle d'un agent, ou un agent supprimé ailleurs : jamais un renvoi muet, qui
+ * laisserait croire que le message écrit est parti).
+ */
+export type EcranAgent = "attente" | "conversation" | "retour" | "introuvable";
+export function ecranDeLAgent(o: { lue: boolean; present: boolean; supprimeIci: boolean }): EcranAgent {
+  if (!o.lue) return "attente";
+  if (o.present) return "conversation";
+  return o.supprimeIci ? "retour" : "introuvable";
+}
+
+/**
+ * L'attente de la liste des agents, à l'adresse de l'un d'eux : `tarde` quand le délai est passé sans elle (la panne, qu'on
+ * peut relancer). « Réessayer » change `essai`, dont la minuterie de l'écran dépend : elle repart à chaque essai, et un essai
+ * qui échoue encore ramène la panne au lieu de laisser la forme de l'écran sans fin.
+ */
+export type AttenteListe = { tarde: boolean; essai: number };
+export const ATTENTE_LISTE: AttenteListe = { tarde: false, essai: 0 };
+export function attenteListe(e: AttenteListe, quoi: "delai" | "reessayer"): AttenteListe {
+  return quoi === "delai" ? { ...e, tarde: true } : { tarde: false, essai: e.essai + 1 };
 }

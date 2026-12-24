@@ -84,6 +84,12 @@ function etatStripe(m: Magasin, maintenant = Date.now()): Exclude<Etat, "ancien"
   return "sans";
 }
 
+/**
+ * Ni abonnement, ni essai, ni accès offert, jamais, dans aucun mode : ce que l'instance prouve pour un compte sans date de fin
+ * (src/porte/veille.ts). Elle garde ce que l'annuaire oublie : un accès offert puis retiré, un abonnement de test d'avant le réel.
+ */
+export const jamaisAbonne = (m: Magasin): boolean => ["abo_id", "abo_mode", "abo_essai_pris", "abo_offert"].every((c) => m.reglage(c) === null);
+
 /** L'offre qui vaut : l'offre offerte par MEGGA, sinon celle de l'abonnement ; « aucune » sans rien. */
 function offreDe(m: Magasin): Offre {
   const offert = m.reglage("abo_offert");

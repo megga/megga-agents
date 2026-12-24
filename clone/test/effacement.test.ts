@@ -4,8 +4,8 @@
 
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { annonceLe, avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
-import { effacementLe } from "../src/porte/veille";
+import { avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
+import { annonceLe, effacementLe } from "../src/porte/veille";
 import type { Env } from "../src/env";
 import { CRON_AVIS } from "../src/porte/effacement";
 import { CRON_VEILLE } from "../src/porte/veille";
@@ -26,6 +26,9 @@ const ligne = (x: Partial<LigneAvis> = {}): LigneAvis => ({
   statut: "sans",
   stripe_mode: "reel",
   stripe_client: "cus_1",
+  abonnement: "sub_1",
+  offre: "aucune",
+  cree_le: T0 - 200 * JOUR,
   sans_le: T0,
   vu_le: null,
   veille_le: T0 + 31 * JOUR,
@@ -57,7 +60,7 @@ describe("la règle de l'avis des onze mois", () => {
     expect(doitAvertir(ligne({ stripe_mode: "test" }), tard)).toBe(false);
     expect(doitAvertir(ligne({ stripe_mode: null }), tard)).toBe(false);
     expect(doitAvertir(ligne({ stripe_client: null }), tard)).toBe(false);
-    // Né sans abonnement, jamais abonné : aucune date, jamais averti (0008).
+    // Sans date, mais avec un abonnement connu : le jour de sa fin n'est pas connu, jamais averti (0008).
     expect(doitAvertir(ligne({ sans_le: null }), tard)).toBe(false);
     expect(doitAvertir(ligne({ sans_le: tard + JOUR }), tard)).toBe(false);
   });
@@ -81,6 +84,22 @@ describe("la règle de l'avis des onze mois", () => {
     expect(doitAvertir(ligne({ avis_effacement_le: T0 + 335 * JOUR }), tard)).toBe(false);
     expect(doitAvertir(ligne({ avis_effacement_le: T0 }), tard)).toBe(false);
     expect(doitAvertir(ligne({ avis_effacement_le: T0 - JOUR }), tard)).toBe(true);
+  });
+
+  it("jamais abonné : onze mois depuis la naissance, en veille depuis, avec ou sans client chez Stripe", () => {
+    const jamais = (x: Partial<LigneAvis> = {}) => ligne({ stripe_mode: null, stripe_client: null, abonnement: null, cree_le: T0, sans_le: null, ...x });
+    for (const l of [jamais(), jamais({ stripe_mode: "reel", stripe_client: "cus_1" })]) {
+      expect(avisLe(l)).toBe(Date.UTC(2027, 11, 10, 9, 30));
+      expect(doitAvertir(l, avisLe(l) - 1)).toBe(false);
+      expect(doitAvertir(l, avisLe(l))).toBe(true);
+      expect(annonceLe(l, avisLe(l))).toBe(Date.UTC(2028, 0, 10, 9, 30));
+    }
+    const tard = T0 + 400 * JOUR;
+    expect(doitAvertir(jamais({ veille_le: null }), tard)).toBe(false);
+    expect(doitAvertir(jamais({ avis_effacement_le: T0 + 335 * JOUR }), tard)).toBe(false);
+    expect(doitAvertir(jamais({ statut: null }), tard)).toBe(false);
+    expect(doitAvertir(jamais({ abonnement: "sub_1" }), tard)).toBe(false);
+    expect(doitAvertir(jamais({ stripe_mode: "test", stripe_client: "cus_1" }), tard)).toBe(false);
   });
 
   it("la date annoncée : douze mois après le dernier signe de vie, jamais moins d'un mois après l'avis", () => {
@@ -116,6 +135,9 @@ describe("la règle de l'avis des onze mois", () => {
     expect(modeAvis({ VEILLE: "ouverte" } as Env)).toBe("fermee");
     expect(modeAvis({ AVIS_EFFACEMENT: "a-vide" } as Env)).toBe("a-vide");
     expect(modeAvis({ AVIS_EFFACEMENT: "ouverte" } as Env)).toBe("ouverte");
+    // L'ouvrir est une décision de Julien (docs/clone-agent/26-paiement.md) : ces deux lignes changent avec elle.
+    expect(wrangler).toMatch(/"AVIS_EFFACEMENT": "fermee"/);
+    expect(wrangler).toMatch(/"VEILLE": "a-vide"/);
   });
 });
 

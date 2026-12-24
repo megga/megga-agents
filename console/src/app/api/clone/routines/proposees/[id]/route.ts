@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { carteRoutineDe, decisionDe, ETATS_ROUTINE, idProposition } from "@/lib/clone-routines";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // La routine dite (06.12.2026) : accepter une routine proposée dans la conversation, telle quelle ou changée sur sa carte
@@ -40,7 +41,7 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   if (!id) return refus(404, TC.routine.fermee, true);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const d = decisionDe(await requete.json().catch(() => null));
+  const d = decisionDe(await jsonBorne(requete));
   if (!d) return refus(400, TC.erreurChamps);
   try {
     const r = await auClone<{ etat?: unknown; carte?: unknown }>(t.lien.titulaire, `/routines/proposees/${id}`, d);

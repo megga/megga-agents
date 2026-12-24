@@ -3,6 +3,8 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { CLE_CIBLE, compteDeLaCible } from "@/lib/clone-cible";
+import { PREMIER } from "@/lib/clone-agents";
 import { oublierRecentes } from "@/lib/clone-recherche";
 import { EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -46,18 +48,58 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
  */
 export const SAISIE_GARDEE = "clone-saisie";
 /**
- * La clé du message en cours d'une conversation : celle du clone, ou celle d'un agent (« clone-saisie:12 »). Une par
- * conversation, pour qu'un message commencé pour un agent ne revienne jamais dans la saisie du clone, ni l'inverse.
+ * La clé du message en cours d'une conversation : « clone-saisie:<agent>:<compte> », l'agent étant 0 pour le clone. Une par
+ * conversation, pour qu'un message commencé pour un agent ne revienne jamais dans la saisie du clone, ni l'inverse ; et une
+ * par compte, pour qu'un compte ne relise jamais le brouillon d'un autre, même après une session expirée dans un onglet resté
+ * ouvert (la déconnexion n'est alors jamais passée par oublierSaisie). Le compte vient en dernier : il peut porter un « : ».
  */
-export const cleSaisie = (agent?: number) => (agent ? `${SAISIE_GARDEE}:${agent}` : SAISIE_GARDEE);
+export const cleSaisie = (compte: string, agent?: number) => `${SAISIE_GARDEE}:${agent ?? 0}:${compte}`;
+
+/**
+ * À côté du message en cours, ce que « Transmettre » y a posé (lib/clone-transmis.ts) : la liste suit le brouillon, sous une
+ * clé de la même forme, « clone-transmis:<agent>:<compte> », et s'oublie avec lui.
+ */
+export const TRANSMIS_GARDES = "clone-transmis";
+export const cleTransmis = (compte: string, agent?: number) => `${TRANSMIS_GARDES}:${agent ?? 0}:${compte}`;
+
+type Onglet = Pick<Storage, "length" | "key" | "getItem" | "removeItem">;
+
+/** L'agent (0 : le clone) et le compte d'une clé de brouillon (son texte, ou ce qui y a été transmis) ; null pour une autre clé ; sans compte pour l'ancien format. */
+function brouillonDe(k: string | null): { agent: number; compte: string | null } | null {
+  const racine = [SAISIE_GARDEE, TRANSMIS_GARDES].find((r) => k === r || k?.startsWith(`${r}:`));
+  if (!k || !racine) return null;
+  const m = /^:(\d+):([\s\S]+)$/.exec(k.slice(racine.length));
+  return m ? { agent: Number(m[1]), compte: m[2] } : { agent: 0, compte: null };
+}
+
+/**
+ * Les brouillons de l'onglet et ce qui attendait d'arriver dans un écran (lib/clone-cible.ts), oubliés : tous, ou tous sauf
+ * ceux du compte `sauf` (l'arrivée d'un compte dans la coquille). Une clé de l'ancien format, sans compte, ne reste jamais.
+ */
+export function oublierBrouillons(s: Onglet, sauf?: string): void {
+  for (let i = s.length - 1; i >= 0; i--) {
+    const k = s.key(i);
+    const b = brouillonDe(k);
+    if (k !== null && b && (sauf === undefined || b.compte !== sauf)) s.removeItem(k);
+  }
+  if (sauf === undefined || compteDeLaCible(s.getItem(CLE_CIBLE)) !== sauf) s.removeItem(CLE_CIBLE);
+}
+
+/** Les brouillons de ce compte pour un agent qui n'est plus dans sa liste (supprimé ici ou ailleurs) ; celui du clone reste. */
+export function oublierBrouillonsPartis(s: Onglet, compte: string, agents: readonly number[]): void {
+  // Le clone est dans toute liste que la porte rend : sans lui, la réponse est abîmée et ne dit rien des agents partis.
+  if (!agents.includes(PREMIER)) return;
+  for (let i = s.length - 1; i >= 0; i--) {
+    const k = s.key(i);
+    const b = brouillonDe(k);
+    if (k !== null && b && b.compte === compte && b.agent !== 0 && !agents.includes(b.agent)) s.removeItem(k);
+  }
+}
+
 export function oublierSaisie() {
   try {
-    // Celle du clone et celles de tous les agents.
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const k = sessionStorage.key(i);
-      if (k === SAISIE_GARDEE || k?.startsWith(`${SAISIE_GARDEE}:`)) sessionStorage.removeItem(k);
-    }
-    sessionStorage.removeItem("clone-cible");
+    // Celle du clone et celles de tous les agents, de tous les comptes.
+    oublierBrouillons(sessionStorage);
   } catch {
     // le stockage refusé : rien n'y est gardé
   }

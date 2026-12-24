@@ -1,10 +1,14 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CarteBrouillon } from "@/app/clone/(logiciel)/a-valider/brouillons";
+import { MailRecu } from "@/app/clone/(logiciel)/apprendre/partie";
 import { GET as lireBrouillons, POST as brouillons } from "@/app/api/clone/brouillons/route";
 import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
 import { GET as lireSources, POST as sources } from "@/app/api/clone/sources/route";
 import { oublierSessions } from "@/lib/clone";
-import { nomDe } from "@/lib/clone-accueil";
+import { expediteur, tourJeu } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Mes sources, les brouillons du premier service et les questions (lot C3.4) : des routes qui parlent à la porte au nom du
@@ -151,8 +155,8 @@ describe("les routes des sources, des brouillons et des questions", () => {
     porte.reponse = { tours: 5, raison: "<script>", x: 1 };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }))).json()).toEqual({ tours: 5 });
     // Le tour, champ par champ : jamais la bonne réponse, même si la porte l'envoyait.
-    porte.reponse = { tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y", vrai: "a" } };
-    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y" } });
+    porte.reponse = { tour: { id: 3, numero: 2, de: "paul@x.fr", nom: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y", vrai: "a" } };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3, numero: 2, de: "paul@x.fr", nom: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y" } });
     porte.reponse = { juste: true, vrai: "b", finie: false, texte: "secret" };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "b", remarque: "  trop long  " }))).json()).toEqual({ juste: true, vrai: "b", finie: false });
     porte.reponse = { partie: { tours: 1, trompes: 0, finie: false, total: 5, vrai: "a" }, tour: { id: 4, a: "x", b: "y", vrai: "b" }, historique: [{ le: "2026-11-23", tours: 5, trompes: 2, x: 1 }] };
@@ -178,22 +182,36 @@ describe("les routes des sources, des brouillons et des questions", () => {
   });
 });
 
-describe("le nom d'un expéditeur", () => {
-  it("garde le nom, sans l'adresse ; l'adresse seule s'il n'y a pas de nom", () => {
-    expect(nomDe("Paul Durand <paul@exemple.fr>")).toBe("Paul Durand");
-    expect(nomDe('"Durand, Paul" <paul@exemple.fr>')).toBe("Durand, Paul");
-    expect(nomDe("<paul@exemple.fr>")).toBe("paul@exemple.fr");
-    expect(nomDe("paul@exemple.fr")).toBe("paul@exemple.fr");
-    // Des en-têtes réels : guillemets échappés, chevrons dans le nom, apostrophes, listes, forme ancienne, en-tête coupé.
-    expect(nomDe('"Paul \\"Le Grand\\" Durand" <p@x.fr>')).toBe('Paul "Le Grand" Durand');
-    expect(nomDe('"Paul <Le Grand>" <p@x.fr>')).toBe("Paul <Le Grand>");
-    expect(nomDe('Paul "le chef" <p@x.fr>')).toBe('Paul "le chef"');
-    expect(nomDe("'Paul' <p@x.fr>")).toBe("Paul");
-    expect(nomDe("Paul <p@x.fr>, Marie <m@x.fr>")).toBe("Paul");
-    expect(nomDe('"Durand, Paul" <p@x.fr>, Marie <m@x.fr>')).toBe("Durand, Paul");
-    expect(nomDe("p@x.fr (Paul Durand)")).toBe("Paul Durand");
-    expect(nomDe("Paul Durand <paul@exemple.f")).toBe("Paul Durand");
-    expect(nomDe("")).toBe("");
-    expect(nomDe("   ")).toBe("");
+describe("l'expéditeur d'un brouillon et d'un tour du jeu", () => {
+  const brouillon = { id: 1, sujet: "Votre compte", texte: "Bonjour,", etat: "propose" as const, lien: null };
+  type Lu = { de: string; nom?: string | null };
+  const carte = (x: Lu) => renderToStaticMarkup(createElement(CarteBrouillon, { brouillon: { ...brouillon, ...x }, relire: async () => {} }));
+  // Le tour, relu champ par champ par la route.
+  const tour = (x: Lu) => renderToStaticMarkup(createElement(MailRecu, { tour: tourJeu({ id: 1, sujet: "Votre compte", recu: "Bonjour,", ...x })! }));
+  const ligne = (html: string) => html.match(/<span class="([^"]*)" data-testid="expediteur"[^>]*>([^<]*)</);
+
+  it.each([
+    ["le nom confirmé", { de: "julie@x.fr", nom: "Julie Martin" }, "Julie Martin"],
+    ["sinon l'adresse", { de: "julie@x.fr", nom: null }, "julie@x.fr"],
+    ["rien, quand l'adresse ne se lit pas", { de: "", nom: null }, ""],
+    ["rien d'un clone d'avant, dont « de » est l'en-tête écrit par l'expéditeur", { de: "Votre banque <x@pirate.example>" }, ""],
+  ])("%s", (_cas, x, vu) => {
+    expect(expediteur(x)).toBe(vu);
+    for (const html of [carte(x), tour(x)]) {
+      expect(html).toContain("Votre compte");
+      expect(ligne(html)?.[2]).toBe(vu || undefined);
+    }
+  });
+
+  it("une adresse longue passe à la ligne : elle se lit entière", () => {
+    for (const html of [carte({ de: "julie@x.fr", nom: null }), tour({ de: "julie@x.fr", nom: null })]) {
+      const classes = ligne(html)![1].split(" ");
+      expect(classes).toContain("[overflow-wrap:anywhere]");
+      expect(classes.filter((c) => /^(truncate|overflow-|whitespace-nowrap|line-clamp)/.test(c))).toEqual([]);
+    }
+  });
+
+  it("un nom d'une autre forme ne se montre pas", () => {
+    expect(tourJeu({ id: 1, de: "julie@x.fr", nom: { x: 1 } })).not.toHaveProperty("nom");
   });
 });

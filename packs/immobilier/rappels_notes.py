@@ -22,6 +22,8 @@ Les relances des biens envoyés (auteur « envois », relances.py) venues ensemb
 d'envoi, elles restent réservées et leur reprise se tient dans la base du noyau (CLE_REPRISES), partagée entre conteneurs.
 Une relance s'y inscrit (« prise ») avant d'être réservée : un seul conteneur à la fois la tient, et une réservation dont la
 réponse s'est perdue est reconnue comme la sienne.
+Un compte hors de l'essai (Config.gestion.essai_comptes) n'a pas l'outil pour y répondre : ses relances attendent dans la
+gestion, ni réservées ni en échec, et ses autres rappels partent comme avant.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from noyau.whatsapp import chiffres
 
 from . import relances
 from .annonces import Services
-from .gestion import GestionErreur
+from .gestion import GestionErreur, en_essai
 from .notes import _date, _une_ligne
 
 log = logging.getLogger("megga")
@@ -227,6 +229,8 @@ class RappelsNotes:
             if n["supprimee"]:
                 continue
             le = instant(n["le"])
+            if n["fait_le"] is None and n.get("auteur") == relances.AUTEUR and not en_essai(self.s.gestion, compte):
+                continue  # hors de l'essai, il ne pourrait pas y répondre : elle attend dans la gestion (ABANDON si elle attend trop)
             if n["fait_le"] is None and n["etat"] == "programme" and le is not None:
                 if le > maintenant:
                     plus_tot(le)
@@ -257,8 +261,9 @@ class RappelsNotes:
                         plus_tot(maintenant + REESSAI)
                 elif fait is not None:
                     plus_tot(fait + RESERVATION_PERIMEE)
-        if reprises is not None and (dues or reprises) and (t := await self._relancer(compte, [note for _, note in sorted(dues)], maintenant)) is not None:
-            plus_tot(t)
+        if reprises is not None and (dues or reprises) and en_essai(self.s.gestion, compte):
+            if (t := await self._relancer(compte, [note for _, note in sorted(dues)], maintenant)) is not None:
+                plus_tot(t)
         return prochain
 
     async def _ecrire_etat(self, compte: str, note: str) -> bool:
@@ -542,13 +547,14 @@ class RappelsNotes:
 
     async def _poser_la_question(self, compte: str, numero: str, groupe: list[dict], maintenant: float) -> bool:
         """Envoie les relances réservées et écrit l'état de chacune. Dans les 24 heures, un message, plusieurs s'il est trop
-        long. Au-delà, le modèle « rappel » ; s'il ne peut pas les dire toutes, ou si Meta le refuse, la question est gardée
+        long. Au-delà, le modèle « relance_envoi », ou « rappel » sans lui ; s'il ne peut pas les dire toutes, ou si Meta le refuse, la question est gardée
         pour le prochain message du courtier. Faux s'il reste à reprendre.
 
         Comme les rappels de ses notes : un délai dépassé après que Meta a pris le message peut en faire partir deux ; un état
         que la gestion n'a pas pris, puis un conteneur arrêté, montre en échec une relance partie."""
         conv = self.s.conversations
         tutoie = self._tutoie(conv, numero)
+        modele = relances.MODELE if relances.MODELE in conv.conf.modeles_meta else None
         reste, parties, ok = list(groupe), [], True
 
         async def solder(siennes: list[dict], etat: str) -> None:
@@ -566,10 +572,11 @@ class RappelsNotes:
 
         while reste:
             lot = relances.lots(reste)[0]
-            dite, complete = relances.variable(reste)
+            dite, complete = (relances.variable_du_modele if modele else relances.variable)(reste)
             ligne = None
             try:
-                voie = await conv.ecrire_de_soi_meme(numero, relances.question(lot, tutoie), "rappel", variable=dite, retenir=False)
+                voie = await conv.ecrire_de_soi_meme(numero, relances.question(lot, tutoie), "rappel", variable=dite, retenir=False,
+                                                     modele=modele)
                 gardee = not (voie == "libre" or (voie == "modele" and complete))
                 if gardee and conv.differes is not None:
                     ligne = await asyncio.to_thread(conv.differes.garder, numero, self._messages(reste, tutoie))
@@ -685,6 +692,7 @@ class RappelsNotes:
             lues = await asyncio.to_thread(s.etats.lire, numero, CLE) or []
             if all(retenue(e) is e and not self._en_suspens(e) for e in lues):
                 continue  # rien qui attende ni qui s'efface : son tour n'est pas attendu pour rien
+            arretees: list[str] = []
             async with self._a_son_tour(numero):  # pas pendant que son tour les envoie
                 entrees = [e for e in await asyncio.to_thread(s.etats.lire, numero, CLE) or [] if isinstance(e, dict)]
 
@@ -698,13 +706,20 @@ class RappelsNotes:
                         entrees.remove(e)
                     await self._livres(numero, entrees)
                     for e in [e for e in entrees if e.get("ligne") and e.get("relances")]:
-                        await self._refaire_la_question(numero, entrees, e, [r for r in e["relances"] if not changee(r)])
+                        restent = [r for r in e["relances"] if not changee(r)]
+                        if not en_essai(s.gestion, compte):  # sorti de l'essai : la question ne part plus, la gestion le montre
+                            self._etats.update({(compte, r["note"]): ("en_echec", r["le"]) for r in restent})
+                            arretees += [r["note"] for r in restent]
+                            restent = []
+                        await self._refaire_la_question(numero, entrees, e, restent)
                 partis = [e for e in entrees if e.pop("livre", False)]
                 gardees = [x for e in entrees if (x := retenue(e))]
                 await asyncio.to_thread(s.etats.ecrire, numero, CLE, gardees)
             for e in [r for e in partis for r in e.get("relances") or [e]]:
                 self._etats[(compte, e["note"])] = ("envoye", e["le"])
                 ok = await self._ecrire_etat(compte, e["note"]) and ok
+            for note in arretees:
+                ok = await self._ecrire_etat(compte, note) and ok
         return ok
 
     async def _refaire_la_question(self, numero: str, entrees: list[dict], e: dict, restent: list[dict]) -> None:

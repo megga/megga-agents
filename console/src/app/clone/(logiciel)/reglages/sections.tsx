@@ -10,9 +10,10 @@ import { appareilsDe } from "@/lib/admin/compte";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { auClone, RefusPorte } from "@/lib/clone";
+import { aUnePlaceEnCours, auClone, prenomAPart, RefusPorte } from "@/lib/clone";
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
+import { estConservation } from "@/lib/clone-conservation";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
@@ -99,9 +100,26 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       };
     }
     case "confidentialite": {
-      // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
-      const [facteurs, p] = await Promise.all([facteursDe(db, e.utilisateur), paiementDuClone(e.lien.titulaire)]);
-      return { contenu: <ReglagesConfidentialite facteurs={facteurs} abonnement={p ? { etat: p.etat, offre: p.offre } : null} /> };
+      const [facteurs, p, garde, cloneSeul] = await Promise.all([
+        facteursDe(db, e.utilisateur),
+        // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
+        paiementDuClone(e.lien.titulaire),
+        // « Garder vos conversations » : une panne, une lenteur, ou une porte d'avant ce réglage (404) taisent la ligne.
+        borne(
+          3_500,
+          () =>
+            auClone<{ garde?: unknown }>(e.lien.titulaire, "/reglages/conversations", undefined, process.env, 3_000).then(
+              (c) => (estConservation(c.garde) ? c.garde : null),
+              (x: unknown) => {
+                console.error("conservation dans Confidentialité :", x instanceof RefusPorte ? x.statut : "panne");
+                return null;
+              },
+            ),
+          null,
+        ),
+        aUnePlaceEnCours(db, e.utilisateur),
+      ]);
+      return { contenu: <ReglagesConfidentialite facteurs={facteurs} garde={garde} abonnement={p ? { etat: p.etat, offre: p.offre } : null} cloneSeul={cloneSeul} /> };
     }
     case "compte":
       if (page === "activite") return { contenu: await sectionActivite(e), sousPage: TC.activiteTitre };
@@ -176,7 +194,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
   const db = await pret();
   const facteurs = await facteursDe(db, e.utilisateur);
   const motDePasse = await aUnMotDePasse(db, e.utilisateur);
-  const prenom = (await db.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
+  const prenom = (await prenomAPart(db, e.utilisateur)) ?? (await db.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
   // Le retour de la page d'un fournisseur (Comptes liés) : lié, ou la phrase d'une erreur, jamais le texte reçu.
   const lie = un(r.lie);
   const erreur = un(r.error);
@@ -203,7 +221,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
       <ComptesLies lies={await comptesLiesDe(db, e.utilisateur)} actifs={fournisseursActifs()} facteurs={facteurs} retour={retour} />
       <ClesAcces cles={await clesDe(db, e.utilisateur)} facteurs={facteurs} parCourriel />
       <DoubleAuthentification active={facteurs.code} facteurs={facteurs} parCourriel motDePasse={motDePasse} />
-      {facteurs.code && <CodesSecours facteurs={facteurs} />}
+      {(facteurs.code || facteurs.secours) && <CodesSecours facteurs={facteurs} />}
       <section className={R_CARTE} data-testid="lien-activite">
         <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-eleve`}>
           <span className={R_TXT}>{TC.activiteTitre}</span>

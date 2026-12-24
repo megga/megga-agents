@@ -21,10 +21,10 @@
 // ni spécialité libre), seulement les identifiants et le nom du spécialiste du catalogue. Les prénoms et les spécialités
 // libres vont dans la partie variable des consignes du clone (`consigne`), qui passe par le sas.
 
-import { arretee } from "./arret";
+import { annulerEnvois, arretee, arreteeSeule } from "./arret";
 import { POIDS } from "../../commun/offres";
 import { attente } from "./abonnement";
-import { lister, PREMIER, tacheDe } from "./agents";
+import { auRepos, lister, PREMIER, tacheDe } from "./agents";
 import type { Magasin } from "./magasin";
 import { type ActionMenee, type Delegation, executerTache, type Lu, PROFONDEUR_MAX, type ResultatTache, type Tache, texteDe } from "./moteur";
 import type { DefOutil } from "./outils";
@@ -52,8 +52,9 @@ export async function delegation(
   bornes: Bornes = BORNES,
   deja = 0,
 ): Promise<(Delegation & { consigne: string; roles: NonNullable<Exemptes["roles"]>; faites: () => number }) | undefined> {
-  if (!m.compte("SELECT COUNT(*) AS n FROM agents WHERE id <> ?", PREMIER)) return undefined;
-  const agents = (await lister(m)).filter((a) => !a.premier);
+  // Un agent en pause ou archivé (lot M1 de la barre) n'est pas proposé : ni dans la liste, ni dans l'outil.
+  if (!m.compte("SELECT COUNT(*) AS n FROM agents WHERE id <> ? AND pause = 0 AND archive_le IS NULL", PREMIER)) return undefined;
+  const agents = (await lister(m)).filter((a) => !a.premier && !a.pause && !a.archive);
   if (!agents.length) return undefined;
   // Dans la description : les identifiants et, pour un spécialiste du catalogue, son nom (un texte de MEGGA).
   const roles = agents.map((a) => `${a.id} (${a.specialite && "nom" in a.specialite ? ligne(a.specialite.nom, 80) : "role set by the user"})`).join("; ");
@@ -97,6 +98,9 @@ export async function delegation(
       const texte = typeof e.demande === "string" ? e.demande.trim() : "";
       if (typeof id !== "number" || !agents.some((a) => a.id === id) || id === PREMIER || !texte || texte.length > bornes.demande)
         return refus("Invalid: give one of the agents and the request.", "entrée invalide");
+      // Mis en pause ou archivé pendant la demande : relu ici, il n'est plus proposé.
+      if (auRepos(m, id))
+        return refus("Invalid: give one of the agents and the request.", "entrée invalide");
       if (lu.aLu || lu.aLuTiers) {
         m.compter("delegations_apres_contenu");
         return refus("Not done: after content written by others, nothing is handed over in this request.", "après un contenu reçu");
@@ -125,6 +129,8 @@ export async function delegation(
         // Un agent supprimé depuis, ou dont le spécialiste a quitté le catalogue : rien n'est lancé ni facturé.
         return refus("Not done: this agent cannot work now.", "agent indisponible");
       }
+      // Relu juste avant de partir (lot M1 de la barre) : une pause ou une archive tombée pendant le dossier ne lance rien.
+      if (auRepos(m, id)) return refus("Invalid: give one of the agents and the request.", "entrée invalide");
       faites++;
       m.compter("delegations");
       const tache = sousTache(parent, sienne, texte, lu, bornes, route);
@@ -150,6 +156,13 @@ export async function delegation(
         };
       }
       lusParLeClone(m, parent.id, tache.id as string);
+      // Son agent mis en pause ou archivé pendant qu'il travaillait (lot M1 de la barre) : sa tâche s'est arrêtée seule, la
+      // demande continue. Un mail qu'elle a envoyé seul, encore dans sa fenêtre, est annulé ; le clone reçoit « failed ».
+      if (r.arretee && arreteeSeule(m, tache.id as string, parent.trace ?? parent.id)) {
+        await annulerEnvois(m, tache.id as string);
+        const { arretee: _a, ...reste } = r;
+        r = { ...reste, echec: true };
+      }
       // Une écriture restée sans réponse, ou un appel tiers refusé dont les arguments sont partis : elle a pu se faire (une
       // lecture refusée, non : rien n'a pu se faire).
       const douteux = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE tache = ? AND resultat IN ('incertain', 'echec') AND genre <> 'lire'", tache.id as string) > 0;

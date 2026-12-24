@@ -4,13 +4,14 @@
 import type { Bloc, Exemptes, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { repos } from "./agents";
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
 import { CHERCHER_CONVERSATION } from "./conversations";
 import { CHERCHER_DOCUMENTS, verifierPieces } from "./documents";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
-import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
+import { boiteConnue, figer, lier, oublierNeuves, viser } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
 import { hoteEcrit, liensInconnus } from "./bornes";
@@ -62,7 +63,8 @@ export interface Lu {
   /**
    * Une pièce jointe au message du titulaire (lot H, pieces.ts) : un contenu reçu comme un document lu, pour les décisions
    * (une action qui suit attend l'accord, ni délégation, ni mémoire, ni question à choix). Le fil de la tâche reste gardé :
-   * le texte de la pièce y vit, chiffré, et une reprise le retrouve.
+   * le texte de la pièce y vit, chiffré, et une reprise le retrouve. De même la réponse d'un agent que le titulaire transmet
+   * dans son message (commun/transmis.ts) : jointe à ses mots, écrite par un modèle qui a pu lire des contenus d'autres.
    */
   aLuPieces?: boolean;
   /**
@@ -206,6 +208,8 @@ export interface Tache {
   trace?: string;
   /** Une tâche reprise (lot C, reprise.ts) : sa boucle repart de cet état, sans compter une tâche de plus. */
   reprise?: EtatBoucle;
+  /** La même tâche d'un message à l'autre (l'agent d'accueil) : son fil est gardé pour le message suivant. */
+  suivie?: true;
   /** Une délégation faite pendant une reprise (lot C) : pas une tâche de plus au compteur. */
   gratuite?: boolean;
   /**
@@ -220,7 +224,15 @@ export interface Tache {
    * de la conversation seul).
    */
   routine?: { conversation: number; agents: number[] };
+  /** Une demande du titulaire à son agent (lot M1 de la barre) : ce que valait la pause de l'agent quand elle a été reçue. */
+  reception?: Reception;
 }
+
+/**
+ * Un message reçu pour un agent (instance.ts, reception) : `refus`, pourquoi il ne part pas (l'agent archivé, ou mis en pause
+ * depuis) ; `lever`, la pause d'avant la réception, levée quand la tâche part.
+ */
+export type Reception = { refus: () => "agent archivé" | "agent en pause" | null; lever: () => Promise<void> };
 
 /** Ce que le client reçoit d'une tâche : sans ce qui ne sert qu'entre tâches (lu, coupure ; la question va dans sa carte). */
 export function pourClient<T extends ResultatTache>(r: T): Omit<T, "lu" | "coupure" | "etat" | "question" | "sansCredits"> {
@@ -296,8 +308,12 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // standard, au poids d'une tâche (lot C4.4).
   const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
   // Arrêtée par le titulaire avant même de commencer (lot G, arret.ts) : rien n'est payé ni acheté (aucune tranche, aucune
-  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour.
-  const arreteeAvant = !!tache.id && arretee(m, { id: tache.id, trace: tache.trace });
+  // alerte de crédits) ; sa ligne est notée arrêtée, sans aucun tour. Son agent en pause ou archivé (lot M1 de la barre) l'arrête
+  // de même, quel que soit le chemin qui l'a lancée (une demande, une routine, une tâche confiée, une étape de workflow).
+  // La pause qu'une demande reçue va lever ne l'arrête pas.
+  const auRepos = () => (tache.reception ? tache.reception.refus() !== null : tache.agent !== undefined && repos(m, tache.agent) !== null);
+  const reposAvant = auRepos();
+  const arreteeAvant = reposAvant || (!!tache.id && arretee(m, { id: tache.id, trace: tache.trace }));
   const t = arreteeAvant ? { ...tache, cout: 0 } : reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
@@ -335,10 +351,17 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   if (!t.reprise && !t.gratuite) m.compter("taches");
   const profondeur = t.profondeur ?? 0;
-  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant.
-  if (m.enCours?.tache === id && m.enCours.arret) noterArret(m, id);
-  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ.
-  const stop = () => arretee(m, { id, trace: t.trace });
+  // Un arrêt demandé avant que sa ligne n'existe (lot G, arret.ts, pendant) : noté sur elle maintenant. Son agent au repos aussi.
+  if ((m.enCours?.tache === id && m.enCours.arret) || reposAvant) noterArret(m, id);
+  // Arrêtée par le titulaire (lot G, arret.ts) : relu à chaque point de contrôle, sur la tâche de départ. Son agent mis en pause
+  // ou archivé (lot M1 de la barre) : relu au même point, l'arrêt noté sur sa propre ligne (comme workflows.ts, stoppe) ; une
+  // tâche confiée s'arrête seule (delegation.ts, arreteeSeule), et aucune proposition ne s'écrit plus (executerOutil).
+  const stop = () => {
+    if (arretee(m, { id, trace: t.trace })) return true;
+    if (!auRepos()) return false;
+    noterArret(m, id);
+    return true;
+  };
   let arret = false;
   // Un tour payé par cette tâche : après lui, l'arrêt ne rend plus son crédit (choix de Julien du 03.12.2026).
   let paye = false;
@@ -490,6 +513,15 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       raison = "limite_jour";
       coupure = "jour";
       break;
+    }
+    // La demande part : la pause d'avant sa réception est levée ici, après tout ce qui pouvait la refuser. Un arrêt ou une pause
+    // tombés pendant sont relus.
+    if (tour === 0 && t.reception) {
+      await t.reception.lever();
+      if (stop()) {
+        arret = true;
+        break;
+      }
     }
     let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
     const debut = Date.now();
@@ -733,8 +765,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
-  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé.
-  const garderFil = !arret && fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  // Une demande arrêtée ne reprendra jamais : son fil n'est pas gardé. Une tâche que rien ne reprend (confiée, une routine, un
+  // workflow, un brouillon, un tri, WhatsApp) non plus : le fil porte tout le contenu lu et la table des éléments masqués
+  // (Julien, 22.12.2026). Celui d'une demande qui n'est pas figée ensuite se vide là (reprise.ts, figer).
+  const garderFil = !arret && fil && (t.choix || t.suivie) && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
   // Une boucle sortie en échec (lot J2) : « echec », et sa clé ; l'arrêt l'emporte, sans clé.
   m.sql(
     "UPDATE taches SET fil_c = ?, route = ?, etat = ?, raison = ?, credits = MAX(0, credits - ?) WHERE id = ?",
@@ -784,6 +818,27 @@ function sansChemins(e: Record<string, unknown>, chemins: readonly string[]): Re
   return copie;
 }
 
+/** Un champ du schéma d'un outil de MEGGA (outils.ts). */
+type Champ = { type?: string; enum?: unknown[]; items?: Champ };
+
+/**
+ * Une valeur du type de son champ, ou undefined. Un modèle écrit parfois un numéro en texte, ou un nombre là où un texte est
+ * attendu : ramené à sa forme, rien d'autre. Un tableau vaut ce que valent tous ses éléments.
+ */
+function duType(p: Champ, v: unknown): unknown {
+  if (p.type === "string") return typeof v === "string" ? v : Number.isFinite(v) || typeof v === "boolean" ? String(v) : undefined;
+  if (p.type === "integer") {
+    const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
+    return Number.isInteger(n) ? n : undefined;
+  }
+  if (p.type === "boolean") return typeof v === "boolean" ? v : undefined;
+  if (p.type === "array") {
+    const l = Array.isArray(v) ? v.map((x) => duType(p.items ?? {}, x)) : [undefined];
+    return l.includes(undefined) ? undefined : l;
+  }
+  return v;
+}
+
 export async function executerOutil(
   m: Magasin,
   a: Extract<Bloc, { type: "outil" }>,
@@ -813,12 +868,30 @@ export async function executerOutil(
     if (origine === "contenu") m.compter("injections_suspectees");
     return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
   }
-  // Une copie : les pièces jointes y sont remises en numéros, sans toucher au bloc du modèle gardé dans le fil.
+  // Une copie : ses champs y prennent le type de leur schéma, les pièces jointes y sont remises en numéros, sans toucher au bloc
+  // du modèle gardé dans le fil.
   const e: Record<string, unknown> = { ...(a.entree ?? {}) };
+  const proprietes = ((def.schema as { properties?: Record<string, Champ> }).properties ?? {}) as Record<string, Champ>;
+  const tiers = estTiers(a.nom);
+  // Un champ null d'un outil de MEGGA vaut un champ absent : bien des modèles l'écrivent ainsi.
+  if (!tiers) for (const k of Object.keys(proprietes)) if (e[k] === null) delete e[k];
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
+  if (
+    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
+    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
+  )
+    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
+  // Le type de chaque champ d'un outil de MEGGA, avant toute décision : la carte, le Journal et l'envoi lisent ensuite la même
+  // valeur (un corps en liste se montrait vide, puis partait en texte). Un outil tiers a son propre contrôle ; un champ hors du
+  // schéma reste.
+  if (!tiers) {
+    const horsType: string[] = [];
+    for (const [k, p] of Object.entries(proprietes)) if (e[k] !== undefined && (e[k] = duType(p, e[k])) === undefined) horsType.push(k);
+    if (horsType.length) return { contenu: `Invalid: ${horsType.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  }
   // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
-  const proprietes = ((def.schema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {}) as Record<string, { enum?: unknown[] }>;
   const horsListe = Object.entries(proprietes).filter(([k, p]) => Array.isArray(p.enum) && e[k] !== undefined && !p.enum.includes(e[k])).map(([k]) => k);
   if (horsListe.length) return { contenu: `Invalid: ${horsListe.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
   // Modifier un événement : un nouveau titre, ou une nouvelle heure ; rien d'autre ne se modifie ici.
@@ -861,12 +934,6 @@ export async function executerOutil(
     m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
   };
 
-  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
-  if (
-    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
-    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
-  )
-    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   // Les pièces jointes d'un mail (sous-lot W4, documents.ts) : des documents de l'agent qui mène la tâche, non sensibles, d'un
   // type permis, 10 Mio et 3 au plus. Refusées ici, avant toute proposition ; avec elles, le mail est toujours proposé.
   let avecPieces = false;
@@ -887,7 +954,6 @@ export async function executerOutil(
   // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
   // titulaire ne part qu'avec son accord, l'appel montré tel quel.
   let personnel = false;
-  const tiers = estTiers(a.nom);
   // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
   // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
   const apresContenu = aLu || aLuTiers || origine === "contenu";
@@ -1082,9 +1148,19 @@ export async function executerOutil(
     return { contenu, action: { outil: a.nom, decision: "lu" } };
   }
 
+  // Le mail désigné, relu si ses en-têtes sont vidés, avant que l'action parte, soit proposée ou s'écrive au Journal : le titulaire
+  // sait lequel. Partie ou proposée, elle ne l'est jamais sans lui.
+  try {
+    await viser(m, a.nom, e, d.decision === "agir" || d.decision === "proposer");
+  } catch (x) {
+    return echec(x);
+  }
+
   if (d.decision === "agir") {
-    // Arrêtée pendant le contrôle de cohérence (un appel de plus) : l'action ne part pas (lot G).
+    // Arrêtée pendant le contrôle de cohérence ou la relecture du mail (un appel de plus) : l'action ne part pas (lot G). Coupé par
+    // MEGGA entre-temps, de même : la coupure n'attend pas la fin de la tâche (instance.couperParMegga).
     if (stop?.()) return arreteIci(a.nom);
+    if (m.reglage("coupe_megga") === "1") return { contenu: "Not done: MEGGA has paused this clone.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "clone coupé par MEGGA" } };
     try {
       oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);

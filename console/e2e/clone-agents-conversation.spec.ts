@@ -12,6 +12,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // toBeHidden), jamais dans tout le contenu de `main`.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.143" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -123,7 +125,95 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Dans la saisie seulement : aucune bulle ne le porte, rien n'est parti.
   await expect(page.locator(".bulle:visible, .msg-moi:visible").filter({ hasText: "Lea a répondu" })).toHaveCount(0);
   await image("6-transmis-au-clone");
-  await saisie.fill("");
+
+  // Ce que le message en déclare à la porte (lib/clone-transmis.ts) : le texte posé tant qu'il est intact, tout le message dès
+  // qu'il est retouché, rien une fois le champ vidé.
+  const pose = await saisie.inputValue();
+  const envoyer = async () => {
+    const [demande] = await Promise.all([
+      page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/clone/messages")),
+      page.getByRole("button", { name: "Envoyer" }).filter({ visible: true }).click(),
+    ]);
+    await (await demande.response())?.finished();
+    return demande.postDataJSON() as { texte: string; transmis?: string[] };
+  };
+  const transmettre = async () => {
+    await barre.getByRole("link", { name: "Lea" }).click();
+    await expect(page).toHaveURL(adresseAgent);
+    await page.locator(".bulle:visible").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Transmettre à Nilo" }).click();
+    await expect(page).toHaveURL(`${APP}/clone`);
+  };
+  // Rechargé, il revient avec ce qu'il déclare ; les mots ajoutés autour n'y changent rien.
+  // Il est gardé dans l'onglet une fois la conversation lue : sans l'attendre, le rechargement passe avant.
+  await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("clone-transmis:")))).toBe(true);
+  await page.reload();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.fill(`${pose}\n\nQu'en penses-tu ?`);
+  expect(await envoyer()).toEqual({ texte: `${pose}\n\nQu'en penses-tu ?`, transmis: [pose] });
+  await expect(saisie).toHaveValue("");
+
+  // Transmis deux fois, refusé une fois (le message revient au champ), puis une copie retouchée : tout est déclaré.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.fill(`${pose}\n\nMes mots.`);
+  await transmettre();
+  const double = `${pose}\n\n${pose}\n\nMes mots.`;
+  await expect(saisie).toHaveValue(double);
+  await page.route("**/api/clone/messages", (r) => r.fulfill({ status: 429, json: { erreur: "Refus d'essai" } }), { times: 1 });
+  expect((await envoyer()).transmis).toEqual([pose]);
+  await expect(saisie).toHaveValue(double);
+  const retouche = double.replace("Mes mots.", "Mes mots à moi.").replace("a répondu", "répond");
+  await saisie.fill(retouche);
+  expect(await envoyer()).toEqual({ texte: retouche, transmis: [retouche] });
+  await expect(saisie).toHaveValue("");
+
+  // Vidé, puis annulé : le texte revient, et sa déclaration avec lui.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("Backspace");
+  await expect(saisie).toHaveValue("");
+  await saisie.press("ControlOrMeta+z");
+  await expect(saisie).toHaveValue(pose);
+  expect((await envoyer()).transmis).toEqual([pose]);
+  await expect(saisie).toHaveValue("");
+
+  // Retouché, vidé, puis annulé : tout ce qui revient est déclaré.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("ArrowRight");
+  await saisie.pressSequentially(" retouche");
+  await saisie.press("ArrowLeft");
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("ArrowLeft");
+  await saisie.press("Delete");
+  const altere = await saisie.inputValue();
+  expect(altere).not.toContain(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("Backspace");
+  await saisie.press("ControlOrMeta+z");
+  await expect(saisie).toHaveValue(altere);
+  expect(await envoyer()).toEqual({ texte: altere, transmis: [altere] });
+  await expect(saisie).toHaveValue("");
+
+  // Tout sélectionné, puis ses mots tapés par-dessus : le message part sans rien déclarer.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.pressSequentially("Mes mots par-dessus.");
+  expect(await envoyer()).toEqual({ texte: "Mes mots par-dessus." });
+  await expect(saisie).toHaveValue("");
+
+  // Vidé, puis ses propres mots : le message part sans rien déclarer.
+  await transmettre();
+  await expect(saisie).toHaveValue(pose);
+  await saisie.press("ControlOrMeta+a");
+  await saisie.press("Backspace");
+  await saisie.pressSequentially("Mes mots seuls.");
+  expect(await envoyer()).toEqual({ texte: "Mes mots seuls." });
+  await expect(saisie).toHaveValue("");
   await page.goto(adresseAgent);
 
   // Relue après un rechargement : la conversation est gardée, à son adresse.

@@ -3,7 +3,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { cloneDe, exporterALaPorte, RefusPorte } from "@/lib/clone";
 import { exportPermis } from "@/lib/clone-code";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -23,7 +23,7 @@ type Session = { user: { id: string }; session: { preuveLe?: unknown; forteLe?: 
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = (await sessionDuCompte(requete)) as Session | null;
+  const s = (await sessionDuClone(requete)) as Session | null;
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);

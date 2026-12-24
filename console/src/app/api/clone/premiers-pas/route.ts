@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { avatarValide, choixPourLaPorte, etapeDuChamp, lireChoixPortrait, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
 import { specialiste } from "@/lib/clone-specialistes";
 import { titulaireDuCompte } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -11,7 +12,7 @@ import { connection } from "next/server";
 // Thomas le 30.11.2026 ; tout ce qui revient de la porte est relu champ par champ avant d'aller au navigateur.
 
 const SANS_CACHE = { "cache-control": "no-store" };
-/** Les réponses et l'avatar (400 Ko au plus, en base64) : un envoi plus lourd n'est pas lu. */
+/** Les réponses et l'avatar (400 Ko au plus, en base64), en octets : au-delà, la lecture s'arrête. */
 const POIDS_MAX = 600_000;
 const refus = (statut: number, erreur: string = TC.erreurGenerale, etape?: string) =>
   Response.json(etape ? { erreur, etape } : { erreur }, { status: statut, headers: SANS_CACHE });
@@ -41,16 +42,9 @@ export async function POST(requete: Request): Promise<Response> {
   // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
   const t = await titulaireDuCompte(requete, true);
   if (!t) return refus(401);
-  if (Number(requete.headers.get("content-length") ?? 0) > POIDS_MAX) return refus(413, TC.erreurChamps);
-  const texte = await requete.text().catch(() => "");
-  if (texte.length > POIDS_MAX) return refus(413, TC.erreurChamps);
-  const c = (() => {
-    try {
-      return JSON.parse(texte) as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;
-    } catch {
-      return null;
-    }
-  })();
+  const lu = await lireJson(requete, POIDS_MAX);
+  if (lu === "trop") return refus(413, TC.erreurChamps);
+  const c = (lu?.corps ?? null) as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));

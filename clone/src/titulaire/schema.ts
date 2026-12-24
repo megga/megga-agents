@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 34;
+export const VERSION_SCHEMA = 38;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -169,6 +169,49 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE decisions SET dit = 1, certitude = 1 WHERE source = 'seance'",
     "DELETE FROM reglages WHERE cle IN ('apprentissage_validations_purgees', 'apprentissage_sans_retouche_purgees')",
   ],
+  // L'état d'un agent (lot M1 de la barre) : en pause (pause) et l'heure de son archive (archive_le, NULL : pas archivé), en
+  // clair, deux drapeaux comme couleur. Les agents d'avant ne sont ni en pause ni archivés : rien à recopier. La ligne du
+  // clone (id 1) garde ses défauts : sa pause reste le réglage « pause » du titulaire. Aucun index : 100 agents au plus.
+  35: ["ALTER TABLE agents ADD COLUMN pause INTEGER NOT NULL DEFAULT 0", "ALTER TABLE agents ADD COLUMN archive_le INTEGER"],
+  // La dernière fois qu'un mail a été cité (cite_le, entetes.ts ; durées de conservation, 22.12.2026). Un mail pas encore extrait
+  // a pu être visé par une action : daté de son message, il garde ses en-têtes à l'extraction. Celui d'un brouillon à voir ou gardé
+  // aussi, à la date du brouillon ; et tout autre mail du premier service, qu'une source peut reprendre et l'extraction vider
+  // avant la première nuit. Les autres restent à NULL : cette nuit relève ceux que le Journal vise.
+  36: [
+    "ALTER TABLE mails ADD COLUMN cite_le INTEGER",
+    "UPDATE mails SET cite_le = le WHERE externe IS NOT NULL AND lu_par_ingestion = 0",
+    "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
+    "UPDATE mails SET cite_le = le WHERE cite_le IS NULL AND source = 'premier_service'",
+  ],
+  // À la fusion de deux personnes, l'ancien code passait la question de l'une à l'autre avec son texte : un « oui » pouvait
+  // confirmer une autre personne que celle qu'elle nomme (choix de Julien du 23.12.2026). La consolidation repose celles qui
+  // valent encore. Aucune colonne : rien à ajouter aux PREUVES.
+  37: ["DELETE FROM questions WHERE genre = 'personne'"],
+  // Oublier une personne en entier (choix de Julien du 23.12.2026). lien_dit : le lien vient du titulaire, et l'emporte sur un
+  // lien lu ; d'avant, seul celui de l'accueil se reconnaît. faits.personne : la personne dont parle un fait dit en séance ;
+  // NULL pour ceux d'avant, que leur nom désigne. Les deux tables sont refaites avec AUTOINCREMENT, chaque ligne sous son numéro.
+  // Leurs colonnes sont celles de cette version : une colonne ajoutée plus tard passe par sa propre migration.
+  38: [
+    "ALTER TABLE personnes ADD COLUMN lien_dit INTEGER NOT NULL DEFAULT 0",
+    "UPDATE personnes SET lien_dit = 1 WHERE source = 'accueil' AND lien_c IS NOT NULL",
+    "ALTER TABLE faits ADD COLUMN personne INTEGER",
+    `CREATE TABLE personnes_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0)`,
+    `INSERT INTO personnes_38 (id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit)
+      SELECT id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit FROM personnes`,
+    "DROP TABLE personnes",
+    "ALTER TABLE personnes_38 RENAME TO personnes",
+    `CREATE TABLE faits_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+      certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER)`,
+    `INSERT INTO faits_38 (id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne)
+      SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne FROM faits`,
+    "DROP TABLE faits",
+    "ALTER TABLE faits_38 RENAME TO faits",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -201,7 +244,7 @@ CREATE INDEX IF NOT EXISTS taches_trace ON taches (trace);
 CREATE INDEX IF NOT EXISTS taches_parent ON taches (parent);
 CREATE INDEX IF NOT EXISTS etapes_trace ON etapes (trace);
 CREATE INDEX IF NOT EXISTS etapes_debut ON etapes (debut);
--- La conversation d'un agent (lot F) : son fil, sa borne, l'effacement avec lui.
+-- La conversation d'un agent (lot F) : son fil, la borne de la recherche, l'effacement avec lui.
 CREATE INDEX IF NOT EXISTS echanges_agent ON echanges (agent, id);
 -- Les échanges qui attendent leur vecteur (l'échéance « conversations »).
 CREATE INDEX IF NOT EXISTS echanges_sans_vecteur ON echanges (id) WHERE v_c IS NULL AND cherche = 1;
@@ -215,6 +258,12 @@ CREATE INDEX IF NOT EXISTS episodes_raison ON episodes (id) WHERE raison_c IS NO
 -- Les échanges d'une tâche (lot J2) : le lien d'une ligne du Journal vers le message qui l'a lancée ; servent aussi la
 -- demande d'une reprise (instance.ts) et l'oubli des échanges d'un document ou d'un agent supprimé (conversations.ts).
 CREATE INDEX IF NOT EXISTS echanges_tache ON echanges (tache) WHERE tache IS NOT NULL;
+-- Les purges de nuit (choix de Julien du 22.12.2026), qui ne lisent que les lignes où il reste quelque chose : les tâches qui
+-- gardent un fil (reprise.ts, purgerFils), celles qui gardent le texte d'une demande (purges.ts), et les messages d'une boîte
+-- branchée qui gardent un en-tête, par leur date (entetes.ts).
+CREATE INDEX IF NOT EXISTS taches_fil ON taches (id) WHERE fil_c IS NOT NULL;
+CREATE INDEX IF NOT EXISTS taches_demande ON taches (cree_le) WHERE cause_c IS NOT NULL AND origine = 'titulaire';
+CREATE INDEX IF NOT EXISTS mails_entetes ON mails (le) WHERE externe IS NOT NULL AND (de_c <> '' OR a_c <> '' OR sujet_c <> '');
 `;
 
 /**
@@ -250,6 +299,10 @@ export const PREUVES: [number, string, string][] = [
   [32, "episodes", "etape"],
   [32, "a_valider", "etape"],
   [33, "decisions", "dit"],
+  [34, "agents", "pause"],
+  [35, "mails", "cite_le"],
+  [37, "personnes", "lien_dit"],
+  [37, "faits", "personne"],
 ];
 
 export const SCHEMA = `
@@ -257,15 +310,17 @@ CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL)
 
 -- Le modèle de soi.
 -- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
--- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste.
+-- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste ; personne : la personne
+-- dont parle un fait dit en séance ; lien_dit : le lien vient du titulaire. Un numéro ne ressert jamais (AUTOINCREMENT) : un
+-- geste sur un écran d'avant ne touche pas une autre ligne.
 CREATE TABLE IF NOT EXISTS faits (
-  id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
   certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER);
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER);
 CREATE TABLE IF NOT EXISTS personnes (
-  id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
+  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0);
 -- Une préférence (dure 0) : registre, celui des mails où elle vaut (pro, proche ; NULL : tous) ; contredit, proposée, la
 -- préférence qu'elle remplacerait au « oui » du titulaire.
 CREATE TABLE IF NOT EXISTS regles (
@@ -321,6 +376,8 @@ CREATE TABLE IF NOT EXISTS questions (
 -- agent : l'agent qui a mené la tâche (lot A du multi-agents) ; NULL pour le premier, le clone.
 -- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
 -- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
+-- fil_c : le fil d'une demande qui peut reprendre, vidé dès que rien ne l'attend plus (reprise.ts). cause_c : pour une demande
+-- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à 400 jours (purges.ts).
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
@@ -328,7 +385,8 @@ CREATE TABLE IF NOT EXISTS taches (
   services TEXT, agent INTEGER, parent TEXT, trace TEXT, arret_le INTEGER, raison TEXT);
 -- La reprise d'une tâche du clone (lot C, reprise.ts), une ligne par tâche de départ : ce qu'elle attend (attend_c, chiffré :
 -- les numéros de la file « À valider », les services à connecter) et l'état figé de sa boucle (etat_c, chiffré : ce qu'elle a
--- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande). Le fil reste dans taches.fil_c.
+-- lu, sa route, les services ouverts, ses tours, sa dépense, ses délégations, la demande ; vidé à la clôture). Le fil reste
+-- dans taches.fil_c.
 -- etat : attend, prete, en_cours, faite, abandonnee ; declencheur : validation ou connexion ; nombre : les reprises faites.
 CREATE TABLE IF NOT EXISTS reprises (
   tache TEXT PRIMARY KEY, attend_c TEXT NOT NULL, etat_c TEXT NOT NULL, etat TEXT NOT NULL, declencheur TEXT,
@@ -351,11 +409,12 @@ CREATE TABLE IF NOT EXISTS etapes (
 -- ({"catalogue": identifiant}) ou un texte libre ({"libre": texte}) ; consigne_c, le texte libre du titulaire (jamais le
 -- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
 -- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
--- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON. Un identifiant ne resert jamais (AUTOINCREMENT) :
--- les tâches d'un agent supprimé ne passent pas à un autre.
+-- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON ; pause, 1 s'il est en pause ; archive_le, l'heure
+-- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. Un
+-- identifiant ne resert jamais (AUTOINCREMENT) : les tâches d'un agent supprimé ne passent pas à un autre.
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
 -- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
 -- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
 -- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).
@@ -367,7 +426,9 @@ CREATE TABLE IF NOT EXISTS documents (
   origine TEXT NOT NULL, sensible INTEGER NOT NULL DEFAULT 0, texte INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS documents_parts (document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, octets_c BLOB NOT NULL, PRIMARY KEY (document, rang));
 CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, texte_c TEXT NOT NULL, v_c TEXT);
--- Les documents dont une tâche a lu un extrait (il est dans son fil) : la suppression du document vide ce fil.
+-- Les documents dont une tâche a lu un extrait (il est dans son fil) : la suppression du document vide ce fil. Un numéro
+-- négatif n'est pas un document : c'est l'agent que la demande a fait travailler, noté avant que son fil ou sa tâche ne s'efface
+-- (reprise.noterAnciennes, purges.effacerTaches), pour que la suppression de cet agent retire encore ses échanges de la recherche.
 CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER NOT NULL, agent INTEGER NOT NULL, PRIMARY KEY (tache, document));
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere, ..., routine) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
@@ -393,7 +454,8 @@ CREATE TABLE IF NOT EXISTS sorties (
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL, raison_c TEXT, etape TEXT);
--- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
+-- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré, gardé 30 jours, un an
+-- ou toujours, au choix du titulaire (garde.ts). fil : 1 si
 -- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
 -- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu. agent : à qui appartient l'échange (lot F ;
@@ -457,11 +519,14 @@ CREATE TABLE IF NOT EXISTS mesures_gestes (
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.
 CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT NULL, jetons_c TEXT, ingestion TEXT NOT NULL DEFAULT '{}', cree_le INTEGER NOT NULL);
 -- Les mails : ceux de la boîte d'exemple (demo), et ceux lus chez Gmail (C3.1), dont le corps est effacé dès l'extraction
--- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original.
+-- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original. Leurs en-têtes se vident
+-- aussi ('' en clair : vidé ; choix du 22.12.2026, entetes.ts), comme le titre et les participants d'un événement de l'extérieur.
+-- cite_le : la dernière fois qu'une action, une proposition ou un brouillon l'a cité ; NULL : jamais. Une ligne de source
+-- « efface » est vide : elle tient un numéro, pour qu'il ne resserve pas (entetes.effacerMails).
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
   le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,
-  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0);
+  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0, cite_le INTEGER);
 CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL,
   externe TEXT, source TEXT);
 
@@ -508,7 +573,7 @@ CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL)
 CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NULL);
 
 -- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
--- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, lisibles par le titulaire
--- seul (GET /activite, l'export).
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, 400 jours au plus, lisibles
+-- par le titulaire seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
 `;

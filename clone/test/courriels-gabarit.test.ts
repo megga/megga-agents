@@ -1,5 +1,5 @@
 // Les fonctions communes du gabarit des e-mails (commun/courriels.ts) : typographie, dates, état et geste, échappement,
-// adresses et couleurs refusées, sujet sur une ligne, table des largeurs. La mise en page des 39 e-mails est essayée dans
+// adresses et couleurs refusées, sujet sur une ligne, table des largeurs. La mise en page des 40 e-mails est essayée dans
 // courriels-nouvelle-da.test.ts.
 import { describe, expect, it } from "vitest";
 import { type DonneesCourriel, SIGNES, dateFr, echapper, francais, heureFr, heureLiee, largeur, lier, rendreCourriel } from "../commun/courriels";

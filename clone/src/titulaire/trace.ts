@@ -70,7 +70,7 @@ export function exporter(m: Magasin) {
     .map((x) => ({ trace: x.trace, tache: x.tache, agent: x.agent, genre: x.genre, nom: x.nom, decision: x.decision, le: new Date(x.debut).toISOString(), duree: x.duree }));
 }
 
-/** Les étapes de plus de TRACES_JOURS jours : effacées (la consolidation de la nuit). */
+/** Les étapes de plus de TRACES_JOURS jours : effacées (la nuit des mesures, mesures.ts). */
 export function purger(m: Magasin, maintenant = Date.now()): number {
   const avant = maintenant - TRACES_JOURS * 86_400_000;
   const n = m.compte("SELECT COUNT(*) AS n FROM etapes WHERE debut < ?", avant);

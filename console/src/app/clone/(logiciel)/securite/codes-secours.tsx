@@ -8,8 +8,9 @@ import { BOUTON2_FEN as secondaire, CARTE as cadre, TITRE_BLOC as titreBloc } fr
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
-// Les codes de secours d'un clone (docs/clone-agent/24, étape 1), avec la double authentification, comme la toile (Réglages,
-// Compte et sécurité) : les voir (ceux encore valables), les copier, ou en demander de nouveaux (les anciens ne valent plus).
+// Les codes de secours d'un clone (docs/clone-agent/24, étape 1), avec la double authentification ou une clé d'accès seule
+// (Facteurs.secours, lib/preuve.ts), comme la toile (Réglages, Compte et sécurité) : les voir (ceux encore valables), les
+// copier, ou en demander de nouveaux (les anciens ne valent plus).
 // Voir et renouveler passent par api/clone/codes-secours et attendent la preuve d'identité, jamais le mot de passe, qu'un
 // compte né de Google, Microsoft ou Apple n'a pas (lot 4 de l'audit, B4) ; renouveler se confirme.
 

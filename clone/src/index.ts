@@ -25,8 +25,10 @@ import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
+import { lireTransmis } from "../commun/transmis";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
+import { estGarde } from "./titulaire/garde";
 import { estTheme } from "./titulaire/theme";
 import { sansFournisseur } from "../commun/fournisseur";
 
@@ -100,6 +102,26 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
   if (v.length > max) throw new Refus(`${nom} trop long`);
   return v.trim();
 };
+
+/**
+ * Les textes transmis d'un agent dans un message (commun/transmis.ts) : validés et bornés comme « texte » ; aucun, undefined.
+ * En formulaire, la liste arrive en JSON dans un champ.
+ */
+function transmisDe(v: unknown, enJson = false): string[] | undefined {
+  let brut = v;
+  if (enJson && typeof v === "string") {
+    try {
+      brut = JSON.parse(v);
+    } catch {
+      throw new Refus("transmis invalide");
+    }
+    // Une liste, jamais une chaîne JSON prise pour un champ absent.
+    if (brut === undefined || brut === null) throw new Refus("transmis invalide");
+  }
+  const l = lireTransmis(brut);
+  if (!l) throw new Refus("transmis invalide");
+  return l.length ? l : undefined;
+}
 
 const instance = instanceDe;
 
@@ -179,14 +201,16 @@ async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, 
     if (!lu.pieces.length) {
       rendre();
       const t = texte(lu.texte, "texte");
-      if (agent === 1) return reponse(await moi.message(t));
-      const x = await moi.messageAgent(agent, t);
+      const transmis = transmisDe(lu.transmis, true);
+      if (agent === 1) return reponse(await moi.message(t, "app", transmis));
+      const x = await moi.messageAgent(agent, t, transmis);
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     const brut = typeof lu.texte === "string" ? lu.texte : "";
     if (brut.length > 4000) throw new Refus("texte trop long");
+    const transmis = transmisDe(lu.transmis, true);
     // Les pièces partent avec l'appel (sérialisées à l'envoi) : la porte n'en garde plus rien pendant la tâche.
-    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces);
+    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces, transmis);
     lu.pieces = [];
     rendre();
     const x = await appel;
@@ -931,10 +955,13 @@ async function route(env: Env, r: Request): Promise<Response> {
         }),
       );
     }
-    case "POST /messages":
-      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant.
+    case "POST /messages": {
+      // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant, et « transmis » quand le
+      // message porte la réponse d'un agent (commun/transmis.ts).
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
-      return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+      const c = await lireCorps(r);
+      return reponse(await moi.message(texte(c.texte, "texte"), "app", transmisDe(c.transmis)));
+    }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
     case "GET /taches/en-cours": {
@@ -969,6 +996,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r, 600 * 1024);
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
+    // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
+    case "PUT /agents/:id/etat": {
+      const x = await moi.etatAgent(id, await lireCorps(r));
+      return "agent" in x ? reponse(x.agent) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
     case "DELETE /agents/:id": {
       const x = await moi.supprimerAgent(id);
@@ -1043,7 +1076,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /agents/:id/messages": {
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
-      const x = await moi.messageAgent(id, texte((await lireCorps(r)).texte, "texte"));
+      const c = await lireCorps(r);
+      const x = await moi.messageAgent(id, texte(c.texte, "texte"), transmisDe(c.transmis));
       return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
     }
     // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
@@ -1175,6 +1209,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!estTheme(t)) throw new Refus("thème : clair, sombre ou systeme");
       return reponse({ theme: await moi.poserTheme(t) });
     }
+    // Combien de temps les conversations sont gardées (Réglages, Confidentialité) : 30 jours, un an ou toujours ; la nuit suivante l'applique.
+    case "GET /reglages/conversations":
+      return reponse({ garde: await moi.gardeConversations() });
+    case "PUT /reglages/conversations": {
+      const g = (await lireCorps(r)).garde;
+      if (!estGarde(g)) throw new Refus("garde : 30_jours, 1_an ou toujours");
+      return reponse({ garde: await moi.poserGardeConversations(g) });
+    }
     case "GET /confidentialite":
       return reponse(await moi.confidentialite());
     case "POST /confidentialite": {
@@ -1221,6 +1263,8 @@ export default {
       if (m.startsWith("trop d'essais")) return erreur(m, 429);
       // Le site n'offre pas la page d'accord de l'éditeur (26.8) : la console passe aux champs de la clé.
       if (m === "accord indisponible") return erreur(m, 409);
+      // Une proposition d'un agent en pause ou archivé (lot M1 de la barre) : elle reste en attente.
+      if (/^agent (en pause|archivé) : rien ne part$/.test(m)) return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);

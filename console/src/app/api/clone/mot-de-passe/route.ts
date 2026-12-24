@@ -6,7 +6,8 @@ import { pret } from "@/lib/base";
 import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { essaiPermis } from "@/lib/clone-code";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { confirme } from "@/lib/donnees/recopie";
 import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
@@ -27,10 +28,10 @@ const codeDe = (e: unknown) => ((e as { body?: { code?: unknown } } | null)?.bod
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDuCompte(requete);
+  const s = await sessionDuClone(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown; creer?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown; creer?: unknown } | null;
   // 5 essais de mot de passe par heure, comme l'effacement.
   if (!(await essaiPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
   // Un compte né de Google, Microsoft ou Apple crée son premier mot de passe : la preuve d'identité de moins de 10 minutes

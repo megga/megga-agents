@@ -351,16 +351,16 @@ describe("confier une demande à un agent", () => {
   it("une panne après une proposition : le clone reçoit ce qui attend l'accord", async () => {
     const { titulaire } = await titulaireAvecAgent("delegation-panne-tard@exemple.fr");
     const r = await vrai(titulaire, async (m) => {
-      const c = m.c.bind(m);
-      // Le fil de la tâche de l'agent, chiffré à la toute fin : la panne tombe après ses actions.
-      (m as unknown as { c: VraiMagasin["c"] }).c = async (t: string, ou: string) => {
-        if (/^taches:[0-9a-f-]{36}$/.test(ou)) throw new Error("panne");
-        return c(t, ou);
+      const sql = m.sql.bind(m);
+      // La fin de la tâche de l'agent, notée tout au bout de sa boucle : la panne tombe après ses actions.
+      (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
+        if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?")) throw new Error("panne");
+        return sql(q, ...p);
       };
       try {
         return await (await delegation(m))!.executer(appelConfier(2, MAIL), parent(MAIL), rienLu);
       } finally {
-        delete (m as unknown as { c?: unknown }).c;
+        delete (m as unknown as { sql?: unknown }).sql;
       }
     });
     const enAttente = (await lignes(titulaire, "SELECT id FROM a_valider")).map((v) => v.id);
