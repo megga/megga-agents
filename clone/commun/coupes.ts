@@ -29,6 +29,7 @@
 // le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
 import { empreinte } from "./empreinte";
+import { enForme } from "./formes-unicode";
 import { APPLICATIONS, parCle } from "./tables-applications";
 
 /** Une erreur dans une coupe : le clone et le relais ne démarrent pas, jamais en silence. */
@@ -261,8 +262,8 @@ const ECARTEES: Readonly<Record<string, (k: string, w: unknown) => boolean>> = O
   // Jugée sur les formes simples (NFKC), celles que le modèle lira (texteNettoye, src/titulaire/tiers.ts) : « ＠ », « ﹫ »,
   // « ． » ou des chiffres pleine largeur ne la contournent pas.
   coordonnees: (k: string, w: unknown) => {
-    const v = typeof w === "string" ? w.normalize("NFKC") : w;
-    return NOM_COORDONNEE.test(k.normalize("NFKC")) || (typeof v === "string" && EN_EMAIL.test(v)) || enTelephone(v);
+    const v = typeof w === "string" ? enForme(w, "NFKC") : w;
+    return NOM_COORDONNEE.test(enForme(k, "NFKC")) || (typeof v === "string" && EN_EMAIL.test(v)) || enTelephone(v);
   },
 });
 /** Les règles d'une coupe, lues : une clé part si l'une d'elles l'écarte. */

@@ -7,6 +7,7 @@
 // Prototype : des règles (formats et vocabulaire). En production, un détecteur d'entités ouvert s'y ajoute, servi
 // par les modèles maison. Dans le doute, la classe la plus haute.
 
+import { enForme } from "../../commun/formes-unicode";
 import type { Classe } from "../../commun/modele";
 
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
@@ -558,7 +559,7 @@ const reunirBlancs = (t: string) => (A_REUNIR.test(t) ? t.replace(BLANCS, " ") :
 
 /** La lecture du vocabulaire sans « _ » ni CamelCase coupés, pour le reste de MOTS_A. */
 function lectureCommune(t: string): string {
-  return reunirBlancs(t.normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-"));
+  return reunirBlancs(enForme(t, "NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-"));
 }
 
 /** La prophylaxie du VIH, écrite comme son sigle : « prep » en minuscules est une préparation (« meal prep »). */
@@ -635,7 +636,7 @@ export function lectureDesSignes(t: string, borne: number): string | null {
       if (s.charCodeAt(k) < 0x80) j = k;
       else if (s.charCodeAt(j) >= 0xdc00 && s.charCodeAt(j) <= 0xdfff) j--;
     }
-    const p = s.slice(i, j).normalize("NFKD").replace(MARQUES, "").normalize("NFKC").replace(CHIFFRES_AUTRES, chiffreAscii).replace(TIRETS, "-");
+    const p = enForme(enForme(s.slice(i, j), "NFKD").replace(MARQUES, ""), "NFKC").replace(CHIFFRES_AUTRES, chiffreAscii).replace(TIRETS, "-");
     n += p.length;
     if (n > borne) return null;
     morceaux.push(p);
@@ -800,7 +801,7 @@ const douteux = (t: string) => DU_TRAVAIL.test(t) || contientA(t);
 /** Le métier dit par le titulaire contient-il une donnée de classe A, son métier en tête mis à part ? (voir plus haut) */
 export function contientAMetier(texte: string): boolean {
   // Sans marques, comme la lecture signe à signe : « Ärztin » se lit « Arztin », ce que les motifs attendent.
-  const t = texte.normalize("NFKD").replace(MARQUES, "").normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim();
+  const t = enForme(enForme(texte, "NFKD").replace(MARQUES, ""), "NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim();
   if (t.length > 600) return contientA(texte);
   const morceaux = t.split(/\s*(?:[,;()\n]|\s-\s|\.\s)\s*/).filter(Boolean);
   if (morceaux.length > MORCEAUX_METIER) return contientA(texte);

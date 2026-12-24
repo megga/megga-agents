@@ -7,6 +7,7 @@
 // médian sont remplacés comme le noyau le fait pour tout ce qu'un agent écrit (noyau/typographie.py, sans_artefacts) ; un
 // texte qui en garde un après coup est retiré.
 
+import { enForme } from "../../../commun/formes-unicode";
 import { DOMAINES, GENRES, type Domaine, type Genre } from "../autonomie";
 import { contientSecret } from "../secrets";
 import { BORNES } from "./consignes";
@@ -77,7 +78,7 @@ export function recouvre(a: string, b: string): boolean {
 /** Un texte court du modèle, relu : sur une ligne, sans puce de tête, la typographie du produit ; null s'il ne passe pas. */
 function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
-  const t = sansArtefacts(v.normalize("NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
+  const t = sansArtefacts(enForme(v, "NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
     .replace(/^[\s\-•*]+/, "")
     .trim();
   if (!t || longueur(t) > max || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
@@ -139,8 +140,7 @@ export function relireLecture(texte: string, candidats: string[]): Lecture | nul
  * passe pas (vide, un secret, un lien ou une adresse). */
 export function relireLivrable(texte: string): string | null {
   if (typeof texte !== "string") return null;
-  let t = texte
-    .normalize("NFC")
+  let t = enForme(texte, "NFC")
     .replace(/\r\n?/g, "\n")
     .replace(/^```[^\n]*\n?|\n?```\s*$/g, "")
     .replace(CONTROLE, " ")

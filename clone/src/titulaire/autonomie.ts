@@ -5,6 +5,8 @@
 // de cohérence, qui fait repasser en « proposer » une action venue d'un contenu, vers un destinataire jamais vu, ou
 // faite pour la première fois.
 
+import { enForme } from "../../commun/formes-unicode";
+
 export const DOMAINES = ["mails", "agenda", "memoire", "administratif"] as const;
 export const GENRES = ["lire", "preparer", "agir", "envoyer", "engager"] as const;
 export const NIVEAUX = ["observer", "proposer", "agir"] as const;
@@ -93,9 +95,7 @@ const SOSIES: Record<string, string> = {
  * leur lettre latine ; tout autre signe (blancs, ponctuation, U+2800) sépare deux mots.
  */
 export const normaliser = (t: string) =>
-  t
-    .normalize("NFKC")
-    .normalize("NFD")
+  enForme(enForme(t, "NFKC"), "NFD")
     .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
     .toLowerCase()
     .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)

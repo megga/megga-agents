@@ -10,6 +10,7 @@
 // Les valeurs connues de l'instance, celles du détecteur d'entités maison (detecteur.ts, lot C3.3), des formats (courriels,
 // téléphones, adresses, codes postaux, liens, numéros) et des règles sur les noms propres et les entreprises.
 
+import { enForme } from "../../commun/formes-unicode";
 import type { Connu } from "../../commun/modele";
 
 export interface Table {
@@ -41,7 +42,7 @@ const NIVEAUX_JSON = 4;
  * d'un contact. Trente accents au plus sur une lettre (la borne d'Unicode) : les ranger prend un temps qui croît comme leur carré.
  */
 const A_COMPOSER = /\P{M}\p{M}{1,30}|[\u1100-\u11ff]+/gu;
-export const composer = (s: string): string => s.replace(A_COMPOSER, (x) => x.normalize("NFC"));
+export const composer = (s: string): string => s.replace(A_COMPOSER, (x) => enForme(x, "NFC"));
 
 /**
  * Un texte tel qu'il se lit, et sa place dans le texte tel qu'il est écrit : `ou[i]`, là où commence le signe `i` de `texte` dans
@@ -90,7 +91,7 @@ function relire(l: Lecture, motif: RegExp, par: (m: RegExpMatchArray) => string 
 }
 
 const signe = (m: RegExpMatchArray) => (m[2] ? String.fromCharCode(parseInt(m[2], 16)) : (SIGNES[m[1]] ?? m[1]));
-const compose = (l: Lecture) => relire(l, A_COMPOSER, (m) => m[0].normalize("NFC"));
+const compose = (l: Lecture) => relire(l, A_COMPOSER, (m) => enForme(m[0], "NFC"));
 /** Les lectures d'un texte qui peut porter du JSON, entier ou coupé : tel qu'il est écrit, puis un niveau d'échappement ôté à la fois. */
 function niveaux(brut: string, oter: (l: Lecture, avant?: Lecture) => Lecture = (l) => relire(l, ECHAPPEMENT, signe)): Lecture[] {
   const lus: Lecture[] = [{ brut, texte: brut }];

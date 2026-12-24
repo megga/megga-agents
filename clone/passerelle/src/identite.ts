@@ -12,6 +12,7 @@
 // Google et Gemini, fournisseur extérieur depuis le 03.12.2026, ont leurs règles à part (plus bas) : Google nomme surtout
 // des outils de tous les jours (« basé sur Google Agenda »), Gemini aussi un signe (« I'm a Gemini »).
 
+import { enForme } from "../../commun/formes-unicode.ts";
 import type { Bloc, Connu } from "../../commun/modele";
 
 const SUITE_GEMINI = "\\d[\\w.]*|pro|flash|ultra|nano|lite|hydrogen|carbon";
@@ -283,7 +284,7 @@ const SOSIES: Record<string, string> = { а: "a", с: "c", е: "e", о: "o", р:
 const INVISIBLES = /[\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]/gu;
 
 function normaliser(t: string): string {
-  return [...t.normalize("NFKC").replace(INVISIBLES, "").toLowerCase()].map((c) => SOSIES[c] ?? c).join("").replace(/[‘’ʼ`´]/gu, "'");
+  return [...enForme(t, "NFKC").replace(INVISIBLES, "").toLowerCase()].map((c) => SOSIES[c] ?? c).join("").replace(/[‘’ʼ`´]/gu, "'");
 }
 
 // Le vouvoiement partout, comme en français ; textes à revoir avec le spécialiste à la fin des lots.

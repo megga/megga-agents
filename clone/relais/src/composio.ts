@@ -7,6 +7,7 @@ import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { outilDesWorkflows } from "../../commun/applications";
 import { coupeReponseDe, couperReponse, PROFONDEUR_REPONSE, textesLus } from "../../commun/coupes";
 import { contientSecretEnLigne } from "../../commun/secrets";
+import { enForme } from "../../commun/formes-unicode";
 import { nommeFournisseur } from "../../commun/fournisseur";
 import { reponseBornee } from "./borne";
 import { controlerEmpreinte } from "./coupe";
@@ -294,7 +295,7 @@ export async function appelerComposio(
   // paires « colonne : valeur » des objets « * » (W13), chacun lu comme une ligne d'un texte plus long, tel quel puis ramené à
   // ses formes simples. Puis la borne, sur la réponse coupée en JSON et sur ce que sa valeur donne à lire (contientSecretLu).
   // Un secret trouvé vide la réponse coupée, comme toute autre.
-  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(t.normalize("NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
+  if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(enForme(t, "NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
   const v = sansMessageInterne(coupee);
   return { ...reponseBornee(JSON.stringify(v), false, [v]), coupeReponse: d.coupeReponse };
 }

@@ -13,6 +13,7 @@
 
 import { BORNE_SECRETS, LECTURE_MAX, lectureDesSignes, suitesCarte, trouveCle } from "../passerelle/src/classes";
 import { lectureReponse } from "./coupes";
+import { enForme } from "./formes-unicode";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
@@ -154,9 +155,10 @@ const EMPHASE = /[*_~`]/g;
 /**
  * Une puce « * » en tête de ligne, après des blancs, suivie d'un blanc : gardée comme puce (« - ») avant que l'emphase ne soit
  * retirée, pour qu'un élément de liste ouvre toujours une autre phrase (LISTE), comme à la première lecture (W10, seconde
- * relecture du 11.12.2026).
+ * relecture du 11.12.2026). Ses blancs s'arrêtent à la fin de ligne, quel que soit le signe qui la marque (\n, \r, U+2028,
+ * U+2029).
  */
-const PUCE = /^([^\S\n]*)\*(?=[^\S\n])/gm;
+const PUCE = /^([^\S\n\r\u2028\u2029]*)\*(?=[^\S\n])/gm;
 
 /**
  * Un message contient-il un secret ? Lu tel quel, puis comme un lecteur le lit, sans ses marques d'emphase (EMPHASE), ses
@@ -315,9 +317,9 @@ function jsonDans(t: string, relus?: Relus): { valeur: unknown; tranche: boolean
 
 /** contientSecret, dans une recherche qui en fait plusieurs : `deja`, les textes qu'elle a déjà lus sans secret (DejaLus). */
 function chercher(brut: string, deja?: DejaLus): boolean {
-  const t = brut.normalize("NFC");
+  const t = enForme(brut, "NFC");
   if (lu(t, deja)) return true;
-  for (const v of lectures(t)) if (lu(v.normalize("NFC"), deja)) return true;
+  for (const v of lectures(t)) if (lu(enForme(v, "NFC"), deja)) return true;
   return false;
 }
 
@@ -384,7 +386,7 @@ const LIGNE_SUIVANTE = "\n.";
  */
 const INVISIBLES = /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0]/gu;
 /** 1. Le texte sans ses signes invisibles (INVISIBLES), ses formes larges ramenées (NFKC) : « mot de passe： ». */
-const sansInvisibles = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
+const sansInvisibles = (t: string) => enForme(t, "NFKC").replace(INVISIBLES, "");
 
 /** Les entités nommées décodées : les signes d'un libellé, de sa valeur et de ce qui les sépare. */
 const ENTITES = new Map(
@@ -466,8 +468,11 @@ function rendreHtml(t: string): string {
   return decoder(sansCaches(sansCommentaires(t)).replace(BLOCS, "\n").replace(BALISE, ""));
 }
 
-/** Une ligne de tableau Markdown : « | Mot de passe | … | ». */
-const LIGNE_DE_TABLEAU = /^[^\S\n]*\|.*\|[^\S\n]*$/gm;
+/**
+ * Une ligne de tableau Markdown : « | Mot de passe | … | ». Les blancs qui la précèdent peuvent compter d'autres fins de ligne
+ * que « \n », 64 signes au plus en tout ; sans elles, ils n'ont pas de limite.
+ */
+const LIGNE_DE_TABLEAU = /^(?:[^\S\n]{0,64}|[^\S\n\r\u2028\u2029]*)\|.*\|[^\S\n]*$/gm;
 /** 4. Chaque cellule d'une ligne de tableau sur sa ligne. */
 const cellules = (t: string) => t.replace(LIGNE_DE_TABLEAU, (l) => l.split("|").map((c) => c.trim()).filter(Boolean).join("\n"));
 
@@ -495,8 +500,8 @@ const VALEUR_VIDE =
  */
 const CLE_VALEUR =
   /(?<![\p{L}\p{N}_])(["']?)([\p{L}\p{N}_.-]{1,80})\1(?::|[^\S\n]*(?:=>|=(?!=)))[^\S\n]*(?:"([^"\n]{0,200})"|'([^'\n]{0,200})'|([\p{L}\p{N}][^\s,;}\])"'(&]{0,199}))/gu;
-/** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… ». */
-const LIGNE_ENV = /^[^\S\n]*(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
+/** Une variable d'environnement sur sa ligne : « DB_PASSWORD=… », « export MYSQL_PWD=… » ; ses blancs, comme LIGNE_DE_TABLEAU. */
+const LIGNE_ENV = /^(?:[^\S\n]{0,64}|[^\S\n\r\u2028\u2029]*)(?:export[^\S\n]+)?([A-Za-z_][A-Za-z0-9_]{0,80})=([^\s"'#]{3,200})[^\S\n]*$/gm;
 
 const libelleDe = (cle: string) => LIBELLES_CLES.find(([r]) => r.test(cle))?.[1];
 /**
@@ -828,7 +833,7 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
   }
   for (const t of lus) {
     if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
-    const simple = t.normalize("NFKC");
+    const simple = enForme(t, "NFKC");
     if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
     const json = jsonDans(t, relus);
     if (json === RELUS_DEPASSE) return true;
@@ -850,7 +855,7 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
 export function secretDansReponse(texte: string, valeurs: readonly unknown[]): boolean {
   const deja = new DejaLus();
   if (chercher(texte, deja)) return true;
-  const simple = texte.normalize("NFKC");
+  const simple = enForme(texte, "NFKC");
   if (simple !== texte && chercher(simple, deja)) return true;
   const relus = new Relus();
   if (valeurs.some((v) => v !== undefined && secretLu(v, deja, relus))) return true;
