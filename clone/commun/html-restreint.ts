@@ -10,8 +10,9 @@
 // échappé, l'éditeur classique le réécrirait en clair dès que le titulaire retouche le brouillon. Pas de liste de signes
 // permis (celle du commentaire de W9 refuserait un article ordinaire) : un lien que le titulaire n'a pas écrit, même
 // déguisé, fait refuser tout l'article. Le texte simple (texteSimple) suit la même règle des liens, sans Markdown : l'objet
-// et le message d'un document à signer. Fonctions pures, sans dépendance : commun/ecritures.ts les applique aux champs qu'il
-// contrôle.
+// et le message d'un document à signer. Fonctions pures : commun/ecritures.ts les applique aux champs qu'il contrôle.
+
+import { enForme } from "./formes-unicode";
 
 /**
  * Un texte reçu, en signes au plus : au-delà de ce qu'une rédaction écrit (16 000 jetons de sortie), il est refusé avant toute
@@ -62,8 +63,7 @@ const INVISIBLES_RETIRES = /(?![\u200C\u200D\uFE0E\uFE0F])[\p{Cf}\uFE00-\uFE0F\u
 
 /** Le texte que la conversion lit : en NFC, ses fins de ligne ramenées à \n, sans contrôles ni invisibles retirés. */
 const nettoyer = (x: string): string =>
-  x
-    .normalize("NFC")
+  enForme(x, "NFC")
     .replace(FINS_DE_LIGNE, "\n")
     .replace(CONTROLES, (c) => (c === "\n" ? "\n" : c === "\t" ? " " : ""))
     .replace(INVISIBLES_RETIRES, "");
@@ -106,7 +106,7 @@ const PONCTUATION_PLEINE = /[\uFF01\uFF0C\uFF1B\uFF1F]/gu;
 function profonde(x: string): string {
   let y = x;
   for (let k = 0; k < 12; k++) {
-    const z = decoder(y).replace(PONCTUATION_PLEINE, " ").normalize("NFKC").replace(INVISIBLES, "").replace(/[\\*_]/g, "");
+    const z = enForme(decoder(y).replace(PONCTUATION_PLEINE, " "), "NFKC").replace(INVISIBLES, "").replace(/[\\*_]/g, "");
     if (z === y) break;
     y = z;
   }

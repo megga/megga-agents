@@ -16,6 +16,7 @@
 // - un identifiant lu avec deux noms, ou un nom porté par deux identifiants de la même sorte, n'en donne aucun ;
 // - jamais un nom qui a la forme d'une adresse e-mail, d'un lien ou d'un numéro de téléphone.
 
+import { enForme } from "../../commun/formes-unicode";
 import { texteDuResultat, texteVu } from "./tiers";
 
 /** Une paire vue : la sorte de l'objet, son identifiant, son nom (null : il n'en a aucun de sûr). */
@@ -64,8 +65,7 @@ const CLES_NOM = ["name", "title", "label", "display_name", "displayName", "full
  * compare toujours à une sorte. Un pluriel qu'il ne sait pas ramener ne rencontre rien, et ne donne alors aucun nom.
  */
 export function sorte(mot: string): string | null {
-  let s = mot
-    .normalize("NFKD")
+  let s = enForme(mot, "NFKD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "")

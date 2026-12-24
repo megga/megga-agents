@@ -13,6 +13,7 @@
 
 import { BORNE_SECRETS, LECTURE_MAX, lectureDesSignes, suitesCarte, trouveCle } from "../passerelle/src/classes";
 import { lectureReponse } from "./coupes";
+import { enForme } from "./formes-unicode";
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
@@ -315,9 +316,9 @@ function jsonDans(t: string, relus?: Relus): { valeur: unknown; tranche: boolean
 
 /** contientSecret, dans une recherche qui en fait plusieurs : `deja`, les textes qu'elle a déjà lus sans secret (DejaLus). */
 function chercher(brut: string, deja?: DejaLus): boolean {
-  const t = brut.normalize("NFC");
+  const t = enForme(brut, "NFC");
   if (lu(t, deja)) return true;
-  for (const v of lectures(t)) if (lu(v.normalize("NFC"), deja)) return true;
+  for (const v of lectures(t)) if (lu(enForme(v, "NFC"), deja)) return true;
   return false;
 }
 
@@ -384,7 +385,7 @@ const LIGNE_SUIVANTE = "\n.";
  */
 const INVISIBLES = /[\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0]/gu;
 /** 1. Le texte sans ses signes invisibles (INVISIBLES), ses formes larges ramenées (NFKC) : « mot de passe： ». */
-const sansInvisibles = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
+const sansInvisibles = (t: string) => enForme(t, "NFKC").replace(INVISIBLES, "");
 
 /** Les entités nommées décodées : les signes d'un libellé, de sa valeur et de ce qui les sépare. */
 const ENTITES = new Map(
@@ -828,7 +829,7 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
   }
   for (const t of lus) {
     if (chercher(t + LIGNE_SUIVANTE, deja)) return true;
-    const simple = t.normalize("NFKC");
+    const simple = enForme(t, "NFKC");
     if (simple !== t && chercher(simple + LIGNE_SUIVANTE, deja)) return true;
     const json = jsonDans(t, relus);
     if (json === RELUS_DEPASSE) return true;
@@ -850,7 +851,7 @@ function secretLu(v: unknown, deja: DejaLus, relus: Relus, niveau = 0, glissee =
 export function secretDansReponse(texte: string, valeurs: readonly unknown[]): boolean {
   const deja = new DejaLus();
   if (chercher(texte, deja)) return true;
-  const simple = texte.normalize("NFKC");
+  const simple = enForme(texte, "NFKC");
   if (simple !== texte && chercher(simple, deja)) return true;
   const relus = new Relus();
   if (valeurs.some((v) => v !== undefined && secretLu(v, deja, relus))) return true;
