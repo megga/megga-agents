@@ -414,6 +414,16 @@ describe("le tri de /admin, avant toute page", () => {
       expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost/clone/premiers-pas");
       expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`/clone/premiers-pas${chemin}${recherche}`);
     }
+    // Une adresse encodée est le même écran ; l'en-tête la garde encodée (un en-tête ne porte pas « € »).
+    for (const chemin of ["/clone/%70remiers-pas", "/clone/premiers-pas%2Fmetier", "/clone/premiers-pas/%E2%82%AC"]) {
+      const r = proxy(new NextRequest(`http://localhost${chemin}`));
+      expect(r.headers.get("location")).toBeNull();
+      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost/clone/premiers-pas");
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(chemin);
+    }
+    expect(proxy(new NextRequest("http://localhost/%63lone")).headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
+    // L'admin encodée reste à l'entrée de l'équipe.
+    for (const chemin of ["/%61dmin/clients", "/admin/invitation%2Fabc"]) expect(proxy(new NextRequest(`http://localhost${chemin}`)).headers.get("location")).toBe("http://localhost/admin/connexion");
     // Un en-tête venu du navigateur ne passe pas.
     const forge = new NextRequest("http://localhost/clone/premiers-pas/metier", { headers: { "x-megga-ecran": "/clone/premiers-pas/portrait" } });
     expect(proxy(forge).headers.get("x-middleware-request-x-megga-ecran")).toBe("/clone/premiers-pas/metier");

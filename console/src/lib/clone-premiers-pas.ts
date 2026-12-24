@@ -295,10 +295,18 @@ export const ENTETE_CONVERSATION = "x-megga-conversation";
  * tous mènent à la même page pour Next (proxy.ts), qui ne connaît plus l'écran que par lui.
  */
 export const ENTETE_ECRAN = "x-megga-ecran";
+/** Un chemin d'adresse sans ses %xx, comme le lit le tri de Next (/clone/%70remiers-pas) ; mal codé, tel quel. */
+export function cheminDecode(chemin: string): string {
+  try {
+    return decodeURIComponent(chemin);
+  } catch {
+    return chemin;
+  }
+}
 /** L'écran que nomme l'adresse demandée (null : l'adresse seule, ou inconnue), et sa recherche. */
 export function ecranDemande(entetes: Headers): { etape: Etape | null; recherche: Record<string, string> } {
   const [chemin, recherche = ""] = (entetes.get(ENTETE_ECRAN) ?? "").split("?");
-  return { etape: etapeDeLAdresse(chemin), recherche: Object.fromEntries(new URLSearchParams(recherche)) };
+  return { etape: etapeDeLAdresse(cheminDecode(chemin)), recherche: Object.fromEntries(new URLSearchParams(recherche)) };
 }
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;

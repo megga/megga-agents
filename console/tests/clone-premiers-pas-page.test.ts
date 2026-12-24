@@ -28,7 +28,7 @@ async function premierRendu() {
 
 describe("un écran de l'onboarding, au rendu du serveur", () => {
   it("a son nom d'onglet et sa coquille, d'après l'adresse demandée", async () => {
-    for (const [adresse, etape, place] of [["/metier", "metier", 2], ["/clone/avatar", "avatar", 4], ["/limites?offre=pro", "limites", 5]] as const) {
+    for (const [adresse, etape, place] of [["/metier", "metier", 2], ["/clone/avatar", "avatar", 4], ["/limites?offre=pro", "limites", 5], ["/%6Detier", "metier", 2]] as const) {
       demander(`/clone/premiers-pas${adresse}`);
       expect((await generateMetadata()).title).toEqual({ absolute: TC.onboarding.titreOnglet(TC.onboarding.listeK[place]) });
       expect(await premierRendu()).toBe(etape);
@@ -36,7 +36,7 @@ describe("un écran de l'onboarding, au rendu du serveur", () => {
   });
 
   it("n'en nomme aucun pour l'adresse seule, une adresse inconnue ou sans en-tête", async () => {
-    for (const adresse of ["/clone/premiers-pas", "/clone/premiers-pas?offre=pro", "/clone/premiers-pas/autre", ""]) {
+    for (const adresse of ["/clone/premiers-pas", "/clone/premiers-pas?offre=pro", "/clone/premiers-pas/autre", "/clone/premiers-pas/%ZZ", ""]) {
       demander(adresse);
       expect(await generateMetadata()).toEqual({});
       expect(await premierRendu()).toBeNull();
