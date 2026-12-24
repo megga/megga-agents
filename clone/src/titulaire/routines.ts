@@ -204,15 +204,16 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     if (typeof c.titre !== "string") return { statut: 400, erreur: "titre invalide", champ: "titre" };
     const t = nettoyer(c.titre, false);
     if ([...t].length > TITRE_MAX) return { statut: 400, erreur: "titre trop long", champ: "titre" };
-    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "titre" };
+    // Le secret se cherche aussi dans le texte d'origine.
+    if (sansSecret(t, m.config().langue).retire || contientSecret(c.titre)) return { statut: 400, erreur: SECRET, champ: "titre" };
     e.titre = t ? couperTitre(t) : null;
   } else if (c.titre === null) e.titre = null;
   if (c.consigne !== undefined || creation) {
     const t = typeof c.consigne === "string" ? nettoyer(c.consigne, true) : "";
     if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
     if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
-    // Relue aussi d'une seule ligne.
-    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " "))) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    // Relue aussi d'une seule ligne, et dans le texte d'origine.
+    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " ")) || contientSecret(c.consigne as string)) return { statut: 400, erreur: SECRET, champ: "consigne" };
     e.consigne = t;
   }
   if (c.frequence !== undefined || creation) {

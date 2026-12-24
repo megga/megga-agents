@@ -172,7 +172,8 @@ export async function proposer(m: Magasin, ici: { tache: string; conversation: n
     return r;
   };
   // Jamais un mot de passe, un code ni un numéro de carte dans une routine (secrets.ts), même écrit par le modèle.
-  if (contientSecret(titre) || contientSecret(consigne) || contientSecret(consigne.replace(/\s+/g, " "))) {
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (contientSecret(titre) || contientSecret(consigne) || contientSecret(consigne.replace(/\s+/g, " ")) || contientSecret(e.titre as string) || contientSecret(e.consigne as string)) {
     m.compter("secrets_retires");
     return ecartee({ contenu: "Not done: a secret is never recorded.", erreur: true, raison: "secret" });
   }

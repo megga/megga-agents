@@ -156,6 +156,8 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     await appel("/jeu/repondre", jeton, { tour: t2.id, choix: sienne2 });
     // Un secret est refusé, et la remarque reste possible ; puis elle est retenue, une seule fois.
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "mon mot de passe est hunter2" })).statut).toBe(400);
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\ufeff");
+    expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: `Pas ${cle} ici.` })).statut).toBe(400);
     expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: "Trop long." })).statut).toBe(400);
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: true });
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Encore une." })).statut).toBe(400);
@@ -178,6 +180,8 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM exemples WHERE source = 'jeu'")[0].n)).toBe(0);
     const t2 = (await appel("/jeu/tour", jeton, {})).corps.tour;
     expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: "mon mot de passe est hunter2" })).statut).toBe(400);
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\ufeff");
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: `Pas ${cle} ici.` })).statut).toBe(400);
     // Débrancher Google : le tour en cours perd ses textes.
     await appel("/comptes/google", jeton, undefined);
     await SELF.fetch("https://clone.megga.ai/comptes/google", { method: "DELETE", headers: { authorization: `Bearer ${jeton}` } });
