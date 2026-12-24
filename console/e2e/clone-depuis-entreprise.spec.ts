@@ -394,8 +394,8 @@ test("l'étape de sécurité : une adresse par temps, Précédent, et la suppres
   await page.reload();
   await expect(page).toHaveURL(`${ETAPE}/application`);
   // Précédent deux fois de suite, avant que la page rechargée ait fini : l'écran arrive et reste. Next 16.4.6 le cachait parfois
-  // pour de bon (page blanche), une fois le titre vu ; le clic borné le dit. Un retour que l'écran interrompt en corrigeant son
-  // adresse n'est pas un échec : la suite vérifie l'arrivée.
+  // pour de bon (page blanche), une fois le titre vu ; le clic borné le dit. Rarement, la page se recharge en entier pendant le
+  // retour, et goBack() le dit annulé (ERR_ABORTED) : la suite vérifie l'arrivée.
   for (let i = 0; i < 2; i++) await page.goBack().catch((e: Error) => expect(e.message).toContain("net::ERR_ABORTED"));
   await temps(page, "", "Sécurisez votre compte");
 
