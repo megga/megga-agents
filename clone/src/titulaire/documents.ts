@@ -20,6 +20,7 @@
 // prénom d'agent.
 
 import { getDocumentProxy } from "unpdf";
+import { enForme } from "../../commun/formes-unicode";
 import type { Bloc } from "../../commun/modele";
 import { BORNES_PIECES } from "../../commun/relais";
 import { classer } from "../../passerelle/src/classes";
@@ -917,8 +918,7 @@ export async function vectoriser(m: Magasin): Promise<number> {
 /** Les mots d'un texte, sans accents, en minuscules, de trois lettres au moins (ou d'un nombre de deux chiffres). */
 export const motsDe = (t: string) =>
   new Set(
-    t
-      .normalize("NFD")
+    enForme(t, "NFD")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
