@@ -6,10 +6,10 @@ import { jsonBorne } from "@/lib/corps-borne";
 import { refus } from "../routines/reponses";
 import { connection } from "next/server";
 
-// La tâche qui tourne chez le clone, pour la ligne du fil quand il attend un agent, et pour « Fait » du Journal (la toile : « on l'arrête sans confirmation, rien
-// n'est supprimé ni payé »). GET : elle, relue champ par champ, ou null. POST { tache } : l'arrêter (le clone l'arrête au
-// prochain point de contrôle, ou abandonne la reprise qu'elle attend, et annule ses mails encore dans leur fenêtre) ; « finie »
-// quand le clone n'a plus rien à arrêter sous cet identifiant.
+// La tâche qui tourne chez le clone, pour la ligne du fil quand il attend un agent, et pour « Fait » du Journal (la toile :
+// « on l'arrête sans confirmation, rien n'est supprimé ni payé »). GET : elle, relue champ par champ, ou null. POST { tache } :
+// l'arrêter (le clone l'arrête au prochain point de contrôle, ou abandonne la reprise qu'elle attend, et annule ses mails
+// encore dans leur fenêtre) ; « finie » quand le clone n'a plus rien à arrêter sous cet identifiant.
 
 const SANS_CACHE = { "cache-control": "no-store" };
 

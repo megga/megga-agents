@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { AgentVu } from "@/lib/clone-agents";
-import { agentConfie, type CarteConfiee, type Confiee, etatEnMots } from "@/lib/clone-confiee";
+import { agentConfie, type CarteConfiee, type Confiee, etatEnMots, ouvrable } from "@/lib/clone-confiee";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
 import { IconeClone } from "./icones";
@@ -10,7 +10,7 @@ import { useProfilClone, VisageClone } from "./mascotte";
 
 // Une tâche confiée à un agent, dans le fil, au milieu (la toile, .liaison, .cf-l et .li-fil ; maquette validée le
 // 24.12.2026) : une ligne pendant qu'il travaille, avec ses ondes et « Arrêter » ; ensuite la même, au passé, avant la bulle du
-// clone. Finie, un clic l'ouvre : ce que le clone a demandé, ce que l'agent a répondu. Rien ne s'annonce d'ici : la
+// clone. Un clic l'ouvre s'il y a de quoi lire : ce que le clone a demandé, ce que l'agent a répondu. Rien ne s'annonce d'ici : la
 // conversation le dit une fois, dans sa zone d'annonce.
 
 const RANGEE = "flex w-full max-w-[560px] flex-col items-center gap-2 self-center";
@@ -78,8 +78,8 @@ function Dit({ qui, texte }: { qui: string; texte: string }) {
   );
 }
 
-/** La tâche confiée, une fois rendue. Un agent absent de la liste chargée : rien. */
-export function LigneConfiee({ carte, ouverteAuDepart = false }: { carte: CarteConfiee; ouverteAuDepart?: boolean }) {
+/** La tâche confiée, une fois rendue. Un agent absent de la liste chargée : rien. `basculee` : ouverte ou refermée, sa hauteur change. */
+export function LigneConfiee({ carte, basculee, ouverteAuDepart = false }: { carte: CarteConfiee; basculee?: () => void; ouverteAuDepart?: boolean }) {
   const { nom } = useProfilClone();
   const { agents } = useAgents();
   const [ouverte, setOuverte] = useState(ouverteAuDepart);
@@ -91,16 +91,13 @@ export function LigneConfiee({ carte, ouverteAuDepart = false }: { carte: CarteC
     <>
       <Visages agent={agent} />
       <span className={PHRASE}>{TC.confiee.faite(nom, agent.prenom, carte.objet)}</span>
+      {etat && <span className="flex-none font-medium text-c-texte">{etat}</span>}
     </>
   );
-  // Seule une tâche finie s'ouvre, et seulement s'il y a de quoi lire.
-  if (etat || (!carte.demande && !carte.reponse))
+  if (!ouvrable(carte))
     return (
       <div className={RANGEE} data-testid="confiee">
-        <div className={`${LIGNE} bg-c-carte pr-3.5`}>
-          {contenu}
-          {etat && <span className="flex-none font-medium text-c-texte">{etat}</span>}
-        </div>
+        <div className={`${LIGNE} bg-c-carte pr-3.5`}>{contenu}</div>
       </div>
     );
   return (
@@ -109,7 +106,10 @@ export function LigneConfiee({ carte, ouverteAuDepart = false }: { carte: CarteC
         type="button"
         aria-expanded={ouverte}
         aria-controls={ouverte ? id : undefined}
-        onClick={() => setOuverte((o) => !o)}
+        onClick={() => {
+          setOuverte((o) => !o);
+          basculee?.();
+        }}
         className={`${LIGNE} pr-3.5 transition-colors duration-150 hover:bg-c-eleve hover:text-c-texte motion-reduce:transition-none ${ouverte ? "bg-c-eleve" : "bg-c-carte"}`}
       >
         {contenu}

@@ -513,8 +513,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     m.sql("DELETE FROM routines WHERE agent = ?", id);
     // Les échanges du clone de ces mêmes demandes : plus rendus par la recherche dans la conversation (conversations.ts).
     oublierAgent(m, id, anciennes);
-    // Les tâches que le clone lui a confiées, montrées dans son fil (confiee.ts).
-    oublierConfiees(m, id);
+    // Les tâches confiées, montrées dans le fil du clone, des demandes où il a travaillé (confiee.ts).
+    oublierConfiees(m, "agent", id);
     // Le fil, la reprise et les étapes des demandes du clone qui l'ont fait travailler (lot C) : sa réponse y est.
     reprise.effacerAgent(m, id, anciennes);
     effacerAgent(m, id);

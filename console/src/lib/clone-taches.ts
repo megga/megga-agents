@@ -26,9 +26,11 @@ export function tacheEnCoursDe(v: unknown): TacheEnCours | null {
 
 /** Le clone attend un agent : la tâche à arrêter, et ce qu'il lui a confié. */
 export type TacheConfiee = { tache: string; confiee: Confiee };
+/** La même, telle qu'elle est lue. `depuis` : les millisecondes écoulées depuis que la tâche tourne, au moment de la lecture. */
+export type TacheConfieeLue = TacheConfiee & { depuis: number };
 
 /** Ce que la route rend au navigateur : la tâche du Journal, celle de la conversation, ou les deux ; null sinon. */
-export function tacheRelue(v: unknown): (Partial<TacheEnCours> & Partial<TacheConfiee> & { genre?: "demande" }) | null {
+export function tacheRelue(v: unknown): (Partial<TacheEnCours> & Partial<TacheConfieeLue> & { genre?: "demande" }) | null {
   const journal = tacheEnCoursDe(v);
   const fil = tacheConfieeDe(v);
   return journal || fil ? { agent: PREMIER, ...journal, ...(fil ? { genre: "demande" as const, ...fil } : {}) } : null;
@@ -38,11 +40,22 @@ export function tacheRelue(v: unknown): (Partial<TacheEnCours> & Partial<TacheCo
  * Le travail que le clone (l'agent 1) a confié et attend, ou null. Seulement pour une demande : la reprise d'une demande
  * d'avant peut tourner pendant qu'un nouveau message attend son tour ; sa ligne et son « Arrêter » passeraient pour ce message.
  */
-export function tacheConfieeDe(v: unknown): TacheConfiee | null {
+export function tacheConfieeDe(v: unknown): TacheConfieeLue | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const c = v as Record<string, unknown>;
   const confiee = confieeDe(c.confiee);
-  return confiee && estTache(c.tache) && c.agent === PREMIER && c.genre === "demande" ? { tache: c.tache, confiee } : null;
+  if (!confiee || !estTache(c.tache) || c.agent !== PREMIER || c.genre !== "demande" || !Number.isSafeInteger(c.depuis) || (c.depuis as number) < 0) return null;
+  return { tache: c.tache, confiee, depuis: c.depuis as number };
+}
+
+/**
+ * Celle du message qui attend sa réponse, ou null. `ecoule` : les millisecondes entre l'envoi du message et la réception de
+ * la lecture ; une tâche qui tourne depuis plus longtemps est celle d'une demande d'avant. `depuis` s'arrête ici : il change à
+ * chaque lecture, et la ligne, elle, ne change pas.
+ */
+export function confieeDuMessage(v: unknown, ecoule: number): TacheConfiee | null {
+  const t = tacheConfieeDe(v);
+  return t && t.depuis <= ecoule ? { tache: t.tache, confiee: t.confiee } : null;
 }
 
 /** L'attente entre la fin d'une lecture et la suivante, pendant que le clone répond. */

@@ -4,7 +4,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
-import { pendant } from "../src/titulaire/arret";
+import { noterArret, pendant } from "../src/titulaire/arret";
 import { chercher } from "../src/titulaire/conversations";
 import { cartesLues } from "../src/titulaire/lectures";
 import { BORNES, bilan, delegation, resultat, sousTache } from "../src/titulaire/delegation";
@@ -585,17 +585,21 @@ describe("la tâche confiée visible dans le fil", () => {
     });
   });
 
-  it("l'état : en attente de l'accord, finie ; coupée, en échec, incertaine ou en panne, interrompue ; refusée ou pas lancée, aucune carte", async () => {
+  it("l'état : en attente de l'accord ou un envoi incertain en route, finie ; coupée, en échec ou en panne, interrompue, sans réponse ; refusée ou pas lancée, aucune carte", async () => {
     const { titulaire } = await titulaireAvecAgent("confiee-etats@exemple.fr");
     const demande = (d: string) => ({ agent: 2, objet: RELANCE, demande: d });
     await vrai(titulaire, async (m) => {
       const etat = ({ status, cartes }: { status?: string; cartes: Json[] }) => [status, ...cartes.map((c) => c.etat)];
       expect(etat(await cartesDe(m, demande(MAIL)))).toEqual(["waiting_approval", "finie"]);
-      expect(etat(await cartesDe(m, demande(AGENDA)))).toEqual(["cut", "interrompue"]);
+      const coupee = await repondant(m, "Je continue.", () => cartesDe(m, demande("Bonjour."), { ...BORNES, tours: 0 }));
+      expect(etat(coupee)).toEqual(["cut", "interrompue"]);
+      expect(coupee.cartes[0].reponse).toBe("");
       const incertaine = await enveloppe(m, () => cartesDe(m, demande("Bonjour.")), (req) => {
         m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, 'mails', 'envoyer', '', 'incertain', ?)", String(req.tache), Date.now());
       });
-      expect(etat(incertaine)).toEqual(["unknown", "interrompue"]);
+      // Le clone reçoit « unknown » ; l'agent, lui, a fini.
+      expect(etat(incertaine)).toEqual(["unknown", "finie"]);
+      expect(incertaine.cartes[0].reponse).toBe("D'accord.");
       // En échec : le message d'état de MEGGA n'est pas une réponse de l'agent.
       const echec = await enveloppe(m, () => cartesDe(m, demande(AGENDA)), () => {}, () => m.poser("coupe_megga", "1"));
       expect(etat(echec)).toEqual(["failed", "interrompue"]);
@@ -638,16 +642,36 @@ describe("la tâche confiée visible dans le fil", () => {
     });
   });
 
-  it("supprimer un agent retire ses cartes du fil, dans la base aussi ; la réponse du clone et les cartes des autres agents restent", async () => {
+  /** Un second agent (3), et les cartes gardées dans la base, échange par échange : l'agent de chacune, ou null. */
+  const secondAgent = async (jeton: string) => expect((await appel("/agents", jeton, { prenom: "Léonie", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+  const gardees = async (titulaire: string) =>
+    (await lignes(titulaire, "SELECT cartes FROM echanges WHERE auteur = 'clone' AND canal = 'app' ORDER BY id")).map((l) => (l.cartes ? JSON.parse(l.cartes).map((c: Json) => c.agent) : null));
+
+  it("supprimer un agent retire toutes les cartes confiées des demandes où il a travaillé ; une demande sans lien garde la sienne", async () => {
     const { jeton, titulaire } = await titulaireAvecAgent("confiee-suppression@exemple.fr");
-    expect((await appel("/agents", jeton, { prenom: "Léonie", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    await secondAgent(jeton);
     await message(jeton, suite([confierObjet(2, "un", "Bonjour."), confierObjet(3, "deux", "Bonjour.")]));
-    await message(jeton, suite([confierObjet(2, "trois", "Bonjour.")]));
+    await message(jeton, suite([confierObjet(3, "trois", "Bonjour.")]));
+    expect(await gardees(titulaire)).toEqual([[2, 3], [3]]);
     expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+    expect(await gardees(titulaire)).toEqual([null, [3]]);
     const clone = (await conversation(jeton)).filter((e) => e.auteur === "clone");
-    expect(clone.map((e) => [e.texte, e.cartes?.map((c: Json) => [c.agent, c.objet])])).toEqual([["Fini.", [[3, "deux"]]], ["Fini.", undefined]]);
-    const bruts = (await lignes(titulaire, "SELECT cartes FROM echanges WHERE auteur = 'clone' AND canal = 'app' ORDER BY id")).map((l) => l.cartes && JSON.parse(l.cartes).map((c: Json) => c.agent));
-    expect(bruts).toEqual([[3], null]);
+    expect(clone.map((e) => [e.texte, e.cartes?.map((c: Json) => c.objet)])).toEqual([["Fini.", undefined], ["Fini.", ["trois"]]]);
+  });
+
+  it("de même dans la reprise de sa demande, reliée par ses tâches, ou par sa carte une fois les tâches purgées", async () => {
+    for (const lien of ["taches", "carte"] as const) {
+      const { jeton, titulaire } = await titulaireAvecAgent(`confiee-suppression-${lien}@exemple.fr`);
+      await secondAgent(jeton);
+      const r = await message(jeton, suite([confierObjet(2, "un", "Bonjour."), ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", confierObjet(3, "deux", "Bonjour.")]));
+      expect((await appel(`/a-valider/${r.actions.at(-1).aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+      await jouer(titulaire, "reprise");
+      expect(await gardees(titulaire)).toEqual([[2], [3]]);
+      if (lien === "taches") await lignes(titulaire, "UPDATE echanges SET cartes = NULL WHERE cartes LIKE '%\"agent\":2%'");
+      else await lignes(titulaire, "DELETE FROM taches");
+      expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+      expect(await gardees(titulaire)).toEqual([null, null]);
+    }
   });
 
   it("jamais sur WhatsApp, ni dans la réponse ni dans la conversation", async () => {
@@ -709,21 +733,74 @@ describe("la tâche confiée visible dans le fil", () => {
     }
   });
 
+  /** La fin de la n-ième tâche menée pendant f tombe en panne. */
+  const panneALaFin = async <T>(m: VraiMagasin, n: number, f: () => Promise<T>): Promise<T> => {
+    const sql = m.sql.bind(m);
+    let fins = 0;
+    (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
+      if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?") && ++fins === n) throw new Error("panne");
+      return sql(q, ...p);
+    };
+    try {
+      return await f();
+    } finally {
+      delete (m as unknown as { sql?: unknown }).sql;
+    }
+  };
+
+  it("une reprise en panne garde ce qu'elle a confié, dans une ligne sans texte", async () => {
+    const { jeton, titulaire } = await titulaireAvecAgent("confiee-reprise-panne@exemple.fr");
+    const r = await message(jeton, suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", confierObjet(2, RELANCE, "Bonjour.")]));
+    expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    await instance(titulaire, async (o, m) => {
+      m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
+      await panneALaFin(m, 2, () => o.alarm() as Promise<void>);
+      expect(m.cartes).toEqual([]);
+    });
+    expect(await lignes(titulaire, "SELECT etat FROM reprises")).toEqual([{ etat: "abandonnee" }]);
+    expect((await conversation(jeton)).at(-1)).toMatchObject({ auteur: "clone", texte: "", cartes: [{ genre: "confiee", agent: 2, etat: "finie", objet: RELANCE, demande: "Bonjour.", reponse: "D'accord." }] });
+  });
+
+  it("la demande arrêtée après la fin de l'agent, dans sa boucle ou pendant l'écriture : sa dernière carte se dit arrêtée, sa réponse reste lisible", async () => {
+    for (const quand of ["boucle", "écriture"] as const)
+      for (const reprise of [false, true]) {
+        const { jeton, titulaire } = await titulaireAvecAgent(`confiee-arret-${quand === "boucle" ? "b" : "e"}-${reprise}@exemple.fr`);
+        const confies = [confierObjet(2, "un", "Bonjour."), confierObjet(2, "deux", "Bonjour.")];
+        if (reprise) {
+          const r = await message(jeton, suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour." }], "FIN", ...confies]));
+          expect((await appel(`/a-valider/${r.actions[0].aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+        }
+        await instance(titulaire, async (o, m) => {
+          const arreter = () => noterArret(m, m.enCours!.tache);
+          const lancer = async () => {
+            if (!reprise) return void (await o.message(suite(confies)));
+            m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'reprise'");
+            await o.alarm();
+          };
+          if (quand === "boucle")
+            // Le tour du clone qui suit ses deux tâches confiées.
+            return enveloppe(m, lancer, () => {
+              if (m.compte("SELECT COUNT(*) AS n FROM taches WHERE agent = 2 AND etat = 'finie'") === 2) arreter();
+            });
+          const c = m.c.bind(m);
+          (m as unknown as { c: VraiMagasin["c"] }).c = async (t: string, ou: string) => {
+            if (ou === "echanges:texte" && t === "Fini.") arreter();
+            return c(t, ou);
+          };
+          return lancer().finally(() => delete (m as unknown as { c?: unknown }).c);
+        });
+        const commun = { genre: "confiee", agent: 2, demande: "Bonjour.", reponse: "D'accord." };
+        const dernier = (await conversation(jeton)).at(-1)!;
+        expect(dernier).toMatchObject({ auteur: "clone", texte: "" });
+        expect(dernier.cartes).toEqual([{ ...commun, objet: "un", etat: "finie" }, { ...commun, objet: "deux", etat: "arretee" }, expect.objectContaining({ genre: "arret" })]);
+      }
+  });
+
   it("une panne de la tâche du clone, après avoir confié : aucune réponse, aucune carte, et rien pour la demande suivante", async () => {
     const { jeton, titulaire } = await titulaireAvecAgent("confiee-panne-clone@exemple.fr");
     await instance(titulaire, async (o, m) => {
-      const sql = m.sql.bind(m);
-      let fins = 0;
-      (m as unknown as { sql: unknown }).sql = (q: string, ...p: never[]) => {
-        // La fin de la tâche de l'agent passe ; celle du clone tombe.
-        if (q.startsWith("UPDATE taches SET fil_c = ?, route = ?") && ++fins === 2) throw new Error("panne");
-        return sql(q, ...p);
-      };
-      try {
-        await expect(o.message(suite([confierObjet(2, RELANCE, "Bonjour.")]))).rejects.toThrow("panne de la tâche");
-      } finally {
-        delete (m as unknown as { sql?: unknown }).sql;
-      }
+      // La fin de la tâche de l'agent passe ; celle du clone tombe.
+      await expect(panneALaFin(m, 2, () => o.message(suite([confierObjet(2, RELANCE, "Bonjour.")])) as Promise<unknown>)).rejects.toThrow("panne de la tâche");
       expect(m.cartes).toEqual([]);
     });
     expect((await conversation(jeton)).map((e) => e.auteur)).toEqual(["titulaire"]);
@@ -737,8 +814,14 @@ describe("la tâche confiée visible dans le fil", () => {
         const p = { ...parent(), cartes: true };
         const vus: Json[] = [];
         await pendant(m, { tache: p.id, agent: 1, genre: "demande", quoi: "Bonjour." }, async () => {
-          const base = { tache: p.id, agent: 1, genre: "demande", quoi: "Bonjour." };
+          const base = { depuis: expect.any(Number), tache: p.id, agent: 1, genre: "demande", quoi: "Bonjour." };
           expect(await o.tacheEnCours()).toEqual(base);
+          // Une durée, en millisecondes entières, depuis qu'elle tourne ; jamais une date.
+          m.enCours!.debut -= 5000;
+          const { depuis } = (await o.tacheEnCours()) as { depuis: number };
+          expect(Number.isInteger(depuis)).toBe(true);
+          expect(depuis).toBeGreaterThanOrEqual(5000);
+          expect(depuis).toBeLessThan(60_000);
           const e = m.env;
           const passerelle = { generer: async (x: never) => { vus.push(await o.tacheEnCours()); return e.PASSERELLE.generer(x); } };
           (m as unknown as { env: unknown }).env = new Proxy(e, { get: (c, k) => (k === "PASSERELLE" ? passerelle : (c as unknown as Record<string | symbol, unknown>)[k]) });

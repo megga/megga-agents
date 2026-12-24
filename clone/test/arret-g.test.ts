@@ -92,7 +92,7 @@ describe("l'arrêt pendant un appel de modèle", () => {
     const e = await enCours(jeton);
     expect(e.statut).toBe(200);
     // Ce qu'elle fait, pour la ligne du Journal : la demande, sur une ligne et coupée comme le titre d'une routine.
-    expect(e.corps).toEqual({ tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
+    expect(e.corps).toEqual({ depuis: expect.any(Number), tache: expect.any(String), agent: 1, genre: "demande", quoi: couperTitre(demande) });
     expect((e.corps!.quoi as string).length).toBeLessThanOrEqual(49);
     const tache = e.corps!.tache as string;
     const a = await arreter(jeton, tache);

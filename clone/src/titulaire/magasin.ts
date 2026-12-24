@@ -46,9 +46,10 @@ export class Magasin {
    * qu'elle fait, en clair, pour la ligne du Journal (la demande du titulaire, sans secret, ou le titre de la routine) ;
    * `ligne` : ce texte tel que la ligne le montre, relu (vide s'il n'y a rien à montrer), gardé dès la première lecture ;
    * `preparation` : une reprise dont l'état se lit encore (reprise.ts, preparer), avec la fin de sa tenue (agents.ts, tenir) ;
-   * `confiee` : l'agent à qui le clone a confié une tâche, et son objet, le temps que cet agent travaille (delegation.ts).
+   * `confiee` : l'agent à qui le clone a confié une tâche, et son objet, le temps que cet agent travaille (delegation.ts) ;
+   * `debut` : quand elle a commencé à tourner.
    */
-  enCours?: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number; preparation?: { fin?: number }; confiee?: { agent: number; objet?: string } };
+  enCours?: { debut: number; tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number; preparation?: { fin?: number }; confiee?: { agent: number; objet?: string } };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {

@@ -52,6 +52,14 @@ export function cartesConfiees(v: unknown): CarteConfiee[] {
 /** L'agent d'une tâche confiée dans la liste chargée ; undefined s'il n'y est pas (rien ne se montre alors). */
 export const agentConfie = (c: Confiee, agents: readonly AgentVu[] | null) => agents?.find((a) => a.id === c.agent && !a.premier);
 
+/** Faut-il lire la tâche en cours ? Pas quand la liste chargée ne contient que le clone : il n'a personne à qui confier. */
+export const peutConfier = (agents: readonly AgentVu[] | null) => !agents || agents.some((a) => !a.premier);
+
+/**
+ * La ligne s'ouvre-t-elle ? Finie, s'il y a de quoi lire ; arrêtée, si l'agent avait déjà répondu ; interrompue, jamais.
+ */
+export const ouvrable = (c: CarteConfiee) => (c.etat === "finie" ? !!(c.demande || c.reponse) : c.etat === "arretee" && !!c.reponse);
+
 /** Le mot de l'état, à droite de la ligne ; aucun pour une tâche finie. */
 export const etatEnMots = (e: EtatConfiee): string | null => (e === "arretee" ? TC.confiee.arretee : e === "interrompue" ? TC.confiee.interrompue : null);
 

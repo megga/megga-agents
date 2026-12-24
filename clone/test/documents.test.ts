@@ -644,10 +644,14 @@ describe("la relecture du lot D : la mémoire, le temps, les traces", () => {
       // La carte de la tâche confiée (confiee.ts) porte la réponse de l'agent, et donc ses extraits : elle part avec le reste.
       const cartes = async () => ((await appel("/conversation", jeton)).corps as Json[]).filter((x) => x.canal === "app").at(-1)!.cartes?.map((x: Json) => x.genre);
       expect(await cartes()).toEqual(["confiee"]);
+      // Toutes les cartes confiées de la demande partent, celle d'un autre agent aussi ; celle d'une demande qui n'a rien lu reste.
+      await dans(t, async (m) => m.sql("UPDATE echanges SET cartes = json_insert(cartes, '$[#]', json_set(json_extract(cartes, '$[0]'), '$.agent', 3)) WHERE tache = ? AND cartes IS NOT NULL", clone.id));
+      expect(await cartes()).toEqual(["confiee", "confiee"]);
+      await dans(t, async (m) => m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) SELECT auteur, canal, texte_c, 0, le, json_array(json_extract(cartes, '$[1]')), 1, 'sans-lien' FROM echanges WHERE tache = ? AND cartes IS NOT NULL", clone.id));
       if (geste === "document") expect((await appel(`/documents/${d.id}`, jeton, undefined, "DELETE")).statut).toBe(200);
       else expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
       expect(await fil(clone.id)).toBe(0);
-      expect(await cartes()).toBeUndefined();
+      expect(await lignes(t, "SELECT tache, json_array_length(cartes) AS n FROM echanges WHERE auteur = 'clone' AND canal = 'app' ORDER BY id")).toEqual([{ tache: clone.id, n: null }, { tache: "sans-lien", n: 1 }]);
       expect(await lignes(t, "SELECT COUNT(*) AS n FROM documents_lus")).toEqual([{ n: 0 }]);
     }
   });

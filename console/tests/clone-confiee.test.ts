@@ -7,9 +7,10 @@ import { AgentsContexte } from "@/components/clone/agents";
 import { ConfieeEnCours, LigneConfiee } from "@/components/clone/confiee";
 import { oublierSessions } from "@/lib/clone";
 import type { AgentVu } from "@/lib/clone-agents";
-import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, confieeDe } from "@/lib/clone-confiee";
+import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, confieeDe, peutConfier } from "@/lib/clone-confiee";
+import { fusionnerBulles } from "@/lib/clone-fil";
 import { cartesDuFil } from "@/lib/clone-routines";
-import { RELIRE_CONFIEE_MS, suivreConfiee, type TacheConfiee, tacheConfieeDe, tacheEnCoursDe, tacheRelue } from "@/lib/clone-taches";
+import { confieeDuMessage, RELIRE_CONFIEE_MS, suivreConfiee, type TacheConfiee, tacheConfieeDe, tacheEnCoursDe, tacheRelue } from "@/lib/clone-taches";
 import { TC } from "@/lib/textes-clone";
 
 // La tâche confiée à un agent, dans le fil : le contrat du moteur relu champ par champ, ses phrases, ses états, et le suivi
@@ -51,22 +52,40 @@ describe("les cartes relues", () => {
 });
 
 describe("la tâche en cours", () => {
-  const brute = { tache: "t-1", agent: 1, genre: "demande", confiee: { agent: 3, objet: OBJET } };
+  const brute = { tache: "t-1", agent: 1, genre: "demande", depuis: 1200, confiee: { agent: 3, objet: OBJET } };
 
   it("celle du clone qui attend un agent, avec ou sans `quoi`", () => {
-    expect(tacheConfieeDe(brute)).toEqual({ tache: "t-1", confiee: { agent: 3, objet: OBJET } });
-    for (const v of [null, [], { ...brute, agent: 3 }, { ...brute, genre: "reprise" }, { ...brute, genre: undefined }, { ...brute, tache: "a/b" }, { ...brute, confiee: undefined }, { ...brute, confiee: { agent: 1 } }, { ...brute, confiee: [3] }]) expect(tacheConfieeDe(v), JSON.stringify(v)).toBeNull();
+    expect(tacheConfieeDe(brute)).toEqual({ tache: "t-1", confiee: { agent: 3, objet: OBJET }, depuis: 1200 });
+    for (const v of [null, [], { ...brute, agent: 3 }, { ...brute, genre: "reprise" }, { ...brute, genre: undefined }, { ...brute, tache: "a/b" }, { ...brute, confiee: undefined }, { ...brute, confiee: { agent: 1 } }, { ...brute, confiee: [3] }, ...[undefined, null, "1200", -1, 1.5, Infinity, NaN].map((depuis) => ({ ...brute, depuis }))]) expect(tacheConfieeDe(v), JSON.stringify(v)).toBeNull();
   });
 
   it("la route rend les deux ; le Journal garde sa règle : sans `quoi`, rien", () => {
-    expect(tacheRelue({ ...brute, quoi: "Relancer", autre: 1 })).toEqual({ tache: "t-1", agent: 1, genre: "demande", quoi: "Relancer", confiee: { agent: 3, objet: OBJET } });
+    expect(tacheRelue({ ...brute, quoi: "Relancer", autre: 1 })).toEqual({ tache: "t-1", agent: 1, genre: "demande", quoi: "Relancer", confiee: { agent: 3, objet: OBJET }, depuis: 1200 });
     expect(tacheRelue({ tache: "t-2", agent: 4, quoi: "Trier" })).toEqual({ tache: "t-2", agent: 4, quoi: "Trier" });
     expect(tacheRelue({ tache: "t-2", agent: 4 })).toBeNull();
     // Ce que l'écran relit de la réponse de la route.
     const rendue = tacheRelue(brute);
-    expect(tacheConfieeDe(rendue)).toEqual({ tache: "t-1", confiee: { agent: 3, objet: OBJET } });
+    expect(tacheConfieeDe(rendue)).toEqual({ tache: "t-1", confiee: { agent: 3, objet: OBJET }, depuis: 1200 });
     expect(tacheEnCoursDe(rendue)).toBeNull();
     expect(tacheEnCoursDe({ ...brute, quoi: "Relancer" })).toEqual({ tache: "t-1", agent: 1, quoi: "Relancer" });
+    // Sans `depuis` lisible, le Journal garde sa ligne ; le fil n'en a pas.
+    expect(tacheRelue({ ...brute, quoi: "Relancer", depuis: undefined })).toEqual({ tache: "t-1", agent: 1, quoi: "Relancer" });
+  });
+
+  it("commencée avant l'envoi du message : pas la sienne ; `depuis` ne va pas plus loin", () => {
+    const sienne = { tache: "t-1", confiee: { agent: 3, objet: OBJET } };
+    expect(confieeDuMessage(brute, 1500.4)).toEqual(sienne);
+    expect(confieeDuMessage(brute, 1200)).toEqual(sienne);
+    expect(confieeDuMessage({ ...brute, depuis: 0 }, 0.2)).toEqual(sienne);
+    expect(confieeDuMessage(brute, 1199.9)).toBeNull();
+    expect(confieeDuMessage({ ...brute, depuis: undefined }, 9999)).toBeNull();
+  });
+
+  it("à lire tant que la liste n'est pas chargée, ou dès qu'un agent y est ; pas avec le clone seul", () => {
+    expect(peutConfier(null)).toBe(true);
+    expect(peutConfier(AGENTS)).toBe(true);
+    expect(peutConfier([AGENTS[0]])).toBe(false);
+    expect(peutConfier([])).toBe(false);
   });
 });
 
@@ -96,15 +115,15 @@ describe("les routes", () => {
 
 describe("les phrases", () => {
   it("en cours, puis au passé ; sans objet, « une tâche »", () => {
-    expect(TC.confiee.enCours("Zephi", "Kumo", OBJET)).toBe("Zephi confie à Kumo la relance des factures impayées");
-    expect(TC.confiee.enCours("Zephi", "Kumo")).toBe("Zephi confie une tâche à Kumo");
-    expect(TC.confiee.faite("Zephi", "Kumo", OBJET)).toBe("Zephi a confié à Kumo la relance des factures impayées");
-    expect(TC.confiee.faite("Zephi", "Kumo")).toBe("Zephi a confié une tâche à Kumo");
+    expect(TC.confiee.enCours("Zephi", "Kumo", OBJET)).toBe("Zephi confie à\u00A0Kumo la relance des factures impayées");
+    expect(TC.confiee.enCours("Zephi", "Kumo")).toBe("Zephi confie une tâche à\u00A0Kumo");
+    expect(TC.confiee.faite("Zephi", "Kumo", OBJET)).toBe("Zephi a confié à\u00A0Kumo la relance des factures impayées");
+    expect(TC.confiee.faite("Zephi", "Kumo")).toBe("Zephi a confié une tâche à\u00A0Kumo");
   });
 
   it("l'annonce dit chaque ligne montrée et son état ; un agent absent n'y est pas", () => {
     const l = cartesConfiees([FINIE, { ...FINIE, etat: "arretee", objet: undefined }, { ...FINIE, agent: 9 }]);
-    expect(annonceDesConfiees(l, "Zephi", AGENTS)).toEqual([`Zephi a confié à Kumo ${OBJET}`, "Zephi a confié une tâche à Kumo, Arrêtée"]);
+    expect(annonceDesConfiees(l, "Zephi", AGENTS)).toEqual([`Zephi a confié à\u00A0Kumo ${OBJET}`, "Zephi a confié une tâche à\u00A0Kumo, Arrêtée"]);
     expect(annonceDesConfiees(l, "Zephi", null)).toEqual([]);
     expect(agentConfie({ agent: 1 }, AGENTS)).toBeUndefined();
   });
@@ -135,13 +154,22 @@ describe("la ligne", () => {
     expect(h).toContain("&lt;b&gt;x&lt;/b&gt;");
   });
 
-  it("arrêtée ou interrompue : son mot, et rien à ouvrir", () => {
-    for (const [etat, mot] of [["arretee", "Arrêtée"], ["interrompue", "Interrompue"]] as const) {
-      const h = rendre({ etat }, true);
-      expect(h).toContain(`>${mot}</span>`);
-      expect(h).not.toContain("<button");
-      expect(h).not.toContain("Rossi");
-    }
+  it("arrêtée : son mot, puis le chevron si l'agent avait répondu ; sans réponse, rien à ouvrir", () => {
+    const h = rendre({ etat: "arretee" });
+    expect(h).toContain('aria-expanded="false"');
+    expect(h.indexOf("<svg", h.indexOf(">Arrêtée</span>"))).toBeGreaterThan(h.indexOf(">Arrêtée</span>"));
+    expect(rendre({ etat: "arretee" }, true)).toContain("Rossi");
+    const sans = rendre({ etat: "arretee", reponse: "" }, true);
+    expect(sans).toContain(">Arrêtée</span>");
+    expect(sans).not.toContain("<button");
+    expect(sans).not.toContain("Liste les factures.");
+  });
+
+  it("interrompue : son mot, et rien à ouvrir, même avec une réponse", () => {
+    const h = rendre({ etat: "interrompue" }, true);
+    expect(h).toContain(">Interrompue</span>");
+    expect(h).not.toContain("<button");
+    expect(h).not.toContain("Rossi");
   });
 
   it("un agent absent de la liste, ou la liste pas encore lue : rien", () => {
@@ -152,7 +180,7 @@ describe("la ligne", () => {
   it("en cours : « Arrêter » nommé ; demandé, il s'éteint sans perdre le focus", () => {
     const h = (occupe: boolean) =>
       renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: contexte(AGENTS) }, createElement(ConfieeEnCours, { confiee: { agent: 3 }, agent: AGENTS[1], occupe, arreter: () => {}, rendreFocus: () => {} })));
-    expect(h(false)).toContain("Zephi confie une tâche à Kumo");
+    expect(h(false)).toContain("Zephi confie une tâche à\u00A0Kumo");
     expect(h(false)).toContain('aria-label="Arrêter" aria-disabled="false"');
     expect(h(true)).toContain('aria-disabled="true"');
     expect(h(true)).not.toContain(" disabled");
@@ -224,5 +252,37 @@ describe("le suivi pendant la réponse", () => {
     expect(lire).toHaveBeenCalledTimes(1);
     expect(recevoir).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("la relecture de la porte", () => {
+  type B = { id: number | string; cle?: string; auteur: "titulaire" | "clone"; texte: string };
+  const moi = (id: number | string, texte: string): B => ({ id, auteur: "titulaire", texte });
+  const clone = (id: number | string, texte: string): B => ({ id, auteur: "clone", texte });
+  const cles = (l: B[]) => l.map((x) => x.cle ?? x.id);
+
+  it("le même échange garde sa clé, avec l'identifiant de la porte ; une relecture de plus n'y change rien", () => {
+    const vues = [clone(7, "Bonjour"), moi("local-1", "Relance"), clone("local-1-r", "Fait")];
+    const relues = [moi(8, "Relance"), clone(9, "Fait")];
+    const l = fusionnerBulles(vues, relues, new Map([["local-1", 8]]));
+    expect(l.map((x) => x.id)).toEqual([7, 8, 9]);
+    expect(cles(l)).toEqual([7, "local-1", "local-1-r"]);
+    expect(cles(fusionnerBulles(l, relues, new Map()))).toEqual(cles(l));
+  });
+
+  it("un message glissé entre les deux ne prend pas la clé de la réponse", () => {
+    const l = fusionnerBulles([moi("local-1", "Relance"), clone("local-1-r", "")], [moi(8, "Relance"), clone(9, "Rappel"), clone(10, ""), moi(11, "Merci"), clone(12, "")], new Map([["local-1", 8]]));
+    expect(cles(l)).toEqual(["local-1", 9, "local-1-r", 11, 12]);
+  });
+
+  it("deux envois du même texte : aucune clé en double ; ce qui attend encore reste à la fin", () => {
+    const vues = [moi("local-1", "Oui"), moi("local-2", "Oui"), clone("local-2-r", "Bien"), moi("local-3", "Non")];
+    const l = fusionnerBulles(vues, [moi(8, "Oui"), clone(9, "Bien")], new Map([["local-1", 8], ["local-2", 8]]));
+    expect(l.map((x) => x.id)).toEqual([8, 9, "local-3"]);
+    expect(new Set(cles(l)).size).toBe(3);
+  });
+
+  it("sans réponse montrée, celle de la porte garde son identifiant", () => {
+    expect(cles(fusionnerBulles([moi("local-1", "Relance")], [moi(8, "Relance"), clone(9, "Fait")], new Map([["local-1", 8]])))).toEqual(["local-1", 9]);
   });
 });

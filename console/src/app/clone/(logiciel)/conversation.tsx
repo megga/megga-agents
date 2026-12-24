@@ -11,16 +11,16 @@ import { type Ouverture, useMenuContexte } from "@/components/clone/menu-context
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
-import { joursDuFil } from "@/lib/clone-fil";
+import { fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
 import type { AgentVu } from "@/lib/clone-agents";
-import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees } from "@/lib/clone-confiee";
+import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, peutConfier } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
 import { signalerReponse } from "@/lib/clone-onglet";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { adresseDocument, codesDuPlateau, estCodePiece, IMAGES_VUES, nomPiece, type PieceVue, piecesDe, verifierPiece } from "@/lib/clone-pieces";
 import { type CarteDeRoutine, type CarteRoutine as Routine, cartesRoutine, phrasesDesRoutines } from "@/lib/clone-routines";
-import { suivreConfiee, tacheConfieeDe, type TacheConfiee } from "@/lib/clone-taches";
+import { confieeDuMessage, suivreConfiee, type TacheConfiee } from "@/lib/clone-taches";
 import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -54,8 +54,9 @@ const voieDe = (agent: AgentVu | undefined) => (agent ? `/api/clone/agents/${age
 const SAISIE_VIDE: EtatSaisie = { texte: "", transmis: [], vides: [] };
 
 /** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
+/** `cle` : sa clé à l'écran, celle de la bulle locale qu'il a remplacée (lib/clone-fil.ts) ; sinon, son `id`. */
 /** `transmis` : sur un message pas encore parti (hors ligne), les textes d'agents qu'il porte, pour son renvoi. */
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; le?: string; confiees?: CarteConfiee[]; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
+type Echange = { id: number | string; cle?: string; auteur: "titulaire" | "clone"; texte: string; le?: string; confiees?: CarteConfiee[]; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
 
 /**
  * Un message envoyé : son texte, ses pièces, et les textes d'agents qui y ont été posés (lib/clone-transmis.ts). Un renvoi,
@@ -133,12 +134,19 @@ async function lire(voie: string, avant?: number | string): Promise<Page | "intr
   return { l: l.filter((e) => e.texte.trim() || e.confiees?.length || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
+/** L'heure de l'onglet, en millisecondes : elle ne recule pas quand l'horloge de l'appareil est réglée. */
+const instant = () => performance.now();
+
 /** Ce que le clone attend d'un agent ; null si rien, undefined sur une panne (la ligne reste comme elle était). */
-async function lireConfiee(): Promise<TacheConfiee | null | undefined> {
+async function lireConfiee(envoye: number): Promise<TacheConfiee | null | undefined> {
   const r = await fetch("/api/clone/taches", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+  const ecoule = instant() - envoye;
   const v: unknown = r?.ok ? await r.json().catch(() => undefined) : undefined;
-  return v === undefined ? undefined : tacheConfieeDe(v);
+  return v === undefined ? undefined : confieeDuMessage(v, ecoule);
 }
+
+/** Le fil est au bas : le repos au bas laisse jusqu'à 16 px de marge. */
+const estAuBas = (d: HTMLElement) => d.scrollHeight - d.scrollTop - d.clientHeight < 24;
 
 /** L'état de chaque application, relu dans la liste des outils : une carte sans état propose de la connecter. */
 async function lireEtats(): Promise<Map<string, string> | null> {
@@ -215,6 +223,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const hauteurAvant = useRef<number | null>(null);
   const incertain = useRef(false);
   const envois = useRef(0);
+  /** Quand le dernier message est parti (`instant`) : une tâche commencée avant n'est pas la sienne. */
+  const envoye = useRef(0);
   const enAttente = useRef(new Map<string, { t: string; n: number; connu: number; pieces: readonly PieceChoisie[] }>());
   const plusAncien = useRef<number | string | null>(null);
   // Les pièces de chaque bulle locale, gardées le temps de l'envoi : un renvoi ou un refus les reprend.
@@ -434,10 +444,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }, [echanges.length, attend]);
 
   // Pendant que le clone répond, ce qu'il attend d'un agent ; plus rien n'est lu dès que la réponse est là.
+  const suivie = attend && voie === VOIE_CLONE && peutConfier(agents);
   useEffect(() => {
-    if (!attend || voie !== VOIE_CLONE) return;
-    return suivreConfiee(lireConfiee, setConfiee);
-  }, [attend, voie]);
+    if (!suivie) return;
+    return suivreConfiee(() => lireConfiee(envoye.current), setConfiee);
+  }, [suivie]);
   // L'agent absent de la liste chargée : les trois points restent.
   const executant = attend && confiee ? agentConfie(confiee.confiee, agents) : undefined;
   // La ligne qui remplace les points, et celles d'avant quand la liste des agents arrive : le bas reste au bas.
@@ -446,7 +457,13 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (auBas.current && hauteurAvant.current === null) fond.current?.scrollIntoView({ block: "end" });
   }, [ligneVue, agents, souciArret]);
 
-  /** Arrêter, sans confirmation (rien n'est supprimé ni payé) : la ligne s'en va avec la réponse du clone, qui dit l'issue. */
+  /** Une ligne ouverte ou refermée change la hauteur sans défilement : le fil est-il encore au bas ? Mesuré une fois rendue. */
+  const remesurer = () =>
+    requestAnimationFrame(() => {
+      if (defile.current) auBas.current = estAuBas(defile.current);
+    });
+
+  /** Arrêter, sans confirmation (rien n'est supprimé ni payé). Une demande arrêtée n'a pas de réponse : sa carte le dit. */
   async function arreter(tache: string) {
     setArret(tache);
     setSouciArret(null);
@@ -486,27 +503,24 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (!l) return { trouve: false, repondu: false };
     // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
     // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
-    const retrouves = new Set<string>();
+    const retrouves = new Map<string, number>();
     const meme = (x: Echange, t: string, n: number) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n;
-    for (const [id, p] of enAttente.current)
-      if (l.some((x) => typeof x.id === "number" && x.id > p.connu && meme(x, p.t, p.n))) {
-        retrouves.add(id);
+    for (const [id, p] of enAttente.current) {
+      const x = l.find((x) => typeof x.id === "number" && x.id > p.connu && meme(x, p.t, p.n));
+      if (x) {
+        retrouves.set(id, x.id as number);
         enAttente.current.delete(id);
         rendre(p.pieces);
         fichiers.current.delete(id);
       }
+    }
     const nouveaux = l.filter((x) => typeof x.id === "number" && x.id > connu);
     // Des cartes arrivées par la relecture : leur état, relu (une connexion perdue pendant le tour, par exemple).
     if (nouveaux.some((x) => x.cartes?.length)) void relireEtats();
     const demande = nouveaux.findLastIndex((x) => meme(x, t, n));
     if (demande < 0 && !retrouves.size) return { trouve: false, repondu: false };
     // Chaque message de la porte une seule fois, dans l'ordre ; puis les bulles locales encore en attente.
-    setEchanges((e) => {
-      const parId = new Map<number, Echange>();
-      for (const x of [...e, ...nouveaux]) if (typeof x.id === "number") parId.set(x.id, x);
-      const enregistres = [...parId.values()].sort((a, b) => (a.id as number) - (b.id as number));
-      return [...enregistres, ...e.filter((x) => typeof x.id === "string" && !retrouves.has(x.id.replace(/-r$/, "")))];
-    });
+    setEchanges((e) => fusionnerBulles(e, nouveaux, retrouves));
     if (demande < 0) return { trouve: false, repondu: false };
     return { trouve: true, repondu: nouveaux.slice(demande).some((x) => x.auteur === "clone") };
   }
@@ -565,6 +579,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     setConfiee(null);
     setArret(null);
     setSouciArret(null);
+    envoye.current = instant();
     setAttend(true);
     setAnnonce(agent ? TC.agents.ecrit(agent.prenom) : TC.enAttente);
     let r: Retour;
@@ -674,8 +689,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         ref={defile}
         className={FIL}
         onScroll={(e) => {
-          const d = e.currentTarget;
-          auBas.current = d.scrollHeight - d.scrollTop - d.clientHeight < 24;
+          auBas.current = estAuBas(e.currentTarget);
         }}
       >
         <div className={COLONNE}>
@@ -696,7 +710,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             charge && !echanges.length && (agent ? <VisageAgent agent={agent} className="flotte mx-auto mt-[12vh] size-[120px]" version={versions[agent.id]} /> : <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />)
           )}
           {echanges.map((m, i) => (
-            <Fragment key={m.id}>
+            <Fragment key={m.cle ?? m.id}>
               {jours[i] && <span className="self-center text-[12px] font-medium text-c-texte-3">{jours[i]}</span>}
               {m.auteur === "titulaire" ? (
               <>
@@ -738,29 +752,29 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               </>
             ) : (
               <>
-              {m.confiees?.map((c, n) => <LigneConfiee key={n} carte={c} />)}
-              {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
-              {(m.texte.trim() || m.cartes?.length || m.routines?.length || !m.confiees?.length) && (
-              <MessageClone
-                cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
-                menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
-                cartes={
-                  m.cartes?.length || m.routines?.length ? (
-                    <>
-                      {m.cartes?.map((c) => (
-                        <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
-                      ))}
-                      {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
-                    </>
-                  ) : undefined
-                }
-              >
-                {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
-                {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
-              </MessageClone>
-              )}
+                {m.confiees?.map((c, n) => <LigneConfiee key={n} carte={c} basculee={remesurer} />)}
+                {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
+                {(m.texte.trim() || m.cartes?.length || m.routines?.length || !m.confiees?.length) && (
+                  <MessageClone
+                    cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
+                    menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
+                    cartes={
+                      m.cartes?.length || m.routines?.length ? (
+                        <>
+                          {m.cartes?.map((c) => (
+                            <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
+                          ))}
+                          {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
+                        </>
+                      ) : undefined
+                    }
+                  >
+                    {/* La réponse, puis ce que la toile écrit avec la carte (la borne de la demande, les 20 routines atteintes). */}
+                    {[m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n") || null}
+                  </MessageClone>
+                )}
               </>
-              )}
+            )}
             </Fragment>
           ))}
           {/* Le clone écrit une fois les pièces parties : pendant l'envoi, leur barre suffit. */}

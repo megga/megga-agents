@@ -26,7 +26,7 @@ export const racineDe = (m: Magasin, tache: string): string | null =>
  * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
  */
 export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; preparation?: { fin?: number } }, f: () => Promise<T>): Promise<T> {
-  m.enCours = { ...x };
+  m.enCours = { ...x, debut: Date.now() };
   try {
     return await f();
   } finally {

@@ -145,7 +145,7 @@ export async function delegation(
       const tache = sousTache(parent, sienne, texte, lu, bornes, route);
       const objet = objetDe(e.objet);
       // Sa carte dans le fil (confiee.ts) : dans l'app seulement (`cartes`), avec la réponse du clone.
-      const carte = async (etat: "finie" | "arretee" | "interrompue", reponse: () => Promise<string>) => {
+      const carte = async (etat: "finie" | "arretee" | "interrompue", reponse?: () => Promise<string>) => {
         if (parent.cartes) await poserConfiee(m, { agent: id, etat, objet, demande: texte, reponse });
       };
       // Pendant qu'il travaille, la demande en cours le dit (instance.ts, tacheEnCours) ; retiré dans tous les cas à la fin.
@@ -166,7 +166,7 @@ export async function delegation(
         // Ses actions retrouvées passent à la tâche du clone (qui n'est alors pas rendue) ; sa route est inconnue : la suite
         // reste sur les modèles maison, par prudence.
         const b = await bilan(m, tache.id as string);
-        await carte("interrompue", async () => "");
+        await carte("interrompue");
         return {
           contenu: JSON.stringify({ agent: id, status: b.status, done: b.done, pending: b.pending, answer: "" }),
           erreur: true,
@@ -191,10 +191,11 @@ export async function delegation(
       // refus, et rien d'incertain) : la délégation n'est pas facturée.
       if (r.coupure) m.compter("delegations_coupees");
       if (r.coupure && r.credits && !douteux && r.actions.every((a) => a.decision === "refuser")) rendre(m, tache.id as string, r.credits);
-      const rendu = resultat(id, r, bornes, douteux);
-      await carte(arretes ? "arretee" : rendu.status === "done" || rendu.status === "waiting_approval" ? "finie" : "interrompue", () => reponseGardee(m, r, bornes.reponse));
+      // L'état de sa carte suit la fin de son travail, pas ce que le clone en reçoit : une écriture refusée ou incertaine en route
+      // (« unknown ») ne l'a pas interrompu.
+      await carte(arretes ? "arretee" : r.echec || r.coupure ? "interrompue" : "finie", () => reponseGardee(m, r, bornes.reponse));
       return {
-        contenu: JSON.stringify(rendu),
+        contenu: JSON.stringify(resultat(id, r, bornes, douteux)),
         actions: r.actions.map((a): ActionMenee => ({ ...a, agent: id })),
         lu: r.lu ?? RIEN_LU,
         ...(r.route ? { route: r.route } : {}),
