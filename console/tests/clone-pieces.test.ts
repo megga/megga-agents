@@ -605,16 +605,25 @@ describe("un formulaire borné avant son analyse", () => {
   it(`${ENVOIS_SIMULTANES} envois avec pièces à la fois par titulaire : le suivant est refusé (429), la place rendue à la fin`, async () => {
     let lacher = () => {};
     porte.retenue = new Promise<void>((r) => (lacher = r));
-    const envoi = () => ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])));
+    // Leur taille annoncée, petite : la réserve commune (plus bas) a de la place, seule celle du titulaire manque.
+    const envoi = () => {
+      const q = multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")]));
+      q.headers.set("content-length", "1000");
+      return ecrire(q);
+    };
     const enCours = Array.from({ length: ENVOIS_SIMULTANES }, envoi);
     await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES));
     const refuse = await envoi();
     expect([refuse.status, await refuse.json()]).toEqual([429, { erreur: TC.erreurTropVite }]);
-    // Un message sans pièce ne prend pas de place.
+    // Un message sans pièce ne prend pas de place ; un autre titulaire a les siennes.
     const texte = ecrire(json("/api/clone/messages", { texte: "Bonjour" }));
     await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES + 1));
+    etat.titulaire = "t_autre";
+    const autre = envoi();
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES + 2));
+    etat.titulaire = "t_essai";
     lacher();
-    for (const r of await Promise.all([...enCours, texte])) expect(r.status).toBe(200);
+    for (const r of await Promise.all([...enCours, texte, autre])) expect(r.status).toBe(200);
     porte.retenue = null;
     expect((await envoi()).status).toBe(200);
   });
