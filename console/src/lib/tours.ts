@@ -6,8 +6,8 @@ import type { Tenir } from "./corps-en-vol";
 // Les tours de conversation, pour les deux routes de CopilotKit : l'agent d'un tour, et l'exécuteur qui les mène.
 
 /**
- * Un agent branché par AG-UI, qui tient la place du corps de son tour (lib/corps-en-vol.ts) tant qu'il y travaille : le client
- * parti, la bibliothèque laisse le tour finir. Sans place (`tenir` absent), un agent ordinaire.
+ * Un agent branché par AG-UI, qui tient la place de son tour (lib/corps-en-vol.ts) tant qu'il y travaille : le client parti,
+ * la bibliothèque laisse le tour finir. Sans place (`tenir` absent), un agent ordinaire.
  */
 export class AgentSuivi extends HttpAgent {
   private tenir?: Tenir;
