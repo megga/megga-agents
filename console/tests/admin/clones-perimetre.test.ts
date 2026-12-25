@@ -11,6 +11,7 @@ import { GET as effaces } from "@/app/api/admin/clones/effaces/route";
 import { POST as liste } from "@/app/api/admin/clones/liste/route";
 import { POST as code } from "@/app/api/admin/clones/parrainage/code/route";
 import { POST as refuser } from "@/app/api/admin/clones/parrainage/refuser/route";
+import { DELETE as doubleAuthentification } from "@/app/api/admin/comptes/[id]/double-authentification/route";
 import { DELETE as deconnecter } from "@/app/api/admin/comptes/[id]/sessions/route";
 import { DELETE as reactiver, POST as suspendre } from "@/app/api/admin/comptes/[id]/suspension/route";
 import { POST as supprimerSansClone } from "@/app/api/admin/comptes/sans-clone/route";
@@ -82,6 +83,7 @@ const GESTES: [string, unknown, string, Record<string, string>, unknown?][] = [
   ["suspendre le compte", suspendre, "POST", { id: "camille" }, { motif: "essai" }],
   ["réactiver le compte", reactiver, "DELETE", { id: "camille" }],
   ["déconnecter le compte", deconnecter, "DELETE", { id: "camille" }],
+  ["retirer la double authentification", doubleAuthentification, "DELETE", { id: "camille" }],
   ["supprimer un compte sans clone", supprimerSansClone, "POST", {}, { courriel: "personne@exemple.test" }],
 ];
 
