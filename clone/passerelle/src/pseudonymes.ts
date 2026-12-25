@@ -311,6 +311,19 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
 /** Le texte porte-t-il la forme d'un jeton neutralisé (« (COURRIEL_1) ») ? Un modèle qui lui remettrait ses crochets écrirait un vrai jeton. */
 export const porteJetonNeutre = (s: string): boolean => JETON_NEUTRE.test(s);
 
+const GENRES_SOUPLES = GENRES_JETON.replaceAll("_", "[ _-]?");
+/**
+ * Un jeton, entier ou abîmé par le modèle : son nom et son numéro, avec ou sans signes autour (« PERSONNE_1 », « [PERSONNE_1) ») ;
+ * écrit sans son tiret bas, ou « TITULAIRE », qui est aussi un mot, seulement entre deux signes dont un crochet (« [PERSONNE 1] »),
+ * ou sous la forme neutralisée.
+ */
+const JETON_LISIBLE = new RegExp(
+  `(?<![${LETTRE}]_?)(?:${GENRES_JETON.replace("TITULAIRE|", "")})(?!_?[${LETTRE}])|\\[\\s*(?:${GENRES_SOUPLES})\\s*[\\])]|\\(\\s*(?:${GENRES_SOUPLES})\\s*\\]|\\(TITULAIRE\\)`,
+  "u",
+);
+/** Un texte à montrer au titulaire garde-t-il un jeton que la passerelle n'a pas pu rendre ? */
+export const porteJeton = (s: string): boolean => JETON_LISIBLE.test(s);
+
 /**
  * Les jetons des valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au signe près
  * (jamais `pareil`) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend

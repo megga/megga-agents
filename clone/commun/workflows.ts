@@ -213,8 +213,8 @@ export interface SchemaExtraction {
   required?: string[];
 }
 /**
- * Les arrêts qu'une rédaction peut déclarer (W6) : une réponse qui commence par ce texte, après ses blancs, finit le workflow
- * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, rediger). Une liste fermée, écrite dans le code : un arrêt ne
+ * Les arrêts qu'une rédaction peut déclarer (W6) : ce texte en tête du message, ou d'une ligne hors du message, finit le workflow
+ * là, sans rien proposer ni envoyer (src/titulaire/workflows.ts, arretEcrit). Une liste fermée, écrite dans le code : un arrêt ne
  * fait que retirer des étapes, il n'ouvre jamais un droit.
  */
 export const ARRETS_REDACTION = { ne_pas_envoyer: "Ne pas envoyer :" } as const;

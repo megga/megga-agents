@@ -54,7 +54,7 @@ Rules:
 - Each task from the text appears once in the whole answer: under one candidate, or in "taches", never both, never twice.
 - For each task in "taches", give its domain, one of: ${DOMAINES.filter((d) => d !== "memoire").join(", ")}; and its kind, one of: ${GENRES.join(", ")}. "engager" is anything that commits the user (paying, signing, cancelling, accepting a price). "envoyer" is anything sent to someone else.
 - When <brief> says yes, the text is very short: a candidate's task may rely on the usual tasks of the trade named, but "taches" stays empty.
-- Write the tasks in the language of the user's text (French if unclear). Short phrases that start with a verb. No names of people, no email addresses, no links, no figures that are not in the text. No dash used as punctuation and no middle dot.
+- Write every task in the language of <work>: an English <work> gives English tasks, whatever the language of <candidates> and of the JSON keys. The only exception is a <work> of one to three words, or with <brief> at yes: when it is a name, or a word or expression French speakers also say as it is, borrowed or not, write in French; when French speakers do not say it, keep its language. A longer <work> always keeps its own language, even with French names in it. Short phrases that start with a verb. No names of people, no email addresses, no links, no figures that are not in the text. No dash used as punctuation and no middle dot.
 
 Answer with one JSON object only, no other text:
 {"equipe":[{"id":"<candidate id>","tache":"<task>"}],"taches":[{"texte":"<task>","domaine":"<domain>","genre":"<kind>"}]}`;
@@ -87,7 +87,7 @@ Rules:
 - No promise of any kind (results, delays, prices, refunds). No medical, legal, tax or financial advice: for a health or legal trade, choose an administrative document (a follow-up for an appointment, a meeting report) with no diagnosis, treatment or legal opinion.
 - Never name a software, an application, a technology, an artificial intelligence or a provider. No links, no email addresses, no phone numbers.
 - At most 250 words. Plain text: a short title on the first line, then the document. No markdown, no bullets with symbols other than a hyphen at the start of a line. No dash used as punctuation and no middle dot.
-- Write in the language of the user's text (French if unclear).`;
+- Write the whole document, title included, in the language of <work>: an English <work> gives an English document, whatever the language of <team>, <tasks> or the words quoted above. The only exception is a <work> of one to three words: when it is a name, or a word or expression French speakers also say as it is, borrowed or not, write in French; when French speakers do not say it, keep its language. A longer <work> keeps its own language, even with a <correction> in French. When <correction> asks for another language, write in that one.`;
 
 /** Le livrable : un exemple court d'un document courant du métier ; avec une correction, la dernière génération. */
 export function consigneLivrable(e: { travail: string; equipe: { tache: string }[]; taches: string[]; correction?: string }): {

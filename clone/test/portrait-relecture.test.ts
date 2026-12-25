@@ -142,6 +142,26 @@ describe("le livrable relu", () => {
     expect(relireLivrable("Relance\n\nVotre facture du [date] attend (rappel 2).")).toBe("Relance\n\nVotre facture du [date] attend (rappel 2).");
   });
 
+  // Le modèle abîme parfois un jeton en le recopiant : la passerelle ne le rend alors pas, et le titulaire lirait un code.
+  const ABIMES = ["[PERSONNE_1)", "(PERSONNE_1]", "PERSONNE_1", "[PERSONNE 1]", "[TITULAIRE)", "(TITULAIRE]", "PRENOM_TITULAIRE", "[PRENOM TITULAIRE]", "[COURRIEL-2]", "[ NUMERO_3 ]", "_PERSONNE_1_"];
+  for (const j of ABIMES) {
+    it(`document, un jeton abîmé « ${j} » : rien`, () => {
+      expect(relireLivrable(`Relance\n\nBonjour ${j}, votre facture attend.`)).toBeNull();
+    });
+  }
+  for (const j of ["[PERSONNE_1]", "(PERSONNE_1)", "[TITULAIRE]", ...ABIMES]) {
+    it(`tâches, « ${j} » : la tâche qui le porte est retirée, les autres restent`, () => {
+      const r = relireLecture(json({ equipe: [{ id: CANDIDATS[0], tache: `Relancer ${j} pour sa facture` }], taches: [{ texte: `Rappeler ${j} demain`, domaine: "mails", genre: "preparer" }, { texte: "Trier les demandes", domaine: "mails", genre: "lire" }] }), CANDIDATS);
+      expect(r).toEqual({ equipe: [], taches: [{ texte: "Trier les demandes", domaine: "mails", genre: "lire" }] });
+    });
+  }
+  it("les mêmes mots, ordinaires, passent dans le document et dans une tâche", () => {
+    for (const t of ["TITULAIRE DU MANDAT : Paul Exemple", "le titulaire (locataire) signe", "FACTURE NUMERO 12", "Dossier (NUMERO 12)", "ADRESSE 2 : rue de l'Exemple", "une PERSONNE sur 10", "[Nom du client]", "[DATE LIMITE]", "[TITULAIRE DU COMPTE]", "FACTURE_NUMERO_3", "Prénom : Paul"]) {
+      expect(relireLivrable(`Fiche\n\n${t}`), t).toBe(`Fiche\n\n${t}`);
+      expect(relireLecture(json({ taches: [{ texte: t, domaine: "mails", genre: "lire" }] }), CANDIDATS)?.taches.map((x) => x.texte), t).toEqual([t]);
+    }
+  });
+
   it("250 mots au plus, coupé à une fin de phrase quand c'est possible", () => {
     const phrase = "Un deux trois quatre cinq six sept huit neuf.";
     const long = Array.from({ length: 40 }, () => phrase).join(" ");

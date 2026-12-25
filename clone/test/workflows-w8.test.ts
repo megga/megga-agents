@@ -784,7 +784,8 @@ describe("les ruptures de stock", () => {
     await reglerApplis({ rupturesLongues: true });
     const { jeton, titulaire } = await titulaireBoutique("w8-ruptures-longues@exemple.fr");
     const r = await lancer(titulaire, ID, { sujet: "Ruptures" });
-    const redaction = (await redactions()).find((c) => c.includes("&lt;products&gt;") || c.includes("<products>"))!;
+    // La rédaction elle-même : la détection lit le même texte en morceaux, et le premier n'a pas la fin de la liste.
+    const redaction = (await redactions()).find((c) => (c.includes("&lt;products&gt;") || c.includes("<products>")) && !c.includes("List every value in this text"))!;
     // Le texte des données borné, puis la ligne de MEGGA, hors du bloc.
     const produits = (JSON.parse(redaction).messages as { content: string | { text?: string }[] }[])
       .map((x) => (typeof x.content === "string" ? x.content : x.content.map((c) => c.text ?? "").join("")))
