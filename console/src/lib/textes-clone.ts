@@ -646,6 +646,17 @@ export const TC = {
     // Brouillon, texte à écrire par Julien.
     datePassee: "Cette date est passée.",
   },
+  // La question à choix dans le fil (proposé le 25.12.2026, à relire par Julien) : ses états, et pourquoi une réponse est refusée.
+  choix: {
+    repondu: "Répondu",
+    fermee: "Question fermée",
+    /** Pour les lecteurs d'écran, devant l'option choisie. */
+    votreChoix: "Votre choix\u00A0: ",
+    /** Crédits épuisés, plafond atteint, essai fini ou facture impayée : cette page dit lequel. */
+    cloneAttend: "Votre clone est arrêté. Voyez Forfait et crédits, dans les réglages.",
+    agentEnPause: "Cet agent est en pause.",
+    agentArchive: "Cet agent est archivé.",
+  },
   a: "À",
   objet: "Objet",
   quand: "Quand",

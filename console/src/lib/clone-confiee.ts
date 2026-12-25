@@ -20,7 +20,7 @@ export const CONFIEES_MAX = 3;
 const objetDe = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 /** Un texte sans caractère invisible, borné ; vide s'il n'est pas un texte. Ses lignes restent. */
-function texteDe(v: unknown, max: number): string {
+export function texteDe(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
   const t = v.slice(0, max * 2).normalize("NFC").replace(/\r\n?/g, "\n").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (x) => (x === "\n" ? x : " "));
   return [...t.trim()].slice(0, max).join("");
