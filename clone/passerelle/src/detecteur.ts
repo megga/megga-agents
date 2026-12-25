@@ -82,20 +82,37 @@ function ecritures(dites: string[], lus: Lu[], max: number): string[] {
 
 /** Les genres que le modèle peut dire, dans la langue de la consigne aussi. */
 const GENRES = new Map<string, Connu["genre"]>([
+  ...["personne", "person", "people", "name", "nom", "prenom", "first name"].map((g) => [g, "personne"] as const),
   ...["adresse", "address", "street"].map((g) => [g, "adresse"] as const),
   ...["identifiant", "identifier", "username", "number", "numero", "account", "compte"].map((g) => [g, "identifiant"] as const),
   ...["organisation", "organization", "company", "entreprise", "societe", "lieu", "place", "location", "contract", "contrat", "file", "dossier", "case"].map(
     (g) => [g, "organisation"] as const,
   ),
 ]);
+const genreDit = (g: unknown) => (typeof g === "string" ? GENRES.get(plier(g).trim().toLowerCase()) : undefined);
 /**
  * Un autre genre, ou aucun, compte comme une personne, dont le prénom seul est masqué aussi ; sauf une valeur qui porte un chiffre
- * (« Client AB48 ») : son premier mot n'est pas un prénom.
+ * (« Client AB48 »). Un premier mot trop courant (« les ateliers ») ou de l'ossature des messages (« Role Martin ») n'est jamais pris
+ * pour un prénom. La valeur est alors masquée entière, comme une organisation.
  */
-const genreDe = (g: unknown, valeur: string): Connu["genre"] => {
-  const dit = typeof g === "string" ? plier(g).trim().toLowerCase() : "";
-  return GENRES.get(dit) ?? (dit !== "personne" && /\d/.test(valeur) ? "organisation" : "personne");
-};
+function genreDe(g: unknown, valeur: string): Connu["genre"] {
+  const dit = genreDit(g);
+  if (dit && dit !== "personne") return dit;
+  if ((!dit && /\d/.test(valeur)) || TROP_COURANTS.has(valeur.split(/\s+/)[0].toLowerCase()) || dansOssature({ valeur, genre: "personne" })) return "organisation";
+  return "personne";
+}
+
+/** Ajoute à `connus` les valeurs qu'il n'a pas, à la casse près ; une valeur dite personne le devient, pour que son prénom seul soit masqué. */
+export function retenir(connus: Connu[], nouveaux: Connu[]): void {
+  const parCle = new Map(connus.map((c) => [c.valeur.toLowerCase(), c]));
+  for (const x of nouveaux) {
+    const y = parCle.get(x.valeur.toLowerCase());
+    if (!y) {
+      connus.push(x);
+      parCle.set(x.valeur.toLowerCase(), x);
+    } else if (x.genre === "personne") y.genre = "personne";
+  }
+}
 
 export interface Detection {
   connus: Connu[];
@@ -130,8 +147,7 @@ const TROP_COURANTS = new Set(
 /**
  * L'ossature de ce que le contrôle de sortie de la passerelle lit (index.ts, `sortant`, toujours au premier format, et les
  * descriptions d'outils) : ses clés, ses valeurs fixes, les identifiants d'appel des deux fournisseurs et la description
- * retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »), ou dont le premier
- * mot y est (une personne : « Role Martin »), n'est pas une donnée à masquer : elle y ferait une fuite à chaque tour, et
+ * retenue. Une valeur qu'on y trouve, telle quelle ou collée par « _ » (« user », « tool », « appel »), n'est pas une donnée à masquer : elle y ferait une fuite à chaque tour, et
  * n'est jamais retenue (V1, une description d'outil tiers piégée). Les jetons n'y sont pas : `fuite` ne les lit pas.
  */
 const OSSATURE = JSON.stringify([
@@ -179,7 +195,7 @@ export async function detecter(env: EnvMaison, brut: string, deja: Connu[] = [],
     }
     usage.entree += d.usage.entree;
     usage.sortie += d.usage.sortie;
-    for (const x of d.connus) if (!connus.some((c) => c.valeur.toLowerCase() === x.valeur.toLowerCase())) connus.push(x);
+    retenir(connus, d.connus);
     if (i + MORCEAU >= texte.length) break;
   }
   // Une valeur nommée ailleurs dans la tâche, ou le prénom seul d'une personne, peut être ici sous une autre écriture.
@@ -235,7 +251,7 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
   // Le pli est calculé une fois pour tout le morceau, pas à chaque valeur.
   const lus = aLire(texte);
   const connus: Connu[] = [];
-  const gardees = new Set<string>();
+  const gardees: Connu[] = [];
   const vues = new Set<string>();
   // Le modèle de la consigne, recopié tel quel : rien trouvé.
   const entites = lu.entites.length === 1 && lu.entites[0]?.valeur === "" ? [] : lu.entites;
@@ -245,8 +261,9 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
     // Une entrée sans valeur, ou vide, ne dit pas ce qu'elle a vu : la réponse entière est illisible.
     if (typeof v !== "string" || !v.trim()) throw illisible();
     const dite = composer(v).trim();
-    if (dite.length > DITE_MAX || vues.has(dite)) continue;
-    vues.add(dite);
+    const cleDite = `${genreDit(e.genre) === "personne"} ${dite}`;
+    if (dite.length > DITE_MAX || vues.has(cleDite)) continue;
+    vues.add(cleDite);
     // Le modèle dit la valeur comme il la lit, ou avec les échappements du JSON (« Andr\\u00e9 », « l'\\"Atelier\\" ») : les formes que le
     // sas cherchera sont celles que le texte dit. Dans l'écriture du texte, pas dans celle du modèle : une référence repart telle
     // quelle vers un outil. En mot entier d'abord ; à défaut, telle quelle au milieu d'un mot : le sas ne l'y masque pas, mais la
@@ -258,16 +275,20 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
     } catch (x) {
       throw new EchecDetection((x as Error).message, usage);
     }
-    // Un nombre que le texte n'écrit pas ainsi (« 4 512 377 ») : le modèle a vu un numéro qu'il ne dit pas.
-    if (!trouvees.length && typeof e.valeur === "number") throw illisible();
+    if (!trouvees.length && dites.length && typeof e.valeur === "number") {
+      // Un nombre au milieu d'une référence (« ab4512377 ») : elle entière. Un nombre que le texte n'écrit pas ainsi (« 4 512 377 ») :
+      // le modèle a vu un numéro qu'il ne dit pas, la réponse est illisible.
+      const reference = new RegExp(`[\\p{L}\\p{N}_-]*${dites[0]}[\\p{L}\\p{N}_-]*`, "u");
+      trouvees = lus.flatMap((l) => l.texte.match(reference) ?? []).slice(0, 1);
+      if (!trouvees.length || trouvees[0].length > VALEUR_MAX) throw illisible();
+    }
     if (!trouvees.length) trouvees = dites.filter((f) => lus.some((t) => t.texte.toLowerCase().includes(f.toLowerCase()))).slice(0, 1);
     for (const valeur of trouvees) {
       const genre = genreDe(e.genre, valeur);
-      const cle = valeur.toLowerCase();
-      if (gardees.has(cle) || valeur.length < 3 || TROP_COURANTS.has(cle) || dansOssature({ valeur, genre })) continue;
-      gardees.add(cle);
-      connus.push({ valeur, genre });
+      if (valeur.length < 3 || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre })) continue;
+      gardees.push({ valeur, genre });
     }
   }
+  retenir(connus, gardees);
   return { connus, usage };
 }

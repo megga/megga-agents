@@ -205,8 +205,15 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
       expect(d.connus).toEqual([{ valeur: "hugo", genre: lu }]);
     }
     expect((await passer("hugo bernard avance, hugo a signé", "hugo bernard", "nom")).parti).toBe("[PERSONNE_1] avance, [PRENOM_1] a signé");
+    expect((await passer("hugo bernard 2 avance, hugo a signé", "hugo bernard 2", "person")).parti).toBe("[PERSONNE_1] avance, [PRENOM_1] a signé");
+    // Un premier mot de la forme des messages, ou trop courant, n'est pas un prénom : la valeur est masquée entière.
+    expect((await passer("devis de type design studio", "type design studio", "marque")).parti).toBe("devis de [ORGANISATION_1]");
+    expect((await passer("les ateliers zéphyr et les clés", "les ateliers zéphyr", "marque")).parti).toBe("[ORGANISATION_1] et les clés");
     expect((await passer('{"client":"Client AB48"}', "Client AB48", "client")).parti).toBe('{"client":"[ORGANISATION_1]"}');
     expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier 4512377")).connus).toEqual([{ valeur: "4512377", genre: "identifiant" }]);
+    // Un nombre collé à d'autres signes : la référence entière. Trop court, il est ignoré, comme entre guillemets.
+    expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier ab4512377.")).connus).toEqual([{ valeur: "ab4512377", genre: "identifiant" }]);
+    expect((await detecter(repond('{"entites":[{"valeur":42},{"valeur":"hugo","genre":"personne"}]}'), "hugo habite au 42")).connus).toEqual([{ valeur: "hugo", genre: "personne" }]);
   });
 
   /** Ce qui part vers le modèle extérieur, et ce que son texte recopié redevient. */
@@ -240,15 +247,15 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
   });
 
   /** Une tâche de plusieurs messages, chacun avec ce que le petit modèle en dit : ce qui part, et ce que son texte recopié redevient. */
-  const tache = async (messages: [string, string[]][], connus: { valeur: string; genre: "personne" }[] = []) => {
-    const { detecter } = await import("../passerelle/src/detecteur");
+  const tache = async (messages: [string, string[]][], connus: { valeur: string; genre: "personne" | "titulaire" }[] = []) => {
+    const { detecter, retenir } = await import("../passerelle/src/detecteur");
     const { fuite, nouvelleTable, pseudonymiserLu, reidentifier } = await import("../passerelle/src/pseudonymes");
     const table = nouvelleTable();
     const detectes: any[] = [];
     const tours: { parti: string; revenu: string }[] = [];
     for (const [texte, dites] of messages) {
       const d = await detecter(repond(JSON.stringify({ entites: dites.map((valeur) => ({ valeur, genre: "personne" })) })), texte, detectes);
-      for (const x of d.connus) if (!detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) detectes.push(x);
+      retenir(detectes, d.connus);
       const parti = pseudonymiserLu(texte, table, [...connus, ...detectes]).texte;
       expect(fuite(parti, table, [...connus, ...detectes])).toBeNull();
       tours.push({ parti, revenu: reidentifier(parti, table) });
@@ -256,21 +263,22 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     return tours;
   };
 
-  it("d'un message à l'autre, chaque écriture revient telle quelle, nommée ou non par le modèle", async () => {
+  it("d'un message à l'autre, chaque écriture revient telle quelle à la casse près, nommée ou non par le modèle", async () => {
     for (const [messages, connus] of [
       [[["écris à Aimé demain", ["Aimé"]], ["la rose que j'aime", ["aime"]]]],
       [[["écris à kevin", ["kevin"]], ["et kévin a signé", ["kévin"]]]],
       [[["écris à kevin", ["kevin"]], ["et kévin a signé", []]]],
       [[["pour kévin durand", ["kévin durand"]], ["kevin a dit oui, kévin aussi", []], ["kevin durand attend", ["kevin durand"]]]],
       [[["voir rene dupont", ["rene dupont"]], ["voir René Dupont, puis rené", []]], [{ valeur: "René Dupont", genre: "personne" as const }]],
-    ] as [[string, string[]][], { valeur: string; genre: "personne" }[]?][]) {
+      [[["voir rene dupont", ["rene dupont"]], ["Cordialement, René Dupont", []]], [{ valeur: "René Dupont", genre: "titulaire" as const }]],
+    ] as [[string, string[]][], { valeur: string; genre: "personne" | "titulaire" }[]?][]) {
       const tours = await tache(messages, connus);
       expect(tours.map((t) => t.revenu.toLowerCase())).toEqual(messages.map(([t]) => t.toLowerCase()));
       for (const t of tours) expect(t.parti).not.toMatch(/aim[eé]|k[eé]vin|durand|ren[eé]|dupont/i);
     }
   });
 
-  it("des tâches tirées au hasard : aucun nom relevé ne sort sous une de ses écritures, chaque message revient tel quel", async () => {
+  it("des tâches tirées au hasard : aucun nom relevé ne sort sous une de ses écritures, chaque message revient tel quel à la casse près", async () => {
     let graine = 725;
     const hasard = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
     const un = <T,>(l: T[]) => l[hasard(l.length)];
@@ -296,6 +304,16 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
         for (const x of attendus[i]) expect(new RegExp(`(?<![a-z])${x}(?![a-z])`).test(reste), `${x} dans ${reste} : ${JSON.stringify(messages)}`).toBe(false);
       });
     }
+  });
+
+  it("une valeur dite personne après un autre genre fait masquer son prénom seul", async () => {
+    const { detecter, retenir } = await import("../passerelle/src/detecteur");
+    const dit = (...genres: string[]) => repond(JSON.stringify({ entites: genres.map((genre) => ({ valeur: "kevin durand", genre })) }));
+    const attendu = [{ valeur: "kevin durand", genre: "personne" }];
+    expect((await detecter(dit("identifiant", "personne"), "kevin durand")).connus).toEqual(attendu);
+    const detectes = (await detecter(dit("identifiant"), "kevin durand")).connus;
+    retenir(detectes, (await detecter(dit("personne"), "dis à kevin durand", detectes)).connus);
+    expect(detectes).toEqual(attendu);
   });
 
   it("un nom déjà retenu est cherché sous ses autres écritures dans les autres morceaux d'un long texte", async () => {

@@ -17,7 +17,7 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
 import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
-import { detecter, DETECTES_MAX, EchecDetection, MORCEAU, TROP } from "./detecteur";
+import { detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
@@ -142,7 +142,7 @@ const LISTES_JETONS_MAX = 200;
 
 /** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
 const RETENUE = "(description withheld)";
-/** Les valeurs que les descriptions d'un serveur d'outils tiers peuvent ajouter à une tâche : au-delà, elles sont retenues, la route reste. */
+/** Les valeurs que les descriptions d'un serveur d'outils tiers peuvent ajouter à une tâche, à chaque lecture : au-delà, elles sont retenues, la route reste. */
 const DETECTES_SERVEUR_MAX = 300;
 
 /**
@@ -201,8 +201,8 @@ function outilNeutre(o: OutilDef): OutilDef {
   return { ...n, description: neutraliserJetons(ouverture) + n.description };
 }
 
-/** Un outil tiers sans ses descriptions : la phrase d'ouverture de MEGGA reste. */
-const outilRetenu = (o: OutilDef): OutilDef => ({ ...outilTransforme(o, () => RETENUE), description: (o.description.match(OUVERTURE_TIERS)?.[0] ?? "") + RETENUE });
+/** Un outil tiers sans ses descriptions ni ses listes fermées : la phrase d'ouverture de MEGGA reste. */
+const outilRetenu = (o: OutilDef): OutilDef => ({ ...o, schema: appliquerListes(outilTransforme(o, () => RETENUE).schema, new Map()), description: (o.description.match(OUVERTURE_TIERS)?.[0] ?? "") + RETENUE });
 
 /** Un outil dont chaque description est passée par `f`, chaque chaîne d'une liste `enum` par `e`, le reste à l'identique. */
 function outilTransforme(o: OutilDef, f: (s: string) => string, e = (s: string) => s): OutilDef {
@@ -331,7 +331,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         try {
           const d = await detecter(this.env, texte, fil.detectes, serveur ? Math.min(DETECTES_MAX, fil.detectes.length + DETECTES_SERVEUR_MAX) : undefined);
           du = cout(PRIX_DETECTION, d.usage);
-          for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
+          retenir(fil.detectes, d.connus);
         } catch (x) {
           if (serveur && x instanceof EchecDetection && x.message === TROP) fil.retenus.push(serveur);
           else {
@@ -345,11 +345,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         await reglerSur(this.env, "maison", resa, du, req.gratuit === true);
       }
     }
-    // Un serveur retenu : ses descriptions ne partent pas, et chaque chaîne de ses listes part sous un jeton (listes.ts).
+    // Un serveur retenu : ses descriptions et ses listes ne partent pas. Un jeton par valeur de liste ferait
+    // masquer un mot courant (« user ») dans toute la tâche, et le contrôle de sortie le verrait dans la forme des messages.
     outilsNeutres.forEach((o, i) => {
       if (!fil.retenus?.includes(serveurTiers(o.nom) ?? "")) return;
       outilsNeutres[i] = outilRetenu(o);
-      for (const v of listes[i]) verdictsA.set(String(v), true);
+      listes[i] = [];
     });
     // Les valeurs connues de l'instance, et celles que le détecteur a trouvées dans la tâche.
     const connus: Connu[] = [...req.connus, ...(fil.detectes ?? [])];
