@@ -321,7 +321,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         let du = 0;
         try {
-          const d = await detecter(this.env, texte);
+          const d = await detecter(this.env, texte, fil.detectes);
           du = cout(PRIX_DETECTION, d.usage);
           for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
         } catch (x) {

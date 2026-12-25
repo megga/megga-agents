@@ -154,7 +154,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
 
   it("une réponse sans la liste est illisible, et son appel reste dû", async () => {
     const { detecter, EchecDetection } = await import("../passerelle/src/detecteur");
-    for (const contenu of ['{"name":"confier","arguments":{"agent":3}}', '{"entites":"aucune"}', "{}", "null", "Objet : votre demande", '{"entites":["hugo"]}', '{"entites":[{"value":"Hugo","genre":"personne"}]}', '{"entites":[null]}']) {
+    for (const contenu of ['{"name":"confier","arguments":{"agent":3}}', '{"entites":"aucune"}', "{}", "null", "Objet : votre demande", '{"entites":["hugo"]}', '{"entites":[{"value":"Hugo","genre":"personne"}]}', '{"entites":[null]}', '{"entites":[{"valeur":" ","genre":"personne"}]}', '{"entites":[{"valeur":12345678901234567890}]}']) {
       const err = await detecter(repond(contenu), "Demande à Hugo un titre.").catch((x) => x);
       expect(err, contenu).toBeInstanceOf(EchecDetection);
       expect(err.usage).toMatchObject({ entree: 1000, sortie: 50 });
@@ -196,12 +196,61 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect(await retenues("demande à jean\u2011luc", "jean-luc")).toEqual(["jean\u2011luc"]);
   });
 
-  it("un genre inconnu compte comme une personne : la valeur est masquée quand même", async () => {
+  it("un genre inconnu masque la valeur entière, sans son premier mot seul", async () => {
     const { detecter } = await import("../passerelle/src/detecteur");
-    const genres = ["person", "Personne", "constructor", undefined, "organization"];
-    for (const genre of genres) {
+    for (const [genre, lu] of [["person", "personne"], ["Personne", "personne"], ["constructor", "organisation"], [undefined, "organisation"], ["client", "organisation"]]) {
       const d = await detecter(repond(JSON.stringify({ entites: [{ valeur: "hugo", genre }] })), "demande à hugo un titre");
-      expect(d.connus).toEqual([{ valeur: "hugo", genre: genre === "organization" ? "organisation" : "personne" }]);
+      expect(d.connus).toEqual([{ valeur: "hugo", genre: lu }]);
     }
+    expect((await passer('{"client":"Client AB48"}', "Client AB48", "client")).parti).toBe('{"client":"[ORGANISATION_1]"}');
+    expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier 4512377")).connus).toEqual([{ valeur: "4512377", genre: "identifiant" }]);
+  });
+
+  /** Ce qui part vers le modèle extérieur, et ce que son texte recopié redevient. */
+  const passer = async (texte: string, valeur: string, genre = "personne") => {
+    const { detecter } = await import("../passerelle/src/detecteur");
+    const { fuite, nouvelleTable, pseudonymiserLu, reidentifier } = await import("../passerelle/src/pseudonymes");
+    const { connus } = await detecter(repond(JSON.stringify({ entites: [{ valeur, genre }] })), texte);
+    const table = nouvelleTable();
+    const parti = pseudonymiserLu(texte, table, connus).texte;
+    expect(fuite(parti, table, connus)).toBeNull();
+    return { parti, revenu: reidentifier(parti, table) };
+  };
+
+  it("chaque écriture a son jeton : un mot proche du nom ne prend pas sa place au retour", async () => {
+    for (const [texte, dite, genre] of [
+      ["J'aime bien ce projet. Écris à Aimé demain", "Aimé"],
+      ["tiens la rêne et appelle rené", "Rene"],
+      ["la société maïs livre, mais pas demain", "maïs", "organisation"],
+      ["j'aime l'idée d'aimé martin", "aime martin"],
+    ]) {
+      const { parti, revenu } = await passer(texte, dite, genre);
+      expect(parti).not.toMatch(/aimé|rené|maïs/i);
+      expect(revenu).toBe(texte);
+    }
+  });
+
+  it("un nom de peu de lettres recopié avec ses échappements est retenu", async () => {
+    const code = [..."محمد عبد الرحمن الحسيني"].map((c) => (c === " " ? c : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)).join("");
+    expect(code.length).toBeGreaterThan(120);
+    expect((await passer(`{"nom":"${code}"}`, code)).parti).toBe('{"nom":"[PERSONNE_1]"}');
+  });
+
+  it("un nom déjà retenu est cherché sous ses autres écritures dans les textes suivants et les autres morceaux", async () => {
+    const { detecter, MORCEAU } = await import("../passerelle/src/detecteur");
+    const vide = repond('{"entites":[]}');
+    expect((await detecter(vide, "et kévin a signé, comme", [{ valeur: "kevin", genre: "personne" }])).connus).toEqual([{ valeur: "kévin", genre: "personne", ecriture: true }]);
+    const long = `kevin ${"x ".repeat(MORCEAU)} kévin`;
+    expect((await detecter(repond('{"entites":[{"valeur":"kevin","genre":"personne"}]}'), long)).connus.map((c) => c.valeur)).toEqual(["kevin", "kévin"]);
+  });
+
+  it("trop d'écritures d'une valeur, ou trop de valeurs : le détecteur échoue, il n'en écarte aucune", async () => {
+    const { detecter, DETECTES_MAX, EchecDetection } = await import("../passerelle/src/detecteur");
+    const variantes = [..."aàáâãä"].flatMap((a) => [..."eèéêë"].map((e) => `${a}xi${e}`)).join(" ");
+    const dite = repond('{"entites":[{"valeur":"axie","genre":"personne"}]}');
+    await expect(detecter(dite, variantes)).rejects.toBeInstanceOf(EchecDetection);
+    await expect(detecter(repond('{"entites":[]}'), variantes, [{ valeur: "axie", genre: "personne" }])).rejects.toBeInstanceOf(EchecDetection);
+    const deja = Array.from({ length: DETECTES_MAX }, (_, i) => ({ valeur: `nom${i}`, genre: "personne" as const }));
+    await expect(detecter(dite, "écris à axie", deja)).rejects.toBeInstanceOf(EchecDetection);
   });
 });

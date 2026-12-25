@@ -287,12 +287,18 @@ const memeValeur = (a: string, b: string, genre: string): boolean => memeValeurQ
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
 
 /**
- * Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. Jamais un jeton [VALEUR_n] : « Camille » d'un
+ * Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. `ecriture` : elle ne partage pas celui d'une valeur
+ * aux accents différents. Jamais un jeton [VALEUR_n] : « Camille » d'un
  * message reste le titulaire, même si une liste porte « Camille ».
  */
-function jetonDe(table: Table, valeur: string, genre: string): string {
+function jetonDe(table: Table, valeur: string, genre: string, ecriture = false): string {
   const meme = memeValeurQue(valeur, genre);
-  for (const j in table.jetons) if (!estJetonValeur(j) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`)) && meme(table.jetons[j])) return j;
+  const proches: string[] = [];
+  for (const j in table.jetons) if (!estJetonValeur(j) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`)) && meme(table.jetons[j])) proches.push(j);
+  // La même aux accents près d'abord ; une autre écriture seulement si elle est seule, et si celle-ci n'a pas à garder la sienne.
+  const v = composer(valeur).toLowerCase();
+  const j0 = proches.find((x) => composer(table.jetons[x]).toLowerCase() === v) ?? (genre === "TITULAIRE" || (!ecriture && proches.length === 1) ? proches[0] : undefined);
+  if (j0) return j0;
   if (genre === "TITULAIRE") {
     table.jetons["[TITULAIRE]"] ??= valeur;
     return "[TITULAIRE]";
@@ -547,6 +553,8 @@ interface ValeurConnue {
   genre: string;
   /** La personne dont `valeur` est le prénom seul. */
   prenomDe?: string;
+  /** Connu.ecriture. */
+  ecriture?: true;
 }
 
 /** Les valeurs connues hors courriels et téléphones, les plus longues d'abord, avec le prénom seul d'une personne connue. */
@@ -555,10 +563,10 @@ function valeursConnues(connus: Connu[]): ValeurConnue[] {
   for (const c of connus) {
     const valeur = composer(c.valeur ?? "").trim();
     if (valeur.length < 2 || c.genre === "courriel" || c.genre === "telephone") continue;
-    valeurs.push({ valeur, genre: GENRE_CONNU[c.genre] });
+    valeurs.push({ valeur, genre: GENRE_CONNU[c.genre], ecriture: c.ecriture });
     const mots = valeur.split(/\s+/);
     if ((c.genre === "personne" || c.genre === "titulaire") && mots.length > 1 && mots[0].length > 2) {
-      valeurs.push({ valeur: mots[0], genre: c.genre === "titulaire" ? "TITULAIRE" : "PRENOM", prenomDe: valeur });
+      valeurs.push({ valeur: mots[0], genre: c.genre === "titulaire" ? "TITULAIRE" : "PRENOM", prenomDe: valeur, ecriture: c.ecriture });
     }
   }
   return valeurs.sort((a, b) => b.valeur.length - a.valeur.length);
@@ -569,8 +577,8 @@ function jetonConnu(table: Table, v: ValeurConnue, m: string): string {
   if (v.genre === "PRENOM" && v.prenomDe) {
     // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom. Une table d'une version d'avant a
     // pu donner ce numéro à un autre prénom : celui-ci en prend alors un neuf.
-    const j = jetonDe(table, v.prenomDe, "PERSONNE").replace("PERSONNE", "PRENOM");
-    return pareil((table.jetons[j] ??= v.valeur), v.valeur) ? j : jetonDe(table, v.valeur, "PRENOM");
+    const j = jetonDe(table, v.prenomDe, "PERSONNE", v.ecriture).replace("PERSONNE", "PRENOM");
+    return pareil((table.jetons[j] ??= v.valeur), v.valeur) ? j : jetonDe(table, v.valeur, "PRENOM", v.ecriture);
   }
   // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
   // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
@@ -581,7 +589,7 @@ function jetonConnu(table: Table, v: ValeurConnue, m: string): string {
   }
   // Une référence garde l'écriture du texte : c'est elle qui repart vers un outil. Un nom, celle que l'instance connaît.
   const reference = v.genre === "NUMERO" || LIEN_NU.test(v.valeur) || REFERENCE.test(v.valeur);
-  return jetonDe(table, reference ? m.replace(/\s+/g, " ") : v.valeur, v.genre);
+  return jetonDe(table, reference ? m.replace(/\s+/g, " ") : v.valeur, v.genre, v.ecriture);
 }
 
 // Des mots qui prennent une majuscule sans être des noms de personnes.

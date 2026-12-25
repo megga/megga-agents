@@ -35,15 +35,33 @@ const plier = (t: string) =>
   });
 const serre = (v: string) => v.replace(/\s+/g, " ").trim();
 
+/** Un texte à chercher : lui, son pli, et ses mots pliés (une valeur dont le premier mot n'y est pas n'est pas cherchée). */
+interface Lu {
+  texte: string;
+  plie: string;
+  mots: Set<string>;
+}
+const motsPlies = (t: string) => t.toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const aLire = (texte: string): Lu[] =>
+  lectures(texte).map((t) => {
+    const plie = plier(t);
+    return { texte: t, plie, mots: new Set(motsPlies(plie)) };
+  });
+
 /**
  * Les formes d'une valeur que le texte écrit en mot entier, aux accents, aux tirets et à la casse près : « Kevin » dit par le modèle
- * retient « kevin » et « kévin ». Une forme par écriture ; celle que le modèle a dite, à la casse exacte, passe devant la même en
- * d'autres lettres. Un mot courant proche d'un nom (« rêne » pour « rené ») est masqué aussi.
+ * retient « kevin » et « kévin ». Un mot courant proche d'un nom (« rêne » pour « rené ») l'est aussi ; chacun a son jeton
+ * (Connu.ecriture), donc revient tel quel. Plus de FORMES_MAX formes ne sont pas un nom : le détecteur échoue, rien n'est écarté.
  */
-function ecritures(dites: string[], lus: { texte: string; plie: string }[]): string[] {
-  const motifs = dites.map((f) => ({ f: serre(f), motif: motifDe(plier(f)) }));
+function ecritures(dites: string[], lus: Lu[]): string[] {
+  const motifs = dites.map((f) => {
+    const p = plier(f);
+    const mot = motsPlies(p)[0];
+    return { f, motif: motifDe(p), mot: mot && /^[a-z\d]+$/.test(mot) ? mot : null };
+  });
+  const porte = ({ plie, mots }: Lu, { motif, mot }: (typeof motifs)[number]) => (!mot || mots.has(mot)) && plie.search(motif) >= 0;
   // Une valeur recopiée avec ses échappements se lit de plusieurs façons : la première que le texte porte.
-  const dite = lus.flatMap(({ plie }) => motifs.filter(({ motif }) => plie.search(motif) >= 0))[0];
+  const dite = lus.flatMap((l) => motifs.filter((m) => porte(l, m)))[0];
   const vues = new Map<string, string>();
   if (dite)
     for (const { texte, plie } of lus)
@@ -51,15 +69,20 @@ function ecritures(dites: string[], lus: { texte: string; plie: string }[]): str
         const v = serre(texte.slice(m.index, m.index + m[0].length));
         const cle = v.toLowerCase();
         if (!vues.has(cle) || v === dite.f) vues.set(cle, v);
+        if (vues.size > FORMES_MAX) throw new Error("trop de formes d'une valeur");
       }
   return [...vues.values()];
 }
 
-/** Les genres, dans la langue de la consigne aussi ; un autre compte comme une personne : la valeur est masquée quand même. */
+/**
+ * Les genres, dans la langue de la consigne aussi. Un autre compte comme une organisation : la valeur est masquée entière, sans que
+ * son premier mot seul (« Client » de « Client AB48 ») le soit partout, comme le prénom d'une personne.
+ */
 const GENRES = new Map<string, Connu["genre"]>([
-  ["organisation", "organisation"],
-  ["organization", "organisation"],
-  ["company", "organisation"],
+  ["personne", "personne"],
+  ["person", "personne"],
+  ["people", "personne"],
+  ["name", "personne"],
   ["adresse", "adresse"],
   ["address", "adresse"],
   ["identifiant", "identifiant"],
@@ -80,6 +103,11 @@ export const MORCEAU = 20_000;
 const CHEVAUCHEMENT = 200;
 /** Une valeur plus longue n'est pas un nom. */
 const VALEUR_MAX = 120;
+/** La même, telle que le modèle la dit : un signe échappé (« \\u0645 ») en compte sept. */
+const DITE_MAX = 2_000;
+/** Les écritures d'une valeur, et les valeurs d'une tâche : au-delà, la tâche reste sur les modèles maison. */
+const FORMES_MAX = 8;
+export const DETECTES_MAX = 1_000;
 /** Au-delà, le texte n'est pas lu : la tâche reste sur les modèles maison. */
 export const DETECTION_MAX = 200_000;
 
@@ -123,7 +151,8 @@ const ajouter = (a: Usage, b: Partial<Usage> | undefined) => {
   a.sortie += b?.sortie ?? 0;
 };
 
-export async function detecter(env: EnvMaison, brut: string): Promise<Detection> {
+/** `deja` : les valeurs que la tâche a déjà fait retenir ; leurs autres écritures sont cherchées dans ce texte, nommées ou non. */
+export async function detecter(env: EnvMaison, brut: string, deja: Connu[] = []): Promise<Detection> {
   // Le modèle rend un accent réuni à sa lettre, même quand le texte l'écrit à part.
   const texte = composer(brut);
   if (texte.length > DETECTION_MAX) throw new Error("texte trop long pour le détecteur");
@@ -143,6 +172,22 @@ export async function detecter(env: EnvMaison, brut: string): Promise<Detection>
     for (const x of d.connus) if (!connus.some((c) => c.valeur.toLowerCase() === x.valeur.toLowerCase())) connus.push(x);
     if (i + MORCEAU >= texte.length) break;
   }
+  // Une valeur nommée dans un autre texte, ou un autre morceau, peut être ici sous une autre écriture.
+  if (deja.length || texte.length > MORCEAU) {
+    try {
+      const lus = aLire(texte);
+      const vues = new Set([...deja, ...connus].map((c) => c.valeur.toLowerCase()));
+      for (const c of [...deja, ...connus])
+        for (const valeur of ecritures([c.valeur], lus)) {
+          if (vues.has(valeur.toLowerCase()) || TROP_COURANTS.has(valeur.toLowerCase()) || dansOssature({ valeur, genre: c.genre })) continue;
+          vues.add(valeur.toLowerCase());
+          connus.push({ valeur, genre: c.genre, ecriture: true });
+        }
+    } catch (x) {
+      throw new EchecDetection((x as Error).message, usage);
+    }
+  }
+  if (deja.length + connus.length > DETECTES_MAX) throw new EchecDetection("trop de valeurs dans la tâche", usage);
   return { connus, usage };
 }
 
@@ -166,28 +211,38 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
   }
   // La liste est exigée : sans elle, la réponse est illisible.
   if (!Array.isArray(lu?.entites)) throw new EchecDetection("détecteur illisible", usage);
+  const illisible = () => new EchecDetection("détecteur illisible", usage);
   // Le pli est calculé une fois pour tout le morceau, pas à chaque valeur.
-  const lus = lectures(texte).map((t) => ({ texte: t, plie: plier(t) }));
+  const lus = aLire(texte);
   const connus: Connu[] = [];
   const gardees = new Set<string>();
+  const vues = new Set<string>();
   for (const e of lu.entites) {
-    // Une entrée sans valeur ne dit pas ce qu'elle a vu : la réponse entière est illisible.
-    if (typeof e?.valeur !== "string") throw new EchecDetection("détecteur illisible", usage);
-    const dite = composer(e.valeur).trim();
-    if (dite.length < 3 || dite.length > VALEUR_MAX) continue;
+    // Un numéro peut venir sans guillemets ; au-delà de la précision d'un nombre, il est déjà faux.
+    const v: unknown = Number.isSafeInteger(e?.valeur) ? String(e.valeur) : e?.valeur;
+    // Une entrée sans valeur, ou vide, ne dit pas ce qu'elle a vu : la réponse entière est illisible.
+    if (typeof v !== "string" || !v.trim()) throw illisible();
+    const dite = composer(v).trim();
+    if (dite.length > DITE_MAX || vues.has(dite)) continue;
+    vues.add(dite);
     // Le modèle dit la valeur comme il la lit, ou avec les échappements du JSON (« Andr\\u00e9 », « l'\\"Atelier\\" ») : les formes que le
     // sas cherchera sont celles que le texte dit. Dans l'écriture du texte, pas dans celle du modèle : une référence repart telle
-    // quelle vers un outil. En mot entier d'abord ; à défaut, telle quelle au milieu d'un mot (« zoé » dans « zoé92 »).
-    const dites = formes(dite);
-    let trouvees = ecritures(dites, lus);
-    if (!trouvees.length) trouvees = dites.filter((f) => lus.some((t) => t.texte.toLowerCase().includes(f.toLowerCase()))).slice(0, 1).map(serre);
-    const genre = GENRES.get(typeof e.genre === "string" ? e.genre.trim().toLowerCase() : "") ?? "personne";
+    // quelle vers un outil. En mot entier d'abord ; à défaut, telle quelle au milieu d'un mot : le sas ne l'y masque pas, mais la
+    // masque si elle revient seule. Trois signes au moins, 120 au plus, une fois lue.
+    const dites = formes(dite).map(serre).filter((f) => f.length >= 3 && f.length <= VALEUR_MAX);
+    let trouvees: string[];
+    try {
+      trouvees = ecritures(dites, lus);
+    } catch (x) {
+      throw new EchecDetection((x as Error).message, usage);
+    }
+    if (!trouvees.length) trouvees = dites.filter((f) => lus.some((t) => t.texte.toLowerCase().includes(f.toLowerCase()))).slice(0, 1);
+    const genre = GENRES.get(typeof e.genre === "string" ? e.genre.trim().toLowerCase() : "") ?? "organisation";
     for (const valeur of trouvees) {
       const cle = valeur.toLowerCase();
-      // Trois signes au moins, et pas un mot courant.
-      if (gardees.has(cle) || valeur.length < 3 || valeur.length > VALEUR_MAX || TROP_COURANTS.has(cle) || dansOssature({ valeur, genre })) continue;
+      if (gardees.has(cle) || valeur.length < 3 || TROP_COURANTS.has(cle) || dansOssature({ valeur, genre })) continue;
       gardees.add(cle);
-      connus.push({ valeur, genre });
+      connus.push({ valeur, genre, ...(trouvees.length > 1 ? { ecriture: true as const } : {}) });
     }
   }
   return { connus, usage };
