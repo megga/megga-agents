@@ -213,7 +213,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             except (StripeErreur, httpx.HTTPError) as e:
                 refuse = isinstance(e, StripeErreur) and e.statut < 500
                 # Sans réponse : à relire, même si un passage a relu l'ancien prix pendant l'appel.
-                await bd(abonnements.fusionner_stripe, ident, {"preleve": s.get("preleve") if refuse else None}, le_meme)
+                await bd(abonnements.fusionner_stripe, ident, {"preleve": s.get("preleve")} if refuse else
+                         {"preleve": None, "prix_en_doute": time.time()}, le_meme)
                 raise
         change = await creer(ident, changer())
         derniere, fin = change.get("latest_invoice"), periode_fin(change)

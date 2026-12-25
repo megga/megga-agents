@@ -26,6 +26,7 @@ log = logging.getLogger("megga.atelier")
 # Un abonnement encore vivant chez Stripe : il encaisse, ou il attend un paiement.
 VIVANTS = ("active", "past_due", "unpaid", "trialing", "incomplete", "paused")
 SUIVI_S = 3600  # entre deux relectures d'un même client, quand rien ne l'a demandée
+PANNE_S = 24 * 3600  # après une panne de Stripe, le temps où il peut encore finir ce qu'il a commencé
 SUIVIS_MAX = 10  # clients relus par passage (toutes les 5 minutes)
 
 
@@ -63,6 +64,11 @@ def abonnement_de_la_facture(o: dict) -> str | None:
     if isinstance(sub, dict):  # un objet développé
         sub = sub.get("id")
     return sub if isinstance(sub, str) and sub else None
+
+
+def prix_en_doute(s: dict) -> bool:
+    """Un changement de prix resté sans réponse : Stripe peut encore le finir, même après un autre. Le prix se relit un jour."""
+    return time.time() - (s.get("prix_en_doute") or 0) < PANNE_S
 
 
 def jamais_relie(s: dict, facture: dict) -> str | None:
@@ -105,7 +111,7 @@ async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident
 
 def a_suivre(s: dict) -> bool:
     facture = s.get("encaissement") == "facture" and s.get("client")
-    return bool(facture or s.get("a_emettre") or s.get("a_envoyer") or (s.get("abonnement") and not s.get("preleve"))
+    return bool(facture or s.get("a_emettre") or s.get("a_envoyer") or (s.get("abonnement") and (not s.get("preleve") or prix_en_doute(s)))
                 or isinstance(s.get("mise_en_service_facturee"), str))
 
 
@@ -129,9 +135,9 @@ async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> No
             await bd(abonnements.fusionner_stripe, ident,
                      lambda actuel, cle=cle, facture=facture: {cle: [x for x in actuel.get(cle) or [] if x != facture]})
     sub = s.get("abonnement")
-    if sub and not s.get("preleve") and (lu := prix_lu(await stripe.lire_abonnement(sub), a.forfait)):
+    if sub and (not s.get("preleve") or prix_en_doute(s)) and (lu := prix_lu(await stripe.lire_abonnement(sub), a.forfait)):
         await bd(abonnements.fusionner_stripe, ident, {"preleve": lu},
-                 lambda actuel: actuel.get("abonnement") == sub and not actuel.get("preleve"))
+                 lambda actuel: actuel.get("abonnement") == sub and actuel.get("preleve") == s.get("preleve"))
     mise = s.get("mise_en_service_facturee")
     if isinstance(mise, str):  # sa facture : payée, elle est close ; annulée chez Stripe, elle reste à facturer
         etat = (await stripe.lire_facture(mise)).get("status")

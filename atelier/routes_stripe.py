@@ -56,7 +56,7 @@ from .forfaits import SUR_CONTRAT, Abonnements, achat_de, forfait_du_client, lir
 from .parrainage import Parrainages, envoyer_dus
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, fin_de, periode_fin, verifier_signature
-from .suivi_stripe import (abonnement_de_la_facture, envoyer_ou_retenir, facture_en_trop, ouverture_interrompue, payees_en_trop,
+from .suivi_stripe import (PANNE_S, abonnement_de_la_facture, envoyer_ou_retenir, facture_en_trop, ouverture_interrompue, payees_en_trop,
                            prix_lu, suivre_tous)
 
 log = logging.getLogger("megga.atelier")
@@ -109,7 +109,6 @@ REESSAIS_RATTRAPAGE_S = (5, 15, 30, 60, 120, 300)
 # abonnement ne s'écrivent que si leur auteur tient encore la réservation.
 RESERVEE_S = 400
 ATTENTES = 20  # un autre processus crée la session : on la guette 20 fois, toutes les demi-secondes
-PANNE_S = 24 * 3600  # après une panne de Stripe pendant une ouverture, le temps où elle peut encore aboutir
 RESILIES = 5  # les abonnements résiliés retenus : Stripe ne rejoue un événement que trois jours
 REGLEMENTS_MAX = 5  # les règlements lus chez Stripe à chaque lecture des factures, au plus
 REGLEMENTS_S = 8.0  # et en ce temps au plus : la page ne les attend pas plus

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from atelier import alertes, routes_stripe
+from atelier import alertes, routes_stripe, suivi_stripe
 from atelier.app import creer as creer_atelier
 from atelier.forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat
 from atelier.routes_facturation import facture_vue
@@ -671,6 +671,46 @@ def test_un_prix_relu_pendant_un_changement_sans_reponse_se_relit(atelier):
     assert changer_contrat(t, {"mise_en_service": 0, "prix_mensuel": 4000}, prix=4000).status_code == 502 and fait
     relire(t)
     assert ligne(t)["contrat"]["prix_mensuel"] == 3500 and ligne(t)["stripe"]["ecart_prix"] == 4000
+
+
+@pytest.mark.parametrize("encaissement", ["facture", "carte"])
+def test_un_changement_de_prix_en_panne_abouti_apres_un_autre_se_voit(atelier, encaissement):
+    """Le premier échoue, un second passe, puis Stripe finit le premier : ce qu'il encaisse vraiment se voit."""
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"encaissement": encaissement})
+    t.stripe.panne_envoi = "/subscriptions/sub_1"
+    assert abonner(t, "pro", prix=790, statut="actif").status_code == 502
+    t.stripe.panne_envoi = None
+    premier = t.stripe.corps("POST", "/subscriptions/sub_1")[0]
+    assert abonner(t, "essentiel", prix=3350.4, statut="actif", rythme="annuel").status_code == 200 and ligne(t)["stripe"]["ecart_prix"] is None
+    t.stripe.repondre(httpx.Request("POST", "https://api.stripe.com"), premier, "/subscriptions/sub_1")
+    relire(t)
+    assert ligne(t)["stripe"]["ecart_prix"] == 790
+
+
+def test_un_prix_en_doute_se_relit_un_jour():
+    relie = {"abonnement": "sub_1", "encaissement": "carte", "preleve": {"prix": 790.0}}
+    assert suivi_stripe.a_suivre({**relie, "prix_en_doute": time.time() - 3600})
+    assert not suivi_stripe.a_suivre({**relie, "prix_en_doute": time.time() - suivi_stripe.PANNE_S - 1}) and not suivi_stripe.a_suivre(relie)
+
+
+def test_un_prix_change_pendant_la_relecture_reste(atelier):
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"prix_en_doute": time.time()})
+    vrai, neuf = t.stripe.repondre, {**t.base.stripe("exemple")["preleve"], "prix": 790.0}
+
+    def repondre(r, c, p):
+        lu = json.loads(json.dumps(vrai(r, c, p)))
+        if p == "/subscriptions/sub_1":  # lu avant ce changement, écrit après
+            t.base.fusionner_stripe("exemple", {"preleve": neuf})
+        return lu
+    t.stripe.repondre = repondre
+    relire(t)
+    assert t.base.stripe("exemple")["preleve"] == neuf
 
 
 def test_un_arret_pendant_un_changement_de_prix_se_voit(atelier):

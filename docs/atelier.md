@@ -254,7 +254,7 @@ Un geste coupé en route ne facture pas deux fois. L'atelier regarde ce que Stri
 - **l'ouverture.** L'abonnement ouvert facture déjà. « Faire payer sur facture » le retrouve ; jusque-là, le lien de paiement et le retrait sont refusés. S'il a été résilié dans Stripe entre-temps, sa première facture reste due : l'atelier la nomme et attend que MEGGA l'annule. Déjà payée, elle est notée avec la mise en service qu'elle comprenait, et le geste refait ouvre un abonnement neuf ;
 - **la mise en service à part.** Le contrat est déjà enregistré. Tant que la mise en service n'est pas confirmée par Stripe, la page Argent de l'entreprise le dit. Enregistrer de nouveau le contrat reprend la facture émise ; à un autre montant, l'atelier nomme celle à annuler. Si l'abonnement est résilié puis rouvert, elle ne se redemande pas. Émise pour une carte, elle n'a pas été prélevée : l'atelier l'annule, et l'abonnement suivant la demande ;
 - **une recharge.** L'atelier garde ce qu'il voulait facturer et le reprend au passage suivant, au même prix. Si l'abonnement a été résilié ou le seuil retiré entre-temps, rien ne s'émet, aucune carte n'est prélevée, et une facture déjà émise pour la carte est annulée ;
-- **un nouveau prix.** L'atelier relit chez Stripe ce qu'il encaisse, et `ecart_prix` montre l'écart avec le contrat.
+- **un nouveau prix.** L'atelier relit chez Stripe ce qu'il encaisse, et `ecart_prix` montre l'écart avec le contrat. Après un changement sans réponse, il le relit pendant un jour.
 
 Stripe garde chaque réponse un jour au moins sous la clé d'idempotence du geste, même une erreur :
 - après un refus net (`4xx`, sauf `409` et `429`), rien n'est né chez Stripe : le geste corrigé prend une autre clé ;
