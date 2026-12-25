@@ -9,7 +9,8 @@ import { TC } from "./textes-clone";
 export type Contact = { adresse: string; nom: string | null };
 export type MailVu = { de: Contact; sujet: string } | null;
 
-export type ApercuMail = { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string };
+/** pieces : ce que le mail emporte, chaque pièce par son nom, son type et sa taille en octets ; absent sans pièce jointe. */
+export type ApercuMail = { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string; pieces?: { nom: string; type: string; taille: number }[] };
 export type ApercuArchive = { outil: "archiver_mail"; mail: MailVu };
 export type ApercuEvenement = { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] };
 export type EvenementVu = { titre: string; debut: string; fin: string; avec: string[] } | null;

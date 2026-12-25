@@ -93,6 +93,9 @@ describe("les routes de la file et du journal", () => {
       ["seul le texte d'un message se modifie ici", TC.erreurGenerale],
       ["interdit par une règle du titulaire", TC.regleInterdit],
       ["mail introuvable : il n'est plus dans la boîte", TC.mailIntrouvable],
+      // Une pièce du mail : dite comme telle, jamais « déjà traitée » (la proposition attend toujours).
+      ["pièce jointe introuvable", TC.pieces.disparue],
+      ["pièce jointe refusée", TC.pieces.refusee],
       ["clone en pause : rien ne part", TC.enPause],
       ["compte Google débranché : rien ne part", TC.compteDebranche],
       ["compte débranché : rien ne part", TC.compteDebranche],

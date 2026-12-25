@@ -195,6 +195,15 @@ export const TC = {
     meta: (genre: string, taille: string) => `${genre}, ${taille}`,
     /** La taille d'un fichier (la toile, tailleTxt). */
     taille: (o: number) => (o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1).replace(".", ",")} Mo`),
+    // Les pièces d'un mail à valider, et du journal (proposé le 25.12.2026, à relire par Julien)
+    ligne: (nom: string, meta: string) => `${nom} (${meta})`,
+    sansNom: "Pièce au nom illisible",
+    tailleInconnue: "taille inconnue",
+    /** Au « oui », une pièce n'est plus là, ou n'a plus le droit de partir. */
+    disparue: "Une pièce jointe de ce mail n'existe plus. Écartez-le, puis redemandez-le.",
+    refusee: "Une pièce jointe de ce mail ne peut pas être envoyée. Écartez-le, puis redemandez-le.",
+    /** Le nom de la rangée : une pièce, ou plusieurs. */
+    duMail: (n: number) => (n > 1 ? "Pièces jointes" : "Pièce jointe"),
     tropLourde: (mo: number) => `Plus de ${mo} Mo`,
     typeRefuse: "Type non pris en charge",
     illisible: "Illisible",

@@ -11,6 +11,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
+import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
   type ApercuModification,
@@ -590,7 +591,7 @@ function Modifie({ apercu: a, Rangee }: { apercu: ApercuModification; Rangee: ty
 }
 
 /**
- * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
+ * Ce qui partira, hors du texte d'un mail : à qui, l'objet, les pièces jointes ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
  * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
  */
 export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rangee?: typeof Ligne }) {
@@ -600,6 +601,16 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
         {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
         {a.a.nom && <Rangee nom={TC.a}>{a.a.adresse}</Rangee>}
         <Rangee nom={TC.objet}>{a.sujet}</Rangee>
+        {/* Ce que le mail emporte, avant son texte : une pièce par ligne. */}
+        {!!a.pieces?.length && (
+          <Rangee nom={TC.pieces.duMail(a.pieces.length)}>
+            {a.pieces.map((p, i) => (
+              <span key={i} className="block" data-testid="piece-du-mail">
+                {ligneDePiece(p)}
+              </span>
+            ))}
+          </Rangee>
+        )}
       </>
     );
   if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;

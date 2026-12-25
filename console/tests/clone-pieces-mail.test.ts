@@ -1,0 +1,60 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ApercuFixe } from "@/app/clone/(logiciel)/a-valider/ecran";
+import { ligneDePiece } from "@/lib/clone-pieces";
+import { type ApercuMail, carte, type Carte } from "@/lib/clone-validation";
+import { TC } from "@/lib/textes-clone";
+
+// Les pièces jointes d'un mail à valider : À valider et le journal disent ce qu'il emporte, chaque pièce par son nom entier, son
+// genre et sa taille. Une pièce ne se tait jamais, même illisible.
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/clone/a-valider", useRouter: () => ({ refresh: () => {} }) }));
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAIL: ApercuMail = { outil: "envoyer_mail", a: { adresse: "julie@exemple.fr", nom: "Julie" }, sujet: "Le devis", corps: "Bonjour", reponseA: null };
+const rendre = (apercu: ApercuMail) => renderToStaticMarkup(createElement(ApercuFixe, { apercu }));
+
+describe("la ligne d'une pièce", () => {
+  it("son nom entier, son genre, sa taille", () => {
+    expect(ligneDePiece({ nom: "Devis mars.pdf", type: "application/pdf", taille: 184_320 })).toBe("Devis mars.pdf (PDF, 180 Ko)");
+    expect(ligneDePiece({ nom: "Contrat.docx", type: DOCX, taille: 2_621_440 })).toBe("Contrat.docx (DOC, 2,5 Mo)");
+    expect(ligneDePiece({ nom: "note.txt", type: "text/plain", taille: 0 })).toBe("note.txt (DOC, 0 o)");
+  });
+
+  it("le genre vient du type gardé par le moteur, pas du nom", () => {
+    expect(ligneDePiece({ nom: "photo.png", type: "application/pdf", taille: 1024 })).toBe("photo.png (PDF, 1 Ko)");
+    expect(ligneDePiece({ nom: "photo.png", type: "autre/chose", taille: 1024 })).toBe("photo.png (PNG, 1 Ko)");
+  });
+
+  it("une pièce illisible se dit, au lieu de se taire", () => {
+    expect(ligneDePiece({ nom: "", type: "application/pdf", taille: 1024 })).toBe(`${TC.pieces.sansNom} (PDF, 1 Ko)`);
+    expect(ligneDePiece({ nom: "a.pdf", type: "application/pdf", taille: "gros" })).toBe(`a.pdf (PDF, ${TC.pieces.tailleInconnue})`);
+    for (const p of [null, undefined, 3, {}]) expect(ligneDePiece(p)).toBe(`${TC.pieces.sansNom} (${TC.pieces.tailleInconnue})`);
+  });
+
+  it("un nom ne renverse pas la lecture et ne fait pas de seconde ligne", () => {
+    expect(ligneDePiece({ nom: "facture\u202Efdp.exe\nObjet : autre.pdf", type: "application/pdf", taille: 1024 })).not.toMatch(/[\u202E\n]/);
+  });
+});
+
+describe("l'aperçu d'un mail", () => {
+  it("toutes ses pièces, une par ligne, sous l'objet", () => {
+    const h = rendre({ ...MAIL, pieces: [{ nom: "Devis.pdf", type: "application/pdf", taille: 2048 }, { nom: "", type: DOCX, taille: 1024 }, { nom: "Plan.png", type: "image/png", taille: 4096 }] });
+    expect(h.match(/data-testid="piece-du-mail"/g)).toHaveLength(3);
+    expect(h).toContain("Devis.pdf (PDF, 2 Ko)");
+    expect(h).toContain(`${TC.pieces.sansNom} (DOC, 1 Ko)`);
+    expect(h).toContain("Plan.png (PNG, 4 Ko)");
+    expect(h.indexOf("Le devis")).toBeLessThan(h.indexOf("Devis.pdf"));
+    expect(h).toContain(TC.pieces.duMail(3));
+  });
+
+  it("sans pièce, aucune rangée", () => {
+    for (const m of [MAIL, { ...MAIL, pieces: [] }]) expect(rendre(m)).not.toContain(TC.pieces.duMail(1));
+  });
+
+  it("la carte lue à la porte les garde", () => {
+    const pieces = [{ nom: "Devis.pdf", type: "application/pdf", taille: 2048 }];
+    expect(carte({ id: 1, domaine: "mails", genre: "envoyer", outil: "envoyer_mail", apercu: { ...MAIL, pieces }, cause: null, motif: "reglage", lot: false, cree: "c", expire: "e" } as Carte).apercu).toEqual({ ...MAIL, pieces });
+  });
+});

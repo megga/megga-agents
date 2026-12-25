@@ -77,6 +77,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /non autorisées/.test(e.message)) return refus(409, TC.actionsNonAutorisees);
     if (statut === 400 && e instanceof RefusPorte && /à rebrancher/.test(e.message)) return refus(409, TC.aRebrancher);
     if (statut === 400 && e instanceof RefusPorte && /^mail introuvable/.test(e.message)) return refus(409, TC.mailIntrouvable);
+    // Une pièce du mail supprimée depuis, ou qui ne part plus (clone/src/titulaire/documents.ts, verifierPieces) : la proposition reste.
+    if (statut === 400 && e instanceof RefusPorte && /^pièce jointe (introuvable|refusée)$/.test(e.message)) return refus(409, e.message.endsWith("introuvable") ? TC.pieces.disparue : TC.pieces.refusee);
     if (statut === 400 && e instanceof RefusPorte && /en pause/.test(e.message)) return refus(409, TC.enPause);
     if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.compteDebranche);
     if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
