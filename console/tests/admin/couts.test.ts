@@ -289,6 +289,12 @@ describe("l'onglet Argent d'une entreprise", () => {
       for (const g of [TE.resilier, TE.modifierContrat, TE.paiementRecu, TA.portailPaiementCourt]) expect(h, g).toContain(`>${g}<`);
       expect(h.split(`>${TE.paiementRecu}<`)).toHaveLength(2); // la facture payée n'attend plus rien
       for (const g of [TE.payerSurFacture, TE.annulerResiliation, TE.appliquerPrix]) expect(h, g).not.toContain(`>${g}<`);
+      // La mise en service dont la facture n'est pas partie se dit, tant qu'elle n'est pas facturée.
+      expect(h).toContain(enHtml(TE.miseEnServiceAFacturer));
+      PAYANTS.clients[0] = ligne({}, { mise_en_service_facturee: true });
+      expect(await html(await argentDe("boulangerie-essai"))).not.toContain(enHtml(TE.miseEnServiceAFacturer));
+      PAYANTS.clients[0] = ligne({ contrat: { ...contrat, mise_en_service: 0 } });
+      expect(await html(await argentDe("boulangerie-essai"))).not.toContain(enHtml(TE.miseEnServiceAFacturer));
       PAYANTS.clients[0] = ligne({}, { fin_prevue: le("2026-12-07") });
       h = await html(await argentDe("boulangerie-essai"));
       expect(h).toContain("07.12.2026");
@@ -304,6 +310,7 @@ describe("l'onglet Argent d'une entreprise", () => {
       h = await html(await argentDe("boulangerie-essai"));
       expect(h).toContain(`>${TE.payerSurFacture}<`);
       expect(h).not.toContain(`>${TA.lienPaiementCourt}<`);
+      expect(h).not.toContain(enHtml(TE.miseEnServiceAFacturer)); // elle partira avec la première facture
     } finally {
       PAYANTS.clients[0] = avant;
     }

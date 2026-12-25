@@ -245,16 +245,18 @@ Un montant ne part chez Stripe que si MEGGA l'a vu. L'écran renvoie ce qu'il a 
 
 Stripe passe toujours en premier :
 - le nouveau prix d'un abonnement encaissé part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
-- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse encore ;
+- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse ;
 - un abonnement encaissé ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord ;
 - une entreprise déjà facturée garde son dossier, même après une résiliation. Il porte ses anciens abonnements et sa mise en service : retiré puis ressaisi, il facturerait deux fois ;
 - l'e-mail du responsable, l'adresse, le pays et le numéro de TVA changés dans la fiche partent aussi chez Stripe si l'entreprise est payée sur facture. La console demande alors le droit `tarifs.regler`.
 
 Un geste coupé en route ne facture pas deux fois. L'atelier regarde ce que Stripe a déjà avant d'émettre :
-- **l'ouverture.** L'abonnement ouvert facture déjà. « Faire payer sur facture » le retrouve ; jusque-là, le lien de paiement et le retrait sont refusés. S'il a été résilié dans Stripe entre-temps, sa première facture reste due : l'atelier la nomme et attend que MEGGA l'annule ;
-- **la mise en service à part.** Le contrat est déjà enregistré. L'enregistrer de nouveau reprend la facture émise ; à un autre montant, l'atelier nomme celle à annuler ;
-- **une recharge.** L'atelier garde ce qu'il voulait facturer et le reprend au passage suivant, au même prix. Si l'abonnement a été résilié entre-temps, rien ne s'émet et aucune carte n'est prélevée ;
+- **l'ouverture.** L'abonnement ouvert facture déjà. « Faire payer sur facture » le retrouve ; jusque-là, le lien de paiement et le retrait sont refusés. S'il a été résilié dans Stripe entre-temps, sa première facture reste due : l'atelier la nomme et attend que MEGGA l'annule. Déjà payée, elle est notée, et le geste refait ouvre un abonnement neuf ;
+- **la mise en service à part.** Le contrat est déjà enregistré. Tant que la mise en service n'est pas facturée, la page Argent de l'entreprise le dit. Enregistrer de nouveau le contrat reprend la facture émise ; à un autre montant, l'atelier nomme celle à annuler. Si l'abonnement est résilié puis rouvert, elle ne se redemande pas ;
+- **une recharge.** L'atelier garde ce qu'il voulait facturer et le reprend au passage suivant, au même prix. Si l'abonnement a été résilié entre-temps, rien ne s'émet, aucune carte n'est prélevée, et une facture déjà émise pour la carte est annulée ;
 - **un nouveau prix.** L'atelier relit chez Stripe ce qu'il encaisse, et `ecart_prix` montre l'écart avec le contrat.
+
+Stripe garde ses pannes (`5xx`) un jour sous la clé d'idempotence du geste. Après l'une d'elles, l'atelier cherche ce qui existe déjà, puis change de clé.
 
 Le retard d'une entreprise payée sur facture se lit sur ses factures (`atelier/suivi_stripe.py`) : elle est en retard dès qu'une facture ouverte a dépassé son échéance. L'atelier les relit une fois par heure, et au passage suivant après un paiement. Un retard ne coupe rien : `retard_depuis` donne cette échéance, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. L'alerte part même si l'agent de l'entreprise n'est pas encore en service. Résilier l'abonnement n'arrête pas l'agent non plus. Les factures impayées d'une entreprise partie se voient dans son dossier, mais ne comptent plus comme un retard.
 

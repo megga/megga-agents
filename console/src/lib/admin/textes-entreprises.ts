@@ -161,9 +161,9 @@ export const TE = {
   enRetardDepuis: "En retard depuis",
   echeance: "Échéance",
   joursN: (n: number) => pluriel(n, "jour", "jours"),
-  ecartPrix: (preleve: string, forfait: string) => (preleve === forfait ? "Stripe encaisse ce prix à un autre rythme que le forfait." : `Stripe encaisse encore ${preleve} par mois. Le prix du forfait est maintenant de ${forfait}.`),
-  appliquerPrix: "Appliquer le nouveau prix",
-  appliquerPrixTitre: "Appliquer le nouveau prix ?",
+  ecartPrix: (preleve: string, forfait: string) => (preleve === forfait ? "Stripe encaisse ce prix à un autre rythme que le forfait." : `Stripe encaisse ${preleve} par mois. Le prix noté ici est de ${forfait}.`),
+  appliquerPrix: "Appliquer le prix noté ici",
+  appliquerPrixTitre: "Appliquer le prix noté ici ?",
   prixPeriode: { mensuel: (prix: string) => `${prix} par mois`, annuel: (prix: string) => `${prix} par an` },
   // Au mois, l'écart attend la prochaine facture ; à l'année, il se facture aussitôt ; un autre rythme ouvre une période neuve.
   prorata: (rythme: string, avant: string = rythme) => (rythme !== avant ? "La nouvelle période commence aujourd'hui et se facture en entier, moins ce qui reste de la période déjà facturée."
@@ -203,6 +203,7 @@ export const TE = {
   remiseAnnee: "Remise à l'année, en %",
   miseEnService: (devise: string) => `Mise en service, en ${devise}`,
   miseEnServiceLigne: "Mise en service",
+  miseEnServiceAFacturer: "La mise en service n'est pas encore facturée. Enregistrez de nouveau le contrat pour la facturer.",
   moyenPaiement: "Moyen de paiement",
   rechargeContrat: "Recharge, en conversations",
   prixRecharge: (devise: string) => `Prix de la recharge, en ${devise}`,

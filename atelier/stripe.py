@@ -263,17 +263,19 @@ class Stripe:
             "metadata": {"client": ident, "forfait": forfait, "achat": achat},
         }, idem=f"{idem}-abonnement")
 
-    async def changer_prix(self, abonnement: str, ident: str, nom: str, montant: float, devise: str, annuel: bool, forfait: str) -> dict:
+    async def changer_prix(self, abonnement: str, ident: str, nom: str, montant: float, devise: str, annuel: bool, forfait: str,
+                           essais: int = 0) -> dict:
         """Le nouveau prix d'un abonnement en cours, au prorata. Au mois, l'écart va sur la prochaine facture ; à l'année,
         elle serait trop loin : il se facture tout de suite. La clé d'idempotence porte le prix remplacé : revenir plus tard à
-        un ancien prix refait bien le changement."""
+        un ancien prix refait bien le changement. `essais` : les pannes de Stripe déjà reçues, qui changent la clé."""
         a = await self.lire_abonnement(abonnement)
         lignes = (a.get("items") or {}).get("data") or []
         if len(lignes) != 1:
             raise StripeErreur(409, "cet abonnement a plusieurs lignes : changez-le chez Stripe")
         ancien = (lignes[0].get("price") or {}).get("id") or ""
         rythme = "year" if annuel else "month"
-        idem = "prix-" + hashlib.sha256("|".join([abonnement, ancien, forfait, rythme, devise, str(centimes(montant, devise))]).encode()).hexdigest()[:32]
+        idem = "prix-" + hashlib.sha256("|".join([abonnement, ancien, forfait, rythme, devise, str(centimes(montant, devise)),
+                                                         *([str(essais)] if essais else [])]).encode()).hexdigest()[:32]
         return await self._appel("POST", f"/subscriptions/{abonnement}", {
             "items": [{"id": lignes[0]["id"], "price_data": {"currency": devise.lower(), "unit_amount": centimes(montant, devise),
                                                              "product": await self._produit(nom, idem), "recurring": {"interval": rythme}}}],
@@ -323,6 +325,10 @@ class Stripe:
 
     async def lire_facture(self, facture: str) -> dict:
         return await self._appel("GET", f"/invoices/{facture}")
+
+    async def annuler_facture(self, facture: str) -> dict:
+        """Une facture émise que plus personne n'a à payer : annulée, elle garde son numéro."""
+        return await self._appel("POST", f"/invoices/{facture}/void", {})
 
     async def noter_payee(self, facture: str) -> dict:
         """Une facture réglée hors de Stripe (un virement reçu) : payée chez Stripe, sans rien prélever."""

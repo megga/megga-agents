@@ -30,7 +30,8 @@ SUIVIS_MAX = 10  # clients relus par passage (toutes les 5 minutes)
 
 
 def prix_lu(abonnement: dict, forfait: str) -> dict | None:
-    """Ce qu'un abonnement encaisse vraiment, sous la forme de forfaits.achat_de ; None s'il ne se lit pas comme les nôtres."""
+    """Ce qu'un abonnement encaisse vraiment, sous la forme de forfaits.achat_de ; None s'il ne se lit pas comme les nôtres. Son
+    forfait est celui que l'abonnement porte chez Stripe ; `forfait`, pour un abonnement qui n'en porte pas."""
     lignes = (abonnement.get("items") or {}).get("data") or []
     prix = (lignes[0].get("price") or {}) if len(lignes) == 1 else {}
     centimes, devise = prix.get("unit_amount"), str(prix.get("currency") or "").upper()
@@ -38,8 +39,8 @@ def prix_lu(abonnement: dict, forfait: str) -> dict | None:
     rythme = {"month": "mensuel", "year": "annuel"}.get(recurrence.get("interval"))
     if not isinstance(centimes, int) or isinstance(centimes, bool) or len(devise) != 3 or rythme is None or recurrence.get("interval_count", 1) != 1:
         return None
-    return {"forfait": forfait, "rythme": rythme, "prix": float(centimes) if devise in SANS_CENTIMES else round(centimes / 100, 2),
-            "devise": devise}
+    return {"forfait": (abonnement.get("metadata") or {}).get("forfait") or forfait, "rythme": rythme,
+            "prix": float(centimes) if devise in SANS_CENTIMES else round(centimes / 100, 2), "devise": devise}
 
 
 async def ouverture_interrompue(stripe: Stripe | None, ident: str, s: dict) -> bool:
@@ -64,15 +65,31 @@ def abonnement_de_la_facture(o: dict) -> str | None:
     return sub if isinstance(sub, str) and sub else None
 
 
+def jamais_relie(s: dict, facture: dict) -> str | None:
+    """L'abonnement de cette facture, s'il n'a jamais été relié ici."""
+    relies = {*(s.get("resilies") or []), s.get("abonnement")} - set(s.get("resilies_sans_lien") or [])
+    sub = abonnement_de_la_facture(facture)
+    return sub if sub and sub not in relies else None
+
+
 async def facture_en_trop(stripe: Stripe, s: dict) -> str | None:
     """Une facture encore à payer d'un abonnement jamais relié ici (une ouverture coupée, puis résiliée dans Stripe) : son numéro.
     Elle demande déjà le mois et la mise en service : rien d'autre ne s'ouvre tant qu'elle n'est pas annulée. Celle d'un
     abonnement relié puis résilié reste due, et n'empêche rien."""
-    relies = set(s.get("resilies") or []) - set(s.get("resilies_sans_lien") or [])
     for f in await stripe.factures_ouvertes(s["client"]) if s.get("client") else []:
-        if (sub := abonnement_de_la_facture(f)) and sub not in relies and sub != s.get("abonnement"):
+        if jamais_relie(s, f):
             return f.get("number") or f["id"]
     return None
+
+
+async def payee_en_trop(stripe: Stripe, s: dict) -> dict | None:
+    """La même, déjà payée. Seulement après une ouverture coupée, et depuis elle : la facture d'un second abonnement payé par
+    carte, ou d'un abonnement résilié il y a longtemps, n'en est pas une."""
+    if not s.get("ouverture") or not s.get("client"):
+        return None
+    return next((f for f in await stripe.factures_de(s["client"], 100)
+                 if f.get("status") == "paid" and f.get("collection_method") == "send_invoice" and jamais_relie(s, f)
+                 and (f.get("created") or s["ouverture"]) >= s["ouverture"] - 60), None)
 
 
 async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident: str, facture: str) -> None:

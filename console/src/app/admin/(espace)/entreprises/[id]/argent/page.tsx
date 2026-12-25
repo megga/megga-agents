@@ -202,6 +202,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
                 [TE.rechargeSous, ligne?.abonnement.seuil_recharge == null ? TE.jamais : TE.conversationsN(ligne.abonnement.seuil_recharge)],
               ]}
             />
+            {contrat && contrat.mise_en_service > 0 && l.stripeRelie && !s?.mise_en_service_facturee && <p className="ken-vide">{TE.miseEnServiceAFacturer}</p>}
             {geste && <div className="ken-bas">{geste}</div>}
           </section>
         </>
