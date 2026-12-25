@@ -65,8 +65,8 @@ async function traiter(requete: Request) {
   // compte une fois la réponse finie (after) : jamais attendu, jamais un texte. Un tour refusé ne compte rien.
   const tour = agentDuTour(requete.method, new URL(requete.url).pathname);
   // Un gros corps tient une place du compte jusqu'à la fin de la réponse et du tour de l'agent ; sans place, il n'est pas lu.
-  const reponse = await avecPlaceEnFlux("tours", id, requete, async ({ max, silence, tenir }) => {
-    const bornee = await requeteBornee(requete, max, silence);
+  const reponse = await avecPlaceEnFlux("tours", id, requete, async ({ max, delais, tenir }) => {
+    const bornee = await requeteBornee(requete, max, delais);
     if (bornee === "trop") return Response.json({ erreur: T.erreurGenerale }, { status: 413 });
     utilisateurs.set(bornee, id); // le compte déjà vérifié : la session n'est pas relue pour la requête bornée
     if (tenir) places.set(bornee, tenir);

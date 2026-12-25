@@ -26,8 +26,8 @@ async function traiter(requete: Request, ctx: { params: Promise<P> }) {
     throw e;
   }
   // Un gros corps tient une place du compte jusqu'à la fin de la réponse et du tour de l'agent ; sans place, il n'est pas lu.
-  const reponse = await avecPlaceEnFlux("tours", utilisateur, requete, async ({ max, silence, tenir }) => {
-    const bornee = await requeteBornee(requete, max, silence);
+  const reponse = await avecPlaceEnFlux("tours", utilisateur, requete, async ({ max, delais, tenir }) => {
+    const bornee = await requeteBornee(requete, max, delais);
     if (bornee === "trop") return Response.json({ erreur: TA.corpsObjet }, { status: 413 });
     const runtime = new CopilotRuntime({
       agents: async () => ({ accueil: new AgentSuivi({ agentId: "accueil", url: urlAccueil(client), headers: entetesClient(client) }, tenir) }),

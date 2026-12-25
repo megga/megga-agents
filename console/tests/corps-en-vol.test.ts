@@ -17,8 +17,8 @@ import { TA } from "@/lib/admin/textes";
 import { creer } from "@/lib/agents";
 import { oublierSessions } from "@/lib/clone";
 import { VERSION, vides } from "@/lib/clone-premiers-pas";
-import { CORPS_MAX } from "@/lib/corps-borne";
-import { avecPlaceEnFlux, RESERVES, SILENCE_MAX_MS } from "@/lib/corps-en-vol";
+import { BLOC, CORPS_MAX } from "@/lib/corps-borne";
+import { avecPlaceEnFlux, RESERVES, SILENCE_MAX_MS, TRANSFERT_MAX_MS } from "@/lib/corps-en-vol";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -193,10 +193,26 @@ const parFlux = (route: Route, f: Flux, annonce: number = RESERVES[route.reserve
 const coupe = (route: Route) => parFlux(route, flux([octets("{")], { echec: true }));
 const tropLong = (route: Route) => parFlux(route, flux(suite(1000, 50_000)), 100_000);
 
-/** Attend sans minuterie : les essais du silence les simulent. */
+/** Les minuteries et l'horloge des délais, simulées ; vi.useRealTimers les rend après l'essai. */
+const simulerLHorloge = () => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+/** Le temps passe, puis ce qui attendait se fait. */
+async function passer(ms: number) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await souffler();
+}
+const souffler = () => new Promise((r) => setImmediate(r));
+/** Force le ramasse-miettes. */
+async function ramasser() {
+  setFlagsFromString("--expose_gc");
+  for (let i = 0; i < 5; i++) {
+    (runInNewContext("gc") as () => void)();
+    await souffler();
+  }
+}
+/** Attend sans minuterie, ni l'horloge que des essais simulent. */
 async function attendre(vrai: () => boolean, quoi: string) {
-  for (const fin = performance.now() + 3000; !vrai(); ) {
-    if (performance.now() > fin) throw new Error(`attendu en vain : ${quoi}`);
+  for (const fin = Date.now() + 3000; !vrai(); ) {
+    if (Date.now() > fin) throw new Error(`attendu en vain : ${quoi}`);
     await new Promise((r) => setImmediate(r));
   }
 }
@@ -235,6 +251,35 @@ async function ouvrir(route: Route, comptes: string[], annonce?: number | string
 /** La part d'un compte pleine ; toute la réserve pleine, u1 et sa part compris. */
 const remplirLaPart = (route: Route, qui: string) => ouvrir(route, Array<string>(part(route)).fill(qui));
 const remplirTout = (route: Route) => ouvrir(route, Array.from({ length: tous(route) }, (_, i) => `u${Math.floor(i / part(route)) + 1}`));
+
+/** L'arrêt d'un tour de u1. */
+const arreter = (route: Route, fil: string) =>
+  route.route(new Request(`https://app.megga.ai${route.chemin("u1").replace(/run$/, `stop/${fil}`)}`, { method: "POST", headers: ENTETES("u1") }));
+/** Ce que fait l'agent d'un tour, une fois `retenue` lâchée ou l'arrêt demandé. */
+const ISSUES: { issue: string; agent?: Agent; arrete?: true }[] = [
+  { issue: "finit" },
+  { issue: "n'est plus joignable", agent: async (_, retenue) => (await retenue, Promise.reject(new TypeError("réseau coupé"))) },
+  { issue: "répond par une erreur", agent: async (_, retenue) => (await retenue, new Response("panne", { status: 500 })) },
+  { issue: "coupe son flux", agent: (t, retenue, signal) => tourDe(t, retenue!.then(() => Promise.reject(new Error("flux coupé"))), signal) },
+  { issue: "est arrêté", arrete: true },
+];
+/** Un tour de u1 chez l'agent, qui attend ; et de quoi le mener à son issue. */
+const commencer = async (route: Route, { agent, arrete }: (typeof ISSUES)[number], annonce?: number) => {
+  let lacher = () => {};
+  Object.assign(porte, { retenue: new Promise<void>((r) => (lacher = r)), agent: agent ?? null });
+  const appels = porte.appels;
+  const depart = new AbortController();
+  const reponse = await complet(route, "u1", annonce, depart.signal).reponse;
+  const fil = `fil-${fils}`;
+  await attendre(() => porte.appels === appels + 1, "l'appel à l'agent");
+  const partir = async () => (depart.abort(), await reponse.body!.cancel());
+  const mener = async () => {
+    if (arrete) expect(await (await arreter(route, fil)).json()).toMatchObject({ stopped: true });
+    else lacher();
+    Object.assign(porte, { retenue: null, agent: null });
+  };
+  return { reponse, fil, partir, mener };
+};
 
 describe("la part d'un compte", () => {
   it.each(ROUTES)("$nom : pleine, le corps suivant est refusé sans être lu ; un autre compte passe ; elle revient à la fin", async (route) => {
@@ -460,11 +505,7 @@ describe("la place d'un tour", () => {
         const depart = new AbortController();
         enFlux();
         const r = await un(depart.signal);
-        setFlagsFromString("--expose_gc");
-        for (let i = 0; i < 5; i++) {
-          (runInNewContext("gc") as () => void)();
-          await new Promise((ok) => setImmediate(ok));
-        }
+        await ramasser();
         depart.abort();
         expect(r.status).toBe(200);
       },
@@ -479,6 +520,17 @@ describe("la place d'un tour", () => {
         depart.abort();
         await lecteur.cancel();
         expect(f.annule).toBe(true);
+      },
+    },
+    {
+      fin: "le client parti pendant le flux, lu encore une fois",
+      jouer: async (un) => {
+        const depart = new AbortController();
+        enFlux();
+        const lecteur = (await un(depart.signal)).body!.getReader();
+        await lecteur.read();
+        depart.abort();
+        expect((await lecteur.read()).value).toHaveLength(10);
       },
     },
     {
@@ -500,9 +552,12 @@ describe("la place d'un tour", () => {
       },
     },
   ];
-  it.each(TOURS.flatMap((route) => FINS.map((f) => ({ ...route, route, ...f }))))("$nom, $fin : rendue, une seule fois", async ({ route, jouer }) => {
+  it.each(TOURS.flatMap((route) => FINS.map((f) => ({ ...route, route, ...f }))))("$nom, $fin : rendue, une seule fois ; aucune minuterie ne reste", async ({ route, jouer }) => {
+    simulerLHorloge();
     const autre = await ouvrir(route, ["u2"]);
+    const minuteries = vi.getTimerCount();
     await jouer((signal) => complet(route, "u1", undefined, signal).reponse);
+    expect(vi.getTimerCount()).toBe(minuteries);
     await uneSeuleRendue(route, autre);
   });
 
@@ -530,34 +585,6 @@ describe("la place d'un tour", () => {
     expect(await statut(complet(route, "u1"))).toBe(200);
   });
 
-  /** L'arrêt du dernier tour commencé, demandé par u1. */
-  const arreter = (route: Route) =>
-    route.route(new Request(`https://app.megga.ai${route.chemin("u1").replace(/run$/, `stop/fil-${fils}`)}`, { method: "POST", headers: ENTETES("u1") }));
-  /** Ce que fait l'agent d'un tour, une fois `retenue` lâchée ou l'arrêt demandé. */
-  const ISSUES: { issue: string; agent?: Agent; arrete?: true }[] = [
-    { issue: "finit" },
-    { issue: "n'est plus joignable", agent: async (_, retenue) => (await retenue, Promise.reject(new TypeError("réseau coupé"))) },
-    { issue: "répond par une erreur", agent: async (_, retenue) => (await retenue, new Response("panne", { status: 500 })) },
-    { issue: "coupe son flux", agent: (t, retenue, signal) => tourDe(t, retenue!.then(() => Promise.reject(new Error("flux coupé"))), signal) },
-    { issue: "est arrêté", arrete: true },
-  ];
-  /** Un tour de u1 chez l'agent, qui attend ; et de quoi le mener à son issue. */
-  const commencer = async (route: Route, { agent, arrete }: (typeof ISSUES)[number], annonce?: number) => {
-    let lacher = () => {};
-    Object.assign(porte, { retenue: new Promise<void>((r) => (lacher = r)), agent: agent ?? null });
-    const appels = porte.appels;
-    const depart = new AbortController();
-    const reponse = await complet(route, "u1", annonce, depart.signal).reponse;
-    const fil = `fil-${fils}`;
-    await attendre(() => porte.appels === appels + 1, "l'appel à l'agent");
-    const partir = async () => (depart.abort(), await reponse.body!.cancel());
-    const mener = async () => {
-      if (arrete) expect(await (await arreter(route)).json()).toMatchObject({ stopped: true });
-      else lacher();
-      Object.assign(porte, { retenue: null, agent: null });
-    };
-    return { reponse, fil, partir, mener };
-  };
   const AVEC_L_AGENT = TOURS.flatMap((route) => ISSUES.map((i) => ({ ...route, ...i, route, tour: i })));
 
   it.each(AVEC_L_AGENT)("$nom, le client parti : tenue tant que l'agent travaille ; l'agent $issue, rendue une seule fois", async ({ route, tour, issue: fin }) => {
@@ -628,6 +655,109 @@ describe("la place d'un tour", () => {
     expect((await lecteur.read()).done).toBe(true);
   });
 
+  it.each(TOURS)("$nom : un gros morceau de la réponse passe découpé en copies de 64 Kio au plus, à l'octet près", async (route) => {
+    const gros = Uint8Array.from({ length: 3 * BLOC + 5 }, (_, i) => (i * 31 + (i >> 8)) % 251);
+    const envoyes = [gros, octets("suite"), Buffer.from(gros), gros.slice(0, BLOC)];
+    etat.bibliotheque = async () => new Response(flux(envoyes).corps, { status: 207, statusText: "Suivi", headers: { "content-type": "text/event-stream", "x-suivi": "oui" } });
+    const r = await complet(route, "u1").reponse;
+    expect([r.status, r.statusText, [...r.headers]]).toEqual([207, "Suivi", [...etat.rendue!.headers]]);
+    const recus: Uint8Array[] = [];
+    const lecteur = r.body!.getReader();
+    for (let lu = await lecteur.read(); !lu.done; lu = await lecteur.read()) recus.push(lu.value);
+    expect(recus.map((m) => m.byteLength)).toEqual([BLOC, BLOC, BLOC, 5, 5, BLOC, BLOC, BLOC, 5, BLOC]);
+    expect(recus.every((m) => m.buffer.byteLength === m.byteLength)).toBe(true);
+    expect(Buffer.concat(recus).equals(Buffer.concat(envoyes))).toBe(true);
+  });
+
+  /** La bibliothèque remplacée par un flux ouvert, que l'essai alimente. */
+  const enDirect = () => {
+    let c!: Controle;
+    const d = { annule: false, envoyer: (m: Uint8Array) => c.enqueue(m), finir: () => c.close() };
+    const corps = new ReadableStream<Uint8Array>({ start: (x) => void (c = x), cancel: () => void (d.annule = true) });
+    etat.bibliotheque = async () => new Response(corps);
+    return d;
+  };
+
+  it.each(TOURS)("$nom : le client a 120 s en tout pour lire ; lent mais dans ce temps, il reçoit tout, l'agent resté des minutes silencieux", async (route) => {
+    simulerLHorloge();
+    const d = enDirect();
+    const lecteur = (await complet(route, "u1").reponse).body!.getReader();
+    let recu = "";
+    for (const [mot, attente] of [["un ", 60_000], ["deux ", 59_000], ["trois", 999]] as const) {
+      const lecture = lecteur.read();
+      await passer(5 * TRANSFERT_MAX_MS); // l'agent réfléchit
+      d.envoyer(octets(mot));
+      recu += new TextDecoder().decode((await lecture).value);
+      await passer(attente); // le client tarde à demander la suite
+    }
+    d.finir();
+    expect((await lecteur.read()).done).toBe(true);
+    expect([recu, d.annule, vi.getTimerCount()]).toEqual(["un deux trois", false, 0]);
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+  });
+
+  it.each(TOURS)("$nom : au-delà de 120 s, par petites attentes, la réponse est abandonnée ; la place rendue une seule fois, la bibliothèque annulée", async (route) => {
+    simulerLHorloge();
+    const d = enDirect();
+    const lecteur = (await complet(route, "u1").reponse).body!.getReader();
+    for (let i = 0; i < 12; i++) {
+      d.envoyer(octets(`${i}`));
+      expect((await lecteur.read()).value).toEqual(octets(`${i}`));
+      await passer(i < 11 ? TRANSFERT_MAX_MS / 12 : TRANSFERT_MAX_MS / 12 - 1);
+    }
+    expect(d.annule).toBe(false);
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await passer(1);
+    expect([d.annule, vi.getTimerCount()]).toEqual([true, 0]);
+    await expect(lecteur.read()).rejects.toThrow();
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+    await uneSeuleRendue(route, await ouvrir(route, ["u2"]));
+  });
+
+  it.each(TOURS.flatMap((route) => (["abandonnée", "annulée"] as const).map((fin) => ({ ...route, route, fin }))))("$nom : la réponse $fin, ce qui en restait n'est plus tenu", async ({ route, fin }) => {
+    simulerLHorloge();
+    const d = enDirect();
+    const r = await complet(route, "u1").reponse;
+    const lecteur = r.body!.getReader();
+    const reste = (() => {
+      const gros = new Uint8Array(10 * BLOC);
+      d.envoyer(gros);
+      return new WeakRef(gros.buffer);
+    })();
+    const recu = (await lecteur.read()).value;
+    await ramasser();
+    expect(reste.deref()?.byteLength).toBe(10 * BLOC);
+    if (fin === "annulée") await lecteur.cancel();
+    else await passer(TRANSFERT_MAX_MS);
+    await ramasser();
+    expect([recu!.byteLength, reste.deref() === undefined, d.annule]).toEqual([BLOC, true, true]);
+    expect(r.bodyUsed).toBe(true);
+  });
+
+  it.each(TOURS)("$nom : la réponse abandonnée, l'agent garde sa place jusqu'à la fin de son tour", async (route) => {
+    simulerLHorloge();
+    const { reponse, fil, mener } = await commencer(route, ISSUES[0]);
+    const lecteur = reponse.body!.getReader();
+    expect(new TextDecoder().decode((await lecteur.read()).value)).toContain("RUN_STARTED");
+    await passer(TRANSFERT_MAX_MS);
+    await expect(lecteur.read()).rejects.toThrow();
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await mener();
+    await attendre(() => !enVol().tours.parCompte.has("u1"), "la place rendue");
+    expect(enVol().tours.total).toBe(0);
+    expect(historique(fil, "u1")).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
+  });
+
+  it.each(TOURS)("$nom : un agent silencieux ne coupe rien, le client à l'écoute", async (route) => {
+    simulerLHorloge();
+    const { reponse, mener } = await commencer(route, ISSUES[0]);
+    const tout = reponse.text();
+    await passer(10 * TRANSFERT_MAX_MS);
+    await mener();
+    expect(await tout).toContain("RUN_FINISHED");
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+  });
+
   it.each(TOURS)("$nom : un petit corps rend la réponse de la bibliothèque telle quelle", async (route) => {
     const r = await complet(route, "u1", 5000).reponse;
     expect(r).toBe(etat.rendue);
@@ -636,16 +766,40 @@ describe("la place d'un tour", () => {
 });
 
 describe("l'historique que la bibliothèque garde des tours finis", () => {
-  it("est borné pour les deux routes ensemble : le fil le plus ancien n'est plus gardé, les derniers le sont", async () => {
+  it("ne garde que le dernier fil fini, tous comptes et les deux routes ensemble", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const faits: [string, string][] = [];
-    const gardes = () => faits.map(([fil, qui]) => historique(fil, qui).length > 0);
-    for (const [route, qui, attendus] of [[TOURS[0], "u1", [true]], [TOURS[1], "u2", [true, true]], [TOURS[0], "u3", [false, true, true]]] as const) {
-      const corps = { ...tour(), messages: [{ id: "m1", role: "user", content: "a".repeat(4_900_000) }] };
-      faits.push([corps.threadId, qui]);
-      expect(await statut(complet({ ...route, corps: () => corps }, qui))).toBe(200);
-      expect(gardes()).toEqual(attendus);
+    for (const [route, qui] of [[TOURS[0], "u1"], [TOURS[1], "u2"], [TOURS[0], "u3"], [TOURS[1], "u1"]] as const) {
+      expect(await statut(complet(route, qui))).toBe(200);
+      faits.push([`fil-${fils}`, qui]);
+      expect(faits.map(([fil, compte]) => historique(fil, compte).length > 0)).toEqual(faits.map((_, i) => i === faits.length - 1));
     }
+  });
+
+  it.each([ISSUES[0], ISSUES[4]])("laisse un tour en cours continuer quand un autre finit ; l'agent $issue", async (tourEnCours) => {
+    const { reponse, fil, mener } = await commencer(TOURS[0], tourEnCours);
+    porte.retenue = null;
+    expect(await statut(complet(TOURS[1], "u2"))).toBe(200);
+    const autre = `fil-${fils}`;
+    expect(historique(autre, "u2")).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
+    await mener();
+    const fin = tourEnCours.arrete ? "RUN_ERROR" : "RUN_FINISHED";
+    expect(await reponse.text()).toContain(fin);
+    expect([historique(fil, "u1").at(-1), historique(autre, "u2")]).toEqual([fin, []]);
+  });
+
+  it("un fil parti reste à son compte : un autre ne le reprend pas, le sien si", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const corps = tour();
+    const sur = (route: Route, qui: string) => complet({ ...route, corps: () => corps }, qui);
+    expect(await statut(sur(TOURS[0], "u1"))).toBe(200);
+    expect(await statut(complet(TOURS[0], "u2"))).toBe(200);
+    expect(historique(corps.threadId, "u1")).toEqual([]);
+    for (const route of TOURS) {
+      const r = await sur(route, "u2").reponse;
+      expect([r.status, await r.json()], route.nom).toEqual([404, { error: "Thread not found" }]);
+    }
+    expect(await statut(sur(TOURS[0], "u1"))).toBe(200);
   });
 
   it("ne garde que le dernier tour d'un fil", async () => {
@@ -692,17 +846,27 @@ describe("les deux réserves", () => {
   });
 });
 
-describe("un corps dont plus rien n'arrive", () => {
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
-
-  it.each(ROUTES)(`$nom : après ${SILENCE_MAX_MS / 1000} s, refusé comme un corps illisible, et sa place rendue`, async (route) => {
+describe("le rythme d'un corps qui tient une place", () => {
+  beforeEach(simulerLHorloge);
+  const espaces = (n: number) => " ".repeat(Math.ceil(n));
+  /** Ce que des envois deviennent, noté dès que leur réponse est là ; acceptée, elle reste à lire. */
+  const suivre = (envois: Envoi[]) => {
+    const rendus: unknown[] = [];
+    for (const e of envois) void e.reponse.then(async (r) => rendus.push(r.ok ? "accepté" : [r.status, await r.json()]));
+    return rendus;
+  };
+  /** Le refus d'un corps illisible, chez cette route. */
+  const refusIllisible = async (route: Route) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await coupe(route);
-    const illisible = [r.status, await r.json()];
-    expect(illisible[0]).toBe(route.illisible);
+    expect(r.status).toBe(route.illisible);
+    return [r.status, await r.json()];
+  };
+
+  it.each(ROUTES)(`$nom : rien pendant ${SILENCE_MAX_MS / 1000} s, refusé comme un corps illisible, et sa place rendue`, async (route) => {
+    const illisible = await refusIllisible(route);
     const { envois } = await remplirLaPart(route, "u1");
-    const rendus: unknown[] = [];
-    for (const e of envois) void e.reponse.then(async (r) => rendus.push([r.status, await r.json()]));
+    const rendus = suivre(envois);
     await vi.advanceTimersByTimeAsync(SILENCE_MAX_MS - 1);
     expect(rendus).toEqual([]);
     expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
@@ -713,22 +877,76 @@ describe("un corps dont plus rien n'arrive", () => {
     expect(await statut(complet(route, "u1"))).toBe(route.ok);
   });
 
-  it.each(ROUTES)("$nom : lent mais qui avance toujours, il est accepté", async (route) => {
+  it.each(ROUTES)("$nom : en retard sur 120 s, refusé comme un corps illisible, et sa place rendue", async (route) => {
+    const illisible = await refusIllisible(route);
+    const { envois } = await ouvrir(route, ["u1"]);
+    const rendus = suivre(envois);
+    // 8 % toutes les 10 s : un peu moins que sa part du temps, vu seulement passé le délai de grâce.
+    for (const attendu of [[], [illisible]]) {
+      await passer(10_000);
+      envois[0].envoyer(espaces(0.08 * RESERVES[route.reserve].corps));
+      await souffler();
+      expect(rendus).toEqual(attendu);
+    }
+    expect(porte.appels).toBe(0);
+    expect([enVol()[route.reserve], vi.getTimerCount()]).toEqual([{ parCompte: new Map(), total: 0 }, 0]);
+    expect(await statut(complet(route, "u1"))).toBe(route.ok);
+  });
+
+  it.each(ROUTES)("$nom : lent mais à son rythme, tout le corps en 110 s, il est accepté", async (route) => {
     const { envois, finir } = await ouvrir(route, ["u1"]);
-    for (let i = 0; i < 10; i++) {
-      await vi.advanceTimersByTimeAsync(SILENCE_MAX_MS - 1);
-      envois[0].envoyer(" ");
-      await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 11; i++) {
+      await passer(10_000);
+      envois[0].envoyer(espaces((RESERVES[route.reserve].corps - 3000) / 11));
     }
     await finir();
   });
 
-  it.each(ROUTES)("$nom : un petit corps bloqué attend, comme avant", async (route) => {
+  it.each(PAR_RESERVE)("$nom : au rythme à l'octet près ; avant la fin du délai de grâce, aucun rythme", async (route) => {
+    const illisible = await refusIllisible(route);
+    const quart = RESERVES[route.reserve].corps / 4;
+    for (const [envoyes, attendu] of [
+      [[[10_000, quart - 2], [10_000, 1], [10_000, 1]], "lu"], // 30 s : le quart du temps, le quart du corps
+      [[[10_000, quart - 3], [10_000, 1], [10_000, 1]], illisible],
+      [[[14_999, 1], [1, 1]], "lu"],
+      [[[14_999, 1], [2, 1]], illisible],
+    ] as const) {
+      const { envois, finir } = await ouvrir(route, ["u1"]);
+      const rendus = suivre(envois);
+      for (const [ms, n] of envoyes) {
+        await passer(ms);
+        envois[0].envoyer(espaces(n));
+        await souffler();
+      }
+      expect(rendus).toEqual(attendu === "lu" ? [] : [attendu]);
+      if (attendu === "lu") await finir();
+    }
+  });
+
+  it.each(PAR_RESERVE)("$nom : le rythme suit la taille annoncée ; sans annonce, la plus grande admise", async (route) => {
+    const illisible = await refusIllisible(route);
+    for (const [annonce, attendu] of [[100_000, []], [null, [illisible]]] as const) {
+      const { envois, finir } = await ouvrir(route, ["u1"], annonce);
+      const rendus = suivre(envois);
+      for (let i = 0; i < 2; i++) {
+        await passer(10_000);
+        envois[0].envoyer(espaces(12_000));
+        await souffler();
+      }
+      expect(rendus, String(annonce)).toEqual(attendu);
+      if (!attendu.length) await finir();
+    }
+  });
+
+  it.each(ROUTES)("$nom : un petit corps, bloqué ou lent, attend, comme avant", async (route) => {
     const { envois, finir } = await ouvrir(route, ["u1"], CORPS_MAX);
     let rendu = false;
     void envois[0].reponse.then(() => (rendu = true));
-    await vi.advanceTimersByTimeAsync(20 * SILENCE_MAX_MS);
-    await new Promise((r) => setImmediate(r));
+    for (let i = 0; i < 3; i++) {
+      await passer(2 * TRANSFERT_MAX_MS);
+      envois[0].envoyer(" ");
+      await souffler();
+    }
     expect(rendu).toBe(false);
     await finir();
   });

@@ -85,10 +85,31 @@ export function tailleAnnoncee(requete: Request): number | null {
   return /^\d+$/.test(annonce) ? Number(annonce) : null;
 }
 
-/** Le corps entier, en octets ; « trop » ou null comme morceauxBornes, null aussi si rien n'arrive pendant `silence` ms. */
-export async function octetsBornes(requete: Request, max: number, silence?: number): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
-  const blocs = await morceauxBornes<"silence">(requete, max, undefined, silence === undefined ? undefined : { ms: silence, rend: "silence" });
-  if (blocs === "silence") return null;
+/** Le rythme d'un corps, en ms : `silence` sans rien recevoir au plus, et `arrivee` pour arriver en entier. */
+export type Delais = { silence: number; arrivee: number };
+
+/**
+ * Suit un corps de `taille` octets : passé un premier `silence`, la part reçue ne prend pas de retard sur la part écoulée de
+ * `arrivee`.
+ */
+function auRythme(taille: number, { silence, arrivee }: Delais) {
+  const debut = performance.now();
+  let recu = 0;
+  return (morceau: Uint8Array) => {
+    recu += morceau.byteLength;
+    const ecoule = performance.now() - debut;
+    return ecoule > silence && recu / taille < ecoule / arrivee ? "lent" : null;
+  };
+}
+
+/**
+ * Le corps entier, en octets ; « trop » ou null comme morceauxBornes. Avec des `delais`, null aussi s'il ne les tient pas : son
+ * rythme suit la taille qu'il annonce, ou `max`.
+ */
+export async function octetsBornes(requete: Request, max: number, delais?: Delais): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
+  const rythme = delais && auRythme(tailleAnnoncee(requete) ?? max, delais);
+  const blocs = await morceauxBornes<"lent">(requete, max, rythme, delais && { ms: delais.silence, rend: "lent" });
+  if (blocs === "lent") return null;
   if (!blocs || blocs === "trop") return blocs;
   if (blocs.length === 1) return blocs[0];
   const tout = new Uint8Array(blocs.reduce((n, b) => n + b.byteLength, 0));
@@ -100,9 +121,9 @@ export async function octetsBornes(requete: Request, max: number, silence?: numb
   return tout;
 }
 
-/** Un corps en JSON, ses trois issues à part : lu ({ corps }), « trop », ou null s'il est illisible (vide ou en silence compris). */
-export async function lireJson(requete: Request, max = CORPS_MAX, silence?: number): Promise<{ corps: unknown } | "trop" | null> {
-  const octets = await octetsBornes(requete, max, silence);
+/** Un corps en JSON, ses trois issues à part : lu ({ corps }), « trop », ou null s'il est illisible (vide ou hors délais compris). */
+export async function lireJson(requete: Request, max = CORPS_MAX, delais?: Delais): Promise<{ corps: unknown } | "trop" | null> {
+  const octets = await octetsBornes(requete, max, delais);
   if (!octets || octets === "trop") return octets;
   try {
     // Décodé comme le fait Request.json() : UTF-8 sans refus, la marque d'ordre des octets ôtée.
@@ -122,9 +143,9 @@ export async function jsonBorne(requete: Request, max = CORPS_MAX): Promise<unkn
  * La même requête (adresse, méthode, en-têtes, signal) avec son corps déjà lu et borné, pour une bibliothèque qui le lit
  * elle-même ; « trop » au-delà. Sans corps, la requête telle quelle ; une lecture qui a échoué en route échoue encore chez elle.
  */
-export async function requeteBornee(requete: Request, max = CORPS_MAX, silence?: number): Promise<Request | "trop"> {
+export async function requeteBornee(requete: Request, max = CORPS_MAX, delais?: Delais): Promise<Request | "trop"> {
   if (!requete.body) return requete;
-  const octets = await octetsBornes(requete, max, silence);
+  const octets = await octetsBornes(requete, max, delais);
   if (octets === "trop") return "trop";
   const body = octets ?? new ReadableStream({ start: (c) => c.error(new TypeError("corps illisible")) });
   const init: RequestInit & { duplex: "half" } = { method: requete.method, headers: requete.headers, body, signal: requete.signal, duplex: "half" };

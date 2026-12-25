@@ -194,6 +194,33 @@ describe("les blocs gardés", () => {
   });
 });
 
+describe("les délais d'un corps", () => {
+  it("son rythme suit la taille qu'il annonce, ou le maximum sans annonce ; sans délais, il attend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const delais = { silence: 1000, arrivee: 10_000 };
+    // 2 octets toutes les 0,9 s.
+    const lu = async (taille?: number, avec?: typeof delais) => {
+      const textes = ["12", "34", "56"];
+      const corps = new ReadableStream<Uint8Array>({
+        async pull(c) {
+          const texte = textes.shift();
+          if (!texte) return c.close();
+          await new Promise((r) => setTimeout(r, 900));
+          c.enqueue(new TextEncoder().encode(texte));
+        },
+      });
+      const resultat = lireJson(requeteEnFlux(URL_ESSAI, { corps, demandes: 0, annule: false }, { taille }), 1000, avec);
+      await vi.advanceTimersByTimeAsync(5000);
+      return resultat;
+    };
+    try {
+      expect([await lu(6, delais), await lu(undefined, delais), await lu()]).toEqual([{ corps: 123456 }, null, { corps: 123456 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("un corps en JSON", () => {
   it("lu, trop lourd ou illisible : trois issues ; jsonBorne rend null pour les deux dernières", async () => {
     expect(await lireJson(poste('{"a":1}'), 100)).toEqual({ corps: { a: 1 } });

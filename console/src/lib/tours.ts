@@ -35,11 +35,10 @@ export class AgentSuivi extends HttpAgent {
 }
 
 /**
- * L'historique que la bibliothèque garde des tours finis, tous comptes ensemble : le dernier tour de chaque fil, et 20 Mo (la
- * longueur de son JSON) ; au-delà, les fils les plus anciens partent. Aucun écran ne le relit : chacun garde son fil et
- * l'envoie avec son tour.
+ * L'historique que la bibliothèque garde des tours finis : le dernier tour du dernier fil fini, tous comptes ensemble (elle ne
+ * retire jamais celui-là, ni un tour en cours). Aucun écran ne le relit : chacun garde son fil et l'envoie avec son tour.
  */
-const HISTORIQUE = { maxBytes: 20_000_000, maxRunsPerThread: 1 };
+const HISTORIQUE = { maxBytes: 0, maxRunsPerThread: 1 };
 const globale = globalThis as unknown as { executeurDesTours?: InMemoryAgentRunner };
 /** Un seul pour les deux routes, sur globalThis comme les places. */
 export const executeur = (globale.executeurDesTours ??= new InMemoryAgentRunner(HISTORIQUE));

@@ -58,8 +58,8 @@ export async function corpsBorne(
   traiter: (corps: unknown) => Promise<Response>,
   illisible: () => Response | Promise<Response> = () => traiter(null),
 ): Promise<Response> {
-  const r = await avecPlace("ecritures", titulaire, requete, async ({ max, silence }) => {
-    const lu = await lireJson(requete, max, silence);
+  const r = await avecPlace("ecritures", titulaire, requete, async ({ max, delais }) => {
+    const lu = await lireJson(requete, max, delais);
     if (lu === "trop") return refus(413, TC.erreurChamps);
     return lu ? traiter(lu.corps) : illisible();
   });
