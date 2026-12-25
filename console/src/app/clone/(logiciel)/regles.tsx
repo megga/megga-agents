@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio } from "@/components/clone/glisse";
 import type { Portrait } from "@/lib/clone-accueil";
@@ -104,6 +104,7 @@ export function AjouterRegle({ relire }: { relire: () => Promise<unknown> }) {
 
 /** Une règle à ajouter (regle nulle), ou les mots d'une règle déjà dite. Rien n'est gardé avant le bouton. */
 export function FenetreRegle({ regle, fermer, relire }: { regle: Regle | null; fermer: () => void; relire: () => Promise<unknown> }) {
+  const id = useId();
   const depart = regle ? etatRegle(regle) : null;
   const [texte, setTexte] = useState("");
   const [lieu, setLieu] = useState<DomaineRegle | null>(regle ? domaineRegle(regle) : null);
@@ -146,11 +147,11 @@ export function FenetreRegle({ regle, fermer, relire }: { regle: Regle | null; f
             <textarea value={texte} readOnly={occupe} maxLength={REGLE_MAX} placeholder={R.exemple} onChange={(e) => setTexte(e.target.value)} className={`${CHAMP} max-h-[180px] min-h-[72px] resize-none`} />
           </label>
         )}
-        <label className="flex flex-col gap-2">
-          <span className={LIB}>{regle ? R.mots : R.motsFacultatifs}</span>
-          <input value={mots} readOnly={occupe} maxLength={300} placeholder={R.exempleMots} onChange={(e) => setMots(e.target.value)} className={CHAMP} />
-          <span className={AIDE}>{regle ? R.aideMots : R.aideMotsFacultatifs}</span>
-        </label>
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`${id}-mots`} className={LIB}>{regle ? R.mots : R.motsFacultatifs}</label>
+          <input id={`${id}-mots`} aria-describedby={`${id}-aide`} value={mots} readOnly={occupe} maxLength={300} placeholder={R.exempleMots} onChange={(e) => (setMots(e.target.value), setSouci(null))} className={CHAMP} />
+          <span id={`${id}-aide`} className={AIDE}>{regle ? R.aideMots : R.aideMotsFacultatifs}</span>
+        </div>
         <div role="radiogroup" aria-label={R.ou} className="flex flex-col gap-2" onKeyDown={(e) => !occupe && flechesRadio(e, LIEUX, LIEUX.indexOf(lieu), setLieu)}>
           <span className={LIB} aria-hidden>{R.ou}</span>
           <div className="flex flex-wrap gap-1.5">

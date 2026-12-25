@@ -33,6 +33,8 @@ const demander = (question: string, options: string[]) => `SUITE ${JSON.stringif
 
 async function dire(page: Page, texte: string) {
   await champ(page).fill(texte);
+  // La conversation pas encore lue (un agent qui vient de naître), Entrée n'envoie rien.
+  await expect(page.getByRole("button", { name: "Envoyer" }).filter({ visible: true })).toBeEnabled({ timeout: 30_000 });
   await champ(page).press("Enter");
   await expect(champ(page)).toHaveValue("");
 }
