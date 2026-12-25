@@ -1,8 +1,10 @@
 """Les routes de ce que l'accueil propose au client (atelier/propositions.py), montées par atelier/app.py.
 
-  GET   /propositions                           les voix et les outils proposés (tous ; MEGGA voit aussi le réglage complet)
+  GET   /propositions                           les voix et les outils proposés (tous ; MEGGA voit aussi le réglage complet
+                                                et son empreinte)
   PUT   /propositions                           MEGGA : {voix: [{id, nom, description?}], outils: [{id, titre, description,
-                                                auth_config, boite, outils}]}
+                                                auth_config, boite, outils}], empreinte?} ; l'empreinte de la lecture d'où part
+                                                ce réglage : 409 si les listes ont changé depuis ; sans elle, il les remplace
   POST  /clients/{id}/voix/{voix}/extrait       un extrait de cette voix (audio/mpeg), dit avec le prénom et l'entreprise du
                                                 client, dans sa langue ; jamais un texte venu de la requête
   GET   /clients/{id}/outils                    les outils proposés et, pour ce client, ceux qu'il a déjà branchés
@@ -13,6 +15,7 @@ Le client lui-même ou MEGGA. Les extraits coûtent des caractères d'ElevenLabs
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -38,9 +41,15 @@ def branchees(comptes: list[dict]) -> set[str]:
     return {str(c.get("boite")) for c in comptes if str(c.get("etat") or "").upper() == "ACTIVE" and c.get("boite")}
 
 
+def complet(p: propositions.Propositions) -> dict:
+    """Ce que MEGGA lit en plus : le réglage entier, et l'empreinte à renvoyer avec un changement."""
+    return {"reglage": p.model_dump(), "empreinte": p.empreinte()}
+
+
 def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, cle_elevenlabs: str | None,
            cle_composio: str | None, transport_elevenlabs=None, transport_composio=None) -> None:
     extraits = propositions.Extraits(cle_elevenlabs, transport_elevenlabs)
+    verrou = asyncio.Lock()  # un réglage à la fois : l'empreinte se vérifie sur les listes que l'écriture remplace
     extraits_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
 
     def composio_cle() -> str:
@@ -51,14 +60,18 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, 
     @r.get("/propositions")
     async def lire(qui=Depends(identite)):
         p = await bd(propositions.lire, reglages)
-        return {**p.publiques(), **({"reglage": p.model_dump()} if qui.role == "megga" else {})}
+        return {**p.publiques(), **(complet(p) if qui.role == "megga" else {})}
 
     @r.put("/propositions")
     async def regler(qui=Depends(identite), corps: dict = Body(...)):
         megga(qui)
+        lue = corps.pop("empreinte", None)
         p = propositions.valider(corps)
-        await bd(reglages.ecrire, propositions.CLE, p.model_dump())
-        return {**p.publiques(), "reglage": p.model_dump()}
+        async with verrou:
+            if lue is not None and lue != (await bd(propositions.lire, reglages)).empreinte():
+                raise Refus(409, "les voix ou les outils proposés ont changé depuis cette lecture : relisez-les, puis recommencez")
+            await bd(reglages.ecrire, propositions.CLE, p.model_dump())
+        return {**p.publiques(), **complet(p)}
 
     @r.post("/clients/{ident}/voix/{voix}/extrait")
     async def extrait(ident: str, voix: str, qui=Depends(identite)):

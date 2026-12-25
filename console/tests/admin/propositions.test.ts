@@ -80,6 +80,15 @@ describe("régler les propositions", () => {
     expect(TA.actionsJournal).toHaveProperty(["propositions.regler"]);
   });
 
+  it("l'empreinte de la lecture part avec les listes ; changées entre-temps : 409, et la phrase dit quoi faire", async () => {
+    await PUT(requete("exploitation", { ...REGLAGE, empreinte: "abc" }), sans);
+    expect(faux.reglerPropositions.mock.calls).toEqual([[{ ...REGLAGE, empreinte: "abc" }]]);
+    expect(JSON.stringify(await journal())).not.toContain("abc");
+    faux.reglerPropositions.mockRejectedValue(new RefusChamps(409, "les voix ou les outils proposés ont changé depuis cette lecture"));
+    const r = await PUT(requete("exploitation", { ...REGLAGE, empreinte: "abc" }), sans);
+    expect([r.status, (await r.json()).erreur]).toEqual([409, TA.propositionsChangees]);
+  });
+
   it("refusé à un périmètre limité ou sans le droit, et un corps d'une autre forme : rien ne part à l'atelier", async () => {
     expect((await PUT(requete("limite", REGLAGE), sans)).status).toBe(403);
     expect((await PUT(requete("lecture", REGLAGE), sans)).status).toBe(403);
@@ -126,6 +135,8 @@ describe("les listes que l'atelier attend", () => {
     expect(avecVoix(REGLAGE, null, { ...HUGO, id: "voixneuve0123456" }).voix).toHaveLength(3);
     expect(sansVoix(REGLAGE, HUGO.id)).toEqual({ voix: [ELISE], outils: [AGENDA] });
     expect(sansApplication(REGLAGE, id)).toEqual({ voix: [ELISE, HUGO], outils: [] });
+    const lu = { ...REGLAGE, empreinte: "abc" };
+    for (const r of [avecVoix(lu, null, HUGO), avecApplication(lu, null, sansId), sansVoix(lu, HUGO.id), sansApplication(lu, id)]) expect(r.empreinte).toBe("abc");
   });
 
   it("les actions : une par ligne, en majuscules, chacune une fois", () => {
@@ -162,6 +173,12 @@ describe("le dossier « Voix et applications »", () => {
     expect(elements(arbre, LignesVoix)[0].props).toEqual({ voix: LUES.voix, reglage: REGLAGE });
     expect(elements(arbre, LignesApplications)[0].props).toEqual({ applications: LUES.outils, reglage: REGLAGE });
     expect(elements(arbre, AjouterProposition).map((x) => x.props.quoi)).toEqual(["voix", "application"]);
+  });
+
+  it("chaque geste part de la lecture que la page montre : son réglage porte l'empreinte", async () => {
+    faux.propositions.mockResolvedValue({ ...LUES, empreinte: "abc" });
+    const arbre = await page();
+    for (const type of [LignesVoix, LignesApplications, AjouterProposition]) for (const x of elements(arbre, type)) expect(x.props.reglage).toEqual({ ...REGLAGE, empreinte: "abc" });
   });
 
   it("en lecture : ce que voit un client, sans geste ni configuration ; un périmètre limité : 404 sans lire l'atelier", async () => {

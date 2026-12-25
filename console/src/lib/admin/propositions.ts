@@ -13,10 +13,11 @@ export type VoixProposee = { id: string; nom: string; description: string };
  */
 export type ApplicationProposee = { id: string; titre: string; description: string; auth_config: string; boite: string; outils: string[] };
 
-export type ReglagePropositions = { voix: VoixProposee[]; outils: ApplicationProposee[] };
+/** empreinte : celle de la lecture d'où part un changement ; l'atelier le refuse (409) si les listes ont changé depuis. */
+export type ReglagePropositions = { voix: VoixProposee[]; outils: ApplicationProposee[]; empreinte?: string };
 
-/** GET et PUT /propositions : ce que voit un client, et pour MEGGA le réglage complet. */
-export type Propositions = { voix: VoixProposee[]; outils: Pick<ApplicationProposee, "id" | "titre" | "description">[]; reglage?: ReglagePropositions };
+/** GET et PUT /propositions : ce que voit un client, et pour MEGGA le réglage complet et son empreinte. */
+export type Propositions = { voix: VoixProposee[]; outils: Pick<ApplicationProposee, "id" | "titre" | "description">[]; reglage?: ReglagePropositions; empreinte?: string };
 
 export const VOIX_MAX = 8;
 export const APPLICATIONS_MAX = 12;

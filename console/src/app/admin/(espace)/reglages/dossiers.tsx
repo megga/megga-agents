@@ -155,7 +155,7 @@ export async function DossierPropositions({ a }: { a: Acces }) {
   if (!voitPropositions(a)) notFound();
   const p = await ouRefus(atelier.propositions());
   const lu = p instanceof RefusChamps ? null : p;
-  const reglage = (lu && peutReglerPropositions(a) && lu.reglage) || null;
+  const reglage = lu?.reglage && peutReglerPropositions(a) ? { ...lu.reglage, empreinte: lu.empreinte } : null;
   return (
     <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<CaseIcone nom="vue" grand />} nom={TA.propositions} sous="" niveau="h1">
       {p instanceof RefusChamps && <Bandeau>{p.message}</Bandeau>}

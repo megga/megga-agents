@@ -29,7 +29,10 @@ function Champ({ titre, children }: { titre: string; children: React.ReactNode }
   );
 }
 
-/** L'envoi d'une fenêtre : les deux listes entières ; accepté, elle se ferme, le toast le dit et la page se relit. */
+/**
+ * L'envoi d'une fenêtre : les deux listes entières ; accepté, elle se ferme et le toast le dit. Refusé, elle reste ouverte. La
+ * page se relit dans les deux cas : si quelqu'un d'autre a changé les listes, le prochain envoi part de l'état du moment.
+ */
 function useEnvoi(fermer: () => void) {
   const { router } = useGeste();
   const dire = useNote();
@@ -42,14 +45,24 @@ function useEnvoi(fermer: () => void) {
       await envoyer(ROUTE, "PUT", reglage);
       fermer();
       dire(fait);
-      router.refresh();
     } catch (e) {
       setRefus(refusDe(e));
     } finally {
       setEnvoi(false);
+      router.refresh();
     }
   }
   return { refus, envoi, partir };
+}
+
+/** Le retrait d'une ligne, une fois confirmé ; refusé, la page se relit aussi. */
+function useRetrait() {
+  const { erreur, faire, router } = useGeste();
+  const dire = useNote();
+  async function retirer(reglage: ReglagePropositions, fait: string) {
+    if (!(await faire(ROUTE, "PUT", reglage, () => dire(fait)))) router.refresh();
+  }
+  return { erreur, retirer };
 }
 
 /** Une voix dans sa fenêtre : la changer ; neuve (voix nulle), l'ajouter. */
@@ -153,9 +166,8 @@ const ERREUR = "m-0 text-[13px] leading-5 font-normal text-rouge";
 
 /** Les voix : la dernière ne se retire pas (un client en a toujours une à choisir). */
 export function LignesVoix({ voix, reglage }: { voix: VoixProposee[]; reglage: ReglagePropositions | null }) {
-  const { erreur, faire } = useGeste();
+  const { erreur, retirer } = useRetrait();
   const { demander, fenetre } = useDemande();
-  const dire = useNote();
   const [ouverte, setOuverte] = useState<VoixProposee | null>(null);
   return (
     <>
@@ -167,12 +179,12 @@ export function LignesVoix({ voix, reglage }: { voix: VoixProposee[]; reglage: R
           sous={v.description}
           modifier={reglage ? () => setOuverte(v) : undefined}
           retirer={reglage && reglage.voix.length > 1
-            ? () => demander(TA.retirerVoixQuestion(v.nom), TA.retirer, () => void faire(ROUTE, "PUT", sansVoix(reglage, v.id), () => dire(TA.voixRetiree)))
+            ? () => demander(TA.retirerVoixQuestion(v.nom), TA.retirer, () => void retirer(sansVoix(reglage, v.id), TA.voixRetiree))
             : undefined}
         />
       ))}
       {erreur && <p role="alert" className={ERREUR}>{erreur}</p>}
-      {reglage && ouverte && <FenetreVoix key={ouverte.id} reglage={reglage} voix={ouverte} fermer={() => setOuverte(null)} />}
+      {reglage && ouverte && reglage.voix.some((v) => v.id === ouverte.id) && <FenetreVoix key={ouverte.id} reglage={reglage} voix={ouverte} fermer={() => setOuverte(null)} />}
       {fenetre}
     </>
   );
@@ -180,9 +192,8 @@ export function LignesVoix({ voix, reglage }: { voix: VoixProposee[]; reglage: R
 
 /** Les applications : leur titre et ce qu'en lit le client. */
 export function LignesApplications({ applications, reglage }: { applications: { id: string; titre: string; description: string }[]; reglage: ReglagePropositions | null }) {
-  const { erreur, faire } = useGeste();
+  const { erreur, retirer } = useRetrait();
   const { demander, fenetre } = useDemande();
-  const dire = useNote();
   const [ouverte, setOuverte] = useState<string | null>(null);
   const application = reglage?.outils.find((x) => x.id === ouverte) ?? null;
   return (
@@ -196,7 +207,7 @@ export function LignesApplications({ applications, reglage }: { applications: { 
           sous={x.description}
           modifier={reglage ? () => setOuverte(x.id) : undefined}
           retirer={reglage
-            ? () => demander(TA.retirerApplicationQuestion(x.titre), TA.retirer, () => void faire(ROUTE, "PUT", sansApplication(reglage, x.id), () => dire(TA.applicationRetiree)))
+            ? () => demander(TA.retirerApplicationQuestion(x.titre), TA.retirer, () => void retirer(sansApplication(reglage, x.id), TA.applicationRetiree))
             : undefined}
         />
       ))}

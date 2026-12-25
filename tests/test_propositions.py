@@ -1,6 +1,8 @@
 """Lot E3 : les voix à écouter et les outils à brancher, que MEGGA propose et que l'accueil fait choisir au client."""
 
+import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -61,6 +63,41 @@ def test_megga_tient_l_offre_le_client_la_lit_sans_le_reglage(atelier):
                  {**OFFRE, "voix": [OFFRE["voix"][0], OFFRE["voix"][0]]},
                  {"voix": []}):
         assert t.put("/atelier/propositions", headers=MEGGA, json=faux).status_code == 400, faux
+
+
+def test_un_reglage_parti_d_une_lecture_perimee_est_refuse(atelier):
+    t = atelier
+    lu = t.get("/atelier/propositions", headers=MEGGA).json()
+    assert "empreinte" not in t.get("/atelier/propositions", headers=t.client).json()
+    un = t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "empreinte": lu["empreinte"]})
+    assert un.status_code == 200 and un.json()["empreinte"] == t.get("/atelier/propositions", headers=MEGGA).json()["empreinte"]
+    # La seconde page part de la même lecture : refusée, l'ajout de la première reste
+    deux = t.put("/atelier/propositions", headers=MEGGA, json={**lu["reglage"], "empreinte": lu["empreinte"]})
+    assert deux.status_code == 409
+    assert [v["nom"] for v in t.get("/atelier/propositions", headers=MEGGA).json()["voix"]] == ["Elise", "Hugo"]
+    # L'empreinte rendue par un réglage sert au suivant ; sans empreinte (une console plus ancienne), rien ne change
+    assert t.put("/atelier/propositions", headers=MEGGA, json={**lu["reglage"], "empreinte": un.json()["empreinte"]}).status_code == 200
+    assert t.put("/atelier/propositions", headers=MEGGA, json=OFFRE).status_code == 200
+
+
+def test_deux_reglages_simultanes_d_une_meme_lecture(atelier, monkeypatch):
+    t = atelier
+    lire = routes_propositions.propositions.lire
+
+    def lentement(reglages):
+        p = lire(reglages)
+        time.sleep(0.1)  # l'autre réglage arrive entre la lecture et l'écriture
+        return p
+
+    monkeypatch.setattr(routes_propositions.propositions, "lire", lentement)
+    empreinte = t.get("/atelier/propositions", headers=MEGGA).json()["empreinte"]
+
+    async def partir():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=t.app), base_url="http://atelier") as c:
+            return await asyncio.gather(*(c.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "voix": [v], "empreinte": empreinte})
+                                          for v in OFFRE["voix"]))
+
+    assert sorted(r.status_code for r in asyncio.run(partir())) == [200, 409]
 
 
 def test_un_extrait_dit_le_prenom_et_l_entreprise(atelier):
