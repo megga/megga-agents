@@ -1,10 +1,14 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, Suspense, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EcranCles } from "@/app/accueil/[client]/(pages)/cles/cles";
+import { ListeCles } from "@/app/accueil/[client]/(pages)/cles/liste";
 import ClesEspace from "@/app/accueil/[client]/(pages)/cles/page";
 import { DELETE } from "@/app/api/accueil/[client]/cles/[cle]/route";
 import { POST } from "@/app/api/accueil/[client]/cles/route";
+import { DELETE as DELETE_MEGGA } from "@/app/api/admin/clients/[id]/cles/[cle]/route";
+import { accueil } from "@/lib/accueil";
+import { atelier, ATTENTE_CLES_MS } from "@/lib/admin/atelier";
 import { lireJournal } from "@/lib/admin/journal";
 import { TA } from "@/lib/admin/textes";
 import { clesEnService, LOGICIEL, nomLogiciel } from "@/lib/cles-client";
@@ -38,7 +42,7 @@ const LISTE = [
   { id: ID, logiciel: "caisse", par_minute: 30, cree: 1_800_000_000, retiree: null },
   { id: "aaaaaaaaaaaa", logiciel: "ancien", par_minute: 30, cree: 1_700_000_000, retiree: 1_750_000_000 },
 ];
-const simule = { appels: [] as { quoi: string; corps: unknown; client: string | null }[], enService: 2 as number | null, refus: null as [number, string] | null };
+const simule = { appels: [] as { quoi: string; corps: unknown; client: string | null }[], enService: 2 as number | null, refus: null as [number, string] | null, retiree: true };
 
 beforeEach(async () => {
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
@@ -49,10 +53,10 @@ beforeEach(async () => {
     if (chemin === "") return Response.json({ id: CLIENT, entreprise: "Agence", version_en_service: simule.enService, config: null });
     if (simule.refus) return Response.json({ erreur: simule.refus[1] }, { status: simule.refus[0] });
     if (init.method === "POST") return Response.json({ client: CLIENT, id: ID, logiciel: "caisse", par_minute: 30, cle: CLE }, { status: 201 });
-    if (init.method === "DELETE") return Response.json({ client: CLIENT, id: ID, retiree: true });
+    if (init.method === "DELETE") return Response.json({ client: CLIENT, id: ID, retiree: simule.retiree });
     return Response.json({ client: CLIENT, cles: LISTE });
   }));
-  Object.assign(simule, { appels: [], enService: 2, refus: null });
+  Object.assign(simule, { appels: [], enService: 2, refus: null, retiree: true });
   etat.db = await baseEssai();
   await membre(etat.db, { utilisateur: "client", role: "exploitation", externe: true, perimetre: [CLIENT] });
   await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
@@ -78,6 +82,21 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
   return [...(el.type === type ? [el] : []), ...Object.values(el.props).flatMap((v) => elements(v, type))];
 }
 
+/** La page une fois la liste arrivée : ce qu'elle montre en attendant est le fallback de Suspense. */
+async function page(client?: string): Promise<ReactElement> {
+  const n = (await ClesEspace(p(client) as never)) as ReactElement<{ children: ReactNode[] }>;
+  const [titre, suite] = n.props.children as [ReactNode, ReactElement<{ children: ReactElement<{ client: string }> }>];
+  return suite.type === Suspense ? cloneElement(n, {}, titre, await ListeCles(suite.props.children.props)) : n;
+}
+/** Les délais posés pendant un geste. */
+async function delais(geste: () => Promise<unknown>): Promise<unknown[]> {
+  const pose = vi.spyOn(globalThis, "setTimeout");
+  await geste();
+  const lus = pose.mock.calls.map((x) => x[1]);
+  pose.mockRestore();
+  return lus;
+}
+
 describe("créer et retirer une clé", () => {
   it("au nom du client, le seul nom du logiciel part (jamais un débit) ; la clé revient une fois, hors du journal", async () => {
     const r = await POST(requete("client", "POST", { logiciel: "caisse", par_minute: 600 }), p());
@@ -94,6 +113,26 @@ describe("créer et retirer une clé", () => {
     expect((await DELETE(requete("client", "DELETE"), pc(ID))).status).toBe(204);
     expect(simule.appels.map((a) => [a.quoi, a.client])).toEqual([[`DELETE /cles/${ID}`, CLIENT]]);
     expect((await journal())[0]).toMatchObject({ action: "accueil.cle_retiree", detail: { id: ID } });
+  });
+
+  it("une clé inconnue ou déjà retirée : 404, et le journal ne la dit pas retirée ; côté MEGGA aussi", async () => {
+    simule.retiree = false;
+    const r = await DELETE(requete("client", "DELETE"), pc(ID));
+    expect([r.status, (await r.json()).erreur]).toEqual([404, TA.cleHorsService]);
+    expect((await journal())[0]).toMatchObject({ action: "accueil.cle_retiree", resultat: "refuse 404" });
+    const m = await DELETE_MEGGA(requete("chef", "DELETE"), { params: Promise.resolve({ id: CLIENT, cle: ID }) });
+    expect([m.status, (await m.json()).erreur]).toEqual([404, TA.cleHorsService]);
+    expect((await journal())[0]).toMatchObject({ action: "acces.cle_retiree", resultat: "refuse 404" });
+  });
+
+  it("un agent endormi se réveille en 20 à 60 s, et l'atelier l'attend 90 s : la console attend plus que lui, pour les clés seules", async () => {
+    expect(ATTENTE_CLES_MS).toBeGreaterThan(90_000);
+    expect(await delais(() => POST(requete("client", "POST", { logiciel: "caisse" }), p()))).toContain(ATTENTE_CLES_MS);
+    expect(await delais(() => DELETE(requete("client", "DELETE"), pc(ID)))).toContain(ATTENTE_CLES_MS);
+    expect(await delais(() => ListeCles({ client: CLIENT }))).toContain(ATTENTE_CLES_MS);
+    expect(await delais(() => DELETE_MEGGA(requete("chef", "DELETE"), { params: Promise.resolve({ id: CLIENT, cle: ID }) }))).toContain(ATTENTE_CLES_MS);
+    expect(await delais(() => atelier.creerCle(CLIENT, { logiciel: "caisse" }))).toContain(ATTENTE_CLES_MS);
+    expect(await delais(() => accueil.client(CLIENT))).not.toContain(ATTENTE_CLES_MS);
   });
 
   it("ni l'équipe de MEGGA, ni une autre entreprise, ni une forme inconnue : rien ne part à l'atelier", async () => {
@@ -115,31 +154,38 @@ describe("créer et retirer une clé", () => {
 
 describe("l'écran", () => {
   it("les clés en service, sans leur valeur, et l'adresse à appeler", async () => {
-    const page = await ClesEspace(p() as never);
-    expect(elements(page, EcranCles)[0].props).toEqual({
+    const vue = await page();
+    expect(elements(vue, EcranCles)[0].props).toEqual({
       client: CLIENT, adresse: `https://api.megga.ai/api/${CLIENT}/messages`, cles: [{ id: ID, logiciel: "caisse", creeLe: TA.moment(1_800_000_000).slice(0, 10) }],
     });
-    expect(html(page)).toContain(">caisse<");
+    expect(html(vue)).toContain(">caisse<");
+    expect(html(vue)).toContain(enHtml(T.clesRestent));
     expect(simule.appels.every((a) => a.client === CLIENT)).toBe(true);
   });
 
   it("sans version en service : la raison, sans demander les clés ; un agent installé chez le client : la sienne", async () => {
     simule.enService = null;
-    let page = await ClesEspace(p() as never);
-    expect(html(page)).toContain(enHtml(T.clesSansAgent));
+    expect(html(await page())).toContain(enHtml(T.clesSansAgent));
     expect(simule.appels.map((a) => a.quoi)).toEqual(["GET "]);
     simule.enService = 2;
     simule.refus = [409, "hors Cloudflare, les clés se créent chez le client : python -m noyau.cles creer <logiciel> (docs/api.md)"];
-    page = await ClesEspace(p() as never);
-    expect(html(page)).toContain(enHtml(T.clesChezVous));
-    expect(html(page)).not.toMatch(/cloudflare|python/i);
-    expect(elements(page, EcranCles)).toEqual([]);
+    const vue = await page();
+    expect(html(vue)).toContain(enHtml(T.clesChezVous));
+    expect(html(vue)).not.toMatch(/cloudflare|python/i);
+    expect(elements(vue, EcranCles)).toEqual([]);
+  });
+
+  it("le titre n'attend pas les clés ; en attendant, l'écran dit que l'agent se réveille", async () => {
+    const n = await ClesEspace(p() as never);
+    expect(simule.appels.map((a) => a.quoi)).toEqual(["GET "]);
+    expect(html(elements(n, Suspense)[0].props.fallback)).toContain(enHtml(T.agentSeReveille));
+    expect(html(n)).toContain(enHtml(T.menuCles));
   });
 
   it("une panne : la phrase simple ; au client seul, dans son entreprise : 404 sans appel", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     simule.refus = [504, "clés indisponibles : le conteneur ne répond pas"];
-    const h = html(await ClesEspace(p() as never));
+    const h = html(await page());
     expect(h).toContain(enHtml(T.serviceIndisponible));
     expect(h).not.toContain("conteneur");
     simule.appels = [];

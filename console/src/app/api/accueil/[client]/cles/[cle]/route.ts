@@ -12,6 +12,6 @@ export const DELETE = garde(
   async ({ acces, params }) => {
     exigerClientSeul(acces);
     if (!IDENTIFIANT_CLE.test(params.cle)) throw new Refus(400, TA.cleInvalide);
-    await accueil.retirerCle(params.client, params.cle);
+    if ((await accueil.retirerCle(params.client, params.cle)).retiree === false) throw new Refus(404, TA.cleHorsService);
   },
 );

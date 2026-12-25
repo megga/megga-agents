@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Confirmation } from "@/components/admin/confirmation";
 import { useDemande } from "@/components/admin/demande";
-import { envoyer, refusDe } from "@/components/admin/envoyer";
+import { envoyer, refusDe, refusNet } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
 import { SecretUnique } from "@/components/admin/secret";
@@ -16,7 +16,9 @@ import { LOGICIEL, nomLogiciel } from "@/lib/cles-client";
 import { T } from "@/lib/textes";
 
 // L'écran Clés d'API : ce que le développeur appelle, une clé neuve pour un logiciel (montrée une seule fois), et les clés en
-// service, chacune à retirer. Chaque geste se confirme ; un refus de l'atelier (cinq clés au plus) dit sa raison.
+// service, chacune à retirer. Chaque geste se confirme ; un refus de l'atelier (cinq clés au plus) dit sa raison. Un agent
+// endormi se réveille d'abord : l'écran le dit pendant l'attente. La liste se relit après chaque geste, même refusé : une réponse
+// perdue a pu suivre un geste fait.
 
 /** Une clé telle que l'écran la montre : jamais la clé elle-même, que l'atelier ne garde pas. */
 export type CleVue = { id: string; logiciel: string; creeLe: string | null };
@@ -27,6 +29,7 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
   const [logiciel, setLogiciel] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [retrait, setRetrait] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const url = `/api/accueil/${encodeURIComponent(client)}/cles`;
 
@@ -37,11 +40,21 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
       const r = await envoyer<{ cle: string }>(url, "POST", { logiciel });
       setLogiciel("");
       setSecret(r?.cle ?? null);
-      router.refresh();
     } catch (e) {
-      setErreur(refusDe(e).erreur);
+      setErreur(refusNet(e) ? refusDe(e).erreur : T.cleIncertaine);
     } finally {
       setEnvoi(false);
+      router.refresh();
+    }
+  }
+
+  async function retirer(id: string) {
+    setRetrait(true);
+    try {
+      await envoyer(`${url}/${encodeURIComponent(id)}`, "DELETE");
+    } finally {
+      setRetrait(false);
+      router.refresh();
     }
   }
 
@@ -58,6 +71,7 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
               onChange={(e) => setLogiciel(nomLogiciel(e.target.value))} className={champ} />
             <span id="cle-logiciel-regle" className="text-[13px] text-muted-ink">{T.nomLogicielRegle}</span>
           </div>
+          {envoi && <p role="status" className="m-0 text-[14px] text-muted-ink">{T.agentSeReveille}</p>}
           <ErreursChamps erreur={erreur} />
           <div>
             <button type="submit" disabled={!LOGICIEL.test(logiciel) || envoi} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
@@ -68,16 +82,14 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
       </section>
       {cles.length ? (
         <div className="flex flex-col gap-2">
+          <p className="m-0 text-[14px] text-muted-ink">{T.clesRestent}</p>
           {cles.map((c) => (
             <LigneEspace key={c.id} nom={c.logiciel} sous={c.creeLe ? T.cleCreeeLe(c.creeLe) : undefined}>
               <Confirmation
                 titre={T.retirerCleQuestion(c.logiciel)}
-                effet={T.retirerCleEffet}
+                effet={retrait ? T.agentSeReveille : T.retirerCleEffet}
                 bouton={T.retirerCle}
-                onConfirmer={async () => {
-                  await envoyer(`${url}/${encodeURIComponent(c.id)}`, "DELETE");
-                  router.refresh();
-                }}
+                onConfirmer={() => retirer(c.id)}
               >
                 {T.retirerCle}
               </Confirmation>

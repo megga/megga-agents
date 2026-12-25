@@ -193,11 +193,11 @@ export function CreerCle({ id }: { id: string }) {
       const r = await envoyer<{ cle: string }>(`${client(id)}/cles`, "POST", { logiciel: logiciel.trim(), ...debit });
       setOuvert(false);
       setSecret(r?.cle ?? null);
-      router.refresh();
     } catch (x) {
       setErreur(refusDe(x).erreur);
     } finally {
       setEnvoi(false);
+      router.refresh(); // même après un échec : une réponse perdue a pu suivre une clé créée
     }
   }
 
