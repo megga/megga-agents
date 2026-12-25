@@ -189,7 +189,7 @@ Les coûts reposent sur les prix d'achat de MEGGA : ils ne se montrent qu'à MEG
 | `POST /alertes/destinations/{id}/essai` | MEGGA | un message d'essai |
 | `POST /alertes/evaluer` | MEGGA | évalue et envoie ; appelée par la porte |
 
-Une règle : une mesure (`silencieux`, `pannes_en_cours`, `ecart`, `taux_echec` en %, `secours`, `tours`, `cout`, `reponses_lentes`, `reponse_p95` (le pire jour de la fenêtre, en secondes), `outils_en_echec`, `plafond`, `envois_en_echec`, et deux signaux de sécurité, `secrets_masques` et `debit_depasse`), une comparaison, un seuil d'alerte et un d'avertissement facultatif, une fenêtre de 1 à 7 jours (1 : le jour en cours, UTC), le traitement de l'absence de données (compter bon, garder l'état d'avant, ou le signaler), les clients visés (tous par défaut), les destinations, un rappel en heures, une pause. L'état de chaque règle pour chaque client est rangé (`megga_alertes_etats`) ; un message part au changement d'état, puis en rappel, jamais en pause. Un envoi en échec est repris aux trois évaluations suivantes.
+Une règle : une mesure (`silencieux`, `pannes_en_cours`, `ecart`, `taux_echec` en %, `secours`, `tours`, `cout`, `reponses_lentes`, `reponse_p95` (le pire jour de la fenêtre, en secondes), `outils_en_echec`, `plafond`, `envois_en_echec`, `fil_echec`, `credit_epuise`, et deux signaux de sécurité, `secrets_masques` et `debit_depasse`), une comparaison, un seuil d'alerte et un d'avertissement facultatif, une fenêtre de 1 à 7 jours (1 : le jour en cours, UTC), le traitement de l'absence de données (compter bon, garder l'état d'avant, ou le signaler), les clients visés (tous par défaut), les destinations, un rappel en heures, une pause. L'état de chaque règle pour chaque client est rangé (`megga_alertes_etats`) ; un message part au changement d'état, puis en rappel, jamais en pause. Un envoi en échec est repris aux trois évaluations suivantes.
 
 Un message ne porte que le nom de la règle, celui de l'entreprise, la valeur et le seuil. Le courriel part par la porte (`POST /admin/courriel`, Cloudflare Email Service, expéditeur `COURRIEL_DE`, sur un sous-domaine à ouvrir à Email Sending) ; Slack et les adresses web, par l'atelier. Le corps d'une adresse web est signé : `x-megga-signature` vaut `sha256=` suivi du HMAC de `<x-megga-horodatage>.<corps>` avec sa clé.
 
@@ -244,7 +244,7 @@ Pour brancher Stripe, Julien :
 
 `POST /clients` accepte aussi `parrain` (un code) : la réponse dit `parrainage: "rattache"`, ou `"ignore"` avec `parrainage_motif` ; un code qui ne vaut pas n'empêche jamais la création. Fermé (`actif: false`), le parrainage ne rattache plus personne et ne récompense rien : les parrainages restent `inscrit` et se récompensent au prochain événement de paiement une fois rouvert.
 
-Les signaux de sécurité viennent du journal du noyau : `secret_masque` quand une réponse portait un secret (masqué avant l'envoi), `debit_depasse` quand des messages sont arrêtés par le débit. Les installations hors Cloudflare n'entrent pas encore dans les alertes.
+Les signaux de sécurité viennent du journal du noyau : `secret_masque` quand une réponse portait un secret (masqué avant l'envoi), `debit_depasse` quand des messages sont arrêtés par le débit. `credit_epuise` en vient aussi : un fournisseur de modèles a refusé un appel faute de crédit, noté une fois par jour (UTC) et par fournisseur (`noyau/credit.py`). Les installations hors Cloudflare n'entrent pas encore dans les alertes.
 
 ## Les installations hors Cloudflare (lot 6.3)
 

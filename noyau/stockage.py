@@ -2160,6 +2160,7 @@ class Journal:
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
     # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
     # fil_echec : un message que le fil n'a pas gardé (noyau/tour.py, _noter_fil) ; en détail, son genre et la classe de l'erreur
+    # credit_epuise : un fournisseur de modèles sans crédit (noyau/credit.py), pour MEGGA seule ; hors d'ALERTES, que le client lit
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
                "message_ancien", "plafond", "reponse_lente", "fiche_defaut", "fil_echec")
 
