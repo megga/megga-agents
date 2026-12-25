@@ -266,11 +266,11 @@ class PorteEssai:
             self.disque.garder()
             return {"id": corps["id"], "logiciel": corps["logiciel"], "par_minute": corps["par_minute"]}
         if methode == "DELETE":
-            for c in liste:
-                if c["id"] == chemin[1:] and c["retiree"] is None:
-                    c["retiree"] = time.time()
+            en_service = [c for c in liste if c["id"] == chemin[1:] and c["retiree"] is None]
+            for c in en_service:
+                c["retiree"] = time.time()
             self.disque.garder()
-            return {"id": chemin[1:], "retiree": True}
+            return {"id": chemin[1:], "retiree": bool(en_service)}
         return {"cles": [dict(c) for c in liste]}
 
 
