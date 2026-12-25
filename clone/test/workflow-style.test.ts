@@ -4,6 +4,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ecritAQuelquUn, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { lireConfig } from "../commun/config";
+import { PRENOMS, PRENOMS_ET_MOTS } from "../commun/prenoms";
+import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
+import { ADJECTIFS, BONJOURS, CLOTURES, DESTINATAIRES } from "../src/titulaire/formules";
+import { styleSeul } from "../src/titulaire/lectures";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -13,19 +17,22 @@ const vrai = (m: unknown) => m as VraiMagasin;
 const MODELE = "finance-bookkeeper-controller.relance-facture";
 const ESSAI = "finance-bookkeeper-controller.style-essai";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
+const REDACTION = { type: "agent", id: "brouillon", agentId: "redaction" };
+/** La même rédaction, dans une branche. */
+const EN_BRANCHE = { type: "conditional", id: "si", steps: [REDACTION], predicates: [{ op: "exists", value: { path: "inputData.prompt" } }] };
 /** Une rédaction, puis le mail qui la porte : au client, ou au titulaire lui-même. */
-const graphe = (a: Json) => [
+const graphe = (a: Json, redaction: Json) => [
   { type: "mapping", id: "consigne", mapConfig: JSON.stringify({ prompt: { template: "Write to the client.\n<client>${initData.client}</client>" } }) },
-  { type: "agent", id: "brouillon", agentId: "redaction" },
+  redaction,
   { type: "mapping", id: "mail", mapConfig: JSON.stringify({ a, objet: { initData: true, path: "sujet" }, corps: { step: "brouillon", path: "text" } }) },
   { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
 ];
 const AU_CLIENT = { initData: true, path: "courriel" };
 const A_SOI = { titulaire: "courriel" };
 
-async function rediger(titulaire: string, a: Json = AU_CLIENT): Promise<Json> {
+async function rediger(titulaire: string, a: Json = AU_CLIENT, redaction: Json = REDACTION): Promise<Json> {
   const g = structuredClone(WORKFLOWS.get(MODELE)!) as unknown as Json;
-  Object.assign(g, { id: ESSAI, graph: graphe(a) });
+  Object.assign(g, { id: ESSAI, graph: graphe(a, redaction) });
   WORKFLOWS.set(ESSAI, verifier(g) as never);
   try {
     return await dans(titulaire, async (m) =>
@@ -82,14 +89,25 @@ describe("la voix du clone dans un workflow", () => {
       "How the user writes",
       "The request comes first",
       "- mail:fr:pro: ouverture: Bonjour Madame, cloture: Cordialement, longueur: courte\n",
-      "- mail:fr:proche: ton: direct\n",
+      "- mail:fr:proche: ouverture: Salut, ton: direct\n",
+      "- mail:fr:ami: ouverture: Coucou\n",
       "- mail:de:pro: ouverture: Guten Tag, cloture: Freundliche Grüsse\n",
       "said by them (mail:pro): Jamais de point d'exclamation",
     ]) expect(lu, t).toContain(t);
     for (const t of ["Ne jamais payer", "Préférence retirée", "enceinte", "rue des Essais"]) expect(lu, t).not.toContain(t);
     // Aucun nom, aucun téléphone, même sous un jeton que le retour rendrait en clair.
     const styles = lu.slice(lu.indexOf("How the user writes"));
-    for (const t of ["Marc", "Camille", "Léa", "Julie", "079", "mail:fr:ami", "[P", "[T"]) expect(styles, t).not.toContain(t);
+    for (const t of ["Marc", "Camille", "Léa", "Julie", "079", "[P", "[T"]) expect(styles, t).not.toContain(t);
+  });
+
+  it("dans une branche aussi, la rédaction d'un mail à quelqu'un d'autre reçoit le style", async () => {
+    const { titulaire } = await inscrire("branche-workflow@exemple.fr");
+    await apprendre(titulaire);
+    expect((await rediger(titulaire, AU_CLIENT, EN_BRANCHE)).status).not.toBe("failed");
+    expect((await systeme()).join("\n")).toContain("- mail:fr:pro: ouverture: Bonjour Madame, cloture: Cordialement, longueur: courte\n");
+    await viderJournaux();
+    expect((await rediger(titulaire, A_SOI, EN_BRANCHE)).status).not.toBe("failed");
+    expect((await systeme()).join("\n")).not.toContain("How the user writes");
   });
 
   it("un texte que le titulaire reçoit lui-même s'écrit sans son style", async () => {
@@ -144,5 +162,71 @@ describe("la voix du clone dans un workflow", () => {
     const avec = await systeme();
     expect(avec.join("\n").startsWith(sans[0])).toBe(true);
     expect(avec.join("\n").length).toBeGreaterThan(sans.join("\n").length);
+  });
+});
+
+describe("le style qui part chez quelqu'un d'autre", () => {
+  /** Ce que styleSeul rend de chaque description, dans l'ordre, puis de chaque préférence ; « » pour ce qui est retiré. */
+  async function rendu(adresse: string, descriptions: string[], preferences: string[] = []): Promise<string[]> {
+    const { titulaire } = await inscrire(adresse);
+    return dans(titulaire, async (brut) => {
+      const m = vrai(brut);
+      const lire = async (): Promise<string> => (await styleSeul(m)).join("\n");
+      const lus: string[] = [];
+      for (const d of descriptions) {
+        m.sql("INSERT INTO styles (contexte, description_c, maj_le, source) VALUES ('x', ?, 1, 'gmail_envoyes')", await m.c(d, "styles:description"));
+        lus.push((await lire()).replace(/^x: /, ""));
+        m.sql("DELETE FROM styles");
+      }
+      for (const t of preferences) {
+        m.sql("INSERT INTO regles (texte_c, active, dure, cree_le) VALUES (?, 1, 0, 1)", await m.c(t, "regles:texte"));
+        lus.push((await lire()).replace(/^said by them: /, ""));
+        m.sql("DELETE FROM regles");
+      }
+      return lus;
+    });
+  }
+
+  it("une clôture s'arrête à la signature : prénom à accent, prénom qui est aussi un mot, nom de famille, minuscules, société, numéro", async () => {
+    const signatures = ["Zoé", "Jérôme", "Jürg", "ZOÉ", "Claire", "Pierre", "Ladina", "Rochat", "DUPONT", "Loulou", "marc", "zoé", "mimi", "C. Favre", "Garage du Lac", "int. 4521", "079,123,45,67", "Best"];
+    const cas = [...signatures.map((x) => `cloture: Bises, ${x}`), "cloture: Bises Zoé", "cloture: Bises Rochat", "cloture: Bises Best", "cloture: Bises / Zoé", "cloture: Bises - Rochat", "cloture: Bises, Bien à vous"];
+    expect(await rendu("signatures@exemple.fr", cas)).toEqual(cas.map(() => "cloture: Bises"));
+    expect(await rendu("signature-seule@exemple.fr", ["cloture: Zoé", "cloture: Rochat", "cloture: mimi, bises"])).toEqual(["", "", ""]);
+  });
+
+  it("une ouverture s'arrête devant le nom, quelle que soit sa casse", async () => {
+    expect(await rendu("ouvertures@exemple.fr", [
+      "ouverture: Salut Zoé", "ouverture: salut zoé", "ouverture: Salut, Zoé", "ouverture: Bonjour DUPONT", "ouverture: Bonjour Rochat", "ouverture: Coucou ma chère Zoé",
+      "ouverture: Bonjour Madame Rochat", "ouverture: Bonjour Madame Signore", "ouverture: Signora ROSSI", "ouverture: Hallo Beat", "ouverture: Lieber Jürg", "ouverture: Bonjour Sali", "ouverture: Salut Caro", "ouverture: salut caro", "ouverture: Caro", "ouverture: Zoé",
+    ])).toEqual([
+      "ouverture: Salut", "ouverture: salut", "ouverture: Salut", "ouverture: Bonjour", "ouverture: Bonjour", "ouverture: Coucou ma chère",
+      "ouverture: Bonjour Madame", "ouverture: Bonjour Madame", "ouverture: Signora", "ouverture: Hallo", "ouverture: Lieber", "ouverture: Bonjour", "ouverture: Salut", "ouverture: salut", "", "",
+    ]);
+  });
+
+  it("un ton ou une préférence qui nomme quelqu'un part", async () => {
+    expect(await rendu(
+      "tons@exemple.fr",
+      ["ton: tutoie toujours Zoé", "ton: direct, tutoie zoé", "ton: tutoie Rochat, longueur: courte", "ton: direct, tutoie Rochat: oui", "ton: claire et directe", "longueur: kurze Sätze, per Du"],
+      ["Tutoie toujours Zoé", "Vouvoie Pierre", "tutoie zoé", "Des phrases claires et courtes"],
+    )).toEqual(["", "ton: direct", "longueur: courte", "ton: direct", "ton: claire et directe", "longueur: kurze Sätze, per Du", "", "", "", "Des phrases claires et courtes"]);
+  });
+
+  it("les formules courantes restent, en quatre langues, et la passerelle n'y masque rien", async () => {
+    const gardees = [
+      "ouverture: Bonjour Madame, Monsieur", "ouverture: Madame, Monsieur", "ouverture: Sehr geehrte Damen und Herren", "ouverture: Dear Sir or Madam", "ouverture: Buongiorno a tutti",
+      "cloture: Merci d'avance, cordialement", "cloture: Bien à vous", "cloture: Mit freundlichen Grüssen", "cloture: Freundliche Grüße", "cloture: Kind Regards", "cloture: Un cordiale saluto",
+    ];
+    // Celles que la passerelle prendrait pour un nom s'écrivent en minuscules, pour ne pas partir sous un jeton.
+    const baissees = ["ouverture: Dear Team", "ouverture: Hallo Zusammen", "ouverture: Bonjour Docteur", "cloture: Vielen Dank und freundliche Grüsse", "cloture: Meilleures Salutations", "cloture: Many Thanks", "cloture: Buona Giornata"];
+    const lus = await rendu("formules@exemple.fr", [...gardees, ...baissees]);
+    expect(lus.slice(0, gardees.length)).toEqual(gardees);
+    expect(lus.slice(gardees.length)).toEqual(["ouverture: Dear team", "ouverture: Hallo zusammen", "ouverture: Bonjour docteur", "cloture: Vielen dank und freundliche grüsse", "cloture: Meilleures salutations", "cloture: Many thanks", "cloture: Buona giornata"]);
+    for (const l of lus) expect(pseudonymiser(l, nouvelleTable(), [], false, VALEURS_FIXES).masques, l).toBe(0);
+  });
+
+  it("aucun mot des formules n'est un prénom connu", () => {
+    const mots = [...BONJOURS, ...ADJECTIFS, ...DESTINATAIRES, ...CLOTURES].flatMap((x) => x.split(" "));
+    expect(mots.filter((x) => PRENOMS.has(x) || PRENOMS_ET_MOTS.has(x))).toEqual([]);
   });
 });

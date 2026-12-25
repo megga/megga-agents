@@ -1132,7 +1132,7 @@ async function avancer(m: Magasin, id: string, g: Graphe, etat: Etat): Promise<I
       else if (e.type === "foreach") {
         if (await boucle(m, id, g, e, etat)) return pause(m, id, i, etat);
       } else if (e.type === "conditional") {
-        if (await condition(m, id, e, precedent(), etat, apresCorrespondance)) return pause(m, id, i, etat);
+        if (await condition(m, id, g, e, precedent(), etat, apresCorrespondance)) return pause(m, id, i, etat);
       } else {
         if (e.type === "tool" && !apresCorrespondance) throw new Echec("outil sans correspondance", "sans_correspondance");
         const r = await simple(m, id, e, precedent(), etat, g);
@@ -1157,7 +1157,7 @@ function entreeDe(etat: Etat): Record<string, unknown> {
  * Une condition : ses branches retenues une fois, menées dans l'ordre. Vrai si l'une d'elles met le workflow en pause.
  * `apresCorrespondance` : l'étape d'avant est une correspondance, la seule qu'un outil d'une branche peut recevoir.
  */
-async function condition(m: Magasin, id: string, e: Condition, precedent: Resultat, etat: Etat, apresCorrespondance: boolean): Promise<boolean> {
+async function condition(m: Magasin, id: string, g: Graphe, e: Condition, precedent: Resultat, etat: Etat, apresCorrespondance: boolean): Promise<boolean> {
   // Un contenu lu ne décide jamais (refusé aussi au chargement ; l'entrée d'un workflow qu'on n'a pas lancé, ici seulement).
   if (precedent?.t) throw new Echec("condition sur un contenu reçu");
   if (!apresCorrespondance && e.steps.some((s) => s.type === "tool")) throw new Echec("outil sans correspondance", "sans_correspondance");
@@ -1165,7 +1165,7 @@ async function condition(m: Magasin, id: string, e: Condition, precedent: Result
   for (const k of retenues) {
     const s = e.steps[k];
     if (Object.hasOwn(etat.resultats, s.id)) continue;
-    const r = await simple(m, id, s, precedent, etat);
+    const r = await simple(m, id, s, precedent, etat, g);
     if (!r) return true;
     etat.resultats[s.id] = r;
   }

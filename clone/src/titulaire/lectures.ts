@@ -5,7 +5,7 @@ import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../../passerelle/src/pseudonymes";
-import { prenomClair, styleSansNoms } from "./extraction";
+import { ditUnPrenom, styleSansNoms } from "./formules";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -196,13 +196,14 @@ const lignesDeStyle = (
 /**
  * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni exemple, ni
  * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
- * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : ce qu'elle masquerait n'y entre
- * pas, ni dans un trait ni dans une préférence. Une ligne de classe A non plus : elle ferait passer la rédaction sur les
- * modèles maison.
+ * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
+ * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
+ * d'un autre trait ou la préférence entière. Une ligne de classe A n'y entre pas non plus : elle ferait passer la rédaction
+ * sur les modèles maison.
  */
 export async function styleSeul(m: Magasin): Promise<string[]> {
   const connus = await m.connus();
-  const nomme = (t: string) => pseudonymiser(t, nouvelleTable(), connus, false, VALEURS_FIXES).masques > 0 || (t.match(/\p{Lu}[\p{L}'’-]+/gu) ?? []).some(prenomClair);
+  const nomme = (t: string) => ditUnPrenom(t) || pseudonymiser(t, nouvelleTable(), connus, false, VALEURS_FIXES).masques > 0;
   const styles = [];
   for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles")) {
     const description = styleSansNoms(await m.d(s.description_c, "styles:description"), nomme);

@@ -151,27 +151,13 @@ export function styleSur(style: unknown): string | null {
 }
 
 /** Entre deux traits d'une description : devant une clé, une valeur peut avoir sa virgule. Les vieilles s'écrivent « ouverture : … ; clôture : … ». */
-const ENTRE_TRAITS = new RegExp(`\\s*[,;]\\s*(?=(?:${TRAITS_STYLE.join("|").replace("cloture", "cl[oô]ture")})\\s*:)`, "iu");
+export const ENTRE_TRAITS = new RegExp(`\\s*[,;]\\s*(?=(?:${TRAITS_STYLE.join("|").replace("cloture", "cl[oô]ture")})\\s*:)`, "iu");
 /** Une description de style sans les traits qui nomment une personne ; vide s'il n'en reste aucun. */
 export function styleSans(description: string, nommee: (texte: string) => boolean): string {
   const traits = description.split(ENTRE_TRAITS);
   const restent = traits.filter((t) => !nommee(t));
   return restent.length < traits.length ? restent.join(", ") : description;
 }
-
-/**
- * Le même, pour un texte qui part chez quelqu'un d'autre : un trait garde ce qu'il dit avant le premier nom (« cloture:
- * Cordialement, Thomas, 079 123 45 67 » donne « cloture: Cordialement »), et part s'il commence par lui (« ouverture: Salut Marc »).
- */
-export const styleSansNoms = (description: string, nomme: (texte: string) => boolean): string =>
-  description
-    .split(ENTRE_TRAITS)
-    .flatMap((t) => {
-      const dits = t.split(/\s*,\s*/);
-      const n = dits.findIndex(nomme);
-      return n < 0 ? [t] : n > 0 ? [dits.slice(0, n).join(", ")] : [];
-    })
-    .join(", ");
 
 /** La qualité d'un exemple : les passages d'une longueur moyenne (autour de 250 signes) montrent le mieux le style. */
 export const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
