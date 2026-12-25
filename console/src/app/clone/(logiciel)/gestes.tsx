@@ -7,8 +7,10 @@ import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/compone
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
 import { NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
+import { domaineRegle, etatRegle } from "@/lib/clone-regles";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
+import { AjouterRegle, SuiteRegle } from "./regles";
 
 // Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
 // Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. La règle de Julien
@@ -222,6 +224,8 @@ type Ligne = {
   valeur: string | null;
   source: string | null;
   aConfirmer: boolean;
+  /** La règle elle-même : ce qu'elle bloque et ce qui reste à confirmer (regles.tsx). */
+  regle?: Portrait["regles"][number];
 };
 
 /** D'où vient une ligne (docs/clone-agent/04, « Tout est sourcé ») : « Lu dans 14 mails » quand plusieurs mails le disent. */
@@ -240,14 +244,23 @@ function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
       titre: TC.sections.personnes,
       l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, valeur: x.lien ?? "", source: sourceDe(x.source, x.vu), aConfirmer: !x.confirme })),
     },
-    { titre: TC.sections.regles, l: p.regles.filter((r) => r.active).map((r) => ({ genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: null, aConfirmer: false })) },
+    {
+      titre: TC.sections.regles,
+      l: p.regles
+        .filter((r) => r.active)
+        .map((r) => {
+          const ou = domaineRegle(r);
+          return { genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: ou && TC.domaines[ou], aConfirmer: etatRegle(r).etat === "proposee", regle: r };
+        }),
+    },
     {
       titre: TC.sections.missions,
       l: p.missions
         .filter((x) => x.etat !== "refusee")
         .map((x) => ({ genre: "mission" as const, id: x.id, texte: x.description, valeur: null, source: null, aConfirmer: false })),
     },
-  ].filter((s) => s.l.length);
+    // Les règles restent, même vides : on en ajoute ici.
+  ].filter((s) => s.l.length || s.titre === TC.sections.regles);
 }
 
 /**
@@ -281,7 +294,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
   };
   return (
     <div className={cadre} data-testid="portrait">
-      {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
+      {sections.every((s) => !s.l.length) && <span className={SOUCI}>{TC.portraitVide}</span>}
       {sections.map((s) => (
         <div key={s.titre} className="flex flex-col gap-1">
           <span className="ml-2 text-[13px] leading-[18px] font-medium text-c-texte-3">{s.titre}</span>
@@ -353,9 +366,11 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                     <GesteMission mission={missionDe(l.id)!} relire={relire} />
                   </div>
                 )}
+                {l.regle && <SuiteRegle regle={l.regle} relire={relire} />}
               </div>
             ),
           )}
+          {s.titre === TC.sections.regles && <AjouterRegle relire={relire} />}
         </div>
       ))}
       <span role="status" className={souci && !edition ? SOUCI : "sr-only"}>

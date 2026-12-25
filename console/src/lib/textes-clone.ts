@@ -657,6 +657,34 @@ export const TC = {
     // Brouillon, texte à écrire par Julien.
     datePassee: "Cette date est passée.",
   },
+  // Les règles du titulaire dans le Portrait (proposé le 25.12.2026, à relire par Julien). Ce que chacune fait suit le moteur
+  // (clone/src/titulaire/regles.ts et autonomie.ts).
+  regles: {
+    ajouter: "Ajouter une règle",
+    ajouterCourt: "Ajouter",
+    texte: "Votre règle",
+    exemple: "Ne jamais écrire à ma banque",
+    mots: "Mots à bloquer",
+    motsFacultatifs: "Mots à bloquer, si vous les connaissez",
+    exempleMots: "banque, conseiller",
+    aideMots: "Séparez-les par des virgules. Votre clone refusera toute action qui en contient un.",
+    aideMotsFacultatifs: "Séparez-les par des virgules. Sans mots, votre clone en cherche dans votre règle et vous les fait confirmer.",
+    ou: "Où elle s'applique",
+    partout: "Partout",
+    titreMots: "Mots à bloquer pour cette règle",
+    attente: "Votre clone suit cette règle et cherche les mots à bloquer.",
+    proposee: (mots: string) => `Mots trouvés\u00A0: ${mots}. Une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.`,
+    active: (mots: string) => `Votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+    consigne: "Votre clone suit cette règle, sans mot qui bloque une action.",
+    confirmer: "Confirmer",
+    changer: "Changer les mots",
+    choisir: "Choisir des mots à bloquer",
+    rienBloquer: "Ne rien bloquer",
+    motsRefuses: "Deux lettres au moins par mot, 200 signes en tout, sans parenthèses ni signes de recherche.",
+    pasPrete: "Votre clone cherche encore les mots.",
+    introuvable: "Cette règle n'existe plus.",
+    dejaConfirmee: "Cette règle est déjà confirmée.",
+  },
   // La pause du clone par son titulaire (proposé le 25.12.2026, à relire par Julien). Chaque phrase suit le moteur : la décision
   // d'une action (clone/src/titulaire/autonomie.ts), les envois (mains.ts), les routines (routines.ts), les accords
   // (validation.ts), les choix (reprise.ts). Un comportement qui change là-bas se corrige ici.

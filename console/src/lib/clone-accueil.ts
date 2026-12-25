@@ -30,7 +30,8 @@ export type Portrait = {
   prenom: string;
   faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean; vu?: number }[];
   personnes: { id: number; nom: string; courriel: string; lien: string | null; tutoiement: boolean; source: string; confirme: boolean; vu?: number }[];
-  regles: { id: number; texte: string; domaine: string | null; active: boolean }[];
+  /** motif, dure, traduction : ce que la règle bloque, et ce qui reste à confirmer (lib/clone-regles.ts les relit). */
+  regles: { id: number; texte: string; domaine: string | null; active: boolean; motif?: string | null; dure?: boolean; traduction?: unknown }[];
   missions: { id: number; description: string; corvee: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }[];
   styles: { contexte: string; description: string }[];
 };
