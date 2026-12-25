@@ -17,7 +17,7 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
 import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
-import { detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
+import { autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
@@ -343,6 +343,21 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         coutDetection += du;
         await reglerSur(this.env, "maison", resa, du, req.gratuit === true);
+      }
+      // Tout ce qui repart à ce tour, déjà lu ou non (les consignes, le dossier, les descriptions) : un nom que la tâche vient de
+      // retenir, ou un contact connu, peut y être sous une autre écriture.
+      const contacts = req.connus.filter((c) => c.genre !== "courriel" && c.genre !== "telephone" && c.genre !== "identifiant");
+      for (const [serveur, groupe] of groupes) {
+        if (route !== "exterieur" || (serveur && fil.retenus.includes(serveur))) continue;
+        try {
+          retenir(fil.detectes, autresEcritures(groupe.join("\n\n"), fil.detectes, contacts, DETECTES_MAX));
+        } catch {
+          if (serveur) fil.retenus.push(serveur);
+          else {
+            route = "maison";
+            motif = "detecteur-indisponible";
+          }
+        }
       }
     }
     // Un serveur retenu : ses descriptions et ses listes ne partent pas. Un jeton par valeur de liste ferait

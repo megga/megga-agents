@@ -402,11 +402,24 @@ const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l
 
 /** Au-delà, une valeur (une liste de mille noms, une ligne chacun) ne tient pas dans un motif : elle se reconnaît à son début. */
 const VALEUR_LONGUE = 4000;
-/** Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. */
+/** Une écriture qui ne sépare pas ses mots, ou qui colle au nom sa particule (« 日向さん », « 김민준에게 »). */
+export const SANS_ESPACES = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+/**
+ * Une valeur assez longue pour être cherchée partout : trois signes, ou deux lettres d'une autre écriture que la latine, où c'est souvent
+ * un nom entier (« 日向 »). « id » ou « le » seraient masqués partout.
+ */
+export const assezLongue = (v: string) => v.length > 2 || /^(?:(?!\p{Script=Latin})\p{L}){2}$/u.test(v);
+/**
+ * Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. Dans une
+ * écriture sans espaces, elle se trouve aussi collée à ses voisins.
+ */
 export const motifDe = (valeur: string) => {
   const v = composer(valeur).trim();
   const longue = v.length > VALEUR_LONGUE;
-  return new RegExp(`(?<![${LETTRE}])${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${longue ? "" : `(?![${LETTRE}])`}`, "giu");
+  const signes = [...v];
+  const avant = SANS_ESPACES.test(signes[0] ?? "") ? "" : `(?<![${LETTRE}])`;
+  const apres = longue || SANS_ESPACES.test(signes.at(-1) ?? "") ? "" : `(?![${LETTRE}])`;
+  return new RegExp(`${avant}${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${apres}`, "giu");
 };
 
 /** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). U+0345 n'est pas une lettre, sa majuscule si. */
@@ -456,7 +469,7 @@ const SUITE_ADRESSE = new RegExp(`[${LETTRE}._%+-]{0,1000}@[${LETTRE}]`, "uy");
 function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
   const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
   const mots = motsDesMorceaux(l);
-  for (const [j, v] of ordre) if (v && v.length >= 3 && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
+  for (const [j, v] of ordre) if (v && assezLongue(v) && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
   return l;
 }
 
@@ -554,7 +567,7 @@ function valeursConnues(connus: Connu[]): ValeurConnue[] {
     if (valeur.length < 2 || c.genre === "courriel" || c.genre === "telephone") continue;
     valeurs.push({ valeur, genre: GENRE_CONNU[c.genre] });
     const mots = valeur.split(/\s+/);
-    if ((c.genre === "personne" || c.genre === "titulaire") && mots.length > 1 && mots[0].length > 2) {
+    if ((c.genre === "personne" || c.genre === "titulaire") && mots.length > 1 && assezLongue(mots[0])) {
       valeurs.push({ valeur: mots[0], genre: c.genre === "titulaire" ? "TITULAIRE" : "PRENOM", prenomDe: valeur });
     }
   }
@@ -1334,7 +1347,7 @@ export function fuite(sortantBrut: string, table: Table, connus: Connu[], textes
   const barres = valeurs.some(({ v }) => v?.includes("\\")) ? joindre(textes.flatMap((t) => niveaux(t).map((l) => composer(l.texte)))) : "";
   const mots = motsDe([sortant, barres]);
   for (const { v, g } of valeurs) {
-    if (!v || v.length < 3 || absente(v, mots)) continue;
+    if (!v || !assezLongue(v) || absente(v, mots)) continue;
     if (motifDe(v).test(sortant) || (v.includes("\\") && motifDe(v).test(barres))) return g;
   }
   return null;

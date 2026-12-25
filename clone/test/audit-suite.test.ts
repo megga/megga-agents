@@ -213,6 +213,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier 4512377")).connus).toEqual([{ valeur: "4512377", genre: "identifiant" }]);
     // Un nombre seulement collé à d'autres signes : illisible, la tâche reste en maison. Trop court, il est ignoré, comme entre guillemets.
     await expect(detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "voir ab4512377 et cd4512377")).rejects.toBeInstanceOf(EchecDetection);
+    await expect(detecter(repond('{"entites":[{"valeur":"45123","genre":"identifiant"}]}'), "voir xx45123 et yy45123")).rejects.toBeInstanceOf(EchecDetection);
     expect((await detecter(repond('{"entites":[{"valeur":42},{"valeur":"hugo","genre":"personne"}]}'), "hugo habite au 42")).connus).toEqual([{ valeur: "hugo", genre: "personne" }]);
   });
 
@@ -226,6 +227,25 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect(fuite(parti, table, connus)).toBeNull();
     return { parti, revenu: reidentifier(parti, table) };
   };
+
+  it("un nom de deux signes, ou collé aux mots voisins dans une écriture sans espaces, est masqué", async () => {
+    for (const [texte, dite, parti] of [
+      ["écris à 日向 demain", "日向", "écris à [PERSONNE_1] demain"],
+      ["日向さんに連絡して。王小明的合同", "日向", "[PERSONNE_1]さんに連絡して。王小明的合同"],
+      ["请联系王小明的公司", "王小明", "请联系[PERSONNE_1]的公司"],
+      ["김민준에게 연락해", "김민준", "[PERSONNE_1]에게 연락해"],
+      ["日向 太郎と日向が来る", "日向 太郎", "[PERSONNE_1]と[PRENOM_1]が来る"],
+      ["напиши Ян завтра", "Ян", "напиши [PERSONNE_1] завтра"],
+      ["נסה את גל מחר", "גל", "נסה את [PERSONNE_1] מחר"],
+    ]) {
+      const r = await passer(texte, dite);
+      expect(r).toEqual({ parti, revenu: texte });
+    }
+    const { fuite, nouvelleTable } = await import("../passerelle/src/pseudonymes");
+    expect(fuite("日向さん", nouvelleTable(), [{ valeur: "日向", genre: "personne" }])).toBe("personne");
+    // Deux lettres latines restent trop peu : « le », « id » et « ok » seraient masqués partout.
+    expect(await retenues("dis à li de le faire", "li", "le")).toEqual([]);
+  });
 
   it("chaque écriture a son jeton : un mot proche du nom ne prend pas sa place au retour", async () => {
     for (const [texte, dite, genre] of [

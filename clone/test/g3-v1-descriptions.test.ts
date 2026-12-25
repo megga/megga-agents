@@ -161,6 +161,19 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(await dehors()).toHaveLength(0);
   });
 
+  it("une autre écriture d'un nom est masquée partout où la tâche la porte : contact connu, consignes déjà lues, autre outil", async () => {
+    const outils = [outil("Ouvre les dossiers de zephyrine.")];
+    const connus = [{ valeur: "Camille Rousseau", genre: "titulaire" as const }, { valeur: "Hélène Brûlé", genre: "personne" as const }];
+    const base = { connus, systeme: "You are the user's personal AI clone. Style lu dans un mail de zephyrine." };
+    const un = await env.PASSERELLE.generer({ ...requete("t_essai_v1", "v1-ecritures", outils, [texte("écris à helene brule")]), ...base });
+    expect(un.route).toBe("exterieur");
+    expect((await dehors())[0].corps).not.toMatch(/helene|brule/i);
+    await viderJournaux();
+    const deux = await env.PASSERELLE.generer({ ...requete("t_essai_v1", "v1-ecritures", outils, [texte("et à zéphyrine")], un.fil), ...base });
+    expect(deux.route).toBe("exterieur");
+    expect(JSON.stringify(JSON.parse((await dehors())[0].corps))).not.toMatch(/z[eé]phyrine/i);
+  });
+
   it("un appel du modèle qui reprend le jeton d'une valeur masquée dans une description revient ré-identifié", async () => {
     // Le faux modèle appelle l'outil demandé et y écrit de lui-même « [COURRIEL_1] » : un jeton que seule la description fait
     // entrer dans la table de la tâche (elle est pseudonymisée avant le message). La demande l'écrit « (COURRIEL_1) » : un
