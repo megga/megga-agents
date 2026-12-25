@@ -14,7 +14,8 @@ import { TC } from "@/lib/textes-clone";
 
 // « Presque fini » : la fin de l'inscription d'un clone né de Google, Microsoft ou Apple (décisions de Julien du 29.11.2026).
 // Le compte existe déjà (Better Auth, au retour du fournisseur) mais n'a donné aucun accord : le prénom, le pays et les deux
-// accords (les conditions acceptées, la politique lue ; lot 1 de l'audit), puis la naissance à la porte et le lien, comme l'inscription par e-mail (api/clone/inscription). Quand le
+// accords (18 ans ou plus et les conditions acceptées, la politique lue ; lot 1 de l'audit), puis la naissance à la porte et le
+// lien, comme l'inscription par e-mail (api/clone/inscription). Quand le
 // fournisseur ne garantit pas l'adresse (Microsoft, un compte Google hors Gmail et Workspace), le code reçu à l'adresse d'abord.
 // - POST : finir. La session naît prouvée (le fournisseur vient de la confirmer), comme après le code de l'inscription.
 // - DELETE : « Changer de compte ». Le compte pas fini est effacé tout de suite (aucun accord donné), puis la session.
@@ -47,7 +48,7 @@ export async function POST(requete: Request): Promise<Response> {
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
-  if (c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
+  if (c.majeur !== true || c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
   const courriel = s.user.email.toLowerCase();
 
   // Sans adresse garantie, le code reçu à l'adresse d'abord : sans lui, rien ne naît.
@@ -73,7 +74,7 @@ export async function POST(requete: Request): Promise<Response> {
     // Le lien et les accords, ensemble ou pas du tout (lib/accords.ts : le texte, sa version, l'heure).
     await b.transaction(async (tx) => {
       await lier(tx, s.user.id, clone);
-      await noterAccords(tx, s.user.id, ["conditions", "confidentialite"]);
+      await noterAccords(tx, s.user.id, ["conditions", "confidentialite", "majeur"]);
     });
   } catch {
     // Jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).

@@ -75,7 +75,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", accordConditions: true, accordConfidentialite: true };
+const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
 /** Le formulaire avec le bon code, demandé juste avant (comme le fait l'écran). */
 const avecCode = async (c: Record<string, unknown>) => ({ ...c, code: await nouveauCode(etat.db, String(c.courriel).toLowerCase()) });
 const envoyer = (c: unknown) => inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(c) }));
@@ -107,7 +107,7 @@ describe("l'inscription d'un clone", () => {
     const liens = await etat.db.tous<{ email: string; titulaire: string }>('SELECT u.email, c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur');
     expect(liens.map((l) => l.titulaire).sort()).toEqual(adresses.map((a) => `t_${a}`).sort());
     expect(liens.every((l) => l.titulaire === `t_${l.email}`)).toBe(true);
-    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(8);
+    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(12);
     expect((await etat.db.un<{ n: number }>('SELECT count(*) AS n FROM session WHERE "preuveLe" IS NOT NULL'))?.n).toBe(4);
     expect(porte.appels.filter((a) => a.chemin === "/interne/effacer")).toEqual([]);
   });
@@ -128,6 +128,7 @@ describe("l'inscription d'un clone", () => {
     expect(accords.map(({ accord, version, retire_le }) => ({ accord, version, retire_le }))).toEqual([
       { accord: "conditions", version: VERSIONS.conditions, retire_le: null },
       { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
+      { accord: "majeur", version: VERSIONS.majeur, retire_le: null },
     ]);
     expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
     // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
@@ -158,6 +159,10 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConditions: "oui" }, 400, TC.erreurChamps],
+      // L'âge confirmé, comme les accords : jamais supposé, jamais une date de naissance.
+      [{ ...CORPS, majeur: undefined }, 400, TC.erreurChamps],
+      [{ ...CORPS, majeur: false }, 400, TC.erreurChamps],
+      [{ ...CORPS, majeur: 18 }, 400, TC.erreurChamps],
     ];
     for (const [c, statut, erreur] of cas) {
       const r = await envoyer(c);

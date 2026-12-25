@@ -94,7 +94,9 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
     expect(html).toContain(TC.accordConditions.lien.replaceAll("'", "&#x27;"));
     expect(html).toContain(TC.accordConfidentialite.lien);
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2);
-    expect(html).not.toMatch(/18 ans|traitement de mes données|Union européenne/);
+    // L'âge, dit dans la case des conditions ; jamais une date de naissance.
+    expect(html).toContain("J&#x27;ai 18 ans ou plus et j&#x27;accepte les ");
+    expect(html).not.toMatch(/naissance|type="date"|traitement de mes données|Union européenne/);
     // Éteint, et non désactivé (toile) : atteignable au clavier, il ne fait rien tant que le pays et les deux cases manquent.
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*aria-disabled="true"/);
     expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);

@@ -5,18 +5,22 @@ import type { Base } from "./donnees/base";
 // vivent sur le site, megga.ai, jamais dans le logiciel (décision de Julien du 01.12.2026) : le logiciel n'y renvoie que par
 // des liens (lib/textes-clone.ts, LIENS_LEGAUX).
 // - conditions : « J'accepte les conditions d'utilisation », à l'inscription ;
+// - majeur : « J'ai 18 ans ou plus », dit dans la même case ; la date de naissance n'est jamais demandée ;
 // - confidentialite : « J'ai lu la politique de confidentialité », à l'inscription ;
 // - boite : « J'accepte que mon clone lise mes e-mails, données sensibles comprises », à la connexion de Gmail ou d'Outlook
 //   (RGPD, art. 9, par. 2, let. a ; politique de confidentialité, § 3) ; retiré quand la boîte est déconnectée.
 // La version d'un texte est la date de sa dernière mise à jour sur le site : elle change ici avec lui. Une ligne par compte et
 // par accord, la dernière version acceptée ; effacée avec le compte (lib/clone.ts, effacerCompte).
-// Le clone supprimé seul (delierDuClone) : les deux accords de l'inscription restent, celui de la boîte est retiré.
+// Le clone supprimé seul (delierDuClone) : les accords de l'inscription restent, celui de la boîte est retiré.
 
-export const ACCORDS = ["conditions", "confidentialite", "boite"] as const;
+export const ACCORDS = ["conditions", "confidentialite", "boite", "majeur"] as const;
 export type Accord = (typeof ACCORDS)[number];
 
-/** La version en vigueur de chaque texte : sa date « Dernière mise à jour » sur megga.ai ; celle de la politique pour la boîte. */
-export const VERSIONS: Readonly<Record<Accord, string>> = { conditions: "2026-12-01", confidentialite: "2026-12-01", boite: "2026-12-01" };
+/**
+ * La version en vigueur de chaque texte : sa date « Dernière mise à jour » sur megga.ai ; celle de la politique pour la boîte ;
+ * pour l'âge, le jour où la phrase de l'écran a pris sa forme (lib/textes-clone.ts, accordConditions).
+ */
+export const VERSIONS: Readonly<Record<Accord, string>> = { conditions: "2026-12-01", confidentialite: "2026-12-01", boite: "2026-12-01", majeur: "2026-12-25" };
 
 export async function creerTableAccords(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS compte_accord (
