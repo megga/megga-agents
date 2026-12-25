@@ -656,9 +656,10 @@ def test_il_ecrit_pendant_que_le_modele_est_refuse(loin, quand):
         loin.pendant = None
         if quand == "avant l'essai":
             return await loin.il_ecrit()
-        # Le tour de Paul a relu ce qui est gardé et l'envoie encore quand le modèle est refusé.
+        # Le tour de Paul a relu ce qui est gardé et l'envoie encore quand le modèle est refusé. Suivi comme un vrai tour :
+        # `attendre` le laisse finir avant le message suivant de Paul.
         loin.contacts.noter(CLIENT, time.time())
-        loin.tour = asyncio.create_task(loin.c._rappels_differes(CLIENT))
+        loin.c._lancer(loin.c._rappels_differes(CLIENT))
 
     loin.pendant = ecrit
     with TestClient(loin.app) as t:
