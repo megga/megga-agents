@@ -231,25 +231,34 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 |---|---|---|
 | `GET /clients/{id}/contrat` | MEGGA | le contrat de l'entreprise, et s'il est en cours |
 | `PUT /clients/{id}/contrat` | MEGGA | `{contrat, abonnement}`, écrits ensemble : le nom, le prix par mois, les conversations, la remise à l'année, la recharge, la mise en service, le moyen de paiement (`facture` ou `carte`), l'échéance (1 à 90 jours), le bon de commande ; la devise est celle de l'entreprise |
-| `POST /clients/{id}/stripe/facturer` | MEGGA | ouvre l'abonnement payé sur facture, sans carte ; `{echeance_jours}` hors contrat ; il faut l'adresse de facturation de la fiche |
+| `GET /clients/{id}/stripe/apercu` | MEGGA | ce que la première facture demandera (la période, la mise en service, le total) et l'adresse où elle part |
+| `POST /clients/{id}/stripe/facturer` | MEGGA | ouvre l'abonnement payé sur facture, sans carte, et émet la première facture ; `{prix, mise_en_service, courriel}` de l'aperçu, `{echeance_jours}` hors contrat |
+| `POST /clients/{id}/stripe/prix` | MEGGA | `{prix}` : applique le prix d'aujourd'hui à un abonnement pris avant un changement du catalogue |
 | `POST /clients/{id}/stripe/resilier` | MEGGA | `{quand}` : `fin` (à la fin de la période payée) ou `maintenant` |
 | `POST /clients/{id}/stripe/reprendre` | MEGGA | annule une résiliation prévue pour la fin de la période |
 | `GET /clients/{id}/factures` | MEGGA ou le client | ses factures, lues chez Stripe : numéro, dates, montant, reste, état, page et PDF ; le client ne voit ni brouillon ni facture à zéro |
 | `POST /clients/{id}/factures/{facture}/payee` | MEGGA | note une facture réglée hors de Stripe, par exemple un virement |
 
-Un client sous contrat porte le forfait `sur-contrat` : l'identifiant est réservé, le catalogue ne peut pas le prendre. La mise en service se facture une seule fois, avec la première facture.
+Un client sous contrat porte le forfait `sur-contrat` : l'identifiant est réservé, le catalogue ne peut pas le prendre. La mise en service se facture une seule fois : avec la première facture, ou tout de suite et à part si Stripe encaisse déjà l'entreprise. Annulée chez Stripe, elle redevient à facturer.
+
+Un montant ne part chez Stripe que si MEGGA l'a vu. L'écran renvoie ce qu'il a montré (`?prix=`, `?mise_en_service=`, ou l'aperçu) ; l'atelier répond `409` si le montant manque ou n'est pas celui qu'il calcule. Un seul geste passe à la fois par client.
 
 Stripe passe toujours en premier :
-- changer le prix d'un abonnement qu'il encaisse demande `?confirme=true` ; le nouveau prix part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
-- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse encore ; renvoyer le même abonnement avec `?confirme=true` applique le nouveau prix ;
-- un abonnement encaissé ne se retire pas et ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord.
+- le nouveau prix d'un abonnement encaissé part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
+- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse encore ;
+- un abonnement encaissé ne se retire pas et ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord ;
+- un geste coupé entre l'ouverture chez Stripe et son écriture ici laisse un abonnement qui facture déjà. Jusqu'à sa reprise (« Faire payer sur facture » le retrouve), le lien de paiement et le retrait sont refusés ;
+- l'e-mail du responsable, l'adresse et le numéro de TVA changés dans la fiche partent aussi chez Stripe si l'entreprise est payée sur facture. La console demande alors le droit `tarifs.regler`.
 
-Un retard ne coupe rien. `retard_depuis` donne son premier jour, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. Résilier l'abonnement n'arrête pas l'agent non plus.
+Le retard d'une entreprise payée sur facture se lit sur ses factures (`atelier/suivi_stripe.py`) : elle est en retard dès qu'une facture ouverte a dépassé son échéance. L'atelier les relit une fois par heure, et au passage suivant après un paiement. Un retard ne coupe rien : `retard_depuis` donne cette échéance, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. Résilier l'abonnement n'arrête pas l'agent non plus. Les factures impayées d'une entreprise partie se voient dans son dossier, mais ne comptent plus comme un retard.
 
-À savoir avant la première facture :
-- la TVA n'est pas calculée ici : les montants partent hors taxe, et les taux se règlent chez Stripe ;
-- Stripe ne reçoit pas de virement bancaire en francs suisses. L'IBAN de MEGGA se met au pied des factures, chez Stripe, et le virement reçu se note avec « Paiement reçu » ;
-- une version de l'atelier d'avant le 25.12.2026 lit `sur-contrat` comme un forfait inconnu : avant de revenir en arrière, regarder si un client est sous contrat.
+À régler avant la première facture :
+- dans Stripe, l'envoi des factures par e-mail et les rappels d'échéance. Sans ces réglages, une facture est émise et le client ne la reçoit pas ;
+- dans Stripe, l'IBAN de MEGGA au pied des factures. Stripe ne reçoit pas de virement en francs suisses : le virement reçu se note avec « Paiement reçu » ;
+- la TVA. L'atelier n'en envoie aucune et les factures partent hors taxe. Un réglage du compte Stripe ne suffit pas : il faudra l'envoyer avec chaque abonnement et chaque facture, une fois le régime de MEGGA confirmé par le comptable ;
+- dans les alertes, une destination pour `retard_paiement`. Une liste de règles déjà enregistrée ne reçoit pas cette règle toute seule.
+
+L'atelier se déploie avant la console. Une version de l'atelier d'avant le 25.12.2026 lit `sur-contrat` comme un forfait inconnu : avant de revenir en arrière, regarder si un client est sous contrat.
 
 Pour brancher Stripe, Julien :
 1. crée le compte Stripe, puis une clé secrète restreinte (en test d'abord, `sk_test_…`) ;

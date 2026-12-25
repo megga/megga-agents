@@ -211,8 +211,11 @@ def prix_preleve(s: dict, devise: str) -> float | None:
     return round(p["prix"] / 12, 2) if p.get("rythme") == "annuel" else p["prix"]
 
 
-def _retard(s: dict, statut: str, quand: float) -> dict:
-    """L'état de Stripe avec la date du début du retard : posée au premier passage en retard, retirée dès qu'il est payé."""
+def _retard(s: dict, statut: str, quand: float, depuis: float | None = None) -> dict:
+    """L'état de Stripe avec la date du début du retard : posée au premier passage en retard, retirée dès qu'il est payé.
+    `depuis` : l'échéance de la plus ancienne facture impayée, quand on la connaît."""
+    if statut == "retard" and depuis is not None:
+        return {**s, "retard_depuis": int(depuis)}
     if statut == "retard":
         return s if s.get("retard_depuis") else {**s, "retard_depuis": int(quand)}
     return {k: v for k, v in s.items() if k != "retard_depuis"}
@@ -451,7 +454,7 @@ class Abonnements:
                     return ligne.client
         return None
 
-    def statut(self, client: str, statut: str, quand: int | None = None) -> bool:
+    def statut(self, client: str, statut: str, quand: int | None = None, depuis: float | None = None) -> bool:
         """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
         la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7).
 
@@ -471,7 +474,7 @@ class Abonnements:
                 return False
             a = Abonnement.model_validate(json.loads(ligne.valeur))
             valeurs: dict = {}
-            nouveau = _retard(s, statut, quand if quand is not None else time.time())
+            nouveau = _retard(s, statut, quand if quand is not None else time.time(), depuis)
             if a.statut != statut:
                 valeurs["valeur"] = json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False)
             if quand is not None and (not isinstance(avant, (int, float)) or quand > avant):
@@ -572,6 +575,8 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
                        "fin_prevue": s.get("fin_prevue") if s.get("abonnement") else None,
                        "periode_fin": s.get("periode_fin") if s.get("abonnement") else None,
                        # Le mois que Stripe encaisse, quand il n'est plus celui du forfait : un prix changé depuis.
+                       # La mise en service du contrat est déjà partie sur une facture : elle ne se facture qu'une fois.
+                       "mise_en_service_facturee": bool(s.get("mise_en_service_facturee")),
                        "ecart_prix": preleve if preleve is not None and affiche is not None and preleve != affiche else None},
             "retard_depuis": s.get("retard_depuis") if a.statut == "retard" else None,
         })

@@ -10,7 +10,7 @@ import { BOUTON_LISTE, Liste } from "@/components/admin/liste";
 import { useNote } from "@/components/admin/note";
 import type { Abonnement, Contrat } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
-import { contratChangeLePrix, ECHEANCE_JOURS, ECHEANCE_MAX, SUR_CONTRAT } from "@/lib/admin/facturation";
+import { type ApercuFacture, contratChangeLePrix, ECHEANCE_JOURS, ECHEANCE_MAX, prixPeriode, SUR_CONTRAT } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 
@@ -66,8 +66,12 @@ function Champ({ titre, children }: { titre: string; children: React.ReactNode }
 
 const Note = ({ children }: { children: React.ReactNode }) => <p className="m-0 text-[13px] leading-5 text-muted-ink">{children}</p>;
 
-/** « Faire payer sur facture » : l'échéance se choisit ici, ou vient du contrat (echeance). */
-export function PayerSurFacture({ id, echeance }: { id: string; echeance: number | null }) {
+/**
+ * « Faire payer sur facture » : ce que la première facture demandera et à qui elle part, tel que l'atelier l'a calculé
+ * (apercu) ; l'envoi le redit, et l'atelier refuse si quelque chose a changé depuis. manque : ce qui empêche de facturer.
+ * L'échéance se choisit ici, ou vient du contrat.
+ */
+export function PayerSurFacture({ id, apercu, manque }: { id: string; apercu: ApercuFacture | null; manque: string | null }) {
   const [ouvert, setOuvert] = useState(false);
   const [jours, setJours] = useState(String(ECHEANCE_JOURS));
   const { envoi, refus, setRefus, envoyerPuis } = useEnvoi();
@@ -79,20 +83,36 @@ export function PayerSurFacture({ id, echeance }: { id: string; echeance: number
           className="flex flex-col gap-5"
           onSubmit={async (e) => {
             e.preventDefault();
-            const corps = echeance === null ? { echeance_jours: Number(jours) } : {};
-            if (await envoyerPuis<{ envoyee_a: string }>(adresse(id, "stripe/facturer"), "POST", corps, (r) => TE.factureEnvoyee(r?.envoyee_a ?? ""))) setOuvert(false);
+            if (!apercu) return;
+            const { prix, mise_en_service, courriel, echeance_jours } = apercu;
+            const corps = { prix, mise_en_service, courriel, ...(echeance_jours === null ? { echeance_jours: Number(jours) } : {}) };
+            if (await envoyerPuis(adresse(id, "stripe/facturer"), "POST", corps, () => TE.factureEmise(courriel))) setOuvert(false);
           }}
         >
-          <Note>{TE.facturerEffet}</Note>
-          {echeance === null ? (
+          <Note>{TE.facturerEffet} {TE.horsTaxe}</Note>
+          {apercu && (
+            <dl className="ken-kv">
+              {[
+                [apercu.forfait, TE.prixPeriode[apercu.rythme](TA.montantEn(apercu.prix, apercu.devise))],
+                ...(apercu.mise_en_service > 0 ? [[TE.miseEnServiceLigne, TA.montantEn(apercu.mise_en_service, apercu.devise)]] : []),
+                [TE.premiereFacture, TA.montantEn(apercu.total, apercu.devise)],
+                [TE.adresseeA, apercu.courriel],
+                ...(apercu.echeance_jours === null ? [] : [[TE.echeance, TE.joursN(apercu.echeance_jours)]]),
+              ].map(([cle, valeur]) => (
+                <div key={cle} className="contents">
+                  <dt>{cle}</dt>
+                  <dd className="break-words">{valeur}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {apercu?.echeance_jours === null && (
             <Champ titre={TE.echeanceJours}>
               <input type="number" inputMode="numeric" min={1} max={ECHEANCE_MAX} required value={jours} onChange={(e) => setJours(e.target.value)} className={CHAMP} />
             </Champ>
-          ) : (
-            <Note>{TE.echeance} : {TE.joursN(echeance)}.</Note>
           )}
-          <ErreursChamps fenetre erreur={refus?.erreur ?? null} champs={refus?.champs} />
-          <Bas onAnnuler={() => setOuvert(false)} bouton={TE.envoyerFacture} envoi={envoi} />
+          <ErreursChamps fenetre erreur={refus?.erreur ?? manque} champs={refus?.champs} />
+          <Bas onAnnuler={() => setOuvert(false)} bouton={TE.envoyerFacture} envoi={envoi} pret={!!apercu} />
         </form>
       </Fenetre>
     </>
@@ -136,11 +156,11 @@ export function Reprendre({ id }: { id: string }) {
 }
 
 /** Le prix du forfait a changé depuis : l'abonnement reste au sien tant que personne ne l'applique. */
-export function AppliquerPrix({ id, abonnement, prix }: { id: string; abonnement: Abonnement; prix: string }) {
+export function AppliquerPrix({ id, prix, devise, rythme }: { id: string; prix: number; devise: string; rythme: Abonnement["rythme"] }) {
   const { confirmer } = useEnvoi();
   return (
-    <Confirmation titre={TE.appliquerPrixTitre} effet={TE.appliquerPrixEffet(prix)} bouton={TE.appliquerPrix}
-      onConfirmer={confirmer(adresse(id, "abonnement"), "PUT", { ...abonnement, confirme: true }, () => TA.abonnementEnregistre)}>
+    <Confirmation titre={TE.appliquerPrixTitre} effet={TE.nouveauPrixEffet(TE.prixPeriode[rythme](TA.montantEn(prix, devise)), TE.prorata(rythme === "annuel"))}
+      bouton={TE.appliquerPrix} onConfirmer={confirmer(adresse(id, "stripe/prix"), "POST", { prix }, () => TA.abonnementEnregistre)}>
       {TE.appliquerPrix}
     </Confirmation>
   );
@@ -174,19 +194,21 @@ const saisieDe = (c: Contrat | null, a: Abonnement | null, aujourdhui: string): 
   rechargePrix: c?.recharge ? String(c.recharge.prix) : "",
   rythme: a?.rythme ?? "mensuel",
   debut: a?.debut ?? aujourdhui,
-  seuil: a?.seuil_recharge ? String(a.seuil_recharge) : "",
+  seuil: a?.seuil_recharge == null ? "" : String(a.seuil_recharge),
 });
 
 /**
  * Le contrat du palier Entreprise : ses chiffres, le moyen de paiement et le rythme. relie : Stripe encaisse déjà ; un prix
- * changé le change aussi là-bas, et la fenêtre le dit avant d'enregistrer.
+ * changé le change aussi là-bas, et une mise en service pas encore facturée part aussitôt : la fenêtre montre ces montants
+ * avant d'enregistrer, et les redit à l'atelier.
  */
-export function GesteContrat({ id, devise, contrat, abonnement, relie, aujourdhui }: {
+export function GesteContrat({ id, devise, contrat, abonnement, relie, miseFacturee, aujourdhui }: {
   id: string;
   devise: string;
   contrat: Contrat | null;
   abonnement: Abonnement | null;
   relie: boolean;
+  miseFacturee: boolean;
   aujourdhui: string;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -195,6 +217,8 @@ export function GesteContrat({ id, devise, contrat, abonnement, relie, aujourdhu
   const mettre = (x: Partial<Saisie>) => setS({ ...s, ...x });
   const changePrix = relie && (abonnement?.forfait !== SUR_CONTRAT || abonnement.rythme !== s.rythme
     || contratChangeLePrix(contrat, { prix_mensuel: Number(s.prix), remise_annuelle: Number(s.remise) }));
+  const prix = changePrix ? prixPeriode(Number(s.prix), s.rythme === "annuel" ? Number(s.remise || 0) : 0, s.rythme) : null;
+  const mise = relie && !miseFacturee && Number(s.miseEnService) > 0 ? Number(s.miseEnService) : null;
   const nombre = (cle: "prix" | "conversations" | "remise" | "miseEnService" | "echeance" | "rechargeConversations" | "rechargePrix" | "seuil", titre: string,
     autres: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <Champ titre={titre}>
@@ -212,7 +236,7 @@ export function GesteContrat({ id, devise, contrat, abonnement, relie, aujourdhu
         bon_de_commande: s.bon.trim() || null, recharge,
       },
       abonnement: { rythme: s.rythme, statut: abonnement?.statut ?? "essai", debut: s.debut, seuil_recharge: s.seuil ? Number(s.seuil) : null },
-      confirme: changePrix,
+      vu: { ...(prix === null ? {} : { prix }), ...(mise === null ? {} : { mise_en_service: mise }) },
     };
     if (await envoyerPuis(adresse(id, "contrat"), "PUT", corps, () => TE.contratEnregistre)) setOuvert(false);
   }
@@ -258,7 +282,14 @@ export function GesteContrat({ id, devise, contrat, abonnement, relie, aujourdhu
               </Champ>
             </div>
           )}
-          {changePrix && <p role="status" className="m-0 text-[13px] leading-5 font-[500] text-ink">{TE.contratChangePrix}</p>}
+          {(prix !== null || mise !== null) && (
+            <p role="status" className="m-0 text-[13px] leading-5 font-[500] text-ink">
+              {[
+                prix !== null && TE.nouveauPrixEffet(TE.prixPeriode[s.rythme](TA.montantEn(prix, devise)), TE.prorata(s.rythme === "annuel" || abonnement?.rythme === "annuel")),
+                mise !== null && TE.miseEnServiceEffet(TA.montantEn(mise, devise)),
+              ].filter(Boolean).join(" ")}
+            </p>
+          )}
           <ErreursChamps fenetre erreur={refus?.erreur ?? null} champs={refus?.champs.map((c) => ({ ...c, champ: TE.champsContrat[c.champ] ?? c.champ }))} />
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} envoi={envoi} />
         </form>

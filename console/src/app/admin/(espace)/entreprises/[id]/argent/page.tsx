@@ -9,7 +9,7 @@ import { deviseDeLecture, prixDe, type Devise } from "@/lib/admin/argent-devises
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { atelierEntreprises } from "@/lib/admin/atelier-entreprises";
 import { dateCourte, postesBruts, postesDe, prochaineFacture } from "@/lib/admin/entreprises";
-import { jourDe } from "@/lib/admin/facturation";
+import { jourDe, prixDuForfait } from "@/lib/admin/facturation";
 import { gardePage } from "@/lib/admin/garde";
 import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
@@ -114,7 +114,10 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   const duForfait = l?.forfait ? prixDe(l.forfait, l.forfait.prix_mensuel, v.catalogue.devise)[devise as Devise] : undefined;
   const nouveau = ligne && s?.ecart_prix != null && duForfait !== undefined
     ? TA.montantEn(deux(ligne.abonnement.rythme === "annuel" ? duForfait * (1 - (l?.forfait?.remise_annuelle ?? 0) / 100) : duForfait), devise) : null;
-  const geste = regler && <GesteContrat id={id} devise={devise} contrat={contrat} abonnement={ligne?.abonnement ?? null} relie={!!l?.stripeRelie} aujourdhui={aujourdhui} />;
+  const prixNouveau = nouveau && ligne ? prixDuForfait(l?.forfait, ligne.abonnement.rythme, devise, v.catalogue.devise) : null;
+  // Ce que « Faire payer sur facture » enverra, calculé par l'atelier ; son refus dit ce qui manque (l'e-mail du responsable).
+  const surFacture = regler && ligne && l && !l.stripeRelie && contrat?.paiement !== "carte" && (l.statut !== "parti" || contrat) ? await ouRefus(atelier.apercuFacture(id)) : null;
+  const geste = regler && <GesteContrat id={id} devise={devise} contrat={contrat} abonnement={ligne?.abonnement ?? null} relie={!!l?.stripeRelie} miseFacturee={!!s?.mise_en_service_facturee} aujourdhui={aujourdhui} />;
   return (
     <div className="ken-gr">
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
@@ -157,11 +160,11 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
               ]}
             />
             {nouveau && s?.ecart_prix != null && <p className="ken-vide">{TE.ecartPrix(TA.montantEn(s.ecart_prix, devise), nouveau)}</p>}
-            {regler && (l.statut !== "parti" || contrat) && (
+            {regler && (l.statut !== "parti" || contrat || l.stripeRelie) && (
               <div className="ken-bas">
-                {nouveau && ligne && <AppliquerPrix id={id} abonnement={ligne.abonnement} prix={nouveau} />}
+                {prixNouveau !== null && ligne && <AppliquerPrix id={id} prix={prixNouveau} devise={devise} rythme={ligne.abonnement.rythme} />}
                 {l.stripeRelie && (fin ? <Reprendre id={id} /> : <Resilier id={id} />)}
-                {!l.stripeRelie && contrat?.paiement !== "carte" && <PayerSurFacture id={id} echeance={contrat?.echeance_jours ?? null} />}
+                {surFacture && <PayerSurFacture id={id} {...(surFacture instanceof RefusChamps ? { apercu: null, manque: surFacture.message } : { apercu: surFacture, manque: null })} />}
                 {(l.stripeRelie || contrat?.paiement !== "facture") && <LienPaiement client={id} portail={l.stripeRelie} />}
               </div>
             )}
@@ -196,7 +199,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
                 ] : []),
                 [TE.statut, TA.statutsAbonnement[l.statut]],
                 [TE.debut, dateCourte(ligne?.abonnement.debut) ?? TA.inconnu],
-                [TE.rechargeSous, ligne?.abonnement.seuil_recharge ? TE.conversationsN(ligne.abonnement.seuil_recharge) : TE.jamais],
+                [TE.rechargeSous, ligne?.abonnement.seuil_recharge == null ? TE.jamais : TE.conversationsN(ligne.abonnement.seuil_recharge)],
               ]}
             />
             {geste && <div className="ken-bas">{geste}</div>}

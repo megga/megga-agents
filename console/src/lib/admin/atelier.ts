@@ -2,7 +2,7 @@ import "server-only";
 import { Refus } from "@/lib/agents";
 import { estChamp, type ChampErreur } from "./champs";
 import type { Devise, FactureAtelier } from "./argent-devises";
-import type { FactureEntreprise } from "./facturation";
+import { montantsVus, type ApercuFacture, type FactureEntreprise } from "./facturation";
 import type { FicheEntreprise, LogoEntreprise } from "./fiche";
 import type { Releves } from "./releves";
 import { TA } from "./textes";
@@ -118,7 +118,9 @@ export type LignePayant = {
    * quatre derniers, absents avant le 25.12.2026. fin_prevue : la fin d'un abonnement résilié pour la fin de sa période
    * (secondes) ; periode_fin : le jour de la prochaine facture chez Stripe ; ecart_prix : le mois que Stripe encaisse, quand il n'est plus celui du forfait.
    */
-  stripe?: { relie: boolean; recharge_en_cours: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null; periode_fin?: number | null; ecart_prix?: number | null };
+  stripe?: { relie: boolean; recharge_en_cours: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null; periode_fin?: number | null; ecart_prix?: number | null;
+    /** La mise en service du contrat est partie sur une facture : elle ne se facture qu'une fois. */
+    mise_en_service_facturee?: boolean };
 };
 /**
  * revenu : le revenu d'une seule devise, celle du catalogue ; null quand plusieurs devises se mêlent (revenu_par_devise les
@@ -474,7 +476,7 @@ export const atelier = {
     ecrire<Corps>(`${v(id, n)}/activer`, "POST", corps, ATTENTE_ACTIVER_MS, entetesMembre(membre)),
   reglerPays: (id: string, pays: string | null) => ecrire<{ client: string; pays: string | null }>(`${c(id)}/pays`, "PUT", { pays }),
   // La fiche de l'entreprise et son logo (atelier/fiche.py) : hors de la configuration, aucune version.
-  reglerFiche: (id: string, corps: Corps) => ecrire<{ client: string; fiche: FicheEntreprise }>(`${c(id)}/fiche`, "PATCH", corps),
+  reglerFiche: (id: string, corps: Corps) => ecrire<{ client: string; fiche: FicheEntreprise }>(`${c(id)}/fiche`, "PATCH", corps, ATTENTE_STRIPE_MS),
   logo: (id: string) => lireImage(`${c(id)}/logo`),
   poserLogo: (id: string, corps: { type: string; donnees: string }) =>
     ecrire<{ client: string; logo: LogoEntreprise }>(`${c(id)}/logo`, "PUT", corps),
@@ -514,15 +516,17 @@ export const atelier = {
   reglerForfaits: (corps: Corps) => ecrire<CatalogueForfaits>("/forfaits", "PUT", corps),
   payants: () => lire<VuePayants>("/abonnements"),
   factures: (jours = 31) => lire<VueFactures>(`/factures?jours=${jours}`),
-  /** confirme : change aussi ce que Stripe encaisse déjà ; sans lui, l'atelier refuse ce changement. */
-  reglerAbonnement: (id: string, corps: Corps, confirme = false) =>
-    ecrire<Abonnement & { client: string }>(`${c(id)}/abonnement${confirme ? "?confirme=true" : ""}`, "PUT", corps, ATTENTE_STRIPE_MS),
-  retirerAbonnement: (id: string) => ecrire<{ client: string; retire: boolean }>(`${c(id)}/abonnement`, "DELETE"),
+  /** vu : les montants que l'écran a montrés, quand le geste change ce que Stripe encaisse ; l'atelier refuse s'il en calcule d'autres. */
+  reglerAbonnement: (id: string, corps: Corps, vu: { prix?: number } = {}) =>
+    ecrire<Abonnement & { client: string }>(`${c(id)}/abonnement${montantsVus(vu)}`, "PUT", corps, ATTENTE_STRIPE_MS),
+  retirerAbonnement: (id: string) => ecrire<{ client: string; retire: boolean }>(`${c(id)}/abonnement`, "DELETE", undefined, ATTENTE_STRIPE_MS),
   lienPaiement: (id: string) => ecrire<{ client: string; url: string }>(`${c(id)}/stripe/lien`, "POST"),
   // La facturation des entreprises (atelier/routes_facturation.py) : le contrat, l'abonnement payé sur facture, sa fin, ses factures.
   contrat: (id: string) => lire<{ client: string; contrat: Contrat | null; en_cours: boolean }>(`${c(id)}/contrat`),
-  reglerContrat: (id: string, corps: Corps, confirme = false) =>
-    ecrire<{ client: string; contrat: Contrat; abonnement: Abonnement }>(`${c(id)}/contrat${confirme ? "?confirme=true" : ""}`, "PUT", corps, ATTENTE_STRIPE_MS),
+  reglerContrat: (id: string, corps: Corps, vu: { prix?: number; mise_en_service?: number } = {}) =>
+    ecrire<{ client: string; contrat: Contrat; abonnement: Abonnement }>(`${c(id)}/contrat${montantsVus(vu)}`, "PUT", corps, ATTENTE_STRIPE_MS),
+  apercuFacture: (id: string) => lire<ApercuFacture & { client: string }>(`${c(id)}/stripe/apercu`),
+  appliquerPrix: (id: string, corps: { prix: number }) => ecrire<{ client: string; change: boolean }>(`${c(id)}/stripe/prix`, "POST", corps, ATTENTE_STRIPE_MS),
   facturer: (id: string, corps: Corps) =>
     ecrire<{ client: string; abonnement: string; echeance_jours: number; envoyee_a: string }>(`${c(id)}/stripe/facturer`, "POST", corps, ATTENTE_STRIPE_MS),
   resilier: (id: string, corps: Corps) =>

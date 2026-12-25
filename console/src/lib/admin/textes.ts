@@ -267,6 +267,7 @@ export const TA = {
     "stripe.portail": "Ouvrir le portail de paiement",
     "contrat.regler": "Régler un contrat d'entreprise", // nouveau, à valider par Julien
     "stripe.facturer": "Faire payer une entreprise sur facture", // nouveau, à valider par Julien
+    "stripe.prix": "Appliquer un nouveau prix", // nouveau, à valider par Julien
     "stripe.resilier": "Résilier un abonnement", // nouveau, à valider par Julien
     "stripe.reprendre": "Annuler une résiliation", // nouveau, à valider par Julien
     "facture.payee": "Noter le paiement d'une facture", // nouveau, à valider par Julien
@@ -420,8 +421,8 @@ export const TA = {
   abonnementQuestion: "Enregistrer cet abonnement ?",
   abonnementEnregistre: "Abonnement enregistré.",
   // nouveau, à valider par Julien
-  abonnementPrixQuestion: "Enregistrer et changer le prix chez Stripe, dès maintenant et au prorata ?",
-  abonnementEncaisse: "Stripe encaisse cet abonnement : il se résilie dans l'onglet Argent de l'entreprise.",
+  abonnementPrixQuestion: (prix: string) => `Enregistrer, et faire encaisser ${prix} par Stripe dès maintenant, au prorata ?`,
+  abonnementEncaisse: "Stripe encaisse cet abonnement : il se résilie dans l'onglet Argent de l'entreprise.",
   abonnementInvalide: "Cet abonnement ne se lit pas.",
   retirerAbonnementTitre: "Retirer cet abonnement ?",
   abonnementRetire: "Abonnement retiré.",

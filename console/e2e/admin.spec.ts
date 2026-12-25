@@ -402,10 +402,12 @@ test("une entreprise sous contrat, payée sur facture : MEGGA l'ouvre, le client
   await expect(page.getByRole("button", { name: TE.modifierContrat, exact: true })).toBeVisible();
   await expect(page.getByText("PO-2027-014", { exact: true })).toBeVisible();
 
-  // Payé sur facture : la fenêtre rappelle l'échéance du contrat ; la première facture porte aussi la mise en service.
+  // Payé sur facture : la fenêtre montre ce qui partira, à qui et l'échéance du contrat ; la première facture porte aussi la
+  // mise en service.
   await page.getByRole("button", { name: TE.payerSurFacture, exact: true }).click();
   const facturer = page.getByRole("dialog", { name: TE.payerSurFacture });
-  await expect(facturer).toContainText(TE.joursN(45));
+  for (const vu of [/3.500,00 USD par mois/, /2.500,00/, /6.000,00/, "compta@garage.test", TE.joursN(45)]) await expect(facturer).toContainText(vu);
+  await page.screenshot({ path: "captures/admin-facturer.png", animations: "disabled" });
   await facturer.getByRole("button", { name: TE.envoyerFacture, exact: true }).click();
   await expect(facturer).toBeHidden();
   await expect(page.getByText("ESSAI-0001", { exact: false })).toContainText(/6.000,00/);
@@ -437,6 +439,16 @@ test("une entreprise sous contrat, payée sur facture : MEGGA l'ouvre, le client
   expect(await deborde(externe)).toBe(false);
   await externe.screenshot({ path: "captures/espace-abonnement-factures-390.png", fullPage: true });
   await contexte.close();
+
+  // Un nouveau prix : la fenêtre dit ce que Stripe encaissera avant d'enregistrer ; la mise en service ne se refacture pas.
+  await page.getByRole("button", { name: TE.modifierContrat, exact: true }).click();
+  await contrat.getByLabel(/^Prix par mois/).fill("4200");
+  await expect(contrat.getByRole("status")).toContainText(/4.200,00 USD par mois/);
+  await expect(contrat.getByRole("status")).not.toContainText("mise en service");
+  await page.screenshot({ path: "captures/admin-contrat-prix.png", animations: "disabled" });
+  await contrat.getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await expect(contrat).toBeHidden();
+  await expect(page.getByText(/4.200,00/).first()).toBeVisible();
 
   // Le virement arrivé, puis la fin prévue et son annulation.
   await page.getByRole("button", { name: TE.paiementRecu, exact: true }).click();

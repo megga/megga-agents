@@ -22,6 +22,8 @@ export const CHAMPS_FICHE = [
   "devise",
 ] as const;
 export type ChampFiche = (typeof CHAMPS_FICHE)[number];
+/** Ceux que portent les factures d'une entreprise (atelier/routes_facturation.py, FACTURATION). */
+export const CHAMPS_FACTURATION = ["responsable_email", "adresse", "code_postal", "ville", "tva"] as const satisfies readonly ChampFiche[];
 /**
  * La fiche telle que l'atelier la rend. devise (07.12.2026) : celle de ses factures, recharges et avoirs, "CHF", "EUR" ou
  * "USD" ; null (ou absente d'un atelier d'avant) : celle du catalogue d'avant, sinon celle de son pays (deviseDeLaFiche).

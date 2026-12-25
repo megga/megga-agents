@@ -405,6 +405,20 @@ class StripeEssai:
         self.nombre += 1
         return f"{debut}_essai{self.nombre}"
 
+    def prix(self, c: dict) -> dict:
+        return {"id": self.ident("price"), "unit_amount": int(c["items[0][price_data][unit_amount]"]),
+                "currency": c["items[0][price_data][currency]"], "product": c["items[0][price_data][product]"],
+                "recurring": {"interval": c["items[0][price_data][recurring][interval]"], "interval_count": 1}}
+
+    def facture(self, client: str, jours: int, devise: str, montant: int) -> dict:
+        maintenant = int(time.time())
+        f = {"id": self.ident("in"), "customer": client, "status": "draft", "collection_method": "send_invoice",
+             "number": None, "created": maintenant, "due_date": maintenant + jours * JOUR,
+             "currency": devise, "total": montant, "amount_remaining": montant,
+             "hosted_invoice_url": "https://invoice.stripe.com/i/essai", "invoice_pdf": "https://pay.stripe.com/invoice/essai/pdf"}
+        self.factures[f["id"]] = f
+        return f
+
     def repondre(self, r: httpx.Request, c: dict, p: list[str]) -> dict | None:
         lire, maintenant = r.method == "GET", int(time.time())
         if p[0] == "events":
@@ -412,32 +426,41 @@ class StripeEssai:
         if p[0] == "customers":
             return {"id": p[1] if len(p) > 1 else self.ident("cus")}
         if p[0] == "products":
-            return {"id": self.ident("prod")}
+            return {"id": p[1] if len(p) > 1 else self.ident("prod")}
         if p[0] in ("subscriptions", "invoices") and lire and len(p) == 1:
             tous = self.abonnements if p[0] == "subscriptions" else self.factures
-            return {"data": [x for x in reversed(tous.values()) if x["customer"] == r.url.params.get("customer") and x["status"] != "canceled"]}
+            q = r.url.params
+            return {"data": [x for x in reversed(tous.values()) if x["customer"] == q.get("customer") and x["status"] != "canceled"
+                             and q.get("status") in (None, "all", x["status"])]}
         if p == ["subscriptions"]:
             s = {"id": self.ident("sub"), "customer": c["customer"], "status": "active", "collection_method": c["collection_method"],
                  "metadata": {k[9:-1]: v for k, v in c.items() if k.startswith("metadata[")},
-                 "items": {"data": [{"id": self.ident("si"), "price": {"id": self.ident("price")}, "current_period_end": maintenant + 30 * JOUR}]}}
+                 "days_until_due": int(c["days_until_due"]),
+                 "items": {"data": [{"id": self.ident("si"), "price": self.prix(c), "current_period_end": maintenant + 30 * JOUR}]}}
             self.abonnements[s["id"]] = s
             montant = sum(int(v) for k, v in c.items() if k.endswith("[unit_amount]"))
-            f = {"id": self.ident("in"), "customer": c["customer"], "status": "open", "collection_method": "send_invoice",
-                 "number": f"ESSAI-{len(self.factures) + 1:04d}", "created": maintenant, "due_date": maintenant + int(c["days_until_due"]) * JOUR,
-                 "currency": c["items[0][price_data][currency]"], "total": montant, "amount_remaining": montant,
-                 "hosted_invoice_url": "https://invoice.stripe.com/i/essai", "invoice_pdf": "https://pay.stripe.com/invoice/essai/pdf"}
-            self.factures[f["id"]] = f
+            s["latest_invoice"] = self.facture(c["customer"], int(c["days_until_due"]), c["items[0][price_data][currency]"], montant)["id"]
             return s
+        if p == ["invoices"]:
+            return self.facture(c["customer"], int(c.get("days_until_due") or 0), c["currency"], 0)
+        if p == ["invoiceitems"]:
+            f = self.factures[c["invoice"]]
+            f["total"] = f["amount_remaining"] = f["total"] + int(c["amount"])
+            return {"id": self.ident("ii")}
         if p[0] == "subscriptions" and p[1] in self.abonnements:
             s = self.abonnements[p[1]]
             if r.method == "DELETE":
                 s["status"] = "canceled"
             if "cancel_at_period_end" in c:
                 s["cancel_at_period_end"] = c["cancel_at_period_end"] == "true"
+            if "items[0][price_data][unit_amount]" in c:
+                s["items"]["data"][0]["price"] = self.prix(c)
             return s
         if p[0] == "invoices" and p[1] in self.factures:
             if p[-1] == "pay":
                 self.factures[p[1]].update(status="paid", amount_remaining=0)
+            if p[-1] == "finalize":  # comme Stripe, son numéro ne vient qu'à l'émission
+                self.factures[p[1]].update(status="open", number=f"ESSAI-{sum(1 for x in self.factures.values() if x['number']) + 1:04d}")
             return self.factures[p[1]]
         return None
 

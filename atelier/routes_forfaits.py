@@ -4,7 +4,7 @@
   PUT    /forfaits                         remplace le catalogue ; un forfait encore pris par un client ne se retire pas
   GET    /abonnements                      les clients payants et leur mois en cours, d'après le relevé chiffré
   PUT    /clients/{id}/abonnement          l'abonnement du client (forfait, rythme, statut, début, seuil de recharge) ; un prix
-                                           que Stripe encaisse déjà ne change que confirmé (?confirme=true), chez Stripe d'abord
+                                           que Stripe encaisse déjà ne change que confirmé (?prix=, le montant vu), chez Stripe d'abord
   DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti ») ; jamais
                                            un abonnement que Stripe encaisse
   POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe, dans la devise du client
@@ -32,12 +32,12 @@ JOURS_DU_MOIS = 31
 
 
 def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
-           changer_chez_stripe, devises=lambda: {}, figer_devise=lambda ident, devise=None: None,
+           regler_abonnement_paye, verifier_retrait, devises=lambda: {}, figer_devise=lambda ident, devise=None: None,
            figer_devises_des_payeurs=lambda: None) -> None:
     """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
     `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
-    avant un changement de devise du catalogue. `changer_chez_stripe` (routes_facturation) : avant d'écrire un abonnement que
-    Stripe encaisse."""
+    avant un changement de devise du catalogue. `regler_abonnement_paye` (routes_facturation.regler) : écrit l'abonnement, son
+    prix d'abord chez Stripe s'il l'encaisse ; `verifier_retrait(ident)` refuse de retirer celui que Stripe encaisse."""
     assert JOURS_DU_MOIS <= JOURS_LUS_MAX
 
     def invalide(e: ValidationError, quoi: str) -> Refus:
@@ -115,7 +115,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                 "peut_gerer": bool(s.get("client")) and (bool(s.get("abonnement")) or a.statut == "parti")}
 
     @r.put("/clients/{ident}/abonnement")
-    async def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...), confirme: bool = False):
+    async def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...), prix: float | None = None):
+        """`prix` : le montant de la période que l'écran a montré, quand Stripe encaisse déjà et que ce montant change."""
         megga(qui)
         await bd(client_de, qui, ident)
         try:
@@ -126,18 +127,16 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if forfait_du_client(await bd(lire_catalogue, reglages), a, contrat) is None:
             raise Refus(422, "aucun contrat pour cette entreprise" if a.forfait == SUR_CONTRAT else f"forfait inconnu : {a.forfait}")
         await bd(figer_devise, ident)
-        await changer_chez_stripe(ident, a, contrat, confirme)
-        await bd(abonnements.regler, ident, a)
+        await regler_abonnement_paye(ident, a, prix)
         return {"client": ident, **a.model_dump()}
 
     @r.delete("/clients/{ident}/abonnement")
-    def retirer_abonnement(ident: str, qui=Depends(identite)):
+    async def retirer_abonnement(ident: str, qui=Depends(identite)):
         megga(qui)
-        client_de(qui, ident)
-        if abonnements.stripe(ident).get("abonnement"):
-            # Retiré ici, Stripe continuerait de l'encaisser sans que personne ne le voie.
-            raise Refus(409, "Stripe encaisse cet abonnement : résiliez-le d'abord")
-        if not abonnements.retirer(ident):
+        await bd(client_de, qui, ident)
+        # Retiré ici, Stripe continuerait de l'encaisser sans que personne ne le voie.
+        await verifier_retrait(ident)
+        if not await bd(abonnements.retirer, ident):
             raise Refus(404, "aucun abonnement")
         return {"client": ident, "retire": True}
 

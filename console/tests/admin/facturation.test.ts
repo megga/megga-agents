@@ -3,12 +3,13 @@ import { PUT as reglerAbonnement } from "@/app/api/admin/clients/[id]/abonnement
 import { PUT as reglerContrat } from "@/app/api/admin/clients/[id]/contrat/route";
 import { POST as noterPayee } from "@/app/api/admin/clients/[id]/factures/[facture]/payee/route";
 import { POST as facturer } from "@/app/api/admin/clients/[id]/stripe/facturer/route";
+import { POST as appliquerPrix } from "@/app/api/admin/clients/[id]/stripe/prix/route";
 import { POST as reprendre } from "@/app/api/admin/clients/[id]/stripe/reprendre/route";
 import { POST as resilier } from "@/app/api/admin/clients/[id]/stripe/resilier/route";
 import { moisArgent } from "@/lib/admin/argent";
 import { revenuParOffre } from "@/lib/admin/argent-ecran";
 import { oublier, type Contrat, type LignePayant, type VuePayants } from "@/lib/admin/atelier";
-import { adresseFacture, attendPaiement, changeLePrix, contratChangeLePrix, forfaitDuContrat, jourDe, SUR_CONTRAT } from "@/lib/admin/facturation";
+import { adresseFacture, attendPaiement, changeLePrix, contratChangeLePrix, forfaitDuContrat, jourDe, prixDuForfait, prixPeriode, SUR_CONTRAT } from "@/lib/admin/facturation";
 import { lireJournal } from "@/lib/admin/journal";
 import { totauxDe } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
@@ -59,12 +60,12 @@ const CONTRAT: Contrat = { nom: "Entreprise", prix_mensuel: 3500, devise: "CHF",
   recharge: { conversations: 1000, prix: 600 }, mise_en_service: 7500, paiement: "facture", echeance_jours: 45, bon_de_commande: "PO-14" };
 
 describe("les routes de la facturation", () => {
-  it("le contrat : relayé avec son abonnement, confirmé seulement si le membre l'a dit ; aucun montant au journal", async () => {
+  it("le contrat : relayé avec son abonnement et les seuls montants vus ; aucun montant au journal", async () => {
     const abonnement = { rythme: "mensuel", statut: "essai", debut: "2027-01-07", seuil_recharge: null };
-    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement, confirme: false }), pour)).status).toBe(200);
-    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement, confirme: true }), pour)).status).toBe(200);
-    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement, confirme: "true" }), pour)).status).toBe(200);
-    expect(simule.appels.map((a) => a.chemin)).toEqual(["/contrat", "/contrat?confirme=true", "/contrat"]);
+    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement }), pour)).status).toBe(200);
+    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement, vu: { prix: 3500, mise_en_service: 7500 } }), pour)).status).toBe(200);
+    expect((await reglerContrat(requete({ contrat: CONTRAT, abonnement, vu: { prix: "3500" } }), pour)).status).toBe(200);
+    expect(simule.appels.map((a) => a.chemin)).toEqual(["/contrat", "/contrat?prix=3500&mise_en_service=7500", "/contrat"]);
     expect(simule.appels[1]).toMatchObject({ methode: "PUT", corps: { contrat: CONTRAT, abonnement } });
     const [ligne] = (await journal()).filter((l) => l.action === "contrat.regler");
     expect(ligne.detail).toEqual({ paiement: "facture", rythme: "mensuel" });
@@ -73,24 +74,30 @@ describe("les routes de la facturation", () => {
     expect(simule.appels).toHaveLength(3);
   });
 
-  it("l'abonnement : la confirmation passe dans l'adresse, jamais dans le corps", async () => {
+  it("l'abonnement : le montant vu passe dans l'adresse, jamais dans le corps", async () => {
     const abonnement = { forfait: "pro", rythme: "annuel", statut: "actif", debut: "2027-01-07", seuil_recharge: null };
-    await reglerAbonnement(requete({ ...abonnement, confirme: true }), pour);
+    await reglerAbonnement(requete({ ...abonnement, vu: { prix: 9480.5 } }), pour);
     await reglerAbonnement(requete(abonnement), pour);
     expect(simule.appels).toEqual([
-      { methode: "PUT", chemin: "/abonnement?confirme=true", corps: abonnement }, { methode: "PUT", chemin: "/abonnement", corps: abonnement }]);
+      { methode: "PUT", chemin: "/abonnement?prix=9480.5", corps: abonnement }, { methode: "PUT", chemin: "/abonnement", corps: abonnement }]);
   });
 
   it("facturer, résilier, reprendre, noter un virement : chacun son appel ; une valeur inattendue ne part pas", async () => {
-    await facturer(requete({ echeance_jours: 45, autre: 1 }), pour);
-    await facturer(requete({ echeance_jours: "45" }), pour);
+    const vu = { prix: 3500, mise_en_service: 7500, courriel: "compta@garage.test" };
+    await facturer(requete({ ...vu, echeance_jours: 45, autre: 1 }), pour);
+    await facturer(requete({ ...vu, echeance_jours: "45" }), pour);
+    await appliquerPrix(requete({ prix: 399, autre: 1 }), pour);
     await resilier(requete({ quand: "fin" }), pour);
     await reprendre(requete(), pour);
     await noterPayee(requete(), { params: Promise.resolve({ id: "garage-essai", facture: "in_123" }) });
-    expect(simule.appels.map((a) => [a.chemin, a.corps])).toEqual([["/stripe/facturer", { echeance_jours: 45 }], ["/stripe/facturer", {}],
+    expect(simule.appels.map((a) => [a.chemin, a.corps])).toEqual([["/stripe/facturer", { ...vu, echeance_jours: 45 }], ["/stripe/facturer", vu],
+      ["/stripe/prix", { prix: 399 }],
       ["/stripe/resilier", { quand: "fin" }], ["/stripe/reprendre", undefined], ["/factures/in_123/payee", undefined]]);
     simule.appels.length = 0;
     expect((await resilier(requete({ quand: "demain" }), pour)).status).toBe(400);
+    // Rien ne se facture sans tout ce que la fenêtre a montré.
+    for (const manque of ["prix", "mise_en_service", "courriel"]) expect((await facturer(requete({ ...vu, [manque]: undefined }), pour)).status, manque).toBe(400);
+    expect((await appliquerPrix(requete({ prix: "399" }), pour)).status).toBe(400);
     for (const facture of ["sub_1", "in_1/../../x", "in_"]) {
       expect((await noterPayee(requete(), { params: Promise.resolve({ id: "garage-essai", facture }) })).status, facture).toBe(404);
     }
@@ -98,15 +105,15 @@ describe("les routes de la facturation", () => {
   });
 
   it("sans tarifs.regler, rien ne part ; un refus de l'atelier garde sa phrase", async () => {
-    for (const f of [reglerContrat, reglerAbonnement, facturer, resilier, reprendre]) expect((await f(requete({ quand: "fin" }, "exploitant"), pour)).status).toBe(403);
+    for (const f of [reglerContrat, reglerAbonnement, facturer, appliquerPrix, resilier, reprendre]) expect((await f(requete({ quand: "fin" }, "exploitant"), pour)).status).toBe(403);
     expect(simule.appels).toEqual([]);
     Object.assign(simule, { statut: 409, reponse: { erreur: "Stripe encaisse déjà cet abonnement" } });
-    const r = await facturer(requete({}), pour);
+    const r = await facturer(requete({ prix: 349, mise_en_service: 0, courriel: "a@b.ch" }), pour);
     expect([r.status, await r.json()]).toEqual([409, { erreur: "Stripe encaisse déjà cet abonnement" }]);
   });
 
   it("chaque geste a son nom au journal", () => {
-    for (const a of ["contrat.regler", "stripe.facturer", "stripe.resilier", "stripe.reprendre", "facture.payee"]) expect(TA.actionsJournal[a], a).toBeTruthy();
+    for (const a of ["contrat.regler", "stripe.facturer", "stripe.prix", "stripe.resilier", "stripe.reprendre", "facture.payee"]) expect(TA.actionsJournal[a], a).toBeTruthy();
   });
 });
 
@@ -130,6 +137,19 @@ describe("un contrat se compte comme un forfait", () => {
 });
 
 describe("les calculs de la facturation", () => {
+  it("le prix de la période, au centime comme l'atelier (round de Python), même à égalité", () => {
+    expect(prixPeriode(3500, 0, "mensuel")).toBe(3500);
+    expect(prixPeriode(349, 20, "annuel")).toBe(3350.4);
+    // Calculés par l'atelier (achat_de) : une égalité exacte va au centime pair, le reste au plus proche.
+    for (const [mois, remise, annee] of [[0.25, 50, 1.44], [0.75, 50, 4.56], [1.25, 50, 7.44], [333.35, 10, 3600.24], [149.99, 17, 1493.88], [1790, 12.5, 18795]]) {
+      expect(prixPeriode(mois, remise, "annuel"), `${mois} moins ${remise} %`).toBe(annee);
+    }
+    const f = { id: "e", nom: "E", prix_mensuel: 349, conversations: 1, remise_annuelle: 20, recharge: null };
+    expect(prixDuForfait(f, "annuel", "CHF", "CHF")).toBe(3350.4);
+    expect(prixDuForfait(f, "mensuel", "EUR", "CHF")).toBeNull();
+    expect(prixDuForfait(null, "mensuel", "CHF", "CHF")).toBeNull();
+  });
+
   it("ce qui change le prix encaissé : le forfait, le rythme, le prix et la remise du contrat ; pas le seuil ni la date", () => {
     const avant = { forfait: "essentiel", rythme: "mensuel" as const };
     expect(changeLePrix(avant, avant)).toBe(false);

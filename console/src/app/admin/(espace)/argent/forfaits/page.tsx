@@ -34,7 +34,7 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const lesAbonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
     id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
-    devise: x.devise ?? lesAbonnements.get(x.id)?.devise,
+    devise: x.devise ?? lesAbonnements.get(x.id)?.devise, contrat: lesAbonnements.get(x.id)?.contrat ?? null,
   }));
   return (
     <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
@@ -54,7 +54,7 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
       {regle && liste instanceof RefusChamps && <Bandeau etat="warn">{liste.message}</Bandeau>}
       {regle && c.forfaits.length > 0 && clients.length > 0 && (
         <section className="ag-carte ag-gestes">
-          <FormAbonnement clients={clients} forfaits={c.forfaits} />
+          <FormAbonnement clients={clients} forfaits={c.forfaits} devise={c.devise} />
           <FormRecharge clients={clients} />
         </section>
       )}
