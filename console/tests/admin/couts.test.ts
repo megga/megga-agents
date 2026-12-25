@@ -46,7 +46,7 @@ vi.mock("next/link", async () => {
   return { useLinkStatus: () => ({ pending: false }), default: (p: { href: string; className?: string; children?: ReactNode }) => createElement("a", { href: p.href, className: p.className }, p.children) };
 });
 
-const simule = vi.hoisted(() => ({ appels: [] as string[], suivis: {} as Record<string, unknown>, tarifs: {} as unknown }));
+const simule = vi.hoisted(() => ({ appels: [] as string[], suivis: {} as Record<string, unknown>, tarifs: {} as unknown, factures: [] as unknown[] }));
 vi.mock("@/lib/admin/atelier", async (original) => {
   const vrai = await original<typeof import("@/lib/admin/atelier")>();
   const noter = (quoi: string) => simule.appels.push(quoi);
@@ -66,6 +66,7 @@ vi.mock("@/lib/admin/atelier", async (original) => {
       releves: async (jours: number) => (noter(`releves ${jours}`), RELEVES),
       payants: async () => (noter("payants"), PAYANTS),
       factures: async (jours: number) => (noter(`factures ${jours}`), { factures: [] }),
+      facturesDe: async (id: string) => (noter(`factures de ${id}`), { client: id, factures: simule.factures }),
       parrainages: async () => (noter("parrainages"), { parrainages: [{ filleul: "boulangerie-essai", parrain: "chalet-essai", code: "ABCDEFGH", etat: "inscrit" }] }),
     },
   };
@@ -150,6 +151,7 @@ beforeEach(async () => {
   etat.db = await baseEssai();
   simule.appels = [];
   simule.tarifs = TARIFS;
+  simule.factures = [];
   simule.suivis = { "boulangerie-essai": suivi("boulangerie-essai", LISIBLES), "chalet-essai": suivi("chalet-essai", ILLISIBLES) };
   const s = acces({ superadmin: true });
   const lectureCouts = await creerRole(etat.db, s, { nom: "Coûts en lecture", droits: ["clients.voir", "couts.voir"] });
@@ -257,13 +259,54 @@ describe("l'onglet Argent d'une entreprise", () => {
     expect(h).not.toContain("claude");
     // sans tarifs.regler : aucun geste
     for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).not.toContain(`>${g}<`);
-    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "clients", "parrainage boulangerie-essai", "parrainages", "payants", "releves 31"]);
+    expect(simule.appels.sort()).toEqual(["client boulangerie-essai", "clients", "factures de boulangerie-essai", "parrainage boulangerie-essai", "parrainages", "payants", "releves 31"]);
+    for (const g of [TE.payerSurFacture, TE.etablirContrat, TE.resilier]) expect(h, g).not.toContain(`>${g}<`);
+    expect(h).toContain(TE.aucuneFacture);
   });
 
   it("avec tarifs.regler : recharger hors Stripe, le lien de paiement, changer de code", async () => {
     etat.qui = "finance";
     const h = await html(await argentDe("boulangerie-essai"));
-    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt]) expect(h, g).toContain(`>${g}<`);
+    for (const g of [TA.recharger, TE.changerCode, TA.lienPaiementCourt, TE.payerSurFacture, TE.etablirContrat]) expect(h, g).toContain(`>${g}<`);
+    expect(h).not.toContain(`>${TE.resilier}<`); // rien d'encaissé
+  });
+
+  it("payée sur facture : le contrat, le retard, la fin prévue ou la résiliation, et ses factures avec le virement à noter", async () => {
+    etat.qui = "finance";
+    const avant = PAYANTS.clients[0];
+    const le = (j: string) => Date.parse(`${j}T12:00:00Z`) / 1000;
+    const contrat = { nom: "Entreprise", prix_mensuel: 3500, devise: "CHF", conversations: 5000, remise_annuelle: 0, recharge: null, mise_en_service: 7500,
+      paiement: "facture", echeance_jours: 45, bon_de_commande: "PO-14" };
+    const stripe = { relie: true, recharge_en_cours: false, encaissement: "facture", fin_prevue: null as number | null, periode_fin: le("2026-12-18"), ecart_prix: null as number | null };
+    const ligne = (x: object = {}, s: object = {}) => ({ ...avant, devise: "CHF", contrat, abonnement: { ...avant.abonnement, forfait: "sur-contrat" }, stripe: { ...stripe, ...s }, ...x }) as never;
+    const f = { id: "in_1", numero: "MEGGA-0001", quand: le("2026-11-07"), echeance: le("2026-12-22"), statut: "a_payer", montant: 11000, reste: 11000, devise: "CHF",
+      lien: "https://invoice.stripe.com/i/1", pdf: null };
+    try {
+      simule.factures = [f, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee" }];
+      PAYANTS.clients[0] = ligne({ retard_depuis: le("2026-11-20") });
+      let h = await html(await argentDe("boulangerie-essai"));
+      for (const t of [TE.encaissements.facture, TE.joursN(45), "20.11.2026", "18.12.2026", TA.montantEn(3500, "CHF"), TA.montantEn(7500, "CHF"), "PO-14", "MEGGA-0001", TE.statutsFacture.payee]) expect(h, t).toContain(enHtml(t));
+      for (const g of [TE.resilier, TE.modifierContrat, TE.paiementRecu, TA.portailPaiementCourt]) expect(h, g).toContain(`>${g}<`);
+      expect(h.split(`>${TE.paiementRecu}<`)).toHaveLength(2); // la facture payée n'attend plus rien
+      for (const g of [TE.payerSurFacture, TE.annulerResiliation, TE.appliquerPrix]) expect(h, g).not.toContain(`>${g}<`);
+      PAYANTS.clients[0] = ligne({}, { fin_prevue: le("2026-12-07") });
+      h = await html(await argentDe("boulangerie-essai"));
+      expect(h).toContain("07.12.2026");
+      expect(h).toContain(`>${TE.annulerResiliation}<`);
+      for (const t of [`>${TE.resilier}<`, TE.prochaineFacture]) expect(h, t).not.toContain(t);
+      // Un forfait dont le prix a changé : l'écart, et le geste pour l'appliquer.
+      PAYANTS.clients[0] = { ...avant, stripe: { ...stripe, encaissement: "carte", ecart_prix: 250 } } as never;
+      h = await html(await argentDe("boulangerie-essai"));
+      expect(h).toContain(enHtml(TE.ecartPrix(TA.montantEn(250, "USD"), TA.montantEn(290, "USD"))));
+      expect(h).toContain(`>${TE.appliquerPrix}<`);
+      // Un contrat payé sur facture, pas encore ouvert : jamais un lien de paiement par carte.
+      PAYANTS.clients[0] = ligne({}, { relie: false, encaissement: null });
+      h = await html(await argentDe("boulangerie-essai"));
+      expect(h).toContain(`>${TE.payerSurFacture}<`);
+      expect(h).not.toContain(`>${TA.lienPaiementCourt}<`);
+    } finally {
+      PAYANTS.clients[0] = avant;
+    }
   });
 
   it("une entreprise sans abonnement : « Aucun abonnement », sans chiffre du mois", async () => {
@@ -271,6 +314,11 @@ describe("l'onglet Argent d'une entreprise", () => {
     const h = await html(await argentDe("chalet-essai"));
     expect(h).toContain(TE.aucunAbonnement);
     expect(h).not.toContain(TA.montant(290));
+    expect(h).not.toContain(`>${TE.etablirContrat}<`);
+    etat.qui = "finance"; // qui règle les tarifs part de là : un contrat, ou un forfait
+    const regle = await html(await argentDe("chalet-essai"));
+    expect(regle).toContain(`>${TE.etablirContrat}<`);
+    expect(regle).toContain('href="/admin/argent/forfaits"');
   });
 });
 

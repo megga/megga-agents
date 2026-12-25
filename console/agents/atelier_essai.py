@@ -22,6 +22,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 import httpx
 from fastapi import FastAPI, Request
@@ -384,6 +385,63 @@ def brancher(t: TestClient, pilote: PiloteEssai) -> None:
     pilote.relever(t)
 
 
+class StripeEssai:
+    """Un compte Stripe inventé, en mémoire : assez pour facturer une entreprise, noter un virement et résilier. Rien ne sort
+    de cette machine ; la page et le PDF d'une facture ont une adresse de Stripe que personne n'ouvre."""
+
+    def __init__(self):
+        self.abonnements: dict[str, dict] = {}
+        self.factures: dict[str, dict] = {}
+        self.nombre = 0
+
+    def __call__(self, r: httpx.Request) -> httpx.Response:
+        champs = dict(parse_qsl(r.content.decode(), keep_blank_values=True))
+        rendu = self.repondre(r, champs, r.url.path.removeprefix("/v1").strip("/").split("/"))
+        if rendu is None:
+            return httpx.Response(404, json={"error": {"message": "inconnu du Stripe d'essai"}})
+        return httpx.Response(200, json=rendu)
+
+    def ident(self, debut: str) -> str:
+        self.nombre += 1
+        return f"{debut}_essai{self.nombre}"
+
+    def repondre(self, r: httpx.Request, c: dict, p: list[str]) -> dict | None:
+        lire, maintenant = r.method == "GET", int(time.time())
+        if p[0] == "events":
+            return {"data": [], "has_more": False}
+        if p[0] == "customers":
+            return {"id": p[1] if len(p) > 1 else self.ident("cus")}
+        if p[0] == "products":
+            return {"id": self.ident("prod")}
+        if p[0] in ("subscriptions", "invoices") and lire and len(p) == 1:
+            tous = self.abonnements if p[0] == "subscriptions" else self.factures
+            return {"data": [x for x in reversed(tous.values()) if x["customer"] == r.url.params.get("customer") and x["status"] != "canceled"]}
+        if p == ["subscriptions"]:
+            s = {"id": self.ident("sub"), "customer": c["customer"], "status": "active", "collection_method": c["collection_method"],
+                 "metadata": {k[9:-1]: v for k, v in c.items() if k.startswith("metadata[")},
+                 "items": {"data": [{"id": self.ident("si"), "price": {"id": self.ident("price")}, "current_period_end": maintenant + 30 * JOUR}]}}
+            self.abonnements[s["id"]] = s
+            montant = sum(int(v) for k, v in c.items() if k.endswith("[unit_amount]"))
+            f = {"id": self.ident("in"), "customer": c["customer"], "status": "open", "collection_method": "send_invoice",
+                 "number": f"ESSAI-{len(self.factures) + 1:04d}", "created": maintenant, "due_date": maintenant + int(c["days_until_due"]) * JOUR,
+                 "currency": c["items[0][price_data][currency]"], "total": montant, "amount_remaining": montant,
+                 "hosted_invoice_url": "https://invoice.stripe.com/i/essai", "invoice_pdf": "https://pay.stripe.com/invoice/essai/pdf"}
+            self.factures[f["id"]] = f
+            return s
+        if p[0] == "subscriptions" and p[1] in self.abonnements:
+            s = self.abonnements[p[1]]
+            if r.method == "DELETE":
+                s["status"] = "canceled"
+            if "cancel_at_period_end" in c:
+                s["cancel_at_period_end"] = c["cancel_at_period_end"] == "true"
+            return s
+        if p[0] == "invoices" and p[1] in self.factures:
+            if p[-1] == "pay":
+                self.factures[p[1]].update(status="paid", amount_remaining=0)
+            return self.factures[p[1]]
+        return None
+
+
 def creer_app() -> FastAPI:
     jeton = os.environ.get("ATELIER_JETON", "")
     if not jeton:
@@ -395,7 +453,8 @@ def creer_app() -> FastAPI:
     disque = Disque(dossier / "simulation.json")
     porte, pilote = PorteEssai(disque), PiloteEssai(cle_installation, disque)
     app = creer({"ADMIN_TOKEN": jeton, "DATABASE_URL": f"sqlite:///{dossier}/atelier.db", "ESSAIS_DIR": str(dossier / "essais"),
-                 "PILOTAGE_CLE": cle_pilotage}, porte=porte, principal_essai=ModeleEssai())
+                 "PILOTAGE_CLE": cle_pilotage, "STRIPE_CLE": "sk_test_essai"}, porte=porte, principal_essai=ModeleEssai(),
+                transport_stripe=httpx.MockTransport(StripeEssai()))
     app.state.pilote = pilote
 
     @app.middleware("http")

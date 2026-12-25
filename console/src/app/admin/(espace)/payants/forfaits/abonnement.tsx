@@ -12,7 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Abonnement, Forfait } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
+import { changeLePrix, SUR_CONTRAT } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
+import { TE } from "@/lib/admin/textes-entreprises";
 
 // L'abonnement d'un client (tarifs.regler) et ses recharges achetées hors Stripe. Choisir un client déjà abonné reprend son
 // abonnement ; chaque envoi se confirme, l'atelier valide. Les choix se font dans nos listes dessinées (lot D6).
@@ -85,6 +87,10 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
   const [fait, setFait] = useState<string | null>(null);
   const choisi = clients.find((c) => c.id === client) ?? null;
+  // Relié à Stripe : un autre forfait ou un autre rythme change aussi ce que Stripe encaisse. La question le dit, l'envoi le confirme.
+  const prixChange = !!choisi?.stripeRelie && changeLePrix(choisi.abonnement, a);
+  // Un client sous contrat garde le choix de son contrat ; les autres ne voient que le catalogue (le contrat s'établit dans l'onglet Argent).
+  const choix = [...forfaits.map((f) => ({ valeur: f.id, nom: f.nom })), ...(choisi?.abonnement?.forfait === SUR_CONTRAT ? [{ valeur: SUR_CONTRAT, nom: TE.contrat }] : [])];
 
   function choisir(id: string) {
     setClient(id);
@@ -99,7 +105,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
     setRefus(null);
     setFait(null);
     try {
-      await envoyer(adresse(client, "abonnement"), "PUT", { ...a, seuil_recharge: seuil.trim() === "" ? null : Number(seuil) });
+      await envoyer(adresse(client, "abonnement"), "PUT", { ...a, seuil_recharge: seuil.trim() === "" ? null : Number(seuil), ...(prixChange ? { confirme: true } : {}) });
       setFait(TA.abonnementEnregistre);
       router.refresh();
     } catch (e) {
@@ -110,7 +116,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
   return (
     <section className={cadre}>
       <h2 className={titreBloc}>{TA.abonnerClient}</h2>
-      <form onSubmit={avant(TA.abonnementQuestion, TA.enregistrer, enregistrer)} className="flex flex-col gap-3">
+      <form onSubmit={avant(prixChange ? TA.abonnementPrixQuestion : TA.abonnementQuestion, TA.enregistrer, enregistrer)} className="flex flex-col gap-3">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
           <Champ id="abonnement-client" titre={TA.client}>
             <Liste id="abonnement-client" bouton={"trait " + champ} placeholder={TA.choisirClient} valeur={client || null}
@@ -118,7 +124,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
           </Champ>
           <Champ id="abonnement-forfait" titre={TA.forfait}>
             <Liste id="abonnement-forfait" bouton={"trait " + champ} valeur={a.forfait}
-              choix={forfaits.map((f) => ({ valeur: f.id, nom: f.nom }))} onChoix={(v) => setA({ ...a, forfait: v })} />
+              choix={choix} onChoix={(v) => setA({ ...a, forfait: v })} />
           </Champ>
           <Champ id="abonnement-rythme" titre={TA.rythme}>
             <Liste id="abonnement-rythme" bouton={"trait " + champ} valeur={a.rythme}
@@ -138,8 +144,9 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
         </div>
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
+        {choisi?.stripeRelie && <p className="m-0 text-[13px] text-muted-ink">{TA.abonnementEncaisse}</p>}
         <div className="ko-fin flex-wrap">
-          {choisi?.abonnement && (
+          {choisi?.abonnement && !choisi.stripeRelie && (
             <Confirmation
               titre={TA.retirerAbonnementTitre}
               bouton={TA.retirer}

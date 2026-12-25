@@ -219,7 +219,22 @@ export const T = {
   payerCarte: "Payer par carte",
   gererPaiement: "Gérer mon paiement",
   gererPaiementDetail: "Votre carte, vos factures, la résiliation : chez Stripe.",
+  gererPaiementFacture: "Vos factures, la résiliation : chez Stripe.",
   ouvertureStripe: "Ouverture de Stripe",
+  // Les factures et l'état du paiement (25.12.2026, nouveau, à valider par Julien)
+  facturesTitre: "Factures",
+  lectureFactures: "Lecture de vos factures",
+  facturesIndisponibles: "Vos factures ne se lisent pas pour l'instant. Réessayez dans un instant.",
+  aucuneFacture: "Votre première facture apparaîtra ici.",
+  parFacture: "Vous recevez une facture par e-mail à chaque période.",
+  retardPaiement: (depuis: string) => `Un paiement est en retard depuis le ${depuis}. Vos factures à régler sont plus bas.`,
+  finAbonnement: (le: string) => `Votre abonnement s'arrête le ${le}. Écrivez à MEGGA pour le garder.`,
+  rechargesDuMois: (n: string) => `Vos recharges du mois ajoutent ${n} conversations.`,
+  statutsFacture: { a_payer: "À payer", en_retard: "En retard", refusee: "Carte refusée", payee: "Payée", annulee: "Annulée", irrecouvrable: "Impayée" } as Record<string, string>,
+  factureDu: (le: string | null, avant: string | null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`].filter(Boolean).join(", "),
+  reglerFacture: "Régler",
+  voirFacture: "Voir",
+  pdfFacture: "PDF",
   // Le parrainage du client (docs/parrainage.md, nouveau) : à lui seul ; son code, un message prêt, ses nombres, et le code de
   // l'entreprise qui lui a recommandé MEGGA tant qu'il n'a rien payé.
   menuParrainage: "Parrainage",

@@ -2,10 +2,12 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AbonnementEspace from "@/app/accueil/[client]/(pages)/abonnement/page";
+import { FacturesClient } from "@/app/accueil/[client]/(pages)/abonnement/factures";
 import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
 import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
 import type { Base } from "@/lib/donnees/base";
 import { adresseStripe, entreesEspace } from "@/lib/espace";
+import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 import { baseEssai, membre } from "./admin/aides";
 
@@ -36,12 +38,13 @@ const CLIENT = "agence-essai";
 const ABONNEMENT = { client: CLIENT, forfait: "Essentiel", rythme: "mensuel", statut: "actif", prix_du_mois: 290, devise: "USD",
   mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false },
   peut_payer: true, peut_gerer: false };
-const simule = { abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
+const simule = { factures: [] as unknown[], abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
 const appels: { methode: string; chemin: string; entetes: Record<string, string>; corps: unknown }[] = [];
 
 beforeEach(async () => {
   appels.length = 0;
   simule.abonnement = ABONNEMENT;
+  simule.factures = [];
   simule.url = "https://checkout.stripe.com/c/pay/cs_essai";
   simule.statut = 200;
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
@@ -50,6 +53,7 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
     appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
     if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
+    if (chemin === "/factures") return Response.json({ client: CLIENT, factures: simule.factures });
     if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
     return Response.json(simule.abonnement);
   }));
@@ -95,6 +99,35 @@ describe("l'abonnement de l'espace", () => {
     expect(geste(sans)).toBeNull();
     expect(html(sans)).toContain(T.prixParMoisAnnuel.replaceAll("'", "&#x27;"));
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
+  });
+
+  it("payé sur facture : il le dit, sans bouton de carte ; un retard et une fin prévue se lisent en tête", async () => {
+    const le = (j: string) => Date.parse(`${j}T12:00:00Z`) / 1000;
+    simule.abonnement = { ...ABONNEMENT, statut: "retard", stripe: { relie: true, encaissement: "facture", fin_prevue: le("2027-02-07") }, retard_depuis: le("2027-01-20"),
+      recharges_conversations: 1000, peut_payer: false, peut_gerer: true };
+    const h = html(await page());
+    expect(h).toContain(T.gererPaiementFacture);
+    expect(h).not.toContain(T.gererPaiementDetail);
+    for (const t of [T.parFacture, T.retardPaiement("20.01.2027"), T.finAbonnement("07.02.2027"), T.statuts.retard]) expect(h, t).toContain(t.replaceAll("'", "&#x27;"));
+    expect(h).toContain(T.rechargesDuMois(TA.nombre(1000)).replaceAll("'", "&#x27;"));
+    // Un atelier d'avant le 25.12.2026 n'en dit rien : ni retard, ni fin, ni recharge.
+    simule.abonnement = ABONNEMENT;
+    const avant = html(await page());
+    for (const t of ["en retard depuis", "s&#x27;arrête le", "recharges du mois", T.parFacture]) expect(avant, t).not.toContain(t);
+  });
+
+  it("ses factures, lues en son nom : à régler chez Stripe, le PDF ; une adresse d'ailleurs n'est pas un lien", async () => {
+    const f = { id: "in_1", numero: "MEGGA-0001", quand: Date.UTC(2027, 0, 7) / 1000, echeance: Date.UTC(2027, 1, 6) / 1000, statut: "a_payer", montant: 349, reste: 349, devise: "CHF",
+      lien: "https://invoice.stripe.com/i/1", pdf: "https://pay.stripe.com/invoice/1/pdf" };
+    simule.factures = [f, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee", lien: "https://pieges.test/i", pdf: null }];
+    const h = html(await FacturesClient({ client: CLIENT }));
+    for (const t of [`MEGGA-0001, ${TA.montantEn(349, "CHF")}`, "Du 07.01.2027, à payer avant le 06.02.2027", T.statutsFacture.a_payer, T.statutsFacture.payee, 'href="https://invoice.stripe.com/i/1"',
+      'href="https://pay.stripe.com/invoice/1/pdf"', T.reglerFacture]) expect(h, t).toContain(t);
+    expect(h).not.toContain("pieges.test");
+    expect(h.match(/à payer avant/g)).toHaveLength(1);
+    expect(appels.at(-1)).toMatchObject({ methode: "GET", chemin: "/factures", entetes: { "x-megga-client": CLIENT } });
+    simule.factures = [];
+    expect(html(await FacturesClient({ client: CLIENT }))).toContain(T.aucuneFacture);
   });
 
   it("sans abonnement, une phrase ; à l'équipe de MEGGA, la page n'existe pas", async () => {

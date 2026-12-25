@@ -378,6 +378,85 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await chef.close();
 });
 
+test("une entreprise sous contrat, payée sur facture : MEGGA l'ouvre, le client lit sa facture, le virement se note", async ({ browser, baseURL }) => {
+  const { contexte: chef, page } = await superadmin(browser, baseURL);
+  const ailleurs = requetesAilleurs(page);
+  // L'adresse où part la facture, dans la fiche.
+  const fiche = await page.evaluate(
+    async (url) => (await fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ responsable_email: "compta@garage.test" }) })).status,
+    `/api/admin/clients/${GARAGE.id}/fiche`,
+  );
+  expect(fiche).toBe(200);
+
+  await page.goto(`/admin/entreprises/${GARAGE.id}/argent`);
+  await page.getByRole("button", { name: TE.etablirContrat, exact: true }).click();
+  const contrat = page.getByRole("dialog", { name: TE.contrat });
+  await contrat.getByLabel(/^Prix par mois/).fill("3500");
+  await contrat.getByLabel(TE.conversationsMois).fill("5000");
+  await contrat.getByLabel(/^Mise en service/).fill("2500");
+  await contrat.getByLabel(TE.echeanceJours).fill("45");
+  await contrat.getByLabel(TE.bonDeCommande).fill("PO-2027-014");
+  await page.screenshot({ path: "captures/admin-contrat.png", animations: "disabled" });
+  await contrat.getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await expect(contrat).toBeHidden();
+  await expect(page.getByRole("button", { name: TE.modifierContrat, exact: true })).toBeVisible();
+  await expect(page.getByText("PO-2027-014", { exact: true })).toBeVisible();
+
+  // Payé sur facture : la fenêtre rappelle l'échéance du contrat ; la première facture porte aussi la mise en service.
+  await page.getByRole("button", { name: TE.payerSurFacture, exact: true }).click();
+  const facturer = page.getByRole("dialog", { name: TE.payerSurFacture });
+  await expect(facturer).toContainText(TE.joursN(45));
+  await facturer.getByRole("button", { name: TE.envoyerFacture, exact: true }).click();
+  await expect(facturer).toBeHidden();
+  await expect(page.getByText("ESSAI-0001", { exact: false })).toContainText(/6.000,00/);
+  await expect(page.getByText(TE.encaissements.facture, { exact: true })).toBeVisible();
+  await page.screenshot({ path: "captures/admin-factures.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await deborde(page)).toBe(false);
+  await page.screenshot({ path: "captures/admin-factures-390.png", fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Le client, dans son espace : sa facture à régler, sans carte à saisir.
+  const APP = new URL(baseURL!).origin.replace("//localhost", "//app.localhost");
+  const contexte = await navigateur(browser, baseURL);
+  // Sa propre adresse : le parcours de la suspension, plus bas, compte ses trois connexions en dix secondes sur ADRESSE.
+  await contexte.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.66" });
+  const externe = await contexte.newPage();
+  await externe.goto(`${APP}/connexion`);
+  await parEmail(externe);
+  await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
+  await externe.getByLabel(T.motDePasse, { exact: true }).fill(EXTERNE_ESSAI.motDePasse);
+  await externe.getByRole("button", { name: TC.continuer, exact: true }).click();
+  await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+  await externe.goto(`${APP}/accueil/${GARAGE.id}/abonnement`);
+  await expect(externe.getByRole("heading", { name: T.facturesTitre })).toBeVisible();
+  await expect(externe.getByRole("link", { name: /^Régler ESSAI-0001/ })).toHaveAttribute("href", "https://invoice.stripe.com/i/essai");
+  await expect(externe.getByText(T.parFacture)).toBeVisible();
+  await externe.screenshot({ path: "captures/espace-abonnement-factures.png", fullPage: true });
+  await externe.setViewportSize({ width: 390, height: 844 });
+  expect(await deborde(externe)).toBe(false);
+  await externe.screenshot({ path: "captures/espace-abonnement-factures-390.png", fullPage: true });
+  await contexte.close();
+
+  // Le virement arrivé, puis la fin prévue et son annulation.
+  await page.getByRole("button", { name: TE.paiementRecu, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TE.paiementRecu, exact: true }).click();
+  await expect(page.getByText(TE.statutsFacture.payee, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: TE.paiementRecu, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: TE.resilier, exact: true }).click();
+  const resilier = page.getByRole("dialog", { name: TE.resilierTitre });
+  await expect(resilier).toContainText(TE.agentContinue);
+  await page.screenshot({ path: "captures/admin-resilier.png", animations: "disabled" });
+  await resilier.getByRole("button", { name: TE.resilier, exact: true }).click();
+  await expect(page.getByText(TE.finPrevue, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: TE.annulerResiliation, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TE.annulerResiliation, exact: true }).click();
+  await expect(page.getByRole("button", { name: TE.resilier, exact: true })).toBeVisible();
+  await expect(page.getByText(TE.finPrevue, { exact: true })).toHaveCount(0);
+  expect(ailleurs).toEqual([]);
+  await chef.close();
+});
+
 test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page }) => {
   const ailleurs = requetesAilleurs(page);
   await page.goto("/connexion");

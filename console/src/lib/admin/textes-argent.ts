@@ -20,6 +20,7 @@ export const TAG = {
   toutVoir: "Tout voir",
   revenuParOffre: "Revenu par offre",
   recharges: "Recharges",
+  contrats: "Contrats", // nouveau, à valider par Julien
   retourArgent: "Retour à Argent",
   rang: "#",
   offre: "Offre",
