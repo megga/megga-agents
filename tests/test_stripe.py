@@ -181,12 +181,12 @@ def test_recharge_sous_le_seuil(atelier):
     # 200 conversations dans le forfait, 4 consommées aujourd'hui : reste 196, sous le seuil de 250.
     r = t.post("/atelier/recharges/evaluer", headers=MEGGA).json()
     assert r == {"branche": True, "recharges": [{"client": "exemple", "resultat": "paid"}]}
-    facture = next(c for m, p, c, _ in t.stripe.appels if p == "/v1/invoices")
+    facture = next(c for m, p, c, _ in t.stripe.appels if m == "POST" and p == "/v1/invoices")
     assert facture["metadata[type]"] == "recharge" and facture["default_payment_method"] == "pm_1"
     assert facture["auto_advance"] == "false"  # un brouillon resté vide ne se finalise jamais seul
     ligne = next(c for m, p, c, _ in t.stripe.appels if p == "/v1/invoiceitems")
     assert ligne["amount"] == "12000" and ligne["invoice"] == "in_1"
-    assert all(idem and idem.startswith("recharge-exemple-") for m, p, c, idem in t.stripe.appels if p.startswith("/v1/invoice"))
+    assert all(idem and idem.startswith("recharge-exemple-") for m, p, c, idem in t.stripe.appels if m == "POST" and p.startswith("/v1/invoice"))
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["enveloppe"] == 300 and c["recharges"]["nombre"] == 1
     # L'événement de la même facture ne la recompte pas.

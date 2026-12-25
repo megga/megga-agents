@@ -203,7 +203,7 @@ export const TE = {
   remiseAnnee: "Remise à l'année, en %",
   miseEnService: (devise: string) => `Mise en service, en ${devise}`,
   miseEnServiceLigne: "Mise en service",
-  miseEnServiceAFacturer: "La mise en service n'est pas encore facturée. Enregistrez de nouveau le contrat pour la facturer.",
+  miseEnServiceAFacturer: "La facture de la mise en service n'est pas confirmée. Enregistrez de nouveau le contrat pour la reprendre : elle ne part pas deux fois.",
   moyenPaiement: "Moyen de paiement",
   rechargeContrat: "Recharge, en conversations",
   prixRecharge: (devise: string) => `Prix de la recharge, en ${devise}`,

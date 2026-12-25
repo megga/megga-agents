@@ -83,8 +83,8 @@ async def facture_en_trop(stripe: Stripe, s: dict) -> str | None:
 
 
 async def payees_en_trop(stripe: Stripe, s: dict) -> list[dict]:
-    """Les mêmes, déjà payées (une par période, si l'abonnement a duré). Seulement après une ouverture coupée, et depuis elle : la facture d'un second abonnement payé par
-    carte, ou d'un abonnement résilié il y a longtemps, n'en est pas une."""
+    """Les mêmes, déjà payées (une par période, si l'abonnement a duré). Seulement après une ouverture coupée, et depuis elle : la
+    facture d'un second abonnement payé par carte, ou d'un abonnement résilié il y a longtemps, n'en est pas une."""
     if not s.get("ouverture") or not s.get("client"):
         return []
     return [f for f in await stripe.factures_de(s["client"], 100)

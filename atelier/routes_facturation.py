@@ -45,8 +45,8 @@ from pydantic import Field, ValidationError
 from . import regles as regles_atelier
 from .forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat, Strict, achat_de, deja_facture, forfait_du_client, lire_catalogue
 from .regles import Refus
-from .routes_stripe import (RESERVEE_S, delier, dire, fermer_session, geste_client, mise_en_service_retrouvee, montant,
-                            payee_en_trop_notee)
+from .routes_stripe import (PANNE_S, RESERVEE_S, delier, dire, fermer_session, geste_client, mise_en_service_retrouvee, montant,
+                            ouverture_en_panne, payee_en_trop_notee)
 from .stripe import MISE_EN_SERVICE, Stripe, StripeErreur, periode_fin
 from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_lu, suivre
 
@@ -126,8 +126,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             if refus_net(e):
                 await bd(abonnements.fusionner_stripe, ident, lambda actuel: {"refus": (actuel.get("refus") or 0) + 1})
             elif isinstance(e.__cause__, StripeErreur) and e.__cause__.statut >= 500:
-                raise Refus(502, f"Stripe est en panne ({e.__cause__.message}). Réessayez sans rien changer au forfait ni au contrat ; si "
-                                 "l'erreur reste, recommencez demain") from e.__cause__
+                raise Refus(502, f"Stripe est en panne ({e.__cause__.message}). Réessayez sans rien changer ; si l'erreur reste, "
+                                 "recommencez demain") from e.__cause__
             raise
 
     def lire(modele, corps, quoi: str):
@@ -343,8 +343,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
 
     async def facturer_mise_en_service(ident: str, s: dict, mise: float, devise: str) -> None:
         """La mise en service d'un contrat signé alors que Stripe encaisse déjà : sur sa propre facture, tout de suite. Émise, elle
-        est due et ne se refacture pas ; une carte refusée se voit dans ses factures. Déjà émise par un geste coupé, elle se
-        reprend ; à un autre montant, MEGGA l'annule d'abord."""
+        est due et ne se refacture pas ; une carte refusée se voit dans ses factures. Sans réponse au prélèvement, elle n'est pas
+        notée. Déjà émise par un geste coupé, elle se reprend ; à un autre montant, MEGGA l'annule d'abord."""
         if (await bd(abonnements.stripe, ident)).get("abonnement") != s["abonnement"]:
             raise Refus(409, "l'abonnement vient d'être résilié chez Stripe")
         sur_facture = s.get("encaissement") == "facture"
@@ -362,16 +362,16 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         elif (deja := montant(int(facture.get("total") or 0), devise)) != mise:
             raise Refus(409, f"la facture {facture.get('number') or facture['id']} demande déjà {dire(deja, devise)} : annulez-la dans Stripe "
                              "pour en changer le montant")
+        if facture.get("status") != "paid" and not sur_facture:
+            try:
+                await creer(ident, branche().prelever(facture["id"], idem))
+            except Refus as e:
+                if not isinstance(e.__cause__, StripeErreur) or e.__cause__.statut != 402:
+                    raise
+                log.warning("mise en service de %s, carte refusée : %s", ident, e.__cause__.message)
         await bd(abonnements.fusionner_stripe, ident, {"mise_en_service_facturee": facture["id"]})
-        if facture.get("status") == "paid":
-            return
-        if sur_facture:
+        if facture.get("status") != "paid" and sur_facture:
             await envoyer_ou_retenir(branche(), abonnements, bd, ident, facture["id"])
-            return
-        try:
-            await branche().prelever(facture["id"], idem)
-        except (StripeErreur, httpx.HTTPError) as e:
-            log.warning("mise en service de %s non prélevée : %s", ident, getattr(e, "message", type(e).__name__))
 
     # L'abonnement payé sur facture
 
@@ -509,6 +509,9 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         await bd(abonnements.fusionner_stripe, ident, {"ouverture": s.get("ouverture") or s["reservee"]})
         # La clé change après une résiliation : le même achat, rouvert, est un nouvel abonnement.
         cle = hashlib.sha256(json.dumps([ident, achat, s.get("resilies") or [], s.get("refus")]).encode()).hexdigest()[:32]
+        if ouverture_en_panne(s, cle):
+            raise Refus(409, "Stripe n'a pas dit si l'ouverture demandée pendant sa panne a abouti : reprenez-la aux mêmes conditions et à la "
+                             "même échéance, ou attendez demain")
         try:
             ouvert = await creer(ident, branche().abonnement_sur_facture(
                 client_stripe, ident, nom, v.vendu["prix"], v.vendu["devise"], v.vendu["rythme"] == "annuel", v.forfait.id,
@@ -517,6 +520,10 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             if refus_net(e):  # rien n'est ouvert, rien n'est facturé
                 await bd(abonnements.fusionner_stripe, ident, {"ouverture": s.get("ouverture")},
                          lambda actuel: actuel.get("reservee") == s["reservee"])
+            elif isinstance(e.__cause__, StripeErreur) and e.__cause__.statut >= 500:
+                panne = s.get("panne") or {}
+                quand = panne["quand"] if panne.get("cle") == cle and time.time() - panne["quand"] < PANNE_S else time.time()
+                await bd(abonnements.fusionner_stripe, ident, {"panne": {"cle": cle, "quand": quand}})
             raise
         # Sous une clé déjà servie, Stripe rend sa réponse d'alors : l'abonnement a pu être résilié depuis. Relu, il se dit vivant ou
         # non ; résilié, il rejoint les autres, et la clé suivante en ouvre un vrai.
