@@ -21,13 +21,15 @@ import { HautBas } from "./icones";
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 
-export function Compte({ entreprise, lien, choix: choisir, image, monCompte }: {
+export function Compte({ entreprise, lien, choix: choisir, image, monCompte, aide }: {
   entreprise: string;
   lien?: { href: string; texte: string };
   /** Où un client de plusieurs entreprises en choisit une autre. */
   choix?: string;
   image?: string | null;
   monCompte?: string;
+  /** La page Aide de l'espace d'une entreprise. */
+  aide?: string;
 }) {
   const router = useRouter();
   const { demander, fenetre } = useDemande();
@@ -101,6 +103,11 @@ export function Compte({ entreprise, lien, choix: choisir, image, monCompte }: {
           {monCompte && (
             <DropdownMenuItem onClick={() => router.push(monCompte)} className={entree}>
               {T.monCompte}
+            </DropdownMenuItem>
+          )}
+          {aide && (
+            <DropdownMenuItem onClick={() => router.push(aide)} className={entree}>
+              {T.aide}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => demander(T.confirmerDeconnexion, T.seDeconnecter, () => void sortir())} className={entree}>

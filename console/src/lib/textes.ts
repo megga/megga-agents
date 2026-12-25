@@ -54,6 +54,13 @@ export const T = {
   seDeconnecter: "Se déconnecter",
   confirmerDeconnexion: "Se déconnecter ?",
   monCompte: "Mon compte", // nouveau
+  // Aide, dans l'espace d'une entreprise : les mots de l'Aide du clone (à relire par Julien)
+  aide: "Aide",
+  ecrireAMegga: "Écrire à MEGGA",
+  ecrire: "Écrire",
+  lire: "Lire",
+  conditionsUtilisation: "Conditions d'utilisation",
+  politiqueConfidentialite: "Politique de confidentialité",
   retourSite: "Retour au site", // nouveau
   chercherPlaceholder: "Chercher un agent ou un groupe",
   aucunResultat: "Aucun agent trouvé", // nouveau
@@ -139,6 +146,12 @@ export const T = {
   menuAccueil: "Accueil",
   menuAlertes: "Alertes",
   menuVersions: "Versions",
+  // Les applications proposées au client et celles qu'il a connectées (à relire par Julien)
+  menuApplications: "Applications",
+  applicationsUsage: "Connectez votre compte, puis demandez dans l'accueil que votre agent utilise l'application, ou cesse de l'utiliser.",
+  ouvrirAccueil: "Ouvrir l'accueil",
+  aucuneApplicationProposee: "Aucune application n'est proposée pour le moment.",
+  brancherNommee: (nom: string) => `Connecter ${nom}`,
   enLigne: "En ligne",
   septJours: "Les 7 derniers jours",
   personnesServies: "Personnes servies",

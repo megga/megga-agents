@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { OutilVu, VoixVue } from "@/lib/accueil-fil";
 import { T } from "@/lib/textes";
+import { BOUTON_LIGNE as bouton } from "./ligne";
 
 // Les voix à écouter et les outils à brancher que l'agent d'accueil propose (lot E3). Le choix part comme un message à
 // l'agent d'accueil (onDire) : c'est lui qui le note, comme le reste de la conversation.
 
-const bouton = "flex-none rounded-full bg-side px-4 py-2 text-[14px] font-bold hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte";
 // Un son muet, joué dans le clic : Safari (iPhone) n'autorise ensuite ce lecteur à jouer l'extrait reçu plus tard.
 const MUET = "data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA";
 
@@ -98,10 +98,11 @@ export function CarteVoix({ voix, client, prenom, active, onDire }: {
 }
 
 /**
- * Les outils : le client branche son compte sur la page du service (un lien du catalogue de connexions, ouvert à côté), puis demande
- * l'outil. L'état « branché » se relit quand il revient sur la console.
+ * Brancher un compte sur la page du service (un lien du catalogue de connexions, ouvert à côté) : l'état de chaque outil, relu
+ * quand le client revient sur la console, et le geste. ecran : l'écran Applications, qui vient de lire cet état lui-même (rien à
+ * relire à l'ouverture) et où le service ramène le client ; sinon, l'accueil.
  */
-export function CarteOutils({ outils, client, active, onDire }: { outils: OutilVu[]; client: string; active: boolean; onDire: (t: string) => void }) {
+export function useBranchements({ outils, client, active, ecran }: { outils: Pick<OutilVu, "id" | "branche">[]; client: string; active: boolean; ecran?: "applications" }) {
   const [branches, setBranches] = useState<Record<string, boolean>>(() => Object.fromEntries(outils.map((o) => [o.id, o.branche])));
   const [occupe, setOccupe] = useState<string | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
@@ -116,11 +117,11 @@ export function CarteOutils({ outils, client, active, onDire }: { outils: OutilV
       }
     }
     // À l'ouverture (un retour de la page du service recharge la console) et quand l'onglet revient au premier plan.
-    void relire();
+    if (!ecran) void relire();
     const surRetour = () => void relire();
     addEventListener("focus", surRetour);
     return () => removeEventListener("focus", surRetour);
-  }, [active, client]);
+  }, [active, client, ecran]);
 
   async function brancher(id: string) {
     if (occupe) return;
@@ -130,7 +131,10 @@ export function CarteOutils({ outils, client, active, onDire }: { outils: OutilV
     const fenetre = window.open("", "_blank");
     if (fenetre) fenetre.opener = null; // la page du service ne peut pas toucher à la console
     try {
-      const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils/${encodeURIComponent(id)}`, { method: "POST" });
+      const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils/${encodeURIComponent(id)}`, {
+        method: "POST",
+        ...(ecran ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ecran }) } : {}),
+      });
       const lu = await r.json().catch(() => ({}));
       if (!r.ok || typeof lu.lien !== "string" || !lu.lien.startsWith("https://")) {
         fenetre?.close();
@@ -147,6 +151,12 @@ export function CarteOutils({ outils, client, active, onDire }: { outils: OutilV
     }
   }
 
+  return { branches, occupe, souci, brancher };
+}
+
+/** Les outils proposés dans la conversation : le client branche son compte, puis demande l'outil à l'agent d'accueil. */
+export function CarteOutils({ outils, client, active, onDire }: { outils: OutilVu[]; client: string; active: boolean; onDire: (t: string) => void }) {
+  const { branches, occupe, souci, brancher } = useBranchements({ outils, client, active });
   return (
     <div className="flex flex-col gap-2 pl-14 max-[760px]:pl-0">
       {outils.map((o) => (
