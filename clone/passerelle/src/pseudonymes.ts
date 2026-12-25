@@ -613,7 +613,9 @@ const PAS_DES_NOMS = new Set(
     "Un Une Des Ce Cette Mon Ma Mes Ton Ta Ses Notre Votre Re Objet Oui Non Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche " +
     "Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre MEGGA Hello Hi Dear Thanks Regards " +
     "Envoie Réponds Rappelle Retiens Préviens Dis Écris Trie Range Peux Pourrais Voici Voilà Mais Et Ou Donc Car Si Quand " +
-    "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also"
+    "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also " +
+    // Un titre seul (« Bonjour Madame ») ne nomme personne ; le nom qui le suit est masqué par la règle des titres.
+    "Madame Monsieur Mesdames Messieurs Madam Sir Signora Signore"
   ).split(" "),
 );
 
@@ -1001,10 +1003,16 @@ export interface Resultat {
  * par défaut de Google Analytics (« Organic Search »), dont le nom est écrit par Google, jamais par un client. Seulement
  * celles de plusieurs mots à majuscule (un mot seul n'est pas masqué). Hors des consignes, et pour la seule règle des mots
  * à majuscule (pseudonymiser, `fixes`) : une valeur connue, un format, un nom collé à elle restent masqués (G1).
+ * Et des formules de politesse où chaque mot prend sa majuscule (« Freundliche Grüsse », « Kind Regards ») : prises pour un
+ * nom, elles faisaient perdre au modèle l'ouverture et la clôture d'un titulaire qui écrit en allemand, en italien ou en anglais.
  */
 export const VALEURS_FIXES: ReadonlySet<string> = new Set([
   "Organic Search", "Paid Search", "Organic Social", "Paid Social", "Organic Video", "Paid Video", "Organic Shopping",
   "Paid Shopping", "Paid Other", "Mobile Push Notifications",
+  "Guten Tag", "Guten Morgen", "Guten Abend", "Freundliche Grüsse", "Freundliche Grüße", "Liebe Grüsse", "Liebe Grüße",
+  "Herzliche Grüsse", "Herzliche Grüße", "Viele Grüsse", "Viele Grüße", "Beste Grüsse", "Beste Grüße", "Schöne Grüsse", "Schöne Grüße",
+  "Kind Regards", "Best Regards", "Warm Regards", "Best Wishes",
+  "Distinti Saluti", "Cordiali Saluti", "Cari Saluti", "Gentile Signora", "Gentile Signore", "Egregio Signore", "Buongiorno Signora", "Buongiorno Signore",
 ]);
 
 /**

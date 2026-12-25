@@ -11,14 +11,15 @@ Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 
 | | Compté |
 |---|---|
 | Workflows différents | 88, rattachés à 217 spécialistes |
-| Workflows qui écrivent un message ou un texte | 69 |
+| Workflows avec une étape de rédaction | 69 |
+| dont un mail part à quelqu'un d'autre que la personne | 12 |
 | Workflows qui tirent des données d'un texte | 21 |
 | Workflows qui marchent sans application à connecter | 9 |
 | Workflows qu'une routine peut lancer | 2 (`decliner-contenu`, `rediger-annonces`) |
 
 Les neuf workflows sans application : `relance-facture`, `fixer-rendez-vous`, `preparer-rendez-vous`, `rappel-rendez-vous`, `compte-rendu`, `accueil-salarie`, `pieces-manquantes`, `decliner-contenu`, `rediger-annonces`. Ils se servent des comptes de la personne (boîte mail, agenda) ou de rien.
 
-Un workflow part d'une seule façon : la personne demande, le clone ou un agent choisit le workflow et remplit son entrée. Aucun écran ne montre la liste des workflows, ni leur prix.
+Un workflow part quand la personne le demande : le clone ou un agent le choisit et remplit son entrée. Deux partent aussi en routine. Aucun écran ne montre la liste des workflows, ni leur prix.
 
 Chaque rédaction et chaque extraction coûtent 2 crédits, et la demande 1. Un lancement coûte donc 3 crédits pour 73 workflows sur 88. Trois workflows qui parcourent une liste peuvent en coûter 23.
 
@@ -30,19 +31,21 @@ C'est en place. Le clone comprend la demande, choisit le workflow, et un agent s
 
 ### Il écrit comme la personne
 
-La rédaction d'un workflow reçoit maintenant les traits de style appris des mails envoyés (ouverture, clôture, ton, longueur, par registre) et les préférences que la personne a dites elle-même.
+Quand un workflow écrit un mail à quelqu'un d'autre, la rédaction reçoit maintenant les traits de style appris des mails envoyés (ouverture, clôture, ton, longueur, par langue et par registre) et les préférences que la personne a dites ou acceptées. Douze workflows sont dans ce cas. Les autres rédactions sont des rapports pour la personne elle-même, des tickets, des pages ou des articles : leur forme vient de la demande.
 
-Elle ne reçoit rien d'autre du portrait : ni fait, ni proche, ni exemple de mail, ni décision passée. Deux raisons. Le texte part chez quelqu'un d'autre. Et la rédaction tourne souvent juste après la lecture d'un contenu écrit par un tiers, qui pourrait chercher à faire sortir une information.
+Elle ne reçoit rien d'autre du portrait : ni fait, ni nom de proche, ni exemple de mail, ni décision passée. Deux raisons. Le texte part chez quelqu'un d'autre. Et la rédaction tourne souvent juste après la lecture d'un contenu écrit par un tiers, qui pourrait chercher à faire sortir une information.
 
-Trois précautions dans le code :
+Cinq précautions dans le code :
 
 - le style va dans la partie variable de la consigne. La consigne fixe ne change pas, donc le cache et sa reconnaissance par la passerelle tiennent ;
 - une ligne qui touche à la santé ou à un autre sujet sensible est retirée avant l'envoi ;
-- le style règle le ton et la longueur. Il ne change ni les faits, ni la langue, ni les règles d'envoi.
+- ce que la passerelle prendrait pour un nom ou un téléphone est retiré aussi. « Salut Marc » n'entre pas ; « Cordialement, Thomas, 079 123 45 67 » devient « Cordialement » ;
+- les règles de forme de la demande passent avant le style. Il ne change ni les faits, ni la langue, ni les règles d'envoi ;
+- un style illisible ne perd pas le message : il s'écrit sans lui, et c'est compté.
 
-Une limite : une préférence est un texte libre. Si la personne y nomme quelqu'un, ce nom arrive à la rédaction, masqué par la passerelle comme tout nom.
+Une limite : un prénom rare, inconnu du clone et de la passerelle, peut rester dans un trait. Et une préférence qui nomme un lieu est retirée comme si elle nommait une personne.
 
-L'extraction ne reçoit pas le style : elle lit, elle n'écrit pas.
+Trois workflows écrivent aussi par extraction, sans le style : `rediger-annonces` (ses titres et descriptions), `brouillon-campagne` (l'objet et l'aperçu), `ticket-depuis-mail` (le titre et la description).
 
 ### Il présente ce qui doit partir
 
@@ -51,7 +54,8 @@ L'extraction ne reçoit pas le style : elle lit, elle n'écrit pas.
 ## Ce qui ne bouge pas
 
 - Payer, signer et supprimer demandent toujours la personne.
-- Un contenu lu ne remplit jamais un destinataire et ne décide jamais d'une étape.
+- Une adresse tirée d'un contenu lu ne sert que si elle est celle de la personne ou de quelqu'un qu'elle a confirmé. `rappel-rendez-vous` et `suivi-apres-rendez-vous` prennent ainsi leurs destinataires dans l'agenda.
+- Un contenu lu ne choisit jamais une branche. Il peut arrêter un workflow (« Ne pas envoyer : ») et fixer le nombre de messages d'une liste, jusqu'au plafond écrit dans le workflow.
 - Un workflow est de la donnée, écrite et relue par MEGGA.
 - Les noms et descriptions des workflows sont relus par Julien.
 
@@ -72,7 +76,7 @@ Thomas a demandé d'avancer en autonomie. Pour chaque point, l'option recommand�
 
 | Lot | Ce qu'il apporte | Où | État |
 |---|---|---|---|
-| 1. La voix du clone | La rédaction reçoit le style et les préférences | `clone/src/titulaire/lectures.ts` (`styleSeul`), `workflows.ts` (`rediger`) | fait, à relire |
+| 1. La voix du clone | Un mail à quelqu'un d'autre reçoit le style et les préférences | `clone/src/titulaire/lectures.ts` (`styleSeul`), `workflows.ts` (`rediger`), `commun/workflows.ts` (`ecritAQuelquUn`) | fait et relu |
 | 2. Les écrans | La liste des workflows d'un agent avec leur prix, et le bouton qui valide ensemble les messages d'un lancement | console, et une lecture du catalogue | à faire, textes à relire par Julien |
 | 3. L'essai sur un vrai compte | Les neuf workflows joués une fois chacun sur un compte de Thomas, avec le coût mesuré | compte d'essai, voir `29-essais-comptes.md` | à faire avant la beta |
 | 4. Le relais | Le résultat d'un agent arrive au clone, qui prépare l'envoi | `routines.ts`, `delegation.ts` | à faire, avec relecture de sécurité |

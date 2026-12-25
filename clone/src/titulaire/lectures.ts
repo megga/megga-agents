@@ -4,6 +4,8 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../../passerelle/src/pseudonymes";
+import { prenomClair, styleSansNoms } from "./extraction";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -192,18 +194,24 @@ const lignesDeStyle = (
 ];
 
 /**
- * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni personne, ni
- * exemple, ni décision. Ce texte part chez un tiers, parfois après un contenu lu : rien du titulaire n'y entre que sa façon
- * d'écrire. Une ligne de classe A n'y entre pas non plus : elle ferait passer la rédaction sur les modèles maison.
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni exemple, ni
+ * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
+ * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : ce qu'elle masquerait n'y entre
+ * pas, ni dans un trait ni dans une préférence. Une ligne de classe A non plus : elle ferait passer la rédaction sur les
+ * modèles maison.
  */
 export async function styleSeul(m: Magasin): Promise<string[]> {
+  const connus = await m.connus();
+  const nomme = (t: string) => pseudonymiser(t, nouvelleTable(), connus, false, VALEURS_FIXES).masques > 0 || (t.match(/\p{Lu}[\p{L}'’-]+/gu) ?? []).some(prenomClair);
   const styles = [];
-  for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles"))
-    styles.push({ contexte: s.contexte, description: await m.d(s.description_c, "styles:description") });
+  for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles")) {
+    const description = styleSansNoms(await m.d(s.description_c, "styles:description"), nomme);
+    if (description) styles.push({ contexte: s.contexte, description });
+  }
   const regles = [];
   for (const r of m.sql<{ texte_c: string; domaine: string | null; registre: string | null }>("SELECT texte_c, domaine, registre FROM regles WHERE active = 1 AND dure = 0 ORDER BY id"))
     regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: await m.d(r.texte_c, "regles:texte") });
-  return lignesDeStyle(styles, regles).filter((l) => !contientA(l));
+  return lignesDeStyle(styles, regles.filter((r) => !nomme(r.texte))).filter((l) => !contientA(l));
 }
 
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */

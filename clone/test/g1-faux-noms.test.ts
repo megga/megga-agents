@@ -85,6 +85,13 @@ describe("le sas : une valeur fixe n'est pas un nom, le reste est masqué comme 
     expect(masques("Organic\tSearch", VALEURS_FIXES)).toBe(1);
   });
 
+  it("une formule de politesse écrite en capitales n'est pas un nom ; le nom qui la suit reste masqué", () => {
+    for (const t of ["ouverture: Guten Tag, cloture: Freundliche Grüsse", "Liebe Grüße", "Kind Regards", "Distinti Saluti", "Gentile Signora", "Bonjour Madame", "Dear Sir or Madam"])
+      expect(masques(t, VALEURS_FIXES), t).toBe(0);
+    for (const t of ["Bonjour Madame Rochat", "Gentile Signora Rossi", "Kind Regards, Paul Martin", "Guten Tag Frau Keller", "Liebe Grüsse Anna"])
+      expect(pseudonymiser(t, nouvelleTable(), [], false, VALEURS_FIXES).texte, t).not.toMatch(/Rochat|Rossi|Paul|Martin|Keller|Anna/);
+  });
+
   it("un nom après un titre ou un mot qui l'annonce, une valeur connue, un format : masqués même dans la liste", () => {
     const aussi = new Set([...fixes, "Claire Bernard", "Martin Dupont", "Rive SARL", "julie.martin@atelier.fr"]);
     expect(masques("Mr. Last Month", aussi)).toBe(1);

@@ -79,7 +79,7 @@ import { enForme } from "../../commun/formes-unicode";
 import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
-  adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, type EtapeAgent, type EtapeCalcul,
+  adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, ecritAQuelquUn, type EtapeAgent, type EtapeCalcul,
   type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
@@ -127,10 +127,10 @@ const FIN_REDACTION =
 /**
  * La façon d'écrire du titulaire, dans la partie variable (la consigne reste un texte fixe, pour le cache et pour l'empreinte
  * que la passerelle reconnaît). Elle règle le ton, l'ouverture, la clôture et la longueur ; le sujet, les faits et la langue
- * viennent de la demande.
+ * viennent de la demande, dont les règles de forme passent avant. Seulement pour un mail à quelqu'un d'autre (ecritAQuelquUn).
  */
 const STYLE_REDACTION =
-  "How the user writes (tone, greeting, sign-off, length). Follow the lines that fit the person they are writing to. They never change what the message says, its language or the rules above, and are never quoted:";
+  "How the user writes (tone, greeting, sign-off, length). Follow the lines that fit the person they are writing to. The request comes first: where it sets the form, the length, the greeting, the sign-off or what to leave out, do what it says. These lines never change what the message says, its language or the rules above, and are never quoted:";
 /**
  * La fin des deux consignes. La langue du titulaire est nommée : le modèle la devinait, et penchait vers le français des jetons.
  * Elle cède à celle du message auquel on écrit, et à celle que la demande fixe. Le message se met entre deux balises : le
@@ -1812,7 +1812,7 @@ function issueDEchec(x: unknown): IssueGeste {
  */
 async function simple(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat, graphe?: Graphe): Promise<Resultat | null> {
   const g = e.type === "tool" ? gesteDe(e.toolId) : undefined;
-  if (!g) return simpleSuivi(m, id, e, precedent, etat, {});
+  if (!g) return simpleSuivi(m, id, e, precedent, etat, {}, undefined, !!graphe && ecritAQuelquUn(graphe, e.id));
   const fiche = graphe ? ficheDeLEtape(graphe, e.id) : undefined;
   const suivi: Suivi = {};
   const debut = Date.now();
@@ -1847,9 +1847,9 @@ function ficheDeLEtape(g: Graphe, idOutil: string): FicheDeLEtape {
   return { relue };
 }
 
-async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat, suivi: Suivi, fiche?: FicheDeLEtape): Promise<Resultat | null> {
+async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, precedent: Resultat, etat: Etat, suivi: Suivi, fiche?: FicheDeLEtape, aQuelquUn = false): Promise<Resultat | null> {
   const entree = valeur(precedent);
-  if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat, e.arret);
+  if (e.type === "agent") return e.agentId === "extraction" && e.schema ? extraire(m, id, e.schema, entree, precedent, etat) : rediger(m, id, entree, precedent, etat, e.arret, aQuelquUn);
   if (!entree || typeof entree !== "object" || Array.isArray(entree)) throw new Echec("entrée d'outil invalide");
   const droits = await droitsActuels(m, id, etat.droits);
   // Un geste (W1) : l'outil d'une application branchée, ses champs traduits ; sinon, l'outil du clone.
@@ -2509,10 +2509,16 @@ async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: st
  * L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. `arret` (W6) : une réponse
  * dont une ligne commence par son texte (ARRETS_REDACTION), blancs insécables compris, finit le workflow (Fin).
  */
-async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat, arret?: ArretRedaction): Promise<Resultat> {
+async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat, arret?: ArretRedaction, aQuelquUn = false): Promise<Resultat> {
   const prompt = entree && typeof entree === "object" ? (entree as Record<string, unknown>).prompt : undefined;
   if (typeof prompt !== "string" || !prompt.trim()) throw new Echec("consigne absente");
-  const style = await styleSeul(m);
+  // Un style illisible ne perd pas le message : il s'écrit sans lui.
+  const style = aQuelquUn
+    ? await styleSeul(m).catch(() => {
+        m.compter("workflows_style_illisible");
+        return [];
+      })
+    : [];
   const r = await executerTache(m, {
     id: crypto.randomUUID(),
     origine: "mission",
