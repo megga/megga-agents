@@ -275,13 +275,9 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
     } catch (x) {
       throw new EchecDetection((x as Error).message, usage);
     }
-    if (!trouvees.length && dites.length && typeof e.valeur === "number") {
-      // Un nombre au milieu d'une référence (« ab4512377 ») : elle entière. Un nombre que le texte n'écrit pas ainsi (« 4 512 377 ») :
-      // le modèle a vu un numéro qu'il ne dit pas, la réponse est illisible.
-      const reference = new RegExp(`[\\p{L}\\p{N}_-]*${dites[0]}[\\p{L}\\p{N}_-]*`, "u");
-      trouvees = lus.flatMap((l) => l.texte.match(reference) ?? []).slice(0, 1);
-      if (!trouvees.length || trouvees[0].length > VALEUR_MAX) throw illisible();
-    }
+    // Un nombre que le texte n'écrit pas ainsi (« 4 512 377 »), ou seulement collé à d'autres signes (« ab4512377 ») : le modèle a vu
+    // un numéro qu'il ne dit pas en entier, la réponse est illisible. Un nombre trop court est ignoré, comme entre guillemets.
+    if (!trouvees.length && dites.length && typeof e.valeur === "number") throw illisible();
     if (!trouvees.length) trouvees = dites.filter((f) => lus.some((t) => t.texte.toLowerCase().includes(f.toLowerCase()))).slice(0, 1);
     for (const valeur of trouvees) {
       const genre = genreDe(e.genre, valeur);

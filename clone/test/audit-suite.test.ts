@@ -199,7 +199,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
   });
 
   it("un genre inconnu compte comme une personne, sauf une valeur qui porte un chiffre", async () => {
-    const { detecter } = await import("../passerelle/src/detecteur");
+    const { detecter, EchecDetection } = await import("../passerelle/src/detecteur");
     for (const [genre, lu] of [["person", "personne"], ["Personne", "personne"], ["constructor", "personne"], ["nom", "personne"], ["Prénom", "personne"], [undefined, "personne"], ["client", "personne"], ["lieu", "organisation"], ["username", "identifiant"]]) {
       const d = await detecter(repond(JSON.stringify({ entites: [{ valeur: "hugo", genre }] })), "demande à hugo un titre");
       expect(d.connus).toEqual([{ valeur: "hugo", genre: lu }]);
@@ -211,8 +211,8 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect((await passer("les ateliers zéphyr et les clés", "les ateliers zéphyr", "marque")).parti).toBe("[ORGANISATION_1] et les clés");
     expect((await passer('{"client":"Client AB48"}', "Client AB48", "client")).parti).toBe('{"client":"[ORGANISATION_1]"}');
     expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier 4512377")).connus).toEqual([{ valeur: "4512377", genre: "identifiant" }]);
-    // Un nombre collé à d'autres signes : la référence entière. Trop court, il est ignoré, comme entre guillemets.
-    expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier ab4512377.")).connus).toEqual([{ valeur: "ab4512377", genre: "identifiant" }]);
+    // Un nombre seulement collé à d'autres signes : illisible, la tâche reste en maison. Trop court, il est ignoré, comme entre guillemets.
+    await expect(detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "voir ab4512377 et cd4512377")).rejects.toBeInstanceOf(EchecDetection);
     expect((await detecter(repond('{"entites":[{"valeur":42},{"valeur":"hugo","genre":"personne"}]}'), "hugo habite au 42")).connus).toEqual([{ valeur: "hugo", genre: "personne" }]);
   });
 
