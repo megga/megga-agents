@@ -172,6 +172,16 @@ export function peutReglerAlertes(a: Acces): boolean {
   return peut(a, "alertes.regler") && a.perimetre === "tous";
 }
 
+/** Les voix et les applications proposées valent pour tous les clients : seul un périmètre complet les lit. */
+export function voitPropositions(a: Acces): boolean {
+  return peut(a, "clients.voir") && a.perimetre === "tous";
+}
+
+/** Ce que MEGGA propose à tous finit dans l'agent en service d'un client : le droit de mettre en service, sur un périmètre complet. */
+export function peutReglerPropositions(a: Acces): boolean {
+  return peut(a, "clients.piloter") && a.perimetre === "tous";
+}
+
 /** La grille des tarifs vaut pour tous les clients : un membre limité à une liste ne la règle pas (il ne voit pas tous les modèles). */
 export function peutReglerTarifs(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";

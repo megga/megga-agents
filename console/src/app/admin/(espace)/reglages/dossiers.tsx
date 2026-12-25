@@ -2,7 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { Bloc, CaseIcone, CaseLigne, Dossier, HautBloc, LigneBloc, Visage } from "@/components/admin/dossiers";
 import { Bandeau } from "@/components/admin/erreurs";
-import { peutReglerAlertes, voitReglesAlertes, type Acces } from "@/lib/admin/acces";
+import { peutReglerAlertes, peutReglerPropositions, voitPropositions, voitReglesAlertes, type Acces } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { appareilsDe, motDePasseDe } from "@/lib/admin/compte";
 import { dateMotDePasse, descriptionRegle, etatRegle, genreDestination, ilYa, nomDestination, reglesVers } from "@/lib/admin/reglages-vue";
@@ -16,6 +16,7 @@ import { AjouterRegle, LignesRegles } from "./alertes";
 import { ChoixTheme } from "./apparence";
 import { AutresAppareils, ClesLigne, DoubleAuthentificationLigne, MotDePasse, Profil } from "./compte";
 import { AjouterDestination, LignesDestinations } from "./destinations";
+import { AjouterProposition, LignesApplications, LignesVoix } from "./propositions";
 import { PreuveCompte } from "@/components/admin/preuve-compte";
 
 // Les dossiers des Réglages (toile Console MEGGA, C-Reglages, lot D5 ; sans sous-titre en tête, Julien 06.12.2026) : Mon
@@ -140,6 +141,34 @@ export async function DossierDestinations({ a }: { a: Acces }) {
       {lu && (
         <Bloc>
           <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, type: x.genre, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
+        </Bloc>
+      )}
+    </Dossier>
+  );
+}
+
+/**
+ * Les voix et les applications que MEGGA propose à tous les clients. Le réglage complet (les configurations de connexion) ne part
+ * au navigateur que pour qui peut le changer ; les autres lisent ce que voit un client. Hors d'un périmètre complet : 404.
+ */
+export async function DossierPropositions({ a }: { a: Acces }) {
+  if (!voitPropositions(a)) notFound();
+  const p = await ouRefus(atelier.propositions());
+  const lu = p instanceof RefusChamps ? null : p;
+  const reglage = (lu && peutReglerPropositions(a) && lu.reglage) || null;
+  return (
+    <Dossier retour={RETOUR} retourTexte={TA.retourReglages} visuel={<CaseIcone nom="vue" grand />} nom={TA.propositions} sous="" niveau="h1">
+      {p instanceof RefusChamps && <Bandeau>{p.message}</Bandeau>}
+      {lu && (
+        <Bloc>
+          <HautBloc titre={TA.voixProposees}>{reglage && <AjouterProposition reglage={reglage} quoi="voix" />}</HautBloc>
+          <LignesVoix voix={lu.voix} reglage={reglage} />
+        </Bloc>
+      )}
+      {lu && (
+        <Bloc>
+          <HautBloc titre={TA.applicationsProposees}>{reglage && <AjouterProposition reglage={reglage} quoi="application" />}</HautBloc>
+          <LignesApplications applications={lu.outils} reglage={reglage} />
         </Bloc>
       )}
     </Dossier>

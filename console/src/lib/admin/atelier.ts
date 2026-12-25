@@ -3,6 +3,7 @@ import { Refus } from "@/lib/agents";
 import { estChamp, type ChampErreur } from "./champs";
 import type { Devise, FactureAtelier } from "./argent-devises";
 import type { FicheEntreprise, LogoEntreprise } from "./fiche";
+import type { Propositions } from "./propositions";
 import type { Releves } from "./releves";
 import { TA } from "./textes";
 
@@ -484,6 +485,9 @@ export const atelier = {
   ajouterDestination: (corps: Corps) => ecrire<Destination & { secret?: string }>("/alertes/destinations", "POST", corps),
   retirerDestination: (id: string) => ecrire<{ retiree: string }>(`/alertes/destinations/${encodeURIComponent(id)}`, "DELETE"),
   essayerDestination: (id: string) => ecrire<{ envoye: boolean }>(`/alertes/destinations/${encodeURIComponent(id)}/essai`, "POST"),
+  /** Les voix et les applications proposées à tous les clients (atelier/routes_propositions.py) ; les régler remplace les deux listes. */
+  propositions: () => lire<Propositions>("/propositions"),
+  reglerPropositions: (corps: Corps) => ecrire<Propositions>("/propositions", "PUT", corps),
   forfaits: () => lire<CatalogueForfaits>("/forfaits"),
   reglerForfaits: (corps: Corps) => ecrire<CatalogueForfaits>("/forfaits", "PUT", corps),
   payants: () => lire<VuePayants>("/abonnements"),

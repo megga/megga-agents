@@ -246,6 +246,7 @@ export const TA = {
     "alertes.destination_ajoutee": "Ajouter une destination d'alerte",
     "alertes.destination_retiree": "Retirer une destination d'alerte",
     "alertes.essai": "Essayer une destination d'alerte",
+    "propositions.regler": "Régler les voix et les applications proposées", // nouveau, à relire par Julien
     // Plus aucune lecture depuis le 20.11.2026 ; le libellé reste pour les lignes déjà au journal.
     "conversations.lire": "Lire une conversation",
     "versions.preparer": "Préparer une version",
@@ -890,6 +891,55 @@ export const TA = {
   destinationAjoutee: "Destination ajoutée.", // nouveau, validé par Julien le 06.12.2026
   destinationRetiree: "Destination retirée.", // nouveau, validé par Julien le 06.12.2026
   cleSignatureCourte: "Clé de signature", // nouveau, validé par Julien le 06.12.2026
+
+  // Les voix et les applications proposées à tous les clients, dans les Réglages : tout ce bloc est à relire par Julien
+  propositions: "Voix et applications",
+  voixProposees: "Voix proposées à tous les clients",
+  applicationsProposees: "Applications proposées à tous les clients",
+  aucuneApplicationProposee: "Aucune application proposée",
+  ajouterVoix: "Ajouter une voix",
+  ajouterApplication: "Ajouter une application",
+  nouvelleVoix: "Nouvelle voix",
+  nouvelleApplication: "Nouvelle application",
+  descriptionFacultative: "Description (facultative)",
+  descriptionLueParLeClient: "Description, lue par le client",
+  actionsUneParLigne: "Actions de l'agent, une par ligne",
+  actionsAide: "L'agent fait ces actions sans demander l'accord de personne. Choisissez des actions qui lisent ou qui cherchent.",
+  exempleConnexion: "ac_...",
+  exempleService: "googlecalendar",
+  exempleAction: "GOOGLECALENDAR_FIND_FREE_SLOTS",
+  /** Les champs des deux fenêtres, nommés de la même façon sous un refus. */
+  champsPropositions: {
+    lesPropositions: "Voix et applications",
+    lesVoix: "Voix",
+    lesApplications: "Applications",
+    nom: "Nom",
+    description: "Description",
+    identifiantVoix: "Identifiant de la voix",
+    connexion: "Configuration de connexion",
+    service: "Nom technique du service",
+    actions: "Actions de l'agent",
+  },
+  regleTexte: (n: number) => `doit tenir en ${n} caractères, sans tiret long ni point médian.`,
+  regleIdentifiantVoix: "doit compter 10 à 40 lettres et chiffres.",
+  regleConnexion: "doit commencer par ac_.",
+  regleService: "doit compter 2 à 40 lettres minuscules, chiffres ou tirets bas.",
+  regleActions: "doivent être 1 à 10 noms en majuscules, comme GOOGLECALENDAR_FIND_FREE_SLOTS.",
+  regleGenerale: "sont illisibles.",
+  voixNombre: (n: number) => `doivent être entre 1 et ${n}.`,
+  applicationsNombre: (n: number) => `sont limitées à ${n}.`,
+  voixEnDouble: "est déjà dans la liste.",
+  applicationEnDouble: "sont en double.",
+  propositionsInvalides: "Voix et applications illisibles : rechargez la page, puis recommencez.",
+  propositionsRefusees: "Rien n'a été enregistré.",
+  voixAjoutee: "Voix ajoutée.",
+  voixModifiee: "Voix changée.",
+  voixRetiree: "Voix retirée.",
+  applicationAjoutee: "Application ajoutée.",
+  applicationModifiee: "Application changée.",
+  applicationRetiree: "Application retirée.",
+  retirerVoixQuestion: (nom: string) => `Retirer la voix ${nom} ? Les clients ne pourront plus la choisir. Les agents en service ne changent pas.`,
+  retirerApplicationQuestion: (nom: string) => `Retirer ${nom} ? Les clients ne pourront plus la connecter. Les agents en service ne changent pas.`,
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,
