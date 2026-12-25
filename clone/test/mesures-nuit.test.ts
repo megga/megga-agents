@@ -146,7 +146,7 @@ describe("la poussée vers l'annuaire", () => {
     // Poussée : les deux jours clos dans l'annuaire, la marque à la veille.
     expect(await annuaire("SELECT SUM(n) AS n FROM mesures_gestes")).toEqual([{ n: 3 }]);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'mesures_poussees'")).toEqual([{ valeur: String(VEILLE) }]);
-    // Purgée : la mesure de plus de 400 jours, déjà poussée ; celle de la veille reste.
+    // Purgée : la mesure de plus de treize mois, déjà poussée ; celle de la veille reste.
     expect(await lignes(titulaire, "SELECT jour, n FROM mesures_gestes ORDER BY jour")).toEqual([{ jour: VEILLE, n: 2 }]);
     // La nuit suivante reposée ; le point du jour repoussé d'une heure.
     const [suite] = await lignes(titulaire, "SELECT quand FROM echeances WHERE genre = 'mesures'");

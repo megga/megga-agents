@@ -1,6 +1,6 @@
 // Le lot S9 du plan 29, les purges de nuit (choix de Julien du 14.12.2026) : 500 lignes au plus par table et par nuit ; les
-// mesures de plus de 400 jours déjà poussées ; les propositions closes 90 jours après la plus tardive de leur création et de
-// leur échéance ; les sorties closes de plus de 400 jours avec leur épisode ; les épisodes de plus de 400 jours. Une ligne
+// mesures de plus de treize mois déjà poussées ; les propositions closes 90 jours après la plus tardive de leur création et de
+// leur échéance ; les sorties closes de plus de douze mois avec leur épisode ; les épisodes de plus de douze mois. Une ligne
 // encore référencée reste ; le score d'apprentissage ne bouge pas.
 
 import { beforeEach, describe, expect, it } from "vitest";

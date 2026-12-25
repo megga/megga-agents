@@ -625,7 +625,7 @@ export function releve(m: Magasin): Record<string, number | string> {
     r[`${cle}_cout_moyen`] = x.n ? Math.round(x.cout / x.n) : 0;
     r[`${cle}_cout_max`] = x.maxi;
   };
-  // Depuis la naissance : les tâches effacées à 400 jours y restent par leurs sommes (purges.ts, tachesPurgees).
+  // Depuis la naissance : les tâches effacées à douze mois y restent par leurs sommes (purges.ts, tachesPurgees).
   const champs = "COUNT(*) AS n, COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout, COALESCE(MAX(cout), 0) AS maxi";
   const { origines, missions, payees: purgees } = tachesPurgees(m);
   for (const { origine, ...x } of m.sql<Somme & { origine: string }>(`SELECT origine, ${champs} FROM taches GROUP BY origine`)) origines[origine] = ajouter(origines[origine], x);

@@ -5,8 +5,8 @@
 //   que rien n'attend ; l'expéditeur et l'objet d'un envoyé, dont le destinataire reste (moteur.destinatairesInconnus : à qui le
 //   titulaire a écrit) ;
 // - la nuit (mesures.nuit), les mêmes, pour un message extrait avant ce code ou que plus rien n'attend ; et tout ce qui reste d'un
-//   message, 400 jours après sa date et après la dernière fois qu'il a été cité ; le titre et les participants d'un événement,
-//   400 jours après sa fin et après son entrée dans la base, la plus tardive des deux.
+//   message, douze mois après sa date et après la dernière fois qu'il a été cité ; le titre et les participants d'un événement,
+//   douze mois après sa fin et après son entrée dans la base, la plus tardive des deux.
 // Cité (mails.cite_le) : une action ou une proposition le vise, un brouillon le montre. La validation, le Journal et le brouillon
 // montrent alors ses en-têtes. Une recherche ou une lecture ne cite pas : rien ne l'utilise après elle, et une routine de chaque
 // jour garderait les mêmes en-têtes sans fin.
@@ -23,7 +23,7 @@ const RIEN_N_ATTEND = "externe IS NOT NULL AND cite_le IS NULL AND (sens = 'envo
 export const VIDER_ENTETES = `de_c = CASE WHEN ${RIEN_N_ATTEND} THEN '' ELSE de_c END, sujet_c = CASE WHEN ${RIEN_N_ATTEND} THEN '' ELSE sujet_c END,
   a_c = CASE WHEN ${RIEN_N_ATTEND} AND sens = 'recu' THEN '' ELSE a_c END`;
 
-/** Un message cité : ses en-têtes restent 400 jours à partir de là. Une date plus ancienne que la sienne ne la recule pas. */
+/** Un message cité : ses en-têtes restent douze mois à partir de là. Une date plus ancienne que la sienne ne la recule pas. */
 export function citer(m: Magasin, id: number, le = Date.now()): void {
   m.sql("UPDATE mails SET cite_le = ?1 WHERE id = ?2 AND externe IS NOT NULL AND (cite_le IS NULL OR cite_le < ?1)", le, id);
 }
