@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { deviseDuPays, OFFRES } from "../commun/offres";
 import { ADRESSE_JETON } from "../src/porte/dictee";
+import { SOURCES } from "../src/titulaire/echeances";
 
 const brut = (x: unknown) => Object.values(x as Record<string, string>)[0];
 const CONDITIONS = brut(import.meta.glob("../../site/public/conditions/index.html", { eager: true, query: "?raw", import: "default" })).replaceAll("\u00a0", " ");
@@ -22,6 +23,15 @@ describe("les pages légales disent ce que fait le code", () => {
     expect([deviseDuPays("CH"), deviseDuPays("FR"), deviseDuPays("US")]).toEqual(["chf", "eur", "eur"]);
     expect(CONDITIONS).toContain("en francs suisses ou en euros");
     expect(CONDITIONS).not.toMatch(/dollar/i);
+  });
+
+  it("ce qui est lu au départ : la période de chaque source et le nombre d'e-mails, sans regarder l'offre", () => {
+    const { gmail_envoyes, gmail_recus, agenda } = SOURCES;
+    expect(gmail_envoyes.max).toBe(gmail_recus.max);
+    expect(POLITIQUE).toContain(
+      `Par défaut : vos e-mails envoyés des ${gmail_envoyes.mois} derniers mois et vos e-mails reçus des ${gmail_recus.mois} derniers mois, ${gmail_recus.max.toLocaleString("fr-FR").replace(/\s/g, " ")} de chaque au plus, et votre agenda des ${agenda.mois} derniers mois et de l'année qui vient.`,
+    );
+    expect(POLITIQUE).not.toMatch(/tout votre historique/i);
   });
 
   it("les prestataires : la dictée est nommée, un service absent du code ne l'est pas", () => {

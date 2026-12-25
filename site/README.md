@@ -40,7 +40,7 @@ npm test
 
 **À reporter dans la maquette avant la prochaine reprise** : le 25.12.2026, des faits ont été corrigés directement dans
 `conditions/`, `confidentialite/` et `cookies/` (la bêta gratuite, les devises, la dictée, les fournisseurs d'IA au pluriel,
-Intercom et Apple retirés, la date des pages). Une reprise faite sans ce report les effacerait.
+Intercom et Apple retirés, ce qui est lu au départ, la date des pages). Une reprise faite sans ce report les effacerait.
 
 Le script copie les fichiers listés dans `FICHIERS`, refuse une page qui appellerait un tiers ou garderait une marque de
 travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit dans une page : la politique de sécurité
