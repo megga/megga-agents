@@ -597,6 +597,10 @@ describe("la tâche confiée visible dans le fil", () => {
         expect(cartes).toEqual([{ genre: "confiee", agent: 2, etat: "finie", demande: "Bonjour.", reponse: "D'accord." }]);
       }
       expect((await cartesDe(m, { agent: 2, objet: "é".repeat(80), demande: "Bonjour." })).cartes[0].objet).toBe("é".repeat(80));
+      // Il suit une phrase : un article ou un nombre en tête perd sa majuscule, un sigle ou un nom la garde.
+      for (const [ecrit, lu] of [["La question des frais", "la question des frais"], ["Trois idées", "trois idées"], ["L’analyse", "l’analyse"], ["The checklist", "the checklist"], ["TVA et frais", "TVA et frais"], ["Lea et les frais", "Lea et les frais"], ["Unesco", "Unesco"], ["LA QUESTION DES FRAIS", "LA QUESTION DES FRAIS"], ["L'ANALYSE", "L'ANALYSE"], ["UN report", "UN report"], ["Los recordatorios", "los recordatorios"]]) {
+        expect((await cartesDe(m, { agent: 2, objet: ecrit, demande: "Bonjour." })).cartes[0].objet).toBe(lu);
+      }
     });
   });
 

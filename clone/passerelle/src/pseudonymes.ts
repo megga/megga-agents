@@ -256,10 +256,6 @@ function neutraliserLu(texte: string): string {
 /** Une valeur ramenée à sa forme de comparaison : espaces ramassés, bords ôtés. */
 const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
-// lent), pour le même verdict.
-const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
-const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 /** Sans la casse de A à Z, et elle seule : `toLowerCase` et le drapeau « i » rapprochent aussi des lettres d'autres écritures. */
 const sansCasse = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
 /** Un lien écrit sans protocole (« exemple.fr/dossier »), quel que soit le genre que le détecteur lui donne. */
@@ -268,8 +264,8 @@ const LIEN_NU = /(?<![^\s/])(?=[^\s/]*\/)[^\s/]*?[\p{L}\p{N}]{2}\.[\p{L}\p{N}]/u
 const REFERENCE = /@|[\p{L}\p{N}]{2}\.[\p{L}\p{N}]|^(?=\S*\d)\S+$/u;
 /**
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
- * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail, un numéro ou une autre
- * référence, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
+ * casse, comme une organisation, une adresse postale ou un téléphone ; à un accent près, c'en est un autre (« Aimé » et « aime »),
+ * même celui du titulaire. Une adresse e-mail, un numéro ou une autre référence, sans sa casse de A à Z : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
  * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse. Une table entière se compare à une valeur : ce qui
  * ne dépend que d'elle se calcule une fois.
  */
@@ -279,7 +275,8 @@ function memeValeurQue(a: string, genre: string): (b: string) => boolean {
     const s = sansCasse(a);
     return (b) => a.length === b.length && s === sansCasse(b);
   }
-  return (b) => pareil(a, b) && !LIEN_NU.test(b) && !REFERENCE.test(b);
+  const s = composer(a).toLowerCase();
+  return (b) => s === composer(b).toLowerCase() && !LIEN_NU.test(b) && !REFERENCE.test(b);
 }
 const memeValeur = (a: string, b: string, genre: string): boolean => memeValeurQue(a, genre)(b);
 
@@ -326,7 +323,7 @@ export const porteJeton = (s: string): boolean => JETON_LISIBLE.test(s);
 
 /**
  * Les jetons des valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au signe près
- * (jamais `pareil`) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
+ * (jamais à la casse ou à l'accent près) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
  * son jeton, quel qu'il soit (« Atelier Lumen », [ORGANISATION_1] dans un message, l'est aussi dans la liste) ; une autre en
  * prend un neuf, [VALEUR_n], gardé d'un tour à l'autre. Au plus `max` jetons [VALEUR_n] dans la table de la tâche : chacun
  * allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4). Une valeur au-delà n'a pas de jeton : l'appelant
@@ -570,7 +567,7 @@ function jetonConnu(table: Table, v: ValeurConnue, m: string): string {
     // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom. Une table d'une version d'avant a
     // pu donner ce numéro à un autre prénom : celui-ci en prend alors un neuf.
     const j = jetonDe(table, v.prenomDe, "PERSONNE").replace("PERSONNE", "PRENOM");
-    return pareil((table.jetons[j] ??= v.valeur), v.valeur) ? j : jetonDe(table, v.valeur, "PRENOM");
+    return memeValeur((table.jetons[j] ??= v.valeur), v.valeur, "PRENOM") ? j : jetonDe(table, v.valeur, "PRENOM");
   }
   // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
   // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
