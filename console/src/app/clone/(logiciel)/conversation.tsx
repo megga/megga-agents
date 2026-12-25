@@ -11,9 +11,9 @@ import { type Ouverture, useMenuContexte } from "@/components/clone/menu-context
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
-import { fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
+import { envoisRetrouves, fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
 import type { AgentVu } from "@/lib/clone-agents";
-import { annonceDesChoix, type CarteChoix, cartesChoix, memeQuestion, RELIRE_SUITE_MS } from "@/lib/clone-choix";
+import { annonceDesChoix, type CarteChoix, cartesChoix, memeQuestion, RELIRE_SUITE_MS, suiteDuChoix } from "@/lib/clone-choix";
 import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, peutConfier } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
@@ -202,8 +202,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const [synchro, setSynchro] = useState(false);
   // Un choix vient de partir : la suite de la demande est attendue (guetterSuite). La saisie reste ouverte.
   const [suite, setSuite] = useState(false);
-  /** D'où cette suite est attendue (le dernier échange connu au moment du choix) ; null quand rien n'est attendu. */
-  const suiteDe = useRef<number | null>(null);
+  /** La question répondue dont cette suite est attendue, et le dernier échange connu à ce moment ; null quand rien n'est attendu. */
+  const suiteDe = useRef<{ connu: number; carte: CarteChoix } | null>(null);
   // La tâche confiée à un agent pendant l'attente ; celle que le titulaire a demandé d'arrêter ; le souci de cet arrêt.
   const [confiee, setConfiee] = useState<TacheConfiee | null>(null);
   const [arret, setArret] = useState<string | null>(null);
@@ -503,6 +503,20 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }, [echanges, lirePage]);
 
   /**
+   * Les envois en attente retrouvés dans la page relue : leurs bulles locales s'en vont à la fusion, et leurs pièces sont rendues.
+   * Les autres restent visibles (un message jamais arrivé ne disparaît pas en silence).
+   */
+  function retrouver(l: readonly Echange[]): Map<string, number> {
+    const retrouves = envoisRetrouves(enAttente.current, l);
+    for (const id of retrouves.keys()) {
+      rendre(enAttente.current.get(id)?.pieces ?? []);
+      enAttente.current.delete(id);
+      fichiers.current.delete(id);
+    }
+    return retrouves;
+  }
+
+  /**
    * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
    * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte et à son nombre de pièces), ils
    * remplacent les bulles locales (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du
@@ -511,23 +525,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   async function fusionner(t: string, n: number, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
     const l = (await lirePage())?.l;
     if (!l) return { trouve: false, repondu: false };
-    // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
-    // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
-    const retrouves = new Map<string, number>();
-    const meme = (x: Echange, t: string, n: number) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n;
-    for (const [id, p] of enAttente.current) {
-      const x = l.find((x) => typeof x.id === "number" && x.id > p.connu && meme(x, p.t, p.n));
-      if (x) {
-        retrouves.set(id, x.id as number);
-        enAttente.current.delete(id);
-        rendre(p.pieces);
-        fichiers.current.delete(id);
-      }
-    }
+    const retrouves = retrouver(l);
     const nouveaux = l.filter((x) => typeof x.id === "number" && x.id > connu);
     // Des cartes arrivées par la relecture : leur état, relu (une connexion perdue pendant le tour, par exemple).
     if (nouveaux.some((x) => x.cartes?.length)) void relireEtats();
-    const demande = nouveaux.findLastIndex((x) => meme(x, t, n));
+    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n);
     if (demande < 0 && !retrouves.size) return { trouve: false, repondu: false };
     // Une question d'avant, fermée par ce message : sa carte relue avec eux.
     const questions = l.filter((x) => typeof x.id === "number" && x.id <= connu && x.choix?.length);
@@ -558,9 +560,11 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
 
   /**
    * La suite d'une demande après un choix : relue à la porte jusqu'à ce qu'une réponse du clone arrive, deux minutes au plus.
-   * Un message envoyé entre-temps prend le relais : sa propre relecture la rapporte ; refusé, l'attente reprend (envoyer).
+   * Un message envoyé entre-temps prend le relais : sa propre relecture la rapporte ; refusé, l'attente reprend (envoyer). La
+   * relecture d'après l'envoi a pu échouer : l'échange de la question elle-même n'est pas sa suite, et la fusion retire les
+   * bulles locales, sans quoi la question serait à l'écran deux fois.
    */
-  function guetterSuite(connu: number, tour: number, n = 0) {
+  function guetterSuite(attendue: { connu: number; carte: CarteChoix }, tour: number, n = 0) {
     if (n >= RELIRE_SUITE_MS.length) {
       suiteDe.current = null;
       setSuite(false);
@@ -573,11 +577,12 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       void lirePage().then((page) => {
         if (tour !== envois.current) return;
         const l = page?.l ?? [];
-        const neuves = l.filter((x) => typeof x.id === "number" && x.id > connu && x.auteur === "clone");
-        if (!neuves.length) return guetterSuite(connu, tour, n + 1);
+        const neuves = suiteDuChoix(l, attendue.carte, attendue.connu);
+        if (!neuves.length) return guetterSuite(attendue, tour, n + 1);
         suiteDe.current = null;
         setSuite(false);
-        setEchanges((e) => fusionnerBulles(e, l, new Map()));
+        const retrouves = retrouver(l);
+        setEchanges((e) => fusionnerBulles(e, l, retrouves));
         setAnnonce(neuves.flatMap((x) => [x.texte, ...annonceDesChoix(x.choix ?? [])]).filter(Boolean).join("\n"));
         if (neuves.some((x) => x.cartes?.length)) void relireEtats();
         signalerReponse();
@@ -607,10 +612,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     remplacerQuestion(etat);
     if (etat.etat !== "choisie" || tour !== envois.current) return null;
     setErreur(null);
-    suiteDe.current = connu;
+    suiteDe.current = { connu, carte };
     setSuite(true);
     setAnnonce(agent ? TC.agents.ecrit(agent.prenom) : TC.enAttente);
-    guetterSuite(connu, tour);
+    guetterSuite(suiteDe.current, tour);
     return null;
   }
 

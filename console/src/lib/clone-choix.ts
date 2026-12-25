@@ -63,6 +63,17 @@ export const annonceDesChoix = (l: readonly CarteChoix[]): string[] =>
   l.filter((c) => c.etat === "attend").map((c) => [c.question, ...c.options.map((o, i) => `${i + 1}. ${o}`)].join("\n"));
 
 /**
+ * Ce que le clone a écrit après une question répondue, dans la page relue à la porte. L'échange qui porte la question n'en est
+ * pas : quand la relecture d'après l'envoi a échoué, l'écran ne connaît pas encore son identifiant, et il paraîtrait neuf ; tout
+ * ce qui le précède non plus. `connu` : le dernier échange connu au moment du choix.
+ */
+export function suiteDuChoix<T extends { id: number | string; auteur: string; choix?: readonly CarteChoix[] }>(relues: readonly T[], carte: Pick<CarteChoix, "tache" | "rang">, connu: number): T[] {
+  const porteuses = relues.filter((x) => x.choix?.some((q) => memeQuestion(q, carte))).map((x) => (typeof x.id === "number" ? x.id : 0));
+  const depuis = Math.max(connu, ...porteuses);
+  return relues.filter((x) => typeof x.id === "number" && x.id > depuis && x.auteur === "clone");
+}
+
+/**
  * Après un choix, la demande repart d'elle-même chez le clone et sa suite rejoint la conversation : les attentes, en
  * millisecondes, avant chaque relecture. Deux minutes en tout, comme après une réponse qui tarde.
  */
