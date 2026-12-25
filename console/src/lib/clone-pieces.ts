@@ -257,13 +257,14 @@ export function genreDe(nom: string): string {
 /**
  * Une pièce qu'un mail emporterait (À valider, le journal), en une ligne : son nom entier, avec son extension, son genre et sa
  * taille. Rien n'est laissé de côté : un nom illisible se dit, au lieu d'une pièce tue. Le genre vient du type que garde le
- * moteur, pas du nom, écrit par qui a fait le fichier ; sans type connu, de l'extension.
+ * moteur, pas du nom, écrit par qui a fait le fichier ; sans type connu, de l'extension. C'est le vrai format (CSV, DOCX), pas la
+ * famille des tuiles de la toile (genreDe : XLS, DOC) : on valide sur cette ligne.
  */
 export function ligneDePiece(p: unknown): string {
   const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
   const nom = nomPiece(o.nom);
   const ext = (Object.keys(TYPES) as Extension[]).find((e) => TYPES[e][0] === o.type);
-  const genre = ext ? TC.pieces.genres[ext] ?? ext.toUpperCase() : nom ? genreDe(nom) : "";
+  const genre = ext ? ext.toUpperCase() : nom ? extensionDe(nom).toUpperCase() || genreDe(nom) : "";
   const taille = typeof o.taille === "number" && Number.isSafeInteger(o.taille) && o.taille >= 0 ? TC.pieces.taille(o.taille) : TC.pieces.tailleInconnue;
   return TC.pieces.ligne(nom ?? TC.pieces.sansNom, genre ? TC.pieces.meta(genre, taille) : taille);
 }

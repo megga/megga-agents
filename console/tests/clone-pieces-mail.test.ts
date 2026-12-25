@@ -18,8 +18,10 @@ const rendre = (apercu: ApercuMail) => renderToStaticMarkup(createElement(Apercu
 describe("la ligne d'une pièce", () => {
   it("son nom entier, son genre, sa taille", () => {
     expect(ligneDePiece({ nom: "Devis mars.pdf", type: "application/pdf", taille: 184_320 })).toBe("Devis mars.pdf (PDF, 180 Ko)");
-    expect(ligneDePiece({ nom: "Contrat.docx", type: DOCX, taille: 2_621_440 })).toBe("Contrat.docx (DOC, 2,5 Mo)");
-    expect(ligneDePiece({ nom: "note.txt", type: "text/plain", taille: 0 })).toBe("note.txt (DOC, 0 o)");
+    expect(ligneDePiece({ nom: "Contrat.docx", type: DOCX, taille: 2_621_440 })).toBe("Contrat.docx (DOCX, 2,5 Mo)");
+    expect(ligneDePiece({ nom: "note.txt", type: "text/plain", taille: 0 })).toBe("note.txt (TXT, 0 o)");
+    expect(ligneDePiece({ nom: "ventes.csv", type: "text/csv", taille: 34 })).toBe("ventes.csv (CSV, 34 o)");
+    expect(ligneDePiece({ nom: "ventes.csv", type: "", taille: 34 })).toBe("ventes.csv (CSV, 34 o)");
   });
 
   it("le genre vient du type gardé par le moteur, pas du nom", () => {
@@ -43,7 +45,7 @@ describe("l'aperçu d'un mail", () => {
     const h = rendre({ ...MAIL, pieces: [{ nom: "Devis.pdf", type: "application/pdf", taille: 2048 }, { nom: "", type: DOCX, taille: 1024 }, { nom: "Plan.png", type: "image/png", taille: 4096 }] });
     expect(h.match(/data-testid="piece-du-mail"/g)).toHaveLength(3);
     expect(h).toContain("Devis.pdf (PDF, 2 Ko)");
-    expect(h).toContain(`${TC.pieces.sansNom} (DOC, 1 Ko)`);
+    expect(h).toContain(`${TC.pieces.sansNom} (DOCX, 1 Ko)`);
     expect(h).toContain("Plan.png (PNG, 4 Ko)");
     expect(h.indexOf("Le devis")).toBeLessThan(h.indexOf("Devis.pdf"));
     expect(h).toContain(TC.pieces.duMail(3));
