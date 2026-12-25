@@ -20,7 +20,7 @@ export type Accord = (typeof ACCORDS)[number];
  * La version en vigueur de chaque texte : sa date « Dernière mise à jour » sur megga.ai ; celle de la politique pour la boîte ;
  * pour l'âge, le jour où la phrase de l'écran a pris sa forme (lib/textes-clone.ts, accordConditions).
  */
-export const VERSIONS: Readonly<Record<Accord, string>> = { conditions: "2026-12-01", confidentialite: "2026-12-01", boite: "2026-12-01", majeur: "2026-12-25" };
+export const VERSIONS: Readonly<Record<Accord, string>> = { conditions: "2026-12-25", confidentialite: "2026-12-25", boite: "2026-12-25", majeur: "2026-12-25" };
 
 export async function creerTableAccords(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS compte_accord (

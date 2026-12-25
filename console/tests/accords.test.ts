@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,6 +79,16 @@ describe("les accords d'un compte", () => {
 
   it("chaque version est une date, celle du texte sur le site", () => {
     for (const v of Object.values(VERSIONS)) expect(v).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const dateDe = (page: string) => {
+      const m = /Dernière mise à jour\s*:\s*(\d{1,2})(?:er)? (\S+) (\d{4})/.exec(readFileSync(new URL(`../../site/public/${page}/index.html`, import.meta.url), "utf8"))!;
+      return `${m[3]}-${String(MOIS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    };
+    expect({ conditions: VERSIONS.conditions, confidentialite: VERSIONS.confidentialite, boite: VERSIONS.boite }).toEqual({
+      conditions: dateDe("conditions"),
+      confidentialite: dateDe("confidentialite"),
+      boite: dateDe("confidentialite"),
+    });
   });
 });
 
