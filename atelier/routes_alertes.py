@@ -25,7 +25,9 @@ from .regles import Refus
 TAILLE_REGLES = 19_000  # un réglage tient en 20 000 caractères (noyau/stockage.py, Reglages)
 
 
-def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None) -> None:
+def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None,
+           retards=lambda: {}) -> None:
+    """`retards()` : depuis quand chaque client est en retard de paiement ({client: secondes}), pour la mesure retard_paiement."""
     verrou = asyncio.Lock()
 
     def destinations() -> list[Destination]:
@@ -111,4 +113,6 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, 
             return {"en_cours": True}
         async with verrou:
             rassemble = await rassembler_tout(FENETRE_MAX)
+            en_retard = await bd(retards)
+            rassemble = {**rassemble, "clients": [{**c, "retard_depuis": en_retard.get(c["id"])} for c in rassemble.get("clients") or []]}
             return await evaluer(await bd(regles), await bd(destinations), rassemble, etats, porte, bd, time.time(), transport)

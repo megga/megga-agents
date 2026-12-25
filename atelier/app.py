@@ -74,6 +74,8 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
   GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
+  GET|PUT /clients/{id}/contrat, POST …/stripe/facturer, …/resilier, …/reprendre, GET …/factures, POST …/factures/{f}/payee
+                                              la facturation d'une entreprise (atelier/routes_facturation.py)
   GET   /clients/{id}/parrainage, …             MEGGA ou le client : son parrainage ; MEGGA : /parrainages, le réglage
                                                 (atelier/routes_parrainage.py, docs/parrainage.md)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
@@ -128,7 +130,7 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_facturation, routes_forfaits, routes_installations, routes_stripe
 from . import routes_parrainage
 from . import moteur as journal_moteur
 from . import routes_suivi
@@ -734,7 +736,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
 
     routes_alertes.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                           etats=EtatsAlertes(env["DATABASE_URL"]), porte=porte, rassembler_tout=rassembler_tout,
-                          transport=transport_alertes)
+                          transport=transport_alertes, retards=lambda: abonnements.retards())
     abonnements = Abonnements(env["DATABASE_URL"])
     parrainages = Parrainages(env["DATABASE_URL"], reglages, abonnements)
     def devises_des_clients() -> dict[str, str]:
@@ -743,7 +745,11 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         reglees, lus, du_catalogue = fiches.devises(), pays.tous(reglages), lire_catalogue(reglages).devise
         return {c: devises.de(reglees.get(c), lus.get(c), du_catalogue) for c in {*reglees, *lus, *abonnements.tous()}}
 
-    routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
+    stripe = Stripe(env["STRIPE_CLE"], transport_stripe, adresse_api(env)) if env.get("STRIPE_CLE") else None
+    facturation = routes_facturation.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
+                                            client_de=client_de, stripe=stripe, devises=devises_des_clients, figer_devise=figer_devise,
+                                            fiche_de=lambda ident: {**fiches.lire(ident), "pays": pays.tous(reglages).get(ident)})
+    routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, changer_chez_stripe=facturation.changer_chez_stripe,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
                            devises=devises_des_clients, figer_devise=figer_devise,
                            figer_devises_des_payeurs=figer_devises_des_payeurs)
@@ -843,7 +849,6 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             return JSONResponse({"erreur": dicible}, status_code=401)
 
     # Stripe (atelier/routes_stripe.py) : sa route d'événements est hors de /atelier, sans jeton mais signée.
-    stripe = Stripe(env["STRIPE_CLE"], transport_stripe, adresse_api(env)) if env.get("STRIPE_CLE") else None
     rattrapage = routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
                                       client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),

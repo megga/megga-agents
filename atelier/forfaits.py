@@ -15,6 +15,10 @@ devise (« devise ») et un prix (prix_mensuel, recharge.prix) : il se lit comme
 que les autres soient saisis ; une entreprise d'une autre devise n'a alors pas de prix (prix_manquant), jamais un prix
 converti. Les factures payées ou refusées par Stripe sont gardées (megga_factures) avec leur devise, leur montant et ce que
 le paiement a réglé : la devise du compte, le montant et le taux (le taux du jour du paiement, gardé avec la facture).
+
+Le palier Entreprise (25.12.2026) : un contrat à la mesure d'une entreprise (son prix, ses conversations, sa recharge, sa
+mise en service, son échéance), gardé à côté de son abonnement (colonne « contrat »), qui porte alors le forfait
+« sur-contrat ». Une image d'avant lit cet abonnement comme un forfait inconnu, sans prix : rien ne casse, rien n'est inventé.
 """
 
 from __future__ import annotations
@@ -41,6 +45,8 @@ PAYANTS = ("actif", "retard")
 PROCHE_PART = 0.10
 # Le règlement d'une facture lu sans réponse ne se relit qu'un jour plus tard.
 REESSAI_REGLEMENT_S = 86_400
+# Le forfait d'une entreprise sous contrat : jamais un forfait du catalogue, ses chiffres sont dans son contrat.
+SUR_CONTRAT = "sur-contrat"
 
 
 class Strict(BaseModel):
@@ -101,6 +107,36 @@ class Catalogue(Strict):
         return self
 
 
+class RechargeContrat(Strict):
+    conversations: int = Field(gt=0, le=1_000_000)
+    prix: float = Field(gt=0, le=10_000_000)
+
+
+class Contrat(Strict):
+    """Le contrat d'une entreprise, hors catalogue : ses montants sont dans sa devise, celle de sa fiche."""
+
+    nom: str = Field(default="Entreprise", min_length=1, max_length=60)
+    prix_mensuel: float = Field(gt=0, le=10_000_000)
+    devise: Devise
+    conversations: int = Field(ge=0, le=10_000_000)  # par mois
+    remise_annuelle: float = Field(default=0, ge=0, le=50)  # en %, sur le prix mensuel payé à l'année
+    recharge: RechargeContrat | None = None
+    # Facturée une seule fois, avec le premier paiement.
+    mise_en_service: float = Field(default=0, ge=0, le=10_000_000)
+    # « facture » : une facture par période, à payer sous echeance_jours ; « carte » : le lien de paiement.
+    paiement: Literal["facture", "carte"] = "facture"
+    echeance_jours: int = Field(default=30, ge=1, le=90)
+    # Le numéro de commande que l'entreprise veut lire sur ses factures.
+    bon_de_commande: str | None = Field(default=None, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+    def forfait(self) -> Forfait:
+        """Ses chiffres sous la forme d'un forfait : le reste de l'atelier compte un contrat comme un forfait du catalogue."""
+        r = self.recharge
+        return Forfait(id=SUR_CONTRAT, nom=self.nom, prix_mensuel=self.prix_mensuel, prix_devises={self.devise: self.prix_mensuel},
+                       conversations=self.conversations, remise_annuelle=self.remise_annuelle,
+                       recharge=Recharge(conversations=r.conversations, prix=r.prix, prix_devises={self.devise: r.prix}) if r else None)
+
+
 class Abonnement(Strict):
     forfait: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,39}$")
     rythme: Literal["mensuel", "annuel"] = "mensuel"
@@ -150,8 +186,40 @@ def prix_du_mois(f: Forfait, rythme: str, devise: str | None = None) -> float | 
     return round(base * (1 - f.remise_annuelle / 100), 2) if rythme == "annuel" else base
 
 
+def forfait_du_client(catalogue: Catalogue, a: Abonnement, contrat: Contrat | None) -> Forfait | None:
+    """Le forfait d'un abonnement : celui de son contrat, sinon celui du catalogue ; None s'il n'existe plus."""
+    if a.forfait == SUR_CONTRAT:
+        return contrat.forfait() if contrat else None
+    return next((f for f in catalogue.forfaits if f.id == a.forfait), None)
+
+
+def achat_de(f: Forfait, a: Abonnement, devise: str) -> dict | None:
+    """Ce que Stripe encaisse à chaque période : le forfait, le rythme, le prix de la période (douze mois à l'année) et la
+    devise ; None sans prix dans cette devise."""
+    mois = prix_du_mois(f, a.rythme, devise)
+    if mois is None:
+        return None
+    return {"forfait": f.id, "rythme": a.rythme, "prix": round(mois * (12 if a.rythme == "annuel" else 1), 2), "devise": devise}
+
+
+def prix_preleve(s: dict, devise: str) -> float | None:
+    """Le prix d'un mois que Stripe encaisse vraiment (« preleve », écrit quand l'abonnement est relié ou change de prix) :
+    un prix changé au catalogue ne change pas un abonnement déjà pris. None : pas relié, ou relié avant que ce prix soit gardé."""
+    p = s.get("preleve") or {}
+    if not s.get("abonnement") or p.get("devise") != devise or not isinstance(p.get("prix"), (int, float)):
+        return None
+    return round(p["prix"] / 12, 2) if p.get("rythme") == "annuel" else p["prix"]
+
+
+def _retard(s: dict, statut: str, quand: float) -> dict:
+    """L'état de Stripe avec la date du début du retard : posée au premier passage en retard, retirée dès qu'il est payé."""
+    if statut == "retard":
+        return s if s.get("retard_depuis") else {**s, "retard_depuis": int(quand)}
+    return {k: v for k, v in s.items() if k != "retard_depuis"}
+
+
 class Abonnements:
-    """L'abonnement de chaque client (megga_abonnements) et ses recharges (megga_recharges)."""
+    """L'abonnement de chaque client (megga_abonnements), son contrat s'il en a un, et ses recharges (megga_recharges)."""
 
     def __init__(self, url: str):
         self._e, self._a = _table(
@@ -162,6 +230,8 @@ class Abonnements:
             # Les identifiants Stripe du client et l'état de ses paiements (session, recharges, abonnements résiliés) : sans borne.
             Column("stripe", Text, nullable=True, info={"json": True}),
             Column("maj_le", Float, nullable=False),
+            # Le contrat de l'entreprise (Contrat) ; vide : un forfait du catalogue. Sa colonne s'ajoute seule à une table d'avant.
+            Column("contrat", Text, nullable=True, info={"json": True}),
         )
         self._elargir_stripe()
         _, self._r = _table(
@@ -208,19 +278,34 @@ class Abonnements:
             lignes = c.execute(select(self._a.c.client, self._a.c.valeur)).all()
         return {l.client: Abonnement.model_validate(json.loads(l.valeur)) for l in lignes}
 
-    def regler(self, client: str, a: Abonnement) -> None:
-        """L'abonnement réglé par MEGGA. Un statut changé à la main prend l'heure du geste (statut_quand) : un événement de
-        Stripe créé avant lui, livré ensuite, ne le défait pas (statut ; phase 5 de la base). Un autre changement (le
-        forfait, le seuil) ne touche pas à cette heure."""
+    def contrats(self) -> dict[str, Contrat]:
+        with self._e.connect() as c:
+            lignes = c.execute(select(self._a.c.client, self._a.c.contrat).where(self._a.c.contrat.is_not(None))).all()
+        return {l.client: Contrat.model_validate(json.loads(l.contrat)) for l in lignes}
+
+    def contrat(self, client: str) -> Contrat | None:
+        with self._e.connect() as c:
+            v = c.execute(select(self._a.c.contrat).where(self._a.c.client == client)).scalar()
+        return Contrat.model_validate(json.loads(v)) if v else None
+
+    def regler(self, client: str, a: Abonnement, contrat: Contrat | None = None) -> None:
+        """L'abonnement réglé par MEGGA, et son contrat s'il est donné, dans la même transaction. Un statut changé à la main
+        prend l'heure du geste (statut_quand) : un événement de Stripe créé avant lui, livré ensuite, ne le défait pas
+        (statut ; phase 5 de la base). Un autre changement (le forfait, le seuil) ne touche pas à cette heure."""
         t, v = self._a, json.dumps(a.model_dump(), ensure_ascii=False)
+        en_plus = {"contrat": json.dumps(contrat.model_dump(), ensure_ascii=False)} if contrat else {}
         with ecriture(self._e) as c:
             ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
+            quand = int(time.time())
             if ligne is None:
-                c.execute(insert(t).values(client=client, valeur=v, maj_le=time.time()))
+                if a.statut == "retard":
+                    en_plus["stripe"] = json.dumps(_retard({}, a.statut, quand))
+                c.execute(insert(t).values(client=client, valeur=v, maj_le=time.time(), **en_plus))
                 return
-            valeurs = {"valeur": v, "maj_le": time.time()}
+            valeurs = {"valeur": v, "maj_le": time.time(), **en_plus}
             if json.loads(ligne.valeur).get("statut") != a.statut:
-                valeurs["stripe"] = json.dumps({**(json.loads(ligne.stripe) if ligne.stripe else {}), "statut_quand": int(time.time())})
+                s = json.loads(ligne.stripe) if ligne.stripe else {}
+                valeurs["stripe"] = json.dumps({**_retard(s, a.statut, quand), "statut_quand": quand})
             c.execute(update(t).where(t.c.client == client).values(**valeurs))
 
     def retirer(self, client: str) -> bool:
@@ -337,6 +422,13 @@ class Abonnements:
         with ecriture(self._e) as c:
             c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(valeur), maj_le=time.time()))
 
+    def retards(self) -> dict[str, float]:
+        """Depuis quand chaque client en retard l'est (secondes) ; un retard d'avant cette date gardée compte depuis sa mise à jour."""
+        with self._e.connect() as c:
+            lignes = c.execute(select(self._a.c.client, self._a.c.valeur, self._a.c.stripe, self._a.c.maj_le)).all()
+        return {l.client: (json.loads(l.stripe) if l.stripe else {}).get("retard_depuis") or l.maj_le
+                for l in lignes if json.loads(l.valeur).get("statut") == "retard"}
+
     def fusionner_stripe(self, client: str, champs, garde=None) -> dict | None:
         """Change seulement ces champs, relus et écrits dans une même transaction (ligne verrouillée) : une écriture
         concurrente (le webhook pendant un lien) n'est jamais effacée. garde(actuel) faux : rien n'est écrit, None.
@@ -379,10 +471,13 @@ class Abonnements:
                 return False
             a = Abonnement.model_validate(json.loads(ligne.valeur))
             valeurs: dict = {}
+            nouveau = _retard(s, statut, quand if quand is not None else time.time())
             if a.statut != statut:
                 valeurs["valeur"] = json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False)
             if quand is not None and (not isinstance(avant, (int, float)) or quand > avant):
-                valeurs["stripe"] = json.dumps({**s, "statut_quand": int(quand)})
+                nouveau = {**nouveau, "statut_quand": int(quand)}
+            if nouveau != s:
+                valeurs["stripe"] = json.dumps(nouveau)
             if valeurs:
                 c.execute(update(t).where(t.c.client == client).values(**valeurs, maj_le=time.time()))
             return True
@@ -399,23 +494,25 @@ class Abonnements:
 
 
 def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: list[dict], releve: dict, aujourdhui: date,
-        stripe: dict[str, dict] | None = None, devises: dict[str, str] | None = None) -> dict:
+        stripe: dict[str, dict] | None = None, devises: dict[str, str] | None = None,
+        contrats: dict[str, Contrat] | None = None) -> dict:
     """Les clients payants : pour chacun, son mois en cours (enveloppe, conversations, revenu, coût, marge) ; puis les totaux.
 
     `releve` : le relevé rassemblé (atelier/releves.py) sur au moins 31 jours ; `recharges` : celles des 31 derniers jours.
     `devises` : la devise de chaque client (atelier/devises.py) ; sans elle, celle du catalogue, comme avant.
+    `contrats` : le contrat de chaque entreprise qui en a un ; il ne compte que si son abonnement est « sur-contrat ».
 
     Chaque montant reste dans sa devise : le revenu de chacun dans la sienne (revenu), et par devise (revenu_par_devise)
     quand une recharge d'avant est dans une autre ; les totaux, par devise. La console les convertit dans la devise de lecture
     au taux de chaque facture. La marge ne se calcule ici que dans la devise du relevé.
     """
-    forfaits = {f.id: f for f in catalogue.forfaits}
     par_client = {c["id"]: c for c in releve.get("clients") or []}
     devise_couts = releve.get("devise")
     lignes = []
     for client, a in sorted(abonnements.items()):
         devise = (devises or {}).get(client) or catalogue.devise
-        f = forfaits.get(a.forfait)
+        contrat, s = (contrats or {}).get(client), (stripe or {}).get(client) or {}
+        f = forfait_du_client(catalogue, a, contrat)
         c = par_client.get(client) or {}
         debut = debut_du_mois(date.fromisoformat(a.debut), aujourdhui)
         depuis = debut.isoformat()
@@ -427,7 +524,10 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
         enveloppe = (f.conversations if f else 0) + sum(r["conversations"] for r in achats)
         # Un abonnement qui n'a pas commencé n'encaisse rien ce mois-ci.
         paie = a.statut in PAYANTS and date.fromisoformat(a.debut) <= aujourdhui
-        prix = prix_du_mois(f, a.rythme, devise) if f else None
+        affiche = prix_du_mois(f, a.rythme, devise) if f else None
+        # Relié à Stripe, le mois compte ce que Stripe encaisse vraiment, pas le prix du catalogue d'aujourd'hui.
+        preleve = prix_preleve(s, devise)
+        prix = affiche if preleve is None else preleve
         # Les recharges du mois, par devise : une recharge d'avant, sans devise, est dans celle du catalogue.
         recharges_par_devise: dict[str, float] = {}
         for r in achats:
@@ -448,6 +548,8 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             "devise": devise,
             "abonnement": a.model_dump(),
             "forfait_inconnu": f is None,
+            "forfait_nom": f.nom if f else None,
+            "contrat": contrat.model_dump() if contrat and a.forfait == SUR_CONTRAT else None,
             "mois": {"debut": depuis},
             "enveloppe": enveloppe,
             "consommees": consommees,
@@ -463,8 +565,15 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             "cout": cout,
             "marge": round(revenu - cout, 2) if seule and devise == devise_couts else None,
             # Relié à Stripe (un abonnement payé par carte) ; une recharge prélevée attend la réponse de la banque.
-            "stripe": {"relie": bool((stripe or {}).get(client, {}).get("abonnement")),
-                       "recharge_en_cours": bool((stripe or {}).get(client, {}).get("recharge_en_cours"))},
+            "stripe": {"relie": bool(s.get("abonnement")), "recharge_en_cours": bool(s.get("recharge_en_cours")),
+                       # Comment Stripe encaisse : « facture » (à payer sous échéance) ou « carte » ; null, pas relié.
+                       "encaissement": (s.get("encaissement") or "carte") if s.get("abonnement") else None,
+                       # La fin d'un abonnement résilié pour la fin de sa période (secondes).
+                       "fin_prevue": s.get("fin_prevue") if s.get("abonnement") else None,
+                       "periode_fin": s.get("periode_fin") if s.get("abonnement") else None,
+                       # Le mois que Stripe encaisse, quand il n'est plus celui du forfait : un prix changé depuis.
+                       "ecart_prix": preleve if preleve is not None and affiche is not None and preleve != affiche else None},
+            "retard_depuis": s.get("retard_depuis") if a.statut == "retard" else None,
         })
     compte = {s: sum(1 for l in lignes if l["abonnement"]["statut"] == s) for s in STATUTS}
     par_devise: dict[str, float] = {}

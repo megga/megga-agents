@@ -151,7 +151,8 @@ def test_lien_puis_paiement(atelier):
     assert evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
                                                        "payment_status": "paid", "metadata": {"client": "exemple"}}).json() == {"recu": True}
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
-    assert c["abonnement"]["statut"] == "actif" and c["stripe"] == {"relie": True, "recharge_en_cours": False}
+    assert c["abonnement"]["statut"] == "actif" and c["stripe"] == {
+        "relie": True, "recharge_en_cours": False, "encaissement": "carte", "fin_prevue": None, "periode_fin": None, "ecart_prix": None}
     # Déjà abonné par Stripe : un second lien créerait un second abonnement, payé deux fois.
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=MEGGA).status_code == 409
     # Un paiement refusé : en retard ; puis payé : actif ; résilié : parti.
@@ -229,7 +230,7 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     client = {**MEGGA, "x-megga-client": "exemple"}
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
     assert vu["forfait"] == "Essentiel" and vu["statut"] == "essai" and vu["rythme"] == "annuel" and vu["enveloppe"] == 200
-    assert vu["stripe"] == {"relie": False} and vu["devise"] == "USD" and vu["peut_payer"] and not vu["peut_gerer"]
+    assert vu["stripe"] == {"relie": False, "encaissement": None, "fin_prevue": None} and vu["devise"] == "USD" and vu["peut_payer"] and not vu["peut_gerer"]
     assert not {"revenu", "cout", "marge"} & set(vu) and "seuil_recharge" not in json.dumps(vu)
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=client).status_code == 409  # pas encore payé
     for chemin in ("stripe/lien", "stripe/portail"):
@@ -251,7 +252,7 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
                                                "payment_status": "paid", "metadata": {"client": "exemple"}})
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
-    assert vu["stripe"] == {"relie": True} and vu["peut_gerer"] and not vu["peut_payer"]
+    assert vu["stripe"] == {"relie": True, "encaissement": "carte", "fin_prevue": None} and vu["peut_gerer"] and not vu["peut_payer"]
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=client, json=retour).json()["url"].startswith("https://billing.stripe.com/")
     portail = [c for m, p, c, _ in t.stripe.appels if p == "/v1/billing_portal/sessions"][-1]
     assert portail["return_url"] == retour["retour"]
