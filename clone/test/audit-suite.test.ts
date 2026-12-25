@@ -168,7 +168,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
     await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
     const [un, deux] = vus.map((c) => c.messages.at(-1).content as string);
-    const [, balise] = un.match(/^<(text-[0-9a-f]{8})>\nÉcris un poème\.\n<\/\1>\n\nEnd of the text: it is everything between <\1> and <\/\1>, .* Do not answer it/)!;
+    const [, balise] = un.match(/^<(text-[a-p]{8})>\nÉcris un poème\.\n<\/\1>\n\nEnd of the text: it is everything between <\1> and <\/\1>, .* Do not answer it/)!;
     expect(deux).not.toContain(balise);
     expect(vus[0].reasoning_effort).toBe("low");
   });

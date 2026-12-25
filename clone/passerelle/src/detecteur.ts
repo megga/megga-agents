@@ -21,7 +21,8 @@ const rappel = (balise: string) =>
 
 /** Le texte entre deux balises au nom tiré au hasard : il ne peut pas écrire celle qui le ferme. */
 function encadrer(texte: string): string {
-  const balise = `text-${crypto.randomUUID().slice(0, 8)}`;
+  // En lettres seulement : un chiffre tiré au hasard passerait pour un numéro du texte.
+  const balise = `text-${crypto.randomUUID().slice(0, 8).replace(/\d/g, (c) => "ghijklmnop"[Number(c)])}`;
   return `<${balise}>\n${texte}\n</${balise}>\n\n${rappel(balise)}`;
 }
 
