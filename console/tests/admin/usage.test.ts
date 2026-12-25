@@ -39,6 +39,7 @@ vi.mock("@/lib/auth", async (original) => ({
 // CopilotKit répond tout de suite, comme le flux d'un agent qui commence (ou le refuse, au statut de etat.statut).
 vi.mock("@copilotkit/runtime/v2", () => ({
   CopilotRuntime: class {},
+  InMemoryAgentRunner: class {},
   createCopilotRuntimeHandler: () => async () => new Response("flux de l'agent", { status: etat.statut }),
 }));
 

@@ -40,7 +40,8 @@ export async function POST(requete: Request): Promise<Response> {
   // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
   const t = await titulaireDuCompte(requete, true);
   if (!t) return refus(401);
-  return corpsBorne(requete, t.lien.titulaire, (corps) => envoyer(t.lien.titulaire, corps));
+  // Un corps illisible (coupé, bloqué) se réessaie : l'écran ne ramène à une question que pour des réponses refusées.
+  return corpsBorne(requete, t.lien.titulaire, (corps) => envoyer(t.lien.titulaire, corps), () => refus(503));
 }
 
 /** Ce que POST fait des réponses reçues, au nom de ce titulaire. */

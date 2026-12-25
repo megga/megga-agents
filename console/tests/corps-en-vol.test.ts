@@ -1,5 +1,6 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { InMemoryAgentRunner } from "@copilotkit/runtime/v2";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as accueil } from "@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route";
 import { PUT as modifierAgent } from "@/app/api/clone/agents/[id]/route";
@@ -17,7 +18,7 @@ import { creer } from "@/lib/agents";
 import { oublierSessions } from "@/lib/clone";
 import { VERSION, vides } from "@/lib/clone-premiers-pas";
 import { CORPS_MAX } from "@/lib/corps-borne";
-import { RESERVES, SILENCE_MAX_MS } from "@/lib/corps-en-vol";
+import { avecPlaceEnFlux, RESERVES, SILENCE_MAX_MS } from "@/lib/corps-en-vol";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -60,14 +61,17 @@ vi.mock("@copilotkit/runtime/v2", async (original) => {
   };
 });
 
-const porte = { appels: 0, statut: 200, retenue: null as Promise<void> | null };
+type Agent = (tour: { threadId: string; runId: string }, retenue: Promise<void> | null, signal: AbortSignal) => Response | Promise<Response>;
+/** `agent` : à la place du tour ordinaire (tourDe), pour un essai. */
+const porte = { appels: 0, statut: 200, retenue: null as Promise<void> | null, agent: null as Agent | null };
 const agentDe: Record<string, string> = {};
 const octets = (t: string) => new TextEncoder().encode(t);
 
+type EnVol = Record<string, { parCompte: Map<string, number>; total: number }>;
+const enVol = () => (globalThis as unknown as { corpsEnVol: EnVol }).corpsEnVol;
 /** Une place restée d'un essai en échec ne gêne pas les suivants. */
 function viderLesReserves() {
-  const { corpsEnVol } = globalThis as unknown as { corpsEnVol: Record<string, { parCompte: Map<string, number>; total: number }> };
-  for (const reserve of Object.values(corpsEnVol)) {
+  for (const reserve of Object.values(enVol())) {
     reserve.parCompte.clear();
     reserve.total = 0;
   }
@@ -75,7 +79,7 @@ function viderLesReserves() {
 
 beforeEach(async () => {
   viderLesReserves();
-  Object.assign(porte, { appels: 0, statut: 200, retenue: null });
+  Object.assign(porte, { appels: 0, statut: 200, retenue: null, agent: null });
   Object.assign(etat, { apres: [], bibliotheque: null, rendue: null });
   oublierSessions();
   vi.stubEnv("AGENTS_URL", "http://agents.test");
@@ -88,7 +92,7 @@ beforeEach(async () => {
     const u = new URL(url);
     if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
     porte.appels++;
-    if (u.host !== "porte.test") return tourDe(JSON.parse(String(init.body)), porte.retenue);
+    if (u.host !== "porte.test") return (porte.agent ?? tourDe)(JSON.parse(String(init.body)), porte.retenue, init.signal!);
     await porte.retenue;
     return Response.json(u.pathname === "/accueil" ? { termine: true } : { id: 2, prenom: "Lou", groupes: [] }, { status: porte.statut });
   }));
@@ -106,11 +110,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** La réponse de l'agent : le tour commence, puis finit une fois `retenue` lâchée. */
-function tourDe({ threadId, runId }: { threadId: string; runId: string }, retenue: Promise<void> | null): Response {
+/** La réponse de l'agent : le tour commence, puis finit une fois `retenue` lâchée ; arrêté, son flux échoue, comme avec fetch. */
+const tourDe: Agent = ({ threadId, runId }, retenue, signal) => {
   const ligne = (type: string) => octets(`data: ${JSON.stringify({ type, threadId, runId })}\n\n`);
   const corps = new ReadableStream<Uint8Array>({
     async start(c) {
+      signal.addEventListener("abort", () => c.error(signal.reason));
       c.enqueue(ligne("RUN_STARTED"));
       await retenue;
       c.enqueue(ligne("RUN_FINISHED"));
@@ -118,7 +123,9 @@ function tourDe({ threadId, runId }: { threadId: string; runId: string }, retenu
     },
   });
   return new Response(corps, { headers: { "content-type": "text/event-stream" } });
-}
+};
+/** Ce que la bibliothèque garde d'un fil de ce compte : les types de ses événements, aucun si le fil n'est plus gardé. */
+const historique = (fil: string, qui: string) => new InMemoryAgentRunner().getThreadEvents(fil, { ownerId: qui }).map((e) => e.type as string);
 
 type Route = {
   nom: string;
@@ -128,6 +135,8 @@ type Route = {
   route: (q: Request) => Promise<Response>;
   corps: () => unknown;
   ok: number;
+  /** Le statut d'un corps illisible : coupé, bloqué, JSON invalide. */
+  illisible: number;
   /** Les textes des refus : la réserve pleine (503), un corps trop lourd (413). */
   pleine: string;
   lourd: string;
@@ -135,9 +144,9 @@ type Route = {
 const id = (n: number) => ({ params: Promise.resolve({ id: String(n) }) });
 let fils = 0;
 const tour = () => ({ threadId: `fil-${++fils}`, runId: "tour-1", state: {}, messages: [{ id: "m1", role: "user", content: "Bonjour" }], tools: [], context: [], forwardedProps: {} });
-const ecriture = { reserve: "ecritures", ok: 200, pleine: TC.erreurGenerale, lourd: TC.erreurChamps } as const;
+const ecriture = { reserve: "ecritures", ok: 200, illisible: 400, pleine: TC.erreurGenerale, lourd: TC.erreurChamps } as const;
 const ECRITURES: Route[] = [
-  { ...ecriture, nom: "les premiers pas", chemin: () => "/api/clone/premiers-pas", route: envoyerReponses, corps: () => ({ reponses: { ...vides(), version: VERSION, clone: { mascotte: "Nilo" } } }) },
+  { ...ecriture, nom: "les premiers pas", chemin: () => "/api/clone/premiers-pas", route: envoyerReponses, corps: () => ({ reponses: { ...vides(), version: VERSION, clone: { mascotte: "Nilo" } } }), illisible: 503 },
   { ...ecriture, nom: "un agent créé", chemin: () => "/api/clone/agents", route: creerAgent, corps: () => ({ prenom: "Lou", specialite: { libre: "Relances" }, image: { mascotte: "Nilo" } }), ok: 201 },
   { ...ecriture, nom: "un agent modifié", methode: "PUT", chemin: () => "/api/clone/agents/2", route: (q) => modifierAgent(q, id(2)), corps: () => ({ prenom: "Lou" }) },
   { ...ecriture, nom: "l'état d'un agent", methode: "PUT", chemin: () => "/api/clone/agents/2/etat", route: (q) => poserEtat(q, id(2)), corps: () => ({ pause: true }) },
@@ -147,10 +156,10 @@ const ECRITURES: Route[] = [
   { ...ecriture, nom: "un groupe rétabli", chemin: () => "/api/clone/groupes/3/retablir", route: (q) => retablirGroupe(q, id(3)), corps: () => ({ nom: "Ventes", rang: 1, membres: [{ agent: 4 }] }) },
 ];
 const TOURS: Route[] = [
-  { reserve: "tours", nom: "un tour avec un agent", chemin: (qui) => `/api/copilotkit/agent/${agentDe[qui]}/run`, route: agents, corps: tour, ok: 200, pleine: T.erreurGenerale, lourd: T.erreurGenerale },
+  { reserve: "tours", nom: "un tour avec un agent", chemin: (qui) => `/api/copilotkit/agent/${agentDe[qui]}/run`, route: agents, corps: tour, ok: 200, illisible: 400, pleine: T.erreurGenerale, lourd: T.erreurGenerale },
   {
     reserve: "tours", nom: "un tour de l'accueil", chemin: () => "/api/accueil/boulangerie/copilotkit/agent/accueil/run",
-    route: (q) => accueil(q, { params: Promise.resolve({ client: "boulangerie" }) }), corps: tour, ok: 200, pleine: T.serviceIndisponible, lourd: TA.corpsObjet,
+    route: (q) => accueil(q, { params: Promise.resolve({ client: "boulangerie" }) }), corps: tour, ok: 200, illisible: 400, pleine: T.serviceIndisponible, lourd: TA.corpsObjet,
   },
 ];
 const ROUTES = [...ECRITURES, ...TOURS];
@@ -346,8 +355,8 @@ describe("la place d'une écriture", () => {
     const issues: [string, number, () => Pick<Envoi, "reponse">][] = [
       ["accepté", route.ok, () => complet(route, "u1")],
       ["refusé", 400, () => complet({ ...route, corps: () => ({ autre: 1 }) }, "u1")],
-      ["illisible", 400, () => complet({ ...route, corps: () => undefined }, "u1")],
-      ["coupé en route", 400, () => ({ reponse: coupe(route) })],
+      ["illisible", route.illisible, () => complet({ ...route, corps: () => undefined }, "u1")],
+      ["coupé en route", route.illisible, () => ({ reponse: coupe(route) })],
       ["trop long", 413, () => ({ reponse: tropLong(route) })],
     ];
     for (const [nom, attendu, un] of issues) for (let i = 0; i <= part(route); i++) expect(await statut(un()), `${nom}, ${i + 1}`).toBe(attendu);
@@ -521,6 +530,88 @@ describe("la place d'un tour", () => {
     expect(await statut(complet(route, "u1"))).toBe(200);
   });
 
+  /** L'arrêt du dernier tour commencé, demandé par u1. */
+  const arreter = (route: Route) =>
+    route.route(new Request(`https://app.megga.ai${route.chemin("u1").replace(/run$/, `stop/fil-${fils}`)}`, { method: "POST", headers: ENTETES("u1") }));
+  /** Ce que fait l'agent d'un tour, une fois `retenue` lâchée ou l'arrêt demandé. */
+  const ISSUES: { issue: string; agent?: Agent; arrete?: true }[] = [
+    { issue: "finit" },
+    { issue: "n'est plus joignable", agent: async (_, retenue) => (await retenue, Promise.reject(new TypeError("réseau coupé"))) },
+    { issue: "répond par une erreur", agent: async (_, retenue) => (await retenue, new Response("panne", { status: 500 })) },
+    { issue: "coupe son flux", agent: (t, retenue, signal) => tourDe(t, retenue!.then(() => Promise.reject(new Error("flux coupé"))), signal) },
+    { issue: "est arrêté", arrete: true },
+  ];
+  /** Un tour de u1 chez l'agent, qui attend ; et de quoi le mener à son issue. */
+  const commencer = async (route: Route, { agent, arrete }: (typeof ISSUES)[number], annonce?: number) => {
+    let lacher = () => {};
+    Object.assign(porte, { retenue: new Promise<void>((r) => (lacher = r)), agent: agent ?? null });
+    const appels = porte.appels;
+    const depart = new AbortController();
+    const reponse = await complet(route, "u1", annonce, depart.signal).reponse;
+    const fil = `fil-${fils}`;
+    await attendre(() => porte.appels === appels + 1, "l'appel à l'agent");
+    const partir = async () => (depart.abort(), await reponse.body!.cancel());
+    const mener = async () => {
+      if (arrete) expect(await (await arreter(route)).json()).toMatchObject({ stopped: true });
+      else lacher();
+      Object.assign(porte, { retenue: null, agent: null });
+    };
+    return { reponse, fil, partir, mener };
+  };
+  const AVEC_L_AGENT = TOURS.flatMap((route) => ISSUES.map((i) => ({ ...route, ...i, route, tour: i })));
+
+  it.each(AVEC_L_AGENT)("$nom, le client parti : tenue tant que l'agent travaille ; l'agent $issue, rendue une seule fois", async ({ route, tour, issue: fin }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const autre = await ouvrir(route, ["u2"]);
+    const { fil, partir, mener } = await commencer(route, tour);
+    await partir();
+    await new Promise((ok) => setImmediate(ok));
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await mener();
+    await attendre(() => !enVol().tours.parCompte.has("u1"), "la place rendue");
+    if (fin === "finit") expect(historique(fil, "u1")).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
+    await uneSeuleRendue(route, autre);
+  });
+
+  it.each(AVEC_L_AGENT)("$nom, le client resté : l'agent $issue, rendue une seule fois à la fin de la réponse", async ({ route, tour }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const autre = await ouvrir(route, ["u2"]);
+    const { reponse, mener } = await commencer(route, tour);
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await mener();
+    expect(await statut({ reponse: Promise.resolve(reponse) })).toBe(200);
+    await uneSeuleRendue(route, autre);
+  });
+
+  it.each(TOURS)("$nom : un petit corps n'en tient pas, ni pendant le tour, ni le client parti, ni à la fin", async (route) => {
+    const { fil, partir, mener } = await commencer(route, ISSUES[0], 5000);
+    const { finir } = await remplirLaPart(route, "u1");
+    await partir();
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await mener();
+    await attendre(() => historique(fil, "u1").includes("RUN_FINISHED"), "la fin du tour");
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    await finir();
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+  });
+
+  it("tenue de nouveau quand tout est rendu : recomptée, sans refus ; chaque tenue ne se rend qu'une fois", async () => {
+    const [route] = TOURS;
+    let tenir!: () => () => void;
+    const q = requeteEnFlux("https://app.megga.ai/", flux([]), { taille: RESERVES.tours.corps });
+    await avecPlaceEnFlux("tours", "u1", q, async (lecture) => ((tenir = lecture.tenir!), new Response(null)));
+    const { finir } = await remplirLaPart(route, "u1");
+    const [une, deux] = [tenir(), tenir()];
+    await finir();
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    une();
+    une();
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    deux();
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+    expect(await statut(complet(route, "u1"))).toBe(200);
+  });
+
   it.each(TOURS)("$nom : la réponse garde son statut et ses en-têtes, et passe un morceau à la fois, à la demande", async (route) => {
     const f = flux(suite(3, 10));
     etat.bibliotheque = async () => new Response(f.corps, { status: 207, statusText: "Suivi", headers: [["content-type", "text/event-stream"], ["cache-control", "no-cache"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]] });
@@ -541,6 +632,31 @@ describe("la place d'un tour", () => {
     const r = await complet(route, "u1", 5000).reponse;
     expect(r).toBe(etat.rendue);
     await r.text();
+  });
+});
+
+describe("l'historique que la bibliothèque garde des tours finis", () => {
+  it("est borné pour les deux routes ensemble : le fil le plus ancien n'est plus gardé, les derniers le sont", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const faits: [string, string][] = [];
+    const gardes = () => faits.map(([fil, qui]) => historique(fil, qui).length > 0);
+    for (const [route, qui, attendus] of [[TOURS[0], "u1", [true]], [TOURS[1], "u2", [true, true]], [TOURS[0], "u3", [false, true, true]]] as const) {
+      const corps = { ...tour(), messages: [{ id: "m1", role: "user", content: "a".repeat(4_900_000) }] };
+      faits.push([corps.threadId, qui]);
+      expect(await statut(complet({ ...route, corps: () => corps }, qui))).toBe(200);
+      expect(gardes()).toEqual(attendus);
+    }
+  });
+
+  it("ne garde que le dernier tour d'un fil", async () => {
+    const [route] = TOURS;
+    const { threadId } = tour();
+    for (const n of [1, 2, 3]) {
+      const corps = { ...tour(), threadId, runId: `tour-${n}`, messages: [{ id: `m${n}`, role: "user", content: "Bonjour" }] };
+      expect(await statut(complet({ ...route, corps: () => corps }, "u1"))).toBe(200);
+      const gardes = new InMemoryAgentRunner().getThreadEvents(threadId, { ownerId: "u1" });
+      expect(gardes.map((e) => (e as { runId?: string }).runId)).toEqual([`tour-${n}`, `tour-${n}`]);
+    }
   });
 });
 
@@ -583,6 +699,7 @@ describe("un corps dont plus rien n'arrive", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await coupe(route);
     const illisible = [r.status, await r.json()];
+    expect(illisible[0]).toBe(route.illisible);
     const { envois } = await remplirLaPart(route, "u1");
     const rendus: unknown[] = [];
     for (const e of envois) void e.reponse.then(async (r) => rendus.push([r.status, await r.json()]));
