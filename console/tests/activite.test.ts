@@ -156,7 +156,7 @@ describe("l'alerte de nouvel appareil", () => {
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
   });
 
-  it("un appareil que rien n'a revu depuis 400 jours est oublié ; revu, il reste", async () => {
+  it("un appareil que rien n'a revu depuis 390 jours est oublié ; revu, il reste", async () => {
     const JOUR = 86_400_000;
     const { id } = await inscrire();
     const u = { id, email: "ondine@exemple.fr" };
@@ -164,12 +164,12 @@ describe("l'alerte de nouvel appareil", () => {
     const le = (jours: number) => new Date(depart + jours * JOUR);
     const a = await appareilALaConnexion(etat.db, u, null, {}, process.env, le(0));
     const b = await appareilALaConnexion(etat.db, u, null, {}, process.env, le(0));
-    expect(await purgerAppareils(etat.db, le(400))).toBe(0);
+    expect(await purgerAppareils(etat.db, le(390))).toBe(0);
     await appareilALaConnexion(etat.db, u, b.temoin, {}, process.env, le(300));
-    expect(await purgerAppareils(etat.db, le(401))).toBe(1);
+    expect(await purgerAppareils(etat.db, le(391))).toBe(1);
     // Celui qui est revenu est encore connu ; l'autre ne l'est plus.
-    expect((await appareilALaConnexion(etat.db, u, b.temoin, {}, process.env, le(401))).nouveau).toBe(false);
-    expect((await appareilALaConnexion(etat.db, u, a.temoin, {}, process.env, le(401))).nouveau).toBe(true);
+    expect((await appareilALaConnexion(etat.db, u, b.temoin, {}, process.env, le(391))).nouveau).toBe(false);
+    expect((await appareilALaConnexion(etat.db, u, a.temoin, {}, process.env, le(391))).nouveau).toBe(true);
   });
 
   it("un compte endormi dont tous les appareils sont oubliés : la connexion suivante alerte encore", async () => {
