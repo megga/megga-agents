@@ -229,7 +229,9 @@ describe("la route de CopilotKit", () => {
 
   async function envoyer(chemin: string, methode = "POST") {
     const { POST, GET } = await import("@/app/api/copilotkit/[[...chemin]]/route");
-    const requete = new Request(`http://localhost${chemin}`, { method: methode, body: methode === "GET" ? undefined : "{}" });
+    // Comme un navigateur, le corps annonce sa taille.
+    const envoi = methode === "GET" ? {} : { body: "{}", headers: { "content-length": "2" } };
+    const requete = new Request(`http://localhost${chemin}`, { method: methode, ...envoi });
     return (methode === "GET" ? GET : POST)(requete);
   }
 
