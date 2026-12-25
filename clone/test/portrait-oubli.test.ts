@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { apprendre, noterLecon } from "../src/titulaire/apprendre";
 import { repondre } from "../src/titulaire/consolidation";
-import { cleFait, clePersonne, cleSansAdresse, extraireLot, refuser, refuses } from "../src/titulaire/extraction";
+import { cleAttente, cleFait, clePersonne, cleSansAdresse, extraireLot, refuser, refuses } from "../src/titulaire/extraction";
 import { corrigerPortrait, faire } from "../src/titulaire/faire";
 import { repondre as repondreTour } from "../src/titulaire/jeu";
 import { exporter } from "../src/titulaire/lectures";
@@ -386,13 +386,14 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ])("« %s » : dans une liste, le nom de l'un et le prénom du suivant sont deux personnes", chacun);
 
     it.each<[string, string[], string[]]>([
-      ["Peter Müller", ["Peter Müller hat unterschrieben.", "Er will Peter Müller treffen.", "Je vois Hans, Peter Müller et Luc.", "Hans und Peter Müller", "Merci Hans. Peter Müller a signé.", "Hans\nPeter Müller"], ["Hans Peter Müller hat unterschrieben.", "Je vois M. Hans Peter Müller.", "hans peter müller", "HANS PETER MÜLLER"]],
+      ["Peter Müller", ["Peter Müller hat unterschrieben.", "Er will Peter Müller treffen.", "Je vois Hans, Peter Müller et Luc.", "Hans und Peter Müller", "Merci Hans. Peter Müller a signé.", "Hans\nPeter Müller", "Will Peter Müller den Vertrag unterschreiben?", "In Milan Peter Müller unterschrieb."], ["Hans Peter Müller hat unterschrieben.", "Je vois M. Hans Peter Müller.", "hans peter müller", "HANS PETER MÜLLER"]],
       ["Luis García", ["Luis García ha firmado."], ["José Luis García ha firmado."]],
-      ["Marie Dupont", ["Voir Marie Dupont."], ["Anne Marie Dupont a signé."]],
-      ["Paul Durand", ["Voir Paul Durand."], ["Jean Paul Durand a signé."]],
-      ["Garage Roux", ["Voir Claire Garage Roux demain."], []],
-      ["Paolo Rossi", ["Vedo Paolo Rossi."], ["Gian Paolo Rossi ha firmato."]],
-      ["Carlos Silva", ["Carlos Silva"], ["João Carlos Silva confirmou."]],
+      ["Marie Dupont", ["Voir Marie Dupont."], ["Anne Marie Dupont a signé.", "Rose Marie Dupont a signé."]],
+      ["Paul Durand", ["Voir Paul Durand.", "Will Paul Durand be there on Monday?", "Grant Paul Durand access to the folder.", "À Noël Paul Durand sera absent.", "Depuis Milan Paul Durand suit le dossier."], ["Jean Paul Durand a signé.", "Pierre Paul Durand a signé."]],
+      ["Garage Roux", ["Voir Luc Garage Roux demain."], []],
+      ["Paolo Rossi", ["Vedo Paolo Rossi.", "Sarà Paolo Rossi a gestire la pratica."], ["Gian Paolo Rossi ha firmato."]],
+      ["Paola Rossi", ["Ti presento la mia Paola Rossi.", "Vedo domani la bruna Paola Rossi.", "Mia Paola Rossi, ti scrivo domani.", "la mia paola rossi"], ["Anna Paola Rossi ha firmato.", "anna paola rossi"]],
+      ["Carlos Silva", ["Carlos Silva", "Encontrei ali Carlos Silva ontem."], ["João Carlos Silva confirmou."]],
       ["Hans Peter Müller", ["Hans Peter Müller hat unterschrieben."], []],
     ])("« %s » : derrière un autre prénom, c'est quelqu'un d'autre", chacun);
 
@@ -416,7 +417,7 @@ describe("oublier une personne efface ce qui la nomme", () => {
     ])("« %s » : un titre et son nom se touchent", chacun);
 
     it.each<[string, string[], string[]]>([
-      ["Paul Durand", ["M. Durand a signé.", "Merci à Claire, M. Durand a signé.", "Je vois Claire. M. Durand a signé.", "Voir M. Durand demain.", "Option B, M. Durand a signé.", "Mme et M. Durand"], ["J.-M. Durand a signé.", "J. M. Durand a signé.", "Jean M. Durand a signé.", "Luc M. Durand a signé."]],
+      ["Paul Durand", ["M. Durand a signé.", "Merci à Claire, M. Durand a signé.", "Je vois Claire. M. Durand a signé.", "Voir M. Durand demain.", "Option B, M. Durand a signé.", "Mme et M. Durand", "À Milan M. Durand sera présent.", "À Noël M. Durand sera absent."], ["Milan M. Durand a signé.", "J'ai écrit à Frank M. Durand.", "J.-M. Durand a signé.", "J. M. Durand a signé.", "Jean M. Durand a signé.", "Luc M. Durand a signé."]],
       ["M. Durand", ["M. Durand a signé."], ["J.-M. Durand a signé.", "Jean M. Durand a signé."]],
       ["Lisa Keller", ["Frau Keller"], ["John M. Keller signed the contract."]],
     ])("« %s » : derrière une initiale ou un prénom, « M. » est une initiale", chacun);
@@ -727,7 +728,9 @@ describe("une personne oubliée dont le titulaire reparle", () => {
       expect(await dire(m, demande, { personne: "Paul Durand", courriel: PAUL, lien: "associé" })).toMatch(courriel ? /^Saved in the portrait: name, email, relation\. / : /^Saved in the portrait: name, relation\. /);
       expect(await fiches(m)).toEqual([["Paul Durand", courriel, "associé"]]);
       expect(await refuses(m)).toEqual([]);
-      m.sql("DELETE FROM personnes");
+      await oublier(m, m.sql<{ id: number }>("SELECT id FROM personnes")[0].id);
+      expect((await refuses(m)).sort()).toEqual([clePersonne("Paul Durand", null), "p=paul@exemple.fr paul durand", clePersonne("", PAUL)]);
+      m.sql("DELETE FROM reglages WHERE cle = 'refuses_c'");
     }
   }));
 
@@ -822,6 +825,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
       expect(await dire(m, `Paul Durand ${PAUL} est mon associé.`, { fait, personne: "Paul Durand", courriel: PAUL, lien: "mon associé" })).toBe(`Saved in the portrait: name, relation. ${NOTE}`);
       expect([await fiches(m), await refuses(m), await valeurs()]).toEqual([[["Paul Durand", null, "mon associé"]], [], [...avant, { texte: note, confirme: 0 }]]);
       m.sql("DELETE FROM personnes");
+      m.sql("DELETE FROM reglages WHERE cle = 'refuses_c'");
     }
     await oublier(m, await personne("Paul Durand"));
     await personne("Cabinet", PAUL);
@@ -829,11 +833,57 @@ describe("une personne oubliée dont le titulaire reparle", () => {
     expect(await refuses(m)).toEqual([cleSansAdresse("Paul Durand")]);
   }));
 
-  it("l'adresse d'une autre personne oubliée n'est pas la sienne : elle attend aussi dans la note", chez(async ({ m, personne }) => {
-    for (const [nom, courriel] of [["Anne Blanc", PAUL], ["Paul Durand", null]] as const) await oublier(m, await personne(nom, courriel));
-    expect(await dire(m, `Paul Durand (${PAUL}) est mon associé.`, { personne: "Paul Durand", courriel: PAUL, lien: "mon associé" })).toBe(`Saved in the portrait: name, relation. ${NOTE}`);
-    expect(await fiches(m)).toEqual([["Paul Durand", null, "mon associé"]]);
+  it("l'adresse d'une autre personne oubliée n'est pas la sienne : ses refus à elle restent, et il revient sans, s'il était oublié", chez(async ({ m, personne }) => {
+    const ANNE = "anne@exemple.fr";
+    const associe = { personne: "Paul Durand", courriel: ANNE, lien: "mon associé" };
+    await oublier(m, await personne("Anne Blanc", ANNE));
+    const siens = await refuses(m);
+    expect(siens).toHaveLength(3);
+    // Jamais oublié : une note, comme pour toute personne nouvelle.
+    expect(await dire(m, `Paul Durand (${ANNE}) est mon associé.`, associe)).toBe(NOTE);
+    expect([await fiches(m), await refuses(m)]).toEqual([[], siens]);
+    for (const courriel of [null, PAUL]) {
+      await oublier(m, await personne("Paul Durand", courriel));
+      expect(await dire(m, `Paul Durand (${ANNE}) est mon associé.`, associe)).toBe(`Saved in the portrait: name, relation. ${NOTE}`);
+      expect([await fiches(m), await refuses(m)]).toEqual([[["Paul Durand", null, "mon associé"]], siens]);
+      m.sql("DELETE FROM personnes");
+    }
   }));
+
+  it.each([["Anne Blanc", "Mme Blanc", true], ["Anne", "Anne Blanc", true], ["Mme Blanc", "M. Blanc", false], ["Anne Blanc", "Anne Roux", false]] as const)("oubliée sous « %s », dite « %s » à la même adresse : c'est elle, %s", (oubliee, nom, elle) =>
+    chezVide(async ({ m, personne }) => {
+      await oublier(m, await personne(oubliee, PAUL));
+      await dire(m, `${nom} (${PAUL}) est dans mon équipe.`, { fait: `${nom} est dans son équipe.`, personne: nom, courriel: PAUL, lien: "dans mon équipe" });
+      // « M. Blanc » n'est pas Mme Blanc (deux titres) : lui s'écrit, sans rien lever d'elle.
+      expect((await fiches(m)).map((p) => p[0])).toEqual(elle || nom === "M. Blanc" ? [nom] : []);
+      expect((await refuses(m)).includes(clePersonne("", PAUL))).toBe(!elle);
+    })());
+
+  it("revenue avec une adresse à confirmer puis oubliée encore : la note part avec sa fiche, l'adresse est refusée, et ne devient pas la sienne pour autant", chez(async ({ m, personne, valeurs }) => {
+    const associe = { personne: "Paul Durand", courriel: PAUL, lien: "mon associé" };
+    await oublier(m, await personne("Paul Durand"));
+    const avant = await valeurs();
+    for (let fois = 0; fois < 3; fois++) {
+      expect(await dire(m, `Paul Durand (${PAUL}) est mon associé.`, associe)).toBe(`Saved in the portrait: name, relation. ${NOTE}`);
+      expect([await fiches(m), await valeurs(), await refuses(m)]).toEqual([[["Paul Durand", null, "mon associé"]], [...avant, { texte: `${FAIT} (${PAUL})`, confirme: 0 }], []]);
+      await oublier(m, m.sql<{ id: number }>("SELECT id FROM personnes")[0].id);
+      expect([await fiches(m), await valeurs()]).toEqual([[], avant]);
+      expect((await refuses(m)).sort()).toEqual([clePersonne("Paul Durand", null), cleAttente("Paul Durand", PAUL), clePersonne("", PAUL)]);
+      expect(await nommeUneOubliee(m, "M. Durand a signé.")).toBe(true);
+    }
+    // Son nom seul lève tout ; oublié encore, l'adresse est encore refusée.
+    await dire(m, "Paul Durand est mon associé.", { personne: "Paul Durand", lien: "mon associé" });
+    expect([await fiches(m), await refuses(m)]).toEqual([[["Paul Durand", null, "mon associé"]], []]);
+    await oublier(m, m.sql<{ id: number }>("SELECT id FROM personnes")[0].id);
+    expect(await refuses(m)).toContain(clePersonne("", PAUL));
+  }));
+
+  it.each(["Merci Nina Paul Durand est de nouveau mon associé.", "Mark Paul Durand as my business partner again."])("écrit derrière un autre prénom, sans virgule (« %s »), son nom entier suffit au retour", (demande) =>
+    chez(async ({ m, personne }) => {
+      await oublier(m, await personne("Paul Durand", PAUL));
+      await dire(m, demande, { personne: "Paul Durand" });
+      expect([await fiches(m), await refuses(m)]).toEqual([[["Paul Durand", null, null]], []]);
+    })());
 
   it("après un « non » à sa question, avec ou sans adresse", chez(async ({ m, personne, question }) => {
     for (const courriel of [null, PAUL]) {
@@ -911,6 +961,12 @@ describe("une personne oubliée dont le titulaire reparle", () => {
     for (const entree of [{}, { personne: "Paul" }]) expect(await dire(m, "C'est mon associé, Paul.", entree)).toBe(NOTE);
     expect(await valeurs()).toHaveLength(3);
     expect(await refuses(m)).toEqual(avant);
+  }));
+
+  it("la phrase du modèle nomme quelqu'un d'autre, sous un autre prénom : une note", chezVide(async ({ m, personne }) => {
+    await oublier(m, await personne("Peter Müller", "peter@exemple.fr"));
+    expect(await dire(m, "C'est mon client depuis mars.", { fait: "Hans Peter Müller est son client." })).toBe(NOTE);
+    await expect(dire(m, "C'est mon client depuis mars.", { fait: "Peter Müller est son client." })).rejects.toThrow("full name");
   }));
 
   it.each(["personne", "courriel", "lien"])("un secret dans « %s » : rien n'est écrit", (champ) =>

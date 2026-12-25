@@ -63,10 +63,10 @@ liam logan lucy lynn margaret marilyn martha mary matthew megan michelle neil ni
 ryan samantha scott sharon shirley sophia stephen steven stuart susan terry timothy tracy trevor tyler wayne wendy zachary`;
 
 const DE_SUISSE_ET_D_AILLEURS = `
-abdoulaye agron ahmed aicha ali amina aminata amir anastasia andri anil arben ardit arjun ayse besnik bilal biljana blerim bojan
+abdoulaye agron ahmed aicha amina aminata amir anastasia andri anil arben ardit arjun ayse besnik bilal biljana blerim bojan
 darko deepak dejan deniz dmitri dragan driton dusan elif elsa emre fabrina farid fatma fatmir fatou fatoumata flavio flurin gian
 goran hakim hamza hassan heidi ibrahim ibrahima igor irina ismail ivana jasmine jelena jovana karim kemal khadija khalid kilian kobi
-leila lina linh livia ljiljana lola loris ludmila luka malika margrit marko marlis mathis mehdi mehmet mia mike milena milos minh
+leila lina linh livia ljiljana lola loris ludmila luka malika margrit marko marlis mathis mehdi mehmet mike milena milos minh
 mirjana mohamed mohammed moussa murat mustafa nabil nadja naima nenad nico nikola nina noemi nolan nour oksana oleg olga omar omer
 ousmane priya rachid raj rajesh regula reto ruedi sacha salma samir samira sanjay seline seraina sergej shpresa silvan slobodan
 snezana sofiane souad steve sunita swetlana tarek tatjana tim tom ueli valon vesna vjosa vladimir vreni walid yanis yasmina yasmine
@@ -76,9 +76,9 @@ export const PRENOMS: ReadonlySet<string> = new Set([FRANCAIS, ALLEMAND, ITALIEN
 
 /** Aussi un mot, un lieu ou un mois (« une pierre », « à Florence ») : dans un texte, la majuscule d'un début de phrase ne suffit pas. */
 export const PRENOMS_ET_MOTS: ReadonlySet<string> = new Set(
-  `alba ambre angel armando aurore beat bianca bill blanche capucine caroline charlotte chiara christian claire clara clemence
+  `alba ali ambre angel armando aurore beat bianca bill blanche capucine caroline charlotte chiara christian claire clara clemence
     clement constance dean dominique ella emilia ernst eve flore florence franca franco frank grace grant guido guy heather holly
-    iris jack jade jan jean juliet ladina leon marguerite marina marine mark martin massimo max maxime milan nino noel olivier
+    iris jack jade jan jean juliet ladina leon marguerite marina marine mark martin massimo max maxime mia milan nino noel olivier
     orlando oscar otto pia pierre robin romain roman rosa rose said sam sara serena sofia solenne stella vera victoire victoria
     viola violette virginie will`.split(/\s+/),
 );

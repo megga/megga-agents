@@ -758,26 +758,35 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-    it("un exemple garde les fins de ligne de son mail, sans celles que la messagerie ajoute à une ligne trop longue", async () => {
+    it("un exemple garde les fins de ligne de son mail, lignes vides comprises, sauf celle qui sépare un titre de son nom", async () => {
       await vide(async ({ m, lire }) => {
-        // La messagerie coupe ses lignes à 72 signes au plus : « Durand » n'y tenait plus, « Camille » si.
         const corps = "Bonjour Luc,\r\n\r\n  Je vous confirme le   rendez-vous de jeudi prochain à dix heures avec M.\r\nDurand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\r\n\r\nMerci\r\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\r\nCamille";
         const fin = "Merci\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\nCamille";
         const textes = ["Merci Bonne soirée à vous, Zoé", corps, fin.replaceAll("\n", " ")];
         await lire(false, "Luc Noir <luc@exemple.fr>", { nom: "Luc Noir", courriel: "luc@exemple.fr", reste: { exemples: textes.map((texte) => ({ mail: 1, texte })) } }, corps);
         expect((await ecrit(m)).exemples).toEqual([
-          `Bonjour Luc,\nJe vous confirme le rendez-vous de jeudi prochain à dix heures avec M. Durand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\n${fin}`,
+          `Bonjour Luc,\n\nJe vous confirme le rendez-vous de jeudi prochain à dix heures avec M. Durand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\n\n${fin}`,
           fin,
         ]);
       });
     });
 
+    const LONG = "Je vous confirme que nous avons bien reçu les documents et que le dossier sera traité dans les prochains jours par toute l'équipe";
     it.each<[string, string, boolean]>([
       ["Bonne Table", "Je vous rappelle jeudi.\nMerci\nBonne soirée,\nCamille", true],
       ["Camille Roux Architecte", "Je vous rappelle demain.\nBonne journée\nCamille Roux Architecte", true],
       ["Hans Keller", "Sehr geehrter Herr Keller\nDie Offerte ist bereit.", false],
       ["Hans Keller", "Lieber Hans\n\nDie Offerte ist bereit.", false],
       ["Paul Durand", "Le devis part demain, je l'ai relu ce matin, et j'en ai parlé avec M.\nDurand au téléphone.", false],
+      ["Paul Durand", "Je confirme le rendez-vous de jeudi, à dix heures, avec M.\nDurand devant le garage.", false],
+      ["Anna Rossi", "Le devis part demain, je l'ai relu ce matin avec la Dott.ssa\nRossi au téléphone.", false],
+      ["Anne de la Tour", "Le devis part demain, je l'ai relu ce matin, avec les plans, avec Mme\nde la Tour au téléphone.", false],
+      ["Anne de la Tour", "Le devis part demain, je l'ai relu ce matin avec Mme de la\nTour au téléphone.", false],
+      ["Camille Roux Architecte", `${LONG}\nCamille Roux Architecte`, true],
+      ["Bonne Table", `${LONG} Merci\nBonne soirée,\nCamille`, true],
+      ["Hans Keller", `${LONG}, Herr Keller\nDie Offerte ist bereit.`, false],
+      ["Éric Petit", "Bonjour Madame\nPetit rappel pour le devis de mardi.", true],
+      ["Paul Martin", "Je serai là avec Claire et Paul\n\nMartin a appelé ce matin.", true],
     ])("« %s » : l'exemple se juge ligne par ligne, oubliée avant ou après (%j)", async (nom, corps, reste) => {
       for (const avant of [true, false])
         await vide(async ({ m, lire }) => {

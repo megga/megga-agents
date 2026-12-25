@@ -47,6 +47,9 @@ export const clePersonne = (nom: string, courriel: string | null) => (courriel ?
 export const cleSansAdresse = (nom: string) => `p*${normal(nom)}`;
 /** Ce nom allait avec cette adresse (qui n'a pas d'espace) : ne refuse rien, dit ce qui se lève si le titulaire en reparle (reparler.ts). */
 export const cleLien = (nom: string, courriel: string) => `p=${normalCourriel(courriel)} ${normal(nom)}`;
+/** Le même, pour une adresse que le titulaire a écrite et qui reste à confirmer : refusée avec elle, jamais posée d'office. */
+export const cleAttente = (nom: string, courriel: string) => `p?${normalCourriel(courriel)} ${normal(nom)}`;
+export const estLien = (cle: string) => /^p[=?]/.test(cle);
 /** Un fait refusé ne se compare qu'à lui-même : son empreinte suffit, et ses mots ne restent pas. */
 const empreinteFait = async (m: Magasin, fait: string) => `f#${await hmac(m.titulaire, fait)}`;
 export const cleFait = (m: Magasin, attribut: string, valeur: string) => empreinteFait(m, `${normal(attribut)}|${normal(valeur)}`);
@@ -56,7 +59,7 @@ export const lienLu = (cle: string) => ({ courriel: cle.slice(2, cle.indexOf(" "
 /** Un lien ne vaut que si son adresse est refusée ; gardé au retour, il la dira si la personne est oubliée encore (faire.ts). */
 export const enVigueur = (l: string[]) => {
   const tous = new Set(l);
-  return l.filter((cle) => !cle.startsWith("p=") || tous.has(clePersonne("", lienLu(cle).courriel)));
+  return l.filter((cle) => !estLien(cle) || tous.has(clePersonne("", lienLu(cle).courriel)));
 };
 
 /**
@@ -175,18 +178,26 @@ async function garderNoms(m: Magasin, expediteurs: string[]): Promise<void> {
 }
 
 /** La largeur où une messagerie coupe les lignes d'un mail en texte, au plus court. */
-const LARGEUR = 72;
+const LARGEUR = 60;
+/** Une ligne vide, le temps de chercher un passage dans un mail : un seul signe, comme une fin de ligne. */
+const VIDE = "\u2029";
+/** Finit-elle par un titre, qui attend son nom (« avec M. », « avec la Dott.ssa ») ? */
+const finitParUnTitre = (ligne: string) => {
+  const [, mot, point] = titresColles(sansAccents(ligne)).toLowerCase().match(/([^\s.]+)(\.?)$/) ?? [];
+  return !!mot && !!titre(mot, !!point);
+};
 /**
  * Le texte d'un mail, espaces simples, avec ses fins de ligne : elles séparent un salut de la phrase qui suit (« Merci », puis « Bonne
- * soirée »), ce que l'oubli d'une personne regarde. Celle que la messagerie ajoute, parce que le mot suivant ne tenait plus sur
- * la ligne, est une espace.
+ * soirée »), ce que l'oubli d'une personne regarde. Une messagerie en ajoute quand le mot suivant ne tient plus : celle qui sépare
+ * un titre de son nom est une espace. « Bonjour Madame » est trop court pour en être une.
  */
 function sesLignes(texte: string): string {
   const lignes = texte.split("\n").map((l) => l.replace(/\s+/g, " ").trim());
   return lignes.reduce((t, l, i) => {
     if (!t || !l) return t || l;
     const avant = lignes[i - 1];
-    return `${t}${avant && avant.length + 1 + l.split(" ")[0].length > LARGEUR ? " " : "\n"}${l}`;
+    if (!avant) return `${t}${VIDE}${l}`;
+    return `${t}${avant.length + 1 + l.split(" ")[0].length > LARGEUR && finitParUnTitre(avant) ? " " : "\n"}${l}`;
   }, "");
 }
 
@@ -334,9 +345,9 @@ export async function extraireLot(
         const registre = REGISTRES.find((r) => r === x.registre) ?? "pro";
         if (exemples >= 2 || !l || l.suspect || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t) || ADRESSE_OU_LIEN.test(t) || injonction(t)) continue;
         const lignes = sesLignes(l.texte);
-        const debut = lignes.replaceAll("\n", " ").indexOf(t);
+        const debut = lignes.replace(/\s/g, " ").indexOf(t);
         if (debut < 0) continue;
-        const tel = lignes.slice(debut, debut + t.length);
+        const tel = lignes.slice(debut, debut + t.length).replaceAll(VIDE, "\n\n");
         const chiffre = await m.c(tel, "exemples:texte");
         if (await nommeOubliee(m, ix, tel)) continue;
         m.sql(

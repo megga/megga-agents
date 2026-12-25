@@ -166,7 +166,7 @@ describe("le dossier du tour", () => {
   it("montre un exemple lu dans un mail sur une ligne, sans marque de ses fins de ligne ; une retouche garde les siennes", async () => {
     const { titulaire } = await inscrire("dossier10@exemple.fr");
     const d = await dans(titulaire, async (m) => {
-      await exemple(m, "Bonjour Luc,\nLe devis part demain.\nCamille");
+      await exemple(m, "Bonjour Luc,\n\nLe devis part demain.\nCamille");
       await exemple(m, "Bonjour Anne,\nLe plan est prêt.\nCamille");
       m.sql("UPDATE exemples SET source = 'retouche' WHERE id = ?", m.sql("SELECT MAX(id) AS id FROM exemples")[0].id);
       return dossier(m as never, "Écris à Luc.");
