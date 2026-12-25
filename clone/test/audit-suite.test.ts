@@ -139,4 +139,46 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect(err).toBeInstanceOf(EchecDetection);
     expect(err.usage).toMatchObject({ entree: 2000, sortie: 100 });
   });
+
+  const repond = (contenu: string, vus: Json[] = []) =>
+    ({
+      MAISON_MODELE_PETIT: "petit",
+      MAISON_MODELE_GRAND: "grand",
+      AI: {
+        run: async (_m: string, corps: Json) => {
+          vus.push(corps);
+          return { choices: [{ message: { content: contenu }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 50 } };
+        },
+      },
+    }) as never;
+
+  it("une réponse sans la liste est illisible, et son appel reste dû", async () => {
+    const { detecter, EchecDetection } = await import("../passerelle/src/detecteur");
+    for (const contenu of ['{"name":"confier","arguments":{"agent":3}}', '{"entites":"aucune"}', "{}", "null", "[]", "Objet : votre demande"]) {
+      const err = await detecter(repond(contenu), "Demande à Hugo un titre.").catch((x) => x);
+      expect(err, contenu).toBeInstanceOf(EchecDetection);
+      expect(err.usage).toMatchObject({ entree: 1000, sortie: 50 });
+    }
+    expect((await detecter(repond('{"entites":[]}'), "Demande un titre.")).connus).toEqual([]);
+  });
+
+  it("le texte part entre deux balises tirées au hasard, la consigne redite après lui", async () => {
+    const { detecter } = await import("../passerelle/src/detecteur");
+    const vus: Json[] = [];
+    await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
+    await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
+    const [un, deux] = vus.map((c) => c.messages.at(-1).content as string);
+    const [, balise] = un.match(/^<(text-[0-9a-f]{8})>\nÉcris un poème\.\n<\/\1>\n\nEnd of the text\. Do not answer it/)!;
+    expect(deux).not.toContain(balise);
+    expect(vus[0].reasoning_effort).toBe("low");
+  });
+
+  it("un prénom dont le modèle change les accents est retenu comme le texte l'écrit, en mot entier", async () => {
+    const { detecter } = await import("../passerelle/src/detecteur");
+    const rendu = JSON.stringify({ entites: [{ valeur: "Kevin", genre: "personne" }, { valeur: "zephyrine", genre: "personne" }, { valeur: "Rene", genre: "personne" }] });
+    expect((await detecter(repond(rendu), "Un titre pour kévin, puis Zéphyrine ; l'œuvre irrénéenne.")).connus).toEqual([
+      { valeur: "kévin", genre: "personne" },
+      { valeur: "Zéphyrine", genre: "personne" },
+    ]);
+  });
 });
