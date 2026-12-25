@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { ficheDuRendu } from "@/lib/accueil";
+import { accueil } from "@/lib/accueil";
 import { ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { etatInvitation, lireInvitation, type Invitation } from "@/lib/admin/invitations";
 import { TA } from "@/lib/admin/textes";
@@ -15,12 +15,15 @@ import { Rejoindre } from "./rejoindre";
 
 /**
  * Le titre d'une invitation : l'admin pour un membre de MEGGA, son espace pour une entreprise, nommée quand elle est seule. Le nom
- * n'est lu qu'avec une invitation en attente, donc pour qui en a le lien ; sans réponse de l'atelier, le titre s'en passe.
+ * n'est lu qu'avec une invitation en attente, donc pour qui en a le lien ; sans réponse de l'atelier dans ATTENTE_NOM_MS, le titre
+ * s'en passe.
  */
+const ATTENTE_NOM_MS = 2_000;
+
 async function titreDe(i: Invitation): Promise<string> {
   if (!i.externe) return TA.invitationTitre;
   if (i.perimetre === "tous" || i.perimetre.length !== 1) return TA.invitationTitreClient();
-  const c = await ouRefus(ficheDuRendu(i.perimetre[0]));
+  const c = await ouRefus(accueil.client(i.perimetre[0], ATTENTE_NOM_MS));
   return TA.invitationTitreClient(c instanceof RefusChamps ? null : c.entreprise);
 }
 

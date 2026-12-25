@@ -4,6 +4,7 @@ import {
   aPuDonner,
   droitsEffectifs,
   lirePerimetre,
+  ouvreEspace,
   peutToucherMembre,
   type Acces,
   type Perimetre,
@@ -214,6 +215,8 @@ export async function modifierMembre(b: Base, a: Acces, utilisateur: string, cor
     const finAcces = c.finAcces === undefined ? cible.finAcces : lireFinAcces(c.finAcces);
     const nouveauRole = role?.id ?? cible.role;
     const r = regleMembre(nouveauRole, cible.externe, perimetre, finAcces);
+    // Un externe ne reçoit qu'un rôle qui lui ouvre son espace ; sur un rôle d'avant, son périmètre et sa fin d'accès se changent encore.
+    if (cible.externe && role && role.id !== cible.role && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
     if (role?.id === SUPERADMIN) await exigerCompteActif(tx, utilisateur);
     if (nouveauRole !== SUPERADMIN) await exigerAutreSuperadmin(tx, cible, maintenant);
     await tx.ecrire("UPDATE admin_membre SET role = ?, perimetre = ?, fin_acces = ? WHERE utilisateur = ?",

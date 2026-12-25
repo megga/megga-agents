@@ -155,6 +155,9 @@ export const T = {
   // Les clés d'API du client (à relire par Julien)
   menuCles: "Clés d'API",
   clesUsage: "Avec une clé, un de vos logiciels écrit à votre agent et reçoit sa réponse. Créez une clé par logiciel.",
+  clesRestent: "Une clé reste en service tant que vous ne la retirez pas, même si la personne qui l'a créée n'a plus accès à cet espace.",
+  agentSeReveille: "Votre agent répond. S'il dormait, il se réveille : comptez jusqu'à une minute, sans fermer cette page.",
+  cleIncertaine: "Votre agent n'a pas répondu à temps. Si une clé de ce nom apparaît dans la liste, retirez-la, puis créez-en une autre.",
   adresseApi: "Adresse à appeler",
   nouvelleCle: "Nouvelle clé",
   nomDuLogiciel: "Nom du logiciel",

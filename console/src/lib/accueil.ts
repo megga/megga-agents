@@ -5,7 +5,7 @@ import { Refus } from "@/lib/agents";
 import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
-import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import { ATTENTE_ACTIVER_MS, ATTENTE_CLES_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
@@ -121,7 +121,7 @@ async function extrait(client: string, voix: string): Promise<ArrayBuffer> {
 }
 
 export const accueil = {
-  client: (client: string) => appel<ClientAtelier & { config: Corps | null }>(client, "", "GET"),
+  client: (client: string, attente?: number) => appel<ClientAtelier & { config: Corps | null }>(client, "", "GET", undefined, attente),
   etat: (client: string) => appel<EtatAccueil>(client, "/accueil", "GET"),
   essai: (client: string, version: number, message: string, conversation: string) =>
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
@@ -154,9 +154,11 @@ export const accueil = {
   nouveauCodeParrainage: (client: string) => appel<unknown>(client, "/parrainage/code", "POST", {}),
   saisirParrain: (client: string, code: string) => appel<unknown>(client, "/parrain", "PUT", { code }),
   // Les clés d'API de ses logiciels (atelier/routes_cles.py) : au nom du client, l'atelier en borne le nombre et le débit.
-  cles: (client: string) => appel<{ cles?: unknown }>(client, "/cles", "GET"),
-  creerCle: (client: string, logiciel: string) => appel<{ cle: string }>(client, "/cles", "POST", { logiciel }),
-  retirerCle: (client: string, cle: string) => appel<unknown>(client, `/cles/${encodeURIComponent(cle)}`, "DELETE"),
+  // Chacune réveille l'agent s'il dormait (ATTENTE_CLES_MS).
+  cles: (client: string) => appel<{ cles?: unknown }>(client, "/cles", "GET", undefined, ATTENTE_CLES_MS),
+  creerCle: (client: string, logiciel: string) => appel<{ cle: string }>(client, "/cles", "POST", { logiciel }, ATTENTE_CLES_MS),
+  retirerCle: (client: string, cle: string) =>
+    appel<{ retiree?: unknown }>(client, `/cles/${encodeURIComponent(cle)}`, "DELETE", undefined, ATTENTE_CLES_MS),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),

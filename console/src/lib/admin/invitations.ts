@@ -82,6 +82,16 @@ function lireCourriel(v: unknown): string {
   return courriel;
 }
 
+/**
+ * Un compte qui a déjà un accès n'en accepte pas un second : l'invitation d'une entreprise ne part pas, et le refus dit où lui
+ * ouvrir une entreprise de plus. Un accès arrivé à sa fin ne compte pas.
+ */
+async function refuserDejaMembre(tx: Base, courriel: string, maintenant: Date): Promise<void> {
+  const u = await tx.un<{ id: string }>('SELECT id FROM "user" WHERE lower(email) = ?', courriel);
+  const m = u && (await membreEnCours(tx, u.id, maintenant));
+  if (m) throw new Refus(409, m.externe ? TA.dejaClientInvite : TA.dejaMembre);
+}
+
 /** a === null : la commande lancée sur le serveur ; sinon, un membre qui ne donne ni plus de droits ni plus de clients qu'il n'en a. */
 export function creerInvitation(b: Base, a: Acces | null, corps: unknown, maintenant = new Date()): Promise<{ invitation: Invitation; jeton: string; lien: string }> {
   const c = (corps && typeof corps === "object" ? corps : {}) as Record<string, unknown>;
@@ -100,6 +110,7 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
     if (a && !aPuDonner(a, role, regle.perimetre)) throw new Refus(403, TA.escalade);
     // L'invitation d'une entreprise ouvre son espace, ou ne part pas.
     if (externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
+    if (externe) await refuserDejaMembre(tx, courriel, maintenant);
     const jeton = randomBytes(32).toString("base64url");
     const id = "in_" + randomUUID().replace(/-/g, "").slice(0, 20);
     const valable = new Date(maintenant.getTime() + DUREE_INVITATION_JOURS * 24 * 3600 * 1000);
@@ -144,6 +155,7 @@ export function renouvelerInvitation(b: Base, a: Acces, id: string, maintenant =
     if (!aPuDonner(a, role, i.perimetre)) throw new Refus(403, TA.escalade);
     if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
     if (i.externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
+    if (i.externe) await refuserDejaMembre(tx, i.courriel, maintenant);
     // Le même contrôle qu'à la création : un ancien externe ne redevient pas membre interne par le renvoi d'un autre qu'un superadmin.
     if (!a.superadmin && (await tx.un(
       `SELECT 1 AS n FROM admin_membre m JOIN "user" u ON u.id = m.utilisateur WHERE m.externe = 1 AND lower(u.email) = ?`, i.courriel,
@@ -181,6 +193,8 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
     // Le compte supprimé entre la lecture de la session et ici : pas de place pour personne.
     if (!(await tx.un('SELECT 1 AS n FROM "user" WHERE id = ?', compte.id))) throw new Refus(401, TA.connectezVous);
     if (await membreEnCours(tx, compte.id, maintenant)) throw new Refus(409, i.externe ? TA.dejaMembreClient : TA.dejaMembre);
+    // Le rôle a pu changer depuis l'invitation : celle d'une entreprise ouvre son espace, ou ne s'accepte pas.
+    if (i.externe && !ouvreEspace((await roleExistant(tx, i.role)).droits)) throw new Refus(409, TA.invitationSansEspace);
     const membre = await ajouterMembre(tx, { utilisateur: compte.id, role: i.role, externe: i.externe, perimetre: i.perimetre,
       finAcces: i.finAcces, ajoutePar: i.creeePar }, maintenant);
     await tx.ecrire("UPDATE admin_invitation SET acceptee_le = ?, acceptee_par = ? WHERE id = ?", maintenant.toISOString(), compte.id, i.id);

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Icone } from "@/components/admin/icones";
 import { Avatar } from "@/components/console/avatar";
+import { BoutonSortir } from "@/components/console/sortir";
 import { espacesDuClient, ficheDuRendu } from "@/lib/accueil";
 import { ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardeMembrePage } from "@/lib/admin/garde";
@@ -28,7 +29,12 @@ export default async function ChoixEntreprise() {
     <main className="flex min-h-dvh items-center justify-center bg-side px-4 py-10">
       <div className="trait w-full max-w-[400px] rounded-[28px] bg-bg px-4 pt-7 pb-4 shadow-doux">
         <h1 className="mx-3 mt-0 mb-4 text-[24px] font-extrabold tracking-[-0.02em]">{T.choisirEntreprise}</h1>
-        {!entreprises.length && <p className="mx-3 mt-0 mb-3 text-[14px] text-muted-ink">{T.aucuneEntreprise}</p>}
+        {!entreprises.length && (
+          <div className="flex flex-col gap-4 px-3 pb-3">
+            <p className="m-0 text-[14px] text-muted-ink">{T.aucuneEntreprise}</p>
+            <BoutonSortir />
+          </div>
+        )}
         <ul className="m-0 flex list-none flex-col p-0">
           {entreprises.map((e) => (
             <li key={e.id}>
