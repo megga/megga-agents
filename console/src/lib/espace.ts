@@ -20,6 +20,9 @@ const ECRANS: { ecran: Ecran; texte: string }[] = [
 /** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, son paiement, son parrainage). */
 const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "abonnement", "parrainage"];
 
+/** La page où un client de plusieurs entreprises choisit celle dont il ouvre l'espace (app/accueil/page.tsx). */
+export const CHOIX_ESPACE = "/accueil";
+
 /** L'adresse d'un écran de l'espace : l'accueil est la conversation avec l'agent d'accueil (/accueil/[client]). */
 export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {
   const accueil = `/accueil/${encodeURIComponent(client)}`;

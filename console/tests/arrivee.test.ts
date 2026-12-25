@@ -10,8 +10,9 @@ import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre, roleVide } from "./admin/aides";
 
-// L'arrivée d'un client : après la connexion comme après l'invitation, la console l'envoie sur /admin ; un client (externe, une
-// seule entreprise, la règle de l'espace) y est aussitôt renvoyé vers l'espace de son entreprise, jamais vers la vue d'ensemble.
+// L'arrivée d'un client : après la connexion comme après l'invitation, la console l'envoie sur /admin ; un client (externe, la
+// règle de l'espace) y est aussitôt renvoyé vers l'espace de son entreprise, ou vers le choix s'il en a plusieurs (/accueil,
+// admin/invitation-entreprise.test.ts), jamais vers la vue d'ensemble.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
 // after : hors d'une requête, le préchauffage de la coquille (prechauffage.ts) ne part pas.
@@ -68,17 +69,26 @@ describe("l'arrivée d'un client", () => {
     await expect(Racine()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
   });
 
-  it("l'équipe de MEGGA, un externe de plusieurs entreprises ou sans la règle de l'espace : la vue d'ensemble, comme avant", async () => {
-    const chef = await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
+  it("un client de plusieurs entreprises : le choix de l'entreprise, jamais la vue d'ensemble", async () => {
     const deux = await membre(etat.db, { utilisateur: "agence", role: "administration", externe: true, perimetre: ["a-un", "a-deux"] });
+    expect(espaceDArrivee(deux)).toBeNull(); // pas d'espace à lui seul (lib/deux-espaces.ts)
+    etat.qui = "agence";
+    await expect(coquille()).rejects.toThrow("redirect:/accueil");
+    await expect(CompteAdmin()).rejects.toThrow("redirect:/accueil");
+    vi.stubEnv("AGENTS_URL", "http://agents.test");
+    await expect(Racine()).rejects.toThrow("redirect:/accueil");
+  });
+
+  it("l'équipe de MEGGA, ou un externe sans la règle de l'espace : la vue d'ensemble, comme avant", async () => {
+    const chef = await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
     const sansEspace = await membre(etat.db, { utilisateur: "lecteur", role: lecteur, externe: true, perimetre: ["b-un"] });
     const interne = await membre(etat.db, { utilisateur: "equipe", role: "administration", perimetre: ["c-un"] });
-    for (const a of [chef, deux, sansEspace, interne]) expect(espaceDArrivee(a), a.utilisateur).toBeNull();
-    for (const qui of ["chef", "agence", "lecteur", "equipe"]) {
+    for (const a of [chef, sansEspace, interne]) expect(espaceDArrivee(a), a.utilisateur).toBeNull();
+    for (const qui of ["chef", "lecteur", "equipe"]) {
       etat.qui = qui;
       await expect(coquille(), qui).resolves.toBeTruthy(); // l'admin s'ouvre, rail compris
     }
-    etat.qui = "agence";
+    etat.qui = "equipe";
     // La vue d'ensemble, son titre en tête (son contenu est essayé dans admin/comptes-page.test.ts).
     const el = (await page()) as ReactElement;
     // La vue des entreprises est un composant async du serveur : il se rend d'abord, puis se dessine en HTML.

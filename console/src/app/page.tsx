@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Console } from "@/components/console/console";
-import { espaceDArrivee } from "@/lib/accueil";
+import { arriveeDuClient } from "@/lib/accueil";
 import { accesDe } from "@/lib/admin/membres";
 import { lister } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session } from "@/lib/auth";
@@ -28,8 +28,8 @@ export default async function Accueil() {
   // Un compte né de Google, Microsoft ou Apple, pas encore fini : « Presque fini ».
   if (await attenteDe(b, s.user.id)) redirect(versApp("/clone/inscription", h));
   const acces = await accesDe(b, s.user);
-  // Un client (externe, une seule entreprise) : l'espace de son entreprise, sur app.megga.ai, comme depuis /admin.
-  const espace = acces ? espaceDArrivee(acces) : null;
+  // Un client (externe) : l'espace de son entreprise, ou le choix s'il en a plusieurs, sur app.megga.ai, comme depuis /admin.
+  const espace = acces ? arriveeDuClient(acces) : null;
   if (espace) redirect(versApp(espace, h));
   // Sur l'espace client, qui n'y a pas d'espace va à l'admin, sur console.megga.ai.
   if (app) redirect(versConsole("/admin", h));

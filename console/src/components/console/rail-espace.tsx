@@ -4,7 +4,7 @@ import { Bell, CreditCard, Gift, History, House, MessagesSquare, SlidersHorizont
 import { usePathname } from "next/navigation";
 import { RailEntrees } from "@/components/admin/rail";
 import { TA } from "@/lib/admin/textes";
-import { cheminEspace, entreeActive, entreesEspace, lienDuCompte, type CloneDuCompte, type Ecran } from "@/lib/espace";
+import { cheminEspace, CHOIX_ESPACE, entreeActive, entreesEspace, lienDuCompte, type CloneDuCompte, type Ecran } from "@/lib/espace";
 import { T } from "@/lib/textes";
 import { Compte } from "./compte";
 
@@ -14,7 +14,7 @@ import { Compte } from "./compte";
 
 const ICONES: Record<Ecran, LucideIcon> = { accueil: House, conversations: MessagesSquare, alertes: Bell, reglages: SlidersHorizontal, versions: History, abonnement: CreditCard, parrainage: Gift };
 
-export function RailEspace({ client, entreprise, nom, image, megga, clone = null }: {
+export function RailEspace({ client, entreprise, nom, image, megga, clone = null, plusieurs = false }: {
   client: string;
   entreprise: string;
   nom: string;
@@ -23,6 +23,8 @@ export function RailEspace({ client, entreprise, nom, image, megga, clone = null
   megga: boolean;
   /** Son clone, ouvert ou à ouvrir (lib/deux-espaces.ts) : le menu du compte y mène. */
   clone?: CloneDuCompte;
+  /** Un client de plusieurs entreprises : le menu du compte mène à la page où il en choisit une autre. */
+  plusieurs?: boolean;
 }) {
   const chemin = usePathname();
   return (
@@ -30,7 +32,7 @@ export function RailEspace({ client, entreprise, nom, image, megga, clone = null
       aria={T.espace}
       titre={entreprise}
       entrees={entreesEspace(client, megga).map((e) => ({ href: e.href, texte: e.texte, Icone: ICONES[e.ecran], on: entreeActive(chemin, e.ecran, e.href) }))}
-      compte={<Compte entreprise={nom} image={image} lien={lienDuCompte(megga, clone, TA.administration)}
+      compte={<Compte entreprise={nom} image={image} lien={lienDuCompte(megga, clone, TA.administration)} choix={plusieurs ? CHOIX_ESPACE : undefined}
         monCompte={megga ? undefined : `${cheminEspace(client)}/compte`} />}
     />
   );

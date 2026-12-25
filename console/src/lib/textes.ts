@@ -16,6 +16,10 @@ export const T = {
   connecte: "Connecté",
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
+  // Un client de plusieurs entreprises (25.12.2026), à relire par Julien
+  choisirEntreprise: "Choisissez une entreprise",
+  changerEntreprise: "Changer d'entreprise",
+  aucuneEntreprise: "Aucune entreprise n'est ouverte à ce compte.",
   /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
   votreClone: "Votre clone",
   dejaUnCompte: "Déjà un compte ?",

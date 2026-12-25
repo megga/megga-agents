@@ -8,7 +8,7 @@ import { pret } from "@/lib/base";
 import { lireJson } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
-import { cheminEspace } from "@/lib/espace";
+import { cheminEspace, CHOIX_ESPACE } from "@/lib/espace";
 import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
@@ -226,8 +226,8 @@ const accesDuRendu = cache(async (id: string, email: string, name: string) => ac
  */
 export async function gardePage(droit?: Droit, client?: string): Promise<Acces> {
   const a = await gardeMembrePage(droit, client);
-  // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
-  const espace = espaceDArrivee(a);
+  // Un client n'a rien dans l'admin : chaque page le renvoie à son espace (ou au choix de l'entreprise), avant d'en rien calculer.
+  const espace = arriveeDuClient(a);
   if (espace) redirect(versApp(espace, await entetes()));
   // Une fois la réponse partie, les lectures de l'atelier que les sections du membre feront sont relancées si elles manquent
   // (prechauffage.ts) : à l'ouverture comme à chaque clic, le clic suivant les trouve gardées. Une lecture déjà gardée, ou en
@@ -256,14 +256,25 @@ export async function gardeMembrePage(droit?: Droit, client?: string): Promise<A
 /** Le droit de l'espace du client, en plus de clients.voir : préparer ses versions (DROIT_ACCUEIL de lib/accueil.ts). */
 export const DROIT_ESPACE = "versions.preparer" as const;
 
+/** Les entreprises dont la règle de l'espace ouvre l'espace à un client : externe, clients.voir, versions.preparer, l'atelier branché. */
+export function espacesDuClient(a: Acces): string[] {
+  if (!a.externe || a.perimetre === "tous" || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return [];
+  return a.perimetre.filter((c) => voitClient(a, c));
+}
+
 /**
- * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
- * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
- * null : l'admin, comme avant, plutôt qu'une page introuvable.
+ * L'espace d'un client d'une seule entreprise, si la règle de l'espace la lui ouvre ; sinon null. Un client de plusieurs
+ * entreprises n'a pas d'espace à lui seul : arriveeDuClient le mène au choix.
  */
 export function espaceDArrivee(a: Acces): string | null {
-  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
-  const client = a.perimetre[0];
-  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return null;
-  return cheminEspace(client);
+  const siens = espacesDuClient(a);
+  return a.perimetre.length === 1 && siens.length === 1 ? cheminEspace(siens[0]) : null;
+}
+
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise ; s'il en a plusieurs, la page où il
+ * choisit (app/accueil/page.tsx). Null pour les autres : l'admin, comme avant, plutôt qu'une page introuvable.
+ */
+export function arriveeDuClient(a: Acces): string | null {
+  return espacesDuClient(a).length > 1 ? CHOIX_ESPACE : espaceDArrivee(a);
 }

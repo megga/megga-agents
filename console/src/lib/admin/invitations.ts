@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Refus } from "@/lib/agents";
 import type { Base } from "@/lib/donnees/base";
-import { aPuDonner, lirePerimetre, type Acces, type Perimetre } from "./acces";
+import { aPuDonner, lirePerimetre, ouvreEspace, type Acces, type Perimetre } from "./acces";
 import { SUPERADMIN } from "./droits";
 import {
   ajouterMembre,
@@ -98,6 +98,8 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
     const regle = regleMembre(role.id, externe, lirePerimetre(c.perimetre ?? "tous", externe), lireFinAcces(c.finAcces ?? null));
     // Le rôle donné, relu dans la transaction, contre l'accès de l'auteur lu par garde pour cette requête.
     if (a && !aPuDonner(a, role, regle.perimetre)) throw new Refus(403, TA.escalade);
+    // L'invitation d'une entreprise ouvre son espace, ou ne part pas.
+    if (externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
     const jeton = randomBytes(32).toString("base64url");
     const id = "in_" + randomUUID().replace(/-/g, "").slice(0, 20);
     const valable = new Date(maintenant.getTime() + DUREE_INVITATION_JOURS * 24 * 3600 * 1000);
@@ -141,6 +143,7 @@ export function renouvelerInvitation(b: Base, a: Acces, id: string, maintenant =
     if (!role) throw new Refus(404, TA.invitationInvalide);
     if (!aPuDonner(a, role, i.perimetre)) throw new Refus(403, TA.escalade);
     if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
+    if (i.externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
     // Le même contrôle qu'à la création : un ancien externe ne redevient pas membre interne par le renvoi d'un autre qu'un superadmin.
     if (!a.superadmin && (await tx.un(
       `SELECT 1 AS n FROM admin_membre m JOIN "user" u ON u.id = m.utilisateur WHERE m.externe = 1 AND lower(u.email) = ?`, i.courriel,

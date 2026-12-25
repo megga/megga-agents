@@ -21,9 +21,11 @@ import { HautBas } from "./icones";
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 
-export function Compte({ entreprise, lien, image, monCompte }: {
+export function Compte({ entreprise, lien, choix: choisir, image, monCompte }: {
   entreprise: string;
   lien?: { href: string; texte: string };
+  /** Où un client de plusieurs entreprises en choisit une autre. */
+  choix?: string;
   image?: string | null;
   monCompte?: string;
 }) {
@@ -88,6 +90,11 @@ export function Compte({ entreprise, lien, image, monCompte }: {
           {lien && (
             <DropdownMenuItem onClick={() => router.push(lien.href)} className={entree}>
               {lien.texte}
+            </DropdownMenuItem>
+          )}
+          {choisir && (
+            <DropdownMenuItem onClick={() => router.push(choisir)} className={entree}>
+              {T.changerEntreprise}
             </DropdownMenuItem>
           )}
           {/* « Retour au site » (T.retourSite) revient avec la vitrine : megga.ai ne se voit pas d'ici là (02.12.2026). */}

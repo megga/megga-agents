@@ -127,6 +127,9 @@ export const TA = {
   externeCase: "Externe, limité à des clients nommés",
   externeGarde: "Un externe ne garde que ces droits, quel que soit son rôle :",
   inviter: "Inviter",
+  inviterEntreprise: "Inviter l'entreprise", // 25.12.2026, à relire par Julien, comme les deux suivants
+  inviterEntrepriseSous: (nom: string) => `Cette personne aura l'espace de ${nom}, sans accès à l'admin ni aux autres entreprises.`,
+  lienAEnvoyer: (jours: number) => `Aucun e-mail ne part : vous copierez le lien pour le lui envoyer. Il est valable ${jours} jours.`,
   valableJusqua: "Valable jusqu'au",
   nouveauRole: "Nouveau rôle",
   nomDuRole: "Nom du rôle",
@@ -479,6 +482,9 @@ export const TA = {
   superadminSuspendu: "Ce compte est suspendu : réactivez-le avant de le nommer superadmin.",
   externePerimetre: "Un externe suit au moins un client, nommé un par un.",
   externeSuperadmin: "Un externe ne peut pas être superadmin.",
+  // L'invitation d'une entreprise (25.12.2026), à relire par Julien
+  externeRoleFerme: "Ce rôle n'ouvre pas l'espace de l'entreprise : il lui faut « Voir les clients » et « Préparer une version ».",
+  aucunRoleExterne: "Aucun rôle n'ouvre l'espace d'une entreprise : il en faut un avec « Voir les clients » et « Préparer une version ».",
   clientParSuperadmin: "Seul un superadmin invite un externe ou change son accès.",
   perimetreInvalide: "Périmètre invalide : tous les clients, ou une liste d'identifiants de clients.",
   finAccesInvalide: "Fin d'accès invalide : une date au format AAAA-MM-JJ.",

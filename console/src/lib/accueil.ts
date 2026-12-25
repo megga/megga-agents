@@ -200,7 +200,7 @@ export function exigerEspace(a: Acces): void {
   exiger(a, "clients.voir");
 }
 
-export { espaceDArrivee } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin
+export { arriveeDuClient, espaceDArrivee, espacesDuClient } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin
 
 /** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 export async function gardeEspace(client: string): Promise<Acces> {
