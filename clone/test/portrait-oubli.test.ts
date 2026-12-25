@@ -361,6 +361,41 @@ describe("oublier une personne efface ce qui la nomme", () => {
       ["Ing. Marco Rossi", ["Marco Rossi", "Ciao Marco", "Sig. Rossi"], ["Marco è qui"]],
     ])("« %s » : les titres d'autres langues, et « Ing. » avec son point", chacun);
 
+    it.each<[string, string[], string[]]>([
+      ["João da Silva", ["O senhor da Silva ligou.", "Sr. Silva", "João Silva", "Olá João,"], ["O senhor da portaria ligou, ligo de volta amanhã.", "A senhora da limpeza vem na terça."]],
+      ["Maria dos Santos", ["A senhora dos Santos ligou.", "Maria Santos"], ["A Maria dos recursos humanos confirmou a reunião."]],
+      ["Ana del Río", ["La señora del Río ha llamado.", "Sra. Río"], ["La señora del banco me pide el contrato."]],
+      ["Giulia Della Valle", ["La signora Della Valle", "Sig.ra Valle"], ["La signora della reception ha confermato."]],
+      ["Marco Di Stefano", ["Il signor Di Stefano"], ["Il signor di sopra ha chiamato."]],
+      ["Vincent van Gogh", ["Herr van Gogh"], ["Herr van der Berg kommt."]],
+      ["Anna Maria Do", ["Frau Do hat zugesagt."], ["Do ist frei."]],
+      ["Marie Claire B.", ["Marie Claire B. est là."], ["Marie B. est là."]],
+    ])("« %s » : une particule n'est pas un nom de famille", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Paul Durand", ["le dossier Durand, Paul est clos", "Merci Durand, Paul arrive", "Voir DURAND Paul demain.", "Voir Durand Paul, Directeur", "Claire, DURAND Paul et Luc", "Je vois Claire. Durand, Paul arrive.", "Luc, Paul Durand et Anne", "Présents : Paul Durand Directeur"], ["Présents : Claire Durand, Paul Martin.", "Présents : Claire Durand, Paul et Luc.", "J'ai vu Zoubida Durand, Paul et Luc.", "claire durand, paul martin", "C. Durand, Paul et Luc", "Claire Martin-Durand, Paul et Luc", "Claire Durand\nPaul Martin", "Claire Durand - Paul Martin", "Claire Durand / Paul Martin", "Claire Durand Paul est là", "Zoubida Durand Paul Martin", "MARTIN Paul, DURAND Claire", "MARTIN Paul\nDURAND Claire", "MARTIN Paul - DURAND Claire"]],
+      ["Anna Keller", ["Keller, Anna"], ["Teilnehmer: Urs Keller, Anna Meier und ich."]],
+      ["Marco Rossi", ["Rossi Marco"], ["Presenti: Giulia Rossi, Marco Bianchi."]],
+      ["Ana García", ["Ana García"], ["Asistentes: Luis García, Ana López y yo."]],
+      ["João Costa", ["João Costa"], ["Presentes: Rita Costa, João Pinto."]],
+      ["John Baker", ["John Baker"], ["Attendees: Kate Baker, John Mills and me."]],
+      ["Juan García López", ["García López, Juan"], ["Ana García López, Juan Ruiz"]],
+    ])("« %s » : dans une liste, le nom de l'un et le prénom du suivant sont deux personnes", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Éric Petit", ["Bonjour Monsieur Petit, merci", "M.Petit", "M. Petit"], ["Bonjour Madame, petit rappel pour le devis de mardi.", "Bonjour Docteur\nPetit souci hier.", "Merci madame. Petit rappel : le devis expire."]],
+      ["M. Petit", ["m. petit est là", "Dr. Petit", "Monsieur Petit"], ["taille m petit modèle", "Oui. Petit rappel.", "Merci madame. Petit rappel : le devis expire.", "bonjour docteur. petit souci hier"]],
+      ["Laura Bueno", ["Gracias señora Bueno"], ["Gracias señora, bueno, nos vemos el lunes."]],
+      ["John Will", ["Dear Doctor Will,"], ["Dear Doctor, will you be there on Monday?"]],
+      ["Herr Kurz", ["Danke, Herr Kurz"], ["Vielen Dank, Frau Professor. Kurz zur Info."]],
+    ])("« %s » : un titre et son nom se touchent", chacun);
+
+    it.each<[string, string[], string[]]>([
+      ["Paul Durand", ["M. Durand a signé.", "Merci à Claire, M. Durand a signé.", "Je vois Claire. M. Durand a signé.", "Voir M. Durand demain.", "Option B, M. Durand a signé.", "Mme et M. Durand"], ["J.-M. Durand a signé.", "J. M. Durand a signé.", "Jean M. Durand a signé.", "Luc M. Durand a signé."]],
+      ["M. Durand", ["M. Durand a signé."], ["J.-M. Durand a signé.", "Jean M. Durand a signé."]],
+      ["Lisa Keller", ["Frau Keller"], ["John M. Keller signed the contract."]],
+    ])("« %s » : derrière une initiale ou un prénom, « M. » est une initiale", chacun);
+
     it.each<[string, string]>([["P. S.", "P. S. : merci"], ["S. A.", "Losinger S.A. a répondu"], ["A. M.", "At 10 A.M. tomorrow"]])("« %s » : des initiales seules ne comptent que par l'adresse", (nom, texte) =>
       expect([texte, `Écris à ${PAUL}`].map(nomme(nom))).toEqual([false, true]));
 
@@ -497,6 +532,13 @@ describe("une personne oubliée dont le titulaire reparle", () => {
   const fiches = (m: Magasin) =>
     Promise.all(m.sql<Record<string, string | null>>("SELECT nom_c, courriel_c, lien_c FROM personnes ORDER BY id").map(async (p) => [await m.d(p.nom_c as string, "personnes:nom"), p.courriel_c && (await m.d(p.courriel_c, "personnes:courriel")), p.lien_c && (await m.d(p.lien_c, "personnes:lien"))]));
   const etats = (m: Magasin) => m.sql("SELECT source, confirme, lien_dit FROM personnes ORDER BY id");
+
+  it("deux noms qui se suivent dans une liste ne nomment pas la personne oubliée", chezVide(async ({ m, personne }) => {
+    await oublier(m, await personne("Anna Keller", "anna@exemple.fr"));
+    const demande = "Retiens que le comité, c'est Anna Meier et Urs Keller.";
+    expect(await dire(m, demande, { fait: "Comité : Urs Keller, Anna Meier." })).toBe(NOTE);
+    await expect(dire(m, demande, { fait: "Comité : Keller, Anna." })).rejects.toThrow(ABSENT);
+  }));
 
   it("par son nom seul : sa fiche revient, confirmée, avec le lien dit ; ses refus se lèvent, et la phrase n'est pas gardée en double", chez(async ({ m, personne, valeurs }) => {
     await oublier(m, await personne("Paul Durand", PAUL));
