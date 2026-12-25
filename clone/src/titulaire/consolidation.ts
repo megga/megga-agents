@@ -2,7 +2,8 @@
 // modèle (rien ne sort). Elle fond les doublons, recalcule les certitudes, garde les meilleurs exemples et prépare au plus
 // trois questions pour le point du jour. Ce que le titulaire a dit ou confirmé gagne toujours.
 
-import { certitudeDe, cleFait, clePersonne, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
+import { certitudeDe, cleFait, ecrireQuestion, normal, normalCourriel, refuser } from "./extraction";
+import { corrigerPortrait } from "./faire";
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
@@ -160,8 +161,8 @@ const LIENS_FR: Record<string, string> = {
 
 /**
  * Répondre à une question du point du jour ; la question s'efface ensuite. Une personne : oui, elle est confirmée ; non,
- * elle est oubliée et ne reviendra pas. Un fait qui contredit ce que le titulaire a dit : oui, il remplace l'ancien ; non,
- * le fait lu s'efface et ne reviendra pas.
+ * elle est oubliée en entier, comme par « Retirer » (faire.ts, corrigerPortrait). Un fait qui contredit ce que le titulaire a
+ * dit : oui, il remplace l'ancien ; non, le fait lu s'efface et ne reviendra pas.
  */
 export async function repondre(m: Magasin, id: number, oui: boolean): Promise<void> {
   const q = m.sql<{ genre: string; ref: number; autre: number | null }>("SELECT genre, ref, autre FROM questions WHERE id = ?", id)[0];
@@ -173,16 +174,12 @@ export async function repondre(m: Magasin, id: number, oui: boolean): Promise<vo
     return;
   }
   if (q.genre === "personne") {
-    const p = m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE id = ? AND confirme = 0", q.ref)[0];
-    if (!p) {
+    if (!m.sql("SELECT 1 FROM personnes WHERE id = ? AND confirme = 0", q.ref).length) {
       m.sql("DELETE FROM questions WHERE id = ?", id);
       throw new Error("question introuvable");
     }
     if (oui) m.sql("UPDATE personnes SET confirme = 1, certitude = 1 WHERE id = ?", q.ref);
-    else {
-      await refuser(m, clePersonne(await m.d(p.nom_c, "personnes:nom"), p.courriel_c ? await m.d(p.courriel_c, "personnes:courriel") : null));
-      m.sql("DELETE FROM personnes WHERE id = ?", q.ref);
-    }
+    else await corrigerPortrait(m, { genre: "personne", id: q.ref, supprimer: true });
   } else if (q.genre === "conflit") {
     const f = m.sql<{ attribut_c: string; valeur_c: string }>("SELECT attribut_c, valeur_c FROM faits WHERE id = ? AND confirme = 0", q.ref)[0];
     if (!f) {
@@ -198,7 +195,7 @@ export async function repondre(m: Magasin, id: number, oui: boolean): Promise<vo
       // Confirmé, il prend la date du jour, comme un fait corrigé (faire.ts) : le dossier date chaque fait.
       m.sql("UPDATE faits SET confirme = 1, certitude = 1, source = 'dit', cree_le = ? WHERE id = ?", Date.now(), q.ref);
     } else {
-      await refuser(m, cleFait(await m.d(f.attribut_c, "faits:attribut"), await m.d(f.valeur_c, "faits:valeur")));
+      await refuser(m, await cleFait(m, await m.d(f.attribut_c, "faits:attribut"), await m.d(f.valeur_c, "faits:valeur")));
       m.sql("DELETE FROM faits WHERE id = ?", q.ref);
     }
   }

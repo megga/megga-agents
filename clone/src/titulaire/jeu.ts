@@ -23,6 +23,7 @@ import { secretDOrigine } from "./secret-origine";
 import { ADRESSE_OU_LIEN, injonction, normal, normalCourriel } from "./extraction";
 import { arrete } from "./abonnement";
 import { preferenceConnue } from "./apprendre";
+import { nommeUneOubliee } from "./reparler";
 import { annuaire, contact } from "./validation";
 
 export const TOURS = 5;
@@ -333,9 +334,10 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   const juste = choix === t.vrai;
   // Préparer d'abord tout ce qui se chiffre, puis écrire d'un coup : jamais un tour à moitié répondu.
   let exemple: string | null = null;
+  let sienne = "";
   // Sa réponse reconnue : un exemple de son style, seulement s'il a choisi de faire lire ses mails envoyés (Mes sources).
   if (juste && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes'").length) {
-    const sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
+    sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
     if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne) && !injonction(sienne)) exemple = await m.c(sienne, "exemples:texte");
   }
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
@@ -343,6 +345,9 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   const preference = juste ? await preferenceDe(m, r) : null;
   // Le registre du tour, lu avant que ses textes s'effacent.
   const registre = await registreDe(m, t.de_c);
+  // Une personne oubliée depuis que ce tour est prêt ne revient pas par un exemple. En dernier : plus rien ne s'attend ensuite ;
+  // sans réponse sûre (des refus illisibles), rien ne s'apprend, et le tour compte.
+  if (exemple && (await nommeUneOubliee(m, sienne).catch(() => true))) exemple = null;
   m.ctx.storage.transactionSync(() => {
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'jeu', ?, 0.6)", `mail:${registre}`, exemple, Date.now());
     if (preference) {
