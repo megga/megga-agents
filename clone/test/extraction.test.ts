@@ -758,7 +758,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       });
     });
 
-    it("un exemple garde les fins de ligne de son mail, lignes vides comprises, sauf celle qui sépare un titre de son nom", async () => {
+    it("un exemple garde les fins de ligne de son mail, lignes vides comprises, sauf celle qui coupe un nom", async () => {
       await vide(async ({ m, lire }) => {
         const corps = "Bonjour Luc,\r\n\r\n  Je vous confirme le   rendez-vous de jeudi prochain à dix heures avec M.\r\nDurand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\r\n\r\nMerci\r\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\r\nCamille";
         const fin = "Merci\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\nCamille";
@@ -779,6 +779,12 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
       ["Hans Keller", "Lieber Hans\n\nDie Offerte ist bereit.", false],
       ["Paul Durand", "Le devis part demain, je l'ai relu ce matin, et j'en ai parlé avec M.\nDurand au téléphone.", false],
       ["Paul Durand", "Je confirme le rendez-vous de jeudi, à dix heures, avec M.\nDurand devant le garage.", false],
+      ["Paul Durand", "Je confirme le rendez-vous de jeudi, à dix heures, avec M. Paul\nDurand devant le garage.", false],
+      ["Hans Keller", "Der Termin am Donnerstag um zehn Uhr ist bestätigt, mit Herrn Hans\nKeller vor der Garage.", false],
+      ["Hans Keller", "Der Termin am Donnerstag um zehn Uhr ist bestätigt, mit Ing.\nKeller vor der Garage.", false],
+      ["Peter Müller", "Der Vertrag liegt seit Donnerstag im Büro, unterschrieben von Hans\nPeter Müller und Luc Noir.", true],
+      ["Paul Durand", "Je vous confirme que la réunion de jeudi se tient avec Luc et Paul.\nDurand SA envoie le devis.", true],
+      ["Pierre Martin", "Le chantier avance bien, et nous avons reçu hier toute la pierre\nMartin SA envoie la facture.", true],
       ["Anna Rossi", "Le devis part demain, je l'ai relu ce matin avec la Dott.ssa\nRossi au téléphone.", false],
       ["Anne de la Tour", "Le devis part demain, je l'ai relu ce matin, avec les plans, avec Mme\nde la Tour au téléphone.", false],
       ["Anne de la Tour", "Le devis part demain, je l'ai relu ce matin avec Mme de la\nTour au téléphone.", false],

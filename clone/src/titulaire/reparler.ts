@@ -3,7 +3,7 @@
 // texte, nomme une personne qu'il oublie (nommeur).
 
 import { enForme } from "../../commun/formes-unicode";
-import { changerRefus, cleAttente, clePersonne, enVigueur, estLien, estNom, formeDe, lienLu, nomRange, nomSeul, normalCourriel, prenomClair, prenomConnu, refuses, sansTitre, titre, titresColles, titresVont } from "./extraction";
+import { changerRefus, clePersonne, enVigueur, estNom, formeDe, lienLu, nomRange, nomSeul, normalCourriel, prenomClair, prenomConnu, refuses, sansTitre, titre, titresColles, titresVont } from "./extraction";
 import type { Magasin } from "./magasin";
 
 const motsDuNom = (nom: string) => nomSeul(sansTitre(nom)).split(" ");
@@ -86,10 +86,10 @@ function autrePrenom(lus: Mot[], i: number, mots: string[]): boolean {
   return !!devant && /^[^\S\n]+$/.test(lus[i].avant) && prenomConnu(mots[0]) && minuscule(devant) === minuscule(lus[i]) && (prenomClair(devant.bas) || COMPOSE.test(devant.bas));
 }
 
-/** Un nom écrit dans un de ces textes ; `seul`, pas derrière un autre prénom. */
-const estEcrit = (nom: string, textes: readonly string[] = [], seul = false): boolean => {
+/** Un nom écrit dans un de ces textes, pas derrière un autre prénom. */
+const estEcrit = (nom: string, textes: readonly string[] = []): boolean => {
   const mots = motsDuNom(nom);
-  return textes.map(motsLus).some((lus) => cotes(lus, mots, (i) => !deuxNoms(lus, i, mots) && !(seul && autrePrenom(lus, i, mots))));
+  return textes.map(motsLus).some((lus) => cotes(lus, mots, (i) => !deuxNoms(lus, i, mots) && !autrePrenom(lus, i, mots)));
 };
 /** Un lien, mot à mot : rien ne s'y lit comme un titre ou une société. */
 export const lienEcrit = (lien: string, demande: readonly string[] = []): boolean => demande.some((t) => cotes(motsLus(t), motsLus(lien).map((x) => x.bas)));
@@ -298,7 +298,7 @@ export async function nommeurDesRefus(m: Magasin, l: string[]): Promise<(texte: 
     if (cle.startsWith("p@")) return [sienne("", reste, false)];
     if (cle.startsWith("p#")) return [sienne(reste, null, false)];
     if (cle.startsWith("p*")) return [sienne(reste, null, true)];
-    return estLien(cle) ? [sienne(lienLu(cle).nom, null, true)] : [];
+    return cle.startsWith("p=") ? [sienne(lienLu(cle).nom, null, true)] : [];
   });
   if (!siennes.length) return () => false;
   const autres: Fiche[] = [];
@@ -321,7 +321,7 @@ export async function nommeUneOubliee(m: Magasin, texte: string): Promise<boolea
 }
 
 /** Les noms des personnes oubliées. */
-const nomsRefuses = (l: string[]) => [...new Set(l.flatMap((cle) => (/^p[#*]/.test(cle) ? [cle.slice(2)] : estLien(cle) ? [lienLu(cle).nom] : [])))];
+const nomsRefuses = (l: string[]) => [...new Set(l.flatMap((cle) => (/^p[#*]/.test(cle) ? [cle.slice(2)] : cle.startsWith("p=") ? [lienLu(cle).nom] : [])))];
 
 /** Le même nom, à l'écriture près, sans titre qui en fasse une autre personne ? */
 const memeNom = (nom: string) => {
@@ -330,20 +330,21 @@ const memeNom = (nom: string) => {
 };
 /**
  * L'adresse d'une autre personne oubliée ne dit rien de lui : elle reste refusée. Un des noms gardés avec elle est-il le sien, en
- * entier ou en partie (« Mme Blanc » pour Anne Blanc) ? Sans nom gardé, on ne sait pas : elle peut être la sienne.
+ * entier ou en partie (« Mme Blanc » ou « A. Blanc » pour Anne Blanc) ? Paul Blanc n'est pas Anne Blanc. Sans nom gardé, on ne sait
+ * pas : elle peut être la sienne.
  */
 function dUneAutre(l: string[], nom: string, courriel: string): boolean {
-  const noms = l.filter(estLien).map(lienLu).filter((lien) => lien.courriel === courriel).map((lien) => lien.nom);
-  const dedans = (x: string, y: string) => motsDuNom(x).every((mot) => motsDuNom(y).includes(mot));
+  const noms = l.filter((cle) => cle.startsWith(`p=${courriel} `)).map((cle) => lienLu(cle).nom);
+  const dedans = (x: string, y: string) => motsDuNom(x).every((mot) => motsDuNom(y).some((autre) => (lettre(mot) ? autre.startsWith(mot) : autre === mot)));
   return noms.length > 0 && !noms.some((x) => titresVont(x, nom) && (dedans(nom, x) || dedans(x, nom)));
 }
 /** Les refus à lever pour ce nom et l'adresse qu'il a écrite : aucun si on ne sait pas laquelle il désigne, ou si son titre en fait une autre ; null s'il ne désigne aucune personne oubliée. */
 function aLever(l: string[], nom: string, courriel: string | null): string[] | null {
   const lui = memeNom(nom);
-  const porte = (debut: string) => l.filter((cle) => cle.startsWith(debut) && lui(cle.slice(2)));
-  const [seul, sansAdresse] = [porte("p#"), porte("p*")];
-  const adressesLiees = [...new Set(l.filter(estLien).map(lienLu).filter((lien) => lui(lien.nom)).map((lien) => lien.courriel))];
-  const deLAdresse = (a: string) => l.filter((cle) => cle === clePersonne("", a) || (estLien(cle) && lienLu(cle).courriel === a));
+  const porte = (debut: string, nomDe = (cle: string) => cle.slice(2)) => l.filter((cle) => cle.startsWith(debut) && lui(nomDe(cle)));
+  const [seul, sansAdresse, lies] = [porte("p#"), porte("p*"), porte("p=", (cle) => lienLu(cle).nom)];
+  const adressesLiees = [...new Set(lies.map((cle) => lienLu(cle).courriel))];
+  const deLAdresse = (a: string) => l.filter((cle) => cle === clePersonne("", a) || cle.startsWith(`p=${a} `));
   if (courriel) {
     const refusee = l.includes(clePersonne("", courriel));
     if (!refusee && !sansAdresse.length) return null;
@@ -351,7 +352,7 @@ function aLever(l: string[], nom: string, courriel: string | null): string[] | n
     const autre = adressesLiees.some((a) => a !== courriel) || (refusee && sansAdresse.length > 0);
     return [...(refusee ? deLAdresse(courriel) : sansAdresse), ...(autre ? [] : seul)];
   }
-  if (!seul.length && !sansAdresse.length && !adressesLiees.length) return nomsRefuses(l).some((x) => !titresVont(x, nom) && formeDe(sansTitre(x)) === formeDe(sansTitre(nom))) ? [] : null;
+  if (!seul.length && !sansAdresse.length && !lies.length) return nomsRefuses(l).some((x) => !titresVont(x, nom) && formeDe(sansTitre(x)) === formeDe(sansTitre(nom))) ? [] : null;
   return adressesLiees.length + sansAdresse.length > 1 ? [] : [...seul, ...sansAdresse, ...adressesLiees.flatMap(deLAdresse)];
 }
 
@@ -392,21 +393,19 @@ export async function reparler(m: Magasin, nom: string, courriel: string | null,
       changerRefus(m, (avant) => {
         const valent = enVigueur(avant);
         const leves = aLever(valent, nom, laSienne(valent)) ?? [];
-        // Oubliée encore, elle sera refusée avec elle (faire.ts).
-        const attente = designe && !sienne ? cleAttente(nomRange(nom), designe) : null;
-        return [...avant.filter((cle) => cle !== attente && (estLien(cle) || !leves.includes(cle))), ...(attente ? [attente] : [])];
+        return avant.filter((cle) => cle.startsWith("p=") || !leves.includes(cle));
       }),
   };
 }
 
 /** Cette phrase nomme-t-elle en entier une personne oubliée que le titulaire n'a pas nommée ? Le modèle la tient alors du fil. Un nom d'un seul mot peut être un mot courant. */
 export async function nommeeSansLui(m: Magasin, phrase: string, demande?: readonly string[]): Promise<boolean> {
-  for (const nom of nomsRefuses(await refuses(m))) if (motsDuNom(nom).length > 1 && estEcrit(nom, [phrase], true) && (await reparler(m, sansTitre(nom), null, demande)) === "absent") return true;
+  for (const nom of nomsRefuses(await refuses(m))) if (motsDuNom(nom).length > 1 && estEcrit(nom, [phrase]) && (await reparler(m, sansTitre(nom), null, demande)) === "absent") return true;
   return false;
 }
 
 /** La fiche d'une personne dite par le titulaire, donc confirmée : son adresse, s'il y en a une, devient sûre (adressesConfirmees). */
-export async function ecrirePersonne(m: Magasin, p: { nom: string; courriel: string | null; lien: string | null; tutoiement: boolean }): Promise<number> {
+export async function ecrirePersonne(m: Magasin, p: { nom: string; courriel: string | null; lien: string | null; tutoiement: boolean }): Promise<void> {
   m.sql(
     "INSERT INTO personnes (nom_c, courriel_c, lien_c, lien_dit, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, ?, 'accueil', 1, ?)",
     await m.c(p.nom, "personnes:nom"),
@@ -416,5 +415,4 @@ export async function ecrirePersonne(m: Magasin, p: { nom: string; courriel: str
     p.tutoiement ? 1 : 0,
     Date.now(),
   );
-  return m.dernier();
 }

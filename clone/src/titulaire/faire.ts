@@ -7,7 +7,7 @@ import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
-import { cleAttente, cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu, normal, normalCourriel, formeDe, nomRange, nomSeul, refuser, refusGardes, sansTitre, styleSans, titresVont } from "./extraction";
+import { cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu, normal, normalCourriel, formeDe, nomRange, nomSeul, refuser, refusGardes, sansTitre, styleSans, titresVont } from "./extraction";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { adresseSeule } from "./moteur";
@@ -233,19 +233,17 @@ async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, mai
   if (personne === "absent" || (await nommeeSansLui(m, fait, sesMots)))
     throw new Error("the user has to write this person's full name in their own message. Ask them for one sentence with the full name and who this person is, and do not call retenir again before their answer");
   let ecrit = "";
-  let fiche: number | null = null;
   if (nom && personne && typeof personne !== "string") {
     // Un lien qu'il n'a pas écrit vient du fil : il reste dans la note, à confirmer.
     const dit = court(e.lien, 80);
     const lien = dit && lienEcrit(dit, sesMots) ? dit : null;
-    fiche = await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
+    await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
     await personne.lever();
     ecrit = `Saved in the portrait: ${["name", ...(personne.courriel ? ["email"] : []), ...(lien ? ["relation"] : [])].join(", ")}. `;
     if (personne.aConfirmer && !normalCourriel(fait).includes(personne.aConfirmer)) fait = `${fait} (${personne.aConfirmer})`;
     if (lien && !personne.aConfirmer) return `${ecrit}Who this person is to the user is saved, never save it again. Only if the sentence also said something else, call retenir once more with that part alone, without personne.`;
   }
-  // Liée à la fiche qu'elle vient d'écrire, la note part avec elle.
-  m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le, personne) VALUES (?, ?, 'clone', 0.8, 0, ?, ?)", await m.c("note", "faits:attribut"), await m.c(fait, "faits:valeur"), maintenant, fiche);
+  m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(fait, "faits:valeur"), maintenant);
   // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
   return `${ecrit}Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.${personne === "partiel" ? " Then ask them for this person's full name." : ""}`;
 }
@@ -365,19 +363,17 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   // Revenue sans son adresse, les liens gardés la disent encore, sauf celle d'une fiche qui reste.
   const gardes = x.courriel ? [] : await refusGardes(m);
   const valent = enVigueur(gardes);
-  const memes = gardes.filter((cle) => !valent.includes(cle) && titresVont(lienLu(cle).nom, x.nom) && formeDe(lienLu(cle).nom) === formeDe(x.nom));
-  const courriels = x.courriel ? [x.courriel] : [...new Set(memes.map((cle) => lienLu(cle).courriel))].filter((a) => !autres.some((p) => p.courriel === a));
+  const memes = gardes.filter((cle) => !valent.includes(cle)).map(lienLu).filter((lien) => titresVont(lien.nom, x.nom) && formeDe(lien.nom) === formeDe(x.nom));
+  const courriels = x.courriel ? [x.courriel] : [...new Set(memes.map((lien) => lien.courriel))].filter((a) => !autres.some((p) => p.courriel === a));
   // Avec une adresse, son nom seul n'est refusé que s'il ne désigne qu'elle ; lu dans un reçu, s'il a plusieurs mots.
   const refusables = siennes.filter((p) => (!duRecu(p) || sansTitre(p.nom).includes(" ")) && !autres.some((y) => formeDe(y.nom) === formeDe(p.nom) && !duRecu(y)));
   // Son adresse est liée aux noms de ses fiches, pour qu'elle seule revienne si le titulaire en reparle.
   const lies = siennes.filter((p) => !duRecu(p));
-  // Une adresse qui attendait d'être confirmée attend encore.
-  const lien = (a: string) => (x.courriel || memes.some((cle) => cle.startsWith(`p=${a} `)) ? cleLien : cleAttente);
   // Une clé perd les majuscules : le prénom s'y range d'abord.
   const cles = (l: typeof toutes, cle: (nom: string) => string) => [...new Set(l.map((p) => cle(nomRange(p.ecrit))))];
   for (const p of siennes) m.enOubli.add(p.id);
   try {
-    await refuser(m, ...(courriels.length ? [...courriels.map((a) => clePersonne("", a)), ...cles(refusables, (nom) => clePersonne(nom, null)), ...courriels.flatMap((a) => cles(lies, (nom) => lien(a)(nom, a)))] : cles([x], cleSansAdresse)));
+    await refuser(m, ...(courriels.length ? [...courriels.map((a) => clePersonne("", a)), ...cles(refusables, (nom) => clePersonne(nom, null)), ...courriels.flatMap((a) => cles(lies, (nom) => cleLien(nom, a)))] : cles([x], cleSansAdresse)));
     // Avant ses fiches : arrêté en route, l'oubli se refait depuis elles.
     for (const a of courriels) await oublierPersonne(m, a);
     // Ce qui la nomme : jamais un fait que le titulaire a dicté ou confirmé.
