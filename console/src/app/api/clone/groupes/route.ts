@@ -24,13 +24,13 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const lu = await corpsBorne(requete);
-  if (lu instanceof Response) return lu;
-  const c = creationDe(lu.corps);
-  if ("champ" in c) return refusAvant(c);
-  try {
-    return rendreGroupes(await auClone<unknown>(t.lien.titulaire, "/groupes", c, process.env, 15_000), 201);
-  } catch (e) {
-    return refusDeLaPorte(e);
-  }
+  return corpsBorne(requete, t.lien.titulaire, async (corps) => {
+    const c = creationDe(corps);
+    if ("champ" in c) return refusAvant(c);
+    try {
+      return rendreGroupes(await auClone<unknown>(t.lien.titulaire, "/groupes", c, process.env, 15_000), 201);
+    } catch (e) {
+      return refusDeLaPorte(e);
+    }
+  });
 }

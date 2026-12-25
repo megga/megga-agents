@@ -3,8 +3,8 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { avatarValide, choixPourLaPorte, etapeDuChamp, lireChoixPortrait, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
 import { specialiste } from "@/lib/clone-specialistes";
 import { titulaireDuCompte } from "@/lib/clone-session";
-import { lireJson } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
+import { corpsBorne } from "../agents/reponses";
 import { connection } from "next/server";
 
 // L'onboarding du clone (lot 6) et la porte : « Créer mon clone » envoie les réponses gardées dans le navigateur, en une fois
@@ -12,8 +12,6 @@ import { connection } from "next/server";
 // Thomas le 30.11.2026 ; tout ce qui revient de la porte est relu champ par champ avant d'aller au navigateur.
 
 const SANS_CACHE = { "cache-control": "no-store" };
-/** Les réponses et l'avatar (400 Ko au plus, en base64), en octets : au-delà, la lecture s'arrête. */
-const POIDS_MAX = 600_000;
 const refus = (statut: number, erreur: string = TC.erreurGenerale, etape?: string) =>
   Response.json(etape ? { erreur, etape } : { erreur }, { status: statut, headers: SANS_CACHE });
 
@@ -42,9 +40,12 @@ export async function POST(requete: Request): Promise<Response> {
   // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
   const t = await titulaireDuCompte(requete, true);
   if (!t) return refus(401);
-  const lu = await lireJson(requete, POIDS_MAX);
-  if (lu === "trop") return refus(413, TC.erreurChamps);
-  const c = (lu?.corps ?? null) as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;
+  return corpsBorne(requete, t.lien.titulaire, (corps) => envoyer(t.lien.titulaire, corps));
+}
+
+/** Ce que POST fait des réponses reçues, au nom de ce titulaire. */
+async function envoyer(titulaire: string, corps: unknown): Promise<Response> {
+  const c = corps as { reponses?: unknown; avatar?: unknown; portrait?: unknown } | null;
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));
@@ -62,16 +63,16 @@ export async function POST(requete: Request): Promise<Response> {
   let enCause: "etat" | "avatar" | "reponses" = "etat";
   try {
     // Déjà construit (un deuxième onglet, un autre appareil) : rien ne repart, ni l'avatar ni les réponses.
-    const avant = await etat(t.lien.titulaire);
+    const avant = await etat(titulaire);
     if (avant.construction || avant.termine) return Response.json({ ...avant, pris }, { headers: SANS_CACHE });
     if (avecAvatar) {
       enCause = "avatar";
       const [entete, base64] = (c.avatar as string).split(",");
-      await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
+      await auClone(titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
     enCause = "reponses";
     // La forme K (contrat O3) : ni corvées ni écriture, quoi que le navigateur envoie.
-    await auClone(t.lien.titulaire, "/accueil/reponses", choix ? { ...porte, portrait: choixPourLaPorte(choix) } : porte);
+    await auClone(titulaire, "/accueil/reponses", choix ? { ...porte, portrait: choixPourLaPorte(choix) } : porte);
     pris = true;
   } catch (e) {
     // Le Portrait n'est plus celui que la porte garde (une autre clé), ou ses choix n'y sont plus (un rang, un spécialiste) :
@@ -90,7 +91,7 @@ export async function POST(requete: Request): Promise<Response> {
     }
   }
   try {
-    return Response.json({ ...(await etat(t.lien.titulaire)), pris }, { headers: SANS_CACHE });
+    return Response.json({ ...(await etat(titulaire)), pris }, { headers: SANS_CACHE });
   } catch {
     return refus(503);
   }
