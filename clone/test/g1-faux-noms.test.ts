@@ -7,7 +7,7 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fuite, nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
+import { fuite, nouvelleTable, pseudonymiser, pseudonymiserLu, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { choixDe, filtre, texteArguments } from "../src/titulaire/tiers";
@@ -90,6 +90,12 @@ describe("le sas : une valeur fixe n'est pas un nom, le reste est masqué comme 
       expect(masques(t, VALEURS_FIXES), t).toBe(0);
     for (const t of ["Bonjour Madame Rochat", "Gentile Signora Rossi", "Kind Regards, Paul Martin", "Guten Tag Frau Keller", "Liebe Grüsse Anna"])
       expect(pseudonymiser(t, nouvelleTable(), [], false, VALEURS_FIXES).texte, t).not.toMatch(/Rochat|Rossi|Paul|Martin|Keller|Anna/);
+  });
+
+  it("deux titres de suite : le nom qui les suit reste masqué, en texte comme en JSON", () => {
+    for (const t of ["Bonjour Madame\nMonsieur ROCHAT", "Bonjour Madame\n\nMadame ROCHAT vous a répondu.", "Monsieur Madame ROCHAT Paul", "Madame\nMonsieur Claire ROCHAT", "Bonjour Madame Signore", "Bonjour Mesdames Signore"])
+      for (const lu of [t, JSON.stringify({ corps: t, n: 1 })])
+        expect(pseudonymiserLu(lu, nouvelleTable(), [], false, VALEURS_FIXES).texte, lu).not.toMatch(/ROCHAT|Paul|Claire|Signore/);
   });
 
   it("un nom après un titre ou un mot qui l'annonce, une valeur connue, un format : masqués même dans la liste", () => {

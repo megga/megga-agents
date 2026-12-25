@@ -613,11 +613,14 @@ const PAS_DES_NOMS = new Set(
     "Un Une Des Ce Cette Mon Ma Mes Ton Ta Ses Notre Votre Re Objet Oui Non Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche " +
     "Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre MEGGA Hello Hi Dear Thanks Regards " +
     "Envoie Réponds Rappelle Retiens Préviens Dis Écris Trie Range Peux Pourrais Voici Voilà Mais Et Ou Donc Car Si Quand " +
-    "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also " +
-    // Un titre seul (« Bonjour Madame ») ne nomme personne ; le nom qui le suit est masqué par la règle des titres.
-    "Madame Monsieur Mesdames Messieurs Madam Sir Signora Signore"
+    "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also"
   ).split(" "),
 );
+/**
+ * Un titre seul (« Bonjour Madame ») ne nomme personne. Pour la règle des mots à majuscule, qui en passe un, et pour celle du
+ * prénom annoncé ; jamais pour la règle des titres : ce qui suit un titre est un nom, même s'il commence par un autre titre.
+ */
+const TITRES_SEULS = new Set(["Madame", "Monsieur", "Mesdames", "Messieurs", "Madam", "Sir", "Signora", "Signore"]);
 
 // Un titre qui annonce un nom : suivi d'un mot à majuscule (« Dr Martin », « Me Dupont ») ; abrégé avec un point, il
 // annonce un nom même écrit sans majuscule (« dr. martin dupont »). Sans point, « M » ou « Me » sont trop courants.
@@ -1311,7 +1314,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
       const mots = [...m.matchAll(/\S+/g)];
       let i = 0;
-      while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
+      for (let titres = 0; i < mots.length; i++) {
+        if (TITRES_SEULS.has(mots[i][0]) ? titres++ > 0 : !PAS_DES_NOMS.has(mots[i][0])) break;
+      }
       const reste = mots.length - i;
       if (reste === 0 || (reste === 1 && i === 0)) return null;
       const debut = mots[i].index ?? 0;
@@ -1321,7 +1326,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(
       t,
       new RegExp(`(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s{1,8})${MOT_PROPRE}(?![${LETTRE}])`, "gu"),
-      (m) => (PAS_DES_NOMS.has(m) ? null : compter(jetonDe(table, m, "PRENOM"))),
+      (m) => (PAS_DES_NOMS.has(m) || TITRES_SEULS.has(m) ? null : compter(jetonDe(table, m, "PRENOM"))),
     );
   }
 
