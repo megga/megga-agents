@@ -8,6 +8,7 @@ import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { jsonBorne } from "@/lib/corps-borne";
 import { attenteDe } from "@/lib/fournisseurs";
+import { refusAccords, refusNaissance } from "@/lib/inscription-refus";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
@@ -48,7 +49,8 @@ export async function POST(requete: Request): Promise<Response> {
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
-  if (c.majeur !== true || c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
+  const manque = refusAccords(c);
+  if (manque) return refus(400, manque);
   const courriel = s.user.email.toLowerCase();
 
   // Sans adresse garantie, le code reçu à l'adresse d'abord : sans lui, rien ne naît.
@@ -67,7 +69,7 @@ export async function POST(requete: Request): Promise<Response> {
     // code n'est pas rendu, comme par e-mail.
     if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
     if (consomme) await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
-    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+    return refus(...refusNaissance(statut));
   }
   const clone = lien;
   try {

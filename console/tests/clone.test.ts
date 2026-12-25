@@ -59,6 +59,7 @@ beforeEach(async () => {
       if (porte.statut === 403) return Response.json({ erreur: "pays non ouvert" }, { status: 403 });
       if (porte.statut === 418) return Response.json({ erreur: "bloqué par le pare-feu" }, { status: 403 });
       if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
+      if (porte.statut === 429) return Response.json({ erreur: "trop" }, { status: 429 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
       const courriel = String(JSON.parse(String(init.body)).courriel);
       return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}), ...(porte.parrainage ? { parrainage: porte.parrainage } : {}) }, { status: porte.deja ? 200 : 201 });
@@ -160,7 +161,9 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConditions: "oui" }, 400, TC.erreurChamps],
       // L'âge confirmé, comme les accords : jamais supposé, jamais une date de naissance.
-      [{ ...CORPS, majeur: undefined }, 400, TC.erreurChamps],
+      [{ ...CORPS, majeur: undefined, accordConditions: false }, 400, TC.erreurChamps],
+      // Une page ouverte avant la mise en ligne n'envoie pas l'âge : il faut la recharger.
+      [{ ...CORPS, majeur: undefined }, 400, TC.erreurPageAncienne],
       [{ ...CORPS, majeur: false }, 400, TC.erreurChamps],
       [{ ...CORPS, majeur: 18 }, 400, TC.erreurChamps],
     ];
@@ -298,6 +301,10 @@ describe("l'inscription d'un clone", () => {
     porte.statut = 503;
     const autre = await avecCode({ ...CORPS, courriel: "panne@exemple.fr" });
     expect((await envoyer(autre)).status).toBe(503);
+    // Trop d'inscriptions dans la minute : la phrase dit d'attendre, et le code vaut encore.
+    porte.statut = 429;
+    const trop = await envoyer(autre);
+    expect([trop.status, ((await trop.json()) as { erreur: string }).erreur]).toEqual([429, TC.erreurTropDInscriptions]);
     porte.statut = 201;
     expect((await envoyer(autre)).status).toBe(201);
   });

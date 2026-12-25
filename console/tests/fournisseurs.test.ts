@@ -201,9 +201,9 @@ describe("un compte neuf par un fournisseur", () => {
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
     const corps = { prenom: "Ondine", pays: "CH", majeur: true, accordConditions: true, accordConfidentialite: true };
     // Les deux accords de « Presque fini » (lot 1 de l'audit) : sans l'un d'eux, rien ne naît.
-    for (const manque of [{ accordConditions: false }, { majeur: undefined }, { accordConfidentialite: false }]) {
+    for (const [manque, erreur] of [[{ accordConditions: false }, TC.erreurChamps], [{ majeur: false }, TC.erreurChamps], [{ majeur: undefined }, TC.erreurPageAncienne], [{ accordConfidentialite: false }, TC.erreurChamps]] as const) {
       const r = await finir(await presque({ ...corps, ...manque }, cookie));
-      expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurChamps]);
+      expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([400, erreur]);
     }
     const sansCode = await finir(await presque(corps, cookie));
     expect([sansCode.status, ((await sansCode.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurCode]);

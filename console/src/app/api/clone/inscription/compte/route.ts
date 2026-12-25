@@ -10,6 +10,7 @@ import { jsonBorne } from "@/lib/corps-borne";
 import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { confirme } from "@/lib/donnees/recopie";
+import { refusAccords, refusNaissance } from "@/lib/inscription-refus";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { recente } from "@/lib/preuve";
@@ -90,7 +91,8 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
-  if (c.majeur !== true || c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
+  const manque = refusAccords(c);
+  if (manque) return refus(400, manque);
   // La clé d'accès ou l'application du compte avant le code : un refus ici ne le dépense pas.
   const facteurs = await facteursDe(b, utilisateur);
   if ((facteurs.cle || facteurs.code) && !recente(session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
@@ -109,7 +111,7 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
     // Un pays fermé ou les places du mois prises : le code n'est pas rendu, comme aux autres inscriptions.
     if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
     await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
-    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+    return refus(...refusNaissance(statut));
   }
 
   // Un titulaire déjà là garde son prénom d'avant : le nouveau part à la porte avant le lien, et jamais sur le clone d'un autre

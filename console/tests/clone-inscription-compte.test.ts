@@ -193,8 +193,10 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
 
   it("les champs et les deux accords", async () => {
     const lea = await client();
-    for (const corps of [null, "x", { ...CORPS, prenom: "" }, { ...CORPS, prenom: "R2" }, { ...CORPS, pays: "XX" }, { ...CORPS, majeur: undefined }, { ...CORPS, accordConditions: false }, { ...CORPS, accordConfidentialite: "oui" }])
+    for (const corps of [null, "x", { ...CORPS, prenom: "" }, { ...CORPS, prenom: "R2" }, { ...CORPS, pays: "XX" }, { ...CORPS, majeur: false }, { ...CORPS, accordConditions: false }, { ...CORPS, accordConfidentialite: "oui" }])
       expect(await lu(await envoyer(lea, corps))).toEqual([400, { erreur: TC.erreurChamps }]);
+    // Une page ouverte avant la mise en ligne n'envoie pas l'âge : il faut la recharger.
+    expect(await lu(await envoyer(lea, { ...CORPS, majeur: undefined }))).toEqual([400, { erreur: TC.erreurPageAncienne }]);
     expect(porte.appels).toEqual([]);
   });
 
@@ -230,7 +232,7 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
       [409, "Un compte existe déjà pour ce courriel.", 409, TC.erreurDejaInscrit],
       [403, "pays non ouvert", 403, TC.inscriptionFermee],
       [403, "bloqué par le pare-feu", 503, TC.erreurGenerale],
-      [429, "trop", 429, TC.erreurGenerale],
+      [429, "trop", 429, TC.erreurTropDInscriptions],
       [503, "panne", 503, TC.erreurGenerale],
     ] as const) {
       Object.assign(porte, { statut, erreur });

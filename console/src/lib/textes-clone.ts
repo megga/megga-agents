@@ -743,6 +743,8 @@ export const TC = {
   inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
+  erreurTropDInscriptions: "Trop d'inscriptions en même temps. Réessayez dans une minute.",
+  erreurPageAncienne: "Cette page a changé. Rechargez-la pour continuer.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
