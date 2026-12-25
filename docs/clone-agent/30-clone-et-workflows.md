@@ -12,7 +12,7 @@ Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 
 |---|---|
 | Workflows différents | 88, rattachés à 217 spécialistes |
 | Workflows avec une étape de rédaction | 69 |
-| dont un mail part à quelqu'un d'autre que la personne | 12 |
+| dont la rédaction part en mail à quelqu'un d'autre, de la boîte de la personne | 12 |
 | Workflows qui tirent des données d'un texte | 21 |
 | Workflows qui marchent sans application à connecter | 9 |
 | Workflows qu'une routine peut lancer | 2 (`decliner-contenu`, `rediger-annonces`) |
@@ -31,7 +31,7 @@ C'est en place. Le clone comprend la demande, choisit le workflow, et un agent s
 
 ### Il écrit comme la personne
 
-Quand un workflow écrit un mail à quelqu'un d'autre, la rédaction reçoit maintenant les traits de style appris des mails envoyés (ouverture, clôture, ton, longueur, par langue et par registre) et les préférences que la personne a dites ou acceptées. Douze workflows sont dans ce cas. Les autres rédactions sont des rapports pour la personne elle-même, des tickets, des pages ou des articles : leur forme vient de la demande.
+Quand un workflow écrit à quelqu'un d'autre un mail qui part de la boîte de la personne, la rédaction reçoit maintenant les traits de style appris des mails envoyés (ouverture, clôture, ton, longueur, par langue et par registre) et les préférences que la personne a dites ou acceptées. Douze workflows sont dans ce cas. Quatre autres écrivent à quelqu'un d'autre par une application, sans ce style : `repondre-ticket` et `relancer-ticket` (un client du support), `envoyer-a-signer` (le message de la demande de signature), `repondre-litige` (la réponse à un litige de paiement). Le reste, ce sont des rapports pour la personne elle-même, des notes, des posts, des campagnes ou des articles : leur forme vient de la demande.
 
 Elle ne reçoit rien d'autre du portrait : ni fait, ni nom de proche, ni exemple de mail, ni décision passée. Deux raisons. Le texte part chez quelqu'un d'autre. Et la rédaction tourne souvent juste après la lecture d'un contenu écrit par un tiers, qui pourrait chercher à faire sortir une information.
 
@@ -39,13 +39,13 @@ Cinq précautions dans le code :
 
 - le style va dans la partie variable de la consigne. La consigne fixe ne change pas, donc le cache et sa reconnaissance par la passerelle tiennent ;
 - une ligne qui touche à la santé ou à un autre sujet sensible est retirée avant l'envoi ;
-- ce que la passerelle prendrait pour un nom ou un téléphone est retiré aussi. « Salut Marc » n'entre pas ; « Cordialement, Thomas, 079 123 45 67 » devient « Cordialement » ;
+- une ouverture et une clôture ne gardent que des formules connues, en français, en allemand, en italien et en anglais (`formules.ts`). « Salut Marc » devient « Salut » ; « Cordialement, Thomas, 079 123 45 67 » devient « Cordialement ». Le ton, la longueur et les préférences perdent ce qui porte un prénom connu, un téléphone ou une adresse ;
 - les règles de forme de la demande passent avant le style. Il ne change ni les faits, ni la langue, ni les règles d'envoi ;
 - un style illisible ne perd pas le message : il s'écrit sans lui, et c'est compté.
 
-Une limite : un prénom rare, inconnu du clone et de la passerelle, peut rester dans un trait. Et une préférence qui nomme un lieu est retirée comme si elle nommait une personne.
+Trois limites. Une formule absente de la liste n'arrive pas à la rédaction, même sans nom. Un nom que ni le clone ni la passerelle ne reconnaissent peut rester dans une préférence. À l'inverse, une préférence qui nomme un lieu peut être retirée comme si elle nommait une personne.
 
-Trois workflows écrivent aussi par extraction, sans le style : `rediger-annonces` (ses titres et descriptions), `brouillon-campagne` (l'objet et l'aperçu), `ticket-depuis-mail` (le titre et la description).
+Des workflows écrivent aussi par extraction, sans le style. Cinq en tirent un texte court : `rediger-annonces` (ses titres et descriptions), `brouillon-campagne` (l'objet et l'aperçu), `ticket-depuis-mail` (le titre et la description), `envoyer-a-signer` (l'objet) et `creer-affaire` (le titre). D'autres en tirent une liste, de tâches, de thèmes ou de publications : `tache-depuis-mail`, `taches-compte-rendu`, `echeances-mandats`, `affaires-dormantes`, `retours-vers-backlog` et `calendrier-editorial`.
 
 ### Il présente ce qui doit partir
 
@@ -76,7 +76,7 @@ Thomas a demandé d'avancer en autonomie. Pour chaque point, l'option recommand�
 
 | Lot | Ce qu'il apporte | Où | État |
 |---|---|---|---|
-| 1. La voix du clone | Un mail à quelqu'un d'autre reçoit le style et les préférences | `clone/src/titulaire/lectures.ts` (`styleSeul`), `workflows.ts` (`rediger`), `commun/workflows.ts` (`ecritAQuelquUn`) | fait et relu |
+| 1. La voix du clone | Un mail à quelqu'un d'autre reçoit le style et les préférences | `clone/src/titulaire/lectures.ts` (`styleSeul`), `formules.ts`, `workflows.ts` (`rediger`), `commun/workflows.ts` (`ecritAQuelquUn`) | fait et relu |
 | 2. Les écrans | La liste des workflows d'un agent avec leur prix, et le bouton qui valide ensemble les messages d'un lancement | console, et une lecture du catalogue | à faire, textes à relire par Julien |
 | 3. L'essai sur un vrai compte | Les neuf workflows joués une fois chacun sur un compte de Thomas, avec le coût mesuré | compte d'essai, voir `29-essais-comptes.md` | à faire avant la beta |
 | 4. Le relais | Le résultat d'un agent arrive au clone, qui prépare l'envoi | `routines.ts`, `delegation.ts` | à faire, avec relecture de sécurité |
