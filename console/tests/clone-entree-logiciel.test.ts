@@ -5,7 +5,7 @@ import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
 import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
 import { Bandeau } from "@/app/clone/(logiciel)/bandeau";
-import { AvisPause } from "@/app/clone/(logiciel)/pause";
+import { AvisPause, DireEtatClone } from "@/app/clone/(logiciel)/pause";
 import { AvisHorsLigne, Panne } from "@/components/clone/etats";
 import { OublierOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 
@@ -29,8 +29,14 @@ vi.mock("@/lib/clone-profil", () => ({
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
 }));
 
-/** Un enfant de la page, le bandeau déplié : ce qu'il choisit de montrer. */
-const deplie = (x: unknown) => (isValidElement(x) && x.type === Bandeau ? Bandeau(x.props as Parameters<typeof Bandeau>[0]) : x);
+/** Un enfant de la page, le bandeau déplié : ce qu'il choisit de montrer, après l'état qu'il dit à la barre (sans rien à l'écran). */
+function deplie(x: unknown): unknown {
+  if (!isValidElement(x) || x.type !== Bandeau) return x;
+  const { pause } = x.props as Parameters<typeof Bandeau>[0];
+  const [dit, montre, ...reste] = (Bandeau(x.props as Parameters<typeof Bandeau>[0]) as ReactElement<{ children: ReactElement[] }>).props.children;
+  expect([dit.type, dit.props, reste]).toEqual([DireEtatClone, { etat: pause }, []]);
+  return montre;
+}
 const ouvrir = (q: Record<string, string> = {}) => EspaceClone({ searchParams: Promise.resolve(q) } as never) as Promise<ReactElement<{ children: unknown[] }>>;
 /** Le dernier enfant de la page : la conversation, ou la panne (l'avis de l'argent, s'il y en a un, la précède). */
 const ecran = async (q?: Record<string, string>) => {

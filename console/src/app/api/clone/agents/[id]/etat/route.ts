@@ -6,8 +6,8 @@ import { TC } from "@/lib/textes-clone";
 import { corpsBorne, refus, refusAvant, refusDeLaPorte, rendreAgent } from "../../reponses";
 
 // L'état d'un agent (lot M1 de la barre) : en pause, archivé (PUT /agents/:id/etat). La pause du clone (le premier agent)
-// passe aussi par ici, sans preuve d'identité ni confirmation (choix de Julien du 29.11.2026) ; depuis le 25.12.2026, l'écran
-// des Réglages demande une confirmation avant de la poser, à relire par Julien. Il ne s'archive pas : la porte le refuse aussi.
+// passe aussi par ici, sans preuve d'identité ni confirmation (choix de Julien du 29.11.2026) : la ligne des Réglages dit avant
+// le geste ce qui s'arrête et ce qui est perdu (pause.tsx). Il ne s'archive pas : la porte le refuse aussi.
 
 export async function PUT(requete: Request, { params }: RouteContext<"/api/clone/agents/[id]/etat">): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);

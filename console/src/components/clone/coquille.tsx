@@ -6,6 +6,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useR
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
@@ -468,9 +469,9 @@ function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation
  * c'est la sienne.
  */
 function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
-  const { fiche, agents } = useAgents();
+  const { fiche, agents, etatClone } = useAgents();
   // En pause, par vous ou par MEGGA : la ligne le dit sur tous les écrans ; le bandeau de la conversation dit lequel.
-  const enPause = agents?.find((a) => a.id === PREMIER)?.pause === true;
+  const enPause = enPauseDansLaBarre(etatClone, agents);
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
   const marque = conversation && !(fiche && fiche.id !== PREMIER);

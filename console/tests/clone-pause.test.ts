@@ -1,15 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireEtat } from "@/app/api/clone/pause/route";
 import { PUT as poserEtat } from "@/app/api/clone/agents/[id]/etat/route";
-import { AvisPause, CeQuiChange, LignePause } from "@/app/clone/(logiciel)/pause";
+import { AvisPause, LignePause } from "@/app/clone/(logiciel)/pause";
 import { oublierSessions } from "@/lib/clone";
-import { bandeauDe, type EtatPause, pauseDe } from "@/lib/clone-pause";
+import { bandeauDe, enPauseDansLaBarre, type EtatPause, pauseDe } from "@/lib/clone-pause";
 import { TC } from "@/lib/textes-clone";
 
 // La pause du clone par son titulaire, et la coupure par MEGGA qu'il ne lève pas : l'état relu, la route qui le rend, la ligne
-// des Réglages, la confirmation et le bandeau. La porte est simulée.
+// des Réglages, qui dit ce que la pause change, le bandeau et la barre. La porte est simulée ; les clics : clone-clics.test.ts.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
 vi.mock("@/lib/clone-session", () => ({ titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null) }));
@@ -115,6 +117,8 @@ describe("la ligne des Réglages", () => {
     expect(l).toContain(TC.pause.etats.megga);
     expect(l).not.toContain("<button");
     expect(l).toContain('href="/clone/reglages/aide"');
+    // Ce que fait une pause du titulaire ne s'y lit pas : rien ne se met en pause d'ici.
+    expect(l).not.toContain("Ce qui est perdu");
   });
 
   it("pas lu : le dit, et ne propose pas de reprendre", () => {
@@ -123,11 +127,52 @@ describe("la ligne des Réglages", () => {
   });
 });
 
-describe("la confirmation", () => {
-  it("dit ce qui s'arrête, puis ce qui continue, phrase par phrase", () => {
-    const h = renderToStaticMarkup(createElement(CeQuiChange)).replaceAll("&#x27;", "'");
-    for (const t of [TC.pause.sArrete, ...TC.pause.arrets, TC.pause.continue, ...TC.pause.suites]) expect(h).toContain(t);
-    expect(h.indexOf(TC.pause.sArrete)).toBeLessThan(h.indexOf(TC.pause.continue));
+describe("ce que la pause change, sur la ligne", () => {
+  // Écrit ici, et pas relu de textes-clone.ts : chaque phrase est une promesse sur ce que fait le moteur. En changer une demande
+  // de relire autonomie.ts, mains.ts, arret.ts, routines.ts, reprise.ts, question.ts et validation.ts.
+  const DIT = [
+    "Ce qui s'arrête",
+    "Les e-mails, les routines, l'usage de vos applications connectées et toute autre action, de votre clone comme de vos agents. Vous pouvez écarter une action à valider, mais ni la valider, ni répondre à une question à choix.",
+    "Ce qui est perdu",
+    "La demande en cours, une demande prête à reprendre, les e-mails qui devaient partir pendant la pause et les routines manquées. Une action à valider expire à sa date, une question à choix au bout de 48 heures.",
+    "Ce qui continue",
+    "Votre clone et vos agents répondent à vos messages, avec vos crédits. Vos e-mails et votre agenda sont encore lus, et votre clone apprend de ce que vous lui donnez. Votre abonnement court toujours.",
+  ];
+
+  it("ce qui s'arrête, ce qui est perdu, ce qui continue : lisible avant le geste comme en pause", () => {
+    for (const e of ["marche", "pause", null] as const) {
+      const h = renderToStaticMarkup(createElement(LignePause, { initial: e })).replaceAll("&#x27;", "'");
+      expect(DIT.map((t) => h.indexOf(t)).every((x, i, l) => x > (i ? l[i - 1] : 0)), String(e)).toBe(true);
+    }
+  });
+
+  it("le bouton « Mettre en pause » y renvoie, pour qui ne voit pas l'écran", () => {
+    const h = renderToStaticMarkup(createElement(LignePause, { initial: "marche" }));
+    const id = h.match(/<button[^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(id && h.includes(`<div id="${id}"`)).toBe(true);
+  });
+
+  it("une question à choix expire bien au bout du délai annoncé", () => {
+    // Lu dans le texte du moteur : importer question.ts ferait entrer tout le Worker dans les types de la console.
+    expect(readFileSync(join(__dirname, "../../clone/src/titulaire/question.ts"), "utf8")).toContain("export const QUESTION_MS = 48 * 3600 * 1000;");
+  });
+});
+
+describe("la barre", () => {
+  const clone = (pause: boolean) => [{ id: 1, pause }, { id: 2, pause: true }];
+
+  it("dit « En pause » avec le bandeau, la coupure générale comprise", () => {
+    // La coupure générale n'est pas dans la liste des agents : seul l'état du clone la porte.
+    expect(enPauseDansLaBarre("megga", clone(false))).toBe(true);
+    expect(enPauseDansLaBarre("pause", clone(false))).toBe(true);
+    // L'état lu fait foi sur une liste plus ancienne.
+    expect(enPauseDansLaBarre("marche", clone(true))).toBe(false);
+  });
+
+  it("l'état pas lu : la pause que porte la liste, celle du clone et pas d'un agent", () => {
+    expect(enPauseDansLaBarre(null, clone(true))).toBe(true);
+    expect(enPauseDansLaBarre(null, clone(false))).toBe(false);
+    expect(enPauseDansLaBarre(null, null)).toBe(false);
   });
 });
 

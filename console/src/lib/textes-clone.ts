@@ -724,7 +724,8 @@ export const TC = {
   },
   // La pause du clone par son titulaire (proposé le 25.12.2026, à relire par Julien). Chaque phrase suit le moteur : la décision
   // d'une action (clone/src/titulaire/autonomie.ts), les envois (mains.ts), les routines (routines.ts), les accords
-  // (validation.ts), les choix (reprise.ts). Un comportement qui change là-bas se corrige ici.
+  // (validation.ts), les reprises et les questions à choix (reprise.ts, question.ts), les mails en attente (arret.ts). Un
+  // comportement qui change là-bas se corrige ici.
   pause: {
     ligne: "Pause",
     mettre: "Mettre en pause",
@@ -735,20 +736,20 @@ export const TC = {
       megga: "Arrêté par MEGGA, qui seul peut le relancer.",
     },
     inconnu: "L'état de votre clone ne s'affiche pas.",
-    question: "Mettre votre clone en pause\u00A0?",
-    sArrete: "Ce qui s'arrête",
-    arrets: [
-      "La demande en cours et les routines, celles de vos agents aussi. Les routines manquées ne sont pas rattrapées.",
-      "Les e-mails et les autres actions. Un e-mail déjà validé est annulé s'il devait partir pendant la pause.",
-      "L'usage de vos applications connectées. Vos e-mails et votre agenda restent lus.",
-      "Vos accords. Vous pouvez écarter une action à valider, mais ni la valider, ni répondre à une question à choix.",
-    ],
-    continue: "Ce qui continue",
-    suites: [
-      "Votre clone et vos agents répondent à vos messages, avec vos crédits.",
-      "Votre clone apprend encore de ce que vous lui donnez à lire.",
-      "Les actions à valider expirent à leur date.",
-      "Votre abonnement court toujours.",
+    // Sous le geste, toujours visible : la pause se pose au clic, sans confirmation (choix de Julien du 29.11.2026).
+    details: [
+      {
+        titre: "Ce qui s'arrête",
+        texte: "Les e-mails, les routines, l'usage de vos applications connectées et toute autre action, de votre clone comme de vos agents. Vous pouvez écarter une action à valider, mais ni la valider, ni répondre à une question à choix.",
+      },
+      {
+        titre: "Ce qui est perdu",
+        texte: "La demande en cours, une demande prête à reprendre, les e-mails qui devaient partir pendant la pause et les routines manquées. Une action à valider expire à sa date, une question à choix au bout de 48 heures.",
+      },
+      {
+        titre: "Ce qui continue",
+        texte: "Votre clone et vos agents répondent à vos messages, avec vos crédits. Vos e-mails et votre agenda sont encore lus, et votre clone apprend de ce que vous lui donnez. Votre abonnement court toujours.",
+      },
     ],
     avis: {
       pause: "Votre clone est en pause\u00A0: aucune action ne part, ni de lui ni de vos agents.",

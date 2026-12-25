@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useAgents } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { AvisHorsLigne } from "@/components/clone/etats";
-import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
+import { BOUTON } from "@/components/clone/fenetre";
 import { IconeClone } from "@/components/clone/icones";
 import { GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { PREMIER } from "@/lib/clone-agents";
@@ -14,10 +14,11 @@ import { type EtatPause, estEtatPause } from "@/lib/clone-pause";
 import { TC } from "@/lib/textes-clone";
 import { lireJson, OCCUPE } from "./gestes";
 
-// La pause du clone par son titulaire : sa ligne dans Réglages, Général, sa confirmation, qui dit ce qui s'arrête et ce qui
-// continue (lu dans le moteur : autonomie.ts, mains.ts, routines.ts, reprise.ts, validation.ts), et son bandeau dans les
-// conversations. Mettre en pause se confirme ; reprendre se fait au clic. Arrêté par MEGGA, rien ne se reprend d'ici : la porte
-// le refuse, et l'écran ne le propose pas.
+// La pause du clone par son titulaire : sa ligne dans Réglages, Général, avec ce qui s'arrête, ce qui est perdu et ce qui
+// continue (lu dans le moteur : autonomie.ts, mains.ts, arret.ts, routines.ts, reprise.ts, validation.ts), et son bandeau dans les
+// conversations. Mettre en pause et reprendre se font au clic, sans confirmation (choix de Julien du 29.11.2026, écrit dans
+// api/clone/agents/[id]/etat/route.ts) : ce que la pause fait perdre se lit donc avant le geste, sur la ligne. Arrêté par MEGGA,
+// rien ne se reprend d'ici : la porte le refuse, et l'écran ne le propose pas.
 
 const P = TC.pause;
 
@@ -34,34 +35,34 @@ async function changer(pause: boolean): Promise<{ etat: EtatPause } | { souci: s
   return { souci: typeof c?.erreur === "string" ? c.erreur : TC.erreurGenerale, etat: estEtatPause(lu?.etat) ? lu.etat : null };
 }
 
-/** Une liste de la confirmation : son titre, puis une phrase par ligne. */
-function Liste({ titre, lignes }: { titre: string; lignes: readonly string[] }) {
+/** Ce que la pause arrête, ce qu'elle fait perdre et ce qui continue : toujours sous le geste, qui ne demande rien de plus. */
+function CeQuiChange({ id }: { id: string }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <b className="text-[14.5px] leading-[21px] font-medium text-c-texte">{titre}</b>
-      <ul className="m-0 flex list-disc flex-col gap-1.5 pl-[18px] text-[14px] leading-5 text-c-texte-2">
-        {lignes.map((l) => (
-          <li key={l}>{l}</li>
-        ))}
-      </ul>
+    <div id={id} className="flex flex-col gap-2.5 px-3 pt-0.5 pb-2.5">
+      {P.details.map((d) => (
+        <p key={d.titre} className="m-0 text-[13px] leading-[19px] text-c-texte-2">
+          <b className="block font-medium text-c-texte">{d.titre}</b>
+          {d.texte}
+        </p>
+      ))}
     </div>
   );
 }
 
-/** Ce que dit la confirmation, à part pour les essais. */
-export function CeQuiChange() {
-  return (
-    <>
-      <Liste titre={P.sArrete} lignes={P.arrets} />
-      <Liste titre={P.continue} lignes={P.suites} />
-    </>
-  );
+/** L'état que cet écran vient de lire, dit à la barre : elle et le bandeau ne se contredisent pas. Pas lu : elle garde le sien. */
+export function DireEtatClone({ etat }: { etat: EtatPause | null }) {
+  const { direEtatClone } = useAgents();
+  useEffect(() => {
+    if (etat) direEtatClone(etat);
+  }, [direEtatClone, etat]);
+  return null;
 }
 
 /** Réglages, Général : l'état du clone et son geste. initial : lu avec la page ; null, la porte n'a pas répondu, il est relu. */
 export function LignePause({ initial }: { initial: EtatPause | null }) {
   const router = useRouter();
   const { relire } = useAgents();
+  const details = useId();
   const [etat, setEtat] = useState(initial);
   // La page relue (router.refresh) rend un nouvel état : il remplace celui montré, sans remonter la ligne, qui garderait mal le focus.
   const [vu, setVu] = useState(initial);
@@ -69,7 +70,6 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
     setVu(initial);
     if (initial) setEtat(initial);
   }
-  const [ouvert, setOuvert] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   useEffect(() => {
@@ -85,7 +85,6 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
     if (r.etat) setEtat(r.etat);
     setSouci("souci" in r ? r.souci : null);
     setOccupe(false);
-    setOuvert(false);
     // La barre et le bandeau des conversations disent le nouvel état.
     void relire();
     router.refresh();
@@ -94,6 +93,7 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
   return (
     <section className={GROUPE} aria-labelledby="g-clone">
       <h3 id="g-clone" className={GROUPE_TITRE}>{TC.votreClone}</h3>
+      <DireEtatClone etat={etat} />
       <div className={R_CARTE}>
         <div className={R_LIGNE} data-testid="pause-clone" data-etat={etat ?? "inconnu"}>
           <span className={R_TXT}>
@@ -105,17 +105,11 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
           ) : etat === "pause" ? (
             <button type="button" aria-disabled={occupe} className={`${R_PETIT} ${OCCUPE}`} onClick={() => void faire(false)}>{P.reprendre}</button>
           ) : (
-            <button type="button" aria-disabled={occupe} className={`${R_PETIT} ${OCCUPE}`} onClick={() => !occupe && setOuvert(true)}>{P.mettre}</button>
+            <button type="button" aria-disabled={occupe} aria-describedby={details} className={`${R_PETIT} ${OCCUPE}`} onClick={() => void faire(true)}>{P.mettre}</button>
           )}
         </div>
+        {etat !== "megga" && <CeQuiChange id={details} />}
       </div>
-      <Fenetre large ouvert={ouvert} fermer={() => !occupe && setOuvert(false)} titre={P.question} classe="max-h-[calc(100dvh-32px)] overflow-y-auto">
-        <CeQuiChange />
-        <ActionsFenetre>
-          <button type="button" className={BOUTON2_FEN} disabled={occupe} onClick={() => setOuvert(false)}>{TC.annuler}</button>
-          <button type="button" className={BOUTON} disabled={occupe} onClick={() => void faire(true)}>{P.mettre}</button>
-        </ActionsFenetre>
-      </Fenetre>
     </section>
   );
 }
@@ -126,7 +120,7 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
  */
 export function AvisPause({ etat }: { etat: Exclude<EtatPause, "marche"> }) {
   const router = useRouter();
-  const { relire } = useAgents();
+  const { relire, direEtatClone } = useAgents();
   const [occupe, setOccupe] = useState(false);
   const [repris, setRepris] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
@@ -138,6 +132,7 @@ export function AvisPause({ etat }: { etat: Exclude<EtatPause, "marche"> }) {
     setSouci(null);
     const r = await changer(false);
     setOccupe(false);
+    if (r.etat) direEtatClone(r.etat);
     if ("souci" in r) setSouci(r.souci);
     else setRepris(true);
     void relire();

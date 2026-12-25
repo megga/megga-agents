@@ -1,3 +1,5 @@
+import { type AgentVu, PREMIER } from "./clone-agents";
+
 // La pause du clone : ce que la porte en dit (GET /moi). Une coupure par MEGGA met aussi le clone en pause : elle se lit d'abord,
 // et le titulaire ne la lève jamais (clone/src/titulaire/instance.ts, regler). La coupure générale se lit comme la sienne.
 
@@ -23,3 +25,10 @@ export function bandeauDe(pause: EtatPause | null, avis: { attend: boolean } | n
   if (pause === "pause") return "pause";
   return avis ? "argent" : null;
 }
+
+/**
+ * « En pause » sous le nom du clone, dans la barre : le même état que le bandeau, la coupure générale comprise. Pas lu, la pause
+ * que porte la liste des agents, qui ne connaît pas cette coupure.
+ */
+export const enPauseDansLaBarre = (etat: EtatPause | null, agents: readonly Pick<AgentVu, "id" | "pause">[] | null): boolean =>
+  etat ? etat !== "marche" : agents?.find((a) => a.id === PREMIER)?.pause === true;
