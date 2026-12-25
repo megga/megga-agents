@@ -113,15 +113,18 @@ describe("la rédaction d'un workflow connaît la langue du titulaire", () => {
   });
 });
 
-describe("un article ou une page du site : la langue de la demande passe avant le réglage", () => {
+describe("un article, une page du site, un document : la langue de la demande passe avant le réglage", () => {
   const PHRASE = "Write in the language of <request>: an English <request> gives an English text. When <request> asks for another language, write in that one.";
-  for (const nom of ["rediger-article", "creer-page"])
+  // Un document entier avait besoin de plus : la phrase des autres y perdait contre le réglage.
+  const DOCUMENT =
+    "This request sets the language: write the whole document, headings included, in the language <request> is written in, whatever the user's language: an English <request> gives an English document. When <request> asks for another language, write in that one.";
+  for (const [nom, phrase] of [["rediger-article", PHRASE], ["creer-page", PHRASE], ["completer-page", PHRASE], ["rediger-document", DOCUMENT]])
     it(`${nom} : chaque copie le dit, avant les données`, () => {
       const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(`.${nom}`)) as unknown as Json[];
       expect(copies.length).toBeGreaterThan(0);
       for (const g of copies) {
         const demande: string = JSON.parse(g.graph.find((e: Json) => e.id === "consigne").mapConfig).prompt.template;
-        expect(demande.split("<request>${initData.sujet}")[0], g.id).toContain(PHRASE);
+        expect(demande.split("<request>${initData.")[0], g.id).toContain(phrase);
       }
     });
 });
@@ -133,23 +136,44 @@ describe("seul le message part : ce que le modèle écrit autour de ses balises 
     ["une balise citée dans le message", "<message>Hello, <message>Julie</message> said yes</message>", "Hello, <message>Julie</message> said yes"],
     ["une balise jamais refermée", "Remark.\n<message>Hello Julie", "Hello Julie"],
     ["aucune balise : la réponse entière", "Hello Julie", "Hello Julie"],
+    ["une note qui cite la balise", "<message>Hello Julie</message>\n\nNote: only the text inside <message> is for the client.", "Hello Julie"],
+    ["une note qui cite les deux balises", "<message>Hello Julie</message>\n\nOnly the text between <message> and </message> is sent.", "Hello Julie"],
+    ["une remarque qui cite la balise", "I put it inside <message> tags.\n<message>Hello Julie</message>", "Hello Julie"],
+    ["une remarque sur la ligne de la balise", "Here it is: <message>Hello Julie</message>", "Hello Julie"],
+    ["deux messages sur une ligne", "<message>Bonjour</message> <message>Hello Julie</message>", "Hello Julie"],
+    ["une balise en majuscule, avec un attribut", 'Remark.\n<Message lang="en">Hello Julie</Message >', "Hello Julie"],
   ];
   for (const [i, [nom, reponse, attendu]] of cas.entries())
     it(nom, async () => {
       expect((await propose(`balises-${i}@exemple.fr`, reponse)).mails).toEqual([attendu]);
     });
 
-  it("un message vide : la rédaction échoue, rien n'est proposé", async () => {
-    const r = await propose("balises-vide@exemple.fr", "Remark.\n<message>\n</message>");
-    expect(r.mails).toEqual([]);
-    expect(r.outcome).toBe("failed");
-  });
+  for (const [i, [nom, reponse]] of (
+    [
+      ["un message vide", "Remark.\n<message>\n</message>"],
+      ["une balise ouverte deux fois", "<message>\n<message>Hello Julie</message>"],
+      ["une balise ouverte au lieu d'être refermée", "<message>Hello Julie<message>"],
+      ["une balise refermée sans être ouverte", "Hello Julie</message>"],
+      ["un message coupé par une balise qu'il cite", "<message>Close </message> first, Julie.</message>"],
+      ["une balise seulement citée", "I would use <message> here, Julie."],
+    ] as const
+  ).entries())
+    it(`${nom} : la rédaction échoue, rien n'est proposé`, async () => {
+      const r = await propose(`balises-refus-${i}@exemple.fr`, reponse);
+      expect(r.mails).toEqual([]);
+      expect(r.outcome).toBe("failed");
+    });
 
   for (const [i, [nom, reponse, raison]] of (
     [
       ["dans les balises", "The reason is in French.\n<message>Ne pas envoyer : rien ne manque.</message>", "Ne pas envoyer : rien ne manque."],
       ["avant les balises", "Ne pas envoyer : rien ne manque.\n\n<message>Nothing is missing.</message>", "Ne pas envoyer : rien ne manque."],
       ["sans balise", "Ne pas envoyer : rien ne manque.", "Ne pas envoyer : rien ne manque."],
+      ["suivi d'un second message", "<message>Ne pas envoyer : rien ne manque.</message>\n\n<message>Hello Julie</message>", "Ne pas envoyer : rien ne manque."],
+      ["corrigé dans un second message", "<message>Ne pas envoyer : rien manque.</message>\n\nCorrection:\n\n<message>Ne pas envoyer : rien ne manque.</message>", "Ne pas envoyer : rien ne manque."],
+      ["après le message", "<message>Hello Julie</message>\n\nNe pas envoyer : rien ne manque.", "Ne pas envoyer : rien ne manque."],
+      ["entre une remarque et le message", "Nothing is due.\nNe pas envoyer : rien\nne manque.\n\n<message>Hello Julie</message>", "Ne pas envoyer : rien ne manque."],
+      ["avec une balise mal refermée", "<message>Ne pas envoyer : rien ne manque.<message>", "Ne pas envoyer : rien ne manque."],
     ] as const
   ).entries())
     it(`l'arrêt déclaré, ${nom} : rien ne part, la raison est propre`, async () => {
@@ -164,9 +188,9 @@ describe("le Portrait suit la langue du métier écrit", () => {
     document: consigneLivrable({ travail, equipe: [{ tache: "Source candidates" }], taches: ["Schedule interviews"] }).systeme,
   };
   for (const [nom, c] of Object.entries(consignes))
-    it(`${nom} : la langue est celle de <work>, le français seulement quand <work> n'en a aucune`, () => {
+    it(`${nom} : la langue est celle de <work> ; un métier de trois mots au plus qui se dit tel quel en français, le français`, () => {
       expect(c).toContain("in the language of <work>");
-      expect(c).toContain("French only when <work> has no language of its own");
+      expect(c).toContain("when it is a name, or a word or expression French speakers also say as it is, borrowed or not, write in French; when French speakers do not say it, keep its language.");
     });
   it("document : une correction qui demande une autre langue l'emporte", () => {
     expect(consignes.document).toContain("When <correction> asks for another language, write in that one.");

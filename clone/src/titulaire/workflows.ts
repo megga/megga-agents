@@ -148,18 +148,47 @@ function consigneRedaction(etat: Etat, langue: string): string {
   return `${debut} ${langueEtBalises(nomDeLangue(langue))}`;
 }
 /**
- * Le message d'une rédaction : ce que le modèle a mis entre les balises. S'il se corrige, le dernier message ; une balise
- * jamais refermée, jusqu'à la fin ; aucune balise, la réponse entière. Un contenu lu n'en ouvre pas : il arrive échappé.
+ * Une balise du message, sans égard à la casse ni à un attribut. Groupe 1 : elle ouvre un message, en début de ligne, après
+ * deux-points ou après une autre balise ; ailleurs, le modèle la cite. Groupe 2 : « / », elle ferme.
+ */
+const BALISE_MESSAGE = /((?<=(?:^|[:>])[ \t]*)<message(?:\s[^<>]*)?>)|<(\/?)message(?:\s[^<>]*)?>/gim;
+/**
+ * Le message d'une rédaction : ce que le modèle a mis entre les balises. S'il se corrige, le dernier message ; une seule balise,
+ * jamais refermée, jusqu'à la fin ; aucune balise, la réponse entière. Des balises qui ne s'accordent pas : rien, la rédaction
+ * échoue, plutôt qu'un message coupé ou qui les garde. Un contenu lu n'en ouvre pas : il arrive échappé.
  */
 function messageRedige(reponse: string): string {
+  const balises = [...reponse.matchAll(BALISE_MESSAGE)];
+  if (!balises.length) return reponse;
   let ouvertes = 0;
+  let citees = 0;
   let debut = 0;
-  let message = reponse;
-  for (const b of reponse.matchAll(/<(\/?)message>/g)) {
-    if (!b[1] && ouvertes++ === 0) debut = b.index + b[0].length;
-    else if (b[1] && ouvertes && --ouvertes === 0) message = reponse.slice(debut, b.index).trim();
+  let message = "";
+  for (const b of balises) {
+    const ferme = b[2] === "/";
+    if (ouvertes) {
+      ouvertes += ferme ? -1 : 1;
+      if (!ouvertes) message = reponse.slice(debut, b.index).trim();
+    } else if (b[1]) {
+      ouvertes = 1;
+      debut = b.index + b[0].length;
+    } else if (!ferme) citees++;
+    else if (citees) citees--;
+    else return "";
   }
-  return ouvertes ? reponse.slice(debut).trim() : message;
+  if (ouvertes) return balises.length === 1 ? reponse.slice(debut).trim() : "";
+  return message;
+}
+/**
+ * L'arrêt qu'une rédaction a écrit, en tête d'une ligne de sa réponse, dans ses balises ou dehors : son paragraphe, sur une
+ * ligne. Le dernier, si elle s'est corrigée ; null, aucun.
+ */
+function arretEcrit(reponse: string, arret: ArretRedaction): string | null {
+  const lignes = reponse.replace(BALISE_MESSAGE, "\n\n").split("\n").map((l) => l.replace(/\s+/gu, " ").trim());
+  const debut = lignes.findLastIndex((l) => l.startsWith(ARRETS_REDACTION[arret]));
+  if (debut < 0) return null;
+  const fin = lignes.indexOf("", debut);
+  return lignes.slice(debut, fin < 0 ? undefined : fin).join(" ");
 }
 /**
  * La consigne de l'agent d'extraction (W1) : il rend un objet JSON, rien d'autre ; ses champs, ceux du schéma de l'étape. La
@@ -2451,7 +2480,7 @@ async function lireIdentite(m: Magasin, id: string, x: { chemin: string; nom: st
 
 /**
  * L'agent de rédaction : une tâche fille du moteur, sans outil, payée et bornée comme une demande. `arret` (W6) : une réponse
- * qui commence par son texte (ARRETS_REDACTION), après ses blancs, blancs insécables compris, finit le workflow (Fin).
+ * dont une ligne commence par son texte (ARRETS_REDACTION), blancs insécables compris, finit le workflow (Fin).
  */
 async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resultat, etat: Etat, arret?: ArretRedaction): Promise<Resultat> {
   const prompt = entree && typeof entree === "object" ? (entree as Record<string, unknown>).prompt : undefined;
@@ -2480,14 +2509,11 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
   });
   if (r.arretee || stoppe(m, id, etat)) throw new Arret();
   refusDuMoteur(r);
+  // L'arrêt compte où que le modèle l'écrive, même suivi d'un message : dans le doute, rien ne part.
+  const raison = arret && !r.echec ? arretEcrit(r.reponse, arret) : null;
+  if (arret && raison) throw new Fin(arret, raison);
   const message = messageRedige(r.reponse);
   if (r.echec || !message.trim()) throw new Echec("rédaction impossible");
-  // L'arrêt compte aussi quand le modèle l'écrit avant ses balises : dans le doute, rien ne part.
-  if (arret)
-    for (const t of [message, r.reponse.split("<message>")[0]]) {
-      const texte = t.trim().replace(/[\s\u00a0\u202f]+/gu, " ");
-      if (texte.startsWith(ARRETS_REDACTION[arret])) throw new Fin(arret, texte);
-    }
   return { v: vide({ text: message }), ...(precedent.t ? { t: true as const } : {}), ...(precedent.boite ? { boite: true as const } : {}) };
 }
 
