@@ -41,7 +41,11 @@ export type Carte = {
   plancher?: boolean;
   cree: string;
   expire: string;
+  /** Les pièces jointes de ce mail qui n'existent plus : le moteur ne les met pas dans l'aperçu, et refuse l'envoi. */
+  piecesDisparues?: number;
 };
+/** La carte telle que la porte la rend : `entree`, l'action brute, ne va jamais au navigateur. */
+export type CarteLue = Carte & { entree?: unknown };
 
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
 export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
@@ -165,10 +169,18 @@ function causeLue(c: Cause): Cause {
   return titre ? { genre: "routine", titre } : { genre: "routine" };
 }
 
+/** Combien de pièces l'action demande, moins celles que l'aperçu montre encore. */
+function piecesDisparues(x: CarteLue): number {
+  const e = x.entree && typeof x.entree === "object" ? (x.entree as { pieces?: unknown }).pieces : null;
+  if (!estMail(x.apercu) || !Array.isArray(e)) return 0;
+  return Math.max(0, e.length - (x.apercu.pieces?.length ?? 0));
+}
+
 /** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
-export function carte(x: Carte): Carte {
+export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
+  const disparues = piecesDisparues(x);
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(disparues ? { piecesDisparues: disparues } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */

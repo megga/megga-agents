@@ -199,8 +199,8 @@ export const TC = {
     ligne: (nom: string, meta: string) => `${nom} (${meta})`,
     sansNom: "Pièce au nom illisible",
     tailleInconnue: "taille inconnue",
-    /** Au « oui », une pièce n'est plus là, ou n'a plus le droit de partir. */
-    disparue: "Une pièce jointe de ce mail n'existe plus. Écartez-le, puis redemandez-le.",
+    /** Des pièces qui ne sont plus là, dans l'aperçu et au « oui » ; ou une pièce qui n'a plus le droit de partir. */
+    disparues: (n: number) => (n > 1 ? `${n} pièces jointes de ce mail n'existent plus. Écartez-le, puis redemandez-le.` : "Une pièce jointe de ce mail n'existe plus. Écartez-le, puis redemandez-le."),
     refusee: "Une pièce jointe de ce mail ne peut pas être envoyée. Écartez-le, puis redemandez-le.",
     /** Le nom de la rangée : une pièce, ou plusieurs. */
     duMail: (n: number) => (n > 1 ? "Pièces jointes" : "Pièce jointe"),
