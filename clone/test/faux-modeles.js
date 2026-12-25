@@ -645,6 +645,8 @@ function maison(corps) {
     ]
       .filter(([v], i) => i === 4 || dernier.content.toLowerCase().includes(v.toLowerCase()))
       .map(([valeur, genre]) => ({ valeur, genre }));
+    // Des noms à la demande, pour remplir un plafond.
+    for (const valeur of (dernier.content.match(/DETECTEUR-NOMME ([^\n]+)/)?.[1] ?? "").split(" ").filter(Boolean)) entites.push({ valeur, genre: "personne" });
     contenu = JSON.stringify({ entites });
   } else if (sys.includes("Draft the user's reply")) {
     // Le brouillon sur les modèles maison, sans sas (la mesure de l'écart, lot C3.6) : le nom de l'expéditeur arrive en clair.

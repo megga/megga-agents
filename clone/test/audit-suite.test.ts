@@ -252,13 +252,18 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
 
   it("un contact est masqué avec ou sans l'espace de sa fiche, collé ou non, et sans prendre un mot courant", async () => {
     const { autresEcritures } = await import("../passerelle/src/detecteur");
-    const { fuite, nouvelleTable, pseudonymiserLu } = await import("../passerelle/src/pseudonymes");
+    const { fuite, nouvelleTable, pseudonymiserLu, reidentifier } = await import("../passerelle/src/pseudonymes");
     for (const [nom, genre, texte, parti] of [
       ["Kevin Martin", "personne", "请联系Kevin Martin的公司", "请联系[PERSONNE_1]的公司"],
       ["王 小明", "personne", "请联系王小明的公司", "请联系[PERSONNE_1]的公司"],
       ["日向 太郎", "personne", "日向太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
       ["日向太郎", "personne", "日向 太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
-      ["日向太郎", "personne", "日向\n太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["张伟", "personne", "张 伟来", "[PERSONNE_1]来"],
+      ["金小明", "personne", "\uF90A小明来", "[PERSONNE_1]来"],
+      // Deux lignes, ou un guillemet, séparent deux textes.
+      ["王小明", "personne", "负责人老王\n小明负责测试", "负责人老王\n小明负责测试"],
+      ["王小明", "personne", '他说老王"小明天来"', '他说老王"小明天来"'],
+      ["王 小明", "personne", "打开 王小明.pdf 给 王 小明", "打开 [PERSONNE_2].pdf 给 [PERSONNE_1]"],
       ["이 지원".normalize("NFD"), "personne", "이것은 좋다", "이것은 좋다"],
       ["Aimé Brûlé", "personne", "ecris a aime brule, j'aime ce projet", "ecris a [ORGANISATION_1], j'aime ce projet"],
       ["Loïs", "titulaire", "les lois suisses", "les lois suisses"],
@@ -272,7 +277,15 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
       const p = pseudonymiserLu(texte, table, tous).texte;
       expect(p).toBe(parti);
       expect(fuite(JSON.stringify(p), table, tous, [p])).toBeNull();
+      // Un outil reçoit le nom comme le texte l'écrit, pas comme la fiche.
+      expect(reidentifier(p, table)).toBe(texte);
     }
+    // Deux personnes dont l'une commence comme l'autre gardent chacune leur jeton.
+    const deux = [{ valeur: "高田 一", genre: "personne" as const }, { valeur: "高田一郎", genre: "personne" as const }];
+    const table = nouvelleTable();
+    const p = pseudonymiserLu("高田 一と高田一郎", table, [...deux, ...autresEcritures("高田 一と高田一郎", deux, [], 1_000)]).texte;
+    expect(p).toMatch(/^\[PERSONNE_\d\]と\[PERSONNE_\d\]$/);
+    expect(reidentifier(p, table)).toBe("高田 一と高田一郎");
   });
 
   it("chaque écriture a son jeton : un mot proche du nom ne prend pas sa place au retour", async () => {

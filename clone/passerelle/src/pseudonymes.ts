@@ -409,7 +409,7 @@ const SIGNE_DE_MOT = `(?!${SANS_ESPACES.source})[${LETTRE}]`;
 /** Les mots d'un texte, bornés comme motifDe borne une valeur. */
 export const MOTS = new RegExp(`(?:${SIGNE_DE_MOT})+`, "gu");
 /** Un nom chinois ou japonais, écrit d'une traite : un autre texte peut séparer le nom du prénom. */
-const NOM_D_UNE_TRAITE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{3,120}$/u;
+const NOM_D_UNE_TRAITE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{2,120}$/u;
 const BLANC_FACULTATIF = new RegExp(`(?<=${SANS_ESPACES.source})\\s+(?=${SANS_ESPACES.source})`, "gu");
 /**
  * Une valeur assez longue pour être cherchée partout : trois signes, ou deux lettres d'une autre écriture que la latine, où c'est souvent
@@ -418,15 +418,19 @@ const BLANC_FACULTATIF = new RegExp(`(?<=${SANS_ESPACES.source})\\s+(?=${SANS_ES
 export const assezLongue = (v: string) => v.length > 2 || /^(?:(?!\p{Script=Latin})\p{L}){2}$/u.test(v);
 /**
  * Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. Dans une
- * écriture sans espaces, elle se trouve aussi collée à ses voisins, et avec ou sans blanc entre le nom et le prénom.
+ * écriture sans espaces, elle se trouve aussi collée à ses voisins. `souple` : avec ou sans blanc entre le nom et le prénom, sur une
+ * ligne ; pour repérer une autre écriture (detecteur.ts), jamais pour masquer : elle reviendrait sous celle de la fiche.
  */
-export const motifDe = (valeur: string) => {
+export const motifDe = (valeur: string, souple = false) => {
   const v = composer(valeur).trim();
   const longue = v.length > VALEUR_LONGUE;
   const signes = [...v];
   const avant = SANS_ESPACES.test(signes[0] ?? "") ? "" : `(?<!${SIGNE_DE_MOT})`;
   const apres = longue || SANS_ESPACES.test(signes.at(-1) ?? "") ? "" : `(?!${SIGNE_DE_MOT})`;
-  const cherche = NOM_D_UNE_TRAITE.test(v) ? signes.join("\\s*") : echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(BLANC_FACULTATIF, "\\s*").replace(/\s+/g, "\\s+");
+  const blanc = "[^\\S\\n\\r\\t\\u2028\\u2029]{0,3}";
+  let cherche = echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v);
+  if (souple) cherche = NOM_D_UNE_TRAITE.test(v) ? signes.join(blanc) : cherche.replace(BLANC_FACULTATIF, blanc);
+  cherche = cherche.replace(/\s+/g, "\\s+");
   return new RegExp(`${avant}${cherche || "(?!)"}${apres}`, "giu");
 };
 

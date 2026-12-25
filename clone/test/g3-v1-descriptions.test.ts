@@ -192,18 +192,24 @@ describe("V1 : les descriptions d'outils passent par le sas", () => {
     expect(await env.PASSERELLE.generer(requete("t_essai_v1", "v1-collee-message", [], [texte("Voir xx778812.")]))).toMatchObject({ route: "maison", motif: "detecteur-indisponible" });
   });
 
-  it("une clé de données qui porte un nom chinois ou coréen part masquée, sans perdre une valeur", async () => {
-    const connus = [{ valeur: "지원", genre: "personne" as const }, { valeur: "王 小明", genre: "personne" as const }];
-    const resultat = (contenu: string): Message => ({ role: "outils", blocs: [{ type: "resultat", id: "appel_1", contenu }] }) as unknown as Message;
-    const r = await env.PASSERELLE.generer({ ...requete("t_essai_v1", "v1-cle", [], [resultat('{"지원금액":3,"客户王小明":4}')]), connus });
-    expect(r.route).toBe("exterieur");
-    const corps = (await dehors())[0].corps;
-    expect(corps).not.toMatch(/지원|小明/);
-    expect(corps).toMatch(/금액.{1,6}3/);
-    expect(corps).toMatch(/客户\[PERSONNE_\d\].{1,6}4/);
-    // Deux clés que le masque confondrait : la tâche reste chez MEGGA.
-    const s = await env.PASSERELLE.generer({ ...requete("t_essai_v1", "v1-cles", [], [resultat('{"王小明":3,"王 小明":4}')]), connus });
-    expect(s).toMatchObject({ route: "maison", motif: "fuite-evitee:[PERSONNE_1]" });
+  it("les deux lectures d'un serveur partagent son plafond : les noms trouvés, puis leurs autres écritures", async () => {
+    const lettres = [..."abcdefghijklmnop"];
+    const noms = `DETECTEUR-NOMME ${lettres.flatMap((a) => lettres.map((b) => `zorv${a}${b}x`)).slice(0, 200).join(" ")}`;
+    const e = [..."eèéêëēĕėęě"];
+    const variantes = e.flatMap((a) => e.map((b) => `camill${a} rouss${b}au`)).concat(e.flatMap((a) => e.slice(0, 5).map((b) => `càmill${a} rouss${b}au`)));
+    for (const [tache, description, retenu] of [["v1-plafond-noms", noms, false], ["v1-plafond-deux", `${noms}\n${variantes.join(", ")}`, true]] as const) {
+      await viderJournaux();
+      const r = await env.PASSERELLE.generer(requete("t_essai_v1", tache, [outil(description)], [texte("Bonjour.")]));
+      expect(r.route).toBe("exterieur");
+      expect(outilsPartis(JSON.parse((await dehors())[0].corps))[0].description === "(description withheld)").toBe(retenu);
+    }
+  });
+
+  it("une clé de données qui porte un nom, même collé, garde la tâche chez MEGGA", async () => {
+    const resultat = { role: "outils", blocs: [{ type: "resultat", id: "appel_1", contenu: '{"客户王小明":4}' }] } as unknown as Message;
+    const r = await env.PASSERELLE.generer({ ...requete("t_essai_v1", "v1-cle", [], [resultat]), connus: [{ valeur: "王小明", genre: "personne" }] });
+    expect(r).toMatchObject({ route: "maison", motif: "fuite-evitee:personne" });
+    expect(await dehors()).toHaveLength(0);
   });
 
   it("un appel du modèle qui reprend le jeton d'une valeur masquée dans une description revient ré-identifié", async () => {

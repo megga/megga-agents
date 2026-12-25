@@ -6,7 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, SORTIE_MAISON, type EnvMaison } from "./maison";
-import { assezLongue, composer, formes, fuite, lectures, MOTS, motifDe, nouvelleTable, SANS_ESPACES } from "./pseudonymes";
+import { assezLongue, composer, formes, fuite, lectures, MOTS, motifDe, nouvelleTable } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -32,7 +32,7 @@ const plier = (t: string) =>
     if (/[\u2010-\u2015\u2212]/.test(c)) return "-";
     if (/[\u2018\u2019\u02bc]/.test(c)) return "'";
     // « バ » n'est pas « ハ » accentué.
-    if (SANS_ESPACES.test(c)) return c;
+    if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(c)) return c;
     const nu = c.normalize("NFD").replace(/\p{M}/gu, "");
     return nu.length === 1 ? nu : c;
   });
@@ -59,7 +59,7 @@ export const TROP = "trop de valeurs dans la tâche";
 export const A_MOITIE = "numéro dit à moitié";
 
 /**
- * Les formes d'une valeur que le texte écrit en mot entier, aux accents, aux tirets et à la casse près : « Kevin » dit par le modèle
+ * Les formes d'une valeur que le texte écrit en mot entier, aux accents, aux tirets, à la casse et au blanc d'un nom chinois ou japonais près : « Kevin » dit par le modèle
  * retient « kevin » et « kévin ». Un mot courant proche d'un nom (« rêne » pour « rené ») l'est aussi ; chacun a son jeton, donc
  * revient tel quel. Lève au-delà de `max` formes.
  */
@@ -70,7 +70,7 @@ function ecritures(dites: string[], lus: Lu[], max: number): string[] {
   for (const l of lus)
     for (const { f, plie, mots } of formes) {
       if (!mots.every((m) => l.mots.has(m))) continue;
-      const motif = motifDe(plie);
+      const motif = motifDe(plie, true);
       if (l.plie.search(motif) < 0) continue;
       for (const { texte, plie: p } of lus)
         for (const m of p.matchAll(motif)) {

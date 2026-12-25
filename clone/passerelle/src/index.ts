@@ -22,7 +22,7 @@ import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAI
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, SANS_ESPACES, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -386,24 +386,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       };
       // Un résultat d'outil est souvent du JSON : on masque ses valeurs, pas son texte échappé (« \\nJulie ») ; ses clés, choisies
       // par le tiers, ne gardent pas la forme d'un jeton.
-      // Une clé d'une écriture sans espaces peut porter un nom au milieu d'un mot : il y est masqué. Deux clés que le masque
-      // confondrait restent telles quelles, et le contrôle de sortie garde la tâche chez MEGGA.
-      const cles = new Map<string, string>();
-      const cleSortante = (k: string) => {
-        let c = cles.get(k);
-        if (c === undefined) {
-          c = neutraliserJetons(k);
-          if (SANS_ESPACES.test(c) && fuite(c, fil.table, connus)) {
-            const m = pseudonymiser(c, fil.table, connus, false, VALEURS_FIXES, false).texte;
-            if (![...cles.values()].includes(m)) c = m;
-          }
-          cles.set(k, c);
-        }
-        return c;
-      };
       const pJson = (s: string) => {
         try {
-          return JSON.stringify(transformer(JSON.parse(s), p, cleSortante));
+          return JSON.stringify(transformer(JSON.parse(s), p, neutraliserJetons));
         } catch {
           return p(s);
         }
