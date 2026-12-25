@@ -1,20 +1,20 @@
-import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
-import { type APIResponse, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { TS } from "../src/lib/admin/textes-securite";
 import { connexion, parEmail } from "./connexion";
+import { APP, clientNeuf, dansLEspace, donnerPlace, ESPACE, poster } from "./entreprise";
 
 // Les écrans de la connexion (maquette du 22.12.2026) : une adresse par écran, Précédent et Suivant du navigateur, le focus, et
-// chaque erreur à sa place. Les refus et les coupures du réseau sont simulés à l'écran ; les connexions qui aboutissent se font
-// sur l'adresse de la console, où l'inscription d'une entreprise est ouverte (celles d'un clone : clone-securite, clone-oubli).
+// chaque erreur à sa place. Les refus et les coupures du réseau sont simulés à l'écran ; les connexions qui aboutissent sont
+// celles d'un client de l'atelier d'essai, qui arrive dans l'espace de son entreprise (celles d'un clone : clone-securite,
+// clone-oubli).
 
-const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
-const SITE = `http://localhost:${process.env.E2E_PORT || 3311}`;
 const MOT_DE_PASSE = "un-mot-de-passe-des-ecrans";
 // Une adresse par essai : la limite de débit de la connexion (quelques-unes par 10 secondes et par adresse) ne se partage pas.
 test.use({
   extraHTTPHeaders: async ({}, donner, essai) => {
-    await donner({ "x-forwarded-for": `198.51.100.${100 + (essai.line % 100)}` });
+    await donner({ "x-forwarded-for": `198.18.${Math.trunc(essai.line / 100)}.${essai.line % 100}` });
   },
 });
 
@@ -119,25 +119,12 @@ test("le mot de passe oublié : l'adresse du code sans demande revient à l'e-ma
   await expect(code).toBeFocused();
 });
 
-/** Un geste direct à Better Auth, avec les cookies de la page ; la limite de débit attend son délai. */
-async function poster(page: Page, chemin: string, data: Record<string, unknown>): Promise<APIResponse> {
-  for (let i = 0; i < 4; i++) {
-    const r = await page.request.post(`${SITE}/api/auth${chemin}`, { data, headers: { origin: SITE } });
-    if (r.status() !== 429) {
-      expect(r.ok(), `${chemin} : ${r.status()} ${await r.text()}`).toBe(true);
-      return r;
-    }
-    await page.waitForTimeout((Number(r.headers()["x-retry-after"] ?? 10) + 1) * 1000);
-  }
-  throw new Error("toujours limité");
-}
-
 const adresse = (nom: string) => `ecrans-${nom}-${Date.now()}@megga.test`;
 
-/** Un compte d'entreprise tout neuf, déconnecté ; `double` : avec la double authentification, sa clé et ses codes de secours. */
+/** Un client tout neuf, déconnecté ; `double` : avec la double authentification, sa clé et ses codes de secours. */
 async function compteNeuf(page: Page, nom: string, double = false) {
   const courriel = adresse(nom);
-  await poster(page, "/sign-up/email", { name: "Atelier des écrans", email: courriel, password: MOT_DE_PASSE });
+  await clientNeuf(page, courriel, MOT_DE_PASSE);
   let code = async () => "";
   let secours: string[] = [];
   if (double) {
@@ -151,22 +138,16 @@ async function compteNeuf(page: Page, nom: string, double = false) {
   return { courriel, code, secours };
 }
 
-/** L'espace d'une entreprise sans agent. */
-async function dansLEspace(page: Page) {
-  await expect(page).toHaveURL(`${SITE}/`);
-  await expect(page.getByRole("button", { name: "Créer un agent" })).toBeVisible();
-}
-
 /** La page sortie du cache du navigateur : Playwright l'éteint, son événement est rejoué. */
 const sortieDuCache = (page: Page) => page.evaluate(() => void window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
 
 test("connecté par mot de passe : Précédent puis Suivant ramènent à l'espace ; le mot de passe a quitté la page", async ({ page }) => {
   const { courriel } = await compteNeuf(page, "precedent");
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   // La page d'après retenue : l'écran « Connecté » se regarde.
   let laisser = () => {};
   const attente = new Promise<void>((f) => (laisser = f));
-  await page.route((u) => u.origin === SITE && u.pathname === "/", async (route) => {
+  await page.route((u) => u.origin === APP && u.pathname === "/", async (route) => {
     await attente;
     await route.fallback();
   });
@@ -181,10 +162,10 @@ test("connecté par mot de passe : Précédent puis Suivant ramènent à l'espac
   await dansLEspace(page);
 
   // La session fermée depuis : la page gardée laisse se reconnecter, sans renvoyer à l'espace sans fin.
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   await dansLEspace(page);
   await page.context().clearCookies();
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   expect(await connexion(page, courriel, MOT_DE_PASSE)).toBe(200);
   await dansLEspace(page);
   await page.context().clearCookies();
@@ -195,10 +176,17 @@ test("connecté par mot de passe : Précédent puis Suivant ramènent à l'espac
 });
 
 test("le compte créé : Précédent ramène à l'espace", async ({ page }) => {
-  await page.goto(`${SITE}/connexion`);
+  test.skip(!!process.env.CLONE_DIR, "le clone branché, « Pas encore de compte ? » mène à l'inscription d'un clone");
+  // Le compte neuf reçoit sa place avant que la page n'ait la réponse : sans elle, il n'aurait pas d'espace où arriver.
+  await page.route("**/api/auth/sign-up/email", async (route) => {
+    const reponse = await route.fetch();
+    if (reponse.ok()) await donnerPlace(reponse);
+    await route.fulfill({ response: reponse });
+  });
+  await page.goto(`${APP}/connexion`);
   await expect(async () => {
     if (new URL(page.url()).pathname === "/connexion") await page.getByRole("button", { name: "Pas encore de compte ?" }).click({ timeout: 2_000 });
-    await expect(page).toHaveURL(`${SITE}/connexion/inscription`, { timeout: 2_000 });
+    await expect(page).toHaveURL(`${APP}/connexion/inscription`, { timeout: 2_000 });
   }).toPass();
   await page.getByLabel("Nom de votre entreprise").fill("Atelier des écrans");
   await page.getByLabel("E-mail").fill(adresse("creation"));
@@ -209,44 +197,27 @@ test("le compte créé : Précédent ramène à l'espace", async ({ page }) => {
   await dansLEspace(page);
 });
 
-/**
- * Une clé d'accès déjà posée dans le navigateur : elle répond seule. Les clés sont attachées à l'espace client (auth.ts, rpIdDe) :
- * la demande et la vérification sont simulées ici, la session est vraie.
- */
-async function clePosee(page: Page) {
-  await page.route("**/api/auth/passkey/generate-authenticate-options", (route) =>
-    route.fulfill({ json: { challenge: randomBytes(32).toString("base64url"), rpId: "localhost", userVerification: "preferred", timeout: 60_000 } }),
-  );
+/** Un client qui a posé sa clé d'accès dans Mon compte, déconnecté ; le navigateur la garde et répond seul, empreinte comprise. */
+async function compteAvecCle(page: Page, nom: string) {
+  await clientNeuf(page, adresse(nom), MOT_DE_PASSE);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  await cdp.send("WebAuthn.addCredential", {
-    authenticatorId,
-    credential: {
-      credentialId: randomBytes(16).toString("base64"),
-      isResidentCredential: true,
-      rpId: "localhost",
-      privateKey: privateKey.export({ type: "pkcs8", format: "der" }).toString("base64"),
-      userHandle: randomBytes(8).toString("base64"),
-      signCount: 1,
-    },
-  });
+  await page.goto(`${ESPACE}/compte`);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: TS.ajouterCle, exact: true }).click();
+  await expect(page.getByText(TS.cleAjoutee, { exact: true })).toBeVisible();
+  await page.context().clearCookies();
 }
 
 test("connecté par la clé d'accès : revenir à la connexion ramène à l'espace", async ({ page }) => {
-  const { courriel } = await compteNeuf(page, "cle");
-  await clePosee(page);
-  await page.goto(`${SITE}/connexion`);
+  await compteAvecCle(page, "cle");
+  await page.goto(`${APP}/connexion`);
   // L'écran par e-mail reste devant dans l'historique : Suivant rendra la page gardée.
   await parEmail(page);
   await page.goBack();
-  await page.route("**/api/auth/passkey/verify-authentication", async (route) => {
-    await poster(page, "/sign-in/email", { email: courriel, password: MOT_DE_PASSE });
-    await route.fulfill({ json: { session: {}, user: {} } });
-  });
   await page.getByRole("button", { name: "Clé d'accès", exact: true }).click();
   await dansLEspace(page);
   await page.goForward();
@@ -254,8 +225,8 @@ test("connecté par la clé d'accès : revenir à la connexion ramène à l'espa
 });
 
 test("la clé d'accès, réseau coupé : la phrase de panne, et le bouton repart", async ({ page }) => {
-  await clePosee(page);
-  await page.goto(`${SITE}/connexion`);
+  await compteAvecCle(page, "coupee");
+  await page.goto(`${APP}/connexion`);
   await page.waitForLoadState("networkidle");
   const cle = page.getByRole("button", { name: "Clé d'accès", exact: true });
   // La réponse de la clé qui ne part pas, puis la demande elle-même.
@@ -272,13 +243,13 @@ test("la clé d'accès, réseau coupé : la phrase de panne, et le bouton repart
 
 test("la connexion finie par un code : Précédent ramène à l'espace, le mot de passe a quitté la page dès l'étape du code", async ({ page }) => {
   const { courriel, code, secours } = await compteNeuf(page, "code", true);
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   // Le départ vers l'écran du code sans suite (204) : la page quittée se regarde, puis on y va.
   await page.route("**/connexion/code", (route) => route.fulfill({ status: 204 }));
   expect(await connexion(page, courriel, MOT_DE_PASSE)).toBe(200);
   await expect(page.locator("#mot-de-passe")).toHaveValue("");
   await page.unroute("**/connexion/code");
-  await page.goto(`${SITE}/connexion/code`);
+  await page.goto(`${APP}/connexion/code`);
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Le code de votre application").fill(await code());
   await page.getByRole("button", { name: "Vérifier" }).click();
@@ -288,9 +259,9 @@ test("la connexion finie par un code : Précédent ramène à l'espace, le mot d
 
   // Par un code de secours : l'écran du code, gardé derrière lui, ramène aussi à l'espace.
   await page.context().clearCookies();
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   expect(await connexion(page, courriel, MOT_DE_PASSE)).toBe(200);
-  await expect(page).toHaveURL(`${SITE}/connexion/code`);
+  await expect(page).toHaveURL(`${APP}/connexion/code`);
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Utiliser un code de secours" }).click();
   await page.getByLabel("Code de secours").fill(secours[0]);
@@ -302,14 +273,14 @@ test("la connexion finie par un code : Précédent ramène à l'espace, le mot d
 
 test("la page sortie du cache du navigateur : sans mot de passe, et à l'espace si la session est ouverte", async ({ page }) => {
   const { courriel } = await compteNeuf(page, "cache");
-  await page.goto(`${SITE}/connexion/email`);
+  await page.goto(`${APP}/connexion/email`);
   await page.waitForLoadState("networkidle");
   await page.getByLabel("E-mail").fill(courriel);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await sortieDuCache(page);
   await expect(page.getByLabel("Mot de passe", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("E-mail")).toHaveValue(courriel);
-  await expect(page).toHaveURL(`${SITE}/connexion/email`);
+  await expect(page).toHaveURL(`${APP}/connexion/email`);
   await poster(page, "/sign-in/email", { email: courriel, password: MOT_DE_PASSE });
   await sortieDuCache(page);
   await dansLEspace(page);
@@ -324,7 +295,7 @@ test("Précédent pendant l'envoi : un refus ne se dit pas sur l'autre écran, u
     if (accepter) return route.fallback();
     await route.fulfill({ status: 401, json: { code: "INVALID_EMAIL_OR_PASSWORD", message: "refus" } });
   });
-  await page.goto(`${SITE}/connexion`);
+  await page.goto(`${APP}/connexion`);
   const envoyer = async () => {
     await parEmail(page);
     await page.getByLabel("E-mail").fill(courriel);

@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      # Le serveur d'agents de l'essai lit les gabarits et le noyau, sans les modifier.
+      # L'atelier d'essai lit les gabarits et le noyau, sans les modifier.
       - run: uv venv --python 3.12 && uv pip install -e ".[test]" "ag-ui-protocol==1.0.0"
         working-directory: .
       - run: ../.venv/bin/python -m pytest -q agents
@@ -74,7 +74,7 @@ jobs:
           MEGGA_LITESTREAM_EXIGE: "1"
 
   # L'image de la console (console/Dockerfile), celle que le conteneur du Worker megga-console construit : elle se construit,
-  # démarre sans serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
+  # démarre seule, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
   # et répond sur /api/sante (ce que le Worker attend) et sur /connexion. Puis ce que l'option B y ajoute : Litestream à sa
   # version, /data à node, la garde, et l'amorce qui prépare la base sous MEGGA_RECOPIE=1.
   image:

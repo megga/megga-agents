@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PATCH as epingler } from "@/app/api/agents/[id]/route";
+import { DELETE as retirerJetons } from "@/app/api/admin/clients/[id]/jetons/route";
 import { POST as repondreCarte } from "@/app/api/clone/a-valider/route";
 import { POST as creerAgent } from "@/app/api/clone/agents/route";
 import { POST as garderBrouillon } from "@/app/api/clone/brouillons/route";
@@ -15,7 +15,7 @@ import { BLOC, CORPS_MAX, jsonBorne, lireJson, type Morceaux, morceauxBornes, oc
 import { ECRITURE_MAX } from "@/lib/corps-en-vol";
 import { oublierSessions } from "@/lib/clone";
 import { AVATAR, VERSION, vides } from "@/lib/clone-premiers-pas";
-import { T } from "@/lib/textes";
+import { TA } from "@/lib/admin/textes";
 import { TC } from "@/lib/textes-clone";
 import { flux, requeteEnFlux, suite } from "./flux-aides";
 
@@ -24,8 +24,8 @@ import { flux, requeteEnFlux, suite } from "./flux-aides";
 // trop lourd n'a pas, et celles dont un corps légitime approche la limite ; enfin les sources, où rien d'autre ne lit le corps
 // d'une requête entrante. La porte du clone est simulée.
 
-const etat = vi.hoisted(() => ({ epingles: [] as unknown[], codesLus: 0, activite: [] as unknown[], accords: 0 }));
-vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({ transaction: (f: (tx: unknown) => unknown) => f({ un: async () => undefined }) }) }));
+const etat = vi.hoisted(() => ({ codesLus: 0, activite: [] as unknown[], accords: 0 }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({ ecrire: async () => ({ changements: 1 }), transaction: (f: (tx: unknown) => unknown) => f({ un: async () => undefined }) }) }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   sessionDe: async () => ({ user: { id: "u1" }, session: {} }),
@@ -57,12 +57,11 @@ vi.mock("@/lib/clone-activite", async (original) => ({
   noterActivite: async (...a: unknown[]) => void etat.activite.push(a[2]),
 }));
 vi.mock("@/lib/accords", async (original) => ({ ...(await original<typeof import("@/lib/accords")>()), retirerAccord: async () => void etat.accords++ }));
-vi.mock("@/lib/agents", async (original) => ({
-  ...(await original<typeof import("@/lib/agents")>()),
-  epingler: async (_b: unknown, _u: string, id: string, oui: boolean) => {
-    etat.epingles.push([id, oui]);
-    return { id, epingle: oui };
-  },
+// Pour la route de l'admin : un superadmin, dont chaque geste s'écrit au journal.
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/admin/membres", async (original) => ({
+  ...(await original<typeof import("@/lib/admin/membres")>()),
+  accesDe: async () => (await import("./admin/aides")).acces({ utilisateur: "u1", superadmin: true }),
 }));
 
 const URL_ESSAI = "https://app.megga.ai/api/essai";
@@ -289,9 +288,10 @@ describe("par les routes", () => {
   const ENTETES = { origin: "https://app.megga.ai" };
   beforeEach(() => {
     porte.length = 0;
-    Object.assign(etat, { epingles: [], codesLus: 0, activite: [], accords: 0 });
+    Object.assign(etat, { codesLus: 0, activite: [], accords: 0 });
     oublierSessions();
-    vi.stubEnv("AGENTS_URL", "http://agents.test");
+    vi.stubEnv("ATELIER_URL", "http://atelier.test");
+    vi.stubEnv("ATELIER_JETON", "jeton-de-l-atelier");
     vi.stubEnv("CLONE_URL", "http://porte.test");
     vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
     vi.stubEnv("APP_URL", "https://app.megga.ai");
@@ -373,27 +373,27 @@ describe("par les routes", () => {
 
   // Là où un corps vide fait quelque chose : trop lourd, il est refusé et rien n'est fait ; vide ou illisible, il garde son effet.
   const geste = (nom: string) => (r: Request) => payer(r, { params: Promise.resolve({ geste: nom }) });
-  const effets = () => [...etat.epingles, ...(etat.codesLus ? ["codes montrés"] : []), ...etat.activite, ...(etat.accords ? ["accord retiré"] : []), ...porte.map((p) => `${p.methode} ${p.chemin}`)];
-  const CAS: { nom: string; route: (r: Request) => Promise<Response>; methode?: string; refus: string; effet: unknown[] }[] = [
-    { nom: "désépingler un agent", route: (r) => epingler(r, { params: Promise.resolve({ id: "ag_1" }) }), methode: "PATCH", refus: T.erreurGenerale, effet: [["ag_1", false]] },
+  const effets = () => [...(etat.codesLus ? ["codes montrés"] : []), ...etat.activite, ...(etat.accords ? ["accord retiré"] : []), ...porte.map((p) => `${p.methode} ${p.chemin}`)];
+  const CAS: { nom: string; route: (r: Request) => Promise<Response>; methode?: string; statut?: number; refus: string; effet: unknown[] }[] = [
+    { nom: "retirer les jetons d'une entreprise", route: (r) => retirerJetons(r, { params: Promise.resolve({ id: "garage-essai" }) }), methode: "DELETE", statut: 413, refus: TA.corpsObjet, effet: ["DELETE /atelier/clients/garage-essai/jetons"] },
     { nom: "voir les codes de secours", route: codesSecours, refus: TC.erreurChamps, effet: ["codes montrés", "codes_secours_vus"] },
     { nom: "débrancher Google", route: debrancher, refus: TC.erreurGenerale, effet: ["accord retiré", "DELETE /comptes/google"] },
     { nom: "commencer maintenant", route: geste("maintenant"), refus: TC.erreurChamps, effet: ["POST /paiement/maintenant"] },
     { nom: "le portail", route: geste("portail"), refus: TC.erreurChamps, effet: ["POST /paiement/portail"] },
     { nom: "la facture", route: geste("facture"), refus: TC.erreurChamps, effet: ["POST /paiement/facture"] },
   ];
-  it.each(CAS)("$nom : un corps trop lourd est refusé, rien n'est fait", async ({ route, methode, refus }) => {
+  it.each(CAS)("$nom : un corps trop lourd est refusé, rien n'est fait", async ({ route, methode, statut = 400, refus }) => {
     for (const taille of [undefined, 10, CORPS_MAX + 1]) {
       const f = flux(suite(10_000, 1024));
       const r = await route(requeteEnFlux(URL_ESSAI, f, { methode, entetes: ENTETES, taille }));
-      expect([r.status, await r.json()]).toEqual([400, { erreur: refus }]);
+      expect([r.status, await r.json()]).toEqual([statut, { erreur: refus }]);
       expect(f.demandes).toBe(taille === CORPS_MAX + 1 ? 0 : 65);
     }
     expect(effets()).toEqual([]);
   });
   it.each(CAS)("$nom : un corps vide ou illisible garde son effet", async ({ route, methode, effet }) => {
     for (const body of [null, "{"]) {
-      Object.assign(etat, { epingles: [], codesLus: 0, activite: [], accords: 0 });
+      Object.assign(etat, { codesLus: 0, activite: [], accords: 0 });
       porte.length = 0;
       const r = await route(new Request(URL_ESSAI, { method: methode ?? "POST", headers: ENTETES, body }));
       expect(r.status).toBe(200);
