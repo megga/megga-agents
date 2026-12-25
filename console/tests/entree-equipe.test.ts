@@ -175,7 +175,7 @@ describe("la page d'une invitation", () => {
   it("une entreprise rejoint son espace, jamais « l'admin »", () => {
     const titre = (equipe: boolean) => renderToStaticMarkup(CadreInvitation({ equipe, children: null })).match(/<h1[^>]*>(.*?)<\/h1>/)?.[1];
     expect(titre(false)).toBe(TA.invitationTitreClient());
-    expect(titre(true)).toBe(TA.invitationTitre.replace("'", "&#x27;"));
+    expect(titre(true)).toBe(TA.invitationTitre.replaceAll("'", "&#x27;"));
     expect(TA.invitationTitreClient()).not.toContain("admin");
   });
 });
