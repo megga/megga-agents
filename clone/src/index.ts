@@ -8,6 +8,7 @@ import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import * as alerteService from "./porte/alerte-service";
 import * as argent from "./porte/argent";
 import * as restauration from "./porte/restauration";
 import { debitNaissances } from "./porte/naissances";
@@ -1300,7 +1301,7 @@ export default {
   /**
    * Les crons de wrangler.jsonc, une fois par jour chacun : l'effacement à douze mois (fermé par défaut, EFFACEMENT), l'avis
    * des onze mois (fermé par défaut, AVIS_EFFACEMENT), la veille (fermée par défaut, VEILLE). Trois passages à part : chacun
-   * garde ses lectures chez Stripe.
+   * garde ses lectures chez Stripe. Et, toutes les cinq minutes, l'alerte de service à MEGGA (src/porte/alerte-service.ts).
    */
   async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (c.cron === effacementDouze.CRON_EFFACEMENT) {
@@ -1316,6 +1317,15 @@ export default {
         effacement
           .passageDuJour(env)
           .catch((e) => console.log(JSON.stringify({ porte: "avis-effacement-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron === alerteService.CRON_ALERTES) {
+      ctx.waitUntil(
+        alerteService.passage(env).then(
+          () => undefined,
+          (e) => console.log(JSON.stringify({ porte: "alerte-service-en-panne", genre: e instanceof Error ? e.name : "inconnue" })),
+        ),
       );
       return;
     }

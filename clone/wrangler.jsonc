@@ -44,7 +44,9 @@
   // l'avis des onze mois (src/porte/effacement.ts, CRON_AVIS), à 3 h 47 UTC : rien tant que AVIS_EFFACEMENT vaut « fermee ».
   // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
   // EFFACEMENT vaut « fermee ».
-  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *"] },
+  // Celui de l'alerte de service (src/porte/alerte-service.ts, CRON_ALERTES), toutes les cinq minutes : la dépense du jour lue
+  // dans la passerelle. L'e-mail part à ALERTES_A, une adresse interne à poser dans « vars » ; sans elle, le journal seul.
+  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *", "*/5 * * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",

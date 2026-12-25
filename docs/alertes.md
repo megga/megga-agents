@@ -1,13 +1,13 @@
 # Trois alertes proposées : le relais en panne, un plafond de dépense atteint, un conteneur qui ne dort pas
 
-Écrit le 09.12.2026 (plan de Thomas, tâche F3). C'est une proposition : rien n'est branché, aucun réglage de production n'est changé. Chaque alerte part d'un signal qui existe déjà dans le code, quand il existe ; ce qui manque pour l'envoyer est dit à part, avec l'endroit où l'écrire.
+Écrit le 09.12.2026 (plan de Thomas, tâche F3). C'est une proposition, sauf une première part de l'alerte 2, codée le 25.12.2026 (« Ce qui est codé », § 2) : le reste n'est pas branché, aucun réglage de production n'est changé. Chaque alerte part d'un signal qui existe déjà dans le code, quand il existe ; ce qui manque pour l'envoyer est dit à part, avec l'endroit où l'écrire.
 
 Pour chaque alerte : ce qu'elle veut dire, les signaux, le seuil, ce qui manque, quoi faire quand elle sonne, et comment l'essayer sans la production. Les gestes d'arrêt sont ceux de [clone-agent/22-incidents-et-signalement.md](clone-agent/22-incidents-et-signalement.md), § 3 : ne rien effacer, tout noter (heure, geste, version) dans la note d'incident.
 
 ## Où les alertes partent aujourd'hui
 
 - **Les agents d'entreprise** ont une chaîne complète : toutes les 5 minutes, le déclencheur de la porte (`porte/wrangler.jsonc`, `*/5 * * * *`) demande à l'atelier d'évaluer ses règles (`atelier/alertes.py`) sur le relevé chiffré de chaque client, et un e-mail ou un message Slack part au changement d'état, puis en rappel. Une alerte nouvelle s'y ajoute par une mesure (`MESURES` et `mesurer`) et une règle. Depuis le 25.12.2026, `credit_epuise` dit qu'un fournisseur de modèles n'a plus de crédit, ou a atteint son plafond de dépense, pour ce client : le secours répond à sa place, et il faut recharger. Elle est proposée d'office ; là où des règles sont déjà enregistrées, elle s'ajoute à la main.
-- **Le clone** n'en a aucune. Sa porte (`megga-clone`), sa passerelle (`megga-clone-passerelle`) et son relais (`megga-clone-relais`) n'ont pas de déclencheur. Ce qui existe : le relevé chiffré `GET /interne/releves` (clé d'administration, lu à la main), et les journaux sans contenu des trois Workers (`observability` allumé, journaux d'invocation éteints), lus par `wrangler tail` ou dans le tableau de bord.
+- **Le clone** a deux alertes internes, à l'adresse `ALERTES_A` de sa porte : une application qui échoue trop (les mesures de nuit, `clone/src/titulaire/mesures.ts`) et l'alerte de service (`clone/src/porte/alerte-service.ts`, § 2). **Tant que `ALERTES_A` n'est pas posée, aucun e-mail ne part** : la ligne de journal `alerte` seule. Sa passerelle (`megga-clone-passerelle`) et son relais (`megga-clone-relais`) n'ont pas de déclencheur. Ce qui existe aussi : le relevé chiffré `GET /interne/releves` (clé d'administration, lu à la main), et les journaux sans contenu des trois Workers (`observability` allumé, journaux d'invocation éteints), lus par `wrangler tail` ou dans le tableau de bord.
 
 Les deux premières alertes concernent le clone ; la troisième, les conteneurs des agents d'entreprise.
 
@@ -48,9 +48,15 @@ Deux pannes sont à distinguer :
 
 Le plafond protège la facture, mais l'atteindre veut dire que des titulaires payants sont moins bien servis, ou plus servis du tout : MEGGA doit le savoir dans l'heure, pas le lendemain. La part des gratuits épuisée, elle, est un fonctionnement voulu : les payants restent servis.
 
+**Ce qui est codé (25.12.2026).** Toutes les 5 minutes (`CRON_ALERTES`), la porte lit `depenses()` sur la passerelle, sans réveiller aucune instance. Une alerte part au plus une fois par jour UTC et par signal (`alertes_envoyees`, zone `service`) :
+- `depense-<fournisseur>` et `depense-<fournisseur>-gratuit` : la dépense du jour et les réservations passent 80 % du plafond de la caisse. La caisse des gratuits a la sienne : tant que tous les comptes sont gratuits, c'est elle qui s'épuise la première. Un plafond à 0 ne sonne pas ;
+- `passerelle-injoignable` : trois lectures de suite sans réponse, à 10 secondes d'écart.
+
+Elle ne dit ni le premier refus, ni le rétablissement, ni une série d'erreurs dans les tours ou à la porte : voir « Ce qui manque ».
+
 **Les signaux qui existent.**
 - La ligne `{"passerelle": "tour", ..., "titulaire", "motif", "cout"}` de chaque tour, et `{"passerelle": "decrire", "refus": "plafond"}` pour une image décrite.
-- `Tresorerie.etat()` rend la dépense et les réservations du jour, mais seuls les essais l'appellent.
+- `Tresorerie.etat()` rend la dépense et les réservations du jour ; `depenses()` la lit pour chaque caisse, avec son plafond.
 - Le motif `plafond-fournisseur` est le même que la caisse refusée soit celle du fournisseur ou celle des gratuits (`reserverSur`, `tresorerie.ts`) : tel quel, il ne permet pas l'alerte.
 - Deux refus ne laissent aucune trace : la montée au palier supérieur refusée au plafond finit en `"arret": "erreur"` sans motif, et `vecteurs()` lève « plafond des modèles maison atteint » sans ligne.
 - Côté agents d'entreprise, la règle « Plafond du jour atteint » existe déjà (`atelier/alertes.py`, mesure `plafond`, proposée par défaut) : elle compte le plafond par client du noyau, pas celui de la passerelle du clone.
@@ -65,9 +71,9 @@ Le plafond protège la facture, mais l'atteindre veut dire que des titulaires pa
 **Ce qui manque.**
 1. Le refus des gratuits distingué de celui du fournisseur : un motif à part (par exemple `plafond-gratuits`), ou la caisse refusée rendue par `reserverSur`.
 2. Une ligne de journal pour les deux refus muets (la montée refusée, `vecteurs()`).
-3. Une méthode de lecture sur la passerelle, par exemple `depenses()`, qui rend pour chaque fournisseur et chaque caisse des gratuits `etat()` et son plafond, en millionièmes de dollar ; sans paramètre, sans titulaire, sans aucun moyen de changer un plafond. Toute instance qui tient la liaison `PASSERELLE` pourra l'appeler : à dire à sa relecture.
+3. Fait le 25.12.2026 : la méthode de lecture `depenses()` de la passerelle, sans paramètre, sans titulaire, sans aucun moyen de changer un plafond. Toute instance qui tient la liaison `PASSERELLE` peut l'appeler : à dire à sa relecture.
 4. L'heure du premier refus du jour, retenue dans la trésorerie, pour que l'alerte ne dépende pas de la lecture des journaux.
-5. Le lieu d'évaluation (plus bas).
+5. Fait le 25.12.2026 : le lieu d'évaluation, le déclencheur de la porte (façon A, plus bas).
 
 **Quand elle sonne.** Chercher qui dépense dans le journal de la passerelle (`wrangler tail megga-clone-passerelle`, lignes `tour`, champs `titulaire` et `cout`), pas dans le relevé : `GET /interne/releves` ne lit que les 50 titulaires actifs les plus anciens, et ses coûts sont cumulés depuis la naissance, pas ceux du jour. Une boucle d'un seul clone se coupe (`POST /interne/admin/couper`). Une hausse générale se règle en relevant le plafond, par un déploiement de la passerelle : c'est une décision de dépense, à prendre par Thomas et Julien. Ne jamais relever un plafond pour faire taire l'alerte sans avoir lu la cause.
 
@@ -93,7 +99,7 @@ Le plafond protège la facture, mais l'atteindre veut dire que des titulaires pa
 
 ## Ce qui manque à toutes : le lieu d'évaluation du clone
 
-Le clone n'a ni déclencheur ni destinataire d'alerte. Trois façons, de la plus petite à la plus large :
+Le clone n'avait ni déclencheur ni destinataire d'alerte quand ce document a été écrit. La façon A est celle de l'alerte de service (25.12.2026) ; l'adresse de destination reste à poser. Trois façons, de la plus petite à la plus large :
 
 | Façon | Ce qu'il faut | Ce qu'elle ouvre |
 |---|---|---|
@@ -108,6 +114,6 @@ La façon A garde chaque produit avec ses alertes et n'ajoute aucune clé hors d
 
 ## Ce que cette proposition ne fait pas
 
-- Rien n'est écrit dans le code : chaque « ce qui manque » est une PR à part, à relire comme les autres (l'enveloppe du relais touche l'instance du clone, la lecture des dépenses touche la passerelle, le sommeil touche la porte : relecture de sécurité pour chacune).
+- Hors de « Ce qui est codé » (§ 2), rien n'est écrit dans le code : chaque « ce qui manque » est une PR à part, à relire comme les autres (l'enveloppe du relais touche l'instance du clone, la lecture des dépenses touche la passerelle, le sommeil touche la porte : relecture de sécurité pour chacune).
 - Aucune alerte n'est branchée sur la production, aucune adresse de destination n'est posée, aucun plafond n'est changé.
 - Les alertes de coût du compte Cloudflare dans son ensemble (le budget mensuel) sont hors de ce document : elles se règlent dans le tableau de bord du compte, pas dans le code.

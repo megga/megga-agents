@@ -110,6 +110,7 @@ Une page publique, les mentions légales du site (megga.ai/mentions-legales/, §
 | Les numéros d'astreinte des deux associés, hors du dépôt | Thomas, Julien | à faire |
 | Le registre des violations, hors du dépôt | Thomas | à faire |
 | L'exercice sur table (§ 6) | Thomas, Julien | à faire |
+| L'adresse des alertes internes, `ALERTES_A` sur la porte ([alertes.md](../alertes.md), § 2) : sans elle, une alerte ne laisse qu'une ligne de journal | Julien | à poser |
 | La coupure générale | le code | fait (`COUPURE_GENERALE`, `clone/test/coupure-generale.test.ts`) |
 | security.txt | le code | la porte : fait (servi dès que le contact est posé) ; app.megga.ai et console.megga.ai (`CONTACT_SECURITE`, PR 313) et megga.ai (le site, PR 312) : en ligne à leur déploiement |
 

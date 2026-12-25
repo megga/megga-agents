@@ -169,6 +169,21 @@ export interface PasserelleRpc {
    * ligne avant le clone.
    */
   decrire?(d: DemandeDescription): Promise<{ texte: string; cout: number } | { refus: "plafond" | "panne"; cout: number }>;
+  /**
+   * La dépense du jour (UTC) de chaque caisse, pour l'alerte de service de la porte (src/porte/alerte-service.ts) : une lecture,
+   * des nombres, aucun titulaire. Facultative : une passerelle d'avant ne l'a pas.
+   */
+  depenses?(): Promise<DepenseDuJour[]>;
+}
+
+/** Une caisse de la trésorerie, en millionièmes de dollar : tout le fournisseur, ou la part des comptes gratuits. */
+export interface DepenseDuJour {
+  fournisseur: "anthropic" | "google" | "maison";
+  gratuit: boolean;
+  depense: number;
+  /** Les appels en cours, à leur coût le plus haut. */
+  reserve: number;
+  plafond: number;
 }
 
 /** Les types d'image que le modèle de vision maison lit. */
