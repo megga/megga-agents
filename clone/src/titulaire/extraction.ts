@@ -6,6 +6,7 @@ import { adresseExpediteur, adressesDestinataires, champsDestinataires } from ".
 import { enForme } from "../../commun/formes-unicode";
 import { PRENOMS, PRENOMS_ET_MOTS } from "../../commun/prenoms";
 import { classer, contientA } from "../../passerelle/src/classes";
+import { hmac } from "./chiffrement";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
@@ -40,13 +41,15 @@ const COURRIEL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const LIENS = ["client", "supplier", "family", "friend", "colleague", "other", "fournisseur", "famille", "ami", "collegue", "collègue", "autre"];
 const REGISTRES = ["pro", "proche"] as const;
 
-/** La clé d'une personne ou d'un fait refusé par le titulaire : sa forme comparable, gardée chiffrée. */
+/** La clé d'une personne refusée par le titulaire : sa forme comparable, gardée chiffrée. */
 export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normalCourriel(courriel)}` : `p#${normal(nom)}`);
 /** Oubliée sans qu'on sache son adresse : un mail à ce nom, avec une adresse ou sans, peut être le sien. */
 export const cleSansAdresse = (nom: string) => `p*${normal(nom)}`;
 /** Ce nom allait avec cette adresse (qui n'a pas d'espace) : ne refuse rien, dit ce qui se lève si le titulaire en reparle (reparler.ts). */
 export const cleLien = (nom: string, courriel: string) => `p=${normalCourriel(courriel)} ${normal(nom)}`;
-export const cleFait = (attribut: string, valeur: string) => `f|${normal(attribut)}|${normal(valeur)}`;
+/** Un fait refusé ne se compare qu'à lui-même : son empreinte suffit, et ses mots ne restent pas. */
+const empreinteFait = async (m: Magasin, fait: string) => `f#${await hmac(m.titulaire, fait)}`;
+export const cleFait = (m: Magasin, attribut: string, valeur: string) => empreinteFait(m, `${normal(attribut)}|${normal(valeur)}`);
 
 /** L'adresse d'un lien, et le nom qui allait avec. */
 export const lienLu = (cle: string) => ({ courriel: cle.slice(2, cle.indexOf(" ")), nom: cle.slice(cle.indexOf(" ") + 1) });
@@ -56,10 +59,19 @@ export const enVigueur = (l: string[]) => {
   return l.filter((cle) => !cle.startsWith("p=") || tous.has(clePersonne("", lienLu(cle).courriel)));
 };
 
-/** Ce que l'instance garde : les refus, et les liens dont l'adresse n'est plus refusée. */
+/**
+ * Ce que l'instance garde : les refus, et les liens dont l'adresse n'est plus refusée. Un fait refusé avant les empreintes (« f| »)
+ * devient la sienne à la première lecture ; si la liste a changé entre-temps, celle d'à présent l'emporte.
+ */
 export async function refusGardes(m: Magasin): Promise<string[]> {
   const c = m.reglage("refuses_c");
-  return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
+  if (!c) return [];
+  const l = JSON.parse(await m.d(c, "reglages:refuses")) as string[];
+  if (!l.some((cle) => cle.startsWith("f|"))) return l;
+  const empreintes = await Promise.all(l.map((cle) => (cle.startsWith("f|") ? empreinteFait(m, cle.slice(2)) : cle)));
+  const chiffre = await m.c(JSON.stringify(empreintes), "reglages:refuses");
+  if (m.reglage("refuses_c") === c) m.poser("refuses_c", chiffre);
+  return empreintes;
 }
 /** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
 export const refuses = async (m: Magasin): Promise<string[]> => enVigueur(await refusGardes(m));
@@ -640,7 +652,8 @@ async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, 
 async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string, source: string, ref: number, sensible: boolean): Promise<void> {
   const a = normal(attribut);
   const v = normal(valeur);
-  if (ix.refuses.has(cleFait(attribut, valeur))) return;
+  const cle = await cleFait(m, attribut, valeur);
+  if (ix.refuses.has(cle)) return;
   const meme = ix.faits.find((f) => f.attribut === a && f.valeur === v);
   if (meme) {
     if (!meme.confirme && !ix.comptes.has(`f|${meme.id}|${ref}`)) {
@@ -653,7 +666,7 @@ async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string
     return;
   }
   const chiffres = [await m.c(attribut, "faits:attribut"), await m.c(valeur, "faits:valeur")];
-  if ((await nommeOubliee(m, ix, attribut, valeur)) || ix.refuses.has(cleFait(attribut, valeur))) return;
+  if ((await nommeOubliee(m, ix, attribut, valeur)) || ix.refuses.has(cle)) return;
   // « service utilisé » a plusieurs valeurs : il ne contredit rien.
   const contredit = a === "service utilise" ? undefined : ix.faits.find((f) => f.attribut === a && f.confirme);
   m.sql(

@@ -323,17 +323,28 @@ async function lignesDe(m: Magasin, id: number): Promise<number[]> {
 /**
  * Oublier une personne en entier (choix de Julien des 23 et 24.12.2026) : ses autres fiches (la même adresse ou, sans adresse, le
  * même nom), leurs questions, les faits « à propos » d'elle, les décisions et leçons qui la visaient, et tout exemple, décision,
- * trait de style ou fait lu qui la nomme (reparler.ts, nommeur). Une autre fiche confirmée à son adresse reste si elle a un autre nom : le titulaire
- * l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
+ * trait de style, texte de retouche ou fait lu qui la nomme (reparler.ts, nommeur). Une autre fiche confirmée à son adresse reste si
+ * elle a un autre nom : le titulaire l'a voulue. Les mails ne la ramènent pas (refuser) ; lui peut en reparler.
  */
 async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   const toutes: { id: number; ecrit: string; nom: string; courriel: string | null; confirme: number; source: string }[] = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes")) {
-    const ecrit = await m.d(p.nom_c, "personnes:nom");
-    toutes.push({ id: p.id, ecrit, nom: normal(ecrit), courriel: p.courriel_c && normalCourriel(await m.d(p.courriel_c, "personnes:courriel")), confirme: p.confirme, source: p.source });
+  const fiches = m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, source FROM personnes");
+  for (const p of fiches) {
+    // Illisible, même en partie, une fiche reste avec ses faits : rien ne dit de qui elle est.
+    const lue = await Promise.all([m.d(p.nom_c, "personnes:nom"), p.courriel_c && m.d(p.courriel_c, "personnes:courriel")]).catch(() => null);
+    if (lue) toutes.push({ id: p.id, ecrit: lue[0], nom: normal(lue[0]), courriel: lue[1] && normalCourriel(lue[1]), confirme: p.confirme, source: p.source });
   }
+  const effacer = (personnes: number[], faits: number[]) => {
+    for (const [genre, table, ids] of [["personne", "personnes", personnes], ["fait", "faits", faits]] as const)
+      for (const n of ids) {
+        m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
+        oublierQuestions(m, genre, n);
+      }
+  };
+  const faitsDe = (personne: number) => m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", personne).map((f) => f.id);
   const x = toutes.find((p) => p.id === id);
-  if (!x) throw new Error("élément introuvable");
+  // Sa fiche est là (corrigerPortrait) mais illisible : elle part avec les faits qui lui sont liés, seule.
+  if (!x) return effacer([id], faitsDe(id));
   // Le même nom, au titre près si l'une n'en a pas : « M. Camille Roux » et « Mme Camille Roux » sont deux personnes.
   const memeNom = (p: (typeof toutes)[number]) => titresVont(p.nom, x.nom) && nomSeul(p.nom) === nomSeul(x.nom);
   const sienne = (p: (typeof toutes)[number]) => p === x || (p.courriel === x.courriel && (x.courriel ? !p.confirme || memeNom(p) : !p.confirme && memeNom(p)));
@@ -346,7 +357,7 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
   const faits: number[] = [];
   for (const f of m.sql<{ id: number; attribut_c: string; personne: number | null }>("SELECT id, attribut_c, personne FROM faits"))
     // Un fait qui ne dit pas de qui il parle (d'avant le schéma 38), ou d'une fiche qui n'est plus : son nom le désigne.
-    if (toutes.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await lire(f.attribut_c, "faits:attribut")))) faits.push(f.id);
+    if (fiches.some((p) => p.id === f.personne) ? siennes.some((p) => p.id === f.personne) : attributs.has(normal(await lire(f.attribut_c, "faits:attribut")))) faits.push(f.id);
   // Revenue sans son adresse, les liens gardés la disent encore, sauf celle d'une fiche qui reste.
   const gardes = x.courriel ? [] : await refusGardes(m);
   const valent = enVigueur(gardes);
@@ -381,13 +392,14 @@ async function oublierEnEntier(m: Magasin, id: number): Promise<void> {
       if (reste) m.sql("UPDATE styles SET description_c = ? WHERE contexte = ? AND description_c = ?", await m.c(reste, "styles:description"), l.contexte, l.description_c);
       else m.sql("DELETE FROM styles WHERE contexte = ? AND description_c = ?", l.contexte, l.description_c);
     }
+    // Une retouche qui la nomme perd ses deux textes ; la leçon reste (apprendre.ts, annulation).
+    for (const l of m.sql<{ id: number; avant_c: string | null; apres_c: string | null }>("SELECT id, avant_c, apres_c FROM lecons WHERE avant_c IS NOT NULL OR apres_c IS NOT NULL")) {
+      const textes = [await lire(l.avant_c, "lecons:avant"), await lire(l.apres_c, "lecons:apres")];
+      if (textes.some(nommee)) m.sql("UPDATE lecons SET avant_c = NULL, apres_c = NULL WHERE id = ?", l.id);
+    }
     // Une réponse de séance a pu en dire un de plus entre-temps.
-    for (const p of siennes) faits.push(...m.sql<{ id: number }>("SELECT id FROM faits WHERE personne = ?", p.id).map((f) => f.id));
-    for (const [genre, table, ids] of [["personne", "personnes", siennes.map((p) => p.id)], ["fait", "faits", faits]] as const)
-      for (const n of ids) {
-        m.sql(`DELETE FROM ${table} WHERE id = ?`, n);
-        oublierQuestions(m, genre, n);
-      }
+    for (const p of siennes) faits.push(...faitsDe(p.id));
+    effacer(siennes.map((p) => p.id), faits);
   } finally {
     // Arrêté sur une erreur, l'oubli rend sa fiche telle qu'elle était : il se refait depuis elle.
     for (const p of siennes) m.enOubli.delete(p.id);
@@ -408,7 +420,7 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     if (c.genre === "fait") {
       // Refusé avant d'être effacé : les mails ne le ramènent pas, et arrêté en route, le geste se refait. Illisible, il s'efface.
       const f = m.sql<{ attribut_c: string; valeur_c: string }>("SELECT attribut_c, valeur_c FROM faits WHERE id = ?", c.id)[0];
-      const cle = await Promise.all([m.d(f.attribut_c, "faits:attribut"), m.d(f.valeur_c, "faits:valeur")]).then(([a, v]) => cleFait(a, v), () => null);
+      const cle = await Promise.all([m.d(f.attribut_c, "faits:attribut"), m.d(f.valeur_c, "faits:valeur")]).then(([a, v]) => cleFait(m, a, v), () => null);
       if (cle) await refuser(m, cle);
     }
     if (c.genre === "personne") await oublierEnEntier(m, c.id);
