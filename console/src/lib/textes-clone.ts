@@ -667,14 +667,51 @@ export const TC = {
     mots: "Mots à bloquer",
     motsFacultatifs: "Mots à bloquer, si vous les connaissez",
     exempleMots: "banque, conseiller",
-    aideMots: "Séparez-les par des virgules. Votre clone refusera toute action qui en contient un.",
+    separer: "Séparez-les par des virgules.",
     aideMotsFacultatifs: "Séparez-les par des virgules. Sans mots, votre clone en cherche dans votre règle et vous les fait confirmer.",
     ou: "Où elle s'applique",
     partout: "Partout",
+    /** Pour le moteur, un e-mail envoyé par une autre application que la messagerie n'est pas un mail : il est « administratif ». */
+    aideOu: "Vos applications connectées, hors boîte mail et agenda, relèvent d'«\u00A0Administratif\u00A0» ou de «\u00A0Partout\u00A0».",
     titreMots: "Mots à bloquer pour cette règle",
-    attente: "Votre clone suit cette règle et cherche les mots à bloquer.",
-    proposee: (mots: string) => `Mots trouvés\u00A0: ${mots}. Une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.`,
-    active: (mots: string) => `Votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+    attente: "Votre clone cherche les mots à bloquer. D'ici là, il suit cette règle sans rien bloquer.",
+    /**
+     * Ce que ses mots bloquent, selon où elle s'applique : le moteur ne regarde que les actions de ce domaine. sera : à la saisie ;
+     * attend : trouvés, pas encore confirmés ; refuse : confirmés. « autre » : un domaine que l'écran ne propose pas.
+     */
+    lieux: {
+      partout: {
+        sera: "Votre clone refusera toute action qui en contient un.",
+        attend: "Une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.",
+        refuse: (mots: string) => `Votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+      },
+      mails: {
+        sera: "Votre clone refusera tout e-mail qui en contient un.",
+        attend: "Un e-mail qui en contient un attend votre accord. Confirmez, et il sera refusé.",
+        refuse: (mots: string) => `Votre clone refuse tout e-mail qui contient\u00A0: ${mots}. Vos autres applications connectées ne sont pas concernées.`,
+      },
+      agenda: {
+        sera: "Votre clone refusera tout événement qui en contient un.",
+        attend: "Un événement qui en contient un attend votre accord. Confirmez, et il sera refusé.",
+        refuse: (mots: string) => `Votre clone refuse tout événement qui contient\u00A0: ${mots}. Vos autres applications connectées ne sont pas concernées.`,
+      },
+      administratif: {
+        sera: "Dans vos applications connectées, hors boîte mail et agenda, votre clone refusera toute action qui en contient un.",
+        attend: "Dans vos applications connectées, hors boîte mail et agenda, une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.",
+        refuse: (mots: string) => `Dans vos applications connectées, hors boîte mail et agenda, votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+      },
+      autre: {
+        sera: "Votre clone refusera certaines actions qui en contiennent un.",
+        attend: "Certaines actions qui en contiennent un attendent votre accord. Confirmez, et elles seront refusées.",
+        refuse: (mots: string) => `Votre clone refuse certaines actions qui contiennent\u00A0: ${mots}.`,
+      },
+    },
+    trouves: (mots: string) => `Mots trouvés\u00A0: ${mots}.`,
+    /** Sous le texte d'une règle qu'on corrige : ses mots venaient de l'ancien texte. */
+    corriger: {
+      proposee: "Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien.",
+      active: "Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien, sauf si vous aviez donné ses mots en l'ajoutant.",
+    },
     consigne: "Votre clone suit cette règle, sans mot qui bloque une action.",
     confirmer: "Confirmer",
     changer: "Changer les mots",

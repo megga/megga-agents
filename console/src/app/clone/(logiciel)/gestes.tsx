@@ -234,6 +234,12 @@ function sourceDe(s: string, vu?: number): string | null {
   return TC.sources[s] ?? null;
 }
 
+/** Une règle dont les mots viennent de son texte : le corriger la désarme jusqu'aux nouveaux mots, et la correction le dit. */
+export function avantDeCorriger(l: Pick<Ligne, "regle">): string | null {
+  const etat = l.regle ? etatRegle(l.regle).etat : null;
+  return etat === "active" || etat === "proposee" ? TC.regles.corriger[etat] : null;
+}
+
 function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
   return [
     {
@@ -315,6 +321,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   readOnly={envoi}
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
+                  aria-describedby={avantDeCorriger(l) ? "avant-de-corriger" : undefined}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
                 />
@@ -333,6 +340,11 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 <button type="submit" aria-disabled={envoi} className={`${PLEIN} ${OCCUPE}`} disabled={!edition.valeur.trim()}>
                   {TC.enregistrer}
                 </button>
+                {avantDeCorriger(l) && (
+                  <span id="avant-de-corriger" className="w-full text-[13px] leading-[18px] text-c-texte-2">
+                    {avantDeCorriger(l)}
+                  </span>
+                )}
                 <span role="status" className={souci ? "w-full " + SOUCI : "sr-only"}>
                   {souci}
                 </span>

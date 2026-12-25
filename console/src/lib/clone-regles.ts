@@ -21,7 +21,11 @@ export const domaineDe = (v: unknown): DomaineRegle | null => DOMAINES_REGLE.fin
 export type EtatRegle = { etat: "attente" | "consigne" | "preference" } | { etat: "proposee" | "active"; mots: string[] };
 type RegleLue = Portrait["regles"][number];
 
-const motsDe = (l: readonly unknown[]): string[] => l.map((x) => texteDe(x, MOTIF_MAX).replace(/\s+/g, " ")).filter(Boolean);
+/**
+ * Les mots d'une règle, à lire et à renvoyer. À l'écran, la virgule sépare deux mots : dans un terme (« Dupont, Jean »), elle
+ * devient une espace, sans quoi le terme en ferait deux, et la règle bloquerait plus. Le moteur cherche l'un comme l'autre.
+ */
+const motsDe = (l: readonly unknown[]): string[] => l.map((x) => texteDe(x, MOTIF_MAX).replace(/[\s,|]+/g, " ").trim()).filter(Boolean);
 
 /** Où en est une règle ; un champ illisible ne fait jamais dire qu'elle bloque ni qu'elle attend une réponse. */
 export function etatRegle(r: RegleLue): EtatRegle {
@@ -34,10 +38,25 @@ export function etatRegle(r: RegleLue): EtatRegle {
   return proposes.length ? { etat: "proposee", mots: proposes } : { etat: "consigne" };
 }
 
+/** autre : un domaine du moteur que l'écran ne propose pas (sa mémoire), jamais dit « partout ». */
+export type LieuRegle = DomaineRegle | "partout" | "autre";
+
 /** Où elle s'applique : le choix du titulaire l'emporte sur celui que le clone a deviné, comme dans le moteur. */
-export function domaineRegle(r: RegleLue): DomaineRegle | null {
+export function lieuRegle(r: RegleLue): LieuRegle {
   const t = r.traduction && typeof r.traduction === "object" ? (r.traduction as Record<string, unknown>) : null;
-  return domaineDe(r.domaine) ?? (t?.etat === "proposee" ? domaineDe(t.domaine) : null);
+  const d = r.domaine ?? (t?.etat === "proposee" ? t.domaine : null) ?? null;
+  return d === null ? "partout" : (domaineDe(d) ?? "autre");
+}
+export const domaineRegle = (r: RegleLue): DomaineRegle | null => domaineDe(lieuRegle(r));
+
+/**
+ * « Confirmer » envoie ce que la personne lit, ses mots et où ils s'appliquent : une proposition changée entre-temps ne se
+ * confirme pas à sa place. Un domaine que l'écran ne sait pas nommer reste celui de la porte.
+ */
+export function confirmationDe(r: RegleLue): { decision: "accepter"; mots?: string; domaine?: DomaineRegle | null } {
+  const e = etatRegle(r);
+  const lieu = lieuRegle(r);
+  return { decision: "accepter", ...("mots" in e ? { mots: e.mots.join(", ") } : {}), ...(lieu === "autre" ? {} : { domaine: domaineDe(lieu) }) };
 }
 
 /**

@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio } from "@/components/clone/glisse";
 import type { Portrait } from "@/lib/clone-accueil";
-import { DOMAINES_REGLE, type DomaineRegle, domaineRegle, etatRegle, motifDe, REGLE_MAX } from "@/lib/clone-regles";
+import { confirmationDe, DOMAINES_REGLE, type DomaineRegle, domaineRegle, etatRegle, lieuRegle, motifDe, REGLE_MAX } from "@/lib/clone-regles";
 import { TC } from "@/lib/textes-clone";
 import { OCCUPE, OCCUPE_LIEN, poster } from "./gestes";
 import { PUCE } from "./journal/fenetre-routine";
@@ -59,7 +59,7 @@ export function SuiteRegle({ regle, relire }: { regle: Regle; relire: () => Prom
     return () => cancelAnimationFrame(t);
   }, [e.etat, mots]);
   if (e.etat === "preference") return null;
-  const repondre = async (corps: { decision: "accepter" | "consigne" }) => {
+  const repondre = async (corps: { decision: "consigne" } | ReturnType<typeof confirmationDe>) => {
     if (occupe) return;
     setOccupe(true);
     setSouci(null);
@@ -72,7 +72,8 @@ export function SuiteRegle({ regle, relire }: { regle: Regle; relire: () => Prom
       setOccupe(false);
     }
   };
-  const dit = e.etat === "active" ? R.active(e.mots.join(", ")) : e.etat === "proposee" ? R.proposee(e.mots.join(", ")) : R[e.etat];
+  const lieu = R.lieux[lieuRegle(regle)];
+  const dit = e.etat === "active" ? lieu.refuse(e.mots.join(", ")) : e.etat === "proposee" ? `${R.trouves(e.mots.join(", "))} ${lieu.attend}` : R[e.etat];
   return (
     <div ref={racine} tabIndex={-1} className="flex w-full flex-col gap-2 outline-none" data-testid={`regle-${regle.id}`} data-etat={e.etat}>
       <span className={`${AIDE} [overflow-wrap:anywhere]`} role="status">{dit}</span>
@@ -80,7 +81,7 @@ export function SuiteRegle({ regle, relire }: { regle: Regle; relire: () => Prom
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE_LIEN}`} onClick={() => void repondre({ decision: "consigne" })}>{R.rienBloquer}</button>
           <button type="button" aria-disabled={occupe} className={`${BOUTON2} ${OCCUPE}`} onClick={() => !occupe && setMots(true)}>{R.changer}</button>
-          <button type="button" aria-disabled={occupe} className={`${BOUTON} ${OCCUPE}`} onClick={() => void repondre({ decision: "accepter" })}>{R.confirmer}</button>
+          <button type="button" aria-disabled={occupe} className={`${BOUTON} ${OCCUPE}`} onClick={() => void repondre(confirmationDe(regle))}>{R.confirmer}</button>
         </div>
       ) : e.etat === "consigne" ? (
         <button type="button" className="self-start text-[13px] font-medium text-c-texte-2 hover:text-c-texte" onClick={() => setMots(true)}>{R.choisir}</button>
@@ -150,9 +151,9 @@ export function FenetreRegle({ regle, fermer, relire }: { regle: Regle | null; f
         <div className="flex flex-col gap-2">
           <label htmlFor={`${id}-mots`} className={LIB}>{regle ? R.mots : R.motsFacultatifs}</label>
           <input id={`${id}-mots`} aria-describedby={`${id}-aide`} value={mots} readOnly={occupe} maxLength={300} placeholder={R.exempleMots} onChange={(e) => (setMots(e.target.value), setSouci(null))} className={CHAMP} />
-          <span id={`${id}-aide`} className={AIDE}>{regle ? R.aideMots : R.aideMotsFacultatifs}</span>
+          <span id={`${id}-aide`} className={AIDE}>{regle || mots.trim() ? `${R.separer} ${R.lieux[lieu ?? "partout"].sera}` : R.aideMotsFacultatifs}</span>
         </div>
-        <div role="radiogroup" aria-label={R.ou} className="flex flex-col gap-2" onKeyDown={(e) => !occupe && flechesRadio(e, LIEUX, LIEUX.indexOf(lieu), setLieu)}>
+        <div role="radiogroup" aria-label={R.ou} aria-describedby={`${id}-ou`} className="flex flex-col gap-2" onKeyDown={(e) => !occupe && flechesRadio(e, LIEUX, LIEUX.indexOf(lieu), setLieu)}>
           <span className={LIB} aria-hidden>{R.ou}</span>
           <div className="flex flex-wrap gap-1.5">
             {LIEUX.map((l) => (
@@ -169,6 +170,7 @@ export function FenetreRegle({ regle, fermer, relire }: { regle: Regle | null; f
               </button>
             ))}
           </div>
+          <span id={`${id}-ou`} className={AIDE}>{R.aideOu}</span>
         </div>
         <span role="alert" className={souci ? SOUCI : "sr-only"}>{souci}</span>
         <ActionsFenetre>

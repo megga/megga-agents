@@ -3,15 +3,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ajouter } from "@/app/api/clone/regles/route";
 import { POST as repondre } from "@/app/api/clone/regles/[id]/route";
-import { PortraitVue } from "@/app/clone/(logiciel)/gestes";
+import { avantDeCorriger, PortraitVue } from "@/app/clone/(logiciel)/gestes";
 import { oublierSessions } from "@/lib/clone";
 import type { Portrait } from "@/lib/clone-accueil";
-import { decisionDe, DOMAINES_REGLE, domaineRegle, etatRegle, MOTIF_MAX, motifDe, nouvelleRegleDe, REGLE_MAX } from "@/lib/clone-regles";
+import { confirmationDe, decisionDe, DOMAINES_REGLE, domaineRegle, etatRegle, lieuRegle, MOTIF_MAX, motifDe, nouvelleRegleDe, REGLE_MAX } from "@/lib/clone-regles";
 import { TC } from "@/lib/textes-clone";
-import { DOMAINES, termesDuMotif } from "../../clone/src/titulaire/autonomie";
+import { DOMAINES, normaliser, termesDuMotif } from "../../clone/src/titulaire/autonomie";
 
 // Les règles du titulaire dans le Portrait : ce que chacune fait, relu sans confiance ; ajouter une règle, confirmer ses mots, en
-// donner d'autres, ne rien bloquer ; les refus en mots. La porte est simulée.
+// donner d'autres, ne rien bloquer ; les refus en mots. La porte est simulée ; la fenêtre et les clics : clone-clics.test.ts.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
 vi.mock("@/lib/clone-session", () => ({ titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null) }));
@@ -70,6 +70,26 @@ describe("l'état d'une règle", () => {
     expect(domaineRegle(regle({ domaine: "autre" }))).toBeNull();
     // Chaque domaine d'une règle existe dans le moteur.
     for (const d of DOMAINES_REGLE) expect(DOMAINES as readonly string[]).toContain(d);
+    // Un domaine du moteur que l'écran ne propose pas n'est pas « partout ».
+    expect([lieuRegle(PROPOSEE), lieuRegle(regle()), lieuRegle(regle({ domaine: "memoire" })), lieuRegle(regle({ traduction: { etat: "proposee", termes: ["iban"], domaine: null } }))]).toEqual(["mails", "partout", "autre", "partout"]);
+  });
+
+  it("une virgule dans un terme proposé n'en fait pas deux : la règle ne bloque pas plus que ce que le clone a trouvé", () => {
+    const r = regle({ traduction: { etat: "proposee", termes: ["Dupont, Jean", "a|b", "rendez-vous\ndu soir", ","], domaine: null } });
+    const e = etatRegle(r);
+    expect(e).toEqual({ etat: "proposee", mots: ["Dupont Jean", "a b", "rendez-vous du soir"] });
+    // Renvoyés tels quels (« Confirmer ») ou repris dans le champ (« Changer les mots »), ils restent autant de termes.
+    expect(motifDe("mots" in e ? e.mots.join(", ") : "")).toBe("Dupont Jean|a b|rendez-vous du soir");
+    // Le moteur cherche l'un comme l'autre.
+    expect(normaliser("Dupont Jean")).toBe(normaliser("Dupont, Jean"));
+  });
+
+  it("confirmer envoie les mots et le domaine lus ; un domaine qu'on ne sait pas nommer reste celui de la porte", () => {
+    expect(confirmationDe(PROPOSEE)).toEqual({ decision: "accepter", mots: "virement, iban", domaine: "mails" });
+    expect(confirmationDe(regle({ traduction: { etat: "proposee", termes: ["iban"], domaine: null } }))).toEqual({ decision: "accepter", mots: "iban", domaine: null });
+    expect(confirmationDe(regle({ traduction: { etat: "proposee", termes: ["iban"], domaine: "memoire" } }))).toEqual({ decision: "accepter", mots: "iban" });
+    // La route la relit et l'accepte.
+    expect(decisionDe(confirmationDe(PROPOSEE))).toEqual({ decision: "accepter", motif: "virement|iban", domaine: "mails" });
   });
 });
 
@@ -162,7 +182,7 @@ describe("les règles à l'écran", () => {
 
   it("à confirmer : ses mots, où elle s'applique, et les trois réponses", () => {
     const h = vue([PROPOSEE]);
-    expect(h).toContain(TC.regles.proposee("virement, iban"));
+    expect(h).toContain("Mots trouvés\u00A0: virement, iban. Un e-mail qui en contient un attend votre accord. Confirmez, et il sera refusé.");
     expect(h).toContain(TC.aConfirmer);
     expect(h).toContain(TC.domaines.mails);
     for (const b of [TC.regles.confirmer, TC.regles.changer, TC.regles.rienBloquer, TC.corriger, TC.retirer]) expect(h).toContain(`>${b}</button>`);
@@ -170,8 +190,8 @@ describe("les règles à l'écran", () => {
 
   it("confirmée, en attente ou simple consigne : ce qu'elle fait, sans rien à confirmer", () => {
     for (const [r, texte] of [
-      [regle({ motif: "virement|iban" }), TC.regles.active("virement, iban")],
-      [regle({ traduction: { etat: "a_traduire" } }), TC.regles.attente],
+      [regle({ motif: "virement|iban" }), "Votre clone refuse toute action qui contient\u00A0: virement, iban."],
+      [regle({ traduction: { etat: "a_traduire" } }), "Votre clone cherche les mots à bloquer. D'ici là, il suit cette règle sans rien bloquer."],
       [regle({ traduction: { etat: "consigne" } }), TC.regles.consigne],
     ] as const) {
       const h = vue([r]);
@@ -180,6 +200,22 @@ describe("les règles à l'écran", () => {
       expect(h).not.toContain(`>${TC.regles.confirmer}</button>`);
     }
     expect(vue([regle({ dure: false, motif: "bonjour" })])).not.toContain("data-etat");
+  });
+
+  it("ne promet que ce que son domaine bloque : hors de « Partout », jamais « toute action » tout court", () => {
+    const actives = Object.fromEntries([null, "mails", "agenda", "administratif", "memoire"].map((domaine) => [String(domaine), vue([regle({ motif: "iban", domaine })])]));
+    expect(actives.null).toContain("Votre clone refuse toute action qui contient\u00A0: iban.");
+    expect(actives.mails).toContain("Votre clone refuse tout e-mail qui contient\u00A0: iban. Vos autres applications connectées ne sont pas concernées.");
+    expect(actives.agenda).toContain("Votre clone refuse tout événement qui contient\u00A0: iban. Vos autres applications connectées ne sont pas concernées.");
+    expect(actives.administratif).toContain("Dans vos applications connectées, hors boîte mail et agenda, votre clone refuse toute action qui contient\u00A0: iban.");
+    expect(actives.memoire).toContain("Votre clone refuse certaines actions qui contiennent\u00A0: iban.");
+    for (const d of ["mails", "agenda", "memoire"]) expect(actives[d], d).not.toContain("toute action");
+  });
+
+  it("corriger une règle qui bloque dit qu'elle ne bloquera plus rien jusqu'aux nouveaux mots", () => {
+    expect(avantDeCorriger({ regle: PROPOSEE })).toBe("Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien.");
+    expect(avantDeCorriger({ regle: regle({ motif: "iban" }) })).toBe("Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien, sauf si vous aviez donné ses mots en l'ajoutant.");
+    for (const r of [undefined, regle({ traduction: { etat: "a_traduire" } }), regle({ traduction: { etat: "consigne" } }), regle({ dure: false, motif: "bonjour" })]) expect(avantDeCorriger({ regle: r })).toBeNull();
   });
 
   it("sans aucune règle, on peut en ajouter une ; une règle inactive ne se montre pas", () => {
