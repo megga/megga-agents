@@ -12,6 +12,7 @@
 // devient un plafond par zone.
 
 import { DurableObject } from "cloudflare:workers";
+import { avant } from "../../commun/delai";
 import type { DepenseDuJour } from "../../commun/modele";
 
 export type Fournisseur = "anthropic" | "google" | "maison";
@@ -149,15 +150,22 @@ function plafondDe(env: EnvTresorerie, f: Fournisseur, gratuit: boolean): number
   return gratuit ? Math.floor(plafond * partGratuit(env)) : plafond;
 }
 
-/** La dépense du jour de chaque caisse, avec son plafond : une lecture seule, sans titulaire (l'alerte de service de la porte). */
-export async function depensesDuJour(env: EnvTresorerie): Promise<DepenseDuJour[]> {
+/** L'attente d'une caisse à la lecture : plus courte que celle de la porte, qui attend la réponse des six ensemble. */
+const LECTURE_MS = 5_000;
+
+/**
+ * La dépense du jour de chaque caisse, avec son plafond : une lecture seule, sans titulaire (l'alerte de service de la porte).
+ * Une caisse qui ne répond pas est rendue « illisible », sans cacher les autres.
+ */
+export async function depensesDuJour(env: EnvTresorerie, attente = LECTURE_MS): Promise<DepenseDuJour[]> {
   const caisses = (["anthropic", "google", "maison"] as const).flatMap((fournisseur) => [false, true].map((gratuit) => ({ fournisseur, gratuit })));
-  return Promise.all(
-    caisses.map(async ({ fournisseur, gratuit }) => {
-      const { depense, reserve } = await tresorerie(env, gratuit ? `${fournisseur}:gratuit` : fournisseur).etat();
-      return { fournisseur, gratuit, depense, reserve, plafond: plafondDe(env, fournisseur, gratuit) };
-    }),
-  );
+  const lues = await Promise.allSettled(caisses.map(async ({ fournisseur, gratuit }) => avant(tresorerie(env, gratuit ? `${fournisseur}:gratuit` : fournisseur).etat(), attente)));
+  return caisses.map(({ fournisseur, gratuit }, i) => {
+    const lue = lues[i];
+    const plafond = plafondDe(env, fournisseur, gratuit);
+    if (lue.status === "fulfilled") return { fournisseur, gratuit, depense: lue.value.depense, reserve: lue.value.reserve, plafond };
+    return { fournisseur, gratuit, depense: 0, reserve: 0, plafond, illisible: true };
+  });
 }
 
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */

@@ -50,13 +50,16 @@ Le plafond protège la facture, mais l'atteindre veut dire que des titulaires pa
 
 **Ce qui est codé (25.12.2026).** Toutes les 5 minutes (`CRON_ALERTES`), la porte lit `depenses()` sur la passerelle, sans réveiller aucune instance. Une alerte part au plus une fois par jour UTC et par signal (`alertes_envoyees`, zone `service`) :
 - `depense-<fournisseur>` et `depense-<fournisseur>-gratuit` : la dépense du jour et les réservations passent 80 % du plafond de la caisse. La caisse des gratuits a la sienne : tant que tous les comptes sont gratuits, c'est elle qui s'épuise la première. Un plafond à 0 ne sonne pas ;
-- `passerelle-injoignable` : trois lectures de suite sans réponse, à 10 secondes d'écart.
+- `caisse-illisible-<fournisseur>` et `caisse-illisible-<fournisseur>-gratuit` : cette caisse n'a pas répondu à trois lectures de suite ; les autres sont lues et surveillées comme d'habitude ;
+- `passerelle-injoignable` : trois lectures de suite sans réponse, à 10 secondes d'écart. Une lecture qui dure plus de 10 secondes compte comme sans réponse.
+
+Un e-mail refusé à l'envoi repart au passage suivant ; un e-mail accepté ne repart pas de la journée.
 
 Elle ne dit ni le premier refus, ni le rétablissement, ni une série d'erreurs dans les tours ou à la porte : voir « Ce qui manque ».
 
 **Les signaux qui existent.**
 - La ligne `{"passerelle": "tour", ..., "titulaire", "motif", "cout"}` de chaque tour, et `{"passerelle": "decrire", "refus": "plafond"}` pour une image décrite.
-- `Tresorerie.etat()` rend la dépense et les réservations du jour ; `depenses()` la lit pour chaque caisse, avec son plafond.
+- `Tresorerie.etat()` rend la dépense et les réservations du jour ; `depenses()` la lit pour chaque caisse, avec son plafond, et marque `illisible` celle qui ne répond pas.
 - Le motif `plafond-fournisseur` est le même que la caisse refusée soit celle du fournisseur ou celle des gratuits (`reserverSur`, `tresorerie.ts`) : tel quel, il ne permet pas l'alerte.
 - Deux refus ne laissent aucune trace : la montée au palier supérieur refusée au plafond finit en `"arret": "erreur"` sans motif, et `vecteurs()` lève « plafond des modèles maison atteint » sans ligne.
 - Côté agents d'entreprise, la règle « Plafond du jour atteint » existe déjà (`atelier/alertes.py`, mesure `plafond`, proposée par défaut) : elle compte le plafond par client du noyau, pas celui de la passerelle du clone.

@@ -184,6 +184,8 @@ export interface DepenseDuJour {
   /** Les appels en cours, à leur coût le plus haut. */
   reserve: number;
   plafond: number;
+  /** La caisse n'a pas répondu : sa dépense et sa réserve, à zéro ici, ne sont pas connues. */
+  illisible?: true;
 }
 
 /** Les types d'image que le modèle de vision maison lit. */
