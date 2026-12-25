@@ -140,6 +140,9 @@ describe("seul le message part : ce que le modèle écrit autour de ses balises 
     ["une note qui cite les deux balises", "<message>Hello Julie</message>\n\nOnly the text between <message> and </message> is sent.", "Hello Julie"],
     ["une remarque qui cite la balise", "I put it inside <message> tags.\n<message>Hello Julie</message>", "Hello Julie"],
     ["une remarque sur la ligne de la balise", "Here it is: <message>Hello Julie</message>", "Hello Julie"],
+    ["une remarque finie par un point sur la ligne de la balise", "The customer wrote in German. <message>Guten Tag Julie</message>", "Guten Tag Julie"],
+    ["une puce devant la balise", "- <message>\nHello Julie\n</message>", "Hello Julie"],
+    ["un message emballé deux fois", "<message>\n<message>\nHello Julie\n</message>\n</message>", "Hello Julie"],
     ["deux messages sur une ligne", "<message>Bonjour</message> <message>Hello Julie</message>", "Hello Julie"],
     ["une balise en majuscule, avec un attribut", 'Remark.\n<Message lang="en">Hello Julie</Message >', "Hello Julie"],
   ];
@@ -174,11 +177,22 @@ describe("seul le message part : ce que le modèle écrit autour de ses balises 
       ["après le message", "<message>Hello Julie</message>\n\nNe pas envoyer : rien ne manque.", "Ne pas envoyer : rien ne manque."],
       ["entre une remarque et le message", "Nothing is due.\nNe pas envoyer : rien\nne manque.\n\n<message>Hello Julie</message>", "Ne pas envoyer : rien ne manque."],
       ["avec une balise mal refermée", "<message>Ne pas envoyer : rien ne manque.<message>", "Ne pas envoyer : rien ne manque."],
+      ["après une balise seulement citée", "I skip the <message> tags.\nNe pas envoyer : rien ne manque.\n\n<message>Hello Julie</message>", "Ne pas envoyer : rien ne manque."],
+      ["en gras", "<message>\n**Ne pas envoyer :** rien ne manque.\n</message>", "Ne pas envoyer : rien ne manque."],
+      ["entre guillemets, dans une puce", "- « Ne pas envoyer: rien ne manque. »\n\n<message>Hello Julie</message>", "Ne pas envoyer : rien ne manque."],
+      ["avec un mot cité à la fin", "<message>Ne pas envoyer : rien dans « Factures »</message>", "Ne pas envoyer : rien dans « Factures »"],
+      ["sa raison au paragraphe suivant", "<message>Ne pas envoyer :\n\nRien ne manque.\n\nJulie a tout envoyé.</message>", "Ne pas envoyer : Rien ne manque."],
+      ["sans raison, suivi d'un message", "Ne pas envoyer :\n\n<message>Hello Julie</message>", "Ne pas envoyer :"],
     ] as const
   ).entries())
     it(`l'arrêt déclaré, ${nom} : rien ne part, la raison est propre`, async () => {
       expect(await propose(`balises-arret-${i}@exemple.fr`, reponse, true)).toEqual({ mails: [], outcome: "finished", reason: raison });
     });
+
+  it("une ligne du message qui commence comme l'arrêt : le message part entier", async () => {
+    const lettre = "Bonjour Julie,\n\nMerci d'envoyer : votre passeport.\nNe pas envoyer : les originaux, une copie suffit.\n\nBelle journée";
+    expect((await propose("balises-arret-lettre@exemple.fr", `<message>\n${lettre}\n</message>`, true)).mails).toEqual([lettre]);
+  });
 });
 
 describe("le Portrait suit la langue du métier écrit", () => {
@@ -188,11 +202,13 @@ describe("le Portrait suit la langue du métier écrit", () => {
     document: consigneLivrable({ travail, equipe: [{ tache: "Source candidates" }], taches: ["Schedule interviews"] }).systeme,
   };
   for (const [nom, c] of Object.entries(consignes))
-    it(`${nom} : la langue est celle de <work> ; un métier de trois mots au plus qui se dit tel quel en français, le français`, () => {
+    it(`${nom} : la consigne dit la langue de <work>, et l'exception d'un métier de trois mots au plus`, () => {
       expect(c).toContain("in the language of <work>");
+      expect(c).toContain("The only exception is a <work> of one to three words");
+      expect(c).toMatch(/A longer <work> (always )?keeps its own language/);
       expect(c).toContain("when it is a name, or a word or expression French speakers also say as it is, borrowed or not, write in French; when French speakers do not say it, keep its language.");
     });
-  it("document : une correction qui demande une autre langue l'emporte", () => {
+  it("document : la consigne laisse une correction demander une autre langue", () => {
     expect(consignes.document).toContain("When <correction> asks for another language, write in that one.");
   });
 });

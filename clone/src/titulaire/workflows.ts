@@ -153,13 +153,16 @@ function consigneRedaction(etat: Etat, langue: string): string {
  */
 const BALISE_MESSAGE = /((?<=(?:^|[:>])[ \t]*)<message(?:\s[^<>]*)?>)|<(\/?)message(?:\s[^<>]*)?>/gim;
 /**
- * Le message d'une rédaction : ce que le modèle a mis entre les balises. S'il se corrige, le dernier message ; une seule balise,
- * jamais refermée, jusqu'à la fin ; aucune balise, la réponse entière. Des balises qui ne s'accordent pas : rien, la rédaction
- * échoue, plutôt qu'un message coupé ou qui les garde. Un contenu lu n'en ouvre pas : il arrive échappé.
+ * Le message d'une rédaction : ce que le modèle a mis entre les balises. Une seule paire : ce qu'elle entoure, où qu'elle soit.
+ * S'il se corrige, le dernier message ; une seule balise, jamais refermée, jusqu'à la fin ; aucune balise, la réponse entière.
+ * Des balises qui ne s'accordent pas : rien, la rédaction échoue, plutôt qu'un message coupé. Un contenu lu n'en ouvre pas : il
+ * arrive échappé.
  */
 function messageRedige(reponse: string): string {
   const balises = [...reponse.matchAll(BALISE_MESSAGE)];
   if (!balises.length) return reponse;
+  const [premiere, seconde] = balises;
+  if (balises.length === 2 && premiere[2] !== "/" && seconde[2] === "/") return reponse.slice(premiere.index + premiere[0].length, seconde.index).trim();
   let ouvertes = 0;
   let citees = 0;
   let debut = 0;
@@ -177,18 +180,34 @@ function messageRedige(reponse: string): string {
     else return "";
   }
   if (ouvertes) return balises.length === 1 ? reponse.slice(debut).trim() : "";
-  return message;
+  // Un message emballé deux fois : la seconde paire l'entoure en entier, elle ne part pas avec lui.
+  const dedans = [...message.matchAll(BALISE_MESSAGE)];
+  return dedans.length === 2 && dedans[0].index === 0 && message.endsWith(dedans[1][0]) ? messageRedige(message) : message;
 }
 /**
- * L'arrêt qu'une rédaction a écrit, en tête d'une ligne de sa réponse, dans ses balises ou dehors : son paragraphe, sur une
- * ligne. Le dernier, si elle s'est corrigée ; null, aucun.
+ * L'arrêt qu'une rédaction a écrit : en tête d'un message, ou d'une ligne hors des messages. Plus loin dans un message, la ligne
+ * est du texte (« Ne pas envoyer : les originaux »). Des signes devant (gras, puce, guillemets) n'y changent rien. Sa raison :
+ * le paragraphe qui suit, sur une ligne. Le dernier arrêt, si elle s'est corrigée ; null, aucun.
  */
 function arretEcrit(reponse: string, arret: ArretRedaction): string | null {
-  const lignes = reponse.replace(BALISE_MESSAGE, "\n\n").split("\n").map((l) => l.replace(/\s+/gu, " ").trim());
-  const debut = lignes.findLastIndex((l) => l.startsWith(ARRETS_REDACTION[arret]));
-  if (debut < 0) return null;
-  const fin = lignes.indexOf("", debut);
-  return lignes.slice(debut, fin < 0 ? undefined : fin).join(" ");
+  const texte = ARRETS_REDACTION[arret];
+  const ligne = new RegExp(`^[^\\p{L}\\p{N}\\n]*${texte.replaceAll(" ", "\\s*")}`, "gmu");
+  let raison: string | null = null;
+  let debut = 0;
+  let ouvert = false;
+  for (const b of [...reponse.matchAll(BALISE_MESSAGE), null]) {
+    const morceau = reponse.slice(debut, b?.index);
+    const trouves = [...morceau.matchAll(ligne)];
+    const a = ouvert && b?.[2] === "/" ? trouves.find((x) => !morceau.slice(0, x.index).trim()) : trouves.at(-1);
+    if (a) {
+      const suite = morceau.slice(a.index + a[0].length).replace(/^[\s*_]+/u, "").split(/\n\s*\n/u)[0];
+      const fin = /["«“]/u.test(a[0]) ? /[\s*_"»”]+$/u : /[\s*_]+$/u;
+      raison = `${texte} ${suite.replace(/\s+/gu, " ").replace(fin, "")}`.trim();
+    }
+    if (b) debut = b.index + b[0].length;
+    ouvert = b?.[2] !== "/";
+  }
+  return raison;
 }
 /**
  * La consigne de l'agent d'extraction (W1) : il rend un objet JSON, rien d'autre ; ses champs, ceux du schéma de l'étape. La
@@ -2509,7 +2528,7 @@ async function rediger(m: Magasin, id: string, entree: unknown, precedent: Resul
   });
   if (r.arretee || stoppe(m, id, etat)) throw new Arret();
   refusDuMoteur(r);
-  // L'arrêt compte où que le modèle l'écrive, même suivi d'un message : dans le doute, rien ne part.
+  // L'arrêt compte même suivi d'un message : dans le doute, rien ne part.
   const raison = arret && !r.echec ? arretEcrit(r.reponse, arret) : null;
   if (arret && raison) throw new Fin(arret, raison);
   const message = messageRedige(r.reponse);
