@@ -28,8 +28,6 @@ export interface OutilDef {
 export interface Connu {
   valeur: string;
   genre: "titulaire" | "personne" | "organisation" | "courriel" | "telephone" | "adresse" | "identifiant";
-  /** Une écriture parmi plusieurs du même texte (« rené », « rêne ») : elle a son propre jeton, qui la rend telle quelle. */
-  ecriture?: true;
 }
 
 /**
