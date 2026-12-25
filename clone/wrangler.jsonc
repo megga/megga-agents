@@ -24,11 +24,13 @@
     { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "5f77c656-136f-461d-9982-34292643424e", "migrations_dir": "migrations" }
   ],
   // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
-  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite.
+  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite. Les
+  // naissances ont deux bornes (src/porte/naissances.ts) : toutes ensemble, et par adresse du visiteur.
   "ratelimits": [
     { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES_ADRESSE", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
   "services": [

@@ -8,7 +8,7 @@ import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { ENTETE_ADRESSE_CLIENT, ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
 import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
@@ -138,6 +138,14 @@ describe("l'inscription d'un clone", () => {
     await revoquerClone(etat.db, id);
     await revoquerClone(etat.db, "une-entreprise");
     expect(porte.appels).toEqual([{ chemin: "/interne/revoquer", corps: { titulaire: "t_essai" } }]);
+  });
+
+  it("relaie à la porte l'adresse du visiteur, celle qu'écrit l'hébergement", async () => {
+    const c = await avecCode(CORPS);
+    const r = await inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost", "x-forwarded-for": "198.51.100.7" }, body: JSON.stringify(c) }));
+    expect(r.status).toBe(201);
+    const naissance = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/interne/titulaires"))!;
+    expect(new Headers(naissance[1]!.headers).get(ENTETE_ADRESSE_CLIENT)).toBe("198.51.100.7");
   });
 
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {

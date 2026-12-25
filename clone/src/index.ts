@@ -10,6 +10,7 @@ import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as argent from "./porte/argent";
 import * as restauration from "./porte/restauration";
+import { debitNaissances } from "./porte/naissances";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import * as veille from "./porte/veille";
@@ -696,10 +697,11 @@ async function route(env: Env, r: Request): Promise<Response> {
     if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin === "/interne/theme") return themeDesCourriels(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
-    // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
-    // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
-    if (env.MODE !== "essai" && !(await env.DEBIT_NAISSANCES.limit({ key: "console" })).success) {
-      console.log(JSON.stringify({ porte: "naissances-trop-vite" }));
+    // Les naissances ont leur propre débit, par adresse puis toutes ensemble (porte/naissances.ts). En essai, les parcours font
+    // naître bien plus de titulaires par minute : la limite n'y joue pas.
+    const debit = env.MODE === "essai" ? "passe" : await debitNaissances(env, r);
+    if (debit !== "passe") {
+      console.log(JSON.stringify({ porte: "naissances-trop-vite", borne: debit }));
       return tropVite();
     }
     return naissance(env, await lireCorps(r), false);

@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, lier, naitre, RefusPorte } from "@/lib/clone";
+import { adresseDuClient, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, lier, naitre, RefusPorte } from "@/lib/clone";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
@@ -57,7 +57,7 @@ export async function POST(requete: Request): Promise<Response> {
   let lien;
   try {
     // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, adresse: adresseDuClient(requete.headers), ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");

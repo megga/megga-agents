@@ -4,7 +4,7 @@
 //
 // C'est un premier filtre, approché : Cloudflare compte lieu par lieu, avec une cohérence éventuelle. La seule limite
 // stricte reste celle de l'instance (30 messages par minute). Stripe n'est pas compté : sa signature sert de garde,
-// et ses rafales légitimes ne doivent jamais être refusées. Les namespace_id 1001 et 1002 sont réservés à ce Worker
+// et ses rafales légitimes ne doivent jamais être refusées. Les namespace_id 1001 à 1004 sont réservés à ce Worker
 // dans le compte Cloudflare.
 
 import type { Env } from "../env";

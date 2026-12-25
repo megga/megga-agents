@@ -162,11 +162,11 @@ export class RefusPorte extends Error {
 }
 
 /** Un appel à la porte, borné à 10 secondes (ou `delaiMs`) ; son statut et son corps JSON, ou RefusPorte. */
-export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env, delaiMs = 10_000): Promise<{ statut: number; corps: T }> {
+export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env, delaiMs = 10_000, entetes: Record<string, string> = {}): Promise<{ statut: number; corps: T }> {
   if (!cloneBranche(env)) throw new RefusPorte(503, "porte non branchée");
   const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${env.CLONE_JETON}` },
+    headers: { ...entetes, "content-type": "application/json", authorization: `Bearer ${env.CLONE_JETON}` },
     body: JSON.stringify(corps),
     signal: AbortSignal.timeout(delaiMs),
   });
@@ -179,10 +179,11 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
  * La naissance d'un titulaire : son clone. Pas de liste d'attente : une zone fermée ou des places gratuites prises sont un
  * refus de la porte (RefusPorte 403). parrain : le code de
  * parrainage (docs/parrainage.md), déjà bien formé ; la porte dit s'il a été rattaché ou ignoré (parrainage), sans jamais
- * refuser la naissance pour lui.
+ * refuser la naissance pour lui. adresse : celle du visiteur (adresseDuClient), relayée signée : la porte borne les naissances
+ * par adresse (clone/src/porte/naissances.ts).
  */
 export async function naitre(
-  d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string },
+  d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string; adresse?: string },
   env: Env = process.env,
 ): Promise<Lien & { deja: boolean; parrainage: IssueParrainage | null }> {
   const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean; parrainage?: unknown }>(
@@ -192,6 +193,8 @@ export async function naitre(
       ...(d.parrain ? { parrain: d.parrain } : {}),
     },
     env,
+    undefined,
+    d.adresse ? entetesAdresse(d.adresse, env) : {},
   );
   if (statut === 202) throw new RefusPorte(403, "places gratuites prises");
   if (!corps.titulaire || !corps.zone) throw new RefusPorte(502, "naissance sans titulaire");
@@ -331,9 +334,9 @@ export function auCloneFormulaire<T>(titulaire: string, chemin: string, formulai
 /**
  * L'adresse du visiteur relayée à la porte, qui la voit sinon comme celle de ce serveur, la même pour tous : dans
  * ENTETE_ADRESSE_CLIENT, signée (clone/src/porte/dictee.ts, relayee) : l'instant en ms dans ENTETE_ADRESSE_LE, et
- * HMAC-SHA256 hexadécimal de CLONE_JETON sur « dictee-adresse:<adresse>:<instant> » dans ENTETE_ADRESSE_SIGNATURE. Le jeton
- * lui-même ne part pas ; la porte refuse une signature de plus de 60 s. Seulement pour la dictée ; jamais rendue au
- * navigateur ni écrite au journal.
+ * HMAC-SHA256 hexadécimal de CLONE_JETON sur « dictee-adresse:<adresse>:<instant> » dans ENTETE_ADRESSE_SIGNATURE. Ces
+ * en-têtes ne portent pas le jeton ; la porte refuse une signature de plus de 60 s. Seulement pour la dictée et la naissance
+ * (naitre) ; jamais rendue au navigateur ni écrite au journal.
  */
 export const ENTETE_ADRESSE_CLIENT = "x-megga-adresse-client";
 export const ENTETE_ADRESSE_LE = "x-megga-adresse-le";

@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { codeMailAttendu, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, type Lien, lier, naitre, RefusPorte } from "@/lib/clone";
+import { adresseDuClient, changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, type Lien, lier, naitre, RefusPorte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
@@ -101,7 +101,7 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
   let lien;
   try {
     // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
-    lien = await naitre({ courriel: ouverture.courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
+    lien = await naitre({ courriel: ouverture.courriel, prenom, pays: c.pays, accordUe: true, adresse: adresseDuClient(entetes), ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");
