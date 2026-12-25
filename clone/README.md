@@ -83,6 +83,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 - **tout est chiffré au repos** dans l'instance, et une valeur chiffrée ne se déchiffre pas chez un autre titulaire ;
 - **l'isolation** entre titulaires, **l'effacement** complet, **le relevé** sans contenu, **les signatures** de Stripe et des sessions.
 - **la revue de sécurité de C1.7b** (`test/securite.test.ts`) : un mail piégé n'écrit rien dans la mémoire ; un destinataire illisible ne passe jamais pour connu ; une règle dure tient malgré les invisibles, les sosies et les retours à la ligne ; un événement de Stripe relivré ne compte qu'une fois ; chaque connexion est notée et visible du titulaire ; la clé de zone change sans perdre une donnée.
+- **la consigne des jetons** (`test/consigne-jetons.test.ts`) : au bout des consignes stables, elle dit aux modèles extérieurs ce que sont les jetons, et ne part jamais chez les modèles maison.
 
 L'essai de charge, hors de la CI : `CHARGE_N=10000 npm run charge` fait naître N titulaires, endort toutes les instances, réveille chacune par sa session, puis fait travailler un échantillon. Il vérifie qu'aucune ne répond pour une autre.
 

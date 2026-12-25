@@ -19,6 +19,7 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
+import { secretDOrigine } from "./secret-origine";
 import { ADRESSE_OU_LIEN, injonction, normal, normalCourriel } from "./extraction";
 import { arrete } from "./abonnement";
 import { preferenceConnue } from "./apprendre";
@@ -327,7 +328,8 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   )[0];
   if (!t || t.etat !== "pret") throw new Error("tour introuvable");
   const r = (remarque ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque ?? ""))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   const juste = choix === t.vrai;
   // Préparer d'abord tout ce qui se chiffre, puis écrire d'un coup : jamais un tour à moitié répondu.
   let exemple: string | null = null;
@@ -384,7 +386,8 @@ export async function remarquer(m: Magasin, id: number, remarque: string): Promi
   if (tour !== String(id)) throw new Error("tour introuvable");
   const registre = registreLu === "proche" ? "proche" : "pro";
   const r = remarque.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   const preference = await preferenceDe(m, r);
   if (!preference) return { retenue: false };

@@ -14,6 +14,7 @@ import { TC } from "@/lib/textes-clone";
 
 const etat = vi.hoisted(() => ({ externe: true, branche: true, aSonClone: async (): Promise<boolean> => false, ouverture: async (): Promise<object | null> => ({}) }));
 const nav = vi.hoisted(() => ({ chemin: "/clone/inscription/accords" }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-megga-ecran": "/clone/inscription/accords" }) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("introuvable");
@@ -100,7 +101,9 @@ describe("l'inscription, depuis le compte d'une entreprise", () => {
     const preuve = page.props.children[1];
     expect(preuve.type).toBe(PreuveCompte);
     expect(preuve.props).toMatchObject({ facteurs: { cle: true, code: true }, secours: false });
-    expect((preuve.props.children as ReactElement<{ compte: CompteEnAttente }>).props.compte).toEqual({
+    const formulaire = preuve.props.children as ReactElement<{ compte: CompteEnAttente; adresse: string }>;
+    expect(formulaire.props.adresse).toBe("/clone/inscription/accords");
+    expect(formulaire.props.compte).toEqual({
       utilisateur: "u1", courriel: "ondine@exemple.fr", prenom: "Ondine", fournisseur: null, entreprise: { espace: "/accueil/fleuriste" },
     });
   });

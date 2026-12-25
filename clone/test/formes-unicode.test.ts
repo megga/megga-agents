@@ -19,10 +19,12 @@ import { appelerApplication } from "../relais/src/applications";
 import { appelerComposio } from "../relais/src/composio";
 import { normaliser } from "../src/titulaire/autonomie";
 import { liens } from "../src/titulaire/bornes";
+import { motsDe } from "../src/titulaire/documents";
 import { details, distance } from "../src/titulaire/ecart";
 import { injonction, normal, normalCourriel } from "../src/titulaire/extraction";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { sorte } from "../src/titulaire/noms-vus";
+import { deposerPieces } from "../src/titulaire/pieces";
 import { relireLecture, relireLivrable } from "../src/titulaire/portrait/relecture";
 import { horsDemande, texteNettoye } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
@@ -203,6 +205,7 @@ describe("un long texte est lu par morceaux", () => {
     ["extraction.ts, normal", () => normal(LONG)],
     ["extraction.ts, normalCourriel", () => normalCourriel(`${MOT}@exemple.fr`)],
     ["extraction.ts, injonction", () => injonction(LONG)],
+    ["documents.ts, motsDe", () => motsDe(LONG)],
     ["autonomie.ts, normaliser", () => normaliser(LONG)],
     ["bornes.ts, lisible", () => liens(LONG)],
     ["noms-vus.ts, sorte", () => sorte(MOT)],
@@ -235,6 +238,21 @@ describe("un long texte est lu par morceaux", () => {
     let r: Json = {};
     const max = await plusLongue(async () => (r = await appelerApplication({ [liaison]: { executer } } as never, d)));
     expect(JSON.parse(r.texte).campaigns[0].name).toBe(LONG);
+    expect(max).toSatisfy(parMorceaux);
+  });
+
+  it("pieces.ts, le texte d'une pièce : le secret cherché, puis le bloc lu par le modèle", async () => {
+    const { titulaire } = await inscrire("formes-piece@exemple.fr");
+    let texte = "";
+    const max = await plusLongue(() =>
+      dans(titulaire, async (m) => {
+        const r = await deposerPieces(m as unknown as VraiMagasin, 1, [{ nom: "note.txt", type: "text/plain", octets: new TextEncoder().encode(LONG) }]);
+        if (!("blocs" in r)) throw new Error(r.erreur);
+        texte = r.blocs[0].texte;
+      }),
+    );
+    expect(texte).toContain("<attached_file");
+    expect(texte).not.toContain("removed");
     expect(max).toSatisfy(parMorceaux);
   });
 
@@ -321,6 +339,14 @@ describe("les lignes de la recherche de secret (commun/secrets.ts)", () => {
         expect(lues[0].length, ligne).toBeLessThanOrEqual(65);
       }
     });
+
+  it("une ligne en retrait de plus de 64 espaces est lue", () => {
+    for (const n of [64, 65, 300])
+      for (const t of ["| Mot de passe | Tournesol-8841 |", "export DB_PASSWORD=Tournesol-8841"]) {
+        const lues = deLigne(LIGNES.join("\n")).map((x) => new RegExp(x.source, x.flags).exec(`Bonjour\n${" ".repeat(n)}${t}`)?.index).filter((i) => i !== undefined);
+        expect(lues, JSON.stringify([n, t])).toEqual([8]);
+      }
+  });
 
   it("un secret posé après une fin de ligne, quelle qu'elle soit, reste trouvé", () => {
     for (const fin of Object.values(FINS))

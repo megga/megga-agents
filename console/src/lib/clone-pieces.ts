@@ -4,7 +4,7 @@
 // les garde chiffrées, en documents de l'agent (GET /documents/:id). Des fonctions pures, sans React : les routes, l'écran et
 // les essais les partagent.
 
-import { tropLongAComposer, uneLigne } from "./texte-borne";
+import { ligneEnvoyee, tropLongAComposer, uneLigne } from "./texte-borne";
 import { TC } from "./textes-clone";
 
 /**
@@ -110,23 +110,24 @@ export const sansExtension = (nom: string) => nom.replace(/\.[^.]+$/, "");
 const BOUT_LU = 32 * 1024;
 
 /**
- * Le nom d'une pièce : d'une ligne, sans caractère de contrôle ni invisible, ses blancs resserrés ; raccourci à
- * BORNES_PIECES.nom caractères en gardant son extension. null s'il ne reste rien.
+ * Le nom d'une pièce tel qu'il part au clone (ligneEnvoyee) : d'une ligne, sans caractère de contrôle, ses blancs resserrés ;
+ * raccourci à BORNES_PIECES.nom caractères en gardant son extension. Vide s'il ne reste rien.
  */
-export function nomPiece(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const t = uneLigne(v.length > 2 * BOUT_LU ? v.slice(0, BOUT_LU) + v.slice(-BOUT_LU) : v);
+export function nomEnvoye(v: string): string {
+  const t = ligneEnvoyee(v.length > 2 * BOUT_LU ? v.slice(0, BOUT_LU) + v.slice(-BOUT_LU) : v);
   // Borné avant le nettoyage : d'un nom trop long, seuls comptent son début et sa fin (l'extension).
   const long = tropLongAComposer(t, BORNES_PIECES.nom);
   const bout = 8 * BORNES_PIECES.nom;
   const n = (long ? t.slice(0, bout) : t).normalize("NFC");
-  if (!n) return null;
   const lettres = [...n];
   if (lettres.length <= BORNES_PIECES.nom) return n;
   const ext = extensionDe(long ? t.slice(-bout).normalize("NFC") : n);
   const suite = ext && ext.length < 10 ? `.${ext}` : "";
-  return lettres.slice(0, BORNES_PIECES.nom - suite.length).join("").trimEnd() + suite;
+  return ligneEnvoyee(lettres.slice(0, BORNES_PIECES.nom - suite.length).join("")) + suite;
 }
+
+/** Le nom d'une pièce tel qu'il se lit : celui qui part, sans invisible. null s'il ne reste rien. */
+export const nomPiece = (v: unknown): string | null => (typeof v === "string" && uneLigne(nomEnvoye(v))) || null;
 
 /** Une pièce prête à partir : son nom propre, sa taille, et le type que reçoit le moteur. */
 export type PieceLue = { nom: string; taille: number; type: string };

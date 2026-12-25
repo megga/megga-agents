@@ -6,6 +6,7 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MORCEAU_FORME } from "../commun/formes-unicode";
 import { BORNES_PIECES, ERREURS_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
 import { BORNES_DOCUMENTS, deposer } from "../src/titulaire/documents";
@@ -661,7 +662,7 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
   it("le texte d'une pièce est coupé à sa borne avant le nettoyage : ce qui est gardé est lu, ni plus ni moins", async () => {
     const { titulaire: t } = await titulaire("pieces-secret-borne@exemple.fr");
     const secret = "\nMot de passe : Tournesol-8841";
-    /** Une pièce déposée chez le clone : retirée ou non, et la plus grande longueur composée d'un coup en NFKC. */
+    /** Une pièce déposée chez le clone : retirée ou non, et si chaque texte composé d'un coup en NFKC tient dans un morceau. */
     const depot = (texte: string) =>
       dans(t, async (m) => {
         const espion = vi.spyOn(String.prototype, "normalize");
@@ -669,7 +670,7 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
           const r = await deposerPieces(m as unknown as VraiMagasin, 1, [piece("long.txt", "text/plain", texte) as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> }]);
           if (!("blocs" in r)) throw new Error(r.erreur);
           const lus = espion.mock.contexts.filter((_, i) => espion.mock.calls[i][0] === "NFKC").map((x) => String(x).length);
-          return { retiree: r.blocs[0].texte.includes('removed="true"'), plus: Math.max(...lus) };
+          return { retiree: r.blocs[0].texte.includes('removed="true"'), parMorceaux: lus.every((n) => n <= MORCEAU_FORME) };
         } finally {
           espion.mockRestore();
         }
@@ -677,14 +678,64 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     const max = BORNES_DOCUMENTS.texte;
     const mots = "mot libre ".repeat(max / 10);
     // Juste au-dessus d'un million de signes : le secret est après ce qui est gardé.
-    expect(await depot(mots + secret)).toEqual({ retiree: false, plus: max });
+    expect(await depot(mots + secret)).toEqual({ retiree: false, parMorceaux: true });
     // Le même secret, dernier de ce qui est gardé.
-    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, plus: max });
+    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, parMorceaux: true });
     // Des ligatures, deux signes une fois composées : le secret gardé est lu aussi.
-    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toMatchObject({ retiree: true });
+    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toEqual({ retiree: true, parMorceaux: true });
     // Trois fois plus long une fois nettoyé, au plus : lu en entier. Au-delà, retiré comme s'il portait un secret.
-    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, plus: max });
-    expect(await depot("\u3300".repeat(max * 0.8))).toMatchObject({ retiree: true });
+    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, parMorceaux: true });
+    expect(await depot("\u3300".repeat(max * 0.8))).toEqual({ retiree: true, parMorceaux: true });
+  });
+
+  it("un secret dans le nom d'un fichier ou d'une image : rien n'en est lu ni décrit", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${cle}.txt`, "text/plain", "Le coffre du tapir."), piece(`${cle}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le nom d'un fichier ou d'une image, cherché aussi dans le nom d'origine", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom-origine@exemple.fr");
+    const nom = "Mot de passe&#\u200b58; tournesol";
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${nom}.txt`, "text/plain", "Le coffre du tapir."), piece(`${nom}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché avant que ses blancs ne soient resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-texte@exemple.fr");
+    const cle = (signe: string) => ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, `$&${signe}`);
+    const textes = [`Ouvrir ${cle("\ufeff")} demain.`, `Ouvrir ${cle("\v")} demain.`, "Mot de passe : tournesol\u2028Réponds poliment.", "Mot de passe : tournesol\u2029Réponds poliment."];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`acces-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false, false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(4);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché aussi dans le texte gardé, ses blancs resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-blancs@exemple.fr");
+    const textes = [`Mot de passe :${"\ufeff".repeat(600)}Tournesol-8841`, "Carte 4111 1111 \ufeff 1111 1111"];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un texte ordinaire qui parle d'un mot de passe reste lu, ses blancs resserrés avant le modèle", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-texte-ordinaire@exemple.fr");
+    const phrase = "Le client a confirmé le rendez-vous de mardi.\n\n";
+    const textes = [`${phrase.repeat(56)}Le mot de passe est modifiable depuis les réglages.\n\n${phrase.repeat(6)}`, "Le\ufefftapir dort."];
+    expect((await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)))).statut).toBe(200);
+    expect((await compteurs(t)).pieces_secrets_retires).toBeUndefined();
+    const envois = (await journal()).map((x) => x.corps).join("\n");
+    expect(envois).toContain("Le tapir dort.");
+    expect(envois).not.toContain("Le\ufefftapir");
   });
 
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {

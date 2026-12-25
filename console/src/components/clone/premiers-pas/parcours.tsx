@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -73,13 +73,15 @@ const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
 /** L'écran où mène une étape faite de la liste (les deux premières, l'inscription, ne mènent plus nulle part). */
 const CIBLES: Partial<Record<number, Etape>> = { 2: "metier", 3: "outils", 4: "clone", 5: "limites" };
 
-export function PremiersPas({ utilisateur, construction, profil }: {
+export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   utilisateur: string;
   /** La construction déjà partie à la porte (portrait), finie ou non, ou pas encore (null). Elle prime sur le navigateur. */
   construction: "portrait" | null;
   /** Le clone tel que la porte le garde, quand la construction est partie (null si elle ne le dit pas) : il prime sur le
    * navigateur qui n'a pas envoyé lui-même (un autre appareil, des réponses effacées). */
   profil: Profil | null;
+  /** L'écran que l'adresse demandée au serveur nomme (null : l'adresse seule), pour la coquille d'avant la lecture du navigateur. */
+  adresse: Etape | null;
 }) {
   const router = useRouter();
   // La porte avait déjà une construction quand ce navigateur a envoyé (un autre appareil, ou un envoi d'avant dont la
@@ -93,8 +95,6 @@ export function PremiersPas({ utilisateur, construction, profil }: {
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
   const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const chemin = useChemin();
-  // Au rendu du serveur, l'adresse seule : la coquille de l'écran qu'elle nomme, sans son contenu.
-  const cheminServeur = usePathname();
   const stocke = useMemo(() => lireReponses(brut), [brut]);
   const avatar = useMemo(() => (avatarValide(image) ? image : null), [image]);
   // L'écran : celui de l'adresse (Précédent, Suivant, une étape de la liste), sinon le dernier ouvert, où l'on reprend.
@@ -150,8 +150,7 @@ export function PremiersPas({ utilisateur, construction, profil }: {
   const liste = TC.onboarding.listeK;
   // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
   if (!pret) {
-    const vue = etapeDeLAdresse(cheminServeur);
-    return vue ? <Coquille liste={liste} ici={PLACE[vue].ici} panneau={PLACE[vue].panneau} /> : <div className="onboarding" />;
+    return adresse ? <Coquille liste={liste} ici={PLACE[adresse].ici} panneau={PLACE[adresse].panneau} /> : <div className="onboarding" />;
   }
 
   // Un avatar sans son image n'est pas un clone : à son écran, rien n'est choisi.

@@ -21,6 +21,7 @@
 // devient pas un destinataire nommé, et une action qui suit attend l'accord (Lu.aLuPieces). La tâche est inscrite comme
 // lectrice de ces documents (documents_lus) : en supprimer un vide son fil, comme pour un document cherché.
 
+import { enForme } from "../../commun/formes-unicode";
 import { POIDS } from "../../commun/offres";
 import type { Bloc, Message, TypeImage } from "../../commun/modele";
 import { BORNES_PIECES, type ErreurPiece, type PieceRecue, type RefusPiece, refusPiece, type VuePiece } from "../../commun/pieces";
@@ -30,6 +31,8 @@ import { couper } from "./lectures";
 import type { Magasin } from "./magasin";
 import { neutraliserMegga } from "./neutraliser";
 import { contientSecret } from "./secrets";
+import { secretDOrigine } from "./secret-origine";
+import { texteDOrigine } from "./texte-borne";
 
 /** Le type d'après l'extension du nom, quand le navigateur n'en donne pas un des nôtres. */
 const EXTENSIONS: Record<string, TypeRecu> = {
@@ -120,14 +123,16 @@ function parts(longueurs: number[]): number[] {
  */
 const neutre = (t: string) =>
   neutraliserMegga(
-    t
-      .normalize("NFKC")
+    enForme(t, "NFKC")
       .replace(/[<\u2329\u27E8\u3008]/g, "‹")
       .replace(/[>\u232A\u27E9\u3009]/g, "›"),
   );
 
 /** Ce que le modèle lit d'une pièce retirée pour un secret : rien de son contenu. */
 const RETIREE = "The content of this file was removed before reading: it contained a secret.";
+
+/** Un contrôle, un invisible ou un séparateur de ligne rare : le texte d'origine d'un fichier n'est relu que s'il en porte un. */
+const RARES = /(?![\t\n\r])[\p{Cc}\p{Cf}]|[\p{Zl}\p{Zp}]/u;
 
 /** Les fenêtres où chercher un secret, et ce qu'elles reprennent de la précédente : assez pour un mot de secret et sa valeur. */
 const FENETRE = 500;
@@ -139,7 +144,7 @@ const REPRISE = 200;
  * borne n'est pas relu : la pièce est retirée, comme si elle portait un secret.
  */
 function secretDans(texte: string): boolean {
-  const t = texte.slice(0, BORNES_DOCUMENTS.texte).normalize("NFKC");
+  const t = enForme(texte.slice(0, BORNES_DOCUMENTS.texte), "NFKC");
   if (t.length > 3 * BORNES_DOCUMENTS.texte) return true;
   for (let i = 0; i < t.length; i += FENETRE - REPRISE) {
     if (contientSecret(t.slice(i, i + FENETRE))) return true;
@@ -263,8 +268,10 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
   // Le texte des fichiers, tiré dans l'instance, sans aucun appel.
   for (const l of lues) {
     if (l.image) continue;
+    let brut: string;
     try {
-      l.texte = resserrer(await extraire(l.octets, l.type));
+      brut = await extraire(l.octets, l.type);
+      l.texte = resserrer(brut);
     } catch (e) {
       // Ses octets ne sont pas son type (un exécutable renommé) : refusé comme un type ; le reste ne se lit pas.
       if (e instanceof Illisible && e.message === "signature") return refus("type_refuse", l.rang);
@@ -272,7 +279,8 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
       return refus("piece_illisible", l.rang);
     }
     if (!l.texte) return refus("piece_sans_texte", l.rang);
-    if (contientSecret(l.nom) || secretDans(l.texte)) retirer(l);
+    // Le secret se cherche aussi dans le nom et le texte d'origine.
+    if (contientSecret(l.nom) || secretDOrigine(recues[l.rang].nom) || secretDans(l.texte) || (RARES.test(brut) && secretDans(texteDOrigine(brut)))) retirer(l);
     else l.decoupe = decouper(l.texte);
   }
 
@@ -284,7 +292,7 @@ export async function deposerPieces(m: Magasin, agent: number, recues: PieceRecu
 
   // Les images, décrites par le modèle de vision maison, sauf si aucune tâche ne partira (le clone attend, un secret dans les
   // mots du titulaire) : rien n'est dépensé. Une image au nom porteur d'un secret n'est pas décrite non plus.
-  for (const l of images) if (contientSecret(l.nom)) retirer(l);
+  for (const l of images) if (contientSecret(l.nom) || secretDOrigine(recues[l.rang].nom)) retirer(l);
   const aDecrire = images.filter((l) => !l.retiree);
   if (aDecrire.length && o.decrire && m.reglage("coupe_megga") !== "1" && !attenteAvantTache(m, POIDS.tache)) {
     if (m.depenseDuJour().atteint) return refus("plafond_atteint", aDecrire[0].rang);

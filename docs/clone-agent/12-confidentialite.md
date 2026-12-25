@@ -60,6 +60,8 @@ Avant tout appel à un modèle extérieur, le sas (dans la passerelle, dans la z
 
 **Quand la tâche a besoin de la vraie valeur** (remplir un formulaire avec une adresse, écrire à une personne par son prénom) : le modèle extérieur raisonne sur le jeton (« mettre [ADRESSE_1] dans le champ Adresse », « Bonjour [PERSONNE_1], ») ; ce sont nos outils, dans la zone, qui posent la vraie valeur. C'est le même principe que le coffre pour les mots de passe (05).
 
+**Ce que le modèle extérieur sait des jetons** : une consigne fixe de MEGGA, au bout des consignes stables (`clone/passerelle/src/consigne-jetons.ts`), lui dit que chaque jeton tient la place d'une vraie valeur, à recopier tel quel et à ne jamais redemander au titulaire, et qu'il ne doit pas en inventer. Les modèles maison, qui lisent les vraies valeurs, ne la reçoivent pas.
+
 **Le style du titulaire** : ses exemples d'écriture passent aussi par le sas. Ce qui fait le style (longueur, formules, ponctuation, ton) survit à la pseudonymisation ; ce qui identifie, non.
 
 **Ce que le sas refuse** : si la détection est incertaine, si une donnée de classe A apparaît, ou si le texte, une fois pseudonymisé, reste reconnaissable (un récit très singulier), la tâche repart vers un modèle maison. **Il ne laisse jamais sortir un texte brut faute de mieux.**
