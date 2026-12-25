@@ -222,7 +222,8 @@ export async function faire(
 
 /**
  * Ce que le titulaire demande de retenir : une note à confirmer. S'il reparle d'une personne oubliée, sa fiche revient d'abord ;
- * avec le lien qu'il écrit, elle dit déjà l'essentiel, et la phrase n'est pas gardée en plus. Son nom lu ailleurs que dans la
+ * avec le lien qu'il écrit, elle dit déjà l'essentiel, et la phrase n'est pas gardée en plus. Une adresse qui n'était pas déjà la
+ * sienne reste dans la note : posée sur une fiche confirmée, elle serait sûre (adressesConfirmees). Son nom lu ailleurs que dans la
  * demande n'écrit rien ; un prénom seul reste une note. Dans les deux cas, le modèle demande le nom complet.
  */
 async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, maintenant: number, sesMots?: readonly string[]): Promise<string> {
@@ -239,7 +240,8 @@ async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, mai
     await ecrirePersonne(m, { nom, courriel: personne.courriel, lien, tutoiement: false });
     await personne.lever();
     ecrit = `Saved in the portrait: ${["name", ...(personne.courriel ? ["email"] : []), ...(lien ? ["relation"] : [])].join(", ")}. `;
-    if (lien) return `${ecrit}Who this person is to the user is saved, never save it again. Only if the sentence also said something else, call retenir once more with that part alone, without personne.`;
+    if (personne.aConfirmer && !normalCourriel(fait).includes(personne.aConfirmer)) fait = `${fait} (${personne.aConfirmer})`;
+    if (lien && !personne.aConfirmer) return `${ecrit}Who this person is to the user is saved, never save it again. Only if the sentence also said something else, call retenir once more with that part alone, without personne.`;
   }
   m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(fait, "faits:valeur"), maintenant);
   // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
