@@ -206,6 +206,7 @@ const OU_REGLAGES: [cle: keyof typeof TC.recherche.reglages, section: string, pa
   ["bulles", "general", "", "titre"],
   ["orthographe", "general", "", "titre"],
   ["deconnexion", "general", "", "@compte"],
+  ["pause", "general", "", TC.pause.ligne],
   ["portrait", "portrait", "", ""],
   ["autonomie", "autonomie", "", ""],
   ["applications", "applications", "", ""],

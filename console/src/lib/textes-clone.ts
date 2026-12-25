@@ -487,6 +487,8 @@ export const TC = {
       bulles: ["Vos bulles", "couleur messages apparence"],
       orthographe: ["Vérifier l’orthographe pendant la saisie", "correcteur fautes"],
       deconnexion: ["Se déconnecter", "déconnexion quitter sortir"],
+      // Pas dans la planche (proposé le 25.12.2026, à relire par Julien).
+      pause: ["Mettre en pause", "arrêter stop suspendre reprendre"],
       portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
       autonomie: ["Autonomie", "accord seul demander permission"],
       applications: ["Applications", "connecter intégrations outils comptes"],
@@ -654,6 +656,39 @@ export const TC = {
     enDouble: "Cette routine existe déjà.",
     // Brouillon, texte à écrire par Julien.
     datePassee: "Cette date est passée.",
+  },
+  // La pause du clone par son titulaire (proposé le 25.12.2026, à relire par Julien). Chaque phrase suit le moteur : la décision
+  // d'une action (clone/src/titulaire/autonomie.ts), les envois (mains.ts), les routines (routines.ts), les accords
+  // (validation.ts), les choix (reprise.ts). Un comportement qui change là-bas se corrige ici.
+  pause: {
+    ligne: "Pause",
+    mettre: "Mettre en pause",
+    reprendre: "Reprendre",
+    etats: {
+      marche: "Votre clone travaille selon votre réglage d'autonomie.",
+      pause: "En pause. Aucune action ne part, il répond encore à vos messages.",
+      megga: "Arrêté par MEGGA, qui seul peut le relancer.",
+    },
+    inconnu: "L'état de votre clone ne s'affiche pas.",
+    question: "Mettre votre clone en pause\u00A0?",
+    sArrete: "Ce qui s'arrête",
+    arrets: [
+      "La demande en cours et les routines, celles de vos agents aussi. Les routines manquées ne sont pas rattrapées.",
+      "Les e-mails et les autres actions. Un e-mail déjà validé est annulé s'il devait partir pendant la pause.",
+      "L'usage de vos applications connectées. Vos e-mails et votre agenda restent lus.",
+      "Vos accords. Vous pouvez écarter une action à valider, mais ni la valider, ni répondre à une question à choix.",
+    ],
+    continue: "Ce qui continue",
+    suites: [
+      "Votre clone et vos agents répondent à vos messages, avec vos crédits.",
+      "Votre clone apprend encore de ce que vous lui donnez à lire.",
+      "Les actions à valider expirent à leur date.",
+      "Votre abonnement court toujours.",
+    ],
+    avis: {
+      pause: "Votre clone est en pause\u00A0: aucune action ne part, ni de lui ni de vos agents.",
+      megga: "MEGGA a arrêté votre clone. Il reprendra quand MEGGA le relancera.",
+    },
   },
   // La question à choix dans le fil (proposé le 25.12.2026, à relire par Julien) : ses états, et pourquoi une réponse est refusée.
   choix: {

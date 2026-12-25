@@ -468,7 +468,9 @@ function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation
  * c'est la sienne.
  */
 function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
-  const { fiche } = useAgents();
+  const { fiche, agents } = useAgents();
+  // En pause, par vous ou par MEGGA : la ligne le dit sur tous les écrans ; le bandeau de la conversation dit lequel.
+  const enPause = agents?.find((a) => a.id === PREMIER)?.pause === true;
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
   const marque = conversation && !(fiche && fiche.id !== PREMIER);
@@ -484,7 +486,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{enPause ? TC.prevu.enPause : TC.votreClone}</span>
       </span>
     </Link>
   );

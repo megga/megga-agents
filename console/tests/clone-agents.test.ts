@@ -448,7 +448,12 @@ describe("api/clone/agents/[id]/etat", () => {
       oublierSessions();
       const r = await poserEtat(requete("/api/clone/agents/1/etat", "PUT", { pause: false }), params("1"));
       expect(r.status, String(statut)).toBe(attendu);
-      expect(JSON.stringify(await r.json())).not.toContain("MEGGA");
+      const texte = JSON.stringify(await r.json());
+      expect(texte).not.toContain("relance impossible");
+      expect(texte).not.toContain("erreur interne");
+      // La coupure se dit au titulaire, avec nos mots.
+      if (attendu === 409) expect(texte).toContain(TC.cloneCoupe);
+      else expect(texte).not.toContain("MEGGA");
     }
   });
 });
