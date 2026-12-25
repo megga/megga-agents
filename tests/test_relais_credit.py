@@ -17,7 +17,7 @@ from noyau import credit, stockage
 from noyau.agent import construire, modele
 from noyau.app import creer
 from noyau.config import lire
-from packs.immobilier.redaction import Assistante, Choisisseuse, Redactrice
+from packs.immobilier.redaction import Assistante, Choisisseuse, Indisponible, Redactrice
 from test_app import CONF, FauxExpediteur
 from test_lot3 import conf
 from test_suivi import ecrire
@@ -345,10 +345,8 @@ def test_rediger_sans_les_photos_ne_dit_rien_avoir_vu(monde):
 
 
 def test_un_pdf_et_le_choix_des_photos_n_ont_pas_de_relais(monde, journal):
-    import anthropic
-
     monde.claude.reponses, monde.deepseek.reponses = [refus_claude()], [dit_deepseek()]
-    with pytest.raises(anthropic.BadRequestError):  # l'erreur d'aujourd'hui, telle quelle
+    with pytest.raises(Indisponible):
         run(redacteur(monde).lire_pdf(b"%PDF-1.7"))
     assert run(redacteur(monde, Choisisseuse).ordre([JPEG, JPEG])) == [0, 1]
     assert monde.deepseek.recus == [] and notes(journal, 1) == ["Anthropic"]  # MEGGA le sait quand même
@@ -356,20 +354,18 @@ def test_un_pdf_et_le_choix_des_photos_n_ont_pas_de_relais(monde, journal):
 
 @pytest.mark.parametrize("refus,secours", [(refus_claude("max_tokens: refusé"), "deepseek-v4-pro"), (refus_claude("cle", 401), "deepseek-v4-pro"),
                                            (refus_claude(), None), (refus_claude(), "claude-haiku-5-5")])
-def test_la_redaction_garde_ses_autres_erreurs(monde, refus, secours):
-    import anthropic
-
+def test_une_erreur_sans_relais_ne_dit_rien_du_fournisseur(monde, refus, secours, caplog):
+    """L'agent lit cette erreur et peut la répéter au courtier ; le détail reste au journal du serveur."""
     monde.claude.reponses, monde.deepseek.reponses = [refus], [dit_deepseek()]
-    with pytest.raises(anthropic.APIStatusError):
+    with pytest.raises(Indisponible) as e:
         run(redacteur(monde, secours=secours).relire({"titre": "Villa"}, "sources"))
-    assert monde.deepseek.recus == []
+    assert str(e.value) == "le service de rédaction ne répond pas pour le moment"
+    assert refus[1]["error"]["message"][:30] in caplog.text and monde.deepseek.recus == []
 
 
-def test_un_relais_en_echec_rend_l_erreur_d_origine(monde):
-    import anthropic
-
+def test_un_relais_en_echec_ne_dit_rien_non_plus(monde):
     monde.claude.reponses, monde.deepseek.reponses = [refus_claude()], [refus_deepseek()]
-    with pytest.raises(anthropic.BadRequestError):
+    with pytest.raises(Indisponible):
         run(redacteur(monde).relire({"titre": "Villa"}, "sources"))
     assert len(monde.deepseek.recus) == 1
 
@@ -430,6 +426,13 @@ def test_l_alerte_est_une_regle_de_l_atelier():
     maintenant = time.time()
     c = {"releve_le": maintenant, "jours": {time.strftime("%Y-%m-%d", time.gmtime(maintenant)): {"journal": {"credit_epuise": {"nombre": 1}}}}}
     assert mesurer(c, "credit_epuise", 1, maintenant) == 1
+
+
+def test_alix_ne_nomme_ni_modele_ni_fournisseur():
+    from noyau.agent import consignes
+
+    regle = [c for c in consignes(conf()) if "name no model or provider" in c]
+    assert len(regle) == 1 and "MEGGA" in regle[0]
 
 
 def test_modele_garde_ses_classes():
