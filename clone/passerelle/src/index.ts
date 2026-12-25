@@ -22,6 +22,7 @@ import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAI
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
+import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
@@ -341,8 +342,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
       // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
       // Le JSON que porte un texte (un résultat tiers dans son enveloppe, une réponse coupée) est lu sans ses échappements.
-      const p = (s: string, consignes = false, message = false) => {
-        const r = pseudonymiserLu(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES, message);
+      const p = (s: string, consignes = false, message = false, fixes = VALEURS_FIXES) => {
+        const r = pseudonymiserLu(s, fil.table, connus, consignes, consignes ? undefined : fixes, message);
         masques += r.masques;
         return r.texte;
       };
@@ -367,7 +368,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
       let parts = decoupe.map((m) => (m.fixe ? m : { ...m, texte: p(m.texte, true) }));
-      variableSortant = req.variable ? p(req.variable) : "";
+      // Le Portrait (RequeteModele.portrait) : dans sa partie variable, et là seulement, un métier de la liste n'est pas un nom.
+      const fixesVariable = req.portrait === true && req.variable ? new Set([...VALEURS_FIXES, ...suitesDeMetier(req.variable)]) : VALEURS_FIXES;
+      variableSortant = req.variable ? p(req.variable, false, false, fixesVariable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
         content: m.blocs.map((b) =>

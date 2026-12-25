@@ -436,6 +436,8 @@ async function generer(m: Magasin, g: Garde, c: { systeme: string; variable: str
       lecture: false,
       systeme: c.systeme,
       variable: c.variable,
+      // Le métier écrit avec des majuscules n'y passe pas pour un nom (passerelle/src/metiers.ts).
+      portrait: true,
       outils: [],
       nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }],
       connus: await m.connus(),
