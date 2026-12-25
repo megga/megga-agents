@@ -7,14 +7,17 @@ import { BLOC, CORPS_MAX, type Delais, TOUR_MAX, tailleAnnoncee } from "./corps-
 
 /** Le corps d'une écriture : 600 000 octets au plus (une image de 400 Ko en base64 et son JSON). */
 export const ECRITURE_MAX = 600_000;
+/** Le corps d'une écriture de l'admin : 1 000 000 octets au plus (une configuration entière) ; chaque route a sa limite. */
+export const ADMIN_MAX = 1_000_000;
 
 /**
- * Deux réserves séparées, en octets : le plus gros corps admis, la part d'un compte et le total. Les écritures (premiers pas,
- * agents, groupes) et les tours de conversation (les deux routes de CopilotKit). Réglées pour l'instance de
- * hebergement/wrangler.jsonc.
+ * Trois réserves séparées, en octets : le plus gros corps admis, la part d'un compte et le total. Les écritures (premiers pas,
+ * agents, groupes), celles de l'admin (lib/admin/garde.ts) et les tours de conversation (les deux routes de CopilotKit).
+ * Réglées pour l'instance de hebergement/wrangler.jsonc.
  */
 export const RESERVES = {
   ecritures: { corps: ECRITURE_MAX, compte: 4 * ECRITURE_MAX, total: 16 * ECRITURE_MAX },
+  admin: { corps: ADMIN_MAX, compte: 4 * ADMIN_MAX, total: 8 * ADMIN_MAX },
   tours: { corps: TOUR_MAX, compte: TOUR_MAX, total: 2 * TOUR_MAX },
 };
 type Reserve = keyof typeof RESERVES;
@@ -31,7 +34,8 @@ const DELAIS: Delais = { silence: SILENCE_MAX_MS, arrivee: TRANSFERT_MAX_MS };
  */
 type EnVol = Record<Reserve, { parCompte: Map<string, number>; total: number }>;
 const globale = globalThis as unknown as { corpsEnVol?: EnVol };
-const enVol: EnVol = (globale.corpsEnVol ??= { ecritures: { parCompte: new Map(), total: 0 }, tours: { parCompte: new Map(), total: 0 } });
+const vide = () => ({ parCompte: new Map<string, number>(), total: 0 });
+const enVol: EnVol = (globale.corpsEnVol ??= { ecritures: vide(), admin: vide(), tours: vide() });
 
 /** Tient la place d'un corps, et donne de quoi la rendre : les appels suivants ne font rien. */
 export type Tenir = () => () => void;
