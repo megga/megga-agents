@@ -159,7 +159,7 @@ export function Reprendre({ id }: { id: string }) {
 export function AppliquerPrix({ id, prix, devise, rythme }: { id: string; prix: number; devise: string; rythme: Abonnement["rythme"] }) {
   const { confirmer } = useEnvoi();
   return (
-    <Confirmation titre={TE.appliquerPrixTitre} effet={TE.nouveauPrixEffet(TE.prixPeriode[rythme](TA.montantEn(prix, devise)), TE.prorata(rythme === "annuel"))}
+    <Confirmation titre={TE.appliquerPrixTitre} effet={TE.nouveauPrixEffet(TE.prixPeriode[rythme](TA.montantEn(prix, devise)), TE.prorata(rythme))}
       bouton={TE.appliquerPrix} onConfirmer={confirmer(adresse(id, "stripe/prix"), "POST", { prix }, () => TA.abonnementEnregistre)}>
       {TE.appliquerPrix}
     </Confirmation>
@@ -285,7 +285,7 @@ export function GesteContrat({ id, devise, contrat, abonnement, relie, miseFactu
           {(prix !== null || mise !== null) && (
             <p role="status" className="m-0 text-[13px] leading-5 font-[500] text-ink">
               {[
-                prix !== null && TE.nouveauPrixEffet(TE.prixPeriode[s.rythme](TA.montantEn(prix, devise)), TE.prorata(s.rythme === "annuel" || abonnement?.rythme === "annuel")),
+                prix !== null && TE.nouveauPrixEffet(TE.prixPeriode[s.rythme](TA.montantEn(prix, devise)), TE.prorata(s.rythme, abonnement?.rythme)),
                 mise !== null && TE.miseEnServiceEffet(TA.montantEn(mise, devise)),
               ].filter(Boolean).join(" ")}
             </p>

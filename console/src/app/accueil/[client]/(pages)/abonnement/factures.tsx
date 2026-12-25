@@ -1,7 +1,7 @@
 import { Pastille, type Etat } from "@/components/admin/pastille";
 import { accueil } from "@/lib/accueil";
 import { ouRefus, RefusChamps } from "@/lib/admin/atelier";
-import { adresseFacture, attendPaiement, jourDe, type FactureEntreprise, type StatutFacture } from "@/lib/admin/facturation";
+import { adresseFacture, attendPaiement, jourDe, resteAPayer, type FactureEntreprise, type StatutFacture } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 
@@ -15,6 +15,7 @@ const BOUTON = "inline-flex h-9 items-center rounded-full px-4 text-[14px] font-
 
 function Ligne({ f }: { f: FactureEntreprise }) {
   const attend = attendPaiement(f);
+  const reste = resteAPayer(f);
   const montant = TA.montantEn(f.montant, f.devise);
   const nom = f.numero ? `${f.numero}, ${montant}` : montant;
   const page = adresseFacture(f.lien);
@@ -23,7 +24,7 @@ function Ligne({ f }: { f: FactureEntreprise }) {
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
       <span className="flex min-w-[200px] flex-1 flex-col">
         <b className="text-[14.5px] font-bold">{nom}</b>
-        <span className="text-[13px] text-muted-ink">{T.factureDu(jourDe(f.quand), attend ? jourDe(f.echeance) : null)}</span>
+        <span className="text-[13px] text-muted-ink">{T.factureDu(jourDe(f.quand), attend ? jourDe(f.echeance) : null, reste === null ? null : TA.montantEn(reste, f.devise))}</span>
       </span>
       <Pastille etat={ETAT[f.statut] ?? "faint"} texte={T.statutsFacture[f.statut] ?? f.statut} />
       {pdf && <a href={pdf} target="_blank" rel="noreferrer" aria-label={`${T.pdfFacture} ${nom}`} className={BOUTON + "trait text-ink hover:bg-hover"}>{T.pdfFacture}</a>}

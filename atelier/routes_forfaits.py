@@ -118,7 +118,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
     async def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...), prix: float | None = None):
         """`prix` : le montant de la période que l'écran a montré, quand Stripe encaisse déjà et que ce montant change."""
         megga(qui)
-        await bd(client_de, qui, ident)
+        c = await bd(client_de, qui, ident)
         try:
             a = Abonnement.model_validate(corps)
         except ValidationError as e:
@@ -127,8 +127,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if forfait_du_client(await bd(lire_catalogue, reglages), a, contrat) is None:
             raise Refus(422, "aucun contrat pour cette entreprise" if a.forfait == SUR_CONTRAT else f"forfait inconnu : {a.forfait}")
         await bd(figer_devise, ident)
-        await regler_abonnement_paye(ident, a, prix)
-        return {"client": ident, **a.model_dump()}
+        await regler_abonnement_paye(ident, c, a, prix)
+        return {"client": ident, **(await bd(abonnements.tous)).get(ident, a).model_dump()}
 
     @r.delete("/clients/{ident}/abonnement")
     async def retirer_abonnement(ident: str, qui=Depends(identite)):

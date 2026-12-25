@@ -2,6 +2,7 @@ import { Bandeau } from "@/components/admin/erreurs";
 import { filtrerClients, peut, peutReglerForfaits, type Acces } from "@/lib/admin/acces";
 import { PART_RECHARGE, rechargeCommune, remiseCommune, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
+import { seRetire } from "@/lib/admin/facturation";
 import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { TAC } from "@/lib/admin/textes-argent-clones";
@@ -34,6 +35,7 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const lesAbonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
     id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
+    seRetire: seRetire(lesAbonnements.get(x.id)?.stripe),
     devise: x.devise ?? lesAbonnements.get(x.id)?.devise, contrat: lesAbonnements.get(x.id)?.contrat ?? null,
   }));
   return (

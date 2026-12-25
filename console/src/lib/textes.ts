@@ -231,7 +231,7 @@ export const T = {
   finAbonnement: (le: string) => `Votre abonnement s'arrête le ${le}. Écrivez à MEGGA pour le garder.`,
   rechargesDuMois: (n: string) => `Vos recharges du mois ajoutent ${n} conversations.`,
   statutsFacture: { a_payer: "À payer", en_retard: "En retard", refusee: "Carte refusée", payee: "Payée", annulee: "Annulée", irrecouvrable: "Impayée" } as Record<string, string>,
-  factureDu: (le: string | null, avant: string | null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`].filter(Boolean).join(", "),
+  factureDu: (le: string | null, avant: string | null, reste: string | null = null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`, reste && `reste ${reste}`].filter(Boolean).join(", "),
   reglerFacture: "Régler",
   voirFacture: "Voir",
   pdfFacture: "PDF",

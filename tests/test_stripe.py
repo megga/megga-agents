@@ -153,7 +153,7 @@ def test_lien_puis_paiement(atelier):
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["abonnement"]["statut"] == "actif" and c["stripe"] == {
         "relie": True, "recharge_en_cours": False, "encaissement": "carte", "fin_prevue": None, "periode_fin": None,
-        "mise_en_service_facturee": False, "ecart_prix": None}
+        "mise_en_service_facturee": False, "deja_facture": True, "ecart_prix": None}
     # Déjà abonné par Stripe : un second lien créerait un second abonnement, payé deux fois.
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=MEGGA).status_code == 409
     # Un paiement refusé : en retard ; puis payé : actif ; résilié : parti.

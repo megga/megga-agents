@@ -279,13 +279,13 @@ describe("l'onglet Argent d'une entreprise", () => {
       paiement: "facture", echeance_jours: 45, bon_de_commande: "PO-14" };
     const stripe = { relie: true, recharge_en_cours: false, encaissement: "facture", fin_prevue: null as number | null, periode_fin: le("2026-12-18"), ecart_prix: null as number | null };
     const ligne = (x: object = {}, s: object = {}) => ({ ...avant, devise: "CHF", contrat, abonnement: { ...avant.abonnement, forfait: "sur-contrat" }, stripe: { ...stripe, ...s }, ...x }) as never;
-    const f = { id: "in_1", numero: "MEGGA-0001", quand: le("2026-11-07"), echeance: le("2026-12-22"), statut: "a_payer", montant: 11000, reste: 11000, devise: "CHF",
+    const f = { id: "in_1", numero: "MEGGA-0001", quand: le("2026-11-07"), echeance: le("2026-12-22"), statut: "a_payer", montant: 11000, reste: 1000, devise: "CHF",
       lien: "https://invoice.stripe.com/i/1", pdf: null };
     try {
       simule.factures = [f, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee" }];
       PAYANTS.clients[0] = ligne({ retard_depuis: le("2026-11-20") });
       let h = await html(await argentDe("boulangerie-essai"));
-      for (const t of [TE.encaissements.facture, TE.joursN(45), "20.11.2026", "18.12.2026", TA.montantEn(3500, "CHF"), TA.montantEn(7500, "CHF"), "PO-14", "MEGGA-0001", TE.statutsFacture.payee]) expect(h, t).toContain(enHtml(t));
+      for (const t of [TE.encaissements.facture, TE.joursN(45), "20.11.2026", "18.12.2026", TA.montantEn(3500, "CHF"), TA.montantEn(7500, "CHF"), "PO-14", "MEGGA-0001", `reste ${TA.montantEn(1000, "CHF")}`, TE.statutsFacture.payee]) expect(h, t).toContain(enHtml(t));
       for (const g of [TE.resilier, TE.modifierContrat, TE.paiementRecu, TA.portailPaiementCourt]) expect(h, g).toContain(`>${g}<`);
       expect(h.split(`>${TE.paiementRecu}<`)).toHaveLength(2); // la facture payée n'attend plus rien
       for (const g of [TE.payerSurFacture, TE.annulerResiliation, TE.appliquerPrix]) expect(h, g).not.toContain(`>${g}<`);

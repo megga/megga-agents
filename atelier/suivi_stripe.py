@@ -6,8 +6,9 @@ jours d'échéance et une facture par mois, la dernière n'est jamais échue et 
 effacerait le retard d'une plus ancienne. Une facture payée ou refusée demande une relecture au passage suivant ; sinon, une
 par heure et par client.
 
-Au même passage : le prix que Stripe encaisse, s'il n'a jamais été gardé (un abonnement d'avant le 25.12.2026) ; une facture
-restée en brouillon ou pas encore envoyée après une panne ; une mise en service annulée chez Stripe, qui redevient à facturer.
+Au même passage : le prix que Stripe encaisse, s'il n'est pas connu (un abonnement d'avant le 25.12.2026, ou un changement de prix
+resté sans réponse) ; une facture restée en brouillon ou pas encore envoyée après une panne ; une mise en service annulée chez
+Stripe, qui redevient à facturer, quel que soit le moyen de paiement et même après une résiliation.
 """
 
 from __future__ import annotations
@@ -50,6 +51,30 @@ async def ouverture_interrompue(stripe: Stripe | None, ident: str, s: dict) -> b
                for a in await stripe.abonnements_de(s["client"]))
 
 
+def abonnement_de_la_facture(o: dict) -> str | None:
+    """L'abonnement d'une facture : invoice.subscription, ou, depuis la version 2025-03-31.basil de l'API (docs.stripe.com,
+    changelog/basil/2025-03-31), parent.subscription_details.subscription (relecture de la branche entière de la base,
+    29.11.2026). Le webhook suit la version de son point d'accès, GET /v1/events celle du compte à la création de
+    l'événement : les deux formes peuvent arriver (relecture de la phase 5)."""
+    parent = o.get("parent") if isinstance(o.get("parent"), dict) else {}
+    details = parent.get("subscription_details") if isinstance(parent.get("subscription_details"), dict) else {}
+    sub = o.get("subscription") or details.get("subscription")
+    if isinstance(sub, dict):  # un objet développé
+        sub = sub.get("id")
+    return sub if isinstance(sub, str) and sub else None
+
+
+async def facture_en_trop(stripe: Stripe, s: dict) -> str | None:
+    """Une facture encore à payer d'un abonnement jamais relié ici (une ouverture coupée, puis résiliée dans Stripe) : son numéro.
+    Elle demande déjà le mois et la mise en service : rien d'autre ne s'ouvre tant qu'elle n'est pas annulée. Celle d'un
+    abonnement relié puis résilié reste due, et n'empêche rien."""
+    relies = set(s.get("resilies") or []) - set(s.get("resilies_sans_lien") or [])
+    for f in await stripe.factures_ouvertes(s["client"]) if s.get("client") else []:
+        if (sub := abonnement_de_la_facture(f)) and sub not in relies and sub != s.get("abonnement"):
+            return f.get("number") or f["id"]
+    return None
+
+
 async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident: str, facture: str) -> None:
     """Une facture émise est due, même si son e-mail n'est pas parti : l'envoi se reprend au passage suivant, et rien ne se
     facture une seconde fois."""
@@ -63,7 +88,8 @@ async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident
 
 def a_suivre(s: dict) -> bool:
     facture = s.get("encaissement") == "facture" and s.get("client")
-    return bool(facture or s.get("a_emettre") or s.get("a_envoyer") or (s.get("abonnement") and not s.get("preleve")))
+    return bool(facture or s.get("a_emettre") or s.get("a_envoyer") or (s.get("abonnement") and not s.get("preleve"))
+                or isinstance(s.get("mise_en_service_facturee"), str))
 
 
 async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> None:
@@ -75,9 +101,14 @@ async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> No
         await bd(abonnements.fusionner_stripe, ident, {"factures_a_voir": None})
     for cle, geste in (("a_emettre", stripe.finaliser), ("a_envoyer", stripe.envoyer)):
         for facture in s.get(cle) or []:
-            etat = (await stripe.lire_facture(facture)).get("status")
-            if etat == ("draft" if cle == "a_emettre" else "open"):
-                await geste(facture)
+            try:
+                etat = (await stripe.lire_facture(facture)).get("status")
+                if etat == ("draft" if cle == "a_emettre" else "open"):
+                    await geste(facture)
+            except StripeErreur as e:
+                if e.statut != 404:  # reprise au passage suivant ; le reste de ce client, son retard surtout, se lit quand même
+                    log.warning("facture %s de %s à reprendre : %s", facture, ident, e.message)
+                    continue
             await bd(abonnements.fusionner_stripe, ident,
                      lambda actuel, cle=cle, facture=facture: {cle: [x for x in actuel.get(cle) or [] if x != facture]})
     sub = s.get("abonnement")
@@ -91,20 +122,22 @@ async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> No
             await bd(abonnements.fusionner_stripe, ident,
                      {"mise_en_service_facturee": True} if etat == "paid" else {"mise_en_service_facturee": None, "mise_en_service_annulee": mise},
                      lambda actuel: actuel.get("mise_en_service_facturee") == mise)
-    if s.get("encaissement") != "facture" or not s.get("client") or a.statut not in ("actif", "retard"):
+    if s.get("encaissement") != "facture" or not s.get("client") or not sub:
         return
     maintenant = time.time()
     echues = [f["due_date"] for f in await stripe.factures_ouvertes(s["client"])
               if isinstance(f.get("due_date"), int) and f["due_date"] < maintenant]
+    if (await bd(abonnements.stripe, ident)).get("abonnement") != sub:
+        return  # résilié pendant la lecture : il ne redevient ni « actif » ni « en retard »
     if echues:
         await bd(abonnements.statut, ident, "retard", None, min(echues))
-    elif a.statut == "retard":
+    elif a.statut != "actif":  # un retard payé ; ou « essai », l'atelier arrêté entre le lien et le statut à l'ouverture
         await bd(abonnements.statut, ident, "actif")
 
 
-async def suivre_tous(stripe: Stripe, abonnements: Abonnements, bd, vus: dict[str, float]) -> None:
+async def suivre_tous(stripe: Stripe, abonnements: Abonnements, bd, vus: dict[str, float]) -> bool:
     """Les clients à relire à ce passage, les plus anciennement vus d'abord. `vus` : l'heure de leur dernière relecture, en
-    mémoire (un redémarrage les relit tous)."""
+    mémoire (un redémarrage les relit tous). Rend faux si Stripe ne répond pas."""
     maintenant, tous = time.time(), await bd(abonnements.tous_stripe)
     dus = sorted((i for i, s in tous.items() if a_suivre(s) and (s.get("factures_a_voir") or maintenant - vus.get(i, 0) >= SUIVI_S)),
                  key=lambda i: vus.get(i, 0))
@@ -116,4 +149,5 @@ async def suivre_tous(stripe: Stripe, abonnements: Abonnements, bd, vus: dict[st
             log.warning("factures de %s non relues : %s", ident, e.message)
         except httpx.HTTPError as e:  # Stripe ne répond pas : inutile d'insister pour les suivants
             log.warning("Stripe ne répond pas, factures non relues : %s", type(e).__name__)
-            return
+            return False
+    return True

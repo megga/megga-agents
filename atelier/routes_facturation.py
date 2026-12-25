@@ -16,7 +16,11 @@ d'abord dit oui (`regler`, que PUT /clients/{id}/abonnement appelle aussi). Rien
 retard : MEGGA le voit (retard_depuis, et la mesure d'alerte « retard_paiement ») et décide.
 
 Un montant ne part chez Stripe que si MEGGA l'a vu : l'écran redit le montant qu'il a montré, et l'atelier refuse (409) s'il en
-calcule un autre. Un seul geste à la fois par client (`reservation`, la même que prend le lien de paiement).
+calcule un autre. Un seul geste à la fois par client (`reservation`, la même que prend le lien de paiement) ; un événement de
+Stripe, lui, n'attend pas : ce qu'il a changé se relit au moment d'écrire.
+
+Un geste coupé ne facture pas deux fois. Avant d'émettre, l'atelier regarde ce que Stripe a déjà : l'abonnement ouvert par un essai
+interrompu se retrouve, une mise en service déjà émise se reprend, et la facture d'un abonnement jamais relié ici arrête tout.
 
 La TVA n'est ni calculée ni ajoutée : les factures partent hors taxe. Un réglage du compte Stripe n'y suffirait pas ; il faut
 l'envoyer avec chaque abonnement et chaque facture, une fois le régime de MEGGA connu.
@@ -38,17 +42,17 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import Field, ValidationError
 
 from . import regles as regles_atelier
-from .forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat, Strict, achat_de, forfait_du_client, lire_catalogue
+from .forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat, Strict, achat_de, deja_facture, forfait_du_client, lire_catalogue
 from .regles import Refus
 from .routes_stripe import RESERVEE_S, delier, fermer_session, geste_client, montant
 from .stripe import MISE_EN_SERVICE, Stripe, StripeErreur, periode_fin
-from .suivi_stripe import VIVANTS, envoyer_ou_retenir, ouverture_interrompue, prix_lu, suivre
+from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, prix_lu, suivre
 
 log = logging.getLogger("megga.atelier")
 
 FACTURE = re.compile(r"in_[A-Za-z0-9]{1,90}")
 # Les champs de la fiche que portent les factures.
-FACTURATION = ("responsable_email", "adresse", "code_postal", "ville", "tva")
+FACTURATION = ("responsable_email", "adresse", "code_postal", "ville", "tva", "pays")
 
 
 class Ouverture(Strict):
@@ -65,6 +69,11 @@ class Prix(Strict):
 
 class Resiliation(Strict):
     quand: Literal["fin", "maintenant"]
+
+
+def dire(somme: float, devise: str) -> str:
+    """Un montant dans une phrase de refus : 3500 CHF, 148148,04 CHF."""
+    return f"{somme:.2f}".removesuffix(".00").replace(".", ",") + f" {devise}"
 
 
 def facture_vue(o: dict, maintenant: float) -> dict:
@@ -167,19 +176,33 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
 
     def deja_vu(vu: float, voulu: float, devise: str) -> None:
         if round(vu, 2) != voulu:
-            raise Refus(409, f"le montant a changé depuis l'ouverture de la page : {voulu:g} {devise}. Relisez-la avant de confirmer")
+            raise Refus(409, f"le montant a changé depuis l'ouverture de la page : {dire(voulu, devise)}. Relisez-la avant de confirmer")
 
     async def appliquer(ident: str, p: SimpleNamespace) -> None:
         """Le nouveau prix chez Stripe, gardé aussitôt ; puis la facture qu'il a fait naître, s'il y en a une (à l'année, ou en
-        changeant de rythme), émise sans attendre. Restée en brouillon, elle se reprend au passage suivant (suivi_stripe)."""
+        changeant de rythme), émise sans attendre. Restée en brouillon, elle se reprend au passage suivant (suivi_stripe).
+
+        Pendant l'appel, le prix encaissé n'est plus connu : sans réponse de Stripe, il se relit chez lui, et l'écart avec le
+        contrat se voit. Un refus de Stripe rend l'ancien."""
         annuel, sub = p.voulu["rythme"] == "annuel", p.abonnement
-        change = await chez_stripe(branche().changer_prix(sub, ident, nom_facture(p.forfait, p.voulu), p.voulu["prix"], p.voulu["devise"],
-                                                          annuel, p.forfait.id))
+        le_meme = lambda actuel: actuel.get("abonnement") == sub  # noqa: E731
+        ancien = (await bd(abonnements.stripe, ident)).get("preleve")
+        await bd(abonnements.fusionner_stripe, ident, {"preleve": None, "factures_a_voir": True}, le_meme)
+
+        async def changer() -> dict:
+            try:
+                return await branche().changer_prix(sub, ident, nom_facture(p.forfait, p.voulu), p.voulu["prix"], p.voulu["devise"],
+                                                    annuel, p.forfait.id)
+            except StripeErreur as e:
+                if e.statut < 500:
+                    await bd(abonnements.fusionner_stripe, ident, {"preleve": ancien}, le_meme)
+                raise
+        change = await chez_stripe(changer())
         derniere, fin = change.get("latest_invoice"), periode_fin(change)
         await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
             "preleve": p.voulu, **({"periode_fin": fin} if fin else {}),
             **({"a_emettre": [*[x for x in actuel.get("a_emettre") or [] if x != derniere], derniere], "factures_a_voir": True}
-               if isinstance(derniere, str) else {})}, lambda actuel: actuel.get("abonnement") == sub)
+               if isinstance(derniere, str) else {})}, le_meme)
         if isinstance(derniere, str):
             await relire(ident)
 
@@ -191,7 +214,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             log.warning("factures de %s non relues : %s", ident, getattr(e, "message", type(e).__name__))
 
     async def fermer_ancien_lien(ident: str, s: dict, a: Abonnement, contrat: Contrat | None) -> None:
-        """Un lien de paiement encore ouvert ne se paie plus à l'ancien prix : il se ferme dès que l'achat change."""
+        """Un lien de paiement encore ouvert ne se paie plus à l'ancien prix : il se ferme dès que l'achat change, ou que le
+        contrat se paie sur facture."""
         o = s.get("session") or {}
         if stripe is None or not o.get("id"):
             return
@@ -200,21 +224,25 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         achat = achat_de(f, a, (await bd(devises)).get(ident) or catalogue.devise) if f else None
         mise = contrat.mise_en_service if contrat and a.forfait == SUR_CONTRAT and not s.get("mise_en_service_facturee") else 0
         ouvert = {k: v for k, v in (o.get("achat") or {}).items() if k != "retour"}
-        if achat is not None and ouvert == {**achat, **({"mise_en_service": mise} if mise > 0 else {})}:
+        sur_facture = contrat is not None and a.forfait == SUR_CONTRAT and contrat.paiement == "facture"
+        if achat is not None and not sur_facture and ouvert == {**achat, **({"mise_en_service": mise} if mise > 0 else {})}:
             return
         await chez_stripe(fermer_session(stripe, ident, o))
         await bd(abonnements.fusionner_stripe, ident, {"session": None}, lambda actuel: (actuel.get("session") or {}).get("id") == o["id"])
 
-    async def regler(ident: str, a: Abonnement, prix_vu: float | None) -> None:
+    async def regler(ident: str, c: dict, a: Abonnement, prix_vu: float | None) -> None:
         """L'abonnement réglé par MEGGA : son nouveau prix d'abord chez Stripe s'il l'encaisse, puis ici. Un refus de Stripe
-        laisse tout comme avant."""
+        laisse tout comme avant. `c` : l'entreprise (client_de)."""
         async with reservation(ident) as s:
-            contrat = await bd(abonnements.contrat, ident)
+            contrat, avant = await bd(abonnements.contrat, ident), (await bd(abonnements.tous)).get(ident)
             p = await prevoir(ident, a, contrat, prix_vu)
             await fermer_ancien_lien(ident, s, a, contrat)
+            if s.get("abonnement") and s.get("encaissement") == "facture" and avant and avant.forfait != a.forfait:
+                # Entrée dans un contrat ou sortie : ses factures portent ou ne portent plus le bon de commande.
+                await mettre_au_nom(ident, s, c, await bd(fiche_de, ident), contrat if a.forfait == SUR_CONTRAT else None)
             if p:
                 await appliquer(ident, p)
-            await bd(abonnements.regler, ident, a)
+            await bd(abonnements.regler, ident, a, None, s.get("abonnement"))
 
     @r.post("/clients/{ident}/stripe/prix")
     async def appliquer_le_prix(ident: str, qui=Depends(identite), corps: dict = Body(...)):
@@ -272,9 +300,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             await fermer_ancien_lien(ident, s, a, c)
             # Ce que ses factures portent d'abord, le prix ensuite : une facture née du nouveau prix a déjà la bonne échéance.
             if encaissement == "facture":
-                fiche = await bd(fiche_de, ident)
-                if fiche.get("responsable_email"):
-                    await chez_stripe(branche().completer_client(s["client"], identite_de_facturation(fiche_client, ident, fiche, c)))
+                await mettre_au_nom(ident, s, fiche_client, await bd(fiche_de, ident), c)
                 if c.echeance_jours != s.get("echeance_jours"):
                     await chez_stripe(branche().changer_echeance(sub, c.echeance_jours))
                     await bd(abonnements.fusionner_stripe, ident, {"echeance_jours": c.echeance_jours},
@@ -283,23 +309,40 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                 await appliquer(ident, p)
             elif sub and contrat_avant and contrat_avant.nom != c.nom:
                 await chez_stripe(branche().renommer(sub, nom_facture(c.forfait(), {"rythme": a.rythme})))
-            if mise > 0:
-                await facturer_mise_en_service(ident, {**s, "echeance_jours": c.echeance_jours}, mise, devise)
+            # Le contrat s'écrit dès que Stripe encaisse son prix : la mise en service, à part, peut échouer sans séparer les deux.
             await bd(abonnements.regler, ident, a, c)
+            if mise > 0:
+                try:
+                    await facturer_mise_en_service(ident, {**s, "echeance_jours": c.echeance_jours}, mise, devise)
+                except Refus as e:
+                    raise Refus(e.statut, f"le contrat est enregistré, pas sa mise en service ({e.message}). Enregistrez-le de nouveau "
+                                          "pour la facturer") from e
+            a = (await bd(abonnements.tous)).get(ident, a)
         return {"client": ident, "contrat": c.model_dump(), "abonnement": a.model_dump()}
 
     async def facturer_mise_en_service(ident: str, s: dict, mise: float, devise: str) -> None:
         """La mise en service d'un contrat signé alors que Stripe encaisse déjà : sur sa propre facture, tout de suite. Émise, elle
-        est due et ne se refacture pas ; une carte refusée se voit dans ses factures."""
+        est due et ne se refacture pas ; une carte refusée se voit dans ses factures. Déjà émise par un geste coupé, elle se
+        reprend ; à un autre montant, MEGGA l'annule d'abord."""
+        if (await bd(abonnements.stripe, ident)).get("abonnement") != s["abonnement"]:
+            raise Refus(409, "l'abonnement vient d'être résilié chez Stripe")
         sur_facture = s.get("encaissement") == "facture"
-        moyen = None if sur_facture else await chez_stripe(branche().moyen_de_paiement(s["abonnement"]))
         # Annulée chez Stripe puis refacturée : une autre facture, sous une autre clé.
-        cle = hashlib.sha256(json.dumps([s["abonnement"], mise, devise, s.get("mise_en_service_annulee")]).encode()).hexdigest()[:32]
+        echeance = s["echeance_jours"] if sur_facture else None
+        cle = hashlib.sha256(json.dumps([s["abonnement"], mise, devise, echeance, s.get("mise_en_service_annulee")]).encode()).hexdigest()[:32]
         idem = f"mise-en-service-{cle}"
-        facture = await chez_stripe(branche().facture_a_part(
-            s["client"], moyen, mise, devise, MISE_EN_SERVICE, {"type": "mise-en-service", "client": ident}, idem,
-            echeance_jours=s["echeance_jours"] if sur_facture else None))
+        emises = await chez_stripe(branche().factures_a_part(s["client"], type="mise-en-service"))
+        facture = next((f for f in emises if f.get("status") != "void"), None)
+        if facture is None:
+            moyen = None if sur_facture else await chez_stripe(branche().moyen_de_paiement(s["abonnement"]))
+            facture = await chez_stripe(branche().facture_a_part(
+                s["client"], moyen, mise, devise, MISE_EN_SERVICE, {"type": "mise-en-service", "client": ident}, idem, echeance_jours=echeance))
+        elif (deja := montant(int(facture.get("total") or 0), devise)) != mise:
+            raise Refus(409, f"la facture {facture.get('number') or facture['id']} demande déjà {dire(deja, devise)} : annulez-la dans Stripe "
+                             "pour en changer le montant")
         await bd(abonnements.fusionner_stripe, ident, {"mise_en_service_facturee": facture["id"]})
+        if facture.get("status") == "paid":
+            return
         if sur_facture:
             await envoyer_ou_retenir(branche(), abonnements, bd, ident, facture["id"])
             return
@@ -386,6 +429,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                 if autre and autre != sub:
                     log.warning("abonnement Stripe %s de %s ouvert en trop, résilié ; sa facture %s est à annuler", sub, ident, premiere)
                     await chez_stripe(branche().annuler_abonnement(sub))
+                    raise Refus(409, "un autre paiement s'est ouvert au même moment : celui-ci est résilié. Annulez sa facture "
+                                     f"{await numero_de(premiere)} dans Stripe : l'entreprise l'a peut-être déjà reçue")
                 raise Refus(409, "un autre paiement s'est ouvert au même moment : relisez l'abonnement avant de réessayer")
             await bd(abonnements.statut, ident, "actif", int(debut))
         return {"client": ident, "abonnement": sub, "echeance_jours": echeance, "envoyee_a": courriel}
@@ -396,12 +441,25 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
     def identite_de_facturation(c: dict, ident: str, fiche: dict, contrat: Contrat | None) -> dict:
         mentions = [{"name": n, "value": v} for n, v in (("Bon de commande", contrat.bon_de_commande if contrat else None),
                                                          ("TVA du client", fiche.get("tva"))) if v]
-        adresse = {"line1": fiche.get("adresse"), "postal_code": fiche.get("code_postal"), "city": fiche.get("ville"),
-                   "country": fiche.get("pays")}
+        # Un champ vidé part vide : absent, Stripe garderait l'ancien.
+        adresse = {k: fiche.get(v) or "" for k, v in (("line1", "adresse"), ("postal_code", "code_postal"), ("city", "ville"),
+                                                      ("country", "pays"))}
         return {"name": c.get("description") or ident, "email": fiche["responsable_email"],
-                **({"address": adresse} if any(adresse.values()) else {}),
+                "address": adresse if any(adresse.values()) else "",
                 # Une liste vide efface les mentions d'avant (un bon de commande retiré).
                 "invoice_settings": {"custom_fields": mentions or ""}}
+
+    async def mettre_au_nom(ident: str, s: dict, c: dict, fiche: dict, contrat: Contrat | None) -> None:
+        """Ce que ses prochaines factures portent : son nom, son adresse, son bon de commande."""
+        if fiche.get("responsable_email"):
+            await chez_stripe(branche().completer_client(s["client"], identite_de_facturation(c, ident, fiche, contrat)))
+
+    async def numero_de(facture) -> str:
+        """Le numéro d'une facture tel que MEGGA le lit dans Stripe ; son identifiant s'il ne se lit pas."""
+        try:
+            return (await branche().lire_facture(facture)).get("number") or facture
+        except (StripeErreur, httpx.HTTPError):
+            return str(facture or "")
 
     async def retrouver_ou_ouvrir(ident: str, client_stripe: str, v: SimpleNamespace, echeance: int, s: dict) -> dict:
         """L'abonnement de cette entreprise chez Stripe. Déjà ouvert par un essai interrompu avant d'être écrit ici, il se
@@ -417,12 +475,22 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             if len(ouverts) == 1 and meme:
                 log.warning("abonnement Stripe %s de %s retrouvé, ouvert par un essai interrompu", ouverts[0]["id"], ident)
                 return ouverts[0]
-            raise Refus(409, "un autre abonnement de cette entreprise est ouvert chez Stripe : résiliez-le dans Stripe avant d'en ouvrir un")
+            raise Refus(409, "un autre abonnement de cette entreprise est ouvert chez Stripe : résiliez-le dans Stripe et annulez sa facture "
+                             f"{await numero_de(ouverts[0].get('latest_invoice'))} avant d'en ouvrir un")
+        if trop := await chez_stripe(facture_en_trop(branche(), {**s, "client": client_stripe})):
+            raise Refus(409, f"la facture {trop} d'une ouverture interrompue attend un paiement : annulez-la dans Stripe, puis recommencez")
         # La clé change après une résiliation : le même achat, rouvert, est un nouvel abonnement.
         cle = hashlib.sha256(json.dumps([ident, achat, s.get("resilies") or []]).encode()).hexdigest()[:32]
-        return await chez_stripe(branche().abonnement_sur_facture(
+        ouvert = await chez_stripe(branche().abonnement_sur_facture(
             client_stripe, ident, nom, v.vendu["prix"], v.vendu["devise"], v.vendu["rythme"] == "annuel", v.forfait.id,
             echeance, v.mise, f"facturer-{cle}", empreinte))
+        # Sous une clé déjà servie, Stripe rend sa réponse d'alors : l'abonnement a pu être résilié depuis. Relu, il se dit vivant ou
+        # non ; résilié, il rejoint les autres, et la clé suivante en ouvre un vrai.
+        ouvert = await chez_stripe(branche().lire_abonnement(ouvert["id"]))
+        if ouvert.get("status") not in VIVANTS:
+            await bd(delier, abonnements, ident, ouvert["id"], True)
+            raise Refus(409, "l'abonnement ouvert par un essai interrompu a été résilié dans Stripe : recommencez pour en ouvrir un nouveau")
+        return ouvert
 
     async def avant_fiche(ident: str, c: dict, changements: dict) -> None:
         """Une fiche changée alors que Stripe facture : ses prochaines factures partent à la bonne adresse. Stripe d'abord ; son
@@ -435,7 +503,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise Refus(409, "l'e-mail du responsable reste : ses factures lui sont envoyées")
         a = (await bd(abonnements.tous)).get(ident)
         contrat = await bd(abonnements.contrat, ident) if a and a.forfait == SUR_CONTRAT else None
-        await chez_stripe(branche().completer_client(s["client"], identite_de_facturation(c, ident, fiche, contrat)))
+        await mettre_au_nom(ident, s, c, fiche, contrat)
         await bd(abonnements.fusionner_stripe, ident, {"courriel": fiche["responsable_email"]})
 
     @r.post("/clients/{ident}/stripe/resilier")
@@ -444,34 +512,36 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         megga(qui)
         await bd(client_de, qui, ident)
         quand = lire(Resiliation, corps, "résiliation").quand
-        sub = (await bd(abonnements.stripe, ident)).get("abonnement")
-        if not sub:
-            raise Refus(409, "Stripe n'encaisse rien pour cette entreprise")
-        if quand == "fin":
-            fin = await chez_stripe(branche().programmer_fin(sub, True))
-            await poser_fin(ident, sub, fin)
-            return {"client": ident, "resilie": False, "fin_prevue": fin}
-        try:
-            await branche().annuler_abonnement(sub)
-        except StripeErreur as e:
-            # Déjà résilié chez Stripe (l'événement n'est pas encore lu) : délié ici aussi. Sinon, rien ne change.
-            if (await chez_stripe(branche().lire_abonnement(sub))).get("status") != "canceled":
-                raise Refus(502, f"Stripe : {e.message}") from e
-        except httpx.HTTPError as e:
-            raise Refus(502, "Stripe ne répond pas : réessayez") from e
-        await bd(delier, abonnements, ident, sub, False)
-        await bd(abonnements.statut, ident, "parti")
+        async with reservation(ident):
+            sub = (await bd(abonnements.stripe, ident)).get("abonnement")
+            if not sub:
+                raise Refus(409, "Stripe n'encaisse rien pour cette entreprise")
+            if quand == "fin":
+                fin = await chez_stripe(branche().programmer_fin(sub, True))
+                await poser_fin(ident, sub, fin)
+                return {"client": ident, "resilie": False, "fin_prevue": fin}
+            try:
+                await branche().annuler_abonnement(sub)
+            except StripeErreur as e:
+                # Déjà résilié chez Stripe (l'événement n'est pas encore lu) : délié ici aussi. Sinon, rien ne change.
+                if (await chez_stripe(branche().lire_abonnement(sub))).get("status") != "canceled":
+                    raise Refus(502, f"Stripe : {e.message}") from e
+            except httpx.HTTPError as e:
+                raise Refus(502, "Stripe ne répond pas : réessayez") from e
+            await bd(delier, abonnements, ident, sub, False)
+            await bd(abonnements.statut, ident, "parti")
         return {"client": ident, "resilie": True, "fin_prevue": None}
 
     @r.post("/clients/{ident}/stripe/reprendre")
     async def reprendre(ident: str, qui=Depends(identite)):
         megga(qui)
         await bd(client_de, qui, ident)
-        s = await bd(abonnements.stripe, ident)
-        if not s.get("abonnement") or not s.get("fin_prevue"):
-            raise Refus(409, "aucune résiliation prévue")
-        fin = await chez_stripe(branche().programmer_fin(s["abonnement"], False))
-        await poser_fin(ident, s["abonnement"], fin)
+        async with reservation(ident):
+            s = await bd(abonnements.stripe, ident)
+            if not s.get("abonnement") or not s.get("fin_prevue"):
+                raise Refus(409, "aucune résiliation prévue")
+            fin = await chez_stripe(branche().programmer_fin(s["abonnement"], False))
+            await poser_fin(ident, s["abonnement"], fin)
         return {"client": ident, "fin_prevue": fin}
 
     async def poser_fin(ident: str, sub: str, fin: int | None) -> None:
@@ -511,8 +581,12 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
 
     async def verifier_retrait(ident: str) -> None:
         s = await bd(abonnements.stripe, ident)
-        if s.get("abonnement") or (s.get("reservee") or 0) > time.time() - RESERVEE_S or (
-                s.get("ouverture") and await chez_stripe(ouverture_interrompue(stripe, ident, s))):
+        if s.get("abonnement") or (s.get("reservee") or 0) > time.time() - RESERVEE_S:
             raise Refus(409, "Stripe encaisse cet abonnement : résiliez-le d'abord")
+        if deja_facture(s) or await bd(abonnements.a_paye, ident):
+            raise Refus(409, "Stripe a déjà facturé cette entreprise : son abonnement ne se retire pas, il reste « parti ». Pour le corriger, "
+                             "changez son forfait ou son contrat")
+        if stripe is not None:  # un lien encore ouvert se paierait sans que personne ne le voie
+            await chez_stripe(fermer_session(stripe, ident, s.get("session") or {}))
 
     return SimpleNamespace(regler=regler, avant_fiche=avant_fiche, verifier_retrait=verifier_retrait)

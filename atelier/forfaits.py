@@ -107,9 +107,18 @@ class Catalogue(Strict):
         return self
 
 
+def au_centime(v: float) -> float:
+    """Un montant de contrat se facture tel quel : pas plus de deux décimales."""
+    if round(v, 2) != v:
+        raise ValueError("deux décimales au plus")
+    return v
+
+
 class RechargeContrat(Strict):
     conversations: int = Field(gt=0, le=1_000_000)
     prix: float = Field(gt=0, le=10_000_000)
+
+    _centimes = field_validator("prix")(au_centime)
 
 
 class Contrat(Strict):
@@ -128,6 +137,8 @@ class Contrat(Strict):
     echeance_jours: int = Field(default=30, ge=1, le=90)
     # Le numéro de commande que l'entreprise veut lire sur ses factures.
     bon_de_commande: str | None = Field(default=None, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+    _centimes = field_validator("prix_mensuel", "mise_en_service")(au_centime)
 
     def forfait(self) -> Forfait:
         """Ses chiffres sous la forme d'un forfait : le reste de l'atelier compte un contrat comme un forfait du catalogue."""
@@ -211,6 +222,12 @@ def prix_preleve(s: dict, devise: str) -> float | None:
     return round(p["prix"] / 12, 2) if p.get("rythme") == "annuel" else p["prix"]
 
 
+def deja_facture(s: dict) -> bool:
+    """Stripe a déjà facturé cette entreprise, ou l'a peut-être fait (« ouverture », un geste coupé). Ce que l'atelier en garde
+    (son client Stripe, ses abonnements résiliés, sa mise en service) ne s'efface plus : sans lui, tout se facturerait deux fois."""
+    return any(s.get(k) for k in ("abonnement", "ouverture", "resilies", "seconds_resilies", "mise_en_service_facturee"))
+
+
 def _retard(s: dict, statut: str, quand: float, depuis: float | None = None) -> dict:
     """L'état de Stripe avec la date du début du retard : posée au premier passage en retard, retirée dès qu'il est payé.
     `depuis` : l'échéance de la plus ancienne facture impayée, quand on la connaît."""
@@ -291,15 +308,22 @@ class Abonnements:
             v = c.execute(select(self._a.c.contrat).where(self._a.c.client == client)).scalar()
         return Contrat.model_validate(json.loads(v)) if v else None
 
-    def regler(self, client: str, a: Abonnement, contrat: Contrat | None = None) -> None:
+    def regler(self, client: str, a: Abonnement, contrat: Contrat | None = None, encaisse: str | None = None) -> None:
         """L'abonnement réglé par MEGGA, et son contrat s'il est donné, dans la même transaction. Un statut changé à la main
         prend l'heure du geste (statut_quand) : un événement de Stripe créé avant lui, livré ensuite, ne le défait pas
-        (statut ; phase 5 de la base). Un autre changement (le forfait, le seuil) ne touche pas à cette heure."""
-        t, v = self._a, json.dumps(a.model_dump(), ensure_ascii=False)
+        (statut ; phase 5 de la base). Un autre changement (le forfait, le seuil) ne touche pas à cette heure.
+
+        Le statut relu ici reste, quoi qu'en dise la page : avec un contrat, pour une entreprise payée sur facture (son retard se
+        lit chez Stripe), et si l'abonnement que Stripe encaissait au début du geste (`encaisse`) a été résilié entre-temps."""
+        t = self._a
         en_plus = {"contrat": json.dumps(contrat.model_dump(), ensure_ascii=False)} if contrat else {}
         with ecriture(self._e) as c:
             ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
             quand = int(time.time())
+            etat = json.loads(ligne.stripe) if ligne is not None and ligne.stripe else {}
+            if ligne is not None and (contrat or etat.get("encaissement") == "facture" or (encaisse and etat.get("abonnement") != encaisse)):
+                a = a.model_copy(update={"statut": json.loads(ligne.valeur)["statut"]})
+            v = json.dumps(a.model_dump(), ensure_ascii=False)
             if ligne is None:
                 if a.statut == "retard":
                     en_plus["stripe"] = json.dumps(_retard({}, a.statut, quand))
@@ -307,8 +331,7 @@ class Abonnements:
                 return
             valeurs = {"valeur": v, "maj_le": time.time(), **en_plus}
             if json.loads(ligne.valeur).get("statut") != a.statut:
-                s = json.loads(ligne.stripe) if ligne.stripe else {}
-                valeurs["stripe"] = json.dumps({**_retard(s, a.statut, quand), "statut_quand": quand})
+                valeurs["stripe"] = json.dumps({**_retard(etat, a.statut, quand), "statut_quand": quand})
             c.execute(update(t).where(t.c.client == client).values(**valeurs))
 
     def retirer(self, client: str) -> bool:
@@ -574,10 +597,13 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
                        # La fin d'un abonnement résilié pour la fin de sa période (secondes).
                        "fin_prevue": s.get("fin_prevue") if s.get("abonnement") else None,
                        "periode_fin": s.get("periode_fin") if s.get("abonnement") else None,
-                       # Le mois que Stripe encaisse, quand il n'est plus celui du forfait : un prix changé depuis.
                        # La mise en service du contrat est déjà partie sur une facture : elle ne se facture qu'une fois.
                        "mise_en_service_facturee": bool(s.get("mise_en_service_facturee")),
-                       "ecart_prix": preleve if preleve is not None and affiche is not None and preleve != affiche else None},
+                       # Déjà facturée par Stripe : son dossier ne se retire plus.
+                       "deja_facture": deja_facture(s),
+                       # Le mois que Stripe encaisse, quand il n'est plus celui du forfait : un prix ou un rythme changé depuis.
+                       "ecart_prix": preleve if preleve is not None and affiche is not None and (
+                           preleve != round(affiche, 2) or s["preleve"].get("rythme") != a.rythme) else None},
             "retard_depuis": s.get("retard_depuis") if a.statut == "retard" else None,
         })
     compte = {s: sum(1 for l in lignes if l["abonnement"]["statut"] == s) for s in STATUTS}

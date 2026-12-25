@@ -459,15 +459,17 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             figer_devise(ident)
 
     @r.put("/clients/{ident}/pays")
-    def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
+    async def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
         """MEGGA : le pays du client sur la carte du monde (un code ISO à deux lettres, ou null). Une entreprise qui paie
-        sans devise dans sa fiche y reçoit d'abord sa devise du moment : le pays ne la change jamais."""
+        sans devise dans sa fiche y reçoit d'abord sa devise du moment : le pays ne la change jamais. Il est dans l'adresse de ses
+        factures : il part aussi chez Stripe s'il la facture."""
         megga(qui)
-        client_de(qui, ident)
+        c = await bd(client_de, qui, ident)
         pays.verifier(corps.get("pays"))
-        if paie(ident):
-            figer_devise(ident)
-        return {"client": ident, "pays": pays.regler(reglages, ident, corps.get("pays"))}
+        if await bd(paie, ident):
+            await bd(figer_devise, ident)
+        await facturation.avant_fiche(ident, c, {"pays": corps.get("pays")})
+        return {"client": ident, "pays": await bd(pays.regler, reglages, ident, corps.get("pays"))}
 
     @r.patch("/clients/{ident}/fiche")
     async def regler_fiche(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):

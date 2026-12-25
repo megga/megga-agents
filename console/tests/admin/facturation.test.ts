@@ -9,11 +9,12 @@ import { POST as resilier } from "@/app/api/admin/clients/[id]/stripe/resilier/r
 import { moisArgent } from "@/lib/admin/argent";
 import { revenuParOffre } from "@/lib/admin/argent-ecran";
 import { oublier, type Contrat, type LignePayant, type VuePayants } from "@/lib/admin/atelier";
-import { adresseFacture, attendPaiement, changeLePrix, contratChangeLePrix, forfaitDuContrat, jourDe, prixDuForfait, prixPeriode, SUR_CONTRAT } from "@/lib/admin/facturation";
+import { adresseFacture, attendPaiement, changeLePrix, contratChangeLePrix, forfaitDuContrat, jourDe, prixDuForfait, prixPeriode, resteAPayer, seRetire, SUR_CONTRAT } from "@/lib/admin/facturation";
 import { lireJournal } from "@/lib/admin/journal";
 import { totauxDe } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { TAG } from "@/lib/admin/textes-argent";
+import { TE } from "@/lib/admin/textes-entreprises";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, membre } from "./aides";
 
@@ -114,6 +115,27 @@ describe("les routes de la facturation", () => {
 
   it("chaque geste a son nom au journal", () => {
     for (const a of ["contrat.regler", "stripe.facturer", "stripe.prix", "stripe.resilier", "stripe.reprendre", "facture.payee"]) expect(TA.actionsJournal[a], a).toBeTruthy();
+  });
+});
+
+describe("ce que l'écran dit avant un geste", () => {
+  it("un abonnement déjà facturé ne se retire plus, même résilié", () => {
+    const stripe = { relie: false, recharge_en_cours: false };
+    expect([undefined, stripe, { ...stripe, deja_facture: false }].map(seRetire)).toEqual([true, true, true]);
+    expect([{ ...stripe, deja_facture: true }, { ...stripe, relie: true }].map(seRetire)).toEqual([false, false]);
+  });
+
+  it("le reste d'une facture se dit quand une partie est payée, et seulement si elle attend encore", () => {
+    const f = { statut: "a_payer" as const, montant: 3500, reste: 2500 };
+    expect([resteAPayer(f), resteAPayer({ ...f, reste: 3500 }), resteAPayer({ ...f, statut: "annulee" })]).toEqual([2500, null, null]);
+    expect(TE.factureDates("07.01.2027", "06.02.2027", "CHF 2500")).toBe("Du 07.01.2027, à payer avant le 06.02.2027, reste CHF 2500");
+  });
+
+  it("la différence de prix : à la prochaine facture au mois, tout de suite à l'année, une période neuve quand le rythme change", () => {
+    expect(TE.prorata("mensuel")).toContain("prochaine facture");
+    expect(TE.prorata("annuel", "annuel")).toContain("se facture aujourd'hui");
+    for (const [r, avant] of [["annuel", "mensuel"], ["mensuel", "annuel"]]) expect(TE.prorata(r, avant)).toContain("se facture en entier");
+    expect(TE.ecartPrix("CHF 3500", "CHF 3500")).toContain("autre rythme");
   });
 });
 

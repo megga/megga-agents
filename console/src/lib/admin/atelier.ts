@@ -120,7 +120,9 @@ export type LignePayant = {
    */
   stripe?: { relie: boolean; recharge_en_cours: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null; periode_fin?: number | null; ecart_prix?: number | null;
     /** La mise en service du contrat est partie sur une facture : elle ne se facture qu'une fois. */
-    mise_en_service_facturee?: boolean };
+    mise_en_service_facturee?: boolean;
+    /** Stripe l'a facturée au moins une fois, même résiliée depuis : son abonnement ne se retire plus. */
+    deja_facture?: boolean };
 };
 /**
  * revenu : le revenu d'une seule devise, celle du catalogue ; null quand plusieurs devises se mêlent (revenu_par_devise les

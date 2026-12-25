@@ -1,5 +1,5 @@
 import { prixDe, type Devise } from "./argent-devises";
-import type { Abonnement, Contrat, Forfait } from "./atelier";
+import type { Abonnement, Contrat, Forfait, LignePayant } from "./atelier";
 import { estObjet } from "./champs";
 
 // La facturation des entreprises (atelier/routes_facturation.py, 25.12.2026) : le contrat du palier Entreprise et les factures,
@@ -48,6 +48,12 @@ export const jourDe = (s: number | null | undefined): string | null =>
 /** Une adresse de facture où le navigateur peut partir : celles de Stripe, jamais une autre. */
 export const adresseFacture = (url: unknown): string | null =>
   typeof url === "string" && /^https:\/\/(invoice|pay)\.stripe\.com\//.test(url) ? url : null;
+
+/** Un abonnement saisi par erreur se retire ; pas celui que Stripe encaisse, ni celui qu'il a déjà facturé (l'atelier le refuse). */
+export const seRetire = (stripe: LignePayant["stripe"]): boolean => !stripe?.relie && !stripe?.deja_facture;
+
+/** Ce qu'il reste à payer d'une facture réglée en partie ; null quand son montant le dit déjà. */
+export const resteAPayer = (f: Pick<FactureEntreprise, "statut" | "reste" | "montant">): number | null => (attendPaiement(f) && f.reste !== f.montant ? f.reste : null);
 
 /** Une facture qui attend encore de l'argent : elle se paie, ou son virement se note. */
 export const attendPaiement = (f: Pick<FactureEntreprise, "statut">): boolean => ["a_payer", "en_retard", "refusee"].includes(f.statut);

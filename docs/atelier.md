@@ -208,7 +208,7 @@ Ce que porte la configuration (entreprise, zone, `whatsapp.numero_id`, langue, f
 | `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, `prix_devises` : un prix saisi pour chaque devise, jamais converti, conversations par mois, remise annuelle en %, paquet de recharge et son `prix_devises`) ; un forfait encore pris ne se retire pas (`409`) |
 | `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), sa devise, son revenu (dans sa devise, et `revenu_par_devise`), ses recharges (`prix` dans sa devise, `prix_par_devise`), `prix_manquant` sans prix dans sa devise, coût, marge ; puis les totaux, le revenu par devise |
 | `PUT /clients/{id}/abonnement` | forfait, rythme (`mensuel`, `annuel`), statut (`essai`, `actif`, `retard`, `parti`), début (`AAAA-MM-JJ`), seuil de recharge |
-| `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur |
+| `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur ; `409` dès que Stripe a facturé l'entreprise |
 | `POST /clients/{id}/recharges` | `{conversations, prix}` une recharge achetée hors Stripe |
 
 Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
@@ -241,19 +241,27 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 
 Un client sous contrat porte le forfait `sur-contrat` : l'identifiant est réservé, le catalogue ne peut pas le prendre. La mise en service se facture une seule fois : avec la première facture, ou tout de suite et à part si Stripe encaisse déjà l'entreprise. Annulée chez Stripe, elle redevient à facturer.
 
-Un montant ne part chez Stripe que si MEGGA l'a vu. L'écran renvoie ce qu'il a montré (`?prix=`, `?mise_en_service=`, ou l'aperçu) ; l'atelier répond `409` si le montant manque ou n'est pas celui qu'il calcule. Un seul geste passe à la fois par client.
+Un montant ne part chez Stripe que si MEGGA l'a vu. L'écran renvoie ce qu'il a montré (`?prix=`, `?mise_en_service=`, ou l'aperçu) ; l'atelier répond `409` si le montant manque ou n'est pas celui qu'il calcule. Un prix a deux décimales au plus. Un seul geste passe à la fois par client, résiliation comprise.
 
 Stripe passe toujours en premier :
 - le nouveau prix d'un abonnement encaissé part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
 - un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse encore ;
-- un abonnement encaissé ne se retire pas et ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord ;
-- un geste coupé entre l'ouverture chez Stripe et son écriture ici laisse un abonnement qui facture déjà. Jusqu'à sa reprise (« Faire payer sur facture » le retrouve), le lien de paiement et le retrait sont refusés ;
-- l'e-mail du responsable, l'adresse et le numéro de TVA changés dans la fiche partent aussi chez Stripe si l'entreprise est payée sur facture. La console demande alors le droit `tarifs.regler`.
+- un abonnement encaissé ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord ;
+- une entreprise déjà facturée garde son dossier, même après une résiliation. Il porte ses anciens abonnements et sa mise en service : retiré puis ressaisi, il facturerait deux fois ;
+- l'e-mail du responsable, l'adresse, le pays et le numéro de TVA changés dans la fiche partent aussi chez Stripe si l'entreprise est payée sur facture. La console demande alors le droit `tarifs.regler`.
 
-Le retard d'une entreprise payée sur facture se lit sur ses factures (`atelier/suivi_stripe.py`) : elle est en retard dès qu'une facture ouverte a dépassé son échéance. L'atelier les relit une fois par heure, et au passage suivant après un paiement. Un retard ne coupe rien : `retard_depuis` donne cette échéance, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. Résilier l'abonnement n'arrête pas l'agent non plus. Les factures impayées d'une entreprise partie se voient dans son dossier, mais ne comptent plus comme un retard.
+Un geste coupé en route ne facture pas deux fois. L'atelier regarde ce que Stripe a déjà avant d'émettre :
+- **l'ouverture.** L'abonnement ouvert facture déjà. « Faire payer sur facture » le retrouve ; jusque-là, le lien de paiement et le retrait sont refusés. S'il a été résilié dans Stripe entre-temps, sa première facture reste due : l'atelier la nomme et attend que MEGGA l'annule ;
+- **la mise en service à part.** Le contrat est déjà enregistré. L'enregistrer de nouveau reprend la facture émise ; à un autre montant, l'atelier nomme celle à annuler ;
+- **une recharge.** L'atelier garde ce qu'il voulait facturer et le reprend au passage suivant, au même prix. Si l'abonnement a été résilié entre-temps, rien ne s'émet et aucune carte n'est prélevée ;
+- **un nouveau prix.** L'atelier relit chez Stripe ce qu'il encaisse, et `ecart_prix` montre l'écart avec le contrat.
+
+Le retard d'une entreprise payée sur facture se lit sur ses factures (`atelier/suivi_stripe.py`) : elle est en retard dès qu'une facture ouverte a dépassé son échéance. L'atelier les relit une fois par heure, et au passage suivant après un paiement. Un retard ne coupe rien : `retard_depuis` donne cette échéance, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. L'alerte part même si l'agent de l'entreprise n'est pas encore en service. Résilier l'abonnement n'arrête pas l'agent non plus. Les factures impayées d'une entreprise partie se voient dans son dossier, mais ne comptent plus comme un retard.
 
 À régler avant la première facture :
+- dans Stripe, les droits de la clé restreinte : clients, produits, abonnements, factures et sessions de paiement, en écriture. Il en manque un, et le geste s'arrête en route avec le refus de Stripe ;
 - dans Stripe, l'envoi des factures par e-mail et les rappels d'échéance. Sans ces réglages, une facture est émise et le client ne la reçoit pas ;
+- les rappels de Stripe ne suivent que les factures d'un abonnement en cours. Pour une recharge, une mise en service à part ou une entreprise partie, MEGGA relance elle-même ;
 - dans Stripe, l'IBAN de MEGGA au pied des factures. Stripe ne reçoit pas de virement en francs suisses : le virement reçu se note avec « Paiement reçu » ;
 - la TVA. L'atelier n'en envoie aucune et les factures partent hors taxe. Un réglage du compte Stripe ne suffit pas : il faudra l'envoyer avec chaque abonnement et chaque facture, une fois le régime de MEGGA confirmé par le comptable ;
 - dans les alertes, une destination pour `retard_paiement`. Une liste de règles déjà enregistrée ne reçoit pas cette règle toute seule.

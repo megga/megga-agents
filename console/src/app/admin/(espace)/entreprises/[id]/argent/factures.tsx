@@ -1,6 +1,6 @@
 import { Bandeau } from "@/components/admin/erreurs";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
-import { adresseFacture, attendPaiement, jourDe, type FactureEntreprise, type StatutFacture } from "@/lib/admin/facturation";
+import { adresseFacture, attendPaiement, jourDe, resteAPayer, type FactureEntreprise, type StatutFacture } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 import { PaiementRecu } from "./facturation";
@@ -15,13 +15,14 @@ const ETAT: Record<StatutFacture, string> = {
 function Ligne({ id, f, regler }: { id: string; f: FactureEntreprise; regler: boolean }) {
   const nom = TE.factureNumero(f.numero, TA.montantEn(f.montant, f.devise));
   const attend = attendPaiement(f);
+  const reste = resteAPayer(f);
   const page = adresseFacture(f.lien);
   const pdf = adresseFacture(f.pdf);
   return (
     <div className="ken-l flex-wrap">
       <span className="ken-l-txt min-w-[180px]">
         <b>{nom}</b>
-        <span>{TE.factureDates(jourDe(f.quand), attend ? jourDe(f.echeance) : null)}</span>
+        <span>{TE.factureDates(jourDe(f.quand), attend ? jourDe(f.echeance) : null, reste === null ? null : TA.montantEn(reste, f.devise))}</span>
       </span>
       <span className="ken-etat" data-etat={ETAT[f.statut] ?? "silence"}>{TE.statutsFacture[f.statut] ?? f.statut}</span>
       {page && <a href={page} target="_blank" rel="noreferrer" className="ko-btn2" aria-label={`${TE.voirFacture} ${nom}`}>{TE.voirFacture}</a>}

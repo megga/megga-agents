@@ -423,6 +423,7 @@ export const TA = {
   // nouveau, à valider par Julien
   abonnementPrixQuestion: (prix: string) => `Enregistrer, et faire encaisser ${prix} par Stripe dès maintenant, au prorata ?`,
   abonnementEncaisse: "Stripe encaisse cet abonnement : il se résilie dans l'onglet Argent de l'entreprise.",
+  abonnementFacture: "Stripe a déjà facturé cette entreprise : son abonnement ne se retire plus.",
   abonnementInvalide: "Cet abonnement ne se lit pas.",
   retirerAbonnementTitre: "Retirer cet abonnement ?",
   abonnementRetire: "Abonnement retiré.",

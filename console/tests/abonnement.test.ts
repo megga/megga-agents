@@ -119,9 +119,9 @@ describe("l'abonnement de l'espace", () => {
   it("ses factures, lues en son nom : à régler chez Stripe, le PDF ; une adresse d'ailleurs n'est pas un lien", async () => {
     const f = { id: "in_1", numero: "MEGGA-0001", quand: Date.UTC(2027, 0, 7) / 1000, echeance: Date.UTC(2027, 1, 6) / 1000, statut: "a_payer", montant: 349, reste: 349, devise: "CHF",
       lien: "https://invoice.stripe.com/i/1", pdf: "https://pay.stripe.com/invoice/1/pdf" };
-    simule.factures = [f, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee", lien: "https://pieges.test/i", pdf: null }];
+    simule.factures = [{ ...f, reste: 149 }, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee", reste: 0, lien: "https://pieges.test/i", pdf: null }];
     const h = html(await FacturesClient({ client: CLIENT }));
-    for (const t of [`MEGGA-0001, ${TA.montantEn(349, "CHF")}`, "Du 07.01.2027, à payer avant le 06.02.2027", T.statutsFacture.a_payer, T.statutsFacture.payee, 'href="https://invoice.stripe.com/i/1"',
+    for (const t of [`MEGGA-0001, ${TA.montantEn(349, "CHF")}`, `Du 07.01.2027, à payer avant le 06.02.2027, reste ${TA.montantEn(149, "CHF")}`, T.statutsFacture.a_payer, T.statutsFacture.payee, 'href="https://invoice.stripe.com/i/1"',
       'href="https://pay.stripe.com/invoice/1/pdf"', T.reglerFacture]) expect(h, t).toContain(t);
     expect(h).not.toContain("pieges.test");
     expect(h.match(/à payer avant/g)).toHaveLength(1);

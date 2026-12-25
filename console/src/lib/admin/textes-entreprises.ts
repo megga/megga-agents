@@ -161,12 +161,13 @@ export const TE = {
   enRetardDepuis: "En retard depuis",
   echeance: "Échéance",
   joursN: (n: number) => pluriel(n, "jour", "jours"),
-  ecartPrix: (preleve: string, forfait: string) => `Stripe encaisse encore ${preleve} par mois. Le prix du forfait est maintenant de ${forfait}.`,
+  ecartPrix: (preleve: string, forfait: string) => (preleve === forfait ? "Stripe encaisse ce prix à un autre rythme que le forfait." : `Stripe encaisse encore ${preleve} par mois. Le prix du forfait est maintenant de ${forfait}.`),
   appliquerPrix: "Appliquer le nouveau prix",
   appliquerPrixTitre: "Appliquer le nouveau prix ?",
   prixPeriode: { mensuel: (prix: string) => `${prix} par mois`, annuel: (prix: string) => `${prix} par an` },
-  // Au mois, l'écart attend la prochaine facture ; à l'année, ou quand le rythme change, il se facture aussitôt.
-  prorata: (aussitot: boolean) => (aussitot ? "La différence pour la période en cours se facture aujourd'hui." : "La différence pour la période en cours s'ajoute à la prochaine facture."),
+  // Au mois, l'écart attend la prochaine facture ; à l'année, il se facture aussitôt ; un autre rythme ouvre une période neuve.
+  prorata: (rythme: string, avant: string = rythme) => (rythme !== avant ? "La nouvelle période commence aujourd'hui et se facture en entier, moins ce qui reste de la période déjà facturée."
+    : rythme === "annuel" ? "La différence pour l'année en cours se facture aujourd'hui." : "La différence pour le mois en cours s'ajoute à la prochaine facture."),
   nouveauPrixEffet: (prix: string, prorata: string) => `Stripe encaissera ${prix}, hors taxe. ${prorata}`,
   payerSurFacture: "Faire payer sur facture",
   facturerEffet: "Une facture part à chaque période, dès aujourd'hui. Aucune carte n'est demandée.",
@@ -182,7 +183,7 @@ export const TE = {
   finPeriode: "À la fin de la période",
   toutDeSuite: "Tout de suite",
   resilierEffets: {
-    fin: "La période déjà facturée va à son terme, puis plus aucune facture ne part.",
+    fin: "La période déjà facturée va à son terme. Une différence de prix encore en attente se facture à la fin, puis plus aucune facture ne part.",
     maintenant: "L'abonnement s'arrête aujourd'hui, sans remboursement. Les factures déjà envoyées restent dues.",
   },
   agentContinue: "L'agent continue de répondre : résilier l'abonnement ne le coupe pas.",
@@ -218,7 +219,7 @@ export const TE = {
   lectureFactures: "Lecture des factures",
   statutsFacture: { brouillon: "Brouillon", a_payer: "À payer", en_retard: "En retard", refusee: "Carte refusée", payee: "Payée", annulee: "Annulée", irrecouvrable: "Irrécouvrable" },
   factureNumero: (numero: string | null, montant: string) => (numero ? `${numero}, ${montant}` : montant),
-  factureDates: (le: string | null, avant: string | null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`].filter(Boolean).join(", "),
+  factureDates: (le: string | null, avant: string | null, reste: string | null = null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`, reste && `reste ${reste}`].filter(Boolean).join(", "),
   voirFacture: "Voir",
   pdf: "PDF",
   paiementRecu: "Paiement reçu",

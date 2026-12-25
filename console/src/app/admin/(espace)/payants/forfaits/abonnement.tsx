@@ -22,7 +22,7 @@ import { TE } from "@/lib/admin/textes-entreprises";
 /** Un client à choisir ; relié à Stripe, ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
 /** devise : celle du client (GET /clients), dans laquelle part sa recharge ; absente d'un atelier d'avant le 07.12.2026. */
 /** contrat : celui d'un client au palier Entreprise, pour le prix d'un autre rythme. */
-type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean; devise?: string; contrat?: Contrat | null };
+type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean; seRetire: boolean; devise?: string; contrat?: Contrat | null };
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const vide = (forfait: string): Abonnement => ({ forfait, rythme: "mensuel", statut: "essai", debut: aujourdhui(), seuil_recharge: null });
@@ -148,9 +148,9 @@ export function FormAbonnement({ clients, forfaits, devise }: { clients: ClientC
         </div>
         <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
         <Fait texte={fait} />
-        {choisi?.stripeRelie && <p className="m-0 text-[13px] text-muted-ink">{TA.abonnementEncaisse}</p>}
+        {choisi?.abonnement && !choisi.seRetire && <p className="m-0 text-[13px] text-muted-ink">{choisi.stripeRelie ? TA.abonnementEncaisse : TA.abonnementFacture}</p>}
         <div className="ko-fin flex-wrap">
-          {choisi?.abonnement && !choisi.stripeRelie && (
+          {choisi?.abonnement && choisi.seRetire && (
             <Confirmation
               titre={TA.retirerAbonnementTitre}
               bouton={TA.retirer}

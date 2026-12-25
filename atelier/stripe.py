@@ -149,7 +149,8 @@ class Stripe:
                 "currency": devise.lower(), "unit_amount": centimes(mise_en_service, devise), "product_data": {"name": MISE_EN_SERVICE},
             }}] if mise_en_service > 0 else [])],
             "subscription_data": {"metadata": {"client": ident, "forfait": forfait}},
-            "metadata": {"client": ident, "forfait": forfait},
+            # « mise_en_service » : la fin de session dit seule qu'elle est payée, même si l'atelier a ouvert un autre lien depuis.
+            "metadata": {"client": ident, "forfait": forfait, **({"mise_en_service": "1"} if mise_en_service > 0 else {})},
             "success_url": retour,
             "cancel_url": retour,
             **({"expires_at": expire} if expire else {}),
@@ -304,6 +305,12 @@ class Stripe:
         """Ses factures émises qui attendent encore de l'argent."""
         page = await self._appel("GET", "/invoices", {"customer": client_stripe, "status": "open", "limit": 100})
         return [f for f in page.get("data") or [] if isinstance(f, dict) and isinstance(f.get("id"), str)]
+
+    async def factures_a_part(self, client_stripe: str, **meta: str) -> list[dict]:
+        """Les factures que l'atelier a déjà émises hors de l'abonnement (facture_a_part) et qui portent ces métadonnées, les plus
+        récentes d'abord. Un brouillon ne compte pas : il ne part jamais seul."""
+        return [f for f in await self.factures_de(client_stripe, 100)
+                if f.get("status") != "draft" and all((f.get("metadata") or {}).get(k) == v for k, v in meta.items())]
 
     async def finaliser(self, facture: str) -> dict:
         """Un brouillon d'abonnement émis sans attendre l'heure que Stripe lui laisse ; Stripe l'envoie et la suit ensuite
