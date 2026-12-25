@@ -21,15 +21,18 @@ export const OBJET_MAX = 80;
 const CONTEXTE = "echanges:confiee";
 const chiffrer = (m: Magasin, t: Textes) => m.c(JSON.stringify(t), CONTEXTE);
 
-/** Un article ou un nombre en tête, que l'objet suive une phrase : « confie à Léa La question » se lit « la question ». Un nom ou un sigle garde sa majuscule. */
-const TETE = /^(?:(?:les?|la|une?|des|du|the|an?|der|die|das|den|eine?|el|las|una?|il|gli|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|two|three|four|five|six|seven|eight|nine|ten)(?= )|l['’](?=\p{L}))/iu;
+/**
+ * Un article ou un nombre en tête, que l'objet suive une phrase : « confie à Léa La question » se lit « la question ». Un sigle, un
+ * prénom ou un objet en capitales reste tel quel ; un nom qui commence par un article (« La Poste ») perd sa majuscule, rien ne l'en distingue.
+ */
+const TETE = /^(?:(?:les?|la|une?|des|du|the|an?|der|die|das|den|dem|eine?|el|los|las|una?|il|lo|gli|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|two|three|four|five|six|seven|eight|nine|ten)(?= )|l['’](?=\p{L}))/iu;
 
 /** L'objet écrit par le modèle, sur une ligne ; absent, trop long ou porteur d'un secret : rien, la délégation a lieu quand même. */
 export function objetDe(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const l = v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
   if (!l || [...l].length > OBJET_MAX || contientSecret(v) || contientSecret(l)) return undefined;
-  return TETE.test(l) ? l[0].toLowerCase() + l.slice(1) : l;
+  return TETE.test(l) && !/^(?:\p{Lu}{2}|[\p{Lu}\P{L}]+$)/u.test(l) ? l[0].toLowerCase() + l.slice(1) : l;
 }
 
 /**

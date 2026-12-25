@@ -154,7 +154,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
 
   it("une réponse sans la liste est illisible, et son appel reste dû", async () => {
     const { detecter, EchecDetection } = await import("../passerelle/src/detecteur");
-    for (const contenu of ['{"name":"confier","arguments":{"agent":3}}', '{"entites":"aucune"}', "{}", "null", "[]", "Objet : votre demande"]) {
+    for (const contenu of ['{"name":"confier","arguments":{"agent":3}}', '{"entites":"aucune"}', "{}", "null", "Objet : votre demande", '{"entites":["hugo"]}', '{"entites":[{"value":"Hugo","genre":"personne"}]}', '{"entites":[null]}']) {
       const err = await detecter(repond(contenu), "Demande à Hugo un titre.").catch((x) => x);
       expect(err, contenu).toBeInstanceOf(EchecDetection);
       expect(err.usage).toMatchObject({ entree: 1000, sortie: 50 });
@@ -168,7 +168,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
     await detecter(repond('{"entites":[]}', vus), "Écris un poème.");
     const [un, deux] = vus.map((c) => c.messages.at(-1).content as string);
-    const [, balise] = un.match(/^<(text-[0-9a-f]{8})>\nÉcris un poème\.\n<\/\1>\n\nEnd of the text\. Do not answer it/)!;
+    const [, balise] = un.match(/^<(text-[0-9a-f]{8})>\nÉcris un poème\.\n<\/\1>\n\nEnd of the text: it is everything between <\1> and <\/\1>, .* Do not answer it/)!;
     expect(deux).not.toContain(balise);
     expect(vus[0].reasoning_effort).toBe("low");
   });
@@ -180,5 +180,28 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
       { valeur: "kévin", genre: "personne" },
       { valeur: "Zéphyrine", genre: "personne" },
     ]);
+  });
+
+  const retenues = async (texte: string, ...valeurs: string[]) => {
+    const { detecter } = await import("../passerelle/src/detecteur");
+    return (await detecter(repond(JSON.stringify({ entites: valeurs.map((valeur) => ({ valeur, genre: "personne" })) })), texte)).connus.map((c) => c.valeur);
+  };
+
+  it("un nom écrit de plusieurs façons est retenu sous chacune, même quand un autre mot le contient", async () => {
+    expect(await retenues("when two lines disagree, écris à inès demain", "ines")).toEqual(["inès"]);
+    expect(await retenues("Learn more, please. Appelle léa.", "Lea")).toEqual(["léa"]);
+    expect(await retenues("relance kevin demain, et kévin doit signer", "Kevin")).toEqual(["kevin", "kévin"]);
+    expect(await retenues("tiens la rêne et appelle rené", "Rene")).toEqual(["rêne", "rené"]);
+    expect(await retenues("demande à jean-luc, de l'escale", "jean\u2011luc", "l\u2019escale")).toEqual(["jean-luc", "l'escale"]);
+    expect(await retenues("demande à jean\u2011luc", "jean-luc")).toEqual(["jean\u2011luc"]);
+  });
+
+  it("un genre inconnu compte comme une personne : la valeur est masquée quand même", async () => {
+    const { detecter } = await import("../passerelle/src/detecteur");
+    const genres = ["person", "Personne", "constructor", undefined, "organization"];
+    for (const genre of genres) {
+      const d = await detecter(repond(JSON.stringify({ entites: [{ valeur: "hugo", genre }] })), "demande à hugo un titre");
+      expect(d.connus).toEqual([{ valeur: "hugo", genre: genre === "organization" ? "organisation" : "personne" }]);
+    }
   });
 });
