@@ -15,13 +15,13 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
   if (!id) return refus(404);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const lu = await corpsBorne(requete);
-  if (lu instanceof Response) return lu;
-  const r = retablissementDe(lu.corps);
-  if ("champ" in r) return refusAvant(r);
-  try {
-    return rendreGroupes(await auClone<unknown>(t.lien.titulaire, `/groupes/${id}/retablir`, r, process.env, 15_000));
-  } catch (e) {
-    return refusDeLaPorte(e);
-  }
+  return corpsBorne(requete, t.lien.titulaire, async (corps) => {
+    const r = retablissementDe(corps);
+    if ("champ" in r) return refusAvant(r);
+    try {
+      return rendreGroupes(await auClone<unknown>(t.lien.titulaire, `/groupes/${id}/retablir`, r, process.env, 15_000));
+    } catch (e) {
+      return refusDeLaPorte(e);
+    }
+  });
 }

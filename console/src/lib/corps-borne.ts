@@ -13,16 +13,29 @@ export const BLOC = 64 * 1024;
 
 export type Morceaux = Uint8Array<ArrayBuffer>[];
 
+/** Le morceau suivant, ou null si rien n'arrive en `ms` ; sans délai, la lecture attend. */
+async function morceauSuivant(lecteur: ReadableStreamDefaultReader<Uint8Array>, ms?: number) {
+  if (ms === undefined) return lecteur.read();
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([lecteur.read(), new Promise<null>((ok) => (minuterie = setTimeout(ok, ms, null)))]);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 /**
  * Le corps en blocs (aucun, s'il est absent) : ce qui arrive y est recopié, chaque bloc rempli avant le suivant, pour que leur
  * nombre ne dépende pas du découpage reçu. Annoncé au-delà de `max` octets (content-length), le corps n'est pas lu ; sinon la
  * lecture s'arrête au morceau qui dépasse, qui n'est pas gardé. `suivre` voit passer chaque morceau gardé, tel que reçu : ce
- * qu'il rend arrête aussi la lecture, et devient la réponse.
+ * qu'il rend arrête aussi la lecture, et devient la réponse. `silence` : le temps sans rien recevoir, depuis le début ou le
+ * dernier morceau, qui arrête la lecture, et la réponse alors ; sans lui, elle attend.
  */
 export async function morceauxBornes<Arret extends string = never>(
   requete: Request,
   max: number,
   suivre?: (morceau: Uint8Array) => Arret | null,
+  silence?: { ms: number; rend: Arret },
 ): Promise<Morceaux | "trop" | Arret | null> {
   if (Number(requete.headers.get("content-length") ?? 0) > max) return "trop";
   const blocs: Morceaux = [];
@@ -33,7 +46,12 @@ export async function morceauxBornes<Arret extends string = never>(
   try {
     const lecteur = requete.body.getReader();
     for (;;) {
-      const { done, value } = await lecteur.read();
+      const lu = await morceauSuivant(lecteur, silence?.ms);
+      if (!lu) {
+        void lecteur.cancel().catch(() => {});
+        return silence!.rend;
+      }
+      const { done, value } = lu;
       if (done) {
         if (libre) blocs.push(blocs.pop()!.subarray(0, taille - libre));
         return blocs;
@@ -60,9 +78,38 @@ export async function morceauxBornes<Arret extends string = never>(
   }
 }
 
-/** Le corps entier, en octets ; « trop » ou null comme morceauxBornes. */
-export async function octetsBornes(requete: Request, max: number): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
-  const blocs = await morceauxBornes(requete, max);
+/** La taille que le corps annonce (content-length), en octets : 0 sans corps, null si elle n'est pas annoncée, ou mal. */
+export function tailleAnnoncee(requete: Request): number | null {
+  if (!requete.body) return 0;
+  const annonce = requete.headers.get("content-length") ?? "";
+  return /^\d+$/.test(annonce) ? Number(annonce) : null;
+}
+
+/** Le rythme d'un corps, en ms : `silence` sans rien recevoir au plus, et `arrivee` pour arriver en entier. */
+export type Delais = { silence: number; arrivee: number };
+
+/**
+ * Suit un corps de `taille` octets : passé un premier `silence`, la part reçue ne prend pas de retard sur la part écoulée de
+ * `arrivee`.
+ */
+function auRythme(taille: number, { silence, arrivee }: Delais) {
+  const debut = performance.now();
+  let recu = 0;
+  return (morceau: Uint8Array) => {
+    recu += morceau.byteLength;
+    const ecoule = performance.now() - debut;
+    return ecoule > silence && recu / taille < ecoule / arrivee ? "lent" : null;
+  };
+}
+
+/**
+ * Le corps entier, en octets ; « trop » ou null comme morceauxBornes. Avec des `delais`, null aussi s'il ne les tient pas : son
+ * rythme suit la taille qu'il annonce, ou `max`.
+ */
+export async function octetsBornes(requete: Request, max: number, delais?: Delais): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
+  const rythme = delais && auRythme(tailleAnnoncee(requete) ?? max, delais);
+  const blocs = await morceauxBornes<"lent">(requete, max, rythme, delais && { ms: delais.silence, rend: "lent" });
+  if (blocs === "lent") return null;
   if (!blocs || blocs === "trop") return blocs;
   if (blocs.length === 1) return blocs[0];
   const tout = new Uint8Array(blocs.reduce((n, b) => n + b.byteLength, 0));
@@ -74,9 +121,9 @@ export async function octetsBornes(requete: Request, max: number): Promise<Uint8
   return tout;
 }
 
-/** Un corps en JSON, ses trois issues à part : lu ({ corps }), « trop », ou null s'il est illisible (vide compris). */
-export async function lireJson(requete: Request, max = CORPS_MAX): Promise<{ corps: unknown } | "trop" | null> {
-  const octets = await octetsBornes(requete, max);
+/** Un corps en JSON, ses trois issues à part : lu ({ corps }), « trop », ou null s'il est illisible (vide ou hors délais compris). */
+export async function lireJson(requete: Request, max = CORPS_MAX, delais?: Delais): Promise<{ corps: unknown } | "trop" | null> {
+  const octets = await octetsBornes(requete, max, delais);
   if (!octets || octets === "trop") return octets;
   try {
     // Décodé comme le fait Request.json() : UTF-8 sans refus, la marque d'ordre des octets ôtée.
@@ -96,9 +143,9 @@ export async function jsonBorne(requete: Request, max = CORPS_MAX): Promise<unkn
  * La même requête (adresse, méthode, en-têtes, signal) avec son corps déjà lu et borné, pour une bibliothèque qui le lit
  * elle-même ; « trop » au-delà. Sans corps, la requête telle quelle ; une lecture qui a échoué en route échoue encore chez elle.
  */
-export async function requeteBornee(requete: Request, max = CORPS_MAX): Promise<Request | "trop"> {
+export async function requeteBornee(requete: Request, max = CORPS_MAX, delais?: Delais): Promise<Request | "trop"> {
   if (!requete.body) return requete;
-  const octets = await octetsBornes(requete, max);
+  const octets = await octetsBornes(requete, max, delais);
   if (octets === "trop") return "trop";
   const body = octets ?? new ReadableStream({ start: (c) => c.error(new TypeError("corps illisible")) });
   const init: RequestInit & { duplex: "half" } = { method: requete.method, headers: requete.headers, body, signal: requete.signal, duplex: "half" };

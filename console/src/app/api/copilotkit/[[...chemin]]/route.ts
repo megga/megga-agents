@@ -1,5 +1,4 @@
 import { T } from "@/lib/textes";
-import { HttpAgent } from "@ag-ui/client";
 import { CopilotRuntime, createCopilotRuntimeHandler } from "@copilotkit/runtime/v2";
 import { after } from "next/server";
 import { agentDuTour, compterSansBloquer } from "@/lib/admin/usage";
@@ -7,8 +6,10 @@ import { lister } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { estClone } from "@/lib/clone";
-import { requeteBornee, TOUR_MAX } from "@/lib/corps-borne";
+import { requeteBornee } from "@/lib/corps-borne";
+import { avecPlaceEnFlux, type Tenir } from "@/lib/corps-en-vol";
 import { enteteAgents, nonBranches, serveurAgents, urlAgui } from "@/lib/serveur-agents";
+import { AgentSuivi, executeur } from "@/lib/tours";
 
 // CopilotKit côté serveur : chaque requête ne voit que les agents du compte connecté,
 // chacun branché par AG-UI au serveur d'agents. Le navigateur ne parle qu'à cette route.
@@ -16,6 +17,8 @@ import { enteteAgents, nonBranches, serveurAgents, urlAgui } from "@/lib/serveur
 process.env.COPILOTKIT_TELEMETRY_DISABLED ??= "true";
 
 const utilisateurs = new WeakMap<Request, string>();
+/** De quoi tenir la place d'une requête, pour l'agent de son tour. */
+const places = new WeakMap<Request, Tenir>();
 
 async function utilisateur(requete: Request): Promise<string | null> {
   const connu = utilisateurs.get(requete);
@@ -27,10 +30,10 @@ async function utilisateur(requete: Request): Promise<string | null> {
   return s.user.id;
 }
 
-async function agentsDu(id: string) {
-  const agents: Record<string, HttpAgent> = {};
+async function agentsDu(id: string, tenir?: Tenir) {
+  const agents: Record<string, AgentSuivi> = {};
   for (const a of await lister(await pret(), id)) {
-    agents[a.id] = new HttpAgent({ agentId: a.id, url: urlAgui(a.id), headers: enteteAgents() });
+    agents[a.id] = new AgentSuivi({ agentId: a.id, url: urlAgui(a.id), headers: enteteAgents() }, tenir);
   }
   return agents;
 }
@@ -38,10 +41,11 @@ async function agentsDu(id: string) {
 const runtime = new CopilotRuntime({
   agents: async ({ request }) => {
     const id = await utilisateur(request);
-    const agents = id ? await agentsDu(id) : {};
+    const agents = id ? await agentsDu(id, places.get(request)) : {};
     if (!Object.keys(agents).length) throw new Error("aucun agent pour ce compte");
-    return agents as Record<string, HttpAgent> & { [k: string]: HttpAgent };
+    return agents as Record<string, AgentSuivi> & { [k: string]: AgentSuivi };
   },
+  runner: executeur,
   identifyUser: async (request: Request) => {
     const id = await utilisateur(request);
     if (!id) throw new Error("non connecté");
@@ -60,12 +64,17 @@ async function traiter(requete: Request) {
   // Un tour accepté (réponse réussie : seuls ses en-têtes sont attendus, le flux part tel quel) à un agent du compte se
   // compte une fois la réponse finie (after) : jamais attendu, jamais un texte. Un tour refusé ne compte rien.
   const tour = agentDuTour(requete.method, new URL(requete.url).pathname);
-  const bornee = await requeteBornee(requete, TOUR_MAX);
-  if (bornee === "trop") return Response.json({ erreur: T.erreurGenerale }, { status: 413 });
-  utilisateurs.set(bornee, id); // le compte déjà vérifié : la session n'est pas relue pour la requête bornée
-  const r = await gerer(bornee);
-  if (r.ok && tour && agents.some((a) => a.id === tour)) after(() => compterSansBloquer(pret, tour));
-  return r;
+  // Un gros corps tient une place du compte jusqu'à la fin de la réponse et du tour de l'agent ; sans place, il n'est pas lu.
+  const reponse = await avecPlaceEnFlux("tours", id, requete, async ({ max, delais, tenir }) => {
+    const bornee = await requeteBornee(requete, max, delais);
+    if (bornee === "trop") return Response.json({ erreur: T.erreurGenerale }, { status: 413 });
+    utilisateurs.set(bornee, id); // le compte déjà vérifié : la session n'est pas relue pour la requête bornée
+    if (tenir) places.set(bornee, tenir);
+    const r = await gerer(bornee);
+    if (r.ok && tour && agents.some((a) => a.id === tour)) after(() => compterSansBloquer(pret, tour));
+    return r;
+  });
+  return reponse ?? Response.json({ erreur: T.erreurGenerale }, { status: 503 });
 }
 
 export { traiter as GET, traiter as POST, traiter as PUT, traiter as PATCH, traiter as DELETE };

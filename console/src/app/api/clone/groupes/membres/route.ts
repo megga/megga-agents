@@ -11,13 +11,13 @@ export async function PUT(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const lu = await corpsBorne(requete);
-  if (lu instanceof Response) return lu;
-  const r = rangementDe(lu.corps);
-  if ("champ" in r) return refusAvant(r);
-  try {
-    return rendreGroupes(await auClone<unknown>(t.lien.titulaire, "/groupes/membres", r, process.env, 15_000, "PUT"));
-  } catch (e) {
-    return refusDeLaPorte(e);
-  }
+  return corpsBorne(requete, t.lien.titulaire, async (corps) => {
+    const r = rangementDe(corps);
+    if ("champ" in r) return refusAvant(r);
+    try {
+      return rendreGroupes(await auClone<unknown>(t.lien.titulaire, "/groupes/membres", r, process.env, 15_000, "PUT"));
+    } catch (e) {
+      return refusDeLaPorte(e);
+    }
+  });
 }

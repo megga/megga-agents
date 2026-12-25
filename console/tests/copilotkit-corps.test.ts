@@ -111,6 +111,7 @@ describe("le corps d'un tour de conversation", () => {
       expect(etat.sessions).toBe(1);
       suiteDuFlux();
       await lireJusqua(lecteur, "RUN_FINISHED");
+      while (!(await lecteur.read()).done); // jusqu'au bout, comme le serveur : la place du corps est rendue là
     }
   });
 
