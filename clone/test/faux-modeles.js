@@ -638,11 +638,15 @@ function maison(corps) {
       ["zéphyrine", "personne"],
       ["Atelier Lumen", "organisation"],
       ["lieu-dit Les Granges", "adresse"],
+      // Une référence dont il ne dit que le bout, quand le texte écrit « xx778812 ».
+      ["778812", "identifiant"],
       // Une valeur inventée, absente du texte : jamais retenue.
       ["Personne Inventée", "personne"],
     ]
-      .filter(([v], i) => i === 3 || dernier.content.toLowerCase().includes(v.toLowerCase()))
+      .filter(([v], i) => i === 4 || dernier.content.toLowerCase().includes(v.toLowerCase()))
       .map(([valeur, genre]) => ({ valeur, genre }));
+    // Des noms à la demande, pour remplir un plafond.
+    for (const valeur of (dernier.content.match(/DETECTEUR-NOMME ([^\n]+)/)?.[1] ?? "").split(" ").filter(Boolean)) entites.push({ valeur, genre: "personne" });
     contenu = JSON.stringify({ entites });
   } else if (sys.includes("Draft the user's reply")) {
     // Le brouillon sur les modèles maison, sans sas (la mesure de l'écart, lot C3.6) : le nom de l'expéditeur arrive en clair.

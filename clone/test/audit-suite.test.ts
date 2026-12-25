@@ -213,6 +213,7 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect((await detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "dossier 4512377")).connus).toEqual([{ valeur: "4512377", genre: "identifiant" }]);
     // Un nombre seulement collé à d'autres signes : illisible, la tâche reste en maison. Trop court, il est ignoré, comme entre guillemets.
     await expect(detecter(repond('{"entites":[{"valeur":4512377,"genre":"identifiant"}]}'), "voir ab4512377 et cd4512377")).rejects.toBeInstanceOf(EchecDetection);
+    await expect(detecter(repond('{"entites":[{"valeur":"45123","genre":"identifiant"}]}'), "voir xx45123 et yy45123")).rejects.toBeInstanceOf(EchecDetection);
     expect((await detecter(repond('{"entites":[{"valeur":42},{"valeur":"hugo","genre":"personne"}]}'), "hugo habite au 42")).connus).toEqual([{ valeur: "hugo", genre: "personne" }]);
   });
 
@@ -226,6 +227,66 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect(fuite(parti, table, connus)).toBeNull();
     return { parti, revenu: reidentifier(parti, table) };
   };
+
+  it("un nom de deux signes, ou collé aux mots voisins dans une écriture sans espaces, est masqué", async () => {
+    for (const [texte, dite, parti] of [
+      ["écris à 日向 demain", "日向", "écris à [PERSONNE_1] demain"],
+      ["日向さんに連絡して。王小明的合同", "日向", "[PERSONNE_1]さんに連絡して。王小明的合同"],
+      ["请联系王小明的公司", "王小明", "请联系[PERSONNE_1]的公司"],
+      ["김민준에게 연락해", "김민준", "[PERSONNE_1]에게 연락해"],
+      ["日向 太郎と日向が来る", "日向 太郎", "[PERSONNE_1]と[PRENOM_1]が来る"],
+      ["напиши Ян завтра", "Ян", "напиши [PERSONNE_1] завтра"],
+      ["נסה את גל מחר", "גל", "נסה את [PERSONNE_1] מחר"],
+      ["请联系kevin的公司", "kevin", "请联系[PERSONNE_1]的公司"],
+      ["Kevin Durand에게 연락해", "Kevin Durand", "[PERSONNE_1]에게 연락해"],
+      ["株式会社ABCの契約", "株式会社ABC", "[PERSONNE_1]の契約"],
+    ]) {
+      const r = await passer(texte, dite);
+      expect(r).toEqual({ parti, revenu: texte });
+    }
+    const { fuite, nouvelleTable } = await import("../passerelle/src/pseudonymes");
+    expect(fuite("日向さん", nouvelleTable(), [{ valeur: "日向", genre: "personne" }])).toBe("personne");
+    // Deux lettres latines restent trop peu : « le », « id » et « ok » seraient masqués partout.
+    expect(await retenues("dis à li de le faire", "li", "le")).toEqual([]);
+  });
+
+  it("un contact est masqué avec ou sans l'espace de sa fiche, collé ou non, et sans prendre un mot courant", async () => {
+    const { autresEcritures } = await import("../passerelle/src/detecteur");
+    const { fuite, nouvelleTable, pseudonymiserLu, reidentifier } = await import("../passerelle/src/pseudonymes");
+    for (const [nom, genre, texte, parti] of [
+      ["Kevin Martin", "personne", "请联系Kevin Martin的公司", "请联系[PERSONNE_1]的公司"],
+      ["王 小明", "personne", "请联系王小明的公司", "请联系[PERSONNE_1]的公司"],
+      ["日向 太郎", "personne", "日向太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["日向太郎", "personne", "日向 太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["张伟", "personne", "张 伟来", "[PERSONNE_1]来"],
+      ["金小明", "personne", "\uF90A小明来", "[PERSONNE_1]来"],
+      // Deux lignes, ou un guillemet, séparent deux textes.
+      ["王小明", "personne", "负责人老王\n小明负责测试", "负责人老王\n小明负责测试"],
+      ["王小明", "personne", '他说老王"小明天来"', '他说老王"小明天来"'],
+      ["王 小明", "personne", "打开 王小明.pdf 给 王 小明", "打开 [PERSONNE_2].pdf 给 [PERSONNE_1]"],
+      ["이 지원".normalize("NFD"), "personne", "이것은 좋다", "이것은 좋다"],
+      ["Aimé Brûlé", "personne", "ecris a aime brule, j'aime ce projet", "ecris a [ORGANISATION_1], j'aime ce projet"],
+      ["Loïs", "titulaire", "les lois suisses", "les lois suisses"],
+      ["ハナ", "personne", "バナナを買う", "バナナを買う"],
+      // Un nom latin reste cherché en mot entier.
+      ["Martin", "personne", "les martinets et Martin2", "les martinets et Martin2"],
+    ] as const) {
+      const connus = [{ valeur: nom, genre }];
+      const tous = [...connus, ...autresEcritures(texte, [], connus, 1_000)];
+      const table = nouvelleTable();
+      const p = pseudonymiserLu(texte, table, tous).texte;
+      expect(p).toBe(parti);
+      expect(fuite(JSON.stringify(p), table, tous, [p])).toBeNull();
+      // Un outil reçoit le nom comme le texte l'écrit, pas comme la fiche.
+      expect(reidentifier(p, table)).toBe(texte);
+    }
+    // Deux personnes dont l'une commence comme l'autre gardent chacune leur jeton.
+    const deux = [{ valeur: "高田 一", genre: "personne" as const }, { valeur: "高田一郎", genre: "personne" as const }];
+    const table = nouvelleTable();
+    const p = pseudonymiserLu("高田 一と高田一郎", table, [...deux, ...autresEcritures("高田 一と高田一郎", deux, [], 1_000)]).texte;
+    expect(p).toMatch(/^\[PERSONNE_\d\]と\[PERSONNE_\d\]$/);
+    expect(reidentifier(p, table)).toBe("高田 一と高田一郎");
+  });
 
   it("chaque écriture a son jeton : un mot proche du nom ne prend pas sa place au retour", async () => {
     for (const [texte, dite, genre] of [
