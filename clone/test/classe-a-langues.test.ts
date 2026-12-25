@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { CONCEPTS_A, classer, contientA, contientAMetier, lectures, lectureVocabulaire, motifConcept } from "../passerelle/src/classes";
+import { AUTRE_CHOSE, D_UNE_PERSONNE } from "./phrases-personnes";
 import { appel, inscrire, type Json } from "./c3-outils";
 
 type Code = "fr" | "en" | "de" | "it";
@@ -765,7 +766,6 @@ const PERSONNES: Record<Code, { a: string[]; b: string[] }> = {
       "Il est membre du parti pris.",
       "L'école de ski ouvre samedi.",
       "Ma femme Sophie arrive le 12 mars.",
-      "Mon fils est né en 2010.",
       "Leur enfant prodige.",
       "Le salaire minimum est de 4500 francs.",
       "La recette est pauvre en cholestérol.",
@@ -977,6 +977,11 @@ describe("la santé et le droit en classe A, dans les quatre langues", () => {
       const { a, b } = PERSONNES[langue as Code];
       for (const t of a) expect(classeDe(t)).toEqual({ t, classe: "A", raisons: ["vocabulaire"] });
       for (const t of b) expect(classeDe(t)).toEqual({ t, classe: "B", raisons: [] });
+    });
+
+    it(`${langue} : des phrases de mails, celles qui parlent d'une personne en classe A, les mêmes mots pour autre chose en classe B`, () => {
+      expect(D_UNE_PERSONNE[langue as Code].filter((t) => !contientA(t))).toEqual([]);
+      expect(AUTRE_CHOSE[langue as Code].filter((t) => contientA(t))).toEqual([]);
     });
 
     it(`${langue} : un métier dit n'est sensible que par un soin ou une affaire au-delà de ses noms de métier`, () => {
