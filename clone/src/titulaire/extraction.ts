@@ -174,6 +174,22 @@ async function garderNoms(m: Magasin, expediteurs: string[]): Promise<void> {
   if (noms.length > avant) m.poser("noms_c", await m.c(JSON.stringify(noms), "reglages:noms"));
 }
 
+/** La largeur où une messagerie coupe les lignes d'un mail en texte, au plus court. */
+const LARGEUR = 72;
+/**
+ * Le texte d'un mail, espaces simples, avec ses fins de ligne : elles séparent un salut de la phrase qui suit (« Merci », puis « Bonne
+ * soirée »), ce que l'oubli d'une personne regarde. Celle que la messagerie ajoute, parce que le mot suivant ne tenait plus sur
+ * la ligne, est une espace.
+ */
+function sesLignes(texte: string): string {
+  const lignes = texte.split("\n").map((l) => l.replace(/\s+/g, " ").trim());
+  return lignes.reduce((t, l, i) => {
+    if (!t || !l) return t || l;
+    const avant = lignes[i - 1];
+    return `${t}${avant && avant.length + 1 + l.split(" ")[0].length > LARGEUR ? " " : "\n"}${l}`;
+  }, "");
+}
+
 type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string; suspect: boolean };
 
 /**
@@ -317,9 +333,12 @@ export async function extraireLot(
         const t = typeof x.texte === "string" ? x.texte.replace(/\s+/g, " ").trim() : "";
         const registre = REGISTRES.find((r) => r === x.registre) ?? "pro";
         if (exemples >= 2 || !l || l.suspect || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t) || ADRESSE_OU_LIEN.test(t) || injonction(t)) continue;
-        if (!l.texte.replace(/\s+/g, " ").includes(t)) continue;
-        const chiffre = await m.c(t, "exemples:texte");
-        if (await nommeOubliee(m, ix, t)) continue;
+        const lignes = sesLignes(l.texte);
+        const debut = lignes.replaceAll("\n", " ").indexOf(t);
+        if (debut < 0) continue;
+        const tel = lignes.slice(debut, debut + t.length);
+        const chiffre = await m.c(tel, "exemples:texte");
+        if (await nommeOubliee(m, ix, tel)) continue;
         m.sql(
           "INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES (?, ?, ?, ?, ?, ?)",
           `mail:${registre}`,

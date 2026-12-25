@@ -716,7 +716,7 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
     const vide = (f: Parameters<typeof avecModele<void>>[1]) =>
       avecModele("nomme@exemple.fr", async (x) => {
         for (const table of ["personnes", "faits", "exemples", "decisions", "questions", "mails"]) x.m.sql(`DELETE FROM ${table}`);
-        x.m.sql("DELETE FROM reglages WHERE cle = 'refuses_c'");
+        x.m.sql("DELETE FROM reglages WHERE cle IN ('refuses_c', 'noms_c')");
         return f(x);
       });
 
@@ -756,6 +756,41 @@ describe("une personne lue, et l'en-tête des mails cités", () => {
         await lire(false, ENTETE, { nom: "Paul Durand", courriel: "paul@exemple.fr", reste: { ...RESTE, exemples: [...RESTE.exemples, { mail: 1, texte: signe }] } }, `${CORPS}\n\n${signe}`);
         expect(await ecrit(m)).toEqual({ ...RIEN, personnes: ["Paul Martin"], exemples: [SALUT, signe] });
       });
+    });
+
+    it("un exemple garde les fins de ligne de son mail, sans celles que la messagerie ajoute à une ligne trop longue", async () => {
+      await vide(async ({ m, lire }) => {
+        // La messagerie coupe ses lignes à 72 signes au plus : « Durand » n'y tenait plus, « Camille » si.
+        const corps = "Bonjour Luc,\r\n\r\n  Je vous confirme le   rendez-vous de jeudi prochain à dix heures avec M.\r\nDurand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\r\n\r\nMerci\r\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\r\nCamille";
+        const fin = "Merci\nBonne soirée à vous et à toute l'équipe du garage des Alpes, SA\nCamille";
+        const textes = ["Merci Bonne soirée à vous, Zoé", corps, fin.replaceAll("\n", " ")];
+        await lire(false, "Luc Noir <luc@exemple.fr>", { nom: "Luc Noir", courriel: "luc@exemple.fr", reste: { exemples: textes.map((texte) => ({ mail: 1, texte })) } }, corps);
+        expect((await ecrit(m)).exemples).toEqual([
+          `Bonjour Luc,\nJe vous confirme le rendez-vous de jeudi prochain à dix heures avec M. Durand, devant l'entrée du garage de la rue des Alpes, comme convenu hier.\n${fin}`,
+          fin,
+        ]);
+      });
+    });
+
+    it.each<[string, string, boolean]>([
+      ["Bonne Table", "Je vous rappelle jeudi.\nMerci\nBonne soirée,\nCamille", true],
+      ["Camille Roux Architecte", "Je vous rappelle demain.\nBonne journée\nCamille Roux Architecte", true],
+      ["Hans Keller", "Sehr geehrter Herr Keller\nDie Offerte ist bereit.", false],
+      ["Hans Keller", "Lieber Hans\n\nDie Offerte ist bereit.", false],
+      ["Paul Durand", "Le devis part demain, je l'ai relu ce matin, et j'en ai parlé avec M.\nDurand au téléphone.", false],
+    ])("« %s » : l'exemple se juge ligne par ligne, oubliée avant ou après (%j)", async (nom, corps, reste) => {
+      for (const avant of [true, false])
+        await vide(async ({ m, lire }) => {
+          (m as unknown as { poser(cle: string, valeur: string): void }).poser("noms_c", await m.c(JSON.stringify(["Camille Roux"]), "reglages:noms"));
+          const id = await personne(m, nom, "fiche@exemple.fr");
+          if (avant) await oublier(m, id);
+          await lire(false, "Luc Noir <luc@exemple.fr>", { nom: "Luc Noir", courriel: "luc@exemple.fr", reste: { exemples: [{ mail: 1, texte: corps.replace(/\s+/g, " ") }] } }, corps);
+          if (!avant) {
+            expect((await ecrit(m)).exemples).toHaveLength(1);
+            await oublier(m, id);
+          }
+          expect((await ecrit(m)).exemples).toHaveLength(reste ? 1 : 0);
+        });
     });
 
     it.each(["avant", "pendant qu'il se chiffre"])("dans les exemples de la boîte d'exemple non plus (oubliée %s)", async (quand) => {

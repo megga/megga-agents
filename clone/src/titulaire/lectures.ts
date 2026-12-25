@@ -270,8 +270,11 @@ export async function dossier(
   );
   const exemples = [];
   for (const id of exemplesIds.slice(0, 4)) {
-    const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", id)[0];
-    if (e) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
+    const e = m.sql<{ texte_c: string; source: string }>("SELECT texte_c, source FROM exemples WHERE id = ?", id)[0];
+    if (!e) continue;
+    // Les lignes d'un exemple lu dans un mail servent à l'oubli (extraction.ts, sesLignes) : le modèle le voit d'un trait.
+    const texte = await m.d(e.texte_c, "exemples:texte");
+    exemples.push(exemple(e.source === "gmail_envoyes" ? texte.replaceAll("\n", " ") : texte));
   }
   // Une décision observée trois fois au moins, ou dite par le titulaire (une séance, sa réponse à une contradiction) : une
   // habitude, jamais une règle (un mail isolé, même piégé, n'y suffit pas) ; une décision du moment, jusqu'à la fin de son
