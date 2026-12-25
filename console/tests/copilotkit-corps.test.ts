@@ -3,7 +3,7 @@ import { POST as accueil } from "@/app/api/accueil/[client]/copilotkit/[[...chem
 import { POST as agents } from "@/app/api/copilotkit/[[...chemin]]/route";
 import { creer } from "@/lib/agents";
 import { TA } from "@/lib/admin/textes";
-import { TOUR_MAX } from "@/lib/corps-borne";
+import { CORPS_MAX, TOUR_MAX } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
 import { baseEssai, compte, membre } from "./admin/aides";
@@ -11,6 +11,7 @@ import { flux, requeteEnFlux, suite } from "./flux-aides";
 
 // Un tour de conversation passe par le vrai runtime de CopilotKit : son corps, borné à 5 000 000 d'octets, arrive entier à
 // l'agent, et la réponse repart en flux. Trop lourd, il est refusé après le contrôle d'accès, et l'agent n'est pas appelé.
+// À l'accueil, sa forme est bornée aussi (les éléments, l'identifiant du fil), et trois adresses seulement sont ouvertes.
 // Seuls l'agent (derrière fetch) et la session sont simulés.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, sessions: 0 }));
@@ -103,7 +104,7 @@ describe("le corps d'un tour de conversation", () => {
     for (const { nom, envoyer } of await preparer()) {
       appels.length = etat.sessions = 0;
       const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": nom }, corps: flux(morceaux(tour(nom, texte))) });
-      expect([r.status, r.headers.get("content-type")]).toEqual([200, "text/event-stream"]);
+      expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "text/event-stream", "no-cache, no-transform"]);
       const lecteur = r.body!.getReader();
       await lireJusqua(lecteur, "RUN_STARTED"); // le début est là, la fin n'est pas encore partie
       expect(appels).toHaveLength(1);
@@ -131,5 +132,103 @@ describe("le corps d'un tour de conversation", () => {
       expect((await envoyer({ entetes: ENTETES, corps: f })).status).toBe(401);
       expect(f.demandes).toBe(0);
     }
+  });
+});
+
+describe("un tour de l'accueil", () => {
+  /** Un tour du client, son corps tel quel. */
+  async function preparerAccueil() {
+    const { envoyer } = (await preparer())[1];
+    return (corps: unknown) => {
+      const o = new TextEncoder().encode(typeof corps === "string" ? corps : JSON.stringify(corps));
+      return envoyer({ entetes: { ...ENTETES, "x-essai-qui": "client" }, corps: flux([o]) });
+    };
+  }
+  /** Le tour mené à sa fin ; son statut. */
+  async function finir(r: Response): Promise<number> {
+    suiteDuFlux();
+    await r.text();
+    return r.status;
+  }
+
+  it("l'identifiant de son fil a 128 caractères au plus ; au-delà : 413, l'agent jamais appelé", async () => {
+    const envoyer = await preparerAccueil();
+    const avecFil = (n: number) => envoyer({ ...tour("client", "Bonjour"), threadId: "f".repeat(n) });
+    expect(await finir(await avecFil(128))).toBe(200);
+    expect(appels.map((a) => a.corps)).toMatchObject([{ threadId: "f".repeat(128) }]);
+    const r = await avecFil(129);
+    expect([r.status, appels.length]).toEqual([413, 1]);
+    expect(await r.json()).toEqual({ erreur: TA.corpsObjet });
+  });
+
+  it("un corps illisible, ou sans identifiant de fil en texte, garde le refus de la bibliothèque", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const envoyer = await preparerAccueil();
+    for (const corps of ["{", "null", "[]", { ...tour("client", "Bonjour"), threadId: undefined }, { ...tour("client", "Bonjour"), threadId: ["f".repeat(129)] }]) {
+      const r = await envoyer(corps);
+      expect([r.status, await r.json()], JSON.stringify(corps)).toEqual([400, expect.objectContaining({ error: "Invalid request body" })]);
+    }
+    expect(appels).toEqual([]);
+  });
+
+  it("trop d'éléments pour sa taille : 413, la lecture arrêtée, l'agent jamais appelé", async () => {
+    const { envoyer } = (await preparer())[1];
+    const f = flux(morceaux({ ...tour("client", "Bonjour"), state: { liste: Array(100_000).fill({}) } }));
+    const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": "client" }, corps: f });
+    expect([r.status, appels.length, f.demandes, f.annule]).toEqual([413, 0, 1, true]);
+    expect(await r.json()).toEqual({ erreur: TA.corpsObjet });
+  });
+
+  it("une longue conversation ordinaire, 8 000 messages courts, appels d'outils et résultats, arrive entière à l'agent", async () => {
+    const envoyer = await preparerAccueil();
+    const messages = Array.from({ length: 2000 }, (_, i) => [
+      { id: crypto.randomUUID(), role: "user", content: i % 2 ? "Oui, à 7 h." : "Non" },
+      { id: crypto.randomUUID(), role: "assistant", content: "", toolCalls: [{ id: `call_${i}`, type: "function", function: { name: "noter", arguments: '{"notes":{"horaires":"7 h, 19 h"}}' } }] },
+      { id: crypto.randomUUID(), role: "tool", toolCallId: `call_${i}`, content: '{"notes":{"activite":"Boulangerie","horaires":"7 h, 19 h"}}' },
+      { id: crypto.randomUUID(), role: "assistant", content: "C'est noté." },
+    ]).flat();
+    expect(await finir(await envoyer({ ...tour("client", ""), threadId: crypto.randomUUID(), messages }))).toBe(200);
+    expect(appels[0].corps.messages).toEqual(messages);
+  });
+
+  const BASE = "/api/accueil/boulangerie/copilotkit";
+  /** Une requête du client à cette adresse ; avec un corps, celui qui dit s'il a été demandé. */
+  const appeler = (methode: string, chemin: string, corps?: ReturnType<typeof flux>, qui: string | null = "client") => {
+    const entetes: Record<string, string> = qui ? { ...ENTETES, "x-essai-qui": qui } : ENTETES;
+    const url = `http://localhost${chemin}`;
+    const q = corps ? requeteEnFlux(url, corps, { methode, entetes }) : new Request(url, { method: methode, headers: entetes });
+    return accueil(q, { params: Promise.resolve({ client: "boulangerie" }) });
+  };
+
+  it("n'ouvre que info, run et stop, à leur adresse entière ; le reste : 404, sans lire le corps", async () => {
+    await preparerAccueil();
+    const ferme: [string, string][] = [
+      ["GET", ""], ["POST", ""], ["GET", "/threads"], ["GET", "/threads/fil-1/events"], ["GET", "/threads/fil-1/messages"], ["POST", "/threads/clear"],
+      ["DELETE", "/threads/fil-1"], ["POST", "/agent/accueil/connect"], ["POST", "/agent/accueil/suggest"], ["POST", "/transcribe"], ["GET", "/cpk-debug-events"],
+      ["POST", "/info"], ["GET", "/agent/accueil/run"], ["GET", "/agent/accueil/stop/fil-1"], ["PUT", "/agent/accueil/run"],
+      ["POST", "/agent/autre/run"], ["POST", "/agent/accueil/run/"], ["POST", "/agent/accueil/stop"], ["POST", "/agent/accueil/stop/"], ["POST", "/agent/accueil/stop/a/b"],
+      ["GET", "/x/info"], ["POST", "/x/agent/accueil/run"], ["POST", "/x/agent/accueil/stop/fil-1"], ["POST", "/agent/accueil/run/agent/accueil/run"],
+    ];
+    const rendus: unknown[] = [];
+    for (const [methode, fin] of ferme) {
+      const f = methode === "GET" ? undefined : flux([new TextEncoder().encode(JSON.stringify(tour("client", "Bonjour")))]);
+      const r = await appeler(methode, BASE + fin, f);
+      rendus.push([methode, fin, r.status, (r.headers.get("content-type") ?? "").includes("json") && (await r.json()), f?.demandes ?? 0]);
+    }
+    expect(rendus).toEqual(ferme.map(([methode, fin]) => [methode, fin, 404, { erreur: TA.introuvable }, 0]));
+    expect((await appeler("GET", `${BASE}/threads`, undefined, null)).status).toBe(401); // l'accès d'abord
+    expect(appels).toEqual([]);
+    const info = await appeler("GET", `${BASE}/info`);
+    expect([info.status, Object.keys((await info.json()).agents)]).toEqual([200, ["accueil"]]);
+    const stop = await appeler("POST", `${BASE}/agent/accueil/stop/fil%201`, flux([new TextEncoder().encode('{"runId":"tour-1"}')]));
+    expect([stop.status, await stop.json()]).toEqual([200, expect.objectContaining({ stopped: false })]);
+  });
+
+  it("le corps d'un arrêt a 64 Kio au plus ; au-delà : 413, la lecture arrêtée", async () => {
+    await preparerAccueil();
+    const f = flux(suite(10_000, 1024));
+    const r = await appeler("POST", `${BASE}/agent/accueil/stop/fil-1`, f);
+    expect([r.status, await r.json()]).toEqual([413, { erreur: TA.corpsObjet }]);
+    expect([f.demandes, f.annule]).toEqual([CORPS_MAX / 1024 + 1, true]);
   });
 });
