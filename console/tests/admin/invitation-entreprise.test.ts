@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChoixEntreprise from "@/app/accueil/page";
 import { InviterEntreprise } from "@/app/admin/(espace)/entreprises/[id]/acces/acces";
+import { CadreInvitation } from "@/app/admin/invitation/cadre";
+import PageInvitation from "@/app/admin/invitation/[jeton]/page";
+import { Rejoindre } from "@/app/admin/invitation/[jeton]/rejoindre";
 import PageAcces from "@/app/admin/(espace)/entreprises/[id]/acces/page";
 import { lireEquipe } from "@/app/admin/(espace)/equipe/donnees";
 import { arriveeDuClient, espaceDArrivee, gardeEspace } from "@/lib/accueil";
@@ -27,6 +30,8 @@ vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
   session: async () => (etat.qui ? { user: { id: etat.qui, email: `${etat.qui}@megga.test`, name: etat.qui } } : null),
 }));
+// L'adresse de la requête : l'espace client, où mène le lien d'une entreprise.
+vi.mock("@/lib/hotes", async (original) => ({ ...(await original<typeof import("@/lib/hotes")>()), entetes: async () => new Headers(), surApp: () => true }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
@@ -163,6 +168,46 @@ describe("« Inviter l'entreprise », dans l'onglet Accès", () => {
     etat.fiches["muet-essai"] = 503;
     etat.qui = "chef";
     expect(elements(await pageAcces("muet-essai"), InviterEntreprise)).toEqual([]);
+  });
+});
+
+describe("la page de son invitation", () => {
+  /** Le jeton d'une invitation à ces entreprises ; sans aucune, celle d'un membre de MEGGA. */
+  const inviter = async (...perimetre: string[]) =>
+    (await creerInvitation(etat.db, acces({ superadmin: true }), { courriel: "c@client.test", role: "exploitation", externe: perimetre.length > 0, perimetre: perimetre.length ? perimetre : "tous" })).jeton;
+  const page = async (jeton: string) => PageInvitation({ params: Promise.resolve({ jeton }) } as never);
+  const titre = (n: unknown) => renderToStaticMarkup(elements(n, CadreInvitation)[0]).match(/<h1[^>]*>(.*?)<\/h1>/)?.[1].replaceAll("&#x27;", "'");
+
+  it("nomme l'espace de l'entreprise ; plusieurs, ou l'atelier muet : « votre espace » ; un membre de MEGGA : l'admin", async () => {
+    etat.fiches = { "nom-a": { id: "nom-a", entreprise: "Boulangerie des Essais" }, "nom-b": { id: "nom-b", entreprise: "Agence des Essais" }, "nom-c": 500, "nom-d": 404 };
+    expect(titre(await page(await inviter("nom-a")))).toBe("Rejoindre l'espace de Boulangerie des Essais");
+    expect(titre(await page(await inviter("nom-b")))).toBe("Rejoindre l'espace d'Agence des Essais");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const id of ["nom-c", "nom-d"]) expect(titre(await page(await inviter(id))), id).toBe("Rejoindre votre espace");
+    expect(titre(await page(await inviter("nom-a", "nom-b")))).toBe("Rejoindre votre espace");
+    expect(titre(await page(await inviter()))).toBe("Rejoindre l'admin");
+  });
+
+  it("sans invitation valable, aucun nom, et l'atelier n'est pas lu", async () => {
+    const jeton = await inviter("garage-essai");
+    await etat.db.ecrire("UPDATE admin_invitation SET valable_jusqua = ?", "2020-01-01T00:00:00.000Z");
+    for (const j of [jeton, "a".repeat(43), "pas-un-jeton"]) expect(titre(await page(j)), j).toBe("Rejoindre votre espace");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("« Se connecter » mène à la connexion des clients, qui revient à l'invitation, jamais à l'entrée de l'équipe", async () => {
+    const rejoindre = elements(await page(await inviter("garage-essai")), Rejoindre)[0];
+    expect(rejoindre.props).toMatchObject({ etat: "sans_session", equipe: false });
+    const h = renderToStaticMarkup(rejoindre);
+    expect(h).toContain('href="/connexion?retour=/admin/invitation"');
+    expect(h).not.toMatch(/admin\/connexion|l&#x27;admin/);
+  });
+
+  it("un compte qui a déjà un accès : le refus ne parle pas de l'admin", async () => {
+    const jeton = await inviter("garage-essai");
+    await membre(etat.db, { utilisateur: "deja", role: "exploitation", externe: true, perimetre: ["agence-essai"] });
+    expect(await refusAsync(() => accepterInvitation(etat.db, jeton, { id: "deja", email: "c@client.test" }))).toMatchObject({ statut: 409, message: TA.dejaMembreClient });
+    expect(TA.dejaMembreClient).not.toContain("l'admin");
   });
 });
 

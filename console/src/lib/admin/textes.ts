@@ -31,6 +31,9 @@ function instant(v: string): string {
   return Number.isNaN(d.getTime()) ? v : INSTANT.format(d);
 }
 
+/** « de » devant le nom d'une entreprise : « de Boulangerie des Essais », « d'Agence des Essais ». */
+const de = (nom: string) => (/^[aeiouàâäéèêëîïôöùûüœæ]/i.test(nom) ? `d'${nom}` : `de ${nom}`);
+
 export const TA = {
   // L'entrée dans l'admin (menu du compte)
   administration: "Administration",
@@ -80,6 +83,8 @@ export const TA = {
 
   // La page d'une invitation
   invitationTitre: "Rejoindre l'admin",
+  /** Celle d'une entreprise cliente, qui n'entre jamais dans l'admin ; sans nom s'il ne se lit pas (à relire par Julien). */
+  invitationTitreClient: (nom?: string | null) => (nom ? `Rejoindre l'espace ${de(nom)}` : "Rejoindre votre espace"),
   invitationPour: (courriel: string) => `Une invitation pour ${courriel}.`,
   rejoindre: "Rejoindre",
   votreNom: "Votre nom",
@@ -128,7 +133,7 @@ export const TA = {
   externeGarde: "Un externe ne garde que ces droits, quel que soit son rôle :",
   inviter: "Inviter",
   inviterEntreprise: "Inviter l'entreprise", // 25.12.2026, à relire par Julien, comme les deux suivants
-  inviterEntrepriseSous: (nom: string) => `Cette personne aura l'espace de ${nom}, sans accès à l'admin ni aux autres entreprises.`,
+  inviterEntrepriseSous: (nom: string) => `Cette personne aura l'espace ${de(nom)}, sans accès à l'admin ni aux autres entreprises.`,
   lienAEnvoyer: (jours: number) => `Aucun e-mail ne part : vous copierez le lien pour le lui envoyer. Il est valable ${jours} jours.`,
   valableJusqua: "Valable jusqu'au",
   nouveauRole: "Nouveau rôle",
@@ -495,6 +500,8 @@ export const TA = {
   invitationInvalide: "Cette invitation n'est plus valable.",
   autreCourriel: "Cette invitation est pour un autre e-mail. Connectez-vous avec celui qui a été invité.",
   dejaMembre: "Ce compte est déjà membre de l'admin.",
+  /** Le même refus, pour une entreprise (à relire par Julien). */
+  dejaMembreClient: "Ce compte a déjà un accès. Demandez à MEGGA d'y ajouter cette entreprise.",
   usageCommande: "Usage : npm run admin:inviter -- <e-mail>",
   erreurInterne: "Un souci est survenu. Réessayez.",
 

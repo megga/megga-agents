@@ -14,7 +14,7 @@ import { TE } from "../src/lib/admin/textes-entreprises";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
 import { tenir } from "./appui";
-import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
+import { CLIENTE_ESSAI, EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
 import { connexion, parEmail } from "./connexion";
 
 // Les parcours de l'admin, joués en série sur la même base (playwright.config.ts) : le superadmin du premier sert aux suivants,
@@ -97,10 +97,10 @@ async function codeRecu(courriel: string, sauf?: string): Promise<string> {
 /** Le code du moment, comme l'application le montrerait, d'après la clé affichée (par groupes de quatre). */
 const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode(cle.replace(/\s/g, "")))).totp();
 
-/** Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin. */
-async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee = /\/admin$/) {
+/** Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin, ou l'espace d'un client. */
+async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee = /\/admin$/, titreAttendu: string = TA.invitationTitre) {
   await page.goto(lien);
-  await expect(page.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
+  await expect(page.getByRole("heading", { name: titreAttendu })).toBeVisible();
   await expect(page.getByText(TA.invitationPour(compte.courriel))).toBeVisible();
   await page.getByLabel(TA.votreNom).fill(compte.nom);
   await page.getByLabel(TA.motDePasse, { exact: true }).fill(compte.motDePasse);
@@ -294,11 +294,13 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await page.getByRole("button", { name: TA.inviter, exact: true }).click();
   const fenetre = page.getByRole("dialog");
 
-  // Le rôle proposé d'abord est le plus étroit ; l'externe est invité au rôle Exploitation, limité au garage.
+  // Le rôle proposé d'abord est le plus étroit. Coché « Externe », il ne reste que les rôles qui ouvrent un espace, le plus
+  // étroit d'abord : Exploitation. L'externe est limité au garage.
   await expect(fenetre.getByRole("radio", { name: TA.roleLecture, exact: true })).toHaveAttribute("aria-checked", "true");
   await fenetre.getByLabel(TA.courriel, { exact: true }).fill(EXTERNE_ESSAI.courriel);
-  await fenetre.getByRole("radio", { name: TA.roleExploitation, exact: true }).click();
   await fenetre.getByRole("checkbox", { name: TA.externeCase }).click();
+  await expect(fenetre.getByRole("radio", { name: TA.roleLecture, exact: true })).toHaveCount(0);
+  await expect(fenetre.getByRole("radio", { name: TA.roleExploitation, exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(fenetre.getByText(TA.externeGarde)).toBeVisible();
   for (const d of DROITS_EXTERNE) await expect(fenetre).toContainText(TA.nomsDroits[d]);
   await expect(fenetre.getByRole("radio", { name: TA.tousLesClients })).toBeDisabled();
@@ -339,11 +341,11 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const ailleursExterne = requetesAilleurs(externe);
   // Son invitation garde la DA de l'espace client ; « Se connecter » mène à la connexion des clients.
   await externe.goto(lien);
-  await expect(externe.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
+  await expect(externe.getByRole("heading", { name: TA.invitationTitreClient(GARAGE.entreprise), exact: true })).toBeVisible();
   await expect(externe.locator(".dossiers")).toHaveCount(0);
   await expect(externe.getByRole("link", { name: TA.seConnecter, exact: true })).toHaveAttribute("href", "/connexion?retour=/admin/invitation");
   // Un client d'une seule entreprise arrive dans l'espace de celle-ci, jamais dans la vue d'ensemble ; /admin l'y renvoie aussi.
-  await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+  await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`^${APP}/accueil/${GARAGE.id}$`), TA.invitationTitreClient(GARAGE.entreprise));
   await externe.goto(`${APP}/admin`);
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
   // L'adresse de l'admin (sans session ici) ne lui ouvre rien : l'entrée de l'équipe.
@@ -361,8 +363,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
     await expect(externe.getByText(BOULANGERIE.entreprise)).toHaveCount(0);
   }
   // Son compte est dans son espace (« Mon compte » du menu) : essayé par tests/espace.test.ts et tests/arrivee.test.ts.
-  // L'espace lui-même ne s'ouvre pas ici : l'atelier de cette branche ne sait pas encore agir au nom d'un client
-  // (X-Megga-Client est sur main), donc seule l'adresse de renvoi est vérifiée.
+  // L'espace lui-même, ouvert par l'invitation du dossier, est joué dans le parcours suivant.
 
   // Par la route elle-même, avec la bonne origine : 403, faute du droit.
   // Depuis le navigateur, sur l'espace client : la résolution de app.localhost est celle de Chromium, pas celle du système.
@@ -373,6 +374,54 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   expect(refus.statut).toBe(403);
   expect(refus.corps.erreur).toBe(TA.sansDroit);
   expect(ailleursExterne).toEqual([]);
+  expect(ailleurs).toEqual([]);
+  await contexte.close();
+  await chef.close();
+});
+
+test("une entreprise invitée depuis son dossier ouvre son espace, l'aide, les applications et ses clés", async ({ browser, baseURL }) => {
+  const APP = new URL(baseURL!).origin.replace("//localhost", "//app.localhost");
+  const { contexte: chef, page } = await superadmin(browser, baseURL);
+  await page.goto(`/admin/entreprises/${BOULANGERIE.id}/acces`);
+  const dossier = page.getByRole("region", { name: BOULANGERIE.entreprise });
+  await dossier.getByRole("button", { name: TA.inviterEntreprise, exact: true }).click();
+  const fenetre = page.getByRole("dialog");
+  await expect(fenetre).toContainText(TA.inviterEntrepriseSous(BOULANGERIE.entreprise));
+  await fenetre.getByLabel(TA.courriel, { exact: true }).fill(CLIENTE_ESSAI.courriel);
+  await fenetre.getByRole("button", { name: TA.inviter, exact: true }).click();
+  const lien = (await page.getByRole("dialog").getByText(/\/admin\/invitation\/\S+/).innerText()).trim();
+  expect(lien.startsWith(`${APP}/admin/invitation/`), lien).toBe(true);
+  await page.getByRole("dialog").getByRole("button", { name: TA.fermer, exact: true }).click();
+
+  const contexte = await navigateur(browser, baseURL);
+  const cliente = await contexte.newPage();
+  const ailleurs = requetesAilleurs(cliente);
+  await rejoindre(cliente, lien, CLIENTE_ESSAI, new RegExp(`^${APP}/accueil/${BOULANGERIE.id}$`), TA.invitationTitreClient(BOULANGERIE.entreprise));
+
+  // Rien n'est encore proposé par MEGGA : la page le dit.
+  await cliente.getByRole("link", { name: T.menuApplications, exact: true }).click();
+  await expect(cliente.getByText(T.aucuneApplicationProposee)).toBeVisible();
+
+  // Une clé : montrée une fois, puis dans la liste sans sa valeur ; retirée, elle n'y est plus.
+  await cliente.getByRole("link", { name: T.menuCles, exact: true }).click();
+  await cliente.getByLabel(T.nomDuLogiciel).fill("Site Web");
+  await cliente.getByRole("button", { name: T.creerCle, exact: true }).click();
+  await cliente.getByRole("dialog").getByRole("button", { name: T.creerCle, exact: true }).click();
+  const secret = cliente.getByRole("dialog").filter({ hasText: T.cleUneFois });
+  const cle = (await secret.getByText(/^mga_\S+$/).innerText()).trim();
+  await secret.getByRole("button", { name: TA.fermer, exact: true }).click();
+  await expect(cliente.getByText("site-web", { exact: true })).toBeVisible();
+  await expect(cliente.getByText(cle)).toHaveCount(0);
+  await cliente.getByRole("button", { name: T.retirerCle, exact: true }).last().click();
+  await expect(cliente.getByRole("dialog")).toContainText(T.retirerCleQuestion("site-web"));
+  await cliente.getByRole("dialog").getByRole("button", { name: T.retirerCle, exact: true }).click();
+  await expect(cliente.getByText("site-web", { exact: true })).toHaveCount(0);
+
+  // L'aide est dans le menu du compte ; l'espace d'une autre entreprise reste introuvable.
+  await cliente.goto(`${APP}/accueil/${BOULANGERIE.id}/aide`);
+  await expect(cliente.getByRole("heading", { name: T.aide, level: 1, exact: true })).toBeVisible();
+  await cliente.goto(`${APP}/accueil/${GARAGE.id}/cles`);
+  await expect(titre(cliente, INTROUVABLE)).toBeVisible();
   expect(ailleurs).toEqual([]);
   await contexte.close();
   await chef.close();

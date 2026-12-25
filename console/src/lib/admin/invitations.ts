@@ -180,7 +180,7 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
     if (normaliser(compte.email) !== i.courriel) throw new Refus(403, TA.autreCourriel);
     // Le compte supprimé entre la lecture de la session et ici : pas de place pour personne.
     if (!(await tx.un('SELECT 1 AS n FROM "user" WHERE id = ?', compte.id))) throw new Refus(401, TA.connectezVous);
-    if (await membreEnCours(tx, compte.id, maintenant)) throw new Refus(409, TA.dejaMembre);
+    if (await membreEnCours(tx, compte.id, maintenant)) throw new Refus(409, i.externe ? TA.dejaMembreClient : TA.dejaMembre);
     const membre = await ajouterMembre(tx, { utilisateur: compte.id, role: i.role, externe: i.externe, perimetre: i.perimetre,
       finAcces: i.finAcces, ajoutePar: i.creeePar }, maintenant);
     await tx.ecrire("UPDATE admin_invitation SET acceptee_le = ?, acceptee_par = ? WHERE id = ?", maintenant.toISOString(), compte.id, i.id);

@@ -87,7 +87,7 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
       ) : (
         <p className="m-0 text-[14.5px] text-muted-ink">{TA.videCles}</p>
       )}
-      <SecretUnique valeur={secret} onFermer={() => setSecret(null)} />
+      <SecretUnique phrase={T.cleUneFois} valeur={secret} onFermer={() => setSecret(null)} />
       {fenetre}
     </>
   );

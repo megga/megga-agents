@@ -161,6 +161,7 @@ export const T = {
   nomLogicielRegle: "Lettres minuscules, chiffres et tirets, 20 caractères au plus.",
   creerCle: "Créer une clé",
   creerCleQuestion: (logiciel: string) => `Créer une clé pour ${logiciel} ?`,
+  cleUneFois: "Elle ne sera plus jamais montrée. Copiez-la avant de fermer.",
   cleCreeeLe: (jour: string) => `Créée le ${jour}`,
   retirerCle: "Retirer",
   retirerCleQuestion: (logiciel: string) => `Retirer la clé de ${logiciel} ?`,
