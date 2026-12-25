@@ -237,6 +237,9 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
       ["日向 太郎と日向が来る", "日向 太郎", "[PERSONNE_1]と[PRENOM_1]が来る"],
       ["напиши Ян завтра", "Ян", "напиши [PERSONNE_1] завтра"],
       ["נסה את גל מחר", "גל", "נסה את [PERSONNE_1] מחר"],
+      ["请联系kevin的公司", "kevin", "请联系[PERSONNE_1]的公司"],
+      ["Kevin Durand에게 연락해", "Kevin Durand", "[PERSONNE_1]에게 연락해"],
+      ["株式会社ABCの契約", "株式会社ABC", "[PERSONNE_1]の契約"],
     ]) {
       const r = await passer(texte, dite);
       expect(r).toEqual({ parti, revenu: texte });
@@ -245,6 +248,31 @@ describe("le coût du détecteur d'entités quand il échoue", () => {
     expect(fuite("日向さん", nouvelleTable(), [{ valeur: "日向", genre: "personne" }])).toBe("personne");
     // Deux lettres latines restent trop peu : « le », « id » et « ok » seraient masqués partout.
     expect(await retenues("dis à li de le faire", "li", "le")).toEqual([]);
+  });
+
+  it("un contact est masqué avec ou sans l'espace de sa fiche, collé ou non, et sans prendre un mot courant", async () => {
+    const { autresEcritures } = await import("../passerelle/src/detecteur");
+    const { fuite, nouvelleTable, pseudonymiserLu } = await import("../passerelle/src/pseudonymes");
+    for (const [nom, genre, texte, parti] of [
+      ["Kevin Martin", "personne", "请联系Kevin Martin的公司", "请联系[PERSONNE_1]的公司"],
+      ["王 小明", "personne", "请联系王小明的公司", "请联系[PERSONNE_1]的公司"],
+      ["日向 太郎", "personne", "日向太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["日向太郎", "personne", "日向 太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["日向太郎", "personne", "日向\n太郎さんに連絡", "[PERSONNE_1]さんに連絡"],
+      ["이 지원".normalize("NFD"), "personne", "이것은 좋다", "이것은 좋다"],
+      ["Aimé Brûlé", "personne", "ecris a aime brule, j'aime ce projet", "ecris a [ORGANISATION_1], j'aime ce projet"],
+      ["Loïs", "titulaire", "les lois suisses", "les lois suisses"],
+      ["ハナ", "personne", "バナナを買う", "バナナを買う"],
+      // Un nom latin reste cherché en mot entier.
+      ["Martin", "personne", "les martinets et Martin2", "les martinets et Martin2"],
+    ] as const) {
+      const connus = [{ valeur: nom, genre }];
+      const tous = [...connus, ...autresEcritures(texte, [], connus, 1_000)];
+      const table = nouvelleTable();
+      const p = pseudonymiserLu(texte, table, tous).texte;
+      expect(p).toBe(parti);
+      expect(fuite(JSON.stringify(p), table, tous, [p])).toBeNull();
+    }
   });
 
   it("chaque écriture a son jeton : un mot proche du nom ne prend pas sa place au retour", async () => {

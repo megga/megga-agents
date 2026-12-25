@@ -404,6 +404,13 @@ const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l
 const VALEUR_LONGUE = 4000;
 /** Une écriture qui ne sépare pas ses mots, ou qui colle au nom sa particule (« 日向さん », « 김민준에게 »). */
 export const SANS_ESPACES = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+/** Un signe d'un mot séparé des autres : ceux d'une écriture sans espaces bornent un nom latin comme un blanc (« 请联系Kevin的公司 »). */
+const SIGNE_DE_MOT = `(?!${SANS_ESPACES.source})[${LETTRE}]`;
+/** Les mots d'un texte, bornés comme motifDe borne une valeur. */
+export const MOTS = new RegExp(`(?:${SIGNE_DE_MOT})+`, "gu");
+/** Un nom chinois ou japonais, écrit d'une traite : un autre texte peut séparer le nom du prénom. */
+const NOM_D_UNE_TRAITE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{3,120}$/u;
+const BLANC_FACULTATIF = new RegExp(`(?<=${SANS_ESPACES.source})\\s+(?=${SANS_ESPACES.source})`, "gu");
 /**
  * Une valeur assez longue pour être cherchée partout : trois signes, ou deux lettres d'une autre écriture que la latine, où c'est souvent
  * un nom entier (« 日向 »). « id » ou « le » seraient masqués partout.
@@ -411,19 +418,20 @@ export const SANS_ESPACES = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=
 export const assezLongue = (v: string) => v.length > 2 || /^(?:(?!\p{Script=Latin})\p{L}){2}$/u.test(v);
 /**
  * Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. Dans une
- * écriture sans espaces, elle se trouve aussi collée à ses voisins.
+ * écriture sans espaces, elle se trouve aussi collée à ses voisins, et avec ou sans blanc entre le nom et le prénom.
  */
 export const motifDe = (valeur: string) => {
   const v = composer(valeur).trim();
   const longue = v.length > VALEUR_LONGUE;
   const signes = [...v];
-  const avant = SANS_ESPACES.test(signes[0] ?? "") ? "" : `(?<![${LETTRE}])`;
-  const apres = longue || SANS_ESPACES.test(signes.at(-1) ?? "") ? "" : `(?![${LETTRE}])`;
-  return new RegExp(`${avant}${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${apres}`, "giu");
+  const avant = SANS_ESPACES.test(signes[0] ?? "") ? "" : `(?<!${SIGNE_DE_MOT})`;
+  const apres = longue || SANS_ESPACES.test(signes.at(-1) ?? "") ? "" : `(?!${SIGNE_DE_MOT})`;
+  const cherche = NOM_D_UNE_TRAITE.test(v) ? signes.join("\\s*") : echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(BLANC_FACULTATIF, "\\s*").replace(/\s+/g, "\\s+");
+  return new RegExp(`${avant}${cherche || "(?!)"}${apres}`, "giu");
 };
 
 /** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). U+0345 n'est pas une lettre, sa majuscule si. */
-const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.replace(/\u0345/g, " ").toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.replace(/\u0345/g, " ").toUpperCase().toLowerCase().match(MOTS) ?? []));
 const motsDesMorceaux = (l: Morceau[]) => motsDe(l.flatMap((x) => (x.jeton ? [] : [x.texte])));
 /**
  * Une valeur dont le premier mot n'est pas parmi ceux d'un texte n'y est nulle part (motifDe la prend entre deux signes qui ne sont ni
@@ -431,7 +439,7 @@ const motsDesMorceaux = (l: Morceau[]) => motsDe(l.flatMap((x) => (x.jeton ? [] 
  * les autres, le motif seul juge.
  */
 function absente(valeur: string, mots: Set<string>): boolean {
-  const mot = valeur.length <= VALEUR_LONGUE && composer(valeur).match(/[\p{L}\p{N}]+/u)?.[0];
+  const mot = valeur.length <= VALEUR_LONGUE && composer(valeur).match(MOTS)?.[0];
   return !!mot && /^[a-z\d]+$/i.test(mot) && !mots.has(mot.toLowerCase());
 }
 
@@ -1333,9 +1341,9 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
  * par un, relus des deux façons (une barre peut n'échapper rien).
  */
 export function fuite(sortantBrut: string, table: Table, connus: Connu[], textes: string[] = []): string | null {
-  const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: c.valeur, g: c.genre }))];
+  const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: composer(c.valeur), g: c.genre }))];
   // Le prénom seul d'une personne connue compte aussi.
-  for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });
+  for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: composer(c.valeur).trim().split(/\s+/)[0], g: c.genre });
   // Les échappements JSON (« \\n », « \\" », « \\u00e9 », imbriqués) ne doivent pas cacher un nom collé à eux ou écrit avec eux.
   // Un jeton posé par le sas n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
   const lu = sortantBrut.replace(/(?<!\\)\\+u([\da-fA-F]{4})/g, (_, x: string) => String.fromCharCode(parseInt(x, 16))).replace(/(?<!\\)\\+[nrt"/]/g, " ");

@@ -6,7 +6,7 @@
 
 import type { Connu } from "../../commun/modele";
 import { appelerMaison, SORTIE_MAISON, type EnvMaison } from "./maison";
-import { assezLongue, composer, formes, fuite, lectures, motifDe, nouvelleTable, SANS_ESPACES } from "./pseudonymes";
+import { assezLongue, composer, formes, fuite, lectures, MOTS, motifDe, nouvelleTable, SANS_ESPACES } from "./pseudonymes";
 
 export const DETECTION = `List every value in this text that could identify a real person or organisation: names of people (even without capitals), companies, places smaller than a city, street addresses, identifiers (client, contract, file, case or account numbers), usernames.
 Answer with one JSON object only: {"entites":[{"valeur":"","genre":"personne"}]}, genre being personne, organisation, adresse or identifiant. Copy each value exactly as written.
@@ -31,6 +31,8 @@ const plier = (t: string) =>
   t.replace(/[^\x00-\x7f]/g, (c) => {
     if (/[\u2010-\u2015\u2212]/.test(c)) return "-";
     if (/[\u2018\u2019\u02bc]/.test(c)) return "'";
+    // « バ » n'est pas « ハ » accentué.
+    if (SANS_ESPACES.test(c)) return c;
     const nu = c.normalize("NFD").replace(/\p{M}/gu, "");
     return nu.length === 1 ? nu : c;
   });
@@ -42,17 +44,19 @@ interface Lu {
   plie: string;
   mots: Set<string>;
 }
-const motsPlies = (t: string) => t.toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const motsPlies = (t: string) => t.toUpperCase().toLowerCase().match(MOTS) ?? [];
 const aLire = (texte: string): Lu[] =>
   lectures(texte).map((t) => {
     const plie = plier(t);
     return { texte: t, plie, mots: new Set(motsPlies(plie)) };
   });
-/** Un mot que sa casse ne peut pas changer d'un texte à l'autre : de A à Z, ou d'une écriture sans majuscules, dont les mots sont séparés. */
-const motSur = (m: string) => /^[a-z\d]+$/.test(m) || (m.toUpperCase() === m && !SANS_ESPACES.test(m));
+/** Un mot que sa casse ne peut pas changer d'un texte à l'autre : de A à Z, ou d'une écriture sans majuscules. */
+const motSur = (m: string) => /^[a-z\d]+$/.test(m) || m.toUpperCase() === m;
 
 /** Trop d'écritures ou de valeurs : rien n'est écarté, le détecteur échoue. */
 export const TROP = "trop de valeurs dans la tâche";
+/** Un numéro que le modèle ne dit pas en entier : le texte qui le porte ne sort pas. */
+export const A_MOITIE = "numéro dit à moitié";
 
 /**
  * Les formes d'une valeur que le texte écrit en mot entier, aux accents, aux tirets et à la casse près : « Kevin » dit par le modèle
@@ -207,12 +211,13 @@ export async function detecter(env: EnvMaison, brut: string, deja: Connu[] = [],
   return { connus, usage };
 }
 
-/** Des mots courants proches d'un prénom (« Aimé », « Côme », « Désiré ») : un contact ne les fait pas masquer à lui seul. */
-const PROCHES_COURANTS = new Set(["aime", "come", "desire", "désire"]);
+/** Des mots courants proches d'un prénom (« Aimé », « Côme », « Loïs ») : un contact ne les fait pas masquer à lui seul. */
+const PROCHES_COURANTS = new Set(["aime", "come", "desire", "désire", "lois"]);
 
 /**
  * Les écritures d'un texte qui sont celles d'une valeur retenue par la tâche ou connue de l'instance, aux accents, aux tirets et à la
  * casse près, sans celles déjà là. Le prénom seul se cherche pour une personne retenue ; pour un contact connu, son nom entier seulement.
+ * Celle d'un contact dont le prénom est proche d'un mot courant (« aime brule ») se masque entière, comme une organisation.
  * L'autre écriture du titulaire compte comme une personne : elle ne prend pas son jeton. Lève TROP au-delà de `max`, contacts non comptés.
  */
 export function autresEcritures(texte: string, retenues: Connu[], contacts: Connu[], max: number): Connu[] {
@@ -232,7 +237,7 @@ export function autresEcritures(texte: string, retenues: Connu[], contacts: Conn
       const cle = valeur.toLowerCase();
       if (vues.has(cle) || poses.has(cle) || TROP_COURANTS.has(cle) || (contact && PROCHES_COURANTS.has(cle)) || dansOssature({ valeur, genre })) continue;
       vues.add(cle);
-      trouvees.push({ valeur, genre });
+      trouvees.push({ valeur, genre: contact && genre === "personne" && PROCHES_COURANTS.has(cle.split(/\s+/)[0]) ? "organisation" : genre });
     }
     if (vues.size > max) throw new Error(TROP);
   };
@@ -269,6 +274,7 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
   // La liste est exigée : sans elle, la réponse est illisible.
   if (!Array.isArray(lu?.entites)) throw new EchecDetection("détecteur illisible", usage);
   const illisible = () => new EchecDetection("détecteur illisible", usage);
+  const aMoitie = () => new EchecDetection(A_MOITIE, usage);
   // Le pli est calculé une fois pour tout le morceau, pas à chaque valeur.
   const lus = aLire(texte);
   const connus: Connu[] = [];
@@ -298,11 +304,11 @@ async function detecterMorceau(env: EnvMaison, texte: string, max: number): Prom
     }
     // Un nombre que le texte n'écrit pas ainsi (« 4 512 377 »), ou seulement collé à d'autres signes (« ab4512377 ») : le modèle a vu
     // un numéro qu'il ne dit pas en entier, la réponse est illisible. Un nombre trop court est ignoré, comme entre guillemets.
-    if (!trouvees.length && dites.length && typeof e.valeur === "number") throw illisible();
+    if (!trouvees.length && dites.length && typeof e.valeur === "number") throw aMoitie();
     if (!trouvees.length) {
       trouvees = dites.filter((f) => lus.some((t) => t.texte.toLowerCase().includes(f.toLowerCase()))).slice(0, 1);
       // Entre guillemets aussi, une valeur à chiffre seulement collée à d'autres signes n'est que le bout d'une référence.
-      if (/\d/.test(trouvees[0] ?? "")) throw illisible();
+      if (/\d/.test(trouvees[0] ?? "")) throw aMoitie();
     }
     for (const valeur of trouvees) {
       const genre = genreDe(e.genre, valeur);

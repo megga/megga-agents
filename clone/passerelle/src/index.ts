@@ -17,12 +17,12 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
 import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
-import { autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
+import { A_MOITIE, autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, SANS_ESPACES, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -317,6 +317,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       });
       fil.retenus ??= [];
       const groupes: [string | null, string[]][] = [[null, [systemeLibre, req.variable ?? "", ...bruts]], ...parServeur];
+      // Ce que chaque serveur a déjà fait retenir à ce tour : ses deux lectures partagent son plafond.
+      const ajoutes = new Map<string, number>();
+      const plafond = (serveur: string | null) => (serveur ? Math.min(DETECTES_MAX, fil.detectes!.length + DETECTES_SERVEUR_MAX - (ajoutes.get(serveur) ?? 0)) : DETECTES_MAX);
       for (const [serveur, groupe] of groupes) {
         const aLire = await nouveauxDe(groupe);
         if (!aLire.length || route !== "exterieur") continue;
@@ -329,11 +332,13 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         let du = 0;
         try {
-          const d = await detecter(this.env, texte, fil.detectes, serveur ? Math.min(DETECTES_MAX, fil.detectes.length + DETECTES_SERVEUR_MAX) : undefined);
+          const d = await detecter(this.env, texte, fil.detectes, plafond(serveur));
           du = cout(PRIX_DETECTION, d.usage);
+          const avant = fil.detectes.length;
           retenir(fil.detectes, d.connus);
+          if (serveur) ajoutes.set(serveur, fil.detectes.length - avant);
         } catch (x) {
-          if (serveur && x instanceof EchecDetection && x.message === TROP) fil.retenus.push(serveur);
+          if (serveur && x instanceof EchecDetection && (x.message === TROP || x.message === A_MOITIE)) fil.retenus.push(serveur);
           else {
             route = "maison";
             motif = "detecteur-indisponible";
@@ -350,7 +355,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       for (const [serveur, groupe] of groupes) {
         if (route !== "exterieur" || (serveur && fil.retenus.includes(serveur))) continue;
         try {
-          retenir(fil.detectes, autresEcritures(groupe.join("\n\n"), fil.detectes, contacts, DETECTES_MAX));
+          retenir(fil.detectes, autresEcritures(groupe.join("\n\n"), fil.detectes, contacts, plafond(serveur)));
         } catch {
           if (serveur) fil.retenus.push(serveur);
           else {
@@ -381,9 +386,24 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       };
       // Un résultat d'outil est souvent du JSON : on masque ses valeurs, pas son texte échappé (« \\nJulie ») ; ses clés, choisies
       // par le tiers, ne gardent pas la forme d'un jeton.
+      // Une clé d'une écriture sans espaces peut porter un nom au milieu d'un mot : il y est masqué. Deux clés que le masque
+      // confondrait restent telles quelles, et le contrôle de sortie garde la tâche chez MEGGA.
+      const cles = new Map<string, string>();
+      const cleSortante = (k: string) => {
+        let c = cles.get(k);
+        if (c === undefined) {
+          c = neutraliserJetons(k);
+          if (SANS_ESPACES.test(c) && fuite(c, fil.table, connus)) {
+            const m = pseudonymiser(c, fil.table, connus, false, VALEURS_FIXES, false).texte;
+            if (![...cles.values()].includes(m)) c = m;
+          }
+          cles.set(k, c);
+        }
+        return c;
+      };
       const pJson = (s: string) => {
         try {
-          return JSON.stringify(transformer(JSON.parse(s), p, neutraliserJetons));
+          return JSON.stringify(transformer(JSON.parse(s), p, cleSortante));
         } catch {
           return p(s);
         }
