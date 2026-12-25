@@ -1,16 +1,20 @@
 """L'agent d'un client, construit d'après sa configuration.
 
-Claude d'abord (ou Gemini, si la configuration du client le choisit) ; si le modèle principal échoue (panne, délai,
-refus), le modèle de secours reprend le tour (FallbackConfig d'Agno). La mémoire est rangée par personne
+Claude d'abord (ou Gemini, si la configuration du client le choisit) ; si le modèle principal est en panne (5xx, délai,
+débit) ou sans crédit (noyau/credit.py), le modèle de secours reprend le tour (FallbackConfig d'Agno) ; un réglage faux ou
+une clé refusée se voient, le secours ne les masque pas. La mémoire est rangée par personne
 (user_id = son numéro), l'historique par conversation (session_id).
 """
 
 from __future__ import annotations
 
+import functools
+
 from agno.agent import Agent
 from agno.models.base import Model
 from agno.models.fallback import FallbackConfig
 
+from . import credit
 from .config import Config, Role
 from .garde import crochet_secrets
 from .panneau import crochet_du_panneau
@@ -58,7 +62,7 @@ def modele(nom: str, cles: dict[str, str], jetons: int = 4096, reflexion: bool =
         # l'heure et le Contexte passent à la fin du message du tour (construire). Une troisième marque se pose sur le texte
         # de la personne, juste avant ce Contexte (marquer_le_tour) : le tour suivant relit les outils, les consignes et
         # l'historique jusqu'à ce texte, tant que la fenêtre ne glisse pas ; quand elle glisse, les outils et les consignes.
-        classe = claude_du_tour() if cache else Claude
+        classe = credit.surveillee(claude_du_tour() if cache else Claude)
         return classe(id=nom, api_key=cles.get("ANTHROPIC_API_KEY"), max_tokens=jetons,
                       thinking={"type": "adaptive"} if reflexion else None,
                       output_config={"effort": effort} if effort else None,
@@ -72,13 +76,18 @@ def modele(nom: str, cles: dict[str, str], jetons: int = 4096, reflexion: bool =
         # gemini-4-hydrogen, gemini-4-carbon) ; « minimal » ne l'est pas par les Gemini 4. Jamais include_thoughts : la
         # pensée du modèle ne part pas dans une réponse. Le cache implicite de Google se fait seul, sans marque.
         niveau = effort or (None if reflexion else "low")
-        return Gemini(id=nom, api_key=cles.get("GOOGLE_API_KEY"), max_output_tokens=jetons, thinking_level=niveau,
-                      temperature=None if reflexion else temperature)
+        return credit.surveillee(Gemini)(id=nom, api_key=cles.get("GOOGLE_API_KEY"), max_output_tokens=jetons, thinking_level=niveau,
+                                         temperature=None if reflexion else temperature)
     if nom.startswith("deepseek-"):
-        from agno.models.deepseek import DeepSeek
-
-        return DeepSeek(id=nom, api_key=cles.get("DEEPSEEK_API_KEY"), temperature=temperature)
+        return credit.surveillee(classe_deepseek())(id=nom, api_key=cles.get("DEEPSEEK_API_KEY"), temperature=temperature)
     raise ValueError(f"modèle inconnu : {nom}")
+
+
+def relais(config: Config, cles: dict[str, str], nom: str, **options) -> FallbackConfig | None:
+    """Le secours d'un agent secondaire dont le modèle est `nom` : celui de la configuration, en panne ou sans crédit
+    seulement. Aucun sans secours réglé, ni quand `nom` l'est déjà."""
+    secours = config.modeles.secours
+    return FallbackConfig(on_error=[modele(secours, cles, **options)]) if secours and secours != nom else None
 
 
 # Ce qu'Agno ajoute au message du tour (add_dependencies_to_context) : le Contexte suit le texte de la personne.
@@ -169,6 +178,57 @@ def claude_du_tour():
 
         _CLAUDE_DU_TOUR = ClaudeDuTour
     return _CLAUDE_DU_TOUR
+
+
+def sans_reflexion_manquante(requete: dict) -> dict:
+    """La requête à DeepSeek, telle qu'elle part. En réflexion et avec des outils, il refuse (400) un historique où une
+    réponse n'a pas la sienne (reasoning_content) ; celles de Claude ou de Gemini ne l'ont pas toujours. Le secours répond
+    alors sans réflexion, et l'historique part sans aucune."""
+    reflexion = (requete.get("extra_body") or {}).get("thinking") or {}
+    messages = requete.get("messages") or []
+    if (not requete.get("tools") or reflexion.get("type") != "enabled"
+            or all(m.get("reasoning_content") for m in messages if m.get("role") == "assistant")):
+        return requete
+    return {**requete, "messages": [{k: v for k, v in m.items() if k != "reasoning_content"} for m in messages],
+            "extra_body": {**requete["extra_body"], "thinking": {"type": "disabled"}}}
+
+
+def avec_la_vue(requete: dict) -> dict:
+    """La requête à DeepSeek, telle qu'elle part. DeepSeek Pro ne lit pas les images : celle qui en porte une va à
+    DeepSeek Flash. Le relevé la compte au nom du modèle réglé, plus cher : jamais moins que le vrai coût."""
+    image = any(bloc.get("type") == "image_url" for m in requete.get("messages") or [] if isinstance(m.get("content"), list)
+                for bloc in m["content"])
+    return {**requete, "model": "deepseek-flash"} if image else requete
+
+
+class _ClientDeepSeek:
+    """Le client de DeepSeek, dont chaque création (client.chat.completions.create) passe par avec_la_vue et
+    sans_reflexion_manquante."""
+
+    def __init__(self, cible):
+        self._cible = cible
+
+    def __getattr__(self, nom):
+        attribut = getattr(self._cible, nom)
+        return _ClientDeepSeek(attribut) if nom in ("chat", "completions") else attribut
+
+    def create(self, **kwargs):
+        return self._cible.create(**avec_la_vue(sans_reflexion_manquante(kwargs)))
+
+
+@functools.cache
+def classe_deepseek():
+    """DeepSeek d'Agno, qui accepte l'historique d'un autre modèle (sans_reflexion_manquante) et les photos (avec_la_vue)."""
+    from agno.models.deepseek import DeepSeek as DeepSeekAgno
+
+    class DeepSeek(DeepSeekAgno):
+        def get_client(self):
+            return _ClientDeepSeek(super().get_client())
+
+        def get_async_client(self):
+            return _ClientDeepSeek(super().get_async_client())
+
+    return DeepSeek
 
 
 def crochet_contexte(run_output) -> None:

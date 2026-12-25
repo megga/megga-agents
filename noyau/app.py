@@ -167,6 +167,7 @@ from . import api as entree_api
 from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
+from . import credit
 from . import licence as licences
 from . import panneau
 from . import phrases
@@ -176,7 +177,7 @@ from . import suivi as suivi_agent
 from . import traces
 from . import version as version_image
 from . import humeur as humeurs
-from .agent import construire, modele
+from .agent import construire, modele, relais
 from .environnement import charger
 from .oral import consignes as consignes_orales
 from .memoire import Memoire
@@ -351,8 +352,9 @@ def _reecriture(conf, cles):
     from agno.agent import Agent
 
     nom = conf.modeles.petit()
-    oral = Agent(model=modele(nom, cles, temperature=conf.modeles.temperature_oral), instructions=consignes_orales(conf),
-                 telemetry=False, markdown=False)
+    temperature = conf.modeles.temperature_oral
+    oral = Agent(model=modele(nom, cles, temperature=temperature), fallback_config=relais(conf, cles, nom, temperature=temperature),
+                 instructions=consignes_orales(conf), telemetry=False, markdown=False)
 
     async def reecrire(demande: str) -> str:
         sortie = await oral.arun(demande)
@@ -370,7 +372,8 @@ def _resumeur(conf, cles):
     nom = conf.modeles.du_fil()
 
     async def resumer(consigne: str, demande: str) -> str:
-        sortie = await Agent(model=modele(nom, cles), instructions=[consigne], telemetry=False, markdown=False).arun(demande)
+        sortie = await Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[consigne],
+                             telemetry=False, markdown=False).arun(demande)
         if en_echec(sortie):
             raise RuntimeError("résumé en échec")
         return getattr(sortie, "content", "") or ""
@@ -382,7 +385,8 @@ def _juge(conf, cles):
     """Le juge des réactions d'humeur (noyau/humeur.py) : le petit modèle (Modeles.juge), sans mémoire ni outils."""
     from agno.agent import Agent
 
-    agents = {g: Agent(model=modele(conf.modeles.juge(), cles), instructions=[humeurs.consigne(g, conf.nom_agent, conf.entreprise)],
+    nom = conf.modeles.juge()
+    agents = {g: Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[humeurs.consigne(g, conf.nom_agent, conf.entreprise)],
                        telemetry=False, markdown=False) for g in ("complice", "sobre")}
 
     async def juger(texte: str, genre: str) -> str:
@@ -401,7 +405,9 @@ def _descripteur(conf, cles):
     from agno.agent import Agent
 
     consigne = f"{conf.photos.consigne.strip() or DECRIRE}\n{DECRIRE_FORMAT}"
-    agent = Agent(model=modele(conf.modeles.juge(), cles), instructions=[consigne], telemetry=False, markdown=False)
+    nom = conf.modeles.juge()
+    agent = Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[consigne],
+                  telemetry=False, markdown=False)
 
     async def decrire(images: list) -> list[str] | None:
         sortie = await agent.arun(f"{len(images)} photo(s).", images=images)
@@ -424,7 +430,31 @@ def _redactrice(conf, cles):
 
     from .dictee_consigne import CONSIGNE
 
-    return Agent(model=modele(conf.modeles.principal, cles, jetons=dictees.JETONS_SORTIE), instructions=[CONSIGNE], telemetry=False, markdown=False)
+    nom = conf.modeles.principal
+    return Agent(model=modele(nom, cles, jetons=dictees.JETONS_SORTIE), fallback_config=relais(conf, cles, nom, jetons=dictees.JETONS_SORTIE),
+                 instructions=[CONSIGNE], telemetry=False, markdown=False)
+
+
+RELAIS_TEXTE_S = 180  # une longue traduction, avec la réflexion du secours
+
+
+def _relais_texte(conf, cles):
+    """Le secours des appels directs à Claude du pack immobilier (packs/immobilier/redaction.py) : async f(consigne, demande,
+    maximum) -> texte, sans outils, base ni mémoire. None sans secours réglé, ou quand il est chez Claude lui aussi."""
+    from agno.agent import Agent
+
+    nom = conf.modeles.secours
+    if not nom or nom.startswith("claude-"):
+        return None
+
+    async def relayer(consigne: str, demande: str, maximum: int) -> str:
+        agent = Agent(model=modele(nom, cles, jetons=max(maximum, 4096)), instructions=[consigne], telemetry=False, markdown=False)
+        sortie = await asyncio.wait_for(agent.arun(demande), RELAIS_TEXTE_S)
+        if en_echec(sortie):
+            raise RuntimeError("relais en échec")
+        return getattr(sortie, "content", "") or ""
+
+    return relayer
 
 
 def ensemble(*contextes):
@@ -499,6 +529,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         reecrire = reecrire or _reecriture(conf, cles)
     if env.get("DATABASE_URL"):
         journal = journal or stockage.Journal(env["DATABASE_URL"])
+        credit.brancher(journal)
         lecture = lecture or stockage.Suivi(env["DATABASE_URL"])
         fil = fil or stockage.Fil(env["DATABASE_URL"])
         contacts = contacts or stockage.Contacts(env["DATABASE_URL"])
@@ -551,7 +582,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             from packs.immobilier.annonces import Services
             from packs.immobilier.redaction import Choisisseuse, Redactrice
 
-            cle = cles.get("ANTHROPIC_API_KEY")
+            cle, relayer = cles.get("ANTHROPIC_API_KEY"), _relais_texte(conf, cles)
             from packs.immobilier.redaction import Assistante
 
             url = env["DATABASE_URL"]
@@ -562,11 +593,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 return [str(getattr(m, "memory", "") or "") for m in souvenirs]
 
             services = Services(gestion, personnes, medias, stockage.Etats(url), expediteur,
-                                Redactrice(cle, conf.entreprise) if cle else None, conf.gestion.noms_interdits,
+                                Redactrice(cle, conf.entreprise, relais=relayer) if cle else None, conf.gestion.noms_interdits,
                                 conf.gestion.formulaire_annonce, Choisisseuse(cle, conf.entreprise) if cle else None,
                                 conf.gestion.fiche, conf.entreprise, personnes.partenaires or stockage.Partenaires(url),
                                 stockage.Reseau(url), personnes.bloques or stockage.Bloques(url), stockage.Questions(url),
-                                fuseau=conf.fuseau, memoires=memoires, assistante=Assistante(cle, conf.entreprise) if cle else None,
+                                fuseau=conf.fuseau, memoires=memoires, assistante=Assistante(cle, conf.entreprise, relais=relayer) if cle else None,
                                 a_whatsapp=conf.whatsapp is not None, carnet=stockage.Carnet(url), veilles=stockage.Veilles(url),
                                 reglage_marche=conf.marche, regles=stockage.Regles(url), rappels=rappels, bonjour=conf.bonjour)
             if conf.marche is not None:

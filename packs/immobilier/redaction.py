@@ -9,6 +9,9 @@ import json
 import logging
 import re
 from collections import Counter
+from types import SimpleNamespace
+
+from noyau import credit
 
 from . import garde
 
@@ -131,15 +134,18 @@ Rends seulement le texte."""
 
 
 class Redactrice:
-    """Un appel à Claude, hors d'Agno : une demande, une réponse JSON."""
+    """Un appel à Claude, hors d'Agno : une demande, une réponse JSON. `relais` (noyau/app.py, _relais_texte) : le secours,
+    en panne ou sans crédit, pour ce qui n'est que du texte."""
 
-    def __init__(self, cle: str, entreprise: str, modele: str = "claude-sonnet-5-5", client=None, modele_relecture: str | None = None):
+    def __init__(self, cle: str, entreprise: str, modele: str = "claude-sonnet-5-5", client=None, modele_relecture: str | None = None,
+                 relais=None):
         self.entreprise = entreprise
         self.modele = modele
         # La relecture des faits : le même modèle que la rédaction par défaut (un texte public ne se relit pas au rabais).
         self.modele_relecture = modele_relecture or modele
         self._client = client
         self._cle = cle
+        self._relais = relais
 
     def _le_client(self):
         if self._client is None:
@@ -147,6 +153,25 @@ class Redactrice:
 
             self._client = AsyncAnthropic(api_key=self._cle, timeout=90)
         return self._client
+
+    async def _demander(self, contenu, maximum: int, systeme: str | None = None, modele: str | None = None, client=None,
+                        sans_images: str | None = None):
+        """La réponse de Claude ; en panne ou sans crédit, celle du relais, sous la même forme, si la demande n'est que du
+        texte ou si `sans_images` en donne la version sans photos. Sans relais possible, l'erreur de Claude telle quelle."""
+        try:
+            return await (client or self._le_client()).messages.create(
+                model=modele or self.modele, max_tokens=maximum, messages=[{"role": "user", "content": contenu}],
+                **({"system": systeme} if systeme else {}))
+        except Exception as e:
+            demande = contenu if isinstance(contenu, str) else sans_images
+            if not credit.relayable(e) or self._relais is None or demande is None:
+                raise
+            try:
+                texte = await self._relais(systeme, demande, maximum)
+            except Exception as panne:
+                logging.getLogger("megga").warning("relais de la rédaction en échec (%s)", type(panne).__name__)
+                raise e from None
+            return SimpleNamespace(content=[SimpleNamespace(text=texte)], stop_reason=None, sans_images=not isinstance(contenu, str))
 
     async def rediger(self, faits: dict, notes: str, photos: list[bytes], texte_pdf: str = "", sources: dict | None = None) -> dict:
         """Les textes d'une annonce (lire_reponse), d'après les faits, les mots du courtier, le texte d'un PDF reçu (sous
@@ -159,12 +184,13 @@ class Redactrice:
             if genre and len(octets) <= PHOTO_MAX:
                 contenu.append({"type": "image", "source": {"type": "base64", "media_type": genre, "data": base64.b64encode(octets).decode()}})
         contenu.append({"type": "text", "text": f"{texte}\nPhotos jointes : {len(contenu)}."})
-        r = await self._le_client().messages.create(
-            model=self.modele, max_tokens=4000, system=CONSIGNES.format(entreprise=self.entreprise),
-            messages=[{"role": "user", "content": contenu}])
+        r = await self._demander(contenu, 4000, CONSIGNES.format(entreprise=self.entreprise), sans_images=f"{texte}\nPhotos jointes : 0.")
         if getattr(r, "stop_reason", None) == "refusal":
             raise ValueError("rédaction refusée par le modèle")
-        return lire_reponse("".join(getattr(b, "text", "") for b in r.content))
+        redige = lire_reponse("".join(getattr(b, "text", "") for b in r.content))
+        if getattr(r, "sans_images", False):
+            redige["vu_sur_photos"] = []  # le relais n'en a reçu aucune : rien de « vu » ne sert de source à la relecture
+        return redige
 
     async def relire(self, textes: dict, sources: str) -> list[dict]:
         """Les écarts entre des textes et leurs sources (CONSIGNE_RELECTURE) : un second appel, sans les photos."""
@@ -172,8 +198,7 @@ class Redactrice:
         if not champs:
             return []
         contenu = f"# Les sources\n{sources}\n\n# Le texte\n" + "\n\n".join(f"## {k}\n{v}" for k, v in champs.items())
-        r = await self._le_client().messages.create(model=self.modele_relecture, max_tokens=3000, system=CONSIGNE_RELECTURE,
-                                                    messages=[{"role": "user", "content": contenu}])
+        r = await self._demander(contenu, 3000, CONSIGNE_RELECTURE, modele=self.modele_relecture)
         if getattr(r, "stop_reason", None) in ("refusal", "max_tokens"):
             raise ValueError(f"relecture interrompue ({r.stop_reason})")
         return lire_relecture("".join(getattr(b, "text", "") for b in r.content), champs)
@@ -182,10 +207,8 @@ class Redactrice:
         """Un texte sur un bien pour les réseaux ou un message (CONSIGNE_LIBRE), d'après ses sources seules."""
         if len(sources) > SOURCES_MAX:
             raise ValueError(f"les sources du bien font plus de {SOURCES_MAX} caractères : demande les passages qui comptent")
-        r = await self._le_client().messages.create(
-            model=self.modele, max_tokens=1500,
-            system=CONSIGNE_LIBRE.format(entreprise=self.entreprise, usage=usage, langue="anglais" if langue == "en" else "français"),
-            messages=[{"role": "user", "content": sources}])
+        r = await self._demander(sources, 1500, CONSIGNE_LIBRE.format(entreprise=self.entreprise, usage=usage,
+                                                                      langue="anglais" if langue == "en" else "français"))
         if getattr(r, "stop_reason", None) == "refusal":
             raise ValueError("rédaction refusée par le modèle")
         t = "".join(getattr(b, "text", "") for b in r.content).strip()
@@ -201,11 +224,9 @@ class Redactrice:
         client = self._le_client()
         # Une plaquette scannée se lit lentement : un délai à elle, plus long que les 90 s des autres appels.
         client = client.with_options(timeout=300) if hasattr(client, "with_options") else client
-        r = await client.messages.create(
-            model=self.modele, max_tokens=8000, system=CONSIGNE_PDF,
-            messages=[{"role": "user", "content": [
-                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
-                {"type": "text", "text": "Transcris ce document comme demandé."}]}])
+        r = await self._demander([
+            {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(pdf).decode()}},
+            {"type": "text", "text": "Transcris ce document comme demandé."}], 8000, CONSIGNE_PDF, client=client)
         if getattr(r, "stop_reason", None) == "refusal":
             raise ValueError("lecture refusée par le modèle")
         texte = "".join(getattr(b, "text", "") for b in r.content).strip()
@@ -220,9 +241,8 @@ class Redactrice:
         """La description d'un PDF reçu traduite en entier dans la langue de la fiche (fr ou en), et les libellés de faits
         inconnus de fiche.LIBELLES_FAITS : {description, libelles}. Rien n'est contrôlé ici (controler_traduction)."""
         libelles = list(libelles or [])
-        r = await self._le_client().messages.create(
-            model=self.modele, max_tokens=8000, system=CONSIGNE_TRADUCTION.format(langue=LANGUES[langue]),
-            messages=[{"role": "user", "content": json.dumps({"description": texte, "libelles": libelles}, ensure_ascii=False)}])
+        r = await self._demander(json.dumps({"description": texte, "libelles": libelles}, ensure_ascii=False), 8000,
+                                 CONSIGNE_TRADUCTION.format(langue=LANGUES[langue]))
         if getattr(r, "stop_reason", None) in ("refusal", "max_tokens"):
             raise ValueError("traduction refusée ou coupée par le modèle")
         brut = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", "".join(getattr(b, "text", "") for b in r.content))
@@ -384,7 +404,7 @@ class Choisisseuse(Redactrice):
                                                 "data": base64.b64encode(v).decode()}} for v in montrees]
         contenu.append({"type": "text", "text": CONSIGNE_CHOIX.format(max=maximum)})
         try:
-            r = await self._le_client().messages.create(model=self.modele, max_tokens=500, messages=[{"role": "user", "content": contenu}])
+            r = await self._demander(contenu, 500)
             ordre = lire_choix("".join(getattr(b, "text", "") for b in r.content), len(candidates), maximum)
         except Exception:
             ordre = None
@@ -481,22 +501,19 @@ class Assistante(Redactrice):
         if not souvenirs:
             return []
         contenu = f"Le bien : {bien}\n\nLes souvenirs :\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(souvenirs, 1))
-        r = await self._le_client().messages.create(model=self.modele, max_tokens=1500, system=CONSIGNE_TRI,
-                                                    messages=[{"role": "user", "content": contenu}])
+        r = await self._demander(contenu, 1500, CONSIGNE_TRI)
         return lire_tri("".join(getattr(b, "text", "") for b in r.content), len(souvenirs))
 
     async def reponse_demande(self, langue: str, visiteur: str, bien: dict | None, courtier: str) -> str | None:
         """La réponse prête pour le visiteur, ou None (le courtier aura celle par défaut)."""
         donnees = {"langue": "anglais" if langue == "en" else "français", "visiteur": visiteur, "courtier": courtier,
                    "bien": {"titre": bien.get("titre"), "commune": bien.get("localite")} if bien else "le site en général"}
-        r = await self._le_client().messages.create(model=self.modele, max_tokens=600, system=CONSIGNE_REPONSE.format(entreprise=self.entreprise),
-                                                    messages=[{"role": "user", "content": json.dumps(donnees, ensure_ascii=False)}])
+        r = await self._demander(json.dumps(donnees, ensure_ascii=False), 600, CONSIGNE_REPONSE.format(entreprise=self.entreprise))
         t = "".join(getattr(b, "text", "") for b in r.content).strip()
         return t if 40 <= len(t) <= 1500 else None
 
     async def _texte(self, systeme: str, contenu: str, maximum: int) -> str:
-        r = await self._le_client().messages.create(model=self.modele, max_tokens=maximum, system=systeme,
-                                                    messages=[{"role": "user", "content": contenu}])
+        r = await self._demander(contenu, maximum, systeme)
         return "".join(getattr(b, "text", "") for b in r.content)
 
     async def lire_fiches(self, pages: list[dict]) -> list[dict]:
