@@ -179,6 +179,33 @@ export function maintenantChez(fuseau: string, quand = new Date()): { date: stri
   }
 }
 
+/** Comment le titulaire écrit : les traits appris de ses mails, puis les préférences qu'il a dites lui-même. */
+const lignesDeStyle = (
+  styles: { contexte: string; description: string }[],
+  regles: { active: boolean; dure: boolean; registre: string | null; domaine: string | null; texte: string }[],
+): string[] => [
+  ...styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
+  ...regles
+    .filter((r) => r.active && !r.dure)
+    .slice(-PREFERENCES_MAX)
+    .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+];
+
+/**
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni personne, ni
+ * exemple, ni décision. Ce texte part chez un tiers, parfois après un contenu lu : rien du titulaire n'y entre que sa façon
+ * d'écrire. Une ligne de classe A n'y entre pas non plus : elle ferait passer la rédaction sur les modèles maison.
+ */
+export async function styleSeul(m: Magasin): Promise<string[]> {
+  const styles = [];
+  for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles"))
+    styles.push({ contexte: s.contexte, description: await m.d(s.description_c, "styles:description") });
+  const regles = [];
+  for (const r of m.sql<{ texte_c: string; domaine: string | null; registre: string | null }>("SELECT texte_c, domaine, registre FROM regles WHERE active = 1 AND dure = 0 ORDER BY id"))
+    regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: await m.d(r.texte_c, "regles:texte") });
+  return lignesDeStyle(styles, regles).filter((l) => !contientA(l));
+}
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -235,13 +262,7 @@ export async function dossier(
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
     // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
-    style: [
-      ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
-      ...p.regles
-        .filter((r) => r.active && !r.dure)
-        .slice(-PREFERENCES_MAX)
-        .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
-    ],
+    style: lignesDeStyle(p.styles, p.regles),
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
 
