@@ -52,7 +52,7 @@ export function urlAccueil(client: string): string {
  * Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. Une panne
  * (atelier injoignable ou muet) est dite simplement au client ; le journal du serveur garde la vraie cause.
  */
-async function appel<T>(client: string, chemin: string, methode: "GET" | "POST" | "PUT", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
+async function appel<T>(client: string, chemin: string, methode: "GET" | "POST" | "PUT" | "DELETE", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), attente);
   try {
@@ -153,6 +153,10 @@ export const accueil = {
   parrainage: (client: string) => appel<unknown>(client, "/parrainage", "GET"),
   nouveauCodeParrainage: (client: string) => appel<unknown>(client, "/parrainage/code", "POST", {}),
   saisirParrain: (client: string, code: string) => appel<unknown>(client, "/parrain", "PUT", { code }),
+  // Les clés d'API de ses logiciels (atelier/routes_cles.py) : au nom du client, l'atelier en borne le nombre et le débit.
+  cles: (client: string) => appel<{ cles?: unknown }>(client, "/cles", "GET"),
+  creerCle: (client: string, logiciel: string) => appel<{ cle: string }>(client, "/cles", "POST", { logiciel }),
+  retirerCle: (client: string, cle: string) => appel<unknown>(client, `/cles/${encodeURIComponent(cle)}`, "DELETE"),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),
@@ -198,6 +202,12 @@ export const ficheDuRendu = cache((client: string) => accueil.client(client));
  */
 export function exigerEspace(a: Acces): void {
   exiger(a, "clients.voir");
+}
+
+/** Un geste au client seul, jamais à l'équipe de MEGGA : la règle de l'espace, et un compte du client. */
+export function exigerClientSeul(a: Acces): void {
+  exigerEspace(a);
+  if (!a.externe) throw new Refus(403, TA.sansDroit);
 }
 
 export { arriveeDuClient, espaceDArrivee, espacesDuClient } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin

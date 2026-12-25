@@ -154,6 +154,7 @@ describe("le menu de l'espace", () => {
       [T.menuVersions, "/accueil/agence-essai/versions"],
       [T.menuAbonnement, "/accueil/agence-essai/abonnement"],
       [T.menuParrainage, "/accueil/agence-essai/parrainage"],
+      [T.menuCles, "/accueil/agence-essai/cles"],
     ]);
     expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "reglages", "versions"]);
     expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
