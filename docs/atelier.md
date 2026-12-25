@@ -225,6 +225,32 @@ Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tomb
 
 Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice.paid`), actif ; paiement refusé (`invoice.payment_failed`, `customer.subscription.updated` en `past_due`), en retard ; résilié (`customer.subscription.deleted`), parti. Une recharge est une facture du paquet de recharge du forfait, prélevée sur la carte de l'abonnement ; elle compte quand elle est payée, une seule fois par facture. Un client déjà abonné par Stripe n'a pas de second lien (`409`, il passerait deux fois à la caisse) : le portail change sa carte ou le résilie. La fin du paiement ne le rend actif que si Stripe le dit payé. Une facture de recharge n'est finalisée que par l'atelier, une fois sa ligne posée, et une recharge à zéro ne compte jamais. Garde-fous : rien sans un seuil choisi, une carte enregistrée et un client actif ; une tentative par heure et par client ; 5 tentatives au plus par mois d'abonnement ; chaque appel porte une clé d'idempotence.
 
+**La facturation des entreprises** (25.12.2026, `atelier/routes_facturation.py`) : un forfait du catalogue peut aussi se payer sur facture, et le palier Entreprise a son propre contrat.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `GET /clients/{id}/contrat` | MEGGA | le contrat de l'entreprise, et s'il est en cours |
+| `PUT /clients/{id}/contrat` | MEGGA | `{contrat, abonnement}`, écrits ensemble : le nom, le prix par mois, les conversations, la remise à l'année, la recharge, la mise en service, le moyen de paiement (`facture` ou `carte`), l'échéance (1 à 90 jours), le bon de commande ; la devise est celle de l'entreprise |
+| `POST /clients/{id}/stripe/facturer` | MEGGA | ouvre l'abonnement payé sur facture, sans carte ; `{echeance_jours}` hors contrat ; il faut l'adresse de facturation de la fiche |
+| `POST /clients/{id}/stripe/resilier` | MEGGA | `{quand}` : `fin` (à la fin de la période payée) ou `maintenant` |
+| `POST /clients/{id}/stripe/reprendre` | MEGGA | annule une résiliation prévue pour la fin de la période |
+| `GET /clients/{id}/factures` | MEGGA ou le client | ses factures, lues chez Stripe : numéro, dates, montant, reste, état, page et PDF ; le client ne voit ni brouillon ni facture à zéro |
+| `POST /clients/{id}/factures/{facture}/payee` | MEGGA | note une facture réglée hors de Stripe, par exemple un virement |
+
+Un client sous contrat porte le forfait `sur-contrat` : l'identifiant est réservé, le catalogue ne peut pas le prendre. La mise en service se facture une seule fois, avec la première facture.
+
+Stripe passe toujours en premier :
+- changer le prix d'un abonnement qu'il encaisse demande `?confirme=true` ; le nouveau prix part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
+- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse encore ; renvoyer le même abonnement avec `?confirme=true` applique le nouveau prix ;
+- un abonnement encaissé ne se retire pas et ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord.
+
+Un retard ne coupe rien. `retard_depuis` donne son premier jour, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. Résilier l'abonnement n'arrête pas l'agent non plus.
+
+À savoir avant la première facture :
+- la TVA n'est pas calculée ici : les montants partent hors taxe, et les taux se règlent chez Stripe ;
+- Stripe ne reçoit pas de virement bancaire en francs suisses. L'IBAN de MEGGA se met au pied des factures, chez Stripe, et le virement reçu se note avec « Paiement reçu » ;
+- une version de l'atelier d'avant le 25.12.2026 lit `sur-contrat` comme un forfait inconnu : avant de revenir en arrière, regarder si un client est sous contrat.
+
 Pour brancher Stripe, Julien :
 1. crée le compte Stripe, puis une clé secrète restreinte (en test d'abord, `sk_test_…`) ;
 2. ajoute le point d'arrivée des événements `https://megga-agents.api-963.workers.dev/stripe`, avec les événements `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, et relève son secret de signature (`whsec_…`) ;
