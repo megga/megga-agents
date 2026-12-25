@@ -56,7 +56,7 @@ from .forfaits import SUR_CONTRAT, Abonnements, achat_de, forfait_du_client, lir
 from .parrainage import Parrainages, envoyer_dus
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, fin_de, periode_fin, verifier_signature
-from .suivi_stripe import (abonnement_de_la_facture, envoyer_ou_retenir, facture_en_trop, ouverture_interrompue, payee_en_trop,
+from .suivi_stripe import (abonnement_de_la_facture, envoyer_ou_retenir, facture_en_trop, ouverture_interrompue, payees_en_trop,
                            prix_lu, suivre_tous)
 
 log = logging.getLogger("megga.atelier")
@@ -88,6 +88,11 @@ def montant(centimes: int, devise: str) -> float:
     return float(centimes) if devise.upper() in SANS_CENTIMES else round(centimes / 100, 2)
 
 
+def dire(somme: float, devise: str) -> str:
+    """Un montant dans une phrase de refus : 3500 CHF, 148148,04 CHF."""
+    return f"{somme:.2f}".removesuffix(".00").replace(".", ",") + f" {devise}"
+
+
 SECOND_ABONNEMENT = "second abonnement ignoré"  # ce que traiter rend ; la route du webhook l'annule alors chez Stripe
 # Ce que devient ce résultat au registre, une fois l'annulation tentée : faite, ou refusée pour de bon (déjà annulé ?).
 SECOND_ANNULE = "second abonnement annulé"
@@ -103,9 +108,6 @@ REESSAIS_RATTRAPAGE_S = (5, 15, 30, 60, 120, 300)
 # au plus ce temps, plus long que tous ses appels à Stripe (treize au plus, 30 s chacun, pour un contrat) ; une session et un
 # abonnement ne s'écrivent que si leur auteur tient encore la réservation.
 RESERVEE_S = 400
-# Après noter_payee_en_trop : le même geste, refait, ouvre un abonnement neuf.
-PAYEE_EN_TROP = ("la facture {} d'une ouverture interrompue est déjà payée, et son abonnement résilié dans Stripe. C'est noté. "
-                 "Recommencez pour facturer une nouvelle période, ou remboursez d'abord cette facture dans Stripe")
 ATTENTES = 20  # un autre processus crée la session : on la guette 20 fois, toutes les demi-secondes
 RESILIES = 5  # les abonnements résiliés retenus : Stripe ne rejoue un événement que trois jours
 REGLEMENTS_MAX = 5  # les règlements lus chez Stripe à chaque lecture des factures, au plus
@@ -154,29 +156,45 @@ async def fermer_session(stripe: Stripe, ident: str, ouverte: dict) -> None:
             raise
 
 
-async def noter_payee_en_trop(stripe: Stripe, abonnements: Abonnements, bd, ident: str, facture: dict) -> str:
-    """La facture payée d'une ouverture coupée puis résiliée (payee_en_trop) : notée, elle n'arrête qu'une fois. Si elle
-    demandait plus que la période, elle portait la mise en service, qui ne se refacture pas. Rend son numéro."""
-    sub = abonnement_de_la_facture(facture)
-    prix = prix_lu(await stripe.lire_abonnement(sub), "")
-    incluse = prix is not None and montant(int(facture.get("total") or 0), prix["devise"]) > prix["prix"]
-    await bd(delier, abonnements, ident, sub, True)
-    await bd(abonnements.fusionner_stripe, ident, {"ouverture": None, **({"mise_en_service_facturee": facture["id"]} if incluse else {})})
-    return facture.get("number") or facture["id"]
+async def payee_en_trop_notee(stripe: Stripe, abonnements: Abonnements, bd, ident: str, factures: list[dict]) -> Refus:
+    """Les factures payées d'une ouverture coupée puis résiliée (payees_en_trop) : notées, elles n'arrêtent qu'une fois ; le même
+    geste, refait, ouvre un abonnement neuf. Celle qui demandait plus que sa période portait la mise en service, qui ne se
+    refacture pas. Rend le refus à dire à MEGGA."""
+    incluse = None
+    for sub in dict.fromkeys(abonnement_de_la_facture(f) for f in factures):
+        prix = prix_lu(await stripe.lire_abonnement(sub), "")
+        incluse = incluse or next((f["id"] for f in factures if prix is not None and abonnement_de_la_facture(f) == sub
+                                   and montant(int(f.get("total") or 0), prix["devise"]) > prix["prix"]), None)
+        await bd(delier, abonnements, ident, sub, True)
+    await bd(abonnements.fusionner_stripe, ident, {"ouverture": None, **({"mise_en_service_facturee": incluse} if incluse else {})})
+    numeros = ", ".join(f.get("number") or f["id"] for f in factures)
+    return Refus(409, f"une ouverture interrompue est déjà payée (facture {numeros}), et son abonnement résilié dans Stripe. C'est noté. "
+                      + ("La mise en service y était comprise : elle ne se redemandera pas, même remboursée. " if incluse else "")
+                      + "Recommencez pour facturer une nouvelle période")
 
 
-async def mise_en_service_retrouvee(stripe: Stripe, abonnements: Abonnements, bd, ident: str, s: dict) -> str | None:
+async def mise_en_service_retrouvee(stripe: Stripe, abonnements: Abonnements, bd, ident: str, s: dict, mise: float,
+                                    megga: bool = True) -> str | None:
     """Une mise en service émise à part dont la réponse s'est perdue, retrouvée avant d'ouvrir un abonnement qui la demanderait
-    encore : notée, et envoyée si elle se paie sur facture. Rend son numéro."""
+    encore : notée, et envoyée si elle se paie sur facture. Rend son numéro. À un autre montant, MEGGA l'annule d'abord. Celle
+    d'une carte n'a pas été prélevée, et ne le sera plus : annulée, l'abonnement suivant la demande."""
     if not s.get("client"):
         return None
     facture = next((f for f in await stripe.factures_a_part(s["client"], type="mise-en-service") if f.get("status") != "void"), None)
     if facture is None:
         return None
+    numero, due = facture.get("number") or facture["id"], facture.get("status") == "open"
+    if due and facture.get("collection_method") != "send_invoice":
+        await stripe.annuler_facture(facture["id"])
+        return None
+    devise = str(facture.get("currency") or "").upper()
+    if due and (deja := montant(int(facture.get("total") or 0), devise)) != mise:
+        raise Refus(409, f"la facture {numero} demande déjà {dire(deja, devise)} : annulez-la dans Stripe pour en changer le montant"
+                         if megga else f"la facture {numero} attend déjà un paiement : écrivez à MEGGA")
     await bd(abonnements.fusionner_stripe, ident, {"mise_en_service_facturee": facture["id"]})
-    if facture.get("status") == "open" and facture.get("collection_method") == "send_invoice":
+    if due:
         await envoyer_ou_retenir(stripe, abonnements, bd, ident, facture["id"])
-    return facture.get("number") or facture["id"]
+    return numero
 
 
 def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None, rejuge: bool = False) -> str:
@@ -504,11 +522,11 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                     if pris.get("ouverture") and (trop := await facture_en_trop(branche(), pris)):
                         raise Refus(409, f"la facture {trop} attend déjà un paiement : annulez-la dans Stripe avant d'envoyer un lien"
                                     if qui.role == "megga" else f"la facture {trop} attend déjà un paiement : écrivez à MEGGA")
-                    if payee := await payee_en_trop(branche(), pris):
+                    if payees := await payees_en_trop(branche(), pris):
                         if qui.role != "megga":
                             raise Refus(409, "une facture de votre abonnement est déjà payée : écrivez à MEGGA")
-                        raise Refus(409, PAYEE_EN_TROP.format(await noter_payee_en_trop(branche(), abonnements, bd, ident, payee)))
-                    if v.mise > 0 and await mise_en_service_retrouvee(branche(), abonnements, bd, ident, pris):
+                        raise await payee_en_trop_notee(branche(), abonnements, bd, ident, payees)
+                    if v.mise > 0 and await mise_en_service_retrouvee(branche(), abonnements, bd, ident, pris, v.mise, qui.role == "megga"):
                         v = await vente()  # déjà sur sa propre facture : le lien ne la demande plus
                     # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme.
                     await fermer_session(branche(), ident, pris.get("session") or {})
@@ -572,18 +590,18 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
     async def finir_recharge(ident: str, r: dict, reprise: bool = False) -> str:
         """Une recharge décidée (`r`, gardée dans « recharge_a_finir » avant le premier appel) : sa facture émise, réglée ou
         envoyée, puis comptée. Sans réponse de Stripe, elle reste à finir : la même facture se retrouve au passage suivant,
-        jamais une seconde. Un refus de Stripe la termine, sauf celui de la clé ou celui de cette recherche : on ne saurait pas
-        si la facture existe."""
+        jamais une seconde. Un refus de Stripe la termine, sauf pendant cette recherche ou une annulation : la facture peut
+        exister, ou rester à payer. Après une panne (5xx), la clé d'idempotence reste la même (`creer`, routes_facturation)."""
         s = await bd(abonnements.stripe, ident)
         change: dict = {"recharge_a_finir": None}
-        idem = f"{r['cle']}-{r['essais']}" if r.get("essais") else r["cle"]
-        cherchee = False
+        certain = False
         try:
             facture = next(iter(await stripe.factures_a_part(s["client"], cle=r["cle"])), None) if reprise else None
-            cherchee = True
+            certain = True
             if s.get("abonnement") != r["abonnement"] and (facture is None or (not r["echeance_jours"] and facture.get("status") == "open")):
                 resultat = "abandonnée"  # résilié entre-temps : aucune facture ne naît, aucune carte n'est prélevée
                 if facture is not None:  # émise pour la carte : elle ne reste pas « à payer » chez le client
+                    certain = False
                     await stripe.annuler_facture(facture["id"])
             elif facture is not None and facture.get("status") in ("void", "uncollectible"):
                 resultat = "annulée"  # par MEGGA, dans Stripe
@@ -593,11 +611,11 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                     facture = await stripe.facture_a_part(
                         s["client"], moyen, r["prix"], r["devise"], f"Recharge de {r['conversations']} conversations",
                         {"type": "recharge", "client": ident, "conversations": r["conversations"], "mois": r["mois"], "cle": r["cle"]},
-                        idem=idem, echeance_jours=r["echeance_jours"])
+                        idem=r["cle"], echeance_jours=r["echeance_jours"])
                 if facture.get("status") != "paid" and r["echeance_jours"]:
                     await envoyer_ou_retenir(stripe, abonnements, bd, ident, facture["id"])
                 elif facture.get("status") != "paid":
-                    facture = await stripe.prelever(facture["id"], idem)
+                    facture = await stripe.prelever(facture["id"], r["cle"])
                 change["recharge_en_cours"] = {"facture": facture.get("id"), "quand": time.time()}
                 # Payée tout de suite, ou envoyée à une entreprise facturée, qui la paie à l'échéance : comptée maintenant,
                 # l'événement de son paiement ne la recomptera pas (sa référence).
@@ -609,12 +627,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             log.warning("recharge de %s sans réponse de Stripe, à finir : %s", ident, type(e).__name__)
             return "à finir"
         except StripeErreur as e:
-            # Stripe ne dit pas si elle est émise, demande d'attendre, ou refuse la clé (elle se corrige).
-            if not cherchee or e.statut >= 500 or e.statut in (401, 403, 409, 429):
+            if not certain or e.statut >= 500 or e.statut in (409, 429):  # Stripe ne dit pas si elle est émise, ou demande d'attendre
                 log.warning("recharge de %s à finir : %s", ident, e.message)
-                if e.statut >= 500:  # Stripe rejouerait cette panne un jour entier sous la même clé d'idempotence
-                    await bd(abonnements.fusionner_stripe, ident, {"recharge_a_finir": {**r, "essais": (r.get("essais") or 0) + 1}},
-                             lambda actuel: (actuel.get("recharge_a_finir") or {}).get("cle") == r["cle"])
                 return "à finir"
             change["recharge_echec"] = {"quand": time.time(), "message": e.message}
             log.warning("recharge de %s refusée : %s", ident, e.message)

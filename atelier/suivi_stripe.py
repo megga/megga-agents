@@ -82,14 +82,14 @@ async def facture_en_trop(stripe: Stripe, s: dict) -> str | None:
     return None
 
 
-async def payee_en_trop(stripe: Stripe, s: dict) -> dict | None:
-    """La même, déjà payée. Seulement après une ouverture coupée, et depuis elle : la facture d'un second abonnement payé par
+async def payees_en_trop(stripe: Stripe, s: dict) -> list[dict]:
+    """Les mêmes, déjà payées (une par période, si l'abonnement a duré). Seulement après une ouverture coupée, et depuis elle : la facture d'un second abonnement payé par
     carte, ou d'un abonnement résilié il y a longtemps, n'en est pas une."""
     if not s.get("ouverture") or not s.get("client"):
-        return None
-    return next((f for f in await stripe.factures_de(s["client"], 100)
-                 if f.get("status") == "paid" and f.get("collection_method") == "send_invoice" and jamais_relie(s, f)
-                 and (f.get("created") or s["ouverture"]) >= s["ouverture"] - 60), None)
+        return []
+    return [f for f in await stripe.factures_de(s["client"], 100)
+            if f.get("status") == "paid" and f.get("collection_method") == "send_invoice" and jamais_relie(s, f)
+            and (f.get("created") or s["ouverture"]) >= s["ouverture"] - 60]
 
 
 async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident: str, facture: str) -> None:

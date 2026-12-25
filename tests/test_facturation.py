@@ -36,8 +36,9 @@ class StripeQuiGarde:
         self.en_panne: dict[str, int] = {}  # le chemin : la réponse
         self.apres = None  # appelé après la création d'un abonnement (une coupure, un autre geste au même moment)
         self.panne_envoi: str | None = None  # le chemin d'un envoi (POST) en panne ; il se lit encore
-        self.refus_envoi: str | None = None  # le chemin d'un envoi refusé (400)
-        self.gardees: dict[str, int] = {}  # les pannes (5xx) que Stripe rejoue sous leur clé
+        self.refus_envoi: str | None = None  # le chemin d'un envoi refusé (refus_statut)
+        self.refus_statut = 400
+        self.gardees: dict[str, int] = {}  # les erreurs que Stripe rejoue sous leur clé, un jour au moins
         self.coupe: str | None = None  # le chemin d'un envoi que Stripe exécute, et dont la réponse se perd, une fois
 
     def corps(self, methode, chemin):
@@ -47,8 +48,8 @@ class StripeQuiGarde:
         c, p, cle = dict(parse_qsl(r.content.decode(), keep_blank_values=True)), r.url.path.removeprefix("/v1"), r.headers.get("idempotency-key")
         self.appels.append((r.method, p, c, cle))
         if statut := self.gardees.get(cle) or self.en_panne.get(p) or \
-                (500 if r.method == "POST" and p == self.panne_envoi else 400 if r.method == "POST" and p == self.refus_envoi else 0):
-            if cle and statut >= 500:
+                (500 if r.method == "POST" and p == self.panne_envoi else self.refus_statut if r.method == "POST" and p == self.refus_envoi else 0):
+            if cle and statut not in (401, 403, 409, 429):
                 self.gardees[cle] = statut
             return httpx.Response(statut, json={"error": {"message": "indisponible"}})
         if cle and cle in self.cles:
@@ -123,7 +124,7 @@ class StripeQuiGarde:
             return a
         if p == "/invoices" and m == "GET":
             q = r.url.params
-            return {"data": [f for f in self.factures.values() if f["customer"] == q["customer"] and q.get("status") in (None, f["status"])]}
+            return {"data": [f for f in reversed(self.factures.values()) if f["customer"] == q["customer"] and q.get("status") in (None, f["status"])]}
         if p == "/invoices":
             ident = f"in_{len(self.factures) + 1}"
             self.factures[ident] = {"id": ident, "customer": c["customer"], "status": "draft", "collection_method": c["collection_method"],
@@ -776,23 +777,105 @@ def test_une_mise_en_service_refusee_par_un_abonnement_resilie_le_dit(atelier):
     assert "vient d'être résilié" in e and "Enregistrez-le de nouveau" not in e and not emises(t, "mise-en-service")
 
 
-def test_une_panne_de_stripe_ne_bloque_pas_le_geste_un_jour(atelier):
-    """Stripe rejoue sa panne sous la même clé : l'essai suivant en prend une autre, et rien ne se double."""
+def test_un_refus_corrige_ne_se_rejoue_pas_un_jour(atelier):
+    """Stripe rejoue son refus sous la même clé : rien n'est né, l'essai corrigé en prend une autre."""
     t = atelier
     abonner(t)
     for chemin in ("/products", "/subscriptions"):
-        t.stripe.panne_envoi = chemin
+        t.stripe.refus_envoi = chemin
         assert facturer(t).status_code == 502
-    t.stripe.panne_envoi = None
+    t.stripe.refus_envoi = None
     assert facturer(t).status_code == 201 and len(t.stripe.abonnements) == 1
-    t.stripe.panne_envoi = "/subscriptions/sub_1"
+    t.stripe.refus_envoi = "/subscriptions/sub_1"
     assert abonner(t, "pro", prix=790, statut="actif").status_code == 502
-    t.stripe.panne_envoi = None
+    t.stripe.refus_envoi = None
     assert abonner(t, "pro", prix=790, statut="actif").status_code == 200 and t.base.stripe("exemple")["preleve"]["prix"] == 790
-    t.stripe.panne_envoi = "/invoices"
+    t.stripe.refus_envoi = "/invoices"
     assert changer_contrat(t, prix=3500, mise_en_service=7500).status_code == 502
-    t.stripe.panne_envoi = None
+    t.stripe.refus_envoi = None
     assert changer_contrat(t, mise_en_service=7500).status_code == 200 and len(emises(t, "mise-en-service")) == 1
+
+
+@pytest.mark.parametrize("aboutie", [True, False])
+def test_une_ouverture_en_panne_ne_s_ouvre_pas_deux_fois(atelier, aboutie):
+    """Une panne ne dit pas si l'abonnement est né : la clé reste, et Stripe rejoue sa panne tant qu'il la garde."""
+    t = atelier
+    abonner(t)
+    t.stripe.panne_envoi = "/subscriptions"
+    r = facturer(t)
+    assert r.status_code == 502 and "en panne (indisponible)" in r.json()["erreur"] and "demain" in r.json()["erreur"]
+    t.stripe.panne_envoi = None
+    assert facturer(t).status_code == 502 and not t.stripe.abonnements and ligne(t)["stripe"]["deja_facture"]
+    if aboutie:  # Stripe finit l'opération après coup
+        t.stripe.repondre(httpx.Request("POST", "https://api.stripe.com"), t.stripe.corps("POST", "/subscriptions")[0], "/subscriptions")
+    else:
+        t.stripe.gardees.clear()  # le lendemain
+    assert facturer(t).json()["abonnement"] == "sub_1" and len(t.stripe.abonnements) == 1
+
+
+def test_une_recharge_en_panne_garde_sa_cle(atelier):
+    t = atelier
+    sous_contrat(t, {"conversations": 4}, {"seuil_recharge": 2})
+    facturer(t)
+    t.stripe.panne_envoi = "/invoiceitems"
+    for _ in range(3):
+        assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "à finir"}]
+    assert [f["status"] for f in t.stripe.factures.values()].count("draft") == 1  # un seul brouillon, jamais trois
+    t.stripe.panne_envoi = None
+    t.stripe.gardees.clear()
+    assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "open"}]
+    assert len(emises(t, "recharge")) == 1
+
+
+def mise_par_carte_coupee(t):
+    """Un contrat payé par carte, sa mise en service émise à part et coupée avant d'être prélevée, puis l'abonnement résilié."""
+    sous_contrat(t, {"paiement": "carte", "mise_en_service": 0}, {"statut": "actif"})
+    prix = {"id": "price_1", "unit_amount": 350000, "currency": "chf", "recurring": {"interval": "month", "interval_count": 1}}
+    t.stripe.abonnements["sub_9"] = {"id": "sub_9", "customer": "cus_1", "status": "active", "default_payment_method": "pm_1",
+                                     "metadata": {"client": "exemple", "forfait": SUR_CONTRAT}, "items": {"data": [{"id": "si_1", "price": prix}]}}
+    t.base.fusionner_stripe("exemple", {"client": "cus_1", "abonnement": "sub_9", "encaissement": "carte",
+                                        "preleve": {"forfait": SUR_CONTRAT, "rythme": "mensuel", "prix": 3500.0, "devise": "CHF"}})
+    t.stripe.coupe = "/invoices/in_1/finalize"
+    assert changer_contrat(t, {"paiement": "carte"}, mise_en_service=7500).status_code == 502
+    t.post(f"{B}/stripe/resilier", headers=MEGGA, json={"quand": "maintenant"})
+    assert t.stripe.factures["in_1"]["status"] == "open" and t.stripe.factures["in_1"]["collection_method"] == "charge_automatically"
+
+
+@pytest.mark.parametrize("qui", ["megga", "client"])
+def test_une_mise_en_service_par_carte_coupee_se_redemande_au_lien(atelier, qui):
+    """Jamais prélevée, elle ne le serait plus : annulée, elle passe dans le paiement suivant."""
+    t = atelier
+    mise_par_carte_coupee(t)
+    assert t.post(f"{B}/stripe/lien", headers=MEGGA if qui == "megga" else CLIENT).status_code == 200
+    assert t.stripe.corps("POST", "/checkout/sessions")[0]["line_items[1][price_data][unit_amount]"] == "750000"
+    assert t.stripe.factures["in_1"]["status"] == "void" and not ligne(t)["stripe"]["mise_en_service_facturee"]
+
+
+def test_une_mise_en_service_par_carte_coupee_se_redemande_sur_facture(atelier):
+    t = atelier
+    mise_par_carte_coupee(t)
+    sous_contrat(t)
+    assert facturer(t).status_code == 201 and t.stripe.factures["in_1"]["status"] == "void" and t.stripe.factures["in_2"]["total"] == 1100000
+
+
+@pytest.mark.parametrize("voie", ["facturer", "lien de MEGGA", "lien du client"])
+def test_une_mise_en_service_emise_a_un_autre_montant_ne_part_pas(atelier, voie):
+    """Émise à 7500, le contrat dit maintenant 5000 : MEGGA l'annule, rien ne s'envoie avant."""
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.stripe.coupe = "/invoices/in_2/finalize"
+    changer_contrat(t, prix=3500, mise_en_service=7500)
+    changer_contrat(t, {"mise_en_service": 5000}, mise_en_service=5000)
+    t.post(f"{B}/stripe/resilier", headers=MEGGA, json={"quand": "maintenant"})
+    if voie == "facturer":
+        r = facturer(t)
+    else:
+        sous_contrat(t, {"paiement": "carte", "mise_en_service": 5000})
+        r = t.post(f"{B}/stripe/lien", headers=MEGGA if voie == "lien de MEGGA" else CLIENT)
+    assert r.status_code == 409 and ("écrivez à MEGGA" if voie == "lien du client" else "demande déjà 7500 CHF") in r.json()["erreur"]
+    assert not t.stripe.corps("POST", "/invoices/in_2/send") and not ligne(t)["stripe"]["mise_en_service_facturee"]
+    assert len(t.stripe.abonnements) == 1 and not t.stripe.corps("POST", "/checkout/sessions")
 
 
 def test_une_mise_en_service_deja_emise_ne_change_pas_de_montant(atelier):
@@ -1047,12 +1130,26 @@ def test_une_fois_dite_le_meme_achat_ouvre_un_abonnement_neuf(atelier, evenement
     assert facturer(t).json()["abonnement"] == "sub_2"
 
 
+def test_une_ouverture_coupee_payee_deux_mois_garde_sa_mise_en_service(atelier):
+    """La facture la plus récente ne demande que le mois ; la première portait la mise en service."""
+    t = atelier
+    coupee_payee_resiliee(t)
+    t.stripe.nouvelle_facture("cus_1", 45, "sub_1")
+    t.stripe.factures["in_2"].update(status="paid", number="MEGGA-0002", created=int(time.time()) + 31 * 86400, total=350000)
+    dit = facturer(t).json()["erreur"]
+    assert "MEGGA-0002, MEGGA-0001" in dit and "La mise en service y était comprise" in dit
+    assert t.get(f"{B}/stripe/apercu", headers=MEGGA).json()["mise_en_service"] == 0
+    assert facturer(t).json()["abonnement"] == "sub_2" and len(mises_en_service(t)) == 1
+
+
 def test_une_mise_en_service_ajoutee_depuis_reste_a_facturer(atelier):
     """La facture payée ne demandait que le mois."""
     t = atelier
     coupee_payee_resiliee(t, mise_en_service=0)
     sous_contrat(t)
-    assert facturer(t).status_code == 409 and t.get(f"{B}/stripe/apercu", headers=MEGGA).json()["mise_en_service"] == 7500
+    r = facturer(t)
+    assert r.status_code == 409 and "mise en service" not in r.json()["erreur"]
+    assert t.get(f"{B}/stripe/apercu", headers=MEGGA).json()["mise_en_service"] == 7500
 
 
 def test_la_facture_payee_d_un_abonnement_relie_n_arrete_pas_une_reprise(atelier):
@@ -1064,6 +1161,7 @@ def test_la_facture_payee_d_un_abonnement_relie_n_arrete_pas_une_reprise(atelier
     t.stripe.panne_envoi = "/subscriptions"
     assert facturer(t).status_code == 502
     t.stripe.panne_envoi = None
+    t.stripe.gardees.clear()  # le lendemain
     assert facturer(t).status_code == 201
 
 
@@ -1095,7 +1193,7 @@ def test_une_ouverture_que_stripe_refuse_se_retire_encore(atelier, chemin):
     assert facturer(t).status_code == 502 and not t.stripe.factures and not ligne(t)["stripe"]["deja_facture"]
     t.stripe.refus_envoi = None
     assert t.delete(f"{B}/abonnement", headers=MEGGA).status_code == 200
-    abonner(t)
+    abonner(t, "pro")
     t.stripe.coupe = "/subscriptions"
     facturer(t)
     t.stripe.refus_envoi = "/customers/cus_1"
@@ -1103,8 +1201,44 @@ def test_une_ouverture_que_stripe_refuse_se_retire_encore(atelier, chemin):
     assert ligne(t)["stripe"]["deja_facture"]
     resilier_dans_stripe(t, evenement_lu=False)  # refusée ensuite : le doute d'avant reste
     t.stripe.refus_envoi = "/subscriptions"
-    t.base.fusionner_stripe("exemple", {"essais": 1})
     assert facturer(t).status_code == 502 and ligne(t)["stripe"]["deja_facture"] and t.delete(f"{B}/abonnement", headers=MEGGA).status_code == 409
+
+
+@pytest.mark.parametrize("statut", [409, 429])
+def test_une_ouverture_que_stripe_fait_attendre_garde_son_dossier(atelier, statut):
+    """« Attendez » n'est pas un refus : la même demande est peut-être en train d'aboutir."""
+    t = atelier
+    abonner(t)
+    t.stripe.refus_envoi, t.stripe.refus_statut = "/subscriptions", statut
+    facturer(t)
+    assert ligne(t)["stripe"]["deja_facture"] and t.delete(f"{B}/abonnement", headers=MEGGA).status_code == 409
+
+
+def test_une_ouverture_garde_la_date_de_la_premiere(atelier):
+    """La facture née à la première tentative se cherche depuis elle, pas depuis la dernière."""
+    t = atelier
+    coupee_payee_resiliee(t)
+    avant = time.time() - 9000
+    t.base.fusionner_stripe("exemple", {"ouverture": avant})
+    t.stripe.factures["in_1"].update(created=int(avant), status="void")
+    t.stripe.panne_envoi = "/subscriptions"
+    assert facturer(t).status_code == 502 and t.base.stripe("exemple")["ouverture"] == avant
+    t.stripe.factures["in_1"]["status"] = "paid"
+    assert "MEGGA-0001" in facturer(t).json()["erreur"]
+
+
+def test_un_refus_tardif_n_efface_pas_l_ouverture_d_un_autre_geste(atelier):
+    t = atelier
+    abonner(t)
+    vrai = t.stripe.repondre
+
+    def repondre(r, c, p):
+        if r.method == "POST" and p == "/products":  # la réservation a expiré : un autre geste l'a prise, et ouvre
+            t.base.fusionner_stripe("exemple", {"reservee": 1.0, "ouverture": 2.0})
+            t.stripe.refus_envoi = "/subscriptions"
+        return vrai(r, c, p)
+    t.stripe.repondre = repondre
+    assert facturer(t).status_code == 502 and t.base.stripe("exemple")["ouverture"] == 2.0
 
 
 def test_un_abonnement_rejoue_par_stripe_et_deja_resilie_ne_se_relie_pas(atelier):
@@ -1232,7 +1366,7 @@ def test_l_entreprise_lit_ses_factures_et_megga_les_siennes(atelier):
                          "in_4": facture(id="in_4", customer="cus_autre")}
     vues = t.get(f"{B}/factures", headers=CLIENT).json()["factures"]
     assert [f["id"] for f in vues] == ["in_1"] and vues[0]["montant"] == 3500 and vues[0]["numero"] == "MEGGA-0001"
-    assert [f["id"] for f in t.get(f"{B}/factures", headers=MEGGA).json()["factures"]] == ["in_1", "in_2", "in_3"]
+    assert [f["id"] for f in t.get(f"{B}/factures", headers=MEGGA).json()["factures"]] == ["in_3", "in_2", "in_1"]
     t.stripe.en_panne = {"/invoices": 500}
     assert t.get(f"{B}/factures", headers=CLIENT).status_code == 502
 
@@ -1311,7 +1445,7 @@ def test_une_recharge_coupee_ne_se_facture_pas_deux_fois(atelier, coupe, un_jour
     assert ligne(t)["enveloppe"] == 1004 and not t.base.stripe("exemple")["recharge_a_finir"]
 
 
-@pytest.mark.parametrize(("statut", "resultat"), [(500, "à finir"), (409, "à finir"), (429, "à finir"), (400, "refusée")])
+@pytest.mark.parametrize(("statut", "resultat"), [(500, "à finir"), (409, "à finir"), (429, "à finir"), (400, "refusée"), (401, "refusée")])
 def test_une_recharge_que_stripe_refuse_ou_fait_attendre(atelier, statut, resultat):
     """Un refus la termine ; une panne ou un « attendez » la garde, et le passage suivant la finit."""
     t = atelier
@@ -1320,6 +1454,7 @@ def test_une_recharge_que_stripe_refuse_ou_fait_attendre(atelier, statut, result
     t.stripe.en_panne = {"/invoices": statut}
     assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": resultat}]
     t.stripe.en_panne = {}
+    t.stripe.gardees.clear()  # la panne gardée sous sa clé : le lendemain
     suite = t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"]
     assert suite == ([] if resultat == "refusée" else [{"client": "exemple", "resultat": "open"}])
 
@@ -1338,14 +1473,6 @@ def test_une_recherche_refusee_n_oublie_pas_une_recharge_emise(atelier, statut):
     t.base.fusionner_stripe("exemple", {"derniere_tentative": 0})
     assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "open"}]
     assert len(emises(t, "recharge")) == 1 and ligne(t)["enveloppe"] == 1004
-
-
-def test_une_cle_refusee_garde_la_recharge_a_finir(atelier):
-    t = atelier
-    sous_contrat(t, {"conversations": 4}, {"seuil_recharge": 2})
-    facturer(t)
-    t.stripe.en_panne = {"/invoiceitems": 401}
-    assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "à finir"}]
 
 
 def test_une_recharge_payee_avant_sa_reprise_ne_se_renvoie_pas(atelier):
@@ -1418,6 +1545,9 @@ def test_une_recharge_par_carte_coupee_ne_preleve_qu_une_fois(atelier):
         "cle": "recharge-x", "abonnement": "sub_9", "mois": "2026-12-01", "prix": 600, "devise": "CHF", "conversations": 1000, "echeance_jours": None}})
     t.stripe.factures["in_9"] = {"id": "in_9", "customer": "cus_1", "status": "open", "currency": "chf", "metadata": {"type": "recharge", "cle": "recharge-x"}}
     t.post(f"{B}/stripe/resilier", headers=MEGGA, json={"quand": "maintenant"})
+    t.stripe.refus_envoi = "/invoices/in_9/void"  # pas annulée : elle reste à finir, jamais oubliée
+    assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "à finir"}]
+    t.stripe.refus_envoi = None
     assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json()["recharges"] == [{"client": "exemple", "resultat": "abandonnée"}]
     assert not t.stripe.corps("POST", "/invoices/in_9/pay") and t.stripe.factures["in_9"]["status"] == "void"  # rien ne reste à payer
 

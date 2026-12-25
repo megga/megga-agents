@@ -21,7 +21,7 @@ Stripe, lui, n'attend pas : ce qu'il a changé se relit au moment d'écrire.
 
 Un geste coupé ne facture pas deux fois. Avant d'émettre, l'atelier regarde ce que Stripe a déjà : l'abonnement ouvert par un essai
 interrompu se retrouve, une mise en service déjà émise se reprend, et la facture d'un abonnement jamais relié ici arrête tout.
-Stripe garde une panne (5xx) sous sa clé d'idempotence et la rejoue un jour entier : après elle, la clé change (`creer`).
+Après une panne de Stripe (5xx), la clé d'idempotence reste la même : l'opération a pu aboutir quand même (`creer`).
 
 La TVA n'est ni calculée ni ajoutée : les factures partent hors taxe. Un réglage du compte Stripe n'y suffirait pas ; il faut
 l'envoyer avec chaque abonnement et chaque facture, une fois le régime de MEGGA connu.
@@ -45,10 +45,10 @@ from pydantic import Field, ValidationError
 from . import regles as regles_atelier
 from .forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat, Strict, achat_de, deja_facture, forfait_du_client, lire_catalogue
 from .regles import Refus
-from .routes_stripe import (PAYEE_EN_TROP, RESERVEE_S, delier, fermer_session, geste_client, mise_en_service_retrouvee, montant,
-                            noter_payee_en_trop)
+from .routes_stripe import (RESERVEE_S, delier, dire, fermer_session, geste_client, mise_en_service_retrouvee, montant,
+                            payee_en_trop_notee)
 from .stripe import MISE_EN_SERVICE, Stripe, StripeErreur, periode_fin
-from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payee_en_trop, prix_lu, suivre
+from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_lu, suivre
 
 log = logging.getLogger("megga.atelier")
 
@@ -73,9 +73,9 @@ class Resiliation(Strict):
     quand: Literal["fin", "maintenant"]
 
 
-def dire(somme: float, devise: str) -> str:
-    """Un montant dans une phrase de refus : 3500 CHF, 148148,04 CHF."""
-    return f"{somme:.2f}".removesuffix(".00").replace(".", ",") + f" {devise}"
+def refus_net(e: Refus) -> bool:
+    """Un refus de Stripe, sans doute possible : rien n'est né. Un 409 ou un 429 demande d'attendre, un 5xx ne dit rien."""
+    return isinstance(e.__cause__, StripeErreur) and e.__cause__.statut < 500 and e.__cause__.statut not in (409, 429)
 
 
 def facture_vue(o: dict, maintenant: float) -> dict:
@@ -117,16 +117,18 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise Refus(502, "Stripe ne répond pas : réessayez") from e
 
     async def creer(ident: str, appel):
-        """Un appel qui peut faire naître une facture. Une panne de Stripe est comptée (« essais ») : l'essai suivant prend une autre
-        clé d'idempotence, et regarde d'abord ce qui est déjà né."""
-        async def essayer():
-            try:
-                return await appel
-            except StripeErreur as e:
-                if e.statut >= 500:
-                    await bd(abonnements.fusionner_stripe, ident, lambda actuel: {"essais": (actuel.get("essais") or 0) + 1})
-                raise
-        return await chez_stripe(essayer())
+        """Un appel qui peut faire naître une facture. Stripe garde sa réponse sous la clé d'idempotence, un jour au moins, même un
+        refus. Un refus net n'a rien créé : il est compté (« refus »), et le geste corrigé prend une autre clé. Après une panne
+        (5xx), l'opération a pu aboutir, ou aboutira plus tard : la clé reste, une neuve la ferait deux fois."""
+        try:
+            return await chez_stripe(appel)
+        except Refus as e:
+            if refus_net(e):
+                await bd(abonnements.fusionner_stripe, ident, lambda actuel: {"refus": (actuel.get("refus") or 0) + 1})
+            elif isinstance(e.__cause__, StripeErreur) and e.__cause__.statut >= 500:
+                raise Refus(502, f"Stripe est en panne ({e.__cause__.message}). Réessayez sans rien changer au forfait ni au contrat ; si "
+                                 "l'erreur reste, recommencez demain") from e.__cause__
+            raise
 
     def lire(modele, corps, quoi: str):
         try:
@@ -207,7 +209,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         async def changer() -> dict:
             try:
                 return await branche().changer_prix(sub, ident, nom_facture(p.forfait, p.voulu), p.voulu["prix"], p.voulu["devise"],
-                                                    annuel, p.forfait.id, s.get("essais") or 0)
+                                                    annuel, p.forfait.id, s.get("refus") or 0)
             except (StripeErreur, httpx.HTTPError) as e:
                 refuse = isinstance(e, StripeErreur) and e.statut < 500
                 # Sans réponse : à relire, même si un passage a relu l'ancien prix pendant l'appel.
@@ -349,7 +351,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         # Annulée chez Stripe puis refacturée : une autre facture, sous une autre clé.
         echeance = s["echeance_jours"] if sur_facture else None
         cle = hashlib.sha256(json.dumps([s["abonnement"], mise, devise, echeance, s.get("mise_en_service_annulee"),
-                                         s.get("essais")]).encode()).hexdigest()[:32]
+                                         s.get("refus")]).encode()).hexdigest()[:32]
         idem = f"mise-en-service-{cle}"
         emises = await chez_stripe(branche().factures_a_part(s["client"], type="mise-en-service"))
         facture = next((f for f in emises if f.get("status") != "void"), None)
@@ -423,7 +425,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             courriel = v.fiche["responsable_email"]
             if vu.courriel != courriel:
                 raise Refus(409, f"l'adresse de facturation a changé : {courriel}. Relisez-la avant de confirmer")
-            if v.mise > 0 and (emise := await chez_stripe(mise_en_service_retrouvee(branche(), abonnements, bd, ident, pris))):
+            if v.mise > 0 and (emise := await chez_stripe(mise_en_service_retrouvee(branche(), abonnements, bd, ident, pris, v.mise))):
                 raise Refus(409, f"la mise en service est déjà sur la facture {emise} : elle ne se refacture pas. Relisez le montant avant "
                                  "de confirmer")
             await bd(figer_devise, ident, v.devise)
@@ -500,21 +502,19 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                              f"{await numero_de(ouverts[0].get('latest_invoice'))} avant d'en ouvrir un")
         if trop := await chez_stripe(facture_en_trop(branche(), {**s, "client": client_stripe})):
             raise Refus(409, f"la facture {trop} d'une ouverture interrompue attend un paiement : annulez-la dans Stripe, puis recommencez")
-        if payee := await chez_stripe(payee_en_trop(branche(), {**s, "client": client_stripe})):
-            raise Refus(409, PAYEE_EN_TROP.format(await chez_stripe(noter_payee_en_trop(branche(), abonnements, bd, ident, payee))))
+        if payees := await chez_stripe(payees_en_trop(branche(), {**s, "client": client_stripe})):
+            raise await chez_stripe(payee_en_trop_notee(branche(), abonnements, bd, ident, payees))
         # « ouverture » : écrite avant d'ouvrir. Un geste coupé après la réponse de Stripe laisse un abonnement qui facture sans être
         # relié : ni un lien de paiement ni un retrait ne passent tant qu'il l'est. La plus ancienne se garde.
         await bd(abonnements.fusionner_stripe, ident, {"ouverture": s.get("ouverture") or s["reservee"]})
         # La clé change après une résiliation : le même achat, rouvert, est un nouvel abonnement.
-        cle = hashlib.sha256(json.dumps([ident, achat, s.get("resilies") or [], s.get("essais")]).encode()).hexdigest()[:32]
+        cle = hashlib.sha256(json.dumps([ident, achat, s.get("resilies") or [], s.get("refus")]).encode()).hexdigest()[:32]
         try:
             ouvert = await creer(ident, branche().abonnement_sur_facture(
                 client_stripe, ident, nom, v.vendu["prix"], v.vendu["devise"], v.vendu["rythme"] == "annuel", v.forfait.id,
                 echeance, v.mise, f"facturer-{cle}", empreinte))
         except Refus as e:
-            # Un refus de Stripe, sans doute possible : rien n'est ouvert, rien n'est facturé.
-            refus = e.__cause__
-            if isinstance(refus, StripeErreur) and refus.statut < 500 and refus.statut not in (409, 429):
+            if refus_net(e):  # rien n'est ouvert, rien n'est facturé
                 await bd(abonnements.fusionner_stripe, ident, {"ouverture": s.get("ouverture")},
                          lambda actuel: actuel.get("reservee") == s["reservee"])
             raise
