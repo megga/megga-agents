@@ -409,6 +409,24 @@ describe("oublier une personne efface ce qui la nomme", () => {
       ["Camille", ["Camille"], [], ["Je vois Camille demain.", "Salut Camille"]],
       ["Paul Durand", [], ["Voir avec Paul Durand"], []],
       ["Paul Durand", [""], ["Voir avec Paul Durand"], []],
+      // Son nom affiché a son prénom, et pas toujours son nom de famille.
+      ...["Camille - Garage du Lac", "Camille du Garage", "Camille | Garage", "Camille (Garage)", "Camille - Garage", "Camille Garage Auto Service", "Camille R."].map((affiche): [string, string[], string[], string[]] =>
+        ["Camille Roux", ["Camille", affiche], ["Je vois Camille Roux demain.", "Je vois M. Roux demain."], ["Bien à vous, Camille Roux", "Camille Roux, gérante", "Cordialement Camille Roux gérante", "Cordialement, Dr Camille Roux", "Cordialement, Dr Roux", "Merci d'avance\nCamille Roux", "Dr Roux, cardiologue"]]),
+      ["Camille Roux", ["Camille", "Camille Garage"], ["M. Roux est là."], ["Bien à vous, Camille Roux", "Cordialement, Dr Roux"]],
+      ["Camille Durand", ["Camille", "Garage du Lac | Camille Roux"], ["Camille Durand demande un délai.", "M. Durand"], ["À jeudi, Camille Durand"]],
+      ["Camille Durand", ["Camille", "Camille Roux"], ["M. Durand", "Je vois Camille Durand.", "Camille Durand demande un délai.", "Hier, Camille Durand a signé.", "Je vois M. Durand."], ["À jeudi, Camille Durand", "Camille Durand, gérante"]],
+      ["Paul Blanc", ["Paul", "Paul Moreau"], ["Je vois Paul Blanc."], ["Je préfère le Blanc, Paul"]],
+      ["Marie Paul", ["Jean-Paul", "Jean-Paul Moreau"], ["Je vois Marie Paul."], []],
+      ["Marie-Claire", ["Camille"], ["C'est Marie-Claire."], []],
+      // Il signe de son titre et de son nom, ou de son initiale.
+      ["Camille Roux", ["Camille"], ["M. Roux est là.", "Je vois M. Roux demain.", "Je vois le Dr Camille Roux demain."], ["Cordialement, Dr Roux", "Bien à vous, Mme Roux", "Mme Roux, gérante", "Dr Camille Roux cardiologue", "Cordialement Dr Roux cardiologue", "À jeudi, Dr Roux cardiologue", "Merci. Dr Roux cardiologue", "Votre conseillère Camille Roux reste à votre disposition."]],
+      ["Dr Camille Roux", ["Camille"], ["Je vois le Dr Roux demain."], ["Cordialement, Dr Roux", "Cordialement, Dr Camille Roux", "cordialement, dr. camille roux"]],
+      ["Dr Roux", ["Camille"], ["Je vois le Dr Roux.", "Bonjour Dr Roux", "Dr Roux, cardiologue"], ["Cordialement, Dr Roux", "Bien à vous Dr Roux"]],
+      ["M. Durand", ["Camille"], ["Demain M. Durand passe.", "Ist Herr Durand da?"], ["Cordialement M. Durand gérant", "Bonjour, ici M. Durand"]],
+      ["Dr Martin-Roux", ["Camille"], ["Je vois le Dr Martin-Roux."], ["Cordialement, Dr Martin-Roux"]],
+      ["Dr Roux", ["Camille", "Camille Blanc"], ["Demain, c'est Dr Roux."], []],
+      ["Dr Paul Durand", ["Camille"], ["Demain, c'est Dr Durand."], []],
+      ["C. Roux", ["Camille"], ["Je vois C. Roux demain."], ["Cordialement, C. Roux", "Cordialement, Dr Roux"]],
     ])("« %s », quand le titulaire écrit sous %j : ce qu'il signe reste", (nom, titulaire, partent, restent) => {
       const lit = nomme(nom, titulaire);
       expect([...partent, ...restent].filter(lit)).toEqual(partent);
@@ -426,6 +444,8 @@ describe("oublier une personne efface ce qui la nomme", () => {
       ["P. Durand", ["P. Durand passera jeudi."], []],
       ["M. De La", [], ["Le devis de la semaine est prêt.", "Le devis De La semaine", "Bonjour Monsieur de la mairie"]],
       ["M. Garage Durand", [], ["Le Garage Durand a répondu."]],
+      ["P. S. Merci", [], ["P.S. Merci de me rappeler."]],
+      ["N. B. Le", [], ["N.B. Le devis est joint."]],
       ["Paul Et", [], ["Je vois Paul et Marie demain.", "JE VOIS PAUL ET MARIE"]],
       ["Paul Le", ["Paul Le est là."], ["Je vois Paul le 12 mars.", "On va chez paul Le Mans"]],
       ["Paul D.", ["Paul D. passera jeudi."], ["D. Paul a signé."]],
@@ -447,7 +467,9 @@ describe("oublier une personne efface ce qui la nomme", () => {
     });
 
     it.each<[string, string[], string[], string[]]>([
-      ["Nicolas Petit", ["Nicolas Dupont"], ["Nicolas Petit arrive.", "nicolas petit", "Petit, Nicolas", "PETIT Nicolas", "Bonjour Nicolas Petit,", "bonjour nicolas petit", "un mail à Nicolas petit"], ["Bonjour Nicolas, petit rappel pour mardi.", "Bonjour Nicolas,\npetit rappel", "Bonjour Nicolas\nPetit rappel", "Bonjour Nicolas petit rappel pour mardi", "Un petit Nicolas"]],
+      ["Nicolas Petit", ["Nicolas Dupont"], ["Nicolas Petit arrive.", "nicolas petit", "Petit, Nicolas", "PETIT Nicolas", "Bonjour Nicolas Petit,", "bonjour nicolas petit", "un mail à Nicolas petit"], ["Bonjour Nicolas, petit rappel pour mardi.", "Bonjour Nicolas,\npetit rappel", "Bonjour Nicolas\nPetit rappel", "Bonjour Nicolas petit rappel pour mardi", "Un petit Nicolas", "Nicolas : petit rappel pour mardi.", "Nicolas - petit rappel", "Nicolas\npetit rappel", "@Nicolas petit point demain ?", "Nicolas : petit, moyen ou grand ?", "Bonjour Nicolas petit, moyen ou grand ?"]],
+      ["Paul Bon", ["Paul Dupont"], ["Paul Bon : signé."], ["Paul : bon pour accord."]],
+      ["Marie Grand", ["Marie Dupont"], ["marie grand : signé."], ["Marie : grand merci."]],
       ["Zoubida Petit", ["Zoubida Dupont"], ["Zoubida Petit arrive."], ["Bonjour Zoubida, Petit rappel pour mardi."]],
       ["Paul Martin", ["Paul Dupont", "Martin Roux"], ["Paul Martin et Julie", "Martin, Paul", "Paul\nMartin", "Dossier, Paul\nMartin"], ["Bonjour Paul, Martin et Julie, à demain.", "Je vois Paul, Martin et Julie.", "Paul / Martin"]],
       ["Durand Paul", [], ["Durand, Paul"], []],
@@ -543,21 +565,22 @@ describe("oublier une personne efface ce qui la nomme", () => {
     expect(await textes()).toEqual(["Merci, à demain. Paul"]);
   }));
 
-  it("une fiche à son propre nom, qu'aucun mail envoyé n'a encore dit : ses textes signés restent, et s'apprennent encore", chezVide(async ({ m, personne, exemple, textes }) => {
-    const [prenom, noms] = ["prenom_c", "noms_c"].map((x) => m.reglage(x));
-    const signes = ["Je regarde ça demain. Cordialement, Camille Roux", "Camille Roux, gérante"];
-    m.poser("prenom_c", await m.c("Camille", "reglages:prenom"));
-    m.poser("noms_c", "");
-    for (const texte of [...signes, "Je vois Camille Roux demain."]) await exemple(texte, "seance");
-    try {
-      await oublier(m, await personne("Camille Roux", "camille@exemple.fr"));
-      expect(await textes()).toEqual(signes);
-      expect(await Promise.all(signes.map((texte) => nommeUneOubliee(m, texte)))).toEqual([false, false]);
-    } finally {
-      m.poser("prenom_c", prenom ?? "");
-      m.poser("noms_c", noms ?? "");
-    }
-  }));
+  it.each<[string | null, string]>([[null, "gmail_recus"], [null, "gmail_envoyes"], ["Camille - Garage du Lac", "gmail_recus"], ["Camille - Garage du Lac", "gmail_envoyes"]])("une fiche à son propre nom, quand ses mails disent « %s » (%s) : ses textes signés restent, et s'apprennent encore", (affiche, source) =>
+    chezVide(async ({ m, personne, exemple, textes }) => {
+      const [prenom, noms] = ["prenom_c", "noms_c"].map((x) => m.reglage(x));
+      const signes = ["Je regarde ça demain. Cordialement, Camille Roux", "Camille Roux, gérante", "Je vous rappelle demain. Cordialement, Dr Roux"];
+      m.poser("prenom_c", await m.c("Camille", "reglages:prenom"));
+      m.poser("noms_c", affiche ? await m.c(JSON.stringify([affiche]), "reglages:noms") : "");
+      for (const texte of [...signes, "Je vois Camille Roux demain."]) await exemple(texte, "seance");
+      try {
+        await oublier(m, await personne("Camille Roux", "camille@exemple.fr", source));
+        expect(await textes()).toEqual(signes);
+        expect(await Promise.all(signes.map((texte) => nommeUneOubliee(m, texte)))).toEqual([false, false, false]);
+      } finally {
+        m.poser("prenom_c", prenom ?? "");
+        m.poser("noms_c", noms ?? "");
+      }
+    })());
 
   it("deux fiches du même nom lues dans des reçus : l'une retirée, ce qui parle de l'autre reste", chezVide(async ({ m, personne, exemple, textes }) => {
     const deux = [await personne("Jean Martin", "jean@exemple.fr", "gmail_recus"), await personne("Jean Martin", "jean@exemple.org", "gmail_recus")];

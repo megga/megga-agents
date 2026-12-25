@@ -105,13 +105,11 @@ const SALUTS = new Set(
   ].flatMap((l) => l.split("|")),
 );
 const A_TOUS = /^(?:team|equipe|tous|all|sir|madam|messieurs|mesdames|damen|herren|clients?|clientes?)$/;
-/** Devant son propre nom, le titulaire se présente ou finit sa lettre : « c'est Camille Roux », « bien à vous Camille Roux ». */
-const DE_LUI = new RegExp(
-  `^(?:${[
-    "suis|est|ici|appelle|soussignee?|vous|toi|bientot|demain|cordialement|amicalement|sincerement|salutations",
-    "am|is|yours|sincerely|regards|bin|ist|heisse|grusse?n?|sono|e|saluti|cordialmente|soy|es|saludos?|atentamente|sou|cumprimentos|abracos?",
-  ].join("|")})$`,
-);
+/** Devant son propre nom, le titulaire finit sa lettre (« bien à vous Camille Roux ») ou se présente (« c'est Camille Roux »). */
+const FINIT = /^(?:vous|toi|avance|cordialement|amicalement|sincerement|salutations|yours|sincerely|regards|grusse?n?|saluti|cordialmente|saludos?|atentamente|cumprimentos|abracos?)$/;
+const SE_PRESENTE = /^(?:suis|est|ici|appelle|soussignee?|bientot|demain|am|is|bin|ist|heisse|sono|e|soy|es|sou)$/;
+/** « Votre conseillère Camille Roux » : le titulaire parle de lui. */
+const A_VOUS = /^(?:votre|your|ihre?|vostr[oa]|su|voss[oa])$/;
 const salue = (lus: Mot[], i: number) => i > 0 && (SALUTS.has(lus[i - 1].bas) || (i > 1 && SALUTS.has(`${lus[i - 2].bas} ${lus[i - 1].bas}`)));
 
 /** Un titre qui dit un homme ou une femme ; « Dr » ou « Me » ne contredit ni l'un ni l'autre. */
@@ -177,17 +175,19 @@ function autreNom(lus: Mot[], i: number, siens: string[], salut: boolean): boole
  * D'un reçu, le nom entier, toujours avec ses majuscules, s'il commence par un prénom connu ou une initiale, ou l'adresse : n'importe
  * qui signe comme il veut, et une autre fiche de reçu au même nom le garde aussi. Un titre ou un salut seul (« Madame ») ne nomme
  * personne.
- * Tant que le nom de famille du `titulaire` (son prénom d'abord) n'est pas connu, une fiche à son prénom est peut-être la sienne : son
- * nom entier ne compte alors que dans une phrase qui parle de quelqu'un (« Je vois Camille Roux demain »).
+ * Une fiche au prénom du `titulaire` (son prénom d'abord, puis ses noms affichés) est peut-être la sienne : son nom entier, ou son titre
+ * et son nom, ne comptent pas là où il signe (deLui).
  */
 export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], titulaire: readonly string[]): (texte: string) => boolean {
   const restent = [...titulaire, ...autres.filter((p) => !duRecu(p)).map((p) => p.ecrit)].map(motsDuNom);
   const recus = autres.filter(duRecu).map((p) => motsDuNom(p.ecrit));
   const seules = <T extends Forme & { dite: boolean }>(l: T[]) =>
     l.filter(({ mots, dite }) => mots.length > 0 && !SANS_NOM.test(mots.join(" ")) && !(dite ? restent : [...restent, ...recus]).some((siens) => mots.every((x) => siens.includes(x))));
-  const [prenom, ...affiches] = titulaire.map(motsDuNom);
-  const aSonPrenom = (nom: string[]) => !!prenom && nom.length > prenom.length && prenom.every((x) => nom.includes(x));
-  const inconnu = !affiches.some(aSonPrenom);
+  const prenom = motsDuNom(titulaire[0] ?? "");
+  const affiches = titulaire.slice(1).flatMap((nom) => nom.split(/[|()]|\s[-–—/:]\s/).map(motsDuNom));
+  const aSonPrenom = (nom: string[]) => nom.length > prenom.length && prenom.every((x) => nom.includes(x));
+  // « Camille Roux » dit son nom de famille ; « Camille R. », « Camille du Garage » et « Camille | Garage », non.
+  const inconnu = !affiches.some((nom) => aSonPrenom(nom) && nom.length <= prenom.length + 2 && !nom.some((x) => PETIT.test(x)));
   const lues = siennes.flatMap((p) => {
     const ecrit = sansTitre(p.ecrit);
     const nom = motsDuNom(ecrit);
@@ -197,8 +197,10 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
     // « Mme Martin » n'a pas de prénom, « M. Le Goff » et « P. Durand » non plus.
     const debut = titree && nom.length === 1 ? [] : motsDuNom(ecrit.trim().split(" ")[0]);
     const premier = SANS_NOM.test(debut.join(" ")) ? [] : debut;
-    const sure = (titree && dite) || /(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(ecrit) || prenomConnu(ecrit);
-    return [{ titree, dite, sure, clair: dite && prenomClair(ecrit), petite: nom.slice(premier.length).every((x) => PETIT.test(x)), lui: aSonPrenom(nom), mots: nom, nom, premier, liees: lettresLiees(p.ecrit), genres: genresDe(p.ecrit) }];
+    const sure = (titree && dite) || (nom.some((x) => !PETIT.test(x) && !SALUTS.has(x)) && (/(?:^|[\s-])\p{L}\.(?=[\s-]|$)/u.test(ecrit) || prenomConnu(ecrit)));
+    const lui = aSonPrenom(nom) || (lettre(nom[0]) && nom[0] === prenom[0]?.[0]);
+    const sansPrenom = titree && (!premier.length || premier.length === nom.length);
+    return [{ titree, dite, sure, clair: dite && prenomClair(ecrit), petite: nom.slice(premier.length).every((x) => PETIT.test(x)), lui, sansPrenom, mots: nom, nom, premier, liees: lettresLiees(p.ecrit), genres: genresDe(p.ecrit) }];
   });
   const entiers = seules(lues.filter((p) => p.mots.length > 1 && (p.sure || p.dite)));
   const dites = lues.filter((p) => p.dite);
@@ -225,6 +227,21 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
   return (texte) => {
     const lus = motsLus(texte);
     const majuscules = (i: number, n: number) => lus.slice(i, i + n).every((x) => PETIT.test(x.bas) || !minuscule(x));
+    /**
+     * Le titulaire met-il ici son propre nom, titres compris ? Il signe ou se présente. Son nom de famille connu, une autre personne a
+     * son prénom partout ailleurs ; pas encore connu, seulement dans une phrase (« Je vois Camille Roux demain », « M. Roux est là »).
+     */
+    const deLui = (i: number, f: (typeof lues)[number]): boolean => {
+      if (!f.lui && !(f.sansPrenom && inconnu)) return false;
+      const debut = debutTitres(lus, i);
+      const devant = lus[debut - 1];
+      const suite = continue_(lus[i + f.mots.length]);
+      if (devant && (FINIT.test(devant.bas) || (SE_PRESENTE.test(devant.bas) && (f.lui || !suite)))) return true;
+      if (!f.lui) return false;
+      if (!inconnu) return !suite && aSonPrenom(f.mots) && (!devant || /[,\n]/.test(lus[debut].avant));
+      if (!devant) return !suite || aSonPrenom(f.mots);
+      return !(suite && minuscule(devant) && /^[^\S\n]+$/.test(lus[debut].avant) && !A_VOUS.test(lus[debut - 2]?.bas ?? ""));
+    };
     /** Le nom entier, tel qu'il est écrit là : une phrase ordinaire peut avoir les mêmes mots (« Bonjour Nicolas, petit rappel », « J'ai vu Marc »). */
     const ecrite = (i: number, f: (typeof lues)[number]): boolean => {
       const [ici, apres] = [lus.slice(i, i + f.mots.length), lus[i + f.mots.length]];
@@ -233,10 +250,12 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
       if (deuxNoms(lus, i, f.mots) || (SALUTS.has(ici[0].bas) && (!enOrdre || prenomConnu(ici[1].bas)))) return false;
       if (enOrdre && salue(lus, i) && (separes || (majuscule(ici[0]) && minuscule(ici.at(-1)!)) || (!f.dite && continue_(apres)))) return false;
       if (!enOrdre && !f.dite && !capitales(ici[0])) return false;
-      if (f.lui && (ici.at(-1)!.bas === prenom.at(-1) || (inconnu && !(i > 0 && continue_(apres) && minuscule(lus[i - 1]) && !DE_LUI.test(lus[i - 1].bas) && /^[^\S\n]+$/.test(ici[0].avant))))) return false;
+      if (deLui(i, f) || (f.lui && ici.at(-1)!.bas === prenom.at(-1))) return false;
       // « Julie Lê », pas « Julie le 12 mars ».
       if (f.petite) return ici.every((x) => (PETIT.test(x.bas) ? /^\P{Ll}(?!\p{Lu})/u.test(x.mot) : !minuscule(x)));
-      return (enOrdre && f.clair) || majuscules(i, f.mots.length);
+      // « Paul durand », pas « Nicolas : petit rappel » ni « Nicolas petit rappel ».
+      const melee = majuscule(ici[0]) && (separes || continue_(apres));
+      return (enOrdre && f.clair && !melee) || majuscules(i, f.mots.length);
     };
     const suivis = <T extends Forme>(l: T[], ici: (x: Mot, i: number, f: T) => boolean) =>
       lus.some((lu, i) =>
@@ -249,8 +268,8 @@ export function nommeur(siennes: readonly Fiche[], autres: readonly Fiche[], tit
     return (
       entiers.some((f) => cotes(lus, f.mots, (i) => ecrite(i, f) && !unAutre(lus, i, f))) ||
       suivis(courts, (_, i, f) => majuscules(i, f.mots.length) && ecrite(i, f)) ||
-      suivis(familles, (x, i, f) => titreLu(lus, i - 1) && /^\.?[^\S\n]*$/.test(x.avant) && !coupe(lus, i) && !(PETIT.test(f.mots.at(-1)!) && minuscule(lus[i + f.mots.length - 1]))) ||
-      suivis(titrees, (x, i) => i > 0 && !!titre(lus[i - 1].bas) && lus[i - 1].mot.length < 5 && !initiale(lus, i - 1) && x.avant[0] === ".") ||
+      suivis(familles, (x, i, f) => !deLui(i, f) && titreLu(lus, i - 1) && /^\.?[^\S\n]*$/.test(x.avant) && !coupe(lus, i) && !(PETIT.test(f.mots.at(-1)!) && minuscule(lus[i + f.mots.length - 1]))) ||
+      suivis(titrees, (x, i, f) => !deLui(i, f) && i > 0 && !!titre(lus[i - 1].bas) && lus[i - 1].mot.length < 5 && !initiale(lus, i - 1) && x.avant[0] === ".") ||
       suivis(premiers, (x, i) => majuscule(x) && salue(lus, i) && /^[^\S\n]+$/.test(x.avant)) ||
       adressesLues(texte).some((a) => courriels.includes(a))
     );
