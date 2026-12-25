@@ -322,7 +322,7 @@ describe("la jauge et les crédits offerts", () => {
     });
     expect((await moi(t.jeton)).credits).toMatchObject({ inclus: 25, recharges: 0, offerts: 100, utilises: 25, reste: 100, alerte: false });
     const r = (await appel("/messages", { jeton: t.jeton, corps: { texte: "Réponds à Julie." } })).corps;
-    expect(r.reponse).not.toMatch(/jauge de crédits du mois est vide/);
+    expect(r.reponse).not.toMatch(/pas assez de crédits/);
     // 65 utilisés ce mois : 40 pris dans les offerts. Le mois suivant, il en reste 60, et la jauge du mois repart à zéro.
     await runInDurableObject(s, (_i, state: DurableObjectState) => {
       state.storage.sql.exec("UPDATE reglages SET valeur = '65' WHERE cle = 'credits_utilises'");

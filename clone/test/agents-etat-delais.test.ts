@@ -292,7 +292,7 @@ describe("une reprise prête tenue par la pause de son agent : sept jours au plu
     ],
     [
       "la jauge du mois vide", "jauge",
-      { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true },
+      { reponse: expect.stringMatching(/^Il ne vous reste pas assez de crédits pour cette demande\./), actions: [], credits: 0, echec: true },
       (t) => vrai(t, async (m) => m.poser("credits_utilises", m.jauge().utilises + m.jauge().reste)),
       (t) => vrai(t, async (m) => m.poser("credits_utilises", 0)),
     ],

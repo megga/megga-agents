@@ -27,7 +27,7 @@ import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../p
 // `paiement.ts` ne prend d'`abonnement.ts` que des types, donc aucun cycle au chargement.
 import { MAJ_SANS_LE, valeursSansLe } from "../porte/paiement";
 import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
-import { nombre as nombreFr } from "../../commun/courriels";
+import { dateFr, nombre as nombreFr } from "../../commun/courriels";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import type { Magasin } from "./magasin";
 
@@ -150,6 +150,15 @@ export function periode(m: Magasin, maintenant = Date.now()): { cle: string; deb
   while (n < 11 && moisApres(debut, n + 1) <= maintenant) n++;
   const d = moisApres(debut, n);
   return { cle: `p:${d}`, debut: d, fin: Math.min(moisApres(debut, n + 1), fin) };
+}
+
+/**
+ * La réponse à une demande que les crédits restants ne couvrent pas, paiement coupé (« ancien ») : rien n'est en vente, elle dit
+ * donc seulement quand les crédits du mois reviennent, au jour UTC où la période change, celui de l'écran Utilisation.
+ */
+export function creditsManquants(m: Magasin, maintenant = Date.now()): string {
+  const p = periode(m, maintenant);
+  return `Il ne vous reste pas assez de crédits pour cette demande.${p ? ` Vos crédits du mois reviennent le ${dateFr(new Date(p.fin), "UTC", false)}.` : ""}`;
 }
 
 /** Ce qui fait attendre le clone pour une tâche de `cout` crédits, ou null s'il peut la faire. */

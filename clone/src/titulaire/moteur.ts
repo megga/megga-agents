@@ -3,7 +3,7 @@
 
 import type { Bloc, Exemptes, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
-import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { alerter, attente, attenteAvantTache, type Attente, creditsManquants, payerUsage, TEXTES_ATTENTE } from "./abonnement";
 import { repos } from "./agents";
 import { annulerEnvois, arretee, noterArret } from "./arret";
 import { decider, type RegleDure } from "./autonomie";
@@ -329,10 +329,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     await alerter(m, attend === "plafond" ? "plafond" : undefined);
     return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
   }
+  // Paiement coupé, rien ne s'achète (paiement ouvert, attente a déjà répondu) : la réponse dit quand les crédits reviennent.
   const j = m.jauge();
-  if (t.cout > j.reste) {
-    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true, sansCredits: true };
-  }
+  if (t.cout > j.reste) return { reponse: creditsManquants(m), actions: [], credits: 0, echec: true, sansCredits: true };
   if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
   const id = t.id ?? crypto.randomUUID();
   const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
