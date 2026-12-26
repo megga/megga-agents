@@ -1136,6 +1136,8 @@ const DEBUT_DE_RUE =
   // Une case postale.
   `|(?<case>${deuxCasses(`case${SUR_LA_LIGNE}postale|bo[îi]te${SUR_LA_LIGNE}postale|casella${SUR_LA_LIGNE}postale|postfach|[cb]\\.?p\\.?|p\\.?${SUR_LA_LIGNE}?o\\.?${SUR_LA_LIGNE}?box`)}${SUR_LA_LIGNE}{1,8}(?:n[°o]\\.?${SUR_LA_LIGNE}{0,2})?[1-9]\\d{0,5}(?![${LETTRE}]|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d))))`;
 const RUE_ICI = new RegExp(DEBUT_DE_RUE, "uy");
+/** Le numéro devant la rue, ou derrière elle. Bâtie une fois : elle est trop longue pour l'être à chaque texte. */
+const LES_ADRESSES = new RegExp(`(?<![${LETTRE}])(?:${deuxCasses(VOIE)}(?:[^\\n\\r\\u2028\\u2029,.;"_]|_(?=[${LETTRE}])|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}|${DEBUT_DE_RUE})`, "gu");
 /**
  * Dans un tableau, un loyer ou une année, puis l'état ou le genre du logement, une unité ou un mois (« 1450⇥Loué », « 2019⇥Verkauft »). Rien d'autre
  * ne les distingue d'une ville (« 1204⇥Genève ») : un mot hors de cette liste est lu comme elle, une ville lisible coûte plus qu'un
@@ -1637,11 +1639,10 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // Les adresses postales, sans le guillemet qui ferme une chaîne JSON ni l'italique qui les entoure (« _12 rue des Lilas_ ») : le
   // numéro devant la rue, ou derrière elle (lireRue). Dans une liste (« rue du Marché 3, rue du Lac 5 »), un numéro que la rue d'avant a
   // déjà n'est pas aussi celui de la suivante.
-  const adresses = new RegExp(`(?<![${LETTRE}])(?:${deuxCasses(VOIE)}(?:[^\\n\\r\\u2028\\u2029,.;"_]|_(?=[${LETTRE}])|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}|${DEBUT_DE_RUE})`, "gu");
   const rues: RuePosee[] = [];
   const villes: Plage[] = [];
   let prise = 0;
-  t = remplacer(t, adresses, (m, ou, dans, la) => {
+  t = remplacer(t, LES_ADRESSES, (m, ou, dans, la) => {
     const lire = (debut: number): Rue | null => {
       const rue = lireRue(dans, debut);
       return rue && !assureEntre(la + rue.numero - ou, la + (rue.ville?.[1] ?? rue.fin) - ou) ? rue : null;
@@ -1660,13 +1661,13 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       if (!rue || (bout > fin && (lire(fin + dans.slice(fin, bout).search(/\S|$/))?.fin ?? 0) < bout)) fin = bout;
     }
     if (!fin) {
-      adresses.lastIndex = ou + 1;
+      LES_ADRESSES.lastIndex = ou + 1;
       return null;
     }
     const ville = rue?.ville && rue.ville[0] >= fin ? rue.ville : undefined;
     if (rue?.fin === fin) {
       rues.push({ debut: la + debut - ou, fin: la + fin - ou, propre: COMMENCE_PROPRE.test(dans.slice(debut, fin)), ville: ville && la + ville[0] - ou });
-      adresses.lastIndex = ville ? ville[1] : rue.numero;
+      LES_ADRESSES.lastIndex = ville ? ville[1] : rue.numero;
     }
     if (ville) villes.push([la + ville[0] - ou, la + ville[1] - ou]);
     return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(dans.slice(a, b), la + a - ou), "ADRESSE")), a - ou, b - ou]);
