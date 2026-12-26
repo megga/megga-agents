@@ -283,6 +283,48 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
     for (const t of ["passage de Windows 10 à Windows 11", "Passage de Windows 10 à 11", "montée de Windows 10 vers 11"]) expect(masque(t).texte, t).not.toContain("ADRESSE");
   });
 
+  it("ce qui suit l'adresse garde sa règle : un titre, une autre rue, une référence, une cellule", () => {
+    for (const [t, attendu] of [
+      ["Bahnhofstrasse 12\t8001\tDr. Weber", "[ADRESSE_1]\t[ADRESSE_2]\tDr. [PERSONNE_1]"],
+      ["Hauptstr. 5 10115 Prof. Klein", "[ADRESSE_1] [ADRESSE_2] Prof. [PERSONNE_1]"],
+      ["Kirchweg 5-52/1204 Genève", "[ADRESSE_1]/[ADRESSE_2]"],
+      ["Rue du Lac 3\t1204 Genève\tPaul Durand", "[ADRESSE_1]\t[ADRESSE_2]\t[PERSONNE_1]"],
+      ["8001 Zürich Dr. Weber", "[ADRESSE_1] Dr. [PERSONNE_1]"],
+      ["Rue du Lac 3 1204 Rue du Marché 5", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Rue du Lac 3 1204 Route de Berne 34", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Rue du Marché 3\t1204 Genève\tRue du Lac 5\t1003 Lausanne", "[ADRESSE_1]\t[ADRESSE_2]\t[ADRESSE_3]\t[ADRESSE_4]"],
+      ["Rue du Marché 3 1204 Genève Bahnhofstrasse 12 8001 Zürich", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3] [ADRESSE_4]"],
+      ["Rue du Marché 3 1204 Genève Via Nassa 7", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3]"],
+      ["dossier de Lindenplatz 12-AB48291", "dossier de [PRENOM_1] [NUMERO_1]"],
+      ["Bahnhofstrasse 12-CH-8001 Zürich", "[ADRESSE_1]-[ADRESSE_2]"],
+      ["Chemin du Dr. des Alpes 3 et des fleurs des champs", "[ADRESSE_1] et des fleurs des champs"],
+    ])
+      expect(masque(t).texte, t).toBe(attendu);
+  });
+
+  it("sans les règles des noms, un titre derrière un code postal est masqué comme avant", () => {
+    const sans = (t: string) => pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte;
+    expect(sans("8001 Zürich Frau Keller")).toBe("[ADRESSE_1]");
+    expect(sans("Kirchweg 53\tCH-3000 Bern\tDurand")).toBe("[ADRESSE_1]\t[ADRESSE_2]");
+  });
+
+  it("un JSON avec des tabulations reste un JSON au retour", () => {
+    for (const ligne of ["Bahnhofstrasse 12\t8001 Zürich\tSchweiz", "Rue du Lac 3\t1204 Genève\tSuisse", "Am Bach 4\t8001\tGenève", "Vu\n1204 Genève\tSuisse", "3 rue du Lac\t1204 Genève", "Rue du Lac,\n3"]) {
+      const table = nouvelleTable();
+      const { texte } = pseudonymiserLu(JSON.stringify({ r: ligne }), table, []);
+      expect(texte, ligne).not.toMatch(/Zürich|Schweiz|Genève|Suisse/);
+      expect(JSON.parse(reidentifier(texte, table)).r.replace(/\s/g, " "), ligne).toBe(ligne.replace(/\s/g, " "));
+    }
+    // Hors d'un JSON, le texte revient tel quel.
+    const table = nouvelleTable();
+    expect(reidentifier(pseudonymiserLu("3 rue du Lac\t1204 Genève", table, []).texte, table)).toBe("3 rue du Lac\t1204 Genève");
+  });
+
+  it("« mise en place », « au cours de » et les mots de travail ne sont pas des rues", () => {
+    for (const t of ["Nous préparons la mise en place du sprint 12.", "Mise en place du Module 3 lundi", "la mise en place de la solution 2, puis tests", "la mise en place d'Office 365", "on a mis en place le Portail 2", "au cours du Trimestre 3", "en cours de Livraison 3", "Passage du Plan 2 au Plan 3", "en route de nuit 3.", "place de concert 2, rang 4", "quai de chargement 3", "la place du sprint 12.", "la route du plan 3.", "la route de la version 3.", "le chemin de la phase 3.", "la place du 3.", "Golfplatz 18", "Garagenplatz 12", "Zahlungsweg 2", "Vertriebsweg 2", "In der Tabelle 3"])
+      expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
+  });
+
   it("deux mots allemands à majuscule, là où la règle des noms ne passe pas", () => {
     for (const t of ["Der Platz 3", "Erster Platz 3", "Mein Platz 3", "Am Ende 3 Punkte", "Am Montag 12"]) expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
   });
