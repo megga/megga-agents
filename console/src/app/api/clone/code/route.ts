@@ -2,7 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
-import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
+import { COURRIEL_SANS_SESSION, cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { ouvertureDe } from "@/lib/deux-espaces";
@@ -27,15 +27,23 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return repondre(403, { erreur: TC.erreurGenerale });
   const c = (await jsonBorne(requete)) as { courriel?: unknown } | null;
   const courriel = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
-  if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel)) return repondre(400, { erreur: TC.erreurChamps });
+  if (!COURRIEL_SANS_SESSION.test(courriel)) return repondre(400, { erreur: TC.erreurChamps });
   const b = await pret();
   // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
   // « Créer votre compte » (c-inscription), en clair, le compte n'existant pas encore ; « Confirmer votre identité » (c-preuve)
   // quand la session connectée ouvre son clone depuis son entreprise, à sa propre adresse. La réponse est la même.
-  const depuisSonCompte = await ouvreSonClone(b, requete, courriel).catch(() => null);
-  // Le compte connecté a son budget et sa clé à lui (ouverture) : un inconnu qui épuise le budget de cette adresse, écrase son
-  // code ou en brûle les essais ne l'empêche pas d'ouvrir son clone. Et ses autres codes sous session gardent leur budget.
+  // Une session qui ne se lit pas : rien ne part. Le code de l'inscription, envoyé à sa place, serait refusé à l'ouverture.
+  let depuisSonCompte: string | null;
+  try {
+    depuisSonCompte = await ouvreSonClone(b, requete, courriel);
+  } catch (e) {
+    console.error("session du code :", e instanceof Error ? e.message : "panne");
+    return repondre(503, { erreur: TC.erreurGenerale });
+  }
+  // Le compte connecté a son budget et sa clé à lui (ouverture), que l'adresse d'une demande sans session ne peut pas valoir
+  // (COURRIEL_SANS_SESSION) : un inconnu qui épuise le budget de cette adresse ou redemande un code ne touche ni l'un ni
+  // l'autre. Et ses autres codes sous session gardent leur budget.
   const permise = depuisSonCompte ? demandePermise(b, ip, sujetDeDemande("ouverture", depuisSonCompte), null) : demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel);
   if (!(await permise)) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, depuisSonCompte ? cleDeCode("ouverture", depuisSonCompte, courriel) : courriel);

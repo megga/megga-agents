@@ -114,6 +114,13 @@ async function permis(b: Base, cles: string[], maintenant: Date, larges: string[
 export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | "connexion" | "ouverture", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
 
 /**
+ * L'adresse d'une demande sans session, dont le code est rangé sous le courriel seul : sans deux-points. Une clé de compte
+ * (cleDeCode) en porte toujours deux, une adresse admise ici jamais : aucune adresse choisie par un inconnu ne vaut la clé
+ * d'un compte. Une adresse ordinaire n'en contient pas.
+ */
+export const COURRIEL_SANS_SESSION = /^[^\s@:]{1,64}@[^\s@:]{1,190}\.[^\s@:]{2,}$/;
+
+/**
  * Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. Une
  * seule écriture : deux demandes simultanées ne se heurtent pas, la dernière gagne.
  */

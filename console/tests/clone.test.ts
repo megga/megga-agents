@@ -146,6 +146,8 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
       [{ ...CORPS, pays: "fr" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
+      // Une adresse à deux-points pourrait valoir la clé du code d'un compte (lib/clone-code.ts) : jamais admise.
+      [{ ...CORPS, courriel: "oubli:abcdefghijklmnopqrstuvwxyz012345:lea@essai.ch" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],

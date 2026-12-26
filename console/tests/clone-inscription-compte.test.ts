@@ -5,7 +5,7 @@ import { POST as ouvrir } from "@/app/api/clone/inscription/compte/route";
 import { VERSIONS } from "@/lib/accords";
 import { optionsAuth } from "@/lib/auth";
 import { ENTETE_CLONE, facteurExige, jetonInscriptionClone, lier, prenomAPart } from "@/lib/clone";
-import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
+import { COURRIEL_SANS_SESSION, cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { ouvertureDuClone } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
@@ -389,6 +389,33 @@ describe("le code de l'ouverture (api/clone/code)", () => {
     expect((await demander(lea.courriel, lea.cookie)).status).toBe(429);
     // Et ses codes de preuve d'identité gardent le leur.
     expect(await demandePermise(etat.db, "198.51.100.9", sujetDeDemande("preuve", lea.id), null)).toBe(true);
+  });
+
+  it("une adresse à deux-points ne vaut jamais la clé d'un compte : refusée, rien n'est écrit ni envoyé", async () => {
+    const lea = await client();
+    // Même pour un identifiant tout en minuscules, que la mise en minuscules de l'adresse laisserait intact.
+    for (const motif of ["ouverture", "preuve", "oubli", "connexion", "actuelle", "nouvelle"] as const)
+      for (const id of [lea.id, "abcdefghijklmnopqrstuvwxyz012345"]) {
+        const cle = cleDeCode(motif, id, lea.courriel);
+        expect(COURRIEL_SANS_SESSION.test(cle), cle).toBe(false);
+        const r = await demander(cle);
+        expect([r.status, await r.json()], cle).toEqual([400, { erreur: TC.erreurChamps }]);
+      }
+    expect((await demander("lea@fleuriste:8080.ch")).status).toBe(400);
+    expect(courriels).toEqual([]);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([]);
+  });
+
+  it("une session qui ne se lit pas : 503, aucun code ne part, celui de l'inscription ne prend pas sa place", async () => {
+    const lea = await client();
+    vi.spyOn((etat.auth as Auth).api, "getSession").mockRejectedValueOnce(new Error("panne"));
+    const r = await demander(lea.courriel, lea.cookie);
+    expect([r.status, await r.json()]).toEqual([503, { erreur: TC.erreurGenerale }]);
+    expect(courriels).toEqual([]);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([]);
+    // La lecture revenue, le code du compte part.
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(204);
+    expect(recus()).toEqual([["lea@fleuriste.ch", "c-preuve"]]);
   });
 
   it("une session qui attend encore son code par e-mail : celui de l'inscription", async () => {
