@@ -92,6 +92,12 @@ export interface RequeteModele {
   sensibles?: string[];
   /** Ce qui ne compte pas pour la classe, nommé par l'instance et vérifié par la passerelle (Exemptes). */
   exemptes?: Exemptes;
+  /**
+   * Un appel du Portrait de l'onboarding, nommé par l'instance : dans `variable` seulement, un métier écrit avec des majuscules
+   * (« Agent Immobilier ») et la langue demandée dans une correction (« In English ») ne passent pas pour un nom de personne. La
+   * passerelle ne laisse que ce que porte sa liste fermée (passerelle/src/metiers.ts).
+   */
+  portrait?: true;
   /** Un titulaire de l'offre gratuite : sa dépense compte aussi dans la part des gratuits (passerelle/src/tresorerie.ts). */
   gratuit?: boolean;
   /**

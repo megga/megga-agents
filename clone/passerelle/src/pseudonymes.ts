@@ -256,10 +256,6 @@ function neutraliserLu(texte: string): string {
 /** Une valeur ramenée à sa forme de comparaison : espaces ramassés, bords ôtés. */
 const ramasser = (s: string) => s.replace(/\s+/g, " ").trim();
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// Le comparateur, créé une fois : localeCompare avec une langue et des options en crée un à chaque appel (vingt fois plus
-// lent), pour le même verdict.
-const COLLATEUR = new Intl.Collator("fr", { sensitivity: "base" });
-const pareil = (a: string, b: string) => COLLATEUR.compare(a, b) === 0;
 /** Sans la casse de A à Z, et elle seule : `toLowerCase` et le drapeau « i » rapprochent aussi des lettres d'autres écritures. */
 const sansCasse = (s: string) => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
 /** Un lien écrit sans protocole (« exemple.fr/dossier »), quel que soit le genre que le détecteur lui donne. */
@@ -268,8 +264,8 @@ const LIEN_NU = /(?<![^\s/])(?=[^\s/]*\/)[^\s/]*?[\p{L}\p{N}]{2}\.[\p{L}\p{N}]/u
 const REFERENCE = /@|[\p{L}\p{N}]{2}\.[\p{L}\p{N}]|^(?=\S*\d)\S+$/u;
 /**
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
- * casse ni ses accents, comme une organisation, une adresse postale ou un téléphone. Une adresse e-mail, un numéro ou une autre
- * référence, sans sa casse : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
+ * casse, comme une organisation, une adresse postale ou un téléphone ; à un accent près, c'en est un autre (« Aimé » et « aime »),
+ * même celui du titulaire. Une adresse e-mail, un numéro ou une autre référence, sans sa casse de A à Z : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
  * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse. Une table entière se compare à une valeur : ce qui
  * ne dépend que d'elle se calcule une fois.
  */
@@ -279,7 +275,8 @@ function memeValeurQue(a: string, genre: string): (b: string) => boolean {
     const s = sansCasse(a);
     return (b) => a.length === b.length && s === sansCasse(b);
   }
-  return (b) => pareil(a, b) && !LIEN_NU.test(b) && !REFERENCE.test(b);
+  const s = composer(a).toLowerCase();
+  return (b) => s === composer(b).toLowerCase() && !LIEN_NU.test(b) && !REFERENCE.test(b);
 }
 const memeValeur = (a: string, b: string, genre: string): boolean => memeValeurQue(a, genre)(b);
 
@@ -326,7 +323,7 @@ export const porteJeton = (s: string): boolean => JETON_LISIBLE.test(s);
 
 /**
  * Les jetons des valeurs entières d'une liste fermée d'outil tiers (listes.ts), liés chacun à une seule valeur, au signe près
- * (jamais `pareil`) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
+ * (jamais à la casse ou à l'accent près) : le retour rend exactement la valeur de la liste. Une valeur que la table porte déjà telle quelle reprend
  * son jeton, quel qu'il soit (« Atelier Lumen », [ORGANISATION_1] dans un message, l'est aussi dans la liste) ; une autre en
  * prend un neuf, [VALEUR_n], gardé d'un tour à l'autre. Au plus `max` jetons [VALEUR_n] dans la table de la tâche : chacun
  * allonge la table, que chaque texte de la tâche relit ensuite (l'étape 4). Une valeur au-delà n'a pas de jeton : l'appelant
@@ -405,15 +402,40 @@ const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l
 
 /** Au-delà, une valeur (une liste de mille noms, une ligne chacun) ne tient pas dans un motif : elle se reconnaît à son début. */
 const VALEUR_LONGUE = 4000;
-/** Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. */
-export const motifDe = (valeur: string) => {
+/** Une écriture qui ne sépare pas ses mots, ou qui colle au nom sa particule (« 日向さん », « 김민준에게 »). */
+export const SANS_ESPACES = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+/** Un signe d'un mot séparé des autres : ceux d'une écriture sans espaces bornent un nom latin comme un blanc (« 请联系Kevin的公司 »). */
+const SIGNE_DE_MOT = `(?!${SANS_ESPACES.source})[${LETTRE}]`;
+/** Les mots d'un texte, bornés comme motifDe borne une valeur. */
+export const MOTS = new RegExp(`(?:${SIGNE_DE_MOT})+`, "gu");
+/** Un nom chinois ou japonais, écrit d'une traite : un autre texte peut séparer le nom du prénom. */
+const NOM_D_UNE_TRAITE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]{2,120}$/u;
+const BLANC_FACULTATIF = new RegExp(`(?<=${SANS_ESPACES.source})\\s+(?=${SANS_ESPACES.source})`, "gu");
+/**
+ * Une valeur assez longue pour être cherchée partout : trois signes, ou deux lettres d'une autre écriture que la latine, où c'est souvent
+ * un nom entier (« 日向 »). « id » ou « le » seraient masqués partout.
+ */
+export const assezLongue = (v: string) => v.length > 2 || /^(?:(?!\p{Script=Latin})\p{L}){2}$/u.test(v);
+/**
+ * Le motif d'une valeur entière, quelle que soit sa casse ou sa coupure de ligne ; une valeur de blancs n'est nulle part. Dans une
+ * écriture sans espaces, elle se trouve aussi collée à ses voisins. `souple` : avec ou sans blanc entre le nom et le prénom, sur une
+ * ligne ; pour repérer une autre écriture (detecteur.ts), jamais pour masquer : elle reviendrait sous celle de la fiche.
+ */
+export const motifDe = (valeur: string, souple = false) => {
   const v = composer(valeur).trim();
   const longue = v.length > VALEUR_LONGUE;
-  return new RegExp(`(?<![${LETTRE}])${echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v).replace(/\s+/g, "\\s+") || "(?!)"}${longue ? "" : `(?![${LETTRE}])`}`, "giu");
+  const signes = [...v];
+  const avant = SANS_ESPACES.test(signes[0] ?? "") ? "" : `(?<!${SIGNE_DE_MOT})`;
+  const apres = longue || SANS_ESPACES.test(signes.at(-1) ?? "") ? "" : `(?!${SIGNE_DE_MOT})`;
+  const blanc = "[^\\S\\n\\r\\t\\u2028\\u2029]{0,3}";
+  let cherche = echapper(longue ? [...v.slice(0, VALEUR_LONGUE)].slice(0, -1).join("") : v);
+  if (souple) cherche = NOM_D_UNE_TRAITE.test(v) ? signes.join(blanc) : cherche.replace(BLANC_FACULTATIF, blanc);
+  cherche = cherche.replace(/\s+/g, "\\s+");
+  return new RegExp(`${avant}${cherche || "(?!)"}${apres}`, "giu");
 };
 
 /** Les mots de textes, sans leur casse, comme un motif « iu » les rapproche (« ſ » et « s »). U+0345 n'est pas une lettre, sa majuscule si. */
-const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.replace(/\u0345/g, " ").toUpperCase().toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
+const motsDe = (textes: string[]) => new Set(textes.flatMap((x) => x.replace(/\u0345/g, " ").toUpperCase().toLowerCase().match(MOTS) ?? []));
 const motsDesMorceaux = (l: Morceau[]) => motsDe(l.flatMap((x) => (x.jeton ? [] : [x.texte])));
 /**
  * Une valeur dont le premier mot n'est pas parmi ceux d'un texte n'y est nulle part (motifDe la prend entre deux signes qui ne sont ni
@@ -421,7 +443,7 @@ const motsDesMorceaux = (l: Morceau[]) => motsDe(l.flatMap((x) => (x.jeton ? [] 
  * les autres, le motif seul juge.
  */
 function absente(valeur: string, mots: Set<string>): boolean {
-  const mot = valeur.length <= VALEUR_LONGUE && composer(valeur).match(/[\p{L}\p{N}]+/u)?.[0];
+  const mot = valeur.length <= VALEUR_LONGUE && composer(valeur).match(MOTS)?.[0];
   return !!mot && /^[a-z\d]+$/i.test(mot) && !mots.has(mot.toLowerCase());
 }
 
@@ -459,7 +481,7 @@ const SUITE_ADRESSE = new RegExp(`[${LETTRE}._%+-]{0,1000}@[${LETTRE}]`, "uy");
 function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: string) => string, ici: Ici = () => true): Morceau[] {
   const ordre = [...entrees].sort((a, b) => b[1].length - a[1].length || Number(estJetonValeur(a[0])) - Number(estJetonValeur(b[0])));
   const mots = motsDesMorceaux(l);
-  for (const [j, v] of ordre) if (v && v.length >= 3 && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
+  for (const [j, v] of ordre) if (v && assezLongue(v) && v.length <= VALEUR_LONGUE && !absente(v, mots)) l = remplacer(l, motifDe(v), (m, _ou, _dans, la) => (ici(la, m.length, j, v) ? compter(j) : null));
   return l;
 }
 
@@ -557,7 +579,7 @@ function valeursConnues(connus: Connu[]): ValeurConnue[] {
     if (valeur.length < 2 || c.genre === "courriel" || c.genre === "telephone") continue;
     valeurs.push({ valeur, genre: GENRE_CONNU[c.genre] });
     const mots = valeur.split(/\s+/);
-    if ((c.genre === "personne" || c.genre === "titulaire") && mots.length > 1 && mots[0].length > 2) {
+    if ((c.genre === "personne" || c.genre === "titulaire") && mots.length > 1 && assezLongue(mots[0])) {
       valeurs.push({ valeur: mots[0], genre: c.genre === "titulaire" ? "TITULAIRE" : "PRENOM", prenomDe: valeur });
     }
   }
@@ -570,7 +592,7 @@ function jetonConnu(table: Table, v: ValeurConnue, m: string): string {
     // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom. Une table d'une version d'avant a
     // pu donner ce numéro à un autre prénom : celui-ci en prend alors un neuf.
     const j = jetonDe(table, v.prenomDe, "PERSONNE").replace("PERSONNE", "PRENOM");
-    return pareil((table.jetons[j] ??= v.valeur), v.valeur) ? j : jetonDe(table, v.valeur, "PRENOM");
+    return memeValeur((table.jetons[j] ??= v.valeur), v.valeur, "PRENOM") ? j : jetonDe(table, v.valeur, "PRENOM");
   }
   // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
   // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
@@ -1323,9 +1345,9 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
  * par un, relus des deux façons (une barre peut n'échapper rien).
  */
 export function fuite(sortantBrut: string, table: Table, connus: Connu[], textes: string[] = []): string | null {
-  const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: c.valeur, g: c.genre }))];
+  const valeurs = [...Object.entries(table.jetons).map(([j, v]) => ({ v, g: j })), ...connus.map((c) => ({ v: composer(c.valeur), g: c.genre }))];
   // Le prénom seul d'une personne connue compte aussi.
-  for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: c.valeur.trim().split(/\s+/)[0], g: c.genre });
+  for (const c of connus) if (c.genre === "personne" || c.genre === "titulaire") valeurs.push({ v: composer(c.valeur).trim().split(/\s+/)[0], g: c.genre });
   // Les échappements JSON (« \\n », « \\" », « \\u00e9 », imbriqués) ne doivent pas cacher un nom collé à eux ou écrit avec eux.
   // Un jeton posé par le sas n'est jamais une fuite : « [LIEN_1] » ne trahit pas « Lien Nguyen ».
   const lu = sortantBrut.replace(/(?<!\\)\\+u([\da-fA-F]{4})/g, (_, x: string) => String.fromCharCode(parseInt(x, 16))).replace(/(?<!\\)\\+[nrt"/]/g, " ");
@@ -1337,7 +1359,7 @@ export function fuite(sortantBrut: string, table: Table, connus: Connu[], textes
   const barres = valeurs.some(({ v }) => v?.includes("\\")) ? joindre(textes.flatMap((t) => niveaux(t).map((l) => composer(l.texte)))) : "";
   const mots = motsDe([sortant, barres]);
   for (const { v, g } of valeurs) {
-    if (!v || v.length < 3 || absente(v, mots)) continue;
+    if (!v || !assezLongue(v) || absente(v, mots)) continue;
     if (motifDe(v).test(sortant) || (v.includes("\\") && motifDe(v).test(barres))) return g;
   }
   return null;

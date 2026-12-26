@@ -25,15 +25,16 @@ import { TC } from "@/lib/textes-clone";
 import { baseEssai, compte, membre } from "./admin/aides";
 import { type Flux, flux, requeteEnFlux, suite } from "./flux-aides";
 
-// Les places des gros corps (lib/corps-en-vol.ts), par les vraies routes : une part par compte, un total pour tous, deux
-// réserves séparées. La place se prend avant la lecture et se rend à la fin, quelle qu'elle soit. La porte du clone et l'agent
-// (derrière fetch), la session et after sont simulés ; la bibliothèque des tours est la vraie, sauf là où un essai la remplace.
+// Les places des gros corps et des tours (lib/corps-en-vol.ts), par les vraies routes : une part par compte, un total pour tous,
+// deux réserves d'octets séparées, et le nombre de tours en cours. La place se prend avant la lecture et se rend à la fin, quelle
+// qu'elle soit. La porte du clone et l'agent (derrière fetch), la session et after sont simulés ; la bibliothèque des tours est la
+// vraie, sauf là où un essai la remplace.
 
 const etat = vi.hoisted(() => ({
   db: undefined as unknown as Base,
   apres: [] as unknown[],
-  /** À la place de la bibliothèque des tours, pour un essai ; et la dernière réponse rendue à la route. */
-  bibliotheque: null as null | ((r: Request) => Promise<Response>),
+  /** À la place de la bibliothèque des tours (la vraie en second), pour un essai ; et la dernière réponse rendue à la route. */
+  bibliotheque: null as null | ((r: Request, vraie: (r: Request) => Promise<Response>) => Promise<Response>),
   rendue: null as Response | null,
 }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {}, after: (f: unknown) => void etat.apres.push(f) }));
@@ -56,7 +57,7 @@ vi.mock("@copilotkit/runtime/v2", async (original) => {
     ...vrai,
     createCopilotRuntimeHandler: (o: Parameters<typeof vrai.createCopilotRuntimeHandler>[0]) => {
       const gerer = vrai.createCopilotRuntimeHandler(o);
-      return async (r: Request) => (etat.rendue = await (etat.bibliotheque ?? gerer)(r));
+      return async (r: Request) => (etat.rendue = await (etat.bibliotheque ?? gerer)(r, gerer));
     },
   };
 });
@@ -75,6 +76,13 @@ function viderLesReserves() {
     reserve.parCompte.clear();
     reserve.total = 0;
   }
+}
+
+/** Un compte avec un agent, membre externe de l'accueil d'un client. */
+async function inscrire(qui: string) {
+  await compte(etat.db, { id: qui, courriel: `${qui}@megga.test` });
+  agentDe[qui] = (await creer(etat.db, qui, { prenom: "Lou", metier: "garage" })).id;
+  await membre(etat.db, { utilisateur: qui, role: "administration", externe: true, perimetre: ["boulangerie"] });
 }
 
 beforeEach(async () => {
@@ -97,11 +105,7 @@ beforeEach(async () => {
     return Response.json(u.pathname === "/accueil" ? { termine: true } : { id: 2, prenom: "Lou", groupes: [] }, { status: porte.statut });
   }));
   etat.db = await baseEssai();
-  for (const qui of ["u1", "u2", "u3"]) {
-    await compte(etat.db, { id: qui, courriel: `${qui}@megga.test` });
-    agentDe[qui] = (await creer(etat.db, qui, { prenom: "Lou", metier: "garage" })).id;
-    await membre(etat.db, { utilisateur: qui, role: "administration", externe: true, perimetre: ["boulangerie"] });
-  }
+  for (const qui of ["u1", "u2", "u3"]) await inscrire(qui);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -485,7 +489,7 @@ describe("la place d'un tour", () => {
         const depart = new AbortController();
         enFlux();
         const suivre = etat.bibliotheque!;
-        etat.bibliotheque = (r) => (depart.abort(), suivre(r));
+        etat.bibliotheque = (r, vraie) => (depart.abort(), suivre(r, vraie));
         await un(depart.signal);
       },
     },
@@ -610,7 +614,7 @@ describe("la place d'un tour", () => {
     await uneSeuleRendue(route, autre);
   });
 
-  it.each(TOURS)("$nom : un petit corps n'en tient pas, ni pendant le tour, ni le client parti, ni à la fin", async (route) => {
+  it.each(TOURS)("$nom : un petit corps ne prend pas d'octets, ni pendant le tour, ni le client parti, ni à la fin", async (route) => {
     const { fil, partir, mener } = await commencer(route, ISSUES[0], 5000);
     const { finir } = await remplirLaPart(route, "u1");
     await partir();
@@ -639,11 +643,13 @@ describe("la place d'un tour", () => {
     expect(await statut(complet(route, "u1"))).toBe(200);
   });
 
-  it.each(TOURS)("$nom : la réponse garde son statut et ses en-têtes, et passe un morceau à la fois, à la demande", async (route) => {
+  it.each(TOURS)("$nom : la réponse garde son statut et ses en-têtes, sans mise en cache ni transformation, et passe un morceau à la fois, à la demande", async (route) => {
     const f = flux(suite(3, 10));
     etat.bibliotheque = async () => new Response(f.corps, { status: 207, statusText: "Suivi", headers: [["content-type", "text/event-stream"], ["cache-control", "no-cache"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]] });
     const r = await complet(route, "u1").reponse;
-    expect([r.status, r.statusText, [...r.headers]]).toEqual([207, "Suivi", [...etat.rendue!.headers]]);
+    expect([r.status, r.statusText, [...r.headers]]).toEqual([
+      207, "Suivi", [["cache-control", "no-cache, no-transform"], ["content-type", "text/event-stream"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]],
+    ]);
     await new Promise((ok) => setImmediate(ok));
     expect(f.demandes).toBe(0);
     const lecteur = r.body!.getReader();
@@ -660,7 +666,7 @@ describe("la place d'un tour", () => {
     const envoyes = [gros, octets("suite"), Buffer.from(gros), gros.slice(0, BLOC)];
     etat.bibliotheque = async () => new Response(flux(envoyes).corps, { status: 207, statusText: "Suivi", headers: { "content-type": "text/event-stream", "x-suivi": "oui" } });
     const r = await complet(route, "u1").reponse;
-    expect([r.status, r.statusText, [...r.headers]]).toEqual([207, "Suivi", [...etat.rendue!.headers]]);
+    expect([r.status, r.statusText, r.headers.get("x-suivi")]).toEqual([207, "Suivi", "oui"]);
     const recus: Uint8Array[] = [];
     const lecteur = r.body!.getReader();
     for (let lu = await lecteur.read(); !lu.done; lu = await lecteur.read()) recus.push(lu.value);
@@ -748,6 +754,41 @@ describe("la place d'un tour", () => {
     expect(historique(fil, "u1")).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
   });
 
+  it.each(TOURS)("$nom : la réponse abandonnée, une ligne au journal, sans compte ni contenu ; l'agent écrit encore, et la bibliothèque n'y ajoute rien", async (route) => {
+    simulerLHorloge();
+    const journal = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { reponse, fil, mener } = await commencer(route, ISSUES[0]);
+    await reponse.body!.getReader().read();
+    await passer(TRANSFERT_MAX_MS);
+    expect(journal.mock.calls).toEqual([["corps en vol :", "tours", "réponse abandonnée"]]);
+    journal.mockClear();
+    await mener();
+    await attendre(() => historique(fil, "u1").includes("RUN_FINISHED"), "la fin du tour");
+    await souffler();
+    expect(journal.mock.calls).toEqual([]);
+  });
+
+  const DEPARTS = ["avant que la route ne réponde", "après, son flux pas encore ouvert"];
+  it.each(TOURS.flatMap((route) => DEPARTS.map((quand) => ({ ...route, route, quand }))))("$nom : le client parti $quand, la réponse de la bibliothèque est annulée, sa minuterie arrêtée", async ({ route, quand }) => {
+    simulerLHorloge();
+    const journal = vi.spyOn(console, "error").mockImplementation(() => {});
+    const depart = new AbortController();
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((ok) => (lacher = ok));
+    etat.bibliotheque = async (q, vraie) => {
+      const rendue = await vraie(q);
+      if (quand === DEPARTS[0]) depart.abort();
+      return rendue;
+    };
+    const r = await complet(route, "u1", undefined, depart.signal).reponse;
+    if (quand === DEPARTS[1]) depart.abort();
+    await souffler();
+    expect([r.status, etat.rendue!.bodyUsed, vi.getTimerCount()]).toEqual([200, true, 0]);
+    lacher();
+    await attendre(() => !enVol().tours.parCompte.has("u1"), "la place rendue");
+    expect(journal.mock.calls).toEqual([]);
+  });
+
   it.each(TOURS)("$nom : un agent silencieux ne coupe rien, le client à l'écoute", async (route) => {
     simulerLHorloge();
     const { reponse, mener } = await commencer(route, ISSUES[0]);
@@ -757,11 +798,111 @@ describe("la place d'un tour", () => {
     expect(await tout).toContain("RUN_FINISHED");
     expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
   });
+});
 
-  it.each(TOURS)("$nom : un petit corps rend la réponse de la bibliothèque telle quelle", async (route) => {
-    const r = await complet(route, "u1", 5000).reponse;
-    expect(r).toBe(etat.rendue);
-    await r.text();
+describe("le nombre de tours en cours", () => {
+  const PETIT = 5000;
+  const PAR_COMPTE = 12;
+  const EN_TOUT = 60;
+  const douze = (route: Route, qui = "u1") => ouvrir(route, Array<string>(PAR_COMPTE).fill(qui), PETIT);
+  /** Tous les tours pris, par cinq comptes. */
+  const remplirLeNombre = async (route: Route) => {
+    for (const qui of ["u4", "u5", "u6"]) await inscrire(qui);
+    return ouvrir(route, Array.from({ length: EN_TOUT }, (_, i) => `u${Math.floor(i / PAR_COMPTE) + 1}`), PETIT);
+  };
+
+  it.each(TOURS)("$nom : 12 par compte, si petits soient-ils ; le suivant est refusé sans être lu ; un autre compte passe ; ils reviennent à la fin", async (route) => {
+    const envois = Array.from({ length: PAR_COMPTE + 1 }, () => envoi(route, "u1", PETIT)); // tous à la fois
+    const issues = await Promise.all(envois.map(issue));
+    expect(issues.filter((i) => i !== "lu")).toEqual([refusee(route)]);
+    for (const annonce of [PETIT, CORPS_MAX + 1, null]) expect(await issue(envoi(route, "u1", annonce)), String(annonce)).toEqual(refusee(route));
+    await (await douze(route, "u2")).finir();
+    const lus = envois.filter((_, i) => issues[i] === "lu");
+    for (const e of lus) e.finir();
+    for (const e of lus) expect(await statut(e)).toBe(200);
+    await (await douze(route)).finir();
+  });
+
+  it("la part est la même pour les deux routes", async () => {
+    for (const [prise, autre] of [[TOURS[0], TOURS[1]], [TOURS[1], TOURS[0]]]) {
+      const { finir } = await douze(prise);
+      expect(await issue(envoi(autre, "u1", PETIT)), autre.nom).toEqual(refusee(autre));
+      await finir();
+    }
+  });
+
+  it.each(TOURS)("$nom : 60 en tout ; un compte qui n'en a aucun est refusé aussi, puis passe quand l'un finit", async (route) => {
+    const { envois } = await remplirLeNombre(route);
+    expect(await issue(envoi(route, "u6", PETIT))).toEqual(refusee(route));
+    const premier = envois.shift()!;
+    premier.finir();
+    expect(await statut(premier)).toBe(200);
+    const e = envoi(route, "u6", PETIT);
+    expect(await issue(e)).toBe("lu");
+    for (const x of [...envois, e]) x.finir();
+    for (const x of [...envois, e]) expect(await statut(x)).toBe(200);
+  });
+
+  it.each(TOURS.flatMap((route) => ISSUES.map((i) => ({ ...route, ...i, route, tour: i }))))("$nom, un petit corps, le client parti : tenu tant que l'agent travaille ; l'agent $issue, rendu", async ({ route, tour }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { finir } = await ouvrir(route, Array<string>(PAR_COMPTE - 1).fill("u1"), PETIT);
+    const { partir, mener } = await commencer(route, tour, PETIT);
+    await partir();
+    await souffler();
+    expect(await issue(envoi(route, "u1", PETIT))).toEqual(refusee(route));
+    await mener();
+    await attendre(() => enVol().toursEnCours.total === PAR_COMPTE - 1, "le tour rendu");
+    const e = envoi(route, "u1", PETIT);
+    expect(await issue(e)).toBe("lu");
+    e.finir();
+    expect(await statut(e)).toBe(200);
+    await finir();
+    expect(enVol().toursEnCours).toEqual({ parCompte: new Map(), total: 0 });
+  });
+
+  it.each(TOURS)("$nom : refusé, un tour ne prend rien, ni du nombre ni des octets", async (route) => {
+    const gros = await remplirLaPart(route, "u1");
+    for (let i = 0; i < PAR_COMPTE; i++) expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    const petits = await ouvrir(route, Array<string>(PAR_COMPTE - 1).fill("u1"), PETIT);
+    await gros.finir();
+    const dernier = await ouvrir(route, ["u1"], PETIT);
+    expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
+    expect(enVol().tours).toEqual({ parCompte: new Map(), total: 0 });
+    await petits.finir();
+    await dernier.finir();
+  });
+
+  it.each(TOURS)("$nom : tous pris, ce qui n'est pas un tour passe : info, un arrêt, et un corps annoncé trop lourd garde son refus", async (route) => {
+    const { finir } = await remplirLeNombre(route);
+    const base = `https://app.megga.ai${route.chemin("u1").replace(/\/agent\/.*/, "")}`;
+    expect((await route.route(new Request(`${base}/info`, { headers: ENTETES("u1") }))).status).toBe(200);
+    expect((await arreter(route, "fil-inconnu")).status).toBe(200);
+    expect(await issue(envoi(route, "u1", RESERVES.tours.corps + 1))).toEqual([413, { erreur: route.lourd }, "pas lu"]);
+    await finir();
+  });
+
+  it("un arrêt de l'accueil passe aussi avec un corps sans taille annoncée, tours et octets tous pris", async () => {
+    const [, route] = TOURS;
+    const pleins = [await remplirTout(route), await douze(route, "u3")];
+    const url = `https://app.megga.ai${route.chemin("u1").replace(/run$/, "stop/fil-inconnu")}`;
+    const arret = requeteEnFlux(url, flux([octets('{"runId":"tour-1"}')]), { entetes: ENTETES("u3") });
+    expect((await route.route(arret)).status).toBe(200);
+    for (const { finir } of pleins) await finir();
+  });
+
+  it.each(TOURS)("$nom : dix onglets du même compte, chacun avec une conversation ordinaire : les dix tours vont ensemble jusqu'au bout", async (route) => {
+    const messages = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", content: "Une phrase ordinaire, ni courte ni longue." }));
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((r) => (lacher = r));
+    const onglets = Array.from({ length: 10 }, () => {
+      const corps = JSON.stringify({ ...tour(), messages });
+      return complet({ ...route, corps: () => JSON.parse(corps) }, "u1", octets(corps).length);
+    });
+    const reponses = await Promise.all(onglets.map((e) => e.reponse));
+    expect(reponses.map((r) => r.status)).toEqual(Array(10).fill(200));
+    await attendre(() => porte.appels === 10, "les dix appels à l'agent");
+    lacher();
+    for (const r of reponses) expect(await r.text()).toContain("RUN_FINISHED");
   });
 });
 
@@ -843,6 +984,11 @@ describe("les deux réserves", () => {
       journal.mockClear();
       await finir();
     }
+    for (const qui of ["u4", "u5", "u6"]) await inscrire(qui);
+    const { finir } = await ouvrir(TOURS[0], Array.from({ length: 60 }, (_, i) => `u${Math.floor(i / 12) + 1}`), 5000);
+    for (const qui of ["u1", "u6"]) expect(await issue(envoi(TOURS[0], qui, 5000))).toEqual(refusee(TOURS[0]));
+    expect(journal.mock.calls).toEqual([["corps en vol :", "toursEnCours", "part du compte"], ["corps en vol :", "toursEnCours", "total"]]);
+    await finir();
   });
 });
 
@@ -881,12 +1027,12 @@ describe("le rythme d'un corps qui tient une place", () => {
     const illisible = await refusIllisible(route);
     const { envois } = await ouvrir(route, ["u1"]);
     const rendus = suivre(envois);
-    // 8 % toutes les 10 s : un peu moins que sa part du temps, vu seulement passé le délai de grâce.
-    for (const attendu of [[], [illisible]]) {
+    // 8 % toutes les 10 s : assez jusqu'à 90 s (72 % pour 71,4 %), plus à 100 s (80 % pour 81 %).
+    for (let i = 1; i <= 10; i++) {
       await passer(10_000);
       envois[0].envoyer(espaces(0.08 * RESERVES[route.reserve].corps));
       await souffler();
-      expect(rendus).toEqual(attendu);
+      expect(rendus, `à ${10 * i} s`).toEqual(i < 10 ? [] : [illisible]);
     }
     expect(porte.appels).toBe(0);
     expect([enVol()[route.reserve], vi.getTimerCount()]).toEqual([{ parCompte: new Map(), total: 0 }, 0]);
@@ -904,11 +1050,12 @@ describe("le rythme d'un corps qui tient une place", () => {
 
   it.each(PAR_RESERVE)("$nom : au rythme à l'octet près ; avant la fin du délai de grâce, aucun rythme", async (route) => {
     const illisible = await refusIllisible(route);
-    const quart = RESERVES[route.reserve].corps / 4;
+    const cinquieme = RESERVES[route.reserve].corps / 5;
     for (const [envoyes, attendu] of [
-      [[[10_000, quart - 2], [10_000, 1], [10_000, 1]], "lu"], // 30 s : le quart du temps, le quart du corps
-      [[[10_000, quart - 3], [10_000, 1], [10_000, 1]], illisible],
-      [[[14_999, 1], [1, 1]], "lu"],
+      [[[12_000, cinquieme - 2], [12_000, 1], [12_000, 1]], "lu"], // 36 s : 21 des 105 s qui suivent la grâce, le cinquième du corps
+      [[[12_000, cinquieme - 3], [12_000, 1], [12_000, 1]], illisible],
+      [[[12_000, cinquieme - 2], [12_000, 1], [12_001, 1]], illisible],
+      [[[14_999, 1], [1, 1]], "lu"], // à 15 s, rien n'est encore exigé
       [[[14_999, 1], [2, 1]], illisible],
     ] as const) {
       const { envois, finir } = await ouvrir(route, ["u1"]);
@@ -921,6 +1068,26 @@ describe("le rythme d'un corps qui tient une place", () => {
       expect(rendus).toEqual(attendu === "lu" ? [] : [attendu]);
       if (attendu === "lu") await finir();
     }
+  });
+
+  const ARRIVEES = [
+    // [les secondes écoulées, la part arrivée]
+    { depart: "tout en 60 s, de plus en plus vite", arrivees: Array.from({ length: 10 }, (_, i) => [6 * (i + 1), ((i + 1) / 10) ** 2]) },
+    { depart: "8 %, puis une coupure de 12 s", arrivees: [[3.5, 0.08], [15.5, 0.09], [25, 0.5], [35, 1]] },
+  ];
+  it.each(PAR_RESERVE.flatMap((route) => ARRIVEES.map((d) => ({ ...route, route, ...d }))))("$nom : un départ lent est accepté ; $depart", async ({ route, arrivees }) => {
+    const taille = Math.min(1_000_000, RESERVES[route.reserve].corps);
+    const { envois, finir } = await ouvrir(route, ["u1"], taille);
+    const rendus = suivre(envois);
+    let [avant, recue] = [0, 0];
+    for (const [quand, part] of arrivees) {
+      await passer((quand - avant) * 1000);
+      envois[0].envoyer(" ".repeat(Math.floor((part - recue) * (taille - 3000)))); // la fin est pour le JSON
+      await souffler();
+      expect(rendus, `à ${quand} s`).toEqual([]);
+      [avant, recue] = [quand, part];
+    }
+    await finir();
   });
 
   it.each(PAR_RESERVE)("$nom : le rythme suit la taille annoncée ; sans annonce, la plus grande admise", async (route) => {
@@ -938,7 +1105,44 @@ describe("le rythme d'un corps qui tient une place", () => {
     }
   });
 
-  it.each(ROUTES)("$nom : un petit corps, bloqué ou lent, attend, comme avant", async (route) => {
+  it.each(PAR_RESERVE)("$nom : bloqué ou en retard, une ligne au journal, sans compte ni contenu", async (route) => {
+    const journal = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const morceau of ["", " "]) {
+      const { envois } = await ouvrir(route, ["u1"]);
+      const rendus = suivre(envois);
+      journal.mockClear();
+      await passer(10_000);
+      if (morceau) envois[0].envoyer(morceau);
+      await passer(10_000);
+      if (morceau) envois[0].envoyer(morceau);
+      await attendre(() => rendus.length === 1, "le refus");
+      expect(journal.mock.calls.filter(([debut]) => debut === "corps en vol :"), morceau || "bloqué").toEqual([["corps en vol :", "envoi trop lent ou bloqué"]]);
+    }
+  });
+
+  it.each(TOURS)("$nom : un petit corps suit les mêmes délais : bloqué 15 s, en retard sur 120 s, ou sa réponse pas lue", async (route) => {
+    const illisible = await refusIllisible(route);
+    const bloque = await ouvrir(route, ["u1"], 5000);
+    const lent = await ouvrir(route, ["u1"], 5000);
+    const rendus = suivre([...bloque.envois, ...lent.envois]);
+    await passer(10_000);
+    lent.envois[0].envoyer(" ");
+    await passer(5000);
+    expect(rendus).toEqual([illisible]);
+    await passer(5000);
+    lent.envois[0].envoyer(" ");
+    await souffler();
+    expect(rendus).toEqual([illisible, illisible]);
+    const { reponse, mener } = await commencer(route, ISSUES[0], 5000);
+    const lecteur = reponse.body!.getReader();
+    await lecteur.read();
+    await passer(TRANSFERT_MAX_MS);
+    await expect(lecteur.read()).rejects.toThrow();
+    await mener();
+    await attendre(() => enVol().toursEnCours.total === 0, "les tours rendus");
+  });
+
+  it.each(ECRITURES)("$nom : un petit corps, bloqué ou lent, attend", async (route) => {
     const { envois, finir } = await ouvrir(route, ["u1"], CORPS_MAX);
     let rendu = false;
     void envois[0].reponse.then(() => (rendu = true));
