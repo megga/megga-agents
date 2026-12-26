@@ -22,11 +22,11 @@ const SANS_COMPTE = new Map([
   ["src", "l'image du métier, un fichier de la console (marketplace)"],
 ]);
 /** Ce qui agit sur le compte de la session par le compte retenu : authClient, la preuve, les gestes du logiciel. */
-const AGIT = /(?:lib\/auth-client|components\/clone\/avec-preuve|components\/compte\/preuve|components\/compte\/cles-acces|\(logiciel\)\/gestes)$/;
+const AGIT = /(?:lib\/auth-client|components\/clone\/avec-preuve|components\/compte\/preuve|components\/compte\/cles-acces|components\/admin\/preuve-compte|\(logiciel\)\/gestes)$/;
 /** Hors du logiciel, les écrans qui agissent sans dire le compte eux-mêmes, et pourquoi. */
 const MUETS = new Map([
   ["accord/retour.tsx", "le retour d'une boutique : aucun compte n'y est montré, l'état est lié à son titulaire"],
-  ["inscription/formulaire.tsx", "authClient n'y ouvre que la connexion d'un fournisseur ; ses autres appels posent l'en-tête"],
+  ["inscription/layout.tsx", "rend inscription/formulaire.tsx, qui le dit"],
   ["securite/premiere/identite.tsx", "rendu par securite/premiere/etape.tsx, qui le dit"],
 ]);
 
@@ -84,7 +84,7 @@ describe("les écrans du clone disent le compte de l'onglet", () => {
       .map((f) => ({ f: relative(racine, f), source: lire(f) }))
       .filter(({ source }) => imports(source).some((i) => AGIT.test(i)));
     const retient = (s: ts.SourceFile) => appels(s, /^useLayoutEffect$/).some((a) => /\bretenirCompteOnglet\(utilisateur\)/.test(a.getText()));
-    expect(agissent.filter(({ source }) => retient(source)).map(({ f }) => f).sort()).toEqual(["parrainage/ecran.tsx", "securite/premiere/etape.tsx"]);
+    expect(agissent.filter(({ source }) => retient(source)).map(({ f }) => f).sort()).toEqual(["inscription/formulaire.tsx", "parrainage/ecran.tsx", "securite/premiere/etape.tsx"]);
     expect(agissent.filter(({ source }) => !retient(source)).map(({ f }) => f).sort()).toEqual([...MUETS.keys()]);
   });
 
@@ -114,6 +114,15 @@ describe("le compte retenu", () => {
     oublierA();
     expect(enteteCompte()).toEqual({ [ENTETE_COMPTE]: "compte-b" });
     oublierB();
+    expect(enteteCompte()).toEqual({});
+  });
+
+  it("reste quand l'écran qui le remplace l'a déjà dit, même pour le même compte", () => {
+    const avant = retenirCompteOnglet("compte-a");
+    const apres = retenirCompteOnglet("compte-a");
+    avant();
+    expect(enteteCompte()).toEqual({ [ENTETE_COMPTE]: "compte-a" });
+    apres();
     expect(enteteCompte()).toEqual({});
   });
 });
