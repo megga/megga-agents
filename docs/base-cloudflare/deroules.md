@@ -530,7 +530,7 @@ cd console/hebergement && npx wrangler containers list
 ```
 
 ```bash
-npx wrangler containers info <identifiant de megga-console-consoleconteneur>
+npx wrangler containers info <identifiant de megga-console-consoleconteneur> --json
 ```
 
 ```bash
