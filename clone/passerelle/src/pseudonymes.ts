@@ -411,27 +411,31 @@ const UN_UUID = new RegExp(formeUuid("[-\\u2010\\u2011]?"), "gu");
 const lesUuid = (texte: string): Plage[] => [...texte.matchAll(UN_UUID)].map((m) => [m.index, m.index + m[0].length]);
 /**
  * Un UUID ne sort jamais coupé : l'outil qui l'a rendu ne le reconnaîtrait plus. Celui dont une règle n'a pris qu'une part (une valeur
- * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui.
+ * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui. Il compte pour un
+ * masque, à la place de ceux qu'il remplace.
  */
-function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string) => string, uuids = lesUuid(l.texte)): Morceau[] {
+function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string, n: number) => string, uuids = lesUuid(l.texte)): Morceau[] {
   const bout = (n: number) => t[n + 1]?.ou ?? l.texte.length;
-  const plages: { debut: number; fin: number; genre: string }[] = [];
+  const plages: { debut: number; fin: number; genre: string; jetons: number }[] = [];
   let i = 0;
   for (const [a, b] of uuids) {
     while (i < t.length && bout(i) <= a) i++;
     // Un seul morceau : l'UUID est tout entier dans le texte qui reste, ou dans un jeton.
     if (i >= t.length || bout(i) >= b) continue;
-    const x = { debut: a, fin: b, genre: "NUMERO" };
+    const x = { debut: a, fin: b, genre: "NUMERO", jetons: 0 };
     for (let n = i; n < t.length && t[n].ou < b; n++) {
       if (!t[n].jeton) continue;
+      x.jetons++;
       x.genre = /^\[(ADRESSE|TELEPHONE)_/.exec(t[n].texte)?.[1] ?? x.genre;
       x.debut = Math.min(x.debut, t[n].ou);
       x.fin = Math.max(x.fin, bout(n));
     }
     // Un même jeton peut finir un UUID et commencer le suivant.
     const d = plages.at(-1);
-    if (d && x.debut < d.fin) d.fin = x.fin;
-    else plages.push(x);
+    if (d && x.debut < d.fin) {
+      d.fin = x.fin;
+      d.jetons += x.jetons - 1;
+    } else plages.push(x);
   }
   if (!plages.length) return t;
   const sortie: Morceau[] = [];
@@ -445,7 +449,7 @@ function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, comp
       const y = plages[p];
       if (y.debut >= debut) {
         reste(y.debut);
-        sortie.push({ texte: compter(jetonDe(table, ecrite(dite, l, y.debut, y.fin), y.genre)), ou: y.debut, jeton: true });
+        sortie.push({ texte: compter(jetonDe(table, ecrite(dite, l, y.debut, y.fin), y.genre), 1 - y.jetons), ou: y.debut, jeton: true });
       }
       debut = Math.min(y.fin, bout(n));
       if (y.fin > bout(n)) break;
@@ -546,7 +550,7 @@ function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: 
  * puis derrière une barre (« {"a":"CORP\\nathan », coupé). `masquer` : dans ces morceaux, à ces places, les valeurs à prendre ; `seule` :
  * les places où la valeur n'ouvre pas une adresse e-mail (« \\nclaire@… ») ; `dit` : le texte de la lecture.
  */
-function dansLeDoute(texte: string, valeurs: string[], table: Table, compter: (j: string) => string, masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici, dit: string) => Morceau[], message = false): string {
+function dansLeDoute(texte: string, valeurs: string[], table: Table, compter: (j: string, n?: number) => string, masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici, dit: string) => Morceau[], message = false): string {
   const passer = (lue: Lecture, ici: (l: Lecture) => Ici, prise: (v: string) => boolean) => {
     const l = aChercher(lue, message);
     const la = ici(l);
@@ -601,8 +605,8 @@ function jsonValideDedans(l: Lecture): Plage[] {
  */
 export function masquerValeursLues(texte: string, entrees: [string, string][], table: Table): Resultat {
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
   texte = dansLeDoute(texte, entrees.map(([, v]) => v), table, compter, (m, prise, seule) => masquerValeurs(m, entrees.filter(([, v]) => prise(v)), compter, seule));
@@ -1198,8 +1202,8 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
  */
 export function pseudonymiserLu(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>, message = false): Resultat {
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
   const valeurs = [...connus.map((c) => c.valeur ?? ""), ...Object.values(table.jetons)];
@@ -1292,8 +1296,8 @@ function autresConnues(t: Morceau[], connus: Connu[], table: Table, compter: (j:
 function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], consignes: boolean, fixes: ReadonlySet<string> | undefined, noms: boolean, message = false): Resultat {
   const lecture = aChercher(lue, message);
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
   // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
@@ -1515,6 +1519,8 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
 export function reidentifier(texte: string, table: Table): string {
   return texte.replace(JETON, (j) => table.jetons[j] ?? j);
 }
+/** Dans une clé d'objet, les UUID seuls : poserUuid est le seul à y écrire un jeton, tout autre reste tel quel. */
+export const reidentifierCle = (cle: string, table: Table): string => cle.replace(JETON, (j) => (table.jetons[j]?.replace(UN_UUID, "") === "" ? table.jetons[j] : j));
 
 /**
  * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un

@@ -6,7 +6,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Connu, RequeteModele } from "../commun/modele";
-import { fuite, masquerValeursLues, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
+import { fuite, masquerValeursLues, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, reidentifierCle } from "../passerelle/src/pseudonymes";
 import type { Magasin } from "../src/titulaire/magasin";
 import { filtre } from "../src/titulaire/tiers";
 import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -259,6 +259,33 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
   });
 });
 
+describe("ce qui est masqué juste devant un UUID", () => {
+  it("garde son jeton à lui, et l'UUID reste lisible", () => {
+    const u = "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f";
+    expect(sas(`julie@exemple.fr${u}`)).toMatchObject({ texte: `[COURRIEL_1]${u}`, masques: 1 });
+    expect(sas(`山田太郎${u}`, [{ genre: "personne", valeur: "山田太郎" }])).toMatchObject({ texte: `[PERSONNE_1]${u}`, masques: 1 });
+  });
+});
+
+describe("le nombre de données masquées", () => {
+  it("compte un UUID pour une, même quand plusieurs règles en ont pris une part", () => {
+    const [u] = COMME_UN_NUMERO;
+    const connu: Connu[] = [{ genre: "identifiant", valeur: "42292677" }];
+    for (const [t, connus, n] of [
+      [`Fiche ${u}`, connu, 1],
+      [`Fiche ${u}`, [...connu, { genre: "identifiant", valeur: "dc4910ee64fd" }], 1],
+      [`Fiche ${u}, code 42292677`, connu, 2],
+      [`dossier ${u} et dossier ${u}`, [], 2],
+      ["Tél. +41 79 55501234-4abc-4abc-8abc-015123456789 merci", [], 1],
+      // Une valeur à cheval sur deux UUID : un seul jeton pour les deux.
+      [`Fiche ${u} 55501234-4abc-4abc-8abc-abcdefabcdef`, [{ genre: "personne", valeur: "dc4910ee64fd 55501234" }], 1],
+      [`Fiche ${u} 55501234-4abc-4abc-8abc-abcdefabcdef`, [...connu, { genre: "identifiant", valeur: "dc4910ee64fd 55501234" }, { genre: "identifiant", valeur: "abcdefabcdef" }], 1],
+    ] as [string, Connu[], number][]) {
+      for (const masquer of [pseudonymiser, pseudonymiserLu]) expect(sas(t, connus, masquer).masques, t).toBe(n);
+    }
+  });
+});
+
 describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe", () => {
   const [id, autre] = ["b8829f5c-6d01-4fea-a7d2-239126bd6abc", "c1d2e3f4-6d01-4fea-a7d2-239126bd6abc"];
 
@@ -305,6 +332,13 @@ describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe"
     };
     for (const id of [u, u.toUpperCase()]) expect(tour([`Tél. 079 ${u}`, JSON.stringify({ id })])).toEqual(["Tél. [TELEPHONE_1]", '{"id":"[NUMERO_1]"}']);
     expect(tour([`Voir https://exemple.fr/fiches/${id}`, JSON.stringify({ id })])).toEqual(["Voir [LIEN_1]", JSON.stringify({ id })]);
+  });
+
+  it("dans une clé d'objet, seul le jeton d'un UUID est rendu", () => {
+    const jetons = { "[NUMERO_1]": id, "[NUMERO_2]": "48291730", "[TELEPHONE_1]": `079 ${id}`, "[PERSONNE_1]": "Paul Durand" };
+    const rendre = (cle: string) => reidentifierCle(cle, { jetons, compteurs: {} });
+    expect(rendre("fiche_[NUMERO_1]/[NUMERO_1]")).toBe(`fiche_${id}/${id}`);
+    for (const cle of ["[NUMERO_2]", "[TELEPHONE_1]", "[PERSONNE_1]", "[NUMERO_9]", "nom"]) expect(rendre(cle)).toBe(cle);
   });
 
   it("le jeton d'une valeur de liste, lié à elle au signe près, n'est pas repris ailleurs", () => {
@@ -376,6 +410,24 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     const tache = `tache-${crypto.randomUUID()}`;
     for (const contenu of [{ id, nom: "Fiche" }, { message: `Ticket ${id} ouvert` }, { id }])
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
+  });
+
+  it("un UUID masqué dans une clé d'objet revient tel quel à l'outil", async () => {
+    const id = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
+    const r = await env.PASSERELLE.generer({
+      titulaire: "t_essai_identifiants_sas",
+      tache: `tache-${crypto.randomUUID()}`,
+      gamme: "standard",
+      niveau: "standard",
+      systeme: "You are the user's personal AI clone.",
+      outils: [{ nom: "maj_fiche", description: "Update a record.", schema: { type: "object", properties: { proprietes: { type: "object" } } } }],
+      nouveaux: [`SUITE ${JSON.stringify([["maj_fiche", { proprietes: { [id]: "ok", [`fiche_${id}`]: id } }]])}`, `Ticket ${id} ouvert`].map((texte) => ({ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] })),
+      connus: [],
+      langue: "fr",
+    });
+    expect(r).toMatchObject({ route: "exterieur" });
+    expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).not.toContain(id);
+    expect(r.blocs).toContainEqual(expect.objectContaining({ entree: { proprietes: { [id]: "ok", [`fiche_${id}`]: id } } }));
   });
 
   it("un UUID dont une liste d'outil porte un groupe a un jeton neuf, et ne revient pas sous un autre numéro", async () => {

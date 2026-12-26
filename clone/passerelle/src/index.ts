@@ -23,7 +23,7 @@ import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { suitesDeMetier } from "./metiers";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, reidentifierCle, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -648,7 +648,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         // 5. Le retour, ré-identifié.
         const f = (x: string) => reidentifier(x, fil.table);
-        blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
+        blocs = s.blocs.map((b) => transformer(b, f, (k) => reidentifierCle(k, fil.table)) as Bloc);
         arret = s.arret;
         // Les jetons de tous les appels du tour, montée comprise.
         usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
