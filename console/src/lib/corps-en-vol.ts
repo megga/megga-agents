@@ -1,3 +1,4 @@
+import { BORNES_PIECES } from "./clone-pieces";
 import { BLOC, CORPS_MAX, type Delais, TOUR_MAX, tailleAnnoncee } from "./corps-borne";
 
 // Les places de ce que la console tient en même temps : une part par compte, un total pour tous. Un gros corps (plus de
@@ -10,16 +11,20 @@ import { BLOC, CORPS_MAX, type Delais, TOUR_MAX, tailleAnnoncee } from "./corps-
 export const ECRITURE_MAX = 600_000;
 /** Le corps d'une écriture de l'admin : 1 000 000 octets au plus (une configuration entière) ; chaque route a sa limite. */
 export const ADMIN_MAX = 1_000_000;
+/** Le corps d'un message avec pièces : les pièces ensemble, le texte et l'enveloppe du multipart. */
+export const ENVOI_MAX = BORNES_PIECES.total + 64 * 1024;
 
 /**
- * Trois réserves séparées, en octets : le plus gros corps admis, la part d'un compte et le total. Les écritures (premiers pas,
- * agents, groupes), celles de l'admin (lib/admin/garde.ts) et les tours de conversation (l'accueil d'un client).
+ * Quatre réserves séparées, en octets : le plus gros corps admis, la part d'un compte et le total. Les écritures (premiers pas,
+ * agents, groupes), celles de l'admin (lib/admin/garde.ts), les tours de conversation (l'accueil d'un client) et les messages
+ * avec pièces d'un titulaire (api/clone/messages/envoi.ts) : deux des plus gros à la fois, dont un par compte.
  * Réglées pour l'instance de hebergement/wrangler.jsonc.
  */
 export const RESERVES = {
   ecritures: { corps: ECRITURE_MAX, compte: 4 * ECRITURE_MAX, total: 16 * ECRITURE_MAX },
   admin: { corps: ADMIN_MAX, compte: 4 * ADMIN_MAX, total: 8 * ADMIN_MAX },
   tours: { corps: TOUR_MAX, compte: TOUR_MAX, total: 2 * TOUR_MAX },
+  envois: { corps: ENVOI_MAX, compte: ENVOI_MAX, total: 2 * ENVOI_MAX },
 };
 type Reserve = keyof typeof RESERVES;
 
@@ -30,7 +35,13 @@ export const TOURS_EN_COURS = { compte: 12, total: 60 };
 export const SILENCE_MAX_MS = 15_000;
 /** Ce qu'un client a, en tout, pour envoyer un corps qui tient une place, puis autant pour lire sa réponse. */
 export const TRANSFERT_MAX_MS = 120_000;
+/**
+ * Le même temps pour un message avec pièces, jusqu'à 25 Mio : dix minutes, pour une connexion lente. Node coupe de son côté
+ * une requête qui n'est pas arrivée en entier en 300 s (requestTimeout, laissé à sa valeur) : c'est lui qui borne ces envois.
+ */
+export const ENVOI_TRANSFERT_MAX_MS = 600_000;
 const DELAIS: Delais = { silence: SILENCE_MAX_MS, arrivee: TRANSFERT_MAX_MS };
+const DELAIS_ENVOIS: Delais = { silence: SILENCE_MAX_MS, arrivee: ENVOI_TRANSFERT_MAX_MS };
 
 /** Ce qui se compte : les octets de chaque réserve, et le nombre de tours. */
 const BORNES = { ...RESERVES, toursEnCours: TOURS_EN_COURS };
@@ -43,7 +54,8 @@ type Compteur = keyof typeof BORNES;
 type EnVol = Record<Compteur, { parCompte: Map<string, number>; total: number }>;
 const globale = globalThis as unknown as { corpsEnVol?: EnVol };
 const rien = () => ({ parCompte: new Map<string, number>(), total: 0 });
-const enVol: EnVol = (globale.corpsEnVol ??= { ecritures: rien(), admin: rien(), tours: rien(), toursEnCours: rien() });
+const enVol = (globale.corpsEnVol ??= {} as EnVol);
+for (const nom of Object.keys(BORNES) as Compteur[]) enVol[nom] ??= rien();
 
 /** Tient une place, et donne de quoi la rendre : les appels suivants ne font rien. */
 export type Tenir = () => () => void;
@@ -90,7 +102,7 @@ function prendrePlace(reserve: Reserve, compte: string, requete: Request): Place
       if (!--tenants) compter(-1);
     };
   };
-  return { lecture: { max, delais: DELAIS, tenir }, rendre: tenir() };
+  return { lecture: { max, delais: reserve === "envois" ? DELAIS_ENVOIS : DELAIS, tenir }, rendre: tenir() };
 }
 
 /** Traite une requête, la place de son corps tenue jusqu'à la fin du traitement ; null, rien n'étant lu, s'il n'y en a pas. */

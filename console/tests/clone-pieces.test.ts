@@ -8,6 +8,7 @@ import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomEnvoye, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
+import { ENVOI_TRANSFERT_MAX_MS, RESERVES, SILENCE_MAX_MS, TRANSFERT_MAX_MS } from "@/lib/corps-en-vol";
 import { TC } from "@/lib/textes-clone";
 import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
@@ -50,6 +51,9 @@ beforeEach(() => {
   porte.refus401 = 0;
   porte.document = null;
   porte.retenue = null;
+  // Une place restée d'un essai en échec ne gêne pas les suivants.
+  reserve().parCompte.clear();
+  reserve().total = 0;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
   vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
@@ -86,7 +90,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+
+/** Les octets que tiennent les gros envois en cours (lib/corps-en-vol.ts, « envois »). */
+const reserve = () => (globalThis as unknown as { corpsEnVol: { envois: { parCompte: Map<string, number>; total: number } } }).corpsEnVol.envois;
 
 const fichier = (nom: string, contenu: string | Uint8Array, type = "") => new File([contenu as BlobPart], nom, { type });
 const octets = (n: number) => new Uint8Array(n).fill(97);
@@ -658,7 +666,11 @@ describe("un formulaire borné avant son analyse", () => {
   it(`${ENVOIS_SIMULTANES} envois avec pièces à la fois par titulaire : le suivant est refusé (429), la place rendue à la fin`, async () => {
     let lacher = () => {};
     porte.retenue = new Promise<void>((r) => (lacher = r));
-    const envoi = () => ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])));
+    // Sa taille annoncée, comme le fait un navigateur : sans elle, l'envoi compterait pour le plus gros admis (lib/corps-en-vol.ts).
+    const pret = new Response(formulaire("Pièce", [fichier("a.txt", "a", "text/plain")]));
+    const corps = await pret.arrayBuffer();
+    const entetes = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": pret.headers.get("content-type")!, "content-length": String(corps.byteLength) };
+    const envoi = () => ecrire(new Request("https://app.megga.ai/api/clone/messages", { method: "POST", headers: entetes, body: corps }));
     const enCours = Array.from({ length: ENVOIS_SIMULTANES }, envoi);
     await vi.waitFor(() => expect(versLaPorte()).toHaveLength(ENVOIS_SIMULTANES));
     const refuse = await envoi();
@@ -675,6 +687,159 @@ describe("un formulaire borné avant son analyse", () => {
   it("un refus avant l'envoi rend aussi sa place", async () => {
     for (let i = 0; i < ENVOIS_SIMULTANES + 1; i++) expect((await ecrire(brut(PARTIES_MAX + 1, "\r\n"))).status).toBe(400);
     expect((await ecrire(multipart("/api/clone/messages", formulaire("Pièce", [fichier("a.txt", "a", "text/plain")])))).status).toBe(200);
+  });
+});
+
+describe("la réserve des gros envois", () => {
+  const b = "frontiere-des-essais";
+  const { corps: GROS, total: TOTAL } = RESERVES.envois;
+  const PETIT = 64 * 1024;
+  const piece = new TextEncoder().encode(`--${b}\r\nContent-Disposition: form-data; name="pieces"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nnote\r\n--${b}--\r\n`);
+  const trop = { erreur: TC.erreurTropVite };
+  /** Un envoi de `qui`, sa taille annoncée (null : aucune) ; son corps reste ouvert jusqu'à finir(), qui y met une pièce. */
+  async function envoi(qui: string, annonce: number | null = GROS, chemin = "/api/clone/messages") {
+    let c!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (x) => void (c = x) });
+    const headers = { origin: "https://app.megga.ai", "x-megga-compte": "u1", "content-type": `multipart/form-data; boundary=${b}`, ...(annonce === null ? {} : { "content-length": String(annonce) }) };
+    const q = new Request(`https://app.megga.ai${chemin}`, { method: "POST", headers, body, duplex: "half" } as RequestInit);
+    etat.titulaire = qui;
+    const reponse = chemin.includes("/agents/") ? ecrireAgent(q, params("2")) : ecrire(q);
+    // Le titulaire est lu : l'envoi suivant peut être celui d'un autre.
+    await new Promise((r) => setImmediate(r));
+    return { reponse, envoyer: (o: Uint8Array) => c.enqueue(o), fermer: () => c.close(), finir: () => (c.enqueue(piece), c.close()), couper: () => c.error(new Error("coupé")) };
+  }
+  /** Le même, son corps déjà là en entier. */
+  async function complet(qui: string, annonce?: number | null, chemin?: string) {
+    const e = await envoi(qui, annonce, chemin);
+    e.finir();
+    return { reponse: e.reponse };
+  }
+  const issue = async (r: Promise<Response>) => [(await r).status, await (await r).json()];
+  const tenu = (n: number) => vi.waitFor(() => expect(reserve().total).toBe(n));
+
+  it("la part d'un compte : un gros envoi à la fois, le suivant refusé (429) sans être lu ; un autre compte passe ; elle revient à la fin", async () => {
+    const a = await envoi("t_un");
+    await tenu(GROS);
+    expect(await issue((await envoi("t_un", PETIT + 1)).reponse)).toEqual([429, trop]);
+    expect(await issue((await complet("t_un", PETIT + 1, "/api/clone/agents/2/messages")).reponse)).toEqual([429, trop]);
+    expect((await (await complet("t_deux", PETIT + 1)).reponse).status).toBe(200);
+    a.finir();
+    expect((await a.reponse).status).toBe(200);
+    expect(reserve()).toEqual({ parCompte: new Map(), total: 0 });
+    expect((await (await complet("t_un")).reponse).status).toBe(200);
+  });
+
+  it("le total : plein, un compte qui n'a rien en cours est refusé aussi ; il passe quand une place se libère", async () => {
+    const a = await envoi("t_un");
+    const d = await envoi("t_deux");
+    await tenu(TOTAL);
+    expect(await issue((await envoi("t_trois", PETIT + 1)).reponse)).toEqual([429, trop]);
+    expect(versLaPorte()).toEqual([]);
+    d.finir();
+    expect((await d.reponse).status).toBe(200);
+    expect((await (await complet("t_trois")).reponse).status).toBe(200);
+    a.finir();
+    expect((await a.reponse).status).toBe(200);
+  });
+
+  it("un envoi de 64 Kio ou moins ne prend pas de place, la réserve pleine ; ni un message sans pièce", async () => {
+    const a = await envoi("t_un");
+    const d = await envoi("t_deux");
+    await tenu(TOTAL);
+    expect((await (await complet("t_un", PETIT)).reponse).status).toBe(200);
+    etat.titulaire = "t_trois";
+    expect((await ecrire(json("/api/clone/messages", { texte: "Bonjour" }))).status).toBe(200);
+    expect(reserve().total).toBe(TOTAL);
+    for (const e of [a, d]) e.finir();
+    for (const e of [a, d]) expect((await e.reponse).status).toBe(200);
+  });
+
+  it("la taille d'une place : celle que l'envoi annonce ; sans annonce lisible, la plus grande admise", async () => {
+    const a = await envoi("t_un", GROS - PETIT - 1);
+    await tenu(GROS - PETIT - 1);
+    const reste = await envoi("t_un", PETIT + 1);
+    await tenu(GROS);
+    for (const e of [a, reste]) e.finir();
+    for (const e of [a, reste]) expect((await e.reponse).status).toBe(200);
+    const sans = await envoi("t_un", null);
+    await tenu(GROS);
+    sans.finir();
+    expect((await sans.reponse).status).toBe(200);
+  });
+
+  it("annoncé trop lourd, un envoi n'est pas lu et garde son refus, sans place ; plus long que son annonce, il est refusé de même", async () => {
+    const lourd = [statutDuRefus(CODES_PIECES.total), { erreur: texteDuRefus(CODES_PIECES.total), code: CODES_PIECES.total }];
+    expect(await issue((await envoi("t_un", GROS + 1)).reponse)).toEqual(lourd);
+    const long = await envoi("t_un", 100_000);
+    long.envoyer(new Uint8Array(100_001));
+    expect(await issue(long.reponse)).toEqual(lourd);
+    expect(reserve().total).toBe(0);
+    expect(versLaPorte()).toEqual([]);
+  });
+
+  it("la place est tenue jusqu'à la réponse du clone", async () => {
+    let lacher = () => {};
+    porte.retenue = new Promise<void>((r) => (lacher = r));
+    const { reponse: r } = await complet("t_un", 100_000);
+    await vi.waitFor(() => expect(versLaPorte()).toHaveLength(1));
+    expect(reserve().total).toBe(100_000);
+    lacher();
+    expect((await r).status).toBe(200);
+    expect(reserve().total).toBe(0);
+  });
+
+  it("la place est rendue après un envoi refusé, illisible, coupé en route, et le clone en panne", async () => {
+    const refuse = await envoi("t_un");
+    refuse.envoyer(new TextEncoder().encode(`--${b}\r\nContent-Disposition: form-data; name="texte"\r\n\r\na\r\n`.repeat(PARTIES_MAX + 1) + `--${b}--\r\n`));
+    expect((await refuse.reponse).status).toBe(statutDuRefus(CODES_PIECES.nombre));
+    const illisible = await envoi("t_un");
+    illisible.envoyer(new TextEncoder().encode("rien d'un formulaire"));
+    illisible.fermer();
+    expect((await illisible.reponse).status).toBe(400);
+    const coupe = await envoi("t_un");
+    coupe.couper();
+    expect((await coupe.reponse).status).toBe(400);
+    porte.statut = 503;
+    expect((await (await complet("t_un")).reponse).status).toBe(503);
+    expect(reserve()).toEqual({ parCompte: new Map(), total: 0 });
+    expect(versLaPorte()).toHaveLength(1);
+  });
+
+  it(`un gros envoi dont rien n'arrive pendant ${SILENCE_MAX_MS / 1000} s est refusé (400) et rend sa place ; un petit attend`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const gros = await envoi("t_un");
+    const petit = await envoi("t_deux", PETIT);
+    await vi.advanceTimersByTimeAsync(SILENCE_MAX_MS - 1);
+    expect(reserve().total).toBe(GROS);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await issue(gros.reponse)).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(reserve().total).toBe(0);
+    await vi.advanceTimersByTimeAsync(10 * SILENCE_MAX_MS);
+    petit.finir();
+    expect((await petit.reponse).status).toBe(200);
+  });
+
+  it(`un gros envoi a ${ENVOI_TRANSFERT_MAX_MS / 60_000} minutes pour arriver : lent mais régulier, il passe au-delà des ${TRANSFERT_MAX_MS / 1000} s des autres réserves ; en retard sur ce rythme, il est refusé`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const TAILLE = 1_000_000;
+    const part = (n: number) => new TextEncoder().encode(`${"a".repeat(n - 2)}\r\n`);
+    // Un cinquantième toutes les 10 s : 500 s en tout.
+    const lent = await envoi("t_un", TAILLE);
+    for (let t = 0; t < 2 * TRANSFERT_MAX_MS; t += 10_000) {
+      lent.envoyer(part(TAILLE / 50));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(reserve().total).toBe(TAILLE);
+    lent.finir();
+    expect((await lent.reponse).status).toBe(200);
+    // Un centième toutes les 10 s : 1 000 s en tout, en retard après une minute.
+    const retard = await envoi("t_un", TAILLE);
+    for (let t = 0; t < TRANSFERT_MAX_MS && reserve().total; t += 10_000) {
+      retard.envoyer(part(TAILLE / 100));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(await issue(retard.reponse)).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(reserve().total).toBe(0);
   });
 });
 

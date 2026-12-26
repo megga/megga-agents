@@ -17,7 +17,8 @@
     { "pattern": "console.megga.ai", "custom_domain": true },
     { "pattern": "app.megga.ai", "custom_domain": true }
   ],
-  // « basic » : 1/4 vCPU, 1 Gio. Toujours allumé (décision D5 du 30.11.2026) : la veille de l'objet le relance.
+  // « basic » : 1/4 vCPU, 1 Gio ; les réserves de la console (src/lib/corps-en-vol.ts, RESERVES) sont réglées pour elle et se
+  // revoient avec elle. Toujours allumé (décision D5 du 30.11.2026) : la veille de l'objet le relance.
   // Un seul objet (« console ») et donc une seule console en service ; la deuxième place laisse démarrer le conteneur
   // d'une nouvelle image, comme pour l'atelier (porte/wrangler.jsonc) : avec une seule, le changement d'image restait
   // bloqué après un déploiement et l'atelier répondait 1101 (15, 19 et 21.11.2026 ; relecture de la PR 301, point 2).

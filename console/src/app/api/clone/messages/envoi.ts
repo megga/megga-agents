@@ -2,7 +2,8 @@ import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
 import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, nomEnvoye, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { corpsDuMessage, lireTransmis, lireTransmisDuFormulaire } from "@/lib/clone-transmis";
-import { jsonBorne, type Morceaux, morceauxBornes } from "@/lib/corps-borne";
+import { type Delais, jsonBorne, type Morceaux, morceauxAuRythme } from "@/lib/corps-borne";
+import { avecPlace, ENVOI_MAX } from "@/lib/corps-en-vol";
 import { TC } from "@/lib/textes-clone";
 
 // Un message du titulaire, au clone (/messages) ou à l'un de ses agents (/agents/:id/messages) : du JSON { texte }, ou un
@@ -23,7 +24,7 @@ const refusPiece = (code: CodePiece, piece?: number) =>
   Response.json({ erreur: texteDuRefus(code), code, ...(piece === undefined ? {} : { piece }) }, { status: statutDuRefus(code), headers: SANS_CACHE });
 
 /** Le corps d'un formulaire au plus : les pièces ensemble, le texte et l'enveloppe du multipart. */
-export const CORPS_MAX = BORNES_PIECES.total + 64 * 1024;
+export const CORPS_MAX = ENVOI_MAX;
 
 /** Les parties d'un formulaire au plus : une par pièce, le texte, et les textes transmis. */
 export const PARTIES_MAX = BORNES_PIECES.nombre + 2;
@@ -32,8 +33,8 @@ export const PARTIES_MAX = BORNES_PIECES.nombre + 2;
 export const EN_TETE_MAX = 200 * 1024;
 
 /**
- * Les envois avec pièces en cours, par titulaire, dans ce processus : chacun garde son corps en mémoire le temps d'être relu
- * et remis au clone. Au-delà, refusé (429), comme à la porte du clone.
+ * Les envois avec pièces en cours, par titulaire, dans ce processus, petits ou gros. Au-delà, refusé (429), comme à la porte
+ * du clone. Un gros envoi tient aussi une place en octets, parmi ceux de tous les titulaires (lib/corps-en-vol.ts, « envois »).
  */
 export const ENVOIS_SIMULTANES = 2;
 const envoisEnCours = new Map<string, number>();
@@ -130,15 +131,18 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
   };
 }
 
+/** Comment lire un formulaire : jamais au-delà de `max` octets ; s'il tient une place, dans ces délais. */
+type Lecture = { max: number; delais?: Delais };
+
 /**
- * Le corps lu en blocs, jamais au-delà de CORPS_MAX octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
+ * Le corps lu en blocs, jamais au-delà de `max` octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
  * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès qu'une borne est passée ; null s'il est
- * illisible.
+ * illisible, ou hors de ses délais.
  */
-function lireFormulaire(requete: Request, b: string): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
+function lireFormulaire(requete: Request, b: string, { max, delais }: Lecture): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
   const delimiteurs = compteurDeDelimiteurs(b);
   const enTeteTropLong = mesureDesEnTetes(b);
-  return morceauxBornes(requete, CORPS_MAX, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null));
+  return morceauxAuRythme(requete, max, delais, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null));
 }
 
 /** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
@@ -158,7 +162,7 @@ function fluxDe(blocs: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
  * l'un comme dans l'autre, « transmis » quand le message porte la réponse d'un agent : la liste relue, jamais vide. Sinon,
  * la réponse de refus, rien n'étant parti. Les parties sont comptées, et leurs en-têtes bornés, avant l'analyse du formulaire.
  */
-export async function messageDe(requete: Request): Promise<Message | Response> {
+export async function messageDe(requete: Request, lecture: Lecture = { max: CORPS_MAX }): Promise<Message | Response> {
   const entete = requete.headers.get("content-type") ?? "";
   if (!estFormulaire(entete)) {
     const c = (await jsonBorne(requete)) as { texte?: unknown; transmis?: unknown } | null;
@@ -170,7 +174,7 @@ export async function messageDe(requete: Request): Promise<Message | Response> {
   const b = frontiere(entete);
   if (!b) return refus(400, TC.erreurChamps);
   // Annoncé trop lourd, il n'est pas lu ; lu, jamais au-delà des bornes.
-  const corps = await lireFormulaire(requete, b);
+  const corps = await lireFormulaire(requete, b, lecture);
   if (corps === "trop") return refusPiece(CODES_PIECES.total);
   if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
   if (corps === "entete") return refus(400, TC.erreurChamps);
@@ -215,24 +219,25 @@ function refusDePiece(e: unknown, avecPieces: boolean): Response | null {
 
 /**
  * Le message de la requête, relu puis remis au clone (`chemin` : /messages, ou /agents/:id/messages). Un envoi avec pièces
- * prend une place parmi les ENVOIS_SIMULTANES du titulaire avant que son corps ne soit lu, et la rend à la fin.
+ * prend une place parmi les ENVOIS_SIMULTANES du titulaire avant que son corps ne soit lu, et la rend à la fin ; gros, une
+ * place en octets aussi, tenue jusqu'à la réponse du clone. Sans place, il n'est pas lu (429).
  */
 export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
   const avecPieces = estFormulaire(requete.headers.get("content-type") ?? "");
-  if (avecPieces) {
-    const n = envoisEnCours.get(titulaire) ?? 0;
-    if (n >= ENVOIS_SIMULTANES) return refus(429, TC.erreurTropVite);
-    envoisEnCours.set(titulaire, n + 1);
-  }
+  const envoyer = async (lecture?: Lecture) => {
+    const m = await messageDe(requete, lecture);
+    return m instanceof Response ? m : envoyerAuClone(titulaire, chemin, m, o);
+  };
+  if (!avecPieces) return envoyer();
+  const n = envoisEnCours.get(titulaire) ?? 0;
+  if (n >= ENVOIS_SIMULTANES) return refus(429, TC.erreurTropVite);
+  envoisEnCours.set(titulaire, n + 1);
   try {
-    const m = await messageDe(requete);
-    return m instanceof Response ? m : await envoyerAuClone(titulaire, chemin, m, o);
+    return (await avecPlace("envois", titulaire, requete, envoyer)) ?? refus(429, TC.erreurTropVite);
   } finally {
-    if (avecPieces) {
-      const n = (envoisEnCours.get(titulaire) ?? 1) - 1;
-      if (n > 0) envoisEnCours.set(titulaire, n);
-      else envoisEnCours.delete(titulaire);
-    }
+    const reste = (envoisEnCours.get(titulaire) ?? 1) - 1;
+    if (reste > 0) envoisEnCours.set(titulaire, reste);
+    else envoisEnCours.delete(titulaire);
   }
 }
 
