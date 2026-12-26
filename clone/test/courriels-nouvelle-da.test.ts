@@ -1,8 +1,10 @@
-// La mise en page des 40 e-mails (lots 1 et 2, Julien, 20.12.2026), d'après les maquettes validées : carte de 600 px, logo
-// dans la carte, vrai pied sur le fond. Les textes restent ceux de Julien (courriels-textes.json) ; ceux qui manquent
+// La mise en page des 40 e-mails (Julien, 26.12.2026), d'après les maquettes validées : un bandeau de 600 px (logo, titre,
+// image du sujet), une carte courte, le pied sur le fond. La version texte garde les phrases de Julien en entier
+// (courriels-textes.json) ; ce que l'e-mail affiche, au mot près, est dans courriels-affiches.json. Les textes qui manquent
 // (TEXTES_A_FOURNIR) ne se rendent pas tant qu'ils sont vides.
 import { describe, expect, it } from "vitest";
-import { ADRESSE_IMAGES, ADRESSE_SITE, TEXTES_A_FOURNIR, type DonneesCourriel, francais, lier, rendreCourriel } from "../commun/courriels";
+import { ADRESSE_IMAGES, ADRESSE_SITE, MASCOTTES, TEXTES_A_FOURNIR, type DonneesCourriel, francais, lier, rendreCourriel } from "../commun/courriels";
+import AFFICHES from "./courriels-affiches.json";
 import { EXEMPLES } from "./courriels-exemples";
 import TEXTES from "./courriels-textes.json";
 
@@ -25,7 +27,6 @@ interface Entree {
 }
 const TOUS = TEXTES as Entree[];
 const IDS = TOUS.map((t) => t.id as DonneesCourriel["id"]);
-const LOT1 = ["c-inscription", "n-bienvenue", "a-reste"] as const;
 const THEMES = ["clair", "sombre", "systeme"] as const;
 const LIEN = "https://app.megga.ai/clone/credits";
 const DONNEES = Object.fromEntries(EXEMPLES.map((e) => [e.id, e])) as Record<DonneesCourriel["id"], DonneesCourriel>;
@@ -47,8 +48,10 @@ const nu = (h: string) => {
       i = fin === -1 ? h.length : fin + 1;
     } else sortie += h[i++];
   }
-  return sortie.replace(/&#39;/g, "'").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  return sortie.replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 };
+/** Ce qu'on lit entre le haut de l'e-mail et son pied, sans le texte caché de la boîte de réception. */
+const corps = (h: string) => nu(h.slice(h.indexOf('<table role="presentation" class="c-fond"'), h.indexOf('<tr><td class="m-px" style="padding:32px')).replace(/<\/(div|td|h1|p)>/g, " "));
 const style = (h: string) => [...h.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((b) => b[1]);
 /** Tous les textes que Julien n'a pas encore écrits, remplacés par des phrases d'essai. */
 const ECRITS = {
@@ -90,46 +93,38 @@ for (const id of IDS)
       const t = texte(id);
       const lu = nu(r.html);
 
-      it("objet, titre, phrases, récapitulatif de Julien, au mot près et dans l'ordre ; aucun « [à fournir] » ni texte inventé", () => {
+      it("l'e-mail affiche les textes de courriels-affiches.json, rien d'autre ; la version texte garde ceux de Julien en entier", () => {
         expect(r.sujet).toBe(francais(t.sujet));
-        const etat = id === "i-regle" ? t.titre.split(" : ") : null;
-        const ordre = [
-          ...(etat ?? [t.titre]),
-          [t.intro, ...(t.corps ?? [])].filter(Boolean).join(" "),
-          ...(t.code ? [t.code] : []),
-          ...(t.note ? [t.note] : []),
-          ...(t.demande ? [t.demande[0], ...t.demande[1].flat()] : []),
-          ...(t.details ?? []).flat(),
-          ...(t.parrain_code ?? []),
-          ...(t.bulle ? [t.bulle] : []),
-        ].filter((x) => x);
-        let avant = -1;
-        for (const x of ordre) {
-          const ici = lu.indexOf(nu(francais(x)), avant + 1);
-          expect(ici, x).toBeGreaterThan(avant);
-          avant = ici;
-        }
+        expect(corps(r.html)).toBe((AFFICHES as Record<string, string>)[id]);
         for (const x of [r.html, r.texte]) {
           expect(x).not.toContain("à fournir");
           expect(x.replace(/<style>[\s\S]*?<\/style>/g, ""), "variable non remplacée").not.toMatch(/\{[^}]*\}/);
         }
         expect(r.texte.startsWith(francais(t.titre))).toBe(true);
-        for (const x of ordre.slice(etat ? 2 : 1)) expect(r.texte.replace(/\u00a0/g, " "), x).toContain(francais(x).replace(/\u00a0/g, " "));
+        const attendus = [
+          [t.intro, ...(t.corps ?? [])].filter(Boolean).join(" "),
+          t.code,
+          t.note,
+          ...(t.demande ? [t.demande[0], ...t.demande[1].flat()] : []),
+          ...(t.details ?? []).flat(),
+          ...(t.parrain_code ?? []),
+          t.bulle,
+        ];
+        for (const x of attendus) if (x) expect(r.texte.replace(/\u00a0/g, " "), x).toContain(francais(x).replace(/\u00a0/g, " "));
       });
 
       it("le bouton, et le lien seulement là où la maquette le garde", () => {
         if (t.bouton) {
           expect(r.html).toContain(`>${lier(francais(t.bouton)).replace(/'/g, "&#39;").replace(/e-mail/g, '<span style="white-space:nowrap;">e-mail</span>')}</a>`);
           expect(r.html).toContain("<!--[if mso]><v:roundrect");
-          expect(r.html).toMatch(/padding:9px 12px;[^"]*font-size:14px;[^"]*border-radius:10px;/);
+          expect(r.html).toMatch(/padding:14px 24px;[^"]*font-size:16px;[^"]*border-radius:10px;/);
           expect(r.html).toContain("background-color:#0866FF;");
           expect(r.texte).toContain(`${francais(t.bouton)}${francais(" :")} `);
         } else {
           expect(r.html).not.toContain("v:roundrect");
           expect(r.texte).not.toContain("app.megga.ai");
         }
-        const liens = r.html.match(/<td class="m-act-l"/g) ?? [];
-        expect(liens).toHaveLength(t.lien ? 1 : 0);
+        expect(r.html.includes('dir="rtl"')).toBe(!!t.lien);
         if (t.lien) {
           expect(lu).toContain(t.lien);
           expect(r.texte).toContain(`${francais(t.lien)}${francais(" :")} https://`);
@@ -151,11 +146,14 @@ for (const id of IDS)
         expect(r.html).not.toMatch(/position\s*:/);
         expect(r.html).not.toMatch(/display\s*:\s*(flex|grid)/);
         const schema = theme === "clair" ? "light only" : theme === "sombre" ? "dark only" : "light dark";
-        expect(r.html).toContain(`<meta name="color-scheme" content="${schema}">`);
+        // L'app Gmail lit « light only » dans la balise et n'assombrit alors rien ; le vrai schéma est dans la feuille de style.
+        expect(r.html).toContain('<meta name="color-scheme" content="light only">');
+        expect(r.html).toContain(`<meta name="supported-color-schemes" content="${schema}">`);
+        expect(r.html).toContain(`:root{color-scheme:${schema};`);
         expect(r.html).toContain("@media (prefers-color-scheme:dark)");
         expect(r.html).toContain("[data-ogsb] ");
         expect(r.html).toContain("[data-ogsc] ");
-        expect(r.html).not.toContain("mascotte");
+        expect(r.html).not.toMatch(/margin[^:;"]*:[^;"]*-\d/);
       });
 
       it("aucune transparence pour colorer ; les couleurs sont des aplats", () => {
@@ -170,19 +168,21 @@ for (const id of IDS)
         for (const b of blocs) expect((b.match(/\{/g) ?? []).length, b).toBe((b.match(/\}/g) ?? []).length);
         expect(Buffer.byteLength(r.html)).toBeLessThan(102 * 1024);
         expect(blocs.filter((b) => b.includes("[data-og"))).toHaveLength(1);
-        expect(blocs.find((b) => b.includes("max-width:479px"))).not.toContain("[");
+        // Les tailles de l'ordinateur ont leur bloc : Gmail jette en entier celui où il trouve un sélecteur d'attribut.
+        expect(blocs.find((b) => b.includes("@media only screen and (min-width:481px)"))).not.toContain("[");
       });
 
-      it("les logos : PNG hébergés en HTTPS, jamais un data URI", () => {
+      it("les images : PNG hébergés en HTTPS, jamais un data URI ; le logo d'abord, tel quel dans les deux thèmes", () => {
         const images = r.html.match(/<img [^>]*>/g) ?? [];
-        expect(images.length).toBe(theme === "systeme" ? 4 : 2);
-        for (const i of images) expect(i).toMatch(new RegExp(`src="${ADRESSE_IMAGES}/logo-(carte|pied)-(clair|sombre)\\.png"`));
-        const attendu = theme === "sombre" ? "sombre" : "clair";
-        expect(images[0]).toContain(`/logo-carte-${attendu}.png" width="117" height="28" alt="MEGGA"`);
+        for (const i of images) expect(i).toMatch(new RegExp(`src="${ADRESSE_IMAGES}/(logo-bandeau|bandeau-[a-z-]+|ticket-(clair|sombre))\\.png" width="\\d+" height="\\d+" alt="(MEGGA)?"`));
+        expect(images[0]).toContain('/logo-bandeau.png" width="112" height="24" alt="MEGGA"');
+        const ticket = id === "n-achat" || id === "n-remboursement";
+        expect(images.filter((i) => i.includes("/ticket-"))).toHaveLength(ticket ? (theme === "systeme" ? 2 : 1) : 0);
+        expect(images.filter((i) => i.includes("/bandeau-")).length).toBeLessThanOrEqual(1);
         expect(r.html).not.toContain("data:image");
       });
 
-      it("le pied : logo, liens selon l'e-mail, adresse en deux lignes, copyright de l'année d'envoi", () => {
+      it("le pied : liens selon l'e-mail, adresse en deux lignes, copyright de l'année d'envoi", () => {
         const couleur = theme === "sombre" ? "#A0A3AA" : "#6C6B6B";
         const attendus: [string, string][] = id.startsWith("i-")
           ? []
@@ -213,59 +213,93 @@ for (const id of IDS)
       });
     });
 
-describe("les familles de composants", () => {
-  const h = (id: DonneesCourriel["id"], o = {}) => rendreCourriel(DONNEES[id], o).html;
-  it("le code : un bloc champ, rayon 10, 32 px en 500, la note de c-adresse et c-preuve sous un filet", () => {
-    for (const id of ["c-inscription", "c-oubli", "c-adresse", "c-nouvelle", "c-preuve", "c-equipe"] as const) {
-      expect(h(id), id).toMatch(/border-radius:10px;[^"]*"><tr><td align="center" class="m-code c-encre"[^>]*font-size:32px;/);
-      expect(h(id).includes('class="c-sep"'), id).toBe(id === "c-adresse" || id === "c-preuve");
+describe("le bandeau", () => {
+  const h = (id: DonneesCourriel["id"], plus = {}, o = {}) => rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel, o).html;
+  const image = (html: string) => html.match(/\/bandeau-([a-z-]+)\.png/)?.[1];
+  const FONDS = { "#EBCFE4": "#F8D1C9,#DDCCFF", "#95E4E5": "#8DC8FF,#9DFFCA", "#CBCBFF": "#CCEDFF,#C9A9FF" };
+
+  it("un dégradé, et sa couleur unie pour les messageries qui n'en ont pas", () => {
+    for (const id of IDS) {
+      const m = h(id).match(/<td class="c-bandeau" bgcolor="(#[0-9A-F]{6})" style="background:(#[0-9A-F]{6}) linear-gradient\(90deg,([^)]*)\);/)!;
+      expect(m[1], id).toBe(m[2]);
+      expect(FONDS[m[1] as keyof typeof FONDS], id).toBe(m[3]);
+      // Outlook.com assombrit les fonds : le bandeau garde le sien, et son encre.
+      expect(h(id)).toContain(`[data-ogsb] .c-bandeau{background-color:${m[1]}!important;}`);
+      expect(h(id)).toContain("[data-ogsc] .c-sur{color:#010714!important;}");
     }
-    expect(h("c-preuve")).toContain("Si\u00a0ce\u00a0n&#39;est\u00a0pas\u00a0vous,<br>ne\u00a0le");
   });
-  it("le récapitulatif en lignes : libellé à 38 %, filet de la couleur de la carte entre deux lignes, jamais au-dessus de la première", () => {
-    const usage = h("a-usage");
-    expect((usage.match(/class="m-l c-t2" width="38%"/g) ?? []).length).toBe(texte("a-usage").details!.length);
-    expect((usage.match(/class="c-bc" style="width:100%;border-top:1px solid #FFFFFF;"/g) ?? []).length).toBe(texte("a-usage").details!.length - 1);
-    expect(h("a-usage", { theme: "sombre" })).toContain("border-top:1px solid #1E2023;");
-    expect(usage).toContain(".m-l,.m-v{display:block!important;width:auto!important;}");
+  it("un seul h1 ; une ligne géante au plus", () => {
+    for (const id of IDS) {
+      expect(h(id).match(/<h1 /g), id).toHaveLength(1);
+      if (h(id).includes("88px")) expect(h(id).match(/class="c-sur t-g"/g), id).toHaveLength(1);
+    }
   });
-  it("la demande : son titre ouvre le bloc, chaque ligne sous un filet", () => {
-    const v = h("valider");
-    expect(nu(v.match(/padding:16px 0 14px;[^>]*>([^<]*)<\/td>/)![1])).toBe("Envoyer une facture");
-    expect((v.match(/class="c-bc"/g) ?? []).length).toBe(3);
+  it("la mascotte de l'agent à la bienvenue, en pause et en veille ; aucune image avec une image importée ou un nom inconnu", () => {
+    for (const mascotte of MASCOTTES) {
+      const agent = { prenom: "Ada", mascotte };
+      expect(image(h("n-bienvenue", { agent }))).toBe(`bienvenue-${mascotte.toLowerCase()}`);
+      expect(image(h("a-pause", { agent }))).toBe(`pause-${mascotte.toLowerCase()}`);
+      expect(image(h("a-veille", { agent }))).toBe(`pause-${mascotte.toLowerCase()}`);
+    }
+    for (const agent of [{ prenom: "Nilo" }, { prenom: "Nilo", mascotte: "../logo" }]) for (const id of ["n-bienvenue", "a-pause", "a-veille"] as const) expect(image(h(id, { agent })), id).toBeUndefined();
   });
-  it("la jauge des parrainages : récompenses sur plafond, pleine au plafond", () => {
-    const part = (id: DonneesCourriel["id"]) => h(id).match(/width="(\d+)%" cellpadding="0" cellspacing="0" border="0" style="width:\d+%;"><tr><td class="c-bouton" height="8"/)?.[1];
-    expect(part("p-parrain")).toBe("30");
-    expect(part("e-parrain")).toBe("60");
-    expect(part("p-plafond")).toBe("100");
-    expect(part("e-plafond")).toBe("100");
+  it("aucune mascotte sur un code, la sécurité, un refus, un reçu, un plafond, un renouvellement ni un effacement", () => {
+    const sobres = IDS.filter((id) => /^[csi]-/.test(id) || ["a-refus", "a-usage", "a-plafond", "a-renouvellement", "a-effacement", "p-plafond", "e-plafond", "n-achat", "n-remboursement", "n-suppression", "n-suppression-clone"].includes(id));
+    for (const id of sobres) expect([undefined, "ordinateur", "ordinateur-eteint", "telephone", "telephone-eteint", "cadenas", "enveloppe", "carte"], id).toContain(image(h(id)));
   });
-  it("le code de parrainage : libellé au-dessus, code d'un seul tenant en 24 px", () => {
-    expect(h("e-filleul")).toMatch(/class="c-encre m-cp" style="padding-top:4px;[^"]*font-size:24px;[^"]*">MEGGA-4F2K<\/div>/);
+  it("l'appareil dessiné est celui de l'e-mail : un téléphone, sinon un ordinateur ; éteint quand il est déconnecté", () => {
+    expect(image(h("s-connexion"))).toBe("ordinateur");
+    for (const appareil of ["Safari sur iPhone", "Chrome sur Android", "Safari sur iPad"]) expect(image(h("s-connexion", { appareil }))).toBe("telephone");
+    expect(image(h("s-pasmoi"))).toBe("ordinateur-eteint");
+    expect(image(h("s-pasmoi", { appareil: "Chrome sur Android" }))).toBe("telephone-eteint");
+  });
+  it("une ligne géante trop longue descend d'une taille, puis se coupe plutôt que de déborder", () => {
+    const taille = (html: string) => html.match(/min-width:481px\)\{[\s\S]*?\.t-g\{font-size:(\d+)px!important;line-height:\d+px!important;white-space:(\w+)/)!.slice(1);
+    expect(taille(h("a-refus"))).toEqual(["88", "nowrap"]);
+    expect(taille(h("a-refus", { montant: "12 345,50 CHF" }))).toEqual(["72", "nowrap"]);
+    expect(taille(h("a-pause", { agent: { prenom: "W".repeat(60) } }))).toEqual(["32", "normal"]);
+  });
+  it("a-effacement : la date sur une feuille de calendrier ; écrite en grand si elle a une autre forme", () => {
+    expect(nu(h("a-effacement"))).toContain("Votre compte sera effacé le 15 novembre 2027");
+    expect(nu(h("a-effacement", { date: "1er mars 2027" }))).toContain("Votre compte sera effacé le 1er mars 2027");
+    const autre = h("a-effacement", { date: "15.11.2027" });
+    expect(autre).not.toContain("c-blanc\"");
+    expect(nu(autre)).toContain("Votre compte sera effacé le 15.11.2027");
+  });
+  it("la pastille d'état d'une alerte, pleine, avec sa couleur dans les deux thèmes", () => {
+    for (const theme of ["clair", "sombre"] as const) expect(h("i-regle", {}, { theme })).toMatch(/class="c-etat" bgcolor="#C23A3A" style="background-color:#C23A3A;border-radius:8px;[^"]*color:#FFFFFF;/);
+  });
+});
+
+describe("la carte", () => {
+  const h = (id: DonneesCourriel["id"], plus = {}, o = {}) => rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel, o).html;
+  it("le code : un bloc champ, d'un seul tenant, lu chiffre par chiffre", () => {
+    for (const id of ["c-inscription", "c-oubli", "c-adresse", "c-nouvelle", "c-preuve", "c-equipe"] as const) expect(h(id), id).toMatch(/<td class="c-champ c-encre t-c"[^>]*font-size:40px;[^>]*><span role="text" aria-label="\d( \d){5}">\d{6}<\/span>/);
+  });
+  it("les parrainages : une case chacun jusqu'à douze, une barre au-delà", () => {
+    const cases = (html: string) => [(html.match(/class="c-plein" height="32"/g) ?? []).length, (html.match(/class="c-piste" height="32"/g) ?? []).length];
+    expect(cases(h("p-parrain"))).toEqual([3, 7]);
+    expect(cases(h("e-parrain"))).toEqual([6, 4]);
+    expect(cases(h("p-plafond"))).toEqual([10, 0]);
+    expect(cases(h("e-plafond"))).toEqual([10, 0]);
+    expect(cases(h("e-parrain", { recompenses: 250, plafond: 1000 }))).toEqual([0, 0]);
+    expect(h("e-parrain", { recompenses: 250, plafond: 1000 })).toContain('width="25%"');
+  });
+  it("le plafond remplit la barre, les crédits épuisés la vident", () => {
+    expect(h("a-plafond")).toContain('width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;"><tr><td class="c-plein"');
+    expect(h("a-epuises")).not.toContain('class="c-plein"');
   });
   it("la bulle à la couleur de l'agent, coin bas gauche resserré", () => {
     expect(h("reponse")).toContain('bgcolor="#2F6FDE" style="background-color:#2F6FDE;border-radius:18px 18px 18px 6px;');
   });
-  it("la pastille d'état pleine : couleur du thème, texte blanc 12 px", () => {
-    expect(h("i-regle")).toMatch(/class="c-etat" bgcolor="#C23A3A" style="background-color:#C23A3A;border-radius:8px;padding:3px 8px;[^"]*font-size:12px;[^"]*color:#FFFFFF;/);
-    expect(h("i-regle", { theme: "sombre" })).toContain('class="c-etat" bgcolor="#C9403F"');
-    expect(h("i-regle", { theme: "systeme" })).toContain(".c-etat{background-color:#C9403F!important;}");
+  it("un lien à côté du bouton : le bouton d'abord dans le code", () => {
+    for (const [id, lien] of [["p-filleul", "Parrainer"], ["n-achat", "Voir le\u00a0reçu"]] as const) {
+      expect(h(id)).toContain(`>${lien}`);
+      expect(h(id).indexOf(">Voir\u00a0mes")).toBeLessThan(h(id).indexOf(`>${lien}`));
+    }
   });
-  it("un lien à côté du bouton : le bouton d'abord dans le code, le lien à gauche ; sous 360 px, le lien passe dessous", () => {
-    const f = h("p-filleul");
-    expect(f).toContain('<table role="presentation" dir="rtl"');
-    expect(f.indexOf('class="m-act-b"')).toBeLessThan(f.indexOf('class="m-act-l"'));
-    expect(f).toContain(".m-act-b,.m-act-l{display:block!important;width:100%!important;}");
-  });
-});
-
-describe("a-effacement (Julien, 20.12.2026)", () => {
-  it("le titre « dans 1 mois », la raison et la date limite, dans le HTML et le texte", () => {
+  it("la version de Julien d'a-effacement reste entière dans le texte", () => {
     const r = rendreCourriel(DONNEES["a-effacement"]);
-    expect(r.html).toMatch(/>Votre[ \u00a0]compte[ \u00a0]sera[ \u00a0]effacé<br>dans\u00a01\u00a0mois<\/span><\/h1>/);
-    expect(nu(r.html)).toContain("Vous ne vous êtes pas connecté depuis 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte.");
-    expect(r.html).toMatch(/depuis[ \u00a0]11\u00a0mois\.<br>Connectez-vous/);
     expect(r.texte).toContain(francais("Vous ne vous êtes pas connecté depuis 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte."));
     expect(r.texte.split("\n")[0]).toBe(francais("Votre compte sera effacé dans 1 mois"));
   });
@@ -281,14 +315,20 @@ describe("l'année du copyright vient de la date d'envoi", () => {
 });
 
 describe("les coupures de ligne, écrites au sens", () => {
-  it("c-inscription : saut dur après « saisie » ; n-bienvenue : saut seulement sur téléphone après « MEGGA » ; a-reste : après « crédits »", () => {
-    const h = (id: (typeof LOT1)[number]) => rendreCourriel(DONNEES[id]).html;
+  it("un saut dur, ou un saut du téléphone seul, retiré sur ordinateur et dans Outlook", () => {
+    const h = (id: DonneesCourriel["id"]) => rendreCourriel(DONNEES[id]).html;
     expect(h("c-inscription")).toContain("vient d&#39;être\u00a0saisie<br>sur\u00a0la\u00a0page");
-    expect(h("n-bienvenue")).toContain('Votre\u00a0compte\u00a0MEGGA <br class="m-br" style="display:none;">vient');
-    expect(h("n-bienvenue")).toContain(".m-br{display:inline!important;}");
-    expect(h("a-reste")).toContain("Il\u00a0reste 1\u00a0200\u00a0crédits<br>jusqu&#39;au\u00a01er\u00a0janvier");
-    expect(rendreCourriel({ ...(DONNEES["a-reste"] as Extract<DonneesCourriel, { id: "a-reste" }>), reste: 1 }).html).toContain("1\u00a0crédit<br>jusqu");
-    expect(rendreCourriel(DONNEES["a-reste"]).texte.split("\n")[0]).toBe(francais("Il reste 1 200 crédits jusqu'au 1er janvier"));
+    expect(h("n-offerts")).toContain('d&#39;ajouter <!--[if !mso]><!--><br class="m-br"><!--<![endif]-->ces');
+    expect(h("n-offerts")).toContain(".m-br{display:none!important;}");
+  });
+  it("les nombres au singulier", () => {
+    const un = (id: DonneesCourriel["id"], plus: object) => corps(rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel).html);
+    expect(un("a-reste", { reste: 1 })).toContain("Il reste 1 crédit jusqu'au 1er janvier");
+    expect(un("n-offerts", { credits: 1 })).toContain("1 crédit offert ");
+    expect(un("n-achat", { credits: 1 })).toContain("1 crédit ajouté ");
+    expect(un("p-parrain", { credits: 1 })).toContain("1 crédit pour vous");
+    expect(un("e-filleul", { conversations: 1 })).toContain("1 conversation offerte ");
+    expect(un("a-essai", { jours: 1 })).toContain("dans 1 jour ");
   });
 });
 
@@ -304,14 +344,14 @@ describe("les corrections de Julien du 26.12.2026", () => {
     expect(nu(rendreCourriel({ ...d, jamais: false }).html)).toContain("Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.");
   });
   it("e-inscrit : « grâce à vous » ne se coupe pas", () => {
-    expect(rendreCourriel(DONNEES["e-inscrit"]).html).toMatch(/MEGGA grâce\u00a0à\u00a0vous<\/span><\/h1>/);
+    expect(rendreCourriel(DONNEES["e-inscrit"]).html).toMatch(/<br><span [^>]*>MEGGA grâce[ \u00a0]à\u00a0vous<\/span><\/h1>/);
   });
 });
 
 describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
   const part = (reste: number, total: number) => {
     const h = rendreCourriel({ id: "a-reste", reste, total, fin: "1er janvier", lien: LIEN }).html;
-    return h.match(/<table role="presentation" width="(\d+)%" cellpadding="0" cellspacing="0" border="0" style="width:\d+%;"><tr><td class="c-bouton" height="8"/)?.[1] ?? null;
+    return h.match(/<table role="presentation" width="(\d+)%" cellpadding="0" cellspacing="0" border="0" style="width:\d+%;border-collapse:separate;"><tr><td class="c-plein" height="16"/)?.[1] ?? null;
   };
   it("20 % au seuil d'alerte, bornes comprises", () => {
     expect(part(1200, 6000)).toBe("20");
@@ -322,29 +362,24 @@ describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
     expect(part(100, 0)).toBeNull();
     expect(part(-5, 100)).toBeNull();
   });
-  it("une jauge vide garde sa hauteur de 8 px ; le nombre et la date ne se lisent qu'une fois, dans le titre", () => {
+  it("une jauge vide garde sa hauteur de 16 px ; le nombre et la date ne se lisent qu'une fois, dans le titre", () => {
     const h = rendreCourriel({ id: "a-reste", reste: 0, total: 6000, fin: "1er janvier", lien: LIEN }).html;
-    expect(h).toContain('<div style="height:8px;font-size:0;line-height:0;">&nbsp;</div>');
+    expect(h).toMatch(/<td class="c-piste" height="16"[^>]*>&nbsp;<\/td>/);
     const l = rendreCourriel(DONNEES["a-reste"]).html;
-    expect(l).toContain('border-radius:4px;');
     for (const x of ["1 200", "1er janvier"]) expect(nu(l).split(x), x).toHaveLength(2);
   });
 });
 
 describe("les textes de Julien, une fois écrits", () => {
-  it("validité, filet et « si ce n'est pas vous » dans la carte du code ; le filet seulement avec le texte qui le suit", () => {
+  it("la validité et le « si ce n'est pas vous » dans la carte du code, chacun seulement s'il est écrit", () => {
     const tout = rendreCourriel(DONNEES["c-inscription"], { textes: ECRITS });
-    expect(nu(tout.html)).toContain("Validité d'essai.");
-    expect(nu(tout.html)).toContain("Sinon d'essai.");
-    expect(tout.html).toContain('class="c-sep" height="1"');
+    expect(corps(tout.html)).toMatch(/^Créer votre compte 482913 ?Validité d'essai\. ?Cette adresse .* MEGGA\. ?Sinon d'essai\.$/);
     expect(tout.texte).toContain("482913\n" + "Validité d'essai.\nSinon d'essai.");
-    const sansSinon = rendreCourriel(DONNEES["c-inscription"], { textes: { ...ECRITS, sinonCode: "" } });
-    expect(nu(sansSinon.html)).toContain("Validité d'essai.");
-    expect(sansSinon.html).not.toContain('class="c-sep"');
-    const sansValidite = rendreCourriel(DONNEES["c-inscription"], { textes: { ...ECRITS, validiteCode: "" } });
-    expect(sansValidite.html).not.toContain("Validité");
-    expect(sansValidite.html).toContain('class="c-sep"');
-    expect(sansValidite.texte).not.toContain("Validité");
+    for (const [cle, mot] of [["sinonCode", "Sinon"], ["validiteCode", "Validité"]] as const) {
+      const sans = rendreCourriel(DONNEES["c-inscription"], { textes: { ...ECRITS, [cle]: "" } });
+      expect(sans.html).not.toContain(mot);
+      expect(sans.texte).not.toContain(mot);
+    }
   });
 
   it("la raison de l'envoi : l'adresse du destinataire n'entre au pied que par elle, échappée", () => {
@@ -367,7 +402,7 @@ describe("les textes de Julien, une fois écrits", () => {
 
   it("un texte blanc compte pour absent", () => {
     const r = rendreCourriel(DONNEES["c-inscription"], { textes: { ...ECRITS, validiteCode: "   ", sinonCode: "\n" } });
-    expect(r.html).not.toContain('class="c-sep"');
+    expect(r.html).toBe(rendreCourriel(DONNEES["c-inscription"]).html);
   });
 });
 
@@ -382,15 +417,15 @@ describe("le thème", () => {
       if (sombre.includes('class="c-champ"')) expect(sombre).toContain("background-color:#27292D;");
       expect(sombre).toContain("color:#ECEDEF;");
       expect(clair).toContain("background-color:#F1F1F1;");
-      const sans = (h: string) => h.replace(/#[0-9A-Fa-f]{6}/g, "#").replace(/(light|dark) only/g, "").replace(/logo-(carte|pied)-(clair|sombre)/g, "logo");
+      const sans = (h: string) => h.replace(/#[0-9A-Fa-f]{6}/g, "#").replace(/(light|dark) only/g, "").replace(/ticket-(clair|sombre)/g, "ticket");
       expect(sans(sombre)).toBe(sans(clair));
     }
   });
-  it("« systeme » : le clair, et le Graphite sous prefers-color-scheme ; les logos clairs seuls par défaut", () => {
-    const h = rendreCourriel(DONNEES["a-reste"], { theme: "systeme" }).html;
+  it("« systeme » : le clair, et le Graphite sous prefers-color-scheme ; le reçu clair seul par défaut", () => {
+    const h = rendreCourriel(DONNEES["n-achat"], { theme: "systeme" }).html;
     expect(h).toContain("@media (prefers-color-scheme:dark){.c-fond{background-color:#121416!important;}");
-    expect(h).toContain(".m-img-clair,.m-pimg-clair{display:none!important;}");
-    expect(h).toContain('<!--[if !mso]><!--><img class="m-img-sombre"');
+    expect(h).toContain(".m-clair{display:none!important;}");
+    expect(h).toContain('<!--[if !mso]><!--><img class="m-sombre"');
     expect(h).toContain("background-color:#F1F1F1;");
   });
 });

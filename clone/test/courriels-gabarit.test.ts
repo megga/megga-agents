@@ -72,7 +72,7 @@ describe("typographie, dates, valeurs", () => {
 
   it("une adresse longue se coupe plutôt que de déborder", () => {
     const h = rendreCourriel({ id: "s-adresse", adresse: "julie.marchand-dupont@exemple.ch", date: "1er décembre 2026", heure: "22:41" }).html;
-    expect(h).toMatch(/overflow-wrap:anywhere;word-break:break-word;">julie\.marchand-dupont@exemple\.ch<\/td>/);
+    expect(h).toMatch(/overflow-wrap:anywhere;word-break:break-word;">julie\.marchand-dupont@exemple\.ch<\/span><\/div>/);
   });
 
   it("le rendu reste linéaire : 160 000 signes dans une adresse en moins de 200 ms", () => {
@@ -176,8 +176,8 @@ describe("typographie, dates, valeurs", () => {
   it("le bouton du support écrit à support@megga.ai ; les images peuvent venir d'ailleurs pour un aperçu", () => {
     const r = rendreCourriel({ id: "s-mdp", date: "1er décembre 2026", heure: "22:41" }, { images: "file:///tmp/courriels/" });
     expect(r.html).toContain('href="mailto:support@megga.ai"');
-    expect(r.html).toContain('src="file:///tmp/courriels/logo-carte-clair.png"');
-    expect(r.html).toContain('src="file:///tmp/courriels/logo-pied-clair.png"');
+    expect(r.html).toContain('src="file:///tmp/courriels/logo-bandeau.png"');
+    expect(r.html).toContain('src="file:///tmp/courriels/bandeau-cadenas.png"');
     expect(r.texte).toContain("Contacter le support\u00a0: support@megga.ai");
   });
 

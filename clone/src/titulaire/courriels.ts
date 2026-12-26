@@ -18,9 +18,13 @@ export const lienConsole = (m: Magasin, ecran: keyof typeof ECRANS) => `${adress
 /** Une date comme la toile, dans le fuseau du titulaire : « 1er décembre 2026 », ou « 4 décembre » sans l'année. */
 export const dateCourriel = (m: Magasin, t: number, annee = true) => dateFr(new Date(t), m.config().fuseau, annee);
 
-/** L'agent du titulaire, tel que la console le montre (le clone choisi à l'onboarding, Zephi avant lui) : son prénom. */
+/**
+ * L'agent du titulaire, tel que la console le montre (le clone choisi à l'onboarding, Zephi avant lui) : son prénom et sa
+ * mascotte. Avec une image importée, l'e-mail n'a pas d'image d'agent.
+ */
 export async function agentCourriel(m: Magasin): Promise<Agent> {
-  return { prenom: (await lireProfil(m)).nom };
+  const { nom, mascotte } = await lireProfil(m);
+  return { prenom: nom, ...(mascotte ? { mascotte } : {}) };
 }
 
 type Donnees = DonneesCourriel | (() => DonneesCourriel | Promise<DonneesCourriel>);

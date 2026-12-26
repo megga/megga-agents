@@ -1,8 +1,7 @@
-// Le gabarit des e-mails de MEGGA Agent, dans la nouvelle mise en page (lots 1 et 2, Julien, 20.12.2026, d'après les
-// maquettes validées) : une carte de 600 px, le logo dans la carte, le titre, la phrase, le bloc de l'e-mail (code,
-// récapitulatif, jauge, bulle de l'agent, demande à valider), le bouton à droite et le lien discret à gauche, puis le pied
-// sur le fond (logo, raison de l'envoi, liens, adresse, copyright). Aucune mascotte. Deux thèmes, clair et Graphite, et
-// « systeme » qui suit l'appareil.
+// Le gabarit des e-mails de MEGGA Agent (Julien, 26.12.2026, d'après les maquettes validées) : un bandeau de 600 px en
+// dégradé, avec le logo, le titre et une image propre au sujet, puis une carte courte, avec l'information utile et un seul
+// bouton à droite, et le pied sur le fond. Une ligne géante du titre porte la réponse (un montant, un nombre, un nom). Deux
+// thèmes, clair et Graphite, et « systeme » qui suit l'appareil.
 //
 // Le module n'importe rien : il est copié tel quel dans la console et importé par la porte.
 // Il rend du HTML d'e-mail (tableaux, styles en ligne, aucune position absolue) et la version texte à côté. Les textes fixes
@@ -55,9 +54,12 @@ export type Geste = (typeof GESTES)[number];
 /** L'état qui ouvre le titre et le sujet d'une alerte de règle. */
 export type EtatAlerte = "Alerte" | "Avertissement" | "Sans données" | "Rétabli" | "Rappel";
 
-/** L'agent du client : son prénom (les e-mails n'ont pas d'image d'agent). */
+/** Les huit mascottes de MEGGA, telles que l'onboarding les nomme : une image de chacune par scène. */
+export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
+/** L'agent du client : son prénom et sa mascotte, absente quand il a une image importée (l'e-mail n'a alors pas d'image). */
 export interface Agent {
   prenom: string;
+  mascotte?: (typeof MASCOTTES)[number];
 }
 /** L'agent qui parle dans un e-mail : sa couleur (fiche de l'agent) colore la bulle. */
 export interface AgentParlant extends Agent {
@@ -288,6 +290,8 @@ interface Modele {
 
 const NOTE_PERSONNE = "Si ce n'est pas vous, ne le donnez à personne.";
 const SINON = "Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils.";
+/** La même, plus courte, dans la carte : le bouton y mène déjà à Activité et appareils. */
+const SINON_COURT = "Si ce n'est pas vous,\nchoisissez « Ce n'était pas moi ».";
 const CONTACTER = "Contacter le support";
 const quand = (m: Moment): [string, string] => ["Quand", `${m.date}, ${m.heure}`];
 
@@ -650,11 +654,8 @@ function modele(d: DonneesCourriel): Modele {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Le rendu HTML.
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Le rendu (lots 1 et 2, Julien, 20.12.2026) : carte de 600 px, logo dans la carte, vrai pied sur le fond. Les textes viennent
-// de `modele` (ceux de Julien, au mot près) ; la mise en page est celle des maquettes validées.
+// Le rendu : le bandeau et la carte (Julien, 26.12.2026). Les textes viennent de `modele` ; `mise` dit ce que chaque e-mail
+// montre, et ne garde que ce que le titre ou le dessin ne disent pas déjà.
 
 const attr = (s: string) => echapper(s);
 
@@ -697,27 +698,75 @@ const SINON_CODE: Partial<Record<IdCourriel, "sinonCode" | "sinonOubli" | "sinon
   "c-equipe": "sinonEquipe",
 };
 
-/** Les jetons (design/tokens.json : fond.page, fond.carte, fond.champ, texte.*, fond.action, trait.separateur, fond.piste). */
+/** Les couleurs de la carte et du fond, selon le thème. `plein` : le remplissage d'une jauge ; `ticket` : le reçu. */
 interface Jetons {
   fond: string;
   carte: string;
   champ: string;
   encre: string;
   t2: string;
-  bouton: string;
-  surBouton: string;
-  sep: string;
   piste: string;
+  ticket: string;
 }
 const JETONS: Record<Palette, Jetons> = {
-  clair: { fond: "#F1F1F1", carte: "#FFFFFF", champ: "#F1F1F1", encre: "#010714", t2: "#6C6B6B", bouton: "#0866FF", surBouton: "#FFFFFF", sep: "#E6E6E6", piste: "#E1E1E1" },
-  sombre: { fond: "#121416", carte: "#1E2023", champ: "#27292D", encre: "#ECEDEF", t2: "#A0A3AA", bouton: "#0866FF", surBouton: "#FFFFFF", sep: "#2B2D31", piste: "#37393E" },
+  clair: { fond: "#F1F1F1", carte: "#FFFFFF", champ: "#F1F1F1", encre: "#010714", t2: "#6C6B6B", piste: "#D3D3D6", ticket: "#ECECEE" },
+  sombre: { fond: "#121416", carte: "#1E2023", champ: "#27292D", encre: "#ECEDEF", t2: "#A0A3AA", piste: "#45484E", ticket: "#33363B" },
 };
-/** Les pastilles pleines de l'état d'une alerte (console/src/app/globals.css, --etat-* ; Graphite : la variante douce). */
-const ETATS: Record<Palette, Record<EtatAlerte, string>> = {
-  clair: { Alerte: "#C23A3A", Avertissement: "#B5531F", "Sans données": "#5E636C", Rétabli: "#0F7A63", Rappel: "#5B52D6" },
-  sombre: { Alerte: "#C9403F", Avertissement: "#BD5A26", "Sans données": "#55595F", Rétabli: "#14806A", Rappel: "#6159E0" },
+const BLEU = "#0866FF";
+/** L'encre du bandeau et du calendrier : la même dans les deux thèmes, le bandeau garde ses couleurs. */
+const SUR = "#010714";
+/**
+ * Les trois bandeaux : deux couleurs en dégradé, et la couleur unie des messageries qui n'ont pas de dégradé (Outlook,
+ * Yahoo). Rose : le compte et les cadeaux ; eau : les crédits ; lilas : l'abonnement, la sécurité, l'effacement.
+ */
+type Fond = "rose" | "eau" | "lilas";
+const FONDS: Record<Fond, readonly [string, string, string]> = {
+  rose: ["#F8D1C9", "#DDCCFF", "#EBCFE4"],
+  eau: ["#8DC8FF", "#9DFFCA", "#95E4E5"],
+  lilas: ["#CCEDFF", "#C9A9FF", "#CBCBFF"],
 };
+/** Les pastilles pleines de l'état d'une alerte (console/src/app/globals.css, --etat-*), posées sur le bandeau. */
+const ETATS: Record<EtatAlerte, string> = { Alerte: "#C23A3A", Avertissement: "#B5531F", "Sans données": "#5E636C", Rétabli: "#0F7A63", Rappel: "#5B52D6" };
+
+/**
+ * Les images du bandeau (site/public/courriels/bandeau-<nom>.png) : 600 px de large, fond transparent, le dégradé passe
+ * dessous. Le nombre est leur hauteur affichée ; le fichier fait le double.
+ */
+const IMAGES = {
+  "bienvenue-brio": 362,
+  "bienvenue-kumo": 372,
+  "bienvenue-lumo": 433,
+  "bienvenue-mimo": 364,
+  "bienvenue-nilo": 385,
+  "bienvenue-ouma": 353,
+  "bienvenue-tilo": 409,
+  "bienvenue-zephi": 282,
+  cadenas: 270,
+  carte: 240,
+  enveloppe: 250,
+  essai: 332,
+  filleul: 342,
+  inscrit: 332,
+  offerts: 342,
+  ordinateur: 300,
+  "ordinateur-eteint": 300,
+  parrain: 342,
+  "pause-brio": 302,
+  "pause-kumo": 302,
+  "pause-lumo": 302,
+  "pause-mimo": 302,
+  "pause-nilo": 302,
+  "pause-ouma": 302,
+  "pause-tilo": 302,
+  "pause-zephi": 302,
+  telephone: 300,
+  "telephone-eteint": 300,
+} as const;
+type Image = keyof typeof IMAGES;
+/** L'image de l'agent dans une scène, d'après sa mascotte ; aucune quand il a une image importée. */
+const scene = (genre: "bienvenue" | "pause", a: Agent): Image | undefined => (a.mascotte && (MASCOTTES as readonly string[]).includes(a.mascotte) ? (`${genre}-${a.mascotte.toLowerCase()}` as Image) : undefined);
+/** L'appareil dessiné : un téléphone quand son nom en dit un, sinon un ordinateur. */
+const appareilDe = (nom: string): "telephone" | "ordinateur" => (/iphone|ipad|android/i.test(nom) ? "telephone" : "ordinateur");
 
 /**
  * Les liens du pied : Aide seul (Julien, 20.12.2026). Confidentialité et Conditions reviendront le jour où megga.ai revient
@@ -726,46 +775,34 @@ const ETATS: Record<Palette, Record<EtatAlerte, string>> = {
 const LIENS_PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
 
 /**
- * Les coupures de ligne des maquettes : après un mot (ou avant, « avant »), un « \n » dur, un « \r » seulement sur
- * téléphone, ou une espace insécable qui garde deux mots ensemble. Sans effet si le texte n'a pas le mot. Les phrases se
- * coupent aussi d'office après chaque point qui finit une phrase.
+ * Les coupures de ligne des phrases : après un mot (ou avant, « avant »), un « \n » dur ou un « \r » seulement sur
+ * téléphone. Sans effet si la phrase n'a pas le mot. Chaque phrase commence sa propre ligne.
  */
-type Coupe = readonly [mot: string, signe: "\n" | "\r" | "\u00a0", avant?: "avant"];
-const APRES_PAS: Coupe[] = [["n'êtes pas", "\r"]];
-const COUPES: Partial<Record<IdCourriel, { titre?: Coupe[]; phrase?: Coupe[] }>> = {
-  "c-inscription": { phrase: [["saisie", "\n"]] },
-  "c-oubli": { phrase: [["oublié »", "\n"]] },
-  "c-adresse": { phrase: [["en cours", "\n"]] },
-  "c-nouvelle": { phrase: [["indiquée", "\n"]] },
-  "c-preuve": { phrase: [["ce code,", "\n"]] },
-  "c-equipe": { phrase: [["mot de passe", "\n"]] },
-  "s-connexion": { phrase: [["pas moi »", "\n"]] },
-  "s-modif": { phrase: [["pas moi »", "\n"]] },
-  "s-pasmoi": { phrase: [["choisi", "\n"]] },
-  "s-mdp": { phrase: [...APRES_PAS, ["changement,", "\n"]] },
-  "s-adresse": { phrase: [...APRES_PAS, ["changement,", "\n"]] },
-  "s-nouvelle": { titre: [["celui", "\n"]], phrase: [["nouvelle adresse", "\n"]] },
-  "a-refus": { titre: [["du", "\n", "avant"]], phrase: [["paiement,", "\r"], ["en pause", "\n"]] },
-  "a-pause": { phrase: [["n'a", "\n", "avant"], ["dès le paiement", "\u00a0"]] },
-  "a-veille": { phrase: [["et vous ne", "\n", "avant"], ["pas connecté", "\r"]] },
-  "a-effacement": { titre: [["effacé", "\n"]], phrase: [["pour garder", "\n", "avant"]] },
-  "a-essai": { titre: [["termine", "\r"]] },
-  "a-renouvellement": { titre: [["renouvelle", "\n"]] },
-  "a-plafond": { titre: [["atteint :", "\r"]] },
-  "a-usage": { phrase: [["payée", "\n"]] },
-  "a-epuises": { titre: [["épuisés", "\n"]], phrase: [["ou jusqu'à", "\n", "avant"], ["ou jusqu'à", "\r"], ["prochain", "\u00a0"], ["achat", "\u00a0"]] },
-  "a-reste": { titre: [["jusqu'au", "\n", "avant"]] },
-  "p-inscrit": { titre: [["MEGGA", "\n"]] },
-  "p-filleul": { phrase: [["du parrainage", "\n"]] },
-  "p-plafond": { titre: [["parrainage", "\r"]] },
-  "e-inscrit": { titre: [["grâce", "\u00a0"]], phrase: [["avez invitée", "\n"]] },
-  "e-filleul": { phrase: [["recommandez MEGGA :", "\n"]] },
-  "e-plafond": { titre: [["parrainage", "\r"]] },
-  "n-bienvenue": { phrase: [["MEGGA", "\r"]] },
-  "n-suppression": { phrase: [...APRES_PAS, ["suppression,", "\n"]] },
-  "n-suppression-clone": { phrase: [...APRES_PAS, ["suppression,", "\n"]] },
+type Coupe = readonly [mot: string, signe: "\n" | "\r", avant?: "avant"];
+const CONTACT: Coupe[] = [["changement,", "\n"], ["suppression,", "\n"]];
+const COUPES: Partial<Record<IdCourriel, Coupe[]>> = {
+  "c-inscription": [["saisie", "\n"]],
+  "c-oubli": [["oublié »", "\n"]],
+  "c-adresse": [["e-mail est en cours", "\n"]],
+  "c-nouvelle": [["indiquée", "\n"]],
+  "c-preuve": [["ce code,", "\n"]],
+  "c-equipe": [["mot de passe", "\n"]],
+  "s-pasmoi": [["choisi", "\n"]],
+  "s-mdp": [["avec un code", "\n", "avant"], ...CONTACT],
+  "s-adresse": [["à l'ancienne", "\n", "avant"], ...CONTACT],
+  "s-nouvelle": [["à la nouvelle", "\n", "avant"]],
+  "a-pause": [["du", "\n", "avant"], ["dès", "\r", "avant"]],
+  "a-usage": [["n'a pas pu", "\r", "avant"], ["avec la carte", "\n", "avant"]],
+  "p-filleul": [["du parrainage", "\n"]],
+  "p-parrain": [["invitée", "\r"]],
+  "p-plafond": [["Merci :", "\r"], ["invitée", "\r"]],
+  "e-filleul": [["premier", "\r", "avant"], ["recommandez MEGGA :", "\n"]],
+  "e-parrain": [["invitée", "\r"]],
+  "e-plafond": [["invitée", "\r"]],
+  "n-offerts": [["d'ajouter", "\r"]],
+  "n-suppression": CONTACT,
+  "n-suppression-clone": CONTACT,
 };
-const NOTE_COUPES: Coupe[] = [["vous,", "\n"]];
 
 function couper(t: string, coupes: readonly Coupe[] = []): string {
   for (const [mot, signe, avant] of coupes) {
@@ -777,11 +814,14 @@ function couper(t: string, coupes: readonly Coupe[] = []): string {
   return t;
 }
 
-/** La largeur d'un bouton pour le VML d'Outlook : le texte en Poppins 500 à 14 px, plus 24 px de côtés. */
-const largeurBouton = (texte: string) => Math.ceil((largeur(texte) * 14) / 14.5) + 24;
+/** La largeur d'un bouton pour le VML d'Outlook : le texte en Poppins 500 à 16 px, plus 48 px de côtés. */
+const largeurBouton = (texte: string) => Math.ceil((largeur(texte) * 16) / 14.5) + 48;
 
 /** « e-mail » ne se coupe pas au trait d'union (« Nouvel e- | mail ») : Chromium y coupe une colonne étroite. */
 const sansCoupe = (html: string) => html.replace(/e-mail/g, '<span style="white-space:nowrap;">e-mail</span>');
+
+/** Un texte affiché : typographie française, petits mots liés, puis échappé. */
+const T = (s: string) => sansCoupe(echapper(lier(francais(s))));
 
 /** « {adresse} » remplacé par le destinataire ; null quand il manque ou que la raison n'est pas écrite. */
 function raisonDuPied(raison: string, destinataire?: string): { html: string; texte: string } | null {
@@ -810,12 +850,12 @@ const part = (n: number, total: number) => {
   return Math.min(100, Math.max(1, Math.round((n / total) * 100)));
 };
 
-/** Les e-mails dont la ligne « Parrainages récompensés » se lit sur une jauge (récompenses sur plafond). */
-const JAUGE_PARRAINAGES: ReadonlySet<IdCourriel> = new Set(["p-parrain", "p-plafond", "e-parrain", "e-plafond"]);
-
-/** Le texte de la phrase : l'intro et le corps, une ligne par phrase, avec les coupures de la maquette. */
-const phraseDe = (id: IdCourriel, m: Modele) =>
-  couper([m.intro, ...(m.corps ?? [])].filter(Boolean).join("\n").replace(/\. (?=\p{Lu})/gu, ".\n"), COUPES[id]?.phrase);
+/** Les phrases de l'e-mail, une par paragraphe, avec leurs coupures. */
+const phrasesDe = (id: IdCourriel, m: Modele) =>
+  [m.intro, ...(m.corps ?? [])]
+    .filter((x): x is string => !!x)
+    .flatMap((x) => x.split(/(?<=\.) (?=\p{Lu})/u))
+    .map((x) => couper(x, COUPES[id]));
 
 /** Le « si ce n'est pas vous » d'un code : sa note, sinon le texte de Julien (vide tant qu'il ne l'a pas écrit). */
 const sinonDe = (id: IdCourriel, m: Modele, textes: TextesAFournir) => {
@@ -826,154 +866,334 @@ const sinonDe = (id: IdCourriel, m: Modele, textes: TextesAFournir) => {
 /** Les liens du pied : aucun sur une alerte interne, sans « Aide » quand le bouton écrit déjà au support. */
 const liensDuPied = (id: IdCourriel, m: Modele) => (familleDe(id) === "alerte" ? [] : m.aide ? LIENS_PIED : []);
 
+/**
+ * Le titre du bandeau, ligne par ligne. « petite » accompagne ; « titre » est le titre d'un e-mail sans chiffre ;
+ * « geante » porte la réponse (un montant, un nombre, un nom), une seule par e-mail.
+ */
+interface Ligne {
+  t: string;
+  genre: "petite" | "titre" | "geante";
+}
+const geante = (t: string): Ligne => ({ t, genre: "geante" });
+/** La largeur de `t` à `taille` px, avec l'approche de -0,03 em des titres. */
+const largeurTitre = (t: string, taille: number) => (largeur(francais(t)) * taille) / 14.5 - 0.03 * taille * ([...t].length - 1);
+/** Les places : la largeur utile sur ordinateur, à 360 px et à 320 px de large. */
+const PLACES = [520, 288, 264] as const;
+const TAILLES = {
+  titre: [[48, 44, 40, 36], [30, 27, 24, 22], [27, 24, 22, 20]],
+  geante: [[88, 72, 56, 48, 40, 32], [56, 48, 40, 36, 30, 26, 22], [48, 40, 36, 30, 26, 22, 20]],
+} as const;
+/** Pour chaque place, la plus grande taille où toutes les lignes tiennent ; `tient` : aucune ne se coupe. */
+function taillesDe(genre: "titre" | "geante", textes: string[]): { px: number; tient: boolean }[] {
+  return PLACES.map((place, i) => {
+    const pas = TAILLES[genre][i];
+    const px = pas.find((p) => textes.every((t) => largeurTitre(t, p) <= place));
+    return { px: px ?? pas[pas.length - 1], tient: px !== undefined };
+  });
+}
+/** Un titre sur une ligne s'il y tient à 48 px, sinon sur deux, coupé au plus équilibré (jamais après un petit mot). */
+function enDeux(t: string): Ligne[] {
+  const ligne = (x: string): Ligne => ({ t: x, genre: "titre" });
+  const s = lier(francais(t));
+  if (largeurTitre(s, 48) <= PLACES[0]) return [ligne(t)];
+  const mots = s.split(" ");
+  let meilleur: [string, string] | null = null;
+  let mini = Infinity;
+  for (let i = 1; i < mots.length; i++) {
+    const [a, b] = [mots.slice(0, i).join(" "), mots.slice(i).join(" ")];
+    const large = Math.max(largeurTitre(a, 48), largeurTitre(b, 48));
+    if (large < mini) [mini, meilleur] = [large, [a, b]];
+  }
+  return meilleur ? meilleur.map(ligne) : [ligne(t)];
+}
+
+/** « 15 novembre 2027 » : la feuille du calendrier (jour, puis mois et année) ; null si la date s'écrit autrement. */
+const feuilleDe = (date: string) => /^(1er|\d{1,2})[ \u00a0](\p{L}+(?:[ \u00a0]\d{4})?)$/u.exec(date)?.slice(1, 3) ?? null;
+
+/** Ce que l'e-mail affiche : son bandeau, puis les blocs de sa carte. */
+interface Mise {
+  fond: Fond;
+  titre: (string | Ligne)[];
+  image?: Image;
+  /** La feuille du calendrier, sous le titre. */
+  feuille?: string[];
+  etat?: EtatAlerte;
+  blocs: Bloc[];
+}
+type Bloc =
+  | { b: "textes"; t: string[] }
+  | { b: "gris"; t: string }
+  | { b: "valeur"; t: string; gris?: string }
+  | { b: "mesure"; l: string; v: string }
+  | { b: "code"; t: string }
+  | { b: "codeParrain"; l: string; t: string }
+  | { b: "bulle"; t: string; couleur: string }
+  | { b: "rangs"; l: [string, string][] }
+  | { b: "ticket"; valeur?: [string, string]; l: [string, string][] }
+  | { b: "barre"; p: number }
+  | { b: "cases"; n: number; sur: number }
+  // Le bouton, seul à droite ; `cote` : ce qui le précède sur la même rangée (le bouton passe dessous sur téléphone).
+  | { b: "action"; cote?: Bloc };
+
+/** Les seules phrases écrites ici : celles que le bandeau ou le dessin raccourcissent (voir `modele` pour les entières). */
+function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
+  const phrases: Bloc[] = phrasesDe(d.id, m).length ? [{ b: "textes", t: phrasesDe(d.id, m) }] : [];
+  const action: Bloc = { b: "action" };
+  const aCote = (cote: Bloc): Bloc[] => [{ b: "action", cote }];
+  const moment = (x: Moment) => `${x.date}, ${x.heure}`;
+  /** « 3 sur 10 », puis ce que ce nombre compte. */
+  const compte = (n: number, sur: number): Bloc[] => [{ b: "cases", n, sur }, { b: "valeur", t: `${n} sur ${sur}`, gris: "Parrainages récompensés\rcette année" }];
+  const recu = (carte: Carte, date: string, montant?: string): Bloc => ({ b: "ticket", valeur: montant ? ["Montant", montant] : undefined, l: [["Date", date], ["Moyen de paiement", `${carte.marque} •••• ${carte.fin}`]] });
+  const simple = (fond: Fond, blocs: Bloc[], image?: Image): Mise => ({ fond, titre: enDeux(m.titre), image, blocs });
+  switch (d.id) {
+    case "c-inscription":
+    case "c-oubli":
+    case "c-adresse":
+    case "c-nouvelle":
+    case "c-preuve":
+    case "c-equipe": {
+      const sinon = couper(sinonDe(d.id, m, textes), [["vous,", "\r"]]);
+      const validite = textes.validiteCode.trim();
+      return simple(d.id === "c-inscription" || d.id === "c-nouvelle" ? "rose" : "lilas", [
+        { b: "code", t: d.code },
+        ...(validite ? [{ b: "gris", t: validite } as const] : []),
+        { b: "textes", t: [...phrasesDe(d.id, m), ...(sinon ? [sinon] : [])] },
+      ]);
+    }
+    case "s-connexion":
+      return simple("lilas", [{ b: "valeur", t: d.appareil, gris: [d.ville, moment(d)].filter(Boolean).join("\n") }, { b: "textes", t: [SINON_COURT] }, action], appareilDe(d.appareil));
+    case "s-modif":
+      return simple(
+        "lilas",
+        [
+          d.appareil ? { b: "valeur", t: d.appareil, gris: [d.ville, moment(d)].filter(Boolean).join("\n") } : { b: "valeur", t: d.date, gris: [d.heure, d.ville].filter(Boolean).join("\n") },
+          { b: "textes", t: [SINON_COURT] },
+          action,
+        ],
+        d.geste === "Prénom changé" || d.geste === "Clone ouvert" ? undefined : "cadenas",
+      );
+    case "s-pasmoi":
+      return simple("lilas", [{ b: "valeur", t: d.appareil, gris: moment(d) }, ...phrases, action], `${appareilDe(d.appareil)}-eteint`);
+    case "s-mdp":
+      return simple("lilas", [{ b: "valeur", t: d.date, gris: d.heure }, ...phrases, action], "cadenas");
+    case "s-adresse":
+      return simple("lilas", [{ b: "valeur", t: d.adresse, gris: moment(d) }, ...phrases, action], "enveloppe");
+    case "s-nouvelle":
+      return simple("lilas", [{ b: "valeur", t: d.date, gris: d.heure }, ...phrases, action], "enveloppe");
+    case "reponse":
+      return { fond: "rose", titre: [geante(d.agent.prenom), "vous a répondu"], blocs: [{ b: "bulle", t: m.bulle!.texte, couleur: m.bulle!.couleur }, action] };
+    case "valider":
+      return { fond: "rose", titre: [geante(d.agent.prenom), "attend votre accord"], blocs: [{ b: "valeur", t: d.action }, { b: "rangs", l: d.lignes }, action] };
+    case "a-refus":
+      return { fond: "lilas", titre: ["Paiement de", geante(d.montant), `refusé le ${d.date}`], image: "carte", blocs: aCote({ b: "textes", t: [`Sans paiement,\n${d.agent.prenom} se met en pause\rle ${d.datePause}.`] }) };
+    case "a-pause":
+      return { fond: "lilas", titre: [geante(d.agent.prenom), "est en pause"], image: scene("pause", d.agent), blocs: aCote(phrases[0]) };
+    case "a-veille":
+      return simple("lilas", [{ b: "textes", t: [d.jamais ? "Vous ne vous êtes pas connecté\rdepuis 30 jours." : "Votre abonnement est terminé\net vous ne vous êtes pas connecté\rdepuis 30 jours.", `${d.agent.prenom} garde tout\rjusqu'au ${d.date}.`] }, action], scene("pause", d.agent));
+    case "a-effacement": {
+      const feuille = feuilleDe(d.date);
+      return { fond: "lilas", titre: ["Votre compte sera effacé le", ...(feuille ? [] : [geante(d.date)])], feuille: feuille ?? undefined, blocs: aCote({ b: "textes", t: ["Connectez-vous avant cette date\npour garder votre compte."] }) };
+    }
+    case "a-essai":
+      return { fond: "lilas", titre: ["Votre essai se termine dans", geante(pluriel(d.jours, "jour"))], image: "essai", blocs: aCote({ b: "valeur", t: d.prix, gris: `Le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }) };
+    case "a-renouvellement":
+      return { fond: "lilas", titre: ["Votre abonnement\rse renouvelle dans", geante(pluriel(d.jours, "jour"))], blocs: [{ b: "valeur", t: d.prix, gris: `Le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }, ...phrases, action] };
+    case "a-plafond":
+      return { fond: "eau", titre: ["Plafond du mois atteint", geante(d.plafond)], blocs: [{ b: "barre", p: 100 }, { b: "textes", t: [`${d.agent.prenom} met ses tâches en attente\rjusqu'au ${d.fin}.`] }, action] };
+    case "a-usage":
+      return { fond: "lilas", titre: ["Paiement de l'usage", geante(d.montant), `refusé le ${d.date}`], image: "carte", blocs: [...phrases, action] };
+    case "a-epuises":
+      return { fond: "eau", titre: ["Crédits du mois", geante("épuisés"), `jusqu'au ${d.fin}`], blocs: [{ b: "barre", p: 0 }, { b: "textes", t: [`${d.agent.prenom} met ses tâches en attente\rjusqu'à cette date,\nou jusqu'à votre prochain\rachat de crédits.`] }, action] };
+    case "a-reste":
+      return { fond: "eau", titre: ["Il reste", geante(nombre(d.reste)), `${d.reste >= 2 ? "crédits" : "crédit"} jusqu'au ${d.fin}`], blocs: [{ b: "barre", p: part(d.reste, d.total) }, action] };
+    case "p-inscrit":
+      return simple("eau", aCote({ b: "textes", t: [`Vous recevrez ${pluriel(d.credits, "crédit")}\nquand cette personne s'abonnera.`] }), "inscrit");
+    case "e-inscrit":
+      return simple("eau", aCote({ b: "textes", t: [`Vous recevrez ${pluriel(d.conversations, "conversation")}\nquand cette entreprise s'abonnera.`] }), "inscrit");
+    case "p-filleul":
+      return { fond: "rose", titre: [geante(nombre(d.credits)), d.credits >= 2 ? "crédits offerts" : "crédit offert"], image: "filleul", blocs: [...phrases, action] };
+    case "p-parrain":
+      return { fond: "eau", titre: [geante(nombre(d.credits)), `${d.credits >= 2 ? "crédits" : "crédit"} pour vous`], image: "parrain", blocs: [...phrases, ...compte(d.recompenses, d.plafond), action] };
+    case "e-parrain":
+      return { fond: "eau", titre: [geante(nombre(d.conversations)), `${d.conversations >= 2 ? "conversations" : "conversation"} pour vous`], image: "parrain", blocs: [...phrases, ...compte(d.recompenses, d.plafond), action] };
+    case "p-plafond":
+    case "e-plafond":
+      return simple("eau", [...compte(d.plafond, d.plafond), ...phrases, action]);
+    case "e-filleul":
+      return { fond: "rose", titre: [geante(nombre(d.conversations)), d.conversations >= 2 ? "conversations offertes" : "conversation offerte"], image: "offerts", blocs: [...phrases, { b: "codeParrain", l: m.parrainCode![0], t: d.code }, action] };
+    case "i-regle":
+      return { fond: "lilas", etat: d.etat, titre: enDeux(d.regle), blocs: [{ b: "mesure", l: d.mesure, v: d.valeur }, { b: "rangs", l: m.details!.filter(([, v], i) => !(i === 1 && v === d.valeur)) }, action] };
+    case "i-relais":
+      return simple("lilas", [{ b: "rangs", l: d.lignes }, action]);
+    case "n-bienvenue":
+      return { fond: "rose", titre: [{ t: d.prenom ? "Bienvenue," : "Bienvenue", genre: "titre" }, ...(d.prenom ? [{ t: d.prenom, genre: "titre" } as const] : [])], image: scene("bienvenue", d.agent), blocs: aCote({ b: "valeur", t: d.agent.prenom, gris: `Essai jusqu'au ${d.finEssai}` }) };
+    case "n-achat":
+      return { fond: "eau", titre: [geante(nombre(d.credits)), d.credits >= 2 ? "crédits ajoutés" : "crédit ajouté"], blocs: [recu(d.carte, d.date, d.montant), action] };
+    case "n-offerts":
+      return { fond: "rose", titre: [geante(nombre(d.credits)), d.credits >= 2 ? "crédits offerts" : "crédit offert"], image: "offerts", blocs: [...phrases, action] };
+    case "n-remboursement":
+      return { fond: "eau", titre: ["Remboursement de", geante(d.montant)], blocs: [recu(d.carte, d.date), action] };
+    case "n-suppression":
+    case "n-suppression-clone":
+      return simple("lilas", [{ b: "valeur", t: d.date, gris: d.heure }, ...phrases, action]);
+  }
+}
+
+/** L'espace au-dessus d'un bloc : 32 avant le bouton, 24 entre deux groupes, 16 sous des cases. */
+const espaceAvant = (b: Bloc, avant?: Bloc) => (!avant ? 0 : b.b === "action" ? 32 : avant.b === "cases" ? 16 : 24);
+
 function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte): string {
   const palette: Palette = theme === "sombre" ? "sombre" : "clair";
   const systeme = theme === "systeme";
   const j = JETONS[palette];
   // Le thème de l'appareil, quand le client a choisi « systeme » ; sinon le thème choisi, reposé tel quel.
-  const nuitPalette: Palette = systeme ? "sombre" : palette;
-  const nuit = JETONS[nuitPalette];
+  const nuit = JETONS[systeme ? "sombre" : palette];
   const schema = systeme ? "light dark" : palette === "sombre" ? "dark only" : "light only";
-  const id = d.id;
-  const police = (poids: 400 | 500, taille: number, ligne: number) => `font-family:${POPPINS};font-weight:${poids};font-size:${taille}px;line-height:${ligne}px;mso-line-height-rule:exactly;`;
-  const T = (s: string) => sansCoupe(echapper(lier(francais(s))));
+  const x = mise(d, m, ctx.textes);
+
+  // Les tailles : celles du téléphone en ligne (Gmail sur un compte d'ailleurs retire les styles), celles de l'ordinateur par
+  // les classes `t-*`, reposées à partir de 481 px et dans Outlook pour Windows, celles des petits écrans sous 341 px.
+  const corps = (poids: 400 | 500, taille: number, ligne: number) => `font-family:${POPPINS};font-weight:${poids};font-size:${taille}px;line-height:${ligne}px;mso-line-height-rule:exactly;`;
+  const texte = (classe: string, poids: 400 | 500, taille: number, ligne: number, couleur: "encre" | "t2", contenu: string, haut = 0) =>
+    `<div class="c-${couleur} ${classe}" style="${haut ? `padding-top:${haut}px;` : ""}${corps(poids, taille, ligne)}color:${j[couleur]};text-align:left;">${contenu}</div>`;
   /** Un texte de plusieurs lignes : « \n » saute une ligne, « \r » seulement sur téléphone. */
-  const lignes = (s: string) => s.split("\n").map((l) => l.split("\r").map(T).join(' <br class="m-br" style="display:none;">')).join("<br>");
-  const grand = id === "n-bienvenue";
-  const champ = (rayon: number, contenu: string) =>
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="c-champ" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:${rayon}px;border-collapse:separate;"><tr>${contenu}</tr></table>`;
-  const petit = (t: string, haut = "") => `<div class="c-t2" style="${haut}${police(400, 14, 21)}color:${j.t2};">${T(t)}</div>`;
-  /** Une jauge de 8 px sans rond : piste pleine, remplissage au bleu d'action ; vide, elle garde sa hauteur. */
-  const jauge = (p: number, haut = 16) =>
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"${haut ? ` style="margin-top:${haut}px;"` : ""}><tr><td class="c-piste" bgcolor="${j.piste}" style="background-color:${j.piste};border-radius:4px;font-size:0;line-height:0;">` +
-    (p
-      ? `<table role="presentation" width="${p}%" cellpadding="0" cellspacing="0" border="0" style="width:${p}%;"><tr><td class="c-bouton" height="8" bgcolor="${j.bouton}" style="height:8px;background-color:${j.bouton};border-radius:4px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
-      : `<div style="height:8px;font-size:0;line-height:0;">&nbsp;</div>`) +
-    `</td></tr></table>`;
-
-  const pile: string[] = [];
-  const ajouter = (h: string, haut: number, cls = "") => pile.push(`<tr><td${cls ? ` class="${cls}"` : ""} style="padding-top:${haut}px;">${h}</td></tr>`);
-
-  // L'état d'une alerte : une pastille pleine au-dessus du titre, qui ne le redit pas (le texte brut garde « Alerte : … »).
-  const etat = d.id === "i-regle" ? d.etat : null;
-  if (etat)
-    ajouter(
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="c-etat" bgcolor="${ETATS[palette][etat]}" style="background-color:${ETATS[palette][etat]};border-radius:8px;padding:3px 8px;${police(500, 12, 16)}color:#FFFFFF;white-space:nowrap;">${T(etat)}</td></tr></table>`,
-      32,
-      "m-haut",
+  const lignes = (s: string) => s.split("\n").map((l) => l.split("\r").map(T).join(' <!--[if !mso]><!--><br class="m-br"><!--<![endif]-->')).join("<br>");
+  /** Une adresse ou une mesure plus longue que la carte se coupe, même quand la messagerie retire la feuille de style. */
+  const secable = (contenu: string) => `<span style="overflow-wrap:anywhere;word-break:break-word;">${contenu}</span>`;
+  const phrase = (s: string, haut = 0) => texte("t-x", 400, 16, 24, "encre", lignes(s), haut);
+  const libelle = (s: string) => texte("t-l", 400, 14, 20, "t2", T(s));
+  const table = (contenu: string, plus = "", classe = "") => `<table role="presentation"${classe ? ` class="${classe}"` : ""} width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${plus}">${contenu}</table>`;
+  const boite = (classe: string, fond: string, rayon: string, marge: string, contenu: string, cls = "") =>
+    table(`<tr><td class="${classe}${cls ? ` ${cls}` : ""}" bgcolor="${fond}" style="background-color:${fond};border-radius:${rayon};padding:${marge};text-align:left;">${contenu}</td></tr>`, "border-collapse:separate;");
+  const plein = (classe: string, fond: string, h: number, rayon: number) => `class="${classe}" height="${h}" bgcolor="${fond}" style="height:${h}px;background-color:${fond};border-radius:${rayon}px;font-size:0;line-height:0;"`;
+  const barre = (p: number) =>
+    table(
+      `<tr><td ${plein("c-piste", j.piste, 16, 8)}>` +
+        (p ? `<table role="presentation" width="${p}%" cellpadding="0" cellspacing="0" border="0" style="width:${p}%;border-collapse:separate;"><tr><td ${plein("c-plein", j.encre, 16, 8)}>&nbsp;</td></tr></table>` : "&nbsp;") +
+        `</td></tr>`,
+      "border-collapse:separate;",
     );
-  const titre = couper(d.id === "i-regle" ? d.regle : m.titre, COUPES[id]?.titre);
-  ajouter(
-    `<h1 class="m-titre${grand ? " m-grand" : ""}" style="margin:0;${police(400, grand ? 36 : 28, grand ? 44 : 36)}letter-spacing:-0.01em;color:${j.encre};text-align:left;"><span class="c-encre" style="color:${j.encre};">${lignes(titre)}</span></h1>`,
-    etat ? 12 : grand ? 56 : 32,
-    etat ? "" : grand ? "m-haut-grand" : "m-haut",
-  );
 
-  const phrase = phraseDe(id, m);
-  if (phrase) ajouter(`<p class="c-encre" style="margin:0;${police(400, grand ? 18 : 16, grand ? 28 : 24)}color:${j.encre};text-align:left;">${lignes(phrase)}</p>`, 16);
-
-  if (m.code) {
-    // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre ; fond champ, rayon 10, 32 px en 500.
-    const chiffres = m.code.replace(/\s/g, "").split("").join(" ");
-    ajouter(
-      champ(10, `<td align="center" class="m-code c-encre" style="padding:24px 0 24px 0.3em;${police(500, 32, 40)}letter-spacing:0.3em;color:${j.encre};text-align:center;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(m.code)}</span></td>`),
-      24,
-    );
-    const validite = ctx.textes.validiteCode.trim();
-    if (validite) ajouter(`<p class="c-t2" style="margin:0;${police(400, 14, 21)}color:${j.t2};text-align:left;">${T(validite)}</p>`, 16);
-    const sinon = sinonDe(id, m, ctx.textes);
-    if (sinon) {
-      ajouter(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="c-sep" height="1" style="height:1px;font-size:0;line-height:0;background-color:${j.sep};border-top:1px solid ${j.sep};">&nbsp;</td></tr></table>`, 24);
-      ajouter(`<p class="c-t2" style="margin:0;${police(400, 14, 21)}color:${j.t2};text-align:left;">${lignes(m.note ? couper(sinon, NOTE_COUPES) : sinon)}</p>`, 16);
-    }
-  }
-
-  if (m.details?.length && id === "n-bienvenue") {
-    // Lot 1 : des cases côte à côte, libellé gris au-dessus de la valeur ; elles s'empilent sous 480 px.
-    const n = m.details.length;
-    const cases = m.details.map(([l, v], i) => `<td class="m-pile${i === 0 && n > 1 ? " m-pile-1 c-bc" : ""}" width="${Math.floor(100 / n)}%" valign="top" style="width:${Math.floor(100 / n)}%;padding:16px 20px;${i === 0 && n > 1 ? `border-right:1px solid ${j.carte};` : ""}text-align:left;"><div class="c-t2" style="${police(400, 13, 18)}color:${j.t2};">${T(l)}</div><div class="c-encre" style="padding-top:4px;${police(500, 16, 24)}color:${j.encre};">${T(v)}</div></td>`);
-    ajouter(champ(12, cases.join("")), 32);
-  } else if (m.details?.length && JAUGE_PARRAINAGES.has(id) && "plafond" in d && typeof d.plafond === "number") {
-    // Les parrainages récompensés de l'année : la ligne du récapitulatif, et sa jauge (récompenses sur plafond).
-    const [[l, v]] = m.details;
-    const fait = "recompenses" in d ? d.recompenses : d.plafond;
-    ajouter(
-      champ(12, `<td class="m-bloc" style="padding:20px 24px;text-align:left;">${petit(l)}<div class="c-encre" style="padding-top:2px;${police(500, 16, 24)}color:${j.encre};">${T(v)}</div>${jauge(part(fait, d.plafond))}</td>`),
-      24,
-    );
-  } else if (m.details?.length || m.demande) {
-    // Le récapitulatif en lignes : libellé gris à gauche (38 %), valeur à droite ; un filet de la couleur de la carte entre
-    // deux lignes ; sous 480 px, le libellé passe au-dessus de la valeur. Le titre d'une demande à valider ouvre le bloc.
-    const tete = m.demande ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tr><td class="c-encre" style="padding:16px 0 14px;${police(500, 16, 24)}color:${j.encre};text-align:left;">${T(m.demande.titre)}</td></tr></table>` : "";
-    const rangs = (m.demande?.lignes ?? m.details!).map(
-      ([l, v], i) =>
-        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"${i === 0 && !tete ? "" : ' class="c-bc"'} style="width:100%;${i === 0 && !tete ? "" : `border-top:1px solid ${j.carte};`}"><tr>` +
-        `<td class="m-l c-t2" width="38%" valign="baseline" style="width:38%;vertical-align:baseline;padding:14px 12px 14px 0;${police(400, 14, 21)}color:${j.t2};text-align:left;">${T(l)}</td>` +
-        `<td class="m-v c-encre" valign="baseline" style="vertical-align:baseline;padding:14px 0;${police(500, 16, 21)}color:${j.encre};text-align:left;${v.includes("@") ? "overflow-wrap:anywhere;word-break:break-word;" : ""}">${T(v)}</td></tr></table>`,
-    );
-    ajouter(champ(12, `<td class="m-bloc-r" style="padding:2px 20px;">${tete}${rangs.join("")}</td>`), 24);
-  }
-
-  // La part des crédits qui reste : la jauge seule, le nombre et la date sont dans le titre (Julien, 26.12.2026).
-  if (d.id === "a-reste") ajouter(champ(12, `<td class="m-bloc" style="padding:24px;">${jauge(part(d.reste, d.total), 0)}</td>`), 24);
-
-  if (m.parrainCode) {
-    // Le code de parrainage : le bloc du code, à gauche, son libellé au-dessus ; d'un seul tenant, sélectionnable.
-    const [l, code] = m.parrainCode;
-    ajouter(
-      champ(10, `<td class="m-bloc" style="padding:20px 24px;text-align:left;">${petit(l)}<div class="c-encre m-cp" style="padding-top:4px;${police(500, 24, 32)}letter-spacing:0.08em;color:${j.encre};word-break:break-all;overflow-wrap:anywhere;">${echapper(code)}</div></td>`),
-      24,
-    );
-  }
-
-  if (m.bulle) {
-    // Le message de l'agent : une bulle à sa couleur (fiche de l'agent), texte blanc, coin bas gauche resserré. Le texte de
-    // l'agent ne passe que par `francais` et `heureLiee`.
-    ajouter(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td bgcolor="${m.bulle.couleur}" style="background-color:${m.bulle.couleur};border-radius:18px 18px 18px 6px;padding:14px 18px;${police(400, 16, 24)}color:#FFFFFF;text-align:left;">${echapper(heureLiee(francais(m.bulle.texte)))}</td></tr></table>`,
-      24,
-    );
-  }
-
-  if (m.bouton) {
-    // 36 px de haut, 12 px de côté, 14 px, rayon 10, à droite. Sous Outlook pour Windows, un rectangle VML (Word ne lit pas
-    // le rayon d'un lien) ; ailleurs, un lien dans une cellule colorée. Le lien discret, à gauche : le tableau s'écrit de
-    // droite à gauche, le bouton d'abord dans le code ; sous 360 px, le lien passe sous le bouton.
-    const url = attr(m.bouton.url);
-    const t = T(m.bouton.texte);
-    const a = `<a href="${url}" style="display:inline-block;padding:9px 12px;${police(500, 14, 18)}color:${j.surBouton};text-decoration:none;text-align:center;white-space:nowrap;border-radius:10px;">${t}</a>`;
-    const bouton =
-      `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:36px;v-text-anchor:middle;width:${largeurBouton(m.bouton.texte)}px;" arcsize="28%" stroke="f" fillcolor="${j.bouton}"><w:anchorlock/><center style="color:${j.surBouton};font-family:'Segoe UI',Arial,sans-serif;font-size:14px;font-weight:bold;">${t}</center></v:roundrect><![endif]-->` +
-      `<!--[if !mso]><!--><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="c-bouton" align="center" bgcolor="${j.bouton}" style="background-color:${j.bouton};border-radius:10px;">${a}</td></tr></table><!--<![endif]-->`;
-    const actions = m.lien
-      ? `<table role="presentation" dir="rtl" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tr><td class="m-act-b" dir="ltr" align="right" valign="middle" width="1" style="white-space:nowrap;">${bouton}</td>` +
-        `<td class="m-act-l" dir="ltr" align="left" valign="middle" style="padding-right:16px;text-align:left;"><a class="c-t2" href="${attr(m.lien.url)}" style="display:inline-block;${police(500, 14, 18)}color:${j.t2};text-decoration:none;white-space:nowrap;">${T(m.lien.texte)}</a></td></tr></table>`
-      : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;"><tr><td class="m-act-b" align="right" valign="middle" style="white-space:nowrap;">${bouton}</td></tr></table>`;
-    ajouter(actions, 32, "m-actions");
-  }
-
-  // Un logo : celui du thème ; en « systeme », les deux, celui du Graphite masqué par défaut (Gmail et les messageries sans
-  // prefers-color-scheme ne montrent que le clair). Word ne lit pas display:none sur une image : la version cachée lui est retirée.
-  const logo = (nom: "logo-carte" | "logo-pied", w: number, h: number, bloc: "block" | "inline-block", alt: string) => {
+  /** Une image des deux thèmes : celle du thème ; en « systeme », les deux, celle du Graphite masquée par défaut. */
+  const deuxThemes = (nom: string, h: number) => {
     const balise = (t: Palette, cache: boolean) =>
-      `<img${systeme ? ` class="${nom === "logo-carte" ? "m-img" : "m-pimg"}-${t}"` : ""} src="${attr(`${ctx.images}/${nom}-${t}.png`)}" width="${w}" height="${h}" alt="${alt}" style="display:${cache ? "none" : bloc};width:${w}px;height:${h}px;border:0;outline:none;text-decoration:none;${nom === "logo-carte" ? "margin-left:-1.5px;" : ""}${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
+      `<img${systeme ? ` class="m-${t}"` : ""} src="${attr(`${ctx.images}/${nom}-${t}.png`)}" width="520" height="${h}" alt="" style="display:${cache ? "none" : "block"};width:100%;height:${h}px;border:0;${cache ? "max-height:0;overflow:hidden;mso-hide:all;" : ""}">`;
     return systeme ? balise("clair", false) + `<!--[if !mso]><!-->${balise("sombre", true)}<!--<![endif]-->` : balise(palette, false);
   };
 
-  // Le pied, sur le fond, centré : le logo en petit, la raison de l'envoi (avec l'adresse du destinataire, seulement si elle
-  // est écrite), les liens, l'adresse postale en deux lignes, le copyright. La raison sociale n'est dite que dans le copyright.
-  const ligne = (t: string) => francais(t).split(", ").map((p) => echapper(p.replace(/ /g, "\u00a0"))).join(", ");
-  const liensPied = liensDuPied(id, m);
-  const liens = liensPied.map(([t, u], i) => `<td class="m-lien" style="padding-right:${i < liensPied.length - 1 ? 20 : 0}px;white-space:nowrap;"><a class="c-t2" href="${attr(u)}" style="color:${j.t2};text-decoration:underline;">${T(t)}</a></td>`).join("");
-  const raison = raisonDuPied(ctx.textes.raisonEnvoi[familleDe(id)], ctx.destinataire);
-  const pied =
-    `<tr><td class="m-pied" style="padding:32px 40px 0;${police(400, 12, 18)}color:${j.t2};text-align:center;">` +
-    `<div style="font-size:0;line-height:0;text-align:center;">${logo("logo-pied", 81, 21, "inline-block", "")}</div>` +
-    (raison ? `<div class="c-t2" style="padding-top:16px;${police(400, 12, 18)}color:${j.t2};text-align:center;">${raison.html}</div>` : "") +
-    (liens ? `<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:12px auto 0;"><tr>${liens}</tr></table>` : "") +
-    `<div class="c-t2" style="padding-top:12px;${police(400, 12, 18)}color:${j.t2};text-align:center;">${ligne(RUE)}<br>${ligne(VILLE)}</div>` +
-    `<div class="c-t2" style="padding-top:12px;${police(400, 12, 18)}color:${j.t2};text-align:center;">© ${ctx.annee}\u00a0MEGGA\u00a0Inc. Tous\u00a0droits\u00a0réservés.</div>` +
+  const bouton = (l: Lien) => {
+    // 48 px de haut, 24 px de côté, 16 px, rayon 10. Sous Outlook pour Windows, un rectangle VML (Word ne lit pas le rayon d'un
+    // lien) ; ailleurs, un lien dans une cellule colorée.
+    const url = attr(l.url);
+    const t = T(l.texte);
+    return (
+      `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${url}" style="height:48px;v-text-anchor:middle;width:${largeurBouton(l.texte)}px;" arcsize="21%" stroke="f" fillcolor="${BLEU}"><w:anchorlock/><center style="color:#FFFFFF;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:bold;">${t}</center></v:roundrect><![endif]-->` +
+      `<!--[if !mso]><!--><table role="presentation" align="right" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="c-bouton" align="center" bgcolor="${BLEU}" style="background-color:${BLEU};border-radius:10px;"><a href="${url}" style="display:inline-block;padding:14px 24px;${corps(500, 16, 20)}color:#FFFFFF;text-decoration:none;text-align:center;white-space:nowrap;border-radius:10px;">${t}</a></td></tr></table><!--<![endif]-->`
+    );
+  };
+
+  const rendre = (b: Bloc): string => {
+    switch (b.b) {
+      case "textes":
+        return b.t.map((t, i) => phrase(t, i ? 8 : 0)).join("");
+      case "gris":
+        return texte("t-x", 400, 16, 24, "t2", lignes(b.t));
+      case "valeur":
+        return texte("t-v", 500, 20, 28, "encre", b.t.includes("@") ? secable(T(b.t)) : T(b.t)) + (b.gris ? texte("t-x", 400, 16, 24, "t2", lignes(b.gris), 4) : "");
+      case "mesure":
+        return libelle(b.l) + texte("t-n", 400, 32, 40, "encre", secable(T(b.v)), 4);
+      case "code": {
+        // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre.
+        const chiffres = b.t.replace(/\s/g, "").split("").join(" ");
+        return table(`<tr><td class="c-champ c-encre t-c" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:12px;padding:22px 0 22px 0.1em;${corps(400, 40, 48)}letter-spacing:0.1em;color:${j.encre};text-align:center;white-space:nowrap;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(b.t)}</span></td></tr>`, "border-collapse:separate;");
+      }
+      case "codeParrain":
+        return boite("c-champ", j.champ, "12px", "20px 24px", libelle(b.l) + texte("t-v", 500, 20, 28, "encre", `<span style="letter-spacing:0.08em;word-break:break-all;">${echapper(b.t)}</span>`, 4));
+      case "bulle":
+        // Le message de l'agent : une bulle à sa couleur (fiche de l'agent), coin bas gauche resserré. Il ne passe que par
+        // `francais` et `heureLiee`.
+        return table(`<tr><td class="t-x" bgcolor="${b.couleur}" style="background-color:${b.couleur};border-radius:18px 18px 18px 6px;padding:18px 20px;${corps(400, 16, 24)}color:#FFFFFF;text-align:left;">${echapper(heureLiee(francais(b.t)))}</td></tr>`, "border-collapse:separate;");
+      case "rangs":
+        return boite("c-champ", j.champ, "12px", "20px 24px", b.l.map(([l, v], i) => (i ? `<div style="height:16px;font-size:0;line-height:16px;">&nbsp;</div>` : "") + libelle(l) + texte("t-x", 400, 16, 24, "encre", T(v), 4)).join(""));
+      case "ticket": {
+        const cases = b.l.map(([l, v], i) => `<td class="m-col${i ? " m-col-2" : ""}" valign="top" style="display:block;${i ? "padding-top:16px;" : ""}text-align:left;">${libelle(l)}${texte("t-x", 400, 16, 24, "encre", T(v), 4)}</td>`).join("");
+        const haut = b.valeur ? libelle(b.valeur[0]) + texte("t-v", 500, 20, 28, "encre", T(b.valeur[1]), 4) + `<div style="height:20px;font-size:0;line-height:20px;">&nbsp;</div>` : "";
+        return boite("c-ticket", j.ticket, "12px 12px 0 0", "24px 24px 16px", haut + table(`<tr>${cases}</tr>`)) + deuxThemes("ticket", 10);
+      }
+      case "barre":
+        return barre(b.p);
+      case "cases": {
+        // Une case par parrainage ; au-delà de douze, elles seraient trop fines : une barre.
+        if (!(b.sur >= 1 && b.sur <= 12)) return barre(part(b.n, b.sur));
+        const vide = `<td class="m-es" width="4" style="width:4px;font-size:0;line-height:0;">&nbsp;</td>`;
+        return table(`<tr>${Array.from({ length: b.sur }, (_, i) => `<td ${i < b.n ? plein("c-plein", j.encre, 32, 6) : plein("c-piste", j.piste, 32, 6)}>&nbsp;</td>`).join(vide)}</tr>`, "border-collapse:separate;table-layout:fixed;");
+      }
+      case "action": {
+        if (!m.bouton) return b.cote ? rendre(b.cote) : "";
+        if (b.cote) return table(`<tr><td class="m-col" valign="bottom" style="display:block;text-align:left;">${rendre(b.cote)}</td><td class="m-col m-col-b" align="right" valign="bottom" style="display:block;padding-top:24px;">${bouton(m.bouton)}</td></tr>`);
+        if (!m.lien) return table(`<tr><td align="right">${bouton(m.bouton)}</td></tr>`);
+        // Le lien discret, à gauche du bouton : le tableau s'écrit de droite à gauche, le bouton d'abord dans le code. Quand
+        // les deux ne tiennent pas côte à côte sur un téléphone, le lien passe sous le bouton.
+        const besoin = largeurBouton(m.bouton.texte) + 16 + (largeur(m.lien.texte) * 14) / 14.5;
+        const serre = besoin > PLACES[1];
+        const c = serre ? "display:block;" : "";
+        const classe = serre ? ' class="m-col m-col-l"' : besoin > PLACES[2] ? ' class="m-serre"' : "";
+        const lien = `<a class="c-t2" href="${attr(m.lien.url)}" style="display:inline-block;padding:14px 0;${corps(400, 14, 20)}color:${j.t2};text-decoration:underline;white-space:nowrap;">${T(m.lien.texte)}</a>`;
+        return table(`<tr><td${classe.replace(" m-col-l", "")} dir="ltr" align="right" valign="middle" style="${c}">${bouton(m.bouton)}</td><td${classe} dir="ltr" valign="middle" style="${c}text-align:${serre ? "right" : "left"};">${lien}</td></tr>`).replace("<table ", '<table dir="rtl" ');
+      }
+    }
+  };
+
+  // Le bandeau. Une seule famille de lignes grandit (« titre » ou « geante ») : ses tailles valent pour toutes ses lignes.
+  const [c1, c2, uni] = FONDS[x.fond];
+  const titre = x.titre.map((l): Ligne => (typeof l === "string" ? { t: l, genre: "petite" } : l));
+  const grandes = titre.filter((l) => l.genre !== "petite");
+  const tailles = grandes.length ? taillesDe(grandes[0].genre as "titre" | "geante", grandes.map((l) => l.t)) : [];
+  const [ordi, tel, petit] = tailles;
+  // Une ligne géante dont une lettre descend (« épuisés ») s'écarte de la ligne qui la suit.
+  const descend = titre.some((l, i) => l.genre === "geante" && i < titre.length - 1 && /[gjpqyç,]/.test(l.t));
+  const lh = (l: { px: number }) => l.px + (l.px > 48 ? 12 : 8) + (descend ? 8 : 0);
+  // Une ligne garde ses mots ensemble là où elle tient ; ailleurs elle se coupe, au milieu d'un mot s'il est seul.
+  const tient = (l: { tient: boolean }) => (l.tient ? "white-space:nowrap" : "white-space:normal");
+  const h1 =
+    `<h1 class="c-sur t-p" style="margin:0;${corps(400, 20, 28).replace("exactly", "at-least")}color:${SUR};text-align:left;">` +
+    titre
+      .map((l) =>
+        l.genre === "petite"
+          ? `<span class="c-sur t-p" style="${corps(400, 20, 28).replace("exactly", "at-least")}color:${SUR};">${lignes(l.t)}</span>`
+          : `<span class="c-sur t-g" style="${corps(400, tel.px, lh(tel)).replace("exactly", "at-least")}letter-spacing:-0.03em;${tient(tel)};overflow-wrap:anywhere;color:${SUR};">${T(l.t)}</span>`,
+      )
+      .join("<br>") +
+    `</h1>`;
+  const etat = x.etat
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr><td class="c-etat" bgcolor="${ETATS[x.etat]}" style="background-color:${ETATS[x.etat]};border-radius:8px;padding:6px 12px;${corps(500, 14, 20)}color:#FFFFFF;white-space:nowrap;">${T(x.etat)}</td></tr></table><div style="height:16px;font-size:0;line-height:16px;">&nbsp;</div>`
+    : "";
+  const feuille = x.feuille
+    ? `<table role="presentation" width="208" cellpadding="0" cellspacing="0" border="0" style="width:208px;margin-top:28px;border-collapse:separate;"><tr><td class="c-noir" height="36" bgcolor="${SUR}" style="height:36px;background-color:${SUR};border-radius:14px 14px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr>` +
+      `<tr><td class="c-blanc" align="center" bgcolor="#FFFFFF" style="background-color:#FFFFFF;border-radius:0 0 14px 14px;padding:12px 0 18px;text-align:center;"><div class="c-sur" style="${corps(400, 72, 84)}letter-spacing:-0.03em;color:${SUR};">${T(x.feuille[0])}</div><div class="c-sur" style="${corps(400, 17, 26)}color:${SUR};">${T(x.feuille[1])}</div></td></tr></table>`
+    : "";
+  const image = x.image
+    ? `<tr><td style="font-size:0;line-height:0;"><img src="${attr(`${ctx.images}/bandeau-${x.image}.png`)}" width="600" height="${IMAGES[x.image]}" alt="" style="display:block;width:100%;height:auto;border:0;border-radius:0 0 14px 14px;"></td></tr>`
+    : "";
+  const bandeau =
+    `<tr><td class="c-bandeau" bgcolor="${uni}" style="background:${uni} linear-gradient(90deg,${c1},${c2});border-radius:14px;">` +
+    table(
+      `<tr><td class="m-px" style="padding:36px 24px 0;font-size:0;line-height:0;"><img src="${attr(`${ctx.images}/logo-bandeau.png`)}" width="112" height="24" alt="MEGGA" style="display:block;width:112px;height:24px;border:0;"></td></tr>` +
+        `<tr><td class="m-px m-titre" style="padding:44px 24px ${x.image ? 16 : x.feuille ? 48 : 40}px;">${etat}${h1}${feuille}</td></tr>${image}`,
+    ) +
     `</td></tr>`;
+
+  const blocs = x.blocs.map((b, i) => `<tr><td style="padding-top:${espaceAvant(b, x.blocs[i - 1])}px;">${rendre(b)}</td></tr>`).join("\n");
+
+  // Le pied, sur le fond, à gauche : la raison de l'envoi (avec l'adresse du destinataire, seulement si elle est écrite),
+  // l'aide, l'adresse postale en deux lignes, le copyright.
+  const pied13 = (contenu: string, haut: number) => (contenu ? `<div class="c-t2" style="padding-top:${haut}px;${corps(400, 13, 20)}color:${j.t2};text-align:left;">${contenu}</div>` : "");
+  const raison = raisonDuPied(ctx.textes.raisonEnvoi[familleDe(d.id)], ctx.destinataire);
+  const liens = liensDuPied(d.id, m)
+    .map(([t, u]) => `<a class="c-t2" href="${attr(u)}" style="color:${j.t2};text-decoration:underline;">${T(t)}</a>`)
+    .join("&nbsp;&nbsp; ");
+  const insecable = (t: string) => echapper(francais(t).replace(/ /g, "\u00a0")).replace(/,\u00a0/g, ", ");
+  const pied = `<tr><td class="m-px" style="padding:32px 24px 0;">${pied13(raison?.html ?? "", 0)}${pied13(liens, raison ? 16 : 0)}${pied13(`${insecable(RUE)}<br>${insecable(VILLE)}`, liens || raison ? 16 : 0)}${pied13(`© ${ctx.annee}\u00a0MEGGA\u00a0Inc.<br>Tous\u00a0droits\u00a0réservés.`, 16)}</td></tr>`;
 
   const apercu = m.apercu ? uneLigneSeule(francais(m.apercu)) : "";
   const preheader = apercu
@@ -982,14 +1202,19 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
 
   // Les couleurs du thème sont reposées dans le mode sombre de l'appareil et derrière [data-ogsb] / [data-ogsc] (Outlook.com
   // et l'app Outlook) : le thème du client reste le thème de l'e-mail, quel que soit le réglage de la messagerie. En
-  // « systeme », c'est le Graphite qui se pose alors. Le bloc sombre vient après celui du téléphone : ses filets l'emportent.
-  const pose = (fb: string, fc: string) =>
-    `${fb}.c-fond{background-color:${nuit.fond}!important;}${fb}.c-carte{background-color:${nuit.carte}!important;}${fb}.c-champ{background-color:${nuit.champ}!important;}${fb}.c-piste{background-color:${nuit.piste}!important;}${fb}.c-bouton{background-color:${nuit.bouton}!important;}${fb}.c-sep{background-color:${nuit.sep}!important;border-top-color:${nuit.sep}!important;}${fb}.c-bc{border-color:${nuit.carte}!important;}` +
-    (etat ? `${fb}.c-etat{background-color:${ETATS[nuitPalette][etat]}!important;}` : "") +
-    `${fc}.c-encre{color:${nuit.encre}!important;}${fc}.c-t2,${fc}.c-t2 a{color:${nuit.t2}!important;}`;
-  const images = systeme
-    ? `.m-img-clair,.m-pimg-clair{display:none!important;}.m-img-sombre{display:block!important;max-height:none!important;overflow:visible!important;}.m-pimg-sombre{display:inline-block!important;max-height:none!important;overflow:visible!important;}`
-    : "";
+  // « systeme », c'est le Graphite qui se pose alors. Le bandeau, le calendrier et le bouton gardent les leurs.
+  const pose = (fb: string, fc: string) => {
+    const fonds: [string, string][] = [["fond", nuit.fond], ["carte", nuit.carte], ["champ", nuit.champ], ["ticket", nuit.ticket], ["piste", nuit.piste], ["plein", nuit.encre], ["bouton", BLEU], ["bandeau", uni], ["blanc", "#FFFFFF"], ["noir", SUR]];
+    if (x.etat) fonds.push(["etat", ETATS[x.etat]]);
+    return fonds.map(([c, v]) => `${fb}.c-${c}{background-color:${v}!important;}`).join("") + `${fc}.c-encre{color:${nuit.encre}!important;}${fc}.c-t2{color:${nuit.t2}!important;}${fc}.c-sur{color:${SUR}!important;}`;
+  };
+  const images = systeme ? `.m-clair{display:none!important;}.m-sombre{display:block!important;max-height:none!important;overflow:visible!important;}` : "";
+  const taille = (c: string, px: number, ligne: number) => `.${c}{font-size:${px}px!important;line-height:${ligne}px!important;}`;
+  const grande = (t?: { px: number; tient: boolean }) => (t ? `.t-g{font-size:${t.px}px!important;line-height:${lh(t)}px!important;${tient(t)}!important;}` : "");
+  const ordinateur =
+    `.m-px{padding-left:40px!important;padding-right:40px!important;}.m-titre{padding-top:64px!important;}.m-corps{padding:36px 40px 40px!important;}` +
+    taille("t-p", 24, 32) + grande(ordi) + taille("t-x", 17, 26) + taille("t-v", 24, 32) + taille("t-n", 56, 64) + taille("t-c", 56, 64) +
+    `.m-col{display:table-cell!important;}.m-col-2{padding:0 0 0 24px!important;}.m-col-b{padding:0 0 0 16px!important;}.m-col-l{text-align:left!important;}.m-es{width:6px!important;}`;
 
   return `<!DOCTYPE html>
 <html lang="fr" dir="ltr" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -999,40 +1224,24 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="x-apple-disable-message-reformatting">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
-<meta name="color-scheme" content="${schema}">
+<meta name="color-scheme" content="light only">
 <meta name="supported-color-schemes" content="${schema}">
 <title>${echapper(uneLigneSeule(francais(m.sujet)))}</title>
-<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><style>td,th,div,p,a,h1,span{font-family:'Segoe UI',Arial,sans-serif!important;}</style><![endif]-->
+<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><style>td,th,div,p,a,h1,span{font-family:'Segoe UI',Arial,sans-serif!important;}${ordinateur}</style><![endif]-->
 <style>
 :root{color-scheme:${schema};supported-color-schemes:${schema};}
 body{margin:0!important;padding:0!important;width:100%!important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;}
 img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
-@media only screen and (max-width:479px){
-.m-out{padding:16px 8px 32px!important;}
-.m-pad{padding:32px 20px!important;}
-.m-pied{padding:32px 20px 0!important;}
-.m-titre{font-size:24px!important;line-height:32px!important;}
-.m-titre.m-grand{font-size:28px!important;line-height:36px!important;}
-.m-haut{padding-top:24px!important;}
-.m-haut-grand{padding-top:40px!important;}
-.m-code{font-size:28px!important;line-height:36px!important;padding:20px 0 20px 0.3em!important;}
-.m-bloc{padding:20px!important;}
-.m-bloc-r{padding:2px 16px!important;}
-.m-cp{font-size:20px!important;line-height:28px!important;}
-.m-actions{padding-top:24px!important;}
-.m-lien{padding-top:13px!important;padding-bottom:13px!important;}
-.m-act-l a{padding:13px 0!important;}
-.m-br{display:inline!important;}
-.m-pile{display:block!important;width:auto!important;}
-.m-pile-1{border-right:0!important;border-bottom:1px solid ${j.carte}!important;}
-.m-l,.m-v{display:block!important;width:auto!important;}
-.m-l{padding:14px 0 0!important;font-size:13px!important;line-height:18px!important;}
-.m-v{padding:2px 0 14px!important;}
+@media only screen and (min-width:481px){
+.m-out{padding:32px 16px 48px!important;}
+.m-br{display:none!important;}
+${ordinateur}
 }
-@media only screen and (max-width:359px){
-.m-titre{font-size:22px!important;line-height:28px!important;}
-.m-act-b,.m-act-l{display:block!important;width:100%!important;}
-.m-act-l{padding:12px 0 0!important;}
+@media only screen and (max-width:340px){
+.m-px{padding-left:16px!important;padding-right:16px!important;}
+.m-corps{padding:28px 16px!important;}
+.m-serre{display:block!important;text-align:right!important;}
+${taille("t-p", 18, 26)}${grande(petit)}${taille("t-x", 15, 23)}
 }
 @media (prefers-color-scheme:dark){${pose("", "")}${images}}
 </style>
@@ -1047,18 +1256,13 @@ ${pose("[data-ogsb] ", "[data-ogsc] ")}
 <body class="c-fond" bgcolor="${j.fond}" style="margin:0;padding:0;background-color:${j.fond};color:${j.encre};-webkit-font-smoothing:antialiased;">
 <div role="article" aria-roledescription="e-mail" aria-label="${echapper(uneLigneSeule(francais(m.sujet)))}" lang="fr" dir="ltr">
 ${preheader}<table role="presentation" class="c-fond" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.fond}" style="width:100%;background-color:${j.fond};">
-<tr><td class="m-out" align="center" style="padding:32px 16px 48px;">
+<tr><td class="m-out" align="center" style="padding:12px 12px 40px;">
 <!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;">
-<tr><td>
-<table role="presentation" class="c-carte" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${j.carte}" style="width:100%;background-color:${j.carte};border-radius:14px;border-collapse:separate;">
-<tr><td class="m-pad" style="padding:40px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;">
-<tr><td align="left" style="font-size:0;line-height:0;">${logo("logo-carte", 117, 28, "block", "MEGGA")}</td></tr>
-${pile.join("\n")}
-</table>
-</td></tr>
-</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;border-collapse:separate;">
+${bandeau}
+<tr><td height="12" style="height:12px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td class="c-carte m-corps" bgcolor="${j.carte}" style="background-color:${j.carte};border-radius:14px;padding:28px 24px;">
+${table(blocs)}
 </td></tr>
 ${pied}
 </table>

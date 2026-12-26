@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ADRESSE_IMAGES, rendreCourriel } from "../commun/courriels.ts";
+import { ADRESSE_IMAGES, MASCOTTES, rendreCourriel } from "../commun/courriels.ts";
 import { EXEMPLES } from "../test/courriels-exemples.ts";
 
 const ici = dirname(fileURLToPath(import.meta.url));
@@ -15,29 +15,33 @@ const IMAGES = resolve(ici, "../../site/public/courriels");
 
 test("chaque image demandée par un e-mail existe dans site/public/courriels", () => {
   const demandees = new Set();
-  for (const d of EXEMPLES) {
+  const tailles = new Map();
+  const scenes = MASCOTTES.flatMap((mascotte) => ["n-bienvenue", "a-pause"].map((id) => ({ ...EXEMPLES.find((d) => d.id === id), agent: { prenom: mascotte, mascotte } })));
+  const connexion = EXEMPLES.find((d) => d.id === "s-connexion");
+  const appareils = ["Safari sur iPhone", "Safari sur Mac"].flatMap((appareil) => ["s-connexion", "s-pasmoi"].map((id) => ({ ...connexion, ...EXEMPLES.find((d) => d.id === id), appareil })));
+  for (const d of [...EXEMPLES, ...scenes, ...appareils]) {
     for (const theme of ["clair", "sombre", "systeme"]) {
-      for (const [, url] of rendreCourriel(d, { theme }).html.matchAll(/src="([^"]+)"/g)) {
+      for (const [, url, l, h] of rendreCourriel(d, { theme }).html.matchAll(/<img [^>]*src="([^"]+)" width="(\d+)" height="(\d+)"/g)) {
         assert.ok(url.startsWith(`${ADRESSE_IMAGES}/`), url);
         demandees.add(url.slice(ADRESSE_IMAGES.length + 1));
+        tailles.set(url.slice(ADRESSE_IMAGES.length + 1), [Number(l), Number(h)]);
       }
     }
   }
   const manquantes = [...demandees].filter((f) => !existsSync(join(IMAGES, f)));
   assert.deepEqual(manquantes, []);
-  // Depuis que les e-mails suivent la toile, sans mascotte, seul le logo sert. Les scènes et les visages restent publiés
-  // pour l'instant (décision de Julien, décembre 2026) : ce test ne les exige plus. Depuis les lots 1 et 2 de la nouvelle
-  // mise en page (20.12.2026), chaque e-mail a ses deux logos, dans la carte et au pied ; l'ancien logo n'est plus demandé.
-  assert.deepEqual([...demandees].sort(), ["logo-carte-clair.png", "logo-carte-sombre.png", "logo-pied-clair.png", "logo-pied-sombre.png"]);
-  // Le logo a un fond transparent (PNG RGBA, type de couleur 6) : aucun rectangle autour de lui sur le fond de l'e-mail.
-  // Il est rendu trois fois sa taille d'affichage : net sur un écran 3x. Logo de la carte : 351 × 84 (117 × 28) ; logo du
-  // pied : 243 × 63 (81 × 21).
-  const TAILLES = { "logo-carte-clair.png": [351, 84], "logo-carte-sombre.png": [351, 84], "logo-pied-clair.png": [243, 63], "logo-pied-sombre.png": [243, 63] };
+  // Rien de publié pour les bandeaux ne reste sans e-mail qui le demande.
+  assert.deepEqual([...demandees].sort(), readdirSync(IMAGES).filter((f) => /^(bandeau-|logo-bandeau|ticket-)/.test(f)).sort());
   for (const f of demandees) {
     const octets = readFileSync(join(IMAGES, f));
-    assert.equal(octets[25], 6, `${f} : sans transparence`);
-    const [l, h] = TAILLES[f];
-    assert.deepEqual([octets.readUInt32BE(16), octets.readUInt32BE(20)], [l, h], `${f} : pas à ${l} × ${h}`);
+    // PNG RGBA (type de couleur 6) ou à palette transparente (type 3 et bloc tRNS) : l'image se pose sur le dégradé, sans rectangle.
+    assert.ok(octets[25] === 6 || (octets[25] === 3 && octets.includes("tRNS")), `${f} : sans transparence`);
+    assert.ok(octets.length < 210 * 1024, `${f} : ${octets.length} octets`);
+    // Le double de la taille affichée : net sur un écran de téléphone.
+    const [l, h] = [octets.readUInt32BE(16), octets.readUInt32BE(20)];
+    const [affichee, haute] = tailles.get(f);
+    assert.ok(l >= 2 * affichee, `${f} : ${l} px pour ${affichee} affichés`);
+    assert.ok(Math.abs(h / l - haute / affichee) < 0.02, `${f} : déformée`);
   }
 });
 
