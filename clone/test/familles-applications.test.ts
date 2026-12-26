@@ -20,7 +20,7 @@ const ENTREES = brut(import.meta.glob("../applications/familles/*.ts", { eager: 
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
 const RELAIS = Object.values(brut(import.meta.glob("../relais/wrangler.jsonc", { eager: true, query: "?raw", import: "default" })))[0];
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
-const CI = brut(import.meta.glob(["../../.github/workflows/deployer-clone.yml", "../../.github/workflows/tests.yml"], { eager: true, query: "?raw", import: "default" }));
+const CI = brut(import.meta.glob(["../../.github/workflows/deployer-clone.yml", "../../.github/workflows/clone.yml"], { eager: true, query: "?raw", import: "default" }));
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
 const OUTILS = brut(import.meta.glob(["../outils/licences-applications.mjs", "../outils/sorties-directes.mjs"], { eager: true, query: "?raw", import: "default" }));
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
@@ -151,7 +151,7 @@ describe("une famille d'applications à clé, partout où elle doit être", () =
   });
 
   it("la CI déploie et construit chaque fichier applications/<famille>.jsonc, sans en nommer aucun", () => {
-    expect(Object.keys(CI).map(nomDe).sort()).toEqual(["deployer-clone", "tests"]);
+    expect(Object.keys(CI).map(nomDe).sort()).toEqual(["clone", "deployer-clone"]);
     for (const [chemin, texte] of Object.entries(CI)) {
       expect(texte, chemin).toContain("for c in applications/*.jsonc; do");
       expect(nommees(texte, /applications\/([a-z0-9]+)\.jsonc/g), chemin).toEqual([]);
