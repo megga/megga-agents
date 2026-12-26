@@ -2,7 +2,7 @@
 //
 // Avant un modèle extérieur, chaque donnée qui identifie devient un jeton typé, stable pour la tâche seulement :
 // [TITULAIRE] (et [PRENOM_TITULAIRE] pour son prénom seul), [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
-// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web), [VALEUR_1] (une
+// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat, d'assuré), [LIEN_1] (une adresse web), [VALEUR_1] (une
 // valeur entière d'une liste fermée d'outil tiers, listes.ts).
 // La table des jetons voyage dans le fil de la tâche, que l'instance garde chiffré ; elle ne sort jamais vers un
 // fournisseur. Au retour, chaque jeton reprend sa vraie valeur.
@@ -12,6 +12,7 @@
 
 import { enForme } from "../../commun/formes-unicode";
 import type { Connu } from "../../commun/modele";
+import { numerosAssures } from "./assures";
 
 export interface Table {
   jetons: Record<string, string>;
@@ -972,6 +973,24 @@ function enCellules(x: string): [debut: number, fin: number][] {
   }
   return trouves;
 }
+/**
+ * Les téléphones d'un texte et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro qui n'a que la forme
+ * (sa clé est fausse) laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme.
+ */
+function avecAssures(x: string, telephones: Plage[]): [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] {
+  const pris = parmi(telephones);
+  const deborde = (i: number) => pris(i - 1) && pris(i);
+  const assures = [...numerosAssures(x)].filter((n) => n.sur || !(deborde(n.debut) || deborde(n.fin)));
+  const l: [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] = [];
+  for (const [debut, fin, genre] of [...telephones.map(([a, b]) => [a, b, "TELEPHONE"] as const), ...assures.map((n) => [n.debut, n.fin, "NUMERO"] as const)].sort((a, b) => a[0] - b[0])) {
+    const d = l.at(-1);
+    // Deux téléphones ne se chevauchent jamais : l'un des deux est un numéro d'assuré.
+    if (d && debut < d[1]) [d[1], d[2]] = [Math.max(d[1], fin), "NUMERO"];
+    else l.push([debut, fin, genre]);
+  }
+  return l;
+}
+
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
 const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
@@ -1211,20 +1230,19 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = referencesConnues(t, connus, table, compter);
   t = masquerCourriels(t, table, compter);
   // Les téléphones. Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
+  // Avec eux, les numéros d'assuré (assures.ts) : l'un peut n'être qu'une part de l'autre, et ce qui se chevauche n'a qu'un jeton,
+  // sans rien laisser au bord.
   t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) => {
     const l = lireTelephones(x);
-    const poses: Pose[] = [];
+    const telephones: Plage[] = [];
     LES_TELEPHONES.lastIndex = 0;
     for (let m = LES_TELEPHONES.exec(l.texte); m; m = LES_TELEPHONES.exec(l.texte)) {
       const d = m[0].match(DATE);
       // La date reste ; la recherche reprend juste après elle.
       if (d) LES_TELEPHONES.lastIndex = m.index + d[0].length;
-      else {
-        const [debut, fin] = [place(l, m.index), place(l, m.index + m[0].length)];
-        poses.push([compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), "TELEPHONE")), debut, fin]);
-      }
+      else telephones.push([place(l, m.index), place(l, m.index + m[0].length)]);
     }
-    return poses;
+    return avecAssures(x, telephones).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]);
   });
 
   // 2. Les autres valeurs connues de l'instance.

@@ -9,6 +9,7 @@
 
 import { enForme } from "../../commun/formes-unicode";
 import type { Classe } from "../../commun/modele";
+import { type GenreAssure, numerosAssures } from "./assures";
 
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
 interface Detecteur {
@@ -16,6 +17,11 @@ interface Detecteur {
   trouve(texte: string): boolean;
   /** Lit la dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin. */
   derniere?: true;
+  /**
+   * Lit le texte et sa lecture signe à signe, jamais la dernière : les fins de ligne et les tabulations y sont encore, et deux
+   * cellules d'un tableau ne font pas un numéro.
+   */
+  cellules?: true;
 }
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
@@ -897,19 +903,28 @@ const A_RELIRE = /  |[0-9]-[0-9]|[A-Za-z0-9]\/[A-Za-z0-9]/;
  *    espace. Ni « _ » ni « , » : ils séparent des noms de code et les nombres d'un tracé, lus ainsi à tort.
  *
  * Chaque lecture s'ajoute aux autres : elle ne peut que trouver plus. Leur limite : des lettres d'un autre alphabet qui
- * imitent le latin, ou un numéro espacé signe par signe, ne sont pas reconnus.
+ * imitent le latin, ou un numéro espacé signe par signe, ne sont pas reconnus (un numéro d'assuré l'est : assures.ts).
  *
  * Un texte en ASCII visible, sans blancs répétés, sans « - » entre deux chiffres ni « / » entre deux lettres ou chiffres
  * (ASCII_VISIBLE, A_RELIRE) a une seule lecture : chaque étape le laisse tel quel (aucun invisible, aucune marque, NFKD et
  * NFKC sans effet sur l'ASCII, « - » est déjà le tiret lu, son seul blanc est l'espace, jamais doublée).
  */
 export function lectures(t: string, borne = CROISSANCE * t.length + MARGE): readonly string[] | null {
+  return lire(t, borne)?.toutes ?? null;
+}
+
+/** Les lectures d'un texte, et les deux premières seules (Detecteur, cellules). */
+interface Lues {
+  toutes: readonly string[];
+  cellules: readonly string[];
+}
+function lire(t: string, borne = CROISSANCE * t.length + MARGE): Lues | null {
   if (t.length > LECTURE_MAX) return null;
-  if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return [t];
+  if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return { toutes: [t], cellules: [t] };
   const signes = lectureDesSignes(t, borne);
   if (signes === null) return null;
   const separes = signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " ").replace(BLANCS, " ");
-  return [...new Set([t, signes, separes])];
+  return { toutes: [...new Set([t, signes, separes])], cellules: [...new Set([t, signes])] };
 }
 
 /** La dernière lecture d'un texte (lectures, 3), ou null au-delà de la garde de mémoire : pour les essais. */
@@ -929,6 +944,9 @@ export function trouveCle(t: string, borne?: number): boolean {
 
 const carteDans = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn));
 
+/** Les numéros d'assuré d'un genre, dans toutes leurs écritures (assures.ts). */
+const assure = (genre: GenreAssure): Detecteur => ({ raison: genre, trouve: (t) => !numerosAssures(t, genre).next().done, cellules: true });
+
 const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
@@ -936,8 +954,9 @@ const DETECTEURS: Detecteur[] = [
     trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide)),
   },
   { raison: "carte", trouve: carteDans },
-  { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
-  { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
+  assure("avs"),
+  assure("secu-fr"),
+  assure("carte-assure"),
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
   { raison: "mrz", trouve: mrz },
   { raison: "cle", trouve: cleDans },
@@ -949,11 +968,12 @@ const DETECTEURS: Detecteur[] = [
 export const RAISON_BORNEE = "lecture-bornee";
 
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : d.derniere ? d.trouve(ls[ls.length - 1]) : ls.some(d.trouve));
+const trouveDans = (d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean) =>
+  lu && d.raison === "carte" ? carteEnCellules(texte) : d.derniere ? d.trouve(toutes[toutes.length - 1]) : (d.cellules ? cellules : toutes).some(d.trouve);
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {
-  const ls = lectures(texte);
+  const ls = lire(texte);
   if (ls === null) return [RAISON_BORNEE];
   return DETECTEURS.filter((d) => trouveDans(d, texte, ls, lu)).map((d) => d.raison);
 }
@@ -978,7 +998,7 @@ export function classer(textes: string[], personnel: boolean, sensibles: string[
 
 /** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `lu` : comme `classer`. */
 export function contientA(texte: string, lu = false): boolean {
-  const ls = lectures(texte);
+  const ls = lire(texte);
   return ls === null || DETECTEURS.some((d) => trouveDans(d, texte, ls, lu));
 }
 
@@ -1058,6 +1078,6 @@ export function contientAMetier(texte: string): boolean {
  * les descriptions des outils de MEGGA, qui nomment des workflows et des spécialistes (« litige », « Medical Billing »).
  */
 export function contientFormatA(texte: string): boolean {
-  const ls = lectures(texte);
-  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && ls.some(d.trouve));
+  const ls = lire(texte);
+  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && trouveDans(d, texte, ls, false));
 }
