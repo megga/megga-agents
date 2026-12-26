@@ -616,6 +616,11 @@ const PAS_DES_NOMS = new Set(
     "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also"
   ).split(" "),
 );
+/**
+ * Un titre seul (« Bonjour Madame ») ne nomme personne. Pour la règle des mots à majuscule, qui en passe un, et pour celle du
+ * prénom annoncé ; jamais pour la règle des titres : ce qui suit un titre est un nom, même s'il commence par un autre titre.
+ */
+const TITRES_SEULS = new Set(["Madame", "Monsieur", "Mesdames", "Messieurs", "Madam", "Sir", "Signora", "Signore"]);
 
 // Un titre qui annonce un nom : suivi d'un mot à majuscule (« Dr Martin », « Me Dupont ») ; abrégé avec un point, il
 // annonce un nom même écrit sans majuscule (« dr. martin dupont »). Sans point, « M » ou « Me » sont trop courants.
@@ -1001,10 +1006,16 @@ export interface Resultat {
  * par défaut de Google Analytics (« Organic Search »), dont le nom est écrit par Google, jamais par un client. Seulement
  * celles de plusieurs mots à majuscule (un mot seul n'est pas masqué). Hors des consignes, et pour la seule règle des mots
  * à majuscule (pseudonymiser, `fixes`) : une valeur connue, un format, un nom collé à elle restent masqués (G1).
+ * Et des formules de politesse où chaque mot prend sa majuscule (« Freundliche Grüsse », « Kind Regards ») : prises pour un
+ * nom, elles faisaient perdre au modèle l'ouverture et la clôture d'un titulaire qui écrit en allemand, en italien ou en anglais.
  */
 export const VALEURS_FIXES: ReadonlySet<string> = new Set([
   "Organic Search", "Paid Search", "Organic Social", "Paid Social", "Organic Video", "Paid Video", "Organic Shopping",
   "Paid Shopping", "Paid Other", "Mobile Push Notifications",
+  "Guten Tag", "Guten Morgen", "Guten Abend", "Freundliche Grüsse", "Freundliche Grüße", "Liebe Grüsse", "Liebe Grüße",
+  "Herzliche Grüsse", "Herzliche Grüße", "Viele Grüsse", "Viele Grüße", "Beste Grüsse", "Beste Grüße", "Schöne Grüsse", "Schöne Grüße",
+  "Kind Regards", "Best Regards", "Warm Regards", "Best Wishes",
+  "Distinti Saluti", "Cordiali Saluti", "Cari Saluti", "Gentile Signora", "Gentile Signore", "Egregio Signore", "Buongiorno Signora", "Buongiorno Signore",
 ]);
 
 /**
@@ -1303,7 +1314,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
       const mots = [...m.matchAll(/\S+/g)];
       let i = 0;
-      while (i < mots.length && PAS_DES_NOMS.has(mots[i][0])) i++;
+      for (let titres = 0; i < mots.length; i++) {
+        if (TITRES_SEULS.has(mots[i][0]) ? titres++ > 0 : !PAS_DES_NOMS.has(mots[i][0])) break;
+      }
       const reste = mots.length - i;
       if (reste === 0 || (reste === 1 && i === 0)) return null;
       const debut = mots[i].index ?? 0;
@@ -1313,7 +1326,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(
       t,
       new RegExp(`(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s{1,8})${MOT_PROPRE}(?![${LETTRE}])`, "gu"),
-      (m) => (PAS_DES_NOMS.has(m) ? null : compter(jetonDe(table, m, "PRENOM"))),
+      (m) => (PAS_DES_NOMS.has(m) || TITRES_SEULS.has(m) ? null : compter(jetonDe(table, m, "PRENOM"))),
     );
   }
 

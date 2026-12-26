@@ -4,6 +4,8 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../../passerelle/src/pseudonymes";
+import { ditUnPrenom, styleSansNoms } from "./formules";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -179,6 +181,40 @@ export function maintenantChez(fuseau: string, quand = new Date()): { date: stri
   }
 }
 
+/** Comment le titulaire écrit : les traits appris de ses mails, puis les préférences qu'il a dites lui-même. */
+const lignesDeStyle = (
+  styles: { contexte: string; description: string }[],
+  regles: { active: boolean; dure: boolean; registre: string | null; domaine: string | null; texte: string }[],
+): string[] => [
+  ...styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
+  ...regles
+    .filter((r) => r.active && !r.dure)
+    .slice(-PREFERENCES_MAX)
+    .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+];
+
+/**
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni exemple, ni
+ * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
+ * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
+ * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
+ * d'un autre trait ou la préférence entière. Une ligne de classe A n'y entre pas non plus : elle ferait passer la rédaction
+ * sur les modèles maison.
+ */
+export async function styleSeul(m: Magasin): Promise<string[]> {
+  const connus = await m.connus();
+  const nomme = (t: string) => ditUnPrenom(t) || pseudonymiser(t, nouvelleTable(), connus, false, VALEURS_FIXES).masques > 0;
+  const styles = [];
+  for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles")) {
+    const description = styleSansNoms(await m.d(s.description_c, "styles:description"), nomme);
+    if (description) styles.push({ contexte: s.contexte, description });
+  }
+  const regles = [];
+  for (const r of m.sql<{ texte_c: string; domaine: string | null; registre: string | null }>("SELECT texte_c, domaine, registre FROM regles WHERE active = 1 AND dure = 0 ORDER BY id"))
+    regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: await m.d(r.texte_c, "regles:texte") });
+  return lignesDeStyle(styles, regles.filter((r) => !nomme(r.texte))).filter((l) => !contientA(l));
+}
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -235,13 +271,7 @@ export async function dossier(
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
     // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
-    style: [
-      ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
-      ...p.regles
-        .filter((r) => r.active && !r.dure)
-        .slice(-PREFERENCES_MAX)
-        .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
-    ],
+    style: lignesDeStyle(p.styles, p.regles),
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
 
