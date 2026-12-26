@@ -15,11 +15,11 @@ import { TC } from "@/lib/textes-clone";
 
 const repondre = (statut: number, corps?: unknown) => (corps === undefined ? new Response(null, { status: statut }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } }));
 
-/** L'adresse demandée est-elle celle du compte connecté, qui peut ouvrir son clone (lib/deux-espaces.ts) ? */
-async function ouvreSonClone(b: Base, requete: Request, courriel: string): Promise<boolean> {
+/** Le compte connecté qui peut ouvrir son clone (lib/deux-espaces.ts), quand l'adresse demandée est la sienne ; sinon null. */
+async function ouvreSonClone(b: Base, requete: Request, courriel: string): Promise<string | null> {
   const s = await sessionDe(requete);
-  if (!s || codeMailAttendu(s)) return false;
-  return (await ouvertureDe(b, s.user))?.courriel === courriel;
+  if (!s || codeMailAttendu(s)) return null;
+  return (await ouvertureDe(b, s.user))?.courriel === courriel ? s.user.id : null;
 }
 
 export async function POST(requete: Request): Promise<Response> {
@@ -31,11 +31,14 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-  if (!(await demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
-  const code = await nouveauCode(b, courriel);
   // « Créer votre compte » (c-inscription), en clair, le compte n'existant pas encore ; « Confirmer votre identité » (c-preuve)
   // quand la session connectée ouvre son clone depuis son entreprise, à sa propre adresse. La réponse est la même.
-  const depuisSonCompte = await ouvreSonClone(b, requete, courriel).catch(() => false);
+  const depuisSonCompte = await ouvreSonClone(b, requete, courriel).catch(() => null);
+  // Le compte connecté est compté à part, comme ses autres codes sous session (lib/preuve-courriel.ts) : un inconnu qui
+  // épuise le budget de cette adresse ne l'empêche pas d'ouvrir son clone.
+  const permise = depuisSonCompte ? demandePermise(b, ip, sujetDeDemande("preuve", depuisSonCompte), null) : demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel);
+  if (!(await permise)) return repondre(429, { erreur: TC.erreurTropDeDemandes });
+  const code = await nouveauCode(b, courriel);
   try {
     await envoyerCourriel(courriel, { id: depuisSonCompte ? "c-preuve" : "c-inscription", code });
   } catch (e) {

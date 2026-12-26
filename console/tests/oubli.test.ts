@@ -180,8 +180,11 @@ describe("demander un code", () => {
     for (let i = 0; i < 5; i++) expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect(await (await demander("personne@exemple.fr")).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
     // Comptées à part : la même adresse reçoit encore son code de connexion ou de preuve, et celui de l'inscription.
+    // Le code de l'inscription part à la même adresse : il partage avec l'oubli le seul budget du destinataire, dix par heure.
     expect(await demandePermise(etat.db, "192.0.2.1", sujetDeDemande("preuve", "compte-de-personne"), null)).toBe(true);
-    expect(await demandePermise(etat.db, "192.0.2.2", sujetDeDemande("inscription", "personne@exemple.fr"), null)).toBe(true);
+    for (let i = 0; i < 5; i++) expect(await demandePermise(etat.db, `192.0.2.${10 + i}`, sujetDeDemande("inscription", "personne@exemple.fr"), "personne@exemple.fr"), `inscription ${i}`).toBe(true);
+    expect(await demandePermise(etat.db, "192.0.2.20", sujetDeDemande("connexion", "autre-compte"), "personne@exemple.fr")).toBe(false);
+    expect(await demandePermise(etat.db, "192.0.2.21", sujetDeDemande("preuve", "compte-de-personne"), null)).toBe(true);
     expect((await demander("pas-un-courriel")).status).toBe(400);
     expect((await geste({ geste: "demander", courriel: COURRIEL }, "https://pirate.test")).status).toBe(403);
     expect((await geste({ geste: "inconnu", courriel: COURRIEL })).status).toBe(400);

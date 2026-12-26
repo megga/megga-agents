@@ -369,6 +369,18 @@ describe("le code de l'ouverture (api/clone/code)", () => {
     }
   });
 
+  it("un inconnu qui épuise le budget de l'adresse n'empêche pas son compte connecté d'ouvrir son clone", async () => {
+    const lea = await client();
+    for (let i = 0; i < 5; i++) expect((await demander(lea.courriel)).status, `inconnu ${i}`).toBe(204);
+    expect(await (await demander(lea.courriel)).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
+    courriels.length = 0;
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(204);
+    expect(recus()).toEqual([["lea@fleuriste.ch", "c-preuve"]]);
+    // Son propre budget reste borné : cinq par heure pour le compte, à part de celui de l'adresse.
+    for (let i = 0; i < 4; i++) expect((await demander(lea.courriel, lea.cookie)).status, `compte ${i}`).toBe(204);
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(429);
+  });
+
   it("une session qui attend encore son code par e-mail : celui de l'inscription", async () => {
     const lea = await client();
     await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, lea.id);
