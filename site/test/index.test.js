@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { defautsDe, empreintesDe, FICHIERS, GARDES } from "../reprendre-maquette.mjs";
+import { defautsDe, empreintesDe, FICHIERS, GARDES, scriptsDe } from "../reprendre-maquette.mjs";
 import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
@@ -401,6 +401,9 @@ test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", 
   assert.deepEqual(defautsDe("p", "<script>const {hostname}=location</script>"), ["p : un script qui lit l'adresse du site"]);
   assert.deepEqual(defautsDe("p", "<p>location.hostname</p><script>location.hash</script>"), []);
   assert.equal(empreintesDe('<script src="/a.js"></script><script>b()</script>').length, 1);
+  // Un script se lit comme le lit un navigateur : en majuscules, ou fermé par une balise à attributs.
+  assert.deepEqual(scriptsDe("<SCRIPT>a()</SCRIPT><p></p><script>b()</script\t\n bar><script>c()</script >"), ["a()", "b()", "c()"]);
+  assert.deepEqual(defautsDe("p", "<SCRIPT>location.hostname</script\n x>"), ["p : un script qui lit l'adresse du site"]);
 });
 
 // Adresse provisoire (02.12.2026) : le site répond à SITE_HOTE, jamais à megga.ai, sans renvoi vers l'application.
@@ -487,7 +490,7 @@ async function pageContact(hote, env, reseau = null) {
       return Worker.fetch(new Request(url, { ...options, headers: { ...options.headers, origin: `https://${hote}`, "cf-connecting-ip": "1.2.3.4" } }), page.env);
     },
   };
-  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if (script.includes("getElementById('form')")) runInNewContext(script, contexte);
+  for (const script of scriptsDe(html)) if (script.includes("getElementById('form')")) runInNewContext(script, contexte);
   return page;
 }
 
