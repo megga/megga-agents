@@ -44,10 +44,12 @@ MESURES: dict[str, tuple[str, str]] = {
     "debit_depasse": ("Messages arrêtés pour débit excessif", "nombre"),
     # Un message que le fil n'a pas gardé (noyau/tour.py, _ecrire_fil) : Alix l'oublie au résumé du fil.
     "fil_echec": ("Message non gardé au fil", "nombre"),
+    # Un fournisseur de modèles sans crédit, une fois par jour et par fournisseur (noyau/credit.py) : le secours répond.
+    "credit_epuise": ("Fournisseurs de modèles sans crédit", "nombre"),
 }
 JOURNAL = {"plafond": ("plafond",), "envois_en_echec": ("envoi_refuse", "envoi_echec"),
            "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",),
-           "fil_echec": ("fil_echec",)}
+           "fil_echec": ("fil_echec",), "credit_epuise": ("credit_epuise",)}
 ETATS = ("ok", "avertissement", "alerte", "sans_donnees")
 
 
@@ -85,6 +87,7 @@ PROPOSEES = [
     {"id": "plafond", "nom": "Plafond du jour atteint", "mesure": "plafond", "alerte": 1, "avertissement": None},
     {"id": "secrets", "nom": "Secret masqué", "mesure": "secrets_masques", "alerte": 1},
     {"id": "fil", "nom": "Message non gardé au fil", "mesure": "fil_echec", "alerte": 1},
+    {"id": "credit", "nom": "Crédit d'un modèle épuisé", "mesure": "credit_epuise", "alerte": 1},
 ]
 
 

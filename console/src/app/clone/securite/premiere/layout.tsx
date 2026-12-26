@@ -1,7 +1,9 @@
+import { headers } from "next/headers";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { aUnePlaceEnCours, cloneDe } from "@/lib/clone";
 import { etapeClone } from "@/lib/clone-garde";
+import { ENTETE_ECRAN } from "@/lib/clone-premiers-pas";
 import { paiementDuClone } from "@/lib/clone-profil";
 import { espaceDuCompte } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
@@ -10,7 +12,7 @@ import { EtapeSecurite } from "./etape";
 
 // L'étape de sécurité, juste après l'inscription : facultative (décision de Julien du 22.11.2026), sauf pour un clone ouvert
 // depuis le compte d'une entreprise (décision du 22.12.2026, lib/clone-facteur.ts), où l'espace de l'entreprise reste ouvert et
-// la suppression du clone à portée tant que le compte n'a pas de facteur. Chaque temps a son adresse (la page [[...etape]]) et
+// la suppression du clone à portée tant que le compte n'a pas de facteur. Chaque temps a son adresse (page.tsx) et
 // l'écran vit dans cette mise en page, qui reste d'un temps à l'autre : ses champs survivent au bouton Précédent. Un compte qui
 // n'a rien à faire ici va plus loin (la page le mène).
 
@@ -37,7 +39,7 @@ export default async function EtapeSecuriteMiseEnPage({ children }: LayoutProps<
   return (
     <>
       {children}
-      <EtapeSecurite key={e.utilisateur} obligatoire={obligatoire} manque={manque} facteurs={facteurs} motDePasse={motDePasse} espace={espace} supprimer={supprimer} />
+      <EtapeSecurite key={e.utilisateur} obligatoire={obligatoire} manque={manque} facteurs={facteurs} motDePasse={motDePasse} espace={espace} supprimer={supprimer} adresse={(await headers()).get(ENTETE_ECRAN)} />
     </>
   );
 }

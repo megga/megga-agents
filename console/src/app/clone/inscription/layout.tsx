@@ -1,8 +1,10 @@
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { PreuveCompte } from "@/components/admin/preuve-compte";
 import { effacerCompteEnAttente, facteursDe, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { courrielDe, etapeClone } from "@/lib/clone-garde";
+import { ENTETE_ECRAN } from "@/lib/clone-premiers-pas";
 import { contactSecurite } from "@/lib/courriel";
 import { espaceDuCompte, ouvertureDuClone } from "@/lib/deux-espaces";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
@@ -10,7 +12,7 @@ import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
 
 // L'inscription d'un clone (lot C1.4b), dans la coquille de l'onboarding K (pré-production du 20.12.2026) : chaque temps a son
-// adresse (la page [[...etape]] : /clone/inscription, /email le repli, /accords « Presque fini », /code), et le formulaire vit dans cette mise en page,
+// adresse (page.tsx : /clone/inscription, /email le repli, /accords « Presque fini », /code), et le formulaire vit dans cette mise en page,
 // qui reste d'un temps à l'autre (ses champs survivent au bouton Précédent et à la page relue). Un compte qui a déjà son clone
 // va plus loin (la page le mène). Un compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec
 // son adresse et son prénom ; le client d'une entreprise qui ouvre son clone depuis son compte (lib/deux-espaces.ts) aussi, avec
@@ -20,6 +22,7 @@ import { FormulaireClone } from "./formulaire";
 export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/clone/inscription">) {
   const e = await etapeClone();
   if (e.etape === "pret" || e.etape === "a-proteger") return children;
+  const adresse = (await headers()).get(ENTETE_ECRAN);
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
@@ -31,7 +34,7 @@ export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/
       <>
         {children}
         <PreuveCompte key={`entreprise-${ouverture.utilisateur}`} facteurs={facteurs} prouveJusqua={null} secours={false}>
-          <FormulaireClone pays={paysTries()} compte={{ ...ouverture, fournisseur: null, entreprise: { espace } }} />
+          <FormulaireClone pays={paysTries()} adresse={adresse} compte={{ ...ouverture, fournisseur: null, entreprise: { espace } }} />
         </PreuveCompte>
       </>
     );
@@ -45,14 +48,14 @@ export default async function InscriptionMiseEnPage({ children }: LayoutProps<"/
     return (
       <>
         {children}
-        <FormulaireClone key={`attente-${e.utilisateur}`} pays={paysTries()} compte={compte} />
+        <FormulaireClone key={`attente-${e.utilisateur}`} pays={paysTries()} adresse={adresse} compte={compte} />
       </>
     );
   }
   return (
     <>
       {children}
-      <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} contact={contactSecurite() ?? ""} />
+      <FormulaireClone key="libre" pays={paysTries()} adresse={adresse} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} contact={contactSecurite() ?? ""} />
     </>
   );
 }

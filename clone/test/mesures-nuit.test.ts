@@ -130,11 +130,11 @@ describe("la poussée vers l'annuaire", () => {
     await lignes(titulaire, "UPDATE echeances SET quand = ? WHERE genre = 'mesures'", maintenant - 1);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures' AND quand < ?", maintenant)).toEqual([{ n: 1 }]);
     // Une autre échéance due, qui doit, elle, attendre la fin de la coupure. À la place de celle de l'inscription : de 6 h 30 à
-    // 7 h 30, elle tombe dans l'heure.
+    // 7 h 30, elle tombe dans l'heure, et l'essai suivait alors son report à elle. Celle que l'essai pose est aussi relue par
+    // son identifiant, pour que l'assertion dise ce qu'elle veut dire même si une autre échéance du genre réapparaissait.
     await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'point_du_jour'");
     await lignes(titulaire, "INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", maintenant - 1);
-    // Suivie par son id : l'inscription a déjà posé un point du jour à 7 h 30, qui passerait devant à certaines heures.
-    const [{ id: due }] = await lignes(titulaire, "SELECT id FROM echeances WHERE genre = 'point_du_jour' AND quand = ?", maintenant - 1);
+    const due = (await lignes(titulaire, "SELECT MAX(id) AS id FROM echeances WHERE genre = 'point_du_jour'"))[0].id as number;
     await runInDurableObject(objet, async (o) => {
       (o as unknown as { env: Record<string, unknown> }).env.COUPURE_GENERALE = "1";
     });

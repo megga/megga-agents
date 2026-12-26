@@ -94,8 +94,16 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
   {
     nom: "retenir",
-    description: "Remember a lasting fact about the user that they told or confirmed.",
-    schema: objet({ fait: texte("One clear sentence") }, ["fait"]),
+    description: "Remember a lasting fact about the user that they told or confirmed. Never call it for a request to forget someone.",
+    schema: objet(
+      {
+        fait: texte("One clear sentence"),
+        personne: texte("Full name, if the user names someone; never for someone they want forgotten, or say is no longer something to them. If they no longer want to write to someone, save that sentence without it"),
+        courriel: texte("Their email, if the user wrote it"),
+        lien: texte("Who they are to the user now, if said: only the few words for it, copied exactly from the message, never translated; leave out what they no longer are"),
+      },
+      ["fait"],
+    ),
     domaine: "memoire",
     genre: "agir",
   },
@@ -138,6 +146,11 @@ export type Carte =
    * avec son titre, son agent, sa fréquence, le fuseau du titulaire, sa prochaine occurrence (ISO), son état et sa borne.
    */
   | { genre: "routine"; id: number; titre?: string; agent?: number; frequence?: Frequence; fuseau?: string; prochaine?: string | null; etat?: "attente" | "acceptee" | "refusee" | "close"; borne?: "jour" | "mois" }
+  /**
+   * Une tâche que le clone a confiée à un agent (confiee.ts). Gardée avec son agent, son état et `confiee_c` seulement (l'objet,
+   * la demande et la réponse, chiffrés) ; lue (lectures.ts) avec ces trois textes, jamais son chiffré.
+   */
+  | { genre: "confiee"; agent: number; etat: "finie" | "arretee" | "interrompue"; confiee_c?: string; objet?: string; demande?: string; reponse?: string }
   /** Le plafond des routines atteint quand le modèle en proposait une : aucune carte de routine, celle-ci à la place. */
   | { genre: "routines_pleines" };
 

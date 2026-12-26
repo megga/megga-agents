@@ -38,6 +38,8 @@ const chezGoogle = async () =>
 const chezClaude = async () => (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => JSON.parse(x.corps) as Json);
 const caisse = (nom: string) => env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName(nom));
 
+// Le journal du faux fournisseur ne se vide qu'ici, jamais au milieu d'un essai : un essai qu'un délai dépassé abandonne
+// continue de tourner, et son vidage tardif emporterait les appels de l'essai suivant (constat du 17.12.2026).
 beforeEach(viderJournaux);
 
 describe("le moteur de chaque titulaire", () => {
@@ -125,9 +127,11 @@ describe("un titulaire passé chez Google", () => {
     expect(await chezClaude()).toHaveLength(0);
   });
 
-  it("une réponse vide du léger monte aussi ; une panne de Google finit en erreur, sans rien chez Claude", async () => {
+  it("une réponse vide du léger monte aussi", async () => {
     expect(await generer(requete("t_essai_google", [texte("VIDE-LÉGER Bonjour.")]))).toMatchObject({ palier: "standard", montee: "echec", arret: "fin" });
-    await viderJournaux();
+  });
+
+  it("une panne de Google finit en erreur, sans rien chez Claude", async () => {
     const r = await generer(requete("t_essai_google", [texte("PANNE-GOOGLE Bonjour.")]));
     expect(r).toMatchObject({ arret: "erreur", blocs: [], palier: "standard" });
     // Trois essais par palier (deux reprises), puis la montée.
@@ -210,7 +214,9 @@ describe("un titulaire passé chez Google", () => {
   const MAXIMA = 16_000 * 2.5 + 16_000 * 7.5;
 
   it("un 200 illisible est déjà facturé : une erreur, jamais une seconde requête au même palier ; MEGGA compte le pire, le titulaire rien", async () => {
-    const avant = (await caisse("google").etat()).depense;
+    // La réserve d'avant, pas zéro : un essai précédent qu'un délai dépassé aurait abandonné en laisserait une derrière lui,
+    // et ce n'est pas ce que cet essai vérifie ; ce qu'il vérifie, c'est que cet appel-ci n'en laisse aucune.
+    const { depense: avant, reserve: reserveAvant } = await caisse("google").etat();
     const r = await generer(requete("t_essai_google", [texte("ILLISIBLE-GOOGLE Bonjour.")]));
     expect(r).toMatchObject({ arret: "erreur", palier: "standard", blocs: [], usage: { entree: 0, sortie: 0, cache: 0 } });
     expect(r.appels).toEqual([
@@ -219,7 +225,7 @@ describe("un titulaire passé chez Google", () => {
     ]);
     expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
     expect((await caisse("google").etat()).depense - avant).toBeGreaterThan(MAXIMA);
-    expect((await caisse("google").etat()).reserve).toBe(0);
+    expect((await caisse("google").etat()).reserve).toBe(reserveAvant);
   });
 
   it("une connexion qui tombe : pas de reprise, la trésorerie règle le coût maximal, le titulaire ne paie rien", async () => {
@@ -276,10 +282,12 @@ describe("un titulaire passé chez Google", () => {
     expect(Object.keys((JSON.parse(r2.fil) as Json).appelsGoogle)).toEqual([]);
   });
 
-  it("un 429 : réessayé si Retry-After est court, abandonné s'il est long", async () => {
+  it("un 429 réessayé, si Retry-After est court", async () => {
     expect(await generer(requete("t_essai_google", [texte("QUOTA-COURT-GOOGLE Bonjour.")]))).toMatchObject({ arret: "fin", palier: "leger" });
     expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]);
-    await viderJournaux();
+  });
+
+  it("un 429 abandonné, si Retry-After est long ; l'attente demandée, lue de l'en-tête", async () => {
     expect(await generer(requete("t_essai_google", [texte("QUOTA-LONG-GOOGLE Bonjour.")]))).toMatchObject({ arret: "erreur", palier: "standard" });
     expect((await chezGoogle()).map((g) => g.modele)).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
     expect(attenteDemandee(null)).toBeNull();

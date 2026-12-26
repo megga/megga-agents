@@ -3,10 +3,10 @@
 // modèles maison ; les bornes, les types et les bombes zip sont refusés ; la recherche tient sans la passerelle.
 
 import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { instanceDe } from "../src/porte/instances";
-import { BORNES_DOCUMENTS, CHERCHER_DOCUMENTS, chercher, fichier, outilDocuments, texteDocx, textePdf, vectoriser, verifierPdf } from "../src/titulaire/documents";
+import { BORNES_DOCUMENTS, CHERCHER_DOCUMENTS, chercher, fichier, nomPropre, outilDocuments, texteDocx, textePdf, vectoriser, verifierPdf } from "../src/titulaire/documents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, texteDe } from "../src/titulaire/moteur";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -320,6 +320,57 @@ describe("les bornes et les types", () => {
     expect(await deposer(j2, 2, "a.txt", "text/plain", petit, { "x-nom": "a".repeat(BORNES_DOCUMENTS.nom * 12 + 1) })).toEqual({ statut: 400, corps: { erreur: "nom invalide", champ: "nom" } });
     expect(await deposer(j2, 2, "vide.txt", "text/plain", new Uint8Array(0))).toEqual({ statut: 400, corps: { erreur: "fichier invalide", champ: "fichier" } });
     expect(await deposer(j2, 9, "a.txt", "text/plain", petit)).toEqual({ statut: 404, corps: { erreur: "agent introuvable", champ: "id" } });
+  });
+
+  it("un nom est borné avant le nettoyage : trop long, refusé sans être composé ; à sa borne, accepté comme avant", async () => {
+    const max = BORNES_DOCUMENTS.nom;
+    const recus = (nom: string) => {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      try {
+        nomPropre(nom);
+        return espion.mock.contexts.map((t) => String(t).length);
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    for (const n of [4 * max + 1, 5000]) {
+      expect(nomPropre("a".repeat(n))).toBe("");
+      expect(recus("a".repeat(n))).toEqual([]);
+    }
+    const LETTRE = "\u1fa7";
+    const EN_QUATRE = LETTRE.normalize("NFD");
+    expect([...EN_QUATRE]).toHaveLength(4);
+    expect(nomPropre(EN_QUATRE.repeat(max))).toBe(LETTRE.repeat(max));
+    expect(nomPropre("\u{1f33f}".repeat(max))).toBe("\u{1f33f}".repeat(max));
+    const rempli = `${" /\n".repeat(5000)}Devis${" \u200b\\".repeat(5000)}2026.pdf${"\u2028".repeat(5000)}`;
+    expect(nomPropre(rempli)).toBe("Devis 2026.pdf");
+    expect(Math.max(...recus(rempli))).toBeLessThanOrEqual(4 * max);
+
+    // Borné dès sa réception : au-delà de 64 Ko, il est refusé sans être lu ; jusque-là, ses blancs ne comptent pas.
+    const espion = vi.spyOn(String.prototype, "replace");
+    expect(nomPropre("a".repeat(200_000))).toBe("");
+    const longueurs = espion.mock.contexts.map((t) => String(t).length);
+    espion.mockRestore();
+    expect(longueurs).toEqual([]);
+    expect(nomPropre(`Devis${" ".repeat(64 * 1024 - 13)}2026.pdf`)).toBe("Devis 2026.pdf");
+
+    // Le même nom qu'une composition suivie du nettoyage, sur des textes tirés au hasard ; un nom trop long reste refusé.
+    const avant = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim();
+    const SIGNES = [...["a", "E", "e\u0301", " \u0301", "\u200b\u0301", "o\u0302\u0323", "=\u0338", "=", EN_QUATRE, LETTRE, "\u212b", "\u1112\u1161\u11ab", "\u{1f33f}", "\u{1d15e}", "\ud83c", "\u2019", " ", "\u2000", "\u3000", "\u200b", "\u200d", "\u00ad", "\n", "\u0000", "\u2028", "\ufeff"], "/", "\\", "/\u0338", "."];
+    let graine = 20261223;
+    const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    const permis = (nom: string) => !!nom && [...nom].length <= max;
+    for (let i = 0; i < 2000; i++) {
+      const t = Array.from({ length: tirer(700) }, () => SIGNES[tirer(SIGNES.length)]).join("");
+      const [a, b] = [avant(t), nomPropre(t)];
+      expect([permis(b), permis(b) ? b : null], JSON.stringify(t)).toEqual([permis(a), permis(a) ? a : null]);
+    }
+
+    // Le dépôt refuse un nom trop long comme avant.
+    const { jeton } = await titulaire("documents-nom@exemple.fr");
+    const petit = new TextEncoder().encode("Bonjour.");
+    for (const n of [max + 1, 4 * max + 1]) expect(await deposer(jeton, 2, "a".repeat(n), "text/plain", petit)).toEqual({ statut: 400, corps: { erreur: "nom invalide", champ: "nom" } });
+    expect((await deposer(jeton, 2, "e\u0301".repeat(max), "text/plain", petit)).corps).toMatchObject({ nom: "\u00e9".repeat(max) });
   });
 
   it("une bombe zip est refusée, qu'elle annonce sa taille ou qu'elle mente", async () => {
@@ -641,9 +692,24 @@ describe("la relecture du lot D : la mémoire, le temps, les traces", () => {
       ]);
       const fil = async (id: string) => ((await lignes(t, "SELECT fil_c IS NOT NULL AS garde FROM taches WHERE id = ?", id))[0] as { garde: number }).garde;
       expect(await fil(clone.id)).toBe(1);
+      // La carte de la tâche confiée (confiee.ts) porte la réponse de l'agent, et donc ses extraits : elle part avec le reste.
+      const cartes = async () => ((await appel("/conversation", jeton)).corps as Json[]).filter((x) => x.canal === "app").at(-1)!.cartes?.map((x: Json) => x.genre);
+      expect(await cartes()).toEqual(["confiee"]);
+      // Toutes les cartes confiées de la demande partent, celle d'un autre agent aussi ; celle d'une demande qui n'a rien lu reste.
+      await dans(t, async (m) => m.sql("UPDATE echanges SET cartes = json_insert(cartes, '$[#]', json_set(json_extract(cartes, '$[0]'), '$.agent', 3)) WHERE tache = ? AND cartes IS NOT NULL", clone.id));
+      expect(await cartes()).toEqual(["confiee", "confiee"]);
+      await dans(t, async (m) => m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) SELECT auteur, canal, texte_c, 0, le, json_array(json_extract(cartes, '$[1]')), 1, 'sans-lien' FROM echanges WHERE tache = ? AND cartes IS NOT NULL", clone.id));
+      // Des cartes illisibles ne font pas échouer la suppression : celles de la demande partent, les autres ne sont pas touchées.
+      for (const tache of [clone.id, "ailleurs"])
+        await dans(t, async (m) => m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) SELECT auteur, 'accueil', texte_c, 0, le, '[{\"genre\":\"confiee\",', 1, ? FROM echanges WHERE tache = 'sans-lien'", tache));
       if (geste === "document") expect((await appel(`/documents/${d.id}`, jeton, undefined, "DELETE")).statut).toBe(200);
       else expect((await appel("/agents/2", jeton, undefined, "DELETE")).statut).toBe(200);
+      expect(await lignes(t, "SELECT tache, cartes FROM echanges WHERE auteur = 'clone' AND canal = 'accueil' AND tache IS NOT NULL ORDER BY id")).toEqual([
+        { tache: clone.id, cartes: null },
+        { tache: "ailleurs", cartes: '[{"genre":"confiee",' },
+      ]);
       expect(await fil(clone.id)).toBe(0);
+      expect(await lignes(t, "SELECT tache, json_array_length(cartes) AS n FROM echanges WHERE auteur = 'clone' AND canal = 'app' ORDER BY id")).toEqual([{ tache: clone.id, n: null }, { tache: "sans-lien", n: 1 }]);
       expect(await lignes(t, "SELECT COUNT(*) AS n FROM documents_lus")).toEqual([{ n: 0 }]);
     }
   });

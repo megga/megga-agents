@@ -2089,6 +2089,20 @@ class Etats:
         with ecriture(self._e, verrou) as c:
             yield EtatsEnsemble(c, self._t, personne)
 
+    def trouver(self, cle: str) -> tuple[str, Any] | None:
+        """(la personne, la valeur) de cet état, quand seule sa clé est connue (un accusé de Meta sans numéro) ; None s'il n'y en
+        a pas. Pour une clé qu'une seule personne porte."""
+        with self._e.connect() as c:
+            return _trouver_etat(c, self._t, cle)
+
+    def par_prefixe(self, prefixe: str) -> list[tuple[str, str, Any]]:
+        """Les états dont la clé commence par `prefixe`, pour toutes les personnes : [(personne, clé, valeur)], les plus anciens
+        d'abord."""
+        t = self._t
+        with self._e.connect() as c:
+            lignes = list(c.execute(select(t.c.personne, t.c.cle, t.c.valeur).where(t.c.cle.startswith(prefixe, autoescape=True)).order_by(t.c.quand)))
+        return [(p, cle, _de_json(v)) for p, cle, v in lignes]
+
     def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
         """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
         plus, les plus anciens d'abord ; rend leur nombre."""
@@ -2107,6 +2121,11 @@ def _ecrire_etat(c, t: Table, personne: str, cle: str, valeur: Any) -> None:
         c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
 
 
+def _trouver_etat(c, t: Table, cle: str) -> tuple[str, Any] | None:
+    ligne = c.execute(select(t.c.personne, t.c.valeur).where(t.c.cle == cle).limit(1)).first()
+    return (ligne[0], _de_json(ligne[1])) if ligne is not None else None
+
+
 class EtatsEnsemble:
     """Les états d'une personne dans une transaction ouverte (Etats.ensemble)."""
 
@@ -2119,6 +2138,14 @@ class EtatsEnsemble:
 
     def ecrire(self, cle: str, valeur: Any) -> None:
         _ecrire_etat(self._c, self._t, self._personne, cle, valeur)
+
+    def pour(self, personne: str) -> EtatsEnsemble:
+        """Les états d'une autre personne, dans la même transaction."""
+        return EtatsEnsemble(self._c, self._t, personne)
+
+    def trouver(self, cle: str) -> tuple[str, Any] | None:
+        """Comme Etats.trouver, dans cette transaction."""
+        return _trouver_etat(self._c, self._t, cle)
 
 
 class Journal:
@@ -2133,6 +2160,7 @@ class Journal:
     # reponse_lente : une réponse partie trop tard (lecture ou réponse, noyau/tour.py) ; delai_lecture et delai_reponse en gardent les secondes
     # fiche_defaut : une fiche PDF partie avec un défaut de mise en page (packs/immobilier/annonces.py, noter_defauts)
     # fil_echec : un message que le fil n'a pas gardé (noyau/tour.py, _noter_fil) ; en détail, son genre et la classe de l'erreur
+    # credit_epuise : un fournisseur de modèles sans crédit (noyau/credit.py), pour MEGGA seule ; hors d'ALERTES, que le client lit
     ALERTES = ("tour_echec", "envoi_echec", "vocal_illisible", "voix_echec", "rappel_echec", "mise_a_jour_bloquee", "envoi_refuse",
                "message_ancien", "plafond", "reponse_lente", "fiche_defaut", "fil_echec")
 

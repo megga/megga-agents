@@ -290,6 +290,31 @@ export function autreCompte(entetes: Headers | null | undefined, utilisateur: st
  * avant la page ; la réponse (en flux) ne porte alors que la redirection, rien du logiciel.
  */
 export const ENTETE_CONVERSATION = "x-megga-conversation";
+/**
+ * L'en-tête où le proxy garde l'adresse demandée d'un écran de l'onboarding, de l'inscription ou de l'étape de sécurité, sa
+ * recherche comprise (l'offre venue du site) : les écrans d'un parcours mènent à la même page pour Next (proxy.ts), qui ne
+ * connaît plus l'écran que par lui.
+ */
+export const ENTETE_ECRAN = "x-megga-ecran";
+/** Un chemin d'adresse sans ses %xx, comme le lit le tri de Next (/clone/%70remiers-pas) ; mal codé, tel quel. */
+export function cheminDecode(chemin: string): string {
+  try {
+    return decodeURIComponent(chemin);
+  } catch {
+    return chemin;
+  }
+}
+/** L'adresse gardée dans l'en-tête, en deux : son chemin décodé (null : pas d'en-tête) et sa recherche. */
+export function lireAdresse(adresse: string | null): { chemin: string | null; recherche: URLSearchParams } {
+  // Coupée au premier « ? » : une recherche peut en porter d'autres.
+  const [, chemin, recherche] = /^([^?]*)(.*)$/.exec(adresse ?? "") ?? [];
+  return { chemin: chemin ? cheminDecode(chemin) : null, recherche: new URLSearchParams(recherche) };
+}
+/** L'écran que nomme l'adresse demandée (null : l'adresse seule, ou inconnue), et sa recherche. */
+export function ecranDemande(entetes: Headers): { etape: Etape | null; recherche: Record<string, string> } {
+  const { chemin, recherche } = lireAdresse(entetes.get(ENTETE_ECRAN));
+  return { etape: etapeDeLAdresse(chemin), recherche: Object.fromEntries(recherche) };
+}
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 

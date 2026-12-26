@@ -2,12 +2,14 @@
 // montré ni gardé sans avoir passé ici. La lecture rend un JSON fermé (consignes.ts) : seuls ses champs connus sont lus,
 // chaque valeur relue, le reste jeté. Le livrable est un texte simple, borné à 250 mots.
 //
-// Ce qui est retiré : un identifiant hors des candidats ou en double ; un texte vide, trop long, avec un lien, une adresse
-// ou un secret ; une tâche qui en redit une autre (60 % de ses mots, à plat, sans les mots vides). Le tiret long et le point
-// médian sont remplacés comme le noyau le fait pour tout ce qu'un agent écrit (noyau/typographie.py, sans_artefacts) ; un
-// texte qui en garde un après coup est retiré.
+// Ce qui est retiré : un identifiant hors des candidats ou en double ; un texte vide, trop long, avec un lien, une adresse,
+// un secret ou un jeton du sas que la passerelle n'a pas pu rendre ; une tâche qui en redit une autre (60 % de ses mots, à
+// plat, sans les mots vides). Le tiret long et le point médian sont remplacés comme le noyau le fait pour tout ce qu'un agent
+// écrit (noyau/typographie.py, sans_artefacts) ; un texte qui en garde un après coup est retiré.
 
+import { enForme } from "../../../commun/formes-unicode";
 import { DOMAINES, GENRES, type Domaine, type Genre } from "../autonomie";
+import { porteJeton } from "../../../passerelle/src/pseudonymes";
 import { contientSecret } from "../secrets";
 import { BORNES } from "./consignes";
 
@@ -77,10 +79,10 @@ export function recouvre(a: string, b: string): boolean {
 /** Un texte court du modèle, relu : sur une ligne, sans puce de tête, la typographie du produit ; null s'il ne passe pas. */
 function court(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
-  const t = sansArtefacts(v.normalize("NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
+  const t = sansArtefacts(enForme(v, "NFC").replace(CONTROLE, " ").replace(/\s+/g, " "))
     .replace(/^[\s\-•*]+/, "")
     .trim();
-  if (!t || longueur(t) > max || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
+  if (!t || longueur(t) > max || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t) || porteJeton(t)) return null;
   return t;
 }
 
@@ -136,11 +138,10 @@ export function relireLecture(texte: string, candidats: string[]): Lecture | nul
 }
 
 /** Le livrable relu : texte simple, la typographie du produit, 250 mots au plus (coupé à une fin de phrase) ; null s'il ne
- * passe pas (vide, un secret, un lien ou une adresse). */
+ * passe pas (vide, un secret, un lien, une adresse, ou un jeton du sas que la passerelle n'a pas pu rendre). */
 export function relireLivrable(texte: string): string | null {
   if (typeof texte !== "string") return null;
-  let t = texte
-    .normalize("NFC")
+  let t = enForme(texte, "NFC")
     .replace(/\r\n?/g, "\n")
     .replace(/^```[^\n]*\n?|\n?```\s*$/g, "")
     .replace(CONTROLE, " ")
@@ -149,10 +150,10 @@ export function relireLivrable(texte: string): string | null {
     .replace(/__(\S(?:[^_\n]*\S)?)__/g, "$1")
     .replace(/^[ \t]*[•*][ \t]+/gm, "- ");
   t = sansArtefacts(t)
-    .replace(/[ \t]+\n/g, "\n")
+    .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t)) return null;
+  if (!t || INTERDITS.test(t) || LIEN.test(t) || contientSecret(t) || porteJeton(t)) return null;
   return couperMots(t, MOTS_MAX);
 }
 

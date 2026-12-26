@@ -12,6 +12,7 @@
 // Les deux autres bornes de 05 n'ont pas encore d'objet : le clone n'envoie aucune pièce jointe, et aucune mission ne tourne
 // seule (la liste des destinataires permis par mission viendra avec elles).
 
+import { enForme } from "../../commun/formes-unicode";
 import { estDomaine } from "./domaines";
 import type { Magasin } from "./magasin";
 
@@ -237,10 +238,10 @@ function lisible(texte: string, { tousLesPoints = false, lecteur = true, brut = 
   let p = texte.replace(INVISIBLES, "");
   if (!brut) {
     const t = sansEntites(p).replace(INVISIBLES, "");
-    p = (tousLesPoints
+    const points = tousLesPoints
       ? t.replace(POINTS, ".").replace(/\uFF1F/gu, " ")
-      : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."))
-    ).normalize("NFKC");
+      : t.replace(POINTS, (_p, i: number, u: string) => (ASIATIQUE.test(suivant(u, i)) ? "\u3002" : "."));
+    p = enForme(points, "NFKC");
   }
   if (lecteur) p = p.replace(LECTEUR, (x) => x.replaceAll("\\", "|"));
   return (barres ? p.replaceAll("\\", "/") : p).replace(/%2e/gi, ".");

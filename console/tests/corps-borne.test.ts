@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as epingler } from "@/app/api/agents/[id]/route";
 import { POST as repondreCarte } from "@/app/api/clone/a-valider/route";
 import { POST as creerAgent } from "@/app/api/clone/agents/route";
-import { POIDS_MAX } from "@/app/api/clone/agents/reponses";
 import { POST as garderBrouillon } from "@/app/api/clone/brouillons/route";
 import { POST as codesSecours } from "@/app/api/clone/codes-secours/route";
 import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
 import { POST as message } from "@/app/api/clone/messages/route";
 import { POST as payer } from "@/app/api/clone/paiement/[geste]/route";
 import { POST as envoyerReponses } from "@/app/api/clone/premiers-pas/route";
-import { BLOC, CORPS_MAX, jsonBorne, lireJson, type Morceaux, morceauxBornes, octetsBornes, requeteBornee } from "@/lib/corps-borne";
+import { BLOC, CORPS_MAX, jsonBorne, lireJson, type Morceaux, morceauxBornes, octetsBornes, requeteBornee, tourBorne, TOUR_MAX } from "@/lib/corps-borne";
+import { ECRITURE_MAX } from "@/lib/corps-en-vol";
 import { oublierSessions } from "@/lib/clone";
 import { AVATAR, VERSION, vides } from "@/lib/clone-premiers-pas";
 import { T } from "@/lib/textes";
@@ -127,6 +127,35 @@ describe("l'arrêt de la lecture", () => {
     expect(await morceauxBornes(requeteEnFlux(URL_ESSAI, flux(suite(10_000, 400))), 1000, (m) => (vus.push(m.length), null))).toBe("trop");
     expect(vus).toEqual([400, 400]);
   });
+
+  it("silence arrête la lecture quand rien n'arrive pendant ce délai, compté depuis le dernier morceau ; sans lui, elle attend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const ouvert = () => {
+        const f = { annule: false, demandes: 0, envoyer: () => {}, corps: null as unknown as ReadableStream<Uint8Array> };
+        f.corps = new ReadableStream<Uint8Array>({ start: (c) => void (f.envoyer = () => c.enqueue(new Uint8Array(10))), cancel: () => void (f.annule = true) });
+        return f;
+      };
+      const [f, g] = [ouvert(), ouvert()];
+      const rendus: unknown[] = [];
+      void morceauxBornes(requeteEnFlux(URL_ESSAI, f), 1000, undefined, { ms: 1000, rend: "silence" }).then((x) => rendus.push(x));
+      void morceauxBornes(requeteEnFlux(URL_ESSAI, g), 1000).then((x) => rendus.push(["sans délai", x]));
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(900);
+        f.envoyer();
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1); // celle du morceau attendu, et elle seule
+      await vi.advanceTimersByTimeAsync(999);
+      expect([rendus, f.annule]).toEqual([[], false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect([rendus, f.annule]).toEqual([["silence"], true]);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect([rendus.length, vi.getTimerCount()]).toEqual([1, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("les blocs gardés", () => {
@@ -161,6 +190,33 @@ describe("les blocs gardés", () => {
       const corps = suivis(taille);
       expect(Buffer.from((await octetsBornes(enFlux(corps, 7), 2 * BLOC)) as Uint8Array).equals(corps), String(taille)).toBe(true);
       expect(Buffer.from(await ((await requeteBornee(enFlux(corps, 7), 2 * BLOC)) as Request).arrayBuffer()).equals(corps), String(taille)).toBe(true);
+    }
+  });
+});
+
+describe("les délais d'un corps", () => {
+  it("son rythme suit la taille qu'il annonce, ou le maximum sans annonce ; sans délais, il attend", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const delais = { silence: 1000, arrivee: 10_000 };
+    // 2 octets toutes les 0,9 s.
+    const lu = async (taille?: number, avec?: typeof delais) => {
+      const textes = ["12", "34", "56"];
+      const corps = new ReadableStream<Uint8Array>({
+        async pull(c) {
+          const texte = textes.shift();
+          if (!texte) return c.close();
+          await new Promise((r) => setTimeout(r, 900));
+          c.enqueue(new TextEncoder().encode(texte));
+        },
+      });
+      const resultat = lireJson(requeteEnFlux(URL_ESSAI, { corps, demandes: 0, annule: false }, { taille }), 1000, avec);
+      await vi.advanceTimersByTimeAsync(5000);
+      return resultat;
+    };
+    try {
+      expect([await lu(6, delais), await lu(undefined, delais), await lu()]).toEqual([{ corps: 123456 }, null, { corps: 123456 }]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
@@ -228,6 +284,42 @@ describe("la requête refaite pour une bibliothèque", () => {
   });
 });
 
+describe("les éléments d'un tour : les { [ et virgules hors des chaînes", () => {
+  const lire = (morceaux: Iterable<Uint8Array>) => tourBorne(requeteEnFlux(URL_ESSAI, flux(morceaux)), TOUR_MAX);
+  const passe = async (morceaux: Iterable<Uint8Array>) => (await lire(morceaux)) !== "trop";
+  /** Une liste de `n` éléments comptés, dont la première chaîne prend `texte` octets. */
+  const liste = (n: number, texte: number) => octets(`["${"a".repeat(texte)}"${",0".repeat(n - 1)}]`);
+  const parMorceaux = (o: Uint8Array, pas: number) => Array.from({ length: Math.ceil(o.length / pas) }, (_, i) => o.slice(i * pas, (i + 1) * pas));
+
+  it("1 000, et un de plus tous les dix octets reçus, à l'octet près, quel que soit le découpage", async () => {
+    // Le 2 001e élément est au 10 010e octet, puis au 10 009e.
+    for (const pas of [1, 7, 4096, 20_000]) {
+      expect([await passe(parMorceaux(liste(2001, 6008), pas)), await passe(parMorceaux(liste(2001, 6007), pas))], `par ${pas}`).toEqual([true, false]);
+    }
+  });
+
+  it("100 000 au plus, si long que soit le corps", async () => {
+    expect([await passe([liste(100_000, 2_000_000)]), await passe([liste(100_001, 2_000_000)])]).toEqual([true, false]);
+  });
+
+  it("une chaîne n'en a aucun, ses guillemets échappés compris, même coupée n'importe où", async () => {
+    const signes = "{[,".repeat(1000);
+    // Une barre échappée finit la chaîne, et le reste est dehors ; un guillemet échappé, et le reste est encore dedans.
+    const dehors = octets(String.raw`["a\\"` + signes);
+    const dedans = octets(String.raw`["a\\","é\"` + signes + '"]');
+    for (let i = 1; i < 16; i++) {
+      expect([await passe([dedans.slice(0, i), dedans.slice(i)]), await passe([dehors.slice(0, i), dehors.slice(i)])], `coupé à ${i}`).toEqual([true, false]);
+    }
+    expect([await passe(parMorceaux(dedans, 1)), await passe(parMorceaux(dehors, 1))]).toEqual([true, false]);
+  });
+
+  it("au-delà, la lecture s'arrête là", async () => {
+    const f = flux(Array.from({ length: 100 }, () => octets("[".repeat(1000))));
+    expect(await tourBorne(requeteEnFlux(URL_ESSAI, f), TOUR_MAX)).toBe("trop");
+    expect([f.demandes, f.annule]).toEqual([2, true]);
+  });
+});
+
 describe("par les routes", () => {
   const porte: { chemin: string; methode: string; corps: unknown }[] = [];
   const ENTETES = { origin: "https://app.megga.ai" };
@@ -251,15 +343,15 @@ describe("par les routes", () => {
     vi.unstubAllGlobals();
   });
 
-  it("POST /api/clone/agents : la lecture s'arrête à 600 000 octets, avec ou sans taille annoncée", async () => {
-    for (const taille of [undefined, 100]) {
+  it("POST /api/clone/agents : la lecture s'arrête à 600 000 octets, ou à la taille annoncée", async () => {
+    for (const [taille, demandes] of [[undefined, ECRITURE_MAX / 50_000 + 1], [ECRITURE_MAX, ECRITURE_MAX / 50_000 + 1], [100, 1]]) {
       const f = flux(suite(10_000, 50_000));
       const r = await creerAgent(requeteEnFlux(URL_ESSAI, f, { entetes: ENTETES, taille }));
       expect([r.status, await r.json(), r.headers.get("cache-control")]).toEqual([413, { erreur: TC.erreurChamps }, "no-store"]);
-      expect([f.demandes, f.annule]).toEqual([POIDS_MAX / 50_000 + 1, true]);
+      expect([f.demandes, f.annule]).toEqual([demandes, true]);
     }
     const annonce = flux(suite(1, 10));
-    expect((await creerAgent(requeteEnFlux(URL_ESSAI, annonce, { entetes: ENTETES, taille: POIDS_MAX + 1 }))).status).toBe(413);
+    expect((await creerAgent(requeteEnFlux(URL_ESSAI, annonce, { entetes: ENTETES, taille: ECRITURE_MAX + 1 }))).status).toBe(413);
     expect(annonce.demandes).toBe(0);
     // Un corps illisible garde son refus d'avant.
     expect((await creerAgent(new Request(URL_ESSAI, { method: "POST", headers: ENTETES, body: "{" }))).status).toBe(400);

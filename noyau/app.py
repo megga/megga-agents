@@ -105,11 +105,20 @@ Routes :
                        recherche?, incertain?} ; quand (un nombre, celui de GET /site/envoi) nomme l'envoi (à la milliseconde) :
                        déjà en route ou fini, son issue avec deja: true (etat en_cours tant qu'elle n'est pas connue) ; un
                        autre, aucun ; dans les deux cas rien ne part et rien n'est effacé
+  POST /site/match {cle, slug, numero, langue: fr|en, variables: [deux textes], texte} un bien envoyé au
+                       client depuis l'écran Match de la gestion (packs/immobilier/bien_au_client.py) : {etat, motif}. La réponse
+                       vient avant l'envoi : en_route, ou echec et son motif (plafond, bloque, numero, equipe, partenaire, bien,
+                       modele), et rien n'est alors gardé sous la clé ; la suite
+                       se pousse à la gestion, POST /clients/correspondances/envoi/etat {cle, etat, motif, reponse}, etat :
+                       en_route | incertain | echec | envoye | refuse | remis, sans jamais reculer dans cet ordre, motif : celui
+                       d'echec (fiche et meta en plus) ou de refuse (numero ou meta), reponse : null | fiche | non. cle : 32
+                       hexadécimaux tirés par la gestion ; connue, elle rend son état et rien ne repart ; celle d'un autre
+                       compte : 409. gestion.envoi_match éteint : 404 ; la gestion injoignable : 502
                        Toutes : clé SITE_CLE, puis le compte signé par la gestion, en-tête X-Gestion-Compte
                        v3:<compte>:<exp>:<signature>, exp en secondes Unix, signature le HMAC-SHA256 hexadécimal (clé
                        SITE_PANNEAU_CLE) de v3, compte, exp, GET ou POST, la route sans paramètres (/site/conversation,
                        /site/conversation/tour, /site/rappels, /site/envoi…), le SHA-256 hexadécimal du texte
-                       (POST /site/conversation et …/trace), du corps reçu tel quel (…/arreter, POST /site/envoi) ou vide
+                       (POST /site/conversation et …/trace), du corps reçu tel quel (…/arreter, POST /site/envoi, /site/match) ou vide
                        (un GET), et les paramètres de l'adresse (requete_canonique : triés par nom puis par valeur, chaque
                        nom=valeur encodé comme encodeURIComponent, joints par &, vide sans paramètre), joints par des
                        retours à la ligne ; v2 (sans la ligne des paramètres) passe encore pendant la transition, noté
@@ -159,6 +168,7 @@ from . import api as entree_api
 from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
+from . import credit
 from . import licence as licences
 from . import panneau
 from . import phrases
@@ -168,7 +178,7 @@ from . import suivi as suivi_agent
 from . import traces
 from . import version as version_image
 from . import humeur as humeurs
-from .agent import construire, modele
+from .agent import construire, modele, relais
 from .environnement import charger
 from .oral import consignes as consignes_orales
 from .memoire import Memoire
@@ -177,7 +187,7 @@ from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
-from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_echecs,
+from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_accuses, lire_echecs,
                        lire_entrants, signature_valide)
 
 log = logging.getLogger("megga")
@@ -343,8 +353,9 @@ def _reecriture(conf, cles):
     from agno.agent import Agent
 
     nom = conf.modeles.petit()
-    oral = Agent(model=modele(nom, cles, temperature=conf.modeles.temperature_oral), instructions=consignes_orales(conf),
-                 telemetry=False, markdown=False)
+    temperature = conf.modeles.temperature_oral
+    oral = Agent(model=modele(nom, cles, temperature=temperature), fallback_config=relais(conf, cles, nom, temperature=temperature),
+                 instructions=consignes_orales(conf), telemetry=False, markdown=False)
 
     async def reecrire(demande: str) -> str:
         sortie = await oral.arun(demande)
@@ -362,7 +373,8 @@ def _resumeur(conf, cles):
     nom = conf.modeles.du_fil()
 
     async def resumer(consigne: str, demande: str) -> str:
-        sortie = await Agent(model=modele(nom, cles), instructions=[consigne], telemetry=False, markdown=False).arun(demande)
+        sortie = await Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[consigne],
+                             telemetry=False, markdown=False).arun(demande)
         if en_echec(sortie):
             raise RuntimeError("résumé en échec")
         return getattr(sortie, "content", "") or ""
@@ -374,7 +386,8 @@ def _juge(conf, cles):
     """Le juge des réactions d'humeur (noyau/humeur.py) : le petit modèle (Modeles.juge), sans mémoire ni outils."""
     from agno.agent import Agent
 
-    agents = {g: Agent(model=modele(conf.modeles.juge(), cles), instructions=[humeurs.consigne(g, conf.nom_agent, conf.entreprise)],
+    nom = conf.modeles.juge()
+    agents = {g: Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[humeurs.consigne(g, conf.nom_agent, conf.entreprise)],
                        telemetry=False, markdown=False) for g in ("complice", "sobre")}
 
     async def juger(texte: str, genre: str) -> str:
@@ -393,7 +406,9 @@ def _descripteur(conf, cles):
     from agno.agent import Agent
 
     consigne = f"{conf.photos.consigne.strip() or DECRIRE}\n{DECRIRE_FORMAT}"
-    agent = Agent(model=modele(conf.modeles.juge(), cles), instructions=[consigne], telemetry=False, markdown=False)
+    nom = conf.modeles.juge()
+    agent = Agent(model=modele(nom, cles), fallback_config=relais(conf, cles, nom), instructions=[consigne],
+                  telemetry=False, markdown=False)
 
     async def decrire(images: list) -> list[str] | None:
         sortie = await agent.arun(f"{len(images)} photo(s).", images=images)
@@ -416,7 +431,31 @@ def _redactrice(conf, cles):
 
     from .dictee_consigne import CONSIGNE
 
-    return Agent(model=modele(conf.modeles.principal, cles, jetons=dictees.JETONS_SORTIE), instructions=[CONSIGNE], telemetry=False, markdown=False)
+    nom = conf.modeles.principal
+    return Agent(model=modele(nom, cles, jetons=dictees.JETONS_SORTIE), fallback_config=relais(conf, cles, nom, jetons=dictees.JETONS_SORTIE),
+                 instructions=[CONSIGNE], telemetry=False, markdown=False)
+
+
+RELAIS_TEXTE_S = 180  # une longue traduction, avec la réflexion du secours
+
+
+def _relais_texte(conf, cles):
+    """Le secours des appels directs à Claude du pack immobilier (packs/immobilier/redaction.py) : async f(consigne, demande,
+    maximum) -> texte, sans outils, base ni mémoire. None sans secours réglé, ou quand il est chez Claude lui aussi."""
+    from agno.agent import Agent
+
+    nom = conf.modeles.secours
+    if not nom or nom.startswith("claude-"):
+        return None
+
+    async def relayer(consigne: str, demande: str, maximum: int) -> str:
+        agent = Agent(model=modele(nom, cles, jetons=max(maximum, 4096)), instructions=[consigne], telemetry=False, markdown=False)
+        sortie = await asyncio.wait_for(agent.arun(demande), RELAIS_TEXTE_S)
+        if en_echec(sortie):
+            raise RuntimeError("relais en échec")
+        return getattr(sortie, "content", "") or ""
+
+    return relayer
 
 
 def ensemble(*contextes):
@@ -491,6 +530,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         reecrire = reecrire or _reecriture(conf, cles)
     if env.get("DATABASE_URL"):
         journal = journal or stockage.Journal(env["DATABASE_URL"])
+        credit.brancher(journal)
         lecture = lecture or stockage.Suivi(env["DATABASE_URL"])
         fil = fil or stockage.Fil(env["DATABASE_URL"])
         contacts = contacts or stockage.Contacts(env["DATABASE_URL"])
@@ -543,7 +583,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             from packs.immobilier.annonces import Services
             from packs.immobilier.redaction import Choisisseuse, Redactrice
 
-            cle = cles.get("ANTHROPIC_API_KEY")
+            cle, relayer = cles.get("ANTHROPIC_API_KEY"), _relais_texte(conf, cles)
             from packs.immobilier.redaction import Assistante
 
             url = env["DATABASE_URL"]
@@ -554,11 +594,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 return [str(getattr(m, "memory", "") or "") for m in souvenirs]
 
             services = Services(gestion, personnes, medias, stockage.Etats(url), expediteur,
-                                Redactrice(cle, conf.entreprise) if cle else None, conf.gestion.noms_interdits,
+                                Redactrice(cle, conf.entreprise, relais=relayer) if cle else None, conf.gestion.noms_interdits,
                                 conf.gestion.formulaire_annonce, Choisisseuse(cle, conf.entreprise) if cle else None,
                                 conf.gestion.fiche, conf.entreprise, personnes.partenaires or stockage.Partenaires(url),
                                 stockage.Reseau(url), personnes.bloques or stockage.Bloques(url), stockage.Questions(url),
-                                fuseau=conf.fuseau, memoires=memoires, assistante=Assistante(cle, conf.entreprise) if cle else None,
+                                fuseau=conf.fuseau, memoires=memoires, assistante=Assistante(cle, conf.entreprise, relais=relayer) if cle else None,
                                 a_whatsapp=conf.whatsapp is not None, carnet=stockage.Carnet(url), veilles=stockage.Veilles(url),
                                 reglage_marche=conf.marche, regles=stockage.Regles(url), rappels=rappels, bonjour=conf.bonjour)
             if conf.marche is not None:
@@ -875,6 +915,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
             log.warning("envoi refusé par Meta : %s", echec)
             conversations.noter_journal("envoi_refuse", detail=echec)
+        suivi_bien = getattr(relations, "bien_au_client", None)
+        for cle, etat, code in lire_accuses(evenement, conf.whatsapp.numero_id) if suivi_bien is not None else ():
+            await suivi_bien.accuse(cle, etat, code)
         lus = 0
         for m in lire_entrants(evenement, conf.whatsapp.numero_id):
             if m.de in effaces:
@@ -1649,6 +1692,37 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             rendu = {"etat": "aucun", "nom": None, "numero": None, "slug": None}
         else:
             rendu = {**issue_rendue(envoi), "deja": True} if envoi.get("deja") else envoi_nomme(envoi)
+        return JSONResponse(rendu, headers=sans_cache())
+
+    @app.post("/site/match")
+    async def site_match(requete: Request):
+        """Un bien envoyé au client depuis l'écran Match de la gestion (24.12.2026) : {cle, slug, numero, langue, variables,
+        texte}, le corps signé tel quel. Rend {etat, motif} sans attendre l'envoi (BienAuClient.envoyer) : la fiche se
+        compose et le message part en tâche de fond, chaque état est poussé à la gestion. Pas un tour : ni débit ni plafond de
+        tours ; le plafond d'envois du jour est celui des envois d'Alix."""
+        if licence_echue():
+            return erreur(503, "licence échue")
+        donnees, brut, refus = await site_brut(requete, corps_max=CORPS_CONVERSATION)
+        if refus is not None:
+            return refus
+        if brut is None:
+            return erreur(400, "corps : du JSON en UTF-8")
+        personne, refus = await personne_du_panneau(requete, "POST", "/site/match", brut)
+        if refus is not None:
+            return refus
+        if conf.whatsapp is None or not relations.bien_au_client.ouvert(personnes.compte(personne)):
+            return erreur(404, "introuvable")
+        from packs.immobilier.bien_au_client import lire_corps
+        from packs.immobilier.gestion import GestionErreur
+
+        try:
+            rendu = await relations.bien_au_client.envoyer(personne, lire_corps(donnees))
+        except ValueError as e:
+            return erreur(400, str(e)[:200])
+        except GestionErreur:
+            return erreur(502, "gestion du site injoignable")
+        if rendu is None:
+            return erreur(409, "clé déjà prise")
         return JSONResponse(rendu, headers=sans_cache())
 
     # Les services des annonces : ceux de l'agent, ou ceux des relations passées à creer (essais).

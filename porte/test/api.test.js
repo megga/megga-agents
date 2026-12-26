@@ -503,6 +503,27 @@ test("le panneau d'Alix de la gestion : 504 au-delà de 90 s pour la trace et le
   }
 });
 
+test("un bien envoyé depuis Match : relayé tel quel, en POST seulement, avec la clé et le compte signé", async () => {
+  const journal = [];
+  const e = await env(journal, () => Response.json({ etat: "en_route", motif: null }));
+  const SIGNE = `v3:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const corps = JSON.stringify({ cle: "0123456789abcdef".repeat(2), slug: "villa-essai" });
+  const demander = ({ methode = "POST", cle = CLE_SITE, compte = SIGNE, texte = corps } = {}) => recevoir(new Request("https://porte/site/cabinet/match?numero=x", {
+    method: methode, body: methode === "GET" ? undefined : texte,
+    headers: { authorization: `Bearer ${cle}`, "content-length": String(texte.length), ...(compte ? { "x-gestion-compte": compte } : {}) } }), e);
+  const r = await demander();
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await r.json(), { etat: "en_route", motif: null });
+  assert.deepEqual(journal.map((x) => [x.chemin, x.corps, x.compte]), [["/site/match", corps, SIGNE]]);
+  journal.length = 0;
+  for (const methode of ["GET", "PUT", "DELETE"]) assert.equal((await demander({ methode })).status, 405, methode);
+  assert.equal((await demander({ cle: "court" })).status, 401);
+  assert.equal((await demander({ compte: null })).status, 400);
+  assert.equal((await demander({ texte: "x".repeat(33 * 1024) })).status, 413);
+  assert.deepEqual(journal, [], "rien de tout cela ne réveille le conteneur");
+});
+
 test("le panneau d'Alix de la gestion, lot 4 : le tour relu, sa pièce, son arrêt et l'envoi préparé, relayés tels quels", async () => {
   const journal = [];
   let reponse = () => Response.json({ en_cours: true, etapes: [{ code: "photos", n: 2 }] }, { headers: { "x-interne": "non" } });

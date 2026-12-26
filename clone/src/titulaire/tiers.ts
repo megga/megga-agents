@@ -14,6 +14,7 @@ import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type Jet
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
+import { enForme } from "../../commun/formes-unicode";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
 import { GENRES, type Genre } from "./autonomie";
@@ -1421,10 +1422,7 @@ export function choixDe(e: Record<string, unknown>, schema: Record<string, unkno
 
 /** Les mots d'un texte, ramenés à leur forme simple : minuscules, sans accents, lettres et chiffres seulement. */
 const mots = (t: string) =>
-  t
-    .normalize("NFKC")
-    .toLowerCase()
-    .normalize("NFD")
+  enForme(enForme(t, "NFKC").toLowerCase(), "NFD")
     .replace(/\p{M}/gu, "")
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -1865,7 +1863,7 @@ export const COUPE = "\nNote from MEGGA, outside the data: the result above was 
  * l'interprète a relue et réécrite (filtrée, W8).
  */
 export function texteNettoye(t: string, langue: string): string {
-  const propre = t.normalize("NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
+  const propre = enForme(t, "NFKC").replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, (x) => (x === "\n" ? x : " "));
   return sansSecret(propre, langue).texte;
 }
 
