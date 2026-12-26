@@ -2,7 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
-import { demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { ouvertureDe } from "@/lib/deux-espaces";
@@ -34,11 +34,11 @@ export async function POST(requete: Request): Promise<Response> {
   // « Créer votre compte » (c-inscription), en clair, le compte n'existant pas encore ; « Confirmer votre identité » (c-preuve)
   // quand la session connectée ouvre son clone depuis son entreprise, à sa propre adresse. La réponse est la même.
   const depuisSonCompte = await ouvreSonClone(b, requete, courriel).catch(() => null);
-  // Le compte connecté est compté à part, comme ses autres codes sous session (lib/preuve-courriel.ts) : un inconnu qui
-  // épuise le budget de cette adresse ne l'empêche pas d'ouvrir son clone.
-  const permise = depuisSonCompte ? demandePermise(b, ip, sujetDeDemande("preuve", depuisSonCompte), null) : demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel);
+  // Le compte connecté a son budget et sa clé à lui (ouverture) : un inconnu qui épuise le budget de cette adresse, écrase son
+  // code ou en brûle les essais ne l'empêche pas d'ouvrir son clone. Et ses autres codes sous session gardent leur budget.
+  const permise = depuisSonCompte ? demandePermise(b, ip, sujetDeDemande("ouverture", depuisSonCompte), null) : demandePermise(b, ip, sujetDeDemande("inscription", courriel), courriel);
   if (!(await permise)) return repondre(429, { erreur: TC.erreurTropDeDemandes });
-  const code = await nouveauCode(b, courriel);
+  const code = await nouveauCode(b, depuisSonCompte ? cleDeCode("ouverture", depuisSonCompte, courriel) : courriel);
   try {
     await envoyerCourriel(courriel, { id: depuisSonCompte ? "c-preuve" : "c-inscription", code });
   } catch (e) {

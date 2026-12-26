@@ -55,7 +55,7 @@ export async function creerTablesCode(b: Base): Promise<void> {
  * passe oublié) ou le compte d'une demande sous session. Un inconnu qui épuise le budget d'une adresse ne touche ainsi ni un
  * autre motif, ni les codes que le compte de cette adresse demande une fois connecté.
  */
-export const sujetDeDemande = (motif: "inscription" | "oubli" | "preuve" | "actuelle" | "nouvelle" | "connexion", qui: string) => `${motif}:${qui}`;
+export const sujetDeDemande = (motif: "inscription" | "oubli" | "preuve" | "actuelle" | "nouvelle" | "connexion" | "ouverture", qui: string) => `${motif}:${qui}`;
 
 /**
  * Une demande de code de plus pour cette adresse IP et ce sujet (sujetDeDemande) ; false au-delà de 5 dans l'heure pour l'un
@@ -111,7 +111,7 @@ async function permis(b: Base, cles: string[], maintenant: Date, larges: string[
  * la clé est le courriel seul) n'en vaut donc jamais un, un code demandé par un compte ne sert pas à un autre, et une
  * demande n'efface pas le code d'un autre motif.
  */
-export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | "connexion", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
+export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | "connexion" | "ouverture", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
 
 /**
  * Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. Une

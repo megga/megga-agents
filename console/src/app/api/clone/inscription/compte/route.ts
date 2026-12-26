@@ -4,7 +4,7 @@ import { codeMailAttendu, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, type Lien, lier, naitre, RefusPorte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { jsonBorne } from "@/lib/corps-borne";
 import { ouvertureDe } from "@/lib/deux-espaces";
@@ -95,7 +95,8 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
   const facteurs = await facteursDe(b, utilisateur);
   if ((facteurs.cle || facteurs.code) && !recente(session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
 
-  const consomme = await verifierCode(b, ouverture.courriel, typeof c.code === "string" ? c.code : "");
+  // Le code demandé sous cette session (api/clone/code), rangé sous le compte : celui d'une demande sans session ne vaut pas ici.
+  const consomme = await verifierCode(b, cleDeCode("ouverture", utilisateur, ouverture.courriel), typeof c.code === "string" ? c.code : "");
   if (!consomme) return refus(400, TC.erreurCode);
 
   let lien;
