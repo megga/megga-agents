@@ -69,6 +69,24 @@ test("une longue suite de chiffres se lit et se masque dans un temps proportionn
     }
 });
 
+// Les adresses dont le numéro suit la rue (passerelle/src/pseudonymes.ts) : chaque début possible, puis des adresses entières.
+const ADRESSES = [
+  "rue ", "rue de la ", "rue du lac   ", "Rue du Lac ", "Rue du 1er Août ", "Rue du Lac 12-", "Via ", "Am ", "Am Bach ", "St. ", "Aa", "strasse", "Bahnhofstrasse ", "Bahnhofstrasse-", "case postale ", "1204 Genève ", "1204 Genève-",
+  "rue du Lac 3, ", "rue du Lac 3 1204 Genève ", "Durand Rue du Lac 3\n", `rue${" ".repeat(200)}`,
+];
+
+test("une longue suite d'adresses se masque dans un temps proportionnel à sa longueur", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  masquer("Rue du Lac 3");
+  for (const m of ADRESSES) {
+    const texte = (n) => m.repeat(Math.ceil(n / m.length));
+    const long = duree(texte(COURT * FOIS), NEGLIGEABLE_MS, masquer);
+    if (long < NEGLIGEABLE_MS) continue;
+    const court = Math.max(duree(texte(COURT), 0, masquer), 1);
+    assert.ok(long < court * RAPPORT, `${JSON.stringify(m)} répété : ${Math.round(court)} ms pour ${COURT} signes, ${Math.round(long)} ms pour ${COURT * FOIS}`);
+  }
+});
+
 // Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
 const HORODATAGES = {
   "un JSON": (l) => JSON.stringify(l.map((x, id) => ({ id, date_updated: x }))),
