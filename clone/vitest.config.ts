@@ -65,6 +65,9 @@ export default defineConfig(async () => ({
           COURRIEL_DE: "parrainage@notifications.megga.ai",
           COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
           ADRESSE_CONSOLE: "https://app.megga.ai",
+          // Le paiement coupé pour tous les essais, quoi que la production ait ouvert dans wrangler.jsonc (en mode test pour un seul compte).
+          PAIEMENT: "coupe",
+          PAIEMENT_TEST_TITULAIRES: "",
           // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
           ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
         },
