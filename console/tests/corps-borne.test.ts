@@ -61,6 +61,8 @@ vi.mock("next/server", async (original) => ({ ...(await original<typeof import("
 vi.mock("@/lib/admin/membres", async (original) => ({
   ...(await original<typeof import("@/lib/admin/membres")>()),
   accesDe: async () => (await import("./admin/aides")).acces({ utilisateur: "u1", superadmin: true }),
+  // Le membre a déjà prouvé son adresse : la garde lit cette marque avant le corps.
+  adresseAProuver: async () => false,
 }));
 
 const URL_ESSAI = "https://app.megga.ai/api/essai";

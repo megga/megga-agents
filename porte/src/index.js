@@ -15,7 +15,9 @@
 //                                  /whatsapp) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
-//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part.
+//                                  En-tête X-Gestion-Compte (v3) : le compte signé d'un gestionnaire, transmis au conteneur,
+//                                  qui le vérifie et l'exige quand le réglage du client le demande (gestion.journal_signe)
 //   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
 //                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
 //                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
@@ -293,13 +295,23 @@ async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sans
 async function lireJournal(requete, env, id, url) {
   if (requete.method !== "GET") return json({ erreur: "méthode : GET" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
-  const jours = /^[0-9]{1,2}$/.test(url.searchParams.get("jours") ?? "") ? url.searchParams.get("jours") : "1";
+  // Le compte signé par la gestion, quand elle le présente : mal formé, rien ne réveille le conteneur. Le noyau le vérifie,
+  // et l'exige quand le réglage du client le demande (gestion.journal_signe).
+  const compte = requete.headers.get("x-gestion-compte");
+  if (compte !== null && !COMPTE_PANNEAU.test(compte)) return json({ erreur: "compte refusé" }, 403);
+  // La signature (v3) porte les paramètres de l'adresse : « jours » passe tel que la gestion l'a écrit, ou pas du tout.
+  // Sans compte signé, comme avant : un « jours » absent ou mal écrit vaut 1.
+  const voulu = url.searchParams.get("jours");
+  const lisible = voulu !== null && /^[0-9]{1,2}$/.test(voulu);
+  if (compte !== null && voulu !== null && !lisible) return json({ erreur: "jours : un nombre de 0 à 99" }, 400);
+  const jours = lisible ? voulu : compte !== null ? null : "1";
   const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
   const agent = client && agentDe(env, client);
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
   try {
-    const r = await agent.fetch(new Request(`http://agent/site/journal?${new URLSearchParams({ jours })}`, {
-      headers: { authorization: requete.headers.get("authorization") },
+    const adresse = jours === null ? "http://agent/site/journal" : `http://agent/site/journal?${new URLSearchParams({ jours })}`;
+    const r = await agent.fetch(new Request(adresse, {
+      headers: { authorization: requete.headers.get("authorization"), ...(compte !== null ? { "x-gestion-compte": compte } : {}) },
     }));
     return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
   } catch (e) {

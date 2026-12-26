@@ -1,7 +1,7 @@
 import "server-only";
 import { auth } from "./auth";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "./clone-adresse";
-import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "./clone-code";
+import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande, verifierCode } from "./clone-code";
 import type { ThemeCourriel } from "./clone-theme";
 import { envoyerCourriel, momentCourriel } from "./courriel-modele";
 import type { DonneesCourriel } from "./courriels-gabarit";
@@ -70,7 +70,7 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
 
   if (geste === "actuelle") {
     if (!(await o.prouve())) return preuveAttendue();
-    if (!(await demandePermise(b, ip, actuelle))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("actuelle", utilisateur), null))) return refus(429, TC.erreurTropDeDemandes);
     await commencer(b, utilisateur, s.session.id);
     const code = await nouveauCode(b, cleDeCode("actuelle", utilisateur, actuelle));
     return (await envoyerSansBruit(actuelle, { id: "c-adresse", code }, await o.theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
@@ -93,7 +93,7 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
     const nouvelle = typeof c?.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
     if (!COURRIEL.test(nouvelle)) return refus(400, TC.erreurChamps);
     if (nouvelle === actuelle) return refus(400, TC.adresseIdentique);
-    if (!(await demandePermise(b, ip, nouvelle))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("nouvelle", utilisateur), nouvelle))) return refus(429, TC.erreurTropDeDemandes);
     if (!(await poserNouvelle(b, utilisateur, s.session.id, nouvelle))) return refus(409, TC.adresseExpiree);
     const n = await nouveauCode(b, cleDeCode("nouvelle", utilisateur, nouvelle));
     return (await envoyerSansBruit(nouvelle, { id: "c-nouvelle", code: n }, await o.theme())) ? repondre(204) : refus(503, TC.erreurGenerale);

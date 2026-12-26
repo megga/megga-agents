@@ -124,7 +124,7 @@ export function Identite({ temps, facteurs, secours = true, gauche, vers, reussi
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          maxLength={temps === "secours" ? 20 : 9}
+          maxLength={temps === "secours" ? 20 : 14}
           value={code}
           onChange={(e) => {
             setCode(e.target.value);

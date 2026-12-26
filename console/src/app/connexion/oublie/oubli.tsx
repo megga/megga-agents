@@ -175,7 +175,7 @@ export function Oubli() {
           <label htmlFor="code" className="ob-lib">
             {TC.codeCourrielTitre}
           </label>
-          <input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} {...etat("code")} />
+          <input id="code" required inputMode="numeric" autoComplete="one-time-code" maxLength={14} value={code} onChange={(e) => setCode(e.target.value)} {...etat("code")} />
           {dessous("code")}
         </div>
         {champMotDePasse("nouveau", TA.nouveauMotDePasse, nouveau, setNouveau)}

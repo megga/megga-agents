@@ -11,6 +11,7 @@
 // La suppression d'un compte demande un clone et sa porte : elle se joue dans les parcours de Thomas sous Litestream
 // (console-e2e.mjs), et par la fonction partagée dans amorce/test/effacements.test.mjs.
 
+import { createServer } from "node:http";
 import { nouvelleCle } from "./cle.ts";
 import { tuer } from "../outils.mjs";
 import {
@@ -69,12 +70,41 @@ async function codeNeuf(uri) {
   }
 }
 
+/**
+ * Un faux service d'e-mails, dans ce processus : la console y remet ses e-mails (COURRIEL_URL) et le parcours y lit le code
+ * qu'un membre invité reçoit à son adresse. Rien n'en sort de cette machine, rien n'est gardé après l'essai.
+ */
+async function fauxCourriel() {
+  const derniers = new Map();
+  const serveur = createServer((requete, reponse) => {
+    let corps = "";
+    requete.on("data", (morceau) => (corps += morceau));
+    requete.on("end", () => {
+      try {
+        const m = JSON.parse(corps);
+        derniers.set(String(m.a).toLowerCase(), String(m.texte));
+        reponse.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
+      } catch {
+        reponse.writeHead(400).end();
+      }
+    });
+  });
+  await new Promise((pret) => serveur.listen(0, "127.0.0.1", pret));
+  serveur.unref();
+  return {
+    url: `http://127.0.0.1:${serveur.address().port}/courriel/envoyer`,
+    /** Le code du dernier e-mail reçu à cette adresse. */
+    code: (courriel) => derniers.get(courriel.toLowerCase())?.match(/\b\d{6}\b/)?.[0] ?? null,
+  };
+}
+
 let banc = null;
 try {
   const b = (banc = await ouvrirBanc(t));
+  const courriels = await fauxCourriel();
 
   // 1. Le premier démarrage : une lignée neuve, témoin nul.
-  let c = await demarrerConsole(b);
+  let c = await demarrerConsole(b, { env: { COURRIEL_URL: courriels.url } });
   r.noter({ mesure: "premier démarrage, de l'amorce à la santé de la console", ms: c.pret_ms });
 
   // 2. L'inscription d'une entreprise, puis un second appareil par le mot de passe.
@@ -139,6 +169,9 @@ try {
   const b1 = new Appareil(c.port, "b1");
   exiger(await b1.appeler("/api/auth/sign-up/email", { corps: { name: B.nom, email: B.courriel, password: B.motDePasse }, entetes: { [ENTETE_INVITATION]: jetonInvitation } }), 200, "inscription invitée");
   exiger(await b1.appeler("/api/admin/invitation", { corps: { jeton: jetonInvitation } }), 200, "rejoindre");
+  // Un membre qui vient de rejoindre prouve son adresse avant d'entrer dans l'admin : le code reçu par e-mail.
+  exiger(await b1.appeler("/api/equipe/code-mail", { corps: { geste: "envoyer" } }), 204, "code par e-mail demandé");
+  exiger(await b1.appeler("/api/equipe/code-mail", { corps: { geste: "verifier", code: courriels.code(B.courriel) } }), 204, "code par e-mail donné");
   const autre = compteEssai("invite");
   const creee = exiger(await b1.appeler("/api/admin/equipe/invitations", { corps: { courriel: autre.courriel, role: "superadmin", externe: false } }), 201, "inviter");
   const retrait = await geste(c, "invitation retirée", async () => exiger(await b1.appeler(`/api/admin/equipe/invitations/${creee.invitation.id}`, { methode: "DELETE" }), 204, "retirer l'invitation"));

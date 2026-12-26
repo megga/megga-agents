@@ -27,7 +27,7 @@ const inscrire = async (courriel: string, extra: Json = {}) =>
   (await appel("/inscription", { corps: { courriel, prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true }, ...extra } })).corps;
 
 async function stripe(evt: Json) {
-  const corps = JSON.stringify(evt);
+  const corps = JSON.stringify({ livemode: true, ...(evt as object) });
   const t = Math.floor(Date.now() / 1000);
   return appel("/stripe", { corps, entetes: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` } });
 }

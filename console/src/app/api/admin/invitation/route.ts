@@ -8,6 +8,8 @@ import { entetes, versApp, versConsole } from "@/lib/hotes";
 // Tout compte peut appeler cette route : le journal n'en garde que le jeton, masqué.
 // arrivee : où aller ensuite, décidé ici avec l'accès tout juste donné : l'espace d'un client (app.megga.ai), sinon l'admin
 // (console.megga.ai), absolue quand c'est l'autre adresse.
+// Qui rejoint l'équipe de MEGGA (interne) prouve son adresse avant d'agir : ses sessions attendent le code reçu par e-mail,
+// posé avec l'accès (lib/admin/invitations.ts, accepterInvitation).
 const jetonDe = (corps: unknown) => (corps as { jeton?: unknown } | null)?.jeton;
 
 export const POST = gardeSession({ action: "invitations.accepter", detail: (corps) => ({ jeton: jetonDe(corps) }) }, async ({ compte, corps, db }) => {

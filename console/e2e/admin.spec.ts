@@ -89,15 +89,26 @@ async function codeRecu(courriel: string, sauf?: string): Promise<string> {
 /** Le code du moment, comme l'application le montrerait, d'après la clé affichée (par groupes de quatre). */
 const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode(cle.replace(/\s/g, "")))).totp();
 
-/** Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin. */
-async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee = /\/admin$/) {
+/**
+ * Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin. Un membre de l'équipe
+ * (sans `arrivee`) prouve d'abord son adresse : sa session attend le code reçu par e-mail. Un client d'entreprise arrive tout
+ * droit dans son espace (`arrivee`).
+ */
+async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee?: RegExp) {
   await page.goto(lien);
   await expect(page.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
   await expect(page.getByText(TA.invitationPour(compte.courriel))).toBeVisible();
   await page.getByLabel(TA.votreNom).fill(compte.nom);
   await page.getByLabel(TA.motDePasse, { exact: true }).fill(compte.motDePasse);
   await page.getByRole("button", { name: TA.creerEtRejoindre }).click();
-  await expect(page).toHaveURL(arrivee);
+  if (arrivee) {
+    await expect(page).toHaveURL(arrivee);
+    return;
+  }
+  await expect(page).toHaveURL(/\/admin\/connexion\/code-mail$/);
+  await page.getByLabel(TA.codeMailChamp, { exact: true }).fill(await codeRecu(compte.courriel));
+  await page.getByRole("button", { name: TC.verifier, exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
 }
 
 /** La barre de la console (toile Console MEGGA, K-Rail) : à gauche sur un grand cadre, en haut au téléphone (64 px). */

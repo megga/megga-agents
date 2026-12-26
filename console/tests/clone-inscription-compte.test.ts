@@ -5,7 +5,7 @@ import { POST as ouvrir } from "@/app/api/clone/inscription/compte/route";
 import { VERSIONS } from "@/lib/accords";
 import { optionsAuth } from "@/lib/auth";
 import { ENTETE_CLONE, facteurExige, jetonInscriptionClone, lier, prenomAPart } from "@/lib/clone";
-import { nouveauCode } from "@/lib/clone-code";
+import { COURRIEL_SANS_SESSION, cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { ouvertureDuClone } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
@@ -112,10 +112,12 @@ async function client(o: Parameters<typeof compte>[0] = {}): Promise<Compte> {
   return c;
 }
 
+/** Le code d'ouverture de ce compte, rangé sous lui comme le fait api/clone/code sous sa session. */
+const codeDe = (c: { id: string; courriel: string }) => nouveauCode(etat.db, cleDeCode("ouverture", c.id, c.courriel));
 const CORPS = { prenom: "Léa", pays: "CH", accordConditions: true, accordConfidentialite: true };
 /** L'appel ; `corps` sans « code » : celui reçu à l'adresse du compte y est mis. */
 const envoyer = async (c: Compte | null, corps: unknown = CORPS, o: { origine?: string | null; compte?: string | null } = {}) => {
-  const donne = c && corps && typeof corps === "object" && !("code" in corps) ? { ...corps, code: await nouveauCode(etat.db, c.courriel) } : corps;
+  const donne = c && corps && typeof corps === "object" && !("code" in corps) ? { ...corps, code: await codeDe(c) } : corps;
   const entetes = new Headers({ "content-type": "application/json", cookie: c?.cookie ?? "" });
   if (o.origine !== null) entetes.set("origin", o.origine ?? BASE);
   const dit = o.compte === undefined ? c?.id : o.compte;
@@ -208,7 +210,7 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
       await poserLe(lea.id);
       porte.appels.length = 0;
       const marquer = (champ: string, minutes: number) => etat.db.ecrire(`UPDATE session SET "${champ}" = ? WHERE "userId" = ?`, new Date(Date.now() - minutes * 60_000).toISOString(), lea.id);
-      const code = await nouveauCode(etat.db, lea.courriel);
+      const code = await codeDe(lea);
       expect(await lu(await envoyer(lea, { ...CORPS, code }))).toEqual([403, { erreur: T.preuveAttendue, preuve: true }]);
       // Une preuve qui n'est pas forte (un code de secours) ne suffit pas, ni une forte d'il y a 11 minutes.
       await marquer("preuveLe", 1);
@@ -281,18 +283,24 @@ describe("la naissance", () => {
     const autre = await nouveauCode(etat.db, "autre@essai.ch");
     expect((await envoyer(lea, { ...CORPS, courriel: "autre@essai.ch", code: autre })).status).toBe(400);
     expect(porte.appels).toEqual([]);
-    // La route du code accepte l'adresse d'un compte existant.
-    const r = await demanderCode(new Request(`${BASE}/api/clone/code`, { method: "POST", headers: { origin: BASE, "content-type": "application/json" }, body: JSON.stringify({ courriel: lea.courriel }) }));
-    expect(r.status).toBe(204);
+    // Le code demandé sans session, à la même adresse, est rangé à part : il n'ouvre rien ici.
+    const demander = (cookie = "") => demanderCode(new Request(`${BASE}/api/clone/code`, { method: "POST", headers: { origin: BASE, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ courriel: lea.courriel }) }));
+    expect((await demander()).status).toBe(204);
     expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "c-inscription" }]); // sans session : celui de l'inscription
+    expect((await envoyer(lea, { ...CORPS, code: courriels[0].code })).status).toBe(400);
+    // Celui demandé sous sa session ouvre. Une demande d'inconnu arrivée entre-temps ne l'écrase pas.
+    courriels.length = 0;
+    expect((await demander(lea.cookie)).status).toBe(204);
+    expect(courriels).toMatchObject([{ a: "lea@fleuriste.ch", id: "c-preuve" }]);
     const code = courriels[0].code;
+    expect((await demander()).status).toBe(204);
     // La porte en panne rend le code ; fermée, non.
     porte.statut = 503;
     expect((await envoyer(lea, { ...CORPS, code })).status).toBe(503);
     porte.statut = 201;
     expect((await envoyer(lea, { ...CORPS, code })).status).toBe(201);
     const bob = await client({ courriel: "bob@fleuriste.ch" });
-    const deux = await nouveauCode(etat.db, bob.courriel);
+    const deux = await codeDe(bob);
     Object.assign(porte, { statut: 403, erreur: "places gratuites prises" });
     expect((await envoyer(bob, { ...CORPS, code: deux })).status).toBe(403);
     porte.statut = 201;
@@ -369,6 +377,47 @@ describe("le code de l'ouverture (api/clone/code)", () => {
     }
   });
 
+  it("un inconnu qui épuise le budget de l'adresse n'empêche pas son compte connecté d'ouvrir son clone", async () => {
+    const lea = await client();
+    for (let i = 0; i < 5; i++) expect((await demander(lea.courriel)).status, `inconnu ${i}`).toBe(204);
+    expect(await (await demander(lea.courriel)).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
+    courriels.length = 0;
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(204);
+    expect(recus()).toEqual([["lea@fleuriste.ch", "c-preuve"]]);
+    // Son propre budget reste borné : cinq par heure pour le compte, à part de celui de l'adresse.
+    for (let i = 0; i < 4; i++) expect((await demander(lea.courriel, lea.cookie)).status, `compte ${i}`).toBe(204);
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(429);
+    // Et ses codes de preuve d'identité gardent le leur.
+    expect(await demandePermise(etat.db, "198.51.100.9", sujetDeDemande("preuve", lea.id), null)).toBe(true);
+  });
+
+  it("une adresse à deux-points ne vaut jamais la clé d'un compte : refusée, rien n'est écrit ni envoyé", async () => {
+    const lea = await client();
+    // Même pour un identifiant tout en minuscules, que la mise en minuscules de l'adresse laisserait intact.
+    for (const motif of ["ouverture", "preuve", "oubli", "connexion", "actuelle", "nouvelle"] as const)
+      for (const id of [lea.id, "abcdefghijklmnopqrstuvwxyz012345"]) {
+        const cle = cleDeCode(motif, id, lea.courriel);
+        expect(COURRIEL_SANS_SESSION.test(cle), cle).toBe(false);
+        const r = await demander(cle);
+        expect([r.status, await r.json()], cle).toEqual([400, { erreur: TC.erreurChamps }]);
+      }
+    expect((await demander("lea@fleuriste:8080.ch")).status).toBe(400);
+    expect(courriels).toEqual([]);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([]);
+  });
+
+  it("une session qui ne se lit pas : 503, aucun code ne part, celui de l'inscription ne prend pas sa place", async () => {
+    const lea = await client();
+    vi.spyOn((etat.auth as Auth).api, "getSession").mockRejectedValueOnce(new Error("panne"));
+    const r = await demander(lea.courriel, lea.cookie);
+    expect([r.status, await r.json()]).toEqual([503, { erreur: TC.erreurGenerale }]);
+    expect(courriels).toEqual([]);
+    expect(await etat.db.tous("SELECT courriel FROM clone_code")).toEqual([]);
+    // La lecture revenue, le code du compte part.
+    expect((await demander(lea.courriel, lea.cookie)).status).toBe(204);
+    expect(recus()).toEqual([["lea@fleuriste.ch", "c-preuve"]]);
+  });
+
   it("une session qui attend encore son code par e-mail : celui de l'inscription", async () => {
     const lea = await client();
     await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, lea.id);
@@ -417,7 +466,7 @@ describe("un titulaire déjà là à cette adresse (deja)", () => {
   it("la porte ne prend pas le prénom : rien n'est lié ni effacé, le même code rouvre", async () => {
     const lea = await client();
     Object.assign(porte, { deja: true, prenom: 503 });
-    const code = await nouveauCode(etat.db, lea.courriel);
+    const code = await codeDe(lea);
     expect(await lu(await envoyer(lea, { ...CORPS, code }))).toEqual([503, { erreur: TC.erreurGenerale }]);
     expect(await lienDe(lea.id)).toBeUndefined();
     expect(chemins()).toEqual(["/interne/titulaires", "/interne/prenom"]);
@@ -478,7 +527,7 @@ describe("le lien qui échoue", () => {
 describe("deux appels en même temps", () => {
   it("une seule naissance, un seul code dépensé ; le second trouve le clone du premier, rien n'est effacé", async () => {
     const lea = await client();
-    const code = await nouveauCode(etat.db, lea.courriel);
+    const code = await codeDe(lea);
     porte.pendant = () => new Promise((r) => setTimeout(r, 30));
     const r = await Promise.all([envoyer(lea, { ...CORPS, code }), envoyer(lea, { ...CORPS, code })]);
     expect(r.map((x) => x.status).sort()).toEqual([200, 201]);
@@ -494,7 +543,7 @@ describe("deux appels en même temps", () => {
       if (++naissances === 2) await etat.db.executer("DROP TRIGGER panne");
     };
     // Le lien en panne a rendu le code : le même sert au second.
-    const code = await nouveauCode(etat.db, lea.courriel);
+    const code = await codeDe(lea);
     const r = await Promise.all([envoyer(lea, { ...CORPS, code }), envoyer(lea, { ...CORPS, code })]);
     expect(r.map((x) => x.status).sort()).toEqual([201, 500]);
     // L'effacement du premier est fini avant la naissance du second.

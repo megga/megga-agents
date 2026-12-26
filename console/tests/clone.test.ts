@@ -10,7 +10,7 @@ import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { cloneDe, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
-import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, purgerCodes, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -146,6 +146,8 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
       [{ ...CORPS, pays: "fr" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
+      // Une adresse à deux-points pourrait valoir la clé du code d'un compte (lib/clone-code.ts) : jamais admise.
+      [{ ...CORPS, courriel: "oubli:abcdefghijklmnopqrstuvwxyz012345:lea@essai.ch" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
@@ -482,6 +484,91 @@ describe("le code envoyé au courriel", () => {
     for (let i = 0; i < 6; i++) parCourriel.push((await demander(`198.51.100.${i}`, "cible@exemple.fr")).status);
     expect(parCourriel).toEqual([204, 204, 204, 204, 204, 429]);
     expect((await demander("203.0.113.9", "pas-un-courriel")).status).toBe(400);
+  });
+
+  it("redemander un code ne rend pas d'essais sans fin : après dix mauvais codes en 24 heures, seul un code à douze chiffres vaut", async () => {
+    const k = cleDeCode("oubli", "u1", "u@exemple.fr");
+    const t0 = new Date("2026-12-21T10:00:00Z");
+    const env = process.env;
+    // Deux codes à six chiffres, cinq mauvais essais chacun : dix mauvais codes pour la clé.
+    for (let n = 0; n < 2; n++) {
+      expect(await nouveauCode(etat.db, k, env, t0)).toMatch(/^\d{6}$/);
+      for (let i = 0; i < 5; i++) expect(await verifierCode(etat.db, k, "000000x", env, t0)).toBeNull();
+    }
+    // Le code suivant a douze chiffres. Deviner six chiffres ne sert plus à rien : refusé sans être comparé, sans prendre
+    // d'essai au code en cours. Le vrai code, lu dans l'e-mail, passe : personne n'a fermé le compte en se trompant exprès.
+    const long = await nouveauCode(etat.db, k, env, t0);
+    expect(long).toMatch(/^\d{12}$/);
+    for (let i = 0; i < 20; i++) expect(await verifierCode(etat.db, k, String(i).padStart(6, "0"), env, t0)).toBeNull();
+    expect(await verifierCode(etat.db, k, `${long.slice(0, 4)} ${long.slice(4, 8)} ${long.slice(8)}`, env, t0)).not.toBeNull();
+    // Un code long garde ses cinq essais, comme un autre.
+    const autreLong = await nouveauCode(etat.db, k, env, t0);
+    for (let i = 0; i < 5; i++) expect(await verifierCode(etat.db, k, "000000000000", env, t0)).toBeNull();
+    expect(await verifierCode(etat.db, k, autreLong, env, t0)).toBeNull();
+    // Une autre clé du même compte garde ses six chiffres ; et vingt-quatre heures plus tard, celle-ci aussi.
+    expect(await nouveauCode(etat.db, cleDeCode("preuve", "u1", "u@exemple.fr"), env, t0)).toMatch(/^\d{6}$/);
+    const demain = new Date(t0.getTime() + 24 * 3600_000 + 1000);
+    const lendemain = await nouveauCode(etat.db, k, env, demain);
+    expect(lendemain).toMatch(/^\d{6}$/);
+    expect(await verifierCode(etat.db, k, lendemain, env, demain)).not.toBeNull();
+    // Un tiret ou une espace dans la saisie ne coûte rien.
+    const tirets = cleDeCode("oubli", "u3", "w@exemple.fr");
+    const c3 = await nouveauCode(etat.db, tirets, env, t0);
+    expect(await verifierCode(etat.db, tirets, `${c3.slice(0, 3)}-${c3.slice(3)}`, env, t0)).not.toBeNull();
+    // Un bon code ne compte pas comme un mauvais.
+    const b2 = cleDeCode("oubli", "u2", "v@exemple.fr");
+    for (let i = 0; i < 12; i++) expect(await verifierCode(etat.db, b2, await nouveauCode(etat.db, b2, env, t0), env, t0)).not.toBeNull();
+    expect(await nouveauCode(etat.db, b2, env, t0)).toMatch(/^\d{6}$/);
+  });
+
+  it("un code à six chiffres encore en cours quand le seuil tombe ne vaut plus, et l'écran le sait mort", async () => {
+    const k = cleDeCode("preuve", "u9", "z@exemple.fr");
+    const t0 = new Date("2026-12-21T10:00:00Z");
+    const env = process.env;
+    // Dix mauvais codes sur trois codes : cinq, trois, puis deux sur le dernier, à qui il reste trois essais.
+    let dernier = "";
+    for (const faux of [5, 3, 2]) {
+      dernier = await nouveauCode(etat.db, k, env, t0);
+      for (let i = 0; i < faux; i++) expect(await verifierCode(etat.db, k, "00000x", env, t0)).toBeNull();
+    }
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    // Même juste, il est refusé ; il part, et le prochain envoi en crée un long, qui passe.
+    expect(await verifierCode(etat.db, k, dernier, env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(false);
+    const long = await nouveauCode(etat.db, k, env, t0);
+    expect(long).toMatch(/^\d{12}$/);
+    // Un code court deviné ne fait pas partir le code long en cours.
+    expect(await verifierCode(etat.db, k, "123456", env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    expect(await verifierCode(etat.db, k, long, env, t0)).not.toBeNull();
+  });
+
+  it("le budget des demandes se compte par motif : un inconnu qui épuise celui d'une adresse ne bloque pas le compte connecté", async () => {
+    const maintenant = new Date("2026-12-21T10:00:00Z");
+    const courriel = "victime@exemple.fr";
+    const permise = (ip: string, sujet: string, destination: string | null) => demandePermise(etat.db, ip, sujet, destination, process.env, maintenant);
+    // Tout ce qu'un inconnu peut demander pour cette adresse, depuis dix adresses IP : cinq oublis, cinq inscriptions, puis refus.
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${i}`, sujetDeDemande("oubli", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.9", sujetDeDemande("oubli", courriel), courriel)).toBe(false);
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${20 + i}`, sujetDeDemande("inscription", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.29", sujetDeDemande("inscription", courriel), courriel)).toBe(false);
+    // Les codes que le compte de cette adresse demande une fois connecté gardent tout leur budget : cinq par motif.
+    for (const motif of ["preuve", "actuelle", "connexion"] as const) {
+      for (let i = 0; i < 5; i++) expect(await permise(`198.51.100.${motif.length * 10 + i}`, sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(true);
+      expect(await permise("198.51.100.99", sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(false);
+    }
+  });
+
+  it("une adresse ne reçoit pas plus de dix codes par heure, tous motifs et tous comptes confondus", async () => {
+    const maintenant = new Date("2026-12-21T10:00:00Z");
+    const cible = "cible@exemple.fr";
+    // Dix comptes différents, dix adresses IP, qui demandent chacun un code à la même nouvelle adresse : le onzième est refusé.
+    for (let i = 0; i < 10; i++) expect(await demandePermise(etat.db, `203.0.113.${i}`, sujetDeDemande("nouvelle", `compte-${i}`), cible, process.env, maintenant)).toBe(true);
+    expect(await demandePermise(etat.db, "203.0.113.99", sujetDeDemande("nouvelle", "compte-99"), cible, process.env, maintenant)).toBe(false);
+    expect(await demandePermise(etat.db, "203.0.113.98", sujetDeDemande("oubli", cible), cible, process.env, maintenant)).toBe(false);
+    // Une heure plus tard, de nouveau ; et une autre adresse n'a jamais été touchée.
+    expect(await demandePermise(etat.db, "203.0.113.97", sujetDeDemande("nouvelle", "compte-97"), "autre@exemple.fr", process.env, maintenant)).toBe(true);
+    expect(await demandePermise(etat.db, "203.0.113.96", sujetDeDemande("oubli", cible), cible, process.env, new Date(maintenant.getTime() + 3600_000 + 1000))).toBe(true);
   });
 
   it("un code jamais essayé s'efface une fois expiré, avec l'adresse que sa clé porte ; un code vivant reste", async () => {

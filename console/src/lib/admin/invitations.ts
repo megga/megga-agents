@@ -170,6 +170,8 @@ export async function invitationPour(b: Base, jeton: string, courriel: string, m
   return i !== undefined && normaliser(courriel) === i.courriel;
 }
 
+export { adresseAProuver, adresseProuvee } from "./membres";
+
 export function accepterInvitation(b: Base, jeton: string, compte: { id: string; email: string }, maintenant = new Date()): Promise<Membre> {
   return b.transaction(async (tx) => {
     const i = await lireInvitation(tx, jeton, maintenant);
@@ -181,6 +183,16 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
     const membre = await ajouterMembre(tx, { utilisateur: compte.id, role: i.role, externe: i.externe, perimetre: i.perimetre,
       finAcces: i.finAcces, ajoutePar: i.creeePar }, maintenant);
     await tx.ecrire("UPDATE admin_invitation SET acceptee_le = ?, acceptee_par = ? WHERE id = ?", maintenant.toISOString(), compte.id, i.id);
+    // Le lien se transmet à la main et l'adresse du compte n'est pas vérifiée à l'inscription : qui rejoint l'équipe de MEGGA
+    // (interne) prouve son adresse avant d'agir. Dans la même transaction que l'accès, le membre est marqué (adresse à
+    // prouver) et toutes ses sessions ouvertes attendent le code reçu par e-mail (lib/auth.ts, codeMailAttendu). La marque
+    // dure jusqu'au bon code (adresseProuvee) : toute session ouverte d'ici là l'attend aussi, même par une clé d'accès ou
+    // une application, que le compte pose lui-même et qui ne disent rien de l'adresse (lib/auth.ts, attendCodeMail).
+    // Un client d'entreprise (externe) n'attend pas ce code, comme à sa connexion.
+    if (!i.externe) {
+      await tx.ecrire("INSERT INTO admin_adresse_a_prouver (utilisateur, depuis) VALUES (?, ?) ON CONFLICT (utilisateur) DO NOTHING", compte.id, maintenant.toISOString());
+      await tx.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, compte.id);
+    }
     return membre;
   });
 }

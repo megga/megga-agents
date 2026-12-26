@@ -10,7 +10,7 @@ import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/ateli
 
 export { entetesClient };
 import { DROIT_ESPACE, gardeMembrePage, origineAdmise } from "./admin/garde";
-import { accesDe } from "./admin/membres";
+import { accesDe, adresseAProuver } from "./admin/membres";
 import { TA } from "./admin/textes";
 import type { EtatVu } from "@/components/console/accueil-cartes";
 import { T } from "./textes";
@@ -219,7 +219,9 @@ export async function accesAccueil(requete: Request, client: string): Promise<Ac
   if (!s) throw new Refus(401, TA.connectezVous);
   // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail (comme la garde de l'admin).
   if (codeMailAttendu(s)) throw new Refus(401, TA.codeMailAttendu);
-  const a = await accesDe(await pret(), s.user);
+  const b = await pret();
+  if (await adresseAProuver(b, s.user.id)) throw new Refus(401, TA.codeMailAttendu);
+  const a = await accesDe(b, s.user);
   if (!a || !voitClient(a, client) || !peut(a, DROIT_ACCUEIL) || !peut(a, "clients.voir")) throw new Refus(404, TA.introuvable);
   if (requete.method !== "GET" && requete.method !== "HEAD" && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
   return a;

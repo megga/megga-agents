@@ -26,6 +26,12 @@ export async function creerTablesAdmin(b: Base, maintenant = new Date()): Promis
     ajoute_par TEXT,
     ajoute_le TEXT NOT NULL
   )`);
+  // Un membre interne qui a rejoint par une invitation et n'a pas encore prouvé son adresse (lib/admin/invitations.ts) :
+  // tant que sa ligne est là, aucune de ses sessions n'ouvre l'admin sans le code reçu par e-mail, quel que soit le chemin.
+  await b.executer(`CREATE TABLE IF NOT EXISTS admin_adresse_a_prouver (
+    utilisateur TEXT PRIMARY KEY,
+    depuis TEXT NOT NULL
+  )`);
   await b.executer(`CREATE TABLE IF NOT EXISTS admin_invitation (
     id TEXT PRIMARY KEY,
     empreinte TEXT NOT NULL UNIQUE,

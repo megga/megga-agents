@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
+import { adresseAProuver } from "@/lib/admin/membres";
 import { codeMailAttendu, session } from "@/lib/auth";
+import { pret } from "@/lib/base";
 import { entetes, surApp, versConsole } from "@/lib/hotes";
 import { CodeMailEquipe } from "./code-mail";
 import { connection } from "next/server";
@@ -14,7 +16,8 @@ export default async function PageCodeMailEquipe() {
   if (surApp(h)) redirect(versConsole("/admin/connexion", h));
   const s = await session();
   if (!s) redirect("/admin/connexion");
-  if (!codeMailAttendu(s)) redirect("/admin");
+  // Un membre qui n'a pas encore prouvé son adresse reste ici, même si sa session ne porte pas la marque (lib/admin/garde.ts).
+  if (!codeMailAttendu(s) && !(await adresseAProuver(await pret(), s.user.id))) redirect("/admin");
   return (
     <CadreEquipe>
       <CodeMailEquipe />

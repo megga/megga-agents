@@ -3,7 +3,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, inscriptionFermee, inscriptionsDefaites, jetonInscriptionClone, lier, naitre, noterInscriptionDefaite, RefusPorte } from "@/lib/clone";
-import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { COURRIEL_SANS_SESSION, rendreCode, verifierCode } from "@/lib/clone-code";
 import { jsonBorne } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
 import { refusDeLOptionB, RegistreInjoignable } from "@/lib/donnees/recopie";
@@ -54,7 +54,7 @@ export async function POST(requete: Request): Promise<Response> {
   // qu'il a été ignoré ; il n'empêche jamais l'inscription.
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
-  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
+  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !COURRIEL_SANS_SESSION.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
   if (motDePasse.length < 8 || motDePasse.length > 128) return refus(400, TC.erreurMotDePasseCourt);
   // Les deux cases de « Presque fini » (lot 1 de l'audit) : les conditions acceptées, la politique lue. L'écran ne les laisse
   // pas passer vides ; sans elles, rien ne naît.

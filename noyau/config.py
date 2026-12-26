@@ -273,6 +273,10 @@ class Gestion(Strict):
     # dernier contact, relance), et un bien envoyé par confirmer_envoi s'inscrit dans la recherche du client. Éteint, les
     # outils restent ceux d'avant, à l'octet près. Hors de l'essai (essai_comptes) : la gestion dit quels comptes l'ont.
     panneau: bool = False
+    # Le journal de la page « Alix » (GET /site/journal : noms, numéros et textes des visiteurs) n'est rendu qu'au compte
+    # signé d'un gestionnaire, comme le reste du panneau. À allumer dès que la gestion signe cet appel : la clé du site, posée
+    # aussi sur les sites publics, ne suffit alors plus. Éteint, la clé seule passe encore, et le noyau le note.
+    journal_signe: bool = False
     # Une recherche de client nouvelle (saisie dans la gestion ou dictée) annoncée au courtier dans les minutes qui suivent,
     # avec les biens qui y répondent, sinon ce qui se trouve en ligne ; et le message prêt pour le client, à son oui
     # (packs/immobilier/recherches.py). Éteint, rien de cela : le rapprochement de 8 h et 18 h seul, comme avant.

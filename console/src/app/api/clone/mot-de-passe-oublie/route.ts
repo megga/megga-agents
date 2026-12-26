@@ -9,7 +9,7 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, themeCourrielDuCompte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
-import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, rendreCode, sujetDeDemande, verificationPermise, verifierCode } from "@/lib/clone-code";
 import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel, momentCourriel } from "@/lib/courriel-modele";
 import type { Base } from "@/lib/donnees/base";
@@ -86,7 +86,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (c?.geste === "demander") {
     // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel, "oubli"))) return refus(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("oubli", courriel), courriel))) return refus(429, TC.erreurTropDeDemandes);
     // « Changer de mot de passe » (c-oubli), dans le thème du compte.
     after(async () => {
       try {
@@ -107,6 +107,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (nouveau.length < MOT_DE_PASSE_MIN) return refus(400, TA.motDePasseCourt);
     if (nouveau.length > MOT_DE_PASSE_MAX) return refus(400, TA.motDePasseLong);
     const code = typeof c.code === "string" ? c.code : "";
+    // Sans session, chaque code faux prend un essai au code en cours du compte visé : vingt vérifications par heure et par
+    // adresse IP au plus.
+    const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
+    if (!(await verificationPermise(b, ip))) return refus(429, TC.erreurTropDeDemandes);
     const compte = await chercher();
     const admis = await parIci(b, compte);
     // Sans compte, ou pour qui ne passe pas par ici, le même refus qu'un mauvais code, après la même vérification.

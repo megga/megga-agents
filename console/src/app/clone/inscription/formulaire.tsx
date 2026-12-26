@@ -654,7 +654,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             required
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={7}
+            maxLength={14}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             className={`ob-in ob-code${erreurCode ? " ob-err" : ""}`}

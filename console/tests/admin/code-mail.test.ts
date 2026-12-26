@@ -4,6 +4,7 @@ import { PATCH as changerNom } from "@/app/api/admin/compte/route";
 import { POST as codeMail } from "@/app/api/equipe/code-mail/route";
 import { accesAccueil } from "@/lib/accueil";
 import { gardePage } from "@/lib/admin/garde";
+import { adresseAProuver } from "@/lib/admin/invitations";
 import { TA } from "@/lib/admin/textes";
 import { CODE_MAIL_ATTENDU, codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
@@ -172,6 +173,39 @@ describe("le code reçu par e-mail de l'équipe", () => {
     expect((await creer("/sign-in/email")).data.codeAttendu).toBe(true);
     expect((await creer("/change-password", { session: { codeAttendu: false } })).data.codeAttendu).toBeUndefined();
     expect((await creer("/change-password", { session: { codeAttendu: true } })).data.codeAttendu).toBe(true);
+  });
+
+  it("un membre qui a rejoint sans prouver son adresse attend le code par tous les chemins, jusqu'au bon code", async () => {
+    const id = await inscrire("nouveau@megga.test");
+    await membre(etat.db, { utilisateur: id, role: "superadmin" });
+    // Comme l'acceptation d'une invitation le pose (lib/admin/invitations.ts).
+    await etat.db.ecrire("INSERT INTO admin_adresse_a_prouver (utilisateur, depuis) VALUES (?, ?)", id, new Date().toISOString());
+    const avant = optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!;
+    const creer = async (path: string) =>
+      (await avant({ userId: id, token: "t", expiresAt: new Date() } as never, { path, context: { session: null }, headers: new Headers() } as never)) as { data: { codeAttendu?: boolean } };
+    // Une clé d'accès ou une application, qu'il a pu poser lui-même avant de rejoindre, ne l'en dispensent pas.
+    for (const chemin of ["/passkey/verify-authentication", "/two-factor/verify-totp", "/two-factor/verify-backup-code", "/sign-in/email"])
+      expect((await creer(chemin)).data.codeAttendu, chemin).toBe(true);
+    // La table fait foi même pour une session qui ne porte pas la marque : l'admin refuse, la page mène au code, et le
+    // code se demande depuis cette session.
+    const cookie = await connecter("nouveau@megga.test");
+    const jeton = (await lireSession(cookie))!.session.token;
+    await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE token = ?', false, jeton);
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(false);
+    const refus = await nom(cookie);
+    expect([refus.status, await refus.json()]).toEqual([401, { erreur: TA.codeMailAttendu }]);
+    etat.courante = await lireSession(cookie);
+    await expect(gardePage()).rejects.toThrow(`redirect:${PAGE_CODE_MAIL}`);
+    // Le bon code, donné une fois : l'adresse est prouvée, et un facteur fort ouvre ensuite sans code, comme pour tout membre.
+    expect((await appel(cookie, { geste: "envoyer" })).status).toBe(204);
+    const code = /(\d{6})/.exec(etat.mails.at(-1)!.texte)![1];
+    expect((await appel(cookie, { geste: "verifier", code: code === "000000" ? "111111" : "000000" })).status).toBe(400);
+    expect(await adresseAProuver(etat.db, id)).toBe(true);
+    expect((await appel(cookie, { geste: "verifier", code })).status).toBe(204);
+    expect(await adresseAProuver(etat.db, id)).toBe(false);
+    expect((await nom(cookie)).status).not.toBe(401);
+    expect((await creer("/passkey/verify-authentication")).data.codeAttendu).toBeUndefined();
+    expect((await creer("/sign-in/email")).data.codeAttendu).toBe(true);
   });
 
   it("un client de l'admin (externe) n'en reçoit pas : sa connexion se note comme avant", async () => {

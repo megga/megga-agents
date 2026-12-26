@@ -1,6 +1,6 @@
 import "server-only";
 import { auth, fermerSiEpuisee, reserverEssai, type SessionDuCode } from "./auth";
-import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "./clone-code";
+import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, sujetDeDemande, verifierCode } from "./clone-code";
 import type { ThemeCourriel } from "./clone-theme";
 import { envoyerCourriel } from "./courriel-modele";
 import type { Base } from "./donnees/base";
@@ -12,7 +12,7 @@ import { TC } from "./textes-clone";
 // de la preuve (components/compte/preuve.tsx).
 // - « envoyer » : le code part (c-preuve). Un code qui vaut encore n'est pas renvoyé : 200 { courriel, deja: true }, rien ne
 //   part ; « renvoyer » en envoie toujours un neuf, qui remplace l'autre : 200 { courriel }. 5 envois par heure et par adresse
-//   IP, et par adresse e-mail (429). Un e-mail qui ne part pas emporte son code (503).
+//   IP, et par compte (429). Un e-mail qui ne part pas emporte son code (503).
 // - « verifier » : le bon code marque la session (marques), 204. Un mauvais code : 400 { erreur }, avec mort: true quand plus
 //   aucun code ne vaut (expiré, ou ses 5 essais passés). 5 mauvais codes d'affilée dans la session la ferment, comptés avec
 //   ceux de l'application et de secours, par la même règle (lib/auth.ts : reserverEssai, puis fermerSiEpuisee) : 401 { erreur },
@@ -45,7 +45,7 @@ export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Respo
   if (c?.geste === "envoyer") {
     if (c.renvoyer !== true && (await codeVivant(b, cle))) return reponsePreuve(200, { courriel, deja: true });
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-    if (!(await demandePermise(b, ip, courriel))) return refusPreuve(429, TC.erreurTropDeDemandes);
+    if (!(await demandePermise(b, ip, sujetDeDemande("preuve", s.user.id), null))) return refusPreuve(429, TC.erreurTropDeDemandes);
     const code = await nouveauCode(b, cle);
     try {
       // « Confirmer votre identité » (c-preuve).

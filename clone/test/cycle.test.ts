@@ -38,7 +38,7 @@ async function alarmes(stub: DurableObjectStub, n = 5) {
 }
 
 async function stripe(evt: Json, decalage = 0) {
-  const corps = JSON.stringify(evt);
+  const corps = JSON.stringify({ livemode: true, ...(evt as object) });
   const t = Math.floor(Date.now() / 1000) - decalage;
   return appel("/stripe", { corps, entetes: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` } });
 }
@@ -242,6 +242,13 @@ describe("le cycle de vie complet", () => {
     expect(r.credits).toBe(0);
 
     // 13. La facturation : Stripe passe le titulaire en Plus, puis une recharge ; une signature fausse ou vieille est refusée.
+    // Un événement de test (livemode faux), ou sans livemode, ne donne rien : la lecture d'avant ne vaut que pour le réel.
+    for (const [id, mode] of [["evt_essai", { livemode: false }], ["evt_sans", { livemode: undefined }]] as const) {
+      const essai = await stripe({ ...mode, id, type: "checkout.session.completed", data: { object: { customer: "cus_x", metadata: { titulaire, offre: "ultra" } } } });
+      expect(essai.statut).toBe(200);
+      expect(essai.corps).toEqual({ ignore: true });
+    }
+    expect((await appel("/moi", { jeton })).corps.offre).toBe("free");
     expect((await stripe({ id: "evt_1", type: "checkout.session.completed", data: { object: { customer: "cus_1", metadata: { titulaire, offre: "plus" } } } })).statut).toBe(200);
     moi = (await appel("/moi", { jeton })).corps;
     expect(moi.offre).toBe("plus");

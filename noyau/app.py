@@ -49,7 +49,8 @@ Routes :
   POST /site/recherche une recherche de client enregistrée dans la gestion {recherche} : les recherches nouvelles de chaque
                        compte relues et annoncées au courtier, l'identifiant ne sert que de déclencheur (clé SITE_CLE,
                        202 {signale: true} ; réglage gestion.recherches_nouvelles éteint : 202 {signale: false}, rien de fait)
-  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
+  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE ; le compte signé
+                       d'un gestionnaire (X-Gestion-Compte) quand gestion.journal_signe est allumé)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
   POST /site/fiche-pdf?carte=1 {slug, version, langue, fiche} la carte des pages d'un brouillon de fiche, pour l'éditeur de
@@ -1122,15 +1123,36 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)
 
+    sans_compte = {"note": 0.0}  # la dernière note d'un passage sans compte signé (GET /site/journal)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
-        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, comme /site/bien ; rien n'est écrit."""
+        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, puis le compte signé d'un gestionnaire (X-Gestion-Compte, comme
+        /site/appels, en v3) : exigé quand gestion.journal_signe est allumé, vérifié dès qu'il est présenté. Sans lui et réglage
+        éteint, la clé seule passe encore, le temps que la gestion signe cet appel, et chaque passage est noté. Rien d'autre
+        n'est écrit."""
         if relations is None or len(cle_site) < 32:
             return erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
             return erreur(401, "clé refusée")
+        compte = requete.headers.get("x-gestion-compte")
+        if compte is not None or (conf.gestion is not None and conf.gestion.journal_signe):
+            # v3 seulement : la signature porte « jours ». La v2 de la transition ne signe pas les paramètres de l'adresse, et
+            # cette route n'a jamais eu de v2 à servir.
+            if compte is not None and not compte.startswith("v3:"):
+                return erreur(403, "compte refusé")
+            _, refus = await personne_du_panneau(requete, "GET", "/site/journal")
+            if refus is not None:
+                return refus
+        else:
+            # Au journal de la base, que le suivi lit : on voit qui passe encore sans compte, avant d'allumer le réglage.
+            # Une note par heure au plus : la page de la gestion se recharge souvent.
+            if time.time() - sans_compte["note"] >= 3600:
+                sans_compte["note"] = time.time()
+                log.warning("journal_sans_compte %s", conf.id)
+                conversations.noter_journal("journal_sans_compte")
         # Ni nom ni numéro dans l'adresse : elle finit dans les journaux de Cloudflare (relecture du 16.11.2026).
         j = await relations.visiteurs.journal(jours, maximum=200)
         if j is None:

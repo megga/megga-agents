@@ -14,7 +14,7 @@ import { connection } from "next/server";
 //   la fenêtre de la preuve s'ouvre sur eux.
 // - « envoyer » : le code part. Un code qui vaut encore (la fenêtre rouverte, un autre onglet) n'est pas renvoyé : la
 //   réponse le dit (deja) et rien ne part ; « renvoyer » en envoie toujours un neuf, qui remplace l'autre. 5 envois par
-//   heure et par adresse IP, et par courriel. Un courriel qui ne part pas emporte son code : le prochain envoi en crée un.
+//   heure et par adresse IP, et par compte. Un courriel qui ne part pas emporte son code : le prochain envoi en crée un.
 // - « verifier » : le bon code marque la session prouvée (preuveLe), pour 10 minutes : les modifications du compte s'ouvrent ;
 //   et prouvée par courriel (courrielLe), la seule marque que le plancher accepte d'un tel compte. Un mauvais code le dit ;
 //   expiré, ou après ses 5 essais, la réponse le dit aussi (mort) : la fenêtre en demande un neuf. Comme pour le code de
