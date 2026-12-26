@@ -71,9 +71,9 @@ const ECRITS = {
 };
 
 describe("TEXTES_A_FOURNIR", () => {
-  it("les textes de Julien sont vides : rien ne part en production tant qu'il ne les a pas écrits", () => {
+  it("la validité du code est celle de console/src/lib/clone-code.ts ; les autres sont vides tant que Julien ne les a pas écrits", () => {
     expect(TEXTES_A_FOURNIR).toEqual({
-      validiteCode: "",
+      validiteCode: "Valable 10 minutes.",
       sinonCode: "",
       sinonOubli: "",
       sinonEquipe: "",
@@ -293,14 +293,15 @@ describe("la carte", () => {
     expect(h("reponse")).toContain('bgcolor="#2F6FDE" style="background-color:#2F6FDE;border-radius:18px 18px 18px 6px;');
   });
   it("un lien à côté du bouton : le bouton d'abord dans le code", () => {
-    for (const [id, lien] of [["p-filleul", "Parrainer"], ["n-achat", "Voir le\u00a0reçu"]] as const) {
+    for (const [id, bouton, lien] of [["p-filleul", ">Ouvrir MEGGA</a>", "Parrainer"], ["n-achat", ">Voir mes", "Voir le\u00a0reçu"]] as const) {
       expect(h(id)).toContain(`>${lien}`);
-      expect(h(id).indexOf(">Voir\u00a0mes")).toBeLessThan(h(id).indexOf(`>${lien}`));
+      expect(h(id)).toContain(bouton);
+      expect(h(id).indexOf(bouton)).toBeLessThan(h(id).indexOf(`>${lien}`));
     }
   });
-  it("la version de Julien d'a-effacement reste entière dans le texte", () => {
+  it("a-effacement : la version texte dit la date, le délai et l'absence", () => {
     const r = rendreCourriel(DONNEES["a-effacement"]);
-    expect(r.texte).toContain(francais("Vous ne vous êtes pas connecté depuis 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte."));
+    expect(r.texte).toContain(francais("Votre dernière connexion date de 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte."));
     expect(r.texte.split("\n")[0]).toBe(francais("Votre compte sera effacé dans 1 mois"));
   });
 });
@@ -323,7 +324,13 @@ describe("les coupures de ligne, écrites au sens", () => {
   });
   it("les nombres au singulier", () => {
     const un = (id: DonneesCourriel["id"], plus: object) => corps(rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel).html);
-    expect(un("a-reste", { reste: 1 })).toContain("Il reste 1 crédit jusqu'au 1er janvier");
+    expect(un("a-reste", { reste: 1 })).toContain("Il vous reste 1 crédit ");
+    const sujet = (id: DonneesCourriel["id"], plus: object) => rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel).sujet.replace(/\u00a0/g, " ");
+    expect(sujet("a-reste", { reste: 1 })).toBe("Il vous reste 1 crédit");
+    expect(sujet("p-filleul", { credits: 1 })).toBe("1 crédit offert pour votre premier abonnement");
+    expect(sujet("n-offerts", { credits: 1 })).toBe("1 crédit offert par MEGGA");
+    expect(sujet("n-achat", { credits: 1 })).toBe("Votre crédit est ajouté");
+    expect(sujet("e-filleul", { conversations: 1 })).toBe("1 conversation offerte pour votre premier abonnement");
     expect(un("n-offerts", { credits: 1 })).toContain("1 crédit offert ");
     expect(un("n-achat", { credits: 1 })).toContain("1 crédit ajouté ");
     expect(un("p-parrain", { credits: 1 })).toContain("1 crédit pour vous");
@@ -346,11 +353,66 @@ describe("les corrections de Julien du 26.12.2026", () => {
   it("e-inscrit : « grâce à vous » ne se coupe pas", () => {
     expect(rendreCourriel(DONNEES["e-inscrit"]).html).toMatch(/<br><span [^>]*>MEGGA grâce[ \u00a0]à\u00a0vous<\/span><\/h1>/);
   });
+  const de = (id: DonneesCourriel["id"], plus: object = {}) => {
+    const r = rendreCourriel({ ...DONNEES[id], ...plus } as DonneesCourriel);
+    return { html: r.html, lu: nu(r.html), texte: r.texte.replace(/\u00a0/g, " ").replace(/\s+/g, " ") };
+  };
+  it("les six codes disent leur durée, une fois", () => {
+    for (const id of IDS.filter((i) => i.startsWith("c-"))) for (const x of [de(id).lu, de(id).texte]) expect(x.split("Valable 10 minutes."), id).toHaveLength(2);
+  });
+  it("s-modif : ce qui est proposé suit le geste", () => {
+    const cas = [
+      ["Mot de passe changé", {}, "Si ce n'est pas vous, contactez le support.", "Contacter le support", "mailto:support@megga.ai"],
+      ["Cinq codes faux, session fermée", {}, "Si ce n'est pas vous, changez votre mot de passe.", "Changer le mot de passe", "https://app.megga.ai/clone/securite/activite"],
+      ["Cinq codes faux, session fermée", { sansMotDePasse: true }, "Si ce n'est pas vous, contactez le support.", "Contacter le support", "mailto:support@megga.ai"],
+      ["Clé d'accès supprimée", {}, "Ce n'était pas moi", "Activité et appareils", "https://app.megga.ai/clone/securite/activite"],
+    ] as const;
+    for (const [geste, plus, phrase, bouton, lien] of cas) {
+      const m = de("s-modif", { geste, ...plus });
+      for (const x of [m.lu, m.texte]) expect(x, geste).toContain(phrase);
+      expect(m.html, geste).toContain(`href="${lien}`);
+      expect(m.lu, geste).toContain(bouton);
+      // Le bouton écrit déjà au support : pas de lien « Aide » au pied.
+      expect(m.lu.includes("Aide"), geste).toBe(bouton !== "Contacter le support");
+    }
+  });
+  it("s-modif : l'appareil d'une déconnexion est celui du geste", () => {
+    for (const geste of ["Appareil déconnecté", "Autres appareils déconnectés"] as const) {
+      const m = de("s-modif", { geste, appareil: "Safari sur Mac" });
+      expect(m.lu).toContain("Depuis Safari sur Mac");
+      expect(m.texte).toContain("Depuis : Safari sur Mac");
+    }
+    expect(de("s-modif").lu).not.toContain("Depuis");
+  });
+  it("un compte sans mot de passe : l'e-mail propose d'en créer un, jamais de le changer", () => {
+    expect(de("s-pasmoi").lu).toContain("Changer le mot de passe");
+    const m = de("s-pasmoi", { sansMotDePasse: true });
+    for (const x of [m.lu, m.texte]) {
+      expect(x).toContain("Créer un mot de passe");
+      expect(x).not.toContain("Changer le mot de passe");
+    }
+    for (const id of ["c-adresse", "c-preuve"] as const) {
+      expect(de(id).lu).toContain("ne le donnez à personne et changez votre mot de passe.");
+      for (const x of [de(id, { sansMotDePasse: true }).lu, de(id, { sansMotDePasse: true }).texte]) {
+        expect(x).toContain("Si ce n'est pas vous, ne le donnez à personne.");
+        expect(x).not.toContain("changez votre mot de passe");
+      }
+    }
+  });
+  it("une inscription au plafond de l'année : ni crédits ni conversations promis", () => {
+    for (const [id, quoi] of [["p-inscrit", "crédits"], ["e-inscrit", "conversations"]] as const) {
+      const m = de(id, { plein: true });
+      for (const x of [m.lu, m.texte]) {
+        expect(x).toContain(`Vos parrainages rapportent de nouveau des ${quoi} dès le 1er janvier.`);
+        expect(x).not.toContain("Vous recevrez");
+      }
+    }
+  });
 });
 
 describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
   const part = (reste: number, total: number) => {
-    const h = rendreCourriel({ id: "a-reste", reste, total, fin: "1er janvier", lien: LIEN }).html;
+    const h = rendreCourriel({ id: "a-reste", reste, total, lien: LIEN }).html;
     return h.match(/<table role="presentation" width="(\d+)%" cellpadding="0" cellspacing="0" border="0" style="width:\d+%;border-collapse:separate;"><tr><td class="c-plein" height="16"/)?.[1] ?? null;
   };
   it("20 % au seuil d'alerte, bornes comprises", () => {
@@ -362,11 +424,12 @@ describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
     expect(part(100, 0)).toBeNull();
     expect(part(-5, 100)).toBeNull();
   });
-  it("une jauge vide garde sa hauteur de 16 px ; le nombre et la date ne se lisent qu'une fois, dans le titre", () => {
-    const h = rendreCourriel({ id: "a-reste", reste: 0, total: 6000, fin: "1er janvier", lien: LIEN }).html;
+  it("une jauge vide garde sa hauteur de 16 px ; le nombre ne se lit qu'une fois, dans le titre, sans date", () => {
+    const h = rendreCourriel({ id: "a-reste", reste: 0, total: 6000, lien: LIEN }).html;
     expect(h).toMatch(/<td class="c-piste" height="16"[^>]*>&nbsp;<\/td>/);
     const l = rendreCourriel(DONNEES["a-reste"]).html;
-    for (const x of ["1 200", "1er janvier"]) expect(nu(l).split(x), x).toHaveLength(2);
+    expect(corps(l).split("1 200")).toHaveLength(2);
+    expect(nu(l)).not.toContain("janvier");
   });
 });
 
@@ -402,7 +465,7 @@ describe("les textes de Julien, une fois écrits", () => {
 
   it("un texte blanc compte pour absent", () => {
     const r = rendreCourriel(DONNEES["c-inscription"], { textes: { ...ECRITS, validiteCode: "   ", sinonCode: "\n" } });
-    expect(r.html).toBe(rendreCourriel(DONNEES["c-inscription"]).html);
+    expect(r.html).toBe(rendreCourriel(DONNEES["c-inscription"], { textes: { ...TEXTES_A_FOURNIR, validiteCode: "" } }).html);
   });
 });
 

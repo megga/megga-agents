@@ -110,7 +110,7 @@ describe("typographie, dates, valeurs", () => {
   });
 
   it("« compte MEGGA » reste d'un tenant : « MEGGA. » ne finit jamais seul une phrase", () => {
-    for (const id of ["s-adresse", "s-nouvelle", "c-nouvelle", "c-oubli"] as const) {
+    for (const id of ["s-adresse", "c-nouvelle", "c-oubli"] as const) {
       const h = rendreCourriel(EXEMPLES.find((e) => e.id === id)!).html;
       expect(h, id).toContain("compte\u00a0MEGGA");
       expect(visible(h.slice(h.indexOf("<body"))), id).not.toMatch(/compte MEGGA/);

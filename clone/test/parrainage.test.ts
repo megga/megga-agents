@@ -199,8 +199,8 @@ describe("la récompense", () => {
     const [cf1] = await vers("rec1-f@exemple.fr");
     expect(cf1.sujet).toBe("100\u00A0crédits offerts pour votre premier abonnement");
     expect(cf1.texte).toMatch(/ne périment pas/);
-    // « Voir mes crédits » mène à Forfait et crédits, « Parrainer à mon tour » à Parrainage.
-    expect(cf1.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
+    // « Ouvrir MEGGA » mène au logiciel, « Parrainer à mon tour » à Parrainage.
+    expect(cf1.html).toContain('href="https://app.megga.ai/clone"');
     expect(cf1.html).toContain('href="https://app.megga.ai/clone/parrainage"');
     const [cp1] = await vers("rec1@exemple.fr");
     expect(cp1.sujet).toBe("Votre parrainage vous rapporte 100\u00A0crédits");
@@ -282,7 +282,10 @@ describe("la récompense", () => {
     expect((await moi(f2.jeton)).credits.offerts).toBe(100);
     expect((await moi(p.jeton)).credits.offerts).toBe(100);
     const mots = (await vers("plaf@exemple.fr")).map((c) => c.sujet);
-    expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Votre parrainage a bien compté"]);
+    expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Plafond de parrainages atteint"]);
+    // Inscrit alors que le plafond est atteint : l'e-mail ne promet pas de crédits.
+    expect((await vers("plaf@exemple.fr"))[0].texte).toContain("rapportent de nouveau");
+    expect((await vers("plaf@exemple.fr"))[0].texte).not.toContain("Vous recevrez");
     expect((await vers("plaf@exemple.fr"))[1].texte).toMatch(/le\u00A01er\u00A0janvier/);
     expect(await notifications(p.jeton)).toContain("Votre parrainage a bien compté. Le plafond de 10 parrainages récompensés de l'année est atteint : il revient le 1er janvier.");
     // Relivré : ni crédit ni mot de plus.

@@ -4,6 +4,7 @@ import { cloneDe, porte, RefusPorte, themeCourrielDuTitulaire } from "./clone";
 import { envoyerCourriel, lienActivite, lienEspace, momentCourriel } from "./courriel-modele";
 import type { Geste } from "./courriels-gabarit";
 import type { Base } from "./donnees/base";
+import { aUnMotDePasse } from "./fournisseurs";
 import { navigateurDe } from "./navigateur";
 import { TC } from "./textes-clone";
 
@@ -58,9 +59,9 @@ const SANS_ALERTE = ["connexion", "courriel", "mot_de_passe_oublie"] as const sa
 const GESTE: Record<Exclude<GenreActivite, (typeof SANS_ALERTE)[number] | "pas_moi">, Geste> = {
   mot_de_passe: "Mot de passe changé",
   double_authentification: "Double authentification activée",
-  double_authentification_retiree: "Double authentification retirée",
+  double_authentification_retiree: "Double authentification désactivée",
   cle_ajoutee: "Clé d'accès ajoutée",
-  cle_retiree: "Clé d'accès retirée",
+  cle_retiree: "Clé d'accès supprimée",
   cle_renommee: "Clé d'accès renommée",
   codes_secours: "Nouveaux codes de secours",
   codes_secours_vus: "Codes de secours affichés",
@@ -150,12 +151,14 @@ async function alerter(b: Base, utilisateur: string, titulaire: string, genre: G
     const theme = await themeCourrielDuTitulaire(titulaire, env);
     const quand = momentCourriel(maintenant);
     if (genre === "pas_moi") {
-      await envoyerCourriel(u.email, { id: "s-pasmoi", appareil: contexte.appareil ?? TC.appareilInconnu, ...quand, lien: lienEspace("/clone/securite", env) }, theme, env);
+      await envoyerCourriel(u.email, { id: "s-pasmoi", appareil: contexte.appareil ?? TC.appareilInconnu, ...quand, sansMotDePasse: !(await aUnMotDePasse(b, utilisateur)), lien: lienEspace("/clone/securite", env) }, theme, env);
       return;
     }
     const geste = GESTE[genre as keyof typeof GESTE];
     if (!geste) return;
-    await envoyerCourriel(u.email, { id: "s-modif", geste, appareil: contexte.appareil, ville: contexte.ville, ...quand, lien: lienActivite(env) }, theme, env);
+    // Cinq codes faux : la session est déjà fermée, hors de la liste des appareils ; le bouton mène au mot de passe.
+    const lien = genre === "codes_faux" ? { sansMotDePasse: !(await aUnMotDePasse(b, utilisateur)), lien: lienEspace("/clone/securite", env) } : { lien: lienActivite(env) };
+    await envoyerCourriel(u.email, { id: "s-modif", geste, appareil: contexte.appareil, ville: contexte.ville, ...quand, ...lien }, theme, env);
   } catch (e) {
     console.error("alerte de modification :", e instanceof Error ? e.message : "panne");
   }

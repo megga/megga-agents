@@ -29,9 +29,9 @@ export type Theme = Palette | "systeme";
 export const GESTES = [
   "Mot de passe changé",
   "Double authentification activée",
-  "Double authentification retirée",
+  "Double authentification désactivée",
   "Clé d'accès ajoutée",
-  "Clé d'accès retirée",
+  "Clé d'accès supprimée",
   "Clé d'accès renommée",
   "Nouveaux codes de secours",
   "Codes de secours affichés",
@@ -86,10 +86,11 @@ export type IdCode = "c-inscription" | "c-oubli" | "c-adresse" | "c-nouvelle" | 
 
 /** Les données de chaque e-mail. `lien` est l'adresse du bouton ; les liens discrets ont leur propre nom. */
 export type DonneesCourriel =
-  | { id: IdCode; code: string }
+  // `sansMotDePasse` : un compte né de Google, Microsoft ou Apple qui n'en a pas créé ; l'e-mail ne lui dit pas de le changer.
+  | { id: IdCode; code: string; sansMotDePasse?: boolean }
   | ({ id: "s-connexion"; appareil: string; ville?: string; lien: string } & Moment)
-  | ({ id: "s-modif"; geste: Geste; appareil?: string; ville?: string; lien: string } & Moment)
-  | ({ id: "s-pasmoi"; appareil: string; lien: string } & Moment)
+  | ({ id: "s-modif"; geste: Geste; appareil?: string; ville?: string; sansMotDePasse?: boolean; lien: string } & Moment)
+  | ({ id: "s-pasmoi"; appareil: string; sansMotDePasse?: boolean; lien: string } & Moment)
   | ({ id: "s-mdp"; lien?: string } & Moment)
   | ({ id: "s-adresse"; adresse: string; lien?: string } & Moment)
   | ({ id: "s-nouvelle"; lien: string } & Moment)
@@ -102,14 +103,15 @@ export type DonneesCourriel =
   | { id: "a-essai"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
   | { id: "a-renouvellement"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
   | { id: "a-plafond"; agent: Agent; plafond: string; fin: string; lien: string }
-  | { id: "a-usage"; montant: string; date: string; lien: string }
+  | { id: "a-usage"; agent: Agent; montant: string; date: string; lien: string }
   | { id: "a-epuises"; agent: Agent; fin: string; lien: string }
-  | { id: "a-reste"; reste: number; total: number; fin: string; lien: string }
-  | { id: "p-inscrit"; credits: number; lien: string }
+  | { id: "a-reste"; reste: number; total: number; lien: string }
+  // `plein` : le parrain a déjà tous ses parrainages récompensés de l'année, celui-ci ne lui rapportera rien avant janvier.
+  | { id: "p-inscrit"; credits: number; plein?: boolean; lien: string }
   | { id: "p-filleul"; credits: number; lien: string; lienParrainer: string }
   | { id: "p-parrain"; credits: number; recompenses: number; plafond: number; lien: string }
   | { id: "p-plafond"; plafond: number; lien: string }
-  | { id: "e-inscrit"; conversations: number; lien: string }
+  | { id: "e-inscrit"; conversations: number; plein?: boolean; lien: string }
   | { id: "e-filleul"; conversations: number; code: string; lien: string }
   | { id: "e-parrain"; conversations: number; recompenses: number; plafond: number; lien: string }
   | { id: "e-plafond"; plafond: number; lien: string }
@@ -244,6 +246,8 @@ export function nombre(n: number): string {
 }
 
 const pluriel = (n: number, mot: string) => `${nombre(n)} ${mot}${Math.abs(n) >= 2 ? "s" : ""}`;
+/** « 1 crédit offert », « 100 crédits offerts ». */
+const accord = (n: number, mot: string, suite: string) => `${pluriel(n, mot)} ${suite}${Math.abs(n) >= 2 ? "s" : ""}`;
 
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
@@ -288,11 +292,28 @@ interface Modele {
   aide: boolean;
 }
 
-const NOTE_PERSONNE = "Si ce n'est pas vous, ne le donnez à personne.";
+const NOTE_PERSONNE = "Si ce n'est pas vous, ne le donnez à personne et changez votre mot de passe.";
+const NOTE_SANS_MOT_DE_PASSE = "Si ce n'est pas vous, ne le donnez à personne.";
 const SINON = "Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils.";
 /** La même, plus courte, dans la carte : le bouton y mène déjà à Activité et appareils. */
 const SINON_COURT = "Si ce n'est pas vous,\nchoisissez « Ce n'était pas moi ».";
+const SINON_SUPPORT = "Si ce n'est pas vous, contactez le support.";
+const SINON_MOT_DE_PASSE = "Si ce n'est pas vous, changez votre mot de passe.";
 const CONTACTER = "Contacter le support";
+const CHANGER = "Changer le mot de passe";
+const ABSENCE = "Votre dernière connexion date de 11 mois.";
+const AVANT_CETTE_DATE = "Connectez-vous avant cette date pour garder votre compte.";
+/** Le plafond de l'année atteint : quand les parrainages rapportent de nouveau (« des crédits », « des conversations »). */
+const deNouveau = (quoi: "crédits" | "conversations") => `Vos parrainages rapportent de nouveau des ${quoi} dès le 1er janvier.`;
+/** Ces gestes nomment l'appareil qui les a faits, pas celui qui est déconnecté. */
+const DEPUIS: ReadonlySet<Geste> = new Set<Geste>(["Appareil déconnecté", "Autres appareils déconnectés"]);
+/**
+ * Ce que la personne peut faire si la modification ne vient pas d'elle. Son mot de passe changé, elle ne peut plus entrer :
+ * le support. Une session fermée après cinq codes faux n'est plus dans la liste des appareils : le mot de passe, ou le
+ * support si le compte n'en a pas. Partout ailleurs, « Ce n'était pas moi ».
+ */
+const issueDe = (geste: Geste, sansMotDePasse?: boolean): "support" | "motDePasse" | "activite" =>
+  geste === "Mot de passe changé" ? "support" : geste === "Cinq codes faux, session fermée" ? (sansMotDePasse ? "support" : "motDePasse") : "activite";
 const quand = (m: Moment): [string, string] => ["Quand", `${m.date}, ${m.heure}`];
 
 /** Une adresse de lien ou d'image : https ou mailto ; http seulement vers la machine locale (essais de la console). */
@@ -315,7 +336,7 @@ function verifierCouleur(c: string): string {
 
 const CODES: Record<IdCode, { sujet: string; titre: string; intro: string; apres?: string; note?: string }> = {
   "c-inscription": { sujet: "Votre code pour créer votre compte MEGGA", titre: "Créer votre compte", intro: "Cette adresse vient d'être saisie sur la page d'inscription de MEGGA." },
-  "c-oubli": { sujet: "Votre code pour changer de mot de passe", titre: "Changer de mot de passe", intro: "Un code a été demandé depuis « Mot de passe oublié » avec l'e-mail de votre compte MEGGA." },
+  "c-oubli": { sujet: "Votre code pour changer le mot de passe", titre: CHANGER, intro: "Un code a été demandé depuis « Mot de passe oublié » avec l'e-mail de votre compte MEGGA." },
   "c-adresse": { sujet: "Votre code pour changer d'e-mail", titre: "Changer d'e-mail", intro: "Un changement d'adresse e-mail est en cours sur votre compte MEGGA. Ce code part à l'adresse actuelle.", apres: ", adresse actuelle", note: NOTE_PERSONNE },
   "c-nouvelle": { sujet: "Votre code pour confirmer cet e-mail", titre: "Confirmer cet e-mail", intro: "Cette adresse a été indiquée comme nouvel e-mail d'un compte MEGGA.", apres: ", nouvelle adresse" },
   "c-preuve": { sujet: "Votre code pour confirmer votre identité", titre: "Confirmer votre identité", intro: "Une action sur votre compte MEGGA demande ce code, envoyé à l'adresse du compte.", note: NOTE_PERSONNE },
@@ -334,7 +355,7 @@ function modele(d: DonneesCourriel): Modele {
     case "c-equipe": {
       const c = CODES[d.id];
       // Le code d'un seul tenant, dans l'aperçu comme dans la carte : un double clic le sélectionne.
-      return { sujet: c.sujet, apercu: d.code + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: d.code, note: c.note, aide: true };
+      return { sujet: c.sujet, apercu: d.code + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: d.code, note: c.note && d.sansMotDePasse ? NOTE_SANS_MOT_DE_PASSE : c.note, aide: true };
     }
     case "s-connexion":
       return {
@@ -345,22 +366,24 @@ function modele(d: DonneesCourriel): Modele {
         bouton: b("Activité et appareils", d.lien),
         aide: true,
       };
-    case "s-modif":
+    case "s-modif": {
+      const issue = issueDe(d.geste, d.sansMotDePasse);
       return {
         sujet: `${d.geste} sur votre compte MEGGA`,
         titre: d.geste,
-        details: [...(d.appareil ? [["Appareil", d.appareil] as [string, string]] : []), ...(d.ville ? [["Lieu", `Près de ${d.ville}`] as [string, string]] : []), quand(d)],
-        corps: [SINON],
-        bouton: b("Activité et appareils", d.lien),
-        aide: true,
+        details: [...(d.appareil ? [[DEPUIS.has(d.geste) ? "Depuis" : "Appareil", d.appareil] as [string, string]] : []), ...(d.ville ? [["Lieu", `Près de ${d.ville}`] as [string, string]] : []), quand(d)],
+        corps: [{ support: SINON_SUPPORT, motDePasse: SINON_MOT_DE_PASSE, activite: SINON }[issue]],
+        bouton: issue === "support" ? b(CONTACTER, support) : b(issue === "motDePasse" ? CHANGER : "Activité et appareils", d.lien),
+        aide: issue !== "support",
       };
+    }
     case "s-pasmoi":
       return {
         sujet: "Appareil déconnecté de votre compte MEGGA",
         titre: "Appareil déconnecté",
         details: [["Appareil", d.appareil], quand(d)],
         corps: ["« Ce n'était pas moi » a été choisi dans Activité et appareils."],
-        bouton: b("Changer le mot de passe", d.lien),
+        bouton: b(d.sansMotDePasse ? "Créer un mot de passe" : CHANGER, d.lien),
         aide: true,
       };
     case "s-mdp":
@@ -368,7 +391,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: "Le mot de passe de votre compte MEGGA a changé",
         titre: "Votre mot de passe a changé",
         details: [quand(d)],
-        corps: ["Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."],
+        corps: ["Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez le support."],
         bouton: b(CONTACTER, d.lien ?? support),
         aide: false,
       };
@@ -378,7 +401,7 @@ function modele(d: DonneesCourriel): Modele {
         titre: "Votre e-mail a changé",
         intro: "Vous recevez ce message à l'ancienne adresse de votre compte MEGGA.",
         details: [["Nouvel e-mail", d.adresse], quand(d)],
-        corps: ["Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."],
+        corps: ["Si vous n'êtes pas à l'origine de ce changement, contactez le support."],
         bouton: b(CONTACTER, d.lien ?? support),
         aide: false,
       };
@@ -386,8 +409,8 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: "Cet e-mail est celui de votre compte MEGGA",
         titre: "Cet e-mail est celui de votre compte",
-        intro: "Vous recevez ce message à la nouvelle adresse de votre compte MEGGA.",
         details: [quand(d)],
+        corps: ["Vos autres appareils sont déconnectés."],
         bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
@@ -420,7 +443,7 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: `${d.agent.prenom} est en pause`,
         titre: `${d.agent.prenom} est en pause`,
-        corps: [`Le paiement de ${d.montant} du ${d.date} n'a pas abouti.`, `${d.agent.prenom} reprend dès le paiement reçu.`],
+        corps: [`Le paiement de ${d.montant} du ${d.date} a été refusé.`, `${d.agent.prenom} reprend dès le paiement reçu.`],
         bouton: b("Payer", d.lien),
         aide: true,
       };
@@ -431,7 +454,7 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: "Votre compte est en veille",
         titre: "Votre compte est en veille",
-        corps: [d.jamais ? "Vous ne vous êtes pas connecté depuis 30 jours." : "Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.", `${d.agent.prenom} garde tout jusqu'au ${d.date}.`],
+        corps: [d.jamais ? "Vous ne vous êtes pas connecté depuis 30 jours." : "Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.", `${d.agent.prenom} garde tout jusqu'au ${d.date}.`, AVANT_CETTE_DATE],
         bouton: b("Choisir une offre", d.lien),
         aide: true,
       };
@@ -443,7 +466,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: `Votre compte sera effacé le ${d.date}`,
         titre: "Votre compte sera effacé dans 1 mois",
         // Julien, 20.12.2026 : la raison et la date limite, sous le titre.
-        corps: ["Vous ne vous êtes pas connecté depuis 11 mois.", `Connectez-vous avant le ${d.date} pour garder votre compte.`],
+        corps: [ABSENCE, `Connectez-vous avant le ${d.date} pour garder votre compte.`],
         bouton: b("Se connecter", d.lien),
         aide: true,
       };
@@ -452,7 +475,8 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: `Votre essai se termine le ${d.date}`,
         titre: `Votre essai se termine dans ${pluriel(d.jours, "jour")}`,
-        details: [["Offre", `${d.offre}, ${RYTHMES[d.rythme]}`], [`Le ${d.date}`, d.prix]],
+        details: [["Offre", `${d.offre}, ${RYTHMES[d.rythme]}`], [`Premier paiement le ${d.date}`, d.prix]],
+        corps: ["Vous pouvez résilier avant cette date."],
         bouton: b("Gérer mon abonnement", d.lien),
         aide: true,
       };
@@ -485,7 +509,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: `Paiement de l'usage refusé, ${d.montant}`,
         titre: "Paiement de l'usage refusé",
         details: [["Montant", d.montant], ["Date", d.date]],
-        corps: ["Une tranche de crédits à l'usage n'a pas pu être payée avec la carte de votre abonnement."],
+        corps: [`${d.agent.prenom} met ses tâches en attente.`],
         bouton: b("Gérer mon abonnement", d.lien),
         aide: true,
       };
@@ -501,11 +525,11 @@ function modele(d: DonneesCourriel): Modele {
         aide: true,
       };
     case "a-reste":
-      // Toile (Mail-Credits-20) : la date de fin dans le titre. La toile n'a pas d'aperçu, et il n'y en a pas (celui de v55
-      // redisait le titre).
+      // Le nombre exact, et sans date : l'e-mail part à 20 % ou moins, et compte les crédits achetés et offerts, qui ne
+      // périment pas (Julien, 26.12.2026).
       return {
-        sujet: "Il vous reste 20 % de vos crédits",
-        titre: `Il reste ${pluriel(d.reste, "crédit")} jusqu'au ${d.fin}`,
+        sujet: `Il vous reste ${pluriel(d.reste, "crédit")}`,
+        titre: `Il vous reste ${pluriel(d.reste, "crédit")}`,
         bouton: b("Acheter des crédits", d.lien),
         aide: true,
       };
@@ -513,18 +537,18 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: "Quelqu'un a rejoint MEGGA grâce à vous",
         titre: "Quelqu'un a rejoint MEGGA grâce à vous",
-        corps: [`Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez ${pluriel(d.credits, "crédit")} quand elle s'abonnera.`],
+        corps: ["Une personne s'est inscrite avec votre lien de parrainage.", d.plein ? deNouveau("crédits") : `Vous recevrez ${pluriel(d.credits, "crédit")} quand elle s'abonnera.`],
         bouton: b("Mon parrainage", d.lien),
         aide: true,
       };
     case "p-filleul":
       return {
-        sujet: `${pluriel(d.credits, "crédit")} offerts pour votre premier abonnement`,
-        titre: `${pluriel(d.credits, "crédit")} offerts`,
+        sujet: `${accord(d.credits, "crédit", "offert")} pour votre premier abonnement`,
+        titre: accord(d.credits, "crédit", "offert"),
         intro: "Ces crédits viennent du parrainage qui vous a amené à MEGGA.",
         corps: ["Merci pour votre abonnement. Ces crédits ne périment pas."],
         lien: b("Parrainer à mon tour", d.lienParrainer),
-        bouton: b("Voir mes crédits", d.lien),
+        bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
     case "p-parrain":
@@ -538,10 +562,10 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "p-plafond":
       return {
-        sujet: "Votre parrainage a bien compté",
-        titre: "Votre parrainage a bien compté",
+        sujet: "Plafond de parrainages atteint",
+        titre: "Plafond de parrainages atteint",
         details: [["Parrainages récompensés", `${d.plafond} sur ${d.plafond} cette année`]],
-        corps: ["Merci : la personne que vous avez invitée s'est abonnée. Le plafond revient le 1er janvier."],
+        corps: ["La personne que vous avez invitée s'est abonnée, merci.", deNouveau("crédits")],
         bouton: b("Mon parrainage", d.lien),
         aide: true,
       };
@@ -549,15 +573,15 @@ function modele(d: DonneesCourriel): Modele {
       return {
         sujet: "Une entreprise a rejoint MEGGA grâce à vous",
         titre: "Une entreprise a rejoint MEGGA grâce à vous",
-        corps: [`Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage. Vous recevrez ${pluriel(d.conversations, "conversation")} quand elle s'abonnera.`],
+        corps: ["Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage.", d.plein ? deNouveau("conversations") : `Vous recevrez ${pluriel(d.conversations, "conversation")} quand elle s'abonnera.`],
         bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
     case "e-filleul":
       return {
-        sujet: `${pluriel(d.conversations, "conversation")} offertes pour votre premier abonnement`,
-        titre: `${pluriel(d.conversations, "conversation")} offertes`,
-        corps: ["Merci pour votre premier abonnement. À votre tour, recommandez MEGGA : donnez votre code à une entreprise."],
+        sujet: `${accord(d.conversations, "conversation", "offerte")} pour votre premier abonnement`,
+        titre: accord(d.conversations, "conversation", "offerte"),
+        corps: ["Elles s'ajoutent au mois en cours. Merci pour votre premier abonnement. À votre tour, recommandez MEGGA : donnez votre code à une entreprise."],
         parrainCode: ["Votre code de parrainage", d.code],
         bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
@@ -567,16 +591,16 @@ function modele(d: DonneesCourriel): Modele {
         sujet: `Votre parrainage vous rapporte ${pluriel(d.conversations, "conversation")}`,
         titre: `${pluriel(d.conversations, "conversation")} pour vous`,
         details: [["Parrainages récompensés", `${d.recompenses} sur ${d.plafond} cette année`]],
-        corps: ["L'entreprise que vous avez invitée s'est abonnée."],
+        corps: ["Elles s'ajoutent au mois en cours.", "L'entreprise que vous avez invitée s'est abonnée."],
         bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
     case "e-plafond":
       return {
-        sujet: "Votre parrainage a bien compté",
-        titre: "Votre parrainage a bien compté",
+        sujet: "Plafond de parrainages atteint",
+        titre: "Plafond de parrainages atteint",
         details: [["Parrainages récompensés", `${d.plafond} sur ${d.plafond} cette année`]],
-        corps: ["L'entreprise que vous avez invitée s'est abonnée, merci. Le plafond revient le 1er janvier."],
+        corps: ["L'entreprise que vous avez invitée s'est abonnée, merci.", deNouveau("conversations")],
         bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
@@ -608,8 +632,8 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "n-achat":
       return {
-        sujet: `Vos ${pluriel(d.credits, "crédit")} sont ajoutés`,
-        titre: `${pluriel(d.credits, "crédit")} ajoutés`,
+        sujet: d.credits >= 2 ? `Vos ${pluriel(d.credits, "crédit")} sont ajoutés` : "Votre crédit est ajouté",
+        titre: accord(d.credits, "crédit", "ajouté"),
         details: [["Montant", d.montant], ["Date", d.date], ["Moyen de paiement", `${d.carte.marque} •••• ${d.carte.fin}`]],
         lien: b("Voir le reçu", d.lienRecu),
         bouton: b("Voir mes crédits", d.lien),
@@ -617,10 +641,10 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "n-offerts":
       return {
-        sujet: `${pluriel(d.credits, "crédit")} offerts par MEGGA`,
-        titre: `${pluriel(d.credits, "crédit")} offerts`,
+        sujet: `${accord(d.credits, "crédit", "offert")} par MEGGA`,
+        titre: accord(d.credits, "crédit", "offert"),
         corps: ["L'équipe MEGGA vient d'ajouter ces crédits à votre compte. Ils ne périment pas."],
-        bouton: b("Voir mes crédits", d.lien),
+        bouton: b("Ouvrir MEGGA", d.lien),
         aide: true,
       };
     case "n-remboursement":
@@ -636,7 +660,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: "Votre compte MEGGA est supprimé",
         titre: "Votre compte est supprimé",
         details: [quand(d)],
-        corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."],
+        corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez le support."],
         bouton: b(CONTACTER, d.lien ?? support),
         aide: false,
       };
@@ -646,7 +670,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: "Votre clone MEGGA est supprimé",
         titre: "Votre clone est supprimé",
         details: [quand(d)],
-        corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."],
+        corps: ["Si vous n'êtes pas à l'origine de cette suppression, contactez le support."],
         bouton: b(CONTACTER, d.lien ?? support),
         aide: false,
       };
@@ -665,14 +689,15 @@ const FAMILLES: Record<string, Famille> = { c: "code", s: "securite", a: "abonne
 const familleDe = (id: IdCourriel): Famille => FAMILLES[id.split("-")[0]] ?? "agent";
 
 /**
- * Les textes que Julien n'a pas encore écrits. Chacun est vide : tant qu'il l'est, le bloc ou la ligne qui le porte ne se
- * rend pas (ni, pour le dernier de la carte d'un code, le filet qui le sépare). Jamais de texte posé à sa place.
+ * Les textes que Julien n'a pas encore écrits, et `validiteCode`, qu'il a validé le 26.12.2026. Tant qu'un texte est vide,
+ * le bloc ou la ligne qui le porte ne se rend pas (ni, pour le dernier de la carte d'un code, le filet qui le sépare).
+ * Jamais de texte posé à sa place.
  *  - validiteCode : sous le code des six e-mails de code, sa durée de validité (10 minutes partout, console/src/lib/clone-code.ts) ;
  *  - sinonCode : sous le filet de `c-inscription` et de `c-nouvelle`, « si ce n'est pas vous » (dans les deux, l'adresse a
  *    été saisie par quelqu'un d'autre) ;
  *  - sinonOubli : sous le filet de `c-oubli` (quelqu'un a demandé à changer le mot de passe) ;
  *  - sinonEquipe : sous le filet de `c-equipe` (quelqu'un a le mot de passe de la console) ;
- *    `c-adresse` et `c-preuve` ont déjà leur note (« Si ce n'est pas vous, ne le donnez à personne. ») ;
+ *    `c-adresse` et `c-preuve` ont déjà leur note (NOTE_PERSONNE) ;
  *  - raisonEnvoi : au pied, pourquoi cet e-mail part, un texte par famille ; « {adresse} » y est remplacé par l'adresse du
  *    destinataire, qui n'entre au pied que par là.
  */
@@ -684,7 +709,7 @@ export interface TextesAFournir {
   raisonEnvoi: Record<Famille, string>;
 }
 export const TEXTES_A_FOURNIR: TextesAFournir = {
-  validiteCode: "",
+  validiteCode: "Valable 10 minutes.",
   sinonCode: "",
   sinonOubli: "",
   sinonEquipe: "",
@@ -780,6 +805,7 @@ const LIENS_PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
  */
 type Coupe = readonly [mot: string, signe: "\n" | "\r", avant?: "avant"];
 const CONTACT: Coupe[] = [["changement,", "\n"], ["suppression,", "\n"]];
+const DE_NOUVEAU: Coupe[] = [["de nouveau", "\r", "avant"], ["dès", "\n", "avant"]];
 const COUPES: Partial<Record<IdCourriel, Coupe[]>> = {
   "c-inscription": [["saisie", "\n"]],
   "c-oubli": [["oublié »", "\n"]],
@@ -790,15 +816,13 @@ const COUPES: Partial<Record<IdCourriel, Coupe[]>> = {
   "s-pasmoi": [["choisi", "\n"]],
   "s-mdp": [["avec un code", "\n", "avant"], ...CONTACT],
   "s-adresse": [["à l'ancienne", "\n", "avant"], ...CONTACT],
-  "s-nouvelle": [["à la nouvelle", "\n", "avant"]],
   "a-pause": [["du", "\n", "avant"], ["dès", "\r", "avant"]],
-  "a-usage": [["n'a pas pu", "\r", "avant"], ["avec la carte", "\n", "avant"]],
   "p-filleul": [["du parrainage", "\n"]],
   "p-parrain": [["invitée", "\r"]],
-  "p-plafond": [["Merci :", "\r"], ["invitée", "\r"]],
+  "p-plafond": [["invitée", "\r"], ...DE_NOUVEAU],
   "e-filleul": [["premier", "\r", "avant"], ["recommandez MEGGA :", "\n"]],
   "e-parrain": [["invitée", "\r"]],
-  "e-plafond": [["invitée", "\r"]],
+  "e-plafond": [["invitée", "\r"], ...DE_NOUVEAU],
   "n-offerts": [["d'ajouter", "\r"]],
   "n-suppression": CONTACT,
   "n-suppression-clone": CONTACT,
@@ -941,6 +965,7 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
   const action: Bloc = { b: "action" };
   const aCote = (cote: Bloc): Bloc[] => [{ b: "action", cote }];
   const moment = (x: Moment) => `${x.date}, ${x.heure}`;
+  const lieu = (ville?: string) => (ville ? `Près de ${ville}` : undefined);
   /** « 3 sur 10 », puis ce que ce nombre compte. */
   const compte = (n: number, sur: number): Bloc[] => [{ b: "cases", n, sur }, { b: "valeur", t: `${n} sur ${sur}`, gris: "Parrainages récompensés\rcette année" }];
   const recu = (carte: Carte, date: string, montant?: string): Bloc => ({ b: "ticket", valeur: montant ? ["Montant", montant] : undefined, l: [["Date", date], ["Moyen de paiement", `${carte.marque} •••• ${carte.fin}`]] });
@@ -952,7 +977,7 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
     case "c-nouvelle":
     case "c-preuve":
     case "c-equipe": {
-      const sinon = couper(sinonDe(d.id, m, textes), [["vous,", "\r"]]);
+      const sinon = couper(sinonDe(d.id, m, textes), [["vous,", "\r"], ["personne", "\n"]]);
       const validite = textes.validiteCode.trim();
       return simple(d.id === "c-inscription" || d.id === "c-nouvelle" ? "rose" : "lilas", [
         { b: "code", t: d.code },
@@ -961,13 +986,13 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
       ]);
     }
     case "s-connexion":
-      return simple("lilas", [{ b: "valeur", t: d.appareil, gris: [d.ville, moment(d)].filter(Boolean).join("\n") }, { b: "textes", t: [SINON_COURT] }, action], appareilDe(d.appareil));
+      return simple("lilas", [{ b: "valeur", t: d.appareil, gris: [lieu(d.ville), moment(d)].filter(Boolean).join("\n") }, { b: "textes", t: [SINON_COURT] }, action], appareilDe(d.appareil));
     case "s-modif":
       return simple(
         "lilas",
         [
-          d.appareil ? { b: "valeur", t: d.appareil, gris: [d.ville, moment(d)].filter(Boolean).join("\n") } : { b: "valeur", t: d.date, gris: [d.heure, d.ville].filter(Boolean).join("\n") },
-          { b: "textes", t: [SINON_COURT] },
+          d.appareil ? { b: "valeur", t: DEPUIS.has(d.geste) ? `Depuis ${d.appareil}` : d.appareil, gris: [lieu(d.ville), moment(d)].filter(Boolean).join("\n") } : { b: "valeur", t: d.date, gris: [d.heure, lieu(d.ville)].filter(Boolean).join("\n") },
+          { b: "textes", t: [issueDe(d.geste, d.sansMotDePasse) === "activite" ? SINON_COURT : couper(m.corps![0], [["vous,", "\n"]])] },
           action,
         ],
         d.geste === "Prénom changé" || d.geste === "Clone ouvert" ? undefined : "cadenas",
@@ -989,13 +1014,13 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
     case "a-pause":
       return { fond: "lilas", titre: [geante(d.agent.prenom), "est en pause"], image: scene("pause", d.agent), blocs: aCote(phrases[0]) };
     case "a-veille":
-      return simple("lilas", [{ b: "textes", t: [d.jamais ? "Vous ne vous êtes pas connecté\rdepuis 30 jours." : "Votre abonnement est terminé\net vous ne vous êtes pas connecté\rdepuis 30 jours.", `${d.agent.prenom} garde tout\rjusqu'au ${d.date}.`] }, action], scene("pause", d.agent));
+      return simple("lilas", [{ b: "textes", t: [d.jamais ? "Vous ne vous êtes pas connecté\rdepuis 30 jours." : "Votre abonnement est terminé\net vous ne vous êtes pas connecté\rdepuis 30 jours.", `${d.agent.prenom} garde tout\rjusqu'au ${d.date}.`, couper(AVANT_CETTE_DATE, [["date", "\n"]])] }, action], scene("pause", d.agent));
     case "a-effacement": {
       const feuille = feuilleDe(d.date);
-      return { fond: "lilas", titre: ["Votre compte sera effacé le", ...(feuille ? [] : [geante(d.date)])], feuille: feuille ?? undefined, blocs: aCote({ b: "textes", t: ["Connectez-vous avant cette date\npour garder votre compte."] }) };
+      return { fond: "lilas", titre: ["Votre compte sera effacé le", ...(feuille ? [] : [geante(d.date)])], feuille: feuille ?? undefined, blocs: aCote({ b: "textes", t: [couper(ABSENCE, [["connexion", "\r"]]), couper(AVANT_CETTE_DATE, [["date", "\n"]])] }) };
     }
     case "a-essai":
-      return { fond: "lilas", titre: ["Votre essai se termine dans", geante(pluriel(d.jours, "jour"))], image: "essai", blocs: aCote({ b: "valeur", t: d.prix, gris: `Le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }) };
+      return { fond: "lilas", titre: ["Votre essai se termine dans", geante(pluriel(d.jours, "jour"))], image: "essai", blocs: [{ b: "valeur", t: d.prix, gris: `Premier paiement le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }, ...phrases, action] };
     case "a-renouvellement":
       return { fond: "lilas", titre: ["Votre abonnement\rse renouvelle dans", geante(pluriel(d.jours, "jour"))], blocs: [{ b: "valeur", t: d.prix, gris: `Le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }, ...phrases, action] };
     case "a-plafond":
@@ -1005,11 +1030,11 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
     case "a-epuises":
       return { fond: "eau", titre: ["Crédits du mois", geante("épuisés"), `jusqu'au ${d.fin}`], blocs: [{ b: "barre", p: 0 }, { b: "textes", t: [`${d.agent.prenom} met ses tâches en attente\rjusqu'à cette date,\nou jusqu'à votre prochain\rachat de crédits.`] }, action] };
     case "a-reste":
-      return { fond: "eau", titre: ["Il reste", geante(nombre(d.reste)), `${d.reste >= 2 ? "crédits" : "crédit"} jusqu'au ${d.fin}`], blocs: [{ b: "barre", p: part(d.reste, d.total) }, action] };
+      return { fond: "eau", titre: ["Il vous reste", geante(nombre(d.reste)), d.reste >= 2 ? "crédits" : "crédit"], blocs: [{ b: "barre", p: part(d.reste, d.total) }, action] };
     case "p-inscrit":
-      return simple("eau", aCote({ b: "textes", t: [`Vous recevrez ${pluriel(d.credits, "crédit")}\nquand cette personne s'abonnera.`] }), "inscrit");
+      return simple("eau", aCote({ b: "textes", t: [d.plein ? couper(deNouveau("crédits"), [["de nouveau", "\n", "avant"], ["dès", "\n", "avant"]]) : `Vous recevrez ${pluriel(d.credits, "crédit")}\nquand cette personne s'abonnera.`] }), "inscrit");
     case "e-inscrit":
-      return simple("eau", aCote({ b: "textes", t: [`Vous recevrez ${pluriel(d.conversations, "conversation")}\nquand cette entreprise s'abonnera.`] }), "inscrit");
+      return simple("eau", aCote({ b: "textes", t: [d.plein ? couper(deNouveau("conversations"), [["de nouveau", "\n", "avant"], ["dès", "\n", "avant"]]) : `Vous recevrez ${pluriel(d.conversations, "conversation")}\nquand cette entreprise s'abonnera.`] }), "inscrit");
     case "p-filleul":
       return { fond: "rose", titre: [geante(nombre(d.credits)), d.credits >= 2 ? "crédits offerts" : "crédit offert"], image: "filleul", blocs: [...phrases, action] };
     case "p-parrain":

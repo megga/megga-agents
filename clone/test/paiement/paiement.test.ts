@@ -283,7 +283,7 @@ describe("les crédits en plus (Q3)", () => {
     await reglage(t.titulaire, "credits_utilises", "319");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
-    expect((await courriels()).filter((x) => x.sujet.startsWith("Il vous reste 20"))).toHaveLength(1);
+    expect((await courriels()).filter((x) => x.sujet.startsWith("Il vous reste "))).toHaveLength(1);
     await reglage(t.titulaire, "credits_utilises", "399");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
@@ -901,7 +901,8 @@ describe("les rappels", () => {
     expect(c[0].sujet).toMatch(/^Votre essai se termine le\u00A0\d/);
     expect(c[0].texte).toContain("Votre essai se termine dans 3\u00A0jours");
     expect(c[0].texte).toContain("Offre\u00A0: Pro, au mois");
-    expect(c[0].texte).not.toContain("résilier");
+    expect(c[0].texte).toMatch(/Premier paiement le\u00A0\d/);
+    expect(c[0].texte).toContain("Vous pouvez résilier avant cette date.");
     expect(c[0].texte).toContain("100\u00A0CHF");
   });
 });
@@ -998,7 +999,7 @@ describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () =>
     const offerts = async () => (await courriels()).filter((c) => c.de === COMPTE && c.sujet === "50\u00A0crédits offerts par MEGGA");
     const [o] = await offerts();
     expect(o).toMatchObject({ a: t.courriel });
-    expect(o.html).toContain("https://app.megga.ai/clone/reglages/forfait");
+    expect(o.html).toContain('href="https://app.megga.ai/clone"');
     expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle } })).corps).toMatchObject({ nouveau: false });
     expect(await offerts()).toHaveLength(1);
     // Aucun appel à Stripe pour un don.

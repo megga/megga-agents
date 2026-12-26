@@ -178,6 +178,10 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     expect(await vivante(cookie)).toBe(false);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(genres()).toContain("codes_faux");
+    // La session est fermée : le bouton mène au mot de passe, pas à la liste des appareils.
+    const sujet = sujetDe("s-modif", "Cinq codes faux, session fermée");
+    await vi.waitFor(() => expect(etat.courriels.find((m) => m.sujet === sujet)).toBeDefined());
+    expect(etat.courriels.find((m) => m.sujet === sujet)!.html).toMatch(/href="https?:\/\/[^"]+\/clone\/securite"/);
   });
 
   // D3, point 7 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : la session que la console ferme après cinq

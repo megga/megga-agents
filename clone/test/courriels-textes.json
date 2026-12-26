@@ -9,9 +9,9 @@
  },
  {
   "id": "c-oubli",
-  "sujet": "Votre code pour changer de mot de passe",
+  "sujet": "Votre code pour changer le mot de passe",
   "apercu": "731058",
-  "titre": "Changer de mot de passe",
+  "titre": "Changer le mot de passe",
   "intro": "Un code a été demandé depuis « Mot de passe oublié » avec l'e-mail de votre compte MEGGA.",
   "code": "731058"
  },
@@ -22,7 +22,7 @@
   "titre": "Changer d'e-mail",
   "intro": "Un changement d'adresse e-mail est en cours sur votre compte MEGGA. Ce code part à l'adresse actuelle.",
   "code": "219664",
-  "note": "Si ce n'est pas vous, ne le donnez à personne."
+  "note": "Si ce n'est pas vous, ne le donnez à personne et changez votre mot de passe."
  },
  {
   "id": "c-nouvelle",
@@ -39,7 +39,7 @@
   "titre": "Confirmer votre identité",
   "intro": "Une action sur votre compte MEGGA demande ce code, envoyé à l'adresse du compte.",
   "code": "648120",
-  "note": "Si ce n'est pas vous, ne le donnez à personne."
+  "note": "Si ce n'est pas vous, ne le donnez à personne et changez votre mot de passe."
  },
  {
   "id": "c-equipe",
@@ -119,7 +119,7 @@
   "sujet": "Le mot de passe de votre compte MEGGA a changé",
   "titre": "Votre mot de passe a changé",
   "corps": [
-   "Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
+   "Il vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez le support."
   ],
   "details": [
    [
@@ -135,7 +135,7 @@
   "titre": "Votre e-mail a changé",
   "intro": "Vous recevez ce message à l'ancienne adresse de votre compte MEGGA.",
   "corps": [
-   "Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre."
+   "Si vous n'êtes pas à l'origine de ce changement, contactez le support."
   ],
   "details": [
    [
@@ -153,14 +153,16 @@
   "id": "s-nouvelle",
   "sujet": "Cet e-mail est celui de votre compte MEGGA",
   "titre": "Cet e-mail est celui de votre compte",
-  "intro": "Vous recevez ce message à la nouvelle adresse de votre compte MEGGA.",
   "details": [
    [
     "Quand",
     "1er décembre 2026, 22:41"
    ]
   ],
-  "bouton": "Ouvrir MEGGA"
+  "bouton": "Ouvrir MEGGA",
+  "corps": [
+   "Vos autres appareils sont déconnectés."
+  ]
  },
  {
   "id": "reponse",
@@ -214,7 +216,7 @@
   "sujet": "Nilo est en pause",
   "titre": "Nilo est en pause",
   "corps": [
-   "Le paiement de 199 CHF du 1er décembre n'a pas abouti.",
+   "Le paiement de 199 CHF du 1er décembre a été refusé.",
    "Nilo reprend dès le paiement reçu."
   ],
   "bouton": "Payer"
@@ -229,11 +231,14 @@
     "Plus, au mois"
    ],
    [
-    "Le 4 décembre",
+    "Premier paiement le 4 décembre",
     "199 CHF"
    ]
   ],
-  "bouton": "Gérer mon abonnement"
+  "bouton": "Gérer mon abonnement",
+  "corps": [
+   "Vous pouvez résilier avant cette date."
+  ]
  },
  {
   "id": "a-renouvellement",
@@ -268,7 +273,7 @@
   "sujet": "Paiement de l'usage refusé, 42 CHF",
   "titre": "Paiement de l'usage refusé",
   "corps": [
-   "Une tranche de crédits à l'usage n'a pas pu être payée avec la carte de votre abonnement."
+   "Nilo met ses tâches en attente."
   ],
   "details": [
    [
@@ -293,8 +298,8 @@
  },
  {
   "id": "a-reste",
-  "sujet": "Il vous reste 20 % de vos crédits",
-  "titre": "Il reste 1 200 crédits jusqu'au 1er janvier",
+  "sujet": "Il vous reste 1 200 crédits",
+  "titre": "Il vous reste 1 200 crédits",
   "bouton": "Acheter des crédits"
  },
  {
@@ -303,7 +308,8 @@
   "titre": "Votre compte est en veille",
   "corps": [
    "Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.",
-   "Nilo garde tout jusqu'au 15 novembre 2027."
+   "Nilo garde tout jusqu'au 15 novembre 2027.",
+   "Connectez-vous avant cette date pour garder votre compte."
   ],
   "bouton": "Choisir une offre"
  },
@@ -312,7 +318,7 @@
   "sujet": "Votre compte sera effacé le 15 novembre 2027",
   "titre": "Votre compte sera effacé dans 1 mois",
   "corps": [
-   "Vous ne vous êtes pas connecté depuis 11 mois.",
+   "Votre dernière connexion date de 11 mois.",
    "Connectez-vous avant le 15 novembre 2027 pour garder votre compte."
   ],
   "bouton": "Se connecter"
@@ -322,7 +328,8 @@
   "sujet": "Quelqu'un a rejoint MEGGA grâce à vous",
   "titre": "Quelqu'un a rejoint MEGGA grâce à vous",
   "corps": [
-   "Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez 100 crédits quand elle s'abonnera."
+   "Une personne s'est inscrite avec votre lien de parrainage.",
+   "Vous recevrez 100 crédits quand elle s'abonnera."
   ],
   "bouton": "Mon parrainage"
  },
@@ -335,7 +342,7 @@
    "Merci pour votre abonnement. Ces crédits ne périment pas."
   ],
   "lien": "Parrainer à mon tour",
-  "bouton": "Voir mes crédits"
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "p-parrain",
@@ -354,10 +361,11 @@
  },
  {
   "id": "p-plafond",
-  "sujet": "Votre parrainage a bien compté",
-  "titre": "Votre parrainage a bien compté",
+  "sujet": "Plafond de parrainages atteint",
+  "titre": "Plafond de parrainages atteint",
   "corps": [
-   "Merci : la personne que vous avez invitée s'est abonnée. Le plafond revient le 1er janvier."
+   "La personne que vous avez invitée s'est abonnée, merci.",
+   "Vos parrainages rapportent de nouveau des crédits dès le 1er janvier."
   ],
   "details": [
    [
@@ -372,7 +380,8 @@
   "sujet": "Une entreprise a rejoint MEGGA grâce à vous",
   "titre": "Une entreprise a rejoint MEGGA grâce à vous",
   "corps": [
-   "Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage. Vous recevrez 200 conversations quand elle s'abonnera."
+   "Une entreprise que vous avez invitée s'est inscrite chez MEGGA avec votre code de parrainage.",
+   "Vous recevrez 200 conversations quand elle s'abonnera."
   ],
   "bouton": "Ouvrir MEGGA"
  },
@@ -381,7 +390,7 @@
   "sujet": "200 conversations offertes pour votre premier abonnement",
   "titre": "200 conversations offertes",
   "corps": [
-   "Merci pour votre premier abonnement. À votre tour, recommandez MEGGA : donnez votre code à une entreprise."
+   "Elles s'ajoutent au mois en cours. Merci pour votre premier abonnement. À votre tour, recommandez MEGGA : donnez votre code à une entreprise."
   ],
   "details": [],
   "parrain_code": [
@@ -395,6 +404,7 @@
   "sujet": "Votre parrainage vous rapporte 200 conversations",
   "titre": "200 conversations pour vous",
   "corps": [
+   "Elles s'ajoutent au mois en cours.",
    "L'entreprise que vous avez invitée s'est abonnée."
   ],
   "details": [
@@ -407,10 +417,11 @@
  },
  {
   "id": "e-plafond",
-  "sujet": "Votre parrainage a bien compté",
-  "titre": "Votre parrainage a bien compté",
+  "sujet": "Plafond de parrainages atteint",
+  "titre": "Plafond de parrainages atteint",
   "corps": [
-   "L'entreprise que vous avez invitée s'est abonnée, merci. Le plafond revient le 1er janvier."
+   "L'entreprise que vous avez invitée s'est abonnée, merci.",
+   "Vos parrainages rapportent de nouveau des conversations dès le 1er janvier."
   ],
   "details": [
    [
@@ -506,7 +517,7 @@
   "corps": [
    "L'équipe MEGGA vient d'ajouter ces crédits à votre compte. Ils ne périment pas."
   ],
-  "bouton": "Voir mes crédits"
+  "bouton": "Ouvrir MEGGA"
  },
  {
   "id": "n-remboursement",
@@ -533,7 +544,7 @@
   "sujet": "Votre compte MEGGA est supprimé",
   "titre": "Votre compte est supprimé",
   "corps": [
-   "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
+   "Si vous n'êtes pas à l'origine de cette suppression, contactez le support."
   ],
   "details": [
    [
@@ -548,7 +559,7 @@
   "sujet": "Votre clone MEGGA est supprimé",
   "titre": "Votre clone est supprimé",
   "corps": [
-   "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
+   "Si vous n'êtes pas à l'origine de cette suppression, contactez le support."
   ],
   "details": [
    [

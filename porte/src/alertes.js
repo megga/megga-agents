@@ -26,7 +26,7 @@ const ETATS_REGLE = new Set(["Alerte", "Avertissement", "Sans données", "Rétab
 const CONVERSATIONS = ENTIER(100_000); // atelier/parrainage.py, Reglage
 const PARRAINAGES = ENTIER(1000);
 const CHAMPS = {
-  "e-inscrit": { conversations: CONVERSATIONS, lien: LIEN },
+  "e-inscrit": { conversations: CONVERSATIONS, plein: (v) => v === true, lien: LIEN },
   "e-filleul": { conversations: CONVERSATIONS, code: CODE, lien: LIEN },
   "e-parrain": { conversations: CONVERSATIONS, recompenses: PARRAINAGES, plafond: PARRAINAGES, lien: LIEN },
   "e-plafond": { plafond: PARRAINAGES, lien: LIEN },
@@ -35,7 +35,7 @@ const CHAMPS = {
     seuil: LIGNE(60), periode: LIGNE(40), apercu: LIGNE(200), lien: LIEN,
   },
 };
-const FACULTATIFS = { "i-regle": new Set(["seuil"]) };
+const FACULTATIFS = { "i-regle": new Set(["seuil"]), "e-inscrit": new Set(["plein"]) };
 const THEMES = new Set(["clair", "sombre"]);
 
 /** Les données d'un e-mail de l'atelier, vérifiées champ par champ ; null sinon. */

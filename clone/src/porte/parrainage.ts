@@ -31,6 +31,10 @@ export function lireCode(v: unknown): string | null | undefined {
 
 const debutAnnee = (t = Date.now()) => Date.UTC(new Date(t).getUTCFullYear(), 0, 1);
 
+/** Les parrainages récompensés de ce parrain depuis le 1er janvier. */
+const recompensesDeLAnnee = async (env: Env, parrain: string): Promise<number> =>
+  (await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM parrainages WHERE parrain = ? AND etat = 'recompense' AND paye_le >= ?").bind(parrain, debutAnnee()).first<{ n: number }>())?.n ?? 0;
+
 /**
  * Le code actif du titulaire, créé à la première demande ; null s'il est suspendu par MEGGA. L'écriture ne se fait que si le
  * titulaire n'a ni code actif ni code suspendu : deux demandes simultanées ne font pas deux codes.
@@ -77,7 +81,7 @@ export async function rattacher(env: Env, filleul: string, brut: unknown, deja =
     if (!ecrit.meta.changes) return "ignore";
     // Le parrain est prévenu (notification et courriel) ; une instance injoignable ne change rien au rattachement.
     try {
-      await (await instanceDe(env, p.titulaire, p.zone)).annoncerFilleul(filleul);
+      await (await instanceDe(env, p.titulaire, p.zone)).annoncerFilleul(filleul, (await recompensesDeLAnnee(env, p.titulaire)) >= PARRAINAGE.plafondAn);
     } catch {
       console.log(JSON.stringify({ porte: "parrainage-annonce-en-panne" }));
     }
@@ -195,11 +199,8 @@ export async function recompenser(env: Env, filleul: string): Promise<void> {
     const parrain = await instanceDe(env, p.parrain, p.zone_parrain);
     const cle = `parrainage:${filleul}:parrain`;
     if (p.etat === "recompense") {
-      const n = await a
-        .prepare("SELECT COUNT(*) AS n FROM parrainages WHERE parrain = ? AND etat = 'recompense' AND paye_le >= ?")
-        .bind(p.parrain, debutAnnee())
-        .first<{ n: number }>();
-      await parrain.offrirCredits(cle, PARRAINAGE.creditsParrain, "parrain", { restants: Math.max(0, PARRAINAGE.plafondAn - (n?.n ?? 0)) });
+      const n = await recompensesDeLAnnee(env, p.parrain);
+      await parrain.offrirCredits(cle, PARRAINAGE.creditsParrain, "parrain", { restants: Math.max(0, PARRAINAGE.plafondAn - n) });
     } else await parrain.offrirCredits(cle, 0, "plafond");
     await a.prepare("UPDATE parrainages SET verse_parrain = 1 WHERE filleul = ?").bind(filleul).run();
   }
