@@ -46,6 +46,8 @@ MESURES: dict[str, tuple[str, str]] = {
     "fil_echec": ("Message non gardé au fil", "nombre"),
     # Un fournisseur de modèles sans crédit, une fois par jour et par fournisseur (noyau/credit.py) : le secours répond.
     "credit_epuise": ("Fournisseurs de modèles sans crédit", "nombre"),
+    # Un abonnement en retard (atelier/forfaits.py, retard_depuis) : le premier jour compte pour un. Rien ne se coupe tout seul.
+    "retard_paiement": ("Jours de retard de paiement", "nombre"),
 }
 JOURNAL = {"plafond": ("plafond",), "envois_en_echec": ("envoi_refuse", "envoi_echec"),
            "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",),
@@ -88,6 +90,7 @@ PROPOSEES = [
     {"id": "secrets", "nom": "Secret masqué", "mesure": "secrets_masques", "alerte": 1},
     {"id": "fil", "nom": "Message non gardé au fil", "mesure": "fil_echec", "alerte": 1},
     {"id": "credit", "nom": "Crédit d'un modèle épuisé", "mesure": "credit_epuise", "alerte": 1},
+    {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "rappel_heures": 168},
 ]
 
 
@@ -116,6 +119,9 @@ def mesurer(client: dict, mesure: str, fenetre: int, maintenant: float) -> float
         return float(bool(client.get("silencieux")))
     if mesure == "ecart":
         return float(bool(client.get("ecart")))
+    if mesure == "retard_paiement":
+        depuis = client.get("retard_depuis")
+        return float(max(0, int((maintenant - depuis) // 86400)) + 1) if depuis else 0.0
     if not client.get("releve_le"):
         return None  # aucun relevé : seul le silence se juge
     if mesure == "pannes_en_cours":

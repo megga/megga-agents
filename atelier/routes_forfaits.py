@@ -3,8 +3,10 @@
   GET    /forfaits                         le catalogue : devise, multiplicateur visé, forfaits
   PUT    /forfaits                         remplace le catalogue ; un forfait encore pris par un client ne se retire pas
   GET    /abonnements                      les clients payants et leur mois en cours, d'après le relevé chiffré
-  PUT    /clients/{id}/abonnement          l'abonnement du client (forfait, rythme, statut, début, seuil de recharge)
-  DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti »)
+  PUT    /clients/{id}/abonnement          l'abonnement du client (forfait, rythme, statut, début, seuil de recharge) ; un prix
+                                           que Stripe encaisse déjà ne change que confirmé (?prix=, le montant vu), chez Stripe d'abord
+  DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti ») ; jamais
+                                           un abonnement que Stripe encaisse
   POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe, dans la devise du client
 
 Chaque client a sa devise (atelier/devises.py) : son forfait, ses recharges et ses factures y restent.
@@ -20,7 +22,8 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .forfaits import CLE, Abonnement, Abonnements, Catalogue, Recharge, lire_catalogue, prix_du_mois, vue
+from .forfaits import (CLE, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, prix_du_mois,
+                       prix_preleve, vue)
 from .regles import Refus
 from .releves import JOURS_LUS_MAX
 
@@ -29,10 +32,12 @@ JOURS_DU_MOIS = 31
 
 
 def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
-           devises=lambda: {}, figer_devise=lambda ident, devise=None: None, figer_devises_des_payeurs=lambda: None) -> None:
+           regler_abonnement_paye, verifier_retrait, devises=lambda: {}, figer_devise=lambda ident, devise=None: None,
+           figer_devises_des_payeurs=lambda: None) -> None:
     """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
     `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
-    avant un changement de devise du catalogue."""
+    avant un changement de devise du catalogue. `regler_abonnement_paye` (routes_facturation.regler) : écrit l'abonnement, son
+    prix d'abord chez Stripe s'il l'encaisse ; `verifier_retrait(ident)` refuse de retirer celui que Stripe encaisse."""
     assert JOURS_DU_MOIS <= JOURS_LUS_MAX
 
     def invalide(e: ValidationError, quoi: str) -> Refus:
@@ -51,6 +56,9 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         except ValidationError as e:
             raise invalide(e, "catalogue") from e
         gardes = {f.id for f in c.forfaits}
+        if SUR_CONTRAT in gardes:
+            raise Refus(422, f"« {SUR_CONTRAT} » est réservé aux contrats d'entreprise")
+        gardes.add(SUR_CONTRAT)  # ses chiffres sont dans le contrat du client, pas au catalogue
         pris = sorted({a.forfait for a in abonnements.tous().values()} - gardes)
         if pris:
             raise Refus(409, "forfait encore pris par un client : " + ", ".join(pris))
@@ -69,7 +77,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         except Refus:  # la porte ne répond pas : les abonnements restent, sans les conversations ni les coûts
             releve, lisible = {}, False
         sortie = vue(catalogue, tous, recharges, releve, datetime.now(timezone.utc).date(), await bd(abonnements.tous_stripe),
-                     await bd(devises))
+                     await bd(devises), await bd(abonnements.contrats))
         return {**sortie, "releve_lisible": lisible}
 
     @r.get("/clients/{ident}/abonnement")
@@ -88,39 +96,47 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             releve, lisible = {}, False
         s = await bd(abonnements.stripe, ident)
         devise = (await bd(devises)).get(ident) or catalogue.devise
-        ligne = vue(catalogue, {ident: tous[ident]}, recharges, releve, datetime.now(timezone.utc).date(),
-                    {ident: s}, {ident: devise})["clients"][0]
-        a = tous[ident]
-        f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
+        a, contrat = tous[ident], await bd(abonnements.contrat, ident)
+        ligne = vue(catalogue, {ident: a}, recharges, releve, datetime.now(timezone.utc).date(),
+                    {ident: s}, {ident: devise}, {ident: contrat} if contrat else {})["clients"][0]
+        f = forfait_du_client(catalogue, a, contrat)
+        affiche, preleve = prix_du_mois(f, a.rythme, devise) if f else None, prix_preleve(s, devise)
+        sur_facture = a.forfait == SUR_CONTRAT and contrat is not None and contrat.paiement == "facture"
         return {"client": ident, "forfait": f.nom if f else None, "rythme": a.rythme, "statut": a.statut,
-                "prix_du_mois": prix_du_mois(f, a.rythme, devise) if f else None, "devise": devise,
+                # Ce qu'il paie vraiment, même si le prix du catalogue a changé depuis.
+                "prix_du_mois": affiche if preleve is None else preleve, "devise": devise,
                 "mois": ligne["mois"], "enveloppe": ligne["enveloppe"], "consommees": ligne["consommees"] if lisible else None,
                 "reste": ligne["reste"] if lisible else None, "recharges": ligne["recharges"]["nombre"],
-                "stripe": {"relie": ligne["stripe"]["relie"]},
+                "recharges_conversations": ligne["recharges"]["conversations"],
+                "stripe": {k: ligne["stripe"][k] for k in ("relie", "encaissement", "fin_prevue")},
+                "retard_depuis": ligne["retard_depuis"],
                 # Payer par carte : pas encore d'abonnement Stripe, en essai ou parti, un forfait connu ; gérer : déjà client de Stripe.
-                "peut_payer": f is not None and prix_du_mois(f, a.rythme, devise) is not None and not s.get("abonnement")
-                and a.statut in ("essai", "parti"),
+                "peut_payer": affiche is not None and not s.get("abonnement") and a.statut in ("essai", "parti") and not sur_facture,
                 "peut_gerer": bool(s.get("client")) and (bool(s.get("abonnement")) or a.statut == "parti")}
 
     @r.put("/clients/{ident}/abonnement")
-    def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...)):
+    async def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...), prix: float | None = None):
+        """`prix` : le montant de la période que l'écran a montré, quand Stripe encaisse déjà et que ce montant change."""
         megga(qui)
-        client_de(qui, ident)
+        c = await bd(client_de, qui, ident)
         try:
             a = Abonnement.model_validate(corps)
         except ValidationError as e:
             raise invalide(e, "abonnement") from e
-        if a.forfait not in {f.id for f in lire_catalogue(reglages).forfaits}:
-            raise Refus(422, f"forfait inconnu : {a.forfait}")
-        figer_devise(ident)
-        abonnements.regler(ident, a)
-        return {"client": ident, **a.model_dump()}
+        contrat = await bd(abonnements.contrat, ident)
+        if forfait_du_client(await bd(lire_catalogue, reglages), a, contrat) is None:
+            raise Refus(422, "aucun contrat pour cette entreprise" if a.forfait == SUR_CONTRAT else f"forfait inconnu : {a.forfait}")
+        await bd(figer_devise, ident)
+        await regler_abonnement_paye(ident, c, a, prix)
+        return {"client": ident, **(await bd(abonnements.tous)).get(ident, a).model_dump()}
 
     @r.delete("/clients/{ident}/abonnement")
-    def retirer_abonnement(ident: str, qui=Depends(identite)):
+    async def retirer_abonnement(ident: str, qui=Depends(identite)):
         megga(qui)
-        client_de(qui, ident)
-        if not abonnements.retirer(ident):
+        await bd(client_de, qui, ident)
+        # Retiré ici, Stripe continuerait de l'encaisser sans que personne ne le voie.
+        await verifier_retrait(ident)
+        if not await bd(abonnements.retirer, ident):
             raise Refus(404, "aucun abonnement")
         return {"client": ident, "retire": True}
 

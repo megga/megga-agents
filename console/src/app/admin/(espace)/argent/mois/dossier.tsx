@@ -5,6 +5,7 @@ import { DEVISES, montantDevise, rentrees, signe, tauxDesFactures, type Devise }
 import { adresseLecture, arcsAnneau, meilleursClients, revenuParOffre, type Qui, type VueArgent } from "@/lib/admin/argent-ecran";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import type { Poste } from "@/lib/admin/entreprises";
+import { SUR_CONTRAT } from "@/lib/admin/facturation";
 import { bornerPayants } from "@/lib/admin/payants";
 import { coutsParPoste, lireRaisonnent, postesDistincts } from "@/lib/admin/postes-modeles";
 import { agregerReleves } from "@/lib/admin/releves";
@@ -115,7 +116,7 @@ async function MoisEntreprises({ a, qui, vues, bascule, devise, lecture }: Entre
   const connus = tauxDesFactures(factures);
   const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, aujourdhui, lecture, factures, connus);
   const debutS = Date.parse(`${moisCourant(aujourdhui).debut}T00:00:00Z`) / 1000;
-  const nomsForfaits = new Map(v.catalogue.forfaits.map((f) => [f.id, f.nom]));
+  const nomsForfaits = new Map([...v.catalogue.forfaits.map((f) => [f.id, f.nom] as const), [SUR_CONTRAT, TAG.contrats] as const]);
   const lesRentrees = rentrees(factures.filter((f) => voitClient(a, f.client)), debutS, lecture, connus, noms, nomsForfaits);
   const regle = peut(a, "tarifs.regler");
   // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire.

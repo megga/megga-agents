@@ -151,7 +151,9 @@ def test_lien_puis_paiement(atelier):
     assert evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
                                                        "payment_status": "paid", "metadata": {"client": "exemple"}}).json() == {"recu": True}
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
-    assert c["abonnement"]["statut"] == "actif" and c["stripe"] == {"relie": True, "recharge_en_cours": False}
+    assert c["abonnement"]["statut"] == "actif" and c["stripe"] == {
+        "relie": True, "recharge_en_cours": False, "encaissement": "carte", "fin_prevue": None, "periode_fin": None,
+        "mise_en_service_facturee": False, "deja_facture": True, "ecart_prix": None}
     # Déjà abonné par Stripe : un second lien créerait un second abonnement, payé deux fois.
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=MEGGA).status_code == 409
     # Un paiement refusé : en retard ; puis payé : actif ; résilié : parti.
@@ -179,12 +181,12 @@ def test_recharge_sous_le_seuil(atelier):
     # 200 conversations dans le forfait, 4 consommées aujourd'hui : reste 196, sous le seuil de 250.
     r = t.post("/atelier/recharges/evaluer", headers=MEGGA).json()
     assert r == {"branche": True, "recharges": [{"client": "exemple", "resultat": "paid"}]}
-    facture = next(c for m, p, c, _ in t.stripe.appels if p == "/v1/invoices")
+    facture = next(c for m, p, c, _ in t.stripe.appels if m == "POST" and p == "/v1/invoices")
     assert facture["metadata[type]"] == "recharge" and facture["default_payment_method"] == "pm_1"
     assert facture["auto_advance"] == "false"  # un brouillon resté vide ne se finalise jamais seul
     ligne = next(c for m, p, c, _ in t.stripe.appels if p == "/v1/invoiceitems")
     assert ligne["amount"] == "12000" and ligne["invoice"] == "in_1"
-    assert all(idem and idem.startswith("recharge-exemple-") for m, p, c, idem in t.stripe.appels if p.startswith("/v1/invoice"))
+    assert all(idem and idem.startswith("recharge-exemple-") for m, p, c, idem in t.stripe.appels if m == "POST" and p.startswith("/v1/invoice"))
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["enveloppe"] == 300 and c["recharges"]["nombre"] == 1
     # L'événement de la même facture ne la recompte pas.
@@ -229,7 +231,7 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     client = {**MEGGA, "x-megga-client": "exemple"}
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
     assert vu["forfait"] == "Essentiel" and vu["statut"] == "essai" and vu["rythme"] == "annuel" and vu["enveloppe"] == 200
-    assert vu["stripe"] == {"relie": False} and vu["devise"] == "USD" and vu["peut_payer"] and not vu["peut_gerer"]
+    assert vu["stripe"] == {"relie": False, "encaissement": None, "fin_prevue": None} and vu["devise"] == "USD" and vu["peut_payer"] and not vu["peut_gerer"]
     assert not {"revenu", "cout", "marge"} & set(vu) and "seuil_recharge" not in json.dumps(vu)
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=client).status_code == 409  # pas encore payé
     for chemin in ("stripe/lien", "stripe/portail"):
@@ -251,7 +253,7 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
                                                "payment_status": "paid", "metadata": {"client": "exemple"}})
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
-    assert vu["stripe"] == {"relie": True} and vu["peut_gerer"] and not vu["peut_payer"]
+    assert vu["stripe"] == {"relie": True, "encaissement": "carte", "fin_prevue": None} and vu["peut_gerer"] and not vu["peut_payer"]
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=client, json=retour).json()["url"].startswith("https://billing.stripe.com/")
     portail = [c for m, p, c, _ in t.stripe.appels if p == "/v1/billing_portal/sessions"][-1]
     assert portail["return_url"] == retour["retour"]
@@ -287,9 +289,15 @@ def test_une_session_deja_payee_n_en_ouvre_pas_une_autre_et_le_webhook_n_est_jam
     t = atelier
     client = {**MEGGA, "x-megga-client": "exemple"}
     t.post("/atelier/clients/exemple/stripe/lien", headers=client)
-    # Le forfait change ; l'ancienne session, déjà payée, ne se ferme plus : 409, aucune nouvelle session.
-    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "rythme": "mensuel", "statut": "essai", "debut": AUJOURDHUI})
     t.stripe.fermer, t.stripe.etat = 400, "complete"
+    # Déjà payée, la session ne se ferme plus : le forfait ne change pas sous ce qui vient d'être payé.
+    mensuel = {"forfait": "essentiel", "rythme": "mensuel", "statut": "essai", "debut": AUJOURDHUI}
+    assert t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json=mensuel).status_code == 409
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["abonnement"]["rythme"] == "annuel"
+    # Le prix du catalogue change ; l'ancienne session, déjà payée : 409, aucune nouvelle session.
+    plus_cher = json.loads(json.dumps(CATALOGUE))
+    plus_cher["forfaits"][[f["id"] for f in plus_cher["forfaits"]].index("essentiel")]["prix_mensuel"] = 999
+    assert t.put("/atelier/forfaits", headers=MEGGA, json=plus_cher).status_code == 200
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409
     t.stripe.etat = "open"  # pas fermée et toujours payable (Stripe en panne) : refus aussi, jamais deux sessions payables
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 502

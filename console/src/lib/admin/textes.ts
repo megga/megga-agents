@@ -265,6 +265,12 @@ export const TA = {
     "recharge.ajouter": "Recharger un client",
     "stripe.lien": "Créer un lien de paiement",
     "stripe.portail": "Ouvrir le portail de paiement",
+    "contrat.regler": "Régler un contrat d'entreprise", // nouveau, à valider par Julien
+    "stripe.facturer": "Faire payer une entreprise sur facture", // nouveau, à valider par Julien
+    "stripe.prix": "Appliquer un nouveau prix", // nouveau, à valider par Julien
+    "stripe.resilier": "Résilier un abonnement", // nouveau, à valider par Julien
+    "stripe.reprendre": "Annuler une résiliation", // nouveau, à valider par Julien
+    "facture.payee": "Noter le paiement d'une facture", // nouveau, à valider par Julien
     "clients.reprise": "Reprendre ou rendre la main",
     "acces.jeton_cree": "Créer un jeton",
     "acces.jetons_retires": "Retirer les jetons",
@@ -414,6 +420,10 @@ export const TA = {
   seuilRecharge: "Recharge sous",
   abonnementQuestion: "Enregistrer cet abonnement ?",
   abonnementEnregistre: "Abonnement enregistré.",
+  // nouveau, à valider par Julien
+  abonnementPrixQuestion: (prix: string) => `Enregistrer, et faire encaisser ${prix} par Stripe dès maintenant, au prorata ?`,
+  abonnementEncaisse: "Stripe encaisse cet abonnement : il se résilie dans l'onglet Argent de l'entreprise.",
+  abonnementFacture: "Stripe a déjà facturé cette entreprise : son abonnement ne se retire plus.",
   abonnementInvalide: "Cet abonnement ne se lit pas.",
   retirerAbonnementTitre: "Retirer cet abonnement ?",
   abonnementRetire: "Abonnement retiré.",

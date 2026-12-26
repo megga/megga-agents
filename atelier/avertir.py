@@ -128,7 +128,8 @@ async def envoyer(d: Destination, m: dict, porte, transport: httpx.AsyncBaseTran
 
 async def evaluer(regles: list[Regle], destinations: list[Destination], rassemble: dict, etats: Etats, porte,
                   bd, maintenant: float, transport: httpx.AsyncBaseTransport | None = None) -> dict:
-    """Évalue chaque règle sur chaque client actif, range les états, envoie ce qui doit partir.
+    """Évalue chaque règle sur chaque client actif, range les états, envoie ce qui doit partir. Un client en retard de paiement
+    se juge même sans agent en service, sur cette seule mesure : il doit encore ses factures.
 
     `bd` : l'appel à la base hors de la boucle (atelier/app.py)."""
     par_id = {d.id: d for d in destinations}
@@ -137,9 +138,12 @@ async def evaluer(regles: list[Regle], destinations: list[Destination], rassembl
     devise = rassemble.get("devise") or ""
     envois, evaluees, vus = [], 0, set()
     for client in rassemble.get("clients") or []:
-        if not client.get("actif"):
+        actif = client.get("actif")
+        if not actif and not client.get("retard_depuis"):
             continue
         for r in regles:
+            if not actif and r.mesure != "retard_paiement":
+                continue
             if r.clients and client["id"] not in r.clients:
                 continue
             evaluees += 1
