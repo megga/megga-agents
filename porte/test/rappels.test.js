@@ -58,6 +58,21 @@ test("après le rappel d'une note changé dans la gestion (/site/notes), une vé
   assert.ok(alarme() >= avant + 80_000 && alarme() <= Date.now() + 100_000);
 });
 
+test("après une recherche de client enregistrée dans la gestion (/site/recherche), une vérification est posée", async () => {
+  const { a, alarme } = objet();
+  const avant = Date.now();
+  await a.fetch(new Request("http://agent/site/recherche", { method: "POST", body: '{"recherche":"r0123456789"}' }));
+  assert.ok(alarme() >= avant + 80_000 && alarme() <= Date.now() + 100_000);
+});
+
+test("un /site/recherche refusé par le conteneur (401) n'avance pas l'alarme", async () => {
+  const { a, alarme, ctx } = objet();
+  ctx.container.getTcpPort = () => ({ fetch: async () => new Response("clé", { status: 401 }) });
+  const r = await a.fetch(new Request("http://agent/site/recherche", { method: "POST", body: '{"recherche":"r0123456789"}' }));
+  assert.equal(r.status, 401);
+  assert.equal(alarme(), null);
+});
+
 test("un /site/notes refusé par le conteneur (401) n'avance pas l'alarme", async () => {
   const { a, alarme, ctx } = objet();
   ctx.container.getTcpPort = () => ({ fetch: async () => new Response("clé", { status: 401 }) });

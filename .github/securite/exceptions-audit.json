@@ -56,5 +56,14 @@
       "pose": "2026-12-14",
       "echeance": "2027-01-14"
     }
+  ],
+  "python": [
+    {
+      "avis": "GHSA-rr9w-vmjp-9cg9",
+      "paquet": "pillow",
+      "raison": "pillow 13.0.0 est la dernière version ; le correctif est fait en amont (python-pillow/Pillow#10641, 27.11.2026), pas encore publié ; ImageMath, seule fonction touchée, n'est appelée ni par ce dépôt ni par ses dépendances, et noyau/__init__.py la ferme (tests/test_pillow_imagemath.py). Au correctif : monter pillow, retirer cette exception et la fermeture.",
+      "pose": "2026-12-22",
+      "echeance": "2027-01-15"
+    }
   ]
 }

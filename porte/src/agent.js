@@ -1614,10 +1614,10 @@ class AgentClient extends Conteneur {
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
-  // Un message, ou le rappel d'une note changé dans la gestion (/site/notes), reçus par le conteneur (sous 400) : les
-  // rappels se vérifient sous peu.
+  // Un message, le rappel d'une note changé dans la gestion (/site/notes) ou une recherche de client enregistrée
+  // (/site/recherche), reçus par le conteneur (sous 400) : les rappels se vérifient sous peu.
   async apres(chemin, statut) {
-    if ((chemin === "/whatsapp" || chemin === "/site/notes") && statut < 400) await this.verifierBientot();
+    if ((chemin === "/whatsapp" || chemin === "/site/notes" || chemin === "/site/recherche") && statut < 400) await this.verifierBientot();
   }
 
   /** La veille : une alarme est toujours posée, au plus tard dans 4 minutes (VEILLE_MS). */

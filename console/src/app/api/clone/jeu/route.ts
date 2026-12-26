@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { etatJeu, tourJeu } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -28,7 +29,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; tour?: unknown; choix?: unknown; remarque?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; tour?: unknown; choix?: unknown; remarque?: unknown } | null;
   const ok = (corps: unknown) => Response.json(corps, { headers: { "cache-control": "no-store" } });
   try {
     if (c?.geste === "commencer") {

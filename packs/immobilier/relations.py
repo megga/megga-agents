@@ -10,8 +10,11 @@ from .annonces import Services, contexte_annonces, purger_transcriptions
 from .marche import CONSIGNES as CONSIGNES_MARCHE
 from .notes_consignes import CONSIGNES as CONSIGNES_NOTES
 from .marche import Marche
+from .bien_au_client import PREFIXE as PREFIXE_BIEN
+from .bien_au_client import BienAuClient
 from .bonjour import Bonjour
 from .rappels_notes import RappelsNotes
+from .relances import CONSIGNES as CONSIGNES_RELANCES
 from .recherches import SuiviRecherches
 from .reseau import CONSIGNES_PARTENAIRES, CONSIGNES_VITRINE, PREFIXE_CHOIX, Reseau
 from .travail import CONSIGNES as CONSIGNES_TRAVAIL
@@ -29,6 +32,8 @@ def consignes_des_groupes(groupes, conf=None, role=None) -> list[str]:
     pack ; les capacités réelles de l'agent pour un rôle qui a les outils de travail."""
     sortie = [REGLE_AFFICHAGE] if any(g in CONSIGNES for g in groupes) else []
     sortie += [CONSIGNES[g] for g in groupes if g in CONSIGNES]
+    if "notes" in groupes and conf is not None and conf.gestion is not None and conf.gestion.envois:
+        sortie.append(CONSIGNES_RELANCES)
     if "travail" in groupes and conf is not None and role is not None:
         sortie.append(capacites(conf, role))
     return sortie
@@ -43,9 +48,14 @@ class Relations:
         # Le marché, si la configuration en a les régions (Config.marche).
         self.marche = Marche(s) if s.reglage_marche is not None else None
         self.travail = Travail(s) if s.regles is not None else None
-        self.choix = {PREFIXE_CHOIX: self.reseau.choisir}
+        # Un bien envoyé au client depuis l'écran Match de la gestion (/site/match, Config.gestion.envoi_match) : l'envoi, ses
+        # accusés, et ses deux boutons, traités sans le modèle.
+        self.bien_au_client = BienAuClient(s, self.reseau, self.visiteurs)
+        self.choix = {PREFIXE_CHOIX: self.reseau.choisir, PREFIXE_BIEN: self.bien_au_client.choisir}
         # Les recherches des clients de la gestion, rapprochées le matin et le soir (demande d'un courtier, 16.11.2026).
-        self.recherches = SuiviRecherches(s)
+        # Les recherches nouvelles, annoncées au signal de la gestion (/site/recherche, Config.gestion.recherches_nouvelles).
+        self.recherches = SuiviRecherches(s, self.marche)
+        s.recherches = self.recherches
         # Le mot du matin, si l'agence l'a (Config.bonjour) ; il passe avant les recherches de 8 h.
         self.bonjour = Bonjour(s)
         # Les rappels des notes du courtier, jusqu'à WhatsApp (étape 4 de l'espace Notes) : la route /site/notes du noyau les
@@ -54,7 +64,10 @@ class Relations:
         s.rappels_notes = self.rappels_notes
         # Les transcriptions des PDF reçus de plus de 30 jours, effacées même pour qui ne revient pas (relecture du 10.12.2026).
         self.echeances = [self.visiteurs.suivre_questions, *([self.marche.echeance] if self.marche else []), self.bonjour.echeance,
-                          self.recherches.echeance, self.acces.echeance, self.rappels_notes.echeance, self.purger_transcriptions]
+                          self.recherches.echeance, self.acces.echeance, self.rappels_notes.echeance, self.visiteurs.inscrire_les_partis,
+                          self.purger_transcriptions, self.bien_au_client.echeance]
+        # Un message gardé hors des 24 heures qui part enfin chez le client : son bien s'inscrit dans la recherche.
+        self.differe_parti = self.visiteurs.differe_parti
 
     async def purger_transcriptions(self, maintenant: float) -> float:
         """Chaque jour au moins (Conversations.echeances) : les transcriptions des PDF de plus de 30 jours, effacées."""
@@ -69,8 +82,10 @@ class Relations:
             return None
         return await self.visiteurs.promesse_non_tenue(personne, reponse, depuis)
 
-    def outils(self, groupes) -> list:
-        par_groupe = {"partenaires": self.reseau.outils_gestionnaire, "visiteurs": self.visiteurs.outils_gestionnaire,
+    def outils(self, groupes, reglage=None) -> list:
+        """`reglage` : la gestion telle qu'elle vaut pour qui reçoit ces outils (Gestion.pour) ; sans lui, celle du client."""
+        par_groupe = {"partenaires": self.reseau.outils_gestionnaire,
+                      "visiteurs": lambda: self.visiteurs.outils_gestionnaire(reglage),
                       "vitrine": self.reseau.outils_partenaire, "accueil": self.visiteurs.outils_visiteur}
         if "marche" in groupes:
             if self.marche is None:
@@ -85,7 +100,10 @@ class Relations:
     def contexte(self, groupes):
         """Le Contexte d'un tour pour une personne de ce rôle (async f(personne) -> texte), ou None."""
         s = self.reseau.s
-        par_groupe = {"partenaires": self.reseau.contexte_gestionnaire, "visiteurs": self.visiteurs.contexte_gestionnaire,
+        async def contexte_visiteurs(personne: str) -> str:
+            return "\n".join(t for t in [await self.visiteurs.contexte_gestionnaire(personne), await self.recherches.contexte(personne)] if t)
+
+        par_groupe = {"partenaires": self.reseau.contexte_gestionnaire, "visiteurs": contexte_visiteurs,
                       "vitrine": self.reseau.contexte_partenaire, "accueil": self.visiteurs.contexte_visiteur,
                       "annonces": lambda personne: contexte_annonces(s, personne), "notes": self.rappels_notes.contexte}
         if self.marche is not None:

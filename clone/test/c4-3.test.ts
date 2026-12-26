@@ -42,19 +42,19 @@ describe("une règle dite en mots (C4.3)", () => {
   it("traduite sur les modèles maison, montrée, puis : proposée tant qu'elle n'est pas confirmée, refusée ensuite", async () => {
     const { jeton, titulaire } = await inscrire("c43-cycle@exemple.fr");
     await dejaFait(titulaire);
-    const { id } = (await appel("/regles", jeton, { texte: "Ne prends jamais de rendez-vous « dentiste » pour moi" })).corps;
+    const { id } = (await appel("/regles", jeton, { texte: "Ne prends jamais de rendez-vous « garagiste » pour moi" })).corps;
     expect((await regle(jeton, id)).traduction).toEqual({ etat: "a_traduire" });
     await runDurableObjectAlarm(await stub(titulaire));
     // La traduction, montrée : les termes et le domaine, à confirmer.
-    expect((await regle(jeton, id)).traduction).toEqual({ etat: "proposee", termes: ["dentiste"], domaine: null });
+    expect((await regle(jeton, id)).traduction).toEqual({ etat: "proposee", termes: ["garagiste"], domaine: null });
     expect((await appel("/notifications", jeton)).corps.map((n: Json) => n.texte)).toContain("Une règle que vous m'avez donnée attend votre accord dans votre portrait.");
     // Le texte de la règle est resté sur les modèles maison : rien vers l'extérieur.
     const j = await journal();
     expect(j.filter((x) => x.chemin === "/v1/messages")).toEqual([]);
-    expect(j.some((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("dentiste"))).toBe(true);
+    expect(j.some((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("garagiste"))).toBe(true);
 
     // Pas encore confirmée : l'action attend l'accord, rien n'est créé ; une action qu'elle ne touche pas passe.
-    const [p] = await outil(jeton, "creer_evenement", evenement("Dentiste"));
+    const [p] = await outil(jeton, "creer_evenement", evenement("Garagiste"));
     expect(p).toMatchObject({ decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${id}) : confirmez-la dans votre portrait.` });
     // Jamais validable en lot : elle se regarde seule.
     expect(((await appel("/a-valider", jeton)).corps as Json[]).find((c) => c.id === p.aValider)).toMatchObject({ motif: "regle", lot: false });
@@ -64,20 +64,20 @@ describe("une règle dite en mots (C4.3)", () => {
     // Confirmée : une règle dure, qui refuse.
     expect((await appel(`/regles/${id}`, jeton, { decision: "accepter" })).statut).toBe(200);
     const r = await regle(jeton, id);
-    expect(r).toMatchObject({ motif: "dentiste", domaine: null, traduction: null });
-    const [refus] = await outil(jeton, "creer_evenement", evenement("Dentiste"));
+    expect(r).toMatchObject({ motif: "garagiste", domaine: null, traduction: null });
+    const [refus] = await outil(jeton, "creer_evenement", evenement("Garagiste"));
     expect(refus).toMatchObject({ decision: "refuser", raison: `Une de vos règles l'interdit (règle ${id}).` });
     // Et la proposition d'avant, validée maintenant : la règle confirmée l'emporte sur le « oui ».
     expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).corps.erreur).toBe("interdit par une règle du titulaire");
     // Déjà active : elle ne se retraduit pas.
     expect((await appel(`/regles/${id}`, jeton, { decision: "consigne" })).statut).toBe(400);
     // Dite autrement dans le portrait : les termes d'avant ne valent plus, la nouvelle traduction est de nouveau à confirmer.
-    expect((await appel("/portrait/corriger", jeton, { genre: "regle", id, valeur: "Jamais de rendez-vous « kiné »" })).statut).toBe(200);
+    expect((await appel("/portrait/corriger", jeton, { genre: "regle", id, valeur: "Jamais de rendez-vous « piscine »" })).statut).toBe(200);
     expect(await regle(jeton, id)).toMatchObject({ motif: null, traduction: { etat: "a_traduire" } });
     await runDurableObjectAlarm(await stub(titulaire));
-    expect((await regle(jeton, id)).traduction).toMatchObject({ etat: "proposee", termes: ["kiné"] });
-    const [dentiste] = await outil(jeton, "creer_evenement", evenement("Dentiste"));
-    expect(dentiste).toMatchObject({ decision: "agir" });
+    expect((await regle(jeton, id)).traduction).toMatchObject({ etat: "proposee", termes: ["piscine"] });
+    const [garagiste] = await outil(jeton, "creer_evenement", evenement("Garagiste"));
+    expect(garagiste).toMatchObject({ decision: "agir" });
   });
 
   it("un motif écrit à la main reste le sien quand le texte change ; le domaine choisi par le titulaire l'emporte", async () => {

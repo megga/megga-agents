@@ -1,6 +1,7 @@
 """L'effacement d'une personne et le rejeu du registre (phase 3 de la base chez Cloudflare, docs/base-cloudflare/README.md,
 5.9), sur SQLite et sur Postgres."""
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -12,10 +13,14 @@ import pytest
 from agno.run.agent import RunOutput
 from agno.run.base import RunStatus
 from agno.session import AgentSession
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from noyau import effacement, stockage
+from packs.immobilier.reseau import DUREE_ENVOI
+from packs.immobilier.visiteurs import EN_COURS, ISSUE, PREPARE
 from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
+from test_site_conversation import CLIENT, serveur
 
 CLE = "ab" * 32
 
@@ -168,6 +173,47 @@ def test_le_rejeu_date_garde_ce_qu_une_personne_effacee_ecrit_en_revenant(nouvel
         assert c.execute(select(func.count()).select_from(t["agno_memories"]).where(t["agno_memories"].c.user_id == P1)).scalar() == 0
 
 
+COURTIER, AUTRE_COURTIER = "+41790000051", "+41790000052"
+
+
+def un_envoi(vers: str, quand: float) -> dict:
+    return {"numero": vers, "nom": "Anna Essai", "texte": "Bonjour.", "quand": quand}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_l_envoi_prepare_part_avec_sa_destinataire(nouvelle, genre):
+    """L'état d'un courtier garde l'envoi préparé jusqu'à 30 jours, ceux en route, et la dernière issue sept jours : ceux de la
+    personne effacée en partent, ceux d'une autre restent."""
+    url = nouvelle(genre)
+    etats, t = stockage.Etats(url), time.time()
+    etats.ecrire(COURTIER, PREPARE, un_envoi(P1, t))
+    etats.ecrire(COURTIER, EN_COURS, [un_envoi(P2, t), un_envoi(P1, t)])
+    etats.ecrire(COURTIER, ISSUE, un_envoi(P1, t))
+    etats.ecrire(AUTRE_COURTIER, PREPARE, un_envoi(P2, t))
+    etats.ecrire(AUTRE_COURTIER, ISSUE, un_envoi(P2, t))
+    assert {P1, P2} <= effacement.personnes(url)
+    assert effacement.effacer(url, P1) == {"megga_etats": 3}
+    assert P1 not in effacement.personnes(url) and not any(P1 in v for v in valeurs(url))
+    assert etats.lire(COURTIER, PREPARE) is None and etats.lire(COURTIER, ISSUE) is None
+    assert etats.lire(COURTIER, EN_COURS) == [un_envoi(P2, t)]
+    assert etats.lire(AUTRE_COURTIER, PREPARE) == etats.lire(AUTRE_COURTIER, ISSUE) == un_envoi(P2, t)
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_rejeu_date_respecte_l_heure_de_l_envoi(nouvelle, genre):
+    url = nouvelle(genre)
+    etats, demande = stockage.Etats(url), time.time()
+    avant, apres = demande - 60, demande + 3600  # au-delà de la marge de 5 minutes
+    etats.ecrire(COURTIER, PREPARE, un_envoi(P1, apres))
+    etats.ecrire(COURTIER, EN_COURS, [un_envoi(P1, avant), un_envoi(P1, apres)])
+    etats.ecrire(COURTIER, ISSUE, un_envoi(P1, avant))
+    etats.ecrire(AUTRE_COURTIER, PREPARE, un_envoi(P1, avant))
+    r = effacement.rejouer(url, CLE, [{"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}])
+    assert r["effacees"] == 1
+    assert etats.lire(COURTIER, PREPARE) == un_envoi(P1, apres) and etats.lire(COURTIER, EN_COURS) == [un_envoi(P1, apres)]
+    assert etats.lire(COURTIER, ISSUE) is None and etats.lire(AUTRE_COURTIER, PREPARE) is None
+
+
 def test_l_heure_d_une_nouvelle_demande_et_les_colonnes_d_heure(tmp_path):
     """Seconde relecture de la phase 3 : le rejeu suit l'heure de la dernière demande (ce qu'une personne a écrit entre deux
     demandes part) ; le carnet se date par « note » (l'heure du relevé), pas par la date de l'annonce ; une heure qui n'est
@@ -315,3 +361,31 @@ def test_le_rejeu_du_registre_voile_les_identifiants_d_avant_la_demande(nouvelle
     empreinte = stockage.empreintes(url)["megga_vus"]
     assert effacement.rejouer(url, CLE, [entree]) == {"personnes": 2, "effacees": 0, "lignes": 0}
     assert stockage.empreintes(url)["megga_vus"] == empreinte and identifiants(url) == restes
+
+
+def test_l_effacement_repasse_apres_l_envoi_le_plus_long(tmp_path, monkeypatch):
+    """Un envoi en route pour la personne écrit encore, à son départ, son fil et ce que l'agent lui a envoyé de lui-même :
+    chaque passage les efface, le dernier après l'envoi le plus long."""
+    app, _, _, url = serveur(tmp_path)
+    etats, fil, vrai, attentes = stockage.Etats(url), stockage.Fil(url), asyncio.sleep, {}
+
+    async def dormir(secondes, *a):
+        if secondes < 30:
+            return await vrai(secondes, *a)
+        attentes[secondes] = asyncio.Event()
+        await attentes[secondes].wait()
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    with TestClient(app) as t:
+        r = t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT})
+        assert "tables" in r.json(), r.text
+        t.portal.call(vrai, 0.05)
+        assert max(attentes) > DUREE_ENVOI, attentes
+        for passage in sorted(attentes):
+            etats.ecrire(CLIENT, "de_soi", [{"quand": time.time(), "genre": "modele", "texte": "ouverture"}])
+            fil.noter(CLIENT, "envoye", "texte", "Bonjour Paul.")
+            t.portal.call(attentes[passage].set)
+            fin = time.monotonic() + 5
+            while (etats.lire(CLIENT, "de_soi") or fil.messages(CLIENT)) and time.monotonic() < fin:
+                time.sleep(0.02)
+            assert not etats.lire(CLIENT, "de_soi") and fil.messages(CLIENT) == [], passage

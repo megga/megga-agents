@@ -17,9 +17,12 @@
 //   GET  /comptes                    les comptes, dans l'ordre
 
 import { createServer } from "node:http";
-import { confirmer, etatRecopie, inscrireEffacement } from "../../src/lib/donnees/recopie.ts";
-import { baseSqlite } from "../../src/lib/donnees/sqlite.ts";
+import "../../scripts/chargeur.mjs";
 import { effacerUnCompte, LIGNES_DU_COMPTE } from "../compte.mjs";
+
+// Chargés après le chargeur : sqlite.ts importe un fichier voisin sans extension, comme toute la console.
+const { confirmer, etatRecopie, inscrireEffacement } = await import("../../src/lib/donnees/recopie.ts");
+const { baseSqlite } = await import("../../src/lib/donnees/sqlite.ts");
 
 const env = process.env;
 const base = env.CONSOLE_BASE ? baseSqlite(env.CONSOLE_BASE) : null;

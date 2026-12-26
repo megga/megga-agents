@@ -69,7 +69,7 @@ function FilAccueil({ client, entreprise, etatInitial, memoire, enTete }: {
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
 
-  // L'agent de CopilotKit reprend son fil par son identifiant : une écriture voulue sur l'objet que rend useAgent (comme fil.tsx).
+  // L'agent de CopilotKit reprend son fil par son identifiant : une écriture voulue sur l'objet que rend useAgent.
   // eslint-disable-next-line react-hooks/immutability
   useEffect(() => {
     if (!isReady || restaure.current) return;

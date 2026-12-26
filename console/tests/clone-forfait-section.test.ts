@@ -18,7 +18,8 @@ vi.mock("@/lib/clone-garde", async (original) => ({
   ...(await original<typeof import("@/lib/clone-garde")>()),
   gardeClone: async () => ({ etape: "pret", utilisateur: "u1", prenom: "Ondine", lien: { titulaire: "t1", zone: "europe" }, deuxFacteurs: false }),
 }));
-vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({}) }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({ un: async () => compte.place }) }));
+const compte = vi.hoisted(() => ({ place: undefined as object | undefined }));
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), facteursDe: async () => ({ cle: false, code: true }) }));
 
 const PAIEMENT = {
@@ -108,5 +109,15 @@ describe("Forfait et crédits, côté serveur", () => {
   it("Confidentialité : ce qui s'arrête avec le compte vient de l'abonnement", async () => {
     const b = await reglages(["confidentialite"]);
     expect(b.props.children.props.abonnement).toEqual({ etat: "essai", offre: "pro" });
+    expect(b.props.children.props.cloneSeul).toBe(false);
+  });
+
+  it("Confidentialité : un compte qui a une place supprime son clone seul", async () => {
+    compte.place = { n: 1 };
+    try {
+      expect((await reglages(["confidentialite"])).props.children.props.cloneSeul).toBe(true);
+    } finally {
+      compte.place = undefined;
+    }
   });
 });

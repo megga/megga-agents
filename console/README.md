@@ -1,13 +1,12 @@
 # La console MEGGA (lot 8.1)
 
-L'espace client : connexion, création d'un agent (prénom et métier), conversation avec lui. D'après la maquette validée par Julien et la designer (Plaquette MEGGA 2). La conception : [docs/superpowers/specs/2026-11-17-console-socle-design.md](../docs/superpowers/specs/2026-11-17-console-socle-design.md).
+La même application sert l'admin de MEGGA (`/admin`, sur console.megga.ai) et, sur app.megga.ai, l'espace des entreprises (`/accueil`) et celui des clones (`/clone`). La racine n'a pas d'écran : elle envoie chaque compte chez lui (`src/app/page.tsx`). La première conception : [docs/superpowers/specs/2026-11-17-console-socle-design.md](../docs/superpowers/specs/2026-11-17-console-socle-design.md).
 
 | Brique | Rôle |
 |---|---|
 | Next.js 16, Tailwind 4, [shadcn/ui](https://ui.shadcn.com) | l'application et ses pièces (`src/components/ui`), aux jetons de la maquette (`src/app/globals.css`) |
 | [Better Auth](https://better-auth.com) | la connexion : clé d'accès (WebAuthn), ou courriel et mot de passe avec la double authentification ; Google et Microsoft dès que leurs clés sont posées |
-| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/copilotkit` branche chaque agent du compte au serveur d'agents |
-| `agents/serveur.py` | le serveur d'agents de l'essai local : un agent Agno par agent de la console, consignes tirées des gabarits et du noyau |
+| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/accueil/<client>/copilotkit` branche l'accueil d'un client à son agent, dans l'atelier |
 
 Tous les textes visibles sont dans `src/lib/textes.ts`.
 
@@ -27,7 +26,7 @@ La session garde trois heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot 
 
 ## La page Sécurité (le clone)
 
-D'après docs/clone-agent/24, étape 1 (`/clone/securite`). Juste après l'inscription, la carte de la première fois est à part (`/clone/securite/premiere`).
+D'après docs/clone-agent/24, étape 1 (`/clone/securite`). Juste après l'inscription, la carte de la première fois est à part (`/clone/securite/premiere`) : une adresse par temps, dans la coquille de l'onboarding, sans fenêtre (`premiere/adresses.ts`).
 
 - **La preuve d'identité avant toute modification.** Pour un clone, Better Auth la demande aussi pour le mot de passe et le nom d'une clé (`CHEMINS_PREUVE_CLONE`), en plus des clés et de la double authentification. Un compte sans clé ni application la donne par un code reçu à son courriel (`/api/clone/preuve`), qui marque `preuveLe` ; la session de l'inscription naît prouvée. Un compte d'entreprise garde ses règles.
 - **Le prénom** (`/api/clone/nom`) : la porte d'abord (`POST /interne/prenom`), puis le compte. `/update-user` est refusé à un clone.
@@ -56,13 +55,13 @@ D'après docs/clone-agent/24, étape 3 (`src/lib/clone-activite.ts`, crochets da
 - **Le nouvel appareil.** Chaque navigateur reçoit un témoin d'appareil (`megga_appareil`, 400 jours) ; seule son empreinte est gardée (`clone_appareil`). Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un envoie un courriel à l'adresse du compte, sans retarder la connexion.
 - **« Ce n'était pas moi ».** Depuis Sécurité, Activité et appareils (`/clone/securite/activite`, route `src/app/api/clone/activite/route.ts`) : l'autre appareil est déconnecté tout de suite, la porte aussi, sans preuve d'identité ; puis le mot de passe se change, l'actuel à l'appui, et les autres sessions se ferment.
 
-## Le mot de passe oublié (le clone)
+## Le mot de passe oublié (l'espace client)
 
 D'après docs/clone-agent/24, étape 4 (page `/connexion/oublie`, route `src/app/api/clone/mot-de-passe-oublie/route.ts`) :
 
-1. « Mot de passe oublié ? », sur la connexion de l'espace client, la porte branchée. Un code part au courriel s'il est celui d'un compte de clone. La réponse est la même dans tous les cas, et l'envoi ne la retarde pas. Le code suit les règles de celui de l'inscription, lié au compte et à son adresse (`cleDeCode("oubli", …)`).
+1. « Mot de passe oublié ? », sur la connexion de l'espace client. Un code part au courriel s'il est celui d'un titulaire (la porte branchée) ou d'un client d'entreprise dont la place est en cours, avec ou sans clone ; jamais pour un membre de l'équipe, même s'il a aussi un clone (Julien, 23.12.2026) ; sa place finie, il est un titulaire comme un autre (Julien, 24.12.2026). La réponse est la même dans tous les cas, et ce qui dépend du compte se fait après elle. Le code suit les règles de celui de l'inscription, lié au compte et à son adresse (`cleDeCode("oubli", …)`).
 2. Le code, puis le nouveau mot de passe. Un mot de passe refusé ne consomme pas le code. La console crée un jeton d'une minute, puis appelle `/reset-password` de Better Auth : il pose le mot de passe et ferme toutes les sessions (`revokeSessionsOnPasswordReset`) ; `onPasswordReset` révoque celles de la porte. Sans `sendResetPassword`, `/request-password-reset` reste fermé : aucun lien de réinitialisation ne part.
-3. L'activité du clone le note (`mot_de_passe_oublie`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante les demande toujours.
+3. L'activité du clone, s'il y en a un, le note (`mot_de_passe_oublie`), le journal de l'admin aussi pour un client d'entreprise (`compte.motDePasse`), et un courriel prévient l'adresse du compte. La double authentification et les clés d'accès ne changent pas : la connexion suivante demande toujours le code de l'application, et un clone ouvert depuis une entreprise, son facteur. Une clé d'accès seule ne se demande pas ailleurs : qui l'a perdue entre par son mot de passe (Julien, 24.12.2026).
 
 ## Lancer en local
 
@@ -74,11 +73,7 @@ uv venv --python 3.12 && uv pip install -e ".[test]" "ag-ui-protocol==1.0.0"
 cd console && npm ci && cp .env.example .env.local
 ```
 
-Remplir `BETTER_AUTH_SECRET` et `AGENTS_JETON` dans `.env.local`, puis, depuis la racine du dépôt (sans `ANTHROPIC_API_KEY`, l'agent répond avec un modèle d'essai, sans réseau) :
-
-```bash
-AGENTS_JETON=<le même> .venv/bin/python -m uvicorn serveur:app --app-dir console/agents --host 127.0.0.1 --port 8100
-```
+Remplir `BETTER_AUTH_SECRET` dans `.env.local`, puis :
 
 ```bash
 cd console && npm run dev

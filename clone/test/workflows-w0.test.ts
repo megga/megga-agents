@@ -499,13 +499,13 @@ describe("la relecture : lancement et reprise", () => {
     expect(await etat(titulaire, r.id)).toEqual({ etat: "en_pause", etape: 7, attend: rappel.id });
   });
 
-  it("la nuit : une ligne perdue en pleine étape est close, sa tâche finie et son état vidé", async () => {
+  it("la nuit : une ligne perdue en pleine étape est close, sa tâche en échec et son état vidé", async () => {
     const { titulaire } = await preparer("wf-purge@exemple.fr");
     const r = (await lancer(titulaire)) as Json;
     await lignes(titulaire, "UPDATE workflows SET etat = 'en_cours', maj_le = ? WHERE id = ?", Date.now() - workflows.PERDU_MS - 1, r.id);
     await dans(titulaire, async (m) => workflows.purger(m as unknown as VraiMagasin));
     expect(await lignes(titulaire, "SELECT etat, etat_c FROM workflows WHERE id = ?", r.id)).toEqual([{ etat: "echec", etat_c: "" }]);
-    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "finie" }]);
+    expect(await lignes(titulaire, "SELECT etat FROM taches WHERE id = ?", r.id)).toEqual([{ etat: "echec" }]);
   });
 
   it("l'export du titulaire dit ses workflows, sans leur état chiffré", async () => {
@@ -541,7 +541,9 @@ describe("la fenêtre d'annulation d'un mail validé", () => {
     const [{ part_le }] = await lignes(titulaire, "SELECT part_le FROM sorties WHERE genre = 'mail'");
     expect(quand).toBeGreaterThan(part_le as number);
     // Repris trop tôt (une alarme en avance) : il se replanifie, sans rien faire.
-    expect(await dans(titulaire, async (m) => workflows.reprendre(m as unknown as VraiMagasin, id))).toBe("attend_envoi");
+    expect(await dans(titulaire, async (m) => workflows.reprendre(m as unknown as VraiMagasin, id, undefined, 42))).toBe("attend_envoi");
+    // La fin de sa tenue le suit (tenu, puis relâché : lot M1 de la barre).
+    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.fin') AS fin FROM echeances WHERE genre = 'workflow' ORDER BY id")).toEqual([{ fin: null }, { fin: 42 }]);
     expect((await etat(titulaire, id)).etat).toBe("prete");
     expect((await propositions(titulaire, id)).length).toBe(1);
     // La fenêtre passée : le mail part, puis le workflow reprend.

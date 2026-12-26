@@ -176,7 +176,8 @@ Chaque case donne le ton dominant, puis ce qui est interdit (✗).
 | Créer mon compte | le bouton d'inscription | « Créer votre clone », « S'inscrire » |
 | Zephi | la mascotte, sans accent | « Zéphi » |
 | application d'authentification | la double authentification | « app mobile MEGGA » (elle n'existe pas) |
-| agent | un assistant MEGGA qui travaille pour le lecteur | « bot », « IA », « robot » |
+| agent | un assistant MEGGA qui travaille pour le lecteur : pour lui, ou pour son entreprise face à ses clients | « spécialiste », « équipe », « bot », « IA », « robot » |
+| clone | l'agent qui a appris du lecteur, là où les autres ont appris un métier : il écrit et décide comme lui. Un seul par personne. Quand on parle de lui seul, « votre clone » (`docs/clones-et-agents.md`) | « votre agent », « assistant », « double » |
 
 ### Mots bannis
 
@@ -197,7 +198,7 @@ Chaque case donne le ton dominant, puis ce qui est interdit (✗).
 
 ### Mots qui portent la voix
 
-prêt, fait, validé, à valider, vous décidez, en cours, envoyé, relu, préparé, en attente, déconnecté, connecté, votre agent, cette semaine, aujourd'hui, avant l'envoi.
+prêt, fait, validé, à valider, vous décidez, en cours, envoyé, relu, préparé, en attente, déconnecté, connecté, votre clone, votre agent, cette semaine, aujourd'hui, avant l'envoi.
 
 ### Jargon
 

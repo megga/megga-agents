@@ -4,7 +4,8 @@
 // envoie est relu de même avant de partir à la porte. Des fonctions pures, sans React : les routes, l'écran et les essais les
 // partagent.
 
-import { MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
+import { LIMITES, MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
+import { ligneEnvoyee, tropLongAComposer } from "./texte-borne";
 
 /** Le premier agent : le clone. Son prénom et son image sont ceux du profil ; seule sa couleur se change. */
 export const PREMIER = 1;
@@ -41,16 +42,20 @@ export type AgentVu = {
   specialite: SpecialiteAgent;
   couleur: string | null;
   image: ImageAgent;
+  /** En pause (lot M1 de la barre) : pour le clone, la pause du titulaire. */
+  pause: boolean;
+  /** Archivé : jamais le clone. */
+  archive: boolean;
 };
 
-const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+export const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const ID_SPECIALISTE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const COULEUR = /^#[0-9a-f]{6}$/i;
 /** Un texte d'une ligne : sans caractère de contrôle ni invisible, ses blancs resserrés. */
 const ligne = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
-const longueur = (t: string) => [...t].length;
+export const longueur = (t: string) => [...t].length;
 export const estMascotte = (v: unknown): v is Mascotte => typeof v === "string" && (MASCOTTES as readonly string[]).includes(v);
-const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;
+export const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;
 
 /**
  * Un agent rendu par la porte, champ par champ ; null s'il n'est pas lisible. `nomSpecialiste` : le nom français d'un
@@ -82,6 +87,8 @@ export function agentDe(v: unknown, nomSpecialiste: (id: string) => string | und
     specialite,
     couleur: typeof a.couleur === "string" && COULEUR.test(a.couleur) ? a.couleur.toLowerCase() : null,
     image,
+    pause: a.pause === true,
+    archive: !premier && a.archive === true,
   };
 }
 
@@ -118,7 +125,10 @@ export const specialiteDe = (a: AgentVu) => (a.specialite ? ("libre" in a.specia
 /** Un prénom d'agent permis (la règle de la porte, celle d'un avatar), ou null. */
 export function prenomAgent(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const p = prenomNormal(v);
+  // Borné avant le nettoyage.
+  const t = v.trim();
+  if (tropLongAComposer(t, LIMITES.nom)) return null;
+  const p = prenomNormal(t);
   return p && PRENOM_CLONE.test(p) ? p : null;
 }
 
@@ -126,7 +136,7 @@ export function prenomAgent(v: unknown): string | null {
 
 export type EcritureImage = { mascotte: Mascotte } | { type: TypeImage; image: string };
 /** Pourquoi une écriture est refusée avant la porte : le champ en cause. */
-export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "corps" };
+export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "pause" | "archive" | "corps" };
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Les octets d'une image en base64, comptés sans la décoder. */
@@ -159,7 +169,10 @@ export function creationDe(v: unknown, connu: (id: string) => boolean): { prenom
     if (!connu(s.catalogue)) return { champ: "specialite" };
     specialite = { catalogue: s.catalogue };
   } else if (s && typeof s.libre === "string") {
-    const libre = ligne(s.libre);
+    // Bornée avant le nettoyage ; ses blancs et ses invisibles ne comptent pas.
+    const t = ligneEnvoyee(s.libre);
+    if (tropLongAComposer(t, SPECIALITE_MAX)) return { champ: "specialite" };
+    const libre = t.normalize("NFC");
     if (!libre || longueur(libre) > SPECIALITE_MAX) return { champ: "specialite" };
     specialite = { libre };
   } else return { champ: "specialite" };
@@ -190,8 +203,53 @@ export function modificationDe(v: unknown): { prenom?: string; image?: EcritureI
   return Object.keys(m).length ? m : { champ: "corps" };
 }
 
+/**
+ * L'état d'un agent écrit par le navigateur (PUT /agents/:id/etat, lot M1 de la barre) : pause et/ou archive, des booléens,
+ * au moins un, et aucune autre clé ; sinon le champ refusé.
+ */
+export function etatDe(v: unknown): { pause?: boolean; archive?: boolean } | Refus {
+  const c = objet(v);
+  if (!c) return { champ: "corps" };
+  const autre = Object.keys(c).find((k) => k !== "pause" && k !== "archive");
+  if (autre !== undefined) return { champ: "corps" };
+  const e: { pause?: boolean; archive?: boolean } = {};
+  for (const k of ["pause", "archive"] as const) {
+    if (c[k] === undefined) continue;
+    if (typeof c[k] !== "boolean") return { champ: k };
+    e[k] = c[k];
+  }
+  return Object.keys(e).length ? e : { champ: "corps" };
+}
+
+/** L'adresse est-elle celle d'une conversation : celle du clone (/clone), ou celle d'un autre agent (/clone/agents/12) ? */
+export const estConversation = (chemin: string): boolean => chemin === "/clone" || /^\/clone\/agents\/[1-9]\d{0,8}$/.test(chemin);
+
 /** L'identifiant d'un agent dans une adresse (« 12 ») : un entier positif, sans zéro devant. */
 export function idAgent(v: unknown): number | null {
   if (typeof v !== "string" || !/^[1-9]\d{0,8}$/.test(v)) return null;
   return Number(v);
+}
+
+/**
+ * Ce que montre l'adresse d'un agent : la forme de l'écran tant que la liste des agents n'est pas lue ; sa conversation ; le
+ * retour à celle du clone quand le titulaire vient de le supprimer dans cet onglet (depuis sa fiche) ; sinon l'écran dit qu'il
+ * n'existe plus (une adresse qui n'est pas celle d'un agent, ou un agent supprimé ailleurs : jamais un renvoi muet, qui
+ * laisserait croire que le message écrit est parti).
+ */
+export type EcranAgent = "attente" | "conversation" | "retour" | "introuvable";
+export function ecranDeLAgent(o: { lue: boolean; present: boolean; supprimeIci: boolean }): EcranAgent {
+  if (!o.lue) return "attente";
+  if (o.present) return "conversation";
+  return o.supprimeIci ? "retour" : "introuvable";
+}
+
+/**
+ * L'attente de la liste des agents, à l'adresse de l'un d'eux : `tarde` quand le délai est passé sans elle (la panne, qu'on
+ * peut relancer). « Réessayer » change `essai`, dont la minuterie de l'écran dépend : elle repart à chaque essai, et un essai
+ * qui échoue encore ramène la panne au lieu de laisser la forme de l'écran sans fin.
+ */
+export type AttenteListe = { tarde: boolean; essai: number };
+export const ATTENTE_LISTE: AttenteListe = { tarde: false, essai: 0 };
+export function attenteListe(e: AttenteListe, quoi: "delai" | "reessayer"): AttenteListe {
+  return quoi === "delai" ? { ...e, tarde: true } : { tarde: false, essai: e.essai + 1 };
 }

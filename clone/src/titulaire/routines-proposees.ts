@@ -25,6 +25,7 @@ import {
   CONSIGNE_MAX, couperTitre, creer, doublon, type Frequence, instantLocal, lireFrequence, memeConsigne, nettoyer, prochainInstant, ROUTINES_MAX, TITRE_MAX, travaille,
 } from "./routines";
 import { contientSecret } from "./secrets";
+import { secretDOrigine } from "./secret-origine";
 
 export const PROPOSER_ROUTINE = "proposer_routine";
 /** Combien de temps une proposition attend la réponse du titulaire (comme une question à choix et « À valider »). */
@@ -172,7 +173,8 @@ export async function proposer(m: Magasin, ici: { tache: string; conversation: n
     return r;
   };
   // Jamais un mot de passe, un code ni un numéro de carte dans une routine (secrets.ts), même écrit par le modèle.
-  if (contientSecret(titre) || contientSecret(consigne) || contientSecret(consigne.replace(/\s+/g, " "))) {
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (contientSecret(titre) || contientSecret(consigne) || contientSecret(consigne.replace(/\s+/g, " ")) || secretDOrigine(e.titre as string) || secretDOrigine(e.consigne as string)) {
     m.compter("secrets_retires");
     return ecartee({ contenu: "Not done: a secret is never recorded.", erreur: true, raison: "secret" });
   }

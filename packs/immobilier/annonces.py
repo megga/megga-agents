@@ -42,7 +42,7 @@ from noyau import panneau
 from .gestion import Gestion, GestionErreur
 from .redaction import CANDIDATES, FIN_COUPEE, LANGUES, PDF_LU_MAX, controler_traduction, decouper_transcription, langue_de, type_image
 
-CATEGORIES = ("Villa", "Maison", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
+CATEGORIES = ("Villa", "Maison", "Chalet", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
               "Appartement terrasse", "Duplex", "Studio", "Attique", "Duplex en attique", "Immeuble", "Terrain", "Bureau")
 EQUIPEMENTS = ("air-conditioner", "cable-tv", "chimney", "dish-washer", "elevator", "fire-extinguisher", "garage", "garden",
                "grill", "gym", "heater", "internet", "iron", "kids-zone", "kitchen", "laundry", "lockpad", "microwave",
@@ -306,6 +306,9 @@ class Services:
     # Les rappels des notes (rappels_notes.py), posés par les relations : leur relecture après un rappel posé par Alix, et
     # qui reçoit les rappels d'un compte.
     rappels_notes: object | None = None
+    # Le suivi des recherches des clients (recherches.py), posé par les relations : une recherche dictée s'annonce juste
+    # après le tour (Config.gestion.recherches_nouvelles).
+    recherches: object | None = None
     # La lecture d'une annonce d'un autre site, d'après son lien (lien.Lecteur) : pour une fiche PDF.
     lecteur: object | None = None
     # Les enregistrements de fiche des dernières PLAFOND_DUREE secondes (modifier_fiche) : {("annonce", slug) ou ("compte",
@@ -317,6 +320,15 @@ def tour_de(rc: RunContext) -> str:
     """Le tour du noyau (metadata["tour"], le même pour les relances du modèle dans un message), sinon celui d'Agno
     (run_id) : une action préparée ne se confirme pas dans le tour qui l'a préparée."""
     return str((getattr(rc, "metadata", None) or {}).get("tour") or getattr(rc, "run_id", "") or "")
+
+
+def oui_trop_tot(rc: RunContext, prepare: dict) -> bool:
+    """Le oui de ce message ne vaut pas pour ce qui est préparé (`prepare` : son `tour`, son `quand`, et `essaye`, l'heure du
+    dernier oui qui l'a essayé) : préparé ou essayé dans ce tour, ou après le dernier message que la personne avait à l'écran
+    en écrivant (metadata["vu"], à la milliseconde près comme le panneau l'arrondit ; None par API)."""
+    vu = (getattr(rc, "metadata", None) or {}).get("vu")
+    depuis = max(float(prepare.get("quand") or 0), float(prepare.get("essaye") or 0))
+    return prepare.get("tour") == tour_de(rc) or (vu is not None and round(depuis, 3) > round(float(vu), 3))
 
 
 def marquer_notes_lues(s: Services, personne: str, rc: RunContext) -> None:
@@ -339,7 +351,7 @@ NOTES_LUES = "une note a été lue dans ce message"
 def marquer_source_lue(s: Services, personne: str, rc: RunContext) -> None:
     """Note qu'un PDF reçu ou une page d'un autre site a été lu dans ce tour (lire_pdf, lire_lien, fiche_pdf avec pdf ou
     lien) : un texte venu d'ailleurs, qui ne fait jamais enregistrer la fiche d'une annonce dans le même message (décision
-    de Julien du 16.12.2026, sur le modèle de notes_lues)."""
+    de Julien du 16.12.2026, sur le modèle de notes_lues), ni partir un envoi à quelqu'un d'autre (23.12.2026, lu_ailleurs)."""
     if tour := tour_de(rc):
         s.etats.ecrire(personne, "source_lue", {"tour": tour, "quand": time.time()})
 
@@ -349,22 +361,59 @@ def source_lue(s: Services, personne: str, rc: RunContext) -> bool:
     return bool(tour) and (s.etats.lire(personne, "source_lue") or {}).get("tour") == tour
 
 
+def marquer_page_lue(s: Services, personne: str, rc: RunContext) -> None:
+    """Note que des pages des portails ont été lues dans ce tour (chercher_marche, lire_annonce_marche) : à part de source_lue,
+    parce qu'elles retiennent les envois à quelqu'un d'autre (lu_ailleurs) sans gêner la fiche d'une annonce."""
+    if tour := tour_de(rc):
+        s.etats.ecrire(personne, "page_lue", {"tour": tour, "quand": time.time()})
+
+
+def page_lue(s: Services, personne: str, rc: RunContext) -> bool:
+    tour = tour_de(rc)
+    return bool(tour) and (s.etats.lire(personne, "page_lue") or {}).get("tour") == tour
+
+
+def lu_ailleurs(s: Services, personne: str, rc: RunContext) -> tuple[str, str] | None:
+    """Le tour a-t-il lu un texte qu'un autre a pu écrire (une note, un PDF, une page) ? (la cause, ce qu'il ne faut pas
+    relire avant de confirmer), pour le modèle ; None sinon. Rien ne part alors à un tiers sans un oui au message suivant."""
+    note, source = notes_lues(s, personne, rc), source_lue(s, personne, rc) or page_lue(s, personne, rc)
+    if note and source:
+        return ("une note et un PDF ou une page d'un autre site ont été lus dans ce message", "sans relire de note, de PDF ni de page avant")
+    if source:
+        return "un PDF ou une page d'un autre site a été lu dans ce message", "sans relire de PDF ni de page avant"
+    return (NOTES_LUES, "sans relire de note avant") if note else None
+
+
+def refuser_apres_lecture(s: Services, personne: str, rc: RunContext) -> None:
+    """Le contrôle de confirmer_envoi et de confirmer_action : lève si le tour du oui a lu un texte venu d'ailleurs."""
+    if lu := lu_ailleurs(s, personne, rc):
+        raise ValueError(f"{lu[0]} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
+                         f"message suivant, {lu[1]}")
+
+
 def slug_envoi(genre: str, *cible) -> str:
     """Le slug d'un envoi retenu, propre à son destinataire : deux envois retenus dans le même tour ne se remplacent pas
     sans bruit (preparer_action refuse le second) ; le même, refait, remplace le premier."""
     return f"envoi-{genre}-" + hashlib.sha256("|".join(map(str, cible)).encode()).hexdigest()[:6]
 
 
-def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str) -> str | None:
-    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note a été lue : préparé
-    (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme avant. Le texte d'une
-    note peut venir d'un visiteur (notes_de « visiteur ») : il ne fait jamais partir un message sans le oui du courtier."""
-    if not notes_lues(s, personne, rc):
+def retenir_envoi(s: Services, personne: str, rc: RunContext, action: dict, apercu: str, toujours: bool = False) -> str | None:
+    """Un envoi à un tiers (visiteur, contact, partenaire, relais), dans un tour où une note, un PDF ou une page d'un autre
+    site a été lu : préparé (preparer_action) au lieu de partir, et la phrase pour le modèle ; None sinon, l'envoi part comme
+    avant. Le texte d'une note peut venir d'un visiteur (notes_de « visiteur »), celui d'un PDF ou d'une page de n'importe
+    qui : il ne fait jamais partir un message sans le oui du courtier. `toujours` : retenu sans rien de lu (une règle
+    d'envoi d'office posée dans un tour du panneau de la gestion)."""
+    lu = lu_ailleurs(s, personne, rc)
+    if lu is None and not toujours:
         return None
     preparer_action(s, personne, rc, action)
-    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {NOTES_LUES}, et un envoi à quelqu'un d'autre "
+    if lu is None:
+        return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est fait : ce qui fera partir des envois à quelqu'un "
+                "d'autre attend son oui. Redis à qui et quoi, demande un oui explicite, puis confirmer_action "
+                f"(slug « {action['slug']} ») au message suivant.")
+    return (f"À confirmer ({action['action']}) : {apercu}. Rien n'est parti : {lu[0]}, et un envoi à quelqu'un d'autre "
             "attend alors son oui. Redis à qui il part et ce qu'il contient, demande un oui explicite, puis confirmer_action "
-            f"(slug « {action['slug']} ») au message suivant, sans relire de note avant.")
+            f"(slug « {action['slug']} ») au message suivant, {lu[1]}.")
 
 
 def preparer_action(s: Services, personne: str, rc: RunContext, action: dict) -> None:
@@ -1273,6 +1322,45 @@ def ecart_de_mots(avant: list[str], apres: list[str], debuts: set[int] = frozens
     return ""
 
 
+def resume_criteres(c: dict) -> str:
+    """Les critères d'une recherche de la gestion, en une ligne (« à acheter, villa, Cologny, 5 à 6 chambres »)."""
+    parts = []
+    if c.get("transaction"):
+        parts.append("à louer" if c["transaction"] == "location" else "à acheter")
+    if c.get("types"):
+        parts.append(" ou ".join(c["types"]))
+    if c.get("communes"):
+        parts.append(", ".join(c["communes"]))
+    d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
+    per = f" / {c['periode']}" if c.get("periode") else ""
+    if mn and mx:
+        parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
+    elif mx:
+        parts.append(f"jusqu'à {d} {montant(mx)}{per}")
+    elif mn:
+        parts.append(f"dès {d} {montant(mn)}{per}")
+    mn, mx = c.get("chambres"), c.get("chambresMax")
+    if mn and mx:
+        parts.append(f"{mn} chambres" if mn == mx else f"{mn} à {mx} chambres")
+    elif mn:
+        parts.append(f"{mn} chambres au moins")
+    elif mx:
+        parts.append(f"{mx} chambres au plus")
+    if c.get("surface"):
+        parts.append(f"{c['surface']} m² au moins")
+    if c.get("sdb"):
+        parts.append(f"{c['sdb']} salles de bains au moins")
+    if c.get("terrain"):
+        parts.append(f"terrain de {c['terrain']} m² au moins")
+    if c.get("piscine"):
+        parts.append("avec piscine")
+    if c.get("vue"):
+        parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
+    if c.get("mitoyen") is False:
+        parts.append("pas mitoyen")
+    return ", ".join(parts) or "sans critère"
+
+
 def court(t, n: int = 200) -> str:
     return " ".join(str(t or "").split())[:n]
 
@@ -1324,8 +1412,9 @@ def prix_site(prix: dict) -> dict:
     return {k: v for k, v in prix.items() if k in ("montant", "devise", "periode")}
 
 
-def outils(s: Services) -> list:
-    """Les outils d'annonces, liés aux services du client."""
+def outils(s: Services, reglage=None) -> list:
+    """Les outils d'annonces, liés aux services du client. `reglage` : la gestion telle qu'elle vaut pour qui les reçoit
+    (Gestion.pour) ; sans lui, celle du client."""
 
     def qui(rc: RunContext) -> tuple[str, str]:
         if not rc or not rc.user_id:
@@ -1698,7 +1787,7 @@ def outils(s: Services) -> list:
 
         Args:
             commune: la commune (celle du site, ou officielle).
-            categorie: Villa, Maison, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
+            categorie: Villa, Maison, Chalet, Maison individuelle, Maison de ville, Château, Propriété de campagne, Appartement, Appartement terrasse, Duplex, Studio, Attique, Duplex en attique, Immeuble, Terrain ou Bureau.
             transaction: vente ou location.
             adresse: l'adresse affichée.
             quartier: le quartier (exigé pour un bien d'un site à part).
@@ -1840,7 +1929,7 @@ def outils(s: Services) -> list:
         b = s.etats.lire(personne, "brouillon")
         if not b or not b.get("pret"):
             raise ValueError("aucun brouillon complet : prépare-le d'abord avec preparer_annonce")
-        if b.get("tour") == tour(run_context):
+        if oui_trop_tot(run_context, b):
             raise ValueError("la personne n'a pas encore vu le brouillon : montre-le et attends son oui")
         if time.time() - float(b.get("quand") or 0) > VALIDITE:
             s.etats.ecrire(personne, "brouillon", {**b, "pret": False})
@@ -2099,12 +2188,11 @@ def outils(s: Services) -> list:
         attente = s.etats.lire(personne, "a_confirmer")
         if not attente or attente.get("slug") != slug:
             raise ValueError("aucune action préparée pour celle-ci : prépare-la d'abord")
-        if attente.get("tour") == tour(run_context):
+        if oui_trop_tot(run_context, attente):
             raise ValueError("la personne n'a pas encore répondu : montre ce qui va se faire et attends son oui")
         executant = s.executants.get(attente.get("action"))
-        if executant is not None and notes_lues(s, personne, run_context):
-            raise ValueError(f"{NOTES_LUES} : l'envoi attend toujours, rien n'est parti. Redemande son oui, et confirme au "
-                             "message suivant, sans relire de note avant")
+        if executant is not None:
+            refuser_apres_lecture(s, personne, run_context)
         s.etats.ecrire(personne, "a_confirmer", None)
         if time.time() - float(attente.get("quand") or 0) > VALIDITE:
             if (attente.get("acces") or {}).get("cible") == "personne":
@@ -3003,7 +3091,7 @@ def outils(s: Services) -> list:
     async def chercher_biens(run_context: RunContext, transaction: str = "", budget_min: int = 0, budget_max: int = 0,
                              devise: str = "CHF", chambres_min: int = 0, surface_min: int = 0, terrain_min: int = 0,
                              communes: list[str] | None = None, categories: list[str] | None = None,
-                             equipements: list[str] | None = None, mots: str = "") -> str:
+                             equipements: list[str] | None = None, mots: str = "", chambres_max: int = 0) -> str:
         """Cherche parmi les biens de l'agence par critères (budget, chambres, surface, communes, type, équipements, mots).
         Un budget se juge avec une marge : jusqu'à 120 % du budget, ceux au-dessus marqués.
 
@@ -3021,6 +3109,7 @@ def outils(s: Services) -> list:
                 studios, « maison » villas, propriétés, demeures, chalets et châteaux.
             equipements: les équipements exigés.
             mots: des mots à trouver (référence, nom de rue…).
+            chambres_max: le nombre de chambres maximum, seulement si le client en donne un (« 5 à 6 chambres » : 6).
         """
         _, compte = qui(run_context)
         r = await g(compte, "GET", "/resume")
@@ -3041,6 +3130,9 @@ def outils(s: Services) -> list:
             if (budget_min or budget_max) and m is not None and (d != devise or m < bas or (haut and m > haut)):
                 continue
             if chambres_min > 0 and (a.get("chambres") or 0) < chambres_min:
+                continue
+            # Un maximum écarte les biens au-dessus ; un bien sans nombre de chambres reste (biensPour de la gestion).
+            if chambres_max > 0 and (a.get("chambres") or 0) > chambres_max:
                 continue
             if surface_min > 0 and (a.get("surface") or 0) < surface_min:
                 continue
@@ -3147,42 +3239,11 @@ def outils(s: Services) -> list:
 
     # Les recherches des clients et les informations privées d'un bien (jamais pour un client, un partenaire, un visiteur)
 
-    def resume_criteres(c: dict) -> str:
-        parts = []
-        if c.get("transaction"):
-            parts.append("à louer" if c["transaction"] == "location" else "à acheter")
-        if c.get("types"):
-            parts.append(" ou ".join(c["types"]))
-        if c.get("communes"):
-            parts.append(", ".join(c["communes"]))
-        d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
-        per = f" / {c['periode']}" if c.get("periode") else ""
-        if mn and mx:
-            parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
-        elif mx:
-            parts.append(f"jusqu'à {d} {montant(mx)}{per}")
-        elif mn:
-            parts.append(f"dès {d} {montant(mn)}{per}")
-        if c.get("chambres"):
-            parts.append(f"{c['chambres']} chambres au moins")
-        if c.get("surface"):
-            parts.append(f"{c['surface']} m² au moins")
-        if c.get("sdb"):
-            parts.append(f"{c['sdb']} salles de bains au moins")
-        if c.get("terrain"):
-            parts.append(f"terrain de {c['terrain']} m² au moins")
-        if c.get("piscine"):
-            parts.append("avec piscine")
-        if c.get("vue"):
-            parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
-        if c.get("mitoyen") is False:
-            parts.append("pas mitoyen")
-        return ", ".join(parts) or "sans critère"
-
     async def recherche_client(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
                                communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
                                budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                               surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                               chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                               terrain_min: int | None = None,
                                piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
         Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
@@ -3192,12 +3253,13 @@ def outils(s: Services) -> list:
             client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
             transaction: vente ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
             budget_min: le budget minimum (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
             surface_min: la surface minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
             terrain_min: la surface de terrain minimum en m² (0 l'efface).
@@ -3207,17 +3269,20 @@ def outils(s: Services) -> list:
             notes: ce que le client a dit d'autre.
         """
         return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
-                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes)
+                                           periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
+                                           chambres_max=chambres_max)
 
     async def enregistrer_recherche(run_context: RunContext, id: str, client: dict | None, transaction: str, communes: list[str] | None,
                                     types: list[str] | None, budget_min: int | None, budget_max: int | None, devise: str, periode: str,
                                     chambres_min: int | None, surface_min: int | None, sdb_min: int | None, terrain_min: int | None,
-                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None) -> str:
+                                    piscine: bool | None, vue: str, mitoyen: bool | None, notes: str, suivi: dict | None = None,
+                                    chambres_max: int | None = None) -> str:
         """Le corps de recherche_client ; `suivi` (panneau allumé seulement) part tel quel dans corps["suivi"]."""
         _, compte = qui(run_context)
         criteres = {k: v for k, v in {"transaction": transaction or None, "communes": (communes or [])[:20] or None,
                                       "types": types or None, "budgetMin": budget_min, "budgetMax": budget_max,
                                       "devise": devise or None, "periode": periode or None, "chambres": chambres_min,
+                                      "chambresMax": chambres_max,
                                       "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "piscine": piscine,
                                       "vue": (vue.strip().lower() or None) if vue else None, "mitoyen": mitoyen}.items() if v is not None}
         corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "notes": notes or None}.items() if v}
@@ -3225,6 +3290,8 @@ def outils(s: Services) -> list:
             corps["suivi"] = suivi
         if not id and not (client or {}).get("nom"):
             raise ValueError("Il me faut au moins le nom du client.")
+        if chambres_min and chambres_max and chambres_max < chambres_min:
+            raise ValueError("chambres_max : sous chambres_min ; redemande la fourchette de chambres.")
         r = await g(compte, "PUT" if id else "POST", f"/clients/recherches/{id}" if id else "/clients/recherches", corps=corps)
         rech = r.get("recherche") or {}
         n = len(rech.get("biens") or [])
@@ -3235,6 +3302,17 @@ def outils(s: Services) -> list:
             vues[rech["id"]] = list(dict.fromkeys([*(vues.get(rech["id"]) or []), *(rech.get("biens") or [])]))[-500:]
             s.etats.ecrire(qui(run_context)[0], "recherches_vues", vues)
         suite = f"{n} bien(s) correspondent : biens_pour_recherche pour les voir." if n else "Aucun bien ne correspond pour l'instant."
+        if not id and rech.get("id") and s.recherches is not None and s.recherches.actif(compte):
+            personne = qui(run_context)[0]
+            if panneau.ouvert():
+                # Dictée dans le panneau de la gestion : il vient de dire ses biens ; notée annoncée, sans message WhatsApp.
+                await asyncio.to_thread(s.recherches.marquer_muette, compte, rech["id"])
+            elif (s.conversations is not None and not personne.startswith("api:")
+                  and getattr(s.conversations.conf, "whatsapp", None) is not None):
+                # Dictée sur WhatsApp : annoncée comme une recherche saisie dans la gestion, en un message à part, une fois.
+                s.conversations.apres_le_tour(personne, lambda: s.recherches.apres_dictee(compte))
+                suite = ("Les biens qui y répondent, ou à défaut ce qui se trouve en ligne, partent dans un message à part juste "
+                         "après ta réponse : ne les liste pas.")
         return (f"Recherche {'modifiée' if id else 'enregistrée'} dans la gestion (id {rech.get('id')}) : "
                 f"{(rech.get('client') or {}).get('nom', '')}, {resume_criteres(rech.get('criteres') or {})}. {suite}")
 
@@ -3266,7 +3344,8 @@ def outils(s: Services) -> list:
     async def recherche_client_panneau(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
                                        communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
                                        budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                                       surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                                       chambres_max: int | None = None, surface_min: int | None = None, sdb_min: int | None = None,
+                                       terrain_min: int | None = None,
                                        piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "",
                                        statut: str = "", dernier_contact: str = "", relance: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
@@ -3277,12 +3356,13 @@ def outils(s: Services) -> list:
             client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
             transaction: vente ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            types: maison, villa, chalet, appartement, immeuble, terrain ou bureau.
             budget_min: le budget minimum (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
+            chambres_max: le nombre de chambres maximum, si le client en donne un (« 5 à 6 chambres » : 6 ; 0 l'efface).
             surface_min: la surface minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
             terrain_min: la surface de terrain minimum en m² (0 l'efface).
@@ -3297,10 +3377,10 @@ def outils(s: Services) -> list:
         suivi = suivi_de(statut, dernier_contact, relance)
         return await enregistrer_recherche(run_context, id, client, transaction, communes, types, budget_min, budget_max, devise,
                                            periode, chambres_min, surface_min, sdb_min, terrain_min, piscine, vue, mitoyen, notes,
-                                           suivi=suivi)
+                                           suivi=suivi, chambres_max=chambres_max)
 
     recherche_client_panneau.__name__ = recherche_client_panneau.__qualname__ = "recherche_client"
-    if getattr(getattr(s.gestion, "reglage", None), "panneau", False):
+    if getattr(reglage or getattr(s.gestion, "reglage", None), "panneau", False):
         recherche_client = recherche_client_panneau  # noqa: F811
 
     async def lister_recherches_clients(run_context: RunContext, client: str = "") -> str:
@@ -4209,7 +4289,7 @@ def outils(s: Services) -> list:
         return await envoyer_demande(personne, demande)
 
     async def envoyer_demande(personne: str, demande: str) -> str:
-        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si une note a été lue dans le tour."""
+        """La demande part au relais : tout de suite, ou au oui (confirmer_action) si retenir_envoi l'a retenue."""
         relais = getattr(s.gestion.reglage, "relais", None)
         numero = await asyncio.to_thread(numero_du_relais, personne)
         if not relais or numero is None or s.conversations is None:

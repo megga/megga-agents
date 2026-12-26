@@ -71,6 +71,11 @@ A_VIDER: dict[str, tuple[str, ...]] = {
     "megga_questions": ("gestionnaire",),
     "megga_releves": ("par",),
 }
+# Ce que l'état d'un autre (megga_etats, par clé) garde d'une personne, une liste ou un seul élément : l'élément est retiré.
+# clé -> (la colonne de la personne, son heure) : les biens partis à inscrire, puis l'envoi préparé, celui en route et la
+# dernière issue (packs/immobilier/visiteurs.py, INSCRIPTIONS, PREPARE, EN_COURS et ISSUE).
+A_ELAGUER: dict[str, tuple[str, str]] = {"envois_a_inscrire": ("vers", "depuis"), "envoi_a_confirmer": ("numero", "quand"),
+                                         "envoi_en_cours": ("numero", "quand"), "envoi_issue": ("numero", "quand")}
 CLE = re.compile(r"^[0-9a-f]{64}$")
 # L'heure de chaque ligne, en secondes depuis 1970 : le rejeu daté n'efface que les lignes d'avant la demande.
 HEURES: dict[str, str] = {
@@ -148,6 +153,26 @@ def _voiler_vus(c, vus, personne: str, avant: float | None) -> int:
     return len(siens)
 
 
+def _elements(valeur) -> list[dict]:
+    """Ce que garde un état d'A_ELAGUER : une liste, ou un seul élément."""
+    v = stockage._de_json(valeur) or []
+    return v if isinstance(v, list) else [v]
+
+
+def _elaguer(c, etats, personne: str, avant: float | None) -> int:
+    """Les éléments qui visent la personne, retirés des états d'A_ELAGUER ; l'heure de la ligne ne bouge pas. Rend leur nombre."""
+    n = 0
+    for cle, (qui, heure) in A_ELAGUER.items() if etats is not None else ():
+        for a, valeur in list(c.execute(select(etats.c.personne, etats.c.valeur).where(etats.c.cle == cle))):
+            liste = _elements(valeur)
+            restent = [x for x in liste if x.get(qui) != personne or (avant is not None and (x.get(heure) or 0) > avant)]
+            if len(restent) < len(liste):
+                n += len(liste) - len(restent)
+                ligne = (etats.c.personne == a) & (etats.c.cle == cle)
+                c.execute(update(etats).where(ligne).values(valeur=stockage._json(restent)) if restent else delete(etats).where(ligne))
+    return n
+
+
 def _de_la_personne(t, personne: str) -> list:
     """Les conditions « ligne de la personne » d'une table d'Agno : son user_id, ou une session à elle."""
     conditions = []
@@ -168,7 +193,8 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
     personne = _valide(personne)
     e = stockage.moteur(url)
     comptes: dict[str, int] = {}
-    with stockage.ecriture(e) as c:
+    # Les verrous des états d'A_ELAGUER, ceux que leur auteur prend (Etats.ensemble) : rien ne les réécrit entre-temps.
+    with stockage.ecriture(e, *A_ELAGUER) as c:
         meta = stockage._tables(e, c)
         tables = {t.name: t for t in meta.sorted_tables}
 
@@ -236,6 +262,7 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
                     if (borne := _avant(t, avant)) is not None:
                         q = q.where(borne)
                     compter(nom, c.execute(q.values({col: ""})).rowcount)
+        compter("megga_etats", _elaguer(c, tables.get("megga_etats"), personne, avant))
         if not rejeu:
             _oublier_vus(c, tables.get("megga_vus"))
         compter("megga_vus", _voiler_vus(c, tables.get("megga_vus"), personne, avant))
@@ -243,8 +270,8 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
 
 
 def personnes(url: str) -> set[str]:
-    """Toutes les personnes que la base désigne (les colonnes de A_EFFACER et A_VIDER, `user_id` chez Agno, et le numéro
-    que portent les identifiants de messages de megga_vus)."""
+    """Toutes les personnes que la base désigne (les colonnes de A_EFFACER et A_VIDER, `user_id` chez Agno, les états
+    d'A_ELAGUER, et le numéro que portent les identifiants de messages de megga_vus)."""
     e = stockage.moteur(url)
     vues: set[str] = set()
     with e.connect() as c:
@@ -256,6 +283,10 @@ def personnes(url: str) -> set[str]:
             for col in colonnes:
                 if col in t.c:
                     vues.update(v for (v,) in c.execute(select(t.c[col]).distinct()) if isinstance(v, str) and v)
+            if t.name == "megga_etats":
+                for cle, (qui, _) in A_ELAGUER.items():
+                    for (v,) in c.execute(select(t.c.valeur).where(t.c.cle == cle)):
+                        vues.update(x[qui] for x in _elements(v) if x.get(qui))
             if t.name == "megga_vus":
                 vues.update(n for (i,) in c.execute(select(t.c.id)) for n in stockage.Vus.numeros(i))
     return vues

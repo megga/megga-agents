@@ -14,10 +14,16 @@ export async function signatureValide(corps, entete, secret) {
   return crypto.subtle.verify("HMAC", k, Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16)), octets);
 }
 
+// Le repère d'un bien envoyé depuis Match (packs/immobilier/bien_au_client.py), que Meta rend dans ses accusés.
+const REPERE_BIEN = /^bien:[0-9a-f]{32}$/;
+const aSuivre = (s) => s?.status === "failed" || (["delivered", "read"].includes(s?.status)
+  && typeof s.biz_opaque_callback_data === "string" && REPERE_BIEN.test(s.biz_opaque_callback_data));
+
 /**
  * Les identifiants des numéros (phone_number_id) que touche ce webhook, seulement là où il y a quelque chose à
- * faire : un message reçu, ou un envoi que Meta a refusé après coup. Les simples accusés (envoyé, remis, lu)
- * ne réveillent pas le conteneur du client (relecture du 16.11.2026, I12).
+ * faire : un message reçu, un envoi que Meta a refusé après coup, ou l'accusé (remis, lu) d'un bien envoyé depuis Match,
+ * que Meta rend avec le repère posé à l'envoi. Les autres accusés (envoyé, remis, lu) ne réveillent pas le conteneur du
+ * client (relecture du 16.11.2026, I12).
  */
 export function numerosDe(evenement) {
   const ids = new Set();
@@ -26,7 +32,7 @@ export function numerosDe(evenement) {
     for (const c of e.changes ?? []) {
       const v = c?.value;
       const id = v?.metadata?.phone_number_id;
-      const utile = (v?.messages ?? []).length > 0 || (v?.statuses ?? []).some((s) => s?.status === "failed");
+      const utile = (v?.messages ?? []).length > 0 || (v?.statuses ?? []).some(aSuivre);
       if (utile && typeof id === "string" && /^\d{6,30}$/.test(id)) ids.add(id);
     }
   }

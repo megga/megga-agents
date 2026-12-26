@@ -177,6 +177,32 @@
           "default": null,
           "title": "Courtier"
         },
+        "envoi_match": {
+          "default": false,
+          "title": "Envoi Match",
+          "type": "boolean"
+        },
+        "envois": {
+          "default": false,
+          "title": "Envois",
+          "type": "boolean"
+        },
+        "essai_comptes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Essai Comptes"
+        },
         "fiche": {
           "anyOf": [
             {
@@ -232,6 +258,11 @@
           },
           "title": "Publics",
           "type": "array"
+        },
+        "recherches_nouvelles": {
+          "default": false,
+          "title": "Recherches Nouvelles",
+          "type": "boolean"
         },
         "relais": {
           "anyOf": [

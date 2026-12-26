@@ -1,5 +1,6 @@
 import { pret } from "@/lib/base";
 import { noterActivite } from "@/lib/clone-activite";
+import { jsonBorne } from "@/lib/corps-borne";
 import { lireNotificationApple } from "@/lib/fournisseurs";
 import { enMs } from "@/lib/preuve";
 
@@ -17,7 +18,7 @@ const COUPURES = ["consent-revoked", "account-delete", "account-deleted"];
 const repondre = (statut: number) => new Response(null, { status: statut, headers: { "cache-control": "no-store" } });
 
 export async function POST(requete: Request): Promise<Response> {
-  const c = (await requete.json().catch(() => null)) as { payload?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { payload?: unknown } | null;
   const e = await lireNotificationApple(c?.payload);
   if (!e) return repondre(400);
   if (!COUPURES.includes(e.type)) return repondre(200);

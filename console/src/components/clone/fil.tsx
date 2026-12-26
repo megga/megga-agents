@@ -1,17 +1,21 @@
 "use client";
 
-import { forwardRef } from "react";
+import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
 import { departDePastille, useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
-import { PREMIER } from "@/lib/clone-agents";
-import { useAgents, useCouleurClone } from "./agents";
+import type { Geste } from "@/lib/clone-transmis";
+import { type AgentVu, couleurDe, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { useAgents, useCouleurClone, VisageAgent } from "./agents";
 import { useProfilClone, VisageClone } from "./mascotte";
 
 export { COLONNE, FIL } from "./styles";
+
+/** Les signes d'un message, au plus : la borne de la saisie, et celle de la porte. */
+export const MESSAGE_MAX = 4000;
 
 // Les pièces du fil de la conversation, comme la toile (Main : .fil, .colonne, .msg-clone, .bulle, .msg-moi, .saisie) : les
 // bulles du clone, un aplat de sa couleur sans liseré, avec son visage ; les vôtres, du gris des champs ; la barre de saisie
@@ -24,13 +28,22 @@ export { COLONNE, FIL } from "./styles";
  */
 export type MenuBulle = { onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void; onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void };
 
-/** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
+/**
+ * Qui répond dans ce fil : null, le clone ; sinon l'agent dont c'est la conversation (docs/clones-et-agents.md, lot 2). Les
+ * bulles y lisent leur visage et leur couleur, pour qu'un agent ne parle jamais sous le visage du clone.
+ */
+export const Interlocuteur = createContext<AgentVu | null>(null);
+
+/** Le clone, ou l'agent de la conversation, parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
 export function MessageClone({ children, cartes, cible, menu }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
-  // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon).
-  const couleur = useCouleurClone();
+  // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon) ; celle de l'agent dans sa conversation.
+  const couleurClone = useCouleurClone();
+  const agent = useContext(Interlocuteur);
+  const { versions } = useAgents();
+  const couleur = agent ? couleurDe(agent) : couleurClone;
   return (
     <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
-      <VisageClone className="mt-1.5 size-8" />
+      {agent ? <VisageAgent agent={agent} className="mt-1.5 size-8" version={versions[agent.id]} /> : <VisageClone className="mt-1.5 size-8" />}
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
         {/*
           Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
@@ -86,6 +99,9 @@ export function aEnvoyerDe(texte: string, codes: readonly unknown[]): boolean {
   return !!texte.trim() || codes.some((c) => !c);
 }
 
+/** Les frappes qui écrivent à la place de la sélection (`inputType`). */
+const REMPLACE = new Set(["insertText", "insertCompositionText", "insertFromPaste", "insertLineBreak"]);
+
 /**
  * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
  * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
@@ -102,7 +118,7 @@ export const Saisie = forwardRef<
   HTMLTextAreaElement,
   {
     texte: string;
-    ecrire: (t: string) => void;
+    ecrire: (t: string, geste?: Geste) => void;
     envoyer: () => void;
     aEnvoyer: boolean;
     peutEnvoyer: boolean;
@@ -111,6 +127,20 @@ export const Saisie = forwardRef<
   }
 >(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, plateau }, zone) {
   const orthographe = useOrthographe();
+  const champ = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(zone, () => champ.current as HTMLTextAreaElement, []);
+  // Un texte tapé ou collé sur tout le champ sélectionné le remplace : la sélection ne se lit qu'avant la frappe. Une
+  // correction du système ou un texte réécrit par lui (insertReplacementText) n'en est pas un.
+  const remplace = useRef(false);
+  useEffect(() => {
+    const z = champ.current;
+    if (!z) return;
+    const avant = (ev: InputEvent) => {
+      remplace.current = REMPLACE.has(ev.inputType) && !!z.value.trim() && z.selectionStart === 0 && z.selectionEnd === z.value.length;
+    };
+    z.addEventListener("beforeinput", avant);
+    return () => z.removeEventListener("beforeinput", avant);
+  }, []);
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
       {plateau}
@@ -123,15 +153,16 @@ export const Saisie = forwardRef<
       >
         {joindre && <BoutonJoindre choisir={joindre} />}
         <textarea
-          ref={zone}
+          ref={champ}
           rows={1}
           value={texte}
-          maxLength={4000}
+          maxLength={MESSAGE_MAX}
           aria-label={TC.ecrire}
           spellCheck={orthographe}
           className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none focus-visible:outline-none"
           onChange={(ev) => {
-            ecrire(ev.target.value);
+            const type = (ev.nativeEvent as InputEvent).inputType;
+            ecrire(ev.target.value, type === "historyUndo" || type === "historyRedo" ? "annuler" : remplace.current ? "remplacer" : undefined);
             ev.target.style.height = "auto";
             ev.target.style.height = Math.min(ev.target.scrollHeight, 200) + "px";
           }}
@@ -207,6 +238,47 @@ export function EnTeteConversation() {
         <span className="min-w-0">
           <span className="block truncate text-[15px] leading-5 font-[600]">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
+        </span>
+      </button>
+    </header>
+  );
+}
+
+/**
+ * Le haut de la conversation d'un agent (docs/clones-et-agents.md, lot 2) : sa pastille, là où le clone a la sienne, avec son
+ * métier sous son prénom. Elle ouvre sa fiche, qui garde son nom en tête et couvre la pastille (le cas que EnTeteConversation
+ * décrit pour une fiche d'agent) : elle ne se signale donc pas comme la pastille du clone.
+ */
+export function EnTeteAgent({ agent }: { agent: AgentVu }) {
+  const ouvrirListe = useOuvrirListe();
+  const { fiche, ouvrirFiche, fermerFiche, versions } = useAgents();
+  const ouverte = fiche?.id === agent.id;
+  const metier = specialiteDe(agent);
+  return (
+    <header className="relative flex h-[72px] flex-none items-center justify-center gap-2 px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
+      <button
+        type="button"
+        aria-label={TC.toutesConversations}
+        onClick={ouvrirListe}
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+      >
+        <IconeClone nom="chevronGauche" className="size-5" />
+      </button>
+      <h1 className="sr-only">{agent.prenom}</h1>
+      <button
+        type="button"
+        aria-expanded={ouverte}
+        onClick={(e) => {
+          if (ouverte) return fermerFiche(fiche.n);
+          ouvrirFiche(agent.id, departDePastille(e.currentTarget));
+        }}
+        data-pastille-agent=""
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+      >
+        <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+        <span className="min-w-0">
+          <span className="block truncate text-[15px] leading-5 font-[600]">{agent.prenom}</span>
+          {metier && <span className="block truncate text-[12.5px] leading-4 text-c-texte-2">{metier}</span>}
         </span>
       </button>
     </header>

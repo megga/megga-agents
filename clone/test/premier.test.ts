@@ -49,7 +49,8 @@ describe("le premier service", () => {
     expect(l).toEqual([
       {
         id: expect.any(Number),
-        de: "Julie Martin <julie@exemple.fr>",
+        de: "julie@exemple.fr",
+        nom: null,
         sujet: "Question 0",
         texte: "Bonjour Julie Martin,\n\nMerci pour votre message, je vous réponds demain.\n\nBelle journée,\nCamille",
         etat: "propose",

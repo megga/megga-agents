@@ -36,6 +36,7 @@ export const POST = garde(
       return id !== null && ID_CLIENT.test(id) ? `client:${id}` : null;
     },
     detail: identite,
+    corpsMax: { octets: 1_000_000 }, // une configuration entière
   },
   async ({ acces, corps }) => {
     if (!peutCreerClient(acces)) throw new Refus(403, TA.creationPerimetre);

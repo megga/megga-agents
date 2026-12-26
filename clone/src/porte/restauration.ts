@@ -7,8 +7,9 @@
 //
 // Ce que fait la route, dans l'ordre : le titulaire doit être actif dans l'annuaire et déjà coupé (POST /interne/admin/couper) ;
 // l'instance arme le retour (le signet de l'instant, ou le signet d'annulation qu'elle a gardé) et rend le signet d'annulation ;
-// elle redémarre ; la porte la recoupe et y laisse la trace du retour. Elle ne relance pas le clone : MEGGA vérifie d'abord (la
-// procédure), relance par /interne/admin/relancer, puis retire le titulaire de la liste.
+// elle redémarre ; la porte la recoupe, y laisse la trace du retour et y repose le temps que le titulaire garde ses
+// conversations, celui d'avant le retour. Elle ne relance pas le clone : MEGGA vérifie d'abord (la procédure), relance par
+// /interne/admin/relancer, puis retire le titulaire de la liste.
 //
 // L'annuaire (D1) n'est jamais rembobiné : il porte tous les titulaires. Les sessions, la génération, la coupure et l'offre
 // restent celles d'aujourd'hui.
@@ -65,8 +66,9 @@ export async function restaurer(env: Env, c: Record<string, unknown>, maintenant
     return refus(502, "état incertain : le retour peut être armé ; garder le titulaire dans la liste et le clone coupé, puis rejouer avec quand à l'heure de la coupure, ce qui remplace tout retour armé");
   }
   if ("refus" in arme) return refus(400, arme.refus);
-  // Les signets au journal dès l'armement : si la suite échoue, l'annulation reste possible.
-  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler, argent_avant: arme.argent, perdus: arme.perdus }));
+  // Les signets au journal dès l'armement : si la suite échoue, l'annulation reste possible. Le temps que le titulaire garde ses
+  // conversations aussi : si l'instance n'a pas pu le reposer (apresRestauration), il se repose d'ici.
+  console.log(JSON.stringify({ porte: "restauration-armee", titulaire: ligne.id, vers, signet: arme.signet, annuler: arme.annuler, argent_avant: arme.argent, perdus: arme.perdus, garde: arme.garde }));
   const arme_ms = Date.now() - debut;
   // Le redémarrage coupe l'instance en plein appel : une erreur est attendue, et le témoin dira si le retour a eu lieu.
   await (await instanceDe(env, ligne.id, ligne.zone)).redemarrer().catch(() => undefined);
@@ -75,7 +77,7 @@ export async function restaurer(env: Env, c: Record<string, unknown>, maintenant
   let argent_apres: Record<string, number | string>;
   let fermes: Record<string, number> | undefined;
   try {
-    ({ applique, argent: argent_apres, fermes } = await (await instanceDe(env, ligne.id, ligne.zone)).apresRestauration({ temoin: arme.temoin, vers, annuler: arme.annuler }));
+    ({ applique, argent: argent_apres, fermes } = await (await instanceDe(env, ligne.id, ligne.zone)).apresRestauration({ temoin: arme.temoin, vers, annuler: arme.annuler, garde: arme.garde }));
   } catch {
     console.log(JSON.stringify({ porte: "restauration-sans-recoupure", titulaire: ligne.id }));
     return { statut: 500, corps: { erreur: "retour fait ou armé, recoupure en échec : garder le titulaire dans la liste ; annuler peut être refusé, la sortie est un retour à l'heure de la coupure", signet: arme.signet, annuler: arme.annuler } };

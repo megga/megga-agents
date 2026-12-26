@@ -4,13 +4,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
-import { VisageClone } from "@/components/clone/mascotte";
+import { useAgents } from "@/components/clone/agents";
+import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
+import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
 import {
   type Apercu,
+  type ApercuModification,
   type Carte,
   causeEnMots,
   estArchive,
@@ -30,6 +33,7 @@ import {
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
@@ -550,6 +554,42 @@ function Champ({ nom, brut, children }: { nom: string; brut?: boolean; children:
 }
 
 /**
+ * Le début et la fin d'un événement, dans le fuseau du navigateur. Le serveur, à l'heure universelle, écrit une autre heure,
+ * et React garde ce texte-là quand il reprend la page (suppressHydrationWarning tait l'écart sans le corriger) : la clé
+ * change une fois le fuseau lu, et l'heure s'écrit de nouveau.
+ */
+function Heures({ debut, fin }: { debut: string; fin: string }) {
+  const fuseau = useSyncExternalStore(rien, lireFuseau, () => "");
+  return (
+    <span key={fuseau} suppressHydrationWarning>
+      {plage(debut, fin)}
+    </span>
+  );
+}
+
+/**
+ * Un événement modifié : avant et après pour une heure vraiment changée ; le nouveau titre, s'il change (la phrase dit
+ * l'ancien). Deux écritures d'une même heure se comparent dans le fuseau du navigateur ; tant qu'il n'est pas lu, telles
+ * quelles, pour que le serveur et le navigateur commencent par les mêmes lignes.
+ */
+function Modifie({ apercu: a, Rangee }: { apercu: ApercuModification; Rangee: typeof Ligne }) {
+  const fuseau = useSyncExternalStore(rien, lireFuseau, () => "");
+  const ev = a.evenement;
+  const memeHeure = (x: { debut: string; fin: string }, debut: string, fin: string) => (fuseau ? plage(x.debut, x.fin) === plage(debut, fin) : x.debut === debut && x.fin === fin);
+  const changeHeure = !!(a.debut && a.fin) && (!ev || !memeHeure(ev, a.debut, a.fin));
+  const nouveauTitre = a.titre && a.titre !== ev?.titre ? a.titre : null;
+  return (
+    <>
+      {nouveauTitre && <Rangee nom={TC.nouveauTitre}>{nouveauTitre}</Rangee>}
+      {ev && changeHeure && <Rangee nom={TC.avant}><Heures debut={ev.debut} fin={ev.fin} /></Rangee>}
+      {changeHeure && <Rangee nom={TC.apres}><Heures debut={a.debut!} fin={a.fin!} /></Rangee>}
+      {ev && !changeHeure && <Rangee nom={TC.quand}><Heures debut={ev.debut} fin={ev.fin} /></Rangee>}
+      {ev && ev.avec.length > 0 && <Rangee nom={TC.invites}>{ev.avec.join(", ")}</Rangee>}
+    </>
+  );
+}
+
+/**
  * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
  * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
  */
@@ -566,7 +606,7 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
   if (estEvenement(a))
     return (
       <>
-        <Rangee nom={TC.quand}>{plage(a.debut, a.fin)}</Rangee>
+        <Rangee nom={TC.quand}><Heures debut={a.debut} fin={a.fin} /></Rangee>
         {a.avec.length > 0 && <Rangee nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Rangee>}
       </>
     );
@@ -577,22 +617,8 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
         {a.mail && <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee>}
       </>
     );
-  if (estModification(a)) {
-    const ev = a.evenement;
-    // Une heure vraiment changée : avant et après ; un titre vraiment changé : le nouveau (la phrase dit l'ancien).
-    const changeHeure = !!(a.debut && a.fin) && (!ev || plage(ev.debut, ev.fin) !== plage(a.debut!, a.fin!));
-    const nouveauTitre = a.titre && a.titre !== ev?.titre ? a.titre : null;
-    return (
-      <>
-        {nouveauTitre && <Rangee nom={TC.nouveauTitre}>{nouveauTitre}</Rangee>}
-        {ev && changeHeure && <Rangee nom={TC.avant}>{plage(ev.debut, ev.fin)}</Rangee>}
-        {changeHeure && <Rangee nom={TC.apres}>{plage(a.debut!, a.fin!)}</Rangee>}
-        {ev && !changeHeure && <Rangee nom={TC.quand}>{plage(ev.debut, ev.fin)}</Rangee>}
-        {ev && ev.avec.length > 0 && <Rangee nom={TC.invites}>{ev.avec.join(", ")}</Rangee>}
-      </>
-    );
-  }
-  if (estReponse(a)) return a.evenement ? <Rangee nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Rangee> : null;
+  if (estModification(a)) return <Modifie apercu={a} Rangee={Rangee} />;
+  if (estReponse(a)) return a.evenement ? <Rangee nom={TC.quand}><Heures debut={a.evenement.debut} fin={a.evenement.fin} /></Rangee> : null;
   // Un appel tiers : chaque argument, tel qu'il partira ; la phrase dit déjà le service et l'outil.
   if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Rangee key={k} nom={k} brut>{valeurArgument(v)}</Rangee>);
   return null;
@@ -684,6 +710,11 @@ function DetailAValider({
   // l'édition) alors qu'il fait partir la modification ; « Valider », comme la toile.
   const geste = estModification(c.apercu) ? TC.valider : verbe(c.apercu);
   const origine = causeEnMots(c.cause, c.apercu);
+  // Qui a préparé l'action : le clone, par son prénom, ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Rien tant
+  // que la liste des agents n'est pas lue, ni pour un agent supprimé depuis : un autre nom serait faux.
+  const { agents } = useAgents();
+  const nomClone = useProfilClone().nom;
+  const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -824,6 +855,7 @@ function DetailAValider({
               {origine}
             </b>
           )}
+          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">

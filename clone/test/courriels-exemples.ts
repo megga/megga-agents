@@ -79,4 +79,5 @@ export const EXEMPLES: DonneesCourriel[] = [
   { id: "n-offerts", credits: 500, lien: CREDITS },
   { id: "n-remboursement", montant: "199 CHF", date: "1er décembre 2026", carte: VISA, lien: ABONNEMENT },
   { id: "n-suppression", ...MOMENT },
+  { id: "n-suppression-clone", ...MOMENT },
 ];

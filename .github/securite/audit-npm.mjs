@@ -36,8 +36,12 @@ export function avisGraves(rapport) {
 
 // Les problèmes d'un paquet : une liste vide, et le job passe. `aujourdhui` est un jour AAAA-MM-JJ.
 export function juger(rapport, exceptions, aujourdhui) {
+  return jugerAvis(avisGraves(rapport), exceptions, aujourdhui, "les failles hautes ou critiques");
+}
+
+// La même règle sur une liste d'avis déjà lue (l'audit Python s'en sert aussi, audit-python.mjs). `parmi` : ce que la liste porte.
+export function jugerAvis(graves, exceptions, aujourdhui, parmi) {
   const problemes = [];
-  const graves = avisGraves(rapport);
   const valables = new Set();
   const vues = new Set();
   for (const e of exceptions) {
@@ -52,7 +56,7 @@ export function juger(rapport, exceptions, aujourdhui) {
     }
     vues.add(cle);
     if (!graves.some((a) => a.avis === e.avis && a.paquet === e.paquet)) {
-      problemes.push(`exception inutile, à retirer : ${cle} n'est plus parmi les failles hautes ou critiques`);
+      problemes.push(`exception inutile, à retirer : ${cle} n'est plus parmi ${parmi}`);
       continue;
     }
     if (e.echeance < aujourdhui) {
@@ -62,7 +66,7 @@ export function juger(rapport, exceptions, aujourdhui) {
     valables.add(cle);
   }
   for (const a of graves) {
-    if (!vues.has(`${a.avis} ${a.paquet}`)) problemes.push(`faille ${a.gravite === "critical" ? "critique" : "haute"} hors liste : ${a.avis} ${a.paquet} (${a.titre})`);
+    if (!vues.has(`${a.avis} ${a.paquet}`)) problemes.push(`faille${{ critical: " critique", high: " haute" }[a.gravite] ?? ""} hors liste : ${a.avis} ${a.paquet} (${a.titre})`);
   }
   return { problemes, graves, valables: valables.size };
 }

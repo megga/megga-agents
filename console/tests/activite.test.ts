@@ -8,7 +8,7 @@ import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { contexteDe, noterActivite, TEMOIN_APPAREIL } from "@/lib/clone-activite";
+import { appareilALaConnexion, contexteDe, noterActivite, purgerAppareils, TEMOIN_APPAREIL } from "@/lib/clone-activite";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai } from "./admin/aides";
 import { sujetDe, themeDe } from "./courriels-aides";
@@ -153,6 +153,34 @@ describe("l'alerte de nouvel appareil", () => {
     await inscrire();
     await seConnecter(appareil());
     await seConnecter(appareil(CHROME_MAC, undefined, `${TEMOIN_APPAREIL}=${"A".repeat(43)}`));
+    await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
+  });
+
+  it("un appareil que rien n'a revu depuis 400 jours est oublié ; revu, il reste", async () => {
+    const JOUR = 86_400_000;
+    const { id } = await inscrire();
+    const u = { id, email: "ondine@exemple.fr" };
+    const depart = Date.now();
+    const le = (jours: number) => new Date(depart + jours * JOUR);
+    const a = await appareilALaConnexion(etat.db, u, null, {}, process.env, le(0));
+    const b = await appareilALaConnexion(etat.db, u, null, {}, process.env, le(0));
+    expect(await purgerAppareils(etat.db, le(400))).toBe(0);
+    await appareilALaConnexion(etat.db, u, b.temoin, {}, process.env, le(300));
+    expect(await purgerAppareils(etat.db, le(401))).toBe(1);
+    // Celui qui est revenu est encore connu ; l'autre ne l'est plus.
+    expect((await appareilALaConnexion(etat.db, u, b.temoin, {}, process.env, le(401))).nouveau).toBe(false);
+    expect((await appareilALaConnexion(etat.db, u, a.temoin, {}, process.env, le(401))).nouveau).toBe(true);
+  });
+
+  it("un compte endormi dont tous les appareils sont oubliés : la connexion suivante alerte encore", async () => {
+    const { id } = await inscrire();
+    const u = { id, email: "ondine@exemple.fr" };
+    await etat.db.ecrire("UPDATE clone_compte SET cree_le = ? WHERE utilisateur = ?", new Date().toISOString(), id);
+    const tard = new Date(Date.now() + 500 * 86_400_000);
+    await etat.db.ecrire("DELETE FROM clone_appareil");
+    expect((await appareilALaConnexion(etat.db, u, null, {}, process.env)).nouveau).toBe(false);
+    expect(await purgerAppareils(etat.db, tard)).toBe(1);
+    expect((await appareilALaConnexion(etat.db, u, null, {}, process.env, tard)).nouveau).toBe(true);
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
   });
 });

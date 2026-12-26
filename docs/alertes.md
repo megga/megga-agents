@@ -6,7 +6,7 @@ Pour chaque alerte : ce qu'elle veut dire, les signaux, le seuil, ce qui manque,
 
 ## Où les alertes partent aujourd'hui
 
-- **Les agents d'entreprise** ont une chaîne complète : toutes les 5 minutes, le déclencheur de la porte (`porte/wrangler.jsonc`, `*/5 * * * *`) demande à l'atelier d'évaluer ses règles (`atelier/alertes.py`) sur le relevé chiffré de chaque client, et un e-mail ou un message Slack part au changement d'état, puis en rappel. Une alerte nouvelle s'y ajoute par une mesure (`MESURES` et `mesurer`) et une règle.
+- **Les agents d'entreprise** ont une chaîne complète : toutes les 5 minutes, le déclencheur de la porte (`porte/wrangler.jsonc`, `*/5 * * * *`) demande à l'atelier d'évaluer ses règles (`atelier/alertes.py`) sur le relevé chiffré de chaque client, et un e-mail ou un message Slack part au changement d'état, puis en rappel. Une alerte nouvelle s'y ajoute par une mesure (`MESURES` et `mesurer`) et une règle. Depuis le 25.12.2026, `credit_epuise` dit qu'un fournisseur de modèles n'a plus de crédit, ou a atteint son plafond de dépense, pour ce client : le secours répond à sa place, et il faut recharger. Elle est proposée d'office ; là où des règles sont déjà enregistrées, elle s'ajoute à la main.
 - **Le clone** n'en a aucune. Sa porte (`megga-clone`), sa passerelle (`megga-clone-passerelle`) et son relais (`megga-clone-relais`) n'ont pas de déclencheur. Ce qui existe : le relevé chiffré `GET /interne/releves` (clé d'administration, lu à la main), et les journaux sans contenu des trois Workers (`observability` allumé, journaux d'invocation éteints), lus par `wrangler tail` ou dans le tableau de bord.
 
 Les deux premières alertes concernent le clone ; la troisième, les conteneurs des agents d'entreprise.

@@ -3,7 +3,8 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
-// « Entrer » à l'écran 8 (lot 6) : l'onboarding est fini (POST /accueil/terminer), le logiciel s'ouvre. Rejouable.
+// La construction finie (lot O7) : l'onboarding est fini (POST /accueil/terminer), « Votre essai » ou le logiciel s'ouvre.
+// Rejouable.
 
 const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, { status: statut, headers: { "cache-control": "no-store" } });
 

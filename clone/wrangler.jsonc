@@ -83,15 +83,18 @@
     "RESTAURATION": "fermee",
     // La veille des comptes sans abonnement (src/porte/veille.ts, conditions § 11) : « fermee », « a-vide » (le passage du
     // jour compte ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». À vide d'abord, le temps de lire la liste
-    // (GET /interne/admin/veille), avant de l'ouvrir.
-    "VEILLE": "fermee",
+    // (GET /interne/admin/veille), avant de l'ouvrir. Tant que PAIEMENT n'est pas « reel », le passage s'arrête avant toute
+    // lecture (ni annuaire, ni Stripe, ni instance) : une ligne de journal par jour, à zéro. L'ordre d'ouverture des trois
+    // passages et de la console : docs/clone-agent/26-paiement.md, « Les comptes sans abonnement ».
+    "VEILLE": "a-vide",
     // L'avis des onze mois (src/porte/effacement.ts, conditions § 11) : « fermee », « a-vide » ou « ouverte », comme la veille.
     // À vide d'abord (GET /interne/admin/effacement), et seulement une fois la veille ouverte : l'avis ne part qu'aux comptes
     // déjà en veille. Il n'efface rien.
     "AVIS_EFFACEMENT": "fermee",
     // L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee », « a-vide » ou « ouverte ». Il détruit
     // des comptes : à vide d'abord, longtemps, en lisant GET /interne/admin/effacement-douze-mois, et seulement une fois l'avis
-    // des onze mois ouvert ; et pas avant que la console sache fermer le compte de la personne effacée (voir le fichier).
+    // des onze mois ouvert, et ouverte la fermeture du compte de la personne effacée dans la console : la variable
+    // FERMETURE_EFFACES de megga-console (console/src/lib/admin/comptes.ts), fermée par défaut.
     "EFFACEMENT": "fermee",
     // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
     // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
@@ -107,6 +110,8 @@
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
   // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
+  // La dictée de l'onboarding (src/porte/dictee.ts) : DICTEE_CLE, la clé de la transcription en direct, posée par Julien ;
+  // absente, la dictée répond 503.
   // Les listes des titulaires d'essai (15.12.2026) : COMPOSIO_TITULAIRES, APPLICATIONS_CLE_TITULAIRES, RESTAURATION_TITULAIRES
   // et PAIEMENT_TEST_TITULAIRES, des identifiants opaques séparés par des virgules. Ce sont des secrets pour que le dépôt
   // public ne dise pas quels comptes ont des droits de plus ; Julien les pose lui-même (npx wrangler secret put <NOM>, depuis

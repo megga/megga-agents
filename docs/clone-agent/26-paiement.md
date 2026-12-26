@@ -48,6 +48,28 @@ Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`,
 - **Les alertes** (e-mails de la toile), à un abonné, une fois par période : 20 % de tout ce qui reste (achetés et offerts compris ; « Continuer à l'usage » seulement s'il est éteint), crédits épuisés (sans l'usage allumé), plafond atteint, paiement de l'usage refusé. Ni à l'essai ni à l'accès offert, à qui acheter et l'usage sont fermés. Paiement coupé, la notification d'avant (80 % utilisés) reste.
 - **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer), par-dessus l'abonnement de Stripe, qui revaut quand l'accès est retiré ; refusé paiement coupé.
 
+## Les comptes sans abonnement
+
+Un compte sans abonnement passe en veille après 30 jours sans visite, reçoit un e-mail au bout de 11 mois, et est effacé au bout de 12 (confidentialité, section 8 ; après une résiliation, conditions, section 11). Trois passages par jour le font, chacun derrière sa variable de `clone/wrangler.jsonc` : `fermee`, `a-vide` (il compte ce qu'il ferait, sans rien écrire ni envoyer) ou `ouverte`.
+
+| Passage | Variable | Ce qu'il ferait maintenant (clé d'administration, toujours à vide) |
+|---|---|---|
+| la veille, `src/porte/veille.ts` | `VEILLE` | `GET /interne/admin/veille` |
+| l'avis des onze mois, `src/porte/effacement.ts` | `AVIS_EFFACEMENT` | `GET /interne/admin/effacement` |
+| l'effacement, `src/porte/effacement-douze.ts` | `EFFACEMENT` | `GET /interne/admin/effacement-douze-mois` |
+
+Le délai part de la fin de l'abonnement (`sans_le`) ou, pour un compte né en paiement réel et jamais abonné, de sa naissance (`cree_le`) ; une visite plus récente le fait repartir. Restent dehors, parce que rien ne dit depuis quand ils sont sans abonnement : un compte né avant le paiement réel (`statut` NULL), un compte du mode test, un compte sans date dont l'annuaire, Stripe ou l'instance garde la trace d'un abonnement ou d'un accès offert. Un compte coupé par l'équipe reste dehors aussi.
+
+L'ordre d'ouverture, chaque étape avec l'accord de Julien :
+
+1. `PAIEMENT` à `reel`. Avant, aucun des trois passages ne regarde un compte : à vide, la veille ne laisse qu'une ligne de journal à zéro par jour.
+2. `VEILLE` à `a-vide` (posé le 22.12.2026), la liste lue, puis `ouverte`. À vide, le passage ne demande rien aux instances : la liste peut nommer des comptes que la leur refusera ensuite (un accès offert puis retiré).
+3. `AVIS_EFFACEMENT` à `a-vide`, puis `ouverte`. Il ne regarde que les comptes en veille depuis une semaine au moins.
+4. Dans la console, `FERMETURE_EFFACES` à `a-vide`, puis `ouverte` (par Thomas) : elle ferme l'adresse et la connexion des comptes que le clone a effacés, ce que la porte ne peut pas faire. Elle se lit par `GET /api/admin/clones/effaces`, vide tant que rien n'est effacé, et se change par un déploiement de la console.
+5. `EFFACEMENT` à `a-vide`, longtemps, la liste et les raisons des refus lues, puis `ouverte`. Un effacement ne revient pas. Avant de l'ouvrir, régler `LOT_EFFACEMENT` : le passage examine 20 comptes par jour, refus compris, et chaque inscription restée sans abonnement finit par y entrer. Au-delà de 20 échéances par jour, des comptes restent après la date que leur e-mail annonce ; `lotPlein` le dit dans le rapport.
+
+Un passage refermé ne fait plus rien dès le lendemain, sauf une réouverture : un compte que l'effacement avait fermé sans l'avoir encore décidé (`a-relire`) est rendu à la personne, même avec `EFFACEMENT` à `fermee` ou `a-vide`. Un effacement déjà décidé et interrompu ne se finit qu'avec `EFFACEMENT` à `ouverte` ; la liste du passage à vide le montre (`aFinir`).
+
 ## Le contrat pour la console
 
 Avec la session du titulaire :

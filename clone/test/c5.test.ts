@@ -214,7 +214,7 @@ describe("l'adresse d'une situation", () => {
       ["Marc <Marc.Dupont@Agence.CH>", "marc.dupont@agence.ch"],
       ["a+b@c.d.ch, x@y.fr", "a+b@c.d.ch"],
       ["-x@y.zz", "-x@y.zz"],
-      ["é-marc@x.ch", "-marc@x.ch"],
+      ["é-marc@x.ch", "é-marc@x.ch"],
       ["(anne@y.ch)", "anne@y.ch"],
       ["marc@x.ch+anne@y.ch", "marc@x.ch"],
       ["a@b@c.de", "b@c.de"],

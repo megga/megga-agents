@@ -11,7 +11,7 @@
 // doublon né malgré tout (deux pages payées) est arrêté et remboursé. Chaque identifiant de Stripe est noté avec son mode
 // (test ou réel) : un identifiant de test ne vaut jamais en réel.
 
-import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
+import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, RAPPEL_ESSAI_JOURS, type Payante, type Rythme } from "../../commun/offres";
 import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
@@ -107,12 +107,17 @@ export async function etat(env: Env, titulaire: string, moi: DurableObjectStub<T
       console.log(JSON.stringify({ porte: "paiement-relecture-en-panne" }));
     }
   }
+  const possible = mode !== "coupe" && (await essaiPossible(env, f, ab.essaiPris, mode));
+  // L'essai commencé maintenant : Stripe le fait finir N jours (trial_period_days) après la création de l'abonnement, au
+  // paiement de la page de Checkout, donc quelques minutes plus tard au plus ; le rappel part RAPPEL_ESSAI_JOURS avant
+  // (abonnement.ts). Sans essai possible, ni l'un ni l'autre.
+  const fin = Date.now() + ESSAI.jours * JOUR;
   return {
     paiement: mode,
     ...ab,
     devise: ab.devise ?? deviseDuPays(f.pays),
-    essaiPossible: mode !== "coupe" && (await essaiPossible(env, f, ab.essaiPris, mode)),
-    essai: { jours: ESSAI.jours, credits: ESSAI.credits },
+    essaiPossible: possible,
+    essai: { jours: ESSAI.jours, credits: ESSAI.credits, ...(possible ? { fin, rappel: fin - RAPPEL_ESSAI_JOURS * JOUR } : {}) },
     // Le choix « je demande que le service commence tout de suite » (conditions § 10) : dans l'UE et l'EEE, sans essai.
     renonciation: f.pays.toUpperCase() !== "CH",
     prix: Object.fromEntries((Object.keys(PRIX) as Payante[]).map((o) => [o, PRIX[o]])),

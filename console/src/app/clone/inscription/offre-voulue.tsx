@@ -18,7 +18,10 @@ export function GarderOffreVoulue({ offre, rythme }: { offre?: string; rythme?: 
   return null;
 }
 
-/** « Votre essai » passé (l'onboarding, puis le logiciel) : l'offre gardée part, un autre compte de ce navigateur n'en hérite pas. */
+/**
+ * Le logiciel atteint (lot O6 : « Votre essai » à la fin du parcours, ou rien à choisir) : l'offre gardée part, un autre compte
+ * de ce navigateur n'en hérite pas. L'onboarding la garde : l'écran 8 vient après lui.
+ */
 export function OublierOffreVoulue() {
   useEffect(() => {
     document.cookie = `${COOKIE_OFFRE}=; path=/; max-age=0; samesite=lax`;

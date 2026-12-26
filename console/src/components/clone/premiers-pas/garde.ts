@@ -98,8 +98,8 @@ export function sortir(vers = "/clone") {
 }
 
 /**
- * L'onboarding fini (« Entrer », ou fini ailleurs) : le stockage vidé (les autres onglets le voient), mais pas la copie de cet
- * onglet, qui reste figé sur son écran jusqu'au départ, sans repasser par la question 1.
+ * L'onboarding fini (la construction finie, ou fini ailleurs) : le stockage vidé (les autres onglets le voient), mais pas la
+ * copie de cet onglet, qui reste figé sur son écran jusqu'au départ, sans repasser par la question 1.
  */
 export function quitter() {
   try {

@@ -478,12 +478,12 @@
  {
   "id": "n-bienvenue",
   "sujet": "Bienvenue chez MEGGA",
-  "apercu": "Votre agent Nilo, essai jusqu'au 15 décembre",
+  "apercu": "Votre clone Nilo, essai jusqu'au 15 décembre",
   "titre": "Bienvenue, Julie",
   "intro": "Votre compte MEGGA vient d'être créé.",
   "details": [
    [
-    "Votre agent",
+    "Votre clone",
     "Nilo"
    ],
    [
@@ -550,6 +550,22 @@
   "sujet": "Votre compte MEGGA est supprimé",
   "apercu": "Supprimé le 1er décembre 2026 à 22:41",
   "titre": "Votre compte est supprimé",
+  "corps": [
+   "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
+  ],
+  "details": [
+   [
+    "Quand",
+    "1er décembre 2026, 22:41"
+   ]
+  ],
+  "bouton": "Contacter le support"
+ },
+ {
+  "id": "n-suppression-clone",
+  "sujet": "Votre clone MEGGA est supprimé",
+  "apercu": "Supprimé le 1er décembre 2026 à 22:41",
+  "titre": "Votre clone est supprimé",
   "corps": [
    "Si vous n'êtes pas à l'origine de cette suppression, contactez MEGGA sans attendre."
   ],

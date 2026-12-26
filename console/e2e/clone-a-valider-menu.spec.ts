@@ -7,6 +7,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // montrée seulement), Modifier, Écarter ; choisi, il passe par le détail de la carte, comme ses boutons.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.140" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -52,17 +54,16 @@ test("À valider : le menu d'une carte", async ({ page }) => {
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("option", { name: "France" }).click();
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await passerPremiersPas(page, APP);
 

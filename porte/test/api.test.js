@@ -229,7 +229,11 @@ test("le site d'un client : transmis tel quel, refusé sans réveiller le conten
   // Le rappel d'une note changé dans la gestion (étape 4 des notes) : la même route, la même clé, transmis tel quel.
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" })).status, 202);
   assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/notes", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ note: "n0123456789ab" }) });
+  // Une recherche de client enregistrée dans la gestion (21.12.2026) : la même route, la même clé, transmise telle quelle.
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" })).status, 202);
+  assert.deepEqual(journal.at(-1), { j: "eu", nom: "cabinet", chemin: "/site/recherche", auth: `Bearer ${CLE_SITE}`, corps: JSON.stringify({ recherche: "r0123456789" }) });
   journal.length = 0;
+  assert.equal((await duSite(e, "cabinet", "recherche", { recherche: "r0123456789" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "notes", { note: "n0123456789ab" }, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "acces", avis, "court")).status, 401);
   assert.equal((await duSite(e, "cabinet", "bien", {}, "court")).status, 401);
@@ -483,6 +487,27 @@ test("le panneau d'Alix de la gestion : 504 au-delà de 90 s pour la trace et le
     rendre(Response.json({}));
     t.mock.timers.reset();
   }
+});
+
+test("un bien envoyé depuis Match : relayé tel quel, en POST seulement, avec la clé et le compte signé", async () => {
+  const journal = [];
+  const e = await env(journal, () => Response.json({ etat: "en_route", motif: null }));
+  const SIGNE = `v3:julien-essai:1766000120:${"ab".repeat(32)}`;
+  const corps = JSON.stringify({ cle: "0123456789abcdef".repeat(2), slug: "villa-essai" });
+  const demander = ({ methode = "POST", cle = CLE_SITE, compte = SIGNE, texte = corps } = {}) => recevoir(new Request("https://porte/site/cabinet/match?numero=x", {
+    method: methode, body: methode === "GET" ? undefined : texte,
+    headers: { authorization: `Bearer ${cle}`, "content-length": String(texte.length), ...(compte ? { "x-gestion-compte": compte } : {}) } }), e);
+  const r = await demander();
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await r.json(), { etat: "en_route", motif: null });
+  assert.deepEqual(journal.map((x) => [x.chemin, x.corps, x.compte]), [["/site/match", corps, SIGNE]]);
+  journal.length = 0;
+  for (const methode of ["GET", "PUT", "DELETE"]) assert.equal((await demander({ methode })).status, 405, methode);
+  assert.equal((await demander({ cle: "court" })).status, 401);
+  assert.equal((await demander({ compte: null })).status, 400);
+  assert.equal((await demander({ texte: "x".repeat(33 * 1024) })).status, 413);
+  assert.deepEqual(journal, [], "rien de tout cela ne réveille le conteneur");
 });
 
 test("le panneau d'Alix de la gestion, lot 4 : le tour relu, sa pièce, son arrêt et l'envoi préparé, relayés tels quels", async () => {

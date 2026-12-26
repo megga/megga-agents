@@ -10,6 +10,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.146" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -54,19 +56,17 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
   await page.goto(`${APP}/clone/inscription`);
+  // Un seul écran (lot O2) : prénom, e-mail, mot de passe, pays (la liste est ouverte), puis les accords.
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("option", { name: "France" }).click();
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  // Les deux accords (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Vérifier" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   // L'onboarding avant le logiciel (lot 6).
   await passerPremiersPas(page, APP);
@@ -195,7 +195,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.goto(`${APP}/clone`);
   await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
-  const lignes = page.locator('[data-testid^="journal-"]');
+  // Sans la tâche qui tourne : validé, le dernier mail la fait reprendre, et sa ligne « En cours » peut encore être là.
+  const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"])');
   await expect(lignes).toHaveCount(10);
   await expect(lignes.filter({ hasText: "Validé avec vos retouches" })).toHaveCount(1);
   await expect(lignes.filter({ hasText: "Écarté" })).toHaveCount(2);

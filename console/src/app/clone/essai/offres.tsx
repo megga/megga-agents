@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { poppins } from "@/app/admin/police";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { seDeconnecter } from "@/app/clone/(logiciel)/deconnexion";
-import { LogoMegga } from "@/components/admin/logo-megga";
-import { ActiverEntree } from "@/components/clone/entree-activer";
-import { Actions, BOUTON, BOUTON2, BOUTON2_FEN, BOUTON_ETEINT, CONTOUR, Erreur, LIEN, TITRE } from "@/components/clone/entree-styles";
+import { Bouton, Coquille, Ecran, Fa, LienDiscret, type NomFa, Pied } from "@/components/clone/onboarding/coquille";
 import { flechesRadio } from "@/components/clone/glisse";
 import { appeler } from "@/components/clone/premiers-pas/garde";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -14,42 +11,43 @@ import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
 const RYTHMES = ["mois", "an"] as const;
-// La toile (O7c-Essai-Offres) écrit le nom, le prix d'une offre et « 2 mois offerts » en Poppins 600 ; les classes grasses
-// des écrans d'entrée rendent toutes 500 (globals.css, .entree-clone), d'où la valeur écrite.
-const GRAS = "font-[600]";
-// Le bouton d'une offre (.btn, .btn2) : l'interligne de la toile, le contour clair au clavier.
-const BOUTON_OFFRE = `w-full leading-[17.5px] ${CONTOUR}`;
+
+const deux = (n: number) => String(n).padStart(2, "0");
+/** JJ.MM.AAAA, ou JJ.MM, à l'heure de l'appareil. */
+const date = (t: number, annee = true) => {
+  const d = new Date(t);
+  return `${deux(d.getDate())}.${deux(d.getMonth() + 1)}${annee ? `.${d.getFullYear()}` : ""}`;
+};
+/**
+ * Les instants viennent de la porte (GET /paiement) ; ils s'écrivent dans le fuseau de l'appareil, donc dans le navigateur
+ * seulement (celui du serveur n'est pas celui du titulaire) : faux au serveur et à l'hydratation. Les lignes des dates
+ * gardent leur hauteur en attendant (rien ne bouge autour).
+ */
+const AUCUN = () => () => {};
+const useNavigateur = () => useSyncExternalStore(AUCUN, () => true, () => false);
 
 export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
   const p = paiement;
   const essai = p.essaiPossible;
-  // L'offre venue du site (page.tsx) : son bouton est le bouton plein, son rythme d'abord ; Plus, au mois, sinon.
-  const voulue: Offre = v?.offre ?? "plus";
+  // L'offre venue du site (page.tsx) cochée d'abord, avec son rythme ; Pro au mois sinon (la pré-production).
+  const [offre, setOffre] = useState<Offre>(v?.offre ?? "pro");
   const [rythme, setRythme] = useState<Rythme>(v?.rythme ?? "mois");
   const [toutDeSuite, setToutDeSuite] = useState(false);
   const [envoi, setEnvoi] = useState<Offre | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [deconnexion, setDeconnexion] = useState(false);
   const [sortie, setSortie] = useState(false);
+  const navigateur = useNavigateur();
+  const id = useId();
+  // L'erreur s'écrit au bas de la zone qui défile : à son arrivée, elle vient sous les yeux, sans glisser (WCAG 3.3.1).
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (erreur) message.current?.scrollIntoView({ block: "nearest" });
+  }, [erreur]);
 
-  const offres = useRef<HTMLDivElement>(null);
-  // Jusqu'à quand un appui sur une offre ne compte pas (voir le glissement de l'ouverture).
-  const sourd = useRef(0);
-
-  const pret = essai || !p.renonciation || toutDeSuite;
-
-  // Au téléphone (toile T-Essai), les offres glissent de côté : l'offre venue du site arrive au premier plan, à 16 px du
-  // bord. Sur un ordinateur la grille ne défile pas, et la ligne reste sans effet. La page du serveur s'est d'abord montrée
-  // avec Plus devant : si la rangée a bougé, un appui parti vers l'ancienne place d'un bouton ne choisit rien pendant une
-  // demi-seconde (le doigt tomberait sur l'offre d'à côté). La garde suppose un glissement immédiat (aucun `scroll-behavior`).
-  useLayoutEffect(() => {
-    const l = offres.current;
-    const c = l?.querySelector<HTMLElement>("[data-choisie]");
-    if (!l || !c) return;
-    const avant = l.scrollLeft;
-    l.scrollLeft += c.getBoundingClientRect().left - l.getBoundingClientRect().left - 16;
-    if (l.scrollLeft !== avant) sourd.current = performance.now() + 500;
-  }, []);
+  // La case n'est demandée que sans essai, hors de Suisse (la porte, paiement.ts : sans elle, le paiement est refusé).
+  const demande = !essai && p.renonciation;
+  const pret = !demande || toutDeSuite;
 
   // Revenu de Stripe par « Retour », la page reprise du cache du navigateur : les boutons se rallument.
   useEffect(() => {
@@ -78,119 +76,122 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
     setErreur(TC.erreurGenerale);
   }
 
-  const libelle = (o: Offre) => (essai ? E.essayer(E.noms[o]) : E.choisir(E.noms[o]));
+  // Les informations : le premier prélèvement à la fin de l'essai, le rappel qui la précède (calculés par la porte), la
+  // résiliation. Sans essai, le prélèvement est immédiat et aucun rappel ne part ; une porte qui ne dit pas les dates, ni
+  // l'une ni l'autre ligne : seule la résiliation reste.
+  const { fin, rappel } = p.essai;
+  const infos: { ic: NomFa; texte: string; note?: string }[] = [
+    ...(essai && fin !== null ? [{ ic: "calendrier" as const, texte: navigateur ? date(fin) : "", note: E.prelevement }] : []),
+    ...(essai && rappel !== null ? [{ ic: "cloche" as const, texte: navigateur ? E.rappel(date(rappel, false)) : "" }] : []),
+    { ic: "sortie", texte: E.resilier },
+  ];
+
   return (
-    <div className={`entree-clone ${poppins.variable} relative flex min-h-dvh flex-col overflow-x-clip bg-bg text-ink`}>
-      <ActiverEntree classes={poppins.variable} />
-      <header className="flex h-[88px] flex-none items-center px-10 max-[700px]:h-[78px] max-[700px]:px-6">
-        <LogoMegga className="h-[26px] w-auto text-ink max-[700px]:h-[22px]" />
-      </header>
-      <main className="flex flex-1 flex-col items-center justify-center gap-[22px] px-10 pb-[84px] max-[700px]:justify-start max-[700px]:gap-[18px] max-[700px]:px-4 max-[700px]:pt-2 max-[700px]:pb-[calc(64px+env(safe-area-inset-bottom,0px))]">
-        <div className="flex flex-col items-center gap-1.5 text-center">
-          <h1 className={TITRE}>{essai ? E.titre : E.titreSans}</h1>
-          {essai && <p className="m-0 text-[15px] leading-[22px] text-muted-ink">{E.gratuit(prix(0, p.devise), p.essai.jours)}</p>}
+    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau">
+      <Ecran
+        titre={essai ? E.titre : E.titreSans}
+        pied={
+          <Pied
+            gauche={
+              // La case, quand elle est demandée, prend sa ligne ; « Se déconnecter » reste à gauche du bouton (un ordinateur
+              // partagé : l'écran 8 n'a pas d'autre sortie).
+              <>
+                {demande && (
+                  <label className="ob-case">
+                    <input type="checkbox" checked={toutDeSuite} onChange={(e) => setToutDeSuite(e.target.checked)} />
+                    <b>
+                      <Fa nom="coche" className="size-[11px] fill-current" />
+                    </b>
+                    <span id={`${id}case`}>{E.toutDeSuite}</span>
+                  </label>
+                )}
+                <LienDiscret onClick={() => setDeconnexion(true)}>{TC.seDeconnecter}</LienDiscret>
+              </>
+            }
+          >
+            <Bouton occupe={envoi !== null} eteint={!pret} aria-describedby={demande ? `${id}case` : undefined} onClick={() => void choisir(offre)}>
+              {essai ? E.essayer(E.noms[offre]) : E.choisir(E.noms[offre])}
+            </Bouton>
+          </Pied>
+        }
+      >
+        <div className="ob-essai-tete">
+          <Bascule valeur={rythme} choisir={setRythme} />
+          <span className="ob-offert">{E.deuxMois}</span>
         </div>
 
         <div
           role="radiogroup"
-          aria-label={E.rythme}
-          onKeyDown={(e) => flechesRadio(e, RYTHMES, RYTHMES.indexOf(rythme), setRythme)}
-          className="relative grid w-[360px] max-w-full grid-cols-[2fr_3fr] rounded-full bg-champ p-1 max-[700px]:w-full"
+          aria-label={E.offres}
+          onKeyDown={(e) => flechesRadio(e, OFFRES, OFFRES.indexOf(offre), setOffre)}
+          className="ob-offres"
         >
-          <span
-            aria-hidden
-            className={`absolute top-1 bottom-1 rounded-full bg-ink transition-[left,width] duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${rythme === "an" ? "left-[calc(4px+(100%-8px)*.4)] w-[calc((100%-8px)*.6)]" : "left-1 w-[calc((100%-8px)*.4)]"}`}
-          />
-          {RYTHMES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              role="radio"
-              aria-checked={rythme === r}
-              tabIndex={rythme === r ? 0 : -1}
-              onClick={() => setRythme(r)}
-              className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-full px-4 text-[14px] font-medium whitespace-nowrap transition-colors duration-[250ms] ease-[ease] ${CONTOUR} ${rythme === r ? "text-bg" : "text-muted-ink"}`}
-            >
-              {r === "mois" ? E.auMois : E.aLAnnee}
-              {r === "an" && <span className={`rounded-[20px] bg-[#1F945D] px-[7px] py-0.5 text-[11.5px] leading-4 ${GRAS} text-white`}>{E.deuxMois}</span>}
-            </button>
-          ))}
-        </div>
-
-        {!essai && p.renonciation && (
-          <button type="button" role="checkbox" aria-checked={toutDeSuite} onClick={() => setToutDeSuite(!toutDeSuite)} className={`flex items-start gap-2.5 rounded-[6px] text-left text-[14px] leading-5 text-ink focus-visible:outline-offset-4 ${CONTOUR}`}>
-            <span className={`mt-px grid size-[18px] flex-none place-items-center rounded-[6px] ${toutDeSuite ? "bg-bleu" : "bg-champ"}`}>
-              {toutDeSuite && (
-                <svg viewBox="0 0 24 24" aria-hidden className="size-[11px] text-white">
-                  <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </span>
-            <span>{E.toutDeSuite}</span>
-          </button>
-        )}
-
-        <div ref={offres} className="grid w-full max-w-[960px] grid-cols-3 gap-3 max-[700px]:-mx-4 max-[700px]:flex max-[700px]:w-[calc(100%+32px)] max-[700px]:snap-x max-[700px]:snap-mandatory max-[700px]:scroll-px-4 max-[700px]:gap-2.5 max-[700px]:overflow-x-auto max-[700px]:px-4 max-[700px]:pb-1 max-[700px]:[scrollbar-width:none] max-[700px]:[&::-webkit-scrollbar]:hidden">
           {OFFRES.map((o) => {
-            const total = p.prix[o][rythme];
-            const choisie = o === voulue;
+            const [premiere, ...lignes] = E.lignes[o];
+            const cochee = o === offre;
             return (
-              <section key={o} aria-label={E.noms[o]} data-choisie={choisie || undefined} className={`flex flex-col rounded-[18px] p-[22px] pb-6 max-[700px]:w-[calc(100%-40px)] max-[700px]:flex-none max-[700px]:snap-start ${choisie ? "bg-[#26282C]" : "bg-carte"}`}>
-                <span className={`text-[17px] leading-[22px] ${GRAS}`}>{E.noms[o]}</span>
-                <span className={`mt-2 mb-[18px] text-[26px] leading-[30px] ${GRAS} tracking-[-0.5px] tabular-nums`}>
-                  {prix(rythme === "an" ? parMoisDeLAnnee(total) : total, p.devise)}
-                  <span className="mt-[3px] block text-[12.5px] leading-4 font-normal tracking-normal text-muted-ink">{rythme === "an" ? E.parAn(prix(total, p.devise)) : E.parMois}</span>
+              <button
+                key={o}
+                type="button"
+                role="radio"
+                aria-checked={cochee}
+                tabIndex={cochee ? 0 : -1}
+                aria-labelledby={`${id}n${o} ${id}p${o}`}
+                aria-describedby={`${id}s${o} ${id}l${o}`}
+                onClick={() => setOffre(o)}
+                className="ob-of"
+              >
+                <span className="ob-of-haut">
+                  <span className="ob-of-nom" id={`${id}n${o}`}>
+                    {E.noms[o]}
+                  </span>
+                  {/* Le prix par mois, et à l'année le total dessous (le format de Réglages › Forfait). */}
+                  <span className="ob-of-prix" id={`${id}p${o}`}>
+                    {prix(rythme === "an" ? parMoisDeLAnnee(p.prix[o].an) : p.prix[o].mois, p.devise)}
+                    <span className="ob-of-rythme">{rythme === "an" ? E.parAn(prix(p.prix[o].an, p.devise)) : E.parMois}</span>
+                  </span>
+                  <small id={`${id}s${o}`}>{premiere[0]}</small>
                 </span>
-                <button
-                  type="button"
-                  disabled={envoi !== null}
-                  aria-disabled={!pret}
-                  onClick={() => void (performance.now() >= sourd.current && choisir(o))}
-                  className={`${BOUTON_OFFRE} ${!pret ? BOUTON_ETEINT : choisie ? BOUTON : BOUTON2}`}
-                >
-                  {libelle(o)}
-                </button>
-                <ul className="m-0 mt-[18px] flex list-none flex-col gap-2 p-0 pt-[18px] shadow-[inset_0_var(--fin)_0_#3A3C41]">
-                  {E.lignes[o].map(([texte, oui]) => (
-                    <li key={texte} className={`flex items-start gap-2 text-[13.5px] leading-[19px] ${oui ? "text-ink" : "text-[#6B6E75]"}`}>
-                      {oui ? (
-                        <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden className="mt-[2.5px] size-3.5 flex-none text-muted-ink">
-                          <path d="M205.66,85.66l-96,96a8,8,0,0,1-11.32,0l-40-40a8,8,0,0,1,11.32-11.32L104,164.69l90.34-90.35a8,8,0,0,1,11.32,11.32Z" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 24 24" aria-hidden className="mt-[2.5px] size-3.5 flex-none text-[#4A4C52]">
-                          <path d="M7 12h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                        </svg>
-                      )}
-                      <span>
-                        {!oui && <span className="sr-only">{E.sansCela}</span>}
-                        {texte}
-                      </span>
-                    </li>
+                {/* Dans un radio, la liste n'est pas exposée : une virgule cachée sépare les lignes lues à la suite. */}
+                <span className="ob-of-liste" id={`${id}l${o}`}>
+                  {lignes.map(([texte, oui]) => (
+                    <span key={texte}>
+                      <Fa nom={oui ? "coche" : "croix"} />
+                      {!oui && <span className="ob-cache">{E.sansCela}</span>}
+                      {texte}
+                      <span className="ob-cache">, </span>
+                    </span>
                   ))}
-                </ul>
-              </section>
+                </span>
+              </button>
             );
           })}
         </div>
 
-        <Erreur texte={erreur} />
-        <p className="m-0 mt-0.5 text-center text-[14px] leading-[26px] max-[700px]:mt-0">
-          <button type="button" className={`${LIEN} leading-5 hover:no-underline! ${CONTOUR}`} onClick={() => setDeconnexion(true)}>
-            {TC.seDeconnecter}
-          </button>
-        </p>
-      </main>
-      {/* Aux styles des écrans d'entrée (comme la première protection) : les couleurs du logiciel ne valent pas ici. */}
+        <div className="ob-lignes ob-infos">
+          {infos.map((l) => (
+            <div key={l.ic} className="ob-rang">
+              <Fa nom={l.ic} />
+              <span>{l.texte || "\u00A0"}</span>
+              {l.note && <small>{l.note}</small>}
+            </div>
+          ))}
+        </div>
+
+        {erreur && (
+          <p ref={message} role="alert" className="ob-msg-err flex-none">
+            {erreur}
+          </p>
+        )}
+      </Ecran>
+      {/* Aux couleurs de l'onboarding (la coquille les déclare aussi à la racine, pour les fenêtres portées hors d'elle). */}
       <Dialog open={deconnexion} onOpenChange={setDeconnexion}>
-        <DialogContent className="max-w-[420px] rounded-2xl border-0 p-8">
+        <DialogContent className="max-w-[420px] rounded-[14px] border-0 bg-(--ob-carte) p-8 text-(--ob-encre)">
           <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.seDeconnecterConfirmer}</DialogTitle>
-          <Actions>
-            <button type="button" className={BOUTON2_FEN} onClick={() => setDeconnexion(false)}>{TC.annuler}</button>
-            <button
-              type="button"
-              className={BOUTON}
-              disabled={sortie}
+          <div className="mt-6 flex items-center justify-end gap-4">
+            <LienDiscret onClick={() => setDeconnexion(false)}>{TC.annuler}</LienDiscret>
+            <Bouton
+              occupe={sortie}
               onClick={async () => {
                 setSortie(true);
                 // La session pas fermée : la fenêtre se ferme et l'erreur se dit sous les offres.
@@ -202,10 +203,71 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
               }}
             >
               {TC.seDeconnecter}
-            </button>
-          </Actions>
+            </Bouton>
+          </div>
         </DialogContent>
       </Dialog>
+    </Coquille>
+  );
+}
+
+/**
+ * La bascule « Au mois » / « À l'année » (la pré-production, .bascule) : la pastille blanche glisse sous le choix. Tant qu'elle
+ * n'est pas mesurée (le rendu du serveur), le bouton pressé porte lui-même le fond blanc ; la largeur du texte en 500 est
+ * réservée, le choix ne fait pas bouger l'autre bouton. La transition de la pastille repart d'où elle est, au premier choix
+ * seulement (rien ne glisse à l'arrivée).
+ */
+function Bascule({ valeur, choisir }: { valeur: Rythme; choisir: (r: Rythme) => void }) {
+  const boite = useRef<HTMLDivElement>(null);
+  const anime = useRef(false);
+  useLayoutEffect(() => {
+    const b = boite.current;
+    if (!b) return;
+    const poser = () => {
+      const on = b.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!on) return;
+      b.style.setProperty("--ob-px", `${on.offsetLeft}px`);
+      b.style.setProperty("--ob-pw", `${on.offsetWidth}px`);
+      b.classList.add("ob-mesuree");
+      if (anime.current) b.classList.add("ob-pret");
+    };
+    poser();
+    let vivant = true;
+    void document.fonts?.ready.then(() => vivant && poser());
+    return () => {
+      vivant = false;
+    };
+  }, [valeur]);
+  return (
+    <div ref={boite} className="ob-bascule" role="group" aria-label={E.rythme}>
+      <span className="ob-bascule-pastille" aria-hidden="true" />
+      {RYTHMES.map((r) => {
+        const t = r === "mois" ? E.auMois : E.aLAnnee;
+        return (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={valeur === r}
+            data-t={t}
+            onClick={() => {
+              anime.current = true;
+              choisir(r);
+            }}
+            onKeyDown={(e) => {
+              // Les flèches passent d'un rythme à l'autre, comme dans les offres.
+              if (!["ArrowLeft", "ArrowRight"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+              e.preventDefault();
+              document.documentElement.classList.remove("souris");
+              const autre = r === "mois" ? "an" : "mois";
+              anime.current = true;
+              choisir(autre);
+              boite.current?.querySelectorAll<HTMLButtonElement>("button")[RYTHMES.indexOf(autre)]?.focus();
+            }}
+          >
+            <span>{t}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

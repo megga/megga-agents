@@ -25,6 +25,9 @@ export interface EnvExterieur {
 /** Au-delà de ce nombre de jetons lus par une requête, le modèle léger se paie au prix long (PRIX_LEGER_LONG). */
 export const SEUIL_LONG = 100_000;
 
+/** Les jetons de sortie d'une requête, réflexion comprise, quand l'instance ne les borne pas (RequeteModele.sortieMax). */
+export const SORTIE_EXTERIEUR = 16_000;
+
 export const modeleDe = (env: EnvExterieur, p: Palier) => (p === "leger" ? env.MODELE_LEGER : p === "difficile" ? env.MODELE_DIFFICILE : env.MODELE_STANDARD);
 
 export interface Sortie {
@@ -53,6 +56,11 @@ export async function appelerExterieur(
   messages: Anthropic.Beta.Messages.BetaMessageParam[],
   outils: OutilDef[],
   reflexion: Reflexion = "moyen",
+  /**
+   * La borne de sortie demandée par l'instance, déjà relue (index.ts). Bornée, la requête part une seule fois : un
+   * `pause_turn` n'est pas relancé et finit en erreur, la dépense ne passe jamais ce que la trésorerie a réservé.
+   */
+  borne?: number,
 ): Promise<Sortie> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
   const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
@@ -62,12 +70,12 @@ export async function appelerExterieur(
   const contenu: Anthropic.Beta.Messages.BetaContentBlock[] = [];
   let suite = messages;
   // `pause_turn` : le tour s'est interrompu côté serveur ; on renvoie pour qu'il continue (trois fois au plus).
-  for (let essai = 0; essai < 3; essai++) {
+  for (let essai = 0; essai < (borne === undefined ? 3 : 1); essai++) {
     let reponse: Anthropic.Beta.Messages.BetaMessage;
     try {
       reponse = await client.beta.messages.create({
         model: modeleDe(env, palier),
-        max_tokens: 16000,
+        max_tokens: borne ?? SORTIE_EXTERIEUR,
         ...secours,
         output_config: { effort: EFFORT[reflexion] },
         // La partie stable des consignes en tête, gardée en cache ; la partie du tour ensuite, en cache aussi pour les tours

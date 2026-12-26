@@ -8,7 +8,8 @@ tourne toujours, sans modèle ni clé. Numéros et noms d'essai seulement.
   outils (nom, signature, description) sont ceux de l'instantané tests/donnees/panneau_instantane.json.
 
 L'instantané a été pris le 19.12.2026 sur megga-agents 00d2f40d (outils et consignes identiques à 9d7dfdea), avant le
-branchement des consignes du panneau. Pour le refaire sur un commit donné, sans toucher au dossier de travail :
+branchement des consignes du panneau ; refait le 21.12.2026 pour Chalet et le maximum de chambres (preparer_annonce,
+chercher_biens, recherche_client : signatures et descriptions, rien d'autre). Pour le refaire sur un commit donné, sans toucher au dossier de travail :
 
     git worktree add --detach /chemin/jetable <commit>
     cp tests/test_panneau_consignes.py /chemin/jetable/tests/

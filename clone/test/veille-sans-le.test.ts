@@ -1,13 +1,14 @@
 // `sans_le` : depuis quand un compte est sans abonnement (lot de la veille et de l'effacement, E8 et E9).
 //
 // Les conditions, section 11, comptent les onze et douze mois depuis la RÉSILIATION. Or, en mode payant, un compte naît
-// déjà `statut = 'sans'` sans avoir jamais été abonné : écrire la date à chaque passage en `sans` lancerait l'horloge
-// de l'effacement sur une simple inscription, ce que les conditions ne prévoient pas. D'où l'invariant que ces essais
-// gardent, et que `MAJ_SANS_LE` tient dans la même écriture que `statut`.
+// déjà `statut = 'sans'` sans avoir jamais été abonné : écrire la date à chaque passage en `sans` dirait la fin d'un
+// abonnement qui n'a pas existé. D'où l'invariant que ces essais gardent, et que `MAJ_SANS_LE` tient dans la même écriture
+// que `statut`. Le délai d'un compte jamais abonné part de sa naissance (src/porte/veille.ts, `depuisLe`), sans cette date.
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MAJ_SANS_LE, valeursSansLe } from "../src/porte/paiement";
+import { COLONNES, CONCERNE, depuisLe, type LigneVeille } from "../src/porte/veille";
 
 const INSTANT = 1_765_000_000_000;
 
@@ -29,6 +30,9 @@ async function passerA(id: string, statut: string, mode: string | null = "test")
 const lire = async (id: string) =>
   (await env.ANNUAIRE.prepare("SELECT statut, sans_le FROM titulaires WHERE id = ?").bind(id).first<{ statut: string | null; sans_le: number | null }>())!;
 
+/** La ligne telle que la veille la lirait, ou null si elle n'est pas de celles qu'elle regarde (`CONCERNE`). */
+const vuParLaVeille = (id: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND ${CONCERNE}`).bind(id).first<LigneVeille>();
+
 describe("la date de fin d'abonnement", () => {
   beforeEach(async () => {
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id LIKE 'v\\_%' ESCAPE '\\'").run();
@@ -45,6 +49,40 @@ describe("la date de fin d'abonnement", () => {
     await poser("v_neuf", "sans", null);
     await passerA("v_neuf", "sans");
     expect(await lire("v_neuf")).toEqual({ statut: "sans", sans_le: null });
+  });
+
+  it("n'est pas ce qui date un compte neuf : son délai part de sa naissance, et sa date reste vide", async () => {
+    await poser("v_jamais", "sans", null, null, null);
+    await passerA("v_jamais", "sans", "reel");
+    expect(await lire("v_jamais")).toEqual({ statut: "sans", sans_le: null });
+    expect(depuisLe((await vuParLaVeille("v_jamais"))!)).toBe(INSTANT - 400 * 86_400_000);
+  });
+
+  it("vide avec un abonnement connu, un mode test ou une histoire inconnue : le compte reste hors de la veille", async () => {
+    // Tous finissent `sans` et sans date ; aucun n'est « jamais abonné » pour autant.
+    const cas: [string, string | null, string | null, string | null][] = [
+      // Un abonnement de test resté au passage au réel, puis le même déjà sans abonnement.
+      ["v_h1", "actif", "test", "sub_v"],
+      ["v_h2", "sans", "test", "sub_v"],
+      // Un abonnement réel connu dont la fin n'a pas été datée.
+      ["v_h3", "sans", "reel", "sub_v"],
+      // Rien de connu que le mode test.
+      ["v_h4", null, "test", null],
+    ];
+    for (const [id, statut, mode, abonnement] of cas) {
+      await poser(id, statut, null, mode, abonnement);
+      await passerA(id, "sans", "reel");
+      expect(await lire(id)).toEqual({ statut: "sans", sans_le: null });
+      expect(await vuParLaVeille(id)).toBeNull();
+    }
+    // Né avant le paiement et jamais repassé par lui : `statut` NULL, hors de la veille.
+    await poser("v_h5", null, null, null, null);
+    expect(await vuParLaVeille("v_h5")).toBeNull();
+    // Ce que l'annuaire ne peut pas dire : un accès offert puis retiré à un compte qui n'avait rien. Seule l'instance le sait, et
+    // elle refuse (test/paiement/veille.test.ts).
+    await poser("v_h6", "offert", null, null, null);
+    await passerA("v_h6", "sans", "reel");
+    expect(await vuParLaVeille("v_h6")).not.toBeNull();
   });
 
   it("ne bouge pas tant que le compte reste sans abonnement", async () => {

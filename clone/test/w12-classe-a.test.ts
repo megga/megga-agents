@@ -245,15 +245,26 @@ describe("à la passerelle : un IBAN coupé garde la tâche sur les modèles mai
     // Le témoin : le même message sans numéro sort.
     expect(await env.PASSERELLE.generer(requete("Bonjour 👩‍💻, à demain ❤️, le 2026-12-12 au 079 123 45 67"))).toMatchObject({ route: "exterieur" });
   });
+
+  it("le dernier contrôle relit ce qui sort sans ses échappements : un IBAN coupé par eux dans les consignes du tour y reste", async () => {
+    const variable = (iban: string) => ({ ...requete("Bonjour"), variable: `Dernière note : {"a":"${iban}"}, à classer` });
+    expect(await env.PASSERELLE.generer(variable("CH93\\t0076\\t2011\\t6238\\t5295\\t7"))).toMatchObject({ route: "maison", motif: "fuite-evitee:classe-A" });
+    expect(await env.PASSERELLE.generer(variable("CH93\\t0076"))).toMatchObject({ route: "exterieur" });
+  });
 });
 
 /**
  * Le message qui fait appeler un outil tel quel au faux modèle, chaque signe hors ASCII, chaque « / » et chaque « - » de
- * l'entrée écrits en échappement JSON : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
- * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel.
+ * l'entrée écrits par leur code : le message du titulaire est tout en ASCII et ne se lit pas comme un numéro ;
+ * l'invisible, la pleine chasse ou le séparateur n'arrivent que dans l'appel. Le code est à nous (OUTILCODE) : le message ne se
+ * lit comme un numéro ni tel quel, ni sans ses échappements ; en échappement JSON (`simple`), il se lit comme lui.
  */
-const corpsEchappe = async (jeton: string, nom: string, entree: unknown) => {
-  const texte = `OUTIL ${nom} ${JSON.stringify(entree).replace(/[^\x00-\x7F]|[/-]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}`;
+const corpsEchappe = async (jeton: string, nom: string, entree: unknown, simple = false) => {
+  const coder = (c: string) => {
+    const code = `u${c.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    return simple ? `\\${code}` : `(${code})`;
+  };
+  const texte = `${simple ? "OUTIL" : "OUTILCODE"} ${nom} ${JSON.stringify(entree).replaceAll("\\t", coder("\t")).replace(/[^\x00-\x7F]|[/-]/g, coder)}`;
   expect(texte).toMatch(/^[\x00-\x7F]*$/);
   return (await appel("/messages", jeton, { texte })).corps as Json;
 };
@@ -279,7 +290,7 @@ const RETIRE = { reponse: "Je ne garde jamais un secret : votre message a été 
 const outilEchappe = async (jeton: string, nom: string, entree: unknown) => (await corpsEchappe(jeton, nom, entree)).actions as Json[];
 /** Jamais proposé : refusé par le sas, ou retiré dès le message (RETIRES_DES_LE_MESSAGE). */
 async function jamaisPropose(jeton: string, nom: string, entree: unknown, envoi: string) {
-  const corps = await corpsEchappe(jeton, nom, entree);
+  const corps = await corpsEchappe(jeton, nom, entree, RETIRES_DES_LE_MESSAGE.has(envoi));
   if (!RETIRES_DES_LE_MESSAGE.has(envoi)) return expect((corps.actions as Json[])[0], envoi).toMatchObject(REFUS);
   expect(corps, envoi).toMatchObject(RETIRE);
   expect(corps.actions ?? [], envoi).toEqual([]);

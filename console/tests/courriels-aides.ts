@@ -22,6 +22,7 @@ export function sujetDe(id: DonneesCourriel["id"], geste: (typeof GESTES)[number
     "s-adresse": { id: "s-adresse", adresse: "x", ...MOMENT },
     "s-nouvelle": { id: "s-nouvelle", ...MOMENT, lien: LIEN },
     "n-suppression": { id: "n-suppression", ...MOMENT },
+    "n-suppression-clone": { id: "n-suppression-clone", ...MOMENT },
   } as Partial<Record<DonneesCourriel["id"], DonneesCourriel>>;
   const donnees = d[id];
   if (!donnees) throw new Error(`e-mail sans exemple dans les essais : ${id}`);

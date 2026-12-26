@@ -20,15 +20,18 @@
 // prénom d'agent.
 
 import { getDocumentProxy } from "unpdf";
+import { enForme } from "../../commun/formes-unicode";
 import type { Bloc } from "../../commun/modele";
 import { BORNES_PIECES } from "../../commun/relais";
 import { classer } from "../../passerelle/src/classes";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
+import { oublierConfiees } from "./confiee";
 import { oublierLecteurs } from "./conversations";
 import { signatureValide } from "./onboarding";
 import type { DefOutil } from "./outils";
 import { decoder, encoder } from "./sens";
+import { tropLongAComposer, uneLigne } from "./texte-borne";
 
 /** Toutes les bornes des documents, en un seul endroit. Les tailles en octets. */
 export const BORNES_DOCUMENTS = {
@@ -614,8 +617,14 @@ export function decouper(texte: string): { morceaux: string[]; longueur: number 
 
 // ---------- Déposer, lire, supprimer ----------
 
-/** Le nom d'un fichier, sur une ligne, borné. */
-export const nomPropre = (v: unknown) => (typeof v === "string" ? v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\]/gu, " ").replace(/\s+/g, " ").trim() : "");
+/** Un nom reçu, en unités, au plus : au-delà, il n'est pas lu. Bien plus qu'un vrai nom. */
+export const NOM_LU = 64 * 1024;
+
+/** Le nom d'un fichier, sur une ligne, borné avant le nettoyage : vide s'il est trop long, et refusé comme un nom vide. */
+export function nomPropre(v: unknown): string {
+  const t = typeof v === "string" && v.length <= NOM_LU ? uneLigne(v.replace(/[/\\]/g, " ")) : "";
+  return tropLongAComposer(t, BORNES_DOCUMENTS.nom) ? "" : t.normalize("NFC");
+}
 
 const vue = (d: { id: number; agent: number; type: string; taille: number; origine: string; texte: number; cree_le: number }, nom: string): Document => ({
   id: d.id,
@@ -691,26 +700,35 @@ export async function preparer(
   return { doc, agent, nom: f.nom, nomC, type: f.type, taille: f.octets.length, sensible, longueur: f.decoupe.longueur, parts, textes };
 }
 
-/** Écrire des documents prêts, tous ou aucun (une seule transaction), puis planifier leurs vecteurs. */
-export async function inscrire(m: Magasin, prets: DocumentPret[]): Promise<Document[]> {
-  const maintenant = Date.now();
-  m.ctx.storage.transactionSync(() => {
-    for (const d of prets) {
-      m.sql(
-        "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
-        d.doc, d.agent, d.nomC, d.type, d.taille, d.sensible ? 1 : 0, d.longueur, maintenant,
-      );
-      for (const [rang, p] of d.parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, p);
-      for (const [rang, t] of d.textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, t);
-    }
-  });
+/**
+ * Écrire des documents prêts, sans transaction à soi : l'appelant en ouvre une (inscrire), ou écrit dans la sienne (la
+ * construction de l'onboarding, onboarding.ts). Leurs vecteurs restent à planifier (planifierVecteurs).
+ */
+export function ecrire(m: Magasin, prets: DocumentPret[], maintenant: number): void {
   for (const d of prets) {
+    m.sql(
+      "INSERT INTO documents (id, agent, nom_c, type, taille, origine, sensible, texte, cree_le) VALUES (?, ?, ?, ?, ?, 'titulaire', ?, ?, ?)",
+      d.doc, d.agent, d.nomC, d.type, d.taille, d.sensible ? 1 : 0, d.longueur, maintenant,
+    );
+    for (const [rang, p] of d.parts.entries()) m.sql("INSERT INTO documents_parts (document, agent, rang, octets_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, p);
+    for (const [rang, t] of d.textes.entries()) m.sql("INSERT INTO morceaux (document, agent, rang, texte_c) VALUES (?, ?, ?, ?)", d.doc, d.agent, rang, t);
     m.compter("documents_deposes");
     m.compter("documents_octets", d.taille);
     if (d.sensible) m.compter("documents_sensibles");
   }
+}
+
+/** Les vecteurs des documents écrits, dans le plafond du jour : une échéance « documents », une seule à la fois. */
+export async function planifierVecteurs(m: Magasin, prets: DocumentPret[], maintenant: number): Promise<void> {
   if (prets.some((d) => d.textes.length) && !m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'documents'"))
     await m.planifier("documents", maintenant + BORNES_DOCUMENTS.delaiVecteurs);
+}
+
+/** Écrire des documents prêts, tous ou aucun (une seule transaction), puis planifier leurs vecteurs. */
+export async function inscrire(m: Magasin, prets: DocumentPret[]): Promise<Document[]> {
+  const maintenant = Date.now();
+  m.ctx.storage.transactionSync(() => ecrire(m, prets, maintenant));
+  await planifierVecteurs(m, prets, maintenant);
   return prets.map((d) => vue({ id: d.doc, agent: d.agent, type: d.type, taille: d.taille, origine: "titulaire", texte: d.textes.length, cree_le: maintenant }, d.nom));
 }
 
@@ -722,7 +740,7 @@ export async function deposer(m: Magasin, agent: number, entree: { nom: unknown;
   if (!agentExiste(m, agent)) return refus(404, "agent introuvable", "id");
   const nom = nomPropre(entree.nom);
   if (!nom || [...nom].length > BORNES_DOCUMENTS.nom) return refus(400, "nom invalide", "nom");
-  const type = typeof entree.type === "string" ? entree.type.split(";")[0].trim().toLowerCase() : "";
+  const type = typeof entree.type === "string" ? entree.type.split(";", 1)[0].trim().toLowerCase() : "";
   if (!estTypeRecu(type)) return refus(400, "type refusé", "type");
   if (!(entree.octets instanceof Uint8Array) || !entree.octets.length) return refus(400, "fichier invalide", "fichier");
   if (entree.octets.length > BORNES_DOCUMENTS.fichier) return refus(413, "fichier trop grand", "fichier");
@@ -805,7 +823,8 @@ export async function fichier(m: Magasin, id: number, agent?: number): Promise<{
 /**
  * Supprimer un document : sa ligne, son fichier, ses morceaux et leurs vecteurs, et le fil des tâches qui l'ont lu (ses
  * extraits y sont, documents_lus) ; les échanges de ces tâches, qui ont pu le citer, ne sont plus rendus par la recherche dans
- * la conversation ni redonnés par le fil récent (conversations.ts). Vrai s'il existait.
+ * la conversation ni redonnés par le fil récent (conversations.ts), et les cartes des tâches confiées par ces demandes
+ * partent (confiee.ts). Vrai s'il existait.
  */
 export function supprimer(m: Magasin, id: number): boolean {
   const d = m.sql<{ agent: number }>("SELECT agent FROM documents WHERE id = ?", id)[0];
@@ -813,6 +832,7 @@ export function supprimer(m: Magasin, id: number): boolean {
   m.ctx.storage.transactionSync(() => {
     m.sql("UPDATE taches SET fil_c = NULL WHERE id IN (SELECT tache FROM documents_lus WHERE document = ?)", id);
     oublierLecteurs(m, "document", id);
+    oublierConfiees(m, "document", id);
     m.sql("DELETE FROM documents_lus WHERE document = ?", id);
     m.sql("DELETE FROM morceaux WHERE document = ? AND agent = ?", id, d.agent);
     m.sql("DELETE FROM documents_parts WHERE document = ? AND agent = ?", id, d.agent);
@@ -898,8 +918,7 @@ export async function vectoriser(m: Magasin): Promise<number> {
 /** Les mots d'un texte, sans accents, en minuscules, de trois lettres au moins (ou d'un nombre de deux chiffres). */
 export const motsDe = (t: string) =>
   new Set(
-    t
-      .normalize("NFD")
+    enForme(t, "NFD")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)

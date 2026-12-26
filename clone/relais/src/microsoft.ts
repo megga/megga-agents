@@ -3,6 +3,7 @@
 // Les identifiants sont « immuables » (Prefer: IdType="ImmutableId") : un mail archivé, ou un brouillon envoyé, garde le
 // même identifiant ; l'instance le désigne toujours par lui. Le journal ne contient que des genres et des nombres.
 
+import { couperExpediteur } from "../../commun/expediteur";
 import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, type PieceJointe, piecesConformes, PORTEES_ECRITURE_MICROSOFT, PORTEES_MICROSOFT, type RechercheMail, SERVICES_MICROSOFT, type ServiceMicrosoft } from "../../commun/relais";
 
 export interface EnvMicrosoft {
@@ -117,8 +118,10 @@ const CHAMPS = "id,conversationId,subject,from,toRecipients,ccRecipients,sentDat
 
 const nomAdresse = (x?: Adresse) => {
   const a = x?.emailAddress?.address ?? "";
-  const n = (x?.emailAddress?.name ?? "").replace(/[<>"\r\n]/g, " ").trim();
-  return a ? (n && n.toLowerCase() !== a.toLowerCase() ? `${n} <${a}>` : a) : n;
+  const n = (x?.emailAddress?.name ?? "").replace(/[<>"\\\r\n]/g, " ").trim();
+  // Un nom qui contient une adresse va entre guillemets, comme chez Gmail : il ne se lit pas comme celle du champ.
+  const nom = n.includes("@") ? `"${n}"` : n;
+  return a ? (n && n.toLowerCase() !== a.toLowerCase() ? `${nom} <${a}>` : a) : nom;
 };
 
 function versMail(x: Message, envoyes: string | null, avecCorps: boolean, envoye?: boolean): MailLu {
@@ -128,7 +131,7 @@ function versMail(x: Message, envoyes: string | null, avecCorps: boolean, envoye
     id: x.id,
     fil: x.conversationId ?? x.id,
     sens,
-    de: nomAdresse(x.from).slice(0, 300),
+    de: couperExpediteur(nomAdresse(x.from)),
     a: [...(x.toRecipients ?? []), ...(x.ccRecipients ?? [])].map(nomAdresse).filter(Boolean).join(", ").slice(0, 1000),
     sujet: (x.subject ?? "").slice(0, 300),
     date,

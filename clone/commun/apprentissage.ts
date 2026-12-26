@@ -4,30 +4,32 @@
 // apprendre ; elle rend le score, de 1 % à la naissance jusqu'à un plafond de 99 % jamais atteint. Le même calcul sert à
 // l'étude (outils/etude-apprentissage.mjs), aux essais et à l'instance.
 
-/** Ce que le clone a appris, en nombres seulement (aucun contenu). */
+/**
+ * Ce que le clone a appris, en nombres seulement (aucun contenu) : seulement ce qu'il peut servir dans ses réponses, ce que
+ * ses consignes et le dossier du tour peuvent prendre (choix de Julien du 21.12.2026).
+ */
 export interface Acquis {
   /** Les styles d'écriture connus, un par contexte (langue, registre). */
   styles: number;
   /** Les vrais extraits du titulaire, gardés comme exemples. */
   exemples: number;
-  /** Les décisions connues, et parmi elles les sûres (certitude d'au moins 0,8, ou dites par lui). */
+  /** Les décisions que le dossier prend (vues trois fois au moins, ou dites par lui), et parmi elles les sûres (dites par lui, ou d'une certitude d'au moins 0,8). */
   decisions: number;
   decisionsSures: number;
-  /** Les faits dits ou confirmés par le titulaire ; la somme des certitudes des faits déduits. */
+  /** Les faits dits ou confirmés par le titulaire, non sensibles, encore vrais (une réponse du moment, jusqu'à la fin de sa période). */
   faitsConfirmes: number;
-  faitsDeduits: number;
-  /** Les personnes confirmées ; la somme des certitudes des personnes déduites. */
+  /** Les personnes confirmées ; la somme des certitudes des personnes déduites que le dossier peut nommer. */
   personnesConfirmees: number;
   personnesDeduites: number;
-  /** Les règles actives, les missions acceptées, les habitudes connues, les événements d'agenda lus. */
+  /** Les règles et préférences actives que les consignes portent, les missions acceptées, les habitudes confirmées, les événements d'agenda lus. */
   regles: number;
   missions: number;
   habitudes: number;
   evenements: number;
-  /** Le jeu « Qui a écrit ça ? » : les tours joués, et ceux où le titulaire a pris le texte du clone pour le sien. */
+  /** Le jeu « Qui a écrit ça ? » des 30 jours qui finissent à la dernière partie jouée : les tours joués, et ceux où le titulaire a pris le texte du clone pour le sien. */
   jeuTours: number;
   jeuTrompes: number;
-  /** Les propositions tranchées (validées, retouchées), et parmi elles celles validées sans retouche. */
+  /** Les propositions tranchées une à une dans les 30 jours qui finissent à la plus récente (validées, retouchées ; ni en lot, ni annulées), et parmi elles celles validées sans retouche. */
   validations: number;
   sansRetouche: number;
 }
@@ -74,7 +76,7 @@ export function dimensions(a: Acquis): Record<Dimension, number> {
   return {
     ecriture: couvrir(4 * a.styles + a.exemples, 30),
     decisions: couvrir(2 * a.decisionsSures + 0.5 * Math.max(0, a.decisions - a.decisionsSures), 25),
-    connaissances: couvrir(2 * a.faitsConfirmes + a.faitsDeduits + 1.5 * a.personnesConfirmees + 0.5 * a.personnesDeduites, 60),
+    connaissances: couvrir(2 * a.faitsConfirmes + 1.5 * a.personnesConfirmees + 0.5 * a.personnesDeduites, 60),
     habitudes: couvrir(3 * a.regles + 3 * a.missions + 2 * a.habitudes + Math.min(a.evenements, 300) / 15, 25),
     fidelite: (confiance(a.jeuTours, 10) * jeu + confiance(a.validations, 20) * validations) / 2,
   };
@@ -130,7 +132,6 @@ export const RIEN: Acquis = {
   decisions: 0,
   decisionsSures: 0,
   faitsConfirmes: 0,
-  faitsDeduits: 0,
   personnesConfirmees: 0,
   personnesDeduites: 0,
   regles: 0,

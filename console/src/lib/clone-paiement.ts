@@ -24,7 +24,11 @@ export type Paiement = {
   renonciation: boolean;
   /** Les prix en centimes, ceux de la porte. */
   prix: Record<Offre, Record<Rythme, number>>;
-  essai: { jours: number; credits: number };
+  /**
+   * L'essai : sa durée, ses crédits ; s'il est possible, l'instant où finirait un essai commencé maintenant (le premier
+   * prélèvement) et celui du rappel, calculés par la porte. Une porte qui ne les dit pas encore : null.
+   */
+  essai: { jours: number; credits: number; fin: number | null; rappel: number | null };
   finEssai: number | null;
   fin: number | null;
   arret: number | null;
@@ -111,7 +115,7 @@ export function paiementDe(v: unknown): Paiement | null {
     essaiPossible: x.essaiPossible === true,
     renonciation: x.renonciation === true,
     prix,
-    essai: { jours: entier(e.jours, 14), credits: entier(e.credits, 50) },
+    essai: { jours: entier(e.jours, 14), credits: entier(e.credits, 50), fin: instant(e.fin), rappel: instant(e.rappel) },
     finEssai: instant(x.finEssai),
     fin: instant(x.fin),
     arret: instant(x.arret),
@@ -137,6 +141,27 @@ export const sansForfait = (p: Paiement | null) => !!p && (p.etat === "ancien" |
 
 /** « Votre essai » se montre : paiement ouvert, et ni essai ni abonnement encore. */
 export const doitChoisir = (p: Paiement | null) => !!p && p.ouvert && p.etat === "sans";
+
+/** Les trois places du titulaire après l'inscription : l'onboarding, « Votre essai » (l'écran 8), le logiciel. */
+export type Place = "premiers-pas" | "essai" | "logiciel";
+export const ADRESSE_PLACE: Record<Place, string> = { "premiers-pas": "/clone/premiers-pas", essai: "/clone/essai", logiciel: "/clone" };
+
+/** L'onboarding fini, lu de ce que rend GET /accueil : true, false, ou null quand la porte n'a rien rendu. */
+export const termineDe = (accueil: unknown): boolean | null =>
+  accueil && typeof accueil === "object" ? (accueil as { termine?: unknown }).termine === true : null;
+
+/**
+ * Où doit être le titulaire (onboarding K, lot O6 : l'essai à la fin du parcours). L'onboarding pas fini passe avant tout ;
+ * fini, « Votre essai » tant qu'il y a à choisir ; sinon le logiciel (paiement coupé, porte muette sur le paiement, essai ou
+ * abonnement déjà là : un compte payé n'est jamais renvoyé à l'essai). L'onboarding inconnu (la porte ne répond pas) n'impose
+ * rien (null) : chaque page reste où elle est. Les trois pages suivent la même réponse : aucune ne renvoie à une autre qui la
+ * renverrait.
+ */
+export function placeDuTitulaire(termine: boolean | null, p: Paiement | null): Place | null {
+  if (termine === null) return null;
+  if (!termine) return "premiers-pas";
+  return doitChoisir(p) ? "essai" : "logiciel";
+}
 
 /**
  * Les pages de Stripe où l'on peut envoyer le titulaire : la page de paiement, le portail et la facture à payer, en https.

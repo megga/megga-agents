@@ -14,6 +14,7 @@ import * as composio from "./composio";
 import * as ms from "./microsoft";
 import * as applications from "./applications";
 import type { Cle } from "../../commun/applications";
+import { couperExpediteur } from "../../commun/expediteur";
 import type { ConfigOAuth } from "../../commun/tiers";
 import { journalAppel } from "./journal";
 
@@ -220,7 +221,7 @@ function versMail(x: Message, avecCorps: boolean): MailLu {
     id: x.id,
     fil: x.threadId,
     sens: x.labelIds?.includes("SENT") ? "envoye" : "recu",
-    de: entete("from").slice(0, 300),
+    de: couperExpediteur(entete("from")),
     a: [entete("to"), entete("cc")].filter(Boolean).join(", ").slice(0, 1000),
     sujet: entete("subject").slice(0, 300),
     date: Number(x.internalDate) || Date.now(),

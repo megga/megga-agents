@@ -1,7 +1,9 @@
 // Les échéances de l'instance, menées par ses alarmes : le point du jour, l'ingestion par lots.
 
 import * as boite from "./boite";
+import { jourDe } from "./banque";
 import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
+import { remplir, VIDER_ENTETES } from "./entetes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
@@ -29,8 +31,30 @@ export async function pointDuJour(m: Magasin): Promise<void> {
   await m.planifier("point_du_jour", prochainHoraire(c.clone.point_du_jour, c.fuseau, Date.now() + 60_000));
 }
 
-/** La dépense d'ingestion au plus, par titulaire, en millionièmes de dollar (choix de Julien du 22.11.2026 : 0,50 $). */
+/**
+ * La dépense d'ingestion de l'historique au plus, par titulaire, une fois pour toutes, en millionièmes de dollar (choix de
+ * Julien du 22.11.2026 : 0,50 $). La relecture en direct a son budget à part (PLAFOND_DIRECT_MOIS_MICRO).
+ */
 export const PLAFOND_INGESTION_MICRO = 500_000;
+
+/**
+ * La dépense au plus de la relecture en direct (apprentissage.direct), par mois chez le titulaire, en millionièmes de dollar :
+ * à part de l'historique, remise à zéro chaque mois (choix de Julien du 21.12.2026 : 1 $).
+ */
+export const PLAFOND_DIRECT_MOIS_MICRO = 1_000_000;
+
+/** Ce que la relecture en direct a dépensé ce mois-ci (le mois chez le titulaire), en millionièmes de dollar. */
+export function depenseDirectDuMois(m: Magasin, maintenant = Date.now()): number {
+  return m.reglage("direct_mois") === jourDe(m, maintenant).slice(0, 7) ? Number(m.reglage("direct_cout_mois") ?? 0) : 0;
+}
+
+/** Une extraction de la relecture en direct : comptée au mois du direct, et au relevé à part de l'historique. */
+function compterDirect(m: Magasin, cout: number): void {
+  const maintenant = Date.now();
+  m.poser("direct_cout_mois", depenseDirectDuMois(m, maintenant) + cout);
+  m.poser("direct_mois", jourDe(m, maintenant).slice(0, 7));
+  m.compter("direct_cout_micro", cout);
+}
 
 /**
  * Les sources qu'un titulaire peut choisir (docs/clone-agent/03, « L'ingestion de l'historique »), avec leur période par
@@ -46,14 +70,15 @@ export type GenreSource = keyof typeof SOURCES;
 
 /**
  * Les corps des mails lus chez Gmail et pas encore extraits, effacés : la source s'arrête (plafond, arrêt, coupure) avant
- * leur extraction. Ils sont marqués lus ; rien n'en est tiré. Sans genre : toutes les sources de Gmail.
+ * leur extraction. Ils sont marqués lus ; rien n'en est tiré. Leurs en-têtes se vident comme après une extraction (entetes.ts).
+ * Sans genre : toutes les sources de Gmail.
  */
 export async function effacerEnAttente(m: Magasin, genre?: string): Promise<void> {
   const ou = genre ? "source = ?" : "source IN ('gmail_envoyes', 'gmail_recus')";
   const p = genre ? [genre] : [];
   const n = m.compte(`SELECT COUNT(*) AS n FROM mails WHERE ${ou} AND lu_par_ingestion = 0`, ...p);
   if (!n) return;
-  m.sql(`UPDATE mails SET corps_c = ?, lu_par_ingestion = 1 WHERE ${ou} AND lu_par_ingestion = 0`, await m.c("", "mails:corps"), ...p);
+  m.sql(`UPDATE mails SET corps_c = ?, lu_par_ingestion = 1, ${VIDER_ENTETES} WHERE ${ou} AND lu_par_ingestion = 0`, await m.c("", "mails:corps"), ...p);
   m.compter("ingestion_corps_effaces", n);
 }
 
@@ -88,7 +113,10 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
  * s'arrête au plafond d'ingestion, à la fin de la période ou au nombre de mails au plus, et quand l'autorisation n'existe plus.
  */
 export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
-  const s = m.sql<{ etat: string; page: string | null; lus: number; depuis: number; jusqua: number }>("SELECT etat, page, lus, depuis, jusqua FROM sources WHERE genre = ?", genre)[0];
+  const s = m.sql<{ etat: string; page: string | null; lus: number; depuis: number; jusqua: number; direct: number }>(
+    "SELECT etat, page, lus, depuis, jusqua, direct FROM sources WHERE genre = ?",
+    genre,
+  )[0];
   if (!s || s.etat !== "en_cours") return;
   const plus_tard = (ms: number, coupee = false) => m.planifier("source", Date.now() + ms, { genre, ...(coupee ? { coupee: 1 } : {}) });
   const etat = (e: string) => m.sql("UPDATE sources SET etat = ?, maj_le = ? WHERE genre = ?", e, Date.now(), genre);
@@ -105,7 +133,12 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
   // L'extraction des mails coûte (envoyés et reçus) : l'agenda ne passe par aucun modèle.
   const payante = genre !== "agenda";
   const recus = genre === "gmail_recus";
-  if (payante && m.compte("SELECT COALESCE(SUM(valeur), 0) AS n FROM compteurs WHERE nom = 'ingestion_cout_micro'") >= PLAFOND_INGESTION_MICRO) {
+  // La relecture en direct dépense le budget de son mois ; l'historique, son plafond une fois pour toutes.
+  const direct = s.direct === 1;
+  const auPlafond = direct
+    ? depenseDirectDuMois(m) >= PLAFOND_DIRECT_MOIS_MICRO
+    : m.compte("SELECT COALESCE(SUM(valeur), 0) AS n FROM compteurs WHERE nom = 'ingestion_cout_micro'") >= PLAFOND_INGESTION_MICRO;
+  if (payante && auPlafond) {
     await effacerEnAttente(m, genre);
     etat("plafond");
     return;
@@ -122,7 +155,7 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
       LOT_INGESTION,
     );
     if (enAttente.length) {
-      if ((await extraireLot(m, enAttente, recus)) === "reporte") return plus_tard(6 * 3600_000);
+      if ((await extraireLot(m, enAttente, recus, direct ? (cout) => compterDirect(m, cout) : undefined)) === "reporte") return plus_tard(6 * 3600_000);
       // Les exemples et décisions du lot, vectorisés tout de suite pour le dossier du tour (lot C3.3).
       await vectoriser(m, 50);
       return plus_tard(1000);
@@ -192,8 +225,10 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
       if ((!recus && duClone(x.messageId)) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", x.id).length) continue;
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
-      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même.
+      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même. Cité par une action, une proposition
+      // ou un brouillon (entetes.ts), il garde ses en-têtes après l'extraction ; seulement retrouvé ou lu, non.
       if (deja?.source === "premier_service" || deja?.source === "outil") {
+        await remplir(m, deja.id, x);
         m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0 WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), deja.id);
         continue;
       }

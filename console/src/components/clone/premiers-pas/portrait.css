@@ -1,0 +1,223 @@
+/*
+ * Le Portrait (écran 7 de l'onboarding K, lot O5b) : la pré-production du 20.12.2026, « Écran 7 : portrait », reprise telle
+ * quelle (.resume, .spec, .preuve, .sq), avec les variables --ob-* de la coquille (onboarding.css). Les classes sont préfixées
+ * ob-pt- : les pages montées ensemble partagent leurs styles. La liste des 283 (« Ajouter ») n'est pas dessinée dans la
+ * pré-production : elle reprend la liste dessinée de l'écran 2 (.liste-d) et les lignes .spec ; écart à valider par Julien.
+ */
+
+/* Le résumé du travail : ses mots, « Corriger » à droite. */
+.ob-pt-resume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--ob-fond);
+}
+.ob-pt-resume p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  /* Un métier long reste dans sa boîte : trois lignes, puis des points de suspension (le texte entier est à l'écran 3). */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ob-pt-resume .ob-lien {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+
+/* Une ligne de l'équipe : la tuile, le nom et sa tâche, la case. */
+.ob-pt-spec {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--ob-encre);
+}
+label.ob-pt-spec {
+  cursor: pointer;
+}
+.ob-pt-tuile {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--ob-fond);
+  overflow: hidden;
+}
+.ob-pt-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 15px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.ob-pt-t small {
+  font-size: 13px;
+  color: var(--ob-texte-2);
+}
+/* La case de la ligne : celle de l'onboarding (.ob-case), sans texte. */
+.ob-pt-spec .ob-case {
+  position: relative;
+}
+/* « Ajouter » : la tuile blanche au liseré d'un point, le « + » ; le texte en gris. */
+.ob-pt-ajout {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ob-pt-ajout .ob-pt-tuile {
+  background: var(--ob-carte);
+  box-shadow: inset 0 0 0 1px var(--ob-trait);
+  color: var(--ob-texte-2);
+}
+.ob-pt-ajout .ob-pt-tuile svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.ob-pt-ajout .ob-pt-t {
+  color: var(--ob-texte-2);
+}
+
+/* La preuve : le livrable seul, « Corriger » à droite comme dans le résumé. */
+.ob-pt-preuve {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--ob-fond);
+}
+.ob-pt-preuve > .ob-pt-sq,
+.ob-pt-preuve > .ob-pt-texte,
+.ob-pt-preuve > .ob-lib {
+  grid-column: 1;
+}
+.ob-pt-preuve > .ob-lien {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: start;
+}
+.ob-pt-texte {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Les formes du calcul (.sq) : des barres pleines, à la place du contenu qui vient. */
+.ob-pt-sq {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--ob-trait);
+  width: var(--l, 70%);
+}
+/* L'équipe en calcul : la ligne garde la hauteur d'une vraie (la tuile de 44 px), les barres à la place du nom et de la tâche. */
+.ob-pt-forme .ob-pt-t {
+  gap: 8px;
+}
+.ob-pt-forme .ob-pt-t .ob-pt-sq {
+  height: 9px;
+}
+/* Une tâche en calcul : une puce vide, à la largeur d'une puce de deux ou trois mots. */
+.ob-pt-puce-forme {
+  display: inline-block;
+  flex: none;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ob-fond);
+  width: var(--l, 140px);
+}
+/* Le contenu arrive en fondu, à sa place : aucune ligne ne bouge (une seule entrée, celle du bloc). */
+.ob-pt-arrive {
+  animation: ob-pt-fondu 0.2s var(--ob-ease-out) both;
+}
+@keyframes ob-pt-fondu {
+  from {
+    opacity: 0;
+  }
+}
+/* Les puces des tâches : un texte de 60 signes passe à la ligne plutôt que de sortir de la carte. */
+.ob-pt-puces .ob-puce {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  line-height: 1.3;
+  white-space: normal;
+  text-align: left;
+}
+
+/* La liste des 283, sous « Ajouter » : la liste dessinée de l'écran 2, la recherche en haut, des lignes .spec qui défilent dedans. */
+.ob-pt-liste .ob-opts {
+  height: 216px;
+  gap: 2px;
+}
+.ob-pt-liste .ob-pt-spec {
+  min-height: 56px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 8px;
+  transition: background-color 0.15s var(--ob-ease-survol);
+  /* 283 lignes : celles hors de la vue ne sont pas dessinées. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+.ob-pt-liste .ob-pt-spec:hover {
+  background: var(--ob-survol);
+}
+.ob-pt-liste .ob-pt-tuile {
+  background: var(--ob-carte);
+}
+.ob-pt-liste .ob-pt-t {
+  font-size: 14px;
+}
+.ob-pt-liste .ob-pt-t small {
+  font-size: 12px;
+}
+
+/* La correction du livrable : le champ, et son « Corriger » à droite. */
+.ob-pt-corriger {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ob-pt-corriger .ob-in {
+  flex: 1;
+}
+
+@media (max-width: 959px) {
+  .ob-pt-liste .ob-opts {
+    height: 236px;
+  }
+}
+
+/* Les formes de l'équipe, dans leur propre conteneur (aria-busy) : les lignes gardent leurs mesures, sans marge en plus. */
+.ob-lignes > .ob-pt-formes.ob-lignes {
+  padding: 0;
+}
+/* Les étiquettes qui reprennent la main par script (« Réessayer ») : sans anneau, comme le titre. */
+.ob-pt-etiquette:focus,
+.ob-pt-etiquette:focus-visible {
+  outline: none;
+}
+/* Dans la liste « Ajouter » (fond gris), le contour des cases foncé à plus de 3:1 ; le fond ne change pas. */
+.ob-pt-liste .ob-case > b {
+  box-shadow: inset 0 0 0 1px var(--ob-texte-2);
+}

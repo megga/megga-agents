@@ -3,9 +3,9 @@ import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as securityTxt } from "@/app/.well-known/security.txt/route";
 import { EcranAide } from "@/app/clone/(logiciel)/aide/ecran";
+import { Message } from "@/app/connexion/connexion";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { FormulaireClone } from "@/app/clone/inscription/formulaire";
-import { Erreur } from "@/components/clone/entree-styles";
 import { R_VAL } from "@/components/clone/styles";
 import { accordsDe, noterAccords, retirerAccord, VERSIONS } from "@/lib/accords";
 import { effacerCompte } from "@/lib/clone";
@@ -20,7 +20,11 @@ import { baseEssai } from "./admin/aides";
 // texte et l'heure ; le contact est support@megga.ai (Q5), jamais une adresse inventée.
 
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: () => {}, refresh: () => {}, push: () => {} }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: () => {}, refresh: () => {}, push: () => {} }),
+  usePathname: () => "/clone/inscription/accords",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base }));
 
@@ -84,7 +88,7 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
     const html = renderToStaticMarkup(
-      createElement(FormulaireClone, { pays: [{ code: "FR", nom: "France", drap: null }], compte: { courriel: "ondine@exemple.fr", fournisseur: "google", prenom: "Ondine", garantie: true } }),
+      createElement(FormulaireClone, { pays: [{ code: "FR", nom: "France" }], compte: { utilisateur: "u1", courriel: "ondine@exemple.fr", fournisseur: "google", prenom: "Ondine", garantie: true } }),
     );
     for (const href of Object.values(LIENS_LEGAUX)) expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
     expect(html).toContain(TC.accordConditions.lien.replaceAll("'", "&#x27;"));
@@ -112,11 +116,11 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
 describe("le contact", () => {
   it("un compte suspendu : « Contactez le support », le support en lien vers l'adresse quand elle est posée", () => {
     expect(messageErreur("BANNED_USER")).toBe(T.compteSuspendu);
-    const avec = renderToStaticMarkup(createElement(Erreur, { texte: T.compteSuspendu, lien: { mot: T.leSupport, href: "mailto:support@megga.ai" } }));
-    expect(avec).toBe('<p role="alert" class="m-0 text-[14px] leading-5 font-medium text-marque">Compte suspendu. Contactez <a href="mailto:support@megga.ai" class="text-inherit underline underline-offset-[3px]">le support</a>.</p>');
-    const sans = renderToStaticMarkup(createElement(Erreur, { texte: T.compteSuspendu }));
+    const avec = renderToStaticMarkup(createElement(Message, { texte: T.compteSuspendu, contact: "support@megga.ai" }));
+    expect(avec).toMatch(/^<p role="alert"[^>]*>Compte suspendu\.\nContactez <a href="mailto:support@megga\.ai"[^>]*>le support<\/a>\.<\/p>$/);
+    const sans = renderToStaticMarkup(createElement(Message, { texte: T.compteSuspendu, contact: null }));
     expect(sans).not.toContain("<a");
-    expect(sans).toContain(T.compteSuspendu);
+    expect(sans).toContain(T.compteSuspendu.replaceAll(". ", ".\n"));
   });
 
   it("security.txt sur app.megga.ai et console.megga.ai : le contact, la politique sur le site, l'adresse canonique de l'hôte", async () => {

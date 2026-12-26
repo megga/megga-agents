@@ -109,6 +109,9 @@ export function lirePrix(cle: unknown): { offre: Payante; rythme: Rythme; devise
  */
 export const ESSAI = { jours: 14, credits: 50, plafondJour: 1, mailsTries: 1000 } as const;
 
+/** Le rappel de la fin de l'essai part 3 jours avant (l'instance le planifie ; « Votre essai » en dit la date). */
+export const RAPPEL_ESSAI_JOURS = 3;
+
 /** Un paiement refusé : le clone continue 14 jours, puis se met en pause jusqu'au paiement. */
 export const IMPAYE_JOURS = 14;
 

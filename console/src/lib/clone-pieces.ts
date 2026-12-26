@@ -4,6 +4,7 @@
 // les garde chiffrées, en documents de l'agent (GET /documents/:id). Des fonctions pures, sans React : les routes, l'écran et
 // les essais les partagent.
 
+import { ligneEnvoyee, tropLongAComposer, uneLigne } from "./texte-borne";
 import { TC } from "./textes-clone";
 
 /**
@@ -105,20 +106,28 @@ export function extensionDe(nom: string): string {
 /** Le nom sans son extension (la toile, sansExt). */
 export const sansExtension = (nom: string) => nom.replace(/\.[^.]+$/, "");
 
+/** D'un nom reçu, ce qui se lit au plus à chaque bout, en unités : bien plus qu'un vrai nom. */
+const BOUT_LU = 32 * 1024;
+
 /**
- * Le nom d'une pièce : d'une ligne, sans caractère de contrôle ni invisible, ses blancs resserrés ; raccourci à
- * BORNES_PIECES.nom caractères en gardant son extension. null s'il ne reste rien.
+ * Le nom d'une pièce tel qu'il part au clone (ligneEnvoyee) : d'une ligne, sans caractère de contrôle, ses blancs resserrés ;
+ * raccourci à BORNES_PIECES.nom caractères en gardant son extension. Vide s'il ne reste rien.
  */
-export function nomPiece(v: unknown): string | null {
-  if (typeof v !== "string") return null;
-  const n = v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
-  if (!n) return null;
+export function nomEnvoye(v: string): string {
+  const t = ligneEnvoyee(v.length > 2 * BOUT_LU ? v.slice(0, BOUT_LU) + v.slice(-BOUT_LU) : v);
+  // Borné avant le nettoyage : d'un nom trop long, seuls comptent son début et sa fin (l'extension).
+  const long = tropLongAComposer(t, BORNES_PIECES.nom);
+  const bout = 8 * BORNES_PIECES.nom;
+  const n = (long ? t.slice(0, bout) : t).normalize("NFC");
   const lettres = [...n];
   if (lettres.length <= BORNES_PIECES.nom) return n;
-  const ext = extensionDe(n);
+  const ext = extensionDe(long ? t.slice(-bout).normalize("NFC") : n);
   const suite = ext && ext.length < 10 ? `.${ext}` : "";
-  return lettres.slice(0, BORNES_PIECES.nom - suite.length).join("").trimEnd() + suite;
+  return ligneEnvoyee(lettres.slice(0, BORNES_PIECES.nom - suite.length).join("")) + suite;
 }
+
+/** Le nom d'une pièce tel qu'il se lit : celui qui part, sans invisible. null s'il ne reste rien. */
+export const nomPiece = (v: unknown): string | null => (typeof v === "string" && uneLigne(nomEnvoye(v))) || null;
 
 /** Une pièce prête à partir : son nom propre, sa taille, et le type que reçoit le moteur. */
 export type PieceLue = { nom: string; taille: number; type: string };
@@ -131,7 +140,7 @@ export function verifierPiece(p: { nom: unknown; taille: number; type: string })
   if (!Number.isSafeInteger(p.taille) || p.taille > BORNES_PIECES.piece) return { code: CODES_PIECES.tropLourde };
   const nom = nomPiece(p.nom);
   const ext = nom ? extensionDe(nom) : "";
-  const type = p.type.split(";")[0].trim().toLowerCase();
+  const type = p.type.split(";", 1)[0].trim().toLowerCase();
   const admis: readonly string[] | null = Object.hasOwn(TYPES, ext) ? TYPES[ext as Extension] : null;
   if (!nom) return { code: CODES_PIECES.nom };
   if (!admis || !(SANS_TYPE.includes(type) || admis.includes(type))) return { code: CODES_PIECES.type };

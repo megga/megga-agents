@@ -27,8 +27,8 @@ import { TC } from "@/lib/textes-clone";
 // puces des domaines, « Pour vous » en grand puis « Tous les spécialistes » en grille, la fiche d'un spécialiste à droite et
 // la confirmation de l'ajout. « Ajouter » crée l'agent par la route des agents (POST /api/clone/agents) : son prénom est le
 // nom du métier, sa spécialité le spécialiste du catalogue, son image l'icône du métier, comme la planche. Un spécialiste
-// déjà dans l'équipe (un agent qui porte son identifiant de catalogue) montre « Ouvrir » : la conversation, sa fiche
-// ouverte (il n'y a pas encore de conversation par agent). La liste des agents est celle de la coquille, relue par la route.
+// déjà parmi les agents (un agent qui porte son identifiant de catalogue) montre « Ouvrir » : sa conversation
+// (docs/clones-et-agents.md, lot 2). La liste des agents est celle de la coquille, relue par la route.
 //
 // Écarts voulus. La planche n'a pas d'anglais à servir : la console est en français. Au téléphone, la planche ne dessine pas
 // la fiche ; elle couvre l'écran (sous 700 px, le cadre). Un nom de métier qui ne peut pas être un prénom (trois sur 283)
@@ -85,18 +85,13 @@ function Tuile({ id, grande = false, fiche = false }: { id: string; grande?: boo
 }
 
 /** « Ajouter » ou « Ouvrir », sur une carte, une grande carte ou au pied de la fiche. */
-function Geste({ f, pris, lue, douteux = false, ajouter, ouvrir, pied = false, grande = false }: { f: FicheMarketplace; pris: number | undefined; /** La liste des agents est-elle lue ? Sans elle, rien ne dit qui est déjà dans l'équipe. */ lue: boolean; /** Un ajout de ce spécialiste est parti sans réponse claire. */ douteux?: boolean; ajouter: (f: FicheMarketplace) => void; ouvrir: (id: number) => void; pied?: boolean; grande?: boolean }) {
+function Geste({ f, pris, lue, douteux = false, ajouter, pied = false, grande = false }: { f: FicheMarketplace; pris: number | undefined; /** La liste des agents est-elle lue ? Sans elle, rien ne dit qui est déjà dans l'équipe. */ lue: boolean; /** Un ajout de ce spécialiste est parti sans réponse claire. */ douteux?: boolean; ajouter: (f: FicheMarketplace) => void; pied?: boolean; grande?: boolean }) {
   const place = pied ? "w-full" : `pointer-events-auto relative ${grande ? "mt-1.5 self-start" : ""}`;
   if (pris !== undefined)
     return (
       <Link
-        href="/clone"
+        href={`/clone/agents/${pris}`}
         aria-label={`${T.ouvrir} ${f.nom}`}
-        onClick={(e) => {
-          // Un nouvel onglet (Ctrl, Cmd, Maj, bouton du milieu) : la fiche ne s'ouvre pas dans celui-ci.
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          ouvrir(pris);
-        }}
         className={pied ? `${BOUTON2} ${place}` : `inline-flex h-9 flex-none items-center rounded-full bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte no-underline transition-colors ${grande ? "" : "group-hover/carte:bg-c-trait group-data-[on]/carte:bg-c-trait"} ${place}`}
       >
         {T.ouvrir}
@@ -110,7 +105,7 @@ function Geste({ f, pris, lue, douteux = false, ajouter, ouvrir, pied = false, g
 }
 
 export function EcranMarketplace() {
-  const { agents, relire, creer, ouvrirFiche, ouvrirCreation } = useAgents();
+  const { agents, relire, creer, ouvrirCreation } = useAgents();
   const [domaine, setDomaine] = useState("tous");
   const [q, setQ] = useState("");
   const [ouverte, setOuverte] = useState<string | null>(null);
@@ -186,7 +181,6 @@ export function EcranMarketplace() {
     setMontree(f);
     setDemande(f);
   };
-  const ouvrir = (id: number) => ouvrirFiche(id);
   const confirmer = async () => {
     const d = demande;
     if (!d || envoi || douteux.has(d.id) || !lue || pris.has(d.id)) return;
@@ -284,14 +278,14 @@ export function EcranMarketplace() {
                         <div className="pointer-events-none relative flex min-w-0 flex-col gap-1.5">
                           <b className="text-[17px] leading-[22px] font-[600] text-c-texte">{f.nom}</b>
                           <span className="text-[13.5px] leading-[19px] text-[var(--c-texte-15)]">{f.phrase}</span>
-                          <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} ouvrir={ouvrir} grande />
+                          <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} grande />
                         </div>
                       </div>
                     );
                   })}
                 </div>
               </section>
-              <h2 className="m-0 mb-3 text-[18px] leading-6 font-[600] text-c-texte">{T.tousSpecialistes}</h2>
+              <h2 className="m-0 mb-3 text-[18px] leading-6 font-[600] text-c-texte">{T.tousAgents}</h2>
             </>
           )}
           <div className={`grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3 @max-[700px]:grid-cols-2 @max-[700px]:gap-2`}>
@@ -311,7 +305,7 @@ export function EcranMarketplace() {
                   <span className="pointer-events-none relative flex-1 text-[13px] leading-[19px] text-c-texte-2">{f.phrase}</span>
                   <div className="pointer-events-none relative flex items-center justify-between gap-2">
                     <span className="truncate text-[12px] text-c-texte-3">{nomDomaine(domaineDe(f.id))}</span>
-                    <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} ouvrir={ouvrir} />
+                    <Geste f={f} pris={pris.get(f.id)} lue={lue} douteux={douteux.has(f.id)} ajouter={ajouter} />
                   </div>
                 </div>
               );
@@ -403,7 +397,7 @@ export function EcranMarketplace() {
             )}
           </div>
           <div className={`flex flex-none px-6 pt-4 pb-5 @max-[700px]:px-4 @max-[700px]:pt-3 @max-[700px]:pb-4`}>
-            <Geste f={X} pris={pris.get(X.id)} lue={lue} douteux={douteux.has(X.id)} ajouter={ajouter} ouvrir={ouvrir} pied />
+            <Geste f={X} pris={pris.get(X.id)} lue={lue} douteux={douteux.has(X.id)} ajouter={ajouter} pied />
           </div>
         </aside>
       )}

@@ -49,11 +49,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PIL import Image, ImageCms, ImageOps, Jpeg2KImagePlugin, JpegImagePlugin, PngImagePlugin
-from pypdf import PdfReader, PdfWriter
-from pypdf.errors import DependencyError, LimitReachedError
-from pypdf.filters import decode_stream_data
-from pypdf.generic import (ArrayObject, ContentStream, DictionaryObject, IndirectObject, NameObject, NullObject,
+# ImageMath fermé avant Pillow (noyau/__init__.py) : le processus à part ne passe pas par noyau.
+sys.modules["PIL.ImageMath"] = None
+
+from PIL import Image, ImageCms, ImageOps, Jpeg2KImagePlugin, JpegImagePlugin, PngImagePlugin  # noqa: E402
+from pypdf import PdfReader, PdfWriter  # noqa: E402
+from pypdf.errors import DependencyError, LimitReachedError  # noqa: E402
+from pypdf.filters import decode_stream_data  # noqa: E402
+from pypdf.generic import (  # noqa: E402
+                           ArrayObject, ContentStream, DictionaryObject, IndirectObject, NameObject, NullObject,
                            NumberObject, StreamObject)
 
 if __package__:

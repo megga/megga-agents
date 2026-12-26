@@ -1,41 +1,27 @@
-import { redirect } from "next/navigation";
-import { PremiersPas } from "@/components/clone/premiers-pas/parcours";
-import { auClone } from "@/lib/clone";
-import { borne } from "@/lib/clone-profil";
-import { etapeClone } from "@/lib/clone-garde";
-import { lireConstruction } from "@/lib/clone-premiers-pas";
-import { paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
-import { doitChoisir } from "@/lib/clone-paiement";
-import { OublierOffreVoulue } from "../inscription/offre-voulue";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { offreVoulue } from "@/lib/clone-paiement";
+import { ecranDemande } from "@/lib/clone-premiers-pas";
+import { TC } from "@/lib/textes-clone";
+import { GarderOffreVoulue } from "../inscription/offre-voulue";
 
-// L'onboarding du clone (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding) : après l'inscription et la première
-// protection, avant le logiciel, hors de sa coquille. Les questions se suivent dans cette page (parcours.tsx). La porte dit où
-// en est le clone : l'onboarding fini mène au logiciel ; une construction déjà partie reprend à l'écran 7 (ou 8, finie).
+// Une adresse par écran de l'onboarding (/clone/premiers-pas, /clone/premiers-pas/metier, /clone/premiers-pas/clone/avatar…),
+// que le proxy ramène toutes à cette page (proxy.ts) : le parcours vit dans la mise en page (layout.tsx), qui garde son état
+// d'un écran à l'autre ; la page ne dessine rien. Elle donne à l'onglet le nom de l'étape (le parcours le tient ensuite, d'un
+// écran à l'autre). L'offre venue du site (?offre=pro&rythme=an, que « Votre essai » passe à un onboarding pas fini, lot O6)
+// est gardée dans ce navigateur jusqu'à l'écran 8 ; le parcours retire ensuite la recherche de l'adresse.
+
+/** L'étape de chaque écran, dans la liste (K et le repli ont les mêmes noms après l'inscription). */
+const PLACES = { metier: 2, outils: 3, clone: 4, avatar: 4, limites: 5, portrait: 6 } as const;
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { etape: e } = ecranDemande(await headers());
+  return e ? { title: { absolute: TC.onboarding.titreOnglet(TC.onboarding.listeK[PLACES[e]]) } } : {};
+}
+
 export default async function PagePremiersPas() {
-  const e = await etapeClone();
-  if (e.etape === "sans-session") redirect("/connexion");
-  if (e.etape === "sans-clone") redirect("/clone/inscription");
-  // La porte injoignable : les questions restent possibles (elles vivent dans le navigateur) ; l'écran 7 dira l'échec.
-  // Bornée dans le temps, session de la porte comprise : l'entrée de tous les nouveaux comptes ne reste jamais blanche. Le
-  // paiement est lu en même temps.
-  const [p, a] = await Promise.all([
-    paiementDuClone(e.lien.titulaire),
-    borne(5_000, () => auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil", undefined, process.env, 5_000), null),
-  ]);
-  // « Votre essai » d'abord (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement. La porte injoignable n'impose rien.
-  if (doitChoisir(p)) redirect("/clone/essai");
-  if (a?.termine === true) redirect("/clone");
-  const c = lireConstruction(a?.construction);
-  // La construction partie : le clone de la porte, pour un navigateur qui n'a pas envoyé lui-même (un autre appareil, des
-  // réponses effacées). Rien quand la porte ne le dit pas.
-  const profil = c ? await profilDeLaPorte(e.lien.titulaire) : null;
-  // Une clé par compte : un écran gardé caché par Next ne passe jamais d'un compte à l'autre.
-  return (
-    <>
-      <OublierOffreVoulue />
-      <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} construction={c ? (c.finie ? "8" : "7") : null} profil={profil} />
-    </>
-  );
+  const v = offreVoulue(ecranDemande(await headers()).recherche);
+  return v ? <GarderOffreVoulue offre={v.offre} rythme={v.rythme} /> : null;
 }
 
 // Propre à chaque titulaire : rendue à la demande, après la vérification de la session.

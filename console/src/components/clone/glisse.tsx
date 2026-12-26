@@ -8,9 +8,13 @@
  * arrivées au bout, les flèches s'arrêtent).
  */
 export function flechesRadio<T>(e: React.KeyboardEvent<HTMLElement>, valeurs: readonly T[], actuel: number, choisir: (v: T) => void, boucle = true) {
+  // Alt, Ctrl ou Cmd avec une flèche restent au navigateur (Précédent, Suivant).
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!pas || !valeurs.length) return;
   e.preventDefault();
+  // Au clavier, l'anneau du focus revient même après un clic (la classe « souris » de l'onboarding ne part qu'avec Tab).
+  document.documentElement.classList.remove("souris");
   const depart = Math.max(0, actuel);
   const i = boucle ? (depart + pas + valeurs.length) % valeurs.length : Math.min(valeurs.length - 1, Math.max(0, depart + pas));
   if (i !== actuel) choisir(valeurs[i]);

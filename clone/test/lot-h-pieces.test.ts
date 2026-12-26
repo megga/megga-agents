@@ -5,12 +5,15 @@
 // action qui suit attend l'accord ; le JSON d'avant ne change pas.
 
 import { env, SELF } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MORCEAU_FORME } from "../commun/formes-unicode";
 import { BORNES_PIECES, ERREURS_PIECES } from "../commun/pieces";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
-import { BORNES_DOCUMENTS } from "../src/titulaire/documents";
+import { BORNES_DOCUMENTS, deposer } from "../src/titulaire/documents";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { deposerPieces } from "../src/titulaire/pieces";
 import { classer, contientA } from "../passerelle/src/classes";
-import { compterParties, PIECES_EN_VOL, reserverEnVol } from "../src/porte/pieces";
+import { compterParties, lireMultipart, PIECES_EN_VOL, reserverEnVol } from "../src/porte/pieces";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 import { docx, pdf } from "./documents-fichiers";
 
@@ -22,6 +25,8 @@ const COMPTABLE = "finance-bookkeeper-controller";
 const enc = new TextEncoder();
 
 const suite = (l: unknown[]) => `SUITE ${JSON.stringify(l)}`;
+/** Un envoi proposé, qui attend l'accord : la demande peut reprendre, son fil reste (reprise.ts). */
+const ENVOI = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Note", corps: "Bonjour Julie." }];
 const lignes = (titulaire: string, requete: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(requete, ...p));
 /** Un appel au modèle de vision maison (passerelle/src/maison.ts, consigneVision). */
 const estVision = (x: { corps: string }) => x.corps.includes("You describe one image for an assistant that cannot see it");
@@ -128,6 +133,11 @@ describe("le JSON d'avant", () => {
     expect(await envoyer(jeton, "/messages", "a".repeat(4001), [])).toEqual({ statut: 400, corps: { erreur: "texte trop long" } });
     expect((await envoyer(jeton, "/messages", "Bonjour.", [])).statut).toBe(200);
     expect((await envoyer(jeton, "/agents/2/messages", "Bonjour.", [])).statut).toBe(200);
+    // Un formulaire porte ses fins de ligne en CRLF : un saut de ligne pèse une unité, comme en JSON.
+    const plein = `${"mot\n".repeat(999)}fini`;
+    expect(plein.length).toBe(4000);
+    expect((await envoyer(jeton, "/messages", plein.replace(/\n/g, "\r\n"), [])).statut).toBe(200);
+    expect(await envoyer(jeton, "/messages", `${plein}s`.replace(/\n/g, "\r\n"), [])).toEqual({ statut: 400, corps: { erreur: "texte trop long" } });
     expect(await lignes(t, "SELECT COUNT(*) AS n FROM echanges WHERE auteur = 'titulaire' AND pieces IS NOT NULL")).toEqual([{ n: 0 }]);
   });
 });
@@ -149,6 +159,10 @@ describe("les refus", () => {
     // Un fichier sans nom arrive comme un champ de texte : le corps est refusé.
     expect(await envoyer(jeton, "/messages", "Lis ça.", [piece("", "text/plain", "Bonjour.")])).toEqual({ statut: 400, corps: { erreur: "corps_invalide", champ: "pieces" } });
     expect(await envoyer(jeton, "/messages", "Lis ça.", [piece(`${"a".repeat(BORNES_DOCUMENTS.nom)}.txt`, "text/plain", "Bonjour.")])).toEqual({
+      statut: 400,
+      corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 },
+    });
+    expect(await envoyer(jeton, "/messages", "Lis ça.", [piece(`${"a".repeat(4 * BORNES_DOCUMENTS.nom)}.txt`, "text/plain", "Bonjour.")])).toEqual({
       statut: 400,
       corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 },
     });
@@ -327,10 +341,10 @@ describe("une pièce est un contenu reçu", () => {
     ]);
   });
 
-  it("avec une boîte branchée, le fil de la tâche reste gardé : une reprise retrouve la pièce", async () => {
+  it("avec une boîte branchée, le fil d'une tâche qui attend un accord reste gardé : une reprise retrouve la pièce", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-fil@exemple.fr");
     await brancherBoite(jeton, "camille");
-    expect((await envoyer(jeton, "/messages", "Lis.", [piece("Note.txt", "text/plain", "Note Okapi.")])).statut).toBe(200);
+    expect((await envoyer(jeton, "/messages", suite([ENVOI]), [piece("Note.txt", "text/plain", "Note Okapi.")])).statut).toBe(200);
     const [tache] = await lignes(t, "SELECT id, fil_c FROM taches ORDER BY cree_le DESC LIMIT 1");
     expect(tache.fil_c).not.toBeNull();
     expect(await dans(t, (m) => m.d(tache.fil_c, `taches:${tache.id}`))).toContain("Note Okapi.");
@@ -357,9 +371,9 @@ describe("ce qui est gardé, et où", () => {
     const td = await toutDechiffre(t);
     expect(td.echanges).not.toContain("Wapiti");
     expect(await lignes(t, "SELECT pieces FROM echanges WHERE pieces IS NOT NULL")).toEqual([{ pieces: JSON.stringify([a, b]) }]);
-    // Le texte de la pièce : dans le fil de la tâche et dans les morceaux du document (chiffrés à leur document), nulle part ailleurs.
-    for (const [table, texte] of Object.entries(td)) if (table !== "taches") expect({ table, livraison: texte.includes("Livraison le lundi") }).toEqual({ table, livraison: false });
-    expect(td.taches).toContain("Livraison le lundi");
+    // Le texte de la pièce : dans les morceaux du document (chiffrés à leur document), nulle part ailleurs, le fil de la tâche
+    // close compris (choix de Julien du 22.12.2026).
+    for (const [table, texte] of Object.entries(td)) expect({ table, livraison: texte.includes("Livraison le lundi") }).toEqual({ table, livraison: false });
     expect(await texteDuDocument(t, a)).toContain("Livraison le lundi");
     // Le fichier, tel quel.
     expect(await telecharger(jeton, a)).toEqual(contrat);
@@ -370,7 +384,7 @@ describe("ce qui est gardé, et où", () => {
 
   it("une pièce jointe à un agent devient son document : ni le clone ni un autre agent ne la voient", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-cloison@exemple.fr");
-    const r = await envoyer(jeton, "/agents/2/messages", "Range cette facture.", [piece("facture zanzibar.txt", "text/plain", "La facture du zanzibar, 1 200 euros.")]);
+    const r = await envoyer(jeton, "/agents/2/messages", suite([ENVOI]), [piece("facture zanzibar.txt", "text/plain", "La facture du zanzibar, 1 200 euros.")]);
     expect(r.statut).toBe(200);
     expect(await generations().then((l) => l.some((x) => x.corps.includes("facture du zanzibar")))).toBe(true);
 
@@ -393,11 +407,13 @@ describe("ce qui est gardé, et où", () => {
     expect(sorties.length).toBeGreaterThan(0);
     expect(sorties.some((x) => x.corps.includes("zanzibar"))).toBe(false);
 
-    // Le texte de la pièce vit seulement dans le fil de la tâche de l'agent 2.
+    // Le texte de la pièce vit seulement dans le fil de la tâche de l'agent 2, qui attend un accord ; les tâches closes n'en
+    // gardent aucun.
     const fils = await lignes(t, "SELECT id, agent, fil_c FROM taches WHERE fil_c IS NOT NULL");
     const avec = [];
     for (const f of fils) if ((await dans(t, (m) => m.d(f.fil_c, `taches:${f.id}`))).includes("zanzibar")) avec.push(f.agent);
     expect(avec).toEqual([2]);
+    expect(fils).toHaveLength(1);
   });
 });
 
@@ -590,7 +606,8 @@ describe("le dépôt dans la fiche de l'agent", () => {
   it("supprimer le document d'une pièce : il quitte la conversation, et le fil de la tâche qui l'a lu est vidé", async () => {
     const { jeton, titulaire: t } = await titulaire("pieces-supprimer@exemple.fr");
     await brancherBoite(jeton, "camille");
-    const r = await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", "text/plain", "Note Okapi."), piece("b.txt", "text/plain", "Note Gnou.")]);
+    const demande = suite([ENVOI]);
+    const r = await envoyer(jeton, "/messages", demande, [piece("a.txt", "text/plain", "Note Okapi."), piece("b.txt", "text/plain", "Note Gnou.")]);
     expect(r.statut).toBe(200);
     const [tache] = await lignes(t, "SELECT id, fil_c FROM taches ORDER BY cree_le DESC LIMIT 1");
     expect(tache.fil_c).not.toBeNull();
@@ -604,7 +621,7 @@ describe("le dépôt dans la fiche de l'agent", () => {
 
     expect((await appel(`/documents/${b}`, jeton, undefined, "DELETE")).statut).toBe(200);
     const apres = await moi();
-    expect(apres?.texte).toBe("Lis.");
+    expect(apres?.texte).toBe(demande);
     expect(apres).not.toHaveProperty("pieces");
   });
 });
@@ -640,6 +657,85 @@ describe("ce qu'une pièce ne fait jamais sortir", () => {
     // Rien du secret dans ce que l'instance garde en clair ou chiffré, hors du fichier lui-même.
     for (const [table, texte] of Object.entries(await toutDechiffre(t)))
       if (table !== "documents_parts") expect({ table, secret: /Tournesol|Glycine|sk-AbCd/.test(texte) }).toEqual({ table, secret: false });
+  });
+
+  it("le texte d'une pièce est coupé à sa borne avant le nettoyage : ce qui est gardé est lu, ni plus ni moins", async () => {
+    const { titulaire: t } = await titulaire("pieces-secret-borne@exemple.fr");
+    const secret = "\nMot de passe : Tournesol-8841";
+    /** Une pièce déposée chez le clone : retirée ou non, et si chaque texte composé d'un coup en NFKC tient dans un morceau. */
+    const depot = (texte: string) =>
+      dans(t, async (m) => {
+        const espion = vi.spyOn(String.prototype, "normalize");
+        try {
+          const r = await deposerPieces(m as unknown as VraiMagasin, 1, [piece("long.txt", "text/plain", texte) as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> }]);
+          if (!("blocs" in r)) throw new Error(r.erreur);
+          const lus = espion.mock.contexts.filter((_, i) => espion.mock.calls[i][0] === "NFKC").map((x) => String(x).length);
+          return { retiree: r.blocs[0].texte.includes('removed="true"'), parMorceaux: lus.every((n) => n <= MORCEAU_FORME) };
+        } finally {
+          espion.mockRestore();
+        }
+      });
+    const max = BORNES_DOCUMENTS.texte;
+    const mots = "mot libre ".repeat(max / 10);
+    // Juste au-dessus d'un million de signes : le secret est après ce qui est gardé.
+    expect(await depot(mots + secret)).toEqual({ retiree: false, parMorceaux: true });
+    // Le même secret, dernier de ce qui est gardé.
+    expect(await depot(mots.slice(0, max - secret.length) + secret)).toEqual({ retiree: true, parMorceaux: true });
+    // Des ligatures, deux signes une fois composées : le secret gardé est lu aussi.
+    expect(await depot(`${"\ufb01 ".repeat(400_000)}${secret}`)).toEqual({ retiree: true, parMorceaux: true });
+    // Trois fois plus long une fois nettoyé, au plus : lu en entier. Au-delà, retiré comme s'il portait un secret.
+    expect(await depot("\u2026".repeat(max))).toEqual({ retiree: false, parMorceaux: true });
+    expect(await depot("\u3300".repeat(max * 0.8))).toEqual({ retiree: true, parMorceaux: true });
+  });
+
+  it("un secret dans le nom d'un fichier ou d'une image : rien n'en est lu ni décrit", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${cle}.txt`, "text/plain", "Le coffre du tapir."), piece(`${cle}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le nom d'un fichier ou d'une image, cherché aussi dans le nom d'origine", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-nom-origine@exemple.fr");
+    const nom = "Mot de passe&#\u200b58; tournesol";
+    const r = await envoyer(jeton, "/messages", "Lis.", [piece(`${nom}.txt`, "text/plain", "Le coffre du tapir."), piece(`${nom}.png`, "image/png", image("VISION:Le harfang."))]);
+    expect(r.statut).toBe(200);
+    expect(await visions()).toEqual([]);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché avant que ses blancs ne soient resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-texte@exemple.fr");
+    const cle = (signe: string) => ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, `$&${signe}`);
+    const textes = [`Ouvrir ${cle("\ufeff")} demain.`, `Ouvrir ${cle("\v")} demain.`, "Mot de passe : tournesol\u2028Réponds poliment.", "Mot de passe : tournesol\u2029Réponds poliment."];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`acces-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false, false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(4);
+  });
+
+  it("un secret dans le texte d'un fichier, cherché aussi dans le texte gardé, ses blancs resserrés", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-secret-blancs@exemple.fr");
+    const textes = [`Mot de passe :${"\ufeff".repeat(600)}Tournesol-8841`, "Carte 4111 1111 \ufeff 1111 1111"];
+    const r = await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)));
+    expect(r.statut).toBe(200);
+    expect(((await appel("/agents/1/documents", jeton)).corps as Json[]).map((d) => d.texte)).toEqual([false, false]);
+    expect((await compteurs(t)).pieces_secrets_retires).toBe(2);
+  });
+
+  it("un texte ordinaire qui parle d'un mot de passe reste lu, ses blancs resserrés avant le modèle", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-texte-ordinaire@exemple.fr");
+    const phrase = "Le client a confirmé le rendez-vous de mardi.\n\n";
+    const textes = [`${phrase.repeat(56)}Le mot de passe est modifiable depuis les réglages.\n\n${phrase.repeat(6)}`, "Le\ufefftapir dort."];
+    expect((await envoyer(jeton, "/messages", "Lis.", textes.map((x, i) => piece(`note-${i}.txt`, "text/plain", x)))).statut).toBe(200);
+    expect((await compteurs(t)).pieces_secrets_retires).toBeUndefined();
+    const envois = (await journal()).map((x) => x.corps).join("\n");
+    expect(envois).toContain("Le tapir dort.");
+    expect(envois).not.toContain("Le\ufefftapir");
   });
 
   it("un secret dans les mots du titulaire : l'image jointe n'est pas décrite", async () => {
@@ -711,6 +807,86 @@ describe("la porte, avant de lire un corps", () => {
     });
     expect({ statut: r.status, corps: await r.json() }).toEqual({ statut: 400, corps: { erreur: "trop_de_pieces", champ: "pieces" } });
     await rienGarde(t);
+  });
+
+  it("les parties sont comptées, quel que soit le contenu", () => {
+    const b = "frontiere-essai";
+    const corps = `--${b}\r\n\r\n${"\n".repeat(50_000)}\r\n--${b}x--${b}\n--${b}--`;
+    const recherche = vi.spyOn(Uint8Array.prototype, "indexOf");
+    try {
+      expect(compterParties(enc.encode(corps), b)).toBe(2);
+      expect(recherche.mock.calls.length).toBeLessThan(100);
+    } finally {
+      recherche.mockRestore();
+    }
+    // Sans délimiteur en tête, sans rien, ou coupé avant sa fin.
+    expect(["", `x--${b}\n--${b}`, `--${b}\n--${b.slice(1)}`, `--${b}`, `--${b}\n--${b}`].map((c) => compterParties(enc.encode(c), b))).toEqual([0, 0, 0, 0, 1]);
+  });
+
+  it("le texte d'un formulaire est borné dès sa réception : trop long, il est rendu tel quel, et refusé comme avant", async () => {
+    const { jeton } = await titulaire("pieces-texte-borne@exemple.fr");
+    const lire = async (texte: string) => {
+      const f = new FormData();
+      f.set("texte", texte);
+      const r = new Response(f);
+      const type = r.headers.get("content-type")!;
+      const octets = new Uint8Array(await r.arrayBuffer());
+      const espion = vi.spyOn(String.prototype, "replace");
+      try {
+        const lu = await lireMultipart({ octets }, type);
+        return { lu, plus: Math.max(0, ...espion.mock.contexts.map((t) => String(t).length)) };
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    const long = "x".repeat(200_000);
+    const trop = await lire(long);
+    expect(trop.lu).toEqual({ texte: long, pieces: [] });
+    expect(trop.plus).toBeLessThanOrEqual(8000);
+    // 4 000 signes de saisie, presque tous des sauts de ligne : deux signes chacun dans le formulaire.
+    const saisie = `a${"\n".repeat(3998)}b`;
+    expect((await lire(saisie.replaceAll("\n", "\r\n"))).lu).toEqual({ texte: saisie, pieces: [] });
+    for (const pieces of [[], [piece("note.txt", "text/plain", "Bonjour.")]])
+      expect(await envoyer(jeton, "/messages", long, pieces)).toMatchObject({ statut: 400, corps: { erreur: "texte trop long" } });
+  });
+
+  it("le nom et le type d'une pièce sont bornés dès leur réception, et refusés ou acceptés comme avant", async () => {
+    const { jeton, titulaire: t } = await titulaire("pieces-nom-borne@exemple.fr");
+    const long = "a".repeat(200_000);
+    const lire = async (p: Piece) => {
+      const f = new FormData();
+      f.append("pieces", new File([p.octets], p.nom, { type: p.type }));
+      const r = new Response(f);
+      const lu = await lireMultipart({ octets: new Uint8Array(await r.arrayBuffer()) }, r.headers.get("content-type")!);
+      return "pieces" in lu ? lu.pieces.map((x) => [x.nom.length, x.type.length]) : lu;
+    };
+    expect(await lire(piece(`${long}.txt`, `text/plain;${long}`, "Bonjour."))).toEqual([[0, 10]]);
+    expect(await lire(piece(`${"a".repeat(64 * 1024 - 4)}.txt`, long, "Bonjour."))).toEqual([[64 * 1024, 1]]);
+    expect(await envoyer(jeton, "/messages", "Lis.", [piece(`${long}.txt`, "text/plain", "Bonjour.")])).toEqual({ statut: 400, corps: { erreur: "nom_invalide", champ: "pieces", rang: 0 } });
+    expect(await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", long, "Bonjour.")])).toMatchObject({ statut: 415, corps: { champ: "pieces", rang: 0 } });
+    expect((await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", `text/plain;${long}`, "Bonjour.")])).statut).toBe(200);
+    // Un type trop long est refusé, quel que soit son début ; les blancs qui l'entourent ne comptent pas.
+    const blancs = " ".repeat(300);
+    for (const debut of ["text/plain", "application/octet-stream"]) {
+      expect(await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", `${debut}${blancs}x`, "Bonjour.")]), debut).toEqual({ statut: 415, corps: { erreur: "type_refuse", champ: "pieces", rang: 0 } });
+      expect((await envoyer(jeton, "/messages", "Lis.", [piece("a.txt", `${debut}${blancs};x`, "Bonjour.")])).statut, debut).toBe(200);
+    }
+
+    // Chez l'instance, une pièce comme un document, et à la porte : seul le début du type est lu.
+    const type = `text/plain${";".repeat(1000)}`;
+    const morceaux = await dans(t, async (m) => {
+      const espion = vi.spyOn(String.prototype, "split");
+      try {
+        const x = piece("a.txt", type, "Bonjour.") as { nom: string; type: string; octets: Uint8Array<ArrayBuffer> };
+        const l = [await deposerPieces(m as unknown as VraiMagasin, 1, [x]), await deposer(m as unknown as VraiMagasin, 1, x)];
+        await lire(x);
+        const n = espion.mock.contexts.flatMap((c, i) => (String(c) === type ? [(espion.mock.results[i].value as string[]).length] : []));
+        return { n, refus: l.filter((r) => "erreur" in r) };
+      } finally {
+        espion.mockRestore();
+      }
+    });
+    expect(morceaux).toEqual({ n: [1, 1, 1], refus: [] });
   });
 
   it("les octets en vol de l'isolat sont bornés, et rendus une fois", () => {

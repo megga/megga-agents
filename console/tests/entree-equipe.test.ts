@@ -10,6 +10,8 @@ import { CadreInvitation } from "@/app/admin/invitation/cadre";
 import PageInvitation from "@/app/admin/invitation/[jeton]/page";
 import PageReprise from "@/app/admin/invitation/page";
 import { Connexion } from "@/app/connexion/connexion";
+import PageOubli from "@/app/connexion/oublie/page";
+import { Oubli } from "@/app/connexion/oublie/oubli";
 import PageConnexion from "@/app/connexion/page";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
 import { adresseDeLEquipe, TEXTES_ENTREE } from "@/lib/admin/entree";
@@ -39,7 +41,6 @@ const sur = (hote: string) => new Headers({ "x-forwarded-host": hote, host: "con
 beforeEach(() => {
   vi.stubEnv("BETTER_AUTH_URL", `https://${CONSOLE}`);
   vi.stubEnv("APP_URL", `https://${APP}`);
-  vi.stubEnv("AGENTS_URL", "");
   etat.session = null;
   etat.entetes = sur(CONSOLE);
 });
@@ -48,15 +49,26 @@ afterEach(() => vi.unstubAllEnvs());
 type Element = ReactElement<{ children?: ReactElement<Record<string, unknown>>; equipe?: boolean; retour?: string; erreur?: string | null }>;
 const avec = (p: Record<string, string | string[]> = {}) => ({ searchParams: Promise.resolve(p) }) as never;
 
+describe("le mot de passe oublié", () => {
+  it("s'ouvre sur l'espace client sans la porte du clone ; l'équipe garde son entrée", async () => {
+    vi.stubEnv("CLONE_URL", "");
+    etat.entetes = sur(APP);
+    expect(((await PageOubli()) as Element).type).toBe(Oubli);
+    etat.entetes = sur(CONSOLE);
+    await expect(PageOubli()).rejects.toThrow("redirect:/connexion");
+    etat.entetes = sur(APP);
+    etat.session = { user: { id: "u1" } };
+    await expect(PageOubli()).rejects.toThrow("redirect:/");
+  });
+});
+
 describe("l'adresse de l'équipe", () => {
   const env = { BETTER_AUTH_URL: `https://${CONSOLE}`, APP_URL: `https://${APP}` };
 
-  it("est l'admin en ligne : deux adresses, hors de l'espace client, sans console des agents", () => {
+  it("est l'admin en ligne : deux adresses, hors de l'espace client", () => {
     expect(adresseDeLEquipe(sur(CONSOLE), env)).toBe(true);
     expect(adresseDeLEquipe(sur(APP), env)).toBe(false);
     expect(adresseDeLEquipe(sur(CONSOLE), { BETTER_AUTH_URL: env.BETTER_AUTH_URL })).toBe(false); // une seule adresse
-    expect(adresseDeLEquipe(sur(CONSOLE), { ...env, AGENTS_URL: "http://127.0.0.1:8199" })).toBe(false); // la console des agents
-    expect(adresseDeLEquipe(sur(CONSOLE), { ...env, AGENTS_URL: "/" })).toBe(true); // comme serveurAgents : rien de posé
   });
 });
 
@@ -76,12 +88,21 @@ describe("la connexion des clients (/connexion)", () => {
     await expect(PageConnexion(avec({ error: ["x", "y"] }))).rejects.toThrow(/^redirect:\/admin\/connexion$/);
   });
 
-  it("reste la page des clients sur l'espace client, et partout avec la console des agents", async () => {
+  it("reste la page des clients sur l'espace client, et partout avec une seule adresse ; après elle, la racine", async () => {
+    const page = async (p: Record<string, string> = {}) => {
+      const el = (await PageConnexion(avec(p))) as Element;
+      expect(el.type).toBe(Connexion);
+      return el.props.retour;
+    };
     etat.entetes = sur(APP);
-    expect(((await PageConnexion(avec())) as Element).type).toBe(Connexion);
+    expect(await page()).toBe("/");
+    vi.stubEnv("APP_URL", "");
     etat.entetes = sur(CONSOLE);
-    vi.stubEnv("AGENTS_URL", "http://127.0.0.1:8199");
-    expect(((await PageConnexion(avec())) as Element).type).toBe(Connexion);
+    expect(await page()).toBe("/");
+    expect(await page({ retour: "/admin/invitation" })).toBe("/admin/invitation");
+    // Une session déjà ouverte va au même endroit.
+    etat.session = { user: { id: "u" } };
+    await expect(PageConnexion(avec())).rejects.toThrow(/^redirect:\/$/);
   });
 });
 
@@ -178,7 +199,8 @@ describe("le code de l'entrée", () => {
   });
 
   it("ni Google, ni Microsoft, ni Apple à l'entrée de l'équipe : ils sont réservés aux clients (Julien, 29.11.2026)", () => {
-    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\.social|avecGoogle|avecMicrosoft|avecApple/);
+    // Ni leur départ (signIn.social), ni leurs boutons ou leurs logos, ni leurs noms (TC.onboarding.fournisseurs).
+    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\s*\.social|Fournisseur|\.fournisseurs/);
     expect(lire("app/admin/connexion/page.tsx")).not.toContain("fournisseursActifs");
   });
 });

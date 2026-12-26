@@ -44,14 +44,14 @@ export function fichesVisibles(domaine: string, q: string): FicheMarketplace[] {
 const NOMS_PROPRES = new Set(["Apple", "Instagram", "Reddit", "X", "Xiaohongshu"]);
 
 /**
- * La question de la confirmation (la planche) : « Ajouter gardien de marque à votre équipe ? ». La planche met la première
+ * La question de la confirmation (la planche) : « Ajouter gardien de marque à vos agents ? » (la planche écrit « à votre équipe » ; un seul mot, « agent », docs/clones-et-agents.md, règle 2). La planche met la première
  * lettre en minuscule ; un nom propre (« Instagram ») ou un premier mot qui porte une autre majuscule (« LinkedIn », « CV »)
  * garde la sienne.
  */
 export function questionAjout(nom: string): string {
   const premier = nom.split(/\s/)[0] ?? "";
   const garder = NOMS_PROPRES.has(premier) || /\p{Lu}/u.test(premier.slice(1));
-  return `Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)} à votre équipe\u00A0?`;
+  return `Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)} à vos agents\u00A0?`;
 }
 
 /**

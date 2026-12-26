@@ -43,6 +43,7 @@ from noyau.rappels import lire_quand
 
 from .annonces import Services, marquer_notes_lues, preparer_action
 from .gestion import GestionErreur
+from .relances import PAS_UNE_NOTE, d_envoi
 
 log = logging.getLogger("megga")
 
@@ -407,7 +408,8 @@ def outils(s: Services) -> list:
         else:
             params = None
         r = await _appel(s, compte, "GET", "/notes", params=params)
-        notes, actifs = r.get("notes") or [], [g for g in r.get("groupes") or [] if not g.get("defait_le")]
+        # Les relances des biens envoyés ne sont pas ses notes : l'écran ne les montre pas non plus.
+        notes, actifs = [n for n in r.get("notes") or [] if not d_envoi(n)], [g for g in r.get("groupes") or [] if not g.get("defait_le")]
         par_id = {g["id"]: g for g in actifs if g.get("id")}  # pour nommer le groupe de chaque note, corbeille comprise
         if corbeille:
             groupes = actifs  # une note de la corbeille peut être dans un groupe que l'écran cache
@@ -450,6 +452,8 @@ def outils(s: Services) -> list:
         """
         personne, compte = qui(run_context)
         n = (await _appel(s, compte, "GET", f"/notes/{_id(id)}")).get("note") or {}
+        if d_envoi(n):
+            raise ValueError(PAS_UNE_NOTE)
         marquer_notes_lues(s, personne, run_context)
         tete = [f"Note {n.get('id')}" + (f", écrite le {d}" if (d := _date(n.get("cree_le"), s.fuseau)) else "")
                 + (", par Alix" if n.get("auteur") == "alix" else f", {VISITEUR}" if _du_visiteur(n) else "")]
@@ -557,7 +561,7 @@ def outils(s: Services) -> list:
     async def les_notes_et_groupes(compte: str) -> tuple[list[dict], list[dict]]:
         """Les notes hors corbeille et les groupes que l'écran montre (GET /notes), pour nommer et trouver un groupe."""
         r = await _appel(s, compte, "GET", "/notes")
-        notes = r.get("notes") or []
+        notes = [n for n in r.get("notes") or [] if not d_envoi(n)]
         return notes, visibles(r.get("groupes") or [], notes)
 
     async def ranger_note(id: str, groupe: str, run_context: RunContext) -> str:
@@ -701,6 +705,8 @@ def outils(s: Services) -> list:
         notes = []
         for i in ids:
             n = (await _appel(s, compte, "GET", f"/notes/{i}")).get("note") or {}
+            if d_envoi(n):
+                raise ValueError(f"{i} : {PAS_UNE_NOTE}. Retire-la de la liste")
             if n.get("supprimee_le"):
                 raise ValueError(f"la note {i} est déjà à la corbeille : retire-la de la liste")
             notes.append(n)
