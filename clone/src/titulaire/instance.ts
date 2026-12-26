@@ -354,6 +354,13 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.courriel();
   }
 
+  /** Cet abonnement en essai est-il le premier que ce titulaire présente ? (abonnement.ts, premierEssai) */
+  async premierEssai(id: string, noter: boolean): Promise<boolean> {
+    const m = this.m;
+    m.titulaire;
+    return abonnement.premierEssai(m, id, noter);
+  }
+
   /**
    * L'abonnement relu chez Stripe par la porte, appliqué. Un même événement n'est appliqué qu'une fois ; l'objet relu étant
    * toujours le plus récent, l'ordre d'arrivée des événements ne compte pas.

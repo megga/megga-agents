@@ -362,6 +362,18 @@ async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
   return a?.moyen ?? null;
 }
 
+/**
+ * Un seul essai par titulaire et par mode : le premier abonnement en essai présenté, accordé ou refusé, est le seul qui puisse
+ * l'être (une autre page de paiement ouverte en même temps n'en donne pas un second). Un essai arrêté parce que le mois est
+ * plein n'est jamais noté ici. Un essai noté avant cette règle est celui que l'instance tient. `noter` faux : lu seulement.
+ */
+export function premierEssai(m: Magasin, id: string, noter: boolean): boolean {
+  const md = mode(m), cle = `abo_premier_essai_${md}`;
+  const premier = m.reglage(cle) || (m.reglage("abo_essai_pris") === md && m.reglage("abo_mode") === md ? m.reglage("abo_id") : null) || id;
+  if (noter) m.poser(cle, premier);
+  return premier === id;
+}
+
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
 export interface Precisions {
   facture?: { montant: number; devise: Devise; le: number };
