@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
+import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { pousser, useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
@@ -328,6 +329,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   // Le compte créé : l'adresse d'après. Le formulaire revu ensuite (Précédent, la page gardée par Next) y renvoie aussitôt.
   const [cree, setCree] = useState<string | null>(null);
   const preuve = usePreuveCompte();
+  // « Presque fini » dit le compte de l'onglet : la preuve demandée à un compte d'entreprise n'agit que sur lui.
+  const utilisateur = compte?.utilisateur;
+  useLayoutEffect(() => (utilisateur ? retenirCompteOnglet(utilisateur) : undefined), [utilisateur]);
   const router = useRouter();
   const chemin = useChemin(demandeeAuServeur);
   const ids = useId();
