@@ -115,6 +115,7 @@ describe("un IBAN collé à un mot est de classe A", () => {
   it("à côté d'un UUID, et dans toutes les lectures du texte", () => {
     const u = "279ff18e-fe32-4b44-80af-4ac5331ce062";
     for (const t of [`${u}_BE68539007547034`, `${u}%2FBE68539007547034`, `ref_BE68539007547034_${u}`, `ref_ＢＥ６８５３９００７５４７０３４`, `ref_BE68\u200b539007547034`, `ref_BE68\t5390\t0754\t7034`]) expect(classement(t).raisons, t).toContain("iban");
+    for (const t of ["ref_BE68 5390 0754 7034 250 CHF", "ref_be68-5390-0754-7034 2026", "ref_BE68539007547034.2026"]) expect(classement(t).raisons, t).toContain("iban");
     for (const t of ["ref_BE68539007547034", "refBE68 5390 0754 7034"]) expect([contientA(t), contientFormatA(t)], t).toEqual([true, true]);
   });
 
@@ -127,7 +128,9 @@ describe("un IBAN collé à un mot est de classe A", () => {
       "ref_BE72A39007547034", // une lettre à la place d'un chiffre, la clé juste
       "ref_Be68539007547034", // un jeton mêle les casses, un IBAN non
       "ref_gB14bEMU00015119390695",
-      "BE475390075470341230", // trop long pour la Belgique, la clé juste
+      "BE475390075470341230", // trop long pour la Belgique, la clé juste sur vingt signes
+      "ref_BE685390075470341230", // de même, la clé juste sur les seize premiers
+      "OrderNO20260320034612", // une date et son heure, un chiffre de plus que la Norvège
     ])
       expect(classement(t), t).toEqual(B);
     // Une lettre à la première place des chiffres qui suivent une partie mixte, la clé juste.
@@ -137,7 +140,7 @@ describe("un IBAN collé à un mot est de classe A", () => {
 });
 
 /** Le début de chaque réseau, sans la clé : Visa, Mastercard, Mir, American Express, Discover, UnionPay, JCB, Diners Club, Maestro, UATP, Troy, NAPAS, RuPay, Ouzbékistan. */
-const CARTES = ["411111111111111", "422222222222", "411111111111111111", "555555555555444", "222300312200322", "220012345678901", "37828224631000", "34343434343434", "601111111111111", "620000000000000", "620000000000000000", "353011133330000", "3056930902590", "3622720627166", "675964982643845", "67596498264384512", "10012345678901", "979203039444079", "970412345678901", "810012345678901", "860012345678901"].map(avecCle);
+const CARTES = ["411111111111111", "422222222222", "411111111111111111", "555555555555444", "222300312200322", "220012345678901", "37828224631000", "34343434343434", "601111111111111", "620000000000000", "620000000000000000", "353011133330000", "3056930902590", "3622720627166", "675964982643845", "67596498264384512", "10012345678901", "979203039444079", "970412345678901", "810012345678901", "860012345678901", "644511111111111", "220012345678901234"].map(avecCle);
 
 describe("une carte collée à un mot est de classe A", () => {
   for (const [nom, devant, derriere] of COLLAGES)
@@ -161,6 +164,7 @@ describe("une carte collée à un mot est de classe A", () => {
       "20261226184512000123_4111111111111111",
       "4111111111111111_20261226184512000123",
       "4111111111111111_5555555555554444",
+      "ref_378282246310005_4111111111111111",
       "card4111111111111111CAD",
       "carte=4111%201111%201111%201111",
       "%34111111111111111", // le premier chiffre encodé, lui aussi
@@ -178,7 +182,7 @@ describe("une carte collée à un mot est de classe A", () => {
         expect(classement(t).raisons, t).toContain("carte");
       }
     // Les deux chiffres qui suivent « % » sont ici ceux de la carte.
-    for (const t of ["remise 100%3530111333300000_x", "remise 100%5555555555554444_x"]) expect(classement(t).raisons, t).toContain("carte");
+    for (const t of ["remise 100%3530111333300000_x", "remise 100%5555555555554444_x", "remise 100 %4012888888881881CHF", "remise 100%6011111111111117_x", "remise 100%2223003122003222_x", "remise 100%9792030394440796_x", "remise%20100%4012%208888%208888%201881"]) expect(classement(t).raisons, t).toContain("carte");
   });
 
   it("à côté de quelques lettres et chiffres, d'une date ou d'un horodatage", () => {
@@ -193,6 +197,7 @@ describe("une carte collée à un mot est de classe A", () => {
       "12.4111111111111111_x",
       "4111111111111111AED250",
       "contact_4111111111111111",
+      "carte=%2B4111111111111111",
       "siret_4111111111111111",
       "siret_3056 930902 5904",
       "backup_20261226184512123_4111111111111111.csv",
@@ -204,6 +209,8 @@ describe("une carte collée à un mot est de classe A", () => {
     ])
       expect(classement(t).raisons, t).toContain("carte");
     expect(classement("ref_BE82792427042713-2026-202612261234").raisons).toContain("iban");
+    // Un UUID à qui il manque un tiret ne cache pas la carte qui le suit, et deux cartes liées par un tiret n'en font pas un.
+    for (const t of ["279ff18e-fe32-4b444a80-123456789012 4111 1111 1111 1111", "4111111111111111-5555555555554444"]) expect(classement(t).raisons, t).toContain("carte");
   });
 
   it("seulement avec sa clé, son début, sa longueur et ses groupes", () => {
@@ -227,11 +234,18 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
   const alarmant: [string, string[]][] = [
     ["un horodatage", [`evt_${avecCle("176677000000")}`, `evt${avecCle("176677000000000")}`, `backup_${avecCle("2026122618451")}.zip`, `backup_${avecCle("2026122618451212")}.zip`, `FB_IMG_${avecCle("176677000000")}.jpg`]],
     ["un numéro d'entreprise, d'article ou d'appareil", [`SIRET${avecCle("5234567890001")}`, `siret_${avecCle("6234567890001")}`, ...["30", "36", "38", "39"].flatMap((d) => [`SIRET${avecCle(`${d}123456700`.padEnd(13, "1"))}`, `siret_${avecCle(`${d}123456700`.padEnd(13, "1"))}`, `siret%3D${avecCle(`${d}123456700`.padEnd(13, "1"))}`]), `ref_${avecCle("51234567890123")}`, "EAN5901234123457", `EAN${avecCle("590123412345")}`, `EAN${avecCle("400638133393")}`, `ean13_${avecCle("400638133393")}`, `gtin_${avecCle("3012345678901")}`, `gid%3A%2F%2Fboutique%2FOrder%2F${avecCle("551234567890")}`, `IMEI_${avecCle("35693803564380")}`]],
+    ["une campagne, une photo ou une facture que rien ne nomme", [`Hiver_${avecCle("2385123456789012")}`, `ref_${avecCle("511728394051627384")}`, "4006381330060_1.jpg", "photo4006381330169.jpg", "39555245800071_facture_2026.pdf", "facture_36386112100095.pdf", `${avecCle("3815547650001")}CHF`]],
+    ["l'horodatage d'un lien protégé par Outlook", ["https://eur01.safelinks.exemple.test/?url=https%3A%2F%2Fa.test&data=05%7C02%7C0%7C639338968451234567%7CUnknown", "export_639338968451234567.csv", `data=0%7C${avecCle("64012345678901234")}%7C`]],
+    ["un téléphone dans une adresse", [`From=%2B${avecCle("491511234567")}`, `tel=%2B${avecCle("491511234568")}&nom=x`]],
+    ["une photo ou une publication de réseau social", [`123456789_${avecCle("510234567890123")}_${avecCle("470012345678901234")}_n.jpg`, `${avecCle("10234567890123")}_${avecCle("54123456789012")}`, `${avecCle("54123456789012")}_${avecCle("10234567890123")}`, `received_${avecCle("410936303380687")}.jpeg`, `received_${avecCle("15104363303806")}.jpeg`, `received_${avecCle("3510436330380687")}.jpeg`]],
+    ["un contact Google ou un brouillon Gmail", ["people/c4907182635409171233", "people%2Fc4907182635409171233", "r4907182635409171233", `people/c${avecCle("49071826354091712")}`]],
+    ["un signe encodé devant un identifiant", [`p%${avecCle("234012345678901")}_a`, `id%3D%${avecCle("224012345678901")}_a`]],
+    ["un produit de Google Shopping", [`shopify_FR_${avecCle("465209077781")}`, `shopify_FR_${avecCle("465209077787")}_${avecCle("3927305103580")}`, `shopify_CH_7123456789012_${avecCle("3927305103580")}`]],
     ["un compte publicitaire, de neuf à dix-sept chiffres", ["400638133393", "3012345678901", "10234567890123", "411728394051627", "4117283940516273", "5117283940516273"].flatMap((d) => [`act_${avecCle(d)}`, `/act_${avecCle(d)}/insights`, `%2Fact_${avecCle(d)}`])],
     ["un compte de réseau social ou un suivi de colis", [`user_${avecCle("10001234567890")}`, `colis_${avecCle("99123456789012345")}`, `1Z${avecCle("411728394051627")}`]],
     ["une empreinte", [`c3d4${avecCle("490718263540917")}b2e95f0a71cc48d2e6ab`, `${avecCle("490718263540917")}b2e95f0a71cc48d2e6ab00ff`, `9f8e7d6c5b4a392817ff${avecCle("490718263540917")}cafe`.toUpperCase(), `a1b${avecCle("490718263540917")}c4d5e`]],
-    ["un UUID, même quand ses chiffres ont la clé d'une carte", ["279ff18e-4111-4111-8111-1110abcdefab", "ref_279ff18e-4111-4111-8111-1110abcdefab", "u=%252F279ff18e-4111-4111-8111-1110abcdefab", "9da2f9c40bbe84938000563536b744d4", "01dabe98082758568333aadfc554fa66"]],
-    ["deux identifiants liés", [`${avecCle("490718263540917")}_${avecCle("71234567890123456")}`, `102345678901234_${avecCle("611728394051627")}`, `${avecCle("611728394051627")}_102345678901234`, `1234567890123456789_${avecCle("490718263540917")}`, `123456789_${avecCle("490718263540917")}_1234567890123456789_n.jpg`, `17841400123456789_${avecCle("490718263540917")}`, `1766770000123456_${avecCle("490718263540917")}`, ...["20261299184512123", "20261226994512123", "20261226189912123", "20261226184599123"].map((n) => `${n}_${avecCle("490718263540917")}`), `20269926184512123_${avecCle("490718263540917")}`]],
+    ["un UUID, même quand ses chiffres ont la clé d'une carte", ["279ff18e-4111-4111-8111-1110abcdefab", "ref_279ff18e-4111-4111-8111-1110abcdefab", "u=%252F279ff18e-4111-4111-8111-1110abcdefab", "u=%252F279f4111-4111-4111-8007-abcdefabcdef", "9da2f9c40bbe84938000563536b744d4", "01dabe98082758568333aadfc554fa66"]],
+    ["deux identifiants liés", [`${avecCle("490718263540917")}_5102345678901230`, `${avecCle("490718263540917")}_${avecCle("712345678901234")}`, `${avecCle("490718263540917")}_${avecCle("71234567890123456")}`, `102345678901234_${avecCle("611728394051627")}`, `${avecCle("611728394051627")}_102345678901234`, `1234567890123456789_${avecCle("490718263540917")}`, `123456789_${avecCle("490718263540917")}_1234567890123456789_n.jpg`, `17841400123456789_${avecCle("490718263540917")}`, `1766770000123456_${avecCle("490718263540917")}`, ...["20261299184512123", "20261226994512123", "20261226189912123", "20261226184599123"].map((n) => `${n}_${avecCle("490718263540917")}`), `20269926184512123_${avecCle("490718263540917")}`]],
     ["un nombre à virgule", [`-3.${avecCle("490718263540917")}e-05`, `0.${avecCle("490718263540917")}f`, `0.${avecCle("6117283940516273")}_x`, `x:533.${avecCle("490718263540")}px`]],
   ];
   for (const [nom, textes] of alarmant)
@@ -263,6 +277,13 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
       () => `SIRET${avecCle(`${3 + h.entier(6)}${h.chiffres(12)}`)}`,
       () => `ean_${1 + h.entier(9)}${h.chiffres(12)}`,
       () => `user_1000${h.chiffres(11)}`,
+      () => `Hiver_23${h.chiffres(15)}`,
+      () => `people/c${1 + h.entier(8)}${h.chiffres(18)}`,
+      () => `https://eur01.safelinks.exemple.test/?data=05%7C02%7C0%7C639${h.chiffres(15)}%7CUnknown`,
+      () => `From=%2B4915${h.chiffres(9)}`,
+      () => `${1 + h.entier(9)}${h.chiffres(8)}_${1 + h.entier(9)}${h.chiffres(15)}_${1 + h.entier(9)}${h.chiffres(18)}_n.jpg`,
+      () => `OrderNO${jour()}${heure()}`,
+      () => `shopify_FR_${4 + h.entier(5)}${h.chiffres(12)}_${39 + h.entier(8)}${h.chiffres(12)}`,
     ];
     // Une raison du vocabulaire (« HIV » dans un jeton) ne tient pas à cette lecture.
     const raisons = Array.from({ length: 2_000 }, (_, i) => classement(JSON.stringify(Array.from({ length: 20 }, () => ({ id: formes[i % formes.length]() }))))).flatMap((c) => c.raisons.filter((r) => r === "iban" || r === "carte"));

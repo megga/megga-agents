@@ -978,20 +978,21 @@ export function trouveCle(t: string, borne?: number): boolean {
  * Un signe encodé dans une adresse (« %2F »), même deux fois (« %252F »). Une suite de signes hors de l'ASCII visible (une fin de
  * ligne, une espace insécable, « ° », « é ») se lit comme une espace.
  */
-const ENCODE = /(?:%(?:25)*[0189A-F][0-9A-F])+|%(?:25)*([2-7][0-9A-F])/gi;
-/** Une lettre ou un chiffre encodé : aucune adresse n'en a besoin, « % » peut donc y être un signe du texte (« 100%41… »). */
-const LETTRE_ENCODEE = /%(?:3[0-9]|[46][1-9A-F]|[57][0-9A])/i;
+const encode = (sauf = "") => new RegExp(`(?:%${sauf}(?:25)*[0189A-F][0-9A-F])+|%${sauf}(?:25)*([2-7][0-9A-F])`, "gi");
+const ENCODE = encode();
+/** « % » entre un nombre et quatre chiffres peut être un signe du texte (« 100%4111… »). « %20 » et « %25 » restent des signes encodés. */
+const POUR_CENT = "(?<=[0-9] ?%)(?!2[05])[0-9]{4}";
+const AVEC_POUR_CENT = new RegExp(`%${POUR_CENT}`);
+const ENCODE_SAUF_POUR_CENT = encode(`(?!${POUR_CENT})`);
 /**
- * Le texte décodé, ses lettres et ses chiffres encodés compris ou non ; `signe` remplace chaque signe décodé. Signe par signe, et non par
- * `replace`, qui garde toutes les occurrences en mémoire avant de commencer.
+ * Le texte décodé ; `signe` remplace chaque signe décodé. Signe par signe, et non par `replace`, qui garde toutes les occurrences en
+ * mémoire avant de commencer.
  */
-function decoder(t: string, lettres = true, signe?: string): string {
+function decoder(t: string, encodes = ENCODE, signe?: string): string {
   let lu = "";
   let fin = 0;
-  for (const m of t.matchAll(ENCODE)) {
-    const un = m[1] ? String.fromCharCode(parseInt(m[1], 16)) : " ";
-    if (!lettres && /[0-9A-Z]/i.test(un)) continue;
-    lu += t.slice(fin, m.index) + (signe ?? un);
+  for (const m of t.matchAll(encodes)) {
+    lu += t.slice(fin, m.index) + (signe ?? (m[1] ? String.fromCharCode(parseInt(m[1], 16)) : " "));
     fin = m.index + m[0].length;
   }
   return fin ? lu + t.slice(fin) : t;
@@ -1004,7 +1005,13 @@ function decoder(t: string, lettres = true, signe?: string): string {
 function ibanColle(t: string): boolean {
   for (const m of t.matchAll(/(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?))/gi)) {
     const s = sansEspaces(m[1]);
-    for (const v of auFormat(s.toUpperCase())) if ((s.startsWith(v) || s.startsWith(v.toLowerCase())) && ibanValide(v)) return true;
+    for (const v of auFormat(s.toUpperCase())) {
+      if (!(s.startsWith(v) || s.startsWith(v.toLowerCase())) || !ibanValide(v)) continue;
+      // Sa longueur est exacte : aucun chiffre ne le prolonge (une date et son heure en seraient un sur cent).
+      let fin = m.index;
+      for (let n = 0; n < v.length; fin++) if (/[A-Z0-9]/i.test(t[fin])) n++;
+      if (!/[0-9]/.test(t.charAt(fin))) return true;
+    }
   }
   return false;
 }
@@ -1014,12 +1021,14 @@ function ibanColle(t: string): boolean {
  */
 const ibanSeul = (t: string) => [...t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)].some((m) => debuts(m[1]).some(([s]) => ibanValide(s)));
 /**
- * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ses quatre tirets ou sans aucun. Dans la dernière lecture, une
- * espace y remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
+ * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
+ * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
  */
-const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
+const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+/** Le même, avec ses quatre tirets ou sans aucun : un numéro collé et une date peuvent en imiter un, leurs tirets posés à moitié. */
+const UUID_ENTIER = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
 /** Un texte sans ses UUID, chacun à sa place pour que rien ne se rejoigne. */
-const sansUuid = (t: string) => t.replace(UUID, (u) => "|".repeat(u.length));
+const sansUuid = (t: string, uuid = UUID_ENTIER) => t.replace(uuid, (u) => "|".repeat(u.length));
 
 /** Un IBAN, seul ou collé à un mot, dans le texte décodé puis tel quel (« 100%DE89… »). Le second se cherche hors des UUID. */
 function ibanDans(t: string): boolean {
@@ -1040,24 +1049,35 @@ const RESEAUX =
 
 /** Une date à la milliseconde (« 20261226184512123 »), ou des millisecondes écrites en microsecondes : un horodatage, pas un identifiant. */
 const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
-/** Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, SIRET, code-barres, colis. */
-const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16})$/i;
+/**
+ * Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, produit de Google Shopping, SIRET, code-barres,
+ * colis, contact Google, brouillon Gmail, téléphone, image de Messenger.
+ */
+const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19}|\+[0-9]{13}|received_[0-9]{15,17})$/i;
 /**
  * Des débuts que `RESEAUX` admet et qui, contre un mot, sont ceux d'identifiants : 1000 (un compte de réseau social ; aucune carte UATP
- * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), et par 9 ce qui
- * n'est ni Troy ni NAPAS (un suivi de colis).
+ * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), plus de seize avec le
+ * début d'une Mastercard, qui en a toujours seize (une campagne publicitaire), dix-huit qui commencent par 63 ou 64 (un horodatage .NET,
+ * dans chaque lien d'un mail protégé par Outlook), et par 9 ce qui n'est ni Troy ni NAPAS (un suivi de colis).
  */
-const DEBUT_IDENTIFIANT = /^(?:1000|[56].{12,14}$|9(?!704|792))/;
+const DEBUT_IDENTIFIANT = /^(?:1000|[56].{12,14}$|2(?!20[0-4]).{16}|5[1-5].{15}|6[34].{16}$|9(?!704|792))/;
+/** Treize chiffres à la clé d'un code-barres (une photo de produit). */
+const codeBarres = (s: string) => s.length === 13 && [...s].reduce((somme, c, i) => somme + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0;
+/** Quatorze chiffres dont les neuf premiers, le SIREN, ont aussi leur clé : un SIRET (une facture). Des zéros devant ne la changent pas. */
+const siret = (s: string) => s.length === 14 && luhn("0000" + s.slice(0, 9));
+/** Seize chiffres, ou une American Express : deux cartes liées par « _ » ne comptent que dans ces longueurs, les plus courantes. */
+const COURANTE = /^(?:[0-9]{16}|3[47][0-9]{13})$/;
 /** Une suite de lettres et de chiffres, si elle est tout entière en hexadécimal. */
 const hexa = (s: string) => (/^[0-9A-F]*$/i.test(s) ? s : "");
 /**
  * Une carte collée à un mot (« ref_4111… », « ref%2F4111… », « 4111…CHF »), dans l'un de ses groupes usuels, tous séparés par le même
  * signe, avec le début et la longueur d'une vraie carte. Beaucoup d'identifiants s'écrivent ainsi et gardent leur lecture : ceux que leur
- * début ou leur préfixe désigne, une empreinte (au moins huit signes hexadécimaux autour), un nombre à virgule (dix-sept chiffres au plus
- * en tout, sans le zéro de devant), deux longs identifiants liés par « _ » (quinze chiffres ou plus, sauf un horodatage ou une autre carte).
+ * début, leur clé ou leur préfixe désigne, une empreinte (au moins huit signes hexadécimaux autour), un nombre à virgule (dix-sept
+ * chiffres au plus en tout, sans le zéro de devant), deux longs identifiants liés par « _ » (quinze chiffres ou plus, sauf un horodatage
+ * ou une autre carte).
  */
-function carteCollee(brut: string, lettres: boolean): boolean {
-  const lu = decoder(brut, lettres);
+function carteCollee(brut: string, encodes: RegExp): boolean {
+  const lu = decoder(brut, encodes);
   // Le décodage peut découvrir un UUID (« %252F279ff18e-… »).
   const t = lu === brut ? lu : sansUuid(lu);
   // Le même texte, un signe nul à la place de chaque signe encodé : là où les deux diffèrent, un signe l'était.
@@ -1073,16 +1093,16 @@ function carteCollee(brut: string, lettres: boolean): boolean {
       const derriere = t.slice(fin, fin + 64);
       if (!/[A-Z_]$/i.test(devant) && !/^[A-Z_]/i.test(derriere)) {
         const autour = [Math.max(m.index - 1, 0), fin];
-        codes ??= decoder(brut, lettres, "\0");
+        codes ??= decoder(brut, encodes, "\0");
         if (codes.slice(...autour) === t.slice(...autour)) continue;
       }
-      if (n === 1 && NOMME.test(devant + s)) continue;
+      if (n === 1 && (codeBarres(s) || siret(s) || NOMME.test(devant + s))) continue;
       const empreinte = hexa(/[A-Z0-9]*$/i.exec(devant)![0]) + hexa(/^[A-Z0-9]*/i.exec(derriere)![0]);
       if (empreinte.length >= 8) continue;
       const entier = /(?<![0-9.])([0-9]+)\.$/.exec(devant)?.[1];
       if (entier && entier.replace(/^0+/, "").length + s.length <= 17) continue;
       const liee = /(?<![0-9])([0-9]{15,19})_$/.exec(devant)?.[1] ?? /^_([0-9]{15,19})(?![0-9])/.exec(derriere)?.[1];
-      if (!liee || HORODATAGE.test(liee) || (RESEAUX.test(liee) && luhn(liee))) return true;
+      if (!liee || HORODATAGE.test(liee) || (COURANTE.test(s) && COURANTE.test(liee) && RESEAUX.test(liee) && luhn(liee))) return true;
     }
   }
   return false;
@@ -1095,9 +1115,10 @@ const carteSeule = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].so
  * UUID, où aucun nombre ne touche une lettre, « _ » ou un signe encodé, se lit comme avant.
  */
 function carteDans(t: string): boolean {
-  const sans = sansUuid(t);
+  const sans = sansUuid(t, UUID);
   if (carteSeule(sans)) return true;
-  if (carteCollee(sans, true) || (LETTRE_ENCODEE.test(sans) && carteCollee(sans, false))) return true;
+  const entier = sansUuid(t);
+  if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;
   const touche = (debut: number, fin: number) => sans.slice(debut, fin) !== t.slice(debut, fin);
   return sans !== t && [...t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g)].some((m) => debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s)));
 }
