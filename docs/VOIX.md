@@ -2,15 +2,15 @@
 
 Ce guide fixe la façon d'écrire de MEGGA, en français et en anglais : écrans de l'app, e-mails, site, articles, support, et réponses de l'assistant de code dans les sessions de travail. Il sert à ce que les agents et l'équipe proposent. Les textes visibles du produit restent ceux de Julien, qui tranche.
 
-Version 1.0, 2 décembre 2026. Construit avec le skill `copywriting-tone-of-voice-creator` (samber/cc-skills, MIT), à partir des réponses de Julien et des textes déjà en ligne. Les règles de prose s'appuient sur *The Elements of Agent Style* (https://github.com/yzhao062/agent-style, CC BY 4.0).
+Version 1.1, 11 décembre 2026 (le lecteur devient toute personne majeure : le site met MEGGA Agent en avant). Version 1.0, 2 décembre 2026. Construit avec le skill `copywriting-tone-of-voice-creator` (samber/cc-skills, MIT), à partir des réponses de Julien et des textes déjà en ligne. Les règles de prose s'appuient sur *The Elements of Agent Style* (https://github.com/yzhao062/agent-style, CC BY 4.0).
 
 ---
 
 ## Contexte
 
 - **Marque :** MEGGA.
-- **Catégorie :** logiciel B2B, des agents d'IA qui travaillent pour un professionnel.
-- **Lecteur :** tout professionnel, du freelance au cadre d'un grand groupe, avec ses propres mots et son propre métier. Il connaît son travail, pas forcément les agents. Il lit vite et juge sur ce qui marche.
+- **Catégorie :** assistant personnel qui agit pour une personne (MEGGA Agent), mis en avant sur le site ; les agents d'entreprise viennent au second plan.
+- **Lecteur :** toute personne majeure, du freelance au senior, avec ses propres mots et ses propres tâches. Elle connaît sa vie et son travail, pas forcément les agents. Elle lit vite et juge sur ce qui marche.
 - **Langues :** français et anglais, deux voix sœurs écrites chacune dans sa langue, jamais traduites mot à mot.
 - **Niveau de lecture :** adulte, sans jargon technique.
 - **Canaux :** app (app.megga.ai), e-mails, site megga.ai, articles et réseaux, support, réponses de l'assistant de code dans les sessions.
