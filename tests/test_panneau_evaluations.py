@@ -186,8 +186,8 @@ class ScenarioBavard(ModeleScenario):
 
 
 def test_seul_le_texte_apres_le_dernier_outil(tmp_path):
-    """Agno colle le texte écrit avant chaque appel d'outil ; dans le tour du panneau comme hors du tour (WhatsApp), seule
-    la réponse finale reste, sans secret."""
+    """Agno colle le texte écrit avant chaque appel d'outil ; dans le tour du panneau, seule la réponse finale reste ;
+    hors du tour (WhatsApp), tous les textes restent, séparés et sans redite. Sans secret dans les deux cas."""
     def etapes():
         return [("Les titres disent villa pour les deux, je les retiens.", [("lister_annonces", {"recherche": "villa Cologny"})]),
                 ("Lequel ?", [("montrer_biens", {"slugs": [LAC[0], PARC[0]], "introduction": "Lequel ?"})]),
@@ -197,8 +197,8 @@ def test_seul_le_texte_apres_le_dernier_outil(tmp_path):
     assert jouer(agent, "Baisse le prix de la villa de Cologny") == "Lequel ?"
     _, agent = agent_du_cas(str(tmp_path), Monde(), principal=ScenarioBavard(etapes=etapes()))
     hors_tour = asyncio.run(agent.arun("Baisse le prix de la villa de Cologny", user_id=GREG, session_id="essai-hors-tour"))
-    assert hors_tour.content == "Lequel ?"
-    # La réponse retenue passe encore par le masque des secrets, dans le tour comme hors du tour.
+    assert hors_tour.content == "Les titres disent villa pour les deux, je les retiens.\n\nLequel ?"
+    # La réponse passe encore par le masque des secrets, dans le tour comme hors du tour.
     def secret():
         return [("Je cherche.", [("lister_annonces", {"recherche": "villa"})]), "La clé est sk-ant-api03-" + "a" * 40 + "."]
 
