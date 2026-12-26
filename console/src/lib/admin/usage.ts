@@ -1,11 +1,9 @@
 import type { Base } from "@/lib/donnees/base";
 import type { Jours } from "./atelier";
 
-// Le compteur de messages de la console (usage_agent : un agent, un jour de Zurich, un nombre, jamais un texte) et la dernière
-// connexion d'un compte (compte_connexion). Les jours sont ceux de Europe/Zurich, comme le journal et les dates de l'écran. Le compteur s'écrit après la réponse de l'agent (after, dans la route de
-// CopilotKit) : il ne retarde ni ne fait échouer une conversation. auth.ts importe noterConnexion : rien ici n'importe auth.ts.
-
-const BASE_COPILOTKIT = "/api/copilotkit";
+// Les messages des agents d'un compte (usage_agent : un agent, un jour de Zurich, un nombre, jamais un texte), que plus rien n'écrit
+// depuis le retrait de la première console, et la dernière connexion d'un compte (compte_connexion). Les jours sont ceux de
+// Europe/Zurich, comme le journal et les dates de l'écran. auth.ts importe noterConnexion : rien ici n'importe auth.ts.
 
 const ZURICH = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -22,44 +20,6 @@ export function jourZurich(quand: Date): string {
 export function joursZurich(jours: number, maintenant = new Date()): string[] {
   const [a, m, j] = jourZurich(maintenant).split("-").map(Number);
   return Array.from({ length: jours }, (_, i) => new Date(Date.UTC(a, m - 1, j - (jours - 1 - i))).toISOString().slice(0, 10));
-}
-
-function decode(segment: string): string | null {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * L'agent d'un tour (POST …/agent/<id>/run), ou null. La règle de CopilotKit (fetch-router.mjs, matchSegments) : sous
- * /api/copilotkit, les trois derniers segments non vides ; l'identifiant décodé.
- */
-export function agentDuTour(methode: string, chemin: string): string | null {
-  if (methode !== "POST") return null;
-  if (chemin !== BASE_COPILOTKIT && !chemin.startsWith(BASE_COPILOTKIT + "/")) return null;
-  const s = chemin.slice(BASE_COPILOTKIT.length).split("/").filter(Boolean);
-  const n = s.length;
-  if (n < 3 || s[n - 3] !== "agent" || s[n - 1] !== "run") return null;
-  return decode(s[n - 2]) || null;
-}
-
-/** Un tour de plus pour cet agent, le jour de Zurich de quand. */
-export async function compterTour(b: Base, agent: string, quand = new Date()): Promise<void> {
-  await b.ecrire(
-    "INSERT INTO usage_agent (agent, jour, messages) VALUES (?, ?, 1) ON CONFLICT (agent, jour) DO UPDATE SET messages = usage_agent.messages + 1",
-    agent, jourZurich(quand),
-  );
-}
-
-/** Compte un tour sans jamais lever : une panne (base, table) part à console.error, la conversation n'en sait rien. */
-export async function compterSansBloquer(b: () => Base | Promise<Base>, agent: string): Promise<void> {
-  try {
-    await compterTour(await b(), agent);
-  } catch (e) {
-    console.error("compteur de messages :", e);
-  }
 }
 
 /** Les « ? » d'une liste IN (…) de n valeurs. */

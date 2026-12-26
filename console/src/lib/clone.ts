@@ -91,11 +91,6 @@ export async function cloneDe(b: Base, utilisateur: string): Promise<Lien | unde
   return b.un<Lien>("SELECT titulaire, zone FROM clone_compte WHERE utilisateur = ?", utilisateur);
 }
 
-/** Un compte de clone n'a rien à faire dans les API des entreprises (agents, CopilotKit) : elles le refusent. */
-export async function estClone(b: Base, utilisateur: string): Promise<boolean> {
-  return !!(await cloneDe(b, utilisateur));
-}
-
 /**
  * Lier un compte à son clone ; `prenom`, seulement s'il vit à part du nom du compte ; `exige`, seulement pour un clone ouvert
  * depuis le compte d'une entreprise (facteurExige).

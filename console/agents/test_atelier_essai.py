@@ -5,6 +5,7 @@ prennent celle que la fixture a construite.
 """
 
 import importlib
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -147,6 +148,28 @@ def test_essai_repond_sans_reseau(essai):
     r = t.post("/atelier/clients/boulangerie-essai/versions/1/essai", json={"message": "Avez-vous des tresses ?"})
     assert r.status_code == 200, r.text
     assert "Avez-vous des tresses ?" in r.json()["reponse"]
+
+
+def test_accueil_repond_au_fil_de_l_eau(essai):
+    """L'agent d'accueil parle en AG-UI sur le modèle d'essai : il répond, se souvient de la conversation, et dit sa panne
+    sans rien en montrer (les parcours de la console, e2e/espace.spec.ts, s'en servent)."""
+
+    def tour(texte: str, run: str) -> list[dict]:
+        corps = {"threadId": "fil-1", "runId": run, "state": {}, "messages": [{"id": run, "role": "user", "content": texte}],
+                 "tools": [], "context": [], "forwardedProps": {}}
+        with essai.t.stream("POST", "/atelier/clients/boulangerie-essai/accueil", json=corps) as flux:
+            assert flux.status_code == 200 and flux.headers["content-type"].startswith("text/event-stream")
+            return [json.loads(l[5:]) for l in flux.iter_lines() if l.startswith("data:")]
+
+    def dit(evenements: list[dict]) -> str:
+        return "".join(e["delta"] for e in evenements if e["type"] == "TEXT_MESSAGE_CONTENT")
+
+    premier = tour("Avez-vous de la place jeudi ?", "t1")
+    assert premier[0]["type"] == "RUN_STARTED" and premier[-1]["type"] == "RUN_FINISHED"
+    assert "Avez-vous de la place jeudi ?" in dit(premier) and "message" not in dit(premier).split("équipe.")[1]
+    assert "C'est votre 2e message." in dit(tour("Pour deux personnes.", "t2"))
+    panne = tour("ESSAI-PANNE", "t3")
+    assert panne[-1]["type"] == "RUN_ERROR" and "simulée" not in json.dumps(panne, ensure_ascii=False)
 
 
 def test_rien_de_reel(essai, monkeypatch, tmp_path):

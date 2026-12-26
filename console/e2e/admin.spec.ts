@@ -13,18 +13,20 @@ import { TAG } from "../src/lib/admin/textes-argent";
 import { TE } from "../src/lib/admin/textes-entreprises";
 import { T } from "../src/lib/textes";
 import { TC } from "../src/lib/textes-clone";
+import { requetesAilleurs } from "./ailleurs";
 import { tenir } from "./appui";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
 import { connexion, parEmail } from "./connexion";
+import { APP, poster } from "./entreprise";
 
 // Les parcours de l'admin, joués en série sur la même base (playwright.config.ts) : le superadmin du premier sert aux suivants,
-// le compte ordinaire du troisième au quatrième. L'atelier d'essai (agents/atelier_essai.py) fournit les clients.
+// l'externe du deuxième au quatrième. L'atelier d'essai (agents/atelier_essai.py) fournit les clients.
 
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 // Une adresse de client à ces parcours, comme la transmettrait un relais. Sans elle, en production, Better Auth compte les
-// connexions de tout le monde ensemble (trois en dix secondes par chemin) : ces parcours épuisaient le compte de ceux de la
-// console, joués juste après sur le même serveur.
+// connexions de tout le monde ensemble (trois en dix secondes par chemin) : ces parcours épuisaient le compte des suivants,
+// joués juste après sur le même serveur.
 const ADRESSE = { "x-forwarded-for": "198.51.100.65" };
 test.use({ extraHTTPHeaders: ADRESSE });
 
@@ -57,18 +59,8 @@ const GARAGE = { id: "garage-essai", entreprise: "Garage des Essais" };
 const CHALET = { id: "chalet-essai", entreprise: "Chalet des Essais" };
 /** Le titre de la page introuvable de la racine (src/app/not-found.tsx) : l'admin s'efface comme une adresse inconnue. */
 const INTROUVABLE = T.pageIntrouvable;
-/** Le modèle d'essai de l'atelier répond ainsi (ModeleEssai, agents/serveur.py). */
+/** Le modèle d'essai de l'atelier répond ainsi (ModeleEssai, agents/atelier_essai.py). */
 const REPONSE_ESSAI = "Bien reçu";
-
-/** Les requêtes de la page hors de la console (ni localhost, ni son espace client app.localhost, ni 127.0.0.1) : aucune. */
-function requetesAilleurs(page: Page): string[] {
-  const ailleurs: string[] = [];
-  page.on("request", (r) => {
-    const h = new URL(r.url()).hostname;
-    if (!["localhost", "app.localhost", "127.0.0.1"].includes(h) && !r.url().startsWith("data:")) ailleurs.push(r.url());
-  });
-  return ailleurs;
-}
 
 /**
  * L'entrée de l'équipe, dans la DA de la console (.dossiers) : sans session, /admin y mène. Seule la page affichée compte :
@@ -271,13 +263,14 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(trace).toHaveCount(1);
   await page.screenshot({ path: "captures/admin-journal.png", fullPage: true });
 
-  // L'admin n'a plus de menu du compte (lot D5 : Mon compte et Se déconnecter sont dans les Réglages) ; la console des agents
-  // garde le sien, qui mène à l'admin par « Administration ».
+  // L'admin n'a plus de menu du compte (lot D5 : Mon compte et Se déconnecter sont dans les Réglages).
   await expect(page.getByRole("button", { name: T.compteEtReglages })).toHaveCount(0);
-  await page.goto("/");
-  await page.getByRole("button", { name: T.compteEtReglages }).click();
-  await page.getByRole("menuitem", { name: TA.administration }).click();
-  await expect(titre(page, TA.vueEnsemble)).toBeVisible();
+  // Sur l'adresse de l'équipe, la racine et la page de connexion des clients mènent à l'admin.
+  for (const adresse of ["/", "/connexion"]) {
+    await page.goto(adresse);
+    await expect(page, adresse).toHaveURL(/\/admin$/);
+    await expect(titre(page, TA.vueEnsemble)).toBeVisible();
+  }
   expect(ailleurs).toEqual([]);
   sessionChef = await page.context().storageState();
 });
@@ -361,8 +354,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
     await expect(externe.getByText(BOULANGERIE.entreprise)).toHaveCount(0);
   }
   // Son compte est dans son espace (« Mon compte » du menu) : essayé par tests/espace.test.ts et tests/arrivee.test.ts.
-  // L'espace lui-même ne s'ouvre pas ici : l'atelier de cette branche ne sait pas encore agir au nom d'un client
-  // (X-Megga-Client est sur main), donc seule l'adresse de renvoi est vérifiée.
+  // Seule l'adresse de renvoi est vérifiée ici : l'espace lui-même s'essaie dans espace.spec.ts.
 
   // Par la route elle-même, avec la bonne origine : 403, faute du droit.
   // Depuis le navigateur, sur l'espace client : la résolution de app.localhost est celle de Chromium, pas celle du système.
@@ -378,23 +370,20 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await chef.close();
 });
 
-test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page }) => {
+test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page, baseURL }) => {
+  // Une adresse à lui : le parcours suivant fait trois connexions de l'adresse commune (ADRESSE), et Better Auth n'en admet pas
+  // une quatrième dans les dix secondes.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.67" });
   const ailleurs = requetesAilleurs(page);
-  await page.goto("/connexion");
-  await page.getByRole("button", { name: T.pasDeCompte }).click();
-  await page.getByLabel(T.entreprise).fill(ORDINAIRE_ESSAI.entreprise);
-  await page.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
-  await page.getByLabel(T.motDePasse, { exact: true }).fill(ORDINAIRE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: T.creerCompte }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // Un compte sans clone ni entreprise, créé sur l'espace client : la racine l'envoie à l'admin, où sa session n'existe pas.
+  await poster(page, "/sign-up/email", { name: ORDINAIRE_ESSAI.entreprise, email: ORDINAIRE_ESSAI.courriel, password: ORDINAIRE_ESSAI.motDePasse });
+  await page.goto(`${APP}/`);
+  await expect(page).toHaveURL(`${new URL(baseURL!).origin}/admin/connexion`);
 
-  // Son menu n'a pas « Administration ».
-  await page.getByRole("button", { name: T.compteEtReglages }).click();
-  await expect(page.getByRole("menuitem", { name: T.seDeconnecter })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: TA.administration })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
-  // /admin : la page introuvable (en production, son statut peut être 200 : c'est le contenu qui compte).
+  // Connecté par l'entrée de l'équipe, /admin reste la page introuvable (en production, son statut peut être 200 : c'est le
+  // contenu qui compte).
+  expect(await connexion(page, ORDINAIRE_ESSAI.courriel, ORDINAIRE_ESSAI.motDePasse)).toBe(200);
+  await expect(titre(page, INTROUVABLE)).toBeVisible();
   await page.goto("/admin");
   await expect(titre(page, INTROUVABLE)).toBeVisible();
   await expect(rail(page)).toHaveCount(0);
@@ -762,9 +751,9 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await question(T.confirmerDeconnexion, T.seDeconnecter).click(); // chaque geste se confirme
-  await expect(page).toHaveURL(/\/connexion$/);
+  await expect(page).toHaveURL(/\/admin\/connexion$/);
 
-  // L'entrée de l'équipe, puis tout droit à l'admin, sans passer par la console des agents.
+  // L'entrée de l'équipe, puis tout droit à l'admin.
   await entree(page);
   await page.screenshot({ path: "captures/admin-entree.png" });
   const codePreuve = await codeRecu(SUPERADMIN_ESSAI.courriel); // celui de la preuve d'identité, plus haut
@@ -801,7 +790,7 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await (await section(page, TA.reglages)).click();
   await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await question(T.confirmerDeconnexion, T.seDeconnecter).click();
-  await expect(page).toHaveURL(/\/connexion$/);
+  await expect(page).toHaveURL(/\/admin\/connexion$/);
   await entree(page);
   expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
   await expect(page).toHaveURL(/\/admin\/connexion\/code$/);
