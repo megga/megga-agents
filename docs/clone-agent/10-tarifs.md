@@ -18,7 +18,7 @@ Quatre points de ce fichier ne sont pas ce que le code fait :
 - **L'usage seul, sans abonnement, n'existe pas.** `clone/src/porte/paiement.ts` le refuse (« usage : seulement pour un abonné », 409) : l'usage est une option réservée à un abonné payant. La porte l'accepte dans les états `actif`, `impaye` et `pause`, jamais pendant l'essai ; l'achat d'un paquet, lui, demande l'état `actif`. Le porte-monnaie payé d'avance n'est pas codé. La colonne « à l'usage seul » des tables qui suivent sert de comparaison, et c'est elle qui justifie le prix des crédits ; elle ne décrit aucune offre en vente.
 - **Les paquets de crédits n'ont pas disparu.** Ils ont été gardés et élargis à 100, 500 et 1 000 crédits (`PAQUETS`), achetés avec la carte enregistrée, sans péremption, à côté de l'usage.
 - **L'essai donne les fonctions de l'offre choisie**, pas celles de Plus : « Essayer Pro » donne la réflexion approfondie. Sa dépense est bornée à 1 $ par jour en modèles et 1 000 mails triés, et un essai par personne se tient par l'empreinte de l'adresse avant l'essai, par celle de la carte après, gardées même après un effacement, pas par un téléphone vérifié.
-- **L'avertissement avant le plafond de dépense n'est pas codé.** Le clone s'arrête au plafond du mois et le dit à ce moment-là. L'alerte à 80 % qui existe porte sur la jauge des crédits de l'offre (`SEUIL_RESTE`, `clone/commun/offres.ts`), pas sur le montant dépensé à l'usage. Le plafond « aucun » est par ailleurs un choix offert au titulaire (`PLAFONDS_USAGE` contient `null`) : la promesse « pas de mauvaise surprise » ne vaut que pour qui en garde un.
+- **L'avertissement avant le plafond de dépense n'est pas codé.** Le clone s'arrête au plafond du mois et le dit à ce moment-là. L'alerte à 80 % qui existe porte sur la jauge des crédits de l'offre (`SEUIL_RESTE`, `clone/commun/offres.ts`), pas sur le montant dépensé à l'usage ; et la console retire même cet avis quand l'usage est allumé (`console/src/lib/clone-paiement.ts`), c'est-à-dire dans le seul mode où l'argent part, ne laissant que le courriel. Le plafond « aucun » est par ailleurs un choix offert au titulaire (`PLAFONDS_USAGE` contient `null`) : la promesse « pas de mauvaise surprise » ne vaut que pour qui en garde un.
 
 ## La grille en bref
 
@@ -98,10 +98,10 @@ La règle derrière la table, à garder si les prix bougent : **le crédit compr
 
 - **50 crédits offerts à l'inscription**, valables 14 jours, avec les fonctions de l'offre choisie (« Essayer Pro » donne la réflexion approfondie), et une dépense bornée à 1 $ par jour en modèles et 1 000 mails triés (`ESSAI`). Les 9 brouillons du premier service (`BROUILLONS_OFFERTS`, [03-onboarding.md](03-onboarding.md)) et le jeu « Qui a écrit ça ? » y sont.
 - **La carte est demandée à l'inscription**, rien n'est prélevé pendant l'essai. À la fin, le titulaire choisit une offre ou l'usage ; sans choix, le clone se met en veille et ses données suivent la règle d'oubli (effacement après 12 mois d'inactivité, avec un avertissement avant).
-- **Un essai par personne**, en deux temps : avant l'essai, l'empreinte de l'adresse ferme la porte (`essaiPossible`, `clone/src/porte/paiement.ts`) ; celle de la carte n'est lue qu'une fois l'essai ouvert (`appliquer`), et annule alors l'abonnement si cette carte a déjà servi. Les deux sont gardées même après un effacement : la table `essais` n'efface jamais une ligne (`0005_paiement.sql`, confirmé par `0011_effacement.sql`). L'adresse n'est que mise en minuscules : les alias en `+` comptent donc pour des personnes différentes. La borne qui tient vraiment le coût est le nombre d'essais du mois (`PLACES_GRATUITES`, 1 000 aujourd'hui), et elle est commune à tout le monde : qui la brûle ferme l'essai pour les suivants jusqu'au mois d'après. **La durée de conservation de ces empreintes et sa base juridique ne sont écrites nulle part** : à fixer avec le juriste, l'effacement restant de droit par ailleurs.
+- **Un essai par personne**, en deux temps : avant l'essai, l'empreinte de l'adresse ferme la porte (`essaiPossible`, `clone/src/porte/paiement.ts`) ; celle de la carte n'est lue qu'une fois l'essai ouvert (`appliquer`), et annule alors l'abonnement si cette carte a déjà servi. Les deux sont gardées même après un effacement : la table `essais` n'efface jamais une ligne (`0005_paiement.sql`, confirmé par `0011_effacement.sql`). L'adresse n'est que mise en minuscules : les alias en `+`, et les points chez Gmail, comptent donc pour des personnes différentes. La borne qui tient vraiment le coût est le nombre d'essais du mois (`PLACES_GRATUITES`, 1 000 aujourd'hui), et elle est commune à tout le monde : qui la brûle ferme l'essai pour les suivants jusqu'au mois d'après. L'épuiser ne coûte rien, parce que la ligne du courriel est écrite dès l'ouverture de l'essai, avant que la carte soit lue : une même carte derrière mille alias prend mille places sans consommer un crédit. L'abonnement annulé par la carte, lui, n'accorde jamais les 50 crédits. **La durée de conservation de ces empreintes et sa base juridique ne sont écrites nulle part**, et la page publiée promet que tout a disparu sous 30 jours, les factures exceptées (`site/public/confidentialite/index.html`), ce que ces deux empreintes contredisent. À reprendre avec le juriste, des deux côtés.
 - **Coût d'un essai** : environ 2,60 $ dans le cas courant (les 50 crédits, l'ingestion de la boîte, 14 jours de tri, les 9 brouillons) ; `ESSAI` le borne à 1 $ par jour en modèles, soit 14 $ au pire. Avec une carte demandée, on peut viser 25 à 40 % d'essais qui deviennent payants : un payant coûte alors 7 à 10 $ d'essais, rendus par sa marge dès le premier ou le deuxième mois.
 
-**Ce qui change par rapport à 13** : la valve du gratuit (des places gratuites calculées sur la marge du mois) n'a plus d'objet. La part des plafonds réservée aux gratuits dans la passerelle (`PART_GRATUIT`) devient celle des essais. Le seul coût sans recette est l'essai, borné par personne et par carte.
+**Ce qui change par rapport à 13** : la valve du gratuit (des places gratuites calculées sur la marge du mois) n'a plus d'objet. La part des plafonds réservée aux gratuits dans la passerelle (`PART_GRATUIT`) devient celle des essais. Le seul coût sans recette est l'essai. Ce qui le borne vraiment est le nombre d'essais ouverts dans le mois (`PLACES_GRATUITES`), les deux empreintes ne tenant qu'imparfaitement (voir plus haut).
 
 ## Ce que coûte un clone, sur la technique réelle
 
@@ -209,19 +209,19 @@ Quatre conséquences tirées de ces coûts le 24.11.2026, avec leur état au 08.
 | Pro | 80,03 $ | 96,70 $ | 49,12 $ | 39 % / 49 % | 21,52 $ | **73 % / 78 %** |
 | Ultra | 160,37 $ | 193,70 $ | 108,22 $ | 33 % / 44 % | 46,12 $ | **71 % / 76 %** |
 
-**Le dépassement**, marge par crédit au coût de lancement. Les 0,30 $ de frais fixes de Stripe pèsent ici plus lourd que les 3 %, parce qu'ils se paient à chaque prélèvement : une tranche de 10 crédits est une facture de 0,50 à 0,60, sur laquelle 0,30 $ pèsent la moitié. Les deux colonnes de droite donnent le même dépassement prélevé en une seule fois.
+**Le dépassement**, marge par crédit au coût de lancement, les frais comptés comme partout ailleurs dans ce fichier : 3 % du montant encaissé, plus 0,30 $ par prélèvement. Ce sont les 0,30 $ qui décident, parce qu'ils se paient à chaque fois. Une tranche de 10 crédits est une facture de 0,50 à 0,60, sur laquelle ils pèsent la moitié, et 60 % en Ultra. Les deux colonnes de droite donnent le même dépassement prélevé en une seule fois.
 
-| | Prix | Net Europe par tranche de 10 | Marge | Net Europe en un prélèvement | Marge |
+| | Prix | Net Europe par tranche de 10 | Marge par tranche | Net Europe en un prélèvement | Marge en un prélèvement |
 |---|---|---|---|---|---|
-| Au-delà de Plus | 6 c | 1,9 c | **-24 %** | 4,9 c | 53 % |
-| Au-delà de Pro | 5,5 c | 1,4 c | **-59 %** | 4,4 c | 48 % |
-| Au-delà d'Ultra | 5 c | 1,0 c | **-121 %** | 4,0 c | 43 % |
+| Au-delà de Plus | 6 c | 1,8 c | **-26 %** | 4,8 c | 52 % |
+| Au-delà de Pro | 5,5 c | 1,4 c | **-62 %** | 4,4 c | 48 % |
+| Au-delà d'Ultra | 5 c | 1,0 c | **-126 %** | 4,0 c | 43 % |
 
 Aux États-Unis (hors taxes), la tranche de 10 crédits laisse 18 % au-delà de Plus, 2 % au-delà de Pro et -24 % au-delà d'Ultra ; le prélèvement unique laisse 60, 57 et 53 %.
 
 **Tel qu'il est codé, le dépassement se vend à perte en Europe.** Le code prélève bien une tranche par facture Stripe payée dans la foulée (`facturer`, `clone/src/porte/achats.ts`), et s'attend lui-même à des centaines de tranches dans un mois (`clone/src/porte/argent.ts`). Le seuil de rentabilité est d'environ 12 crédits par tranche en Plus, 14 en Pro et 17 en Ultra : une tranche de 50 crédits (2,50 à 3 prélevés) rendrait 33 à 46 % de marge. C'est la question 4 posée à Julien, et elle se pose maintenant.
 
-**L'usage seul** (8 c), s'il est codé un jour, se charge par porte-monnaie de 10 au moins : les frais y sont dilués sur environ 125 crédits, d'où 6,5 c nets et 64 % de marge en Europe, 7,8 c et 70 % aux États-Unis.
+**L'usage seul** (8 c), s'il est codé un jour, se charge par porte-monnaie de 10 au moins : les 0,30 $ s'y diluent sur environ 125 crédits, d'où 6,2 c nets et 63 % de marge en Europe, 7,5 c et 69 % aux États-Unis.
 
 **Même le titulaire qui consomme tout laisse une marge** (32 à 39 % en Europe). L'abonnement annuel (deux mois offerts) réduit le revenu net d'environ 17 % : au plafond, la marge reste positive (environ 19 à 26 % en Europe), et l'usage typique garde 61 à 68 %.
 
@@ -279,7 +279,7 @@ Dans le cloud, le clone est **toujours allumé** : une instance qui dort ne coû
 ## Pourquoi c'est attirant pour le client
 
 - **Les repères du marché** : les grands assistants d'IA grand public sont à 20 par mois, leurs offres intensives entre 100 et 200. Le clone s'y place, mais il **fait** le travail au lieu d'en parler.
-- **Jamais bloqué** : avec l'option à l'usage, le clone ne s'arrête plus en fin de mois. Le titulaire choisit son plafond, il n'a pas de mauvaise surprise.
+- **Jamais bloqué en fin de mois** : avec l'option à l'usage, le clone continue au lieu de s'arrêter à la fin de la jauge. Il s'arrête au plafond que le titulaire a fixé, et le lui dit à ce moment-là. Tant que l'avertissement avant le plafond n'est pas codé, et tant que « aucun plafond » reste proposé, la facture sans surprise ne vaut que pour qui en garde un.
 - **Jamais perdant à s'abonner** : à chaque montant, le meilleur abonnement donne 44 à 80 % de crédits de plus que l'usage seul, et le clone dit quand l'offre du dessus reviendrait moins cher.
 - **Une porte d'entrée sans engagement** : l'essai, puis l'usage seul pour qui ne veut pas d'abonnement.
 - **Le gain de crédits avec le temps** : quand le clone apprend le style de son titulaire, ses messages passent de 2 crédits à 1. Le même abonnement fait alors plus de travail.
