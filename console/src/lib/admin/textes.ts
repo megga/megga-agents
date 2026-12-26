@@ -243,6 +243,7 @@ export const TA = {
     "alertes.destination_ajoutee": "Ajouter une destination d'alerte",
     "alertes.destination_retiree": "Retirer une destination d'alerte",
     "alertes.essai": "Essayer une destination d'alerte",
+    "soldes.recharge": "Saisir une recharge", // le nom du « + » de la toile (Santé, Soldes) ; nouveau dans le journal, à valider par Julien
     // Plus aucune lecture depuis le 20.11.2026 ; le libellé reste pour les lignes déjà au journal.
     "conversations.lire": "Lire une conversation",
     "versions.preparer": "Préparer une version",

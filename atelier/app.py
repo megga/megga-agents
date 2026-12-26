@@ -6,6 +6,9 @@ Variables d'environnement (jamais dans le dépôt) :
   PORTE_URL          l'adresse de la porte, pour l'annuaire et les conteneurs
   ANTHROPIC_API_KEY, GOOGLE_API_KEY, DEEPSEEK_API_KEY   les modèles, pour le mode d'essai
   ESSAIS_DIR         facultatif : le dossier des bases d'essai
+  TELNYX_API_KEY     la clé de MEGGA chez Telnyx, pour GET /fournisseurs/soldes seulement ; sans elle, son solde est indisponible (null)
+  ELEVENLABS_API_KEY la clé de MEGGA chez ElevenLabs : les extraits de voix de l'accueil et GET /fournisseurs/soldes ; sans elle,
+                     le solde d'ElevenLabs est indisponible (null)
   PILOTAGE_CLE       la clé privée de pilotage : elle signe les ordres des installations hors Cloudflare
   STRIPE_CLE         la clé secrète de Stripe (forfaits, recharges) ; sans elle, les routes de Stripe répondent 503
   STRIPE_SIGNATURE   le secret qui signe les événements de Stripe (POST /stripe)
@@ -80,6 +83,7 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à
                                                 seuils sur le relevé, destinations, évaluation toutes les 5 minutes
+  GET   /fournisseurs/soldes                    MEGGA : le solde restant de Telnyx et d'ElevenLabs, 5 minutes en mémoire (atelier/soldes.py)
   GET   /moteur[?page=&resultats=&depuis=…]     MEGGA : le journal du moteur de tous les clients (installations, gestes
                                                 sur la base, envois refusés), par pages de 50 (atelier/moteur.py)
 
@@ -128,7 +132,7 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_soldes, routes_stripe
 from . import routes_parrainage
 from . import moteur as journal_moteur
 from . import routes_suivi
@@ -181,7 +185,8 @@ async def bd(f, *a, **k):
 
 
 def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essai=None,
-          transport_alertes=None, transport_stripe=None, transport_composio=None, transport_elevenlabs=None) -> FastAPI:
+          transport_alertes=None, transport_stripe=None, transport_composio=None, transport_elevenlabs=None,
+          transport_telnyx=None) -> FastAPI:
     """Les arguments nommés remplacent les vrais services (essais du code)."""
     from noyau.environnement import charger
 
@@ -705,6 +710,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                                reglages=reglages, cle_elevenlabs=env.get("ELEVENLABS_API_KEY"),
                                cle_composio=env.get("COMPOSIO_API_KEY"), transport_elevenlabs=transport_elevenlabs,
                                transport_composio=transport_composio)
+    routes_soldes.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, cle_telnyx=env.get("TELNYX_API_KEY"),
+                         cle_elevenlabs=env.get("ELEVENLABS_API_KEY"), transport_telnyx=transport_telnyx,
+                         transport_elevenlabs=transport_elevenlabs)
     routes_suivi.monter(r, identite=identite, bd=bd, client_de=client_de, zone_de=zone_de, porte=porte, versions=versions,
                         resume=resume, etats_porte=etats_porte, canal=canal, pilote_fenetres=pilote_fenetres,
                         lire_tarifs=lire_tarifs)

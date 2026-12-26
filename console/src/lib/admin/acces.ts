@@ -164,6 +164,15 @@ export function peutReglerTarifs(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";
 }
 
+/**
+ * Saisir une recharge Google (Santé, bloc Soldes) : la toile retire le « + » au seul rôle Lecture. Aucun droit à lui seul ne
+ * dessine cette ligne (Finance règle les tarifs, Exploitation les alertes) : l'un ou l'autre ouvre la saisie, Lecture ne l'a
+ * pas. La recharge vaut pour toute la plateforme : un membre limité à une liste de clients ne la saisit pas.
+ */
+export function peutSaisirRecharge(a: Acces): boolean {
+  return (peut(a, "alertes.regler") || peut(a, "tarifs.regler")) && a.perimetre === "tous";
+}
+
 /** Le catalogue des forfaits vaut pour tous les clients : un membre limité à une liste ne le règle pas. */
 export function peutReglerForfaits(a: Acces): boolean {
   return peut(a, "tarifs.regler") && a.perimetre === "tous";

@@ -187,9 +187,10 @@ export const SECRETS_CLIENT = ["GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCA
 // (packs/immobilier/lien.py) ; absents, ce lecteur l'est aussi.
 const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY",
   "CLOUDFLARE_BROWSER_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
-// L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion) et d'ElevenLabs (les extraits des
-// voix que l'accueil fait écouter, lot E3) : il n'envoie rien sur WhatsApp.
-const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY"];
+// L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion), d'ElevenLabs (les extraits des
+// voix que l'accueil fait écouter, lot E3) et de Telnyx (le solde du bloc « Soldes » de la console, atelier/soldes.py) : il
+// n'envoie rien sur WhatsApp. TELNYX_API_KEY n'est que d'ici : elle ne va jamais dans SECRETS_MEGGA, donc jamais au conteneur d'un client.
+const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY", "TELNYX_API_KEY"];
 // Ceux qu'on pose dans l'objet de l'atelier : la clé qui signe les ordres de pilotage, et Stripe (sa clé, le secret qui
 // signe ses événements), que Julien pose lui-même. Sa base est locale, comme celle d'un client.
 const SECRETS_POSES_ATELIER = ["PILOTAGE_CLE", "STRIPE_CLE", "STRIPE_SIGNATURE"];

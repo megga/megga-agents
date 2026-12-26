@@ -8,10 +8,10 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, OutilDef, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, OutilDef, Palier, RechargeGoogle, ReponseModele, RequeteModele, Route, SoldeEstime } from "../../commun/modele";
 import { classer, contientA, contientFormatA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
-import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
+import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur, tresorerie } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
@@ -743,6 +743,16 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     } finally {
       await reglerSur(this.env, "maison", resa, reel, gratuit);
     }
+  }
+
+  /** Le solde estimé de Google, pour l'administration de MEGGA (soldes.ts) : calculé dans sa caisse, aucune clé n'y sert. */
+  async soldeGoogle(): Promise<SoldeEstime> {
+    return tresorerie(this.env, "google").solde();
+  }
+
+  /** Saisir une recharge de Google : le solde estimé qui en résulte, ou le refus (montant, date, nombre de recharges). */
+  async rechargerGoogle(d: { montant: unknown; date: unknown }): Promise<RechargeGoogle> {
+    return tresorerie(this.env, "google").recharger({ montant: d?.montant, date: d?.date });
   }
 }
 

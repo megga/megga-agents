@@ -12,6 +12,8 @@
 // devient un plafond par zone.
 
 import { DurableObject } from "cloudflare:workers";
+import type { RechargeGoogle, SoldeEstime } from "../../commun/modele";
+import { estimer, lireHistorique, lireRecharges, noterJour, verifierRecharge } from "./soldes";
 
 export type Fournisseur = "anthropic" | "google" | "maison";
 
@@ -113,7 +115,39 @@ export class Tresorerie extends DurableObject {
     if (!Number.isFinite(reel)) console.log(JSON.stringify({ passerelle: "tresorerie-montant-illisible", temps: "reglement" }));
     const n = { ...c, reservations, depense: c.depense + (Number.isFinite(reel) ? Math.max(0, Math.round(reel)) : 0) };
     await this.ctx.storage.put("compte", n);
+    await this.noterHistorique(n);
     return n.depense;
+  }
+
+  /**
+   * Le miroir de la dépense du jour dans l'historique (jour → millionièmes de dollar, 400 jours au plus, soldes.ts), écrit après
+   * le règlement : la veille y est déjà, à son dernier règlement. Jamais une cause d'échec d'un règlement : une panne ici
+   * laisse une ligne au journal, et le règlement suivant recopie le total du jour.
+   */
+  private async noterHistorique(n: Compte): Promise<void> {
+    try {
+      const h = noterJour(await this.ctx.storage.get("historique"), n.jour, n.depense);
+      if (h) await this.ctx.storage.put("historique", h);
+    } catch {
+      console.log(JSON.stringify({ passerelle: "tresorerie-historique-en-panne" }));
+    }
+  }
+
+  /** Le solde estimé (soldes.ts), pour la caisse de Google : le jour courant se lit dans le compte, les autres dans l'historique. */
+  async solde(): Promise<SoldeEstime> {
+    const c = await this.compte();
+    const h = lireHistorique(await this.ctx.storage.get("historique"));
+    if (Number.isFinite(c.depense) && c.depense > 0) h[c.jour] = c.depense;
+    return estimer(lireRecharges(await this.ctx.storage.get("recharges")), h, new Date().toISOString());
+  }
+
+  /** Saisir une recharge (soldes.ts, verifierRecharge) : rangée, puis le solde estimé qui en résulte ; ou le refus. */
+  async recharger(saisie: { montant: unknown; date: unknown }): Promise<RechargeGoogle> {
+    const deja = lireRecharges(await this.ctx.storage.get("recharges"));
+    const v = verifierRecharge(saisie, deja.length, jour(), new Date().toISOString());
+    if (!v.ok) return v;
+    await this.ctx.storage.put("recharges", [...deja, v.recharge]);
+    return { ok: true, solde: await this.solde() };
   }
 
   async etat(): Promise<{ depense: number; reserve: number }> {

@@ -185,6 +185,11 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(entreprises).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button").filter({ hasText: TV.gravites.panne }).first()).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("link", { name: TV.reglesAlertes, exact: true })).toHaveAttribute("href", "/admin/reglages/alertes");
+  // Les soldes des fournisseurs, sous la phrase : un anneau par fournisseur, chacun avec son nom ; l'essai ne branche aucune de
+  // leurs sources, ils s'y disent Indisponibles.
+  const soldes = page.getByRole("region", { name: TV.soldes.titre, exact: true });
+  await expect(soldes).toBeVisible();
+  for (const nom of Object.values(TV.soldes.noms)) await expect(soldes.getByRole("img", { name: new RegExp(`^${nom}`) })).toBeVisible();
   await page.screenshot({ path: "captures/admin-sante.png", fullPage: true });
   await (await section(page, TA.vueEnsemble)).click();
   await expect(carte(page, TV.sante)).toBeVisible();
