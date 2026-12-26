@@ -774,6 +774,13 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // En mode invitation, l'inscription par courriel se refuse ici, avant que Better Auth calcule le mot de passe et ouvre
+        // sa transaction : le crochet de création (databaseHooks) vient après eux et reste le contrôle de tous les chemins.
+        // Un corps sans adresse lisible reste à Better Auth, qui le refuse avant tout calcul.
+        if (!ouverte && ctx.path === INSCRIPTION_COURRIEL) {
+          const courriel = (ctx.body as { email?: unknown } | undefined)?.email;
+          if (typeof courriel === "string") await verifierInvitation(b, courriel, ctx, env);
+        }
         // Un onglet resté sur un autre compte ne touche jamais au compte de la session (CHEMINS_DU_COMPTE) : refusé comme sans
         // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts).
         if (CHEMINS_DU_COMPTE.includes(ctx.path) && ctx.headers?.has(ENTETE_COMPTE)) {
