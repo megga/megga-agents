@@ -53,7 +53,9 @@ export function defautsDe(chemin, html) {
   if (/connexion\/index\.html/.test(html)) d.push("un lien vers le prototype de connexion");
   // Une page qui regarde son adresse se tait ailleurs que sur megga.ai : jusqu'au 26.12.2026, le formulaire de contact disait
   // « Envoyé » à l'adresse provisoire sans rien envoyer. Le site change d'adresse (SITE_HOTE), ses pages n'ont pas à le savoir.
-  if (/\blocation\s*\.\s*(host|hostname|origin)\b/.test(html)) d.push("un script qui dépend de l'adresse du site (location.hostname)");
+  // Les écritures courantes seulement : ce que fait vraiment la page Contact, les essais le vérifient.
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]).join("\n");
+  if (/\bhostname\b|\blocation\s*\??\.\s*(host|href|origin)\b|\bdocument\s*\.\s*(domain|URL)\b/.test(scripts)) d.push("un script qui lit l'adresse du site");
   return d.map((x) => `${chemin} : ${x}`);
 }
 

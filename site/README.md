@@ -30,8 +30,8 @@ d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un 
 
 ## La maquette fait foi
 
-`public/` est la copie, à l'octet près, des pages de la maquette du site. On ne modifie jamais une page ici : on la change
-dans la maquette, puis :
+`public/` est la copie, à l'octet près, des pages de la maquette du site (sauf la page Contact, corrigée ici : voir « Le
+formulaire de contact »). On ne modifie jamais une page ici : on la change dans la maquette, puis :
 
 ```bash
 node reprendre-maquette.mjs <dossier où sont exportés les fichiers de la maquette>
@@ -51,8 +51,8 @@ par minute et par adresse IP, un champ piège pour les robots. Le message part d
 
 La page envoie quelle que soit l'adresse du site, et le bouton ne dit « Envoyé » qu'après une réponse réussie. **À reporter
 dans la maquette avant la prochaine reprise** : le 26.12.2026, le script de `contact/index.html` a été corrigé directement
-ici. Il n'envoyait que depuis megga.ai et disait « Envoyé » partout ailleurs. La reprise refuse désormais une page dont un
-script lit l'adresse du site (`location.hostname`).
+ici. Il n'envoyait que depuis megga.ai (et en local) et disait « Envoyé » partout ailleurs. La reprise s'arrête en erreur, et
+les essais échouent, si le script d'une page lit l'adresse du site (`location.hostname` et ses variantes courantes).
 
 ## Déployer
 
