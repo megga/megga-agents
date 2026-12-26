@@ -8,7 +8,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { contientA } from "../passerelle/src/classes";
-import { fuite, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
+import { fuite, jetonsDeValeurs, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
 import { journal, viderJournaux } from "./c3-outils";
 
 /** Le texte masqué, contrôlé : rien ne fuit, et le retour le rend tel qu'il est écrit (`blancs` : à ses retours à la ligne près). */
@@ -176,8 +176,10 @@ describe("la rue et ses voisins", () => {
   it("un mot à majuscule seul, contre la rue ou la ville, reste masqué : il l'était avec elle", () => {
     for (const [t, attendu] of [
       ["Durand\nRue du Marché 3", "[ADRESSE_1]"],
-      ["Voir Durand Bahnhofstrasse 12", "[ADRESSE_1]"],
+      ["Voir Durand Bahnhofstrasse 12", "[PERSONNE_n] [ADRESSE_n]"],
       ["Durand-rue Neuve 12", "[ADRESSE_1]"],
+      ["Durand'rue Neuve 12", "[ADRESSE_1]"],
+      ["Bahnhofstrasse 12 8001 Zürich\nGmbH", "[ADRESSE_1] [ADRESSE_2]"],
       ["Bahnhofstrasse 12 8001 Zürich\nDurand", "[ADRESSE_1] [ADRESSE_2]"],
       ["Rue du Marché 1204 Genève\nDurand", "[ADRESSE_1] [ADRESSE_2]"],
       ["Bonjour\nRue du Marché 3", "Bonjour\n[ADRESSE_1]"],
@@ -186,7 +188,7 @@ describe("la rue et ses voisins", () => {
     ]) {
       const r = masque(t, pseudonymiser, true).texte;
       expect(r, t).not.toMatch(/Durand|Rue|strasse|Zürich|Genève/);
-      if (!t.includes("Durand")) expect(r, t).toBe(attendu);
+      expect(r.replace(/_\d+\]/g, "_n]"), t).toBe(attendu.replace(/_\d+\]/g, "_n]"));
     }
     // Une ville emporte son code postal, pas une année.
     for (const t of ["Adresse : 69003 Lyon-chemin du Lac 17", "Adresse : 69003 Lyon Chemin du Lac 17"]) expect(masque(t, pseudonymiser, true).texte, t).toMatch(/^Adresse : \[ADRESSE_\d\]$/);
@@ -254,7 +256,7 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
     lisibles([
       "chemin de fer 2026", "chemin de fer 12", "place de parc 12", "mise en place de la phase 3", "mise en place de la version 2 en mai", "la route du projet compte 3 étapes", "La route du clone a répondu 401.", "la place du chat est 3e", "place du marché 3 personnes",
       "Parkplatz 3", "Arbeitsplatz 12", "Tabellenplatz 3", "Listenplatz 3", "Flugsteig 3", "Heimweg 3", "In der Woche 12", "In der Version 3", "payé via le portail 3 fois", "via Stripe 12 paiements", "Registr. 12", "Abstr. 12",
-      "la rue du village 12 maisons", "rue du Bourg, 12 commerces", "die Bahnhofstrasse, 12 Geschäfte", "unser schulweg 3 mal", "PLACE DES PRIX 12 GAGNANTS",
+      "la rue du village 12 maisons", "rue du Bourg, 12 commerces", "die Bahnhofstrasse, 12 Geschäfte", "unser schulweg 3 mal", "unser schulweg 3 Etappen", "PLACE DES PRIX 12 GAGNANTS",
     ]);
   });
 
@@ -344,6 +346,8 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
   });
 
   it("deux mots allemands à majuscule, là où la règle des noms ne passe pas", () => {
+    // Après un point, sans ville derrière : deux mots et un nombre ne font pas une adresse.
+    expect(masque("Gut. Im Norden 3 und mehr").texte).toBe("Gut. [PERSONNE_1] 3 und mehr");
     for (const t of ["Der Platz 3", "Erster Platz 3", "Mein Platz 3", "Am Ende 3 Punkte", "Am Montag 12"]) expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
   });
 
@@ -355,8 +359,314 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
       }
   });
 
+  it("le jour d'une date derrière une rue sans numéro, pour chaque mois, entier ou abrégé", () => {
+    const mois = {
+      fr: "janvier février mars avril mai juin juillet août septembre octobre novembre décembre janv. févr. fév. avr. juil. sept. oct. nov. déc.",
+      de: "Januar Jänner Februar Feber März April Mai Juni Juli August September Oktober November Dezember Jan. Jän. Feb. Mär. Mrz. Apr. Jun. Jul. Aug. Sep. Sept. Okt. Nov. Dez.",
+      it: "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre gen. feb. mar. apr. mag. giu. lug. ago. set. sett. ott. nov. dic.",
+      en: "January February March April May June July August September October November December Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec",
+    };
+    for (const m of Object.values(mois).join(" ").split(" "))
+      for (const suite of [`12 ${m} à 14h`, `12. ${m} 2026, 14 Uhr`, `31 ${m}`, `12.-24. ${m}`, `5./6. ${m}`, `5. und 6. ${m}`, `12 au 14 ${m}`, `12-${m}-2026`, `12.${m} 2026`])
+        for (const x of ["Visite rue du Lac", "Besuch Bahnhofstrasse", "Am Münsterplatz"]) {
+          const r = masque(`${x} ${suite}`).texte;
+          expect(r.endsWith(` ${suite}`), `${x} ${suite} : ${r}`).toBe(true);
+        }
+    lisibles(["Visite rue du Lac 12 sept. à 14h", "Visite rue du Lac 12/Dec/2026", "am Lindenplatz 12 et 13 mai", "am Lindenplatz 12 bis 14. Mai", "am Lindenplatz 12 al 14 maggio", "am Lindenplatz 12 e 13 maggio", "am Lindenplatz 12 to 14 May", "am Lindenplatz 12 and 13 May", ...["Gen", "Mag", "Giu", "Lug", "Ago", "Set", "Sett", "Ott"].map((m) => `am Lindenplatz 12 ${m} 2026`), "Loyer rue du Lac 1450 mars 2026"]);
+    for (const m of ["January", "February", "July", "September", "October", "November", "December"]) expect(masque(`Visite rue du Lac ${m} 12`).texte, m).toMatch(/ 12$/);
+  });
+
+  it("derrière une adresse, un nom qui s'écrit comme un mois n'en fait pas une date", () => {
+    for (const [t, attendu] of [
+      ["Bahnhofstrasse 12 Jan Müller", "[ADRESSE_1] [PERSONNE_1]"],
+      ["Bahnhofstrasse 12 May Keller", "[ADRESSE_1] [PERSONNE_1]"],
+      ["Bahnhofstrasse 12 Mag. Huber", "[ADRESSE_1] Mag. Huber"],
+      ["Via Nassa 12 Ott", "[ADRESSE_1] Ott"],
+      // Un mois n'a que 31 jours.
+      ["visite Bahnhofstrasse 45 September 2026", "visite [ADRESSE_1] September 2026"],
+      ["Visite rue du Lac 132 mars 2026", "Visite [ADRESSE_1] mars 2026"],
+      ["Visite rue du Lac 12b mars 2026", "Visite [ADRESSE_1] mars 2026"],
+      ["Rue du Lac 1250", "[ADRESSE_1]"],
+    ])
+      expect(masque(t, pseudonymiser, true).texte.replace(/_\d/g, "_1"), t).toBe(attendu);
+  });
+
+  it("dans un tableau collé, un loyer ou une année suivis d'un état ne sont pas une ville", () => {
+    for (const etat of ["Loué", "Louée", "Libre", "Vendu", "Vacant", "Occupé", "Disponible", "Réservé", "Payé", "Verkauft", "Vermietet", "Frei", "Leer", "Besetzt", "Bezahlt", "Offen", "Reserviert", "Affittato", "Venduto", "Libero", "Occupato", "Pagato", "Sold", "Rented", "Available", "Paid", "Oui", "Non", "Ja", "Nein", "Appartement", "Studio", "Wohnung", "Bureau", "Büro", "Garage", "Free", "Occupied", "Yes", "Janvier", "September", "Franken", "Personen", "Gäste", "Teilnehmer", "Plätze", "Meter"])
+      for (const n of ["1450", "2019"]) {
+        expect(masque(`Rue du Lac 3\t${n}\t${etat}`).texte, etat).toBe(`[ADRESSE_1]\t${n}\t${etat}`);
+        expect(masque(`Bahnhofstrasse 12 ${n} ${etat}`).texte, etat).toBe(`[ADRESSE_1] ${n} ${etat}`);
+      }
+    for (const [t, attendu] of [
+      ["Rue du Lac 3\t1204\tGenève", "[ADRESSE_1]\t[ADRESSE_2]"],
+      ["Rue du Lac 3\t2000\tNeuchâtel", "[ADRESSE_1]\t[ADRESSE_2]"],
+      // La ville de la ligne reste masquée derrière l'état.
+      ["Rue du Lac 3\t1450\tLoué\t1204\tGenève", "[ADRESSE_1]\t1450\tLoué\t[ADRESSE_2]"],
+      // « Loué » est aussi une ville, avec cinq chiffres ; un mot inconnu reste lu comme une ville.
+      ["Rue du Lac 3\t72540\tLoué", "[ADRESSE_1]\t[ADRESSE_2]"],
+      ["Rue du Lac 3\t3991\tBetten", "[ADRESSE_1]\t[ADRESSE_2]"],
+      ["Rue du Lac 3\t8500\tFreienbach", "[ADRESSE_1]\t[ADRESSE_2]"],
+      ["Rue du Lac 3\t1450\tInconnu", "[ADRESSE_1]\t[ADRESSE_2]"],
+      ["Rue du Lac 3 - 1450 Loué", "[ADRESSE_1] - 1450 Loué"],
+      // Au début d'une ligne ou d'un champ, la règle du code postal lit comme avant.
+      ["Rue du Lac 3, 1450 Loué", "[ADRESSE_1], [ADRESSE_2]"],
+      ["Rue du Lac 3\n1450 Loué", "[ADRESSE_1]\n[ADRESSE_2]"],
+      ["1450 Loué", "[ADRESSE_1]"],
+    ])
+      expect(masque(t).texte, t).toBe(attendu);
+  });
+
+  it("une quantité, un prix ou une heure derrière une rue sans numéro", () => {
+    const suites = [
+      "1450.-", "1450.- par mois", "1450.\u2013", "1450,- CHF", "1450 par mois", "1450/mois", "850 pro Monat", "850 al mese", "850 per month", "1450 fr. net", "1450 SFr.", "1450 francs", "1450 Franken", "1450 franchi", "50 Rappen", "50 centimes", "12 £",
+      "85 m²", "85m²", "85 m2", "85 m³", "85 qm", "85 mq", "85 mètres", "85 Meter", "85 metri", "12 cm", "3 kilomètres", "3 Kilometer", "3 litres",
+      "4 Zimmer", "4-Zimmer-Wohnung", "4 Zi.", "3-pièces", "3 pièces", "3 ½ pièces", "3 1/2 pièces", "3 chambres", "3 camere", "3 locali", "3 rooms", "3 bedrooms", "3 appartements", "3 logements", "3 Wohnungen", "3 étages", "3 Etagen", "3 piani", "12 places", "12 Plätze", "12 posti", "12 seats", "2 lits", "2 Betten", "2 letti", "2 beds",
+      "12 personnes", "12 Personen", "12 Pers.", "12 persone", "12 people", "12 invités", "12 Gäste", "12 guests", "12 ospiti", "12 participants", "12 Teilnehmer",
+      "5 minutes", "5 Minuten", "5 minuti", "5 mins", "3 heures 30", "3 Stunden", "2 Std.", "3 ore", "3 hours", "2 nuits", "2 nuitées", "2 Nächte", "2 notti", "2 nights", "3 jours", "3 Tage", "3 giorni", "3 days", "2 semaines", "2 Wochen", "2 settimane", "2 weeks", "3 mois", "3 Monate", "3 mesi", "3 months", "5 ans", "5 années", "5 Jahre", "5 anni", "5 years",
+      "3 fois", "3 mal", "3 Mal", "3 volte", "3 times", "2 pm", "2 PM", "2 p.m.", "9 AM", "9 AM demain", "9 am", "9 a.m.", "9 o'clock",
+    ];
+    for (const suite of suites) for (const x of ["Loyer rue du Lac", "loyer Rue du Lac", "am Lindenplatz"]) expect(masque(`${x} ${suite}`).texte, `${x} ${suite}`).toBe(`${x} ${suite}`);
+    lisibles(["Loyer rue du Lac CHF 1450", "am Lindenplatz 1200 Personen", "loyer Rue du Lac EUR 1450", "Loyer rue du Lac USD 1450"]);
+  });
+
+  it("derrière une adresse entière, ce qui ressemble à une quantité lui laisse son numéro", () => {
+    for (const [t, attendu] of [
+      ["Bahnhofstrasse 4 Zimmer 12", "[ADRESSE_1] Zimmer 12"],
+      ["abito in via Nassa 7 ore 14", "abito in [ADRESSE_1] ore 14"],
+      ["Bahnhofstrasse 12 am Montag", "[ADRESSE_1] am Montag"],
+      ["Bahnhofstrasse 12 am\nBahnhof", "[ADRESSE_1] am\nBahnhof"],
+      ["BAHNHOFSTRASSE 12 AM SEE", "[ADRESSE_1] AM SEE"],
+      ["Bahnhofstrasse 12 Fr. Keller", "[ADRESSE_1] Fr. Keller"],
+      ["Bahnhofstrasse 12 Fr. 14 Uhr", "[ADRESSE_1] Fr. 14 Uhr"],
+      ["Bahnhofstrasse 12 Anni Keller", "[ADRESSE_1] [PERSONNE_1]"],
+      ["Bahnhofstrasse 5a Zimmer", "[ADRESSE_1] Zimmer"],
+      ["Rue du Lac 24 bis-Zimmer", "[ADRESSE_1]-Zimmer"],
+      ["Rue du Lac 3 chambre 12", "[ADRESSE_1] chambre 12"],
+      ["Bahnhofstrasse 12 Woche 3", "[ADRESSE_1] Woche 3"],
+      // « n° » annonce un numéro, pas une quantité.
+      ["Rue du Lac n° 12 chambres à louer", "[ADRESSE_1] chambres à louer"],
+      ["Rue du Lac no 12 chambres à louer", "[ADRESSE_1] chambres à louer"],
+      ["Rue du Lac numéro 12 chambres à louer", "[ADRESSE_1] chambres à louer"],
+      ["Bahnhofstrasse Nr. 12 Personen", "[ADRESSE_1] Personen"],
+      ["Via della Posta n. 12 camere", "[ADRESSE_1] camere"],
+      ["Rue du Piano 3 chambres", "Rue du Piano 3 chambres"],
+      ["Rue du Lac n° 12 décembre 2026", "[ADRESSE_1] décembre 2026"],
+      ["Rue du Lac n° 5 - 12. September", "[ADRESSE_1] - 12. September"],
+      ["Rue du Lac n° 12 au 14.12", "[ADRESSE_1] au 14.12"],
+      ["Rue du Lac n° 12-14, 12 mai 2026", "[ADRESSE_1], 12 mai 2026"],
+      ["Rue du Lac n° 12-14 mai 2026", "[ADRESSE_1] mai 2026"],
+      ...["Place du Marché 12, 13 et 14 décembre", "Hauptstrasse 12, 13 und 14. Mai", "Via della Posta 12, 13 e 14 maggio", "Rue du Lac 12, 13 and 14 May"].map((t): [string, string] => [t, t]),
+      ["Bahnhofstrasse Nr. 26,- merci", "[ADRESSE_1],- merci"],
+      ["Rue du Lac 9 - 2e étage", "[ADRESSE_1] - 2e étage"],
+      ["Rue du Lac 9, 12 mai 2026", "[ADRESSE_1], 12 mai 2026"],
+      ...["CHF", "SFr", "EUR", "USD", "€", "£", "$"].map((m): [string, string] => [`Rue du Lac 9 ${m} 1450`, `[ADRESSE_1] ${m} 1450`]),
+      ["Rue du Lac n° 9/1er étage", "[ADRESSE_1]/1er étage"],
+      ["Rue du Lac 9-3ème étage", "[ADRESSE_1]-3ème étage"],
+      ["Bahnhofstrasse 39ter 4.7.2026", "[ADRESSE_1] 4.7.2026"],
+      ["Rue du Lac 3 quater à louer", "[ADRESSE_1] à louer"],
+      ["Bahnhofstrasse 39bis 4.7.2026", "[ADRESSE_1] 4.7.2026"],
+      // Une annonce : l'adresse, un tiret, puis le logement, le prix ou la date.
+      ["Am Bach 36 - 1450.-", "[ADRESSE_1] - 1450.-"],
+      ["Seeallee 4 - 1450 fr.", "[ADRESSE_1] - 1450 fr."],
+      ["Rue du Lac 12 - 1450.- par mois", "[ADRESSE_1] - 1450.- par mois"],
+      ["Rue du Lac 12 - 1'450.-", "[ADRESSE_1] - 1'450.-"],
+      ["Rue du Lac 12 - 4.5 pièces", "[ADRESSE_1] - 4.5 pièces"],
+      ["Bahnhofstrasse 12 \u2013 4 Zimmer", "[ADRESSE_1] \u2013 4 Zimmer"],
+      ["Bahnhofstrasse 12 / 85 m²", "[ADRESSE_1] / 85 m²"],
+      ["visite Bahnhofstrasse 45 - 12. September", "visite [ADRESSE_1] - 12. September"],
+      ["visite Bahnhofstrasse 5 - 12. September", "visite Bahnhofstrasse 5 - 12. September"],
+      ["ouvert rue du Lac 12 - 14 h", "ouvert rue du Lac 12 - 14 h"],
+      ["ouvert rue du Lac 12 - 14 Uhr", "ouvert rue du Lac 12 - 14 Uhr"],
+      ["rue du Lac 2-3 chambres", "rue du Lac 2-3 chambres"],
+      ["Bahnhofstrasse 12  Zimmer", "Bahnhofstrasse 12  Zimmer"],
+      ["Rue du Lac 12.-1204 Genève", "[ADRESSE_1].-1204 Genève"],
+      ["Rue du Lac 12.-Merci", "[ADRESSE_1].-Merci"],
+    ])
+      expect(masque(t, pseudonymiser, true).texte, t).toBe(attendu);
+  });
+
+  it("une place de parc, un siège ou un accès ; un pays ou un téléphone derrière l'adresse", () => {
+    lisibles(["Fensterplatz 12", "Gangplatz 12", "Aussenparkplatz 5", "Besucherparkplatz 5", "chemin d'accès 2", "Route d'accès 2"]);
+    for (const [t, attendu] of [
+      ["Chemin d'accès 2, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]"],
+      ["Rue du Lac 29/Suisse-CH-3000 Bern", "[ADRESSE_1]/Suisse-[ADRESSE_2]"],
+      ["Rue du Lac n° 29/Suisse-CH-3000 Bern", "[ADRESSE_1]/Suisse-[ADRESSE_2]"],
+      ["Rue du Lac n° 29.CH-3000 Bern", "[ADRESSE_1].[ADRESSE_2]"],
+      ["Case postale n° 1053-A-48291\tZürcher Strasse 28", "Case postale n° [NUMERO_1]\t[ADRESSE_1]"],
+      ["Postfach 003\t109 34 84", "Postfach [TELEPHONE_1]"],
+      ["Postfach 30\t8001\tZürich", "[ADRESSE_1]\t[ADRESSE_2]"],
+    ])
+      expect(masque(t).texte, t).toBe(attendu);
+  });
+
   it("la classe d'un texte ne dépend pas de ses adresses", () => {
     for (const t of ["Rue du Marché 3, 1204 Genève", "Bahnhofstrasse 12, 8001 Zürich", "Via Nassa 7"]) expect(contientA(t), t).toBe(false);
+  });
+});
+
+describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
+  /** La casse du retour est celle de la première écriture : seule la lecture est contrôlée ici, avec le contrôle de sortie. */
+  const comme = (paires: string[][]) => {
+    for (const [t, attendu] of paires) {
+      const table = nouvelleTable();
+      const { texte } = pseudonymiser(t, table, []);
+      expect(texte, t).toBe(attendu);
+      expect(fuite(texte, table, []), t).toBeNull();
+      expect(reidentifier(texte, table).replace(/\s+/g, " ").toLowerCase(), t).toBe(t.replace(/\s+/g, " ").toLowerCase());
+    }
+  };
+
+  it("un mot qui annonce une référence n'est pas de la ville, dans toutes ses écritures", () => {
+    const annonces = ["Facture", "facture", "FACTURE", "Dossier", "Client", "Contrat", "Réf.", "Ref", "Référence", "Reference", "Commande", "Police", "Compte", "Ticket", "No", "No.", "Numéro", "Numero", "N°", "Facture n°"];
+    for (const m of annonces)
+      for (const [avant, attendu, entre] of [
+        ["Rue du Marché 3 - 1204 Genève", "[ADRESSE_1] - [ADRESSE_2]", " - "],
+        ["Rue du Marché 3 1204 Genève", "[ADRESSE_1] [ADRESSE_2]", " "],
+        ["Rue du Marché 3, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]", " "],
+        ["Rue du Marché 3\t1204\tGenève", "[ADRESSE_1]\t[ADRESSE_2]", "\t"],
+        ["Rue du Marché 3 1204 Genève", "[ADRESSE_1] [ADRESSE_2]", "-"],
+        ["Rue du Marché 3, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]", "-"],
+        ["Rue du Marché 3 1204 Genève", "[ADRESSE_1] [ADRESSE_2]", "'"],
+        ["Rue du Marché 3, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]", "'"],
+        ["1204 Genève", "[ADRESSE_1]", " - "],
+        ["Rue du Marché 3 - 1470 Estavayer-le-Lac", "[ADRESSE_1] - [ADRESSE_2]", " / "],
+        ["place Centrale 7462", "[ADRESSE_1]", "  "],
+      ]) {
+        const { texte } = masque(`${avant}${entre}${m} 48291`, pseudonymiser, true);
+        expect(texte.replace(/\[NUMERO_\d\]$/, "[N]"), `${avant}${entre}${m}`).toBe(`${attendu}${entre}${m} [N]`);
+      }
+    comme([
+      ["Rue du Marché 3 - 1204 Genève - Dossier FR-2026-00123", "[ADRESSE_1] - [ADRESSE_2] - Dossier [NUMERO_1]"],
+      ["Rue du Marché 3 - 1204 Genève - Client : 48291", "[ADRESSE_1] - [ADRESSE_2] - Client : [NUMERO_1]"],
+      ["Rue du Marché 3 - 1204 Genève - Contrat Client 48291", "[ADRESSE_1] - [ADRESSE_2] - [PERSONNE_1] [NUMERO_1]"],
+      ["1204 Dossier 48291", "[ADRESSE_1] Dossier [NUMERO_1]"],
+      ["Rue du Marché 3 - 1204 Genève-les-Dossier 48291", "[ADRESSE_1] - [ADRESSE_2]-les-Dossier [NUMERO_1]"],
+      ["Rue du Marché 3 - 1204 Genève-dossier Durand 48291", "[ADRESSE_1] - [ADRESSE_2]-dossier Durand 48291"],
+      ["le colis va Riva San Vitale Dossier 5892/8274", "le colis va [PERSONNE_1] [NUMERO_1]"],
+      ["Grand-Rue Facture 1798/8064", "[PERSONNE_1] [NUMERO_1]"],
+      ["Grand-Rue Facture 179/806", "[PERSONNE_1] [NUMERO_1]"],
+      ["Dossier Rue du Lac 3", "Dossier [ADRESSE_1]"],
+      ["Rue de la Police 5", "[ADRESSE_1]"],
+    ]);
+    expect(JSON.parse(masque(JSON.stringify({ a: "Rue du Marché 3 - 1204 Genève - Facture 48291" }), pseudonymiserLu).texte)).toEqual({ a: "[ADRESSE_1] - [ADRESSE_2] - Facture [NUMERO_1]" });
+  });
+
+  it("un nom détaché par un tiret garde son jeton, partout dans le texte ; une ville composée reste entière", () => {
+    comme([
+      ["Rue du Marché 3 - 1204 Genève - Paul Durand. Vu paul durand hier.", "[ADRESSE_1] - [ADRESSE_2] - [PERSONNE_1]. Vu [PERSONNE_1] hier."],
+      ["Rue du Marché 3 - 1204 Genève -Paul Durand. Vu paul durand hier.", "[ADRESSE_1] - [ADRESSE_2] -[PERSONNE_1]. Vu [PERSONNE_1] hier."],
+      ["Rue du Marché 3 - 1204 Genève- Paul Durand. Vu paul durand hier.", "[ADRESSE_1] - [ADRESSE_2]- [PERSONNE_1]. Vu [PERSONNE_1] hier."],
+      ["1204 Genève - Paul Durand. Vu paul durand hier.", "[ADRESSE_1] - [PERSONNE_1]. Vu [PERSONNE_1] hier."],
+      ["Rue du Marché 3 - 1204 Genève - Durand SARL. Vu durand sarl hier.", "[ADRESSE_1] - [ADRESSE_2] - [ORGANISATION_1]. Vu [ORGANISATION_1] hier."],
+      ["Rue du Marché 3 - 1204 Genève - Suisse", "[ADRESSE_1] - [ADRESSE_2]"],
+      ["Rue du Marché 3 - 1227 Carouge - Genève", "[ADRESSE_1] - [ADRESSE_2]"],
+      ["1227 Carouge - Genève", "[ADRESSE_1]"],
+      ["Rue du Marché 3 - 2300 La Chaux-de-Fonds", "[ADRESSE_1] - [ADRESSE_2]"],
+      ["Rue du Marché 3 - 1400 Yverdon-les-Bains", "[ADRESSE_1] - [ADRESSE_2]"],
+      ["Rue du Marché 3 - 8640 Rapperswil-Jona", "[ADRESSE_1] - [ADRESSE_2]"],
+      ["Rue du Marché 3 - 59650 Villeneuve-d'Ascq", "[ADRESSE_1] - [ADRESSE_2]"],
+      // Un nom, puis un autre tiret : tout reste à la ville, et le nom se masque aussi plus loin.
+      ["1204 Genève - Paul Durand - Keller. Vu paul durand hier.", "[ADRESSE_1]. Vu [ADRESSE_2] hier."],
+      ["Rue du Marché 3 - 1204 Genève - Paul Durand - Keller. Vu paul durand hier.", "[ADRESSE_1] - [ADRESSE_2]. Vu [ADRESSE_3] hier."],
+      // Un quartier en minuscules, puis un nom.
+      ["Rue du Lac 3 1204 Genève-cornavin Durand", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Bahnhofstrasse 12 8001 Zürich-von Arx", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Rue du Lac 3 1204 Genève-cornavin Paul Durand. Vu paul durand hier.", "[ADRESSE_1] [ADRESSE_2]-cornavin [PERSONNE_1]. Vu [PERSONNE_1] hier."],
+      ["Rue du Lac 3 - 1204 Genève-cornavin\nJulie MARTIN", "[ADRESSE_1] - [ADRESSE_3] MARTIN"],
+      ["Rue du Lac 3 1204 Yverdon-les-bains-Dr. Weber", "[ADRESSE_1] [ADRESSE_2]-les-bains-Dr. [PERSONNE_1]"],
+      ["Rue du Lac 3 1204 Genève-chez Paul. Vu paul hier.", "[ADRESSE_1] [ADRESSE_2]-chez [PRENOM_1]. Vu [PRENOM_1] hier."],
+      ["Rue du Lac 3 1204 Genève-cornavin Dr. Weber", "[ADRESSE_1] [ADRESSE_2]-cornavin Dr. [PERSONNE_1]"],
+      ["chez Paul'Hauptstrasse 7. Vu paul hier.", "chez [PRENOM_1]'[ADRESSE_1]. Vu [PRENOM_1] hier."],
+    ]);
+  });
+
+  it("derrière un titre, chaque nom a son jeton", () => {
+    comme([
+      ["8001 Zürich Dr-Weber", "[ADRESSE_1]"],
+      ["1204 Genève Mme Martin - Keller. Vu martin hier.", "[ADRESSE_1]. Vu [ADRESSE_2] hier."],
+      ["1204 Genève - Mme Martin - Keller", "[ADRESSE_1]"],
+      ["1204 Genève Mme Martin", "[ADRESSE_1] Mme [PERSONNE_1]"],
+      ["Bahnhofstrasse 12 8001 Zürich\nDr-Weber", "[ADRESSE_1] [ADRESSE_3]"],
+      ["1204 Genève Monsieur Paul Durand\nJulie Martin\nClaire Weber", "[ADRESSE_1] Monsieur [PERSONNE_1]\n[PERSONNE_2]"],
+      ["Dr. Paul Durand\nJulie Martin\nClaire Weber", "Dr. [PERSONNE_1]\n[PERSONNE_2]"],
+      ["1204 Genève Dr. Keller chez Nadia", "[ADRESSE_1] Dr. [PERSONNE_1] chez [PRENOM_2]"],
+      ["Dr. Keller avec Nadia", "Dr. [PERSONNE_1] avec [PRENOM_2]"],
+      ["Dr. paul durand Julie", "Dr. [PERSONNE_1] Julie"],
+      ["Dr. Keller pour Nadia", "Dr. [PERSONNE_1] pour [PRENOM_2]"],
+    ]);
+  });
+
+  it("un nom que porte la rue se masque aussi ailleurs, avec ou sans point à son titre", () => {
+    for (const [t, nom] of [
+      ["Rue du Dr Roux 3. Voir ce Roux.", "Roux"],
+      ["Rue du Dr. Roux 3. Voir ce Roux.", "Roux"],
+      ["Rue Madame Curie 5. Curie est venue.", "Curie"],
+      ["Rue de Monsieur Favre 5. Favre est venu.", "Favre"],
+      ["Rue Dr Martin 3\n1204 Genève\nLe client Martin a payé.", "Martin"],
+      ["Livraison place du Marché Mme Nguyen, 1204 Genève. Nguyen sera là.", "Nguyen"],
+    ])
+      expect(masque(t).texte, t).not.toContain(nom);
+    comme([["Livraison place du Marché Mme Anh Nguyen, 1204 Genève. Vu anh nguyen hier.", "Livraison [ADRESSE_1], [ADRESSE_2]. Vu [ADRESSE_4] hier."]]);
+    // Un petit mot n'est pas un nom.
+    expect(masque("Via Dr. Della torre 3. La porta della casa.").texte).toBe("[ADRESSE_1]. La porta della casa.");
+    const table = nouvelleTable();
+    pseudonymiser("Livraison rue du Dr Favre 12.", table, []);
+    expect(pseudonymiser("Le client Favre a signé.", table, []).texte).toMatch(/^Le client \[ADRESSE_\d\] a signé\.$/);
+  });
+
+  it("une référence plus longue que le numéro garde son jeton", () => {
+    for (const [t, attendu] of [
+      ["Contrat pour la Route de Berne n° 45.AB.482913 signé", "[NUMERO_1] signé"],
+      ["dossier de Bahnhofstrasse 12/A/34567", "[NUMERO_1]"],
+      ["Rue du Lac n° 12--48291", "Rue du Lac n° [NUMERO_1]"],
+      ["Case postale n° 1234-56789", "Case postale n° [NUMERO_1]"],
+      ["P.O. Box no 12-3456789, 1204 Genève", "P.O. Box no [NUMERO_1], [ADRESSE_1]"],
+      ["Rue du Lac, n° 4693/3517", "Rue du Lac, n° [NUMERO_1]"],
+      ["Rue du Lac n° 101-103", "[ADRESSE_1]"],
+      ["Rue du Lac n° 12-1204 Genève", "[ADRESSE_1]-[ADRESSE_2]"],
+      ["Rue du Lac n° 12-CH-1204 Genève", "[ADRESSE_1]-[ADRESSE_2]"],
+      ["Rue du Lac 12a/Moret-CH-1204 Sion", "[ADRESSE_1]/Moret-[ADRESSE_2]"],
+      ["Case postale 4111 1111 1111 1111", "Case postale 4111 1111 1111 1111"],
+      ["Case postale 45 210", "Case postale 45 210"],
+      ["Case postale 12 1204 Genève", "[ADRESSE_1] [ADRESSE_2]"],
+    ])
+      expect(masque(t).texte.endsWith(attendu), `${t} : ${masque(t).texte}`).toBe(true);
+  });
+
+  it("« montée en », « place de travail » et « via le formulaire » ne sont pas des rues ; une liste de jours est une date", () => {
+    lisibles([
+      "Montée en charge 3", "montée en compétence 2, puis 3", "chemin de migration 2", "passage en production 3.", "place de travail 3,", "Via le formulaire 3.", "Via la plateforme 3", "Via les outils 3", ...["concert", "cinéma", "spectacle", "théâtre", "crèche"].map((x) => `une place de ${x} 3`), "Rue du Lac 12-AB48291-7", "quai de chargement 3", "quai de déchargement 3", ...["SMS", "API", "SSH", "VPN", "MCP", "USB", "PDF", "CSV", "HTTP", "HTTPS", "URL", "RSS"].map((x) => `Via ${x} 2`), ...["Webhook", "Api", "Admin", "Login", "Auth", "Proxy", "Callback"].map((x) => `Ajouter la route ${x} 2`),
+      ...["formazione", "aggiornamento", "lingua", "laurea", "studi"].map((x) => `Corso di ${x} 3.`), "In der Regel 3,", "Rue du Lac 2e étage", "Place de la Fête 12, 13 et 14 décembre", ...["au", "al", "bis", "to"].map((x) => `Place de la Fête 12 ${x} 14.12`), "Hauptstrasse 12 bis 14/12", "Hauptstrasse 12. bis 14. Mai", "Place de la Fête 24/12/2026",
+    ]);
+    for (const t of ["Im Durchschnitt 3", "Im Moment 3", "Am Ende 3", "Am Anfang 3", "Im Mittel 3", "Im Schnitt 3", "Im Fall 3"]) expect(masque(t).texte, t).toBe("[PERSONNE_1] 3");
+    for (const t of ["Corso della repubblica 3", "Corso di porta nuova 3"]) expect(masque(t).texte, t).toBe("[ADRESSE_1]");
+    entieres(["Corso Italia 3", "Rue du Lac 2e", "Via Roma 3", "route Suisse 2", "Montée de la Côte 3", "Passage du Marché 3", "Place Centrale 3"]);
+    expect(masque("Rue du Lac 12, 13 rue Neuve").texte).toBe("[ADRESSE_1], [ADRESSE_2]");
+    expect(masque("Corso di porta nuova 3, 20123 Milano").texte).toBe("[ADRESSE_1], [ADRESSE_2]");
+  });
+
+  it("la même valeur garde son jeton d'un texte à l'autre, et le titulaire garde le sien", () => {
+    const table = nouvelleTable();
+    const lire = (t: string) => pseudonymiser(t, table, []).texte;
+    expect(lire("Rue du Lac 3, dossier AB12345, https://exemple.fr/A")).toBe("[ADRESSE_1], dossier [NUMERO_1], [LIEN_1]");
+    expect(lire("rue du lac 3, dossier ab12345, https://exemple.fr/a")).toBe("[ADRESSE_1], dossier [NUMERO_1], [LIEN_2]");
+    // Un pseudo ou un domaine se distingue à la casse d'une lettre accentuée près.
+    const noms = nouvelleTable();
+    const connu = (v: string) => pseudonymiser(`voir ${v} demain`, noms, [{ genre: "personne", valeur: v }]).texte;
+    expect(["ZOÉ92", "zoé92", "zoé92", "a\u0130.fr", "ai\u0307.fr"].map(connu)).toEqual([1, 2, 2, 3, 4].map((n) => `voir [PERSONNE_${n}] demain`));
+    // Une valeur présente deux fois garde son premier jeton ; le titulaire se cherche parmi tous, sauf ceux d'une liste fermée.
+    const deuxFois = nouvelleTable();
+    Object.assign(deuxFois.jetons, { "[PERSONNE_1]": "Paul Durand", "[PERSONNE_2]": "paul durand", "[ORGANISATION_1]": "Paul Durand" });
+    expect(pseudonymiser("voir Paul Durand", deuxFois, [{ genre: "titulaire", valeur: "Paul Durand" }]).texte).toBe("voir [PERSONNE_1]");
+    const liste = nouvelleTable();
+    jetonsDeValeurs(liste, ["Paul Durand"], 5);
+    expect(pseudonymiser("voir Paul Durand", liste, [{ genre: "titulaire", valeur: "Paul Durand" }]).texte).toBe("voir [TITULAIRE]");
+    // Une table reprise d'une version d'avant, ou changée entre deux textes, est relue.
+    table.jetons["[ADRESSE_9]"] = "Rue Neuve 4";
+    expect(lire("rue neuve 4, puis Rue Neuve 5")).toBe("[ADRESSE_9], puis [ADRESSE_2]");
+    delete table.jetons["[ADRESSE_2]"];
+    expect(reidentifier(lire("Rue Neuve 5"), table)).toBe("Rue Neuve 5");
+    expect(pseudonymiser("Rue du Lac 3", table, [{ genre: "titulaire", valeur: "Rue du Lac 3" }]).texte).toBe("[ADRESSE_1]");
   });
 });
 

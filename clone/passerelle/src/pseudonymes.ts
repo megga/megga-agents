@@ -267,32 +267,50 @@ const REFERENCE = /@|[\p{L}\p{N}]{2}\.[\p{L}\p{N}]|^(?=\S*\d)\S+$/u;
  * Deux valeurs d'un genre sont-elles la même, donc un seul jeton, qui rend la première au retour ? Un nom se reconnaît sans sa
  * casse, comme une organisation, une adresse postale ou un téléphone ; à un accent près, c'en est un autre (« Aimé » et « aime »),
  * même celui du titulaire. Une adresse e-mail, un numéro ou une autre référence, sans sa casse de A à Z : le titulaire tape « ab12345 » et le mail dit « AB12345 », le modèle doit y voir la même ; à un
- * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse. Une table entière se compare à une valeur : ce qui
- * ne dépend que d'elle se calcule une fois.
+ * accent près, c'en est une autre. Le chemin d'un lien distingue aussi la casse. `formeCherchee` : ce qu'une valeur cherche ; `formesOffertes` : ce
+ * qu'une valeur de la table offre à cette recherche.
  */
-function memeValeurQue(a: string, genre: string): (b: string) => boolean {
-  if (genre === "LIEN" || (genre !== "COURRIEL" && LIEN_NU.test(a))) return (b) => a === b;
-  if (genre === "COURRIEL" || genre === "NUMERO" || REFERENCE.test(a)) {
-    const s = sansCasse(a);
-    return (b) => a.length === b.length && s === sansCasse(b);
-  }
-  const s = composer(a).toLowerCase();
-  return (b) => s === composer(b).toLowerCase() && !LIEN_NU.test(b) && !REFERENCE.test(b);
-}
-const memeValeur = (a: string, b: string, genre: string): boolean => memeValeurQue(a, genre)(b);
+const formeCherchee = (v: string, genre: string): string =>
+  genre === "LIEN" || (genre !== "COURRIEL" && LIEN_NU.test(v)) ? `=${v}` : genre === "COURRIEL" || genre === "NUMERO" || REFERENCE.test(v) ? `a${sansCasse(v)}` : `n${composer(v).toLowerCase()}`;
+const formesOffertes = (v: string): string[] => [`=${v}`, `a${sansCasse(v)}`, ...(REFERENCE.test(v) ? [] : [`n${composer(v).toLowerCase()}`])];
+const memeValeur = (a: string, b: string, genre: string): boolean => formesOffertes(b).includes(formeCherchee(a, genre));
 
 /** Un jeton d'une valeur de liste fermée (listes.ts) : lié à sa valeur au signe près, jamais repris par un autre texte. */
 const estJetonValeur = (j: string) => j.startsWith("[VALEUR_");
+
+/**
+ * Le premier jeton de chaque valeur d'une table, par genre et par forme : la relire entière pour chaque valeur ferait croître le temps comme
+ * le carré de leur nombre. Relu au début de chaque texte (masquer), que rien d'autre que `poser` ne change en route.
+ */
+const REPERES = new WeakMap<Table, Map<string, string>>();
+function reperer(reperes: Map<string, string>, j: string, valeur: string): void {
+  if (estJetonValeur(j)) return;
+  // Le titulaire se cherche parmi tous les jetons.
+  for (const genre of ["TITULAIRE", j.slice(1).split(/[_\]]/)[0]]) for (const f of formesOffertes(valeur)) if (!reperes.has(genre + f)) reperes.set(genre + f, j);
+}
+function reperesDe(table: Table): Map<string, string> {
+  let reperes = REPERES.get(table);
+  if (!reperes) {
+    reperes = new Map();
+    for (const j in table.jetons) reperer(reperes, j, table.jetons[j]);
+    REPERES.set(table, reperes);
+  }
+  return reperes;
+}
+function poser(table: Table, j: string, valeur: string): string {
+  reperer(reperesDe(table), j, valeur);
+  return (table.jetons[j] = valeur);
+}
 
 /**
  * Le jeton d'une valeur : celui qu'elle a déjà dans la table, ou un nouveau. Jamais un jeton [VALEUR_n] : « Camille » d'un
  * message reste le titulaire, même si une liste porte « Camille ».
  */
 function jetonDe(table: Table, valeur: string, genre: string): string {
-  const meme = memeValeurQue(valeur, genre);
-  for (const j in table.jetons) if (!estJetonValeur(j) && (genre === "TITULAIRE" || j.startsWith(`[${genre}`)) && meme(table.jetons[j])) return j;
+  const deja = reperesDe(table).get(genre + formeCherchee(valeur, genre));
+  if (deja) return deja;
   if (genre === "TITULAIRE") {
-    table.jetons["[TITULAIRE]"] ??= valeur;
+    if (table.jetons["[TITULAIRE]"] === undefined) poser(table, "[TITULAIRE]", valeur);
     return "[TITULAIRE]";
   }
   // [PERSONNE_n] et [PRENOM_n] vont ensemble (le prénom seul d'une personne connue porte son numéro) : aucun des deux ne prend
@@ -302,7 +320,7 @@ function jetonDe(table: Table, valeur: string, genre: string): string {
   while (table.jetons[`[${genre}_${n}]`] !== undefined || (autre && table.jetons[`[${autre}_${n}]`] !== undefined)) n++;
   table.compteurs[genre] = n;
   const j = `[${genre}_${n}]`;
-  table.jetons[j] = valeur;
+  poser(table, j, valeur);
   return j;
 }
 
@@ -593,13 +611,13 @@ function jetonConnu(table: Table, v: ValeurConnue, m: string): string {
     // Le prénom porte le même numéro que la personne : le modèle voit le lien, pas le nom. Une table d'une version d'avant a
     // pu donner ce numéro à un autre prénom : celui-ci en prend alors un neuf.
     const j = jetonDe(table, v.prenomDe, "PERSONNE").replace("PERSONNE", "PRENOM");
-    return memeValeur((table.jetons[j] ??= v.valeur), v.valeur, "PRENOM") ? j : jetonDe(table, v.valeur, "PRENOM");
+    return memeValeur(table.jetons[j] ?? poser(table, j, v.valeur), v.valeur, "PRENOM") ? j : jetonDe(table, v.valeur, "PRENOM");
   }
   // Le prénom seul du titulaire a son propre jeton, qui rend le prénom : [TITULAIRE] reste son nom entier. Vu avant lui
   // (une description d'outil, un message qui ne porte que le prénom), il fixerait sinon [TITULAIRE] au prénom pour toute
   // la tâche ; et un homonyme (« Pierre Martin ») ne reçoit jamais le nom de famille du titulaire au retour.
   if (v.genre === "TITULAIRE" && v.prenomDe) {
-    table.jetons["[PRENOM_TITULAIRE]"] = v.valeur;
+    poser(table, "[PRENOM_TITULAIRE]", v.valeur);
     return "[PRENOM_TITULAIRE]";
   }
   // Une référence garde l'écriture du texte : c'est elle qui repart vers un outil. Un nom, celle que l'instance connaît.
@@ -623,6 +641,8 @@ const PAS_DES_NOMS = new Set(
 // « M. » ne précède qu'un mot à majuscule : en fin de phrase (« Taille M. Ensuite… »), il n'annonce rien d'autre.
 const TITRE = "(?:[Dd]r|[Dd]octeur|[Pp]rof|[Mm]onsieur|[Mm]adame|[Mm]ademoiselle|M\\.|Mme|Mlle|Me|Mr|Mrs|Ms|Herr|Frau)";
 const TITRE_POINT = "(?:[Dd]r|[Pp]rof|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra)\\.";
+/** Rien ne suit un titre dans le même mot (« Dr-Weber » n'en est pas un). */
+const FIN_DE_TITRE = `(?![${LETTRE}'’-])`;
 /** Un autre titre ouvre la personne suivante (« Monsieur Durand », puis « Madame Martin » à la ligne). */
 const PAS_UN_TITRE = "(?!(?:Dr|Docteur|Prof|Monsieur|Madame|Mademoiselle|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra|Herr|Frau)(?![\\p{L}'’-]))";
 /** Un nom écrit en capitales (« Madame Claire BERNARD », « BERNARD-Petit »). */
@@ -996,7 +1016,8 @@ function avecAssures(telephones: Plage[], assures: NumeroAssure[], tous = false)
 }
 
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
-const ANNONCE = "(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)";
+const MOTS_D_ANNONCE = "num[ée]ro|dossier|contrat|client|facture|commande|ticket|compte|police";
+const ANNONCE = `(?:\\b(?:n[°º]|no\\.?|r[ée]f(?:[ée]rence)?\\.?|${MOTS_D_ANNONCE})|#)`;
 /** L'unité d'une quantité (« 150 pièces »). */
 const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|km|(?-i:[gmh])|min|jours?|mois)";
 const FORME_JURIDIQUE = "(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)(?![\\p{L}\\p{N}])";
@@ -1016,41 +1037,92 @@ const deuxCasses = (motif: string): string => {
   );
   return `(?:${ecrit})`;
 };
-/** Le mois d'une date (« 12 décembre »). */
+/** Le mois d'une date (« 12 décembre »), qui nomme aussi une rue (« Rue du 31-Décembre »). */
 const MOIS =
   "janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|m[äa]rz|april|juni|juli|august|oktober|dezember|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|dicembre";
+/** Derrière une rue, aussi les mois allemands et anglais qui manquent à cette liste, et les abréviations des quatre langues. */
+const MOIS_DE_DATE = `${MOIS}|september|november|j[äa]nner|feber|january|february|july|october|december|janv|jän|f[ée]vr?|feb|mär|mrz|avr|apr|juil|aug|sept?|o[ck]t|nov|d[ée]c|dez|dic`;
+/** Ceux qui s'écrivent comme un nom ou un titre : pas devant un mot à majuscule (« Jan Müller »), ni, en italien, avec la leur (« Mag. Huber »), sauf devant l'année. */
+const MOIS_OU_NOM = `(?:(?:jan|mar|may|march|june?|jul|(?-i:gen|mag|giu|lug|ago|sett?|ott))(?!\\.?${SUR_LA_LIGNE}{1,2}\\p{Lu}\\p{Ll})|(?:gen|mag|giu|lug|ago|sett?|ott)\\.?(?=${SUR_LA_LIGNE}{1,2}\\d))`;
 /** Un mot du nom d'une rue : « Marché », « l'Hôtel-de-Ville », « Dr. », « 31-Décembre », « 1er Août ». */
 const MOT_DE_RUE = `(?:\\d{1,2}(?:er)?[ -]${deuxCasses(MOIS)}(?![${LETTRE}])|\\p{L}[\\p{L}\\p{M}'’-]{0,30}\\.?)`;
-const MOT_DE_VILLE = "(?:\\p{Lu}['’])?\\p{Lu}[\\p{Ll}'’]+";
 /** Les voies qui n'ouvrent pas aussi le nom d'une ville (« Riva San Vitale », « Cours-la-Ville »), puis toutes. */
 const VOIES_SURES = `${MOTS_DE_VOIE}|bd\\.|rte\\.?|pl\\.|ruelle|sentier|esplanade|promenade|passage|venelle|faubourg|square|mont[ée]e|rond-point|via|viale|piazza|piazzale|piazzetta|vicolo|contrada`;
 const VOIES = `${VOIES_SURES}|cours|corso|largo|strada|salita|riva`;
 const GENRE = "Stra(?:ss|ß)e|Str\\.|Gasse|Weg|Platz|Allee|Graben|Ring|Quai|Promenade";
 const LIEU = "(?:Am|Im|Zum|Zur|Beim|An de[rn]|Auf de[rm]|In de[rn]|Unter den|Hinter de[rmn]|Vor dem|Bei der|Ob der)";
-/** Ce qui suit un code postal ou une ville sans en être : un titre, ou la rue d'après (« 1204 Genève Rue du Lac 5 »). */
-const pasUneVille = (voies: string) => `(?!(?:${TITRE}|${deuxCasses(voies)}|\\p{L}[\\p{L}-]{1,40}(?:stra(?:ss|ß)e|str\\.|gasse|platz|weg|allee))(?![${LETTRE}]))`;
+/** Une ville s'arrête devant un mot qui annonce une référence (« 1204 Genève - Facture 48291 »). */
+const UNE_ANNONCE = `(?:${deuxCasses(`no|r[ée]f(?:[ée]rence)?|${MOTS_D_ANNONCE}`)}(?![${LETTRE}])|[nN][°º])`;
+const MOT_DE_VILLE = `(?:\\p{Lu}['’])?\\p{Lu}(?:\\p{Ll}|['’](?!${UNE_ANNONCE}))+`;
+/**
+ * Et devant un nom ou une entreprise que détache un tiret (« Genève - Paul Durand »). Un mot seul est encore d'elle (« Carouge - Genève »),
+ * et un nom suivi d'un autre tiret aussi : la règle des noms laisserait le dernier (« Genève - Paul Durand - Keller »).
+ */
+const PUIS_UN_TIRET = `${MOT_PROPRE}(?: {1,8}${MOT_PROPRE}){0,4} {1,8}- {0,8}\\p{Lu}`;
+const UN_NOM_ENTIER = `(?<=[ \\t]-{1,7}[ \\t]{0,7}|-[ \\t]{1,7})(?!${PUIS_UN_TIRET})${MOT_PROPRE}${BLANC}{1,8}(?:${MOT_PROPRE}|${FORME_JURIDIQUE})`;
+/** Ce qui suit un code postal ou une ville sans en être : un titre, une annonce, ou la rue d'après (« 1204 Genève Rue du Lac 5 »). */
+const pasUneVille = (voies: string) => `(?!${UNE_ANNONCE}|${TITRE}${FIN_DE_TITRE}|(?:${deuxCasses(voies)}|\\p{L}[\\p{L}-]{1,40}(?:stra(?:ss|ß)e|str\\.|gasse|platz|weg|allee))(?![${LETTRE}]))`;
 /** Derrière le premier mot d'une ville, aussi « Ruelle », « Grand-Rue », « Zürcher Strasse » et « Am Bach 4 ». */
 const LA_RUE_D_APRES = `${pasUneVille(`${VOIES}|grande?[ -]rue|grand['’]rue`)}(?!(?:St\\.${SUR_LA_LIGNE}{0,2})?\\p{Lu}[\\p{L}\\p{M}-]{2,30}${SUR_LA_LIGNE}{1,3}(?:${GENRE})(?!\\p{L})|${LIEU}${SUR_LA_LIGNE}{1,3}\\p{Lu}[\\p{L}\\p{M}-]{1,30}${SUR_LA_LIGNE}{1,3}\\d)`;
 /**
  * Le nom d'une ville (« Villars-sur-Glâne », « Villeneuve-d'Ascq »), dans sa cellule, sans le titre, la rue ni le mot qui la suit
- * (« Lausanne Dr. Weber », « Genève-dossier 48291 ») : il finit par un mot à majuscule.
+ * (« Lausanne Dr. Weber », « Genève-dossier 48291 ») : il finit par un mot à majuscule, qu'un quartier peut précéder (« Genève-cornavin Durand »).
  */
-const VILLE = `${pasUneVille(VOIES_SURES)}${MOT_DE_VILLE}(?:(?:[ -]{1,8}${LA_RUE_D_APRES}|(?:-\\p{Ll}{1,12}){1,4}-|-\\p{Ll}['’])${MOT_DE_VILLE})*`;
+const VILLE = `${pasUneVille(VOIES_SURES)}${MOT_DE_VILLE}(?:(?:[ -]{1,8}${LA_RUE_D_APRES}(?!${UN_NOM_ENTIER})|(?:-\\p{Ll}{1,12}){1,4}-(?!${UNE_ANNONCE}|${TITRE}${FIN_DE_TITRE})|-\\p{Ll}['’]|(?:-(?!${UNE_ANNONCE}|(?:à|a|de|avec|pour|chez) )\\p{Ll}{1,30}){1,4} {1,8}${LA_RUE_D_APRES}(?!${MOT_PROPRE}${BLANC}{1,8}${MOT_PROPRE}))${MOT_DE_VILLE})*`;
 /** Un code postal et sa ville. `an` : ce qui se lit aussi comme une année (« 2000 Neuchâtel », « 1950 Sion »). */
 const CODE_ET_VILLE = (an = "(?!(?:19|20)\\d\\d\\b)") => `(?:(?:CH|F|D|B|L)-)?${an}\\d{4,5}[ \\t]+${VILLE}`;
 /** La fin d'un champ, d'une ligne ou d'une phrase. */
 const FIN_DE_CHAMP = `(?:\\s{0,8}$|\\s{0,8}[,;)\\]}|"“”«»<>\\u00b7•\\\\]|${SUR_LA_LIGNE}{0,8}[\\n\\r\\t\\u2028\\u2029]|[.:!?](?!\\d))`;
-/** Un numéro et sa lettre (« 18 », « 18b », « 18 bis », « 18 B » au bout du champ). « 14h » est une heure, « 12m » une longueur. */
-const UN_NUMERO = `[1-9]\\d{0,3}(?!\\d)(?:${SUR_LA_LIGNE}?${deuxCasses("bis|ter|quater")}|${deuxCasses("[a-gi-ln-z]")}|${SUR_LA_LIGNE}${deuxCasses("[a-gi-ln-z]")}(?=${FIN_DE_CHAMP}))?(?![${LETTRE}])`;
+/** Un numéro et sa lettre (« 18 », « 18b », « 18 bis », « 18 B » au bout du champ). « 14h » est une heure, « 12m » une longueur, « 12 bis 14. Mai » deux jours. */
+const UN_NUMERO = `[1-9]\\d{0,3}(?!\\d)(?:${SUR_LA_LIGNE}?${deuxCasses("ter|quater")}|${deuxCasses("bis")}|${SUR_LA_LIGNE}${deuxCasses("bis")}(?!${SUR_LA_LIGNE}\\d{1,2}(?:\\.${SUR_LA_LIGNE}|[./]\\d{1,2}(?!\\d)))|${deuxCasses("[a-gi-ln-z]")}|${SUR_LA_LIGNE}${deuxCasses("[a-gi-ln-z]")}(?!\\.[mM]\\.)(?=${FIN_DE_CHAMP}))?(?![${LETTRE}])`;
 const PAS_UNE_ANNEE = "(?!(?:19|20)\\d\\d(?!\\d))";
+/** Derrière une rue sans numéro, ce qui fait du nombre une durée ou une heure, des gens, un logement, une mesure ou un prix, dans les quatre langues. */
+const QUANTITE = [
+  "heures?|uhr|stunden?|std|minut(?:es?|en?|i)|mins|hours|nuits?|nuit[ée]es?|nächten?|notti|nights|tagen?|giorni|days|semaines?|wochen|settimane|weeks|monaten?|months|ans|années|jahren?|years|fois|mal|volte|times|[ap]\\.m\\.|pm|o['’]clock",
+  "personnes?|personen|pers|persone|people|invités|gästen?|guests|ospiti|participants|teilnehmer",
+  "chambres|camere|locali|(?:bed)?rooms|appartements|logements|wohnungen|étages|etagen|piani|places|plätzen?|posti|seats|lits|betten|letti|beds",
+  "m[²³23]|qm|mq|cm|m[èe]tres?|metern?|metri|kilom[èe]tres?|kilometern?|litres?",
+  `sfr|£|rappen|centimes|franchi|(?:/|par|pro|al|per)${SUR_LA_LIGNE}?(?:mois|monat|mese|month)`,
+  // Ce qui suit aussi une adresse entière, quand un nombre ou un nom vient après : « Zimmer 12 », « ore 14 », « Anni Keller », « Fr. Keller », « am Montag ».
+  `(?:zimmer|zi\\.|(?-i:ore|anni|mesi))(?!${SUR_LA_LIGNE}{1,2}\\d)|fr(?!\\.?${SUR_LA_LIGNE}{1,2}[\\p{Lu}\\d])|(?-i:AM)(?!${SUR_LA_LIGNE}{1,2}\\p{Lu})|am(?=\\s{0,8}$|[,;.)!?])`,
+].join("|");
+/** Une monnaie devant son montant (« Rue du Lac 9 CHF 1450 ») : le nombre d'avant est celui de la rue. */
+const MONNAIE_DEVANT = `${deuxCasses("chf|sfr|eur|usd|€|£|\\$")}${SUR_LA_LIGNE}{0,2}\\d`;
+/** Celles qui suivent un nombre de quatre chiffres (« 1450 Franken », « 1200 Personen ») : il n'est pas un code postal. « 3991 Betten » en est un. */
+const QUANTITE_LONGUE = `${UNITE}|personen|gäste|teilnehmer|plätze|meter`;
+/** Une lettre et un nombre collés au numéro (« /App3 ») ne sont pas le pays d'un code postal (« -CH-8001 Zürich », « /Suisse-CH-3000 Bern »). */
+const PAS_UN_PAYS = "(?!(?:\\p{L}{1,10}-)?(?:CH|F|D|B|L)-\\d{4})";
+/** Un jour du mois, ou un nombre trop long pour un numéro de rue devant un mois : « Bahnhofstrasse 45 September » est une adresse, puis un mois. */
+const UN_JOUR_DU_MOIS = "(?<=(?<!\\d)(?:[12]?\\d|3[01]|\\d{4}))";
+/** « 1er étage », « 2e étage », « 3ème étage ». */
+const UN_ETAGE = `\\d{1,2}(?:er?|è|[èe]me)${SUR_LA_LIGNE}{1,2}[ée]tage`;
+/** Ce qui annonce un numéro de rue : « n° », « no », « n. », « Nr. », « numéro ». */
+const ANNONCE_DE_NUMERO = `${deuxCasses("n[°ºo.]|nr\\.?|num[ée]ro")}\\.?`;
+/** Un nombre que rien n'annonce comme un numéro (« n° 12 », « Nr. 12-14 »). */
+const SANS_ANNONCE = `(?<!(?<![${LETTRE}])${ANNONCE_DE_NUMERO}${SUR_LA_LIGNE}{0,2}\\d{1,4}(?:[/\\u2013-]\\d{1,4})?)`;
+/**
+ * Derrière un tiret entre deux blancs, une quantité, un prix, un étage ou une date à part (« Rue du Lac 12 - 4.5 pièces », « 12 - 1450.- ») :
+ * ce qui précède reste un numéro. Pas une heure, « 12 - 14 Uhr » est un horaire ; « 5 - 12 mai » est jugé avec les dates.
+ */
+const SUITE_A_PART =
+  `${SUR_LA_LIGNE}{0,2}[/\\u2013-]${SUR_LA_LIGNE}{0,2}${UN_ETAGE}|${SUR_LA_LIGNE}{1,2}[/\\u2013-]${SUR_LA_LIGNE}{1,2}(?:\\d{1,4}(?:['’.,]\\d{1,3})?(?:[.,][\\u2013\\u2014-]|${SUR_LA_LIGNE}{0,2}(?!${deuxCasses("h|heures?|uhr")}(?![${LETTRE}]))${deuxCasses(`${UNITE}|${QUANTITE}`)}(?![${LETTRE}]))` +
+  `|\\d{1,2}(?:\\.?${SUR_LA_LIGNE}{1,2}|\\.)${deuxCasses(`${MOIS_DE_DATE}|${MOIS_OU_NOM}`)}(?![${LETTRE}]))`;
 /** Ce qui fait du numéro le début d'une date, d'une heure, d'un montant, d'une quantité ou d'un plus long nombre. */
 const PAS_UN_NUMERO =
-  `(?!['’:.]\\d|,\\d{1,2}(?!\\d)|${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})\\d|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d)` +
-  // Une référence plus longue qu'une porte (« 12-AB48291-7 »), pas le pays d'un code postal (« 12-CH-8001 Zürich »).
-  `|[/-](?!(?:CH|F|D|B|L)-\\d{4})\\p{L}[\\p{L}-]{0,10}\\d` +
-  `|${SUR_LA_LIGNE}?${deuxCasses(`${UNITE}|heures?|uhr|fois|personnes?|semaines?|ans`)}(?![${LETTRE}])|(?:\\.?${SUR_LA_LIGNE}{1,2}|-|${SUR_LA_LIGNE}${deuxCasses("au|et|bis|und|al|e")}${SUR_LA_LIGNE}\\d{1,2}\\.?${SUR_LA_LIGNE})${deuxCasses(MOIS)}(?![${LETTRE}]))`;
+  `(?!['’:.]\\d|,\\d{1,2}(?!\\d)|(?!${SUITE_A_PART})${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})\\d|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d)` +
+  // Un prix rond (« 1450.- »), une demi-pièce (« 3 ½ », « 3 1/2 »).
+  `|${SANS_ANNONCE}[.,][\\u2013\\u2014-](?!\\p{L}|${CODE_ET_VILLE("")})|${SUR_LA_LIGNE}?[¼½¾]|${SUR_LA_LIGNE}{1,2}[1-3]/[2-4](?!\\d)` +
+  // Une référence plus longue qu'une porte (« 12-AB48291-7 »).
+  `|[/-]${PAS_UN_PAYS}\\p{L}[\\p{L}-]{0,10}\\d` +
+  // « 2e étage ».
+  `|(?<=\\d(?:e|er|è|[èe]me))${SUR_LA_LIGNE}{1,2}[ée]tage` +
+  // Une quantité ; « 5a Zimmer » a la lettre d'une maison. « n° 12 » annonce un numéro, ici comme devant un mois.
+  `|(?<=\\d)${SANS_ANNONCE}(?:${SUR_LA_LIGNE}{0,2}(?!${MONNAIE_DEVANT})${deuxCasses(`${UNITE}|${QUANTITE}`)}|-${deuxCasses("pi[èe]ces?|zimmer")})(?![${LETTRE}])` +
+  // « 12 mai », « 12. Mai », « 12-mai », et les deux jours de « 12 au 14 mai », « 12.-14. Mai », « 5./6. Mai ».
+  `|${UN_JOUR_DU_MOIS}${SANS_ANNONCE}${SUR_LA_LIGNE}(?:au|al|bis|to)${SUR_LA_LIGNE}\\d{1,2}[./]\\d{1,2}(?!\\d)` +
+  `|${UN_JOUR_DU_MOIS}${SANS_ANNONCE}(?:(?:,${SUR_LA_LIGNE}?\\d{1,2}(?!\\d)){1,4}(?=${SUR_LA_LIGNE}${deuxCasses("et|und|e|and")}${SUR_LA_LIGNE}))?(?:\\.?(?:${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?|${SUR_LA_LIGNE}${deuxCasses("au|et|bis|und|al|e|to|and")}${SUR_LA_LIGNE})\\d{1,2})?(?:\\.?${SUR_LA_LIGNE}{1,2}|[./-])${deuxCasses(`${MOIS_DE_DATE}|${MOIS_OU_NOM}`)}(?![${LETTRE}]))`;
 /** « 3 », « n° 3 », « 12-14 », « 12a/14b », « 12/3/4 » en Autriche (la maison, l'escalier et la porte), et « 12/App3 ». */
-const NUMERO_DE_RUE = `(?:${deuxCasses("n[°ºo.]|nr\\.?|num[ée]ro")}\\.?${SUR_LA_LIGNE}{0,2})?(?<numero>${PAS_UNE_ANNEE}${UN_NUMERO}(?:${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO}(?:/(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO})?)?)(?:[/-](?!(?:CH|F|D|B|L)-\\d{4})\\p{L}[\\p{L}-]{0,10}\\d{1,12}(?![\\d${LETTRE}]))?${PAS_UN_NUMERO}`;
+const NUMERO_DE_RUE = `(?:${ANNONCE_DE_NUMERO}${SUR_LA_LIGNE}{0,2})?(?<numero>${PAS_UNE_ANNEE}${UN_NUMERO}(?:${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO}(?:/(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO})?)?)(?:[/-]${PAS_UN_PAYS}(?!${deuxCasses(`${MOIS_DE_DATE}|${MOIS_OU_NOM}`)}-)\\p{L}[\\p{L}-]{0,10}\\d{1,12}(?![\\d${LETTRE}]))?${PAS_UN_NUMERO}`;
 const VOIE_SEULE = new RegExp(`^(?:${VOIES})$`, "iu");
 const DEBUT_DE_RUE =
   `(?:(?:(?<voie>${deuxCasses(VOIES)})` +
@@ -1060,15 +1132,26 @@ const DEBUT_DE_RUE =
   `|(?!${FORME_JURIDIQUE})(?<compose>\\p{L}[\\p{L}\\p{M}-]{1,40}?${deuxCasses("stra(?:ss|ß)e|str\\.?|gasse|g[äa]ssli|weg|platz|allee|graben|damm|halde|quai|promenade|steig")})(?!\\p{L})` +
   `|(?!${FORME_JURIDIQUE})(?<adjectif>(?:St\\.${SUR_LA_LIGNE}{0,2})?\\p{Lu}[\\p{L}\\p{M}-]{2,30})${SUR_LA_LIGNE}{1,3}(?<genre>${GENRE})(?!\\p{L})` +
   `|(?<lieu>${LIEU}${SUR_LA_LIGNE}{1,3}\\p{Lu}[\\p{L}\\p{M}-]{1,30}))` +
-  `(?:(?=(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}(?:,\\s{0,8}|[\\n\\r]{1,2}))${CODE_ET_VILLE()})|(?:${SUR_LA_LIGNE}{0,2}(?<virgule>,)${SUR_LA_LIGNE}{0,8}|${SUR_LA_LIGNE}{1,8}|(?<=\\.))${NUMERO_DE_RUE})` +
+  `(?:(?!${SUR_LA_LIGNE}{1,8}\\d{4}${SUR_LA_LIGNE}{1,8}${deuxCasses(QUANTITE_LONGUE)}(?![${LETTRE}]))(?=(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}(?:,\\s{0,8}|[\\n\\r]{1,2}))${CODE_ET_VILLE()})|(?:${SUR_LA_LIGNE}{0,2}(?<virgule>,)${SUR_LA_LIGNE}{0,8}|${SUR_LA_LIGNE}{1,8}|(?<=\\.))${NUMERO_DE_RUE})` +
   // Une case postale.
-  `|(?<case>${deuxCasses(`case${SUR_LA_LIGNE}postale|bo[îi]te${SUR_LA_LIGNE}postale|casella${SUR_LA_LIGNE}postale|postfach|[cb]\\.?p\\.?|p\\.?${SUR_LA_LIGNE}?o\\.?${SUR_LA_LIGNE}?box`)}${SUR_LA_LIGNE}{1,8}(?:n[°o]\\.?${SUR_LA_LIGNE}{0,2})?\\d{1,6}(?![${LETTRE}])))`;
+  `|(?<case>${deuxCasses(`case${SUR_LA_LIGNE}postale|bo[îi]te${SUR_LA_LIGNE}postale|casella${SUR_LA_LIGNE}postale|postfach|[cb]\\.?p\\.?|p\\.?${SUR_LA_LIGNE}?o\\.?${SUR_LA_LIGNE}?box`)}${SUR_LA_LIGNE}{1,8}(?:n[°o]\\.?${SUR_LA_LIGNE}{0,2})?[1-9]\\d{0,5}(?![${LETTRE}]|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d))))`;
 const RUE_ICI = new RegExp(DEBUT_DE_RUE, "uy");
+/**
+ * Dans un tableau, un loyer ou une année, puis l'état ou le genre du logement, une unité ou un mois (« 1450⇥Loué », « 2019⇥Verkauft »). Rien d'autre
+ * ne les distingue d'une ville (« 1204⇥Genève ») : un mot hors de cette liste est lu comme elle, une ville lisible coûte plus qu'un
+ * loyer masqué. Quatre chiffres seulement : « 72540 Loué » est une ville.
+ */
+const PAS_UN_CODE = `\\d{4}[ \\t]{1,8}${deuxCasses(
+  "lou[ée]e?s?|libres?|vendue?s?|vacante?s?|occupée?s?|disponibles?|réservée?s?|payée?s?|oui|non|appartement|studio|bureau|garage|vermietet|verkauft|frei|leer|besetzt|bezahlt|offen|reserviert|ja|nein|wohnung|büro" +
+    `|affittat[oa]|vendut[oa]|liber[oa]|occupat[oa]|pagat[oa]|rented|sold|free|occupied|available|paid|yes|${QUANTITE_LONGUE}|${MOIS_DE_DATE}`,
+)}(?![${LETTRE}])`;
+const COMMENCE_PAR_UN_ETAT = new RegExp(`^${PAS_UN_CODE}`, "u");
 /** Le code postal et la ville que la règle du code postal ne prendrait pas derrière une rue : derrière un blanc, un tiret ou une barre, sans pays, ou en forme d'année. */
-const VILLE_ICI = new RegExp(`(?:[^\\S\\n\\r\\u2028]{1,8}|${SUR_LA_LIGNE}{0,8}[/\\u2013-]${SUR_LA_LIGNE}{0,8}|\\s{0,8},?\\s{0,8}(?=(?:19|20)\\d\\d[ \\t]+${VILLE}${FIN_DE_CHAMP}))(?!(?:CH|F|D|B|L)-(?!(?:19|20)\\d\\d\\b))(?<ville>${CODE_ET_VILLE("")})`, "uy");
+const VILLE_ICI = new RegExp(`(?:[^\\S\\n\\r\\u2028]{1,8}(?:${PAS_UN_CODE}[ \\t]{1,8})?|${SUR_LA_LIGNE}{0,8}[/\\u2013-]${SUR_LA_LIGNE}{0,8}|\\s{0,8},?\\s{0,8}(?=(?:19|20)\\d\\d[ \\t]+${VILLE}${FIN_DE_CHAMP}))(?!(?:CH|F|D|B|L)-(?!(?:19|20)\\d\\d\\b)|${PAS_UN_CODE})(?<ville>${CODE_ET_VILLE("")})`, "uy");
 /** Derrière le numéro d'une rue dite sans majuscule : la fin du champ, « à » ou un code postal. */
 const FIN_NETTE = new RegExp(`${FIN_DE_CHAMP}|${SUR_LA_LIGNE}{1,8}(?:[(-]|${deuxCasses("à|a|in|au|en|bei|près|et|ou|und|e")}(?![${LETTRE}])|${CODE_ET_VILLE("")})`, "uy");
 const FIN_ICI = new RegExp(FIN_DE_CHAMP, "uy");
+const SUITE_ICI = new RegExp(SUITE_A_PART, "uy");
 const VILLE_PLUS_LOIN = new RegExp(`(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}[,\\n\\r\\u2028]\\s{0,8})${CODE_ET_VILLE("")}`, "uy");
 const suit = (motif: RegExp, texte: string, i: number): boolean => {
   motif.lastIndex = i;
@@ -1080,27 +1163,38 @@ const PETITS_MOTS = new Set("de du des la le les l au aux en et sous sur ès lè
  * Un mot qu'un nombre suit sans être le numéro d'une rue (« phase 3 », « Woche 12 »). À part, ceux qui en nomment aussi une, avec leur
  * majuscule (« rue du Lot 3 »). Les mots allemands ne comptent qu'en allemand (« Rue du Stand 12 »).
  */
-const COMPTES_FRANCAIS = new Set("version étape etape phase semaine article chapitre numéro numero annexe figure tome volume équipe equipe étage sprint module option solution office".split(" "));
+const COMPTES_FRANCAIS = new Set(
+  ("version étape etape phase semaine article chapitre numéro numero annexe figure tome volume équipe equipe étage sprint module option solution office accès chf eur usd " +
+    // « Via Nassa December 12 » : l'anglais met le mois devant le jour.
+    "january february july september october november december").split(" "),
+);
 const COMPTES = new Set(
   ("version phase kapitel abschnitt punkt artikel seite zimmer raum woche tag schritt quartal tisch gate halle stand team gruppe klasse teil band stock rang platz jahr monat frage rechnung sitzung tabelle liste abbildung anlage " +
-    "montag dienstag mittwoch donnerstag freitag samstag sonntag januar februar märz april mai juni juli august september oktober november dezember").split(" "),
+    "regel durchschnitt schnitt mittel moment ende anfang fall montag dienstag mittwoch donnerstag freitag samstag sonntag januar februar märz april mai juni juli august september oktober november dezember").split(" "),
 );
 const COMPTES_SANS_MAJUSCULE = new Set("point page lot niveau partie ligne groupe tableau classement jour jours mois an projet dossier plan".split(" "));
+const FINIT_PAR_UNE_ANNONCE = new RegExp(`^${UNE_ANNONCE}\\.?$`, "u");
 /** Un mot d'une phrase, pas du nom d'une rue (« la route du clone a répondu 401 »). */
 const MOTS_DE_PHRASE = new Set("a ai ont est sont était étaient sera fait font compte dure coûte passe reste que qui avec pour par sans dans plus".split(" "));
 /** Une voie dont le nom n'est pas celui d'une rue. */
-const PAS_UNE_RUE = /^(?:chemin\s+de\s+fer|place\s+de\s+(?:par[ck]\p{L}*|concert|cinéma|spectacle|théâtre|crèche)|quai\s+de\s+(?:dé)?chargement)$/iu;
+const PAS_UNE_RUE = /^(?:corso\s+di\s+(?:formazione|aggiornamento|lingua|laurea|studi)|chemin\s+de\s+(?:fer|migration)|(?:mont[ée]e|passage)\s+en\s+\p{L}+|place\s+de\s+(?:par[ck]\p{L}*|concert|cinéma|spectacle|théâtre|crèche|travail)|quai\s+de\s+(?:dé)?chargement)$/iu;
 /** « la mise en place du sprint 12 », « en cours de », « au cours du » : la voie n'en est pas une, sauf avec sa majuscule (« au Cours de Rive 2 »). */
 const MISE_EN = /mise?s?\s{1,8}en\s{1,8}place$/iu;
 const PAS_UNE_VOIE = /(?:^|[^\p{L}])(?:en\s{1,8}(?:place|route|passage|chemin|cours)|aux?\s{1,8}cours)$/iu;
 /** « Parkplatz 3 », « Heimweg 3 », et les abréviations en « str. ». */
-const PAS_UNE_STRASSE = /^(?:(?:park|arbeits|sitz|steh|stell|start|tabellen|\p{L}*listen|podest|spiel|lager|speicher|camping|schluss|vor|liege|golf|garagen|\p{L}*bildungs|studien|praktikums)platz|(?:heim|rück|hin|um|aus|rad|arbeits|lösungs|rechts|zahlungs|vertriebs|\p{L}*bildungs)weg|(?:bahn|bus|flug)steig|(?:regi|admini|mini|illu|magi|con|in|di|indu|orche|trime|seme)str\.?)$/iu;
-/** « la route GET 200 », « la route de l'API 404 » : le chemin d'un programme. */
-const UNE_ROUTE_TECHNIQUE = /^(?:route|place|passage)\s+(?:de\s+l['’])?\p{Lu}{2,6}$/u;
+const PAS_UNE_STRASSE = /^(?:(?:(?:au(?:ss|ß)en|besucher|kunden)?park|fenster|gang|arbeits|sitz|steh|stell|start|tabellen|\p{L}*listen|podest|spiel|lager|speicher|camping|schluss|vor|liege|golf|garagen|\p{L}*bildungs|studien|praktikums)platz|(?:heim|rück|hin|um|aus|rad|arbeits|lösungs|rechts|zahlungs|vertriebs|\p{L}*bildungs)weg|(?:bahn|bus|flug)steig|(?:regi|admini|mini|illu|magi|con|in|di|indu|orche|trime|seme)str\.?)$/iu;
+/** « la route GET 200 », « la route de l'API 404 », « la route Webhook 2 » : le chemin d'un programme. */
+const UNE_ROUTE_TECHNIQUE = /^(?:(?:route|place|passage)\s+(?:de\s+l['’])?\p{Lu}{2,6}|route\s+(?:Webhook|Api|Admin|Login|Auth|Proxy|Callback)|Via\s+(?:(?:le|la|les)\s+\p{Ll}+|SMS|API|SSH|VPN|MCP|USB|PDF|CSV|HTTPS?|URL|RSS))$/u;
 /** Derrière « passage de Windows 10 » : « à Windows 11 », « à 11 », pas une heure (« Passage du Marché 3 à 14 h »). */
 const VERS_UN_AUTRE = /\s{1,8}(?:à|au|vers)\s{1,8}(?:\p{L}{1,30}\s{1,8})?\d{1,6}(?![\d:]|\s?h|er?\b|[èe]me)/iuy;
 /** Devant « Platz 3 », un mot qui n'est pas d'un nom de rue (« Erster Platz 3 », « Der Weg 2 »). */
 const PAS_UN_ADJECTIF = /^(?:der|die|das|den|dem|ein(?:e[rmn]?)?|dies(?:e[rmns]?)|jede[rmns]?|unsere?r?|ihre?r?|auf|erster|zweiter|dritter|letzter|nächster|guter|bester|freier|immer|oder|aber|über|unter|hinter|weiter)$/iu;
+
+/** Une référence annoncée (« n° client 4829173 », voir masquer). */
+const REFERENCE_ANNONCEE =
+  `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${UN_JOUR}(?![./-]*(?!${UN_JOUR}(?![./-]*[A-Z0-9]))[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`;
+const REFERENCE_ICI = new RegExp(REFERENCE_ANNONCEE, "iuy");
+const PUIS_SA_VILLE = new RegExp(`[./-](?:\\p{L}{1,10}-(?=(?:CH|F|D|B|L)-))?${CODE_ET_VILLE("")}`, "uy");
 
 interface Rue {
   /** Où finit la rue, numéro compris. */
@@ -1136,8 +1230,12 @@ function lireRue(texte: string, i: number): Rue | null {
     // « Am Montag 12 » : une adresse seulement au milieu d'une phrase (« Ich wohne Am Bach 4a »), seule dans son champ, ou devant sa ville.
     if (!g.numero || COMPTES.has(g.lieu.split(/\s+/).at(-1)!.toLowerCase())) return null;
     const avant = texte.slice(Math.max(i - 9, 0), i);
-    if (!/\p{Ll}[^\S\n\r\t\u2028\u2029]{1,8}$/u.test(avant) && !(/(?:^|[\n\r\t\u2028\u2029,;:|"“«(>\u00b7•])\s{0,8}$/.test(avant) && suit(FIN_ICI, texte, fin)) && !suit(VILLE_PLUS_LOIN, texte, fin)) return null;
+    if (!/\p{Ll}[^\S\n\r\t\u2028\u2029]{1,8}$/u.test(avant) && !(/(?:^|[\n\r\t\u2028\u2029,;:|"“«(>\u00b7•])\s{0,8}$/.test(avant) && (suit(FIN_ICI, texte, fin) || suit(SUITE_ICI, texte, fin))) && !suit(VILLE_PLUS_LOIN, texte, fin)) return null;
   } else if ((/^postfach/i.test(g.case) && !seule()) || (/^[cb]\.?p/i.test(g.case) && !suit(VILLE_PLUS_LOIN, texte, fin))) return null;
+  // « Route de Berne n° 45.AB.482913 », « Case postale n° 1234-56789 » : une référence plus longue que le numéro, ou que tout numéro de
+  // maison (« n° 4693/3517 », pas « n° 101-103 »).
+  const nombre = fin - (m[0].match(/\d[^\s]*$/)?.[0].length ?? 0);
+  if (suit(REFERENCE_ICI, texte, nombre) && (REFERENCE_ICI.lastIndex > fin || (g.numero ?? "").replace(/\D/g, "").length > 6) && !suit(PUIS_SA_VILLE, texte, fin)) return null;
   VILLE_ICI.lastIndex = fin;
   const v = VILLE_ICI.exec(texte);
   const ville = v && !(g.numero === undefined && !g.case && /^(?:19|20)\d\d\s/.test(v.groups!.ville)) ? ([VILLE_ICI.lastIndex - v.groups!.ville.length, VILLE_ICI.lastIndex] as Plage) : undefined;
@@ -1151,6 +1249,8 @@ function lireRue(texte: string, i: number): Rue | null {
 function nomDeRue(voie: string, nom: string, avant: string, ville: () => boolean): boolean | null {
   if (MISE_EN.test(avant + voie) || (!/^\p{Lu}\p{Ll}/u.test(voie) && PAS_UNE_VOIE.test(avant + voie)) || PAS_UNE_RUE.test(`${voie} ${nom}`) || UNE_ROUTE_TECHNIQUE.test(`${voie} ${nom}`)) return null;
   const mots = nom.split(/\s+/);
+  // « Riva San Vitale Dossier 5892/8274 » : le nombre est une référence ; « Rue de la Police 5 » garde le sien.
+  if (FINIT_PAR_UNE_ANNONCE.test(mots.at(-1)!) && !PETITS_MOTS.has(mots.at(-2)?.toLowerCase() ?? "")) return null;
   let majuscule = false;
   let apresPetit = false;
   for (const [k, mot] of mots.entries()) {
@@ -1174,9 +1274,10 @@ function nomDeRue(voie: string, nom: string, avant: string, ville: () => boolean
 const PRENOM_ANNONCE = `(?<=(?:^|[^${LETTRE}])(?:à|a|de|avec|pour|chez|Bonjour|Salut|Merci|Cher|Chère|Dear|Hi|Hello)\\s{1,8})${MOT_PROPRE}(?![${LETTRE}])`;
 /** Ce que les règles des noms liraient dans une rue : « Via Nassa », « Berne » dans « Route de Berne », « Roux » dans « Rue du Dr. Roux ». */
 const NOM_D_UNE_RUE = new RegExp(
-  `(?<![${LETTRE}])${MOT_PROPRE}(?:${BLANC}+${MOT_PROPRE})+|${PRENOM_ANNONCE}|(?<=(?:^|[^${LETTRE}])(?:${TITRE_POINT}\\s{0,8}|${TITRE}\\s{1,8}))[\\p{L}'’-]{2,}`,
+  `(?<![${LETTRE}])${MOT_PROPRE}(?:${BLANC}+${MOT_PROPRE})+|${PRENOM_ANNONCE}`,
   "gu",
 );
+const NOM_SOUS_TITRE = new RegExp(`(?<=(?:^|[^${LETTRE}])(?:${TITRE_POINT}\\s{0,8}|${TITRE}\\s{1,8}))[\\p{L}'’-]{2,}(?:${BLANC}+${MOT_PROPRE}){0,4}`, "gu");
 /**
  * Ces noms, pour une rue à ces places de `texte` : ils se masquent ailleurs comme une adresse. Un mot courant en tête n'en est pas
  * (« Merci Seeallee 9 »), ni la voie seule (« Bonjour, Rue du Lac 3 ») : elle masquerait chaque « rue ».
@@ -1184,12 +1285,20 @@ const NOM_D_UNE_RUE = new RegExp(
 function nomsDeLaRue(texte: string, debut: number, fin: number): string[] {
   const avant = Math.max(debut - 16, 0);
   const noms: string[] = [];
-  for (const m of texte.slice(avant, fin).matchAll(NOM_D_UNE_RUE)) {
+  const rue = texte.slice(avant, fin);
+  for (const m of [...rue.matchAll(NOM_D_UNE_RUE), ...rue.matchAll(NOM_SOUS_TITRE)]) {
     const mots = [...m[0].matchAll(/\S+/g)];
     while (mots.length && PAS_DES_NOMS.has(mots[0][0])) mots.shift();
     if (mots.some((x) => !PETITS_MOTS.has(x[0].toLowerCase())) && avant + m.index + mots[0].index >= debut && !(mots.length === 1 && VOIE_SEULE.test(mots[0][0]))) noms.push(mots.map((x) => x[0]).join(" "));
   }
   return noms;
+}
+
+/** Ceux que la ville a pris derrière un tiret ou un titre (« 1204 Genève Mme Martin - Keller »). */
+const APRES_LA_VILLE = new RegExp(`[ \\t]-|-[ \\t]|(?<![${LETTRE}])${TITRE}${FIN_DE_TITRE}`, "u");
+function nomsApresLaVille(texte: string, debut: number, fin: number): string[] {
+  const i = texte.slice(debut, fin).search(APRES_LA_VILLE);
+  return i < 0 ? [] : nomsDeLaRue(texte, debut + i, fin);
 }
 
 /** Dans « 3, rue du Lac », là où la voie commence. */
@@ -1206,19 +1315,19 @@ interface RuePosee {
 /**
  * Un mot à majuscule resté seul juste avant une rue qui commence par une majuscule, ou juste après la ville posée avec elle : la règle
  * des noms l'aurait pris avec ce mot-là (« Durand Rue », « Durand-rue Neuve »). Il entre dans l'adresse : seul, il serait masqué partout
- * ailleurs. Le code postal qui le précède le suit (« 69003 Lyon-chemin du Lac 17 »). `jeton` : celui de cette part de la lecture.
+ * ailleurs. Le code postal qui le précède le suit (« 69003 Lyon-chemin du Lac 17 »). Un mot qui annonce une référence reste dehors. `jeton` : celui de cette part de la lecture.
  */
 function contreUneRue(t: Morceau[], rues: RuePosee[], entre: string, jeton: (debut: number, fin: number) => string): Morceau[] {
   if (!rues.length) return t;
   const debuts = new Map(rues.map((r) => [r.debut, r]));
   const villes = new Set(rues.map((r) => r.ville));
-  const avant = new RegExp(`(?<![${LETTRE}])(?:(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]{1,8})?(${MOT_PROPRE})(?=(?:${entre}|-)$)`, "u");
-  const apres = new RegExp(`^${entre}(?!${TITRE}(?![${LETTRE}]))(${MOT_PROPRE}|${FORME_JURIDIQUE})`, "u");
+  const avant = new RegExp(`(?<![${LETTRE}])(?:(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]{1,8})?(?!${UNE_ANNONCE})(${MOT_PROPRE})(?=(?:${entre}|-|(?<=\\p{L}{3}['’]))$)`, "u");
+  const apres = new RegExp(`^(?:['’-](?!${UNE_ANNONCE})\\p{Ll}{1,30}){0,4}${entre}(?!${TITRE}${FIN_DE_TITRE}|${UNE_ANNONCE})(${FORME_JURIDIQUE}|${MOT_PROPRE})`, "u");
   const sortie: Morceau[] = [];
   for (const x of t) {
     const d = sortie.at(-1);
     const rue = x.jeton ? debuts.get(x.ou) : undefined;
-    if (rue && d && !d.jeton && (rue.propre || d.texte.endsWith("-"))) {
+    if (rue && d && !d.jeton && (rue.propre || /[-'’]$/.test(d.texte))) {
       const m = d.texte.match(avant);
       // La rue commence là où finit le morceau d'avant.
       if (m && !PAS_DES_NOMS.has(m[1])) {
@@ -1394,6 +1503,7 @@ function autresConnues(t: Morceau[], connus: Connu[], table: Table, compter: (j:
 
 /** Le sas sur une lecture. `dite` : celle qui dit une valeur prise dans le texte. */
 function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], consignes: boolean, fixes: ReadonlySet<string> | undefined, noms: boolean, message = false): Resultat {
+  REPERES.delete(table);
   const lecture = aChercher(lue, message);
   let masques = 0;
   const compter = (j: string) => {
@@ -1529,6 +1639,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // déjà n'est pas aussi celui de la suivante.
   const adresses = new RegExp(`(?<![${LETTRE}])(?:${deuxCasses(VOIE)}(?:[^\\n\\r\\u2028\\u2029,.;"_]|_(?=[${LETTRE}])|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}|${DEBUT_DE_RUE})`, "gu");
   const rues: RuePosee[] = [];
+  const villes: Plage[] = [];
   let prise = 0;
   t = remplacer(t, adresses, (m, ou, dans, la) => {
     const lire = (debut: number): Rue | null => {
@@ -1557,6 +1668,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       rues.push({ debut: la + debut - ou, fin: la + fin - ou, propre: COMMENCE_PROPRE.test(dans.slice(debut, fin)), ville: ville && la + ville[0] - ou });
       adresses.lastIndex = ville ? ville[1] : rue.numero;
     }
+    if (ville) villes.push([la + ville[0] - ou, la + ville[1] - ou]);
     return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(dans.slice(a, b), la + a - ou), "ADRESSE")), a - ou, b - ou]);
   });
 
@@ -1564,16 +1676,24 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // même ligne ; jamais une année (« 2026 Paris »), ni un nombre au milieu d'une phrase (« 1500 Kunden », « 12500 Euros »). Le mot qui
   // le suit peut être une rue déjà masquée (« 69003 Rue du Lac 3 ») ; un titre reste à la règle des noms (« 8001 Dr. Weber »), quand
   // elle tourne.
-  const pasUnTitre = noms ? `(?!${TITRE}(?![${LETTRE}]))` : "";
-  const devantUnTitre = noms ? `|${TITRE}(?![${LETTRE}])` : "";
+  const pasUnTitre = `(?!${UNE_ANNONCE}${noms ? `|${TITRE}${FIN_DE_TITRE}(?!\\s{1,8}${PUIS_UN_TIRET})|${UN_NOM_ENTIER}` : ""})`;
+  const devantUnTitre = `|${UNE_ANNONCE}${noms ? `|${TITRE}${FIN_DE_TITRE}` : ""}`;
+  const mot = `\\p{Lu}(?:\\p{Ll}|['’](?!${UNE_ANNONCE}))+(?:-(?!${UNE_ANNONCE})\\p{Lu}?[\\p{Ll}'’]+){0,8}`;
   const propres = new Set(rues.filter((r) => r.propre).map((r) => r.debut));
+  const finsDeRue = new Set(rues.map((r) => r.fin));
   t = remplacer(
     t,
     new RegExp(
-      `(?:(?<=(?:^|[\\n\\u2028,;|\\u00b7•])[ \\t\\u2029]{0,8})|(?<=(?:^|[^${LETTRE}])(?:à|a|au|en|in|nach|zu|de|from|to)[ \\t\\u2029]{1,8})|(?<![${LETTRE}])(?=(?:CH|F|D|B|L)-))(?:(?:CH|F|D|B|L)-)?(?!(?:19|20)\\d\\d\\b)\\d{4,5}(?:[ \\t]+${pasUnTitre}${MOT_PROPRE}(?:[ \\t-]+${pasUnTitre}${MOT_PROPRE})*|(?=[ \\t]{1,8}(?:$${devantUnTitre})))`,
+      `(?:(?<=(?:^|[\\n\\u2028,;|\\u00b7•])[ \\t\\u2029]{0,8})|(?<=(?:^|[^${LETTRE}])(?:à|a|au|en|in|nach|zu|de|from|to)[ \\t\\u2029]{1,8})|(?<![${LETTRE}])(?=(?:CH|F|D|B|L)-))(?:(?:CH|F|D|B|L)-)?(?!(?:19|20)\\d\\d\\b)\\d{4,5}(?:[ \\t]+${pasUnTitre}${mot}(?:[ \\t-]+${pasUnTitre}${mot})*|(?=[ \\t]{1,8}(?:$${devantUnTitre})))`,
       "gu",
     ),
-    (m, ou, dans, la) => (/\d$/.test(m) && /^\s*$/.test(dans.slice(ou + m.length)) && !propres.has(la + dans.length - ou) ? null : compter(jetonDe(table, surSaLigne(m, la), "ADRESSE"))),
+    (m, ou, dans, la) => {
+      if (/\d$/.test(m) && /^\s*$/.test(dans.slice(ou + m.length)) && !propres.has(la + dans.length - ou)) return null;
+      // Le début de ce morceau n'est pas celui d'une ligne : la rue masquée finit là (« Rue du Lac 3⇥1450⇥Loué »).
+      if (finsDeRue.has(la - ou) && /^\s*$/.test(dans.slice(0, ou)) && !/[\n\u2028]/.test(dans.slice(0, ou)) && COMMENCE_PAR_UN_ETAT.test(m)) return null;
+      villes.push([la, la + m.length]);
+      return compter(jetonDe(table, surSaLigne(m, la), "ADRESSE"));
+    },
   );
 
   // Le reste des téléphones répartis dans des cellules, quand l'adresse qui les suit a son jeton.
@@ -1595,7 +1715,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = remplacer(
     t,
     new RegExp(
-      `(?<=${ANNONCE}\\s{0,8}(?:client|dossier|contrat|de\\s{1,8}\\w{1,40})?\\s{0,8}:?\\s{0,8})(?=(?:[A-Z./-]*\\d){5})(?!\\d+[.,]\\d{1,2}(?!\\.?\\d)|${UN_JOUR}(?![./-]*(?!${UN_JOUR}(?![./-]*[A-Z0-9]))[A-Z0-9]))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*${SUR_LA_LIGNE}*${UNITE}(?![${LETTRE}]))`,
+      REFERENCE_ANNONCEE,
       "giu",
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
@@ -1621,17 +1741,25 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       if (seul !== nom && !PAS_DES_NOMS.has(seul) && !t.some((x) => !x.jeton && courant.test(x.texte))) jetonDe(table, seul, "PERSONNE");
       return jeton;
     };
+    // « Monsieur Paul Durand », puis d'autres noms à la ligne : le dernier mot pris va avec celui qui resterait derrière lui.
+    const UN_SEUL = new RegExp(`^${BLANC}+${MOT_PROPRE}`, "u");
+    const entiere = (m: string, suite: string): string => (UN_SEUL.test(suite) && /\s\S+\s/.test(m) ? m.replace(/\s+\S+$/, "") : m);
     // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
     //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
     t = remplacer(
       t,
-      new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s{0,8})[\\p{L}'’-]{2,}(?:${SUITE_DU_NOM}{1,4}|${BLANC}+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)${PAS_UN_TITRE}[\\p{L}'’-]{2,})?`, "gu"),
-      (m, _, _dans, la) => compter(personne(surSaLigne(m, la))),
+      new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s{0,8})[\\p{L}'’-]{2,}(?:${SUITE_DU_NOM}{1,4}|${BLANC}+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a|chez|avec|pour)\\b)${PAS_UN_TITRE}[\\p{L}'’-]{2,})?`, "gu"),
+      (x, ou, dans, la) => {
+        const m = entiere(x, dans.slice(ou + x.length));
+        return [[compter(personne(surSaLigne(m, la))), 0, m.length]];
+      },
     );
     // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
-    t = remplacer(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s{1,8})(?:${EN_CAPITALES}|${MOT_PROPRE})${SUITE_DU_NOM}{0,4}`, "gu"), (m, _, _dans, la) =>
-      PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? null : compter(personne(surSaLigne(m, la))),
-    );
+    t = remplacer(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s{1,8})(?:${EN_CAPITALES}|${MOT_PROPRE})${SUITE_DU_NOM}{0,4}`, "gu"), (x, ou, dans, la) => {
+      if (PAS_DES_NOMS.has(x.split(/\s+/)[0])) return null;
+      const m = entiere(x, dans.slice(ou + x.length));
+      return [[compter(personne(surSaLigne(m, la))), 0, m.length]];
+    });
     // Dans les consignes, un nom tient sur une ligne (voir plus haut). Le jeton prend le texte tel qu'il est écrit, espaces et
     // retours à la ligne compris, pour que la table ne garde que ce qui est vraiment masqué.
     const ENTRE = consignes ? "[^\\S\\r\\n\\u2028\\u2029]+" : `${BLANC}+`;
@@ -1648,12 +1776,17 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(
       t,
       new RegExp(PRENOM_ANNONCE, "gu"),
-      (m) => (PAS_DES_NOMS.has(m) ? null : compter(jetonDe(table, m, "PRENOM"))),
+      // « chez Paul'Hauptstrasse 7 » : l'apostrophe contre une rue masquée n'est pas du prénom.
+      (m) => {
+        const nu = m.replace(/['’]+$/, "");
+        return PAS_DES_NOMS.has(nu) ? null : [[compter(jetonDe(table, nu, "PRENOM")), 0, nu.length]];
+      },
     );
     // Un mot à majuscule seul contre une rue (« Livraison Rue du Marché 3 ») ou une ville qu'elle annonce est à l'adresse, faute d'un nom
     // de deux mots. Et ce qui se lirait comme un nom dans une rue (« Berne » dans « Route de Berne 34 ») se masque ailleurs comme une adresse.
     t = contreUneRue(t, rues, ENTRE, (debut, fin) => jetonDe(table, telle(lecture.texte.slice(debut, fin), debut).replace(/\s*[\n\r\t\u2028\u2029]\s*/g, " "), "ADRESSE"));
     for (const { debut, fin } of rues) for (const nom of nomsDeLaRue(lecture.texte, debut, fin)) jetonDe(table, nom, "ADRESSE");
+    for (const [debut, fin] of villes) for (const nom of nomsApresLaVille(lecture.texte, debut, fin)) jetonDe(table, nom, "ADRESSE");
   }
 
   // 4. Une valeur masquée une fois l'est partout, quelle que soit sa casse ou sa coupure de ligne (« Process Automation »

@@ -87,6 +87,24 @@ test("une longue suite d'adresses se masque dans un temps proportionnel à sa lo
   }
 });
 
+// Des adresses et des noms tous différents : chaque valeur se cherche dans la table sans la relire entière.
+const lettres = (i) => (i < 26 ? "" : lettres(Math.floor(i / 26) - 1)) + "abcdefghijklmnopqrstuvwxyz"[i % 26];
+const DIFFERENTES = {
+  "la rue, puis la ville": (i) => `Rue du X${lettres(i)} ${(i % 90) + 1}, ${1000 + (i % 8000)} V${lettres(i)}`,
+  "le nom, la rue, la ville": (i) => `Paul D${lettres(i)}\tRue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)} V${lettres(i)}`,
+};
+
+test("des adresses toutes différentes se masquent dans un temps proportionnel à leur nombre", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  for (const [forme, ecrire] of Object.entries(DIFFERENTES)) {
+    const texte = (n) => Array.from({ length: n }, (_, i) => ecrire(i)).join("\n");
+    const long = duree(texte(600 * FOIS), NEGLIGEABLE_MS, masquer);
+    if (long < NEGLIGEABLE_MS) continue;
+    const court = Math.max(duree(texte(600), 0, masquer), 1);
+    assert.ok(long < court * RAPPORT, `${forme} : ${Math.round(court)} ms pour 600 adresses, ${Math.round(long)} ms pour ${600 * FOIS}`);
+  }
+});
+
 // Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
 const HORODATAGES = {
   "un JSON": (l) => JSON.stringify(l.map((x, id) => ({ id, date_updated: x }))),
