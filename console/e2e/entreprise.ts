@@ -43,8 +43,11 @@ export async function clientNeuf(page: Page, courriel: string, motDePasse: strin
   await donnerPlace(await poster(page, "/sign-up/email", { name: "Camille Essai", email: courriel, password: motDePasse }));
 }
 
-/** Dans l'espace de son entreprise : son adresse, et le menu de son compte. */
+/**
+ * Dans l'espace de son entreprise : son adresse, et le menu de son compte. La racine y renvoie par le navigateur, qui garde son
+ * adresse et une page vide tant que l'espace n'est pas rendu (il interroge l'atelier) : plus de cinq secondes sur un poste chargé.
+ */
 export async function dansLEspace(page: Page): Promise<void> {
-  await expect(page).toHaveURL(ESPACE);
+  await expect(page).toHaveURL(ESPACE, { timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Compte et réglages" })).toBeVisible();
 }
