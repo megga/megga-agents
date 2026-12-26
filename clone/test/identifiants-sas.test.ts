@@ -6,7 +6,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Connu, RequeteModele } from "../commun/modele";
-import { fuite, masquerValeursLues, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
+import { fuite, masquerValeursLues, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
 import type { Magasin } from "../src/titulaire/magasin";
 import { filtre } from "../src/titulaire/tiers";
 import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
@@ -195,7 +195,7 @@ describe("un vrai numéro contre un UUID reste masqué", () => {
   });
 });
 
-describe("un texte ne déguise pas un numéro en UUID", () => {
+describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trouve", () => {
   /** Rien de ce numéro ne reste lisible. */
   const cache = (t: string, ...morceaux: string[]) => {
     const { texte } = sas(t);
@@ -207,6 +207,8 @@ describe("un texte ne déguise pas un numéro en UUID", () => {
     cache("01512345-6789-4abc-8abc-abcdefabcdef", "01512345", "6789");
     cache("abcdefab-0151-2345-8901-abcdefabcdef", "0151", "2345");
     cache("abcdefab-cdef-4abc-8abc-004532123456", "004532123456");
+    // Ce qui le précède ne cache pas le téléphone qu'il porte : un « 0 » seul, la fin d'une heure ou d'un montant, une adresse mail collée.
+    for (const tete of ["0 ", "Total : 0 ", "05:54:03 ", "135.07 ", "julie@exemple.fr"]) cache(`${tete}01512345-6789-4abc-8abc-abcdefabcdef`, "01512345", "6789");
     // Deux dans le même UUID : un seul jeton.
     expect(sas("Tél. +41 79 55501234-4abc-4abc-8abc-015123456789 merci").texte).toBe("Tél. [TELEPHONE_1] merci");
     for (const tete of ["+41 79 ", "+4179", "+41 ", "0041 79 ", "079 ", "079-", "(079) ", "06 ", "Tél. 06 ", "+41 79\t", "12/06 ", "7837/079 ", "1.079 ", "4;079\n", "+41 0 ", "0 2 6\t", "079.151 079-0041\t", "0049 (0) 151 "]) cache(`${tete}55501234-4abc-4abc-8abc-abcdefabcdef`, "55501234", tete.trim());
@@ -245,6 +247,29 @@ describe("un texte ne déguise pas un numéro en UUID", () => {
   });
 });
 
+describe("un UUID annoncé dans un seul des textes d'un tour", () => {
+  const [id, autre] = ["b8829f5c-6d01-4fea-a7d2-239126bd6abc", "c1d2e3f4-6d01-4fea-a7d2-239126bd6abc"];
+
+  it("a son jeton dans tous, et revient tel quel", () => {
+    const table = nouvelleTable();
+    const textes = [JSON.stringify({ id, [autre]: "Fiche" }), `Ticket ${id} ouvert`];
+    const lus = textes.map((t) => pseudonymiserLu(t, table, []).texte);
+    expect(lus[0]).toBe(textes[0]);
+    expect(fuite(JSON.stringify(lus), table, [], lus)).toBe("[NUMERO_1]");
+    const poses = lus.map(poserUuid(table));
+    expect(poses).toEqual([{ texte: JSON.stringify({ id: "[NUMERO_1]", [autre]: "Fiche" }), masques: 1 }, { texte: "Ticket [NUMERO_1] ouvert", masques: 0 }]);
+    const sortants = poses.map((x) => x.texte);
+    expect(fuite(JSON.stringify(sortants), table, [], sortants)).toBeNull();
+    expect(sortants.map((t) => reidentifier(t, table))).toEqual(textes);
+  });
+
+  it("le jeton d'une valeur de liste, lié à elle au signe près, n'est pas repris ailleurs", () => {
+    const table = nouvelleTable();
+    table.jetons["[VALEUR_1]"] = id;
+    expect(poserUuid(table)(`Fiche ${id.toUpperCase()}`)).toEqual({ texte: `Fiche ${id.toUpperCase()}`, masques: 0 });
+  });
+});
+
 describe("à la passerelle et dans le sas des outils tiers", () => {
   beforeEach(viderJournaux);
 
@@ -264,6 +289,39 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     const parti = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n");
     for (const id of COMME_UN_NUMERO) expect(parti).toContain(id);
     expect(parti).not.toContain("079 555 01 23");
+  });
+
+  it("un UUID lisible dans un texte et annoncé dans un autre a le même jeton partout, et la tâche part au bon modèle", async () => {
+    const id = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
+    const tour = (tache: string, nouveaux: RequeteModele["nouveaux"]): RequeteModele => ({
+      titulaire: "t_essai_identifiants_sas",
+      tache,
+      gamme: "standard",
+      niveau: "standard",
+      systeme: "You are the user's personal AI clone.",
+      outils: [],
+      nouveaux,
+      connus: [],
+      langue: "fr",
+    });
+    const resultat = (n: number, contenu: unknown) => ({ role: "titulaire" as const, blocs: [{ type: "resultat" as const, id: `toolu_${n}`, contenu: JSON.stringify(contenu) }] });
+    for (const nouveaux of [
+      [resultat(1, { id, nom: "Fiche" }), resultat(2, { message: `Ticket ${id} ouvert` })],
+      [resultat(1, [{ id, titre: `Dossier ${id} ouvert` }])],
+      [resultat(1, { [id]: { nom: "Fiche" } }), resultat(2, { message: `Ticket ${id} ouvert` })],
+    ]) {
+      await viderJournaux();
+      const tache = `tache-${crypto.randomUUID()}`;
+      expect(await env.PASSERELLE.generer(tour(tache, nouveaux))).toMatchObject({ route: "exterieur" });
+      const parti = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n");
+      expect(parti).not.toContain(id);
+      expect(parti.match(/\[NUMERO_1\]/g)?.length).toBeGreaterThanOrEqual(2);
+      expect(await env.PASSERELLE.generer(tour(tache, [resultat(3, { id })]))).toMatchObject({ route: "exterieur" });
+    }
+    // Lu en clair à un tour, annoncé au suivant.
+    const tache = `tache-${crypto.randomUUID()}`;
+    for (const contenu of [{ id, nom: "Fiche" }, { message: `Ticket ${id} ouvert` }, { id }])
+      expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
   });
 
   it("un UUID envoyé à un outil tiers est libre ; avec un vrai numéro, il est personnel", async () => {

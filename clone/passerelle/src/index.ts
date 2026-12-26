@@ -23,7 +23,7 @@ import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { suitesDeMetier } from "./metiers";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -428,6 +428,18 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
       {
         const { sortie, sures, nouveaux } = jugement;
+        const repasser = (m: (x: string) => string, mJson = m) => {
+          parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
+          if (variableSortant) variableSortant = m(variableSortant);
+          ajouts = ajouts.map(
+            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
+              role: "user",
+              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
+                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+              ),
+            }),
+          );
+        };
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
@@ -445,17 +457,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
               return m(x);
             }
           };
-          parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
-          if (variableSortant) variableSortant = m(variableSortant);
-          ajouts = ajouts.map(
-            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
-              role: "user",
-              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
-                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
-              ),
-            }),
-          );
+          repasser(m, mJson);
         }
+        // De même un UUID qu'un seul des textes annonce.
+        const uuid = poserUuid(fil.table);
+        repasser((x) => {
+          const r = uuid(x);
+          masques += r.masques;
+          return r.texte;
+        });
         systemeSortant = parts.map((x) => x.texte).join("");
         const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
         // Le contrôle de la classe A en sortie, sans ce que l'instance a exempté (vérifié plus haut) ; les fuites, sur tout.

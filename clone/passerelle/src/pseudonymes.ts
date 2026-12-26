@@ -611,6 +611,24 @@ export function masquerValeursLues(texte: string, entrees: [string, string][], t
   return { texte: ecrire(l, uuidEntiers(l, lue, masquerValeurs(morceaux(l), entrees, compter), table, compter)), masques };
 }
 
+/**
+ * Pose le jeton d'un UUID partout où un texte déjà passé par le sas le montre encore : un texte du tour l'annonce (« ticket … »), un
+ * autre le donne seul. Le modèle doit y voir le même, et le contrôle de sortie y verrait une fuite. Un UUID ne porte pas
+ * d'échappement : le texte peut être du JSON.
+ */
+export function poserUuid(table: Table): (texte: string) => Resultat {
+  const jetons = new Map(Object.entries(table.jetons).flatMap(([j, v]) => (estJetonValeur(j) ? [] : [[sansCasse(v), j]])));
+  return (texte) => {
+    let masques = 0;
+    const pose = texte.replace(UN_UUID, (u) => {
+      const j = jetons.get(sansCasse(u));
+      if (j) masques++;
+      return j ?? u;
+    });
+    return { texte: pose, masques };
+  };
+}
+
 const GENRE_CONNU: Record<Connu["genre"], string> = {
   titulaire: "TITULAIRE",
   personne: "PERSONNE",
@@ -1059,7 +1077,7 @@ function voiler(texte: string, plages: Plage[]): string {
   }
   return t + texte.slice(i);
 }
-/** Un téléphone est-il écrit dans cet UUID, ou à cheval dessus ? Lu comme partout ailleurs, avec ce qui le précède. */
+/** Un téléphone est-il écrit dans cet UUID, ou à cheval dessus ? Lu comme partout ailleurs avec ce qui le précède, puis seul : ce qui le précède peut le cacher. */
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
   const x = texte.slice(de, fin);
@@ -1071,7 +1089,7 @@ function porteTelephone(texte: string, debut: number, fin: number): boolean {
   if (telephones.some(dedans)) return true;
   // Comme dans la vraie lecture : ce que les téléphones et les numéros d'assuré ont pris ne cache pas l'indicatif qui les suit.
   const pris = avecAssures(telephones, [...numerosAssures(x)]).map(([a, b]): Plage => [a, b]);
-  return enCellules(voiler(x, pris)).some(dedans);
+  return enCellules(voiler(x, pris)).some(dedans) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
 }
 /**
  * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
