@@ -238,7 +238,8 @@ describe("le cycle de vie complet", () => {
       state.storage.sql.exec("UPDATE reglages SET valeur = '25' WHERE cle = 'credits_utilises'");
     });
     r = (await appel("/messages", { jeton, corps: { texte: "Réponds à Julie." } })).corps;
-    expect(r.reponse).toMatch(/jauge de crédits du mois est vide/);
+    // Rien n'est en vente (paiement coupé) : la réponse dit le jour où les crédits reviennent, et rien d'autre.
+    expect(r.reponse).toMatch(/^Il ne vous reste pas assez de crédits pour cette demande\. Vos crédits du mois reviennent le 1er \p{L}+\.$/u);
     expect(r.credits).toBe(0);
 
     // 13. La facturation : Stripe passe le titulaire en Plus, puis une recharge ; une signature fausse ou vieille est refusée.

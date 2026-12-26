@@ -1,10 +1,11 @@
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adresseDuClient, auClone, auCloneDepuis, ENTETE_ADRESSE_CLIENT, ENTETE_ADRESSE_LE, ENTETE_ADRESSE_SIGNATURE, entetesAdresse, oublierSessions } from "@/lib/clone";
+import { adresseDuClient, auClone, auCloneDepuis, ENTETE_ADRESSE_CLIENT, ENTETE_ADRESSE_LE, ENTETE_ADRESSE_SIGNATURE, entetesAdresse, naitre, oublierSessions } from "@/lib/clone";
 
 // L'adresse du visiteur relayée à la porte (clone/src/porte/debit.ts, adresseDe) : prise dans x-forwarded-for, que le Worker
-// d'hébergement écrit seul, signée avec le jeton de la console, qui ne part jamais ; seulement par auCloneDepuis. La porte est
-// simulée.
+// d'hébergement écrit seul, signée avec le jeton de la console, qui ne part jamais ; seulement par auCloneDepuis (la dictée) et naitre (la
+// naissance). La porte est simulée.
 
 const JETON = "jeton-de-la-console-des-essais-32-caracteres-au-moins";
 const appels: { chemin: string; entetes: Headers }[] = [];
@@ -20,6 +21,7 @@ beforeEach(() => {
       const chemin = new URL(url).pathname;
       appels.push({ chemin, entetes: new Headers(init.headers) });
       if (chemin === "/interne/session") return Response.json({ jeton: "session-du-titulaire" });
+      if (chemin === "/interne/titulaires") return Response.json({ titulaire: "t1", zone: "europe" }, { status: 201 });
       return Response.json({ jeton: "sutkn_x", secondes: 300 });
     }),
   );
@@ -54,6 +56,27 @@ describe("l'adresse du visiteur relayée à la porte", () => {
       await auCloneDepuis("t1", "/dictee/jeton", {}, entetes);
       expect(derniere().entetes.has(ENTETE_ADRESSE_CLIENT)).toBe(false);
       expect(derniere().entetes.has(ENTETE_ADRESSE_SIGNATURE)).toBe(false);
+    }
+  });
+
+  it("la naissance relaie l'adresse donnée, signée ; sans adresse, aucun en-tête", async () => {
+    const d = { courriel: "ondine@exemple.fr", prenom: "Ondine", pays: "FR", accordUe: true };
+    await naitre({ ...d, adresse: "198.51.100.7" });
+    const e = derniere();
+    expect(e.chemin).toBe("/interne/titulaires");
+    expect(e.entetes.get("authorization")).toBe(`Bearer ${JETON}`);
+    expect(e.entetes.get(ENTETE_ADRESSE_CLIENT)).toBe("198.51.100.7");
+    const le = e.entetes.get(ENTETE_ADRESSE_LE)!;
+    expect(e.entetes.get(ENTETE_ADRESSE_SIGNATURE)).toBe(createHmac("sha256", JETON).update(`dictee-adresse:198.51.100.7:${le}`).digest("hex"));
+    await naitre(d);
+    expect(derniere().entetes.has(ENTETE_ADRESSE_CLIENT)).toBe(false);
+    expect(derniere().entetes.has(ENTETE_ADRESSE_SIGNATURE)).toBe(false);
+  });
+
+  it("les trois inscriptions (par e-mail, par un fournisseur, depuis un compte) la donnent à la naissance", () => {
+    for (const route of ["inscription", "inscription/fournisseur", "inscription/compte"]) {
+      const source = readFileSync(new URL(`../src/app/api/clone/${route}/route.ts`, import.meta.url), "utf8");
+      expect(source.match(/await naitre\(\{[^\n]*/g), route).toEqual([expect.stringMatching(/adresse: adresseDuClient\(/)]);
     }
   });
 

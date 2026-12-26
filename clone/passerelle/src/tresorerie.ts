@@ -12,6 +12,8 @@
 // devient un plafond par zone.
 
 import { DurableObject } from "cloudflare:workers";
+import { avant } from "../../commun/delai";
+import type { DepenseDuJour } from "../../commun/modele";
 
 export type Fournisseur = "anthropic" | "google" | "maison";
 
@@ -142,16 +144,39 @@ const partGratuit = (env: EnvTresorerie) => {
   return Number.isFinite(p) && p >= 0 && p <= 1 ? p : 0;
 };
 
+/** Le plafond du jour d'une caisse : celui du fournisseur, ou la part que les gratuits en ont. */
+function plafondDe(env: EnvTresorerie, f: Fournisseur, gratuit: boolean): number {
+  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : f === "google" ? env.PLAFOND_JOUR_GOOGLE : env.PLAFOND_JOUR_MAISON);
+  return gratuit ? Math.floor(plafond * partGratuit(env)) : plafond;
+}
+
+/** L'attente d'une caisse à la lecture : plus courte que celle de la porte, qui attend la réponse des six ensemble. */
+const LECTURE_MS = 5_000;
+
+/**
+ * La dépense du jour de chaque caisse, avec son plafond : une lecture seule, sans titulaire (l'alerte de service de la porte).
+ * Une caisse qui ne répond pas est rendue « illisible », sans cacher les autres.
+ */
+export async function depensesDuJour(env: EnvTresorerie, attente = LECTURE_MS): Promise<DepenseDuJour[]> {
+  const caisses = (["anthropic", "google", "maison"] as const).flatMap((fournisseur) => [false, true].map((gratuit) => ({ fournisseur, gratuit })));
+  const lues = await Promise.allSettled(caisses.map(async ({ fournisseur, gratuit }) => avant(tresorerie(env, gratuit ? `${fournisseur}:gratuit` : fournisseur).etat(), attente)));
+  return caisses.map(({ fournisseur, gratuit }, i) => {
+    const lue = lues[i];
+    const plafond = plafondDe(env, fournisseur, gratuit);
+    if (lue.status === "fulfilled") return { fournisseur, gratuit, depense: lue.value.depense, reserve: lue.value.reserve, plafond };
+    return { fournisseur, gratuit, depense: 0, reserve: 0, plafond, illisible: true };
+  });
+}
+
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
 export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number, gratuit = false): Promise<Reservation> {
-  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : f === "google" ? env.PLAFOND_JOUR_GOOGLE : env.PLAFOND_JOUR_MAISON);
   let part: string | null = null;
   try {
     if (gratuit) {
-      part = await tresorerie(env, `${f}:gratuit`).reserver(estimation, Math.floor(plafond * partGratuit(env)));
+      part = await tresorerie(env, `${f}:gratuit`).reserver(estimation, plafondDe(env, f, true));
       if (!part) return null;
     }
-    const principal = await tresorerie(env, f).reserver(estimation, plafond);
+    const principal = await tresorerie(env, f).reserver(estimation, plafondDe(env, f, false));
     if (principal) return { principal, ...(part ? { gratuit: part } : {}) };
   } catch {
     console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "lecture" }));

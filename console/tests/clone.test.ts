@@ -8,7 +8,7 @@ import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { cloneDe, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { cloneDe, ENTETE_ADRESSE_CLIENT, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
 import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
@@ -59,6 +59,7 @@ beforeEach(async () => {
       if (porte.statut === 403) return Response.json({ erreur: "pays non ouvert" }, { status: 403 });
       if (porte.statut === 418) return Response.json({ erreur: "bloqué par le pare-feu" }, { status: 403 });
       if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
+      if (porte.statut === 429) return Response.json({ erreur: "trop" }, { status: 429 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
       const courriel = String(JSON.parse(String(init.body)).courriel);
       return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}), ...(porte.parrainage ? { parrainage: porte.parrainage } : {}) }, { status: porte.deja ? 200 : 201 });
@@ -75,7 +76,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", accordConditions: true, accordConfidentialite: true };
+const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
 /** Le formulaire avec le bon code, demandé juste avant (comme le fait l'écran). */
 const avecCode = async (c: Record<string, unknown>) => ({ ...c, code: await nouveauCode(etat.db, String(c.courriel).toLowerCase()) });
 const envoyer = (c: unknown) => inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(c) }));
@@ -107,7 +108,7 @@ describe("l'inscription d'un clone", () => {
     const liens = await etat.db.tous<{ email: string; titulaire: string }>('SELECT u.email, c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur');
     expect(liens.map((l) => l.titulaire).sort()).toEqual(adresses.map((a) => `t_${a}`).sort());
     expect(liens.every((l) => l.titulaire === `t_${l.email}`)).toBe(true);
-    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(8);
+    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(12);
     expect((await etat.db.un<{ n: number }>('SELECT count(*) AS n FROM session WHERE "preuveLe" IS NOT NULL'))?.n).toBe(4);
     expect(porte.appels.filter((a) => a.chemin === "/interne/effacer")).toEqual([]);
   });
@@ -128,6 +129,7 @@ describe("l'inscription d'un clone", () => {
     expect(accords.map(({ accord, version, retire_le }) => ({ accord, version, retire_le }))).toEqual([
       { accord: "conditions", version: VERSIONS.conditions, retire_le: null },
       { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
+      { accord: "majeur", version: VERSIONS.majeur, retire_le: null },
     ]);
     expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
     // Un compte de clone : lié à son clone, ses sessions de la porte révocables.
@@ -140,6 +142,14 @@ describe("l'inscription d'un clone", () => {
     expect(porte.appels).toEqual([{ chemin: "/interne/revoquer", corps: { titulaire: "t_essai" } }]);
   });
 
+  it("relaie à la porte l'adresse du visiteur, celle qu'écrit l'hébergement", async () => {
+    const c = await avecCode(CORPS);
+    const r = await inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost", "x-forwarded-for": "198.51.100.7" }, body: JSON.stringify(c) }));
+    expect(r.status).toBe(201);
+    const naissance = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/interne/titulaires"))!;
+    expect(new Headers(naissance[1]!.headers).get(ENTETE_ADRESSE_CLIENT)).toBe("198.51.100.7");
+  });
+
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
     const cas: [Record<string, unknown>, number, string][] = [
       // Tous les pays sont ouverts (17.12.2026) : seul un code inconnu est refusé avant la porte.
@@ -150,6 +160,12 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConditions: "oui" }, 400, TC.erreurChamps],
+      // L'âge confirmé, comme les accords : jamais supposé, jamais une date de naissance.
+      [{ ...CORPS, majeur: undefined, accordConditions: false }, 400, TC.erreurChamps],
+      // Une page ouverte avant la mise en ligne n'envoie pas l'âge : il faut la recharger.
+      [{ ...CORPS, majeur: undefined }, 400, TC.erreurPageAncienne],
+      [{ ...CORPS, majeur: false }, 400, TC.erreurChamps],
+      [{ ...CORPS, majeur: 18 }, 400, TC.erreurChamps],
     ];
     for (const [c, statut, erreur] of cas) {
       const r = await envoyer(c);
@@ -285,6 +301,10 @@ describe("l'inscription d'un clone", () => {
     porte.statut = 503;
     const autre = await avecCode({ ...CORPS, courriel: "panne@exemple.fr" });
     expect((await envoyer(autre)).status).toBe(503);
+    // Trop d'inscriptions dans la minute : la phrase dit d'attendre, et le code vaut encore.
+    porte.statut = 429;
+    const trop = await envoyer(autre);
+    expect([trop.status, ((await trop.json()) as { erreur: string }).erreur]).toEqual([429, TC.erreurTropDInscriptions]);
     porte.statut = 201;
     expect((await envoyer(autre)).status).toBe(201);
   });

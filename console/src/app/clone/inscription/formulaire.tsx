@@ -29,8 +29,8 @@ import { TC } from "@/lib/textes-clone";
 //    accords ; « Continuer » demande le code ;
 // R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, le compte d'une entreprise, ou un compte
 //    né d'un fournisseur dont l'adresse n'est pas garantie), puis la naissance du clone.
-// Les accords (lot 1 de l'audit) : les conditions acceptées, la politique lue, chacune avec le lien vers son texte sur
-// megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
+// Les accords (lot 1 de l'audit) : 18 ans ou plus et les conditions acceptées, la politique lue, chacune avec le lien vers
+// son texte sur megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
 // Une adresse qui saute un temps (le code sans l'avoir demandé) revient au temps qui manque. Le code de parrainage
 // (docs/parrainage.md) n'a pas de champ : lu dans le lien d'un parrain (?parrain=CODE), gardé le temps de l'aller-retour chez
 // le fournisseur (l'onglet seulement), il part avec l'inscription ; la porte décide.
@@ -493,7 +493,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     if (!choix || envoi || !pretCode) return;
     setErreur(null);
     setEnvoi(true);
-    const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
+    const accords = { pays: choix.code, majeur: conditions, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte?.entreprise ? "/api/clone/inscription/compte" : compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },

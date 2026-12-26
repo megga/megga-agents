@@ -8,10 +8,10 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, DemandeDescription, Message, Montee, OutilDef, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, Classe, Connu, DemandeDescription, DepenseDuJour, Message, Montee, OutilDef, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA, contientFormatA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
-import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
+import { cout, coutMaximal, depensesDuJour, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
@@ -743,6 +743,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     } finally {
       await reglerSur(this.env, "maison", resa, reel, gratuit);
     }
+  }
+
+  /** La dépense du jour de chaque caisse et son plafond (commun/modele.ts, PasserelleRpc) : rien à écrire, aucun titulaire. */
+  async depenses(): Promise<DepenseDuJour[]> {
+    return depensesDuJour(this.env);
   }
 }
 

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { avisLe, doitAvertir, type LigneAvis, modeAvis, passage } from "../src/porte/effacement";
 import { annonceLe, effacementLe } from "../src/porte/veille";
 import type { Env } from "../src/env";
+import { CRON_ALERTES } from "../src/porte/alerte-service";
 import { CRON_AVIS } from "../src/porte/effacement";
 import { CRON_VEILLE } from "../src/porte/veille";
 import { CRON_EFFACEMENT, modeEffacement } from "../src/porte/effacement-douze";
@@ -113,10 +114,10 @@ describe("la règle de l'avis des onze mois", () => {
     expect(annonceLe(l, tard)).toBeGreaterThan(effacementLe(l));
   });
 
-  it("les trois crons du code sont ceux de wrangler.jsonc, et différents", () => {
+  it("les quatre crons du code sont ceux de wrangler.jsonc, et différents", () => {
     const crons = JSON.parse(wrangler.match(/"crons":\s*(\[[^\]]*\])/)![1]) as string[];
-    expect([...crons].sort()).toEqual([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT].sort());
-    expect(new Set([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT]).size).toBe(3);
+    expect([...crons].sort()).toEqual([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT, CRON_ALERTES].sort());
+    expect(new Set([CRON_AVIS, CRON_VEILLE, CRON_EFFACEMENT, CRON_ALERTES]).size).toBe(4);
   });
 
   it("l'effacement à douze mois, fermé par défaut : seuls « a-vide » et « ouverte » écrits tels quels ouvrent quelque chose", () => {

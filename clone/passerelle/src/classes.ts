@@ -14,6 +14,8 @@ import type { Classe } from "../../commun/modele";
 interface Detecteur {
   raison: string;
   trouve(texte: string): boolean;
+  /** Lit la dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin. */
+  derniere?: true;
 }
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
@@ -117,7 +119,98 @@ interface ConceptA {
   de: string;
   it: string;
   es?: string;
+  /**
+   * Les tournures qui tiennent à un prénom ou un nom (« Paul gagne 7000 CHF », « le salaire de Marie »). Le motif entoure
+   * chaque nom d'un groupe, son seul groupe ; `estUnNom` décide ensuite, sur sa majuscule.
+   */
+  noms?: string;
 }
+
+/** Un âge de moins de 18 ans, ou une suite d'âges (« 6 et 9 »), en chiffres ou en lettres ; jamais un intervalle (« 3 à 6 »). */
+const age = (mots: string, et: string, suite = "{0,4}") => {
+  const un = String.raw`(?:1[0-7]|[1-9]|${mots})(?!\w)`;
+  return String.raw`(?:${un}(?:(?:,| ${et}|, ${et}) ${un})${suite})`;
+};
+const NOMBRES = {
+  fr: "un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|dix-sept",
+  en: "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen",
+  de: "zwei|drei|vier|fue?nf|sechs|sieben|acht|neun|zehn|elf|zwoe?lf|dreizehn|vierzehn|fue?nfzehn|sechzehn|siebzehn",
+  it: "due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|diciassette",
+} as const;
+const AGE = { fr: age(NOMBRES.fr, "et"), en: age(NOMBRES.en, "and"), de: age(NOMBRES.de, "und"), it: age(NOMBRES.it, "e") } as const;
+/** Au moins deux âges : « our children (4 and 6) », quand « our children (4) » compte aussi les nœuds d'un arbre. */
+const AGES = { fr: age(NOMBRES.fr, "et", "{1,4}"), en: age(NOMBRES.en, "and", "{1,4}"), de: age(NOMBRES.de, "und", "{1,4}"), it: age(NOMBRES.it, "e", "{1,4}") } as const;
+/** L'âge d'un bébé, en mois. */
+const MOIS = String.raw`(?:3[0-6]|[12]\d|[1-9])`;
+
+/** Un mot qui peut être un prénom ou un nom, sans article devant (« Paul gagne », jamais « le projet gagne »). */
+const NOM = String.raw`(?<!\b(?:les?|la|une?|the|an?|der|die|das|den|dem|il|lo|i|gli) )(\w{2,21})`;
+/** Un nom se reconnaît à sa majuscule ; ces mots en prennent une en tête de phrase, ou ne sont pas des personnes. */
+const PAS_UN_NOM = /^(?:Les?|La|Une?|Ce|Cet|Cette|Ces|Cela|Ca|Tout|Tous|Toute|Rien|Qui|Que|Quel|Quelle|On|Il|Elle|The|This|That|These|Those|It|There|Here|What|Who|Which|One|Congress|Parliament|Senate|Der|Die|Das|Es|Dies|Diese|Dieser|Dieses|Was|Wer|Hier|Da|Alles|Lo|Gli|Questo|Questa|Quello|Quella|Tutto|Che|Chi|Base|Depart|Rent|Invoice|Client|Kunde|Cliente|Loyer|Facture|Abonnement|Subscription|Miete|Affitto|Mars|Marche|Marché|Market|Markt|Mercato|Projet|Project|Projekt|Progetto)$/;
+const estUnNom = (v: string) => /^[A-Z][a-z]/.test(v) && !PAS_UN_NOM.test(v);
+const MOT = String.raw`[a-zà-ÿ][\wà-ÿ-]{0,30}`;
+/** De qui on parle : un pronom, un proche (« ma femme », « mein Chef »). Un nom se lit à part (`noms`). Sans l'un des trois, la phrase parle d'une chose. */
+const QUI = {
+  fr: String.raw`(?:je|tu|il|elle|on|nous|vous|ils|elles|(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leurs?) ${MOT})`,
+  en: String.raw`(?:i|you|he|she|we|they|(?:my|your|his|her|our|their) ${MOT})`,
+  de: String.raw`(?:ich|du|er|sie|wir|ihr|(?:mein|dein|sein|ihr|unser|euer)e? ${MOT})`,
+  it: String.raw`(?:io|tu|lui|lei|noi|voi|loro|(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|vostr[oa]|miei|mie|tuoi|tue|suoi|sue|loro) ${MOT})`,
+} as const;
+/** « Quelqu'un est », avec un adverbe facultatif. En italien, le sujet se tait souvent : « È lesbica », en tête de phrase. */
+const EST = {
+  fr: String.raw`(?:${QUI.fr} (?:ne |n')?(?:suis|es|est|sommes|[êe]tes|sont|[ée]tais|[ée]tait|[ée]taient|deviens|devient)|(?:suis|est|sont|sommes) devenue?s?) (?:pas |plus )?(?:(?:tr[èe]s|une?|plut[ôo]t|aussi|ouvertement|devenue?s?) )?`,
+  en: String.raw`(?:(?:i'm|we're|you're|he's|she's|they're)|${QUI.en} (?:am|is|are|was|were|became|came out as)) (?:(?:an?|very|not|also|openly) )?`,
+  de: String.raw`${QUI.de} (?:bin|bist|ist|sind|seid|war|waren|wurde|wurden) (?:nicht )?(?:(?:sehr|streng|offen|auch|glae?ubige?r?|praktizierende?r?|eine?) ){0,2}`,
+  it: String.raw`(?:(?:${QUI.it} )?(?:non )?(?:sono|siamo|siete)|${QUI.it} (?:non )?(?:è|e'|e|era|erano|sei)|(?<=(?:^|[.!?:;,(]) ?)(?:è|e'|e|era)|diventat[oaie]) (?:(?:una?|molto|anche|apertamente) )?`,
+} as const;
+/** La suite d'un nom : « (Paul) est très », « (Marie) is a ». Le motif d'un concept lit le nom une fois, puis ses suites. */
+const EST_APRES_NOM = {
+  fr: String.raw` (?:est|[ée]tait) (?:(?:tr[èe]s|une?|plut[ôo]t|aussi|ouvertement) )?`,
+  en: String.raw` (?:is|was) (?:(?:an?|very|also|openly) )?`,
+  de: String.raw` (?:ist|war) (?:(?:sehr|streng|offen|auch|eine?) )?`,
+  it: String.raw` (?:è|e'|e|era) (?:(?:una?|molto|anche|apertamente) )?`,
+} as const;
+
+const DEVISE = String.raw`(?:€|£|\$|euros?|eur|chf|francs?|franken|franchi|fr\.?|usd|dollars|gbp|pounds)`;
+/** Une somme : « 8500 », « 8 500 », « 8'500 », « 8.500 », « 8,5k » ; pas une teneur (« Gehalt von 5000 mg »), des points ou des vues. */
+const SOMME = String.raw`(?:(?:\d{1,3}(?:[ '.,]\d{3})+|\d{4,6})(?!\d)|\d{1,3}(?:[.,]\d)? ?k(?!\w))(?! ?(?:mg|ml|kg|g|km|punkte|points?|punti|vues|views)(?!\w))`;
+/** Ce qui fait d'une somme un gain : une devise, « brut », un mois ou un an. */
+const PERIODE = String.raw`(?:par|\/|chaque|an?|per|each|every|im|pro|al|all'|x) ?(?:mois|an|mo|month|year|annum|monat|jahr|mese|anno)`;
+const GAIN = String.raw`(?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})?(?: ?(?:bruts?|nets?|brutto|netto|gross|nett[oi]|lord[oi]))?(?: ?${PERIODE}| ?(?:mensili|annui|mensuels?|annuels?))?`;
+/**
+ * Ce qu'on gagne avec un produit (« 2000 euros sur les licences », « 1500 a month in ad revenue ») n'est pas une paie ; un
+ * nombre suivi d'autre chose qu'une devise ou une période (« 12000 lecteurs ») n'est pas une somme.
+ */
+const gain = (produit: string, suite: string) =>
+  String.raw`(?!(?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})?(?: ?${PERIODE})? (?:${produit})(?!\w))${GAIN}(?!\w)(?=(?<=(?:${DEVISE}|k|${PERIODE}|bruts?|nets?|brutto|netto|gross|mensuels?|annuels?|mensili|annui))|(?<=(?:€|£|\$) ?[\d '.,]{4,9})| ?(?:[.,!?;:)]|$)| (?:${suite})(?!\w))`;
+const GAIN_FR = gain("sur|avec|en|gr[âa]ce|de", "et|mais|depuis|donc|pour|chez|comme");
+const GAIN_EN = gain("on|in|from|with", "and|but|since|so|at|as");
+const GAIN_DE = gain("mit|an|durch", "und|aber|seit|bei|als");
+/**
+ * Une somme seule après « salaire » : la fourchette d'une annonce (« 45 000 à 50 000 € ») n'en est pas une, une année sans
+ * devise non plus (« salaire 2026 »).
+ */
+const MONTANT = String.raw`(?!(?:19|20)\d\d(?!\d)(?! ?(?:${DEVISE}|${PERIODE})(?!\w)))(?:${DEVISE} ?)?${SOMME}(?! ?${DEVISE}? ?(?:[àa]|-|et|bis|to|and|und|a|e) ?${DEVISE}? ?\d)`;
+/** L'avis d'un service de paie : le document est prêt, son contenu n'est pas là. */
+const PAS_UN_AVIS = String.raw`(?!(?: [\wà-ÿ'-]{1,30}){0,6} (?:est|sont|is|are|ist|sind|è|e'|e|sono) (?:d[ée]sormais |maintenant |now |jetzt |ora )?(?:disponibles?|pr[êe]te?s?|en ligne|available|ready|online|bereit|verfue?gbar|pront[oaie]|disponibil[ei])(?!\w))`;
+
+/** Les convictions, comme on les dit d'une personne ; suivies de « contre », « dans », une école ou un lieu, elles parlent d'autre chose. */
+const FOI = {
+  fr: String.raw`(?:musulmane?s?|juifs?|juives?|catholiques?|protestante?s?|bouddhistes?|hindoue?s?|hindouistes?|ath[ée]es?|mormone?s?|[ée]vang[ée]liques?|t[ée]moins? de j[ée]hovah|chr[ée]tien(?:ne)?s?|croyante?s?)(?!\w)(?! (?:contre|dans|en (?!dieu)|sur|errante?s?))`,
+  en: String.raw`(?:muslims?|jewish|jews?|catholics?|protestants?|buddhists?|hindus?|sikhs?|mormons?|atheists?|jehovah's witness(?:es)?)(?!\w)(?! (?:schools?|church(?:es)?|universit(?:y|ies)|hospitals?|charit(?:y|ies)|holidays?|festivals?|cemeter(?:y|ies)|museums?|quarter|temples?|food|cuisine|deli|relief|owned))`,
+  de: String.raw`(?:muslimisch|muslim(?:in|a|e|innen)?|moslem|jue?disch|juden?|jue?din(?:nen)?|katholisch|katholik(?:in|en)?|evangelisch|protestantisch|protestant(?:in|en)?|buddhist(?:in|en)?|hindus?|atheist(?:in|en)?|konfessionslos|zeug(?:e|in|en) jehovas)(?![\w-])`,
+  it: String.raw`(?:musulman[oaie]|ebre[oa]|ebrei|cattolic(?:o|a|i|he)|protestant[ei]|buddist[aei]|ateo|atea|atei|induist[aei]|testimon[ei] di geova)(?!\w)(?! (?:l'|la |il |lo ))`,
+} as const;
+/** Les partis et leurs sigles, seulement après un vote ou une adhésion : seuls, « PS » ou « SP » sont aussi autre chose. */
+const PARTI = {
+  fr: String.raw`(?:udc|plr|ps|pss|verts|vert-e-s|[ée]cologistes|rn|rassemblement national|lfi|france insoumise|lr|r[ée]publicains|modem|pcf|reconqu[êe]te|macron|le pen|m[ée]lenchon|mcg|socialistes?|communistes?|extr[êe]me[- ](?:droite|gauche)|ptb|vlaams belang)(?!\w)(?! ?\d)`,
+  en: String.raw`(?:labour|tory|tories|conservatives?|democrats?|democratic|republicans?|reform uk|lib dems?|greens?|trump|biden|harris|gop|snp)(?!\w)(?! ?\d)(?! (?:hours|rules|day|costs?|on the))`,
+  de: String.raw`(?:svp|sp(?! fue?r)|fdp|glp|afd|cdu|csu|spd|bsw|oe?vp|fpoe?|neos|(?:grue?ne|linke)n?(?= ?[.,!?;:)]|$| (?:und|seit|weil|wie|aber|bei)(?!\w)))(?!\w)(?! ?\d)`,
+  it: String.raw`(?:lega|pd|fratelli d'italia|forza italia|movimento (?:5|cinque) stelle|m5s|meloni|salvini|udc|plr|verdi|rifondazione)(?!\w)(?! ?\d)`,
+} as const;
+/** Un vote pour une couleur ou un côté, dans la même phrase : un logo, une maquette (« je vote à gauche, le logo de droite… »). */
+const DU_DESIGN = String.raw`(?:logos?|maquettes?|palettes?|couleurs?|bleus?|rouges?|ic[ôo]nes?|boutons?|visuels?|colou?rs?|blues?|layouts?|buttons?|designs?|mockups?|farben?|colori?|bozza)`;
+const PAS_DU_DESIGN = String.raw`(?<!\b${DU_DESIGN}(?!\w)[^.!?]{0,90})(?![^.!?]{0,80}\b${DU_DESIGN}(?!\w))`;
 
 /**
  * La santé et le droit, un concept par ligne, tenus au même niveau en français, anglais, allemand et italien : un concept
@@ -389,12 +482,147 @@ export const CONCEPTS_A: readonly ConceptA[] = [
     de: String.raw`testament(?:e|en|s|arisch\w*)?|erbschaft\w*|erbschein\w*|erbvertrag\w*|erbteil\w*|erbschaftssteuer\w*`,
     it: String.raw`testament[oi]|eredi (?:legittimi|testamentari)|successione (?:ereditaria|legittima|testamentaria)|dichiarazione di successione`,
   },
+  // Les enfants, l'argent d'une personne, ses convictions et sa vie privée (RGPD, art. 9, et la table de
+  // docs/clone-agent/12-confidentialite.md). Toujours liés à quelqu'un (QUI) : un pronom, un proche, un nom, un possessif.
+  {
+    // Un âge seul (« un jouet pour enfants de 3 à 6 ans »), « un détail mineur », une interdiction aux mineurs, un « child
+    // process » n'en sont pas.
+    concept: "enfants mineurs",
+    fr: String.raw`(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leurs?) (?:petite?s? |jeunes? |a[îi]n[ée]e?s? )?(?:beau-|belle-|petits?-|petites?-)?(?:fils|filles?|enfants?|gar[çc]ons?|jumeaux|jumelles|b[ée]b[ée]s?|neveux?|ni[èe]ces?|filleule?s?|a[îi]n[ée]e?s?|cadet(?:te)?s?|puce|gosses?|gamine?s?|m[ôo]mes?)(?:`
+      + String.raw`(?: (?!de |a |ont |vient )${MOT}){0,3} ?(?:,| de| d'| a| a eu| ont| ont eu| aura| auront| vient d'avoir| viennent d'avoir| va avoir| vont avoir| f[êe]te(?:ra)? ses|,? (?:il|elle|qui) a|,? (?:ils|elles|qui) ont)(?: bient[ôo]t| presque| d[ée]j[àa]| seulement| maintenant)? ?(?:${AGE.fr} ans|${MOIS} mois)(?! d(?:e |'))`
+      + String.raw`|, ${AGE.fr}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.fr} (?:ans|mois)\)(?![^.!?]{0,60}(?:tarif|gratuit|r[ée]duit))|(?: ${MOT})? \(${AGES.fr}\)|(?<!enfants?)(?: ${MOT})? \(${AGE.fr}\)`
+      + String.raw`|(?: ${MOT})? (?:est|sont|va|vont|entre|rentre|passe|sera) (?:d[ée]j[àa] |encore )?(?:en|au|[àa] la|[àa] l') ?(?:cp|ce[12]|cm[12]|[3-6](?:e|[èe]me)|[1-9]1?h|maternelle|primaire|cr[èe]che|[ée]cole|coll[èe]ge|lyc[ée]e|garderie)`
+      + String.raw`|(?: ${MOT})? (?:est|sont) n[ée]e?s? (?:hier|aujourd'hui|ce matin|cette (?:nuit|semaine)|la semaine derni[èe]re|(?:en|le \d{1,2}(?:er)?) (?:${MOT} )?20[12]\d))`
+      + String.raw`|(?:ai|a|as|avons|avez|ont) (?:une?|deux|trois|quatre|cinq|[1-9]) (?:jeunes? |petite?s? )?(?:enfants?|fils|filles?|gar[çc]ons?) (?:[âa]g[ée]e?s? )?de ${AGE.fr} ans|(?<!(?:pour|d[èe]s) )b[ée]b[ée]s? de ${MOIS} mois|(?:le petit|la petite|notre petite?) a ${AGE.fr} ans`
+      + String.raw`|(?:enfants?|[ée]l[èe]ves?|fils|filles?|gar[çc]ons?|adolescente?s?|apprentie?s?) mineure?s?|mineure? (?:de|d'|[âa]g[ée]e? de) ?${AGE.fr} ans`
+      + String.raw`|(?:[ée]cole|cr[èe]che|garderie|coll[èe]ge|ma[îi]tresse|enseignante?|instit\w*|classe|nounou|bulletin) (?:de |d')(?:mon|ma|mes|son|sa|ses|notre|nos|votre|vos|leurs?) (?:fils|filles?|enfants?)`
+      + String.raw`|garde (?:des enfants|altern[ée]e|partag[ée]e|exclusive)|autorit[ée] parentale|bulletins? scolaires?|protection de l'enfance(?! ?(?::|appel))|aide sociale [àa] l'enfance`,
+    en: String.raw`(?:my|his|her|our|your|their) (?:(?:little|youngest|eldest|oldest|younger|older) )?(?:sons?|daughters?|child(?:ren)?|kids?|bab(?:y|ies)|nephews?|nieces?|grand(?:son|daughter)s?|step(?:son|daughter)s?|god(?:son|daughter)s?|twins?)(?! (?:process(?:es)?|components?|nodes?|elements?|class(?:es)?|themes?|accounts?|workflows?|tables?|records?|pages?|tickets?|issues?|tasks?|compan(?:y|ies))(?!\w))(?:`
+      + String.raw`(?: (?!is |are |aged |age |just |turn)${MOT}){0,3}(?:(?: is| are| turns| turned| just turned)(?: now| only| just| almost)? (?:${AGE.en}(?= (?:years?|yrs?|and )| ?[.,!?;)]|$)|${MOIS} months? old)|,? aged? ${AGE.en}|, ${AGE.en}(?= years? old|,| ?[.!?;)]|$)| ${AGE.en} years? old)`
+      + String.raw`|(?: ${MOT})? \((?:aged? )?${AGE.en} years?(?: old)?\)|(?: ${MOT})? \(aged? ${AGE.en}\)|(?: ${MOT})? \(${AGES.en}\)|(?<!child|children)(?: ${MOT})? \(${AGE.en}\))`
+      + String.raw`|(?:${AGE.en}(?: |-)years?|${MOIS}(?: |-)months?)(?: |-)old (?:son|daughter|nephew|niece|baby|grandson|granddaughter|stepson|stepdaughter)s?|(?:my|his|her|our|their|your) ${AGE.en}(?: |-)years?(?: |-)olds?(?= (?:has|had|is|was|needs|can|cannot|will|starts?|started|goes|loves|got|boy|girl|child|kid|twins?)(?!\w)| ?[.,!?]|$)`
+      + String.raw`|(?:minor|underage) (?:child(?:ren)?|sons?|daughters?|students?|pupils?)|(?:my|his|her|our|their) (?:sons?|daughters?|child(?:ren)?|kids?)'s? (?:school|teachers?|daycare|kindergarten|nursery|class|grades)`
+      + String.raw`|child protect(?:ion|ive) services|parental (?:responsibility|authority)`,
+    de: String.raw`(?:mein|dein|sein|ihr|unser|euer|eure)(?:e|er|en|em|es)? (?:(?:kleine|jue?ngste|ae?lteste)[nrs]? )?(?:sohn|soe?hne|toe?chter|kind(?:er|ern)?|enkel(?:in|kind)?|neffen?|nichten?|bab(?:y|ys)|zwillinge)(?:`
+      + String.raw`(?: (?!ist |sind |wird )${MOT}){0,3}(?: ist| sind| wird| werden|,)?(?: erst| schon| jetzt| bald| gerade)? (?:${AGE.de} jahre|${MOIS} monate) alt|(?: ist| sind| wird|,)(?: erst| schon| jetzt| bald)? ${AGE.de}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.de} (?:jahre|monate)\)(?![^.!?]{0,60}(?:gratis|kostenlos|ermae?ssigt))|(?: ${MOT})? \(${AGES.de}\)|(?<!kind|kinder|kindern)(?: ${MOT})? \(${AGE.de}\))`
+      + String.raw`|${AGE.de}(?: |-)?jae?hrige[nrsm]? (?:sohn(?:es)?|toe?chter|enkel(?:in)?|neffen?|nichte)(?! (?:der|des|von) (?:holding|gruppe|firma|gesellschaft|ag|gmbh))|(?:mein|dein|sein|ihr|unser)(?:e|er|en|em|es)? ${AGE.de}(?: |-)?jae?hrige[nrsm]? (?:kind(?:er|ern|es)?|junge|mae?dchen)`
+      + String.raw`|minderjae?hrige[nrsm]? (?:kind(?:er|ern|es)?|sohn(?:es)?|soe?hne|toe?chter|schue?ler\w*|lernende[nr]?|lehrlinge?n?)`
+      + String.raw`|(?:kita|schule|kindergarten|klasse|lehrer(?:in)?|klassenlehrer(?:in)?) (?:von )?(?:meine|seine|ihre|unsere)[rsmn] (?:sohn(?:e?s)?|tochter|kind(?:e?s|er|ern)?)|jugendamt\w*|kesb|elterliche[nr]? sorge|schulzeugnis\w*|kindeswohlgefae?hrdung`,
+    it: String.raw`(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|vostr[oa]|miei|mie|tuoi|tue|suoi|sue|nostri|nostre|loro) (?:figli[oae]?|bambin[oaie]|nipot(?:e|i|in[oaie])|figliocci[oa]|gemell[ie])(?:`
+      + String.raw`(?: (?!di |ha |hanno )${MOT}){0,3} ?(?:,| di| ha| hanno| compie)(?: quasi| gi[àa]| solo| appena compiuto)? (?:${AGE.it} anni|${MOIS} mesi)(?! di )|, ${AGE.it}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.it}(?: anni| mesi)?\))`
+      + String.raw`|figli[oae]? minor(?:e|i|enne|enni)|(?:alunn[oaie]|student[ei]|ragazz[oaie]|bambin[oaie]) minorenn[ei]|minorenne di ${AGE.it} anni`
+      + String.raw`|(?:scuola|asilo|maestr[ao]|classe) (?:di|del|della|dei|delle) (?:mi[oa]|su[oa]|nostr[oa]|miei|mie|suoi|sue|nostri|nostre) (?:figli[oae]?|bambin[oaie])|responsabilit[àa] genitoriale|pagell[ae] scolastic(?:a|he)`,
+    noms: String.raw`(?:notre|mon|ma|ton|ta|votre|le|la) petite? (\w{2,21}) a ${AGE.fr} ans|(?:anniversaire de|compleanno di|birthday,|geburtstag von) (\w{2,21}),? \(?${AGE.fr} (?:ans|anni|jahre)|${NOM}'s ${AGE.en}(?:st|nd|rd|th) birthday`,
+  },
+  {
+    // L'annonce d'un poste, le budget des salaires, l'avis d'un service de paie, le revenu d'un produit n'en sont pas. Une aide
+    // sociale ou le chômage de quelqu'un, si.
+    concept: "rémunération et aides d'une personne",
+    sauf: String.raw`(?:my|his|her|their) (?:\w+ )?(?:salary|wages?) (?:bands?|survey|calculator|ranges?|reports?|data|benchmarks?)|salaires? (?:\w+ )?(?:minimums?|minimal|m[ée]dian|moyen)|(?:\w+ )?gehalt an |(?:minimum|average|median) (?:salary|wage)`,
+    fr: String.raw`(?:mon|ton|son|mes|ses|leurs?) (?:(?:ancien|nouveau|premier|futur|dernier|propre)s? )?(?:salaires?|r[ée]mun[ée]rations?)(?! (?:arrive|tombe|(?:est|sera|sont|seront) vers[ée]))|(?:mes|ses) pr[ée]tentions? salariales?`
+      + String.raw`|(?:salaire|r[ée]mun[ée]ration)(?<!(?:cherch|recrut|embauch|poste)[^.!?]{0,90})(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}? ?(?:[:=] ?)?${MONTANT}|(?:mon|ton|son|mes|tes|ses|votre|vos) (?:revenus?|bonus|primes?|treizi[èe]me)(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}? ?(?:[:=] ?)?${MONTANT}`
+      + String.raw`|(?:(?:la|ma|ta|sa|une|cette|votre|derni[èe]re) (?:fiche|feuille) de (?:paie|paye|salaire)(?! automatique)|(?:le|mon|ton|son|un|ce|votre|dernier) (?:bulletin|d[ée]compte|certificat) de (?:paie|paye|salaire)|(?:mes|tes|ses|vos) (?:(?:trois|deux|six) )?(?:derni[èe]res? |derniers? )?(?:fiches|feuilles|bulletins|d[ée]comptes|certificats) de (?:paie|paye|salaire))${PAS_UN_AVIS}`
+      + String.raw`|(?:saisies?|avances?) (?:de|sur) (?:le |son |mon )?salaires?|augmentation de (?:mon |son )?salaire(?! (?:g[ée]n[ée]rale|pour tous))`
+      + String.raw`|${QUI.fr}(?<!\bon) (?:gagn|touch|per[çc]o)(?:e|es|ent|ons|ait|aient|ais|is|it|ivent)(?: environ| actuellement| plus de| pr[èe]s de| moins de)? ${GAIN_FR}|${QUI.fr}(?<!(?:factures?|loyers?|abonnements?|acomptes?|devis)) (?:ne |n')?(?:suis|es|est|sommes|[êe]tes|sont|[ée]tais|[ée]tait|[ée]taient|serais?|sera) (?:bien |mal )?pay[ée]e?s? (?:environ |[àa] )?${GAIN_FR}|me (?:paie|paye|paient|payent|paiera) (?:environ )?${GAIN_FR}`
+      + String.raw`|${QUI.fr} (?:touch(?:e|es|ent|ait)|per[çc]oi[ts]|re[çc]oi[ts]|suis|es|est|sommes|sont|[ée]tait) (?:le |au |du |[àa] l'|l'|des )(?:ch[ôo]mage|rsa|aide sociale|assurance[- ]ch[ôo]mage|prestations? compl[ée]mentaires?)`,
+    en: String.raw`(?:my|his|her|their) (?:(?:current|new|old|base|annual|monthly|net|gross|last|own) )?(?:salary|salaries|wages?|payslips?|pay ?slips?|pay ?stubs?|pay ?che(?:ck|que)s?|pay (?:rise|raise|cut))|(?:the|this|a|your) (?:latest |last )?(?:payslip|pay slip|pay ?stub)(?! (?:software|generator|templates?|app|portal))${PAS_UN_AVIS}`
+      + String.raw`|salary(?<!(?:hiring|looking for|recruiting)[^.!?]{0,90})(?: (?:of|is|was|at|to))? ?(?:[:=] ?)?${MONTANT}`
+      + String.raw`|(?:(?:i|you|he|she|they|we|(?:my|your|his|her|their) ${MOT}) (?:earns?|earned|earning)|(?:i|you|he|she|(?:my|your|his|her) ${MOT}) (?:makes?|made))(?: about| around| over| only)? ${GAIN_EN}|(?:${QUI.en}(?<!(?:invoices?|rent|bills?|subscriptions?)) (?:am|is|are|was|were|gets?|got|am getting|is getting)|i'm|he's|she's|they're|you're) paid (?:about |around |over |only )?${GAIN_EN}`
+      + String.raw`|(?:i'm|he's|she's|${QUI.en} (?:am|is|are|was)) on (?:benefits|welfare|unemployment|universal credit)|wage garnishment|salary advance`,
+    de: String.raw`(?:mein|dein|sein|unser)(?:e|er|en|em|es)? (?:(?:aktuelle|neue|alte|letzte|jetzige)[nrsm]? )?(?:(?:brutto|netto|monats|jahres|grund)?(?:gehalt(?:e?s)?|gehae?lter|lohn(?:e?s)?|loe?hne))|ihr (?:gehalt|lohn) (?:ist|war|betrae?gt|liegt|steigt|sinkt)|(?:meine|deine|seine|ihre)[nrs]? (?:letzte[nr]? )?(?:lohn|gehalts)abrechnung(?:en)?${PAS_UN_AVIS}`
+      + String.raw`|(?:gehalt|lohn)(?<!(?:suchen|gesucht|stelle)[^.!?]{0,90})(?: (?:von|betrae?gt|ist|bei|auf))? ?(?:[:=] ?)?${MONTANT}|${QUI.de} verdien(?:e|st|t|te|en|ten)(?: etwa| rund| ca\.?| nur| ue?ber| knapp)? ${GAIN_DE}|(?:bekomm(?:e|st|t|en)|erhalten?|erhae?lt)(?: etwa| rund| nur)? (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:brutto|netto|im monat|pro monat|im jahr|pro jahr)`
+      + String.raw`|${QUI.de} (?:bekomm(?:e|st|t|en)|bezieh(?:e|st|t|en)|erhae?lt|erhalten?) (?:arbeitslosengeld|sozialhilfe|bue?rgergeld|ergae?nzungsleistungen)|(?<!auf dem )lohnausweis(?:es)?|lohnzettel|(?:lohn|gehalts)(?:pfae?ndung|erhoe?hung|vorschuss|vorschusses)(?:en)?`,
+    it: String.raw`(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|loro) (?:(?:nuov|ultim|attual|vecchi)[oae] )?(?:stipendi[oi]?|salari[oi]?|retribuzion[ei])|(?:(?:la|una|mia|tua|sua|questa) (?:ultima )?busta paga|(?:mie|tue|sue) (?:ultime )?(?:(?:tre|due|sei) )?(?:ultime )?buste paga|(?:il|un|mio|tuo|suo) cedolino)${PAS_UN_AVIS}`
+      + String.raw`|stipendio(?: (?:di|da|[èe] di|attuale|mensile|annuo|netto|lordo)){0,2} ?(?:[:=] ?)?${MONTANT}|(?:(?:guadagn[oai]|guadagnano|percepisc(?:o|e|ono))(?: circa| solo| quasi)?|pagat[oa](?: circa)?) (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:nett[oi]|lord[oi])? ?(?:al mese|all'anno|mensili|annui)(?! (?:il|lo|la|l'|i|con|su|di|in) ?(?:negozio|sito|azienda|attivita|attività|app|ditta|abbonament\w*|licenz\w*))`
+      + String.raw`|(?:prend[oe]|ricev[oe]|percepisc[oe]) (?:la disoccupazione|la naspi|il reddito di cittadinanza|l'assistenza sociale)|pignoramento dello stipendio|cessione del quinto|aumento di stipendio(?! per tutti)`,
+    noms: String.raw`(?:salaire|r[ée]mun[ée]ration|paie|bonus|stipendio|gehalt|lohn) (?:de|d'|di|von) ?(\w{2,21})(?! (?:sa|ag|gmbh|srl|spa|sarl))|${NOM}(?:'s (?:salary|wages?|pay|payslip)(?! (?:bands?|survey|calculator|ranges?|reports?|data|benchmarks?|day|slips?))|(?<=s) (?:gehalt|lohn)`
+      + String.raw`| (?:gagne|touche|per[çc]oit|est pay[ée]e?) ${GAIN_FR}| (?:est|touche|per[çc]oit) (?:le |au |du )(?:ch[ôo]mage|rsa)| (?:earns?|earned|makes|is paid|gets paid) (?:about |around |over )?${GAIN_EN}| (?:verdient|bekommt|erhae?lt) (?:etwa |rund )?${GAIN_DE}| (?:guadagna|prende|percepisce) (?:circa )?${GAIN}(?!\w))`,
+  },
+  {
+    // Le syndic d'un immeuble, un syndicat d'initiative, une grève, le passage du délégué syndical, l'Union européenne n'en sont pas.
+    concept: "appartenance syndicale",
+    fr: String.raw`syndiqu[ée]e?s?|(?:suis|es|est|sommes|sont|[ée]tait|sera|devenue?|comme|nomm[ée]e?|[ée]lue?|mon|ma|son|sa) (?:une? |le |la )?(?:syndicalistes?|(?:d[ée]l[ée]gu[ée]e?s?|repr[ée]sentante?s?|permanente?s?) (?:syndica(?:le?s?|ux)|du personnel))|(?:cartes?|cotisations?|adh[ée]sion|appartenance|engagement) syndicale?s?`
+      + String.raw`|(?:adh[ée]rente?|membre|d[ée]l[ée]gu[ée]e?|[ée]lue?|encart[ée]e?|cotise|milite|adh[èe]re|adh[ée]r[ée]|inscrite?|affili[ée]e?) (?:de la |de l'|du |de |d'un |d'|[àa] la |[àa] l'|[àa] un |[àa] |au |chez |dans un )?(?:syndicat(?! (?:d'initiative|de copropri|des copropri|de communes|des eaux|de gestion|intercommunal|mixte|professionnel des))|cgt|cfdt|cftc|cfe-cgc|force ouvri[èe]re|fo|unsa|sud-rail|solidaires|unia|syna|ssp|fgtb|csc)`,
+    en: String.raw`(?:trade|labou?r) union (?:members?|membership|reps?|representatives?|dues|card|officials?|stewards?|activists?)|trade unionists?|(?:i'm|he's|she's|${QUI.en} (?:am|is|was|became)) (?:an? |our |the |their )?(?:union (?:member|rep|representative|steward|activist|organi[sz]er)|shop steward)(?! states?)|(?:my|his|her|their) union (?:dues|card|membership|rep)`
+      + String.raw`|(?:joined|member of|belongs? to) (?:a|my|his|her|their) (?:(?:trade|labou?r|teachers'?|workers'?|nurses'?) )?union(?! (?:of|types?|square|jack|city|office|call|meeting))|(?:i'm|he's|she's|(?:am|is|are)) in (?:a|the|my|his|her) (?:trade |labou?r |teachers' |workers' )?union(?= ?(?:[.,!?;)]|$)| (?:since|at work|and|too)(?!\w))`,
+    de: String.raw`gewerkschafts(?:mitglied\w*|beitrag(?:s|es)?|beitrae?gen?|ausweis(?:e?s)?|zugehoe?rigkeit)|${QUI.de} (?:bin|ist|war|sind) (?:eine? )?(?:gewerkschafter(?:in)?|gewerkschafts(?:sekretae?r|vertreter|funktionae?r)(?:in)?|betriebsrat|betriebsrae?tin)|mitglied (?:der|bei der|in der|in einer|einer|bei|von) (?:gewerkschaft|unia|syna|ver\.?di|ig metall|igbce|vpod)|(?:ist|bin|war|sind) (?:in (?:der|einer) gewerkschaft|gewerkschaftlich organisiert)`,
+    it: String.raw`(?:(?<=(?:^|[.!?:;,(]) ?)(?:è|e'|e)|sono|siamo|${QUI.it} (?:è|e'|e|era)) (?:una? )?(?:sindacalist[aei]|(?:delegat[oaie]|rappresentant[ei]) sindacal[ei])|(?:iscritt[oaie]|aderent[ei]|tesserat[oaie]|delegat[oaie]) (?:al |alla |all'|a |della |del |a un |ad un )(?:sindacato|cgil|cisl|uil|unia|ocst|fiom|cobas|ugl)|(?:tessera|iscrizione|quota) sindacale`,
+    noms: String.raw`${NOM}(?: (?:is|was) (?:an? |our |the )?(?:union (?:member|rep|representative|steward)|shop steward)| (?:ist|war) (?:eine? )?(?:gewerkschafter(?:in)?|betriebsrat|betriebsrae?tin)| (?:è|e'|e) (?:una? )?(?:sindacalista|delegat[oa] sindacale))`,
+  },
+  {
+    // Une fête, une école, un lieu de culte, une règle d'entreprise ne disent la religion de personne ; « Christian » est un prénom.
+    concept: "convictions religieuses",
+    fr: String.raw`${EST.fr}${FOI.fr}|(?:de|sa|ma|leur) confession (?:musulmane|juive|catholique|protestante|orthodoxe|isra[ée]lite|[ée]vang[ée]lique|chr[ée]tienne)|convertie?s? (?:[àa] l'islam|au (?:juda[ïi]sme|catholicisme|christianisme|bouddhisme|protestantisme))(?! (?:au|du|vers le) [ivx]+e(?!\w))`
+      + String.raw`|(?:fait|font|fais|faisons|faites|suit|suivons|observe|observons) (?:le|son|notre) (?:ramadan|car[êe]me|shabbat|sabbat)|port(?:e|es|ent|ait|ons) (?:le |un |son |une |la )(?:voile(?! de)|hijab|niqab|foulard islamique|kippa)|mang(?:e|es|ent|eons) (?:(?:que|toujours|strictement) )?(?:halal|casher|kasher)`,
+    en: String.raw`${EST.en}${FOI.en}|(?:practi[cs]ing|devout|born-again) (?:muslim|christian|catholic|jew|protestant|buddhist|hindu)s?|converted to (?:islam|judaism|catholicism|christianity|buddhism)|(?:my|his|her|their) religious (?:beliefs?|affiliation|denomination)`
+      + String.raw`|(?:observ(?:e|es|ing)|keeps?|fasting (?:for|during)) (?:ramadan|lent|shabbat|sabbath)|(?:wears?|wearing) (?:a |the |her |his )(?:hijab|niqab|headscarf|kippah|yarmulke)|(?:eats?|only eats?|keeps?) (?:halal|kosher)`,
+    de: String.raw`${EST.de}${FOI.de}|(?:meine|deine|seine|ihre|unsere)[rn]? konfession|konfession ?:|konfessionszugehoe?rigkeit|religionszugehoe?rigkeit|(?:meine|seine|ihre)[rn]? religioe?se[nr]? ue?berzeugung(?:en)?|zum (?:islam|judentum|katholizismus|christentum|buddhismus) (?:konvertiert|ue?bergetreten)`
+      + String.raw`|faste(?:n|t)?(?: ${MOT}){0,3} (?:im|wae?hrend des) ramadan|trae?gt (?:ein |das |einen )?(?:kopftuch|hidschab|kippa)|(?:isst|esse|essen) (?:nur )?(?:halal|koscher)`,
+    it: String.raw`${EST.it}${FOI.it}|convertit[oaie] (?:all'(?:islam|ebraismo)|al (?:cattolicesimo|cristianesimo|buddismo))|(?:musulman[oa]|cattolic[oa]|ebre[oa]) praticante|di (?:religione|fede|confessione) (?:musulmana|cattolica|ebraica|islamica|ortodossa|protestante|valdese)|(?:mie|sue|mio|suo) (?:convinzioni|credo) religios[eo]`
+      + String.raw`|(?:facci(?:o|amo)|fa|fanno|osserv[ao]) (?:il )?(?:ramadan|la quaresima|lo shabbat)|port[ao] (?:il |lo )(?:velo|hijab|niqab)|mangi[ao] (?:solo )?(?:halal|kosher)`,
+    noms: String.raw`${NOM}(?:${EST_APRES_NOM.fr}${FOI.fr}|${EST_APRES_NOM.en}${FOI.en}|${EST_APRES_NOM.de}${FOI.de}|${EST_APRES_NOM.it}${FOI.it}| (?:fait|observes|macht) (?:le )?ramadan| (?:porte le voile|wears (?:a|the) (?:hijab|headscarf)|trae?gt (?:ein )?kopftuch))`,
+  },
+  {
+    // Le vote d'une assemblée, d'un jury ou d'une équipe devant une maquette n'en est pas un : il faut quelqu'un, et un parti ou un bord.
+    concept: "opinions politiques",
+    fr: String.raw`(?:j'ai |${QUI.fr} (?:ne |n')?(?:a |as |ont |avons |avez )?)vot(?:e|es|ent|ons|ait|ais|era|erai|erait|[ée]) (?:toujours |encore )?(?:(?:pour )?(?:les? |la |l')?${PARTI.fr}|(?:pour )?(?:l'|[àa] l')?extr[êe]me[- ](?:droite|gauche)|(?:[àa] |pour la )(?:gauche|droite))(?!\w)${PAS_DU_DESIGN}`
+      + String.raw`|${EST.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! (?:de|[àa]) )|(?:milit(?:e|es|ent|ons|ait)|sympathis(?:e|ent)) (?:chez |au |[àa] |pour |avec )(?:les? |la |l')?${PARTI.fr}`
+      + String.raw`|${QUI.fr}(?:,| suis| es| est| sommes| sont| [ée]tait| fut| reste| a [ée]t[ée])? (?:une? |une? ancienne? |ancienne? )?(?:membre|adh[ée]rente?|militante?|encart[ée]e?|[ée]lue?|sympathisante?|candidate?) (?:du |de la |de l'|des |au |aux |[àa] l'|[àa] la |chez les |pour l'|pour les? )(?:${PARTI.fr}|parti(?: (?:socialiste|lib[ée]ral|communiste|radical|pirate))?(?!\w)(?! (?:pris|prenant)))`
+      + String.raw`|(?:conseill(?:er|[èe]re)|d[ée]put[ée]e?|[ée]lue?|candidate?|s[ée]nat(?:eur|rice)|maire|syndique?|municipale?)(?: (?:communale?|municipale?|cantonale?|nationale?|r[ée]gionale?|aux? \w{1,20}))? ${PARTI.fr}|${QUI.fr} (?:suis|es|est|sommes|sont|[ée]tait) (?:au (?:ps|pss|plr|rn|pcf|rassemblement national)|[àa] (?:l'udc|lfi|la france insoumise)|chez les (?:verts|r[ée]publicains|[ée]cologistes|socialistes))(?!\w)(?! ?\d)|(?:mes|ses|tes|vos|mon|son|ton|votre) (?:opinions?|convictions?|appartenance|engagement) politiques?`,
+    en: String.raw`${QUI.en} (?:(?:always|will|usually|did|am|is|are|have|has|had) )?(?:votes?|voted|voting) (?:for )?(?:the )?${PARTI.en}${PAS_DU_DESIGN}|${QUI.en} (?:am |is |are |was )?(?:an? )?(?:member of the|joined the|card-carrying|registered) (?:(?:labour|conservative|republican|democratic|communist|socialist|green) party|(?:republican|democrat)s?)`
+      + String.raw`|${EST.en}(?:left|right)-?wing(?:er)?(?= ?(?:[.,!?;)]|$))|${EST.en}(?:republican|democrat|tory|communist|socialist)(?= ?(?:[.,!?;)]|$)| (?:and|but|since)(?!\w))|(?:my|his|her|their) political (?:opinions?|affiliations?|beliefs|views)`,
+    de: String.raw`${QUI.de} (?:hae?tte |hat |habe |haben )?(?:wae?hl(?:e|st|t|te|ten|en)|stimm(?:e|t|te|en) fue?r) (?:immer )?(?:die )?${PARTI.de}${PAS_DU_DESIGN}|(?:mitglied|kandidat(?:in)?) (?:der|bei der|in der|fue?r die) (?:${PARTI.de}|partei)|parteimitglied\w*|parteibuch|(?:meine|deine|seine|ihre)[nr]? politische[nr]? (?:meinung|gesinnung|ue?berzeugung|einstellung)(?:en)?`
+      + String.raw`|${EST.de}(?:links|rechts)(?:extrem|radikal)?(?= ?(?:[.,!?;)]|$))(?<!zu)`,
+    it: String.raw`(?<!\b(?:il|del|un|al) )(?:vot(?:o|a|iamo|ano|ava|er[àa]|er[òo])|(?:ho|ha|hanno|abbiamo) votato) (?:per )?(?:(?:la|il|i|le|l'|al|alla) ?)?${PARTI.it}(?! del )${PAS_DU_DESIGN}|(?:iscritt[oa]|tesserat[oa]|militante|membro|candidat[oa]) (?:al |alla |del |della |dei |di )(?:${PARTI.it}|partito)`
+      + String.raw`|${EST.it}di (?:estrema )?(?:sinistra|destra)|(?:mie|sue|mia|sua|tue|tua) opinion[ei] politic(?:a|he)|(?:mio|suo|tuo) orientamento politico`,
+    noms: String.raw`${NOM}(?:(?: vote (?:pour )?(?:les? |la |l')?${PARTI.fr}| (?:votes|voted) (?:for )?(?:the )?${PARTI.en}| (?:wae?hlt|stimmt fue?r) (?:die )?${PARTI.de}| vota (?:per )?(?:la |il |i )?${PARTI.it})${PAS_DU_DESIGN}|${EST_APRES_NOM.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! de)`
+      + String.raw`| (?:est|is|ist|è|e'|e) (?:une? |an? |eine? |una? )?(?:membre|adh[ée]rente?|militante?|encart[ée]e?|[ée]lue?|member|mitglied|iscritt[oa]) (?:du|de la|des|au|of the|der|bei der|al|alla|del|della) (?:${PARTI.fr}|${PARTI.en}|${PARTI.de}|${PARTI.it}))`,
+  },
+  {
+    // « Es ist schwül », un marché « gay », un débat sur l'identité de genre ne parlent de personne.
+    concept: "orientation et identité de genre",
+    fr: String.raw`${EST.fr}(?:(?:femme|homme|personne) )?(?:gays?|lesbiennes?|homos?|bi(?!-)|bisexuel(?:le)?s?|pansexuel(?:le)?s?|transgenres?|trans(?!-)|queers?|non[- ]binaires?)|couples? (?:gays?|homos?|lesbiens?)|(?:son|mon|leur) coming[- ]out|(?:ma|sa) transition de genre|changement de sexe|(?:mon|son|ton|votre|leur) identit[ée] de genre`
+      + String.raw`|mon (?:mari|[ée]poux|copain|compagnon)(?!\w)[^.!?]{0,40}je suis un homme|ma (?:femme|[ée]pouse|copine|compagne)(?!\w)[^.!?]{0,40}je suis une femme`,
+    en: String.raw`${EST.en}(?:gay|lesbians?|bi(?!-)|bisexual|homosexual|pansexual|transgender|trans(?!-)|queer|non-?binary)(?!\w)(?! (?:bars?|clubs?|pride|friendly))|sexual orientation|(?:my|his|her|their) gender identity|gender reassignment`,
+    de: String.raw`(?<!\b(?:es|wetter|luft|sommer|abend) ist )${EST.de}(?:schwul|lesbisch|bi(?!-)|bisexuell|homosexuell|transgender|trans(?!-)|queer|non-?binae?r)|homosexuell\w*|sexuelle[nr]? orientierung|(?:meine|seine|ihre)[nr]? geschlechtsidentitae?t|geschlechtsangleichung`,
+    it: String.raw`${EST.it}(?:(?:donna|uomo|persona) )?(?:gay|lesbic(?:a|he)|bisessual[ei]|transgender|transessual[ei]|trans(?!-))|omosessual[ei]|orientamento sessuale|(?:mia|sua) identit[àa] di genere`,
+    noms: String.raw`${NOM}(?:${EST_APRES_NOM.fr}|${EST_APRES_NOM.en}|${EST_APRES_NOM.de}|${EST_APRES_NOM.it})(?:gays?|lesbiennes?|lesbian|lesbisch|lesbica|homo|homosexuel(?:le)?|homosexual|bi(?!-)|bisexuel(?:le)?|bisexual|bisexuell|bisessuale|transgenre|transgender|transessuale|trans(?!-)|queer|non-?binary|non[- ]binaire|schwul)(?!\w)(?! (?:bars?|clubs?|pride|friendly))`,
+  },
+  {
+    // Les noms qui sont aussi un prénom (Asma), un logiciel (Insomnia), une image (« quelle migraine, ce fichier », « la
+    // fracture numérique ») ou un article en vente demandent une tournure de soin ou une personne.
+    concept: "affections et examens courants",
+    fr: String.raw`asthm(?:e|atiques?)|(?:ai|a|as|ont|avons|avait|fais|fait|mes|ma|ses|sa|contre la|contre les|souffr\w{1,5} de|cause d'une|crise de) (?:une |des |de la |d'une )?(?:fortes? |grosses? )?migraines?|migraineu(?:x|ses?)|(?:mon|ton|son|votre|du|taux de) cholest[ée]rol|hypertension (?:art[ée]rielle|pulmonaire)|(?:ai|a|fait|fais|souffr\w{1,5}|mon|son|contre) (?:de |une |d'|l')*hypertension(?! (?:du|des) )|hypertendue?s?`
+      + String.raw`|endom[ée]triose|(?:ma|sa|ta|en|pleine) m[ée]nopause|m[ée]nopaus[ée]es?(?<!pause)|fibromyalgie|arthros(?:e|ique)|arthrite|trisomi(?:e|ques?)|d[ée]mence (?:s[ée]nile|pr[ée]coce)|hernies? (?:discales?|inguinales?|hiatales?)|[ée]chographies?(?! (?:de|du) (?:sols?|terrain))|mammographies?|coloscopies?`
+      + String.raw`|proth[èe]ses? (?:de (?:la )?(?:hanche|genou)|du genou)|(?:mon|ma|mes|son|sa|ses|votre|vos|porte (?:une?|des)) (?:proth[èe]ses? (?:dentaires?|auditives?)|appareils? auditifs?)|groupe sanguin|soins palliatifs|phase terminale|insomni(?:es?|aques?)`
+      + String.raw`|(?:(?<!(?:accessibles?|acc[èe]s) )en|mon|ton|son|leur|votre) fauteuils? roulants?|fractures? (?:ouverte )?(?:du |de la |de l'|des |au |[àa] la )(?:poignet|bras|avant-bras|jambe|cheville|tibia|f[ée]mur|col du f[ée]mur|c[ôo]tes?|clavicule|genou|coude|[ée]paule|main|pied|nez|bassin|hanche|cr[âa]ne)|(?:me|te|se) (?:faire|fait|fais) op[ée]rer(?! par un tiers)`
+      + String.raw`|(?:s'est|me suis|m'[ée]tais|s'[ée]tait) cass[ée]e? (?:le |la |l'|une? )(?:poignet|bras|jambe|cheville|tibia|f[ée]mur|clavicule|genou|coude|[ée]paule|main|pied|nez|hanche)|(?:ai|a|as|ont|avait) (?:tr[èe]s )?mal (?:au |aux |[àa] la |[àa] l')(?:dos|t[êe]te|ventre|gorge|genou|dents?|oreilles?|[ée]paule|poitrine|hanche|jambes?|estomac|cou|pied)`
+      + String.raw`|(?:ai|a|as|avait|avec|fait) (?:de la |une forte |une )fi[èe]vre|(?:ai|a) (?:de la|trop de) tension(?! (?:entre|dans|avec|sur))|(?:ai|a|as|ont|avons|attrap[ée]) (?:la |une )(?:grippe|gastro|angine|bronchite|pneumonie|varicelle|scarlatine|otite)`,
+    en: String.raw`asthma(?:tic)?|(?:had|has|have|having|get|gets|getting|my|her|his|with|from) (?:an? |a bad |chronic |severe |the )?migraines?|(?:my|his|her|your|high) cholesterol(?! (?:foods?|recipes?))|(?:has|have|had|with|my|his|her|from) hypertension|high blood pressure|endometriosis|(?:my|her|in|through|during) menopause|(?:am|i'm|is|she's) (?:peri|post)?-?menopausal|fibromyalgia|arthritis|down'?s syndrome|dementia`
+      + String.raw`|(?:slipped|herniated) dis[ck]|(?:pregnancy|abdominal|pelvic|my|her) ultrasound|mammograms?|colonoscop(?:y|ies)|(?:hip|knee) replacement|(?:my|his|her|your|wears?|wearing|needs?) (?:an? )?hearing aids?|blood type|palliative care|terminally ill|(?:in|uses|needs) a wheelchair(?!-)`
+      + String.raw`|(?:broken|fractured) (?:wrist|arm|leg|ankle|ribs?|collarbone|hip|nose|foot|hand|elbow|shoulder)(?! (?:of|cone))|(?:broke|fractured|breaks) (?:my|his|her|their) (?:wrist|arm|leg|ankle|ribs?|collarbone|hip|nose|foot|hand|elbow|shoulder)|(?:chronic|from|my|his|her) insomnia|(?:has|have|had|with|caught) (?:a |the )?(?:fever|flu)`,
+    de: String.raw`asthma\w*|(?:habe|hat|hatte|haben|leide\w{0,2} (?:an|unter)|meine|seine|ihre|wegen) (?:eine |einer |starke )?migrae?ne|migrae?ne(?:anfall|anfae?lle|attacken?)|cholesterin(?:spiegel|wert)\w*|(?:mein|sein|ihr|hohes|erhoe?htes) cholesterin|bluthochdruck|endometriose|wechseljahren?|(?:in der|meine|ihre) menopause|fibromyalgie|arthrose|arthritis|trisomie|down-syndrom|demenz(?:krank\w*|erkrank\w*)?(?!-)`
+      + String.raw`|bandscheibenvorfall|bandscheibenvorfae?lle|ultraschall(?:untersuchung|termin|bild)\w*|mammogra(?:f|ph)ie|darmspiegelung|koloskopie|(?:hue?ft|knie)prothese|(?:mein|dein|sein|ihr|trae?gt (?:ein )?|trage (?:ein )?)(?:e|en)? ?hoe?rgerae?t(?:e?s|e|en)?|blutgruppe|palliativ\w*|(?:im|einen|den|mit dem) rollstuhl`
+      + String.raw`|(?:einen|mein|meinen|sein|seinen|ihr|ihren|wegen|mit|nach) (?:eines |dem |einem )?(?:handgelenk|bein|arm|knoe?chel|rippen|schlue?sselbein|schenkelhals|finger|fuss)bruch|(?:das|den|die) (?:bein|arm|fuss|handgelenk|hand|nase|knoe?chel|schulter|rippe|hue?fte) gebrochen|(?:habe|hat|hatte|haben) (?:die |eine )?(?:grippe|fieber|hohes fieber)|schlafstoe?rung(?:en)?`,
+    it: String.raw`(?:d'|di |l'|per l')asma|asma (?:bronchiale|allergica)|asmatic[oaie]|(?:(?:ho|ha|avevo|aveva|soffr\w{1,3} di|soffr\w{1,3} d'|con|per) ?(?:l'|un'|d'|forte )?|mi[ae] |su[ae] |attacco di |d')emicrani[ae]|(?:mio|suo|tuo|di) colesterolo|colesterolo alto|ipertension[ei] arterios[ae]|(?:ho|ha|soffr\w{1,3} di|soffr\w{1,3} d'|mia|sua) (?:l'|d')?ipertensione|ipertes[oaie]|endometriosi|(?:in|mia|sua) menopausa|fibromialgia|artrosi|artrite`
+      + String.raw`|sindrome di down|trisomia|demenza|ernia (?:del disco|al disco|inguinale|iatale)|ecografi[ae]|mammografi[ae]|colonscopi[ae]|protesi (?:all'anca|dell'anca|al ginocchio|del ginocchio)|(?:mi[ao]|su[ao]|miei|suoi|porta (?:una|un)) (?:protesi dentari[ae]|apparecchi[oi]? acustic[oi])|gruppo sanguigno|cure palliative|malat[oa] terminale|(?:in|sulla) sedia a rotelle`
+      + String.raw`|frattura (?:del |della |al |alla |dell')(?:polso|braccio|gamba|caviglia|tibia|femore|costola|clavicola|ginocchio|gomito|spalla|mano|piede|naso|bacino|anca)|(?:rott[oa]|fratturat[oa]) (?:il |la |una? )(?:polso|braccio|gamba|caviglia|femore|ginocchio|gomito|spalla|mano|piede|naso|anca)|(?:ho|ha|hanno) (?:la febbre|la febbre alta|l'influenza)|insonnia`,
+  },
 ];
 
 
 // Santé et droit (CONCEPTS_A). Le début d'un mot par \b, sa fin par (?!\w). Lus sur la lecture du vocabulaire, noms de
 // fichier et CamelCase coupés compris (lectureVocabulaire).
 const CONCEPTS_MOTS = CONCEPTS_A.map((c) => motifConcept(c));
+/** Leurs tournures avec un nom, lues à part : la majuscule du nom compte, celle des autres mots non. */
+const CONCEPTS_NOMS = CONCEPTS_A.flatMap((c) => (c.noms ? [new RegExp(String.raw`\b(?:${c.noms})(?!\w)`, "gi")] : []));
+
+/** Une tournure avec un nom est là, et c'en est bien un. Sans matchAll, qui refait le motif à chaque appel : il se lirait plus lentement. */
+function nomme(motif: RegExp, t: string): boolean {
+  motif.lastIndex = 0;
+  for (let m = motif.exec(t); m; m = motif.exec(t)) if (estUnNom(m.slice(1).find((g) => g !== undefined) ?? "")) return true;
+  return false;
+}
 
 /**
  * Le motif d'un concept, ses langues réunies (ou une seule, `langue`) : ses exclusions valent pour toutes, quelle que soit
@@ -572,6 +800,12 @@ function vocabulaireA(t: string): boolean {
   return CONCEPTS_MOTS.some((r) => r.test(v));
 }
 
+/** Les tournures avec un nom (CONCEPTS_A, noms). */
+const nomsA = (t: string): boolean => {
+  const v = lectureVocabulaire(t);
+  return CONCEPTS_NOMS.some((r) => nomme(r, v));
+};
+
 /**
  * Un chiffre d'une autre écriture (\p{Nd}) ramené au chiffre ASCII de même valeur. Unicode n'attribue les chiffres décimaux
  * que par suites contiguës de dix, de 0 à 9 : la valeur est le nombre de chiffres qui le précèdent sans interruption,
@@ -708,13 +942,14 @@ const DETECTEURS: Detecteur[] = [
   { raison: "mrz", trouve: mrz },
   { raison: "cle", trouve: cleDans },
   { raison: "vocabulaire", trouve: vocabulaireA },
+  { raison: "vocabulaire", trouve: nomsA, derniere: true },
 ];
 
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
 export const RAISON_BORNEE = "lecture-bornee";
 
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : ls.some(d.trouve));
+const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : d.derniere ? d.trouve(ls[ls.length - 1]) : ls.some(d.trouve));
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {

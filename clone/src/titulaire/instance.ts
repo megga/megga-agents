@@ -301,7 +301,7 @@ export class Titulaire extends DurableObject<Env> {
     return x;
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées, 400 jours au plus : purges.ts), lisible par le titulaire seul (l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées, douze mois au plus : purges.ts), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
@@ -311,7 +311,7 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
-   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, 400 jours au plus (purges.ts). Un événement rejoué (même
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, douze mois au plus (purges.ts). Un événement rejoué (même
    * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
    */
   async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {

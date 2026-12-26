@@ -2,11 +2,12 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, inscriptionFermee, inscriptionsDefaites, jetonInscriptionClone, lier, naitre, noterInscriptionDefaite, RefusPorte } from "@/lib/clone";
+import { adresseDuClient, cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, inscriptionFermee, inscriptionsDefaites, jetonInscriptionClone, lier, naitre, noterInscriptionDefaite, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { jsonBorne } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
 import { refusDeLOptionB, RegistreInjoignable } from "@/lib/donnees/recopie";
+import { refusAccords, refusNaissance } from "@/lib/inscription-refus";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
@@ -56,9 +57,10 @@ export async function POST(requete: Request): Promise<Response> {
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
   if (motDePasse.length < 8 || motDePasse.length > 128) return refus(400, TC.erreurMotDePasseCourt);
-  // Les deux cases de « Presque fini » (lot 1 de l'audit) : les conditions acceptées, la politique lue. L'écran ne les laisse
-  // pas passer vides ; sans elles, rien ne naît.
-  if (c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
+  // Les deux cases de « Presque fini » (lot 1 de l'audit) : 18 ans ou plus et les conditions acceptées, la politique lue.
+  // L'écran ne les laisse pas passer vides ; sans elles, rien ne naît.
+  const manque = refusAccords(c);
+  if (manque) return refus(400, manque);
 
   const b = await pret();
   // Le code d'abord : sans lui, rien ne dit si ce courriel a déjà un compte.
@@ -85,7 +87,7 @@ export async function POST(requete: Request): Promise<Response> {
   let lien;
   try {
     // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, adresse: adresseDuClient(requete.headers), ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");
@@ -94,7 +96,7 @@ export async function POST(requete: Request): Promise<Response> {
     // code n'est pas rendu, un nouvel essai serait refusé de même.
     if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
     await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
-    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+    return refus(...refusNaissance(statut));
   }
 
   // Défaire ce qui vient d'être créé : jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).
@@ -118,7 +120,7 @@ export async function POST(requete: Request): Promise<Response> {
     // Le lien et les accords, ensemble ou pas du tout (lib/accords.ts : le texte, sa version, l'heure).
     await b.transaction(async (tx) => {
       await lier(tx, utilisateur, clone);
-      await noterAccords(tx, utilisateur, ["conditions", "confidentialite"]);
+      await noterAccords(tx, utilisateur, ["conditions", "confidentialite", "majeur"]);
     });
   } catch {
     // Tout ce que le compte a déjà laissé, le registre d'effacements d'abord (effacerLeCompteDefait).

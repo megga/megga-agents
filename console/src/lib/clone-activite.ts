@@ -85,9 +85,9 @@ export type Contexte = { appareil?: string; ville?: string };
 /** Un événement rejoué au plus 7 jours après (la porte refuse au-delà) ; 200 en attente par compte au plus. */
 const ATTENTE_MS = 7 * 24 * 3600_000;
 const ATTENTE_MAX = 200;
-/** Le témoin d'appareil : 400 jours, la durée la plus longue qu'un navigateur garde. */
+/** Le témoin d'appareil : 390 jours, les 13 mois de la page Confidentialité (les treize mois les plus courts moins quelques nuits). */
 export const TEMOIN_APPAREIL = "megga_appareil";
-export const TEMOIN_APPAREIL_S = 400 * 24 * 3600;
+export const TEMOIN_APPAREIL_S = 390 * 24 * 3600;
 
 export async function creerTablesActivite(b: Base): Promise<void> {
   await b.executer(`CREATE TABLE IF NOT EXISTS clone_activite_attente (
@@ -198,7 +198,7 @@ export function temoinDe(entetes: Headers | undefined | null): string | null {
 export const nouveauTemoin = () => randomBytes(32).toString("base64url");
 
 /**
- * Les appareils connus qu'aucune connexion n'a revus depuis 400 jours, effacés (Julien, 22.12.2026) : la durée du témoin posé
+ * Les appareils connus qu'aucune connexion n'a revus depuis 390 jours, effacés (Julien, 22.12.2026) : la durée du témoin posé
  * dans le navigateur, qui a expiré lui aussi, et les 13 mois de la page Confidentialité.
  */
 export async function purgerAppareils(b: Base, maintenant = new Date()): Promise<number> {
@@ -229,7 +229,7 @@ export async function appareilALaConnexion(
     const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
     await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
     if (!connus) {
-      // Les appareils ne partent qu'après 400 jours : un clone plus jeune n'en a jamais eu, c'est son premier.
+      // Les appareils ne partent qu'après 390 jours : un clone plus jeune n'en a jamais eu, c'est son premier.
       const ne = Date.parse((await b.un<{ cree_le: string }>("SELECT cree_le FROM clone_compte WHERE utilisateur = ?", u.id))?.cree_le ?? "");
       if (!(maintenant.getTime() - ne >= TEMOIN_APPAREIL_S * 1000)) return { temoin: jeton, nouveau: false };
     }
