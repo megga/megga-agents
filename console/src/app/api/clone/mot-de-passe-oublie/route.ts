@@ -87,7 +87,7 @@ export async function POST(requete: Request): Promise<Response> {
     // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
     const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
     if (!(await demandePermise(b, ip, sujetDeDemande("oubli", courriel), courriel))) return refus(429, TC.erreurTropDeDemandes);
-    // « Changer de mot de passe » (c-oubli), dans le thème du compte.
+    // « Changer le mot de passe » (c-oubli), dans le thème du compte.
     after(async () => {
       try {
         const compte = await chercher();

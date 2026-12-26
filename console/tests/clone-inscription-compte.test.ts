@@ -418,6 +418,16 @@ describe("le code de l'ouverture (api/clone/code)", () => {
     expect(recus()).toEqual([["lea@fleuriste.ch", "c-preuve"]]);
   });
 
+  it("un compte sans mot de passe : l'e-mail le sait, pour ne pas lui dire de le changer", async () => {
+    const lea = await client();
+    await demander(lea.courriel, lea.cookie);
+    expect(courriels).toMatchObject([{ id: "c-preuve", sansMotDePasse: false }]);
+    courriels.length = 0;
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, lea.id);
+    await demander(lea.courriel, lea.cookie);
+    expect(courriels).toMatchObject([{ id: "c-preuve", sansMotDePasse: true }]);
+  });
+
   it("une session qui attend encore son code par e-mail : celui de l'inscription", async () => {
     const lea = await client();
     await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, lea.id);

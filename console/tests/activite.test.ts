@@ -244,6 +244,7 @@ describe("« Ce n'était pas moi »", () => {
     const pasMoi = etat.courriels.find((m) => m.sujet === sujetDe("s-pasmoi"))!;
     expect(pasMoi.a).toBe("ondine@exemple.fr");
     expect(pasMoi.texte).toContain("Firefox sur Windows");
+    expect(pasMoi.texte.replace(/\u00a0/g, " ")).toContain("Changer le mot de passe");
     expect(pasMoi.html).toMatch(/href="https?:\/\/[^"]+\/clone\/securite"/);
     expect(themeDe(pasMoi.html)).toBe("sombre");
     // Puis le mot de passe (api/clone/mot-de-passe) : la preuve d'identité d'abord, puis l'actuel à l'appui ; les autres
