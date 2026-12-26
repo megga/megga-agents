@@ -50,7 +50,7 @@ Le dépôt est `<DEPOT>` (branche `main`). Si on te donne un worktree, reste ded
 | `socle/`, `pilote/`, `installation/` | l'image Docker unique (Litestream 0.5.18), le pilote hors Cloudflare, Compose et Helm |
 | `fiche/`, `banc/`, `parite/`, `tests/`, `docs/` | le service PDF, le banc de mesure, la parité Python et TypeScript, les essais du noyau, les plans (`docs/plan.md`, `docs/clone-agent/`, `docs/base-cloudflare/`) |
 
-Les essais, comme la CI (`.github/workflows/tests.yml`, `console.yml`, `site.yml`) :
+Les essais, comme la CI (`.github/workflows/tests.yml`, `clone.yml`, `console.yml`, `site.yml`) :
 
 ```bash
 uv venv --python 3.12 && uv pip install -e ".[test]" && .venv/bin/python -m pytest -q
@@ -105,7 +105,7 @@ SPECIFIQUE = {
 - Migrer un écran = reprendre la toile à l'identique. Les phrases explicatives encore présentes dans le code (par exemple `lib/admin/textes.ts`) partent quand on migre l'écran concerné, dans la même PR.
 - Tout l'espace client vit sur app.megga.ai ; console.megga.ai est réservée à l'équipe MEGGA. L'espace client est lui-même une console épurée, plusieurs agents par client, en mode simple et avancé.
 - Le logiciel garde la barre multi-agents : clone épinglé, conversations à plusieurs, groupes rangés en dossiers, compte en bas vers les Réglages.
-- La conversation passe par CopilotKit et AG-UI (`/api/copilotkit`, `src/lib/serveur-agents.ts`) ; la preuve d'identité et la session du clone sont dans `src/lib/preuve.ts`, `src/lib/auth.ts`, `src/lib/clone-session.ts` (voir `console/README.md`).
+- La conversation passe par CopilotKit et AG-UI (`/api/accueil/<client>/copilotkit`, `src/lib/tours.ts`) ; la preuve d'identité et la session du clone sont dans `src/lib/preuve.ts`, `src/lib/auth.ts`, `src/lib/clone-session.ts` (voir `console/README.md`).
 - Vérifie le rendu dans le navigateur, en clair et en sombre, sur ordinateur et sur téléphone, avant de rendre.
 """,
 "megga-backend": """
@@ -123,7 +123,7 @@ SPECIFIQUE = {
 ## Pour toi
 
 - Deux moteurs : le noyau Python sur Agno 3.2.0 (`noyau/agent.py`, `noyau/memoire.py`, `noyau/garde.py`, `noyau/roles.py`) pour les agents des entreprises, et le moteur TypeScript du clone (`clone/src/titulaire/moteur.ts`, `identite.ts`, `coherence.ts`, `autonomie.ts`, `apprendre.ts`). La configuration commune est gardée en parité (`noyau/config_clone.py`, `clone/commun/config.schema.json`, `config.cas.json`, `parite/`).
-- Les 283 spécialistes : `atelier/gabarits/catalogue/<catégorie>/*.md`, avec leur en-tête (titre, description, metier, categorie, ton, garde_fous, source) ; `console/agents/serveur.py` en tire un agent Agno par agent de la console.
+- Les 283 spécialistes : `atelier/gabarits/catalogue/<catégorie>/*.md`, avec leur en-tête (titre, description, metier, categorie, ton, garde_fous, source).
 - Exploiter Agno avant d'inventer : chaque fonction (mémoire, traçage, garde-fous, savoir, validations, planification) a une seule place dans l'interface, simple côté client, complète dans la console interne.
 - Le logiciel n'est pas à un seul agent : les agents se parlent, en créent d'autres, et se rangent en groupes.
 - Chaque client est unique : pars de ce que font vraiment ses agents, nomme les choses avec ses mots, pense au client à un seul agent comme à celui qui en a beaucoup, jamais à quelques métiers figés.
@@ -148,7 +148,7 @@ SPECIFIQUE = {
 "megga-fiabilite": """
 ## Pour toi
 
-- Les workflows : `tests.yml`, `console.yml`, `site.yml` (essais) ; `deployer.yml`, `deployer-clone.yml`, `deployer-console.yml`, `deployer-site.yml` (mise en ligne, sur « Fusionne et déploie » de Julien) ; `publier.yml`, `entretiens-clone.yml`.
+- Les workflows : `tests.yml`, `clone.yml`, `console.yml`, `site.yml` (essais) ; `deployer.yml`, `deployer-clone.yml`, `deployer-console.yml`, `deployer-site.yml` (mise en ligne, sur « Fusionne et déploie » de Julien) ; `publier.yml`, `entretiens-clone.yml`.
 - Main n'a aucune vérification obligatoire : jamais `gh pr merge --auto`, qui fusionne tout de suite ; la CI entièrement verte d'abord.
 - Ordre de mise en ligne : le clone avant la console. Un essai lent du clone (`c4-8-semaine`) ou un 503 de Cloudflare au déploiement de la console sont passagers : compare la durée avec la CI de main, puis relance le job échoué (`gh run rerun <id> --failed`).
 - Vérifier sans compte après une mise en ligne : routes en 401 sans session, `app.megga.ai/api/sante`. Un objet garde son ancien code quelques minutes après un déploiement.

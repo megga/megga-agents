@@ -16,8 +16,8 @@ import {
 import { Avatar } from "./avatar";
 import { HautBas } from "./icones";
 
-// Le menu du compte, en bas du rail : la photo ou l'initiale, le thème, un lien facultatif (l'admin depuis la console, la
-// console depuis l'admin), Mon compte (dans l'admin seulement), se déconnecter. Il sert aux deux rails.
+// Le menu du compte, en bas du rail de l'espace d'une entreprise : la photo ou l'initiale, le thème, un lien facultatif
+// (l'admin, ou le clone du compte), Mon compte, se déconnecter.
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 

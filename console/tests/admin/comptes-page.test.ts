@@ -9,11 +9,9 @@ import { gestesDuClone } from "@/lib/admin/comptes";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
-import { compterTour } from "@/lib/admin/usage";
-import { creer } from "@/lib/agents";
 import { creerTableClone, lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
-import { acces, baseEssai, compte, membre } from "./aides";
+import { acces, baseEssai, compte, membre, semerAgent, semerMessages } from "./aides";
 
 // Les comptes depuis que leur écran est fondu (lot D5) : les gestes d'un membre de l'équipe dans son dossier, ceux d'un
 // titulaire de clone dans sa fiche. Puis le bloc Console de la vue
@@ -85,9 +83,8 @@ beforeEach(async () => {
   await membre(etat.db, { utilisateur: "compteur", role: comptesSeuls.id });
   await membre(etat.db, { utilisateur: "invite", role: "administration", externe: true, perimetre: ["garage-essai"] });
   await compte(etat.db, { id: "c", courriel: "garage@exemple.test", nom: "Garage du Lac" });
-  const a = await creer(etat.db, "c", { prenom: "Lou", metier: "garage" });
-  await compterTour(etat.db, a.id);
-  await compterTour(etat.db, a.id);
+  const a = await semerAgent(etat.db, "c", { prenom: "Lou", metier: "garage" }, new Date());
+  await semerMessages(etat.db, a.id, 2, new Date());
   (await etat.db.ecrire("INSERT INTO session (id, \"expiresAt\", token, \"createdAt\", \"updatedAt\", \"ipAddress\", \"userAgent\", \"userId\") VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "s1", new Date(Date.now() + 86_400_000).toISOString(), "jeton-de-session", new Date().toISOString(), new Date().toISOString(),
       "203.0.113.42", "Mozilla/5.0 Essai", "c"));
 });

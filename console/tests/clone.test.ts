@@ -8,7 +8,7 @@ import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { cloneDe, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
 import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, purgerCodes, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
@@ -130,10 +130,10 @@ describe("l'inscription d'un clone", () => {
       { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
     ]);
     expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
-    // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
+    // Un compte de clone : lié à son clone, ses sessions de la porte révocables.
     const id = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!.id;
-    expect(await estClone(etat.db, id)).toBe(true);
-    expect(await estClone(etat.db, "une-entreprise")).toBe(false);
+    expect(await cloneDe(etat.db, id)).toBeDefined();
+    expect(await cloneDe(etat.db, "une-entreprise")).toBeUndefined();
     porte.appels.length = 0;
     await revoquerClone(etat.db, id);
     await revoquerClone(etat.db, "une-entreprise");

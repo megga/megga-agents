@@ -1,12 +1,28 @@
 name: tests
 
+# Le noyau, la porte, la fiche PDF, l'image et les installations. Tout changement lance ces essais, sauf dans les dossiers
+# qu'ils ne lisent pas (« ! ») ; un dossier nouveau les lance donc aussi. L'ordre compte : une ligne sans « ! » reprend un
+# fichier d'un dossier écarté, parce qu'un essai le lit (tests/test_fil_genre.py pour la console, tests/test_config_clone.py
+# et tests/test_specialistes.py pour clone/commun, porte/src/alertes.js pour les courriels, tests/test_fiche_lien_15_12.py
+# pour le guide, tests/test_lot6.py pour publier.yml). Un essai qui lit un autre fichier d'un dossier écarté l'ajoute ici.
+# Le passage de la nuit joue tout, sans filtre : il trouve une lecture oubliée dans cette liste.
 on:
   pull_request:
+    paths: ["**", "!*.md", "!docs/**", "docs/installation-client.md", "!site/**", "!design/**", "!console/**", "console/src/lib/textes.ts", "console/src/lib/admin/releves.ts", "console/src/lib/admin/suivi.ts", "console/src/lib/admin/textes.ts", "!clone/**", "clone/commun/*.json", "clone/commun/courriels.ts", "clone/test/courriels-exemples.ts", "!.github/**", ".github/workflows/tests.yml", ".github/workflows/publier.yml"]
   push:
     branches: [main]
+    paths: ["**", "!*.md", "!docs/**", "docs/installation-client.md", "!site/**", "!design/**", "!console/**", "console/src/lib/textes.ts", "console/src/lib/admin/releves.ts", "console/src/lib/admin/suivi.ts", "console/src/lib/admin/textes.ts", "!clone/**", "clone/commun/*.json", "clone/commun/courriels.ts", "clone/test/courriels-exemples.ts", "!.github/**", ".github/workflows/tests.yml", ".github/workflows/publier.yml"]
+  # 02:23 UTC ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
+  schedule:
+    - cron: "23 2 * * *"
 
 permissions:
   contents: read
+
+# Un nouveau push sur une pull request arrête l'exécution qu'il remplace. Sur main, chaque exécution va au bout.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # La suite du noyau en tranches parallèles (tests/conftest.py, MEGGA_TRANCHE), chacune sur son propre Postgres neuf :
@@ -115,32 +131,6 @@ jobs:
           .venv/bin/python fiche/banc/banc.py --fiches fiche/banc/essai/fiches.json
           --reference fiche/banc/essai/reference.json --exiger --parallele 2 --sortie "$RUNNER_TEMP/banc-fiches"
       # Le rapport reste sur le runner : rien n'est publié dans le résumé de la CI, public pour ce dépôt (Julien, 16.12).
-
-  # Le prototype du moteur du clone (docs/clone-agent/13) : la porte, l'instance du titulaire et la passerelle des
-  # modèles, essayées dans le vrai moteur des Workers, avec un faux fournisseur de modèles.
-  clone:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: clone
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-      - run: npm ci
-      # Les failles connues des dépendances (lot C1.7) : securite.yml, pour chaque paquet du dépôt.
-      - run: npm run typecheck
-      - run: npm test
-      # Les essais du paiement (test/paiement), que `npm test` laisse de côté : la porte en paiement ouvert, face au faux Stripe.
-      - run: npx vitest run
-        env:
-          PAIEMENT_ESSAI: "1"
-      - run: npx wrangler deploy --dry-run --outdir /tmp/clone
-      - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
-      - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
-      # Un Worker d'applications à clé par famille : applications/<famille>.jsonc (test/familles-applications.test.ts).
-      - run: for c in applications/*.jsonc; do npx wrangler deploy --dry-run -c "$c" --outdir "/tmp/clone-applications-$(basename "$c" .jsonc)"; done
 
   image:
     runs-on: ubuntu-latest
