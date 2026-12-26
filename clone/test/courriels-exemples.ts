@@ -41,7 +41,7 @@ export const EXEMPLES: DonneesCourriel[] = [
   { id: "a-pause", agent: { prenom: "Nilo" }, montant: "199 CHF", date: "1er décembre", lien: ABONNEMENT },
   { id: "a-essai", offre: "Plus", rythme: "mois", date: "4 décembre", prix: "199 CHF", jours: 3, lien: ABONNEMENT },
   { id: "a-renouvellement", offre: "Pro", rythme: "an", date: "31 décembre 2026", prix: "9 900 CHF", jours: 30, lien: ABONNEMENT },
-  { id: "a-plafond", agent: { prenom: "Nilo" }, plafond: "300 CHF", lien: ABONNEMENT },
+  { id: "a-plafond", agent: { prenom: "Nilo" }, plafond: "300 CHF", fin: "1er janvier", lien: ABONNEMENT },
   { id: "a-usage", montant: "42 CHF", date: "1er décembre 2026", lien: ABONNEMENT },
   { id: "a-epuises", agent: { prenom: "Nilo" }, fin: "1er janvier", lien: CREDITS },
   { id: "a-reste", reste: 1200, total: 6000, fin: "1er janvier", lien: CREDITS },

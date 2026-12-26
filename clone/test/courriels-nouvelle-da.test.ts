@@ -65,8 +65,6 @@ const ECRITS = {
     alerte: "Envoyé à {adresse} pour une alerte.",
     compte: "Envoyé à {adresse} pour le compte.",
   },
-  libelleCredits: "Crédits d'essai",
-  libelleFin: "Fin d'essai",
 };
 
 describe("TEXTES_A_FOURNIR", () => {
@@ -77,8 +75,6 @@ describe("TEXTES_A_FOURNIR", () => {
       sinonOubli: "",
       sinonEquipe: "",
       raisonEnvoi: { code: "", securite: "", agent: "", abonnement: "", parrainage: "", alerte: "", compte: "" },
-      libelleCredits: "",
-      libelleFin: "",
     });
   });
   it("les 40 e-mails, un exemple chacun", () => {
@@ -296,6 +292,22 @@ describe("les coupures de ligne, écrites au sens", () => {
   });
 });
 
+describe("les corrections de Julien du 26.12.2026", () => {
+  it("a-veille : un compte jamais abonné ne lit pas que son abonnement est terminé", () => {
+    const d = DONNEES["a-veille"] as Extract<DonneesCourriel, { id: "a-veille" }>;
+    const jamais = rendreCourriel({ ...d, jamais: true });
+    for (const x of [nu(jamais.html), jamais.texte.replace(/\u00a0/g, " ")]) {
+      expect(x).toContain("Vous ne vous êtes pas connecté depuis 30 jours.");
+      expect(x).toContain("Nilo garde tout jusqu'au 15 novembre 2027.");
+      expect(x).not.toContain("abonnement est terminé");
+    }
+    expect(nu(rendreCourriel({ ...d, jamais: false }).html)).toContain("Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.");
+  });
+  it("e-inscrit : « grâce à vous » ne se coupe pas", () => {
+    expect(rendreCourriel(DONNEES["e-inscrit"]).html).toMatch(/MEGGA grâce\u00a0à\u00a0vous<\/span><\/h1>/);
+  });
+});
+
 describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
   const part = (reste: number, total: number) => {
     const h = rendreCourriel({ id: "a-reste", reste, total, fin: "1er janvier", lien: LIEN }).html;
@@ -310,14 +322,12 @@ describe("la jauge de a-reste : reste / total, bornée de 0 à 100", () => {
     expect(part(100, 0)).toBeNull();
     expect(part(-5, 100)).toBeNull();
   });
-  it("une jauge vide garde sa hauteur de 8 px ; sans libellé, le chiffre et la date seuls", () => {
+  it("une jauge vide garde sa hauteur de 8 px ; le nombre et la date ne se lisent qu'une fois, dans le titre", () => {
     const h = rendreCourriel({ id: "a-reste", reste: 0, total: 6000, fin: "1er janvier", lien: LIEN }).html;
     expect(h).toContain('<div style="height:8px;font-size:0;line-height:0;">&nbsp;</div>');
-    expect(nu(h)).toContain("0");
     const l = rendreCourriel(DONNEES["a-reste"]).html;
-    expect(l).toContain('font-size:48px;line-height:56px;');
     expect(l).toContain('border-radius:4px;');
-    expect(l).not.toContain("padding-top:4px;font-family");
+    for (const x of ["1 200", "1er janvier"]) expect(nu(l).split(x), x).toHaveLength(2);
   });
 });
 
@@ -335,21 +345,6 @@ describe("les textes de Julien, une fois écrits", () => {
     expect(sansValidite.html).not.toContain("Validité");
     expect(sansValidite.html).toContain('class="c-sep"');
     expect(sansValidite.texte).not.toContain("Validité");
-  });
-
-  it("les deux libellés de la jauge, chacun seul ou ensemble", () => {
-    const d = DONNEES["a-reste"];
-    const tout = rendreCourriel(d, { textes: ECRITS });
-    expect(nu(tout.html)).toContain("Crédits d'essai");
-    expect(nu(tout.html)).toContain("Fin d'essai");
-    expect(tout.texte).toContain(francais("Crédits d'essai : 1 200"));
-    expect(tout.texte).toContain(francais("Fin d'essai : 1er janvier"));
-    const credits = rendreCourriel(d, { textes: { ...ECRITS, libelleFin: "" } });
-    expect(nu(credits.html)).toContain("Crédits d'essai");
-    expect(nu(credits.html)).not.toContain("Fin d'essai");
-    const fin = rendreCourriel(d, { textes: { ...ECRITS, libelleCredits: "" } });
-    expect(nu(fin.html)).toContain("Fin d'essai");
-    expect(nu(fin.html)).not.toContain("Crédits d'essai");
   });
 
   it("la raison de l'envoi : l'adresse du destinataire n'entre au pied que par elle, échappée", () => {

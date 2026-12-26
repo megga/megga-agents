@@ -413,7 +413,7 @@ export class Titulaire extends DurableObject<Env> {
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
       // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
       m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
-      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), jamais: p.jamais, lien: lienConsole(m, "forfait") }));
       if (parti) return "envoye";
       m.poser("veille_avis", "");
       return "echec";

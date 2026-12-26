@@ -154,6 +154,10 @@ describe("les crédits en plus (Q3)", () => {
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
     expect(c[0].texte).toContain("Plafond du mois atteint\u00A0: 20\u00A0CHF");
+    // L'attente finit avec la période des crédits, où l'usage repart de zéro : sa date, pas « le mois prochain ».
+    const fin = dateFr(new Date((await paiement(t.jeton)).periodeFin), "Europe/Zurich", false);
+    expect(c[0].texte.replace(/\u00A0/g, " ")).toContain(`met ses tâches en attente jusqu'au ${fin}.`);
+    expect(c[0].texte).not.toMatch(/mois prochain|avez fixé/);
     expect(c[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
   });
 

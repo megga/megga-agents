@@ -259,8 +259,7 @@
   "sujet": "Plafond du mois atteint",
   "titre": "Plafond du mois atteint : 300 CHF",
   "corps": [
-   "Vous avez fixé ce plafond pour l'usage.",
-   "Nilo met ses tâches en attente jusqu'au mois prochain."
+   "Nilo met ses tâches en attente jusqu'au 1er janvier."
   ],
   "bouton": "Changer le plafond"
  },

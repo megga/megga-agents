@@ -528,7 +528,7 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
   if (quoi === "plafond") {
     const p = plafondUsage(m);
-    if (p !== null && une("alerte_plafond")) await envoyerService(m, async () => ({ id: "a-plafond", agent: await agentCourriel(m), plafond: somme(p, devise), lien: forfait }));
+    if (p !== null && une("alerte_plafond")) await envoyerService(m, async () => ({ id: "a-plafond", agent: await agentCourriel(m), plafond: somme(p, devise), fin: dateCourriel(m, fin, false), lien: forfait }));
     return;
   }
   if (quoi === "refus") {

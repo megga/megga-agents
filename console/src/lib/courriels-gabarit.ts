@@ -95,11 +95,11 @@ export type DonneesCourriel =
   | { id: "valider"; agent: AgentParlant; action: string; lignes: [string, string][]; lien: string }
   | { id: "a-refus"; agent: Agent; montant: string; date: string; datePause: string; lien: string }
   | { id: "a-pause"; agent: Agent; montant: string; date: string; lien: string }
-  | { id: "a-veille"; agent: Agent; date: string; lien: string }
+  | { id: "a-veille"; agent: Agent; date: string; jamais?: boolean; lien: string }
   | { id: "a-effacement"; date: string; lien: string }
   | { id: "a-essai"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
   | { id: "a-renouvellement"; offre: string; rythme: Rythme; date: string; prix: string; jours: number; lien: string }
-  | { id: "a-plafond"; agent: Agent; plafond: string; lien: string }
+  | { id: "a-plafond"; agent: Agent; plafond: string; fin: string; lien: string }
   | { id: "a-usage"; montant: string; date: string; lien: string }
   | { id: "a-epuises"; agent: Agent; fin: string; lien: string }
   | { id: "a-reste"; reste: number; total: number; fin: string; lien: string }
@@ -422,11 +422,12 @@ function modele(d: DonneesCourriel): Modele {
       };
     case "a-veille":
       // Absent de v55, repris de la toile (Mail-Veille, 30 jours sans visite après une résiliation ; conditions, § 11) :
-      // le titre, la phrase et le bouton au signe près, sans mascotte ni récapitulatif.
+      // le titre, la phrase et le bouton au signe près, sans mascotte ni récapitulatif. `jamais` : un compte jamais abonné,
+      // dont aucun abonnement n'est terminé (Julien, 26.12.2026).
       return {
         sujet: "Votre compte est en veille",
         titre: "Votre compte est en veille",
-        corps: ["Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.", `${d.agent.prenom} garde tout jusqu'au ${d.date}.`],
+        corps: [d.jamais ? "Vous ne vous êtes pas connecté depuis 30 jours." : "Votre abonnement est terminé et vous ne vous êtes pas connecté depuis 30 jours.", `${d.agent.prenom} garde tout jusqu'au ${d.date}.`],
         bouton: b("Choisir une offre", d.lien),
         aide: true,
       };
@@ -465,12 +466,13 @@ function modele(d: DonneesCourriel): Modele {
         aide: true,
       };
     case "a-plafond":
-      // Toile (Mail-Plafond) : le plafond dans le titre, sans phrase. La toile n'a pas d'aperçu, et il n'y en a pas (celui
+      // Toile (Mail-Plafond) : le plafond dans le titre. La phrase dit la fin de la période des crédits, où l'usage repart de
+      // zéro ; elle ne dit pas qui a fixé le plafond, qui a une valeur par défaut (Julien, 26.12.2026). La toile n'a pas d'aperçu, et il n'y en a pas (celui
       // de v55 redisait le titre avec un autre mot). Sans « Acheter des crédits » (lot 2) : il menait à la même page que le bouton.
       return {
         sujet: "Plafond du mois atteint",
         titre: `Plafond du mois atteint : ${d.plafond}`,
-        corps: ["Vous avez fixé ce plafond pour l'usage.", `${d.agent.prenom} met ses tâches en attente jusqu'au mois prochain.`],
+        corps: [`${d.agent.prenom} met ses tâches en attente jusqu'au ${d.fin}.`],
         bouton: b("Changer le plafond", d.lien),
         aide: true,
       };
@@ -671,9 +673,7 @@ const familleDe = (id: IdCourriel): Famille => FAMILLES[id.split("-")[0]] ?? "ag
  *  - sinonEquipe : sous le filet de `c-equipe` (quelqu'un a le mot de passe de la console) ;
  *    `c-adresse` et `c-preuve` ont déjà leur note (« Si ce n'est pas vous, ne le donnez à personne. ») ;
  *  - raisonEnvoi : au pied, pourquoi cet e-mail part, un texte par famille ; « {adresse} » y est remplacé par l'adresse du
- *    destinataire, qui n'entre au pied que par là ;
- *  - libelleCredits : dans la carte de `a-reste`, au-dessus du nombre de crédits restants ;
- *  - libelleFin : dans la carte de `a-reste`, devant la date de fin.
+ *    destinataire, qui n'entre au pied que par là.
  */
 export interface TextesAFournir {
   validiteCode: string;
@@ -681,8 +681,6 @@ export interface TextesAFournir {
   sinonOubli: string;
   sinonEquipe: string;
   raisonEnvoi: Record<Famille, string>;
-  libelleCredits: string;
-  libelleFin: string;
 }
 export const TEXTES_A_FOURNIR: TextesAFournir = {
   validiteCode: "",
@@ -690,8 +688,6 @@ export const TEXTES_A_FOURNIR: TextesAFournir = {
   sinonOubli: "",
   sinonEquipe: "",
   raisonEnvoi: { code: "", securite: "", agent: "", abonnement: "", parrainage: "", alerte: "", compte: "" },
-  libelleCredits: "",
-  libelleFin: "",
 };
 /** Le « si ce n'est pas vous » de chaque code qui n'a pas de note. */
 const SINON_CODE: Partial<Record<IdCourriel, "sinonCode" | "sinonOubli" | "sinonEquipe">> = {
@@ -762,7 +758,7 @@ const COUPES: Partial<Record<IdCourriel, { titre?: Coupe[]; phrase?: Coupe[] }>>
   "p-inscrit": { titre: [["MEGGA", "\n"]] },
   "p-filleul": { phrase: [["du parrainage", "\n"]] },
   "p-plafond": { titre: [["parrainage", "\r"]] },
-  "e-inscrit": { titre: [["MEGGA", "\u00a0"]], phrase: [["avez invitée", "\n"]] },
+  "e-inscrit": { titre: [["grâce", "\u00a0"]], phrase: [["avez invitée", "\n"]] },
   "e-filleul": { phrase: [["recommandez MEGGA :", "\n"]] },
   "e-plafond": { titre: [["parrainage", "\r"]] },
   "n-bienvenue": { phrase: [["MEGGA", "\r"]] },
@@ -848,8 +844,8 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="c-champ" bgcolor="${j.champ}" style="width:100%;background-color:${j.champ};border-radius:${rayon}px;border-collapse:separate;"><tr>${contenu}</tr></table>`;
   const petit = (t: string, haut = "") => `<div class="c-t2" style="${haut}${police(400, 14, 21)}color:${j.t2};">${T(t)}</div>`;
   /** Une jauge de 8 px sans rond : piste pleine, remplissage au bleu d'action ; vide, elle garde sa hauteur. */
-  const jauge = (p: number) =>
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;"><tr><td class="c-piste" bgcolor="${j.piste}" style="background-color:${j.piste};border-radius:4px;font-size:0;line-height:0;">` +
+  const jauge = (p: number, haut = 16) =>
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"${haut ? ` style="margin-top:${haut}px;"` : ""}><tr><td class="c-piste" bgcolor="${j.piste}" style="background-color:${j.piste};border-radius:4px;font-size:0;line-height:0;">` +
     (p
       ? `<table role="presentation" width="${p}%" cellpadding="0" cellspacing="0" border="0" style="width:${p}%;"><tr><td class="c-bouton" height="8" bgcolor="${j.bouton}" style="height:8px;background-color:${j.bouton};border-radius:4px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
       : `<div style="height:8px;font-size:0;line-height:0;">&nbsp;</div>`) +
@@ -918,23 +914,8 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
     ajouter(champ(12, `<td class="m-bloc-r" style="padding:2px 20px;">${tete}${rangs.join("")}</td>`), 24);
   }
 
-  if (d.id === "a-reste") {
-    // Le chiffre clé en 48/56, la jauge, la date de fin.
-    const libCredits = ctx.textes.libelleCredits.trim();
-    const libFin = ctx.textes.libelleFin.trim();
-    ajouter(
-      champ(
-        12,
-        `<td class="m-bloc" style="padding:24px;text-align:left;">` +
-          (libCredits ? petit(libCredits) : "") +
-          `<div class="c-encre m-chiffre" style="${libCredits ? "padding-top:4px;" : ""}${police(500, 48, 56)}letter-spacing:-0.02em;color:${j.encre};">${T(nombre(d.reste))}</div>` +
-          jauge(part(d.reste, d.total)) +
-          `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;"><tr><td class="c-t2" valign="baseline" style="${police(400, 14, 21)}color:${j.t2};text-align:left;vertical-align:baseline;">${libFin ? T(libFin) : ""}</td><td class="c-encre" valign="baseline" align="right" style="${police(500, 16, 24)}color:${j.encre};text-align:right;vertical-align:baseline;white-space:nowrap;">${T(d.fin)}</td></tr></table>` +
-          `</td>`,
-      ),
-      24,
-    );
-  }
+  // La part des crédits qui reste : la jauge seule, le nombre et la date sont dans le titre (Julien, 26.12.2026).
+  if (d.id === "a-reste") ajouter(champ(12, `<td class="m-bloc" style="padding:24px;">${jauge(part(d.reste, d.total), 0)}</td>`), 24);
 
   if (m.parrainCode) {
     // Le code de parrainage : le bloc du code, à gauche, son libellé au-dessus ; d'un seul tenant, sélectionnable.
@@ -1035,7 +1016,6 @@ img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;}
 .m-haut{padding-top:24px!important;}
 .m-haut-grand{padding-top:40px!important;}
 .m-code{font-size:28px!important;line-height:36px!important;padding:20px 0 20px 0.3em!important;}
-.m-chiffre{font-size:40px!important;line-height:48px!important;}
 .m-bloc{padding:20px!important;}
 .m-bloc-r{padding:2px 16px!important;}
 .m-cp{font-size:20px!important;line-height:28px!important;}
@@ -1105,10 +1085,6 @@ function texteCourriel(d: DonneesCourriel, m: Modele, ctx: Contexte): string {
   }
   if (m.demande) contenu.push(m.demande.titre, ...m.demande.lignes.map(([a, v]) => `${a} : ${v}`));
   for (const [a, v] of m.details ?? []) contenu.push(`${a} : ${v}`);
-  if (d.id === "a-reste") {
-    if (ctx.textes.libelleCredits.trim()) contenu.push(`${ctx.textes.libelleCredits.trim()} : ${nombre(d.reste)}`);
-    if (ctx.textes.libelleFin.trim()) contenu.push(`${ctx.textes.libelleFin.trim()} : ${d.fin}`);
-  }
   if (m.parrainCode) contenu.push(`${m.parrainCode[0]} : ${m.parrainCode[1]}`);
   if (m.bulle) contenu.push(m.bulle.texte);
   if (contenu.length) blocs.push(contenu);
