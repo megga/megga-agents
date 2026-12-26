@@ -1368,9 +1368,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = referencesConnues(t, connus, table, compter);
   t = masquerCourriels(t, table, compter);
   // Les téléphones, et avec eux les numéros d'assuré (assures.ts) : l'un peut n'être qu'une part de l'autre, et ce qui se chevauche n'a
-  // qu'un jeton, sans rien laisser au bord. Ceux-ci sont lus dans tout le texte : ce qui les annonce peut être derrière un jeton. Leur
-  // clé les fait aussi reconnaître dans un UUID.
-  const assures = [...numerosAssures(chiffres), ...(chiffres === lecture.texte ? [] : [...numerosAssures(lecture.texte)].filter((n) => n.niveau === "sur"))].sort((a, b) => a.debut - b.debut);
+  // qu'un jeton, sans rien laisser au bord. Ceux-ci sont lus dans tout le texte : ce qui les annonce peut être derrière un jeton. Ils sont
+  // lus aussi avec ses UUID : la phrase en a besoin, et une clé juste fait reconnaître un numéro jusque dans l'un d'eux.
+  const assures = [...numerosAssures(chiffres), ...(chiffres === lecture.texte ? [] : [...numerosAssures(lecture.texte)].filter((n) => n.niveau === "sur" || !chiffres.slice(n.debut, n.fin).includes(VOILE)))].sort((a, b) => a.debut - b.debut);
   const assuresDe = (la: number, longueur: number): NumeroAssure[] => {
     let [a, b] = [0, assures.length];
     while (a < b) {
