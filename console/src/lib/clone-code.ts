@@ -115,8 +115,8 @@ export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | 
 
 /**
  * L'adresse d'une demande sans session, dont le code est rangé sous le courriel seul : sans deux-points. Une clé de compte
- * (cleDeCode) en porte toujours deux, une adresse admise ici jamais : aucune adresse choisie par un inconnu ne vaut la clé
- * d'un compte. Une adresse ordinaire n'en contient pas.
+ * (cleDeCode) en porte toujours deux, une adresse admise ici jamais : sur les routes qui l'appliquent (la demande de code,
+ * l'inscription), aucune adresse choisie par un inconnu ne vaut la clé d'un compte. Une adresse ordinaire n'en contient pas.
  */
 export const COURRIEL_SANS_SESSION = /^[^\s@:]{1,64}@[^\s@:]{1,190}\.[^\s@:]{2,}$/;
 
