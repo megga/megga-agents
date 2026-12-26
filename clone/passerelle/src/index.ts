@@ -434,7 +434,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         // fois dans `masques` : ces valeurs n'y étaient pas masquées.
         if (nouveaux.length) {
           const m = (x: string) => {
-            const r = masquerValeursLues(x, nouveaux);
+            const r = masquerValeursLues(x, nouveaux, fil.table);
             masques += r.masques;
             return r.texte;
           };

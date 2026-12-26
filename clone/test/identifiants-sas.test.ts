@@ -1,0 +1,277 @@
+// Les UUID que rendent les outils tiers, dans le sas (passerelle/src/pseudonymes.ts). Un UUID en sort entier : lisible, ou remplacé
+// par un seul jeton, jamais coupé. Un vrai numéro écrit contre lui, ou caché dedans, reste masqué.
+//
+// Tous les numéros sont inventés, ou sont des numéros d'essai publiés.
+
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Connu, RequeteModele } from "../commun/modele";
+import { fuite, masquerValeursLues, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
+import type { Magasin } from "../src/titulaire/magasin";
+import { filtre } from "../src/titulaire/tiers";
+import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
+
+/** Un générateur à graine fixe : les mêmes tirages à chaque passage. */
+function hasard(graine: number) {
+  let etat = graine;
+  const mot = () => {
+    etat = (etat + 0x6d2b79f5) | 0;
+    let x = Math.imul(etat ^ (etat >>> 15), 1 | etat);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return (x ^ (x >>> 14)) >>> 0;
+  };
+  const hexa = (n: number) => Array.from({ length: Math.ceil(n / 8) }, () => mot().toString(16).padStart(8, "0")).join("").slice(0, n);
+  return { entier: (n: number) => mot() % n, uuid: () => `${hexa(8)}-${hexa(4)}-4${hexa(3)}-${"89ab"[mot() % 4]}${hexa(3)}-${hexa(12)}` };
+}
+
+/** Le texte qui sort du sas, sa table, et ce que le retour en refait. */
+function sas(t: string, connus: Connu[] = [], masquer: typeof pseudonymiser = pseudonymiser) {
+  const table = nouvelleTable();
+  const { texte, masques } = masquer(t, table, connus);
+  expect(reidentifier(texte, table), t).toBe(t);
+  expect(fuite(texte, table, connus, [texte]), t).toBeNull();
+  return { texte, masques, table: table.jetons };
+}
+
+const FORME = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** Chaque UUID de `t` est-il entier, dans le texte qui sort ou dans la valeur d'un jeton ? */
+const entiers = (t: string, s: { texte: string; table: Record<string, string> }) => (t.match(FORME) ?? []).every((u) => [s.texte, ...Object.values(s.table).filter((v) => s.texte.includes(Object.keys(s.table).find((j) => s.table[j] === v)!))].some((x) => x.includes(u)));
+
+/** Le premier groupe n'a que des chiffres : le sas y voyait un numéro. */
+const COMME_UN_NUMERO = ["42292677-ed92-40ca-8d6b-dc4910ee64fd", "68096816-8e6f-4234-b543-0ce8c8587104", "20081933-ff47-7a4b-ba89-9fa3e5137f37"];
+/** Douze chiffres en « 0 » de suite : le sas y voyait un téléphone, et le doute reste. */
+const COMME_UN_TELEPHONE = ["4bdf58ac-2406-44ba-8d5a-014329374291", "05170518-5499-4a74-a80a-b85a6b9042d9", "a1b2c3d4-0151-4345-8901-b85a6b9042d9"];
+
+const FORMES: [string, (u: string) => string][] = [
+  ["seul", (u) => u],
+  ["en majuscules", (u) => u.toUpperCase()],
+  ["entre accolades", (u) => `{${u}}`],
+  ["après un préfixe", (u) => `fiche_${u}, urn:uuid:${u}`],
+  ["dans un chemin", (u) => `GET /fiches/${u}/notes`],
+  ["dans une adresse encodée", (u) => `fiches?id=%7B${u}%7D`],
+  ["en JSON", (u) => JSON.stringify([{ id: u, nom: "Fiche" }])],
+  ["en CSV", (u) => `id,nom,etat\n${u},Fiche,ouvert\n12,${u},ouvert`],
+  ["dans un tableau", (u) => `n\tid\tnom\n0\t${u}\tfiche\n12\t${u}\tfiche\n`],
+  ["dans une phrase", (u) => `La fiche ${u} est prête.`],
+  ["dans un journal", (u) => `2026-12-11 05:54:03 ${u} reçu\n2026-12-11T05:54:03Z ${u} payé\n2026-12-09 ${u}`],
+  ["après un montant ou une date", (u) => `135.07 ${u}\n24.12.2026 ${u}`],
+  ["avant un montant ou une date", (u) => `${u} 135.07\n${u} 2026-12-24`],
+  ["avec des tirets insécables", (u) => u.replaceAll("-", "\u2011")],
+];
+
+describe("un UUID traverse le sas sans être touché", () => {
+  for (const [forme, ecrire] of FORMES)
+    it(forme, () => {
+      for (const u of COMME_UN_NUMERO) {
+        const t = ecrire(u);
+        expect(sas(t), t).toEqual({ texte: t, masques: 0, table: {} });
+        expect(sas(t, [], pseudonymiserLu), t).toEqual({ texte: t, masques: 0, table: {} });
+      }
+    });
+
+  it("en JSON dans du JSON", () => {
+    for (const u of COMME_UN_NUMERO) {
+      const t = JSON.stringify({ texte: JSON.stringify([{ id: u }], null, 1) });
+      expect(sas(t, [], pseudonymiserLu).texte, t).toBe(t);
+    }
+  });
+
+  it("dans un lien, il est masqué avec lui", () => {
+    for (const u of [...COMME_UN_NUMERO, ...COMME_UN_TELEPHONE]) {
+      const lien = `https://app.exemple.test/fiches/${u}?vue=1`;
+      expect(sas(`Voir ${lien}`)).toMatchObject({ texte: "Voir [LIEN_1]", table: { "[LIEN_1]": lien } });
+    }
+  });
+
+  it("sur 4 000 UUID tirés au hasard : aucun coupé, presque aucun masqué", () => {
+    const { uuid, entier } = hasard(20261227);
+    let masques = 0;
+    for (let i = 0; i < 4_000; i++) {
+      const [, ecrire] = FORMES[entier(FORMES.length - 1)];
+      const t = ecrire(uuid());
+      const s = sas(t);
+      expect(entiers(t, s), t).toBe(true);
+      if (s.masques) masques++;
+    }
+    // Douze chiffres en « 0 » ont tout d'un téléphone : dans le doute, l'UUID est masqué, entier. Avant, plus de quatre-vingts.
+    expect(masques).toBeLessThan(16);
+  }, 30_000);
+});
+
+describe("un UUID que le sas masque l'est entier, et revient tel quel", () => {
+  it("quand il a la forme d'un téléphone", () => {
+    for (const u of COMME_UN_TELEPHONE) for (const x of [u, u.toUpperCase()]) expect(sas(`La fiche ${x} est prête.`)).toMatchObject({ texte: "La fiche [NUMERO_1] est prête.", masques: 1 });
+  });
+
+  it("quand un mot l'annonce, qu'il finisse par un chiffre ou par une lettre", () => {
+    for (const u of [...COMME_UN_NUMERO, "b8829f5c-6d01-4fea-a7d2-239126bd675b", "b8829f5c6d014feaa7d2239126bd675b", "b8829f5c-6d01-4fea-a7d2-239126bd6abc"])
+      for (const mot of ["dossier", "client", "réf.", "facture n°", "ticket #", "dossier de"]) {
+        expect(sas(`Le ${mot} ${u} est ouvert.`), `${mot} ${u}`).toEqual({ texte: `Le ${mot} [NUMERO_1] est ouvert.`, masques: 1, table: { "[NUMERO_1]": u } });
+        // Masqué une fois, il l'est partout.
+        expect(sas(`Fiche ${u}, ${mot} ${u}, fiche ${u}`).texte).toBe(`Fiche [NUMERO_1], ${mot} [NUMERO_1], fiche [NUMERO_1]`);
+      }
+  });
+
+  it("quand une adresse postale l'atteint", () => {
+    const u = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+    for (const adresse of ["12 rue des Lilas", "12 rue des Lilas 1003 Lausanne", "12 rue des Lilas et des Marronniers 1003 Lausanne"]) {
+      const s = sas(`${adresse} ${u} ouvert`);
+      expect(s.texte, adresse).toMatch(/^\[ADRESSE_\d\]/);
+      expect(s.texte, adresse).not.toMatch(/[0-9a-f]{4}/);
+    }
+  });
+
+  it("quand une valeur connue ou déjà masquée est l'un de ses groupes", () => {
+    const u = "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f";
+    const connus: Connu[] = [{ valeur: "48291730", genre: "identifiant" }, { valeur: "Dede", genre: "personne" }];
+    for (const t of [`{"id":"${u}"}`, `Fiche ${u.replace("ab12", "dede")}`, `Fiche ${u.toUpperCase()} et ${u.toUpperCase()}`]) {
+      const s = sas(t, connus);
+      expect(s.texte, t).not.toMatch(/48291730|dede|4c3d/i);
+      expect(s.texte, t).toMatch(/\[NUMERO_\d\]/);
+      expect(entiers(t, s), t).toBe(true);
+    }
+    // Un numéro que le même texte dit aussi hors d'un UUID.
+    const s = sas(`Compte client 48291730. Fiche ${u}.`);
+    expect(s.texte).toBe("Compte client [NUMERO_1]. Fiche [NUMERO_2].");
+    expect(s.table["[NUMERO_2]"]).toBe(u);
+    // Une valeur connue qui déborde l'UUID, qui en réunit deux, ou qui coupe celui qu'une autre règle prend aussi.
+    const seule = (valeur: string, t: string, genre: Connu["genre"] = "identifiant") => sas(t, [{ valeur, genre }]).texte.replace(/\d+(?=\])/g, "");
+    expect(seule("0a1b2c3d4e5f-2026", `Fiche ${u}-2026 ouverte`)).toBe("Fiche [NUMERO_] ouverte");
+    expect(seule("0a1b2c3d4e5f 48291730", `Fiches ${u} ${u} ouvertes`)).toBe("Fiches [NUMERO_] ouvertes");
+    expect(seule("48291730", "Fiche 48291730-ab12-4c3d-8e5f-014329374291 ouverte")).toBe("Fiche [NUMERO_] ouverte");
+    expect(seule("48291730", "Fiche 48291730-ab12-4c3d-8e5f-014329374291 ouverte", "telephone")).toBe("Fiche [TELEPHONE_] ouverte");
+    expect(seule("079 48291730", `Tél. 079 ${u}`, "telephone")).toBe("Tél. [TELEPHONE_]");
+    // Une valeur masquée après coup : celles des listes d'un outil tiers.
+    const table = { jetons: { "[VALEUR_1]": "ab12" }, compteurs: { VALEUR: 1 } };
+    const r = masquerValeursLues(`Choix ab12, fiche ${u}`, [["[VALEUR_1]", "ab12"]], table);
+    expect(r.texte).toBe("Choix [VALEUR_1], fiche [NUMERO_1]");
+    expect(reidentifier(r.texte, table)).toBe(`Choix ab12, fiche ${u}`);
+  });
+
+  it("dans un message qui porte des échappements", () => {
+    const u = "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f";
+    for (const t of [`{"texte":"Client\\n48291730\\n${u}"}`, `Dossier\\n${u}`, `C:\\\\notes\\\\${u}`]) {
+      const s = sas(t, [{ valeur: "48291730", genre: "identifiant" }], pseudonymiserLu);
+      expect(s.texte, t).not.toMatch(/48291730|4c3d/);
+    }
+  });
+});
+
+/** Des numéros de plusieurs écritures, qui se lisent seuls. */
+const TELEPHONES = ["079 555 01 23", "0795550123", "+41 79 555 01 23", "+41795550123", "0041 79 555 01 23", "06 12 34 56 78", "06.12.34.56.78", "+33 6 12 34 56 78", "0475 12 34 56", "0151 23456789", "(079) 555 01 23", "079/555 01 23", "415-555-0134"];
+const ASSURES = ["756.9217.0769.85", "7569217076985", "1 85 05 78 990 094 49", "185057899009449", "1-85-05-78-990-094-49"];
+const NOMBRES = ["48291730", "123456789", "5829173046"];
+const SIGNES = [" ", ", ", "; ", " / ", " : ", "\n", "\t", " (", '","numero":"'];
+
+describe("un vrai numéro contre un UUID reste masqué", () => {
+  const { uuid, entier } = hasard(11);
+  const tirer = () => [uuid(), uuid().toUpperCase(), COMME_UN_NUMERO[entier(3)]][entier(3)];
+  for (const [nom, numeros] of [["un téléphone", TELEPHONES], ["un numéro d'assuré", ASSURES], ["un numéro de sept chiffres ou plus", NOMBRES]] as const)
+    it(nom, () => {
+      for (const n of numeros)
+        for (const signe of SIGNES)
+          for (let i = 0; i < 6; i++) {
+            const [u, v] = [tirer(), tirer()];
+            for (const t of [`${n}${signe}${u}`, `${u}${signe}${n}`, `${v}${signe}${n}${signe}${u}`]) {
+              const s = sas(t);
+              expect(s.masques, t).toBeGreaterThan(0);
+              // Aucun de ses groupes ne reste devant ou derrière les UUID.
+              expect(s.texte.replace(FORME, "").replace(/\[[A-Z]+_\d+\]/g, ""), t).not.toMatch(/\d/);
+              expect(entiers(t, s), t).toBe(true);
+            }
+          }
+    });
+
+  it("même collé à lui par un tiret, un point ou une barre", () => {
+    for (const u of COMME_UN_NUMERO) expect(sas(`${u}+41 79 555 01 23`).texte).toBe(`${u}[TELEPHONE_1]`);
+    for (const n of ["079 555 01 23", "0795550123", "+41 79 555 01 23", "06 12 34 56 78", "756.9217.0769.85", "1 85 05 78 990 094 49"])
+      for (const signe of ["-", ".", "/", "|", "="])
+        for (const u of [...COMME_UN_NUMERO, uuid(), uuid()])
+          for (const t of [`${n}${signe}${u}`, `${u}${signe}${n}`]) {
+            const s = sas(t);
+            expect(s.texte.replace(FORME, "").replace(/\[[A-Z]+_\d+\]/g, ""), t).not.toMatch(/\d/);
+            expect(entiers(t, s), t).toBe(true);
+          }
+  });
+});
+
+describe("un texte ne déguise pas un numéro en UUID", () => {
+  /** Rien de ce numéro ne reste lisible. */
+  const cache = (t: string, ...morceaux: string[]) => {
+    const { texte } = sas(t);
+    for (const m of morceaux) expect(texte, t).not.toContain(m);
+  };
+
+  it("un téléphone écrit dans l'UUID, ou à cheval dessus, reste masqué", () => {
+    cache("abcdefab-cdef-4abc-8abc-015123456789", "015123456789");
+    cache("01512345-6789-4abc-8abc-abcdefabcdef", "01512345", "6789");
+    cache("abcdefab-0151-2345-8901-abcdefabcdef", "0151", "2345");
+    cache("abcdefab-cdef-4abc-8abc-004532123456", "004532123456");
+    // Deux dans le même UUID : un seul jeton.
+    expect(sas("Tél. +41 79 55501234-4abc-4abc-8abc-015123456789 merci").texte).toBe("Tél. [TELEPHONE_1] merci");
+    for (const tete of ["+41 79 ", "+4179", "+41 ", "0041 79 ", "079 ", "079-", "(079) ", "06 ", "Tél. 06 ", "+41 79\t", "12/06 ", "7837/079 ", "1.079 ", "4;079\n", "+41 0 ", "0 2 6\t", "079.151 079-0041\t", "0049 (0) 151 "]) cache(`${tete}55501234-4abc-4abc-8abc-abcdefabcdef`, "55501234", tete.trim());
+  });
+
+  it("un numéro d'assuré dont la clé est juste, à cheval sur l'UUID, reste masqué", () => {
+    cache("756.92 17076985-4abc-4abc-8abc-abcdefabcdef", "756", "17076985");
+  });
+
+  it("un numéro qui n'est dans un UUID qu'en apparence se lit comme avant", () => {
+    for (const t of [
+      // Que des chiffres ; ni la version ni la variante de la norme.
+      "48291730-1234-4123-8123-123456789012",
+      "48291730-ab12-0c3d-8e5f-0a1b2c3d4e5f",
+      "48291730-ab12-4c3d-7e5f-0a1b2c3d4e5f",
+      // Un groupe trop court ou trop long, un signe qui n'est pas hexadécimal, d'autres séparateurs.
+      "48291730-ab1-4c3d-8e5f-0a1b2c3d4e5f",
+      "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5",
+      "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f0",
+      "48291730-ab12-4c3d-8e5g-0a1b2c3d4e5f",
+      "48291730 ab12 4c3d 8e5f 0a1b2c3d4e5f",
+      "48291730-ab12 4c3d-8e5f 0a1b2c3d4e5f",
+      "148291730-ab12-4c3d-8e5f-0a1b2c3d4e5f",
+    ])
+      cache(`Voici ${t} merci`, "48291730");
+  });
+});
+
+describe("à la passerelle et dans le sas des outils tiers", () => {
+  beforeEach(viderJournaux);
+
+  it("les UUID d'un résultat d'outil partent entiers, un numéro à côté d'eux est masqué", async () => {
+    const requete: RequeteModele = {
+      titulaire: "t_essai_identifiants_sas",
+      tache: `tache-${crypto.randomUUID()}`,
+      gamme: "standard",
+      niveau: "standard",
+      systeme: "You are the user's personal AI clone.",
+      outils: [],
+      nouveaux: [{ role: "titulaire", blocs: [{ type: "resultat", id: "toolu_1", contenu: JSON.stringify([...COMME_UN_NUMERO.map((id) => ({ id })), { id: 1, tel: "079 555 01 23" }]) }] }],
+      connus: [],
+      langue: "fr",
+    };
+    expect(await env.PASSERELLE.generer(requete)).toMatchObject({ route: "exterieur" });
+    const parti = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n");
+    for (const id of COMME_UN_NUMERO) expect(parti).toContain(id);
+    expect(parti).not.toContain("079 555 01 23");
+  });
+
+  it("un UUID envoyé à un outil tiers est libre ; avec un vrai numéro, il est personnel", async () => {
+    const { titulaire } = await inscrire("identifiants-sas@exemple.fr");
+    const juger = (t: string) => dans(titulaire, (m) => filtre(m as unknown as Magasin, t));
+    for (const id of COMME_UN_NUMERO) {
+      expect(await juger(JSON.stringify({ id })), id).toBe("libre");
+      expect(await juger(JSON.stringify({ id, note: "Rappeler au 079 555 01 23" })), id).toBe("personnel");
+      expect(await juger(JSON.stringify({ id, client: "48291730" })), id).toBe("personnel");
+    }
+  });
+});
+
+it("un long texte fait d'UUID, ou de leurs débuts, se masque en un temps court", () => {
+  const { uuid } = hasard(3);
+  for (const t of [JSON.stringify(Array.from({ length: 3_000 }, () => ({ id: uuid() }))), "12345678-1234-4234-8234-".repeat(3_000), "a1b2c3d4-".repeat(9_000), `${COMME_UN_NUMERO[0]} 05 `.repeat(2_000)]) {
+    const debut = Date.now();
+    pseudonymiser(t, nouvelleTable(), []);
+    expect(Date.now() - debut).toBeLessThan(4000);
+  }
+}, 30_000);

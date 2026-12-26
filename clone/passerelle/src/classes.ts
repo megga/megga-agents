@@ -964,11 +964,10 @@ export function trouveCle(t: string, borne?: number): boolean {
  */
 const ibanDans = (t: string) => [...t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)].some((m) => debuts(m[1]).some(([s]) => ibanValide(s)));
 
-/**
- * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
- * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
- */
-const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+/** Un UUID, l'identifiant que rendent la plupart des outils tiers, `joint` entre ses groupes. Aucun autre chiffre hexadécimal ne le touche. */
+export const formeUuid = (joint: string) => avant("[0-9A-Fa-f]") + `[0-9A-Fa-f]{8}(?:${joint}[0-9A-Fa-f]{4}){3}${joint}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`;
+/** Avec ou sans ses tirets. Dans la dernière lecture, une espace y remplace un tiret entre deux chiffres. */
+const UUID = new RegExp(formeUuid("[ -]?"), "g");
 /**
  * Les débuts et les longueurs des cartes de paiement : UATP, GPN, JCB, Mastercard et Mir, Diners Club, China T-Union, American
  * Express, Visa, tout ce qui commence par 5 ou par 6 (Mastercard, Maestro, Discover, UnionPay, RuPay, Verve), RuPay en 81 et 82,
