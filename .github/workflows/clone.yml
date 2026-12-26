@@ -1,0 +1,52 @@
+name: clone
+
+# Le clone (clone/) : à part de tests.yml, pour ne pas relancer le noyau quand seul le clone change, ni l'inverse.
+# Ses gestes et ses workflows viennent du catalogue (atelier/gabarits) : leurs changements le relancent.
+# Trois essais lisent d'autres dossiers, dont les changements le relancent aussi : test/specialistes-fr.test.ts (les noms des
+# spécialistes de la console), outils/logos-applications.test.mjs (ses logos) et outils/courriels.test.mjs (les images des
+# e-mails, dans le site). Un essai qui lit un autre dossier l'ajoute ici.
+# Le passage de la nuit joue tout, sans filtre : il trouve une lecture oubliée dans cette liste.
+on:
+  pull_request:
+    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
+  push:
+    branches: [main]
+    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
+  # 02:41 UTC ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
+  schedule:
+    - cron: "41 2 * * *"
+
+permissions:
+  contents: read
+
+# Un nouveau push sur une pull request arrête l'exécution qu'il remplace. Sur main, chaque exécution va au bout.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # Le prototype du moteur du clone (docs/clone-agent/13) : la porte, l'instance du titulaire et la passerelle des
+  # modèles, essayées dans le vrai moteur des Workers, avec un faux fournisseur de modèles.
+  clone:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clone
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      # Les failles connues des dépendances (lot C1.7) : securite.yml, pour chaque paquet du dépôt.
+      - run: npm run typecheck
+      - run: npm test
+      # Les essais du paiement (test/paiement), que `npm test` laisse de côté : la porte en paiement ouvert, face au faux Stripe.
+      - run: npx vitest run
+        env:
+          PAIEMENT_ESSAI: "1"
+      - run: npx wrangler deploy --dry-run --outdir /tmp/clone
+      - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
+      - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
+      # Un Worker d'applications à clé par famille : applications/<famille>.jsonc (test/familles-applications.test.ts).
+      - run: for c in applications/*.jsonc; do npx wrangler deploy --dry-run -c "$c" --outdir "/tmp/clone-applications-$(basename "$c" .jsonc)"; done

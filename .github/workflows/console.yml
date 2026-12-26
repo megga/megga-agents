@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# Un nouveau push sur une pull request arrête l'exécution qu'il remplace. Sur main, chaque exécution va au bout.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # SQLite seul : Postgres, le moteur de Neon, est retiré avec Neon le 14.12.2026 (docs/base-cloudflare/README.md, 6.6).
   console:

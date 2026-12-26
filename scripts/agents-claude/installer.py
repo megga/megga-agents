@@ -50,7 +50,7 @@ Le dépôt est `<DEPOT>` (branche `main`). Si on te donne un worktree, reste ded
 | `socle/`, `pilote/`, `installation/` | l'image Docker unique (Litestream 0.5.18), le pilote hors Cloudflare, Compose et Helm |
 | `fiche/`, `banc/`, `parite/`, `tests/`, `docs/` | le service PDF, le banc de mesure, la parité Python et TypeScript, les essais du noyau, les plans (`docs/plan.md`, `docs/clone-agent/`, `docs/base-cloudflare/`) |
 
-Les essais, comme la CI (`.github/workflows/tests.yml`, `console.yml`, `site.yml`) :
+Les essais, comme la CI (`.github/workflows/tests.yml`, `clone.yml`, `console.yml`, `site.yml`) :
 
 ```bash
 uv venv --python 3.12 && uv pip install -e ".[test]" && .venv/bin/python -m pytest -q
@@ -148,7 +148,7 @@ SPECIFIQUE = {
 "megga-fiabilite": """
 ## Pour toi
 
-- Les workflows : `tests.yml`, `console.yml`, `site.yml` (essais) ; `deployer.yml`, `deployer-clone.yml`, `deployer-console.yml`, `deployer-site.yml` (mise en ligne, sur « Fusionne et déploie » de Julien) ; `publier.yml`, `entretiens-clone.yml`.
+- Les workflows : `tests.yml`, `clone.yml`, `console.yml`, `site.yml` (essais) ; `deployer.yml`, `deployer-clone.yml`, `deployer-console.yml`, `deployer-site.yml` (mise en ligne, sur « Fusionne et déploie » de Julien) ; `publier.yml`, `entretiens-clone.yml`.
 - Main n'a aucune vérification obligatoire : jamais `gh pr merge --auto`, qui fusionne tout de suite ; la CI entièrement verte d'abord.
 - Ordre de mise en ligne : le clone avant la console. Un essai lent du clone (`c4-8-semaine`) ou un 503 de Cloudflare au déploiement de la console sont passagers : compare la durée avec la CI de main, puis relance le job échoué (`gh run rerun <id> --failed`).
 - Vérifier sans compte après une mise en ligne : routes en 401 sans session, `app.megga.ai/api/sante`. Un objet garde son ancien code quelques minutes après un déploiement.
