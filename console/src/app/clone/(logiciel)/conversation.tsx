@@ -11,8 +11,9 @@ import { type Ouverture, useMenuContexte } from "@/components/clone/menu-context
 import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
-import { fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
+import { envoisRetrouves, fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
 import type { AgentVu } from "@/lib/clone-agents";
+import { annonceDesChoix, type CarteChoix, cartesChoix, memeQuestion, RELIRE_SUITE_MS, suiteDuChoix } from "@/lib/clone-choix";
 import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, peutConfier } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
 import { cibleDocument, cibleMessage } from "@/lib/clone-recherche";
@@ -24,6 +25,7 @@ import { confieeDuMessage, suivreConfiee, type TacheConfiee } from "@/lib/clone-
 import { aDeclarer, composer, corpsDuMessage, lireGardes, reprendre, saisir, type Geste, type Saisie as EtatSaisie } from "@/lib/clone-transmis";
 import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { CarteQuestion } from "./choix";
 import { CarteApp } from "./connexion";
 import { CarteRoutine } from "./routine";
 import { lireFuseau, rien } from "./argent-commun";
@@ -37,7 +39,9 @@ import { lireJson, poster } from "./gestes";
 // avec lui dans un formulaire. Comme la toile, chaque pièce a sa bulle (sa barre d'envoi dedans), puis vient celle du texte ;
 // un clic ouvre son aperçu. Le clone les garde en documents de l'agent. Quand le clone confie un travail à un agent, une
 // ligne le dit à la place de ses trois points, puis au-dessus de sa bulle (components/clone/confiee.tsx). Une réponse peut aussi proposer une routine (la
-// routine dite, routine.tsx) : sa carte, et dans la bulle, la borne de la demande ou les 20 routines atteintes (la toile).
+// routine dite, routine.tsx) : sa carte, et dans la bulle, la borne de la demande ou les 20 routines atteintes (la toile). Elle
+// peut enfin s'arrêter sur une question à choix (choix.tsx) : le choix fait, la demande repart chez le clone, et la conversation
+// est relue jusqu'à sa suite. Un message écrit à la place ferme la question à la porte.
 //
 // La même conversation sert pour un agent (docs/clones-et-agents.md, lot 2) : ses messages vont à /api/clone/agents/:id, ses
 // bulles portent son visage et sa couleur. La conversation du clone et celle d'un agent ne se mêlent jamais : chacune lit la
@@ -56,7 +60,7 @@ const SAISIE_VIDE: EtatSaisie = { texte: "", transmis: [], vides: [] };
 /** `le` : la date du message, rendue par la porte. Elle sert aux intitulés de jour du fil (la toile, Main : `.jour`). */
 /** `cle` : sa clé à l'écran, celle de la bulle locale qu'il a remplacée (lib/clone-fil.ts) ; sinon, son `id`. */
 /** `transmis` : sur un message pas encore parti (hors ligne), les textes d'agents qu'il porte, pour son renvoi. */
-type Echange = { id: number | string; cle?: string; auteur: "titulaire" | "clone"; texte: string; le?: string; confiees?: CarteConfiee[]; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; pieces?: PieceVue[]; transmis?: readonly string[] };
+type Echange = { id: number | string; cle?: string; auteur: "titulaire" | "clone"; texte: string; le?: string; confiees?: CarteConfiee[]; cartes?: CarteConnexion[]; routines?: CarteDeRoutine[]; choix?: CarteChoix[]; pieces?: PieceVue[]; transmis?: readonly string[] };
 
 /**
  * Un message envoyé : son texte, ses pièces, et les textes d'agents qui y ont été posés (lib/clone-transmis.ts). Un renvoi,
@@ -123,15 +127,15 @@ async function lire(voie: string, avant?: number | string): Promise<Page | "intr
   if (!r?.ok) return null;
   const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown; pieces?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
-  // Seules les cartes d'une réponse du clone qui proposent une application ou une routine ; une réponse faite seulement d'elles
-  // se montre.
+  // Seules les cartes d'une réponse du clone qui proposent une application ou une routine, ou qui posent une question ; une
+  // réponse faite seulement d'elles se montre.
   // Les pièces d'un message du titulaire : leur nom et leur taille ; un message fait seulement d'elles se montre.
   const l = brut.map((e): Echange => {
     const pieces = e.auteur === "titulaire" ? piecesDe(e.pieces) : [];
-    const cartes = e.auteur === "clone" ? { confiees: voie === VOIE_CLONE ? cartesConfiees(e.cartes) : [], cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes) } : {};
+    const cartes = e.auteur === "clone" ? { confiees: voie === VOIE_CLONE ? cartesConfiees(e.cartes) : [], cartes: cartesConnexion(e.cartes), routines: cartesRoutine(e.cartes), choix: cartesChoix(e.cartes) } : {};
     return { id: e.id, auteur: e.auteur, texte: e.texte, ...(e.le ? { le: e.le } : {}), ...cartes, ...(pieces.length ? { pieces } : {}) };
   });
-  return { l: l.filter((e) => e.texte.trim() || e.confiees?.length || e.cartes?.length || e.routines?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+  return { l: l.filter((e) => e.texte.trim() || e.confiees?.length || e.cartes?.length || e.routines?.length || e.choix?.length || e.pieces?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
 /** L'heure de l'onglet, en millisecondes : elle ne recule pas quand l'horloge de l'appareil est réglée. */
@@ -196,6 +200,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const ecrire = useCallback((t: string, geste?: Geste) => setSaisie((s) => saisir(s, t, geste)), []);
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
+  // Un choix vient de partir : la suite de la demande est attendue (guetterSuite). La saisie reste ouverte.
+  const [suite, setSuite] = useState(false);
+  /** La question répondue dont cette suite est attendue, et le dernier échange connu à ce moment ; null quand rien n'est attendu. */
+  const suiteDe = useRef<{ connu: number; carte: CarteChoix } | null>(null);
   // La tâche confiée à un agent pendant l'attente ; celle que le titulaire a demandé d'arrêter ; le souci de cet arrêt.
   const [confiee, setConfiee] = useState<TacheConfiee | null>(null);
   const [arret, setArret] = useState<string | null>(null);
@@ -433,6 +441,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }
   }, [saisie, charge, saisieGardee, transmisGardes]);
 
+  // Une question qui se ferme gagne une ligne : le bas de la conversation la suit.
+  const questionsFermees = echanges.reduce((n, x) => n + (x.choix?.filter((c) => c.etat !== "attend").length ?? 0), 0);
   useLayoutEffect(() => {
     const d = defile.current;
     if (hauteurAvant.current !== null && d) {
@@ -441,7 +451,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       return;
     }
     fond.current?.scrollIntoView({ block: "end" });
-  }, [echanges.length, attend]);
+  }, [echanges.length, attend, suite, questionsFermees]);
 
   // Pendant que le clone répond, ce qu'il attend d'un agent ; plus rien n'est lu dès que la réponse est là.
   const suivie = attend && voie === VOIE_CLONE && peutConfier(agents);
@@ -493,6 +503,20 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }, [echanges, lirePage]);
 
   /**
+   * Les envois en attente retrouvés dans la page relue : leurs bulles locales s'en vont à la fusion, et leurs pièces sont rendues.
+   * Les autres restent visibles (un message jamais arrivé ne disparaît pas en silence).
+   */
+  function retrouver(l: readonly Echange[]): Map<string, number> {
+    const retrouves = envoisRetrouves(enAttente.current, l);
+    for (const id of retrouves.keys()) {
+      rendre(enAttente.current.get(id)?.pieces ?? []);
+      enAttente.current.delete(id);
+      fichiers.current.delete(id);
+    }
+    return retrouves;
+  }
+
+  /**
    * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
    * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte et à son nombre de pièces), ils
    * remplacent les bulles locales (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du
@@ -501,26 +525,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   async function fusionner(t: string, n: number, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
     const l = (await lirePage())?.l;
     if (!l) return { trouve: false, repondu: false };
-    // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
-    // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).
-    const retrouves = new Map<string, number>();
-    const meme = (x: Echange, t: string, n: number) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n;
-    for (const [id, p] of enAttente.current) {
-      const x = l.find((x) => typeof x.id === "number" && x.id > p.connu && meme(x, p.t, p.n));
-      if (x) {
-        retrouves.set(id, x.id as number);
-        enAttente.current.delete(id);
-        rendre(p.pieces);
-        fichiers.current.delete(id);
-      }
-    }
+    const retrouves = retrouver(l);
     const nouveaux = l.filter((x) => typeof x.id === "number" && x.id > connu);
     // Des cartes arrivées par la relecture : leur état, relu (une connexion perdue pendant le tour, par exemple).
     if (nouveaux.some((x) => x.cartes?.length)) void relireEtats();
-    const demande = nouveaux.findLastIndex((x) => meme(x, t, n));
+    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t && (x.pieces?.length ?? 0) === n);
     if (demande < 0 && !retrouves.size) return { trouve: false, repondu: false };
+    // Une question d'avant, fermée par ce message : sa carte relue avec eux.
+    const questions = l.filter((x) => typeof x.id === "number" && x.id <= connu && x.choix?.length);
     // Chaque message de la porte une seule fois, dans l'ordre ; puis les bulles locales encore en attente.
-    setEchanges((e) => fusionnerBulles(e, nouveaux, retrouves));
+    setEchanges((e) => fusionnerBulles(e, [...questions, ...nouveaux], retrouves));
     if (demande < 0) return { trouve: false, repondu: false };
     return { trouve: true, repondu: nouveaux.slice(demande).some((x) => x.auteur === "clone") };
   }
@@ -541,6 +555,70 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     }, 20_000);
   }
 
+  /** Le plus grand identifiant de la porte à l'écran : ce qui vient après est neuf. */
+  const dernierConnu = () => Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
+
+  /**
+   * La suite d'une demande après un choix : relue à la porte jusqu'à ce qu'une réponse du clone arrive, deux minutes au plus.
+   * Un message envoyé entre-temps prend le relais : sa propre relecture la rapporte ; refusé, l'attente reprend (envoyer). La
+   * relecture d'après l'envoi a pu échouer : l'échange de la question elle-même n'est pas sa suite, et la fusion retire les
+   * bulles locales, sans quoi la question serait à l'écran deux fois.
+   */
+  function guetterSuite(attendue: { connu: number; carte: CarteChoix }, tour: number, n = 0) {
+    if (n >= RELIRE_SUITE_MS.length) {
+      suiteDe.current = null;
+      setSuite(false);
+      setAnnonce("");
+      setErreur((e) => e ?? TC.sansReponse);
+      return;
+    }
+    setTimeout(() => {
+      if (tour !== envois.current) return;
+      void lirePage().then((page) => {
+        if (tour !== envois.current) return;
+        const l = page?.l ?? [];
+        const neuves = suiteDuChoix(l, attendue.carte, attendue.connu);
+        if (!neuves.length) return guetterSuite(attendue, tour, n + 1);
+        suiteDe.current = null;
+        setSuite(false);
+        const retrouves = retrouver(l);
+        setEchanges((e) => fusionnerBulles(e, l, retrouves));
+        setAnnonce(neuves.flatMap((x) => [x.texte, ...annonceDesChoix(x.choix ?? [])]).filter(Boolean).join("\n"));
+        if (neuves.some((x) => x.cartes?.length)) void relireEtats();
+        signalerReponse();
+      });
+    }, RELIRE_SUITE_MS[n]);
+  }
+
+  /** Une question répondue ou fermée : sa carte remplacée, où qu'elle soit dans le fil. */
+  const remplacerQuestion = (c: CarteChoix) =>
+    setEchanges((l) => l.map((x) => (x.choix?.some((q) => memeQuestion(q, c)) ? { ...x, choix: x.choix.map((q) => (memeQuestion(q, c) ? c : q)) } : x)));
+
+  /**
+   * L'option choisie, envoyée. Un refus ou une panne : la question est relue à la porte, qui fait foi (répondue sur un autre
+   * appareil, ou un choix arrivé dont la réponse s'est perdue) ; toujours ouverte, le souci se dit sur sa carte.
+   */
+  async function choisir(carte: CarteChoix, option: number): Promise<string | null> {
+    const connu = dernierConnu();
+    const tour = envois.current;
+    const r = await poster("/api/clone/taches/choisir", { tache: carte.tache, rang: carte.rang, option });
+    let etat: CarteChoix = { ...carte, etat: "choisie", choisie: option };
+    if (!r.ok) {
+      const relue = (await lirePage())?.l.flatMap((x) => x.choix ?? []).find((q) => memeQuestion(q, carte));
+      if (relue && relue.etat !== "attend") etat = relue;
+      else if (r.corps.close === true) etat = { ...carte, etat: "close" };
+      else return typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
+    }
+    remplacerQuestion(etat);
+    if (etat.etat !== "choisie" || tour !== envois.current) return null;
+    setErreur(null);
+    suiteDe.current = { connu, carte };
+    setSuite(true);
+    setAnnonce(agent ? TC.agents.ecrit(agent.prenom) : TC.enAttente);
+    guetterSuite(suiteDe.current, tour);
+    return null;
+  }
+
   /**
    * Un message à la porte : celui du champ et les pièces du plateau qui n'ont pas de refus (la toile : celles en erreur
    * restent de côté), ou un message parti hors ligne, renvoyé (Réessayer) avec ses pièces.
@@ -554,9 +632,16 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     // Ce que le message en déclare à la porte, dans ses bornes.
     const declares = aDeclarer(transmis, t);
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
-    const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
+    const connu = dernierConnu();
     const tour = ++envois.current;
     const local = `local-${tour}`;
+    // La suite d'un choix, attendue jusqu'ici : ce message prend le relais. S'il n'est pas parti, l'attente reprend.
+    setSuite(false);
+    const reprendreSuite = () => {
+      if (suiteDe.current === null) return;
+      setSuite(true);
+      guetterSuite(suiteDe.current, tour);
+    };
     if (renvoi === undefined) {
       // Le message part avec sa liste : la saisie repart de rien.
       setSaisie(SAISIE_VIDE);
@@ -574,7 +659,10 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t, le: new Date().toISOString(), ...(vues.length ? { pieces: vues } : {}), ...(transmis.length ? { transmis } : {}) }]);
     if (jointes.length) fichiers.current.set(local, jointes);
     // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
-    if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
+    if (!navigator.onLine) {
+      reprendreSuite();
+      return setNonEnvoyes((n) => new Set(n).add(local));
+    }
     enAttente.current.set(local, { t, n: jointes.length, connu, pieces: jointes });
     setConfiee(null);
     setArret(null);
@@ -631,6 +719,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     if (r && (r.status === 400 || r.status === 413 || r.status === 429 || agentRefuse || estCodePiece(corps?.code))) {
       setAttend(false);
       setAnnonce("");
+      reprendreSuite();
       setEchanges((e) => e.filter((x) => x.id !== local));
       enAttente.current.delete(local);
       fichiers.current.delete(local);
@@ -640,15 +729,17 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       if (jointes.length) setPieces((avant) => [...jointes.map((p, i) => (i === rang ? { ...p, code } : p)), ...avant]);
       return setErreur(rang >= 0 ? null : (corps?.erreur ?? TC.erreurGenerale));
     }
+    suiteDe.current = null;
     if (r?.ok) {
       // Le tour est fini (une réponse vide aussi : seules des actions) ; puis les identifiants de la porte, avant le suivant.
       setAttend(false);
       const confiees = voie === VOIE_CLONE ? cartesConfiees(corps?.cartes) : [];
-      setAnnonce([...annonceDesConfiees(confiees, profil.nom, agents), corps?.reponse ?? ""].filter(Boolean).join("\n"));
       const cartes = cartesConnexion(corps?.cartes);
       const routines = cartesRoutine(corps?.cartes);
-      if (corps?.reponse || confiees.length || cartes.length || routines.length) {
-        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), confiees, cartes, routines }]);
+      const choix = cartesChoix(corps?.cartes);
+      setAnnonce([...annonceDesConfiees(confiees, profil.nom, agents), corps?.reponse ?? "", ...annonceDesChoix(choix)].filter(Boolean).join("\n"));
+      if (corps?.reponse || confiees.length || cartes.length || routines.length || choix.length) {
+        setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", le: new Date().toISOString(), confiees, cartes, routines, choix }]);
         signalerReponse();
       }
       // Une application proposée : son état, avant qu'on n'y touche.
@@ -754,17 +845,20 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               <>
                 {m.confiees?.map((c, n) => <LigneConfiee key={n} carte={c} basculee={remesurer} />)}
                 {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
-                {(m.texte.trim() || m.cartes?.length || m.routines?.length || !m.confiees?.length) && (
+                {(m.texte.trim() || m.cartes?.length || m.routines?.length || m.choix?.length || !m.confiees?.length) && (
                   <MessageClone
                     cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
                     menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
                     cartes={
-                      m.cartes?.length || m.routines?.length ? (
+                      m.cartes?.length || m.routines?.length || m.choix?.length ? (
                         <>
                           {m.cartes?.map((c) => (
                             <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
                           ))}
                           {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
+                          {m.choix?.map((c) => (
+                            <CarteQuestion key={`${c.tache}-${c.rang}`} carte={c} occupe={attend || synchro} choisir={(option) => choisir(c, option)} rendreFocus={() => zone.current?.focus({ preventScroll: true })} />
+                          ))}
                         </>
                       ) : undefined
                     }
@@ -785,6 +879,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
             ) : (
               <CloneEcrit />
             ))}
+          {suite && !attend && <CloneEcrit />}
           {attend && souciArret && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{souciArret}</p>}
           {erreur && <p role="alert" className="m-0 text-center text-[13px] text-c-texte-2">{erreur}</p>}
           <div ref={fond} />

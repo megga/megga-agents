@@ -28,6 +28,7 @@ vi.mock("@/lib/clone-profil", async (garder) => ({
   borne: ((await garder()) as { borne: unknown }).borne,
   etatDuClone: async () => etat.accueil,
   paiementDuClone: async () => etat.paiement,
+  pauseDuClone: async () => null,
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
   profilDeLaPorte: async () => null,
 }));

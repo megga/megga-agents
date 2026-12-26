@@ -3,7 +3,7 @@ import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { auClone } from "@/lib/clone";
 import type { Brouillon } from "@/lib/clone-accueil";
-import { type Carte, carte } from "@/lib/clone-validation";
+import { carte, type CarteLue } from "@/lib/clone-validation";
 import { gardeClone } from "@/lib/clone-garde";
 import { cloneEnAttente } from "@/lib/clone-paiement";
 import { borne, etatDuClone, paiementDuClone } from "@/lib/clone-profil";
@@ -20,7 +20,7 @@ export default async function PageAValider() {
   const e = await gardeClone();
   const facteurs = await facteursDe(await pret(), e.utilisateur);
   const [liste, brouillons, paiement, comptes] = await Promise.all([
-    auClone<Carte[]>(e.lien.titulaire, "/a-valider")
+    auClone<CarteLue[]>(e.lien.titulaire, "/a-valider")
       .then((l) => l.map(carte))
       .catch(() => null),
     auClone<Brouillon[]>(e.lien.titulaire, "/brouillons").catch(() => null),

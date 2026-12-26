@@ -11,6 +11,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
+import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
   type ApercuModification,
@@ -590,18 +591,36 @@ function Modifie({ apercu: a, Rangee }: { apercu: ApercuModification; Rangee: ty
 }
 
 /**
- * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
- * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
+ * Ce qui partira, hors du texte d'un mail : à qui, l'objet, les pièces jointes ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
+ * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider). `disparues` : les pièces du
+ * mail qui n'existent plus, que l'aperçu ne porte pas (À valider ; le journal n'en sait rien).
  */
-export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rangee?: typeof Ligne }) {
-  if (estMail(a))
+export function ApercuFixe({ apercu: a, disparues = 0, Rangee = Ligne }: { apercu: Apercu; disparues?: number; Rangee?: typeof Ligne }) {
+  if (estMail(a)) {
+    const pieces = a.pieces ?? [];
     return (
       <>
         {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
         {a.a.nom && <Rangee nom={TC.a}>{a.a.adresse}</Rangee>}
         <Rangee nom={TC.objet}>{a.sujet}</Rangee>
+        {/* Ce que le mail emporte, avant son texte : une pièce par ligne. */}
+        {pieces.length + disparues > 0 && (
+          <Rangee nom={TC.pieces.duMail(pieces.length + disparues)}>
+            {pieces.map((p, i) => (
+              <span key={i} className="block" data-testid="piece-du-mail">
+                {ligneDePiece(p)}
+              </span>
+            ))}
+            {disparues > 0 && (
+              <span className="block font-medium" data-testid="pieces-disparues">
+                {TC.pieces.disparues(disparues)}
+              </span>
+            )}
+          </Rangee>
+        )}
       </>
     );
+  }
   if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;
   if (estEvenement(a))
     return (
@@ -860,7 +879,7 @@ function DetailAValider({
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
-          <ApercuFixe apercu={c.apercu} Rangee={Champ} />
+          <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
           {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
           {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
         </div>

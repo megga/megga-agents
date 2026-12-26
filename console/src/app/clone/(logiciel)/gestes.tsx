@@ -7,8 +7,10 @@ import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/compone
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
 import { NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
+import { domaineRegle, etatRegle } from "@/lib/clone-regles";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
+import { AjouterRegle, SuiteRegle } from "./regles";
 
 // Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
 // Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. La règle de Julien
@@ -222,12 +224,20 @@ type Ligne = {
   valeur: string | null;
   source: string | null;
   aConfirmer: boolean;
+  /** La règle elle-même : ce qu'elle bloque et ce qui reste à confirmer (regles.tsx). */
+  regle?: Portrait["regles"][number];
 };
 
 /** D'où vient une ligne (docs/clone-agent/04, « Tout est sourcé ») : « Lu dans 14 mails » quand plusieurs mails le disent. */
 function sourceDe(s: string, vu?: number): string | null {
   if (vu && vu > 1 && s.startsWith("gmail_")) return TC.luDans(vu, s === "gmail_recus");
   return TC.sources[s] ?? null;
+}
+
+/** Une règle dont les mots viennent de son texte : le corriger la désarme jusqu'aux nouveaux mots, et la correction le dit. */
+export function avantDeCorriger(l: Pick<Ligne, "regle">): string | null {
+  const etat = l.regle ? etatRegle(l.regle).etat : null;
+  return etat === "active" || etat === "proposee" ? TC.regles.corriger[etat] : null;
 }
 
 function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
@@ -240,14 +250,23 @@ function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
       titre: TC.sections.personnes,
       l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, valeur: x.lien ?? "", source: sourceDe(x.source, x.vu), aConfirmer: !x.confirme })),
     },
-    { titre: TC.sections.regles, l: p.regles.filter((r) => r.active).map((r) => ({ genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: null, aConfirmer: false })) },
+    {
+      titre: TC.sections.regles,
+      l: p.regles
+        .filter((r) => r.active)
+        .map((r) => {
+          const ou = domaineRegle(r);
+          return { genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: ou && TC.domaines[ou], aConfirmer: etatRegle(r).etat === "proposee", regle: r };
+        }),
+    },
     {
       titre: TC.sections.missions,
       l: p.missions
         .filter((x) => x.etat !== "refusee")
         .map((x) => ({ genre: "mission" as const, id: x.id, texte: x.description, valeur: null, source: null, aConfirmer: false })),
     },
-  ].filter((s) => s.l.length);
+    // Les règles restent, même vides : on en ajoute ici.
+  ].filter((s) => s.l.length || s.titre === TC.sections.regles);
 }
 
 /**
@@ -281,7 +300,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
   };
   return (
     <div className={cadre} data-testid="portrait">
-      {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
+      {sections.every((s) => !s.l.length) && <span className={SOUCI}>{TC.portraitVide}</span>}
       {sections.map((s) => (
         <div key={s.titre} className="flex flex-col gap-1">
           <span className="ml-2 text-[13px] leading-[18px] font-medium text-c-texte-3">{s.titre}</span>
@@ -302,6 +321,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   readOnly={envoi}
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
+                  aria-describedby={avantDeCorriger(l) ? "avant-de-corriger" : undefined}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
                 />
@@ -320,13 +340,19 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 <button type="submit" aria-disabled={envoi} className={`${PLEIN} ${OCCUPE}`} disabled={!edition.valeur.trim()}>
                   {TC.enregistrer}
                 </button>
+                {avantDeCorriger(l) && (
+                  <span id="avant-de-corriger" className="w-full text-[13px] leading-[18px] text-c-texte-2">
+                    {avantDeCorriger(l)}
+                  </span>
+                )}
                 <span role="status" className={souci ? "w-full " + SOUCI : "sr-only"}>
                   {souci}
                 </span>
               </form>
             ) : (
               <div key={`${l.genre}-${l.id}`} data-portrait={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
-                <span className="min-w-0 flex-1">{l.texte}</span>
+                {/* Une règle est une phrase : au téléphone, elle prend la ligne, et ses gestes passent dessous. */}
+                <span className={`min-w-0 flex-1 ${l.regle ? "[overflow-wrap:anywhere] @max-[700px]:basis-full" : ""}`}>{l.texte}</span>
                 {l.source && <span className="flex-none text-[12.5px] text-c-texte-3">{l.source}</span>}
                 {l.aConfirmer && <span className="flex-none text-[12.5px] font-medium text-c-texte-2">{TC.aConfirmer}</span>}
                 {l.genre === "mission" && missionDe(l.id)?.etat === "acceptee" && <span className="flex-none text-[12.5px] font-semibold">{TC.acceptee}</span>}
@@ -353,9 +379,11 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                     <GesteMission mission={missionDe(l.id)!} relire={relire} />
                   </div>
                 )}
+                {l.regle && <SuiteRegle regle={l.regle} relire={relire} />}
               </div>
             ),
           )}
+          {s.titre === TC.sections.regles && <AjouterRegle relire={relire} />}
         </div>
       ))}
       <span role="status" className={souci && !edition ? SOUCI : "sr-only"}>

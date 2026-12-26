@@ -7,6 +7,7 @@
 // L'horaire suit le moteur (clone/src/titulaire/routines.ts) : la même fréquence en quatre formes, la même prochaine
 // occurrence (prochainInstant), changement d'heure compris, dans le fuseau du titulaire que la carte porte (celui de son clone).
 
+import { cartesChoix } from "./clone-choix";
 import { cartesConfiees } from "./clone-confiee";
 import { cartesConnexion } from "./clone-outils";
 import { TC } from "./textes-clone";
@@ -115,8 +116,8 @@ export function cartesRoutine(v: unknown): CarteDeRoutine[] {
   return l;
 }
 
-/** Les cartes d'un échange que l'écran peut montrer : les tâches confiées, les applications à connecter, puis les routines ; aucune autre. */
-export const cartesDuFil = (v: unknown) => [...cartesConfiees(v), ...cartesConnexion(v).map((c) => ({ genre: "connexion" as const, ...c })), ...cartesRoutine(v)];
+/** Les cartes d'un échange que l'écran peut montrer : les tâches confiées, les applications à connecter, les routines, puis les questions à choix ; aucune autre. */
+export const cartesDuFil = (v: unknown) => [...cartesConfiees(v), ...cartesConnexion(v).map((c) => ({ genre: "connexion" as const, ...c })), ...cartesRoutine(v), ...cartesChoix(v)];
 
 /** Ce que la bulle dit avec les cartes (la toile) : la demande bornée à une fois par jour, au 28, ou les 20 routines atteintes. */
 export function phrasesDesRoutines(l: readonly CarteDeRoutine[]): string[] {

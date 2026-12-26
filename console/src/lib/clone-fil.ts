@@ -51,6 +51,19 @@ export function parJour<T extends { le?: unknown }>(l: readonly T[], zone: Zone,
 type Bulle = { id: number | string; cle?: string; auteur: string; texte: string };
 
 /**
+ * Les envois retrouvés à la porte : chacun reconnu à son texte et à son nombre de pièces, après ce qui était connu à son envoi.
+ * Rend, pour la bulle locale de chacun, l'identifiant de sa demande.
+ */
+export function envoisRetrouves(attente: ReadonlyMap<string, { t: string; n: number; connu: number }>, relues: readonly (Bulle & { pieces?: readonly unknown[] })[]): Map<string, number> {
+  const retrouves = new Map<string, number>();
+  for (const [local, p] of attente) {
+    const x = relues.find((x) => typeof x.id === "number" && x.id > p.connu && x.auteur === "titulaire" && x.texte === p.t && (x.pieces?.length ?? 0) === p.n);
+    if (x) retrouves.set(local, x.id as number);
+  }
+  return retrouves;
+}
+
+/**
  * Les bulles à l'écran et celles relues à la porte, chacune une fois, dans l'ordre ; puis les bulles locales encore en
  * attente. `retrouves` : chaque envoi local reconnu à la porte et l'identifiant de sa demande ; ses bulles locales (la
  * demande, et `-r`, la réponse) s'en vont. Celles qui les remplacent gardent leur clé d'écran : le même échange n'est pas

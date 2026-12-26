@@ -13,7 +13,7 @@ import { TC } from "@/lib/textes-clone";
 // la question de l'ajout, et l'écran rendu avec les agents de la coquille.
 
 const rien = async () => ({ ok: false as const, erreur: "" });
-const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
+const CONTEXTE = { agents: null, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
 
 describe("les fiches", () => {
