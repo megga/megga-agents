@@ -35,7 +35,13 @@ export const TOURS_EN_COURS = { compte: 12, total: 60 };
 export const SILENCE_MAX_MS = 15_000;
 /** Ce qu'un client a, en tout, pour envoyer un corps qui tient une place, puis autant pour lire sa réponse. */
 export const TRANSFERT_MAX_MS = 120_000;
+/**
+ * Le même temps pour un message avec pièces, jusqu'à 25 Mio : dix minutes, pour une connexion lente. Node coupe de son côté
+ * une requête qui n'est pas arrivée en entier en 300 s (requestTimeout, laissé à sa valeur) : c'est lui qui borne ces envois.
+ */
+export const ENVOI_TRANSFERT_MAX_MS = 600_000;
 const DELAIS: Delais = { silence: SILENCE_MAX_MS, arrivee: TRANSFERT_MAX_MS };
+const DELAIS_ENVOIS: Delais = { silence: SILENCE_MAX_MS, arrivee: ENVOI_TRANSFERT_MAX_MS };
 
 /** Ce qui se compte : les octets de chaque réserve, et le nombre de tours. */
 const BORNES = { ...RESERVES, toursEnCours: TOURS_EN_COURS };
@@ -96,7 +102,7 @@ function prendrePlace(reserve: Reserve, compte: string, requete: Request): Place
       if (!--tenants) compter(-1);
     };
   };
-  return { lecture: { max, delais: DELAIS, tenir }, rendre: tenir() };
+  return { lecture: { max, delais: reserve === "envois" ? DELAIS_ENVOIS : DELAIS, tenir }, rendre: tenir() };
 }
 
 /** Traite une requête, la place de son corps tenue jusqu'à la fin du traitement ; null, rien n'étant lu, s'il n'y en a pas. */

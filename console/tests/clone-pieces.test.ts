@@ -8,7 +8,7 @@ import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { oublierSessions } from "@/lib/clone";
 import { ACCEPTE, BORNES_PIECES, CODES_PIECES, codesDuPlateau, estPhoto, extensionDe, idDocument, metaDe, nomEnvoye, nomPiece, piecesDe, statutDuRefus, texteDuRefus, typeLu, verifierPiece, verifierPieces } from "@/lib/clone-pieces";
 import { direSessionExpiree, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
-import { RESERVES, SILENCE_MAX_MS } from "@/lib/corps-en-vol";
+import { ENVOI_TRANSFERT_MAX_MS, RESERVES, SILENCE_MAX_MS, TRANSFERT_MAX_MS } from "@/lib/corps-en-vol";
 import { TC } from "@/lib/textes-clone";
 import { RESTE_MAX } from "../amorce/interne.mjs";
 import { BORNES_PIECES as BORNES_DU_MOTEUR, ERREURS_PIECES } from "../../clone/commun/pieces";
@@ -817,6 +817,29 @@ describe("la réserve des gros envois", () => {
     await vi.advanceTimersByTimeAsync(10 * SILENCE_MAX_MS);
     petit.finir();
     expect((await petit.reponse).status).toBe(200);
+  });
+
+  it(`un gros envoi a ${ENVOI_TRANSFERT_MAX_MS / 60_000} minutes pour arriver : lent mais régulier, il passe au-delà des ${TRANSFERT_MAX_MS / 1000} s des autres réserves ; en retard sur ce rythme, il est refusé`, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const TAILLE = 1_000_000;
+    const part = (n: number) => new TextEncoder().encode(`${"a".repeat(n - 2)}\r\n`);
+    // Un cinquantième toutes les 10 s : 500 s en tout.
+    const lent = await envoi("t_un", TAILLE);
+    for (let t = 0; t < 2 * TRANSFERT_MAX_MS; t += 10_000) {
+      lent.envoyer(part(TAILLE / 50));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(reserve().total).toBe(TAILLE);
+    lent.finir();
+    expect((await lent.reponse).status).toBe(200);
+    // Un centième toutes les 10 s : 1 000 s en tout, en retard après une minute.
+    const retard = await envoi("t_un", TAILLE);
+    for (let t = 0; t < TRANSFERT_MAX_MS && reserve().total; t += 10_000) {
+      retard.envoyer(part(TAILLE / 100));
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(await issue(retard.reponse)).toEqual([400, { erreur: TC.erreurChamps }]);
+    expect(reserve().total).toBe(0);
   });
 });
 
