@@ -190,12 +190,13 @@ export default defineConfig(async () => ({
   // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
   test: {
     setupFiles: ["./test/preparer.ts"],
-    // Quinze secondes par essai et par crochet, au lieu des cinq de vitest : les essais traversent plusieurs Workers et les
-    // plus longs (c4-plancher, securite, la panne de Google et ses reprises de 300 ms puis 600 ms par palier) prennent 2 à
-    // 4 s quand la CI passe, et dépassaient les cinq secondes sur une machine lente (22.12.2026). Un essai qui dépasse son
-    // délai n'est pas arrêté pour autant : il continue de tourner une fois abandonné, et laisse derrière lui un journal vidé
-    // ou une réservation de trésorerie que les essais suivants lisent, d'où des échecs ailleurs, sur des assertions sans
-    // rapport (constat du 17.12.2026). Le crochet compte autant : les beforeEach d'ici appellent le réseau.
+    // Quinze secondes par essai et par crochet. Le défaut de vitest est de cinq secondes par essai et de dix par crochet : les
+    // essais traversent plusieurs Workers et les plus longs (c4-plancher, securite, la panne de Google et ses reprises de
+    // 300 ms puis 600 ms par palier) prennent 2 à 4 s quand la CI passe, et dépassaient les cinq secondes sur une machine
+    // lente (22.12.2026). Un essai qui dépasse son délai n'est pas arrêté pour autant : il continue de tourner une fois
+    // abandonné, et laisse derrière lui un journal vidé ou une réservation de trésorerie que les essais suivants lisent, d'où
+    // des échecs ailleurs, sur des assertions sans rapport (constat du 17.12.2026). Le crochet compte autant : les beforeEach
+    // d'ici appellent le réseau.
     testTimeout: 15_000,
     hookTimeout: 15_000,
     include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
