@@ -5,7 +5,8 @@
 // Un numéro se lit en groupes de chiffres : d'un trait, dans ses groupes usuels, ou dans d'autres quand sa clé de contrôle tombe
 // juste, séparés par un à trois blancs, points, tirets, barres, apostrophes ou « _ ». Sa longueur exacte, son début (756 ; 80 et le
 // pays) et sa clé le distinguent d'un téléphone ou d'une liste de montants. Sans clé qui tranche (la carte, ou un numéro français
-// écrit sans la sienne), il faut une forme connue, ou un mot de l'assurance juste à côté.
+// écrit sans la sienne), il faut une forme connue, ou un mot de l'assurance juste à côté. D'un trait et sans sa clé, un numéro français
+// a aussi la forme d'un horodatage en millisecondes : seule une phrase en fait un numéro, pas une donnée (enPhrase).
 
 export type GenreAssure = "avs" | "secu-fr" | "carte-assure";
 
@@ -15,7 +16,7 @@ export interface NumeroAssure {
   fin: number;
   /**
    * « forme » : il a ses groupes usuels et une clé fausse, mal recopié, ou deux téléphones qui se suivent. « possible » : un numéro
-   * français sans sa clé, que rien n'annonce et qui peut être un horodatage ; le sas le masque, le texte garde sa classe.
+   * français sans sa clé, que rien n'annonce ; le sas le masque après les références et les adresses, le texte garde sa classe.
    */
   niveau: "sur" | "forme" | "possible";
 }
@@ -65,13 +66,15 @@ function cleAvs(d: string): boolean {
   return somme % 10 === 0;
 }
 
-/** Le mois de naissance et la clé d'un numéro de sécurité sociale : 97 moins le reste de ses treize premiers chiffres par 97. */
-const cleSecu = (d: string): boolean => /^...(?:0[1-9]|1[0-2])/.test(d) && 97 - (Number(d.slice(0, 13)) % 97) === Number(d.slice(13));
-
-/** Un numéro de sécurité sociale sans sa clé : le sexe, l'année, puis un mois, un département, une commune et un ordre plausibles. */
-const SANS_CLE = /^[12][0-9]{2}(?:0[1-9]|1[0-2])(?!00)[0-9]{2}(?!000)[0-9]{3}(?!000)[0-9]{3}$/;
-/** Sa clé écrite à part (« clé 49 », « clé : 49 »). */
-const CLE_A_PART = /^[^\p{L}\p{N}]{0,5}cl(?:é|e\u0301?)[^\p{L}\p{N}]{0,5}[0-9]{2}(?![0-9])/iu;
+/** La clé d'un numéro de sécurité sociale : 97 moins le reste de ses treize premiers chiffres par 97. */
+const cleSecu = (d: string): boolean => 97 - (Number(d.slice(0, 13)) % 97) === Number(d.slice(13));
+/** Son mois de naissance. Un numéro attribué sans date connue en porte un autre : il faut alors un mot qui l'annonce. */
+const MOIS = /^...(?:0[1-9]|1[0-2])/;
+/** Le même sans sa clé : le sexe, l'année et le mois, puis un département, une commune et un ordre plausibles. */
+const SANS_CLE = /^[12][0-9]{4}(?!00)[0-9]{2}(?!000)[0-9]{3}(?!000)[0-9]{3}$/;
+/** Sa clé écrite à part (« clé 49 », « clef : 49 », « clé de contrôle 49 »), ou seule entre parenthèses (« (49) »). */
+const CLE_A_PART = /^[^\p{L}\p{N}]{0,5}cl(?:é|ef|e\u0301?)(?:\s{1,3}de\s{1,3}contr(?:ô|o\u0302?)le)?[^\p{L}\p{N}]{0,5}[0-9]{2}(?![0-9])/iu;
+const CLE_SEULE = /^\s{0,3}\(\s?([0-9]{2})\s?\)/;
 
 /**
  * Le début d'une carte d'assuré : 80 (la santé, ISO/IEC 7812), puis le pays (ISO 3166-1) : l'Union, l'Islande, le Liechtenstein,
@@ -97,15 +100,53 @@ const PAR_LONGUEUR: Record<number, { genre: GenreAssure; premier: string }[] | u
 /** Le plus long de ces numéros. */
 const CHIFFRES_MAX = 20;
 
-/** Un mot de l'assurance, à trente signes au plus d'un numéro, sans autre chiffre entre les deux. */
-const MOT =
-  "(?:(?<![a-z])(?:nir|s[ée]cu|ceam|ehic|assur[ée]e?s?)(?![a-z])|s[ée]curit[ée][ _-]sociale|social[ _-]security|insee|carte[ _-]vitale|assurance[ _-]maladie|health[ _-]insurance|insurance[ _-](?:card|number)|versicherten|krankenkass|krankenversicher|assicurat|tessera[ _-]sanitaria)";
+/** Un jeton que le sas a déjà posé : le nom ou l'adresse qu'il remplace. */
+const JETON = "\\[(?:TITULAIRE|[A-Z]+_[0-9]+)\\]";
+/** Entre deux mots : un blanc, un tiret, une fin de ligne, ou rien dans le nom d'une clé (« numeroSecu »). */
+const E = "[\\s_-]{0,3}";
+/** Les mots de l'assurance, en français, en anglais, en allemand et en italien. « SS » seul est trop court : « n° SS ». */
+const MOT = `(?:${[
+  `(?<![a-z])(?:(?:num(?:éro)?|no)${E})?(?:nir|sécu|ssn|ceam|ehic|assurée?s?)(?![a-z])`,
+  `(?<![a-z])n(?:[°º]|o|um(?:éro)?)\\.?${E}(?:de\\s{1,3})?ss(?![a-z])`,
+  "(?<![a-z])(?:ahv|cpam)",
+  "insee",
+  `sécurité${E}sociale`,
+  `(?:assurance|caisse)${E}maladie`,
+  `carte${E}vitale`,
+  `social${E}security`,
+  `health${E}insurance`,
+  `insurance${E}(?:card|number)`,
+  "versicherten",
+  `versicherungs${E}(?:nummer|nr|karte)`,
+  "krankenkass",
+  "krankenversicher",
+  "assicurat",
+  `assicurazione${E}malattia`,
+  `cassa${E}malati`,
+  `sicurezza${E}sociale`,
+  `tessera${E}sanitaria`,
+].join("|")})`.replaceAll("é", "(?:é|e\\u0301?)");
+/**
+ * Un mot de l'assurance annonce un numéro à trente signes au plus, devant ou derrière. Entre les deux, un nombre d'un ou deux chiffres
+ * (« NIR (13 chiffres) : »), jamais un plus long, un autre objet, ni la clé d'une autre valeur (« "assure":"Paul","le":1800… »).
+ */
 const PRES = 30;
-const ANNONCE_AVANT = new RegExp(`${MOT}[^0-9{}[\\]]{0,${PRES}}$`, "i");
-const ANNONCE_APRES = new RegExp(`^[^0-9{}[\\]]{0,${PRES}}${MOT}`, "i");
+const ENTRE = `(?:(?!,\\s?"[^"]{0,40}"\\s?:)[^0-9{}[\\]]|(?<![0-9])[0-9]{1,2}(?![0-9])|${JETON}){0,${PRES}}`;
+const ANNONCE_AVANT = new RegExp(`${MOT}${ENTRE}$`, "i");
+const ANNONCE_APRES = new RegExp(`^${ENTRE}${MOT}`, "i");
 /** La fenêtre lue de chaque côté : la distance, et le plus long de ces mots. */
 const FENETRE = PRES + 25;
 const annonce = (t: string, debut: number, fin: number) => ANNONCE_AVANT.test(t.slice(Math.max(debut - FENETRE, 0), debut)) || ANNONCE_APRES.test(t.slice(fin, fin + FENETRE));
+
+/** Deux mots, ou un mot et « : » détaché de lui, juste devant un nombre : « mon numéro est », « Voici : ». Collé, « : » suit le nom d'une donnée. */
+const PHRASE = /(?<![\p{L}\p{M}])\p{L}[\p{L}\p{M}]*[^\p{L}\p{N}]{1,3}\p{L}[\p{L}\p{M}]*(?:\s+|\s?[(«“]\s?)$|\p{L}\p{M}*\s:\s*$/u;
+/** Les signes d'une donnée ou d'un journal. */
+const DONNEE = /[{}[\]=_]|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}:[0-9]{2}:[0-9]{2}/;
+/** Un nombre est-il dans une phrase ? Lu sur les soixante signes devant lui, depuis le début de la ligne, de la cellule, de la chaîne ou après la balise. */
+function enPhrase(t: string, debut: number): boolean {
+  const avant = t.slice(Math.max(debut - 60, 0), debut).split(/[\t\n\v\f\r\u2028\u2029">]/).at(-1)!.replace(new RegExp(JETON, "g"), "Nom");
+  return PHRASE.test(avant) && !DONNEE.test(avant);
+}
 
 /** Des milliers séparés : trois chiffres dans chaque groupe, un à trois dans le premier. */
 const enMilliers = (g: Groupe[]) => g[0].chiffres.length <= 3 && g.slice(1).every((x) => x.chiffres.length === 3);
@@ -139,6 +180,25 @@ function deuxTelephones(t: string, g: Groupe[], coupes: number[]): boolean {
 
 const COLLE = /[A-Za-z0-9_]/;
 
+/** Où se coupe une suite de groupes. */
+function coupesDe(g: Groupe[]): number[] {
+  let n = 0;
+  return g.slice(0, -1).map((x) => (n += x.chiffres.length));
+}
+
+/**
+ * Ces treize chiffres, que rien n'annonce, peuvent-ils être un numéro français sans sa clé ? Dans ses groupes usuels et sous un même
+ * signe, ou d'un trait dans une phrase. Ni la suite d'une référence ou d'un nombre décimal, ni un nombre devant un téléphone d'un
+ * trait (« 125 0612345678 »).
+ */
+function possible(t: string, g: Groupe[]): boolean {
+  const d = g.map((x) => x.chiffres).join("");
+  if (!SANS_CLE.test(d) || !MOIS.test(d) || /[\p{L}\p{N}_./-]$/u.test(t.slice(Math.max(g[0].debut - 2, 0), g[0].debut))) return false;
+  if (g.length === 1) return enPhrase(t, g[0].debut);
+  const coupes = coupesDe(g);
+  return memeSigne(g.slice(1).map((x) => x.ecart!)) && coupes.every((c) => COUPES_SECU.has(c)) && coupes.at(-1)! > 3 && !(g.length === 2 && g[1].ecart!.point);
+}
+
 /** Ces groupes, de la longueur de ce genre, en font-ils un numéro ? */
 function juger(t: string, genre: GenreAssure, g: Groupe[]): NumeroAssure["niveau"] | null {
   const d = g.map((x) => x.chiffres).join("");
@@ -146,8 +206,7 @@ function juger(t: string, genre: GenreAssure, g: Groupe[]): NumeroAssure["niveau
   // Aucune lettre ni « _ » ne le touche.
   const isole = !COLLE.test(t[debut - 1] ?? "") && !COLLE.test(t[fin] ?? "");
   const ecarts = g.slice(1).map((x) => x.ecart!);
-  let n = 0;
-  const coupes = g.slice(0, -1).map((x) => (n += x.chiffres.length));
+  const coupes = coupesDe(g);
   // Sur une ligne, coupé une fois au plus.
   const uneSuite = ecarts.every((e) => e.joint || e.coupure) && ecarts.filter((e) => e.coupure).length <= 1;
   // Des virgules séparent des valeurs, sauf entre des milliers qu'aucun autre nombre ne touche par une virgule.
@@ -161,21 +220,22 @@ function juger(t: string, genre: GenreAssure, g: Groupe[]): NumeroAssure["niveau
 
   if (genre === "secu-fr" && d.length === 13) {
     if (!SANS_CLE.test(d) || !(uneSuite || ecarts.every((e) => e.large))) return null;
-    if (annonce(t, debut, fin) || CLE_A_PART.test(t.slice(fin, fin + 20))) return "sur";
-    // Ni la fin d'un nombre décimal, ni un nombre devant un téléphone d'un trait (« 125 0612345678 »).
-    const decimal = g[0].ecart?.point || (g.length === 2 && ecarts[0].point);
-    return isole && !decimal && memeSigne(ecarts) && coupes.every((c) => COUPES_SECU.has(c)) && (g.length === 1 || coupes.at(-1)! > 3) ? "possible" : null;
+    const apres = t.slice(fin, fin + 40);
+    const seule = CLE_SEULE.exec(apres)?.[1];
+    if (CLE_A_PART.test(apres) || (seule && MOIS.test(d) && cleSecu(d + seule)) || annonce(t, debut, fin)) return "sur";
+    return isole && possible(t, g) ? "possible" : null;
   }
 
   if (genre === "avs" && !d.startsWith("756")) return null;
-  const cle = genre === "avs" ? cleAvs(d) : cleSecu(d);
+  const cle = genre === "avs" ? cleAvs(d) : cleSecu(d) && (MOIS.test(d) || annonce(t, debut, fin));
   const usuels = genre === "avs" ? COUPES_AVS : COUPES_SECU;
   // Dans ses groupes usuels, sa forme suffit : une faute de frappe dans la clé n'en fait pas un autre numéro. Un nombre décimal
   // (« 1.85057899009449 ») a aussi la forme d'un numéro de sécurité sociale : avec des points, la clé décide.
   const auxCoupes = isole && coupes.every((c) => usuels.has(c)) && ecarts.every((e) => e.usuel);
   if (auxCoupes && !(genre === "secu-fr" && ecarts.some((e) => e.point))) return cle ? "sur" : "forme";
-  // Le sas masque aussi une clé fausse derrière un point, avec le numéro sans clé qui la précède.
-  if (!cle) return auxCoupes && coupes.at(-1) === 13 && SANS_CLE.test(d.slice(0, 13)) ? "possible" : null;
+  // Le sas masque aussi une clé fausse derrière un point, avec le numéro sans clé qui la précède. Derrière un blanc, ces deux chiffres
+  // peuvent être le début d'une adresse.
+  if (!cle) return auxCoupes && ecarts.at(-1)!.point && possible(t, g.slice(0, -1)) ? "possible" : null;
   // Cinq valeurs de trois chiffres ont parfois la clé d'un numéro français : un zéro en tête ou un mot de l'assurance les départage.
   if (virgules) return genre === "avs" || zeroEnTete(g) || annonce(t, debut, fin) ? "sur" : null;
   // Un nombre décimal n'en est pas un, même quand sa clé tombe juste.

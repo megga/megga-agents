@@ -154,6 +154,8 @@ describe("un numéro d'assuré est de classe A et masqué en entier, par les rè
       expect(classer([phrase(x)], true).raisons, x).toContain(raison);
       expect(masque(phrase(x)), x).toBe(MASQUEE);
     }
+    // Hors d'eux, la clé décide.
+    expect([...numerosAssures("Commande 75 69 21 70 76 98 0")]).toEqual([]);
   });
 
   it("de larges blancs entre les groupes usuels, avec ou sans lettre corse", () => {
@@ -167,12 +169,13 @@ describe("un numéro d'assuré est de classe A et masqué en entier, par les rè
       }
   });
 
-  it("hors de ses groupes usuels : trois signes au plus entre deux groupes, « _ » compris, et huit blancs après une fin de ligne", () => {
+  it("hors de ses groupes usuels, jusqu'à trois signes entre deux groupes, « _ » compris, et huit blancs après une fin de ligne", () => {
     for (const x of ["7569   2170   7698   5", "7569_2170_7698_5", "7569 _ 2170 _ 7698 _ 5", "7569 2170\n        7698 5"]) {
       expect(classer([phrase(x)], true).raisons, JSON.stringify(x)).toEqual(["avs"]);
       expect(masque(phrase(x)), JSON.stringify(x)).toBe(MASQUEE);
     }
-    for (const x of ["7569    2170    7698    5", "7569 2170\n         7698 5", "7569 2170\n7698\n5", "75 69 21 70 76 98 0"]) expect([...numerosAssures(phrase(x))], JSON.stringify(x)).toEqual([]);
+    // Au-delà, ce sont des colonnes de valeurs : celles-ci ont la clé d'un numéro AVS par hasard.
+    for (const x of ["Stock 7560    1200    3400    0", "Stock 7560 1200\n         3400 0", "Stock 7560 1200\n3400\n0"]) expect([...numerosAssures(x)], JSON.stringify(x)).toEqual([]);
   });
 
   it("une carte dont les groupes n'ont pas de forme connue, quand un mot de l'assurance l'annonce", () => {
@@ -181,15 +184,57 @@ describe("un numéro d'assuré est de classe A et masqué en entier, par les rè
         expect(classer([t], true).raisons, t).toContain("carte-assure");
         expect(masque(t), t).toBe(t.replace(x, "[NUMERO_1]"));
       }
-      expect([...numerosAssures(phrase(x))], x).toEqual([]);
     }
+    // Sans lui, des valeurs quelconques qui commencent comme elle n'en sont pas une.
+    for (const t of ["Relevés 802501 1200 3400 5600 78", "Relevés 80250.12003-400560 0780", "Relevés 80 250 1 120 340 560 780 12", "Relevés 80 250 120 340 560 780912", "Relevés 8025000 8200340056007", "Relevés 8025 0000-1200 3400/5600"]) expect([...numerosAssures(t)], t).toEqual([]);
+  });
+
+  it("chaque mot de l'assurance annonce un numéro, en français, en allemand, en italien et en anglais", () => {
+    const MOTS = [
+      "NIR", "sécu", "secu", "SSN", "CEAM", "EHIC", "assuré", "assurée", "assurés", "n° SS", "N° de SS", "no SS", "numéro SS", "num. SS", "CPAM", "INSEE", "sécurité sociale", "securite sociale", "caisse maladie", "assurance maladie", "assurance-maladie", "carte vitale",
+      "AHV-Nummer", "AHVN", "Sozialversicherungsnummer", "Versicherungsnummer", "Versicherungs-Nr.", "Versicherungskarte", "Versichertenkarte", "Krankenkasse", "Krankenversicherung",
+      "sicurezza sociale", "assicurazione malattia", "cassa malati", "tessera sanitaria", "assicurato",
+      "social security", "health insurance", "insurance card", "insurance number",
+      "numeroSecu", "numero_secu", "noSecu", "numNir", "securiteSociale", "socialSecurityNumber", "healthInsurance",
+      // Coupés par une fin de ligne, ou dont les accents sont écrits à part.
+      "sécurité\nsociale", "caisse\r\nmaladie", "health\ninsurance", "se\u0301curite\u0301 sociale", "nume\u0301ro SS",
+    ];
+    for (const m of MOTS)
+      for (const [x, raison] of [["80 756 112 345 678 911 234", "carte-assure"], ["1850578990094", "secu-fr"]])
+        for (const t of [`Paul, ${m} : ${x}`, `Paul, ${x} (${m})`]) {
+          expect(classer([t], true).raisons, t).toEqual([raison]);
+          expect(masque(t), t).toBe(t.replace(x, "[NUMERO_1]"));
+        }
+    // Trop courts, ou au milieu d'un autre mot.
+    for (const m of ["SS", "le SS", "n° SSL", "souvenir", "insecure", "classe", "message", "casse maladroite", "assurément"]) expect([...numerosAssures(`Paul, ${m} : 80 756 112 345 678 911 234`)], m).toEqual([]);
+  });
+
+  it("le mot est à trente signes au plus, devant ou derrière, sans autre nombre que d'un ou deux chiffres entre les deux", () => {
+    const x = "80 756 112 345 678 911 234";
+    const lu = (t: string) => [...numerosAssures(t)].length > 0;
+    for (const entre of [" ".padEnd(30, "."), " (13 chiffres) : ", " 2 : ", " de l'enfant 1, le "]) {
+      expect(lu(`NIR${entre}${x}`), entre).toBe(true);
+      expect(lu(`${x}${entre}NIR`), entre).toBe(true);
+    }
+    for (const entre of [" ".padEnd(31, "."), " 123 : ", " 2026, lot ", " {a} ", " [a] "]) {
+      expect(lu(`NIR${entre}${x}`), entre).toBe(false);
+      expect(lu(`${x}${entre}NIR`), entre).toBe(false);
+    }
+    // Le mot le plus long, au plus loin, et un nom que le sas a déjà remplacé.
+    expect(lu(`assicurazione - malattia${" ".padEnd(30, ".")}${x}`)).toBe(true);
+    expect(lu(`${x}${" ".padEnd(30, ".")}assicurazione - malattia`)).toBe(true);
+    for (const nom of ["[PERSONNE_12]", "[TITULAIRE]"]) expect(lu(`Caisse maladie de ${nom} : ${x}`), nom).toBe(true);
   });
 
   it("les milliers d'un numéro français sans zéro en tête d'un groupe demandent aussi un mot qui l'annonce", () => {
     // Né en novembre : « 185,117,899,118,425 ».
     const x = "185,117,899,118,425";
     expect(classer([`Numéro de sécurité sociale : ${x}`], true).raisons).toEqual(["secu-fr"]);
-    expect([...numerosAssures(phrase(x))]).toEqual([]);
+    expect([...numerosAssures("[125,125,111,110,126]")]).toEqual([]);
+  });
+
+  it("un numéro corse devant un autre, de part et d'autre d'une adresse e-mail", () => {
+    expect(masque("1 85 05 2A 990 094 90, paul@exemple.fr, 756.9217.0769.85")).toBe("[NUMERO_1], [COURRIEL_1], [NUMERO_2]");
   });
 
   it("deux numéros qui se suivent sont masqués tous les deux", () => {
@@ -226,25 +271,103 @@ describe("un numéro français écrit sans sa clé", () => {
       expect(classer([phrase(x)], true), JSON.stringify(x)).toEqual({ classe: "B", raisons: [] });
       expect(masque(phrase(x)), JSON.stringify(x)).toBe(MASQUEE);
     }
-    for (const [t, attendu] of [["1850578990094,49", "[NUMERO_1],49"], ["1850578990094;49", "[NUMERO_1];49"], ["Dupond,1850578990094,Lyon", "Dupond,[NUMERO_1],Lyon"], ["n° 1.85.05.78.990.094.50", "n° [NUMERO_1]"], ["1850578990094.50", "[NUMERO_1]"]]) {
+    for (const [t, attendu] of [["Voici mon n° 1.85.05.78.990.094.50", "Voici mon n° [NUMERO_1]"], ["Mon numéro est 1850578990094.50", "Mon numéro est [NUMERO_1]"], ["Numéro 1850578 990 094", "Numéro [NUMERO_1]"], ["Mon numéro, 1 85 05 78 990 094", "Mon numéro, [NUMERO_1]"]]) {
       expect(classer([t], true).classe, t).toBe("B");
       expect(masque(t), t).toBe(attendu);
     }
   });
 
+  it("une référence ou une adresse qui le contient a un seul jeton, qui la couvre toute", () => {
+    for (const [t, attendu] of [
+      ["Vu le 1.85.05.78.990.094 18 chemin du Lac", "Vu le [NUMERO_1] [ADRESSE_1]"],
+      ["Vu le 1.85.05.78.990.094\n18 chemin du Lac", "Vu le [NUMERO_1]\n[ADRESSE_1]"],
+      ["Au 12 rue (1.85.05.78.990.094) bâtiment B", "Au 12 rue ([NUMERO_1]) bâtiment B"],
+      ["dossier 1850578990094/2026/00123 : Dupont", "dossier [NUMERO_1] : Dupont"],
+      ["dossier 18505-78-990-094-2026 : Dupont", "dossier [NUMERO_1] : Dupont"],
+      ["Facture 1791112345678-0042, à payer", "Facture [NUMERO_1], à payer"],
+      ["Mon numéro est le dossier 1850578990094/2026", "Mon numéro est le dossier [NUMERO_1]"],
+      ["Adresse : 12 rue des Lilas (1850578990094) bâtiment B, chez Martin", "Adresse : [ADRESSE_1], chez [PRENOM_1]"],
+      ["Adresse : 12 rue des Lilas (1850578 990 094) bâtiment B, chez Martin", "Adresse : [ADRESSE_1], chez [PRENOM_1]"],
+    ]) {
+      expect(classer([t], true).classe, t).toBe("B");
+      expect(masque(t), t).toBe(attendu);
+    }
+  });
+
+  it("d'un trait et sans annonce, il est masqué dans une phrase et reste lisible dans une donnée, où c'est un horodatage", () => {
+    const h = "1800612345991";
+    for (const t of [`Mon numéro est ${h}, merci.`, `Voici : ${h}`, `Bonjour,\nmon numéro est ${h}`, `C'est ${h}.`, `Jean Dupont (${h})`, `Né en 1980, il a le numéro\u00a0: ${h}`, `<p>Mon numéro est ${h}</p>`, `<p id=a>Mon numéro est ${h}</p>`, `id=4\tmon numéro est ${h}`, `| 4 | mon numéro est ${h} |`, `Sauvegarde du 26.12.2026, mon numéro est ${h}`]) {
+      expect(classer([t], true), t).toEqual({ classe: "B", raisons: [] });
+      expect(pseudonymiser(t, nouvelleTable(), []).texte, t).not.toContain(h);
+    }
+    // La phrase est lue jusqu'au nom que le sas a déjà remplacé, et dans la valeur d'un JSON.
+    expect(pseudonymiserLu(`Bonjour, pour Julie Martin : ${h}`, nouvelleTable(), [{ genre: "personne", valeur: "Julie Martin" }]).texte).toBe("Bonjour, pour [PERSONNE_1] : [NUMERO_1]");
+    expect(pseudonymiserLu(`Pages {4}\\npour Julie Martin : ${h}`, nouvelleTable(), [{ genre: "personne", valeur: "Julie Martin" }]).texte).toBe("Pages {4}\\npour [PERSONNE_1] : [NUMERO_1]");
+    expect(masque(JSON.stringify({ le: 4, note: `Bonjour, mon numéro est ${h}.` }), pseudonymiserLu)).toBe('{"le":4,"note":"Bonjour, mon numéro est [NUMERO_1]."}');
+    for (const t of [
+      `{"date_updated":${h}}`, `Résultat : {"date_updated":${h},"id":4}`, `{"date_updated": "${h}", "id": 4}`, `[{"le":${h}},{"le":${h}}]`, `[${h}, ${h}]`, `{date mise à jour : ${h}}`,
+      `date_updated=${h}`, `status=ok relu à ${h}`, `mis à jour = ${h}`, `mis_à_jour le ${h}`, `Mis à jour: ${h}`, `created: ${h}`,
+      `nom;le;total\nPaul;${h};12`, `Paul,${h},12`, `Vu par Paul ; ${h}`, `Vu par Paul\t${h}\tLyon`, `Vu par Paul\n${h}\n${h}`, `| Vu par Paul | ${h} | 12 |`, `Vu par, ${h}`,
+      `2027-01-20 service en route ${h}`, `INFO 10:42:07 service en route ${h}`, `[INFO] service en route ${h}`, `${h} service en route`, `event ${h}`, h, `le,\n${h}\n${h}`,
+    ]) {
+      expect(classer([t], true), t).toEqual({ classe: "B", raisons: [] });
+      expect(masque(t), t).toBe(t);
+      expect(masque(t, pseudonymiserLu), t).toBe(t);
+    }
+  });
+
+  it("dans une donnée, le mot de l'assurance qui la nomme l'emporte ; celui d'une autre valeur ne compte pas", () => {
+    const h = "1800612345991";
+    for (const t of [`{"numeroSecu":${h}}`, `{"numero_secu": "${h}"}`, `{"nir":${h},"id":4}`, `nir=${h}`, `NIR;${h}`, `| Sécurité sociale | ${h} |`, `["NIR","${h}"]`]) {
+      expect(classer([t], true).raisons, t).toEqual(["secu-fr"]);
+      expect(masque(t), t).toBe(t.replace(h, "[NUMERO_1]"));
+    }
+    for (const t of [`{"nir":null,"le":${h}}`, `{"le":${h},"nir":null}`, `{"assure":"Paul", "le" : ${h}}`]) {
+      expect(classer([t], true), t).toEqual({ classe: "B", raisons: [] });
+      expect(masque(t), t).toBe(t);
+    }
+  });
+
+  it("sa clé écrite à part : « clé », « clef », « clé de contrôle », ou la bonne clé entre parenthèses", () => {
+    const x = "1 85 05 78 990 094";
+    for (const suite of [" clé 49", " clef 49", " clef : 49", " clé de contrôle 49", ", clé de contrôle : 49", " (clef 49)", " (49)", " ( 49 )", "(49)", " cle\u0301 49", " cle\u0301 de contro\u0302le 49"]) {
+      expect(classer([`${x}${suite}`], true).raisons, suite).toEqual(["secu-fr"]);
+      expect(masque(`${x}${suite}`), suite).toBe(`[NUMERO_1]${suite}`);
+    }
+    for (const suite of [" (48)", " (490)", " (4)", " (49 ans)", " clé de la porte 49", " clef 491"]) expect(classer([`${x}${suite}`], true), suite).toEqual({ classe: "B", raisons: [] });
+    expect(classer(["1 85 31 78 990 094 (77)"], true).classe).toBe("B");
+    // Un horodatage ordinaire devant deux chiffres entre parenthèses.
+    expect(classer(["1700000000000 (39)", "1851578990094 (59)"], true).classe).toBe("B");
+  });
+
+  it("annoncé, il peut porter un mois qui n'en est pas un : une naissance sans date connue", () => {
+    for (const x of ["1.85.31.78.990.094", "1 85 31 78 990 094", "1855078990094", "1 85 99 78 990 094", "1 85 13 78 990 094"]) {
+      expect(classer([`NIR ${x}`], true).raisons, x).toEqual(["secu-fr"]);
+      expect(masque(`NIR ${x}`), x).toBe("NIR [NUMERO_1]");
+      expect([...numerosAssures(phrase(x))], x).toEqual([]);
+    }
+    // Avec sa clé, dans d'autres groupes que les siens.
+    expect(masque("NIR 1.85.31.78.990.094.77")).toBe("NIR [NUMERO_1]");
+    expect([...numerosAssures("Lot 185 3178 9900 9477")]).toEqual([]);
+    // Un département, une commune ou un ordre à zéro n'existent pas, même annoncés.
+    for (const x of ["1700000000000", "1850500990094", "1850578000094", "1850578990000"]) expect([...numerosAssures(`NIR ${x}`)], x).toEqual([]);
+  });
+
   it("un horodatage, une décimale, un nom de fichier ou une quantité devant un téléphone restent lisibles", () => {
     // Le mois, le département, la commune ou l'ordre d'un numéro n'y sont pas plausibles.
-    for (const t of ["Le 1798243200000", "Le 1700000000000", "Le 1800500000000", "Le 1800500512345", "Le 1800512000123", "Le 1800512345000", "Mesure 46.1850578990094", "Mesure 1.850578990094", "Mesure 18505.78990094", "Mesure 1.85057899009450", "Le 1800500500123.50", "photo_1850578990094.jpg"]) {
+    for (const t of ["C'est le 1798243200000", "C'est le 1700000000000", "C'est le 1800500000000", "C'est le 1800500512345", "C'est le 1800512000123", "C'est le 1800512345000", "La mesure est 46.1850578990094", "La mesure est 1.850578990094", "La mesure est 18505.78990094", "La mesure est 1.85057899009450", "C'est le 1800500500123.50", "C'est la photo_1850578990094.jpg", "C'est la photo-1850578990094.jpg", "C'est dans a/1850578990094", "C'est l'image a1850578990094"]) {
       expect(classer([t], true).classe, t).toBe("B");
       expect(masque(t), t).toBe(t);
     }
+    // La suite d'une référence ou d'un mot n'en est pas un, en groupes non plus.
+    for (const x of ["a1-85-05-78-990-094", "a-1-85-05-78-990-094", "a/1/85/05/78/990/094", "a.1.85.05.78.990.094", "1 85 05 78 990 094kg", "1 85 05 78 990 094_2"]) expect([...numerosAssures(x)], x).toEqual([]);
     expect(masque("Lot 125 0612345678")).toBe("Lot 125 [TELEPHONE_1]");
     expect(masque("Lot 1 12 0612345678")).toBe("Lot 1 12 [TELEPHONE_1]");
     // Deux séparateurs différents : une date entre deux nombres.
     expect([...numerosAssures("Lot 2 12.05.26 123 456")]).toEqual([]);
     // N'annoncent rien : un mot qui contient « sécu » ou finit par « nir », un mot de l'assurance devant un autre nombre ou hors de
     // l'objet, « clé » sans ses deux chiffres.
-    for (const t of ["insecure 1850578990094, security 1850578990094", "Un souvenir : 1850578990094", "Sécu 12, lot 1850578990094", '{"assure":{"le":1850578990094}}', "1850578990094, clé de la porte", "1850578990094 clé 491"])
+    for (const t of ["insecure 1850578990094, security 1850578990094", "Un souvenir : 1850578990094", "Sécu 1234, lot 1850578990094", '{"assure":{"le":1850578990094}}', "1850578990094, clé de la porte", "1850578990094 clé 491"])
       expect(classer([t], true).classe, t).toBe("B");
     expect([...numerosAssures("Lot 18505 7899 0094")]).toEqual([]);
   });
@@ -365,12 +488,12 @@ describe("ce qui ressemble à un numéro d'assuré et n'en est pas un", () => {
     // Un tirage fixe : le même tableau à chaque passage.
     let graine = 26;
     const tirer = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
-    const lignes = Array.from({ length: 1500 }, (_, i) => [`${1 + (i % 28)}.0${1 + (i % 9)}.2026`, `${100 + tirer(9000)}.${10 + tirer(90)}`, String(tirer(100000)), `0${tirer(90) + 10} ${100 + tirer(900)} ${10 + tirer(90)} ${10 + tirer(90)}`]);
+    // Un mot entre les nombres : leurs chiffres réunis n'ont pas la clé d'une carte bancaire.
+    const lignes = Array.from({ length: 1500 }, (_, i) => [`${1 + (i % 28)}.0${1 + (i % 9)}.2026`, "facture", `${100 + tirer(9000)}.${10 + tirer(90)}`, "stock", String(tirer(100000)), "appeler", `0${tirer(90) + 10} ${100 + tirer(900)} ${10 + tirer(90)} ${10 + tirer(90)}`, "fin"]);
     for (const [colonne, ligne] of [["\t", "\n"], [";", "\n"], [",", "\n"], [" | ", "\n"]]) {
       const t = lignes.map((l) => l.join(colonne)).join(ligne);
       expect([...numerosAssures(t)], JSON.stringify(colonne)).toEqual([]);
-      // Les règles entières aussi : ce tableau n'a ni carte ni autre numéro.
-      expect(classer([t], true).raisons.filter((r) => r !== "carte"), JSON.stringify(colonne)).toEqual([]);
+      expect(classer([t], true), JSON.stringify(colonne)).toEqual({ classe: "B", raisons: [] });
     }
   });
 

@@ -68,3 +68,22 @@ test("une longue suite de chiffres se lit et se masque dans un temps proportionn
       assert.ok(long < court * RAPPORT, `${nom}, ${JSON.stringify(m)} répété : ${Math.round(court)} ms pour ${COURT} signes, ${Math.round(long)} ms pour ${COURT * FOIS}`);
     }
 });
+
+// Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
+const HORODATAGES = {
+  "un JSON": (l) => JSON.stringify(l.map((x, id) => ({ id, date_updated: x }))),
+  "un CSV": (l) => l.map((x, i) => `${i};${x};payé`).join("\n"),
+  "un journal": (l) => l.map((x) => `2027-01-20 10:12:44 service en route ${x}`).join("\n"),
+};
+
+test("des horodatages tous différents, dans une donnée, se lisent et se masquent dans un temps proportionnel à leur nombre", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  for (const [nom, lire] of [["classe", contientA], ["sas", masquer]])
+    for (const [forme, ecrire] of Object.entries(HORODATAGES)) {
+      const texte = (n) => ecrire(Array.from({ length: n }, (_, i) => 1_800_500_500_000 + i * 137_001));
+      const long = duree(texte(1000 * FOIS), NEGLIGEABLE_MS, lire);
+      if (long < NEGLIGEABLE_MS) continue;
+      const court = Math.max(duree(texte(1000), 0, lire), 1);
+      assert.ok(long < court * RAPPORT, `${nom}, ${forme} : ${Math.round(court)} ms pour 1000 valeurs, ${Math.round(long)} ms pour ${1000 * FOIS}`);
+    }
+});

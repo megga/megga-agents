@@ -12,7 +12,7 @@
 
 import { enForme } from "../../commun/formes-unicode";
 import type { Connu } from "../../commun/modele";
-import { numerosAssures } from "./assures";
+import { type NumeroAssure, numerosAssures } from "./assures";
 
 export interface Table {
   jetons: Record<string, string>;
@@ -974,21 +974,24 @@ function enCellules(x: string): [debut: number, fin: number][] {
   return trouves;
 }
 /**
- * Les téléphones d'un texte et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro dont la clé est
- * fausse ou absente laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme.
+ * Les téléphones d'un morceau et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro dont la clé est
+ * fausse ou absente laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme. Un numéro
+ * seulement possible, qu'aucun téléphone ne touche, attend les références et les adresses, sauf `tous` : elles prennent plus que lui.
  */
-function avecAssures(x: string, telephones: Plage[]): [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] {
+function avecAssures(telephones: Plage[], assures: NumeroAssure[], tous = false): [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] {
   const pris = parmi(telephones);
   const deborde = (i: number) => pris(i - 1) && pris(i);
-  const assures = [...numerosAssures(x)].filter((n) => n.niveau === "sur" || !(deborde(n.debut) || deborde(n.fin)));
-  const l: [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] = [];
-  for (const [debut, fin, genre] of [...telephones.map(([a, b]) => [a, b, "TELEPHONE"] as const), ...assures.map((n) => [n.debut, n.fin, "NUMERO"] as const)].sort((a, b) => a[0] - b[0])) {
+  const l: { debut: number; fin: number; genre: "TELEPHONE" | "NUMERO"; attend: boolean }[] = [];
+  for (const x of [
+    ...telephones.map(([debut, fin]) => ({ debut, fin, genre: "TELEPHONE" as const, attend: false })),
+    ...assures.filter((n) => n.niveau === "sur" || !(deborde(n.debut) || deborde(n.fin))).map((n) => ({ debut: n.debut, fin: n.fin, genre: "NUMERO" as const, attend: !tous && n.niveau === "possible" })),
+  ].sort((a, b) => a.debut - b.debut)) {
     const d = l.at(-1);
     // Deux téléphones ne se chevauchent jamais : l'un des deux est un numéro d'assuré.
-    if (d && debut < d[1]) [d[1], d[2]] = [Math.max(d[1], fin), "NUMERO"];
-    else l.push([debut, fin, genre]);
+    if (d && x.debut < d.fin) l[l.length - 1] = { debut: d.debut, fin: Math.max(d.fin, x.fin), genre: "NUMERO", attend: d.attend && x.attend };
+    else l.push(x);
   }
-  return l;
+  return l.filter((x) => !x.attend).map((x) => [x.debut, x.fin, x.genre]);
 }
 
 /** Ce qui annonce un numéro (« dossier », « réf. »). */
@@ -1231,7 +1234,19 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = masquerCourriels(t, table, compter);
   // Les téléphones. Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
   // Avec eux, les numéros d'assuré (assures.ts) : l'un peut n'être qu'une part de l'autre, et ce qui se chevauche n'a qu'un jeton,
-  // sans rien laisser au bord.
+  // sans rien laisser au bord. Ils sont lus une fois, dans tout le texte : ce qui les annonce peut être derrière un jeton.
+  const assures = [...numerosAssures(lecture.texte)].sort((a, b) => a.debut - b.debut);
+  const assuresDe = (la: number, longueur: number): NumeroAssure[] => {
+    let [a, b] = [0, assures.length];
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (assures[m].debut < la) a = m + 1;
+      else b = m;
+    }
+    const l: NumeroAssure[] = [];
+    for (; a < assures.length && assures[a].debut < la + longueur; a++) if (assures[a].fin <= la + longueur) l.push({ ...assures[a], debut: assures[a].debut - la, fin: assures[a].fin - la });
+    return l;
+  };
   t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) => {
     const l = lireTelephones(x);
     const telephones: Plage[] = [];
@@ -1242,7 +1257,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       if (d) LES_TELEPHONES.lastIndex = m.index + d[0].length;
       else telephones.push([place(l, m.index), place(l, m.index + m[0].length)]);
     }
-    return avecAssures(x, telephones).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]);
+    return avecAssures(telephones, assuresDe(la, x.length)).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]);
   });
 
   // 2. Les autres valeurs connues de l'instance.
@@ -1270,12 +1285,18 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) =>
     enCellules(x).map(([debut, fin]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), "TELEPHONE")), debut, fin]),
   );
+  // Les numéros d'assuré seulement possibles (assures.ts) : ceux qui portent un blanc, dont la règle suivante ne prendrait que le premier
+  // groupe, puis, après elle, ce qu'elle laisse (« dossier 1850578990094/2026 » est une référence).
+  const possibles = (t: Morceau[], choix: (n: string) => boolean = () => true) =>
+    remplacer(t, /[\s\S]+/g, (x, _, _dans, la) =>
+      avecAssures([], assuresDe(la, x.length).filter((n) => choix(x.slice(n.debut, n.fin))), true).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]),
+    );
+  t = possibles(t, (n) => /\s/.test(n));
   // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
   // un montant (« facture 1250.00 € »), ni une date (« facture 24.12.2026 »), ni une quantité (« commande 150 pièces »). L'unité est
   // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
-  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage ; celui qui a la forme d'un numéro
-  // d'assuré est déjà masqué (assures.ts). Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue
-  // suite de lignes vides, il la relirait toute.
+  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage. Les blancs qu'un motif relit en
+  // arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
   const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|km|(?-i:[gmh])|min|jours?|mois)";
   t = remplacer(
     t,
@@ -1285,6 +1306,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
   );
+  t = possibles(t);
   t = remplacer(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m) => (/^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : compter(jetonDe(table, m, "NUMERO"))));
   // Les entreprises à forme juridique (« Atelier Martin SARL », « ACME AG »). Un trait d'union entre deux mots à majuscule est dans
   // le mot : lu aussi comme une séparation, il doublerait les lectures à chacun d'eux. Dix mots au plus : depuis chacun d'une longue
