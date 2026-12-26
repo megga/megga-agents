@@ -58,7 +58,9 @@ describe("le mot de passe oublié", () => {
     await expect(PageOubli()).rejects.toThrow("redirect:/connexion");
     etat.entetes = sur(APP);
     etat.session = { user: { id: "u1" } };
-    await expect(PageOubli()).rejects.toThrow("redirect:/");
+    await expect(PageOubli()).rejects.toThrow(/^redirect:\/$/);
+    // Depuis une alerte de sécurité, une session encore ouverte arrive à Sécurité.
+    await expect(PageOubli(avec({ alerte: "1" }))).rejects.toThrow("redirect:/clone/securite");
   });
 });
 

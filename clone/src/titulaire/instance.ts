@@ -413,7 +413,7 @@ export class Titulaire extends DurableObject<Env> {
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
       // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
       m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
-      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), jamais: p.jamais, lien: lienConsole(m, "forfait") }));
       if (parti) return "envoye";
       m.poser("veille_avis", "");
       return "echec";
@@ -602,7 +602,7 @@ export class Titulaire extends DurableObject<Env> {
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
-        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "forfait") });
+        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "logiciel") });
       }
       return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
     });
@@ -631,9 +631,12 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
-  async annoncerFilleul(filleul: string): Promise<boolean> {
-    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");
+  /**
+   * Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul.
+   * `plein` : il a déjà tous ses parrainages récompensés de l'année, l'e-mail ne lui promet pas de crédits.
+   */
+  async annoncerFilleul(filleul: string, plein = false): Promise<boolean> {
+    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit", { plein });
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
