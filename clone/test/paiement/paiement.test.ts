@@ -447,6 +447,138 @@ describe("Votre essai", () => {
   });
 });
 
+describe("les places d'essai du mois", () => {
+  const PLACES = Number(env.PLACES_GRATUITES);
+  const debut = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+  const prises = async () =>
+    (await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = 'reel' AND genre = 'place' AND le >= ?").bind(debut()).first<{ n: number }>())!.n;
+  /** Ne laisser que `libres` places dans le mois. */
+  const laisser = async (libres: number) => {
+    const n = PLACES - libres - (await prises());
+    for (let i = 0; i < n; i++) await env.ANNUAIRE.prepare("INSERT INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'place', ?, 'reel', ?)").bind(`place-${crypto.randomUUID()}`, `t_${crypto.randomUUID()}`, Date.now()).run();
+  };
+  // Le mois repart de zéro, avant et après : ces essais ne comptent pas ceux du reste du fichier, et ne leur prennent rien.
+  const vider = () => env.ANNUAIRE.prepare("DELETE FROM essais").run();
+  beforeEach(vider);
+  afterEach(vider);
+  const relire = (sub: Json, t: { titulaire: string }, type = "created") =>
+    evenement(`customer.subscription.${type}`, { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+
+  it("un essai refusé pour sa carte ne prend pas de place ; son adresse, elle, n'a plus d'essai, même après un effacement", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    await laisser(1);
+    const b = await inscrire();
+    const { sub } = await abonner(b, "plus", "mois", { carte });
+    await relire(sub, b);
+    expect(await moi(b.jeton)).toMatchObject({ abonnement: "sans", attente: "abonnement" });
+    // La dernière place du mois est encore là pour quelqu'un d'autre.
+    expect(await prises()).toBe(PLACES - 1);
+    const c = await inscrire();
+    expect((await paiement(c.jeton)).essaiPossible).toBe(true);
+    // Le même événement relivré ne change rien.
+    await relire(sub, b, "updated");
+    expect(await prises()).toBe(PLACES - 1);
+    expect((await paiement(b.jeton)).essaiPossible).toBe(false);
+    expect((await appel("/compte", { jeton: b.jeton, methode: "DELETE" })).statut).toBe(200);
+    expect((await paiement((await inscrire("CH", b.courriel)).jeton)).essaiPossible).toBe(false);
+  });
+
+  it("un essai accordé garde sa place : à la dernière, l'essai ferme pour les suivants", async () => {
+    await laisser(1);
+    const a = await inscrire();
+    await relire((await abonner(a)).sub, a);
+    expect(await prises()).toBe(PLACES);
+    expect((await paiement((await inscrire()).jeton)).essaiPossible).toBe(false);
+  });
+
+  it("un refus dont l'instance n'a rien su (une panne après l'arrêt chez Stripe) : pas de second essai pour autant", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    await relire((await abonner(b, "plus", "mois", { carte })).sub, b);
+    await runInDurableObject(await instanceDe(env, b.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec("DELETE FROM reglages WHERE cle = 'abo_essai_pris'");
+    });
+    expect(await paiement(b.jeton)).toMatchObject({ essaiPris: false, essaiPossible: false });
+    expect(await prises()).toBe(1);
+  });
+
+  it("un essai accordé après un refus (deux pages ouvertes à la fois) est compté", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    await appel("/paiement/commencer", { jeton: b.jeton, corps: { offre: "plus", rythme: "mois" } });
+    const corps = { offre: "plus", rythme: "mois" };
+    const pages = await Promise.all([1, 2].map(() => appel("/paiement/commencer", { jeton: b.jeton, corps })));
+    const sessions = Object.values((await etatStripe()).sessions as Record<string, Json>);
+    const [une, deux] = pages.map((p) => sessions.find((s) => s.url === p.corps.url)!);
+    await relire(await payer(une.id, { carte }), b);
+    expect((await moi(b.jeton)).abonnement).toBe("sans");
+    expect(await prises()).toBe(1);
+    await relire(await payer(deux.id), b);
+    expect((await moi(b.jeton)).abonnement).toBe("essai");
+    expect(await prises()).toBe(2);
+  });
+
+  it("une adresse changée pendant l'essai ne prend pas une seconde place, ni ce mois-ci ni le suivant", async () => {
+    const a = await inscrire();
+    const { sub } = await abonner(a);
+    await relire(sub, a);
+    expect(await prises()).toBe(1);
+    // L'essai a commencé le mois passé : l'événement qui suit ne le compte pas dans celui-ci.
+    await env.ANNUAIRE.prepare("UPDATE essais SET le = ? WHERE titulaire = ?").bind(debut() - JOUR, a.titulaire).run();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(`autre-${a.titulaire}`, a.titulaire).run();
+    await relire(sub, a, "updated");
+    expect(await prises()).toBe(0);
+  });
+
+  it("un essai accordé est compté même si l'adresse, changée avant de payer, était déjà notée pour un autre", async () => {
+    const a = await inscrire();
+    await relire((await abonner(a)).sub, a);
+    const b = await inscrire();
+    const corps = { offre: "plus", rythme: "mois" };
+    const page = await appel("/paiement/commencer", { jeton: b.jeton, corps });
+    const session = Object.values((await etatStripe()).sessions as Record<string, Json>).find((s) => s.url === page.corps.url)!;
+    const notee = (await env.ANNUAIRE.prepare("SELECT empreinte_courriel AS e FROM titulaires WHERE id = ?").bind(a.titulaire).first<{ e: string }>())!.e;
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(`libre-${a.titulaire}`, a.titulaire).run();
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(notee, b.titulaire).run();
+    await relire(await payer(session.id), b);
+    expect((await moi(b.jeton)).abonnement).toBe("essai");
+    expect(await prises()).toBe(2);
+  });
+
+  it("hors de Suisse, un essai payé que la porte n'a pas pu appliquer se reprend par « Commencer », sans autre accord", async () => {
+    const t = await inscrire("FR", `reprise${++numero}@exemple.fr`);
+    const { sub } = await abonner(t);
+    await faux("/__panne", { methode: "GET", fin: `/v1/payment_methods/${sub.default_payment_method}`, statut: 500 });
+    expect((await relire(sub, t)).statut).toBe(503);
+    expect((await moi(t.jeton)).abonnement).toBe("sans");
+    expect((await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } })).statut).toBe(409);
+    expect((await moi(t.jeton)).abonnement).toBe("essai");
+    expect(await prises()).toBe(1);
+  });
+
+  it("un essai déjà accordé, arrêté pour une carte changée en route, ne rend pas sa place : ses crédits ont été donnés", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    const { sub } = await abonner(b);
+    await relire(sub, b);
+    expect((await moi(b.jeton)).abonnement).toBe("essai");
+    const avant = await prises();
+    const moyen = (await etatStripe()).abonnements[sub.id].default_payment_method;
+    await faux(`/__moyen/${moyen}`, { card: { fingerprint: carte } });
+    await relire(sub, b, "updated");
+    expect((await moi(b.jeton)).abonnement).toBe("sans");
+    expect(await prises()).toBe(avant);
+  });
+});
+
 describe("l'abonnement", () => {
   it("« Commencer maintenant » : seulement avec une preuve d'identité récente ; l'essai finit, les crédits de l'offre arrivent", async () => {
     const t = await inscrire();
