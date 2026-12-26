@@ -614,13 +614,16 @@ export function masquerValeursLues(texte: string, entrees: [string, string][], t
 /**
  * Pose le jeton d'un UUID partout où un texte déjà passé par le sas le montre encore : un texte du tour l'annonce (« ticket … »), un
  * autre le donne seul. Le modèle doit y voir le même, et le contrôle de sortie y verrait une fuite. De même quand une valeur masquée
- * plus loin est l'un de ses groupes (« {"id":"42292677-…","code":"42292677"} »). Un UUID ne porte pas d'échappement : le texte peut
- * être du JSON. Les valeurs des listes ont leur propre passage (masquerValeursLues).
+ * plus loin est l'un de ses groupes (« {"id":"42292677-…","code":"42292677"} »), ou quand un numéro masqué finit dans l'UUID : il en
+ * porte les derniers chiffres. Un UUID ne porte pas d'échappement : le texte peut être du JSON. Les valeurs des listes ont leur propre
+ * passage (masquerValeursLues).
  */
 export function poserUuid(table: Table): (texte: string) => Resultat {
   const valeurs = new Map(Object.entries(table.jetons).flatMap(([j, v]) => (estJetonValeur(j) || v.length > 36 ? [] : [[sansCasse(v), j]])));
-  /** Une valeur masquée est-elle un de ses groupes, ou plusieurs à la suite ? */
+  const finsDeNumero = new Set(Object.entries(table.jetons).flatMap(([j, v]) => (/^\[(?:TELEPHONE|NUMERO)_/.test(j) && v.length > 36 ? (v.match(UN_UUID) ?? []).map(sansCasse) : [])));
+  /** Porte-t-il la fin d'un numéro masqué ? Ou une valeur masquée est-elle un de ses groupes, ou plusieurs à la suite ? */
   const touche = (u: string) => {
+    if (finsDeNumero.has(sansCasse(u))) return true;
     const signes = [...u.matchAll(/[^\da-z]/gi)].map((m) => m.index);
     return [-1, ...signes].some((a) => [...signes, u.length].some((b) => b > a && valeurs.has(sansCasse(u.slice(a + 1, b)))));
   };
@@ -1086,7 +1089,7 @@ function voiler(texte: string, plages: Plage[]): string {
 /** Un téléphone est-il écrit dans cet UUID, ou à cheval dessus ? Lu comme partout ailleurs avec ce qui le précède, puis seul : ce qui le précède peut le cacher. */
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
-  const x = texte.slice(de, fin);
+  const x = texte.slice(de, fin).replace(/[\u2010\u2011]/g, "-");
   const dedans = ([a, b]: Plage) => {
     PAS_UN_PREFIXE.lastIndex = a;
     return b > debut - de && !(PAS_UN_PREFIXE.test(x) && PAS_UN_PREFIXE.lastIndex === debut - de);

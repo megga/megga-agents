@@ -219,6 +219,8 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
     cache("abcdefab-cdef-4abc-8abc-004532123456", "004532123456");
     // Ce qui le précède ne cache pas le téléphone qu'il porte : un « 0 » seul, la fin d'une heure ou d'un montant, une adresse mail collée.
     for (const tete of ["0 ", "Total : 0 ", "05:54:03 ", "135.07 ", "julie@exemple.fr"]) cache(`${tete}01512345-6789-4abc-8abc-abcdefabcdef`, "01512345", "6789");
+    // De même entre des tirets insécables.
+    for (const tiret of ["\u2010", "\u2011"]) for (const tete of ["", "Tél. ", "0 ", "+41 79 "]) cache(`${tete}01512345-6789-4abc-8abc-abcdefabcdef`.replaceAll("-", tiret), "01512345", "6789");
     // Deux dans le même UUID : un seul jeton.
     expect(sas("Tél. +41 79 55501234-4abc-4abc-8abc-015123456789 merci").texte).toBe("Tél. [TELEPHONE_1] merci");
     for (const tete of ["+41 79 ", "+4179", "+41 ", "0041 79 ", "079 ", "079-", "(079) ", "06 ", "Tél. 06 ", "+41 79\t", "12/06 ", "7837/079 ", "1.079 ", "4;079\n", "+41 0 ", "0 2 6\t", "079.151 079-0041\t", "0049 (0) 151 "]) cache(`${tete}55501234-4abc-4abc-8abc-abcdefabcdef`, "55501234", tete.trim());
@@ -289,6 +291,20 @@ describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe"
     }
     // Ni une part d'un groupe, ni une valeur qui n'y est pas entière.
     for (const code of ["4229", "2677-ed92", "42292677-ed92-40ca-8d6b-dc49", "42292677ed92"]) expect(poserUuid({ jetons: { "[NUMERO_1]": code }, compteurs: {} })(u), code).toEqual({ texte: u, masques: 0 });
+  });
+
+  it("a son jeton quand un téléphone masqué dans un autre texte finit en lui ; au bout d'une adresse web, il reste lisible", () => {
+    const u = "55501234-4abc-4abc-8abc-abcdefabcdef";
+    const tour = (textes: string[]) => {
+      const table = nouvelleTable();
+      const lus = textes.map((t) => pseudonymiserLu(t, table, []).texte);
+      const sortants = lus.map(poserUuid(table)).map((x) => x.texte);
+      expect(fuite(JSON.stringify(sortants), table, [], sortants)).toBeNull();
+      expect(sortants.map((t) => reidentifier(t, table))).toEqual(textes);
+      return sortants;
+    };
+    for (const id of [u, u.toUpperCase()]) expect(tour([`Tél. 079 ${u}`, JSON.stringify({ id })])).toEqual(["Tél. [TELEPHONE_1]", '{"id":"[NUMERO_1]"}']);
+    expect(tour([`Voir https://exemple.fr/fiches/${id}`, JSON.stringify({ id })])).toEqual(["Voir [LIEN_1]", JSON.stringify({ id })]);
   });
 
   it("le jeton d'une valeur de liste, lié à elle au signe près, n'est pas repris ailleurs", () => {
