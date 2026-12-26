@@ -78,7 +78,7 @@ export const francais = (t) =>
 /** Le message à confier à la liaison : rendu par le gabarit, ou l'ancienne forme en texte seul. Lève si le gabarit refuse. */
 export function messageDuCourriel(corps) {
   if (corps.donnees) {
-    const r = rendreCourriel(corps.donnees, { theme: corps.theme });
+    const r = rendreCourriel(corps.donnees, { theme: corps.theme, destinataire: corps.a });
     return { subject: r.sujet, text: r.texte, html: r.html };
   }
   return { subject: corps.sujet, text: corps.texte.split("\n").map(francais).join("\n") };

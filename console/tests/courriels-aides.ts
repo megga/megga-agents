@@ -35,5 +35,5 @@ export const themeDe = (html: string) => (html.includes('content="dark only"') ?
 /** Un e-mail « Compte modifié » (s-modif), quel que soit son geste. */
 export const estModif = (sujet: string) => GESTES.some((g) => sujetDe("s-modif", g) === sujet);
 
-/** Un code à six chiffres tel que la carte l'affiche, en deux groupes (« 482 913 ») ; la version texte le garde d'un tenant. */
-export const codeAffiche = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
+/** Un code à six chiffres tel que la carte l'affiche : d'un seul tenant, lu chiffre par chiffre (lot 2, 20.12.2026). */
+export const codeAffiche = (code: string) => `aria-label="${code.split("").join(" ")}">${code}</span>`;
