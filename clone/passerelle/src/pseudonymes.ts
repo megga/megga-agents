@@ -613,15 +613,21 @@ export function masquerValeursLues(texte: string, entrees: [string, string][], t
 
 /**
  * Pose le jeton d'un UUID partout où un texte déjà passé par le sas le montre encore : un texte du tour l'annonce (« ticket … »), un
- * autre le donne seul. Le modèle doit y voir le même, et le contrôle de sortie y verrait une fuite. Un UUID ne porte pas
- * d'échappement : le texte peut être du JSON.
+ * autre le donne seul. Le modèle doit y voir le même, et le contrôle de sortie y verrait une fuite. De même quand une valeur masquée
+ * plus loin est l'un de ses groupes (« {"id":"42292677-…","code":"42292677"} »). Un UUID ne porte pas d'échappement : le texte peut
+ * être du JSON. Les valeurs des listes ont leur propre passage (masquerValeursLues).
  */
 export function poserUuid(table: Table): (texte: string) => Resultat {
-  const jetons = new Map(Object.entries(table.jetons).flatMap(([j, v]) => (estJetonValeur(j) ? [] : [[sansCasse(v), j]])));
+  const valeurs = new Map(Object.entries(table.jetons).flatMap(([j, v]) => (estJetonValeur(j) || v.length > 36 ? [] : [[sansCasse(v), j]])));
+  /** Une valeur masquée est-elle un de ses groupes, ou plusieurs à la suite ? */
+  const touche = (u: string) => {
+    const signes = [...u.matchAll(/[^\da-z]/gi)].map((m) => m.index);
+    return [-1, ...signes].some((a) => [...signes, u.length].some((b) => b > a && valeurs.has(sansCasse(u.slice(a + 1, b)))));
+  };
   return (texte) => {
     let masques = 0;
     const pose = texte.replace(UN_UUID, (u) => {
-      const j = jetons.get(sansCasse(u));
+      const j = valeurs.get(sansCasse(u)) ?? (touche(u) ? jetonDe(table, u, "NUMERO") : undefined);
       if (j) masques++;
       return j ?? u;
     });

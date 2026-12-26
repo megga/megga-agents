@@ -459,7 +459,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           };
           repasser(m, mJson);
         }
-        // De même un UUID qu'un seul des textes annonce.
+        // De même un UUID qu'un seul des textes annonce, ou dont un autre donne un groupe.
         const uuid = poserUuid(fil.table);
         repasser((x) => {
           const r = uuid(x);

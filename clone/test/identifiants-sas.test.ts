@@ -155,6 +155,16 @@ describe("un UUID que le sas masque l'est entier, et revient tel quel", () => {
       expect(s.texte, t).not.toMatch(/48291730|4c3d/);
     }
   });
+
+  it("masqué après coup, il a un jeton neuf dans la table de la tâche, et ne revient pas sous un autre numéro", () => {
+    // Derrière un chemin, une lecture prend « \\f » pour un échappement : l'UUID n'est vu qu'au dernier passage.
+    for (const [u, code] of [["f70588f9-7f79-4a34-a640-0b523a93dc50", "f70588f9"], ["ba72b655-3312-4267-841d-c00d49c5ab93", "ba72b655-3312"]]) {
+      const t = `commande 12345678901\\nréf. ${code}\\nC:\\docs\\${u}`;
+      const s = sas(t, [], pseudonymiserLu);
+      expect(s.texte).toBe("commande [NUMERO_1]\\nréf. [NUMERO_2]\\nC:\\docs\\[NUMERO_3]");
+      expect(s.table).toEqual({ "[NUMERO_1]": "12345678901", "[NUMERO_2]": code, "[NUMERO_3]": u });
+    }
+  });
 });
 
 /** Des numéros de plusieurs écritures, qui se lisent seuls. */
@@ -247,7 +257,7 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
   });
 });
 
-describe("un UUID annoncé dans un seul des textes d'un tour", () => {
+describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe", () => {
   const [id, autre] = ["b8829f5c-6d01-4fea-a7d2-239126bd6abc", "c1d2e3f4-6d01-4fea-a7d2-239126bd6abc"];
 
   it("a son jeton dans tous, et revient tel quel", () => {
@@ -261,6 +271,24 @@ describe("un UUID annoncé dans un seul des textes d'un tour", () => {
     const sortants = poses.map((x) => x.texte);
     expect(fuite(JSON.stringify(sortants), table, [], sortants)).toBeNull();
     expect(sortants.map((t) => reidentifier(t, table))).toEqual(textes);
+  });
+
+  it("a son jeton quand un ou plusieurs de ses groupes sont masqués seuls plus loin", () => {
+    const [u] = COMME_UN_NUMERO;
+    for (const code of ["42292677", "ED92", "dc4910ee64fd", "42292677-ed92", "ed92-40ca-8d6b"]) {
+      for (const [ecrit, tiret] of [[u, "-"], [u.toUpperCase(), "-"], [u, "\u2011"]]) {
+        const x = ecrit.replaceAll("-", tiret);
+        const table: ReturnType<typeof nouvelleTable> = { jetons: { "[NUMERO_1]": code.replaceAll("-", tiret) }, compteurs: { NUMERO: 1 } };
+        const t = JSON.stringify({ [x]: autre, id: x });
+        const { texte, masques } = poserUuid(table)(t);
+        expect(texte, code).toMatch(/^\{"\[NUMERO_\d\]":"c1d2e3f4-6d01-4fea-a7d2-239126bd6abc","id":"\[NUMERO_\d\]"\}$/);
+        expect(masques).toBe(2);
+        expect(fuite(texte, table, [], [texte]), code).toBeNull();
+        expect(reidentifier(texte, table)).toBe(t);
+      }
+    }
+    // Ni une part d'un groupe, ni une valeur qui n'y est pas entière.
+    for (const code of ["4229", "2677-ed92", "42292677-ed92-40ca-8d6b-dc49", "42292677ed92"]) expect(poserUuid({ jetons: { "[NUMERO_1]": code }, compteurs: {} })(u), code).toEqual({ texte: u, masques: 0 });
   });
 
   it("le jeton d'une valeur de liste, lié à elle au signe près, n'est pas repris ailleurs", () => {
@@ -318,10 +346,39 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       expect(parti.match(/\[NUMERO_1\]/g)?.length).toBeGreaterThanOrEqual(2);
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(3, { id })]))).toMatchObject({ route: "exterieur" });
     }
+    // Un groupe de l'UUID, masqué seul plus loin, le désignerait encore : il a son jeton, le même partout.
+    const [groupe] = COMME_UN_NUMERO[0].split("-");
+    for (const nouveaux of [
+      [resultat(1, { id: COMME_UN_NUMERO[0], code: groupe })],
+      [resultat(1, { [COMME_UN_NUMERO[0]]: COMME_UN_NUMERO[1] }), resultat(2, { code: groupe }), resultat(3, { id: COMME_UN_NUMERO[0] })],
+    ]) {
+      await viderJournaux();
+      expect(await env.PASSERELLE.generer(tour(`tache-${crypto.randomUUID()}`, nouveaux))).toMatchObject({ route: "exterieur" });
+      expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).not.toContain(groupe);
+    }
     // Lu en clair à un tour, annoncé au suivant.
     const tache = `tache-${crypto.randomUUID()}`;
     for (const contenu of [{ id, nom: "Fiche" }, { message: `Ticket ${id} ouvert` }, { id }])
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
+  });
+
+  it("un UUID dont une liste d'outil porte un groupe a un jeton neuf, et ne revient pas sous un autre numéro", async () => {
+    const message = `commande 12345678901, id ${COMME_UN_NUMERO[0]}`;
+    const r = await env.PASSERELLE.generer({
+      titulaire: "t_essai_identifiants_sas",
+      tache: `tache-${crypto.randomUUID()}`,
+      gamme: "standard",
+      niveau: "standard",
+      systeme: "You are the user's personal AI clone.",
+      outils: [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: ["42292677", "ouvert"] } } } }],
+      nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: message }] }],
+      connus: [],
+      langue: "fr",
+    });
+    expect(r).toMatchObject({ route: "exterieur" });
+    const { table } = JSON.parse(r.fil);
+    expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).toContain("commande [NUMERO_1], id [NUMERO_2]");
+    expect(reidentifier("commande [NUMERO_1], id [NUMERO_2]", table)).toBe(message);
   });
 
   it("un UUID envoyé à un outil tiers est libre ; avec un vrai numéro, il est personnel", async () => {
@@ -342,4 +399,10 @@ it("un long texte fait d'UUID, ou de leurs débuts, se masque en un temps court"
     pseudonymiser(t, nouvelleTable(), []);
     expect(Date.now() - debut).toBeLessThan(4000);
   }
+  // Des milliers de valeurs masquées qui commencent comme un groupe : leur recherche dans les UUID reste courte.
+  const table = nouvelleTable();
+  for (let i = 0; i < 5_000; i++) table.jetons[`[TELEPHONE_${i + 1}]`] = `0041 79 555 ${i}`;
+  const debut = Date.now();
+  poserUuid(table)(Array.from({ length: 5_000 }, () => uuid().replace(/-.{4}-/, "-0041-")).join(" "));
+  expect(Date.now() - debut).toBeLessThan(1000);
 }, 30_000);
