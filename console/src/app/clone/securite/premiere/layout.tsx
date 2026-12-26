@@ -39,7 +39,7 @@ export default async function EtapeSecuriteMiseEnPage({ children }: LayoutProps<
   return (
     <>
       {children}
-      <EtapeSecurite key={e.utilisateur} obligatoire={obligatoire} manque={manque} facteurs={facteurs} motDePasse={motDePasse} espace={espace} supprimer={supprimer} adresse={(await headers()).get(ENTETE_ECRAN)} />
+      <EtapeSecurite key={e.utilisateur} utilisateur={e.utilisateur} obligatoire={obligatoire} manque={manque} facteurs={facteurs} motDePasse={motDePasse} espace={espace} supprimer={supprimer} adresse={(await headers()).get(ENTETE_ECRAN)} />
     </>
   );
 }

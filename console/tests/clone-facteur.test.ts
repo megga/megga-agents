@@ -999,7 +999,7 @@ describe("l'étape de sécurité à l'écran", () => {
   };
   const rendu = (p: Partial<Props>) =>
     renderToStaticMarkup(
-      createElement(EtapeSecurite, { obligatoire: true, manque: "facteur", facteurs: { cle: false, code: false }, motDePasse: true, espace: "/accueil/fleuriste", supprimer: { abonnement: null, cloneSeul: true }, ...p }),
+      createElement(EtapeSecurite, { utilisateur: "compte", obligatoire: true, manque: "facteur", facteurs: { cle: false, code: false }, motDePasse: true, espace: "/accueil/fleuriste", supprimer: { abonnement: null, cloneSeul: true }, ...p }),
     );
 
   it("obligatoire sans facteur, avec l'espace de l'entreprise et la suppression ; facultative pour les autres", async () => {

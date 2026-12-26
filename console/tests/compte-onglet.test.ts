@@ -273,6 +273,8 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
       maintenant,
     );
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    // Le pas qui pose vraiment la clé.
+    await expect(api().verifyPasskeyRegistration({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().listPasskeys({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().updatePasskey({ body: { id: "cle-ondine", name: "Autre" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     await expect(api().deletePasskey({ body: { id: "cle-ondine" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
@@ -306,6 +308,23 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
     await api().revokeOtherSessions({ headers: entetes(camille.id) });
     expect(await vivante(ailleurs)).toBe(false);
     expect(await vivante(camille.cookie)).toBe(true);
+  });
+
+  it("la preuve par clé : refusée pour un autre compte ; sans session, la clé connecte, et rien d'autre ne passe", async () => {
+    await expect(api().generatePasskeyAuthenticationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: entetes(camille.id) })).toMatchObject({ challenge: expect.any(String) });
+    const sansSession = new Headers({ [ENTETE_COMPTE]: ondine.id });
+    await expect(api().verifyTOTP({ body: { code: "000000" }, headers: sansSession })).rejects.toMatchObject(refus);
+    await expect(api().listSessions({ headers: sansSession })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: sansSession })).toMatchObject({ challenge: expect.any(String) });
+    // La garde laisse aussi passer la vérification de la clé, qui échoue plus loin, pour une autre raison.
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: sansSession })).rejects.not.toMatchObject(refus);
+  });
+
+  it("la vérification seule du mot de passe n'est jamais servie", async () => {
+    const r = await (etat.auth as A).handler(requete("/api/auth/verify-password", null, { password: MOT_DE_PASSE }));
+    expect(r.status).toBe(404);
   });
 
   it("la lecture de la session reste ouverte, et sans en-tête, tout se passe comme avant", async () => {
