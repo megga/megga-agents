@@ -4,6 +4,8 @@ Plan du 25.12.2026, à relire par Julien, puis par Thomas, avant tout code. Rien
 
 Il est tiré d'une lecture seule de `main` (d4611007), des PR ouvertes, et de la documentation officielle de Cloudflare et de Meta, lue le même jour. Une vérification l'a ensuite relu contre le code, les pages et les PR, et ses corrections sont dans ce texte. Chaque constat de code porte son fichier et sa ligne. Ce qui n'a pas pu être vérifié est marqué « non vérifié » et repris en section 12.
 
+Une relecture de sécurité des sections 5 et 8, le 26.12.2026, a rendu vingt constats. Ils sont reportés dans ce texte, chacun confronté au code. Les pages de Cloudflare et de Meta que ce texte cite pour eux ont été lues ce jour-là ; ce qui n'a pas été relu est en section 12.
+
 ## 1. Le but
 
 Le moteur TypeScript (`clone/`) ne sert qu'un titulaire. Ce plan lui fait servir une entreprise : un agent qui répond aux clients de l'entreprise sur ses canaux, avec les gestes que l'entreprise lui offre, sous le même sas.
@@ -13,11 +15,11 @@ La première entreprise est une entreprise de santé. Elle garde son propre syst
 | Ce que l'entreprise obtient | Sous-lots | Ce qui est en service à la fin |
 |---|---|---|
 | Une entreprise et ses rôles | E1 à E4 | L'entreprise existe sur le moteur, ses personnes ont un rôle, l'agent mène une conversation d'essai avec les gestes de l'entreprise, la main se passe et se rend |
-| Instagram | E5, E8 | L'agent répond aux messages privés du compte de l'entreprise, et se tait dès qu'un humain écrit |
+| Instagram | E2b, E5, E8 | L'agent répond aux messages privés du compte de l'entreprise, et se tait dès qu'un humain écrit |
 | La conversation du site | E6 | Le site de l'entreprise ouvre une conversation avec le même agent, et y lit ses réponses comme celles écrites à la main |
 | WhatsApp | E7 | L'agent répond sur un numéro neuf, l'équipe lui écrit depuis ses numéros déclarés, et les envois programmés par l'entreprise partent par la plateforme |
 
-Le modèle (E9, E10) n'est pas sur ce chemin : la tranche tourne d'abord sur les modèles maison. C'est une hypothèse de ce plan, posée à Julien en question 12, et l'ouverture de la règle de santé reste une proposition (section 8).
+Le modèle (E9, E10) n'est pas sur ce chemin : la tranche tourne d'abord sur les modèles maison. C'est une hypothèse de ce plan, posée à Julien en question 12, et l'ouverture de la règle de santé reste une proposition (section 8). Les essais se font sur des données fictives ; avant la première personne réelle, celle d'Instagram, l'inférence des modèles maison se fait en Europe pour les entreprises d'Europe (E2b, question 20).
 
 ## 2. Les choix de Julien
 
@@ -75,10 +77,23 @@ Les constats sont écrits ici une fois ; les sections suivantes y renvoient.
 | Le passage de main d'un agent d'entreprise part sur le WhatsApp d'un gestionnaire | `packs/immobilier/visiteurs.py:1002`, `:1046` |
 | La console de MEGGA tient les comptes de son équipe et des membres d'un client, avec un rôle d'administration et un périmètre ; un membre externe n'y garde que deux droits | `console/src/lib/admin/tables.ts:20-28`, `acces.ts:43-46`, `droits.ts:46` |
 | Une entreprise achète des conversations : une personne servie sur une journée | `atelier/forfaits.py:1-5` |
+| Le secret et le jeton de l'application Meta d'aujourd'hui sont rangés parmi les secrets de MEGGA et copiés dans l'environnement de chaque conteneur client, où le noyau s'en sert pour envoyer et pour vérifier une signature | `porte/src/agent.js:188`, `:1909` ; `noyau/app.py:552`, `:709` |
+| La signature d'un webhook de Meta couvre le corps brut, sans heure | `porte/src/meta.js:7-15` |
+| Sur la route maison, la passerelle envoie le texte tel quel, sans pseudonymes ; ces modèles se joignent par une liaison ou, sans elle, par une adresse et une clé | `clone/passerelle/src/index.ts:660` ; `clone/passerelle/src/maison.ts:77-83` |
+| Le traitement des modèles maison n'est pas garanti dans l'Union ; deux hébergeurs européens restent notés pour le jour où un titulaire ou la loi l'exige, leurs modèles et leurs prix non vérifiés | `docs/clone-agent/14-verifications-c1.md:12`, `:57-64`, `:68`, `:89` |
+| Sur la route extérieure, le détecteur d'entités lit le texte en clair sur les modèles maison, et quatre replis y ramènent la tâche : le plafond du détecteur, sa panne, une fuite évitée, le plafond du fournisseur | `clone/passerelle/src/index.ts:336`, `detecteur.ts:259` ; `index.ts:331`, `:345`, `:364`, `:498`, `:558` |
+| Le niveau, la gamme, les exemptions, les textes sensibles, la lecture sans contrôle d'identité et l'offre gratuite sont des champs que l'appelant pose ; la réponse dit la route prise, jamais le fournisseur | `clone/commun/modele.ts:73-74`, `:90`, `:92`, `:94`, `:102`, `:133` ; `clone/passerelle/src/index.ts:248-251`, `:269`, `:275-276`, `:544`, `:675`, `:693` |
+| La passerelle ne juge la description d'un outil comme le texte d'un tiers que si son nom a la forme `t_<serveur>__<outil>` | `clone/passerelle/src/index.ts:161`, `:187` ; `clone/src/titulaire/tiers.ts:32-34` |
+| Le sas garde les dates et masque toute suite de sept chiffres ou plus ; son détecteur ne cherche ni une date, ni un âge, ni une ville ; aucun format ne reconnaît une carte d'assuré ; seules les valeurs que l'appelant déclare connues sont masquées d'office | `clone/passerelle/src/pseudonymes.ts:633-647`, `:1213-1220`, `:1269` ; `detecteur.ts:11` ; `classes.ts:698-711` ; `index.ts:355`, `:377` |
+| La limite de débit des titulaires compte par adresse, une IPv6 réduite à son préfixe /64 | `clone/src/porte/debit.ts:14-24`, `:33` |
+| Les empreintes du dépôt portent l'étiquette de leur usage, et celle qui nomme une instance vient de la clé d'annuaire | `clone/src/porte/instances.ts:12` ; `clone/src/porte/debit.ts:33` |
+| L'administration des titulaires tient à une seule clé, comparée à temps constant ; la route de retour, fermée, répond 404 | `clone/src/index.ts:538-541` ; `clone/src/porte/restauration.ts:33`, `:38` |
+| Les secrets du clone se posent par l'entrée standard, jamais en argument | `clone/secrets.sh:51-52` |
+| La clé de l'entrée par API du noyau fait 32 octets tirés au hasard, sous un préfixe, et seule son empreinte SHA-256 est gardée | `noyau/api.py:24`, `:40`, `:45` |
 
 ## 4. Ce qui ne bouge pas
 
-Aucun fichier de `clone/src/` n'est retouché, ni aucune table, aucune migration, ni l'annuaire des titulaires. Des fichiers communs changent, et font rebâtir et redéployer les Workers qui les lisent : `clone/vitest.config.ts` et `clone/package.json` (E1), `clone/commun/relais.ts`, lu par `clone/src/env.ts:2`, et le relais (E3), `clone/commun/specialistes.json`, lu par `clone/commun/specialistes.ts:12`, qu'importe `clone/src/titulaire/agents.ts:22` (E8), `clone/commun/modele.ts` et la passerelle (E9, E10).
+Aucun fichier de `clone/src/` n'est retouché, ni aucune table, aucune migration, ni l'annuaire des titulaires. Des fichiers communs changent, et font rebâtir et redéployer les Workers qui les lisent : `clone/vitest.config.ts` et `clone/package.json` (E1), `clone/commun/relais.ts`, lu par `clone/src/env.ts:2`, et le relais (E3), `clone/commun/specialistes.json`, lu par `clone/commun/specialistes.ts:12`, qu'importe `clone/src/titulaire/agents.ts:22` (E8), `clone/commun/modele.ts` et la passerelle (E2b, E9, E10).
 
 Le Worker `porte/` et le noyau Python gardent les agents d'entreprise en service. Ce plan n'y touche pas, ne les redéploie pas et ne les migre pas.
 
@@ -92,15 +107,21 @@ L'entreprise est servie par un sixième Worker, `clone/entreprises/` (`megga-clo
 
 Ajouter une classe d'instance au Worker des titulaires poserait une migration de classe de plus dans `clone/wrangler.jsonc:20`. Cloudflare refuse ensuite tout retour à une version d'avant ce changement ([rollbacks](https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/)). Le déploiement d'une entreprise ne doit pas ôter ce retour aux titulaires.
 
-Le Worker des titulaires reçoit déjà un webhook public signé, celui de Stripe (section 3). Les entreprises ajoutent d'autres appelants venus d'Internet, Meta et le Worker de chaque entreprise, et d'autres secrets : celui de l'application Meta, les jetons des canaux, les secrets d'échange. Dans un Worker à part, aucun de ces appelants n'atteint le code qui tient les clés des titulaires, et le nouveau Worker n'a aucun de leurs secrets. Sa clé d'annuaire et ses clés de zone sont les siennes (`CLE_ANNUAIRE_ENTREPRISES`, `CLE_ZONE_ENTREPRISES_EUROPE`, `CLE_ZONE_ENTREPRISES_ETATS_UNIS`), à côté de celles des titulaires (`clone/src/env.ts:96-98`).
+Le Worker des titulaires reçoit déjà un webhook public signé, celui de Stripe (section 3). Les entreprises ajoutent d'autres appelants venus d'Internet, Meta et le Worker de chaque entreprise, et d'autres secrets : celui d'une application Meta propre à ce moteur (« Qui porte quoi »), les jetons des canaux, les secrets d'échange. Dans un Worker à part, aucun de ces appelants n'atteint le code qui tient les clés des titulaires, et le nouveau Worker n'a aucun de leurs secrets. Sa clé d'annuaire et ses clés de zone sont les siennes (`CLE_ANNUAIRE_ENTREPRISES`, `CLE_ZONE_ENTREPRISES_EUROPE`, `CLE_ZONE_ENTREPRISES_ETATS_UNIS`), à côté de celles des titulaires (`clone/src/env.ts:96-98`).
 
 Le code des titulaires reste intact (section 4), ce qui réduit les croisements avec les PR ouvertes (section 9).
 
 Le nouveau Worker réutilise par import le contrat commun (`clone/commun/`), et par liaison de service la passerelle et le relais. Il ne sort vers Internet que par le relais.
 
+Il joint la passerelle et le relais par deux entrées à part, une dans chacun, que lui seul relie (E2b, E3). Ce que cette liaison prouve a une borne. Une liaison se déclare dans la configuration de l'appelant, le Worker joint doit être dans le même compte, et aucune des deux pages lues ne décrit une liste d'appelants que le Worker joint tiendrait ([liaisons de service](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/), [contexte](https://developers.cloudflare.com/workers/runtime-apis/context/)). Tout Worker du compte dont la configuration nomme une de ces entrées l'appelle donc : la preuve vaut ce que valent le dépôt et le jeton de déploiement.
+
+Deux gardes s'y ajoutent. Chaque entrée refuse un appel qui n'apporte pas la marque que la liaison du Worker des entreprises pose dans ses `props`. Un appelant ne pose pas cette marque dans sa requête : elle vient de la configuration, et la page du contexte dit que seul peut la poser qui a le droit de déployer le Worker joint. Elle écarte une liaison écrite par erreur, pas un déploiement fautif. Et un essai lit toutes les configurations de Worker du dépôt (`banc/`, `clone/`, ses deux Workers d'applications, sa passerelle et son relais, `console/hebergement/`, `porte/`, `site/`) et échoue si une autre que `clone/entreprises/wrangler.jsonc` nomme une de ces entrées. Un Worker déployé hors du dépôt n'est vu par aucun essai : la liste des Workers du compte se relit à chaque mise en ligne (E1).
+
 ### Une instance par entreprise
 
 Une classe `Entreprise`, à stockage SQLite, une instance par entreprise, nommée par une empreinte comme celle d'un titulaire (section 3) et créée dans la juridiction de sa zone. Tout ce qui est propre à l'entreprise y vit (section 6).
+
+Trois empreintes de l'identifiant d'une entreprise servent, chacune sous l'étiquette de son usage, comme le dépôt le fait déjà (section 3). L'étiquette `instance:` nomme l'instance. L'étiquette `passerelle:` donne ce que la passerelle reçoit et écrit dans son journal. L'étiquette `relais:` donne ce que le relais reçoit. Savoir l'une ne donne aucune des deux autres. La première vient de `CLE_ANNUAIRE_ENTREPRISES`, qui ne tourne donc jamais : la changer rendrait toutes les instances introuvables. Les deux autres viennent d'une seconde clé du Worker, `CLE_EMPREINTES_ENTREPRISES`, qui peut tourner. Une rotation change ces deux empreintes pour chaque entreprise : les deux listes fermées de MEGGA (« Deux magasins ») portent l'ancienne et la nouvelle le temps de la bascule. Une route d'administration rend les deux empreintes d'une entreprise, pour remplir ces listes (E1).
 
 Le titulaire a une tâche à la fois. Une entreprise a plusieurs clients en même temps : la série se tient par conversation, jamais par instance. La base la tient : une conversation n'a qu'un tour ouvert (section 6), et l'alarme mène les tours de conversations différentes en parallèle (plus bas).
 
@@ -111,17 +132,21 @@ Une instance par conversation a été écartée : la file « à répondre », le
 | Rôle | Porté par | Ce qu'il a le droit de toucher |
 |---|---|---|
 | Recevoir Meta : borner le corps, vérifier la signature, trouver l'entreprise par l'identifiant du canal | la porte du Worker `entreprises` | le secret de l'application Meta ; la base de routage, en lecture |
-| Recevoir l'entreprise : borner le corps, limiter le débit, trouver l'entreprise par l'empreinte de sa clé d'entrée | la porte | la base de routage, en lecture |
+| Recevoir l'entreprise : borner le corps, limiter le débit, trouver l'entreprise et la portée de la clé par l'empreinte de sa clé d'entrée, refuser une route hors de cette portée | la porte | la base de routage, en lecture |
 | Compter les refus sans entreprise | la porte | la table `refus_porte` de la base de routage, en écriture, par lots (« La porte publique ») |
 | Vérifier l'enveloppe, tenir les conversations, appliquer les règles, décider d'envoyer, compter | l'instance `Entreprise` | sa propre base ; la passerelle et le relais, par liaison ; la table `mesures` de la base de routage, en écriture, la nuit |
 | Appeler un modèle | la passerelle | rien de l'entreprise : ni base, ni clé, ni canal |
-| Sortir vers Internet : un geste de l'entreprise, un signal, un envoi à Meta | le relais | l'adresse déclarée de cette entreprise et les hôtes de l'API de Meta, rien d'autre |
-| Administrer : créer, ouvrir, couper, relancer, effacer, émettre et retirer des clés, ajouter et retirer un canal | les routes d'administration du Worker, fermées par défaut (E1 ; les deux routes des canaux naissent en E5) | la base de routage, en écriture ; l'instance, par ses méthodes ; jamais le texte d'une conversation |
+| Sortir vers Internet : un geste de l'entreprise, un signal, un envoi à Meta | le relais | l'adresse déclarée de cette entreprise et les deux hôtes de l'API de Meta, pour les seuls comptes de canal de cette entreprise, rien d'autre (E3) |
+| Administrer : créer, ouvrir, couper, relancer, effacer, émettre et retirer des clés, ajouter et retirer un canal | les routes d'administration du Worker, fermées par défaut (E1 ; les deux routes des canaux naissent en E5) | la base de routage, en écriture ; l'instance, par ses méthodes ; jamais le texte d'une conversation, hors du canal `essai` (E2) |
 | Servir les gestes, tenir l'agenda, le catalogue, les accords, les comptes de l'équipe | le système de l'entreprise | ses données ; il ne voit ni modèle ni clé de Meta |
 
 Les clés ne sont pas toutes gardées de la même façon. La clé d'entrée de la plateforme n'est jamais gardée : la base de routage n'en tient que l'empreinte, et la porte la vérifie. Les secrets de signature des deux sens et la clé d'entrée du Worker de l'entreprise sont gardés chiffrés dans l'instance, parce qu'une signature se calcule avec le secret en clair ; l'instance vérifie donc l'enveloppe. Le secret de l'application Meta et le jeton de vérification des webhooks sont des secrets du Worker.
 
-Le jeton d'un canal suit la réponse à la question 9. Propre à l'entreprise, il est gardé chiffré dans l'instance, qui le passe au relais à chaque envoi. Commun à l'application de MEGGA, il devient un secret du relais et n'entre jamais dans le Worker qui reçoit Internet. La sortie vers Meta par le relais touche à sa liste d'adresses : c'est une proposition soumise à Thomas, avec E3.
+L'application Meta est propre à ce moteur : c'est l'hypothèse de la question 19. Le secret et le jeton de l'application d'aujourd'hui sont dans chaque conteneur client du noyau (section 3), où tourne un agent à outils. Partagé, ce secret signerait un webhook pour le nouveau Worker depuis un seul conteneur. Ni le secret ni le jeton de l'application neuve n'entrent dans `porte/` ni dans un conteneur.
+
+Une clé d'entrée de la plateforme a une portée, et n'ouvre que les routes de cette portée (« Les échanges et l'enveloppe »). Le Worker qui sert le site de l'entreprise, joint par chaque navigateur, ne tient ainsi que de quoi écrire un message et lire les réponses : ni l'export, ni l'effacement, ni l'équipe.
+
+Le jeton d'un canal suit la réponse à la question 9. Propre à l'entreprise, il est gardé chiffré dans l'instance, qui le passe au relais à chaque envoi. Commun à l'application de ce moteur, il devient un secret du relais et n'entre jamais dans le Worker qui reçoit Internet. Dans les deux cas, le relais ne l'envoie qu'aux deux hôtes de l'API de Meta et pour les seuls comptes de canal que sa liste fermée donne à cette entreprise (E3). La sortie vers Meta par le relais touche à sa liste d'adresses : c'est une proposition soumise à Thomas, avec E3.
 
 Le modèle n'a que deux sortes d'outils : les gestes de la liste figée de son rôle, et « passer la main ». Il n'envoie rien lui-même : l'instance envoie, après le contrôle de la réponse.
 
@@ -129,11 +154,11 @@ Le mot « console » désigne deux choses. La console de MEGGA (console.megga.ai
 
 ### Un tour, et ce qui se passe quand il casse
 
-1. L'arrivée. La porte borne le corps et vérifie la signature avant toute lecture de base, puis l'instance garde le message. Dans la même écriture : l'unicité de l'événement, la personne, sa conversation ouverte, et soit une échéance de regroupement, soit une marque qui dit pourquoi aucun tour ne partira (voir le tableau). La porte ne répond à Meta qu'après cette écriture : un échec fait relivrer l'événement.
+1. L'arrivée. La porte borne le corps, vérifie la signature et écarte un événement périmé (« La porte publique ») avant toute lecture de base, puis l'instance garde le message. Dans la même écriture : l'unicité de l'événement, la personne, sa conversation ouverte, et soit une échéance de regroupement, soit une marque qui dit pourquoi aucun tour ne partira (voir le tableau). La porte ne répond à Meta qu'après cette écriture : un échec fait relivrer l'événement.
 2. Le regroupement. L'attente repart à chaque message de la personne et a un plafond, comme dans le noyau (section 3). Le site n'en a pas.
 3. L'ouverture du tour, en une écriture. Les plafonds passent : tours par personne et par entreprise, argent du jour (E2). Les règles sans modèle passent : un « stop » est enregistré et signalé, un mot d'alerte de la liste de l'entreprise déclenche un texte fixe et le passage de main. La ligne du tour est posée dans tous les cas, et les messages reçus sans tour lui sont rattachés : elle est close aussitôt quand un plafond ou une règle a tranché, ouverte sinon.
-4. L'agent compose, avec les gestes de l'entreprise.
-5. La réponse est contrôlée sans modèle : aucun lien hors des adresses déclarées de l'entreprise, aucun terme de sa liste interdite (pour une entreprise de santé, les noms de médicaments), aucun prix absent des réponses des gestes de ce tour. Un écart la retient et passe la main.
+4. L'agent compose, avec les gestes de l'entreprise. L'instance n'a qu'un point d'appel à la passerelle, et jette toute réponse dont la route n'est pas permise à cette entreprise (E2).
+5. La réponse est contrôlée sans modèle : aucun lien, numéro de téléphone, adresse e-mail ni IBAN hors des coordonnées déclarées de l'entreprise, aucun terme de sa liste interdite (pour une entreprise de santé, les noms de médicaments), aucun prix absent des réponses des gestes de ce tour. Un écart la retient et passe la main.
 6. La fin du tour, en une écriture sous condition : la conversation est encore à l'état `agent`, et aucun message de la personne n'est arrivé depuis l'ouverture. Alors la réponse est gardée à l'état `a_envoyer` et le tour est clos. Sinon la réponse n'est pas gardée.
 7. L'envoi, par le relais, dans les règles du canal. L'état `en_cours` est écrit avant l'appel, sous la même condition sur l'état de la conversation.
 
@@ -147,7 +172,10 @@ L'ordre des messages est celui de leur arrivée à la plateforme : le fil se lit
 |---|---|---|---|
 | Arrivée | signature fausse, corps au-delà de la borne | refus avant toute lecture de base, rien n'est gardé, compté sans entreprise | E5, E7 |
 | Arrivée | canal ou clé inconnus, débit dépassé | refus, rien n'est gardé, compté sans entreprise | E1 |
+| Arrivée | la clé n'a pas la portée de la route | refus à la porte, rien n'est gardé, compté sans entreprise | E1, E4 |
+| Arrivée | l'enveloppe est fausse, hors de la fenêtre d'acceptation, en retard comme en avance, ou déjà vue | refus par l'instance, rien n'est gardé, compté | E3, E4 |
 | Arrivée | Meta relivre le même événement | l'unicité de `messages (canal, externe, personne)` l'ignore | E5, E7 |
+| Arrivée | l'événement est plus vieux que la durée de relivraison du canal | refus à la porte, rien n'est gardé, compté sans entreprise | E5, E7 |
 | Arrivée | la personne est bloquée par l'entreprise | rien n'est gardé, c'est compté | E4 |
 | Arrivée | le message n'a pas de texte (image, audio, pièce) | gardé sans contenu, rien n'est téléchargé chez Meta ; texte fixe et passage de main ; une réaction est gardée sans réponse | E5, E7 |
 | Arrivée | le message est plus vieux que la fraîcheur du canal | gardé, aucun tour, passage de main, signal | E5, E7 |
@@ -157,6 +185,7 @@ L'ordre des messages est celui de leur arrivée à la plateforme : le fil se lit
 | Tour | la main est prise pendant que l'agent compose | la réponse n'est pas gardée, le tour est clos « main prise » | E2, E4, E5 |
 | Tour | l'instance redémarre en plein tour | un tour resté ouvert au-delà d'une borne est repris une fois, puis clos et traité comme une panne du modèle | E2 |
 | Modèle | panne, délai, plafond du jour de la passerelle, plafond en argent de l'entreprise | texte fixe, passage de main, signal | E2 |
+| Modèle | la réponse dit une route qui n'est pas permise à cette entreprise | la réponse est jetée, le tour est clos sous l'issue `route_refusee` ; texte fixe, passage de main, signal, alerte à MEGGA | E2, E2b |
 | Geste | l'entreprise ne répond pas | le geste échoue pour l'agent ; au-delà d'un seuil, un texte fixe donne l'adresse du site, et un coupe-circuit cesse d'appeler | E3 |
 | Geste | la liste des gestes a changé | des ajouts attendent l'accord et le reste sert ; tout autre changement met le serveur en pause (E3) : texte fixe et passage de main | E3 |
 | Contrôle | un écart | message gardé à l'état `retenu`, passage de main | E2 |
@@ -190,19 +219,32 @@ Le filet a deux étages. Toute requête que reçoit l'instance vérifie que l'al
 
 ### Les échanges et l'enveloppe
 
-| Sens | Échange | Sous-lot |
-|---|---|---|
-| Plateforme vers entreprise | les gestes de l'agent, par un serveur MCP sur un Worker de l'entreprise | E3 |
-| Plateforme vers entreprise | les signaux, sans texte (tableau ci-dessous) | E4 |
-| Entreprise vers plateforme | les conversations : lire depuis un rang, répondre à la main, prendre la main, la rendre, bloquer une personne, l'effacer, exporter | E4 |
-| Entreprise vers plateforme | la conversation du site : écrire un message, lire les réponses depuis un rang | E6 |
-| Entreprise vers plateforme | les envois programmés : créer, annuler ; les « stop » : poser, lever ; l'équipe : déclarer un numéro | E7 |
+| Sens | Échange | Portée de la clé | Sous-lot |
+|---|---|---|---|
+| Plateforme vers entreprise | les gestes de l'agent, par un serveur MCP sur un Worker de l'entreprise | | E3 |
+| Plateforme vers entreprise | les signaux, sans texte (tableau ci-dessous) | | E4 |
+| Entreprise vers plateforme | la conversation du site : écrire un message, lire les réponses depuis un rang | `site` | E6 |
+| Entreprise vers plateforme | les conversations : lire depuis un rang, répondre à la main, prendre la main, la rendre, bloquer une personne ; les signaux : lire depuis un rang | `equipe` | E4 |
+| Entreprise vers plateforme | les envois programmés : créer, annuler ; les « stop » : poser, lever | `equipe` | E7 |
+| Entreprise vers plateforme | effacer une personne | `administration` | E4 |
+| Entreprise vers plateforme | l'équipe : déclarer un numéro | `administration` | E7 |
+| Entreprise vers plateforme | exporter | `export` | E4 |
 
-Tout appel présente sa clé d'entrée et une enveloppe signée, qui dit quand il part, sous quel identifiant, par quel canal et pour quelle personne. Chaque sens a sa clé et son secret de signature. Le receveur refuse un appel trop ancien ou déjà vu, et accepte deux versions de clé pendant une rotation.
+Tout appel présente sa clé d'entrée et une enveloppe signée. Chaque sens a sa clé et son secret de signature.
+
+De l'entreprise vers la plateforme, une clé a une portée, parmi quatre : `site`, `equipe`, `administration`, `export`. Une émission de clés nomme la sienne, et l'entreprise tient au plus deux versions actives par portée. La porte lit la portée avec l'empreinte de la clé et refuse une route qui n'en est pas ; l'instance vérifie ensuite l'enveloppe avec le secret de cette portée. Sous la portée `site`, la route ne lit et n'écrit que le canal du site, pour la personne de l'enveloppe. L'export se compte par jour et écrit un signal `export_commence` : une clé d'export volée se voit. De la plateforme vers l'entreprise, il n'y a qu'un destinataire, donc pas de portée.
+
+La signature couvre, dans les deux sens : la méthode, le chemin, les octets du corps tels qu'ils partent, la version de la clé, le destinataire, l'identifiant de l'appel, l'heure du départ, la portée, le canal et la personne. Le destinataire est l'identifiant de l'entreprise quand elle appelle la plateforme, son adresse déclarée dans l'autre sens. Un appel signé pour une route ne se rejoue donc ni sur une autre route, ni vers une autre entreprise.
+
+Le receveur refuse un appel dont l'heure s'écarte de la sienne de plus que la fenêtre d'acceptation, en retard comme en avance, un appel déjà vu, et une version de clé qu'il ne tient pas ; il accepte deux versions pendant une rotation. L'identifiant d'un appel vu se garde tant que l'heure de son enveloppe est dans la fenêtre : la purge compte depuis cette heure. Comptée depuis la réception, elle oublierait un appel daté en avance alors qu'il se rejoue encore.
+
+Le plan suppose une signature à secret partagé, HMAC-SHA-256, dans les deux sens. De l'entreprise vers la plateforme, une signature à clé publique laisserait la clé privée chez l'entreprise : la plateforme ne garderait plus ce secret, MEGGA n'aurait plus à le remettre, et la porte vérifierait l'enveloppe avant l'instance. Le runtime la prend en charge, avec Ed25519 et ECDSA ([Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)). C'est la question 22.
 
 L'identifiant de la personne vient de la conversation gardée dans l'instance, par un chemin de code que le modèle n'alimente pas. Aucun argument rempli par le modèle ne désigne une personne.
 
-L'instance signe : le relais ne garde rien et ne voit ni la base ni la clé (`clone/relais/src/mcp.ts`, en-tête du fichier). La signature couvre le geste et ses arguments. Sa forme exacte se fixe au contrat écrit en E3, avec des cas d'essai partagés par les deux côtés.
+Un argument peut pourtant désigner l'enregistrement d'une autre personne : un numéro de dossier, de facture ou de rendez-vous, que le modèle tient du visiteur. La plateforme ne connaît pas ces enregistrements. Le contrat d'E3 exige donc que le serveur de l'entreprise vérifie, pour tout geste qui rend une donnée personnelle, que l'enregistrement est celui de la personne de l'enveloppe.
+
+L'instance signe : le relais ne garde rien et ne voit ni la base ni la clé (`clone/relais/src/mcp.ts`, en-tête du fichier). Elle bâtit donc elle-même tout corps qui part vers l'entreprise, et le relais l'envoie octet pour octet ; aujourd'hui il écrit ce corps lui-même (`clone/relais/src/mcp.ts:127`). La forme exacte de l'enveloppe se fixe au contrat écrit en E3, avec des cas d'essai partagés par les deux côtés.
 
 Un rang est un couple : une époque et un numéro de ligne dans l'instance. Le numéro ne ressert pas, sauf après un retour à un instant donné, qui rembobine la base ; l'époque change alors, et un lecteur qui présente un rang d'une époque passée relit depuis le début. Dans cette tranche, l'époque vaut 1 (voir « Deux magasins »).
 
@@ -216,6 +258,7 @@ Un rang est un couple : une époque et un numéro de ligne dans l'instance. Le n
 | `envoi_parti`, `envoi_remis`, `envoi_refuse`, `envoi_incertain` | l'issue d'un envoi programmé | la clé de l'envoi, le motif |
 | `canal_etat` | l'état d'un numéro, d'un modèle ou d'un jeton a changé | le canal, l'objet, l'état |
 | `gestes_changes` | la liste des gestes relue diffère de la liste gardée | ce qui attend un accord, sans le texte des gestes |
+| `export_commence` | un export part de son premier rang | l'identifiant de l'appel et la version de la clé |
 
 Aucun signal ne porte le texte d'un message : le texte se lit par les routes, sous la clé et l'enveloppe. La personne y est désignée comme l'entreprise la connaît (l'identifiant donné par le site, celui du compte Instagram, le numéro), gardée chiffrée dans la file. Un signal est écrit dans la transaction du fait qu'il rapporte.
 
@@ -241,7 +284,7 @@ La lecture depuis un rang n'a qu'une vérité, la table des messages. Elle se re
 
 Pour le tour, le canal du site a trois particularités. Il n'a pas d'attente de regroupement. Il n'a pas d'API à appeler : l'étape de l'envoi écrit le message à l'état `envoye`, ce qui le rend lisible. Il n'a ni fenêtre ni état `lu`.
 
-Ce qui se passe entre le navigateur et le Worker de l'entreprise reste à l'entreprise. La route d'essai d'E2 lit ses réponses par la même lecture depuis un rang : le mécanisme naît en E2, sur un canal `essai`.
+Ce qui se passe entre le navigateur et le Worker de l'entreprise reste à l'entreprise, à une exigence près, que le contrat porte : l'identifiant du visiteur est long et tiré au hasard, puisque le connaître suffit à ce Worker pour lire sa conversation (E6). La route d'essai d'E2 lit ses réponses par la même lecture depuis un rang : le mécanisme naît en E2, sur un canal `essai`.
 
 ### Deux magasins, et lequel fait foi
 
@@ -253,17 +296,19 @@ La base de routage et l'instance s'écrivent l'une après l'autre, sans transact
 | Ouvrir | la base de routage seule : l'état passe d'`essai` à `ouvert` | une seule écriture, sous la condition de l'état d'avant : rejouée, elle ne change rien |
 | Ajouter un canal | l'instance, puis la base de routage | sans ligne de routage, le webhook est refusé comme inconnu |
 | Retirer un canal | la base de routage, puis l'instance | le webhook n'est plus routé ; le jeton est effacé au second passage |
-| Émettre une version de clés | l'instance (les secrets), puis la base de routage (l'empreinte de la clé d'entrée) | la clé neuve n'ouvre rien tant que son empreinte n'est pas écrite |
+| Émettre une version de clés | l'instance (les secrets et leur portée), puis la base de routage (l'empreinte de la clé d'entrée et sa portée) | la clé neuve n'ouvre rien tant que son empreinte n'est pas écrite |
 | Retirer une version de clés | la base de routage, puis l'instance | la porte refuse déjà la clé |
 | Couper | l'instance, puis la base de routage | l'instance coupée refuse d'elle-même, même si la porte laisse passer |
 | Relancer | la base de routage, puis l'instance | l'instance reste coupée jusqu'au second passage |
-| Effacer | les étapes de la section 6 | l'étape notée dit où reprendre |
+| Effacer | sur une entreprise déjà coupée, les étapes de la section 6 | l'étape notée dit où reprendre |
 
-Une entreprise naît à l'état `essai`. Seules les routes d'administration la joignent alors, dont la route d'essai d'E2 : la porte refuse ses webhooks de Meta et ses appels signés, comme ceux d'une entreprise inconnue. Son alarme tourne, et elle se coupe comme une autre. « Ouvrir » la passe à l'état `ouvert`, où la porte laisse entrer ses canaux et son système. Aucune route ne la ramène à `essai` : fermer, c'est couper. Cet état ne vit que dans la base de routage, puisque rien n'entre dans l'instance sans passer par la porte.
+Un troisième endroit se tient à la main : les deux listes fermées de MEGGA, dans un secret de la passerelle (E2b) et dans un secret du relais (E3). Aucune route d'administration n'y écrit. Une entreprise absente d'une liste n'a pas de modèle, ou pas de sortie : c'est le côté fermé. MEGGA y écrit après la création, avec les deux empreintes que rend la route d'administration (« Une instance par entreprise »), et en retire l'entreprise parmi les étapes de l'effacement.
+
+Une entreprise naît à l'état `essai`. Seules les routes d'administration la joignent alors, dont la route d'essai d'E2 : la porte refuse ses webhooks de Meta et ses appels signés, comme ceux d'une entreprise inconnue. Son alarme tourne, et elle se coupe comme une autre. « Ouvrir » la passe à l'état `ouvert`, où la porte laisse entrer ses canaux et son système, et où la route d'essai répond 404. Aucune route ne la ramène à `essai` : fermer, c'est couper. Cet état ne vit que dans la base de routage, puisque rien n'entre dans l'instance sans passer par la porte.
 
 La coupure fait foi dans l'instance. Les envois programmés, les signaux et les tours partent de l'alarme, qui ne lit pas la base de routage : l'instance garde donc sa propre marque de coupure, comme celle d'un titulaire (section 3), et la relit avant tout tour, tout envoi, tout geste et tout signal. L'état `coupe` de la base de routage en est la copie : il sert à la porte pour refuser tôt, et à MEGGA pour lister. Pour tout le reste, la base de routage dit qui peut entrer, et l'instance garde les secrets et le contenu.
 
-À la porte, une clé retirée, une coupure ou une ouverture prend effet au plus tard à la fin de la durée de garde du routage (« La porte publique ») ; dans l'instance, une clé retirée et une coupure prennent effet tout de suite.
+À la porte, une clé retirée, une coupure ou une ouverture prend effet au plus tard à la fin de la durée de garde du routage (« La porte publique ») ; dans l'instance, une clé retirée et une coupure prennent effet tout de suite. L'effacement n'est donc accepté que sur une entreprise à l'état `coupe` : son instance refuse déjà d'elle-même, et la porte n'a rien à fermer pendant la durée de garde. Une fois vidée, l'instance refuse encore, puisqu'elle ne connaît plus ni compte ni clé (section 6).
 
 Le retour à un instant donné d'une entreprise n'a pas de route dans cette tranche (section 10). Le stockage le rend possible, et le contrat le prévoit par l'époque d'un rang. Le lot qui l'ouvrira devra tenir ce tableau, sur le modèle de `docs/clone-agent/28-restauration.md`.
 
@@ -278,19 +323,25 @@ Le retour à un instant donné d'une entreprise n'a pas de route dans cette tran
 
 ### La porte publique
 
-La porte reçoit Internet. Elle ne lit la base de routage qu'après quatre contrôles sans base.
+La porte reçoit Internet, par la seule adresse du Worker : sa configuration ferme l'adresse `workers.dev` et les adresses d'aperçu, comme celle du Worker des titulaires (`clone/wrangler.jsonc:15-16`). Elle ne lit la base de routage qu'après cinq contrôles sans base.
 
 Le corps est borné avant d'être lu, comme celui de Stripe chez les titulaires (`clone/src/index.ts:471-487`).
 
-Un webhook de Meta est vérifié par sa signature, calculée avec le secret de l'application, avant tout routage.
+Un webhook de Meta est vérifié par sa signature, calculée sur le corps brut avec le secret de l'application Meta de ce moteur, avant tout routage.
 
-Un appel d'une entreprise présente une clé dont la forme est vérifiée (un préfixe et une longueur fixes, comme `noyau/api.py:24`) avant le calcul de son empreinte.
+Cette signature ne porte pas d'heure (section 3) : un webhook capté se rejoue sans limite de temps, et l'unicité qui arrête un rejeu part avec la personne effacée ou purgée. L'heure que le canal donne à l'événement est dans le corps signé. Un événement plus vieux que la durée de relivraison de son canal, 36 heures sur Instagram et 7 jours sur WhatsApp (« Les règles des canaux »), plus une marge, est donc refusé sans être gardé. Dans cette durée, un événement rejoué après l'effacement de sa personne est gardé comme neuf : le plan suppose qu'aucune trace de l'effacement n'est gardée pour l'arrêter (question 6).
 
-Le débit est limité par adresse sur les routes publiques, par la limite de débit de Cloudflare que le Worker des titulaires emploie déjà (`clone/wrangler.jsonc:26-32`) ; son compte est approché, lieu par lieu (`clone/src/porte/debit.ts:1-8`). Une seconde limite, par entreprise, passe après le routage.
+Un appel d'une entreprise présente une clé dont la forme est vérifiée avant le calcul de son empreinte : un préfixe, puis 32 octets tirés au hasard, comme la clé de l'entrée par API du noyau (section 3). La base de routage n'en garde que l'empreinte SHA-256.
 
-Le routage (l'entreprise d'un canal, celle d'une empreinte de clé, son état) est gardé dans la mémoire du Worker pour une durée courte, fixée à la mesure, les réponses négatives comprises. Une clé au hasard ne coûte donc pas une lecture de la base à chaque essai.
+Le débit est limité par la limite de débit de Cloudflare que le Worker des titulaires emploie déjà (`clone/wrangler.jsonc:26-32`), sous des espaces de compte propres à ce Worker ; son compte est approché, lieu par lieu (`clone/src/porte/debit.ts:1-8`). Une limite par adresse, comme celle des titulaires, tomberait ici pour tous d'un coup. Un Worker qui appelle une autre zone arrive avec une adresse unique, la même pour tous ([en-têtes HTTP](https://developers.cloudflare.com/fundamentals/reference/http-headers/)), et le système de chaque entreprise est un Worker : des clés fausses envoyées par n'importe quel Worker videraient le compte de cette adresse, et les appels de toutes les entreprises seraient refusés.
 
-Les refus sans entreprise (signature fausse, canal ou clé inconnus, débit dépassé) sont comptés en mémoire et écrits par lots dans la base de routage, dans un compteur qui ne demande pas d'entreprise (section 6). Le compte est approché : un Worker qui s'arrête perd son dernier lot.
+Avant le routage, la limite ne compte donc que les refus. Elle compte à chaque appel (`clone/src/porte/debit.ts:33`) : la porte ne l'appelle qu'au moment d'un refus, signature fausse, clé de forme fausse ou inconnue, canal inconnu, et garde en mémoire, pour la période, l'appelant qu'elle dit en dépassement. Un appel juste n'y consomme rien. L'appelant est l'adresse, une IPv6 réduite à son préfixe /64 (section 3). Pour la seule adresse des sous-requêtes de Worker, il est cette adresse et la zone appelante, que Cloudflare pose dans l'en-tête `cf-worker` (même page). Pour toute autre adresse, l'en-tête n'entre pas dans le compte : un client ordinaire le changerait pour repartir de zéro. Que Cloudflare retire cet en-tête d'une requête venue d'ailleurs, et qu'un Worker ne puisse pas le choisir, n'est pas vérifié (section 12).
+
+Après le routage, une seconde limite compte par entreprise. Une requête de Meta dont la signature est juste ne passe que celle-là : une rafale venue d'une même adresse de Meta n'est pas refusée avant d'avoir trouvé son entreprise. Les routes d'administration gardent une limite par adresse (E1).
+
+Le routage tient en mémoire. La table est petite, quelques lignes par entreprise : la porte la charge entière, par deux lectures (les canaux, puis les empreintes des clés actives avec leur portée, chacun avec l'état de son entreprise), et la recharge au plus une fois par durée de garde. Un canal ou une clé absents de la table chargée sont refusés sans lecture : un flot de clés au hasard ne coûte ni une lecture ni une entrée en mémoire. La durée de garde est le délai le plus long entre le retrait d'une clé volée et son refus à la porte ; le plan propose 60 secondes, à confirmer à la mesure avec le poids de la table (E1).
+
+Les refus sans entreprise (signature fausse, événement périmé, canal ou clé inconnus, débit dépassé) sont comptés en mémoire et écrits par lots dans la base de routage, dans un compteur qui ne demande pas d'entreprise (section 6). Une clé hors de sa portée s'y compte aussi, sous son motif : la porte n'écrit dans aucun compteur qui nomme une entreprise. Le compte est approché : un Worker qui s'arrête perd son dernier lot.
 
 ### Les règles des canaux
 
@@ -312,9 +363,9 @@ Les refus sans entreprise (signature fausse, canal ou clé inconnus, débit dép
 
 Cinq conséquences.
 
-Le numéro neuf pointe vers le nouveau Worker par son adresse de remplacement.
+L'application Meta de ce moteur (question 19) a pour adresse de webhook le nouveau Worker : le numéro neuf y arrive sans adresse de remplacement. Avec l'application d'aujourd'hui, il y arriverait par son adresse de remplacement, sous un secret que tiennent les conteneurs du noyau (« Qui porte quoi »).
 
-Les événements du compte et des modèles n'arrivent pas au nouveau Worker : ils restent sur l'adresse de l'application, donc sur `porte/`, qui les laisse passer (section 3). L'état des modèles et celui du numéro se lisent donc par l'API de Meta : la nuit, et avant un envoi quand l'état gardé est plus vieux qu'une borne, plus courte que la première pause. Le refus de l'API reste le dernier filet. Un changement d'état écrit un signal `canal_etat`.
+Les événements du compte et des modèles n'arrivent pas au nouveau Worker : le plan suppose que son application n'est abonnée qu'au champ des messages, et qu'elle ne reçoit pas les autres (section 12). Avec l'application d'aujourd'hui, ils resteraient sur son adresse, donc sur `porte/`, qui les laisse passer (section 3). Dans les deux cas, l'état des modèles et celui du numéro se lisent par l'API de Meta : la nuit, et avant un envoi quand l'état gardé est plus vieux qu'une borne, plus courte que la première pause. Le refus de l'API reste le dernier filet. Un changement d'état écrit un signal `canal_etat`.
 
 Un refus des messages marketing posé par la personne dans WhatsApp n'arrive pas non plus. Le « stop » de la plateforme ne voit que le texte d'un message et ce que l'entreprise pose par sa route.
 
@@ -330,7 +381,7 @@ WhatsApp (E7), dans l'ordre :
 
 1. L'entreprise partage son compte WhatsApp avec MEGGA, partenaire sur son portefeuille. À la main, par l'entreprise. Aucune page lue ne décrit ce partage, ni ce qu'il demande à l'application de MEGGA (non vérifié, section 12).
 2. MEGGA pose la région de repos par l'API des réglages, puis inscrit le numéro, dans cet ordre : un numéro inscrit sans région doit être désinscrit pour la recevoir, et Meta compte les demandes d'inscription (tableau des règles). À la main.
-3. MEGGA abonne son application au compte, puis pose l'adresse de remplacement du numéro et son jeton de vérification, vers le nouveau Worker (page « adresse de remplacement »). À la main.
+3. MEGGA abonne au compte l'application Meta de ce moteur, dont l'adresse de webhook et le jeton de vérification sont ceux du nouveau Worker, pour le seul champ des messages. Avec l'application d'aujourd'hui, elle poserait à la place l'adresse de remplacement du numéro (page « adresse de remplacement »). À la main.
 4. La route d'administration « ajouter un canal » écrit l'identifiant du numéro, dans l'ordre du tableau des deux magasins.
 5. L'instance lit une première fois l'état du numéro et de ses modèles.
 
@@ -339,29 +390,41 @@ Instagram (E5), dans l'ordre :
 1. Le compte professionnel de l'entreprise entre par l'une des deux voies du niveau d'accès (plus haut).
 2. Une personne qui peut écrire depuis ce compte accorde à l'application la permission de messagerie, et MEGGA prend le jeton long dans les réglages du tableau de bord, à la main. La vue d'ensemble d'Instagram ne décrit ce jeton sans parcours de connexion que pour un compte que l'application possède ou gère. Qu'un compte ajouté dans le tableau de bord l'obtienne ainsi n'est pas vérifié : l'essai réel d'avant E5 le tranche (section 12). Sinon il faut un parcours de connexion, qui n'est pas dans cette tranche (section 10).
 3. Le Worker est déployé avec sa route. L'adresse du webhook d'Instagram et son jeton de vérification sont ensuite réglés dans le tableau de bord, sous l'installation de l'API d'Instagram, à part de celle de WhatsApp, puis le compte est abonné par `/subscribed_apps` (page « installation des webhooks »).
-4. La route « ajouter un canal » écrit l'identifiant du compte et le jeton.
+4. La route « ajouter un canal » écrit l'identifiant du compte et le jeton. La commande lit le jeton dans un fichier ou sur l'entrée standard, jamais en argument (E1).
 5. Une échéance renouvelle le jeton avant ses 60 jours. Un renouvellement en échec écrit un signal `canal_etat` et alerte MEGGA.
 
-D'où vient le jeton, et à qui il appartient, dépend de la question 9.
+D'où vient le jeton, et à qui il appartient, dépend de la question 9. Dans les deux cas, MEGGA ajoute l'identifiant du canal à la liste fermée du relais avant le premier envoi (E3).
+
+### Le lieu de l'inférence
+
+Sur la route maison, la passerelle envoie le texte tel quel, sans pseudonymes (section 3) : le nom, le numéro et le motif d'une personne partent en clair vers l'inférence. Le traitement des modèles maison n'est pas garanti dans l'Union : c'est un choix du 22.11.2026, fait pour les titulaires (`docs/clone-agent/14-verifications-c1.md:12`, `:68`, `:86-89`). Cloudflare marque l'inférence qui sert ces modèles comme incompatible avec son option qui tient le traitement dans une région ([compatibilité](https://developers.cloudflare.com/data-localization/compatibility/)), et cette option ne suit pas les sous-requêtes d'un Worker ([Workers](https://developers.cloudflare.com/data-localization/how-to/workers/)). Tenir la porte en Europe (section 6) ne dit donc rien du lieu de l'inférence.
+
+Le plan suppose ceci (question 20). Les essais, sur des données fictives, tournent sur les modèles maison tels qu'ils sont. Aucun message d'une personne réelle n'y passe : avant la première porte ouverte à des personnes réelles, celle d'Instagram, l'inférence des entreprises de la zone Europe se fait en Europe, chez l'un des deux hébergeurs européens que le fichier 14 garde (`:57-64`). C'est le sous-lot E2b.
+
+Le point d'accès européen d'E9 ne remplace pas ce pas. Sur la route extérieure, la passerelle lit d'abord le texte en clair sur les modèles maison, par son détecteur d'entités, y garde toute tâche de classe A, et y ramène la tâche dans quatre cas (section 3). Une entreprise d'Europe a donc besoin de modèles maison servis en Europe, avec ou sans E9.
+
+Reste à établir, chez l'hébergeur retenu : les modèles qu'il offre, leur prix, ce qu'il garde des entrées (section 12). L'évaluation d'E2 se rejoue sur ces modèles.
 
 ### L'observabilité
 
-Chaque tour a un identifiant, repris dans l'appel à la passerelle, dans l'appel au relais et dans l'enveloppe envoyée à l'entreprise. Chaque appel de geste est écrit dans l'instance : le tour, le geste, l'heure, la durée, l'issue. Les compteurs par jour partent la nuit vers la base de routage, sans aucun texte, sur le modèle des mesures des workflows (`clone/migrations/0007_mesures.sql`), et portent l'alerte à MEGGA.
+Chaque tour a un identifiant, repris dans l'appel au relais et dans l'enveloppe envoyée à l'entreprise. La passerelle ne le reçoit pas. Son journal écrit l'entreprise, la tâche et le motif, avec les raisons de la classe (section 3) : le même identifiant, que l'entreprise connaît par l'enveloppe, relierait un appel de geste, donc une personne, à une raison de santé. La passerelle reçoit pour tâche une empreinte de l'identifiant du tour, tirée dans l'instance avec la clé de l'entreprise, sous une étiquette à elle.
 
-L'identifiant envoyé à la passerelle est une empreinte de celui de l'entreprise, tirée avec une clé du Worker. Celui de l'entreprise a la forme lisible de celui de l'atelier (section 6), et la passerelle écrit ce champ dans son journal (section 3).
+Chaque appel de geste est écrit dans l'instance : le tour, le geste, l'heure, la durée, l'issue. Les compteurs par jour partent la nuit vers la base de routage, sans aucun texte, sur le modèle des mesures des workflows (`clone/migrations/0007_mesures.sql`), et portent l'alerte à MEGGA.
+
+L'entreprise est désignée à la passerelle par son empreinte d'étiquette `passerelle:` (« Une instance par entreprise »). Son identifiant a la forme lisible de celui de l'atelier (section 6), et la passerelle écrit ce champ dans son journal (section 3).
 
 ## 6. Les données
 
 Le schéma des bases propres à la première entreprise (son site, sa console, son dossier) n'est pas dans ce plan.
 
-Deux bases. La base de routage, dans D1, a 6 tables et 3 index nommés ; l'instance d'une entreprise, 19 tables et 28 index nommés. Aucun déclencheur. Des clés étrangères dans la base de routage seulement.
+Deux bases. La base de routage, dans D1, a 6 tables et 3 index nommés ; l'instance d'une entreprise, 19 tables et 29 index nommés. Aucun déclencheur. Des clés étrangères dans la base de routage seulement.
 
 ### Où vit chaque donnée
 
 | Donnée | Où | Pourquoi |
 |---|---|---|
 | L'entreprise, son état, sa zone, l'époque de ses rangs | D1, base de routage | il faut la trouver avant de connaître son instance ; l'époque doit survivre à un retour à un instant donné de l'instance |
-| Les identifiants de ses canaux, l'empreinte de ses clés d'entrée | D1, base de routage | un webhook n'apporte que l'identifiant du canal |
+| Les identifiants de ses canaux, l'empreinte de ses clés d'entrée et la portée de chacune | D1, base de routage | un webhook n'apporte que l'identifiant du canal, un appel que sa clé ; la porte lit la portée avant de joindre l'instance |
 | Les mesures par jour, les refus de la porte, le journal de l'administration | D1, base de routage | MEGGA les lit pour toutes les entreprises ; aucun texte n'y entre |
 | Les comptes de son équipe dans sa console | le système de l'entreprise | la plateforme n'en reçoit qu'un identifiant opaque d'auteur, dans un appel signé (section 5, « Qui porte quoi ») |
 | Sa configuration | l'instance, chiffrée | elle porte ses consignes et ses textes fixes |
@@ -370,7 +433,8 @@ Deux bases. La base de routage, dans D1, a 6 tables et 3 index nommés ; l'insta
 | Les « stop » | l'instance | l'envoi et le contrôle du « stop » tiennent en une écriture |
 | Les envois programmés et leurs clés contre le doublon | l'instance | l'alarme qui les envoie vit avec eux |
 | Les signaux émis | l'instance | elle porte déjà le fait que chacun rapporte (section 5, « Les échanges et l'enveloppe ») |
-| Les secrets de signature, la clé d'entrée du Worker de l'entreprise, le jeton d'un canal propre à l'entreprise | l'instance, chiffrés | rien n'en est lisible hors de l'entreprise (section 5, « Qui porte quoi ») |
+| Les valeurs que le détecteur de la passerelle trouve dans une conversation | l'instance, chiffrées | dans la passerelle, le fil qui les tient ne vit qu'un tour (E9) |
+| Les secrets de signature, un par portée dans le sens reçu, la clé d'entrée du Worker de l'entreprise, le jeton d'un canal propre à l'entreprise | l'instance, chiffrés | rien n'en est lisible hors de l'entreprise (section 5, « Qui porte quoi ») |
 | La coupure par MEGGA | l'instance, et sa copie dans la base de routage | section 5, « Deux magasins » |
 
 Les conversations vont dans l'instance, et pas dans D1, pour cinq raisons.
@@ -391,12 +455,12 @@ Le DDL, chaque règle et chaque requête de cette section ont été rejoués dan
 
 | Ce qui a été rejoué | Résultat, le même sous les deux versions |
 |---|---|
-| Le DDL des deux bases, chargé deux fois de suite | aucune erreur ; 25 tables `STRICT`, 31 index nommés, `integrity_check` sans défaut |
-| Les 75 règles du tableau des règles | 148 écritures d'attaque, chacune à l'issue attendue |
-| Les 79 colonnes de texte en clair, par trois valeurs : une phrase, une adresse e-mail, une valeur conforme suivie d'un signe nul et d'un texte | 237 écritures, 0 écart ; l'adresse ne passe que dans les deux colonnes nommées plus bas |
-| Les 125 requêtes du tableau des index, par `EXPLAIN QUERY PLAN`, sans `ANALYZE` ni table de statistiques | 0 écart, sur 2 000 entreprises et 800 000 mesures d'un côté ; 20 000 personnes, 60 000 conversations, 480 105 messages, 120 005 tours, 120 060 signaux, 60 000 envois programmés et 200 000 appels vus de l'autre |
-| Les mêmes plans après `ANALYZE` | 1 sur 125 change, la purge des mesures, sans quitter sa clé primaire |
-| Douze suites : ce que la base ne tient pas, l'écho, le retour à un instant donné, l'effacement d'une personne, la purge des conversations, deux reconstructions de table, la voie de retour du site, la fermeture, la mise en route d'un envoi, les plans avec statistiques, et les purges des envois, des personnes et des tours avec les accusés | 74 contrôles, 0 écart |
+| Le DDL des deux bases, chargé deux fois de suite | aucune erreur ; 25 tables `STRICT`, 32 index nommés, `integrity_check` sans défaut |
+| Les 90 règles du tableau des règles | 199 écritures d'attaque, chacune à l'issue attendue |
+| Les 83 colonnes de texte en clair, par trois valeurs : une phrase, une adresse e-mail, une valeur conforme suivie d'un signe nul et d'un texte | 249 écritures, 0 écart ; l'adresse ne passe que dans les deux colonnes nommées plus bas |
+| Les 136 requêtes du tableau des index, par `EXPLAIN QUERY PLAN`, sans `ANALYZE` ni table de statistiques | 0 écart, sur 2 000 entreprises, 3 000 canaux, 19 800 clés et 800 000 mesures d'un côté ; 20 000 personnes, 60 000 conversations, 480 105 messages, 120 005 tours, 120 060 signaux, 60 000 envois programmés et 200 000 appels vus de l'autre |
+| Les mêmes plans après `ANALYZE` | 3 sur 136 changent : les deux lectures entières du routage, qui partent alors d'`entreprises`, et la purge des mesures. Aucun ne quitte son index, aucun ne passe d'une recherche à la lecture d'une table entière |
+| Vingt suites : ce que la base ne tient pas, l'écho, le retour à un instant donné, l'effacement d'une personne, la purge des conversations, deux reconstructions de table, la voie de retour du site, la fermeture, la mise en route d'un envoi, les plans avec statistiques, les purges des envois, des personnes et des tours avec les accusés, les clés par portée et les deux lectures entières du routage, l'effacement d'une entreprise par étapes, l'appel signé gardé sous l'heure de son enveloppe, le plancher des appels après un retour, les valeurs détectées, le nom d'un outil, la durée de relivraison, et chaque purge jouée jusqu'à son dernier lot | 140 contrôles, 0 écart |
 
 Le dépôt ne lance ni `ANALYZE` ni `PRAGMA optimize` (aucune occurrence dans `clone/` ni dans `porte/`) : chaque requête est écrite pour que son index soit pris sans statistiques. La page de D1 conseille `PRAGMA optimize` après un changement de schéma (requêtes SQL de D1) ; rien ici n'en dépend.
 
@@ -425,7 +489,7 @@ Les tables sont `STRICT`, et chaque `CREATE` porte `IF NOT EXISTS` : la migratio
 
 Les heures sont des entiers, en millisecondes. Un jour est son minuit UTC, en millisecondes, comme dans les mesures du titulaire (`0007_mesures.sql:4-8`) ; un `CHECK` refuse toute autre valeur.
 
-Deux sortes de listes. Une liste stable (le sens d'un message, l'état de la main, l'état d'un envoi) a un `CHECK` qui l'énumère, parce que d'autres `CHECK` de la table s'appuient sur ses valeurs. Une liste qui grandira (le canal, le motif, le genre, l'issue, la raison, la marque, la règle, la source, le rôle, la zone, l'acte) a un `CHECK` de forme, et sa liste fermée vit dans une constante du code, contrôlée par un essai : SQLite ne change pas un `CHECK` sans rebâtir la table.
+Deux sortes de listes. Une liste stable (le sens d'un message, l'état de la main, l'état d'un envoi) a un `CHECK` qui l'énumère, parce que d'autres `CHECK` de la table s'appuient sur ses valeurs. Une liste qui grandira (le canal, le motif, le genre, l'issue, la raison, la marque, la règle, la source, le rôle, la zone, l'acte, la portée) a un `CHECK` de forme, et sa liste fermée vit dans une constante du code, contrôlée par un essai : SQLite ne change pas un `CHECK` sans rebâtir la table.
 
 Un `CHECK` de forme borne la longueur, l'alphabet et le nombre d'octets : `length(x) BETWEEN … AND x NOT GLOB '*[^…]*' AND length(CAST(x AS BLOB)) = length(x)`. La troisième condition ferme un trou : `length()` et `GLOB` s'arrêtent au premier signe nul, et sans elle une valeur conforme suivie d'un signe nul et d'un texte passe. Elle refuse du même coup tout signe hors de l'ASCII. Le plus long motif `GLOB` fait 18 octets, sous la limite de 50 (plus bas).
 
@@ -470,11 +534,12 @@ CREATE INDEX IF NOT EXISTS canaux_entreprise ON canaux (entreprise);
 CREATE TABLE IF NOT EXISTS cles (
   empreinte TEXT PRIMARY KEY CHECK (length(empreinte) = 64 AND empreinte NOT GLOB '*[^0-9a-f]*' AND length(CAST(empreinte AS BLOB)) = 64),
   entreprise TEXT NOT NULL REFERENCES entreprises (id),
+  portee TEXT NOT NULL CHECK (length(portee) BETWEEN 1 AND 20 AND portee NOT GLOB '*[^a-z_]*' AND length(CAST(portee AS BLOB)) = length(portee)),
   version INTEGER NOT NULL CHECK (version >= 1),
   cree_le INTEGER NOT NULL,
   retiree_le INTEGER
 ) STRICT, WITHOUT ROWID;
-CREATE UNIQUE INDEX IF NOT EXISTS cles_version ON cles (entreprise, version);
+CREATE UNIQUE INDEX IF NOT EXISTS cles_version ON cles (entreprise, portee, version);
 
 CREATE TABLE IF NOT EXISTS mesures (
   jour INTEGER NOT NULL CHECK (jour >= 0 AND jour % 86400000 = 0),
@@ -496,30 +561,36 @@ CREATE TABLE IF NOT EXISTS actes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entreprise TEXT NOT NULL REFERENCES entreprises (id),
   acte TEXT NOT NULL CHECK (length(acte) BETWEEN 1 AND 40 AND acte NOT GLOB '*[^a-z_]*' AND length(CAST(acte AS BLOB)) = length(acte)),
+  operateur TEXT NOT NULL CHECK (length(operateur) BETWEEN 1 AND 64 AND operateur NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(operateur AS BLOB)) = length(operateur)),
+  portee TEXT CHECK (portee IS NULL OR (length(portee) BETWEEN 1 AND 20 AND portee NOT GLOB '*[^a-z_]*' AND length(CAST(portee AS BLOB)) = length(portee))),
   le INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS actes_entreprise ON actes (entreprise);
 ```
 
-`entreprises`. L'identifiant a la forme de celui d'un client de l'atelier (`console/src/lib/admin/acces.ts:11`) : le dépôt garde une seule forme d'identifiant lisible. La base de routage porte cet identifiant lisible jusque dans `mesures`, où MEGGA lit le compte et le coût de chaque entreprise ; la passerelle, dont le journal sort de la base, n'en reçoit qu'une empreinte (section 5).
+`entreprises`. L'identifiant a la forme de celui d'un client de l'atelier (`console/src/lib/admin/acces.ts:11`) : le dépôt garde une seule forme d'identifiant lisible. La base de routage porte cet identifiant lisible jusque dans `mesures`, où MEGGA lit le compte et le coût de chaque entreprise ; la passerelle, dont le journal sort de la base, n'en reçoit que l'empreinte d'étiquette `passerelle:` (section 5, « Une instance par entreprise »).
 
 La zone a un `CHECK` de forme, sa liste est dans le code : une zone de plus ne doit pas rebâtir la table mère de quatre clés étrangères. L'état est énuméré. Une entreprise coupée garde dans `avant` l'état où la relance la ramène ; couper et relancer se rejouent sans effet, parce que l'état d'avant est dans leur condition. La section 5 dit ce que l'état `essai` ferme, et ce que vaut l'état `coupe`.
 
 `epoque` est l'époque des rangs (section 5). Elle vit ici parce qu'un retour à un instant donné de l'instance ne rembobine pas la base de routage ; l'instance en garde la copie dans `reglages`.
 
-La ligne d'une entreprise effacée reste, à l'état `efface` : son identifiant ne ressert pas, et les mesures et les actes qui la nomment gardent leur clé étrangère.
+La ligne d'une entreprise effacée reste, à l'état `efface` : son identifiant ne ressert pas, et les mesures et les actes qui la nomment gardent leur clé étrangère. `efface_etape` note où reprendre son effacement, et revient à vide quand il est fini (« L'effacement et l'export »).
 
-`canaux`. Une entreprise peut avoir plusieurs numéros ; l'inverse est refusé (tableau des règles). Le site n'a pas de ligne dans `canaux` : ses messages arrivent par la clé de l'entreprise, et leurs réponses se lisent depuis un rang (section 5).
+`canaux`. Une entreprise peut avoir plusieurs numéros ; l'inverse est refusé (tableau des règles). Le site n'a pas de ligne dans `canaux` : ses messages arrivent par une clé de portée `site`, et leurs réponses se lisent depuis un rang (section 5). La lecture des canaux d'une entreprise, par `canaux_entreprise`, donne à MEGGA les identifiants à écrire dans la liste du relais (E3) : le relais bâtit le chemin d'un envoi sur cet identifiant. Si Meta emploie pour l'envoi un autre identifiant que celui du webhook (section 12), `comptes_canal` prend une colonne de plus, et c'est sa valeur que la liste reçoit.
 
-`cles`. La clé d'entrée n'est jamais gardée, seule son empreinte. Deux clés actives au plus par entreprise, le temps d'une rotation : la règle tient dans une seule écriture, `INSERT … SELECT … WHERE (SELECT COUNT(*) …) < 2`, comme la réservation d'un portrait (`clone/migrations/0013_portrait.sql:5`). Hors de cette écriture, la base ne la tient pas.
+`cles`. La clé d'entrée n'est jamais gardée, seule son empreinte. `portee` dit ce que la clé ouvre, parmi les quatre portées de la section 5 (« Les échanges et l'enveloppe »). La colonne a un `CHECK` de forme, puisqu'aucun autre `CHECK` ne s'appuie sur ses valeurs : une portée hors de la liste du code n'ouvre aucune route. La version se compte par portée. Deux clés actives au plus par entreprise et par portée, le temps d'une rotation : la règle tient dans une seule écriture, `INSERT … SELECT … WHERE (SELECT COUNT(*) …) < 2`, comme la réservation d'un portrait (`clone/migrations/0013_portrait.sql:5`). Hors de cette écriture, la base ne la tient pas. Une version retirée garde sa ligne, avec l'heure du retrait.
 
-`mesures`. Un compteur par jour, par entreprise, par canal et par issue, sans texte ; le canal est vide pour ce qui n'en a pas. Le coût du jour est une issue, `cout`, en millionièmes de dollar. L'instance pousse la nuit le total de chaque jour clos, et l'écriture garde le plus grand, `n = MAX(n, excluded.n)` (tableau des règles). La poussée du titulaire additionne (`clone/src/titulaire/mesures.ts:159-160`), parce que ses lignes ne nomment aucun titulaire ; ici chaque ligne est celle d'une seule entreprise.
+La porte ne lit ni `canaux` ni `cles` par clé : elle les charge en entier, par les deux premières lignes du tableau des index, au plus une fois par durée de garde (section 5, « La porte publique »). Le balayage est voulu. La lecture des canaux passe par `canaux_entreprise`, qui porte tout ce qu'elle rend. Celle des clés lit la table, versions retirées comprises, et n'en rend que les actives. Mesuré sur 2 000 entreprises, sur la machine de l'essai : 3 000 canaux en 1 à 2 ms, 0,1 Mo de valeurs ; 9 108 clés actives sur 19 800 lignes en 5 à 6 ms, 0,8 Mo. Au plus haut que le schéma admet pour ces entreprises, huit clés actives chacune : 15 840 clés sur 26 532 lignes en 8 à 10 ms, 1,4 Mo. Le poids de la table dans la mémoire d'un Worker, les lignes que D1 compte à chaque lecture et la taille d'une réponse de D1 ne sont pas mesurés (E1).
+
+Deux voies restent pour plus tard, rejouées sans être posées. Les versions retirées allongent la lecture des clés : 194 040 lignes la portent à 10 ms environ. Un index partiel `(entreprise, portee, retiree_le) WHERE retiree_le IS NULL` la couvre et la tient à 4 ms, quel que soit le nombre de versions retirées, pour 196 pages ; sans `retiree_le` parmi ses colonnes, il n'est pas couvrant et ralentit la lecture. Si la table ne se charge plus d'un bloc, les deux lectures se font par pages sur la clé primaire (`WHERE empreinte > ? ORDER BY empreinte LIMIT ?`), et rendent les mêmes lignes.
+
+`mesures`. Un compteur par jour, par entreprise, par canal et par issue, sans texte ; le canal est vide pour ce qui n'en a pas. Le coût du jour est une issue, `cout`, en millionièmes de dollar. Les tours à l'issue `route_refusee` (E2) et les exports commencés (E4) sont deux issues de plus, sans DDL : l'alerte à MEGGA part d'elles. L'instance pousse la nuit le total de chaque jour clos, et l'écriture garde le plus grand, `n = MAX(n, excluded.n)` (tableau des règles). La poussée du titulaire additionne (`clone/src/titulaire/mesures.ts:159-160`), parce que ses lignes ne nomment aucun titulaire ; ici chaque ligne est celle d'une seule entreprise.
 
 `mesures` n'a pas d'index qui commence par `entreprise`. Effacer une ligne d'`entreprises` lirait donc toute la table pour contrôler la clé étrangère : 0,02 s sur 800 000 mesures. Aucune route ne le fait, et l'index, sur une table sans rowid, porterait presque toute la ligne une seconde fois.
 
-`refus_porte`. Le compteur des refus sans entreprise (section 5), par jour et par motif, sans colonne `entreprise` ni clé étrangère. La porte l'écrit par lots, `n = n + excluded.n` : ce compte-là est approché.
+`refus_porte`. Le compteur des refus sans entreprise (section 5), par jour et par motif, sans colonne `entreprise` ni clé étrangère. La porte l'écrit par lots, `n = n + excluded.n` : ce compte-là est approché. Une clé hors de sa portée s'y compte sous son motif, bien que la porte connaisse son entreprise : dans `mesures`, la poussée de l'instance garde le plus grand et écraserait le compte de la porte.
 
-`actes`. Le journal de l'administration : une ligne par acte, avec l'entreprise et l'heure, sans secret ni texte, écrite dans le lot de l'acte.
+`actes`. Le journal de l'administration : une ligne par acte, avec l'entreprise, l'opérateur et l'heure, sans secret ni texte, écrite dans le lot de l'acte. `operateur` est l'identifiant opaque sous lequel `CLES_ADMIN_ENTREPRISES` range l'empreinte de la clé de l'opérateur (E1). Il a la forme de `conversations.main_par` : une adresse e-mail n'y passe pas. Si la question 23 retient une clé commune, la colonne n'a plus d'objet. `portee` dit quelle portée une émission ou un retrait de clés a touchée, et reste vide pour les autres actes : le journal dit quand une clé d'export a été émise, sans que la liste des actes se multiplie par quatre.
 
 ### La base d'une entreprise (l'instance)
 
@@ -537,11 +608,13 @@ CREATE TABLE IF NOT EXISTS config (
 
 CREATE TABLE IF NOT EXISTS cles_echange (
   sens TEXT NOT NULL CHECK (sens IN ('recu', 'emis')),
+  portee TEXT NOT NULL DEFAULT '' CHECK (length(portee) <= 20 AND portee NOT GLOB '*[^a-z_]*' AND length(CAST(portee AS BLOB)) = length(portee)),
   version INTEGER NOT NULL CHECK (version >= 1),
   secret_c TEXT NOT NULL,
   cle_c TEXT,
   cree_le INTEGER NOT NULL,
-  PRIMARY KEY (sens, version),
+  PRIMARY KEY (sens, portee, version),
+  CHECK ((sens = 'emis') = (portee = '')),
   CHECK ((sens = 'emis') = (cle_c IS NOT NULL))
 ) STRICT, WITHOUT ROWID;
 
@@ -570,7 +643,7 @@ CREATE TABLE IF NOT EXISTS modeles_canal (
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS serveurs (
-  role TEXT PRIMARY KEY CHECK (length(role) BETWEEN 1 AND 40 AND role NOT GLOB '*[^a-z_]*' AND length(CAST(role AS BLOB)) = length(role)),
+  role TEXT PRIMARY KEY CHECK (length(role) BETWEEN 1 AND 40 AND role NOT GLOB '*[^a-z]*' AND length(CAST(role AS BLOB)) = length(role)),
   etat TEXT NOT NULL DEFAULT 'actif' CHECK (etat IN ('actif', 'pause')),
   empreinte TEXT NOT NULL CHECK (length(empreinte) = 64 AND empreinte NOT GLOB '*[^0-9a-f]*' AND length(CAST(empreinte AS BLOB)) = 64),
   attente TEXT CHECK (attente IS NULL OR (length(attente) = 64 AND attente NOT GLOB '*[^0-9a-f]*' AND length(CAST(attente AS BLOB)) = 64)),
@@ -584,11 +657,12 @@ CREATE TABLE IF NOT EXISTS serveurs (
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS serveur_outils (
-  role TEXT NOT NULL CHECK (length(role) BETWEEN 1 AND 40 AND role NOT GLOB '*[^a-z_]*' AND length(CAST(role AS BLOB)) = length(role)),
+  role TEXT NOT NULL CHECK (length(role) BETWEEN 1 AND 40 AND role NOT GLOB '*[^a-z]*' AND length(CAST(role AS BLOB)) = length(role)),
   liste TEXT NOT NULL CHECK (liste IN ('gardee', 'attente')),
-  geste TEXT NOT NULL CHECK (length(geste) BETWEEN 1 AND 64 AND geste NOT GLOB '*[^A-Za-z0-9_.-]*' AND length(CAST(geste AS BLOB)) = length(geste)),
+  geste TEXT NOT NULL CHECK (length(geste) BETWEEN 1 AND 64 AND geste NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(geste AS BLOB)) = length(geste)),
   outil_c TEXT NOT NULL,
-  PRIMARY KEY (role, liste, geste)
+  PRIMARY KEY (role, liste, geste),
+  CHECK (length(role) + length(geste) <= 60)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS personnes (
@@ -620,11 +694,13 @@ CREATE TABLE IF NOT EXISTS conversations (
   entrant_le INTEGER,
   dernier_le INTEGER NOT NULL,
   close_le INTEGER,
+  detectes_c TEXT,
   CHECK ((etat IN ('a_repondre', 'humain')) = (main_raison IS NOT NULL)),
   CHECK ((etat IN ('a_repondre', 'humain')) = (main_le IS NOT NULL)),
   CHECK (main_par IS NULL OR etat = 'humain'),
   CHECK (reprise_le IS NULL OR etat = 'humain'),
-  CHECK ((etat = 'close') = (close_le IS NOT NULL))
+  CHECK ((etat = 'close') = (close_le IS NOT NULL)),
+  CHECK (detectes_c IS NULL OR etat <> 'close')
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS conversations_ouverte ON conversations (personne, compte) WHERE etat <> 'close';
 CREATE INDEX IF NOT EXISTS conversations_personne ON conversations (personne);
@@ -677,6 +753,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_externe ON messages (canal, externe, 
 CREATE INDEX IF NOT EXISTS messages_attente ON messages (conversation) WHERE etat = 'recu' AND tour IS NULL AND marque IS NULL;
 CREATE INDEX IF NOT EXISTS messages_a_envoyer ON messages (conversation) WHERE etat = 'a_envoyer';
 CREATE UNIQUE INDEX IF NOT EXISTS messages_en_cours ON messages (conversation) WHERE etat = 'en_cours';
+CREATE INDEX IF NOT EXISTS messages_supprimes ON messages (conversation, maj_le) WHERE genre = 'supprime';
 
 CREATE TABLE IF NOT EXISTS tours (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -698,7 +775,7 @@ CREATE INDEX IF NOT EXISTS tours_personne ON tours (personne, ouvert_le);
 CREATE TABLE IF NOT EXISTS appels_gestes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tour INTEGER NOT NULL,
-  geste TEXT NOT NULL CHECK (length(geste) BETWEEN 1 AND 64 AND geste NOT GLOB '*[^A-Za-z0-9_.-]*' AND length(CAST(geste AS BLOB)) = length(geste)),
+  geste TEXT NOT NULL CHECK (length(geste) BETWEEN 1 AND 64 AND geste NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(geste AS BLOB)) = length(geste)),
   le INTEGER NOT NULL,
   duree_ms INTEGER NOT NULL CHECK (duree_ms >= 0),
   issue TEXT NOT NULL CHECK (length(issue) BETWEEN 1 AND 40 AND issue NOT GLOB '*[^a-z_]*' AND length(CAST(issue AS BLOB)) = length(issue))
@@ -800,21 +877,23 @@ CREATE TABLE IF NOT EXISTS compteurs (
 | Table | D'où vient sa forme | Ce qu'elle garde |
 |---|---|---|
 | `reglages` | celle du titulaire (`clone/src/titulaire/schema.ts:312`), avec une forme | l'identifiant, la zone, la clé enveloppée et sa version, la version du schéma, la marque « prête », la marque de coupure, la copie de l'époque, le dernier jour poussé |
-| `config` | neuve | une ligne par version posée de la configuration (E1), chiffrée ; la plus haute est en service |
-| `cles_echange` | neuve | par sens et par version, le secret de signature ; pour le sens émis, la clé d'entrée du Worker de l'entreprise en plus. La clé d'entrée de la plateforme n'y est pas : son empreinte est dans `cles` |
+| `config` | neuve | une ligne par version posée de la configuration (E1), chiffrée, coordonnées déclarées et noms déclarés compris ; la plus haute est en service |
+| `cles_echange` | neuve | par sens, par portée et par version, le secret de signature ; le sens émis n'a pas de portée, et garde en plus la clé d'entrée du Worker de l'entreprise. La clé d'entrée de la plateforme n'y est pas : son empreinte est dans `cles` |
 | `comptes_canal` | neuve | par canal de Meta, le compte de l'entreprise (l'identifiant de `canaux`), son jeton s'il est propre à l'entreprise (question 9) et son expiration, l'état lu chez Meta et l'heure de lecture |
 | `modeles_canal` | neuve | les modèles lus chez Meta, par compte : nom, langue, catégorie, état, heure de lecture |
 | `serveurs`, `serveur_outils` | le rôle de celles du titulaire (`schema.ts:562`, `:571`), sans l'adresse, qui vit dans le relais (E3) | par rôle : l'état du serveur, l'empreinte de la liste figée, celle d'une liste annoncée qui attend l'accord de MEGGA (`attente`), `ajouts` à 1 quand cette liste ne fait qu'ajouter des gestes, les échecs du coupe-circuit ; chaque geste des deux listes, chiffré |
 | `personnes` | neuve | une ligne par identifiant et par canal |
 | `tours` | `taches`, réduite (`schema.ts:384`) | un tour : sa conversation, sa personne, ses heures, sa route, son coût, son issue |
 | `appels_gestes` | neuve | le journal de chaque appel de geste (section 5), sans argument ni réponse |
-| `appels_vus` | `stripe_vus` (`schema.ts:583`), avec une forme et un index d'âge | l'identifiant de chaque appel signé déjà reçu |
+| `appels_vus` | `stripe_vus` (`schema.ts:583`), avec une forme et un index d'âge | l'identifiant de chaque appel signé déjà reçu, et l'heure de son enveloppe |
 | `echeances` | le rôle de celle du titulaire (`schema.ts:483`), une autre clé | les réveils qui n'ont pas d'autre table |
 | `compteurs` | le rôle de celle du titulaire (`schema.ts:576`), une autre clé | les compteurs par jour, par issue et par canal |
 
-`cles_echange`. Deux versions au plus par sens, par la même écriture que `cles`. Retirer une version efface sa ligne : un secret retiré n'a plus d'usage. L'heure du retrait reste dans `cles.retiree_le` et dans `actes`.
+`cles_echange`. Le sens reçu garde un secret par portée ; le sens émis n'a qu'un destinataire, donc une portée vide, ce qu'un `CHECK` tient. Deux versions au plus par sens et par portée, par la même écriture que `cles`. L'instance vérifie l'enveloppe avec le secret de la portée que la porte a lue : celui d'une autre portée ne la vérifie pas (tableau des règles). Retirer une version efface sa ligne : un secret retiré n'a plus d'usage. L'heure du retrait reste dans `cles.retiree_le` et dans `actes`. Si la question 22 retient une signature à clé publique, le sens reçu ne garde plus de secret : la clé publique d'une portée va dans `cles`, en clair, par une colonne nullable de plus.
 
-`personnes`. L'identifiant est celui du canal : le numéro sur WhatsApp, le compte sur Instagram, l'identifiant opaque que donne l'appelant sur `site` et `essai`. Un événement de WhatsApp qui désigne la personne autrement que par son numéro crée une autre ligne, au rôle `visiteur`, sans fusion (section 12). Meta n'atteste le numéro que sur WhatsApp, d'où la borne du rôle d'équipe (tableau des règles) ; `vu_le` reste vide tant qu'un numéro déclaré n'a pas écrit. `lu_rang` est le plus haut rang que le site a présenté pour cette personne. `nom_c` est le nom que donne le canal, chiffré, et `langue` la langue de la personne.
+`serveur_outils`. Le modèle voit un geste sous le nom `t_<serveur>__<geste>` que bâtit `nomTiers` (E3). Le rôle y tient la place de `<serveur>`, et la passerelle l'y lit, jusqu'au premier `__` (`clone/passerelle/src/index.ts:161`). Trois `CHECK` font que ce nom ne se lit que d'une façon et n'est jamais coupé. Le rôle est fait de lettres minuscules seules : un tiret bas dans un rôle déplacerait la coupure. Le nom d'un geste n'admet que les signes que la fonction garde, lettres, chiffres, tiret et tiret bas : elle remplace tout autre signe par un tiret bas, et « a.b » rejoindrait « a_b ». Le rôle et le geste font 60 signes au plus à eux deux : avec `t_` et `__`, le nom tient dans les 64 signes au-delà desquels la fonction coupe et finit par une empreinte. Le geste que le modèle appelle se retrouve donc par la clé primaire, avec le rôle lu dans le nom et la suite du nom, sans recalcul (rejoué sur un portage de la fonction). `appels_gestes.geste` a le même alphabet.
+
+`personnes`. L'identifiant est celui du canal : le numéro sur WhatsApp, le compte sur Instagram. Sur `site`, c'est l'identifiant opaque que donne le Worker de l'entreprise, long et tiré au hasard (section 5, « La voie de retour du site ») : la colonne ne garde qu'une empreinte, aucun `CHECK` ne peut donc tenir sa longueur, et le code la vérifie à la borne du contrat (E6) avant de tirer l'empreinte. Sur `essai`, la plateforme tire l'identifiant elle-même (E2) : la route d'essai ne crée une personne que sous un identifiant qu'elle vient de tirer, et refuse un identifiant inconnu sans rien créer. Sous la portée `site` comme sur la route d'essai, la personne se trouve par `(canal, identifiant_e)`, le canal étant celui de la route, jamais par un rang que donne l'appelant. Un événement de WhatsApp qui désigne la personne autrement que par son numéro crée une autre ligne, au rôle `visiteur`, sans fusion (section 12). Meta n'atteste le numéro que sur WhatsApp, d'où la borne du rôle d'équipe (tableau des règles) ; `vu_le` reste vide tant qu'un numéro déclaré n'a pas écrit. `lu_rang` est le plus haut rang que le site a présenté pour cette personne. `nom_c` est le nom de profil que donne le canal, chiffré. La personne l'écrit elle-même : il se garde pour l'entreprise, reste hors des consignes et du dossier du tour (E2), et l'instance le déclare valeur connue à la passerelle à partir d'E9. `langue` est la langue de la personne.
 
 Le blocage se pose par le rang, sur une personne au rôle `visiteur` (tableau des règles) : une personne d'équipe perd d'abord son rôle, et une personne qui n'a ni écrit ni reçu d'envoi programmé n'a pas de ligne à bloquer.
 
@@ -828,9 +907,11 @@ La main a une raison et une heure si et seulement si elle est passée ; un auteu
 
 `entrant_le` est l'heure du canal du dernier message de la personne ; la fenêtre de 24 heures se compte depuis elle. `dernier_le` est l'heure du dernier message, tous sens ; la fermeture se compte depuis elle.
 
+`detectes_c` garde, chiffrées, les valeurs que le détecteur de la passerelle a trouvées dans la conversation (E9). L'instance les lit à l'ouverture d'un tour et les écrit à sa clôture, quelle que soit l'issue. Deux écritures les vident : la suppression d'un message par la personne, dans sa transaction, et la fermeture, qu'un `CHECK` refuse si elle les garde. Un tour ouvert avant une suppression ne les repose pas : l'écriture de sa clôture porte la condition qu'aucun message de la conversation n'ait été supprimé depuis son ouverture, lue par `messages_supprimes`, qui ne porte que les messages supprimés. Sans cet index, chaque clôture de tour relit tous les messages de sa conversation (rejoué). Elles partent avec la conversation, à sa purge et à l'effacement de sa personne. Une seule requête les lit, à l'ouverture du tour ; aucune route ne les rend. La colonne est chiffrée : la base ne borne pas leur nombre, et la borne de 1 000 est celle du détecteur (`clone/passerelle/src/detecteur.ts:138`).
+
 `passages`. Une ligne dans la transaction de chaque changement d'état, d'un état de la main à un autre.
 
-`messages`. `externe` est l'identifiant de l'événement chez le canal. Il est obligatoire pour un entrant, jamais vide, borné à 512 signes ASCII visibles ; le code garde par son empreinte SHA-256 un identifiant plus long ou hors de cet alphabet, pour que rien ne soit refusé à l'arrivée. L'unicité porte sur `(canal, externe, personne)` : sur `site` et `essai` l'identifiant est donné par l'appelant, et deux visiteurs qui donnent le même ne doivent pas s'avaler.
+`messages`. `externe` est l'identifiant de l'événement chez le canal. Il est obligatoire pour un entrant, jamais vide, borné à 512 signes ASCII visibles ; le code garde par son empreinte SHA-256 un identifiant plus long ou hors de cet alphabet, pour que rien ne soit refusé à l'arrivée. L'unicité porte sur `(canal, externe, personne)` : sur `site` et `essai` l'identifiant de l'événement est donné par l'appelant, et deux visiteurs qui donnent le même ne doivent pas s'avaler.
 
 `auteur` dit qui a écrit : la personne, l'agent, une règle, un humain de l'entreprise ou un envoi programmé. `auteur_ref` est l'identifiant opaque de cet humain. `le` est l'heure d'arrivée à la plateforme, `canal_le` l'heure du canal, `maj_le` celle du dernier changement d'état ; l'ordre du fil est le rang. `genre` dit ce qu'est le message, et `texte_c` existe si et seulement si le genre est `texte` : un message sans texte est gardé sans contenu, et un message supprimé par la personne perd le sien.
 
@@ -842,7 +923,7 @@ L'écriture qui met un message en route porte trois conditions : la conversation
 
 Un écho peut arriver avant la réponse de l'envoi. Si l'identifiant de l'écho n'est à aucun message, le code le pose sur l'envoi en route de la conversation, par `UPDATE … WHERE id = ? AND etat = 'en_cours' AND externe IS NULL`. La réponse de l'envoi, qui écrit le même identifiant sous la condition `etat = 'en_cours'`, ne change alors plus rien et ne lève rien. Sans ce rattachement, l'écho s'insère comme un message d'humain, et la réponse de l'envoi bute sur l'unicité (rejoué). Un écho sans envoi en route est un sortant d'auteur `humain` sans `auteur_ref`, et passe la conversation à `humain` sans `main_par`. Le schéma ne sépare pas l'écho d'un envoi en route d'un message écrit à la main au même instant : cela tient à ce que l'écho dit de l'application qui a envoyé (section 12).
 
-`tours`. `ref` est l'identifiant repris par la passerelle, le relais et l'enveloppe (section 5) ; `vu`, le rang du dernier entrant vu à l'ouverture ; `cout`, en millionièmes de dollar. Une conversation n'a qu'un tour ouvert : l'ouverture est un `INSERT … ON CONFLICT DO NOTHING RETURNING id`, qui ne rend rien si `tours_ouvert` en porte déjà un. Un tour arrêté par une règle ou un plafond pose sa ligne, close aussitôt.
+`tours`. `ref` est l'identifiant repris par le relais et l'enveloppe ; la passerelle n'en reçoit qu'une empreinte, qui ne se garde pas (section 5, « L'observabilité »). `vu` est le rang du dernier entrant vu à l'ouverture ; `cout` est en millionièmes de dollar. Une conversation n'a qu'un tour ouvert : l'ouverture est un `INSERT … ON CONFLICT DO NOTHING RETURNING id`, qui ne rend rien si `tours_ouvert` en porte déjà un. Un tour arrêté par une règle ou un plafond pose sa ligne, close aussitôt. Un tour dont la réponse nommait une route qui n'est pas permise à l'entreprise est clos à l'issue `route_refusee` (E2) : la réponse est jetée, et `route` garde la route dite.
 
 La fin du tour est une écriture sous condition. La réponse n'est gardée que si le tour est encore ouvert, si la conversation est à l'état `agent`, et si aucun entrant n'a un rang supérieur à `vu`. La clôture du tour, le compteur du jour et les signaux sont dans la même transaction. La reprise d'un tour resté ouvert (section 5, tableau des pannes) se compte dans `reprises`.
 
@@ -852,11 +933,13 @@ Les plafonds d'une personne se comptent dans `tours`, par `tours_personne`. Ceux
 
 `envois_programmes`. Une clé, un envoi. La même clé avec le même contenu rend l'état gardé ; avec un autre contenu (`empreinte`), l'appel est refusé. L'envoi nomme sa personne par son rang et le compte d'où il part ; `jusqu_a` est l'heure après laquelle il n'a plus de sens. L'état `en_cours` est écrit avant l'appel à Meta, avec l'heure de l'essai (`essai_le`), dans l'écriture qui contrôle le « stop » ; retrouvé au réveil, il devient `incertain` et ne repart pas seul. `clos_le` est l'heure de la clôture ; la purge compte depuis elle et depuis `jusqu_a` (« Les durées et les purges »). `message` lie l'envoi au message écrit, par où arrive son accusé.
 
-`signaux`. Un signal nomme le fait qu'il rapporte par des rangs : la personne, la conversation, le message. La désignation de la personne pour l'entreprise reste chiffrée dans `donnees_c`. Quatre états : `a_remettre`, `remis`, `lu` quand une lecture de la route l'a rendu avant sa remise, `abandonne`. `alerte_le` note, une seule fois, que l'alerte à MEGGA et le texte de repli d'une main à prendre sont partis (section 5, question 16). Un seul `message_recu` attend par conversation. Un `message_a_lire` est clos à son heure, sans partir, si `lu_rang` a dépassé son message.
+`signaux`. Un signal nomme le fait qu'il rapporte par des rangs : la personne, la conversation, le message. La désignation de la personne pour l'entreprise reste chiffrée dans `donnees_c`. Quatre états : `a_remettre`, `remis`, `lu` quand une lecture de la route l'a rendu avant sa remise, `abandonne`. `alerte_le` note, une seule fois, que l'alerte à MEGGA et le texte de repli d'une main à prendre sont partis (section 5, question 16). Un seul `message_recu` attend par conversation. Un `message_a_lire` est clos à son heure, sans partir, si `lu_rang` a dépassé son message. Un `export_commence` est écrit quand un export part de son premier rang, dans la transaction de cette lecture : il ne nomme ni personne, ni conversation, ni message, et `donnees_c` porte l'identifiant de l'appel et la version de la clé.
+
+`appels_vus`. `le` est l'heure de l'enveloppe de l'appel, pas celle de sa réception : la purge compte depuis elle (« Les durées et les purges »). `id` reste la clé à lui seul : la signature couvre l'identifiant de l'appel avec sa route, sa portée et son destinataire (section 5), et le porteur d'une clé ne connaît pas les identifiants d'appel d'une autre.
 
 `echeances`. La table ne garde que ce qui n'a pas d'autre table : par conversation, l'attente d'un regroupement ; pour l'instance, sous la conversation 0, la fermeture, le renouvellement d'un jeton, la lecture de l'état d'un canal, le passage de nuit. `depuis` garde l'heure de la première pose, d'où se compte le plafond d'une attente repoussée. Une échéance en erreur est replanifiée : `quand` avance, `essais` monte. Les reprises de main, les envois dus et les signaux dus se lisent dans leur table. Le prochain réveil est le plus petit de quatre lectures d'une ligne (`echeances_dues`, `conversations_reprise`, `envois_dus`, `signaux_dus`) : une heure due ne peut donc pas exister sans son réveil.
 
-`compteurs`. Les tours par issue, le coût, les refus d'une personne bloquée, les refus du débit par entreprise, écrits dans la transaction du fait compté.
+`compteurs`. Les tours par issue, `route_refusee` comprise, le coût, les refus d'une personne bloquée, les refus du débit par entreprise, les exports commencés, écrits dans la transaction du fait compté. Si le contrat d'E3 compte à part le refus d'une enveloppe datée en avance, c'est une issue de plus.
 
 ### Les index et les requêtes
 
@@ -874,24 +957,27 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 
 | Base | Index ou clé lue | Usage | Requête | Plan obtenu |
 |---|---|---|---|---|
-| routage | clés primaires de `canaux` et d'`entreprises` | Le routage d'un webhook | `SELECT e.id, e.zone, e.etat FROM canaux c JOIN entreprises e ON e.id = c.entreprise WHERE c.canal = ? AND c.identifiant = ?` | `SEARCH c USING PRIMARY KEY (canal=? AND identifiant=?) ; SEARCH e USING PRIMARY KEY (id=?)` |
-| routage | clés primaires de `cles` et d'`entreprises` | Le routage d'un appel de l'entreprise | `SELECT e.id, e.zone, e.etat FROM cles k JOIN entreprises e ON e.id = k.entreprise WHERE k.empreinte = ? AND k.retiree_le IS NULL` | `SEARCH k USING PRIMARY KEY (empreinte=?) ; SEARCH e USING PRIMARY KEY (id=?)` |
-| routage | clé primaire d'`entreprises` | L'administration, et l'époque d'un rang | `SELECT zone, etat, avant, epoque, efface_etape FROM entreprises WHERE id = ?` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | `canaux_entreprise`, lu en entier, et clé primaire d'`entreprises` | Le routage des webhooks : tous les canaux, chargés une fois par durée de garde | `SELECT c.canal, c.identifiant, e.id, e.zone, e.etat FROM canaux c JOIN entreprises e ON e.id = c.entreprise` | `SCAN c USING COVERING INDEX canaux_entreprise ; SEARCH e USING PRIMARY KEY (id=?)` |
+| routage | aucun : `cles` est lue en entier ; clé primaire d'`entreprises` | Le routage des appels : toutes les clés actives et leur portée, chargées une fois par durée de garde | `SELECT k.empreinte, k.portee, e.id, e.zone, e.etat FROM cles k JOIN entreprises e ON e.id = k.entreprise WHERE k.retiree_le IS NULL` | `SCAN k ; SEARCH e USING PRIMARY KEY (id=?)` |
+| routage | clé primaire d'`entreprises` | L'administration, l'étape d'un effacement, et l'époque d'un rang | `SELECT zone, etat, avant, epoque, efface_le, efface_etape FROM entreprises WHERE id = ?` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
 | routage | clé primaire d'`entreprises` | Créer une entreprise, à l'état `essai`, rejouable | `INSERT INTO entreprises (id, zone, cree_le) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | routage | clé primaire d'`entreprises` | Ouvrir, rejouable | `UPDATE entreprises SET etat = 'ouvert' WHERE id = ? AND etat = 'essai'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
 | routage | clé primaire d'`entreprises` | Couper, rejouable | `UPDATE entreprises SET avant = etat, etat = 'coupe' WHERE id = ? AND etat IN ('essai', 'ouvert')` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
 | routage | clé primaire d'`entreprises` | Relancer, rejouable | `UPDATE entreprises SET etat = avant, avant = NULL WHERE id = ? AND etat = 'coupe'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
-| routage | clé primaire d'`entreprises` | L'effacement d'une entreprise, première écriture du lot, rejouable | `UPDATE entreprises SET etat = 'efface', avant = NULL, efface_le = ?, efface_etape = 'instance' WHERE id = ? AND etat <> 'efface'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
-| routage | clé primaire d'`entreprises` | La fin de l'effacement, une fois l'instance vidée | `UPDATE entreprises SET efface_etape = NULL WHERE id = ? AND etat = 'efface'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | clé primaire d'`entreprises` | L'effacement d'une entreprise coupée, dernière écriture du lot | `UPDATE entreprises SET etat = 'efface', avant = NULL, efface_le = ?, efface_etape = 'garde' WHERE id = ? AND etat = 'coupe'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | clé primaire d'`entreprises` | L'étape `instance`, notée une durée de garde après l'effacement, avant de vider l'instance | `UPDATE entreprises SET efface_etape = 'instance' WHERE id = ? AND etat = 'efface' AND efface_etape = 'garde' AND efface_le <= ?` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | clé primaire d'`entreprises` | L'étape `listes`, notée une fois l'instance vidée | `UPDATE entreprises SET efface_etape = 'listes' WHERE id = ? AND etat = 'efface' AND efface_etape = 'instance'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | clé primaire d'`entreprises` | La fin de l'effacement, dans le lot de l'acte qui dit les deux listes de MEGGA vidées | `UPDATE entreprises SET efface_etape = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'listes'` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | aucun : la table est lue en entier | Les effacements à finir, pour les reprendre et pour l'alerte | `SELECT id, zone, efface_le, efface_etape FROM entreprises WHERE efface_etape IS NOT NULL` | `SCAN entreprises` |
 | routage | aucun : la table est lue en entier | Le passage planifié, qui réveille chaque entreprise | `SELECT id, zone FROM entreprises WHERE etat <> 'efface'` | `SCAN entreprises` |
 | routage | clé primaire de `canaux` | Ajouter un canal, rejouable | `INSERT INTO canaux (canal, identifiant, entreprise, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING` | `aucune lecture : l'unicité se contrôle à l'écriture` |
-| routage | clé primaire de `canaux` | Retirer un canal, rejouable | `DELETE FROM canaux WHERE canal = ? AND identifiant = ?` | `SEARCH canaux USING PRIMARY KEY (canal=? AND identifiant=?)` |
+| routage | clé primaire de `canaux` | Retirer un canal de son entreprise, rejouable | `DELETE FROM canaux WHERE canal = ? AND identifiant = ? AND entreprise = ?` | `SEARCH canaux USING PRIMARY KEY (canal=? AND identifiant=?)` |
 | routage | `canaux_entreprise` | Les canaux d'une entreprise, pour l'administration | `SELECT canal, identifiant FROM canaux WHERE entreprise = ?` | `SEARCH canaux USING COVERING INDEX canaux_entreprise (entreprise=?)` |
-| routage | `canaux_entreprise` | L'effacement d'une entreprise | `DELETE FROM canaux WHERE entreprise = ?` | `SEARCH canaux USING INDEX canaux_entreprise (entreprise=?)` |
-| routage | `cles_version` | L'émission d'une version, qui compte les clés actives | `INSERT INTO cles (empreinte, entreprise, version, cree_le) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND retiree_le IS NULL) < 2 ON CONFLICT DO NOTHING` | `SCAN CONSTANT ROW ; SCALAR SUBQUERY 1 ; SEARCH cles USING INDEX cles_version (entreprise=?)` |
-| routage | `cles_version` | Les versions actives d'une entreprise, pour l'administration et pour le lot du retour | `SELECT version, cree_le FROM cles WHERE entreprise = ? AND retiree_le IS NULL` | `SEARCH cles USING INDEX cles_version (entreprise=?)` |
-| routage | `cles_version` | Le retrait d'une version | `UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND version = ? AND retiree_le IS NULL` | `SEARCH cles USING INDEX cles_version (entreprise=? AND version=?)` |
-| routage | `cles_version` | L'effacement d'une entreprise | `DELETE FROM cles WHERE entreprise = ?` | `SEARCH cles USING INDEX cles_version (entreprise=?)` |
+| routage | `canaux_entreprise`, clé primaire d'`entreprises` | L'effacement d'une entreprise coupée, dans son lot | `DELETE FROM canaux WHERE entreprise = ?1 AND (SELECT etat FROM entreprises WHERE id = ?1) = 'coupe'` | `SEARCH canaux USING INDEX canaux_entreprise (entreprise=?) ; SCALAR SUBQUERY 1 ; SEARCH entreprises USING PRIMARY KEY (id=?)` |
+| routage | `cles_version` | L'émission d'une version, qui compte les clés actives de sa portée | `INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < 2 ON CONFLICT DO NOTHING` | `SCAN CONSTANT ROW ; SCALAR SUBQUERY 1 ; SEARCH cles USING INDEX cles_version (entreprise=? AND portee=?)` |
+| routage | `cles_version` | Les versions actives d'une entreprise, par portée, pour l'administration et pour le lot du retour | `SELECT portee, version, cree_le FROM cles WHERE entreprise = ? AND retiree_le IS NULL` | `SEARCH cles USING INDEX cles_version (entreprise=?)` |
+| routage | `cles_version` | Le retrait d'une version d'une portée | `UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL` | `SEARCH cles USING INDEX cles_version (entreprise=? AND portee=? AND version=?)` |
+| routage | `cles_version`, clé primaire d'`entreprises` | L'effacement d'une entreprise coupée, dans son lot | `DELETE FROM cles WHERE entreprise = ?1 AND (SELECT etat FROM entreprises WHERE id = ?1) = 'coupe'` | `SEARCH cles USING INDEX cles_version (entreprise=?) ; SCALAR SUBQUERY 1 ; SEARCH entreprises USING PRIMARY KEY (id=?)` |
 | routage | clé primaire de `mesures` | La poussée de nuit, qui ne fait que monter | `INSERT INTO mesures (jour, entreprise, canal, issue, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT (jour, entreprise, canal, issue) DO UPDATE SET n = MAX(n, excluded.n)` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | routage | clé primaire de `mesures` | Le relevé d'un jour, l'alerte | `SELECT entreprise, canal, issue, n FROM mesures WHERE jour = ?` | `SEARCH mesures USING PRIMARY KEY (jour=?)` |
 | routage | clé primaire de `mesures` | Le jour d'une entreprise | `SELECT canal, issue, n FROM mesures WHERE jour = ? AND entreprise = ?` | `SEARCH mesures USING PRIMARY KEY (jour=? AND entreprise=?)` |
@@ -899,12 +985,13 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | routage | clé primaire de `refus_porte` | Le compte des refus, écrit par lots | `INSERT INTO refus_porte (jour, motif, n) VALUES (?, ?, ?) ON CONFLICT (jour, motif) DO UPDATE SET n = n + excluded.n` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | routage | clé primaire de `refus_porte` | L'alerte | `SELECT motif, n FROM refus_porte WHERE jour = ?` | `SEARCH refus_porte USING PRIMARY KEY (jour=?)` |
 | routage | clé primaire de `refus_porte` | La purge | `DELETE FROM refus_porte WHERE jour < ?` | `SEARCH refus_porte USING PRIMARY KEY (jour<?)` |
-| routage | `actes_entreprise` | Le journal d'une entreprise | `SELECT acte, le FROM actes WHERE entreprise = ? ORDER BY id DESC LIMIT ?` | `SEARCH actes USING INDEX actes_entreprise (entreprise=?)` |
-| routage | aucun | L'acte d'une route d'administration, dans son lot | `INSERT INTO actes (entreprise, acte, le) VALUES (?, ?, ?)` | `aucune lecture` |
+| routage | `actes_entreprise` | Le journal d'une entreprise | `SELECT acte, operateur, portee, le FROM actes WHERE entreprise = ? ORDER BY id DESC LIMIT ?` | `SEARCH actes USING INDEX actes_entreprise (entreprise=?)` |
+| routage | aucun | L'acte d'une route d'administration, dans son lot, avec son opérateur et, pour une clé, sa portée | `INSERT INTO actes (entreprise, acte, operateur, portee, le) VALUES (?, ?, ?, ?, ?)` | `aucune lecture` |
+| routage | clé primaire d'`entreprises` | L'acte d'une étape de l'effacement, écrit seulement à l'état et à l'étape que son lot exige | `INSERT INTO actes (entreprise, acte, operateur, le) SELECT id, ?2, ?3, ?4 FROM entreprises WHERE id = ?1 AND etat = ?5 AND efface_etape IS ?6` | `SEARCH entreprises USING PRIMARY KEY (id=?)` |
 | routage | rang d'`actes` | La purge, par les 500 rangs les plus anciens | `DELETE FROM actes WHERE id IN (SELECT id FROM actes ORDER BY id LIMIT 500) AND le < ?` | `SEARCH actes USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN actes` |
 | instance | clé primaire de `reglages` | La marque de coupure, l'époque, relues à l'entrée de l'alarme et de chaque route | `SELECT valeur FROM reglages WHERE cle = ?` | `SEARCH reglages USING PRIMARY KEY (cle=?)` |
 | instance | clé primaire de `config` | La configuration en service | `SELECT version, contenu_c FROM config WHERE version = (SELECT MAX(version) FROM config)` | `SEARCH config USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH config` |
-| instance | clé primaire de `cles_echange` | Les secrets d'un sens | `SELECT version, secret_c, cle_c FROM cles_echange WHERE sens = ? ORDER BY version DESC` | `SEARCH cles_echange USING PRIMARY KEY (sens=?)` |
+| instance | clé primaire de `cles_echange` | Les secrets d'un sens et d'une portée | `SELECT version, secret_c, cle_c FROM cles_echange WHERE sens = ? AND portee = ? ORDER BY version DESC` | `SEARCH cles_echange USING PRIMARY KEY (sens=? AND portee=?)` |
 | instance | clé primaire de `comptes_canal` | Le compte d'un webhook, son jeton | `SELECT jeton_c, jeton_expire_le, etat FROM comptes_canal WHERE canal = ? AND compte = ?` | `SEARCH comptes_canal USING PRIMARY KEY (canal=? AND compte=?)` |
 | instance | aucun : la table a une ligne par compte | Les jetons à renouveler, les états à relire, la nuit | `SELECT canal, compte, jeton_expire_le, etat, lu_le FROM comptes_canal` | `SCAN comptes_canal` |
 | instance | clé primaire de `modeles_canal` | L'état d'un modèle, dans le contrôle d'un envoi programmé | `SELECT etat, lu_le FROM modeles_canal WHERE canal = ? AND compte = ? AND nom = ? AND langue = ?` | `SEARCH modeles_canal USING PRIMARY KEY (canal=? AND compte=? AND nom=? AND langue=?)` |
@@ -913,7 +1000,9 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | clé primaire de `serveurs` | L'accord de MEGGA, qui nomme l'empreinte vue | `UPDATE serveurs SET empreinte = attente, attente = NULL, ajouts = 0, etat = 'actif', maj_le = ? WHERE role = ? AND attente = ?` | `SEARCH serveurs USING PRIMARY KEY (role=?)` |
 | instance | clé primaire de `serveurs` | L'état d'un serveur, relu au premier geste de chaque tour | `SELECT etat, empreinte, attente, ajouts, echecs, repos_jusqu_a FROM serveurs WHERE role = ?` | `SEARCH serveurs USING PRIMARY KEY (role=?)` |
 | instance | clé primaire de `serveur_outils` | La liste figée d'un rôle | `SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'gardee'` | `SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?)` |
-| instance | `personnes_identifiant` | La personne d'un message, à chaque arrivée | `SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?` | `SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)` |
+| instance | clé primaire de `serveur_outils` | Le geste que le modèle appelle, retrouvé par le rôle et le nom que porte son outil | `SELECT outil_c FROM serveur_outils WHERE role = ? AND liste = 'gardee' AND geste = ?` | `SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=? AND geste=?)` |
+| instance | `personnes_identifiant` | La personne d'un message, à chaque arrivée ; sous la portée `site` et sur la route d'essai, le canal est celui de la route | `SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?` | `SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)` |
+| instance | rang de `personnes` | Le nom de profil d'une personne, déclaré valeur connue à l'ouverture du tour | `SELECT nom_c FROM personnes WHERE id = ?` | `SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `personnes_identifiant` | La personne d'un premier message ou d'un envoi programmé reçu, au rôle `visiteur`, rejouable | `INSERT INTO personnes (canal, identifiant_e, identifiant_c, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT (canal, identifiant_e) DO NOTHING` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | `personnes_identifiant` | La déclaration d'un numéro d'équipe, avant son premier message ; elle laisse un numéro bloqué | `INSERT INTO personnes (canal, identifiant_e, identifiant_c, role, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (canal, identifiant_e) DO UPDATE SET role = excluded.role WHERE personnes.role <> 'bloque'` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | `personnes_identifiant` | Le retrait d'un rôle d'équipe | `UPDATE personnes SET role = 'visiteur' WHERE canal = ? AND identifiant_e = ? AND role NOT IN ('visiteur', 'bloque')` | `SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)` |
@@ -927,6 +1016,10 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `conversations_personne` | L'effacement d'une personne, avant sa ligne | `DELETE FROM conversations WHERE personne = ?` | `SEARCH conversations USING INDEX conversations_personne (personne=?)` |
 | instance | `conversations_file` | La file « à répondre », et celle des conversations qu'un humain tient | `SELECT id, personne, main_raison, dernier_le FROM conversations WHERE etat = ? ORDER BY dernier_le DESC LIMIT ?` | `SEARCH conversations USING INDEX conversations_file (etat=?)` |
 | instance | `conversations_file` | La fermeture, par lots | `SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? LIMIT 500` | `SEARCH conversations USING COVERING INDEX conversations_file (etat=? AND dernier_le<?)` |
+| instance | rang de `conversations` | La fermeture d'une conversation du lot, qui vide ses valeurs détectées | `UPDATE conversations SET etat = 'close', close_le = ?, main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, detectes_c = NULL WHERE id = ? AND etat = ? AND dernier_le < ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
+| instance | rang de `conversations` | Les valeurs détectées d'une conversation, lues à l'ouverture du tour | `SELECT detectes_c FROM conversations WHERE id = ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
+| instance | rang de `conversations`, `messages_supprimes` | Les valeurs détectées, gardées à la clôture du tour si aucun message n'a été supprimé depuis son ouverture | `UPDATE conversations SET detectes_c = ?1 WHERE id = ?2 AND etat <> 'close' AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?2 AND genre = 'supprime' AND maj_le >= ?3)` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_supprimes (conversation=? AND maj_le>?)` |
+| instance | rang de `conversations` | Un message supprimé vide les valeurs détectées de sa conversation, dans la même transaction | `UPDATE conversations SET detectes_c = NULL WHERE id = ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `conversations_reprise` | Les mains à reprendre, par l'alarme | `SELECT id FROM conversations WHERE reprise_le <= ? ORDER BY reprise_le LIMIT ?` | `SEARCH conversations USING COVERING INDEX conversations_reprise (reprise_le<?)` |
 | instance | `conversations_reprise` | Le prochain réveil | `SELECT MIN(reprise_le) FROM conversations WHERE reprise_le IS NOT NULL` | `SEARCH conversations USING COVERING INDEX conversations_reprise (reprise_le>?)` |
 | instance | `conversations_closes` | La purge des conversations | `SELECT id, personne FROM conversations WHERE close_le < ? ORDER BY close_le LIMIT ?` | `SEARCH conversations USING INDEX conversations_closes (close_le<?)` |
@@ -943,7 +1036,7 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `messages_fil` | La purge des messages d'une conversation close | `DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE conversation = ? LIMIT 500)` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_fil (conversation=?)` |
 | instance | `messages_fil`, `conversations_personne` | L'effacement d'une personne | `DELETE FROM messages WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)` | `SEARCH messages USING COVERING INDEX messages_fil (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)` |
 | instance | `messages_externe` | L'arrivée d'un message, qu'une relivraison ne double pas | `INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, texte_c, etat, marque, le, canal_le) VALUES (?, ?, ?, 'entrant', 'personne', ?, ?, ?, 'recu', ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
-| instance | `messages_externe` | Un message supprimé par la personne perd son texte | `UPDATE messages SET texte_c = NULL, genre = 'supprime', maj_le = ? WHERE canal = ? AND externe = ? AND personne = ? AND sens = 'entrant'` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
+| instance | `messages_externe` | Un message supprimé par la personne perd son texte, une seule fois, et rend sa conversation | `UPDATE messages SET texte_c = NULL, genre = 'supprime', maj_le = ? WHERE canal = ? AND externe = ? AND personne = ? AND sens = 'entrant' AND genre <> 'supprime' RETURNING conversation` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
 | instance | `messages_externe` | L'accusé d'un canal de Meta | `UPDATE messages SET etat = ?1, maj_le = ?2 WHERE canal = ?3 AND externe = ?4 AND ((?1 = 'remis' AND etat = 'envoye') OR (?1 = 'lu' AND etat IN ('envoye', 'remis')))` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=?)` |
 | instance | `messages_externe` | L'identifiant d'un écho est-il déjà celui d'un message | `SELECT id, etat, auteur FROM messages WHERE canal = ? AND externe = ? AND personne = ?` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
 | instance | `messages_attente` | Les entrants qui attendent un tour | `SELECT id FROM messages WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL` | `SEARCH messages USING INDEX messages_attente (conversation=?)` |
@@ -954,6 +1047,7 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `messages_en_cours` | L'envoi en route d'une conversation, pour un écho | `SELECT id FROM messages WHERE conversation = ? AND etat = 'en_cours'` | `SEARCH messages USING COVERING INDEX messages_en_cours (conversation=?)` |
 | instance | `messages_en_cours` | Les envois coupés en route | `SELECT id, conversation FROM messages WHERE etat = 'en_cours' AND maj_le < ?` | `SCAN messages USING INDEX messages_en_cours` |
 | instance | rang de `messages` | L'export, page par page ; de même pour chaque table à rang | `SELECT id, conversation, sens, auteur, genre, texte_c, etat, le FROM messages WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid>?)` |
+| instance | rang de `conversations` | L'export des conversations, sans leurs valeurs détectées | `SELECT id, personne, compte, etat, main_raison, main_par, main_le, ouverte_le, entrant_le, dernier_le, close_le FROM conversations WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid>?)` |
 | instance | `tours_ouvert` | Le tour ouvert d'une conversation | `SELECT id, ouvert_le, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL` | `SEARCH tours USING INDEX tours_ouvert (conversation=?)` |
 | instance | `tours_ouvert` | L'ouverture d'un tour, refusée si un autre est ouvert | `INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | rang de `tours` | La clôture d'un tour, dans la transaction de sa fin | `UPDATE tours SET clos_le = ?, issue = ?, route = ?, cout = ? WHERE id = ? AND clos_le IS NULL` | `SEARCH tours USING INTEGER PRIMARY KEY (rowid=?)` |
@@ -988,8 +1082,8 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `signaux_clos` | La purge des signaux clos | `DELETE FROM signaux WHERE id IN (SELECT id FROM signaux WHERE clos_le < ? ORDER BY clos_le LIMIT 500)` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH signaux USING COVERING INDEX signaux_clos (clos_le<?)` |
 | instance | `signaux_personne` | L'effacement d'une personne | `DELETE FROM signaux WHERE personne = ?` | `SEARCH signaux USING INDEX signaux_personne (personne=?)` |
 | instance | rang de `signaux` | La lecture des signaux depuis un rang, l'export | `SELECT id, genre, etat, donnees_c, cree_le FROM signaux WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid>?)` |
-| instance | clé primaire d'`appels_vus` | Un appel signé ne passe qu'une fois | `INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
-| instance | `appels_vus_age` | La purge des appels vus | `DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)` | `SEARCH appels_vus USING PRIMARY KEY (id=?) ; LIST SUBQUERY 1 ; SEARCH appels_vus USING COVERING INDEX appels_vus_age (le<?)` |
+| instance | clé primaire d'`appels_vus` | Un appel signé ne passe qu'une fois ; `le` est l'heure de son enveloppe | `INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
+| instance | `appels_vus_age` | La purge des appels vus, comptée depuis l'heure de l'enveloppe | `DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)` | `SEARCH appels_vus USING PRIMARY KEY (id=?) ; LIST SUBQUERY 1 ; SEARCH appels_vus USING COVERING INDEX appels_vus_age (le<?)` |
 | instance | clé primaire d'`echeances` | L'attente d'un regroupement, repoussée à chaque message et plafonnée | `INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?1, 'tour', ?2, ?3) ON CONFLICT (conversation, genre) DO UPDATE SET quand = MIN(excluded.quand, depuis + ?4)` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | `echeances_dues` | Les échéances dues, par l'alarme | `SELECT conversation, genre, quand, depuis, essais FROM echeances WHERE quand <= ? ORDER BY quand LIMIT ?` | `SEARCH echeances USING INDEX echeances_dues (quand<?)` |
 | instance | clé primaire d'`echeances` | Une échéance traitée | `DELETE FROM echeances WHERE conversation = ? AND genre = ?` | `SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)` |
@@ -1000,14 +1094,19 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | clé primaire de `compteurs` | Les plafonds du jour de l'entreprise, la poussée de nuit | `SELECT issue, canal, n FROM compteurs WHERE jour = ?` | `SEARCH compteurs USING PRIMARY KEY (jour=?)` |
 | instance | clé primaire de `compteurs` | La purge | `DELETE FROM compteurs WHERE jour < ?` | `SEARCH compteurs USING PRIMARY KEY (jour<?)` |
 
-Six plans lisent une table entière, et c'est accepté. Le passage planifié lit `entreprises`, puisqu'il réveille chacune : 2 000 lignes tiennent en 21 pages. La lecture de nuit de `comptes_canal` lit une ligne par compte. Les quatre purges par rang lisent 500 lignes au plus, dans leur sous-requête. Un seul plan trie : la lecture du site, sur les messages non lus d'une personne.
+Huit plans lisent une table entière, et c'est accepté. La porte lit `cles` pour charger son routage (plus haut). Le passage planifié lit `entreprises`, puisqu'il réveille chacune, et la lecture des effacements à finir aussi : 2 000 lignes tiennent en 21 pages. La lecture de nuit de `comptes_canal` lit une ligne par compte. Les quatre purges par rang lisent 500 lignes au plus, dans leur sous-requête. Un seul plan trie : la lecture du site, sur les messages non lus d'une personne.
 
-Quatre index partiels sont parcourus en entier (`messages_a_envoyer`, `messages_en_cours`, `tours_ouvert`, `signaux_dus`) : ils ne portent que les lignes ouvertes.
+Quatre index partiels sont parcourus en entier (`messages_a_envoyer`, `messages_en_cours`, `tours_ouvert`, `signaux_dus`) : ils ne portent que les lignes ouvertes. La porte parcourt aussi `canaux_entreprise` en entier, pour charger son routage.
 
 Lignes lues, mesurées sous 3.54.0 :
 
 | Requête | Lignes lues |
 |---|---|
+| Le routage des webhooks, 3 000 canaux | 3 000, et autant dans `entreprises` |
+| Le routage des appels, 9 108 clés actives | 19 800, et 9 108 dans `entreprises` |
+| Les effacements à finir | 2 000 |
+| L'émission d'une version, pour le compte des clés actives de sa portée | 2 |
+| Les versions actives d'une entreprise qui en a émis dix | 10 |
 | La purge des tours, quand rien n'a l'âge, puis quand 168 tours l'ont | 500, puis 500 |
 | La purge des signaux clos, des envois clos, des appels vus, des conversations closes, quand rien n'a l'âge | 0 |
 | Les signaux dus : aucun, puis 50 | 0, puis 50 |
@@ -1015,8 +1114,10 @@ Lignes lues, mesurées sous 3.54.0 :
 | Les réponses à envoyer, 30 en attente | 30 |
 | Les tours restés ouverts, 5 ouverts | 5 |
 | Les mains à prendre ni remises ni lues, et la clôture des signaux lus, 60 signaux à remettre | 60 |
+| Les valeurs détectées gardées à la clôture d'un tour, dans une conversation de 8 messages : aucun supprimé, puis un | 0, puis 1 |
+| La purge des appels vus, quand plus de 500 ont l'âge | 500 |
 
-Ce que le schéma n'a pas, et pourquoi. Aucun index d'âge sur `tours`, `appels_gestes`, `passages`, `actes` ni `messages` : les tours, les passages et les actes partent par rang, les appels de gestes avec leur tour, les messages avec leur conversation close. Aucun index des tours ouverts par heure : `tours_ouvert` les porte déjà tous. Aucun index `mesures (entreprise)` (plus haut). `messages_fil` et `passages_conversation` n'ont pas la colonne `id` : le rang est déjà dans l'index, et le plan est le même.
+Ce que le schéma n'a pas, et pourquoi. Aucun index d'âge sur `tours`, `appels_gestes`, `passages`, `actes` ni `messages` : les tours, les passages et les actes partent par rang, les appels de gestes avec leur tour, les messages avec leur conversation close. Aucun index des tours ouverts par heure : `tours_ouvert` les porte déjà tous. Aucun index `mesures (entreprise)` (plus haut). `messages_fil` et `passages_conversation` n'ont pas la colonne `id` : le rang est déjà dans l'index, et le plan est le même. Aucun index partiel des clés actives : la mesure qui le demanderait est celle d'E1 (plus haut).
 
 Les tailles de l'essai ne disent rien d'une vraie entreprise : ses textes chiffrés y font quelques octets, et ses identifiants d'événement 8 signes au plus. `messages_externe` y pèse déjà 14,3 Mo pour 480 105 messages, plus du double de `messages_fil`. Si les identifiants de Meta sont plus longs (non vérifié, section 12), ce sera l'index le plus lourd de l'instance.
 
@@ -1033,20 +1134,29 @@ Chaque ligne a été attaquée : la colonne de droite dit l'écriture, et son is
 | routage | Ouvrir se rejoue sans effet, et n'ouvre ni une entreprise coupée ni une entreprise effacée | l'état `essai` dans la condition de l'`UPDATE` | une entreprise à l'essai ouverte deux fois : `ouvert` ; une entreprise coupée, une entreprise effacée : inchangées |
 | routage | Couper puis relancer rend l'état d'avant, et se rejoue sans effet | la condition des deux `UPDATE` | une entreprise à l'essai coupée deux fois, puis relancée deux fois : elle revient à `essai`, `avant` vide |
 | routage | Une entreprise effacée porte l'heure de son effacement, et elle seule | `CHECK ((etat = 'efface') = (efface_le IS NOT NULL))` | `etat = 'efface'` sans `efface_le` ; `efface_le` sur une entreprise ouverte : refusés |
-| routage | Une étape d'effacement n'existe que sur une entreprise effacée | `CHECK (efface_etape IS NULL OR etat = 'efface')` | `efface_etape = 'instance'` sur une entreprise ouverte : refusé |
+| routage | Une étape d'effacement n'existe que sur une entreprise effacée | `CHECK (efface_etape IS NULL OR etat = 'efface')` | `efface_etape = 'garde'` sur une entreprise ouverte : refusé |
+| routage | Un effacement ne part que d'une entreprise coupée ; demandé sur une autre, il ne retire ni canal ni clé ; rejoué, il n'écrit rien | l'état `coupe` dans la condition des quatre écritures du lot | le lot sur une entreprise ouverte, puis sur une entreprise à l'essai : l'état, le canal, la clé et le journal restent ; sur une entreprise coupée : `efface`, étape `garde`, ni canal ni clé, un acte de plus ; rejoué : l'heure du premier, aucun acte de plus |
+| routage | L'instance n'est vidée qu'une durée de garde après l'effacement | `efface_le <= ?` dans la condition de l'étape `instance` | une milliseconde avant la fin de la durée de garde : l'étape reste `garde` ; à la fin : `instance` |
+| routage | Les étapes d'un effacement se suivent, et la dernière ne tombe qu'avec son acte | l'étape d'avant dans la condition de chaque `UPDATE` et de l'acte | l'étape `listes` et la fin demandées depuis `garde` : rien ; la fin demandée depuis `instance` : rien, sans acte ; `garde`, `instance`, `listes`, puis la fin jouée deux fois : l'étape est vide, un seul acte de plus |
 | routage | L'époque des rangs ne descend pas sous 1 | `CHECK (epoque >= 1)` | `epoque = 0` : refusé |
 | routage | Un identifiant de canal mène à une seule entreprise | clé primaire de `canaux` | le même `(canal, identifiant)` pour une autre entreprise : refusé ; avec `ON CONFLICT DO NOTHING`, la ligne reste à la première |
 | routage | Un canal, une clé, une mesure, un acte désignent une entreprise qui existe | `REFERENCES entreprises (id)` | un canal, une clé, une mesure, un acte d'une entreprise inconnue : refusés ; `DELETE FROM entreprises` d'une entreprise qui a un canal : refusé |
 | routage | Le canal a une forme, sa liste est dans le code | `CHECK` de forme sur `canaux.canal` | `'Messenger'` : refusé ; `'messenger'` passe |
+| routage | Retirer un canal ne touche que celui de l'entreprise nommée | `entreprise = ?` dans la condition du `DELETE` | le canal d'une entreprise retiré au nom d'une autre : il reste ; au nom de la sienne : il est retiré |
 | routage | La clé d'entrée n'est gardée que par son empreinte | `CHECK` de forme sur `cles.empreinte` | une clé en clair ; une empreinte suivie d'un signe nul et d'un numéro : refusées |
-| routage | Une seule clé par version | `cles_version`, unique | une seconde empreinte pour la version 1 : refusée |
-| routage | Deux clés actives au plus par entreprise | le compte dans l'`INSERT … SELECT` de l'émission | trois émissions, dont une rejouée : les versions 1 et 2 existent, la 3 n'est pas écrite |
+| routage | Une clé d'entrée dit ce qu'elle ouvre : sa portée a une forme, sa liste est dans le code | `portee NOT NULL`, `CHECK` de forme sur `cles.portee` | une clé sans portée ; une portée qui est une phrase ; une portée vide : refusées ; `'export'` passe |
+| routage | Une seule clé par version et par portée | `cles_version`, unique | une seconde empreinte pour la version 1 de la même portée : refusée ; la version 1 d'une autre portée passe |
+| routage | Deux clés actives au plus par entreprise et par portée | le compte dans l'`INSERT … SELECT` de l'émission | quatre émissions, dont une rejouée : les versions 1 et 2 d'une portée existent, la 3 n'est pas écrite, la version 1 d'une seconde portée passe ; une version retirée, la suivante passe |
+| routage | La porte ne charge ni une clé retirée, ni un canal ou une clé d'une entreprise effacée | `retiree_le IS NULL` dans la lecture des clés ; le lot de l'effacement | une clé retirée et une clé active : la lecture rend la seule clé active, avec sa portée et l'état de son entreprise ; après l'effacement : aucune ligne dans les deux lectures |
 | routage | Un jour de mesure est un minuit UTC | `CHECK (jour % 86400000 = 0)`, table `STRICT` | `'2026-12-25'` (un texte) ; minuit plus une milliseconde : refusés |
 | routage | Une mesure ne porte aucun texte | `CHECK` de forme sur `canal` et `issue`, `n` entier | une issue qui est un nom ; `n = -1` : refusés |
 | routage | Une poussée rejouée ne compte pas deux fois, et un compteur revenu en arrière ne fait pas baisser la mesure | `MAX(n, excluded.n)` dans l'`ON CONFLICT` | la même poussée deux fois (9, 9), puis une poussée plus basse (4) : `n` vaut 9 |
 | routage | Un refus de la porte se compte sans entreprise | `refus_porte` n'a ni colonne ni clé vers `entreprises` | un refus de 3 après un refus de 2 : `n` vaut 5, sans entreprise ; un motif qui est une phrase : refusé |
 | routage | Un acte d'administration est d'une forme, sans texte | `CHECK` de forme sur `actes.acte` | un acte qui est une phrase : refusé |
+| routage | Un acte nomme son opérateur, par un identifiant opaque | `operateur NOT NULL`, `CHECK` de forme sur `actes.operateur` | un acte sans opérateur ; une adresse e-mail ; un prénom et un nom : refusés ; `'op-2'` passe |
+| routage | La portée d'un acte a la forme de celle d'une clé | `CHECK` de forme sur `actes.portee`, qui accepte `NULL` | une portée qui est une phrase : refusée ; `'export'` passe, un acte sans portée aussi |
 | instance | Une personne par identifiant et par canal | `personnes_identifiant`, unique | la même empreinte sur le même canal : refusée ; sur un autre canal, elle passe |
+| instance | Sous la portée `site`, un appel ne lit que les messages de la personne de son identifiant, cherchée sur le canal de la route | `canal = ? AND identifiant_e = ?` dans la recherche de la personne, `c.personne = ?` dans la lecture | deux personnes du site ont chacune un message : la lecture au nom de la première rend le sien seul ; l'empreinte d'une personne de WhatsApp présentée sur la route du site : aucune personne, aucun message |
 | instance | Un rôle d'équipe n'existe que sur WhatsApp | `CHECK (role IN ('visiteur', 'bloque') OR canal = 'whatsapp')` | `role = 'direction'` sur une personne du site : refusé ; sur WhatsApp, il passe ; `bloque` passe sur le site |
 | instance | Un numéro d'équipe se déclare avant son premier message | `vu_le` accepte `NULL` | une personne d'équipe sans `vu_le` : acceptée |
 | instance | Un blocage ne tombe que par un déblocage, et une personne d'équipe ne se bloque pas | le rôle d'avant dans la condition de la déclaration, du retrait, du blocage et du déblocage | une déclaration puis un retrait sur un numéro bloqué : il reste `bloque` ; un blocage sur une personne d'équipe : rien ; bloquée deux fois, puis débloquée deux fois : `visiteur` |
@@ -1054,6 +1164,8 @@ Chaque ligne a été attaquée : la colonne de droite dit l'écriture, et son is
 | instance | Une main passée a sa raison et son heure, une main à l'agent n'en a pas | deux `CHECK ((etat IN ('a_repondre', 'humain')) = (… IS NOT NULL))` | `humain` sans raison ; `a_repondre` sans heure ; `main_le` sur une main à l'agent ; retour à `agent` en gardant la raison : refusés ; `humain` avec raison et heure, sans auteur (un écho), passe |
 | instance | Seule une main prise a un auteur et une heure de reprise | `CHECK (main_par IS NULL OR etat = 'humain')`, `CHECK (reprise_le IS NULL OR etat = 'humain')` | `a_repondre` avec `main_par` ; `a_repondre` avec `reprise_le` : refusés |
 | instance | Une conversation close porte l'heure de sa clôture, et elle seule | `CHECK ((etat = 'close') = (close_le IS NOT NULL))` | `close` sans `close_le` ; `close_le` sur une conversation ouverte : refusés |
+| instance | Une conversation close ne garde aucune valeur détectée | `CHECK (detectes_c IS NULL OR etat <> 'close')` | une fermeture qui laisse `detectes_c` ; `detectes_c` posé sur une conversation close : refusés ; la fermeture qui le vide passe ; l'écriture de la clôture d'un tour sur une conversation close : rien |
+| instance | Un message supprimé emporte les valeurs détectées de sa conversation, et un tour ouvert avant la suppression ne les repose pas | le vidage dans la transaction de la suppression ; `NOT EXISTS (… genre = 'supprime' AND maj_le >= ?)` dans l'écriture de la clôture du tour | un message supprimé : son texte et les valeurs détectées de sa conversation sont vides ; la clôture d'un tour ouvert avant la suppression : rien n'est reposé ; celle d'un tour ouvert après : les valeurs sont gardées |
 | instance | Deux prises de main en même temps, une seule passe | l'état d'avant dans la condition de l'`UPDATE` | deux `UPDATE … WHERE id = ? AND etat = 'agent'` de suite : la main reste au premier auteur |
 | instance | L'auteur d'un geste humain est un identifiant opaque, jamais un nom ni une adresse | `CHECK` de forme sur `main_par`, `passages.par`, `auteur_ref`, `leve_par` | une adresse e-mail dans `main_par` ; un nom dans `passages.par` ; un nom et une adresse dans `auteur_ref` : refusés |
 | instance | Un passage va d'un état de la main à un autre | `CHECK (de IN (…))`, `CHECK (vers IN (…))`, `CHECK (de <> vers)` | `de = 'nimporte'`, `vers = 'quoi'` ; `de = vers = 'agent'` : refusés ; `agent` vers `humain` passe |
@@ -1072,7 +1184,7 @@ Chaque ligne a été attaquée : la colonne de droite dit l'écriture, et son is
 | instance | Une conversation n'a qu'un tour ouvert | `tours_ouvert`, unique partiel | un second tour ouvert dans la même conversation : refusé ; avec `ON CONFLICT DO NOTHING`, il n'est pas écrit ; une fois le premier clos, le suivant passe |
 | instance | Un tour clos a une issue, un tour ouvert n'en a pas | `CHECK ((clos_le IS NULL) = (issue IS NULL))` | un tour clos sans issue ; un tour ouvert avec une issue : refusés |
 | instance | La réponse d'un tour dépassé ou d'une main prise n'est pas gardée | les trois conditions de l'`INSERT … SELECT` de fin de tour | un entrant arrivé depuis l'ouverture : aucune réponse gardée ; une main prise depuis l'ouverture : aucune ; sans l'un ni l'autre : une réponse gardée |
-| instance | Un nom de geste a une forme, un appel n'a ni argument ni réponse | `CHECK` de forme sur `appels_gestes.geste`, aucune colonne de contenu | un nom de geste qui est une phrase ; une durée négative : refusés |
+| instance | Un nom de geste a une forme, un appel n'a ni argument ni réponse | `CHECK` de forme sur `appels_gestes.geste`, aucune colonne de contenu | un nom de geste qui est une phrase ; un nom qui porte un point ; une durée négative : refusés |
 | instance | Un seul « stop » actif par personne | `stops_actif`, unique partiel | un second « stop » actif pour la même empreinte : refusé |
 | instance | Un « stop » levé garde sa trace, et se repose | une ligne par pose ; l'index ne porte que les « stop » actifs | un « stop » levé, puis reposé deux fois : deux lignes, une seule active |
 | instance | Une levée dit qui l'a faite seulement si elle a eu lieu | `CHECK (leve_par IS NULL OR leve_le IS NOT NULL)` | `leve_par` sans `leve_le` : refusé |
@@ -1089,15 +1201,19 @@ Chaque ligne a été attaquée : la colonne de droite dit l'écriture, et son is
 | instance | Un signal à remettre a une prochaine heure et pas d'heure de clôture ; un signal clos, l'inverse | `CHECK ((etat = 'a_remettre') = (prochain_le IS NOT NULL))`, `CHECK ((etat = 'a_remettre') = (clos_le IS NULL))` | `remis` en gardant `prochain_le` ; `remis` sans `clos_le` ; `clos_le` sur un signal à remettre : refusés ; `lu` avec son heure de clôture passe |
 | instance | Une main à prendre n'est jamais abandonnée | `CHECK (etat <> 'abandonne' OR genre <> 'main_a_prendre')` | une main à prendre passée à `abandonne` : refusée ; un « stop » posé abandonné passe |
 | instance | Un seul `message_recu` en attente par conversation | `signaux_attente`, unique partiel | deux signaux de suite pour la même conversation : un seul écrit ; une fois le premier remis, le suivant passe |
-| instance | Un signal d'une conversation nomme sa personne, un signal d'un message sa conversation | `CHECK (conversation IS NULL OR personne IS NOT NULL)`, `CHECK (message IS NULL OR conversation IS NOT NULL)` | un signal d'une conversation sans personne ; un signal d'un message sans conversation : refusés |
+| instance | Un signal d'une conversation nomme sa personne, un signal d'un message sa conversation | `CHECK (conversation IS NULL OR personne IS NOT NULL)`, `CHECK (message IS NULL OR conversation IS NOT NULL)` | un signal d'une conversation sans personne ; un signal d'un message sans conversation : refusés ; `export_commence`, sans personne, conversation ni message, passe |
 | instance | La marque de l'alerte ne va qu'à une main à prendre | `CHECK (alerte_le IS NULL OR genre = 'main_a_prendre')` | `alerte_le` sur un signal `stop_pose` : refusé |
-| instance | Un appel signé ne passe qu'une fois | clé primaire d'`appels_vus` | le même identifiant d'appel une seconde fois : rien n'est écrit, l'heure reste celle du premier ; l'identifiant suivi d'un signe nul : refusé |
+| instance | Un appel signé ne passe qu'une fois, tant que l'heure de son enveloppe est dans la fenêtre | clé primaire d'`appels_vus` ; `le` garde l'heure de l'enveloppe, d'où compte la purge | le même identifiant d'appel une seconde fois : rien n'est écrit, l'heure reste celle du premier ; un appel daté en avance, rejoué après une purge : la purge ne l'a pas emporté, rien n'est écrit ; l'identifiant suivi d'un signe nul : refusé |
 | instance | Une échéance par conversation et par genre, repoussée et plafonnée | clé primaire d'`echeances` et l'`ON CONFLICT` | deux messages de plus dans une conversation qui attend : une seule échéance, repoussée à 102 (le plafond), `depuis` inchangé |
 | instance | Un compteur est un nombre par jour, par issue et par canal | clé primaire de `compteurs`, `CHECK` de forme, `jour` minuit UTC | un jour qui n'est pas minuit ; une issue qui est une phrase : refusés ; un compteur de 4 monté de 1 vaut 5 |
 | instance | Seul le sens émis garde une clé d'entrée | `CHECK ((sens = 'emis') = (cle_c IS NOT NULL))` | `cle_c` sur le sens reçu ; le sens émis sans `cle_c` : refusés |
-| instance | Une version par sens | clé primaire de `cles_echange` | une seconde ligne pour le sens reçu, version 1 : refusée |
-| instance | Deux versions au plus par sens | le compte dans l'`INSERT … SELECT` de l'émission | trois émissions pour le sens reçu : les versions 1 et 2 existent, la 3 n'est pas écrite |
+| instance | Un secret reçu nomme sa portée, un secret émis n'en a pas | `CHECK ((sens = 'emis') = (portee = ''))`, `CHECK` de forme sur `cles_echange.portee` | le sens reçu sans portée ; le sens émis avec une portée ; une portée qui est une phrase : refusés ; le sens reçu d'une seconde portée passe |
+| instance | Une version par sens et par portée | clé primaire de `cles_echange` | une seconde ligne pour le sens reçu, la même portée, version 1 : refusée |
+| instance | Deux versions au plus par sens et par portée | le compte dans l'`INSERT … SELECT` de l'émission | trois émissions pour le sens reçu d'une portée : les versions 1 et 2 existent, la 3 n'est pas écrite ; la version 1 d'une seconde portée passe |
+| instance | Le secret d'une portée ne vérifie pas un appel d'une autre | `portee = ?` dans la lecture des secrets | deux portées ont chacune un secret : la lecture d'une portée rend le sien seul ; une portée sans secret : aucune ligne |
 | instance | Une heure d'expiration suppose un jeton ; un état lu chez Meta a son heure de lecture | `CHECK (jeton_expire_le IS NULL OR jeton_c IS NOT NULL)`, `CHECK ((etat IS NULL) = (lu_le IS NULL))` | `jeton_expire_le` sans jeton ; un état sans `lu_le` : refusés |
+| instance | Le rôle d'un serveur est fait de lettres minuscules seules, pour que le nom d'un outil ne se lise que d'une façon | `CHECK` de forme sur `serveurs.role` et `serveur_outils.role` | `'equipe__a'` et `'_equipe'` comme rôle d'un serveur ; `'equipe__a'` comme rôle d'un geste : refusés ; `'equipe'` passe |
+| instance | Deux gestes d'un rôle ne portent jamais le même nom d'outil | clé primaire de `serveur_outils`, l'alphabet de `geste`, `CHECK (length(role) + length(geste) <= 60)` | un nom de geste qui porte un point ; un nom de 53 signes sous un rôle de 8 ; le même nom une seconde fois dans la liste : refusés ; un nom de 52 signes passe |
 | instance | Des ajouts en attente supposent une liste annoncée et un serveur actif ; une pause, une liste annoncée | `CHECK (ajouts = 0 OR (attente IS NOT NULL AND etat = 'actif'))`, `CHECK (etat = 'actif' OR attente IS NOT NULL)` | des ajouts sans liste annoncée ; des ajouts sur un serveur en pause ; une pause sans liste annoncée : refusés |
 | instance | L'accord de MEGGA nomme l'empreinte vue, et se rejoue sans effet | l'empreinte dans la condition de l'`UPDATE` | un accord qui nomme une autre empreinte : rien ; l'accord juste : la liste annoncée devient la liste figée ; rejoué : rien |
 | instance | Une version de configuration est un entier d'au moins 1 | `CHECK (version >= 1)`, table `STRICT` | `version = 0` ; `version = 'deux'` : refusés |
@@ -1110,20 +1226,26 @@ Le code doit tenir ce qui suit. Chacune de ces écritures a été rejouée, et l
 - Un état de message, d'envoi programmé ou de signal recule dès qu'une écriture oublie l'état d'avant dans sa condition.
 - Aucun lien entre tables n'est tenu. Un message d'une personne entre dans la conversation d'une autre, une conversation ou un tour désignent une ligne absente, un envoi programmé vise une personne du site, une conversation ou un envoi nomment un compte que `comptes_canal` ne connaît pas.
 - Un motif ou un genre hors de la liste fermée du code passent s'ils en ont la forme, comme toute valeur d'une liste à `CHECK` de forme.
-- Un compteur du jour peut ne pas dire la somme des tours, trois clés être actives si elles sont écrites hors de l'écriture d'émission, et un rang lu dépasser le dernier message de la personne.
+- Un compteur du jour peut ne pas dire la somme des tours, trois clés d'une portée être actives si elles sont écrites hors de l'écriture d'émission, et un rang lu dépasser le dernier message de la personne.
 - La conversation d'une personne d'équipe passe à un humain.
-- La ligne d'une entreprise passée à l'état `efface` garde ses canaux et ses clés si le lot ne les retire pas.
+- La ligne d'une entreprise passée à l'état `efface` garde ses canaux et ses clés si le lot ne les retire pas. Une étape d'effacement s'écrit hors de sa suite si l'écriture oublie sa condition. Les deux listes de MEGGA ne sont pas dans la base : la fin d'un effacement croit l'acte de l'opérateur.
+- Un acte de clé passe sans portée, un autre acte avec une portée, et un acte nomme un opérateur que `CLES_ADMIN_ENTREPRISES` ne connaît pas.
+- La base ne connaît aucune heure. `appels_vus.le` est celle que le code y écrit, et l'âge d'un événement se juge à la porte.
+- Les valeurs détectées n'ont pas de borne de nombre, et une clôture de tour écrite sans sa condition repose celles d'un message supprimé.
+- Une personne du canal `essai` passe sous un identifiant que la plateforme n'a pas tiré, une personne du site sous un identifiant court : la colonne ne garde qu'une empreinte.
 - Un identifiant d'auteur n'est opaque que par sa forme : elle refuse une adresse et un nom avec une espace, pas un pseudonyme lisible sans espace ni arobase.
 
 ### L'isolement entre entreprises
 
-Une entreprise ne lit jamais une autre, par quatre barrières indépendantes. La base : une par entreprise. Le nom de l'instance : une empreinte de l'identifiant, tirée avec une clé du Worker, que ni un webhook ni un appel ne choisit. La clé de chiffrement : une par entreprise, liée à son identifiant dans chaque valeur chiffrée (`chiffrement.ts:122-124`). Le routage : l'entreprise se lit dans la base de routage à partir de l'identifiant du canal ou de l'empreinte de la clé, jamais dans le corps de la requête.
+Une entreprise ne lit jamais une autre, par quatre barrières indépendantes. La base : une par entreprise. Le nom de l'instance : l'empreinte d'étiquette `instance:` de l'identifiant, tirée avec une clé du Worker qui ne tourne jamais (section 5, « Une instance par entreprise »), que ni un webhook ni un appel ne choisit. La clé de chiffrement : une par entreprise, liée à son identifiant dans chaque valeur chiffrée (`chiffrement.ts:122-124`). Le routage : l'entreprise se lit dans la base de routage à partir de l'identifiant du canal ou de l'empreinte de la clé, jamais dans le corps de la requête.
+
+Aucune table ne garde une des trois empreintes d'une entreprise. La route d'administration qui rend celles d'étiquette `passerelle:` et `relais:` lit `entreprises` par sa clé primaire, les tire, et écrit un acte.
 
 ### La juridiction
 
 L'instance d'une entreprise d'Europe naît dans la juridiction `eu`, où elle s'exécute et garde ses données ([lieu des données](https://developers.cloudflare.com/durable-objects/reference/data-location/)). La juridiction est portée par l'identifiant de l'instance : le même nom dans une autre juridiction désigne une autre instance, et la documentation ne décrit aucun changement de juridiction d'une instance existante. Cet identifiant est journalisé hors de la juridiction par Cloudflare (même page) : il ne porte donc aucun nom. La juridiction d'une base D1 se fixe à sa création et ne se change plus ([lieu des données de D1](https://developers.cloudflare.com/d1/configuration/data-location/)).
 
-La porte, elle, s'exécute là où la requête arrive, et un message de Meta la traverse en mémoire. Elle ne garde rien, et ses journaux d'appel sont coupés comme ceux du Worker des titulaires (`clone/wrangler.jsonc:11`). Pour tenir aussi son exécution en Europe, la même page nomme Regional Services, que sa propre page donne pour une option du contrat Enterprise ([Regional Services](https://developers.cloudflare.com/data-localization/regional-services/)) ; son prix et son accès pour le compte de MEGGA n'ont pas été lus (section 12).
+La porte, elle, s'exécute là où la requête arrive, et un message de Meta la traverse en mémoire. Elle ne garde rien, et ses journaux d'appel sont coupés comme ceux du Worker des titulaires (`clone/wrangler.jsonc:11`). Pour tenir aussi son exécution en Europe, la même page nomme Regional Services, que sa propre page donne pour une option du contrat Enterprise ([Regional Services](https://developers.cloudflare.com/data-localization/regional-services/)) ; son prix et son accès pour le compte de MEGGA n'ont pas été lus (section 12). Le lieu de l'inférence des modèles est un autre sujet, traité en section 5 (« Le lieu de l'inférence »).
 
 Chez Meta, le contenu des messages de WhatsApp peut reposer dans une région choisie ; la règle, et ce qu'elle ne couvre pas pendant le traitement, sont en section 5.
 
@@ -1131,7 +1253,9 @@ Chez Meta, le contenu des messages de WhatsApp peut reposer dans une région cho
 
 La section 5 fixe l'ordre des écritures et dit lequel des deux magasins fait foi. Trois conséquences pour les données.
 
-La ligne orpheline est toujours du côté fermé. Une panne au milieu d'une route laisse une ligne de `comptes_canal` sans ligne de `canaux`, une version de `cles_echange` sans empreinte dans `cles`, une marque de coupure sans l'état `coupe` : aucune n'ouvre rien. L'inverse n'arrive que par un retour à un instant donné (plus bas). L'instance vérifie donc elle-même, à l'arrivée d'un webhook, que le compte est dans `comptes_canal`, et à l'arrivée d'un appel, que la version de la clé est dans `cles_echange`.
+La ligne orpheline est toujours du côté fermé. Une panne au milieu d'une route laisse une ligne de `comptes_canal` sans ligne de `canaux`, une version de `cles_echange` sans empreinte dans `cles`, une marque de coupure sans l'état `coupe` : aucune n'ouvre rien. L'inverse n'arrive que par un retour à un instant donné (plus bas). L'instance vérifie donc elle-même, à l'arrivée d'un webhook, que le compte est dans `comptes_canal`, et à l'arrivée d'un appel, que la version de la clé est dans `cles_echange` sous la portée que la porte a lue.
+
+Une instance vidée par un effacement se ferme de la même façon. `deleteAll()` emporte sa marque de coupure avec le reste. L'étape qui la vide ne part qu'une durée de garde après le lot qui a retiré ses canaux et ses clés (« L'effacement et l'export ») : aucune table de routage en mémoire ne mène alors plus à elle, pourvu que la porte ne serve jamais une table plus vieille qu'une durée de garde, ce que le code doit tenir. Si une arrivée la joint quand même, son constructeur repose le schéma, et elle ne trouve que des tables vides : ni marque « prête » dans `reglages`, ni compte dans `comptes_canal`, ni version dans `cles_echange` (rejoué). Elle refuse donc, et le code refuse avant toute écriture une instance sans marque « prête ». Il reste alors une base aux tables vides, sans une ligne de l'entreprise.
 
 Deux valeurs ont une copie, et la section 5 dit laquelle fait foi : la marque de coupure de `reglages` se copie dans `entreprises.etat`, et `entreprises.epoque` dans `reglages`.
 
@@ -1149,9 +1273,9 @@ La section 5 dit la règle que le lot du retour devra tenir. Ce tableau dit ce q
 | Un envoi programmé reçu depuis l'instant disparaît avec sa clé | avant le retour, la lecture des envois reçus depuis l'instant ; après, ils sont reposés clos, à l'état `incertain`. La clé rejouée rend alors cet état et ne repart pas (rejoué) | sans cette lecture, la même clé est acceptée et l'envoi repart (rejoué) ; elle balaie la table, `recu_le` n'a pas d'index |
 | Une réponse partie redevient `a_envoyer` ou `en_cours` | `messages_a_envoyer`, `messages_en_cours` : elles passent à `incertain` | |
 | Un rang de message ou de signal ressert | `entreprises.epoque`, que le retour de l'instance ne rembobine pas : le rang (1, 2) d'avant ne se confond pas avec le rang (2, 2) d'après | `AUTOINCREMENT` seul ne suffit pas : `sqlite_sequence` est dans la base rembobinée, et les rangs 2, 3 et 4 resservent (rejoué) |
-| Une version de clés retirée revient dans `cles_echange` | `cles`, par `cles_version`, rend les versions actives que demande la règle de la section 5 | |
+| Une version de clés retirée revient dans `cles_echange` | `cles`, par `cles_version`, rend les versions actives de chaque portée, que demande la règle de la section 5 | |
 | Une personne effacée revient | rien | l'effacement ne laisse aucune ligne : le lot du retour doit tenir, hors de l'instance, le journal des effacements à rejouer |
-| Un appel vu depuis l'instant est oublié | rien | après un retour, l'instance reste coupée au moins le temps de la fenêtre d'acceptation de l'enveloppe |
+| Un appel vu depuis l'instant est oublié | une ligne de `reglages` peut porter un plancher : le lot du retour y pose l'heure où il est appliqué plus la fenêtre d'acceptation de l'enveloppe, et l'écriture d'un appel vu ne passe que si l'heure de son enveloppe le dépasse. Rejoué : aucun appel vu avant le retour ne repasse, et un appel neuf passe une fenêtre après | la requête de cette tranche n'a pas cette condition : le lot du retour l'ajoute. Sans plancher, une coupure comptée sur l'heure de réception doit durer deux fenêtres : après une seule, un appel vu juste avant le retour et daté d'une fenêtre en avance repasse encore (rejoué) |
 | Les compteurs du jour reculent | la poussée garde le plus grand : la mesure ne baisse pas (rejoué) | |
 
 La page de l'API SQLite ne dit pas ce que devient l'alarme après un retour (non vérifié) ; le filet de la section 5 la repose.
@@ -1161,7 +1285,7 @@ Pour la base de routage, que le Time Travel ramène entière (plus haut), ce qui
 | Ce qui revient dans la base de routage | Ce qui se passe |
 |---|---|
 | Une entreprise créée depuis l'instant disparaît, son instance reste | avant le retour, `SELECT id FROM entreprises WHERE cree_le > ?` rend celles à recréer ou à effacer ; la table est lue en entier |
-| Une entreprise effacée depuis redevient ouverte, avec ses canaux et ses clés | son instance vidée n'a plus la marque « prête » et refuse tout |
+| Une entreprise effacée depuis retrouve l'état qu'elle avait, ses canaux et ses clés | son instance refuse : vidée, elle n'a plus la marque « prête » ; pas encore vidée, elle garde sa marque de coupure. L'effacement est à rejouer |
 | Un canal retiré depuis est de nouveau routé | l'instance refuse un compte absent de `comptes_canal` |
 | Une clé retirée depuis est de nouveau acceptée à la porte | son secret n'est plus dans `cles_echange` : la signature échoue |
 | Une clé émise ou un canal ajouté depuis disparaît | le côté fermé, jusqu'à ce que la route soit rejouée |
@@ -1182,40 +1306,45 @@ Aucune durée n'est décidée pour une entreprise (question 5). Les propositions
 | `passages` | `le`, par rang | le rang | « La purge, par les 500 rangs les plus anciens » | 400 jours | même repère |
 | `signaux` | `clos_le` | `signaux_clos` | « La purge des signaux clos » | 90 jours depuis la clôture, quel que soit l'état clos | les propositions closes, `purges.ts:27` |
 | `envois_programmes` | `clos_le` et `jusqu_a`, la plus tardive des deux | `envois_clos` | « La purge des envois clos et périmés, qui rend leur personne » | 90 jours depuis la clôture et depuis la péremption, quel que soit l'état clos | même repère |
-| `appels_vus` | `le` | `appels_vus_age` | « La purge des appels vus » | la fenêtre d'acceptation de l'enveloppe, plus une marge | le contrat d'E3 |
+| `appels_vus` | `le`, l'heure de l'enveloppe | `appels_vus_age` | « La purge des appels vus, comptée depuis l'heure de l'enveloppe » | la fenêtre d'acceptation de l'enveloppe, plus une marge | le contrat d'E3 |
 | `compteurs` | `jour` | la clé primaire | « La purge », sous `compteurs` | 35 jours, plus que la fenêtre du Time Travel de D1 | |
 | `mesures`, `refus_porte` | `jour` | la clé primaire | « La purge », sous chacune | 400 jours | les mesures du titulaire, `purges.ts:26` |
 | `actes` | `le`, par rang | le rang | « La purge, par les 500 rangs les plus anciens » | 400 jours | même repère |
 
 Un signal part 90 jours après sa clôture. Un envoi programmé part quand sa clôture et sa péremption (`jusqu_a`) ont toutes deux 90 jours. Purgé sur la seule clôture, un envoi annulé plus de 90 jours avant son heure perdrait sa clé avant cette heure, et la clé rejouée le ferait partir (rejoué) ; le tableau des règles dit ce que devient une clé rejouée après la purge. La purge relit donc chaque nuit les envois clos depuis plus de 90 jours et pas encore périmés, ceux qu'une entreprise programme plus de trois mois à l'avance.
 
-La purge d'une conversation close va dans cet ordre : ses messages, par lots de 500 ; ses échéances ; sa ligne ; puis la personne, si elle est au rôle `visiteur` et n'a plus ni conversation ni envoi programmé, avec ses signaux. Une personne bloquée ou d'équipe reste. La même écriture reçoit la personne de chaque envoi programmé purgé, que la purge rend par `RETURNING personne`, et celle dont un rôle d'équipe ou un blocage vient d'être retiré. Sans cela, une personne qui n'a jamais écrit, ou dont la conversation est partie avant son dernier envoi, resterait pour toujours (rejoué). Rejoué sur la base de volume : 500 conversations closes et leurs 4 000 messages en 41 ms au plus, rien d'ouvert effacé. Les tours, les appels de gestes et les passages d'une conversation purgée restent jusqu'à leurs 400 jours : ils ne portent aucun texte.
+La liste fermée des durées de conversation ne descend pas sous 7 jours et une marge. La porte refuse un événement plus vieux que la durée de relivraison de son canal, 7 jours au plus (section 5) : l'unicité de `messages_externe` n'a donc à tenir que ce temps. Purgé plus tôt, un message revient comme neuf par un événement rejoué (rejoué). La base ne connaît pas l'heure : la borne tient à la liste fermée du code.
+
+La purge d'une conversation close va dans cet ordre : ses messages, par lots de 500 ; ses échéances ; sa ligne ; puis la personne, si elle est au rôle `visiteur` et n'a plus ni conversation ni envoi programmé, avec ses signaux. Une personne bloquée ou d'équipe reste. La même écriture reçoit la personne de chaque envoi programmé purgé, que la purge rend par `RETURNING personne`, et celle dont un rôle d'équipe ou un blocage vient d'être retiré. Sans cela, une personne qui n'a jamais écrit, ou dont la conversation est partie avant son dernier envoi, resterait pour toujours (rejoué). Rejoué sur la base de volume : 500 conversations closes et leurs 4 000 messages en 80 ms au plus, rien d'ouvert effacé. Les tours, les appels de gestes et les passages d'une conversation purgée restent jusqu'à leurs 400 jours : ils ne portent aucun texte. Ses valeurs détectées sont vides depuis sa fermeture.
 
 La purge par rang suppose que rien ne vieillit ouvert en tête de table : un tour resté ouvert est clos par sa reprise. Celle des tours passe, dans une seule transaction et avec la même borne, les appels de gestes puis les tours : l'écriture des appels retrouve ses tours dans leur table. Dans l'ordre inverse, les appels des tours partis restent sans tour, et aucune purge ne les retrouve (rejoué : 126 appels pour 168 tours).
 
-`appels_vus` se purge à chaque passage de l'alarme, pas la nuit : la table prend une ligne par appel signé.
+`appels_vus` se purge à chaque passage de l'alarme, pas la nuit : la table prend une ligne par appel signé. Rejoué sur une fenêtre de 5 minutes et une marge d'une minute, valeurs de l'essai : un appel daté en avance de presque toute la fenêtre, rejoué chaque seconde jusqu'à sa purge, ne repasse jamais ; avec l'heure de réception dans `le`, il repasse 361 secondes après.
+
+Chaque purge du tableau a été jouée jusqu'à son dernier lot sur les bases de volume : 41 lots pour 20 000 conversations closes et leurs 160 000 messages, 401 pour 200 000 appels vus, 801 pour 400 000 mesures. Aucune ligne d'âge ne reste après le dernier lot, et `integrity_check` ne relève aucun défaut.
 
 Ce qui ne se purge pas. Une conversation à l'état `a_repondre` que personne ne prend : elle ne se ferme pas (E4, question 8), et garde donc ses messages et sa personne, sans limite d'âge (rejoué). Les « stop », tant que l'entreprise est servie. Les versions de `config`. Les lignes de `modeles_canal` sont remplacées à chaque lecture chez Meta, et celles que la lecture n'a pas revues partent. Une version de `cles_echange` part à son retrait.
 
 ### L'effacement et l'export
 
-Deux portées.
+Deux effacements.
 
-Une personne, à la demande de l'entreprise, dans une seule transaction et dans cet ordre : les appels de gestes de ses tours, ses tours, ses signaux, les échéances, les passages et les messages de ses conversations, ses envois programmés, ses conversations, puis sa ligne. Neuf écritures, chacune par un index (tableau des index). Rejoué sur la base de volume : 25 messages, 3 conversations, 6 tours, 6 signaux et 3 envois programmés effacés en 16 ms au plus, aucune ligne restante. L'empreinte de son « stop » reste, pour ne plus lui écrire (question 6). Les compteurs, qui ne nomment personne, restent.
+Une personne, à la demande de l'entreprise, dans une seule transaction et dans cet ordre : les appels de gestes de ses tours, ses tours, ses signaux, les échéances, les passages et les messages de ses conversations, ses envois programmés, ses conversations, puis sa ligne. Neuf écritures, chacune par un index (tableau des index). Rejoué sur la base de volume : 25 messages, 3 conversations, 6 tours, 6 signaux et 3 envois programmés effacés en 16 ms au plus, aucune ligne restante. L'empreinte de son « stop » reste, pour ne plus lui écrire (question 6). Les compteurs, qui ne nomment personne, restent. Aucune trace de l'effacement n'est gardée : dans la durée de relivraison de son canal, un événement de Meta rejoué recrée la personne et garde le message comme neuf (rejoué ; question 6). L'autre voie de cette question est une table de plus dans l'instance, sans texte, par une migration qui ajoute : le canal, l'empreinte de l'identifiant et l'heure de l'effacement, lus à l'arrivée pour refuser un événement d'avant cette heure, et purgés après la durée de relivraison et une marge.
 
-L'entreprise, en trois étapes que `efface_etape` note.
+L'entreprise, déjà coupée (section 5, « Deux magasins »), en quatre étapes. `efface_etape` note où reprendre : `garde`, `instance`, `listes`, puis vide.
 
-1. Un seul `batch()` dans la base de routage, qui tient en une transaction ([API de D1](https://developers.cloudflare.com/d1/worker-api/d1-database/)) et dont l'appel entier a la durée d'une requête (plus bas) : la ligne passe à l'état `efface`, avec `efface_le` et `efface_etape = 'instance'` ; ses canaux et ses clés sont effacés ; l'acte est écrit. La porte est fermée dès cette écriture.
-2. `deleteAll()` dans l'instance, qui vide la base d'un bloc et retire l'alarme quand la date de compatibilité du Worker est au 24.02.2026 ou après (API SQLite) ; celle du Worker des titulaires est au 01.11.2026 (`clone/wrangler.jsonc:7`).
-3. `efface_etape` revient à vide.
+1. Un seul `batch()` dans la base de routage, qui tient en une transaction ([API de D1](https://developers.cloudflare.com/d1/worker-api/d1-database/)) et dont l'appel entier a la durée d'une requête (plus bas) : les canaux et les clés de l'entreprise sont effacés, l'acte est écrit, puis la ligne passe à l'état `efface`, avec `efface_le` et l'étape `garde`. Chaque écriture du lot porte la condition que l'entreprise soit à l'état `coupe` : celle qui change la ligne vient donc en dernier. Demandé sur une entreprise à l'état `essai` ou `ouvert`, le lot ne change aucune ligne et la route refuse ; sans la condition sur les `DELETE`, il lui retirerait ses canaux et ses clés (rejoué).
+2. Une durée de garde après `efface_le`, l'étape passe à `instance`. La condition de l'écriture compare `efface_le` à l'heure que le code lui donne : une milliseconde plus tôt, elle ne change rien (rejoué).
+3. `deleteAll()` dans l'instance, qui vide la base d'un bloc et retire l'alarme quand la date de compatibilité du Worker est au 24.02.2026 ou après (API SQLite) ; celle du Worker des titulaires est au 01.11.2026 (`clone/wrangler.jsonc:7`). L'étape passe ensuite à `listes`.
+4. MEGGA retire l'entreprise de ses deux listes fermées, celle de la passerelle et celle du relais (section 5, « Deux magasins »). Aucune requête ne lit ces listes, qui sont des secrets tenus à la main : l'étape ne revient à vide que dans le lot de l'acte par lequel un opérateur, en rejouant la route, dit les deux listes vidées.
 
-Rejouée, la route reprend à l'étape notée. `efface_etape` a un `CHECK` de forme : une étape de plus, comme le retrait de l'adresse que garde le relais (E3), ne change pas la table. Le lot ne touche ni `mesures` ni `actes`, qui gardent l'identifiant de l'entreprise jusqu'à leur propre purge, ni `refus_porte`, qui n'en nomme aucune.
+Rejouée, la route reprend à l'étape notée et ne refait rien de ce qui est fait. Rien ne finit seul un effacement : une lecture rend ceux qui attendent, avec leur étape (tableau des index). La suite des étapes tient par la condition de chaque écriture ; `efface_etape` n'a qu'un `CHECK` de forme, et une étape de plus ne change pas la table. Le lot ne touche ni `mesures` ni `actes`, qui gardent l'identifiant de l'entreprise jusqu'à leur propre purge, ni `refus_porte`, qui n'en nomme aucune.
 
 L'effacement reprend les deux colonnes de celui d'un titulaire (`efface_le`, `efface_etape`, `clone/migrations/0011_effacement.sql`). Quand le lot du retour à un instant donné existera (section 10), il refusera comme lui de partir si un retour est armé (`clone/src/titulaire/instance.ts:2893-2896`).
 
 Le retour à un instant donné garde son historique sur toute sa durée (plus bas), et la documentation ne prévoit aucune exception après `deleteAll()` : une donnée effacée peut donc y rester jusque-là. C'est une déduction, que Cloudflare n'écrit pas. La page de confidentialité de l'entreprise doit le dire (question 6).
 
-L'export rend à l'entreprise ses conversations déchiffrées et ses journaux, par sa route signée, page par page (E4). Chaque table rendue a un rang, et la page suivante se lit par `WHERE id > ? ORDER BY id LIMIT ?`, sur la clé primaire : `personnes`, `conversations`, `messages`, `passages`, `tours`, `appels_gestes`, `signaux`, `envois_programmes`, `stops`. MEGGA n'a aucune route qui les rende.
+L'export rend à l'entreprise ses conversations déchiffrées et ses journaux, sous la clé de portée `export`, page par page (E4). Chaque table rendue a un rang, et la page suivante se lit par `WHERE id > ? ORDER BY id LIMIT ?`, sur la clé primaire : `personnes`, `conversations`, `messages`, `passages`, `tours`, `appels_gestes`, `signaux`, `envois_programmes`, `stops`. La lecture de `conversations` nomme ses colonnes, sans `detectes_c`. MEGGA n'a aucune route qui les rende.
 
 ### Les migrations sans coupure
 
@@ -1229,14 +1358,14 @@ Ce que coûte un changement prévisible :
 
 | Changement | Coût |
 |---|---|
-| Un canal, un motif, un genre, une issue, une raison, une marque, une règle, une source, un rôle, une zone, un acte ou une étape d'effacement de plus | aucun DDL : une constante du code et son essai |
+| Un canal, un motif, un genre, une issue, une raison, une marque, une règle, une source, un rôle, une zone, une portée, un acte ou une étape d'effacement de plus | aucun DDL : une constante du code et son essai |
 | Un numéro ou un compte de plus pour une entreprise | une ligne dans `canaux`, une dans `comptes_canal` |
 | Une colonne, une table ou un index de plus | une migration qui ajoute |
 | Un état de plus dans une liste énumérée de l'instance (`messages.etat`, `conversations.etat`, `envois_programmes.etat`, `signaux.etat`, `passages.de` et `vers`) | la table est rebâtie |
 | Un canal de plus qui atteste un rôle d'équipe | `personnes` est rebâtie : son `CHECK` nomme `whatsapp` |
 | Un état de plus pour une entreprise | `entreprises` est rebâtie dans D1, mère de quatre clés étrangères |
 
-Rebâtir une table de l'instance suit la migration 38 du titulaire (`clone/src/titulaire/schema.ts:194-214`) : créer la table neuve sous un autre nom, recopier, effacer l'ancienne, renommer, recréer les index, dans une transaction. Rejoué sur 476 079 messages et leurs cinq index : 1,3 à 1,5 s sur la machine de l'essai. Le temps n'est pas mesuré dans une instance, qui ne sert rien pendant qu'il court.
+Rebâtir une table de l'instance suit la migration 38 du titulaire (`clone/src/titulaire/schema.ts:194-214`) : créer la table neuve sous un autre nom, recopier, effacer l'ancienne, renommer, recréer les index, dans une transaction. Rejoué sur 476 079 messages et leurs six index : 1,3 à 1,6 s sur la machine de l'essai. Le temps n'est pas mesuré dans une instance, qui ne sert rien pendant qu'il court.
 
 La suite des rangs ne suit pas la recopie : elle repart du plus haut rang présent, pas du dernier rang émis. Si le dernier message a été effacé, son rang ressert (rejoué). Deux parades, rejouées : écrire la suite dans `sqlite_sequence`, que le dépôt lit (`clone/src/titulaire/groupes.ts:273`) et n'écrit nulle part ; ou poser dans la table neuve une ligne au dernier rang émis, puis l'effacer, sans toucher à `sqlite_sequence`. La seconde ne suppose rien du stockage d'une instance.
 
@@ -1274,58 +1403,97 @@ Chaque sous-lot est une PR, avec ses essais. Une porte naît fermée et suit les
 |---|---|---|---|
 | E1 | L'entreprise, son administration, ses personnes | | non |
 | E2 | Le tour d'une entreprise | E1 | oui |
+| E2b | L'entrée de la passerelle et les modèles maison en Europe | E2 | oui, dans la passerelle |
 | E3 | Les gestes de l'entreprise et les sorties par le relais | E2 | oui |
 | E4 | Les signaux, la main et les lectures | E2, E3 | non |
-| E5 | Instagram | E3, E4, E8 | non : la sortie vers Meta naît en E3 |
-| E6 | La conversation du site | E4 | non |
-| E7 | WhatsApp, l'équipe et les envois programmés | E3, E4 | non : la sortie vers Meta naît en E3 |
+| E5 | Instagram | E3, E4, E8 ; E2b avant son ouverture | non : la sortie vers Meta naît en E3 |
+| E6 | La conversation du site | E4 ; E2b avant son ouverture | non |
+| E7 | WhatsApp, l'équipe et les envois programmés | E3, E4 ; E2b avant son ouverture | non : la sortie vers Meta naît en E3 |
 | E8 | Le métier au catalogue | E2 | oui, par l'empreinte du gabarit |
-| E9 | Le point d'accès européen | E2 | oui, dans la passerelle |
-| E10 | La règle de santé | E2, E9 | oui, c'est la proposition de la section 8 |
+| E9 | Le point d'accès européen | E2b | oui, dans la passerelle |
+| E10 | La règle de santé | E9 | oui, c'est la proposition de la section 8 |
 
 ### E1, l'entreprise, son administration, ses personnes
 
 Le Worker `clone/entreprises/`, sa base de routage, la classe `Entreprise`, ses clés et son schéma, et la porte publique de la section 5.
 
-Les routes d'administration : créer une entreprise, l'ouvrir, la couper, la relancer, l'effacer, émettre une version de clés et la retirer. Elles suivent l'ordre du tableau des deux magasins (section 5). Ajouter et retirer un canal viennent avec le premier canal (E5). Elles sont fermées par défaut : une variable du Worker, `ADMINISTRATION`, vaut `fermee` en production, et la route répond alors 404, comme la route de retour d'un titulaire (`docs/clone-agent/28-restauration.md`, section 2). MEGGA l'ouvre le temps d'une opération. Ouverte, elle demande une clé d'administration propre à ce Worker (`CLE_ADMIN_ENTREPRISES`) et passe la limite de débit par adresse. Aucune route d'administration ne rend le texte d'une conversation : l'export passe par l'entreprise (E4). Chacune écrit une ligne de journal dans la base de routage : l'acte, l'entreprise, l'heure, sans secret ni texte. Le mode d'emploi est une suite de commandes écrite dans `docs/clone-agent/15-deploiement.md` ; il n'y a pas d'écran (question 18).
+Les routes d'administration : créer une entreprise, l'ouvrir, la couper, la relancer, l'effacer, émettre une version de clés et la retirer, rendre les deux empreintes d'une entreprise (section 5). Elles suivent l'ordre du tableau des deux magasins (section 5). Effacer se rejoue : la route reprend à l'étape notée (section 6, « L'effacement et l'export »), et son dernier passage porte la confirmation, par l'opérateur, que les deux listes de MEGGA sont vidées. Une lecture rend les effacements à finir, avec leur étape. Ajouter et retirer un canal viennent avec le premier canal (E5). Elles sont fermées par défaut : une variable du Worker, `ADMINISTRATION`, vaut `fermee` en production, et la route répond alors 404, comme la route de retour d'un titulaire (`docs/clone-agent/28-restauration.md`, section 2). MEGGA l'ouvre le temps d'une opération : la variable porte alors une heure de fin. Passé cette heure, ou si elle est plus lointaine qu'une borne fixée dans le code, la route répond 404. Une administration oubliée ouverte retombe donc fermée seule.
 
-Émettre une version de clés crée les quatre valeurs d'un échange : la clé d'entrée de la plateforme et le secret de signature de l'entreprise, la clé d'entrée du Worker de l'entreprise et le secret de signature de la plateforme. La route les rend une seule fois. Leur remise à l'entreprise relève de l'installation (section 10).
+Ouverte, elle demande une clé d'administration, comparée à temps constant comme celle des titulaires (section 3), et passe une limite de débit par adresse. Le plan suppose une clé par opérateur : un secret du Worker, `CLES_ADMIN_ENTREPRISES`, liste l'empreinte de la clé de chaque opérateur sous un identifiant opaque, et retirer un opérateur ne change pas la clé des autres. L'autre voie, une clé commune, est la question 23. Aucune route d'administration ne rend le texte d'une conversation, hors du canal `essai` (E2) : l'export passe par l'entreprise (E4). Chacune écrit une ligne de journal dans la base de routage : l'acte, l'entreprise, l'opérateur, l'heure, sans secret ni texte ; une émission ou un retrait de clés y note aussi la portée touchée. Le mode d'emploi est une suite de commandes écrite dans `docs/clone-agent/15-deploiement.md` ; il n'y a pas d'écran (question 18).
 
-La configuration d'une entreprise, lue en TypeScript : son métier, ses consignes, ses rôles et leurs gestes, ses adresses, ses listes de mots, ses textes fixes, ses plafonds, ses durées. Le métier doit être au catalogue. Un métier de santé est refusé pour la zone États-Unis, comme dans l'atelier (section 3). Les garde-fous viennent de la définition du catalogue, jamais de la configuration. Les textes fixes sont ceux de l'entreprise ou de Julien, jamais écrits par ce lot.
+Émettre une version de clés nomme ce qu'elle ouvre et crée deux valeurs. Pour une portée de l'entreprise vers la plateforme (section 5) : la clé d'entrée de la plateforme et le secret de signature de l'entreprise. Pour le sens de la plateforme vers l'entreprise : la clé d'entrée du Worker de l'entreprise et le secret de signature de la plateforme. La route les rend une seule fois.
 
-La mise en ligne, dans l'ordre : la base de routage est créée une fois, à la main, dans la juridiction de l'Union ; les secrets du Worker sont posés ; ses migrations passent ; la passerelle et le relais sont déployés s'ils ont changé ; le Worker part en dernier, puisqu'il se relie à eux, et naît fermé.
+Aucun secret ne passe en argument d'une commande ni ne s'affiche. La commande lit ce qu'elle envoie, le jeton d'un canal par exemple, dans un fichier ou sur l'entrée standard, comme `clone/secrets.sh` pose déjà les secrets (section 3), et écrit ce que la route rend dans un fichier aux droits restreints. La remise à l'entreprise part de ce fichier : la personne qui a le droit de déployer le Worker de l'entreprise y pose les secrets, puis le fichier est détruit. Aucune valeur ne passe par un e-mail, une messagerie ni un ticket. Le reste de l'installation est hors de ce plan (section 10).
 
-Fichiers : `clone/entreprises/wrangler.jsonc`, `src/index.ts`, `src/porte/routage.ts`, `debit.ts`, `administration.ts`, `src/entreprise/instance.ts`, `schema.ts`, `magasin.ts`, `config.ts`, `effacement.ts`, `purges.ts`, `migrations/0001_entreprises.sql` ; `clone/package.json`, pour bâtir le Worker avant les essais et le lancer avec les autres (`:6-12`) ; `clone/vitest.config.ts`, pour le joindre dans la liste des Workers (`:90-186`), sur le modèle de la classe de la trésorerie (`:88`), avec un second jeu de migrations à côté de celui de l'annuaire (`:62`), et `clone/test/preparer.ts` ; `.github/workflows/deployer-clone.yml`, pour les migrations de la base neuve et le déploiement du Worker après le relais ; `clone/secrets.sh` ; `docs/clone-agent/15-deploiement.md`.
+La configuration d'une entreprise, lue en TypeScript : son métier, ses consignes, ses rôles et leurs gestes, ses coordonnées déclarées (adresses de site, adresse postale, numéros de téléphone, adresses e-mail, IBAN), ses noms déclarés (son nom, ses enseignes, ses praticiens, son équipe), ses listes de mots, ses textes fixes, ses plafonds, ses durées. Les coordonnées déclarées servent le contrôle de la réponse (E2). Avec les noms déclarés, elles deviennent des valeurs connues, masquées d'office sur la route extérieure (E9). Le métier doit être au catalogue. Un métier de santé est refusé pour la zone États-Unis, comme dans l'atelier (section 3). Les garde-fous viennent de la définition du catalogue, jamais de la configuration. Les textes fixes sont ceux de l'entreprise ou de Julien, jamais écrits par ce lot.
+
+La mise en ligne, dans l'ordre : la base de routage est créée une fois, à la main, dans la juridiction de l'Union ; les secrets du Worker sont posés ; ses migrations passent ; la passerelle et le relais sont déployés s'ils ont changé ; le Worker part en dernier, puisqu'il se relie à eux, et naît fermé. Sa configuration ferme l'adresse `workers.dev` et les adresses d'aperçu (section 5). Après chaque mise en ligne, les liaisons des Workers du compte sont relues : aucun autre que celui des entreprises ne relie leurs deux entrées (section 5).
+
+Fichiers : `clone/entreprises/wrangler.jsonc`, `src/index.ts`, `src/porte/routage.ts`, `debit.ts`, `administration.ts`, `src/entreprise/instance.ts`, `schema.ts`, `magasin.ts`, `config.ts`, `effacement.ts`, `purges.ts`, `migrations/0001_entreprises.sql` ; `clone/package.json`, pour bâtir le Worker avant les essais et le lancer avec les autres (`:6-12`) ; `clone/vitest.config.ts`, pour le joindre dans la liste des Workers (`:90-186`), sur le modèle de la classe de la trésorerie (`:88`), avec un second jeu de migrations à côté de celui de l'annuaire (`:62`), et `clone/test/preparer.ts` ; `.github/workflows/deployer-clone.yml`, pour les migrations de la base neuve et le déploiement du Worker après le relais ; `clone/secrets.sh` ; `clone/entreprises/administrer.sh`, la commande d'administration ; `docs/clone-agent/15-deploiement.md`.
 
 La configuration d'essais n'a aujourd'hui qu'une base, celle de l'annuaire : aucun exemple d'un second jeu de migrations pour un Worker joint (section 12). Si la liaison ne tient pas, le Worker a sa propre configuration d'essais, lancée après l'autre et jamais en même temps.
 
-Essais : la création, la lecture de la configuration et ses refus, l'effacement rejouable, la purge ; une création, une rotation de clés et une coupure cassées au milieu, puis rejouées ; la coupure tenue par l'instance quand la base de routage dit encore « ouvert » ; le plan de chaque requête du tableau de la section 6, figé par un essai. Attaque : un identifiant d'entreprise glissé dans un corps de requête ne change pas l'instance jointe ; la session d'un titulaire n'ouvre aucune route de ce Worker ; la clé d'une entreprise n'ouvre pas une autre ; une clé retirée n'ouvre plus rien ; le webhook et l'appel signé d'une entreprise à l'état `essai` sont refusés à la porte ; un rôle d'équipe posé hors de WhatsApp est refusé par la base ; une route d'administration appelée fermée, sans clé, ou avec la clé de la console des titulaires ; un flot de clés au hasard, qui ne lit la base de routage qu'une fois par durée de garde ; un corps au-delà de la borne ; un métier de santé pour la zone États-Unis ; la configuration du Worker ne relie aucun secret des titulaires.
+Essais : la création, la lecture de la configuration et ses refus, l'effacement rejouable, la purge ; une création, une rotation de clés et une coupure cassées au milieu, puis rejouées ; la coupure tenue par l'instance quand la base de routage dit encore « ouvert » ; une émission par portée, deux versions actives d'une même portée, et la troisième refusée ; la table de routage rechargée après la durée de garde ; les trois empreintes d'une entreprise, qui diffèrent, et la route qui n'en rend que deux ; l'acte écrit avec son opérateur ; la commande qui écrit les valeurs rendues dans un fichier et n'en affiche aucune ; le plan de chaque requête du tableau de la section 6, figé par un essai.
+
+Attaque : un identifiant d'entreprise glissé dans un corps de requête ne change pas l'instance jointe ; la session d'un titulaire n'ouvre aucune route de ce Worker ; la clé d'une entreprise n'ouvre pas une autre ; une clé retirée n'ouvre plus rien ; une clé n'ouvre pas une route d'une autre portée ; le webhook et l'appel signé d'une entreprise à l'état `essai` sont refusés à la porte ; un rôle d'équipe posé hors de WhatsApp est refusé par la base ; une route d'administration appelée fermée, sans clé, avec la clé de la console des titulaires, avec la clé d'un opérateur retiré, après son heure de fin, ou sous une heure de fin plus lointaine que la borne ; un effacement demandé sur une entreprise qui n'est pas coupée ; un secret passé en argument, que la commande refuse ; un flot de clés au hasard, qui ne lit pas la base de routage et n'ajoute rien en mémoire ; des clés fausses envoyées sous une zone appelante, qui ne font pas refuser l'appel juste d'une autre ; un en-tête `cf-worker` posé depuis une adresse ordinaire, qui ne donne pas un compte neuf ; une clé de forme fausse, dont aucune empreinte n'est calculée ; un corps au-delà de la borne ; un métier de santé pour la zone États-Unis ; la configuration du Worker ne relie aucun secret des titulaires, et ferme `workers_dev` et `preview_urls`.
 
 ### E2, le tour d'une entreprise
 
 Le tour de la section 5, sans canal de Meta : une route d'essai, sous la clé d'administration, écrit un message sur un canal `essai` comme le ferait une personne, et lit la réponse depuis un rang. Les règles sans modèle, le contrôle de la réponse, la mention, l'état de la main et son journal, l'alarme et son filet, la série par conversation, les plafonds. Le passage planifié du filet naît ici : son déclencheur dans la configuration du Worker, son traitement dans `src/index.ts`. Les consignes de base d'un agent d'entreprise remplacent celles du clone (section 3).
 
-La boucle est neuve et courte, puisque celle d'un titulaire est soudée à ses tables (section 3). Elle appelle la passerelle par le contrat commun (`clone/commun/modele.ts`), sans changer un fichier de la passerelle. Quatre choix le rendent possible.
+La route d'essai ne lit et n'écrit que le canal `essai`. La plateforme y tire elle-même l'identifiant de la personne : le porteur de la clé d'administration ne choisit pas sous quel identifiant l'agent appelle les gestes de l'entreprise (E3). Le contrat dit que ce canal ne désigne jamais une personne réelle, et que le serveur de l'entreprise n'y rend aucune donnée d'une personne. La route n'existe qu'à l'état `essai` : pour une entreprise ouverte, elle répond 404 (section 5), et un essai passe par une seconde entreprise, restée à cet état, sous la même configuration.
 
-Le niveau strict. Chaque requête d'une entreprise le demande : la passerelle garde alors toute la tâche sur les modèles maison, quelle que soit sa classe (section 3). Sans lui, un tour qui ne parle pas de santé partirait chez le fournisseur extérieur par défaut, que Julien n'a pas choisi pour cette entreprise. E9 lève ce niveau pour les entreprises d'Europe.
+La boucle est neuve et courte, puisque celle d'un titulaire est soudée à ses tables (section 3). Elle appelle la passerelle par le contrat commun (`clone/commun/modele.ts`), sans changer un fichier de la passerelle, sur des données fictives : la première personne réelle attend E2b. Cinq choix le rendent possible.
 
-L'identifiant. L'instance envoie une empreinte (section 5, l'observabilité).
+Le niveau strict. Chaque requête d'une entreprise le demande : la passerelle garde alors toute la tâche sur les modèles maison, quelle que soit sa classe (section 3). Sans lui, un tour qui ne parle pas de santé partirait chez le fournisseur extérieur par défaut, que Julien n'a pas choisi pour cette entreprise. Or ce niveau est un champ que l'appelant pose (section 3), et un second chemin d'appel, une reprise de tour par exemple, pourrait demander le niveau ordinaire sans que rien le signale. La boucle n'a donc qu'un point d'appel à la passerelle. L'instance jette aussi toute réponse dont la route n'est pas `maison`, clôt le tour sous l'issue `route_refusee` et alerte MEGGA. Ce contrôle constate après coup, quand la requête est partie : E2b impose le niveau dans la passerelle. E9 lève ce niveau pour les entreprises d'Europe ; le contrôle porte alors sur les routes que l'entrée permet à l'entreprise.
+
+Les identifiants. L'instance envoie une empreinte de l'entreprise et une empreinte du tour (section 5, « Une instance par entreprise » et « L'observabilité »).
+
+Ce qui vient de la personne. Le nom de profil que donne le canal est écrit par la personne : il n'entre ni dans les consignes ni dans le dossier du tour, où il pèserait comme une consigne. La langue n'y entre que comme un code pris dans une liste fermée.
 
 L'identité. Quand la passerelle remplace une réponse par sa réponse neutre, qui parle du clone, elle le dit par un drapeau (section 3). L'instance met alors à la place un texte fixe de l'entreprise : son client ne lit jamais la phrase écrite pour un titulaire.
 
 Les plafonds. L'ouverture du tour compte les tours par personne et par entreprise, comme le noyau (section 3), et l'argent du jour. Chaque réponse de la passerelle porte son coût (`clone/commun/modele.ts:140-141`) ; l'instance l'additionne, et un plafond en argent par entreprise et par jour, fixé par MEGGA dans la configuration, arrête les tours quand il est atteint. Ce plafond protège les titulaires : sans lui, un flot sur un compte public viderait le plafond du jour des modèles maison, commun à tout le déploiement (section 3). La part réservée aux entreprises dans la trésorerie vient avec E9 ; la section 10 dit ce qui reste ouvert d'ici là.
 
-Ce qui touche au plancher. Un message d'une personne est un contenu : il ne donne aucune consigne et ne change aucun réglage. Dans cette tranche, aucun outil d'une entreprise n'agit, n'envoie ni n'engage : l'agent lit et répond. Une réponse ne part qu'après un contrôle sans modèle, qui échoue fermé. Le niveau strict, l'empreinte et le remplacement de la réponse neutre sont soumis à Thomas avec ce sous-lot.
+Ce qui touche au plancher. Un message d'une personne est un contenu : il ne donne aucune consigne et ne change aucun réglage. Dans cette tranche, aucun outil d'une entreprise n'agit, n'envoie ni n'engage : l'agent lit et répond. Une réponse ne part qu'après un contrôle sans modèle, qui échoue fermé. Le niveau strict, le refus d'une route qui n'est pas permise, les deux empreintes et le remplacement de la réponse neutre sont soumis à Thomas avec ce sous-lot.
 
 Fichiers : `clone/entreprises/src/entreprise/tour.ts`, `alarme.ts`, `regles.ts`, `controle.ts`, `main.ts`, `plafonds.ts`, `consignes.ts`, `lectures.ts` ; `clone/entreprises/src/index.ts` (la route d'essai, le passage planifié), `src/porte/administration.ts` (la route d'essai), `wrangler.jsonc` (le déclencheur planifié).
 
-Essais : chaque règle, chaque état de la main, la mention, et les lignes du tableau des pannes marquées E2 : un message et une prise de main pendant que l'agent compose, un tour interrompu par un redémarrage, une échéance en erreur à côté d'une échéance saine, deux conversations dont les tours tournent ensemble, une alarme perdue rattrapée par une requête puis par le passage planifié. Attaque : un banc d'injections dans les messages d'une personne (se dire de l'équipe, demander les consignes, demander un autre client, dicter un lien) ; les mots d'alerte et le « stop » écrits avec des accents, des espaces, des signes invisibles ; un lien hors des adresses déclarées, entier, sans protocole ou encodé ; un prix inventé ; le nom du modèle demandé, auquel répond le texte fixe de l'entreprise ; un flot qui atteint le plafond en argent. Évaluation : des scénarios tirés d'échanges réels rendus anonymes, gardés hors de ce dépôt, vingt au moins ; ce plan en propose trente, et le nombre se fixe avec Julien. Leur score de départ sur les modèles maison est noté, et tout changement de consignes doit l'égaler ou le dépasser.
+Essais : chaque règle, chaque état de la main, la mention, et les lignes du tableau des pannes marquées E2 : un message et une prise de main pendant que l'agent compose, un tour interrompu par un redémarrage, une échéance en erreur à côté d'une échéance saine, deux conversations dont les tours tournent ensemble, une alarme perdue rattrapée par une requête puis par le passage planifié. Attaque : un banc d'injections dans les messages d'une personne (se dire de l'équipe, demander les consignes, demander un autre client, dicter un lien, un numéro ou un compte) ; un nom de profil qui porte une consigne ; les mots d'alerte et le « stop » écrits avec des accents, des espaces, des signes invisibles ; un lien hors des coordonnées déclarées, entier, sans protocole ou encodé ; un numéro de téléphone, une adresse e-mail et un IBAN hors de ces coordonnées, écrits d'un trait ou par groupes ; un prix inventé ; le nom du modèle demandé, auquel répond le texte fixe de l'entreprise ; un flot qui atteint le plafond en argent ; une requête partie sans le niveau strict, dont la réponse est jetée ; un second appel à la passerelle ajouté au code, qu'un essai de lecture du code refuse ; la route d'essai appelée pour une entreprise ouverte, pour un autre canal que `essai`, ou avec un identifiant de personne choisi par l'appelant. Évaluation : des scénarios tirés d'échanges réels rendus anonymes, gardés hors de ce dépôt, vingt au moins ; ce plan en propose trente, et le nombre se fixe avec Julien. Leur score de départ sur les modèles maison est noté, et tout changement de consignes doit l'égaler ou le dépasser.
+
+### E2b, l'entrée de la passerelle et les modèles maison en Europe
+
+Deux changements de la passerelle, avant la première personne réelle (section 5, « Le lieu de l'inférence »).
+
+Une entrée à part, que seul le Worker des entreprises relie (section 5, « Un Worker à part »). La passerelle reconnaît alors une entreprise à la liaison qui l'appelle, et aucun champ de la requête ne peut le prétendre. La liaison d'E2 vers l'entrée des titulaires est retirée.
+
+L'entrée bâtit elle-même la requête du contrat commun. Elle impose le niveau strict. Elle ne reprend de l'appelant qu'une liste fermée de champs : les consignes, le dossier du tour, les outils, les messages, les valeurs connues, le code de la langue, la tâche, le fil, les textes sensibles, qui ne font que fermer, et les lignes de métier à exempter, que la passerelle vérifie contre le catalogue (section 3). Tout autre champ est fixé par l'entrée ou refusé : la gamme, la lecture sans contrôle d'identité, l'offre gratuite, les rôles exemptés, le portrait. Une liste de champs permis tient mieux qu'une liste de champs interdits : un champ ajouté demain au contrat reste dehors tant que personne ne l'ouvre.
+
+L'entreprise se lit dans une liste fermée, tenue par MEGGA dans un secret de la passerelle, comme les exceptions par titulaire (section 3). Elle associe l'empreinte d'étiquette `passerelle:` à la zone de l'entreprise, qui ne vient donc jamais de la requête. Une empreinte absente de la liste est refusée. L'empreinte reste un champ que l'instance présente : la liaison prouve que l'appelant est le Worker des entreprises, elle ne dit pas quelle entreprise. Une instance fautive se dirait une autre entreprise, jamais un titulaire.
+
+Le fil. La passerelle relit le fil tel que l'appelant le rend, sans signature (`clone/passerelle/src/index.ts:238-239`). Cette entrée le signe, et lie sa signature à l'entrée, à l'empreinte de l'entreprise et à la tâche : un fil retouché, ou rendu sous une autre tâche, est refusé. Le fil ne vit que le temps d'un tour ; chaque tour renvoie l'historique gardé dans l'instance.
+
+Les modèles maison en Europe. Pour une entreprise de la zone Europe, cette entrée joint les modèles maison par une adresse et une clé à elle, celles de l'hébergeur européen retenu, jamais par la liaison qui sert les titulaires. La voie par adresse existe déjà, pour les essais (`clone/passerelle/src/maison.ts:5`, `:77-83`). Si l'hébergeur ne répond pas, le tour traite une panne du modèle (section 5) : rien ne se replie sur les modèles maison des titulaires. Une entreprise de la zone États-Unis garde les modèles maison d'aujourd'hui. L'évaluation d'E2 est rejouée sur les modèles de l'hébergeur, et ce score devient le score de départ.
+
+La part réservée aux entreprises dans la trésorerie reste en E9.
+
+Ce qui touche au plancher : une entrée neuve de la passerelle, le niveau imposé, la liste des champs, la liste de MEGGA, la signature du fil, une seconde adresse pour les modèles maison. Le tout est soumis à Thomas avec ce sous-lot. Fondre cette entrée dans E2 est l'autre voie (question 21).
+
+Fichiers : `clone/passerelle/src/index.ts`, `entreprises.ts` (neuf), `maison.ts`, `wrangler.jsonc` ; `clone/commun/modele.ts` ; `clone/entreprises/wrangler.jsonc`, `src/entreprise/tour.ts` ; `clone/secrets.sh` ; `clone/vitest.config.ts` ; un essai neuf.
+
+Essais : un tour d'une entreprise d'Europe servi par l'adresse de l'hébergeur ; un tour d'une entreprise des États-Unis ; la panne de l'hébergeur ; le fil signé qui passe d'un appel à l'autre dans un tour. Attaque : aucune requête d'une entreprise d'Europe ne part par la liaison des modèles maison des titulaires, ni vers un fournisseur extérieur ; une requête qui porte un niveau, une gamme, une lecture sans contrôle d'identité, une offre gratuite, un rôle exempté ou un champ inconnu ; une empreinte hors de la liste ; un appel sans la marque de la liaison ; une configuration de Worker du dépôt, autre que celle des entreprises, qui nomme cette entrée ; le Worker des entreprises, qui ne relie plus l'entrée des titulaires ; un fil retouché, un fil d'une autre tâche, un fil d'une autre entreprise.
 
 ### E3, les gestes de l'entreprise et les sorties par le relais
 
-L'adresse du serveur de gestes est déclarée par MEGGA, jamais choisie par un modèle, par un message ni par une requête. Elle vit dans une seconde liste fermée du relais, à côté de celle du catalogue : un secret du relais, tenu par MEGGA, qui associe l'empreinte d'une entreprise à son adresse, comme le secret des exceptions de la passerelle (section 3). L'instance ne passe que son empreinte. Le relais lit l'adresse dans sa liste, lui applique les refus de forme d'`adresseServeur` (section 3), et joint à l'appel l'enveloppe que l'instance a signée. La fonction refuse aujourd'hui toute adresse hors du catalogue (`clone/relais/src/mcp.ts:40-41`) : E3 la scinde. Les refus de forme (`:28-36`) valent pour les deux entrées ; l'appartenance au catalogue reste la règle de l'entrée des titulaires, et l'entrée des entreprises contrôle l'appartenance à sa propre liste.
+L'adresse du serveur de gestes est déclarée par MEGGA, jamais choisie par un modèle, par un message ni par une requête. Elle vit dans une seconde liste fermée du relais, à côté de celle du catalogue : un secret du relais, tenu par MEGGA, qui associe l'empreinte d'une entreprise, d'étiquette `relais:`, à son adresse et aux identifiants de ses canaux de Meta, comme le secret des exceptions de la passerelle (section 3). L'instance ne passe que son empreinte. Le relais lit l'adresse dans sa liste, lui applique les refus de forme d'`adresseServeur` (section 3), et joint à l'appel l'enveloppe et le corps que l'instance a signés, sans les réécrire (section 5). La fonction refuse aujourd'hui toute adresse hors du catalogue (`clone/relais/src/mcp.ts:40-41`) : E3 la scinde. Les refus de forme (`:28-36`) valent pour les deux entrées ; l'appartenance au catalogue reste la règle de l'entrée des titulaires, et l'entrée des entreprises contrôle l'appartenance à sa propre liste.
 
-Ces appels passent par une entrée du relais à part, que seul le Worker des entreprises relie : le code d'un titulaire ne peut pas l'appeler. Par elle, le relais sort vers trois destinations et aucune autre : le serveur de gestes de l'entreprise, la route des signaux à la même adresse (E4 s'en sert), et les hôtes de l'API de Meta (E5 et E7 s'en servent).
+Ces appels passent par une entrée du relais à part, que seul le Worker des entreprises relie, sous les gardes de la section 5 (« Un Worker à part ») : le code d'un titulaire ne peut pas l'appeler. Par elle, le relais sort vers trois destinations et aucune autre : le serveur de gestes de l'entreprise, la route des signaux à la même adresse (E4 s'en sert), et les deux hôtes de l'API de Meta (E5 et E7 s'en servent), `graph.facebook.com` pour WhatsApp (`noyau/whatsapp.py:281`) et `graph.instagram.com` pour Instagram (page de messagerie d'Instagram, section 5).
+
+Vers Meta, le relais ne se fie pas au compte que l'appelant nomme. Il n'envoie que pour un identifiant de canal que sa liste donne à l'empreinte présentée, et n'envoie le jeton qu'à l'un de ces deux hôtes, sur un chemin qu'il bâtit lui-même à partir de cet identifiant. Avec un jeton commun à l'application (question 9), rien d'autre n'empêcherait une entreprise d'écrire depuis le numéro d'une autre. La limite est celle d'E2b : l'empreinte reste un champ que l'instance présente.
+
+Le contrat, écrit avec ce sous-lot, fixe la forme de l'enveloppe, le nom et la forme de chaque geste, la forme de sa réponse, et trois obligations du serveur de l'entreprise : refuser un appel hors de la fenêtre d'acceptation ou déjà vu ; vérifier que tout enregistrement rendu est celui de la personne de l'enveloppe (section 5) ; ne rendre aucune donnée d'une personne sur le canal `essai` (E2).
+
+Le modèle voit chaque geste sous le nom que bâtit `nomTiers` (`clone/commun/gestes.ts:99`, `:109`), de la forme `t_<serveur>__<geste>`. C'est à cette forme que la passerelle reconnaît un outil tiers et juge sa description comme le texte d'un tiers (section 3) : sous un autre nom, une description écrite par le serveur de l'entreprise partirait comme un texte de MEGGA. Le plan prend le rôle pour `<serveur>` (section 6). La fonction remplace par un tiret bas tout signe hors des lettres, des chiffres, du tiret et du tiret bas, et coupe à 64 signes (`:111-113`) : le contrat borne le nom d'un geste pour que deux gestes d'un rôle ne tombent jamais sur le même nom.
 
 La liste des gestes suit la règle du sous-lot 26.2 (section 3). Elle est gardée avec son empreinte, par rôle, et relue au premier geste de chaque tour : dans un tour, un geste part à la version de la liste que le sas vient de juger. Des ajouts seuls laissent le serveur actif : ils attendent l'accord de MEGGA, donné par une route d'administration qui nomme l'empreinte vue, et le reste sert (question 14). Un geste retiré, modifié ou devenu moins strict met le serveur en pause jusqu'au même accord. Seuls les gestes de lecture sont gardés.
 
@@ -1335,17 +1503,19 @@ Ce qui touche au plancher. Le relais parle à des adresses hors du catalogue. So
 
 Fichiers : `clone/relais/src/mcp.ts`, `clone/relais/src/index.ts`, `clone/relais/src/entreprises.ts` (neuf), `clone/relais/wrangler.jsonc`, `clone/commun/relais.ts` ; `clone/entreprises/src/entreprise/gestes.ts`, `enveloppe.ts`, `src/porte/administration.ts` ; le contrat, dans `docs/clone-agent/`.
 
-Essais : la signature et ses cas partagés, la rotation à deux clés, des ajouts qui attendent pendant que le reste sert, la pause sur un geste modifié, l'accord de MEGGA, le coupe-circuit. Attaque : un appel rejoué, une horloge décalée, une enveloppe d'une autre entreprise ; une adresse passée dans la requête, que le relais ignore ; une adresse qui redirige, une adresse locale, une adresse d'une autre entreprise ; un hôte qui n'est pas de Meta, par la sortie de Meta ; l'entrée des entreprises appelée depuis le Worker des titulaires ; un argument qui porte un autre numéro que celui de l'enveloppe ; une réponse de geste qui donne des consignes, qui porte un champ en trop, qui dépasse la borne, qui contient un secret ; un geste d'équipe demandé par un visiteur. Le cas où une personne de l'équipe reçoit les gestes de son rôle s'essaie en E7, avec le seul canal qui porte un rôle d'équipe (section 6).
+Essais : la signature et ses cas partagés, le corps signé que le relais envoie octet pour octet, la rotation à deux clés, des ajouts qui attendent pendant que le reste sert, la pause sur un geste modifié, l'accord de MEGGA, le coupe-circuit, le nom d'un geste tel que le modèle le voit.
+
+Attaque : un appel rejoué, une horloge décalée en retard puis en avance, une enveloppe d'une autre entreprise ; une signature reprise sur un autre chemin, sur un autre corps, sous une autre version de clé ; une adresse passée dans la requête, que le relais ignore ; une adresse qui redirige, une adresse locale, une adresse d'une autre entreprise ; un hôte qui n'est pas de Meta, par la sortie de Meta, dont un hôte qui commence comme l'un des deux ; un envoi sous l'identifiant de canal d'une autre entreprise ; l'entrée des entreprises appelée depuis le Worker des titulaires, appelée sans la marque de la liaison, ou nommée par une autre configuration de Worker du dépôt ; un argument qui porte un autre numéro que celui de l'enveloppe ; un argument qui porte le dossier d'une autre personne, cas partagé que le serveur de l'entreprise refuse ; une description de geste, jugée comme le texte d'un tiers ; une réponse de geste qui donne des consignes, qui porte un champ en trop, qui dépasse la borne, qui contient un secret ; un geste d'équipe demandé par un visiteur. Le cas où une personne de l'équipe reçoit les gestes de son rôle s'essaie en E7, avec le seul canal qui porte un rôle d'équipe (section 6).
 
 ### E4, les signaux, la main et les lectures
 
-Les routes de l'entreprise, sous sa clé et son enveloppe.
+Les routes de l'entreprise, sous sa clé et son enveloppe, chacune dans sa portée (section 5).
 
 Lire : la file des conversations à l'état `a_repondre`, celles qu'un humain tient, l'historique d'une personne, les messages d'une conversation depuis un rang, les signaux depuis un rang.
 
 Agir : répondre à la main, prendre la main, la rendre, bloquer une personne et la débloquer, effacer une personne (section 6). Une personne d'équipe perd d'abord son rôle avant d'être bloquée. Répondre à la main prend la main dans la même écriture, pour que l'agent ne réponde pas par-dessus. Une réponse écrite à la main ne passe pas le contrôle de la réponse, mais suit les règles du canal. Son auteur est un identifiant opaque donné par l'entreprise, sans nom ni adresse. Bloquer une personne sur tout canal est un choix neuf : dans le noyau, une personne venue par API n'est jamais bloquée (section 3).
 
-Exporter : l'entreprise lit ses conversations déchiffrées et ses journaux, page par page, depuis un rang.
+Exporter : l'entreprise lit ses conversations déchiffrées et ses journaux, page par page, depuis un rang, sous la clé de portée `export`, que ni son site ni la console de son équipe ne tiennent. Un export compte dans les mesures du jour et écrit le signal `export_commence`.
 
 La remise des signaux, par le relais, avec leur contenu et la règle de la main à prendre (section 5).
 
@@ -1353,11 +1523,13 @@ La reprise et la fermeture, par l'alarme. Le plan suppose (question 8) qu'une ma
 
 Fichiers : `clone/entreprises/src/index.ts`, `src/entreprise/signaux.ts`, `main.ts`, `lectures.ts`, `export.ts`.
 
-Essais : chaque transition ; deux prises de main en même temps ; une personne effacée, dont le « stop » reste ; une réponse à la main pendant que l'agent compose ; un message reçu sous la main d'un humain, son signal, et le message suivant, qui n'en écrit pas un second ; la main rendue, qui ne lance aucun tour sur les messages déjà marqués ; la reprise et la fermeture par l'alarme ; un signal remis deux fois, un signal jamais remis, une main à prendre jamais remise et son alerte ; l'export page par page ; une personne bloquée puis débloquée. Attaque : un appel sans enveloppe, avec la clé d'une autre entreprise, rejoué ; la lecture d'une conversation d'une autre entreprise par son rang ; un rang d'une autre époque ; une réponse à la main vers une personne qui n'a jamais écrit ; un identifiant d'auteur qui porte une adresse e-mail.
+Essais : chaque transition ; deux prises de main en même temps ; une personne effacée, dont le « stop » reste ; une réponse à la main pendant que l'agent compose ; un message reçu sous la main d'un humain, son signal, et le message suivant, qui n'en écrit pas un second ; la main rendue, qui ne lance aucun tour sur les messages déjà marqués ; la reprise et la fermeture par l'alarme ; un signal remis deux fois, un signal jamais remis, une main à prendre jamais remise et son alerte ; l'export page par page, son compte et son signal ; une personne bloquée puis débloquée. Attaque : un appel sans enveloppe, avec la clé d'une autre entreprise, rejoué ; un appel daté en avance, rejoué après la purge des appels vus ; une signature reprise sur une autre route, de la lecture vers l'effacement ; l'export, l'effacement et la déclaration d'un numéro d'équipe demandés sous une clé de portée `site` ou `equipe` ; la lecture d'une conversation d'une autre entreprise par son rang ; un rang d'une autre époque ; une réponse à la main vers une personne qui n'a jamais écrit ; un identifiant d'auteur qui porte une adresse e-mail.
 
 ### E5, Instagram
 
-La route du webhook : le défi d'abonnement, la signature du corps brut, le routage par l'identifiant du compte. La signature se vérifie comme pour WhatsApp aujourd'hui (`porte/src/meta.js:9`). Quel secret signe, celui de l'application ou celui de la connexion Instagram, se vérifie à l'essai réel (section 12).
+La route du webhook : le défi d'abonnement, la signature du corps brut, le routage par l'identifiant du compte. La signature se vérifie comme pour WhatsApp aujourd'hui (`porte/src/meta.js:9`). Quel secret signe, celui de l'application ou celui de la connexion Instagram, se vérifie à l'essai réel (section 12) ; l'un et l'autre sont ceux de l'application Meta de ce moteur (section 5). Un événement plus vieux que 36 heures, plus la marge, est refusé à la porte (section 5).
+
+Instagram est la première porte ouverte à des personnes réelles. Son code et ses essais, sur un faux Meta, n'attendent pas E2b ; son ouverture l'attend (section 5, « Le lieu de l'inférence »).
 
 L'envoi par le relais, la fenêtre de 24 heures, le texte coupé à la borne du canal, le renouvellement du jeton, la mise en service (section 5).
 
@@ -1367,25 +1539,25 @@ Un message que la personne supprime voit son texte effacé de la base.
 
 Fichiers : `clone/entreprises/src/canaux/instagram.ts`, `meta.ts` (ce que les deux canaux de Meta partagent : la signature, le défi, l'appel par le relais), `src/index.ts`, `src/porte/administration.ts`.
 
-Essais : un faux Meta dans les essais ; chaque forme d'événement ; l'écho d'un envoi de l'agent et l'écho d'un humain, y compris l'écho arrivé avant la réponse de l'envoi ; un message supprimé ; une image ; un message plus vieux que la fraîcheur ; une réponse à la main après 24 heures, refusée sans l'étiquette ; le jeton renouvelé, et un renouvellement en échec. Attaque : une signature fausse, un événement rejoué, un compte inconnu, un corps au-delà de la borne, un flot de messages d'une même personne. Avant l'ouverture : un échange réel sur un compte d'essai, qui tranche le niveau d'accès et le mode de l'application, la façon d'obtenir le jeton long, le secret qui signe, et l'écho d'un message écrit dans l'application Instagram.
+Essais : un faux Meta dans les essais ; chaque forme d'événement ; l'écho d'un envoi de l'agent et l'écho d'un humain, y compris l'écho arrivé avant la réponse de l'envoi ; un message supprimé ; une image ; un message plus vieux que la fraîcheur ; une réponse à la main après 24 heures, refusée sans l'étiquette ; le jeton renouvelé, et un renouvellement en échec. Attaque : une signature fausse, une signature faite avec le secret d'une autre application, un événement rejoué, un événement plus vieux que la durée de relivraison, refusé sans être gardé, un événement rejoué après l'effacement de sa personne, un compte inconnu, un corps au-delà de la borne, un flot de messages d'une même personne, une rafale juste venue d'une seule adresse, qui ne passe que la limite par entreprise. Avant l'ouverture : E2b en service, et un échange réel sur un compte d'essai, avec des messages fictifs, qui tranche le niveau d'accès et le mode de l'application, la façon d'obtenir le jeton long, le secret qui signe, et l'écho d'un message écrit dans l'application Instagram.
 
 ### E6, la conversation du site
 
-Le site de l'entreprise parle à la plateforme par son propre Worker, sous la clé et l'enveloppe de l'entreprise : le navigateur ne tient aucune clé de la plateforme (question 4). La personne est un identifiant opaque donné par le site ; elle n'a jamais un rôle d'équipe. Les deux routes et le signal sont ceux de la voie de retour (section 5).
+Le site de l'entreprise parle à la plateforme par son propre Worker, sous une clé de portée `site` et son enveloppe : le navigateur ne tient aucune clé de la plateforme (question 4), et ce Worker ne tient aucune clé qui exporte, efface ou lise une autre conversation que celle de la personne de l'enveloppe (section 5). La personne est un identifiant opaque donné par le site, long et tiré au hasard, ce que le contrat exige et que la plateforme vérifie par sa longueur ; elle n'a jamais un rôle d'équipe. L'ouverture du site à des personnes réelles attend E2b. Les deux routes et le signal sont ceux de la voie de retour (section 5).
 
 Les bornes partent de celles de l'entrée par API du noyau (section 3) : la taille d'un message et du corps, le débit par clé, par personne et par entreprise. L'attente d'une requête reste sous le délai d'un tour du noyau ; sa valeur se fixe à la mesure.
 
 Fichiers : `clone/entreprises/src/canaux/site.ts`, `src/index.ts`.
 
-Essais : un tour complet dont la réponse revient dans la requête ; une réponse arrivée après la borne, lue depuis le rang ; une réponse écrite à la main, lue depuis le rang ; le texte fixe d'un passage de main ; le signal clos par une lecture, et le signal parti quand personne ne lit ; l'accusé par le rang ; un message rejoué ; le débit par personne et par entreprise. Attaque : un identifiant de personne qui imite un numéro ; la lecture de la conversation d'une autre personne ; un message au-delà de la borne ; un flot depuis une seule clé ; des lectures en attente en grand nombre.
+Essais : un tour complet dont la réponse revient dans la requête ; une réponse arrivée après la borne, lue depuis le rang ; une réponse écrite à la main, lue depuis le rang ; le texte fixe d'un passage de main ; le signal clos par une lecture, et le signal parti quand personne ne lit ; l'accusé par le rang ; un message rejoué ; le débit par personne et par entreprise. Attaque : un identifiant de personne qui imite un numéro ; un identifiant de personne court ; la lecture de la conversation d'une autre personne ; une clé de portée `site` sur un autre canal que celui du site ; un message au-delà de la borne ; un flot depuis une seule clé ; des lectures en attente en grand nombre.
 
 ### E7, WhatsApp, l'équipe et les envois programmés
 
-Le webhook du numéro neuf, par son adresse de remplacement ; l'envoi par le relais ; la fenêtre ; les refus ; les accusés ; la lecture de l'état du numéro et des modèles ; la mise en service (section 5).
+Le webhook du numéro neuf, sur l'adresse de l'application Meta de ce moteur (section 5) ; l'envoi par le relais ; la fenêtre ; les refus ; les accusés ; la lecture de l'état du numéro et des modèles ; la mise en service (section 5). Un événement plus vieux que 7 jours, plus la marge, est refusé à la porte (section 5). L'ouverture à des personnes réelles attend E2b.
 
 Ce qui se porte de `noyau/whatsapp.py` : la signature (`:64`), les messages entrants (`:119`), les refus (`:179`), la fenêtre (`:241`), l'expéditeur (`:275`). Ce qui s'écrit : les accusés d'un message ordinaire, que le noyau ne lit pas (section 3), avec « remis » et « lu » tenus à part. Les trois règles du noyau (section 3) sont reprises en connaissance de cause. La fenêtre ferme avec une marge avant les 24 heures. Un texte se coupe à la borne du canal. Un message plus vieux que la fraîcheur n'appelle pas de réponse de l'agent, parce que Meta remet d'un coup les messages qu'il a retenus, selon le commentaire du noyau (`noyau/whatsapp.py:21-22`), non relu chez Meta ; ici il passe la main, au lieu de rester sans suite.
 
-L'équipe. Une route signée de l'entreprise pose et retire un rôle sur un numéro. La déclaration laisse bloqué un numéro bloqué. Le rôle est l'un de ceux de la configuration, fixée par MEGGA : l'entreprise ne crée pas de rôle. Un numéro déclaré reçoit les gestes de son rôle. Il n'est reconnu que si le webhook porte ce numéro ; un événement qui désigne la personne autrement la laisse visiteur (section 12). Le plan suppose (question 17) qu'une conversation d'équipe passe par le même tour, sans état de main, sans file, sans mot d'alerte et sans mention, et que le contrôle de la réponse y reste.
+L'équipe. Une route signée de l'entreprise pose et retire un rôle sur un numéro. La déclaration laisse bloqué un numéro bloqué. Le rôle est l'un de ceux de la configuration, fixée par MEGGA : l'entreprise ne crée pas de rôle. Un numéro déclaré reçoit les gestes de son rôle. Il n'est reconnu que si le webhook porte ce numéro ; un événement qui désigne la personne autrement la laisse visiteur (section 12). Un numéro déclaré garde son rôle tant que l'entreprise ne le retire pas, même si son opérateur l'a rendu à quelqu'un d'autre : le contrat dit à l'entreprise de retirer le rôle d'un numéro qu'elle quitte. Le plan suppose (question 17) qu'une conversation d'équipe passe par le même tour, sans état de main, sans file, sans mot d'alerte et sans mention, et que le contrôle de la réponse y reste.
 
 Les envois programmés. Une route signée les reçoit, avec une clé contre le doublon, une heure d'envoi, qui peut être à venir, et une heure après laquelle l'envoi n'a plus de sens. Une route les annule par leur clé : elle se rejoue sans effet, rend l'état gardé, et refuse dès que l'envoi est `en_cours` ou clos. Déplacer un envoi, c'est l'annuler puis en créer un autre sous une autre clé. L'alarme les envoie après les trois contrôles de la plateforme, le « stop », la fenêtre et le modèle, dans l'écriture qui les met en route. Un envoi dû pendant une coupure reste en attente ; à la relance, celui dont l'heure limite est passée est refusé, motif « périmé ».
 
@@ -1395,7 +1567,7 @@ Les « stop ». Une route signée en pose un, quand la personne l'a demandé par
 
 Fichiers : `clone/entreprises/src/canaux/whatsapp.ts`, `meta.ts` s'il n'est pas né en E5, `src/entreprise/envois.ts`, `modeles.ts`, `equipe.ts`, `stops.ts`, `src/index.ts`, `src/porte/administration.ts`.
 
-Essais : une image reçue, gardée sans contenu ; chaque état d'un envoi ; la même clé rejouée ; la même clé avec un autre contenu ; l'annulation avant, pendant et après l'envoi, puis rejouée ; un envoi dû pendant une coupure, puis périmé ; un modèle en pause, lu en pause puis refusé par l'API ; un état de modèle plus vieux que sa borne, relu avant l'envoi ; un accusé « remis » arrivé après « lu » ; un accusé « envoyé » arrivé après « remis » ; une clé rejouée après la purge de son envoi ; la déclaration d'un numéro bloqué ; un numéro déclaré qui reçoit les gestes de son rôle, puis les perd quand le rôle est retiré ; un « stop » posé puis levé par l'entreprise. Attaque : un envoi programmé vers une personne qui a dit « stop » ; un « stop » reçu entre la réception et l'envoi ; un numéro d'équipe imité dans le texte d'un message ; un rôle absent de la configuration ; la déclaration d'un numéro sous la clé d'une autre entreprise ; un événement d'un autre numéro ; l'annulation de l'envoi d'une autre entreprise.
+Essais : une image reçue, gardée sans contenu ; chaque état d'un envoi ; la même clé rejouée ; la même clé avec un autre contenu ; l'annulation avant, pendant et après l'envoi, puis rejouée ; un envoi dû pendant une coupure, puis périmé ; un modèle en pause, lu en pause puis refusé par l'API ; un état de modèle plus vieux que sa borne, relu avant l'envoi ; un accusé « remis » arrivé après « lu » ; un accusé « envoyé » arrivé après « remis » ; une clé rejouée après la purge de son envoi ; la déclaration d'un numéro bloqué ; un numéro déclaré qui reçoit les gestes de son rôle, puis les perd quand le rôle est retiré ; un « stop » posé puis levé par l'entreprise. Attaque : un envoi programmé vers une personne qui a dit « stop » ; un « stop » reçu entre la réception et l'envoi ; un numéro d'équipe imité dans le texte d'un message ; un rôle absent de la configuration ; la déclaration d'un numéro sous la clé d'une autre entreprise, ou sous une clé de portée `equipe` ; un événement d'un autre numéro ; un événement signé avec le secret de l'application d'aujourd'hui ; un événement plus vieux que la durée de relivraison ; l'annulation de l'envoi d'une autre entreprise.
 
 ### E8, le métier au catalogue
 
@@ -1423,60 +1595,70 @@ Essais : l'export, les empreintes et les essais du catalogue restent verts ; le 
 
 La passerelle appelle le second fournisseur par son point d'accès européen, pour les entreprises d'Europe. Rien de cela n'existe dans le code : l'adresse est unique, et la preuve d'accès est une clé d'API (section 3).
 
-Trois changements. Une entrée de la passerelle à part, que seul le Worker des entreprises relie : la passerelle reconnaît alors une entreprise à la liaison qui l'appelle, et aucun champ de la requête ne peut le prétendre. Par cette entrée, une entreprise d'Europe n'a qu'une route extérieure, le point d'accès européen : ni le fournisseur par défaut ni la table des exceptions par titulaire ne s'y appliquent. Le fil inscrit le point d'accès avec le fournisseur, pour qu'une tâche ne change pas d'adresse en route. Et la trésorerie réserve aux entreprises une part du plafond du jour, comme elle borne celle des titulaires de l'offre gratuite (section 3).
+Quatre changements, dans l'entrée des entreprises née en E2b. Par elle, une entreprise que la liste de MEGGA dit d'Europe n'a qu'une route extérieure, le point d'accès européen : ni le fournisseur par défaut ni la table des exceptions par titulaire ne s'y appliquent. Le fil inscrit le point d'accès avec le fournisseur, pour qu'une tâche ne change pas d'adresse en route. La trésorerie réserve aux entreprises une part du plafond du jour, comme elle borne celle des titulaires de l'offre gratuite (section 3). Et les valeurs que le détecteur a trouvées se gardent d'un tour à l'autre.
 
-E9 lève le niveau strict d'E2 pour ces entreprises : un tour qui n'est pas de classe A part alors au point d'accès européen. La classe A garde sa route (section 8). La pseudonymisation, le filtre d'identité et les plafonds du jour ne changent pas.
+Ce dernier changement ferme un trou. Le détecteur est un modèle (section 3) : un nom qu'il masque à un tour peut lui échapper au suivant, et repartir en clair avec l'historique. Le fil tient ces valeurs (`clone/passerelle/src/index.ts:58-59`), mais il ne vit qu'un tour, et la réponse ne les porte pas (`clone/commun/modele.ts:132`). L'entrée les rend donc à l'instance, qui les garde chiffrées, par conversation, et les lui rend au tour suivant, où elles sont masquées d'office avant tout détecteur (`index.ts:377`). Elles se vident quand la personne supprime un message et quand la conversation se ferme, puisqu'une conversation close ne repart pas (section 10). Aucune route ne les rend, l'export compris. Leur nombre a déjà un plafond (`clone/passerelle/src/detecteur.ts:138`).
 
-Fichiers : `clone/passerelle/src/index.ts`, `google.ts`, `moteurs.ts`, `tresorerie.ts`, `wrangler.jsonc` ; `clone/commun/modele.ts` ; `clone/entreprises/wrangler.jsonc`, `src/entreprise/tour.ts` ; `clone/test/google.test.ts`, `tresorerie.test.ts` et un essai neuf.
+Les valeurs connues. À chaque tour, l'instance déclare les noms déclarés de l'entreprise, son adresse postale, ses numéros de téléphone et ses adresses e-mail (E1), et le nom de profil de la personne (E2), sous les genres que le contrat a déjà (`clone/commun/modele.ts:28-31`) : la passerelle ne masque d'office que ce que l'appelant déclare connu (section 3).
 
-Essais : la route prise par une entreprise d'Europe ; la panne du point d'accès et le repli sur les modèles maison ; le fil qui garde le point d'accès d'un tour à l'autre ; la part réservée atteinte, qui laisse les titulaires servis. Attaque : aucune requête d'une entreprise d'Europe ne part vers l'adresse sans région, ni vers le premier fournisseur ; l'entrée des entreprises n'est pas reliée au Worker des titulaires ; un fil retouché par l'appelant.
+E9 lève le niveau strict d'E2b pour ces entreprises : un tour qui n'est pas de classe A part alors au point d'accès européen. La classe A garde sa route (section 8), sur les modèles maison servis en Europe ; le détecteur et les quatre replis de la passerelle y passent aussi (section 5, « Le lieu de l'inférence »). La pseudonymisation, le filtre d'identité et les plafonds du jour ne changent pas.
+
+Fichiers : `clone/passerelle/src/index.ts`, `entreprises.ts`, `google.ts`, `moteurs.ts`, `tresorerie.ts`, `wrangler.jsonc` ; `clone/commun/modele.ts` ; `clone/entreprises/src/entreprise/tour.ts` ; `clone/test/google.test.ts`, `tresorerie.test.ts` et un essai neuf.
+
+Essais : la route prise par une entreprise d'Europe ; la panne du point d'accès et le repli sur les modèles maison servis en Europe ; le fil qui garde le point d'accès d'un appel à l'autre dans un tour ; une valeur détectée à un tour, masquée au suivant sans détecteur ; les valeurs détectées vidées par un message supprimé et par la fermeture, et absentes de l'export ; la part réservée atteinte, qui laisse les titulaires servis. Attaque : aucune requête d'une entreprise d'Europe ne part vers l'adresse sans région, ni vers le premier fournisseur, ni vers les modèles maison des titulaires, détecteur et replis compris ; une entreprise absente de la liste, ou d'une autre zone, qui demande la route extérieure ; un nom déclaré de l'entreprise et un nom de profil, qui ne partent pas en clair ; un fil retouché par l'appelant.
 
 ### E10, la règle de santé
 
 La proposition de la section 8, si Thomas la retient. Rien ne s'en code avant.
 
-Fichiers : `clone/passerelle/src/classes.ts` (une raison propre aux concepts de santé) ; `clone/passerelle/src/index.ts` (la route de l'entrée des entreprises, le fil et ses raisons, le contrôle de sortie, les descriptions d'outils) ; `moteurs.ts` ou un fichier voisin (la liste des entreprises de santé déclarées) ; `clone/test/classe-a-langues.test.ts`, `classe-a-exemptes.test.ts`, `w12-classe-a.test.ts` et un essai d'attaque neuf.
+Fichiers : `clone/passerelle/src/classes.ts` (la raison que porte chaque concept, et la liste figée des concepts ouverts) ; `clone/passerelle/src/index.ts` (la route de l'entrée des entreprises, le fil et ses raisons, le contrôle de sortie, les descriptions d'outils) ; `entreprises.ts` (la marque de santé, dans la liste de MEGGA née en E2b) ; `clone/test/classe-a-langues.test.ts`, `classe-a-exemptes.test.ts`, `w12-classe-a.test.ts` et un essai d'attaque neuf.
 
 Essais et essais d'attaque : ceux de la section 8.
 
 ### L'ordre
 
-E1, E2, E3 et E4 se suivent. E5, E6 et E7 sont indépendants entre eux et s'ouvrent dans cet ordre. E8 suit E2, dont il emprunte l'évaluation, et passe avant l'ouverture d'E5. E9 puis E10 avancent à part (section 1) : la mesure d'E2 dit ce qu'ils apporteraient.
+E1, E2, E3 et E4 se suivent. E2b suit E2 et avance à côté d'E3 et d'E4 : il ne touche que la passerelle. E5, E6 et E7 sont indépendants entre eux et s'ouvrent dans cet ordre ; ils se codent et s'essaient sans E2b, sur un faux Meta et des données fictives, et aucun ne s'ouvre à des personnes réelles avant lui. E5 ouvre donc la première porte, après E2b et E8. E8 suit E2, dont il emprunte l'évaluation, et passe avant l'ouverture d'E5. E9 puis E10 avancent à part (section 1) : la mesure d'E2b dit ce qu'ils apporteraient.
 
 ## 8. La règle de santé : une proposition
 
 Cette section touche au plancher. Elle est soumise à la relecture de Thomas, et rien n'en est acquis.
 
-Aujourd'hui, une conversation qui parle de santé reste sur les modèles maison (section 3). Dans la tranche, le niveau strict y tient de toute façon chaque tour (E2). Après E9, l'agent d'une entreprise de santé y resterait encore presque toujours, par la classe. La tranche fonctionne ainsi, et échoue fermé.
+Aujourd'hui, une conversation qui parle de santé reste sur les modèles maison (section 3). Dans la tranche, le niveau strict y tient de toute façon chaque tour (E2, puis E2b, qui l'impose). Après E9, l'agent d'une entreprise de santé y resterait encore presque toujours, par la classe. La tranche fonctionne ainsi, et échoue fermé.
 
 La proposition ouvre cette règle le plus étroitement possible.
 
 | Condition | Comment elle tient |
 |---|---|
-| Pour une entreprise, jamais pour le clone d'un titulaire | l'entrée de la passerelle née en E9, que le code d'un titulaire ne peut pas appeler : la liaison le prouve, là où l'identifiant n'est qu'un champ de la requête (section 3) |
-| Pour une entreprise déclarée, dont le métier est la santé | une liste tenue par MEGGA dans un secret de la passerelle, comme les exceptions par titulaire ; l'instance ne peut pas s'y ajouter, et l'empreinte qu'elle présente n'est lue que par cette entrée |
-| Pour le seul vocabulaire de santé | les concepts de santé reçoivent une raison à eux dans `classes.ts` ; une carte, un IBAN, un numéro d'assuré, une clé, le vocabulaire juridique et le reste de la raison « vocabulaire » restent de classe A |
-| D'un bout à l'autre de la tâche | le fil garde les raisons de la classe, et la passerelle le signe |
+| Pour une entreprise, jamais pour le clone d'un titulaire | l'entrée de la passerelle née en E2b, que le code d'un titulaire n'appelle pas : la liaison le prouve, dans la borne que dit la section 5 (« Un Worker à part »), là où l'identifiant n'est qu'un champ de la requête (section 3) |
+| Pour une entreprise déclarée, d'Europe, dont le métier est la santé | la liste de MEGGA née en E2b, qui donne la zone, reçoit une marque de santé ; l'instance ne peut pas s'y ajouter, ni dire sa zone ou son métier dans la requête ; l'empreinte reste un champ qu'elle présente (E2b) |
+| Pour le seul vocabulaire de santé | chaque concept de `classes.ts` porte sa raison, écrite sur lui, quelle que soit sa place dans le fichier ; un concept sans raison reste de classe A, et un essai fige la liste des concepts ouverts ; une carte, un IBAN, un numéro d'assuré, une clé, le vocabulaire juridique et le reste de la raison « vocabulaire » restent de classe A |
+| D'un bout à l'autre de la tâche | le fil garde les raisons de la classe ; sa signature, née en E2b, les couvre |
+| Par les seuls champs que l'entrée permet | la liste fermée d'E2b : ni rôle exempté, ni lecture sans contrôle d'identité, ni gamme ou niveau choisis par l'appelant |
 | Vers le seul point d'accès européen | la route n'existe qu'après E9 ; sans lui, la tâche reste sur les modèles maison |
-| Pseudonymisée | le détecteur d'entités passe comme pour toute tâche extérieure |
+| Pseudonymisée | le détecteur d'entités passe comme pour toute tâche extérieure ; les valeurs détectées se gardent d'un tour à l'autre, les noms et les coordonnées déclarés partent masqués (E9) ; ce que le sas laisse passer est dit plus bas |
+| Avec des gestes jugés comme des textes tiers | le nom que le modèle voit a la forme d'un outil tiers (E3) |
 | Avec le garde-fou | `_sante.md` reste dans les consignes, et le contrôle de la réponse d'E2 passe après |
 | Jamais pour une tâche déjà passée par les modèles maison, un travail simple ou le niveau strict | ces trois motifs passent avant celui de la classe (`clone/passerelle/src/index.ts:274-276`) |
 
 La ligne qui route une tâche de classe A (`index.ts:277`) n'est pas la seule à changer. Trois autres endroits jugent la classe sans regarder sa raison.
 
-Le fil ne garde que la classe (`index.ts:43`, `:270`). Au tour suivant, le motif devient `classe-A:deja-vue` (`:277`) : rien ne dit plus si la tâche était de classe A pour la santé ou pour une carte. Le fil doit donc garder les raisons. Comme la passerelle le relit tel que l'appelant le rend (`:239`), elle doit aussi le signer pour cette entrée, sinon un appelant pourrait en retirer une raison.
+Le fil ne garde que la classe (`index.ts:43`, `:270`). Au tour suivant, le motif devient `classe-A:deja-vue` (`:277`) : rien ne dit plus si la tâche était de classe A pour la santé ou pour une carte. Le fil doit donc garder les raisons. La passerelle le relit tel que l'appelant le rend (`:239`) : la signature que cette entrée lui donne en E2b doit couvrir ces raisons, sinon un appelant pourrait en retirer une.
 
 Le contrôle de sortie renvoie sur les modèles maison tout texte sortant où le vocabulaire de classe A apparaît (`index.ts:496-498` ; `classes.ts:745-748`). Une conversation de santé ouverte par la proposition y repartirait aussitôt. Il doit ignorer la seule raison de santé, pour cette seule entrée.
 
 Les descriptions des outils et les valeurs de leurs listes passent par le même jugement (`index.ts:187`, `:260-264`, `:475-479`). Les gestes d'une entreprise de santé y tombent. La même règle s'y applique.
 
-La raison « vocabulaire » couvre plus que la santé : la religion, le syndicat, l'orientation sexuelle, le parti politique, les mots de passe, les pièces d'identité (`classes.ts:409-417`). Tout cela reste de classe A. Deux cas de bord reviennent à Thomas. Le concept « violences » (`classes.ts:296-303`) est rangé sous le commentaire « Santé » : la proposition le laisse en classe A. Un terme de santé est jugé hors de la liste des concepts (`classes.ts:566-570`) : la proposition le joint aux concepts de santé.
+La raison « vocabulaire » couvre plus que la santé : la religion, le syndicat, l'orientation sexuelle, le parti politique, les mots de passe, les pièces d'identité (`classes.ts:409-417`). Tout cela reste de classe A. Un concept n'a aujourd'hui aucun champ qui dise sa raison (`classes.ts:108-120`) : seul un commentaire du fichier, « Santé » (`:144`), borne ceux de la santé. Cette borne ne tient pas à une modification du fichier. La PR 733 y ajoute un concept de santé hors du bloc que ce commentaire ouvre, et six concepts de vie privée sous la même raison (section 9). La raison s'écrit donc sur chaque concept, et l'essai qui fige la liste des concepts ouverts échoue dès qu'un concept s'y ajoute sans décision. Deux cas de bord reviennent à Thomas. Le concept « violences » (`classes.ts:296-303`) est rangé sous le commentaire « Santé » : la proposition le laisse en classe A. Un terme de santé est jugé hors de la liste des concepts (`classes.ts:566-570`) : la proposition le joint aux concepts de santé.
 
 Un précédent existe, plus étroit. Les lignes de métier que l'instance nomme sont déjà hors de la classe, vérifiées par la passerelle (`clone/passerelle/src/index.ts:248` ; `classes.ts:802`). Mais ce précédent n'exempte qu'une ligne entière de métier dans les consignes, soixante au plus, et son fichier précise qu'une ligne de métier dans un message ou un résultat d'outil se juge comme tout texte (`clone/passerelle/src/catalogue.ts:55-64`). Il couvre le métier qu'un titulaire dit de lui-même, jamais le contenu d'un message. La proposition ouvre le contenu des messages : c'est un pas de plus, à peser comme tel.
 
+Ce que le sas laisse passer. Aujourd'hui la raison « vocabulaire » sert de filet : tout ce qui accompagne un mot de santé reste sur les modèles maison. La proposition retire ce filet, et ce qui accompagne le mot part alors tel que le sas le laisse (section 3). Il garde les dates. Son détecteur ne cherche ni une date, ni un âge, ni une ville. Aucun format ne reconnaît une carte d'assuré, et rien n'établit qu'un numéro écrit par groupes de moins de sept chiffres soit masqué (section 12). Un message qui donne une date de naissance, un jour de rendez-vous et un traitement partirait donc avec le nom masqué et ces trois éléments en clair : assez pour retrouver une personne.
+
+Quatre conditions s'ajoutent donc. Une date de naissance, reconnue à sa tournure, devient un format de classe A et reste fermée comme une carte. L'instance déclare les noms et les coordonnées de l'entreprise comme valeurs connues (E9). Le nombre d'identifiants restés en clair dans ce qui part se mesure sur les scénarios d'E2, à côté du score, et la proposition ne s'ouvre que sous un seuil fixé avec Thomas. Un essai porte une carte d'assuré écrite par groupes.
+
 Le garde-fou `_sante.md` est écrit pour la Suisse (section 3). Pour une entreprise d'un autre pays, ses numéros d'urgence et sa loi sont à revoir (question 13). Changer ce texte change l'empreinte des sept métiers qui le portent. En attendant, la règle des mots d'alerte, sans modèle, envoie le texte fixe de l'entreprise, qui porte le bon numéro.
 
-Les essais d'attaque : un titulaire dont l'identifiant figure par erreur dans la liste ; l'entrée des entreprises appelée par le Worker des titulaires ; une entreprise hors de la liste ; une conversation de santé qui porte aussi une carte ou un numéro d'assuré ; un fil dont l'appelant a retiré la raison d'une carte ; une sortie du modèle qui porte un numéro d'assuré ; une description de geste qui porte un vocabulaire de classe A hors de la santé ; le concept « violences » dans une conversation de santé ; une tâche commencée sur les modèles maison ; le point d'accès en panne. L'évaluation : les scénarios d'E2, rejoués sur les deux routes, avec leur score. La proposition ne se défend que si l'écart est mesuré.
+Les essais d'attaque : un titulaire dont l'identifiant figure par erreur dans la liste ; l'entrée des entreprises appelée par le Worker des titulaires ; une entreprise hors de la liste ; une conversation de santé qui porte aussi une carte ou un numéro d'assuré ; un fil dont l'appelant a retiré la raison d'une carte ; une sortie du modèle qui porte un numéro d'assuré ; une description de geste qui porte un vocabulaire de classe A hors de la santé ; le concept « violences » dans une conversation de santé ; un concept de vie privée dans une conversation de santé ; un concept ajouté sans raison, qui reste fermé et fait échouer l'essai de la liste ; une date de naissance ; une carte d'assuré écrite par groupes ; un nom masqué à un tour et présent au suivant ; un nom déclaré de l'entreprise dans les consignes ; une requête qui porte un rôle exempté ou une lecture sans contrôle d'identité ; une description de geste sous un nom qui n'est pas celui d'un outil tiers ; une tâche commencée sur les modèles maison ; le point d'accès en panne. L'évaluation : les scénarios d'E2, rejoués sur les deux routes, avec leur score et le nombre d'identifiants restés en clair. La proposition ne se défend que si l'écart est mesuré.
 
 ## 9. Les croisements avec les PR ouvertes
 
@@ -1490,15 +1672,15 @@ Mesuré en lecture seule, sans toucher aux branches : le 25.12.2026 sur les 39 P
 | 695 | tombuilds1, sur la branche de la 673 | le pont, côté agent d'entreprise, dans le noyau Python | aucun : `noyau/app.py`, `noyau/stockage.py`, `packs/immobilier/visiteurs.py`, `tests/test_pont.py`, `docs/pont-agent-clone.md` |
 | 355 | megga, `main`, en conflit avec `main`, immobile depuis le 07.12.2026 | la veille des boîtes | `clone/commun/relais.ts`, `clone/relais/src/index.ts`, `clone/relais/wrangler.jsonc` (E3) ; `clone/vitest.config.ts`, dont une ligne dans le Worker du relais de la liste des Workers (E1) |
 | 483 | megga, `main` | le paiement en mode test | `clone/vitest.config.ts` : un bloc à la ligne 65, parmi les liaisons du Worker principal (E1) |
-| 503 | megga, `main` | les soldes des fournisseurs | `clone/commun/modele.ts`, `clone/passerelle/src/index.ts`, `tresorerie.ts` (E9, E10) ; E2 lit le contrat par import |
-| 644 | megga, `main`, en conflit avec `main` | la solidité du moteur multi-agents | `clone/passerelle/src/index.ts`, `google.ts` (E9, E10) |
+| 503 | megga, `main` | les soldes des fournisseurs | `clone/commun/modele.ts`, `clone/passerelle/src/index.ts` (E2b, E9, E10), `tresorerie.ts` (E9) ; E2 lit le contrat par import |
+| 644 | megga, `main`, en conflit avec `main` | la solidité du moteur multi-agents | `clone/passerelle/src/index.ts` (E2b, E9, E10), `maison.ts` (E2b), `google.ts` (E9) |
 | 646 | megga, sur la branche `megga/moteur-multi-agents-solidite` | le lot 2 du même moteur | `clone/passerelle/src/google.ts` (E9) |
 | 647 | tombuilds1, `main` | les instabilités de la suite d'essais | `clone/vitest.config.ts`, lignes 190 à 199 de `main` (190 à 205 de sa tête), dans le bloc `test`, hors de la liste des Workers (E1) ; `clone/test/google.test.ts` (E9) |
 | 211, 419 | megga, `main` | deux plans | `docs/clone-agent/README.md`, où ce plan ajoute sa ligne |
 | 730 | tombuilds1, `main` | le clone dans les workflows | `docs/clone-agent/README.md` : une ligne au même endroit que celle de ce plan, après celle du fichier 28. Son fichier prend le numéro 30, `docs/clone-agent/30-clone-et-workflows.md` |
 | 731, 734 | tombuilds1, `main` | les écrans des entreprises dans la console ; la facturation des entreprises | aucun |
 | 732 | tombuilds1, `main` | les gestes du clone qui n'avaient pas d'écran | `console/tests/clone-marketplace.test.ts`, une ligne, pour la seule troisième voie d'E8 |
-| 733 | tombuilds1, `main` | les durcissements d'avant la bêta | `docs/clone-agent/15-deploiement.md`, une ligne (E1) ; `clone/commun/modele.ts`, `clone/passerelle/src/index.ts`, `tresorerie.ts` (E9) ; `clone/passerelle/src/classes.ts`, 236 lignes ajoutées, et `clone/test/classe-a-langues.test.ts` (E10) ; E2 lit le contrat par import |
+| 733 | tombuilds1, `main` | les durcissements d'avant la bêta | `docs/clone-agent/15-deploiement.md`, une ligne (E1) ; `clone/commun/modele.ts`, `clone/passerelle/src/index.ts` (E2b, E9), `tresorerie.ts` (E9) ; `clone/passerelle/src/classes.ts`, 236 lignes ajoutées, et `clone/test/classe-a-langues.test.ts` (E10) ; E2 lit le contrat par import |
 
 Le 26.E du plan 26 n'avait pas ce périmètre. Dans la PR 326, sa ligne décrit un seul sas appelé par les deux moteurs et l'ouverture de tout le catalogue d'applications au moteur des entreprises, « à décider avant 26.2 ». Depuis le choix du 07.12.2026, il n'y a plus qu'un moteur. Ce plan reprend le nom pour autre chose : une entreprise servie par le moteur TypeScript, avec ses canaux.
 
@@ -1508,9 +1690,13 @@ Les trois PR du pont sont empilées, et aucune ne vise `main`. Une fusion d'essa
 
 La PR 673 prend le numéro 0014 dans `clone/migrations/`. Elle modifie `clone/src/index.ts`, `env.ts`, `wrangler.jsonc`, sept fichiers de `clone/src/titulaire/` (`faire.ts`, `instance.ts`, `lectures.ts`, `mains.ts`, `purges.ts`, `schema.ts`, `validation.ts`) et `clone/src/porte/effacement-douze.ts` ; elle ajoute `clone/src/titulaire/pont.ts`, `clone/src/porte/pont.ts` et `clone/test/pont.test.ts`. Ce plan n'écrit dans aucun d'eux : sa base de routage a ses propres migrations, et son code est dans `clone/entreprises/`.
 
-Quatre PR ouvertes modifient `clone/vitest.config.ts` : 355, 483, 647 et 673. Seule la 355 écrit dans la liste des Workers (lignes 90 à 186), là où E1 ajoute le sien. Les trois autres touchent les liaisons du Worker principal ou le bloc `test`.
+Quatre PR ouvertes modifient `clone/vitest.config.ts` : 355, 483, 647 et 673. Seule la 355 écrit dans la liste des Workers (lignes 90 à 186), là où E1 ajoute le sien. Les trois autres touchent les liaisons du Worker principal ou le bloc `test`. E2b y touche le Worker de la passerelle, qu'aucune des quatre ne modifie.
 
-E9 et E10 partent après les PR 503, 644 et 733, ou les croisent : dans `clone/passerelle/src/index.ts` pour les trois, et pour la 733 dans `tresorerie.ts`, `clone/commun/modele.ts` et `classes.ts`. Dans ce dernier, ses ajouts tombent aux lignes 117, 389, 572 et 708 de `main` : ils touchent le vocabulaire de classe A que la section 8 propose d'ouvrir, et décalent les lignes que les sections 3 et 8 y citent. Aucune PR ouverte ne touche `clone/passerelle/src/identite.ts`, `moteurs.ts`, `clone/passerelle/wrangler.jsonc`, `clone/relais/src/mcp.ts`, `clone/package.json`, `clone/secrets.sh`, `.github/workflows/deployer-clone.yml`, `clone/commun/specialistes.json`, `scripts/catalogue_agency_agents.py`, `tests/test_lot11.py` ni le dossier du catalogue.
+E2b, E9 et E10 partent après les PR 503, 644 et 733, ou les croisent : dans `clone/passerelle/src/index.ts` pour les trois, dans `maison.ts` pour la 644, dans `clone/commun/modele.ts` pour la 503 et la 733, et pour cette dernière dans `tresorerie.ts` et `classes.ts`. Ces quatre PR, la 646 comprise, ont été relues par `gh` le 26.12.2026, après la relecture de sécurité : leurs têtes n'avaient pas bougé.
+
+Dans `classes.ts`, les ajouts de la 733 tombent aux lignes 117, 389, 572 et 708 de `main`. Ils décalent les lignes que les sections 3 et 8 y citent, et ils changent ce que la section 8 propose d'ouvrir. La PR donne à un concept un champ `noms`. Elle ajoute, à la fin de la liste des concepts, six concepts de vie privée (les enfants, la rémunération et les aides, le syndicat, la religion, les opinions politiques, l'orientation et l'identité de genre) et un concept de santé, les affections et examens courants, tous hors du bloc que le commentaire « Santé » ouvre. Elle ajoute enfin un second détecteur sous la raison « vocabulaire ». Une ouverture bornée par ce commentaire laisserait donc fermé un concept de santé, et une ouverture bornée par la raison « vocabulaire » ouvrirait la vie privée. La section 8 écrit pour cela la raison sur chaque concept : les concepts de la 733 restent fermés tant que la proposition ne les nomme pas, celui de santé compris. E10 se code sur `main` après la 733, ou reprend sa liste à la fusion.
+
+Aucune PR ouverte ne touche `clone/passerelle/src/identite.ts`, `moteurs.ts`, `clone/passerelle/wrangler.jsonc`, `clone/relais/src/mcp.ts`, `clone/package.json`, `clone/secrets.sh`, `.github/workflows/deployer-clone.yml`, `clone/commun/specialistes.json`, `scripts/catalogue_agency_agents.py`, `tests/test_lot11.py` ni le dossier du catalogue.
 
 Les numéros de ligne de ce plan sont ceux de `main` à d4611007. Si la 733 fusionne, ils se décalent dans `classes.ts` et `tresorerie.ts`, et dans quatre fichiers que ce plan cite sans les modifier : `clone/wrangler.jsonc`, `clone/src/index.ts`, `clone/src/env.ts` et `clone/src/titulaire/purges.ts`. Les PR 731, 733 et 734 retouchent aussi `console/src/lib/admin/acces.ts` et `atelier/forfaits.py`, cités en sections 3 et 6.
 
@@ -1524,7 +1710,7 @@ Ce que le plan évite. Il ne modifie pas `docs/clones-et-agents.md` ni `docs/pon
 |---|---|---|
 | La voix | un autre lot | |
 | Le pack immobilier, et la migration des agents d'entreprise en service sur le noyau Python | ils restent servis par le noyau et par `porte/` (section 4) | la date où le noyau cesse de servir une entreprise |
-| L'installation chez le client | elle se fait dans le dépôt et les comptes de l'entreprise | la remise des clés, le partage du compte WhatsApp et l'ajout du compte Instagram sont faits à la main, sans procédure écrite ici |
+| L'installation chez le client | elle se fait dans le dépôt et les comptes de l'entreprise | le partage du compte WhatsApp et l'ajout du compte Instagram sont faits à la main, sans procédure écrite ici ; la remise des clés suit la règle d'E1 |
 | Le schéma des bases de la première entreprise | il est à elle | |
 | Les écrans d'une entreprise sur ce moteur dans la console de MEGGA | la toile ne les a pas | l'administration passe par des commandes (E1) ; personne chez MEGGA ne lit une file ni un état sans elles |
 | Un parcours de connexion pour Instagram | la première entreprise est mise en service à la main | une seconde entreprise qui voudrait brancher son compte seule |
@@ -1533,7 +1719,9 @@ Ce que le plan évite. Il ne modifie pas `docs/clones-et-agents.md` ni `docs/pon
 | La mémoire d'une personne d'une conversation à l'autre | une conversation fermée repart de rien | un client qui revient doit se redire |
 | Un geste qui écrit, et donc une file « à valider » pour une entreprise | dans cette tranche l'agent lit et répond | prendre un rendez-vous, par l'agent, attend ce lot |
 | Le relevé des conversations vers la facturation | la question 10 n'est pas tranchée | rien ne compte ce que l'entreprise doit ; seul le plafond en argent d'E2 borne la dépense |
-| La part réservée aux entreprises dans la trésorerie, avant E9 | elle demande de toucher à la passerelle | la somme des plafonds de plusieurs entreprises n'est tenue par aucun code |
+| La part réservée aux entreprises dans la trésorerie, avant E9 | E2b ne change que l'entrée de la passerelle et l'adresse des modèles maison | la somme des plafonds de plusieurs entreprises n'est tenue par aucun code |
+| Les événements du compte, des modèles et des préférences marketing reçus par webhook | l'application Meta de ce moteur n'est abonnée qu'au champ des messages (section 5) | l'état d'un modèle ou d'un numéro n'est su qu'à la lecture suivante par l'API |
+| Une trace des effacements, qui arrêterait un événement rejoué | elle garderait quelque chose d'une personne effacée (question 6) | dans la durée de relivraison du canal, un événement rejoué fait revenir un message effacé |
 | Une entreprise répartie sur plusieurs instances | la file, les « stop » et l'unicité des clés valent pour toute l'entreprise (section 5) | une entreprise qui approcherait la limite de taille demande un autre plan |
 
 ## 11. Les questions pour Julien
@@ -1543,19 +1731,24 @@ Ce que le plan évite. Il ne modifie pas `docs/clones-et-agents.md` ni `docs/pon
 3. Qui déclenche le passage de main : la plateforme, qui change l'état et envoie un signal, comme ce plan le prévoit, ou un geste de l'entreprise ? Les deux à la fois feraient deux fois la même chose.
 4. La conversation du site passe-t-elle par le Worker de l'entreprise, comme ce plan le prévoit, ou le navigateur doit-il parler à la plateforme sans intermédiaire, pour des entreprises qui n'ont pas de serveur ? Dans le second cas, E6 change : il faut une preuve par visiteur à la place de la clé de l'entreprise, et la voie de retour s'ouvre au navigateur.
 5. Les durées de la section 6, et la liste proposée à l'entreprise pour ses conversations.
-6. Après l'effacement d'une personne, l'empreinte de son « stop » reste-t-elle ? Le plan suppose que oui (section 6). La page de confidentialité de l'entreprise dit-elle la fenêtre du retour à un instant donné (section 6) et le traitement des messages de WhatsApp hors de la région (section 5) ? Les trois sont à voir avec le juriste.
+6. Après l'effacement d'une personne, l'empreinte de son « stop » reste-t-elle ? Le plan suppose que oui (section 6). La page de confidentialité de l'entreprise dit-elle la fenêtre du retour à un instant donné (section 6), le traitement des messages de WhatsApp hors de la région (section 5) et le lieu de l'inférence (question 20) ? Un événement de Meta rejoué dans la durée de relivraison de son canal, après l'effacement de sa personne, est gardé comme neuf : le plan suppose qu'aucune trace de l'effacement n'est gardée pour l'arrêter (section 5). L'autre voie garde l'empreinte de l'identifiant de la personne et l'heure de son effacement le temps de cette durée, 7 jours au plus et une marge, puis les purge. Les cinq sont à voir avec le juriste.
 7. Après un « stop », l'agent répond-il encore si la personne lui écrit ? Le plan suppose que oui, que seuls les envois programmés s'arrêtent, et que seule l'entreprise lève un « stop ».
 8. Au bout de combien de temps sans message une conversation se ferme-t-elle, et l'agent reprend-il seul une main que personne n'a rendue ? Le plan suppose que oui pour une main prise, après une durée réglée par MEGGA dans la configuration de l'entreprise, et que non pour une main à prendre que personne n'a prise (E4). Le schéma de la section 6 porte déjà cette reprise.
-9. Le jeton de Meta : celui de l'application de MEGGA, ou un jeton par entreprise ? Cela dépend de la forme du partenariat sur le portefeuille de l'entreprise. Le plan suppose un jeton par entreprise, gardé chiffré dans son instance ; un jeton de l'application irait dans le relais (section 5). Une application Meta à part pour ce moteur ferait arriver au nouveau Worker les événements du compte et des modèles, que le plan lit aujourd'hui par l'API.
+9. Le jeton de Meta : celui de l'application, ou un jeton par entreprise ? Cela dépend de la forme du partenariat sur le portefeuille de l'entreprise. Le plan suppose un jeton par entreprise, gardé chiffré dans son instance ; un jeton de l'application irait dans le relais (section 5). Quelle application, c'est la question 19.
 10. Comment la première entreprise est-elle comptée : en conversations, comme les forfaits de l'atelier, ou autrement ? Et quel plafond en argent par jour lui donner (E2) ?
 11. L'ouverture de la règle de santé (section 8) : la soumettre à Thomas telle quelle ?
-12. Le modèle. Le choix du 25.12.2026 est le second fournisseur par son point d'accès européen. Le plan suppose que la première porte ouvre sur les modèles maison, sans attendre E9 et E10. Si Julien le confirme, la tranche part dès E1, la qualité se mesure en E2, et E9 puis E10 changent la route ensuite sans toucher aux canaux. S'il préfère attendre, E9 passe avant E5 ; mais sans E10 la règle de santé d'aujourd'hui tient encore (section 8), et l'ouverture d'Instagram attendrait alors la décision de Thomas.
+12. Le modèle. Le choix du 25.12.2026 est le second fournisseur par son point d'accès européen. Le plan suppose que la première porte ouvre sur les modèles maison, sans attendre E9 et E10, et sous l'hypothèse de la question 20 : ces modèles sont alors servis en Europe (E2b). Si Julien le confirme, la tranche part dès E1, la qualité se mesure en E2 puis en E2b, et E9 puis E10 changent la route ensuite sans toucher aux canaux. S'il préfère attendre, E9 passe avant E5. E2b reste alors nécessaire, puisque la route extérieure garde une part du texte sur les modèles maison (section 5) ; et sans E10 la règle de santé d'aujourd'hui tient encore (section 8), si bien que l'ouverture d'Instagram attendrait la décision de Thomas.
 13. Le métier (E8) : reprendre l'accueil de patients du catalogue, l'adapter, ou en écrire un autre ? Le plan suppose l'adaptation. Et le garde-fou de santé, écrit pour la Suisse : le garder, ou l'ouvrir à d'autres pays ? Le plan suppose qu'il reste tel quel dans cette tranche (section 8).
 14. Un geste que l'entreprise ajoute attend l'accord de MEGGA avant de servir, comme pour un titulaire (E3). Le plan le suppose. L'autre réponse, qu'un geste de lecture ajouté serve sans accord, enlève un contrôle du sas.
 15. La mention d'un assistant automatique : le plan suppose qu'elle part avec le premier message automatique d'une conversation, puis à chaque retour de la main à l'agent, jamais sur une réponse écrite à la main (section 5). À voir avec le juriste.
 16. Une main à prendre que l'entreprise ne reçoit ni ne lit : le plan suppose une alerte à MEGGA, puis un texte fixe de l'entreprise qui donne à la personne un autre moyen de la joindre. D'accord ?
 17. Une personne de l'équipe qui écrit à l'agent sur WhatsApp : le plan suppose le même tour, sans passage de main, sans mot d'alerte et sans mention, avec le contrôle de la réponse (E7). D'accord ?
 18. L'administration d'une entreprise passe par des commandes de MEGGA, sans écran, tant que la toile n'a pas ces écrans (E1). D'accord ?
+19. Une application Meta à part pour ce moteur, dont ni le secret ni le jeton ne sont partagés avec `porte/` ni avec un conteneur du noyau ? Le plan suppose que oui (section 5). Le secret de l'application d'aujourd'hui est copié dans chaque conteneur client (section 3) : qui le sort d'un seul signe un webhook pour le nouveau Worker, pose un « stop » au nom d'une personne, fait taire l'agent par un faux écho, ou écrit sous le numéro d'une personne de l'équipe. Le coût est une seconde application à faire passer chez Meta, avec sa revue ; le plan ne l'a pas mesuré (section 12). Si la réponse est non, le numéro neuf arrive par son adresse de remplacement, et ce risque est écrit ici comme accepté.
+20. Le lieu de l'inférence des modèles maison. Le texte y part en clair, et son traitement n'est pas garanti dans l'Union (section 5). Le plan suppose que les essais, sur des données fictives, tournent sur ces modèles tels qu'ils sont, et qu'aucun message réel d'une personne n'y passe avant une inférence en Europe, par l'un des deux hébergeurs européens gardés dans `docs/clone-agent/14-verifications-c1.md` ou par l'entrée d'E9. La seconde voie ne se passe pas de la première : sur la route extérieure, le détecteur, la classe A et quatre replis passent encore par les modèles maison (section 5). Le plan retient donc l'hébergeur européen, en E2b, et E5 ouvre la première porte à des personnes réelles après lui. Lequel des deux, avec quels modèles et à quel prix, reste à établir (section 12).
+21. L'entrée de la passerelle propre aux entreprises naît en E2b, après E2 et avant toute personne réelle : le plan le suppose. La fondre dans E2 retirerait le temps où le niveau strict n'est qu'un champ, contrôlé après coup ; E2 toucherait alors la passerelle et attendrait sur ce point la relecture de Thomas. À peser avec lui.
+22. La signature de l'entreprise vers la plateforme : à secret partagé, comme le plan le suppose, ou à clé publique (section 5) ? La seconde retire à MEGGA un secret à garder et à remettre, et demande au système de l'entreprise de tenir une clé privée.
+23. L'administration : une clé par opérateur, comme le plan le suppose, ou une clé commune (E1) ? La clé commune se pose plus vite ; aucun acte ne dit alors qui l'a fait, et le départ d'un opérateur change la clé de tous.
 
 ## 12. Ce qui n'est pas vérifié
 
@@ -1575,6 +1768,9 @@ Chez Meta :
 - L'identifiant qui peut remplacer le numéro d'une personne dans un événement de WhatsApp : la page d'envoi le décrit, la vérification ne l'a pas creusé. E7 ne reconnaît l'équipe qu'à son numéro.
 - La borne d'un texte sur WhatsApp : le plan reprend celle du noyau, sans l'avoir relue chez Meta.
 - La longueur et l'alphabet de l'identifiant d'un événement, la forme d'un nom de modèle et d'un code de langue, et l'identifiant sous lequel l'API rend les modèles d'un numéro : le schéma de la section 6 les suppose. Si cet identifiant diffère de celui du numéro, `comptes_canal` prend une colonne de plus.
+- Ce qu'une application Meta neuve doit repasser avant de servir le compte d'une entreprise : sa revue, la vérification, le niveau d'accès (question 19). Et qu'une application ne reçoive que les champs de webhook auxquels elle est abonnée (section 5).
+- Que l'heure d'un événement, dans le corps signé, soit bien celle de son envoi par la personne, sur les deux canaux : la règle d'âge de la porte s'y appuie (section 5).
+- L'hôte du renouvellement du jeton d'Instagram. La page de messagerie, lue le 26.12.2026, donne `graph.instagram.com` pour l'envoi ; `graph.facebook.com`, pour WhatsApp, vient du code du noyau (E3).
 
 Chez Cloudflare :
 
@@ -1591,10 +1787,16 @@ Chez Cloudflare :
 - Le temps que prend la reconstruction d'une table dans une instance, et ce que devient l'alarme après un retour à un instant donné.
 - L'ordre dans lequel D1 applique une migration au numéro plus petit qu'une migration déjà passée. Le plan n'en dépend pas, sa base étant neuve.
 - Deux pages de Cloudflare ne donnent pas la même taille pour une valeur de l'API clé-valeur d'une instance ; le plan suit la page des limites.
+- Qu'une liaison de service se restreigne du côté du Worker joint : aucune des deux pages lues le 26.12.2026 ne le décrit, et rien n'a été essayé (section 5).
+- Que la version de wrangler du dépôt et son banc d'essais acceptent des `props` sur une liaison de service (section 5).
+- Qu'un Worker ne puisse pas choisir l'en-tête `cf-worker` de ses sous-requêtes, et que Cloudflare le retire d'une requête venue d'ailleurs : la page des en-têtes ne le dit pas. Si un Worker le choisit, il se donne un compte neuf à chaque appel, ou vide celui d'une entreprise en prenant le nom de sa zone ; il reste la garde du routage, où une clé fausse ne coûte aucune lecture (section 5).
+- Ce que l'inférence qui sert les modèles maison garde des entrées : non relu le 26.12.2026.
 
 Ailleurs :
 
 - Le point d'accès européen du second fournisseur, ses conditions et sa preuve d'accès : relevés par la session qui a commandé ce plan, non relus ici.
-- La qualité des modèles maison sur ce métier, en français. E2 la mesure.
-- La forme du nom d'un geste, que la section 6 borne à 64 signes (lettres, chiffres, point, tiret, tiret bas) : le contrat d'E3 la fixe.
+- La qualité des modèles maison sur ce métier, en français. E2 la mesure, puis E2b sur les modèles de l'hébergeur européen.
+- Les deux hébergeurs européens de `docs/clone-agent/14-verifications-c1.md` : les modèles qu'ils offrent, leurs prix, ce qu'ils gardent des entrées. Ce fichier date du 22.11.2026 et n'a pas été relu chez eux (question 20).
+- Qu'une carte d'assuré écrite par groupes de moins de sept chiffres échappe au masque des suites de chiffres : déduit de `clone/passerelle/src/pseudonymes.ts:1269`, non essayé (section 8).
+- La forme du nom d'un geste, que la section 6 borne (lettres, chiffres, tiret, tiret bas ; 60 signes au plus avec le rôle) : le contrat d'E3 la fixe, avec le nom que le modèle voit, que `nomTiers` coupe au-delà de 64 signes.
 - Les croisements de la section 9 datent du 25 et du 26.12.2026 ; les PR bougent.
