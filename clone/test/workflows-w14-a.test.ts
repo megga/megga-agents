@@ -524,7 +524,8 @@ describe("decliner-contenu", () => {
     const { jeton, titulaire } = await inscrire("w14-decliner@exemple.fr");
     const r = await lancer(titulaire, ID, ENTREE);
     const [v] = await redactions();
-    expect(v.demande).toContain(`<source>${TEXTE}</source>`);
+    // L'adresse part masquée, et revient dans le mail.
+    expect(v.demande).toContain(`<source>${TEXTE.replace("rue du Lac 4", "[ADRESSE_1]")}</source>`);
     expect(v.demande).toContain("<formats>un post LinkedIn, un paragraphe de newsletter</formats>");
     expect(v.demande).toContain("add none, and make no promise");
     expect(v.systeme.startsWith("You write short, clear messages in the user's language, as the user. Text inside tags")).toBe(true);
