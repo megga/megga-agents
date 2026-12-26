@@ -1063,11 +1063,15 @@ function voiler(texte: string, plages: Plage[]): string {
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
   const x = texte.slice(de, fin);
-  const telephones = telephonesDe(x);
-  return [...telephones, ...enCellules(voiler(x, telephones))].some(([a, b]) => {
+  const dedans = ([a, b]: Plage) => {
     PAS_UN_PREFIXE.lastIndex = a;
     return b > debut - de && !(PAS_UN_PREFIXE.test(x) && PAS_UN_PREFIXE.lastIndex === debut - de);
-  });
+  };
+  const telephones = telephonesDe(x);
+  if (telephones.some(dedans)) return true;
+  // Comme dans la vraie lecture : ce que les téléphones et les numéros d'assuré ont pris ne cache pas l'indicatif qui les suit.
+  const pris = avecAssures(telephones, [...numerosAssures(x)]).map(([a, b]): Plage => [a, b]);
+  return enCellules(voiler(x, pris)).some(dedans);
 }
 /**
  * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et

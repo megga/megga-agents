@@ -212,6 +212,11 @@ describe("un texte ne déguise pas un numéro en UUID", () => {
     for (const tete of ["+41 79 ", "+4179", "+41 ", "0041 79 ", "079 ", "079-", "(079) ", "06 ", "Tél. 06 ", "+41 79\t", "12/06 ", "7837/079 ", "1.079 ", "4;079\n", "+41 0 ", "0 2 6\t", "079.151 079-0041\t", "0049 (0) 151 "]) cache(`${tete}55501234-4abc-4abc-8abc-abcdefabcdef`, "55501234", tete.trim());
   });
 
+  it("un téléphone qui suit un numéro d'assuré et finit dans l'UUID reste masqué", () => {
+    // Le numéro d'assuré, d'un trait, a son propre jeton : ses chiffres ne cachent pas l'indicatif collé derrière lui.
+    for (const n of ["246042307763858", "7569217076985"]) cache(`${n}:079\t55501234-4abc-4abc-8abc-abcdefabcdef`, n, "079", "55501234");
+  });
+
   it("un numéro d'assuré dont la clé est juste, à cheval sur l'UUID, reste masqué", () => {
     cache("756.92 17076985-4abc-4abc-8abc-abcdefabcdef", "756", "17076985");
   });
