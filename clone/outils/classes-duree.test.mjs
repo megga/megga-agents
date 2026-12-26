@@ -55,7 +55,7 @@ test("un texte huit fois plus long se lit en environ huit fois plus de temps", (
 });
 
 // Les numéros d'assuré (passerelle/src/assures.ts) : chaque début possible, avec chaque séparateur, sans jamais en faire un.
-const CHIFFRES = ["7 ", "8 ", "1.", "7-", "756 ", "756\n", "80 250 ", "80\n", "1\n", "7'569'", "7,569,", "2A ", "1   ", "a 756 92 17 07 69 84 "];
+const CHIFFRES = ["7 ", "8 ", "1.", "7-", "756 ", "756\n", "80 250 ", "80\n", "1\n", "7'569'", "7,569,", "2A ", "1   ", "a 756 92 17 07 69 84 ", "  ", `2A${" ".repeat(200)}`, "1800512345678 ", "NIR 1850578990094,", "80 100 125 160 200 "];
 
 test("une longue suite de chiffres se lit et se masque dans un temps proportionnel à sa longueur", () => {
   const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);

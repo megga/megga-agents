@@ -974,13 +974,13 @@ function enCellules(x: string): [debut: number, fin: number][] {
   return trouves;
 }
 /**
- * Les téléphones d'un texte et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro qui n'a que la forme
- * (sa clé est fausse) laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme.
+ * Les téléphones d'un texte et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro dont la clé est
+ * fausse ou absente laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme.
  */
 function avecAssures(x: string, telephones: Plage[]): [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] {
   const pris = parmi(telephones);
   const deborde = (i: number) => pris(i - 1) && pris(i);
-  const assures = [...numerosAssures(x)].filter((n) => n.sur || !(deborde(n.debut) || deborde(n.fin)));
+  const assures = [...numerosAssures(x)].filter((n) => n.niveau === "sur" || !(deborde(n.debut) || deborde(n.fin)));
   const l: [debut: number, fin: number, genre: "TELEPHONE" | "NUMERO"][] = [];
   for (const [debut, fin, genre] of [...telephones.map(([a, b]) => [a, b, "TELEPHONE"] as const), ...assures.map((n) => [n.debut, n.fin, "NUMERO"] as const)].sort((a, b) => a[0] - b[0])) {
     const d = l.at(-1);
@@ -1273,8 +1273,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
   // un montant (« facture 1250.00 € »), ni une date (« facture 24.12.2026 »), ni une quantité (« commande 150 pièces »). L'unité est
   // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
-  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage. Les blancs qu'un motif relit en
-  // arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
+  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage ; celui qui a la forme d'un numéro
+  // d'assuré est déjà masqué (assures.ts). Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue
+  // suite de lignes vides, il la relirait toute.
   const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|km|(?-i:[gmh])|min|jours?|mois)";
   t = remplacer(
     t,

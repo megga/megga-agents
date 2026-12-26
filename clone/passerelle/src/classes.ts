@@ -944,8 +944,15 @@ export function trouveCle(t: string, borne?: number): boolean {
 
 const carteDans = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn));
 
-/** Les numéros d'assuré d'un genre, dans toutes leurs écritures (assures.ts). */
-const assure = (genre: GenreAssure): Detecteur => ({ raison: genre, trouve: (t) => !numerosAssures(t, genre).next().done, cellules: true });
+/** Les numéros d'assuré d'un genre (assures.ts) ; un numéro seulement possible est masqué par le sas, sans changer la classe. */
+const assure = (genre: GenreAssure): Detecteur => ({
+  raison: genre,
+  trouve: (t) => {
+    for (const n of numerosAssures(t, genre)) if (n.niveau !== "possible") return true;
+    return false;
+  },
+  cellules: true,
+});
 
 const DETECTEURS: Detecteur[] = [
   {
