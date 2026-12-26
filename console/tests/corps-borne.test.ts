@@ -41,7 +41,6 @@ vi.mock("@/lib/auth", async (original) => ({
 }));
 vi.mock("@/lib/clone", async (original) => ({
   ...(await original<typeof import("@/lib/clone")>()),
-  estClone: async () => false,
   cloneDe: async () => ({ titulaire: "t_essai", zone: "europe" }),
   facteurExige: async () => false,
 }));

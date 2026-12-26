@@ -105,7 +105,7 @@ SPECIFIQUE = {
 - Migrer un écran = reprendre la toile à l'identique. Les phrases explicatives encore présentes dans le code (par exemple `lib/admin/textes.ts`) partent quand on migre l'écran concerné, dans la même PR.
 - Tout l'espace client vit sur app.megga.ai ; console.megga.ai est réservée à l'équipe MEGGA. L'espace client est lui-même une console épurée, plusieurs agents par client, en mode simple et avancé.
 - Le logiciel garde la barre multi-agents : clone épinglé, conversations à plusieurs, groupes rangés en dossiers, compte en bas vers les Réglages.
-- La conversation passe par CopilotKit et AG-UI (`/api/copilotkit`, `src/lib/serveur-agents.ts`) ; la preuve d'identité et la session du clone sont dans `src/lib/preuve.ts`, `src/lib/auth.ts`, `src/lib/clone-session.ts` (voir `console/README.md`).
+- La conversation passe par CopilotKit et AG-UI (`/api/accueil/<client>/copilotkit`, `src/lib/tours.ts`) ; la preuve d'identité et la session du clone sont dans `src/lib/preuve.ts`, `src/lib/auth.ts`, `src/lib/clone-session.ts` (voir `console/README.md`).
 - Vérifie le rendu dans le navigateur, en clair et en sombre, sur ordinateur et sur téléphone, avant de rendre.
 """,
 "megga-backend": """

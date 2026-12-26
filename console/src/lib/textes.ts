@@ -64,7 +64,6 @@ export const T = {
   // Erreurs renvoyées par la console (nouveau)
   connectezVous: "Connectez-vous.",
   serviceIndisponible: "Le service ne répond pas. Réessayez dans un instant.",
-  agentsNonBranches: "L'équipe d'agents n'est pas encore connectée.",
 
   // L'accueil des entreprises (lot E2, nouveau) : la conversation qui prépare l'agent du client
   accueilBonjour: (entreprise: string) => `Bonjour ! Je vais préparer l'agent de ${entreprise}. Parlez-moi de votre entreprise : que faites-vous ?`,

@@ -6,7 +6,7 @@ La même application sert l'admin de MEGGA (`/admin`, sur console.megga.ai) et, 
 |---|---|
 | Next.js 16, Tailwind 4, [shadcn/ui](https://ui.shadcn.com) | l'application et ses pièces (`src/components/ui`), aux jetons de la maquette (`src/app/globals.css`) |
 | [Better Auth](https://better-auth.com) | la connexion : clé d'accès (WebAuthn), ou courriel et mot de passe avec la double authentification ; Google et Microsoft dès que leurs clés sont posées |
-| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/copilotkit` branche chaque agent du compte au serveur d'agents |
+| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/accueil/<client>/copilotkit` branche l'accueil d'un client à son agent, dans l'atelier |
 
 Tous les textes visibles sont dans `src/lib/textes.ts`.
 

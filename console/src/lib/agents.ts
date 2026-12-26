@@ -1,5 +1,4 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import type { Base } from "./donnees/base";
 
 export type Agent = {
@@ -32,11 +31,4 @@ function versAgent(l: Ligne): Agent {
 export async function lister(b: Base, utilisateur: string): Promise<Agent[]> {
   const lignes = await b.tous<Ligne>("SELECT * FROM agent WHERE utilisateur = ? ORDER BY cree_le DESC, id DESC", utilisateur);
   return lignes.map(versAgent);
-}
-
-/** Range un agent dans un compte. Aucun écran ne s'en sert plus : seulement les essais de la route des agents (api/copilotkit). */
-export async function creer(b: Base, utilisateur: string, { prenom, metier }: { prenom: string; metier: string }, maintenant = new Date()): Promise<Agent> {
-  const agent: Agent = { id: "ag_" + randomUUID().replace(/-/g, "").slice(0, 20), prenom, metier, couleur: 0, yeux: 0, epingle: false, creeLe: maintenant.toISOString() };
-  await b.ecrire("INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES (?, ?, ?, ?, ?)", agent.id, utilisateur, prenom, metier, agent.creeLe);
-  return agent;
 }
