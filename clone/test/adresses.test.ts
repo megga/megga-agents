@@ -295,7 +295,23 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
       ["Rue du Marché 3\t1204 Genève\tRue du Lac 5\t1003 Lausanne", "[ADRESSE_1]\t[ADRESSE_2]\t[ADRESSE_3]\t[ADRESSE_4]"],
       ["Rue du Marché 3 1204 Genève Bahnhofstrasse 12 8001 Zürich", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3] [ADRESSE_4]"],
       ["Rue du Marché 3 1204 Genève Via Nassa 7", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3]"],
-      ["dossier de Lindenplatz 12-AB48291", "dossier de [PRENOM_1] [NUMERO_1]"],
+      ["dossier de Lindenplatz 12-AB48291", "dossier de [ADRESSE_1]"],
+      ["dossier de Lindenplatz 12-AB48291-7", "dossier de [PRENOM_1] [NUMERO_1]"],
+      ["Rue du Lac 12/App3, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]"],
+      ["Bahnhofstrasse 12/A3 8001 Zürich", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Rue du Lac 3 CH-2000 Neuchâtel", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Passage des Lions 6 au 3e étage", "[ADRESSE_1] au 3e étage"],
+      ["Rendez-vous au Cours de Rive 2, 1204 Genève", "Rendez-vous au [ADRESSE_1], [ADRESSE_2]"],
+      ["Livraison en Place du Marché 3", "Livraison en [ADRESSE_1]"],
+      ["Rue de l'Office 3, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]"],
+      ["chemin du plan 12, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]"],
+      ["Rue du Marché 3 1204 Genève Ruelle du Temple 1", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3]"],
+      ["Rue du Marché 3 1204 Ruelle du Temple 1", "[ADRESSE_1] [ADRESSE_3] [ADRESSE_2]"],
+      ["Rue du Marché 3 1204 Genève Grand-Rue 12", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3]"],
+      ["Rue du Marché 3 1204 Genève Zürcher Strasse 45 8001 Zürich", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3] [ADRESSE_4]"],
+      ["Rue du Marché 3 8001 Zürich Am Bach 4a", "[ADRESSE_1] [ADRESSE_2] [ADRESSE_3]"],
+      ["Via Nassa 7 6826 Riva San Vitale", "[ADRESSE_1] [ADRESSE_2]"],
+      ["Piazza Grande, 6826 Riva San Vitale", "[ADRESSE_1], [ADRESSE_2]"],
       ["Bahnhofstrasse 12-CH-8001 Zürich", "[ADRESSE_1]-[ADRESSE_2]"],
       ["Chemin du Dr. des Alpes 3 et des fleurs des champs", "[ADRESSE_1] et des fleurs des champs"],
     ])
@@ -309,19 +325,21 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
   });
 
   it("un JSON avec des tabulations reste un JSON au retour", () => {
-    for (const ligne of ["Bahnhofstrasse 12\t8001 Zürich\tSchweiz", "Rue du Lac 3\t1204 Genève\tSuisse", "Am Bach 4\t8001\tGenève", "Vu\n1204 Genève\tSuisse", "3 rue du Lac\t1204 Genève", "Rue du Lac,\n3"]) {
+    for (const ligne of ["Bahnhofstrasse 12\t8001 Zürich\tSchweiz", "Rue du Lac 3\t1204 Genève\tSuisse", "Am Bach 4\t8001\tGenève", "Vu\n1204 Genève\tSuisse", "3 rue du Lac\t1204 Genève", "Rue du Lac,\n3", "Bonjour\n8001 Zürich Prof. Klein\nMario Rossi", "Bonjour\n8001 Zürich Frau Keller\nMario Rossi"]) {
       const table = nouvelleTable();
       const { texte } = pseudonymiserLu(JSON.stringify({ r: ligne }), table, []);
       expect(texte, ligne).not.toMatch(/Zürich|Schweiz|Genève|Suisse/);
       expect(JSON.parse(reidentifier(texte, table)).r.replace(/\s/g, " "), ligne).toBe(ligne.replace(/\s/g, " "));
     }
-    // Hors d'un JSON, le texte revient tel quel.
-    const table = nouvelleTable();
-    expect(reidentifier(pseudonymiserLu("3 rue du Lac\t1204 Genève", table, []).texte, table)).toBe("3 rue du Lac\t1204 Genève");
+    // Hors d'un JSON, le texte revient tel quel, même à côté d'un JSON cité.
+    for (const t of ["3 rue du Lac\t1204 Genève", 'Réponse : {"a":"x\\ny"}\nTableau :\n3 rue du Lac\t1204 Genève\tSuisse']) {
+      const table = nouvelleTable();
+      expect(reidentifier(pseudonymiserLu(t, table, []).texte, table), t).toBe(t);
+    }
   });
 
   it("« mise en place », « au cours de » et les mots de travail ne sont pas des rues", () => {
-    for (const t of ["Nous préparons la mise en place du sprint 12.", "Mise en place du Module 3 lundi", "la mise en place de la solution 2, puis tests", "la mise en place d'Office 365", "on a mis en place le Portail 2", "au cours du Trimestre 3", "en cours de Livraison 3", "Passage du Plan 2 au Plan 3", "en route de nuit 3.", "place de concert 2, rang 4", "quai de chargement 3", "la place du sprint 12.", "la route du plan 3.", "la route de la version 3.", "le chemin de la phase 3.", "la place du 3.", "Golfplatz 18", "Garagenplatz 12", "Zahlungsweg 2", "Vertriebsweg 2", "In der Tabelle 3"])
+    for (const t of ["Nous préparons la mise en place du sprint 12.", "Mise en place du Module 3 lundi", "la mise en place de la solution 2, puis tests", "la mise en place d'Office 365", "on a mis en place le Portail 2", "la mise en Place du Portail 2", "au cours du Trimestre 3", "en cours de Livraison 3", "Passage du Plan 2 au Plan 3", "en route de nuit 3.", "place de concert 2, rang 4", "quai de chargement 3", "la place du sprint 12.", "la route du plan 3.", "la route de la version 3.", "le chemin de la phase 3.", "la place du 3.", "Golfplatz 18", "Garagenplatz 12", "Zahlungsweg 2", "Vertriebsweg 2", "In der Tabelle 3"])
       expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
   });
 
