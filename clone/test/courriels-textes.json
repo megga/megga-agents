@@ -77,7 +77,7 @@
   "sujet": "Double authentification activée sur votre compte MEGGA",
   "titre": "Double authentification activée",
   "corps": [
-   "Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils."
+   "Si ce n'est pas vous, choisissez « Ce n'était pas moi », puis contactez le support."
   ],
   "details": [
    [
@@ -318,7 +318,7 @@
   "sujet": "Votre compte sera effacé le 15 novembre 2027",
   "titre": "Votre compte sera effacé dans 1 mois",
   "corps": [
-   "Votre dernière connexion date de 11 mois.",
+   "Votre dernière connexion date de plus de 11 mois.",
    "Connectez-vous avant le 15 novembre 2027 pour garder votre compte."
   ],
   "bouton": "Se connecter"

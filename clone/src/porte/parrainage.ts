@@ -80,8 +80,10 @@ export async function rattacher(env: Env, filleul: string, brut: unknown, deja =
       .run();
     if (!ecrit.meta.changes) return "ignore";
     // Le parrain est prévenu (notification et courriel) ; une instance injoignable ne change rien au rattachement.
+    // Le compte de l'année ne sert qu'au texte : illisible, l'annonce part comme sous le plafond.
     try {
-      await (await instanceDe(env, p.titulaire, p.zone)).annoncerFilleul(filleul, (await recompensesDeLAnnee(env, p.titulaire)) >= PARRAINAGE.plafondAn);
+      const n = await recompensesDeLAnnee(env, p.titulaire).catch(() => 0);
+      await (await instanceDe(env, p.titulaire, p.zone)).annoncerFilleul(filleul, n >= PARRAINAGE.plafondAn);
     } catch {
       console.log(JSON.stringify({ porte: "parrainage-annonce-en-panne" }));
     }

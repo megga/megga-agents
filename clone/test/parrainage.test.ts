@@ -97,7 +97,7 @@ describe("la naissance avec un code", () => {
     expect((await appel("/reglages/theme", { jeton: p.jeton, methode: "PUT", corps: { theme: "sombre" } })).statut).toBe(200);
     await inscrire("theme-p-f@exemple.fr", { parrain: p.code });
     const [c] = await vers("theme-p@exemple.fr");
-    expect(c.html).toContain('content="dark only"');
+    expect(c.html).toContain('name="supported-color-schemes" content="dark only"');
     expect(c.html).toContain("#121416");
     expect(c.html).toContain("https://megga-ai.api-963.workers.dev/courriels/logo-bandeau.png");
     expect(c.html).not.toContain("-clair.png");
@@ -116,7 +116,7 @@ describe("la naissance avec un code", () => {
     expect(c.html).toContain("Quelqu&#39;un a rejoint MEGGA grâce à vous");
     // Le bouton mène à Parrainage ; le gabarit commun, dans le thème clair par défaut, sans les images de megga.ch.
     expect(c.html).toContain('href="https://app.megga.ai/clone/parrainage"');
-    expect(c.html).toContain('content="light only"');
+    expect(c.html).toContain('name="supported-color-schemes" content="light only"');
     expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
     expect(`${c.texte}${c.html}`).not.toMatch(/Dominique|nai1-f/);
     // Le filleul, lui, ne reçoit rien à l'inscription.
@@ -283,7 +283,10 @@ describe("la récompense", () => {
     expect((await moi(p.jeton)).credits.offerts).toBe(100);
     const mots = (await vers("plaf@exemple.fr")).map((c) => c.sujet);
     expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Plafond de parrainages atteint"]);
-    // Inscrit alors que le plafond est atteint : l'e-mail ne promet pas de crédits.
+    // Inscrit alors que le plafond est atteint : ni la notification ni l'e-mail ne promettent de crédits.
+    expect(await notifications(p.jeton)).toContain("Une personne s'est inscrite avec votre lien de parrainage. Vos parrainages rapportent de nouveau des crédits dès le 1er janvier.");
+    // Une seule promesse de crédits : celle du premier filleul, inscrit sous le plafond.
+    expect((await notifications(p.jeton)).filter((t) => t.includes("Vous recevrez"))).toHaveLength(1);
     expect((await vers("plaf@exemple.fr"))[0].texte).toContain("rapportent de nouveau");
     expect((await vers("plaf@exemple.fr"))[0].texte).not.toContain("Vous recevrez");
     expect((await vers("plaf@exemple.fr"))[1].texte).toMatch(/le\u00A01er\u00A0janvier/);

@@ -11,9 +11,9 @@ export function sujetDe(id: DonneesCourriel["id"], geste: (typeof GESTES)[number
   const d = {
     "c-inscription": { id: "c-inscription", code: "000000" },
     "c-oubli": { id: "c-oubli", code: "000000" },
-    "c-adresse": { id: "c-adresse", code: "000000" },
+    "c-adresse": { id: "c-adresse", code: "000000", sansMotDePasse: false },
     "c-nouvelle": { id: "c-nouvelle", code: "000000" },
-    "c-preuve": { id: "c-preuve", code: "000000" },
+    "c-preuve": { id: "c-preuve", code: "000000", sansMotDePasse: false },
     "c-equipe": { id: "c-equipe", code: "000000" },
     "s-connexion": { id: "s-connexion", appareil: "x", ...MOMENT, lien: LIEN },
     "s-modif": { id: "s-modif", geste, ...MOMENT, lien: LIEN },
@@ -29,8 +29,11 @@ export function sujetDe(id: DonneesCourriel["id"], geste: (typeof GESTES)[number
   return rendreCourriel(donnees).sujet;
 }
 
-/** Le thème d'un e-mail rendu, lu dans son HTML. */
-export const themeDe = (html: string) => (html.includes('content="dark only"') ? "sombre" : html.includes('content="light only"') ? "clair" : null);
+/** Le thème d'un e-mail rendu, lu dans `supported-color-schemes` (`color-scheme` est le même dans tous). */
+export const themeDe = (html: string) => {
+  const schema = html.match(/<meta name="supported-color-schemes" content="([^"]*)">/)?.[1];
+  return schema === "dark only" ? "sombre" : schema === "light only" ? "clair" : schema === "light dark" ? "systeme" : null;
+};
 
 /** Un e-mail « Compte modifié » (s-modif), quel que soit son geste. */
 export const estModif = (sujet: string) => GESTES.some((g) => sujetDe("s-modif", g) === sujet);

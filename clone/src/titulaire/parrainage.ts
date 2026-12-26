@@ -14,8 +14,9 @@ export type Raison = "filleul" | "parrain" | "plafond" | "inscrit";
 type Compte = { restants?: number; plein?: boolean };
 
 /** Le texte de la notification de l'app, pour chaque raison. */
-export function notification(raison: Raison, credits: number): string {
-  if (raison === "inscrit") return `Une personne s'est inscrite avec votre lien de parrainage. Vous recevrez ${PARRAINAGE.creditsParrain} crédits quand elle s'abonnera.`;
+export function notification(raison: Raison, credits: number, plein = false): string {
+  if (raison === "inscrit")
+    return `Une personne s'est inscrite avec votre lien de parrainage. ${plein ? "Vos parrainages rapportent de nouveau des crédits dès le 1er janvier." : `Vous recevrez ${PARRAINAGE.creditsParrain} crédits quand elle s'abonnera.`}`;
   if (raison === "filleul") return `Merci pour votre abonnement : ${credits} crédits offerts sont ajoutés à votre compte. Ils ne périment pas.`;
   if (raison === "parrain") return `Votre parrainage vous rapporte ${credits} crédits : la personne que vous avez invitée s'est abonnée.`;
   return `Votre parrainage a bien compté. Le plafond de ${PARRAINAGE.plafondAn} parrainages récompensés de l'année est atteint : il revient le 1er janvier.`;
@@ -52,7 +53,7 @@ export async function offrir(m: Magasin, cle: string, credits: number, raison: R
   if (!Number.isInteger(credits) || credits < 0 || credits > 10_000) throw new Error("crédits invalides");
   const e = await empreinte(cle);
   if (m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", e)) return false;
-  const texte = await m.c(notification(raison, credits), "notifications:texte");
+  const texte = await m.c(notification(raison, credits, extra.plein), "notifications:texte");
   // Une relivraison simultanée a pu passer pendant le chiffrement : la clé est revue avant d'écrire.
   if (m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", e)) return false;
   m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", e, Date.now());

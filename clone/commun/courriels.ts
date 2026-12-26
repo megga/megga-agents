@@ -83,11 +83,15 @@ interface Moment {
 }
 
 export type IdCode = "c-inscription" | "c-oubli" | "c-adresse" | "c-nouvelle" | "c-preuve" | "c-equipe";
+/** Les codes dont la note dit de changer le mot de passe. */
+export type IdCodeNote = "c-adresse" | "c-preuve";
 
 /** Les données de chaque e-mail. `lien` est l'adresse du bouton ; les liens discrets ont leur propre nom. */
 export type DonneesCourriel =
   // `sansMotDePasse` : un compte né de Google, Microsoft ou Apple qui n'en a pas créé ; l'e-mail ne lui dit pas de le changer.
-  | { id: IdCode; code: string; sansMotDePasse?: boolean }
+  // Obligatoire là où la note parle du mot de passe : un envoi qui l'oublie ne compile pas.
+  | { id: Exclude<IdCode, IdCodeNote>; code: string }
+  | { id: IdCodeNote; code: string; sansMotDePasse: boolean }
   | ({ id: "s-connexion"; appareil: string; ville?: string; lien: string } & Moment)
   | ({ id: "s-modif"; geste: Geste; appareil?: string; ville?: string; sansMotDePasse?: boolean; lien: string } & Moment)
   | ({ id: "s-pasmoi"; appareil: string; sansMotDePasse?: boolean; lien: string } & Moment)
@@ -298,22 +302,35 @@ const SINON = "Si ce n'est pas vous, choisissez « Ce n'était pas moi » dans S
 /** La même, plus courte, dans la carte : le bouton y mène déjà à Activité et appareils. */
 const SINON_COURT = "Si ce n'est pas vous,\nchoisissez « Ce n'était pas moi ».";
 const SINON_SUPPORT = "Si ce n'est pas vous, contactez le support.";
+/** Une protection ajoutée par un autre : fermer son appareil ne la retire pas, seul le support le peut. */
+const SINON_ACTIVITE_SUPPORT = "Si ce n'est pas vous, choisissez « Ce n'était pas moi », puis contactez le support.";
 const SINON_MOT_DE_PASSE = "Si ce n'est pas vous, changez votre mot de passe.";
 const CONTACTER = "Contacter le support";
 const CHANGER = "Changer le mot de passe";
-const ABSENCE = "Votre dernière connexion date de 11 mois.";
+const ABSENCE = "Votre dernière connexion date de plus de 11 mois.";
 const AVANT_CETTE_DATE = "Connectez-vous avant cette date pour garder votre compte.";
 /** Le plafond de l'année atteint : quand les parrainages rapportent de nouveau (« des crédits », « des conversations »). */
 const deNouveau = (quoi: "crédits" | "conversations") => `Vos parrainages rapportent de nouveau des ${quoi} dès le 1er janvier.`;
 /** Ces gestes nomment l'appareil qui les a faits, pas celui qui est déconnecté. */
 const DEPUIS: ReadonlySet<Geste> = new Set<Geste>(["Appareil déconnecté", "Autres appareils déconnectés"]);
+/** Ces gestes ajoutent une protection que « Ce n'était pas moi » ne retire pas. */
+const PROTECTION: ReadonlySet<Geste> = new Set<Geste>(["Double authentification activée", "Clé d'accès ajoutée"]);
 /**
- * Ce que la personne peut faire si la modification ne vient pas d'elle. Son mot de passe changé, elle ne peut plus entrer :
- * le support. Une session fermée après cinq codes faux n'est plus dans la liste des appareils : le mot de passe, ou le
- * support si le compte n'en a pas. Partout ailleurs, « Ce n'était pas moi ».
+ * Ce que la personne peut faire si la modification ne vient pas d'elle. Son mot de passe changé, elle en pose un nouveau par
+ * « Mot de passe oublié », qui ferme toutes les sessions. Cinq codes faux ont fermé la session, qui n'est plus dans la liste
+ * des appareils : le même chemin, ou le support si le compte n'a pas de mot de passe. Une protection ajoutée : « Ce n'était
+ * pas moi », puis le support. Partout ailleurs, « Ce n'était pas moi ».
  */
-const issueDe = (geste: Geste, sansMotDePasse?: boolean): "support" | "motDePasse" | "activite" =>
-  geste === "Mot de passe changé" ? "support" : geste === "Cinq codes faux, session fermée" ? (sansMotDePasse ? "support" : "motDePasse") : "activite";
+const issueDe = (geste: Geste, sansMotDePasse?: boolean): "support" | "motDePasse" | "protection" | "activite" =>
+  geste === "Mot de passe changé"
+    ? "motDePasse"
+    : geste === "Cinq codes faux, session fermée"
+      ? sansMotDePasse
+        ? "support"
+        : "motDePasse"
+      : PROTECTION.has(geste)
+        ? "protection"
+        : "activite";
 const quand = (m: Moment): [string, string] => ["Quand", `${m.date}, ${m.heure}`];
 
 /** Une adresse de lien ou d'image : https ou mailto ; http seulement vers la machine locale (essais de la console). */
@@ -355,7 +372,7 @@ function modele(d: DonneesCourriel): Modele {
     case "c-equipe": {
       const c = CODES[d.id];
       // Le code d'un seul tenant, dans l'aperçu comme dans la carte : un double clic le sélectionne.
-      return { sujet: c.sujet, apercu: d.code + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: d.code, note: c.note && d.sansMotDePasse ? NOTE_SANS_MOT_DE_PASSE : c.note, aide: true };
+      return { sujet: c.sujet, apercu: d.code + (c.apres ?? ""), titre: c.titre, intro: c.intro, code: d.code, note: c.note && "sansMotDePasse" in d && d.sansMotDePasse ? NOTE_SANS_MOT_DE_PASSE : c.note, aide: true };
     }
     case "s-connexion":
       return {
@@ -372,7 +389,7 @@ function modele(d: DonneesCourriel): Modele {
         sujet: `${d.geste} sur votre compte MEGGA`,
         titre: d.geste,
         details: [...(d.appareil ? [[DEPUIS.has(d.geste) ? "Depuis" : "Appareil", d.appareil] as [string, string]] : []), ...(d.ville ? [["Lieu", `Près de ${d.ville}`] as [string, string]] : []), quand(d)],
-        corps: [{ support: SINON_SUPPORT, motDePasse: SINON_MOT_DE_PASSE, activite: SINON }[issue]],
+        corps: [{ support: SINON_SUPPORT, motDePasse: SINON_MOT_DE_PASSE, protection: SINON_ACTIVITE_SUPPORT, activite: SINON }[issue]],
         bouton: issue === "support" ? b(CONTACTER, support) : b(issue === "motDePasse" ? CHANGER : "Activité et appareils", d.lien),
         aide: issue !== "support",
       };
@@ -992,7 +1009,7 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
         "lilas",
         [
           d.appareil ? { b: "valeur", t: DEPUIS.has(d.geste) ? `Depuis ${d.appareil}` : d.appareil, gris: [lieu(d.ville), moment(d)].filter(Boolean).join("\n") } : { b: "valeur", t: d.date, gris: [d.heure, lieu(d.ville)].filter(Boolean).join("\n") },
-          { b: "textes", t: [issueDe(d.geste, d.sansMotDePasse) === "activite" ? SINON_COURT : couper(m.corps![0], [["vous,", "\n"]])] },
+          { b: "textes", t: [issueDe(d.geste, d.sansMotDePasse) === "activite" ? SINON_COURT : couper(m.corps![0], [["vous,", "\n"], ["pas moi »,", "\n"]])] },
           action,
         ],
         d.geste === "Prénom changé" || d.geste === "Clone ouvert" ? undefined : "cadenas",
@@ -1017,7 +1034,7 @@ function mise(d: DonneesCourriel, m: Modele, textes: TextesAFournir): Mise {
       return simple("lilas", [{ b: "textes", t: [d.jamais ? "Vous ne vous êtes pas connecté\rdepuis 30 jours." : "Votre abonnement est terminé\net vous ne vous êtes pas connecté\rdepuis 30 jours.", `${d.agent.prenom} garde tout\rjusqu'au ${d.date}.`, couper(AVANT_CETTE_DATE, [["date", "\n"]])] }, action], scene("pause", d.agent));
     case "a-effacement": {
       const feuille = feuilleDe(d.date);
-      return { fond: "lilas", titre: ["Votre compte sera effacé le", ...(feuille ? [] : [geante(d.date)])], feuille: feuille ?? undefined, blocs: aCote({ b: "textes", t: [couper(ABSENCE, [["connexion", "\r"]]), couper(AVANT_CETTE_DATE, [["date", "\n"]])] }) };
+      return { fond: "lilas", titre: ["Votre compte sera effacé le", ...(feuille ? [] : [geante(d.date)])], feuille: feuille ?? undefined, blocs: aCote({ b: "textes", t: [couper(ABSENCE, [["connexion", "\n"]]), couper(AVANT_CETTE_DATE, [["date", "\n"]])] }) };
     }
     case "a-essai":
       return { fond: "lilas", titre: ["Votre essai se termine dans", geante(pluriel(d.jours, "jour"))], image: "essai", blocs: [{ b: "valeur", t: d.prix, gris: `Premier paiement le ${d.date}\n${d.offre}, ${RYTHMES[d.rythme]}` }, ...phrases, action] };

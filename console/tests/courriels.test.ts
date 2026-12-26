@@ -87,7 +87,7 @@ describe("le rendu", () => {
   });
 
   it("le thème demandé, le sujet, le HTML et le texte du gabarit vont tels quels à l'envoi", async () => {
-    await envoyerCourriel("a@exemple.fr", { id: "c-preuve", code: "123456" }, "sombre");
+    await envoyerCourriel("a@exemple.fr", { id: "c-preuve", code: "123456", sansMotDePasse: false }, "sombre");
     const [m] = etat.courriels;
     expect(m.sujet).toBe(sujetDe("c-preuve"));
     expect(themeDe(m.html)).toBe("sombre");

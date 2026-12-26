@@ -14,9 +14,9 @@ const VISA = { marque: "Visa", fin: "4242" };
 export const EXEMPLES: DonneesCourriel[] = [
   { id: "c-inscription", code: "482913" },
   { id: "c-oubli", code: "731058" },
-  { id: "c-adresse", code: "219664" },
+  { id: "c-adresse", code: "219664", sansMotDePasse: false },
   { id: "c-nouvelle", code: "905377" },
-  { id: "c-preuve", code: "648120" },
+  { id: "c-preuve", code: "648120", sansMotDePasse: false },
   { id: "c-equipe", code: "377402" },
   { id: "s-connexion", appareil: "Safari sur Mac", ville: "Lausanne", ...MOMENT, lien: ACTIVITE },
   { id: "s-modif", geste: "Double authentification activée", appareil: "Chrome sur Windows", ville: "Genève", ...MOMENT, lien: ACTIVITE },

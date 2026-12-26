@@ -529,7 +529,7 @@ describe("l'abonnement", () => {
     expect(pause.sujet).toBe("Zephi est en pause");
     expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
     // Le prénom du clone (Zephi, celui d'avant l'onboarding), dans le thème clair, et sa mascotte sous la couverture.
-    expect(pause.html).toContain('content="light only"');
+    expect(pause.html).toContain('name="supported-color-schemes" content="light only"');
     expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-bandeau.png"), expect.stringContaining("/courriels/bandeau-pause-zephi.png")]);
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
@@ -875,7 +875,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(pause.sujet).toBe("Nilo est en pause");
     expect(pause.html.match(/<h1[^>]*>(.*?)<\/h1>/)![1].replace(/<[^>]*>/g, " ").replace(/[\s\u00A0]+/g, " ").trim()).toBe("Nilo est en pause");
     expect(pause.html).toContain("/courriels/bandeau-pause-nilo.png");
-    expect(pause.html).toContain('content="light only"');
+    expect(pause.html).toContain('name="supported-color-schemes" content="light only"');
   });
 });
 

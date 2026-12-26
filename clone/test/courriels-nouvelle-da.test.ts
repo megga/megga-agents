@@ -301,7 +301,7 @@ describe("la carte", () => {
   });
   it("a-effacement : la version texte dit la date, le délai et l'absence", () => {
     const r = rendreCourriel(DONNEES["a-effacement"]);
-    expect(r.texte).toContain(francais("Votre dernière connexion date de 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte."));
+    expect(r.texte).toContain(francais("Votre dernière connexion date de plus de 11 mois. Connectez-vous avant le 15 novembre 2027 pour garder votre compte."));
     expect(r.texte.split("\n")[0]).toBe(francais("Votre compte sera effacé dans 1 mois"));
   });
 });
@@ -362,7 +362,9 @@ describe("les corrections de Julien du 26.12.2026", () => {
   });
   it("s-modif : ce qui est proposé suit le geste", () => {
     const cas = [
-      ["Mot de passe changé", {}, "Si ce n'est pas vous, contactez le support.", "Contacter le support", "mailto:support@megga.ai"],
+      ["Mot de passe changé", {}, "Si ce n'est pas vous, changez votre mot de passe.", "Changer le mot de passe", "https://app.megga.ai/clone/securite/activite"],
+      ["Double authentification activée", {}, "Si ce n'est pas vous, choisissez « Ce n'était pas moi », puis contactez le support.", "Activité et appareils", "https://app.megga.ai/clone/securite/activite"],
+      ["Clé d'accès ajoutée", {}, "Si ce n'est pas vous, choisissez « Ce n'était pas moi », puis contactez le support.", "Activité et appareils", "https://app.megga.ai/clone/securite/activite"],
       ["Cinq codes faux, session fermée", {}, "Si ce n'est pas vous, changez votre mot de passe.", "Changer le mot de passe", "https://app.megga.ai/clone/securite/activite"],
       ["Cinq codes faux, session fermée", { sansMotDePasse: true }, "Si ce n'est pas vous, contactez le support.", "Contacter le support", "mailto:support@megga.ai"],
       ["Clé d'accès supprimée", {}, "Ce n'était pas moi", "Activité et appareils", "https://app.megga.ai/clone/securite/activite"],
