@@ -1,10 +1,12 @@
 // Les aides des essais de l'admin : un accès de membre fabriqué, la capture d'un refus,
 // et une base en mémoire avec les tables de Better Auth et celles de la console.
+import { randomUUID } from "node:crypto";
 import { getMigrations } from "better-auth/db/migration";
 import { droitsEffectifs, type Acces, type Perimetre } from "@/lib/admin/acces";
 import { SUPERADMIN, type Droit } from "@/lib/admin/droits";
 import { accesDe, ajouterMembre } from "@/lib/admin/membres";
-import { Refus } from "@/lib/agents";
+import { jourZurich } from "@/lib/admin/usage";
+import { type Agent, Refus } from "@/lib/agents";
 import { optionsAuth } from "@/lib/auth";
 import { preparer } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
@@ -36,6 +38,19 @@ export async function compte(b: Base, c: { id: string; courriel: string; nom?: s
   const quand = c.creeLe ?? T0.toISOString();
   await b.ecrire('INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
     c.id, c.nom ?? c.id.toUpperCase(), c.courriel, false, quand, quand);
+}
+
+/** Un agent rangé dans un compte, tel que lib/agents.ts le relit. */
+export async function semerAgent(b: Base, utilisateur: string, a: Pick<Agent, "prenom" | "metier"> & Partial<Agent>, quand = T0): Promise<Agent> {
+  const agent: Agent = { id: `ag_${randomUUID()}`, couleur: 0, yeux: 0, epingle: false, creeLe: quand.toISOString(), ...a };
+  await b.ecrire("INSERT INTO agent (id, utilisateur, prenom, metier, couleur, yeux, epingle, cree_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    agent.id, utilisateur, agent.prenom, agent.metier, agent.couleur, agent.yeux, agent.epingle, agent.creeLe);
+  return agent;
+}
+
+/** Les messages d'un agent, le jour de Zurich de quand : une ligne par jour. */
+export async function semerMessages(b: Base, agent: string, messages: number, quand = T0): Promise<void> {
+  await b.ecrire("INSERT INTO usage_agent (agent, jour, messages) VALUES (?, ?, ?)", agent, jourZurich(quand), messages);
 }
 
 /** Un membre de l'admin et son compte (créé s'il manque) ; rend son accès à T0. */

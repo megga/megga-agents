@@ -13,7 +13,7 @@ export const ADMIN_MAX = 1_000_000;
 
 /**
  * Trois réserves séparées, en octets : le plus gros corps admis, la part d'un compte et le total. Les écritures (premiers pas,
- * agents, groupes), celles de l'admin (lib/admin/garde.ts) et les tours de conversation (les deux routes de CopilotKit).
+ * agents, groupes), celles de l'admin (lib/admin/garde.ts) et les tours de conversation (l'accueil d'un client).
  * Réglées pour l'instance de hebergement/wrangler.jsonc.
  */
 export const RESERVES = {

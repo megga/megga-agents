@@ -15,14 +15,13 @@ import {
 } from "@/lib/admin/comptes";
 import { modifierMembre, retirerMembre } from "@/lib/admin/membres";
 import { TA } from "@/lib/admin/textes";
-import { compterTour, noterConnexion } from "@/lib/admin/usage";
-import { creer } from "@/lib/agents";
+import { noterConnexion } from "@/lib/admin/usage";
 import { CHEMINS_ADMIN_FERMES, CHEMINS_JETONS_FERMES, optionsAuth } from "@/lib/auth";
 import { preparer } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
 import { baseVide, moteurParDefaut } from "../moteurs";
-import { acces, baseEssai, colonnes, compte, membre, refusAsync, T0 } from "./aides";
+import { acces, baseEssai, colonnes, compte, membre, refusAsync, semerAgent, semerMessages, T0 } from "./aides";
 
 // Les comptes de la console et leur suspension : la liste, la fiche, les totaux de la vue d'ensemble ; suspendre, réactiver,
 // déconnecter partout, par l'adaptateur interne de Better Auth (ses routes HTTP de l'extension admin restent fermées).
@@ -238,12 +237,12 @@ describe("la liste des comptes", () => {
     await membre(db, { utilisateur: "chef", role: "superadmin" });
     await db.ecrire("UPDATE \"user\" SET \"createdAt\" = ? WHERE id = 'chef'", avant(5).toISOString());
     await db.ecrire("UPDATE \"user\" SET banned = ?, \"banReason\" = 'Abus' WHERE id = 'd'", true);
-    const a1 = await creer(db, "c", { prenom: "Lou", metier: "garage" }, T0);
-    const a2 = await creer(db, "c", { prenom: "Max", metier: "garage" }, T0);
-    await compterTour(db, a1.id, avant(31)); // hors des 30 jours
-    await compterTour(db, a1.id, avant(29));
-    await compterTour(db, a1.id, T0);
-    await compterTour(db, a2.id, T0);
+    const a1 = await semerAgent(db, "c", { prenom: "Lou", metier: "garage" });
+    const a2 = await semerAgent(db, "c", { prenom: "Max", metier: "garage" });
+    await semerMessages(db, a1.id, 1, avant(31)); // hors des 30 jours
+    await semerMessages(db, a1.id, 1, avant(29));
+    await semerMessages(db, a1.id, 1);
+    await semerMessages(db, a2.id, 1);
     await noterConnexion(db, "c", T0);
     expect(await tous(db, T0)).toEqual([
       { id: "c", entreprise: "Garage du Lac", courriel: "garage@exemple.test", image: null, inscritLe: T0.toISOString(), derniereConnexion: T0.toISOString(),
@@ -324,9 +323,9 @@ describe("les pages et la recherche", () => {
 
 describe("la fiche d'un compte", () => {
   it("ses agents et leurs messages, ses sessions ouvertes ; jamais une adresse IP", async () => {
-    const a1 = await creer(db, "c", { prenom: "Lou", metier: "garage", couleur: 2 }, T0);
-    await compterTour(db, a1.id, T0);
-    await compterTour(db, a1.id, avant(40));
+    const a1 = await semerAgent(db, "c", { prenom: "Lou", metier: "garage", couleur: 2 });
+    await semerMessages(db, a1.id, 1);
+    await semerMessages(db, a1.id, 1, avant(40));
     const session = (...v: (string | null)[]) => db.ecrire(
       'INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "ipAddress", "userAgent", "userId") VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ...v);
     await session("s1", "2026-11-25T10:00:00.000Z", "t1", T0.toISOString(), T0.toISOString(), "203.0.113.42", "Mozilla/5.0 Essai", "c");
@@ -347,12 +346,11 @@ describe("les totaux de la console", () => {
   it("comptes et agents en tout ; messages et inscriptions jour par jour sur la période", async () => {
     await compte(db, { id: "d", courriel: "d@exemple.test", creeLe: avant(2).toISOString() });
     await compte(db, { id: "e", courriel: "e@exemple.test", creeLe: avant(10).toISOString() });
-    const a = await creer(db, "c", { prenom: "Lou", metier: "garage" }, T0);
-    await creer(db, "d", { prenom: "Max", metier: "sante" }, T0);
-    await compterTour(db, a.id, T0);
-    await compterTour(db, a.id, T0);
-    await compterTour(db, a.id, avant(2));
-    await compterTour(db, a.id, avant(9));
+    const a = await semerAgent(db, "c", { prenom: "Lou", metier: "garage" });
+    await semerAgent(db, "d", { prenom: "Max", metier: "sante" });
+    await semerMessages(db, a.id, 2);
+    await semerMessages(db, a.id, 1, avant(2));
+    await semerMessages(db, a.id, 1, avant(9));
     const t = await totauxConsole(db, 7, T0);
     expect([t.comptes, t.agents, t.messages]).toEqual([3, 2, 3]);
     expect(t.parJour).toHaveLength(7);

@@ -31,9 +31,8 @@ const RESTE_PAS_MS = 10;
 // Le corps d'une demande d'export : le registre d'effacements scellé y voyage (quelques Ko par millier d'effacements).
 const CORPS_MAX = 16 * 1024 * 1024;
 const ROUTES = new Set(["/interne/vider", "/interne/exporter"]);
-// Les routes de CopilotKit (src/app/api/copilotkit, src/app/api/accueil/[client]/copilotkit) : des flux longs, même avant
-// leurs premiers en-têtes.
-const FLUX = /^\/api\/(copilotkit|accueil\/[^/]+\/copilotkit)(\/|$)/;
+// La route de CopilotKit (src/app/api/accueil/[client]/copilotkit) : des flux longs, même avant leurs premiers en-têtes.
+const FLUX = /^\/api\/accueil\/[^/]+\/copilotkit(\/|$)/;
 
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 /** Un code de texte (celui de la cause d'abord), sinon le nom : jamais un message, jamais le code numérique d'une DOMException. */
