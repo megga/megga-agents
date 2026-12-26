@@ -5,10 +5,11 @@ import { enteteCompte } from "@/components/clone/compte-onglet";
 import { AUTRE_COMPTE, EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 
 // La double authentification : un compte qui l'a activée finit sa connexion sur /connexion/code. Les clés d'accès : la
-// connexion sans mot de passe, et la preuve d'identité au plancher du clone. Le logiciel du clone dit pour quel compte il
-// agit (l'en-tête du compte de l'onglet, components/clone/compte-onglet.ts ; ailleurs, aucun) : un onglet resté sur un autre
+// connexion sans mot de passe, et la preuve d'identité au plancher du clone. Les écrans du clone qui ont dit leur
+// compte (la coquille du logiciel, l'étape de sécurité, le parrainage : components/clone/compte-onglet.ts) le portent ici
+// aussi, en en-tête ; ailleurs (l'admin, la connexion), aucun : un onglet resté sur un autre
 // compte ne touche jamais au compte de la session (lib/auth.ts, CHEMINS_DU_COMPTE), et ce refus se dit comme une session
-// expirée (components/clone/etats.tsx, SessionExpiree).
+// expirée (components/clone/etats.tsx, SessionExpiree ; hors du logiciel, l'écran le dit lui-même).
 export const authClient = createAuthClient({
   plugins: [twoFactorClient({ twoFactorPage: "/connexion/code" }), passkeyClient()],
   fetchOptions: {
