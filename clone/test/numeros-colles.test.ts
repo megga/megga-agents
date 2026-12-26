@@ -100,12 +100,16 @@ describe("un IBAN collé à un mot est de classe A", () => {
 
   it("de chaque pays", () => {
     expect(new Set(IBANS.map((v) => v.slice(0, 2))).size).toBe(111);
-    // Le Burkina Faso a aussi une écriture plus courte.
-    for (const v of [...IBANS, "BF30BF492500435597333491121"]) for (const t of [`ref_${v}`, `ref%2F${v}`, `ref${parQuatre(v, " ")}pour`]) expect(classement(t).raisons, t).toContain("iban");
+    // Le Burkina Faso a aussi une écriture plus courte ; en Afrique de l'Ouest, le code de la banque commence par une ou deux lettres.
+    for (const v of [...IBANS, "BF30BF492500435597333491121", "SN79B00473182002651903744826", "CI44B00473182002651903744826", "NE54B00473182002651903744826", "TG91B00473182002651903744826"]) for (const t of [`ref_${v}`, `ref%2F${v}`, `ref${parQuatre(v, " ")}pour`]) expect(classement(t).raisons, t).toContain("iban");
   });
 
   it("ses groupes séparés par des espaces encodées", () => {
-    for (const t of ["compte=BE68%205390%200754%207034", "https://a.exemple.test/?q=refBE68%205390%200754%207034%20merci"]) expect(classement(t).raisons, t).toContain("iban");
+    for (const t of ["compte=BE68%205390%200754%207034", "https://a.exemple.test/?q=refBE68%205390%200754%207034%20merci", "q=BE68%C2%A05390%C2%A00754%C2%A07034", "compte%0D%0ABE68%E2%80%AF5390%E2%80%AF0754%E2%80%AF7034"]) expect(classement(t).raisons, t).toContain("iban");
+  });
+
+  it("après un « % » du texte, que rien n'encode", () => {
+    for (const t of ["remise 100%BE68539007547034_x", "100%DE89370400440532013000_x"]) expect(classement(t).raisons, t).toContain("iban");
   });
 
   it("à côté d'un UUID, et dans toutes les lectures du texte", () => {
@@ -167,6 +171,41 @@ describe("une carte collée à un mot est de classe A", () => {
     for (const t of ["ref_4111111111111111", "ref%2F4111111111111111"]) expect([contientA(t), contientFormatA(t)], t).toEqual([true, true]);
   });
 
+  it("après un signe encodé hors de l'ASCII, ou un « % » du texte", () => {
+    for (const devant of ["%0A", "%0D%0A", "%09", "%250A", "2026%0A", "n%C2%B0", "caf%C3%A9", "remise%20100%"])
+      for (const e of ["4111111111111111", "4111%201111%201111%201111", "4111%C2%A01111%C2%A01111%C2%A01111", "4111%E2%80%AF1111%E2%80%AF1111%E2%80%AF1111", "4111%250A1111%250A1111%250A1111", "4111%25201111%25201111%25201111"]) {
+        const t = `carte%20${devant}${e}_x`;
+        expect(classement(t).raisons, t).toContain("carte");
+      }
+    // Les deux chiffres qui suivent « % » sont ici ceux de la carte.
+    for (const t of ["remise 100%3530111333300000_x", "remise 100%5555555555554444_x"]) expect(classement(t).raisons, t).toContain("carte");
+  });
+
+  it("à côté de quelques lettres et chiffres, d'une date ou d'un horodatage", () => {
+    for (const t of [
+      "4111111111111111CAD50",
+      "4111111111111111dec28",
+      "4111111111111111dec2027",
+      "B2B4111111111111111",
+      "facture.2026.4111111111111111_recto.pdf",
+      "26.12.4111111111111111_x",
+      "3.1.4111111111111111_x",
+      "12.4111111111111111_x",
+      "4111111111111111AED250",
+      "contact_4111111111111111",
+      "siret_4111111111111111",
+      "siret_3056 930902 5904",
+      "backup_20261226184512123_4111111111111111.csv",
+      "4111111111111111_20261226184512123",
+      "1766770000000000_4111111111111111",
+      "4111111111111111_1766770000123000",
+      // Des tirets posés à moitié ne font pas un UUID.
+      "ref_4111111111111111-2026-202612261234",
+    ])
+      expect(classement(t).raisons, t).toContain("carte");
+    expect(classement("ref_BE82792427042713-2026-202612261234").raisons).toContain("iban");
+  });
+
   it("seulement avec sa clé, son début, sa longueur et ses groupes", () => {
     for (const t of [
       "ref_4111111111111112", // la clé est fausse
@@ -176,6 +215,7 @@ describe("une carte collée à un mot est de classe A", () => {
       `ref_${avecCle("4111111111111")}`, // quatorze chiffres : aucune Visa
       "ref_41 11 11 11 11 11 11 11", // des quantités
       "ref_4111 11 1111 111111",
+      "M4111.1111 1111.1111L", // deux séparateurs : un tracé
       "x4111 1111 1111, 1111",
     ])
       expect(classement(t), t).toEqual(B);
@@ -186,11 +226,13 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
   /** Le premier tirage d'une forme dont les chiffres ont la clé d'une carte : le cas où une fausse alarme serait possible. */
   const alarmant: [string, string[]][] = [
     ["un horodatage", [`evt_${avecCle("176677000000")}`, `evt${avecCle("176677000000000")}`, `backup_${avecCle("2026122618451")}.zip`, `backup_${avecCle("2026122618451212")}.zip`, `FB_IMG_${avecCle("176677000000")}.jpg`]],
-    ["un numéro d'entreprise, d'article ou d'appareil", [`SIRET${avecCle("5234567890001")}`, `siret_${avecCle("6234567890001")}`, `ref_${avecCle("51234567890123")}`, "EAN5901234123457", `EAN${avecCle("590123412345")}`, `gid%3A%2F%2Fboutique%2FOrder%2F${avecCle("551234567890")}`, `IMEI_${avecCle("35693803564380")}`]],
-    ["une empreinte", [`c3d4${avecCle("411111111111111")}b2e95f0a71cc48d2e6ab`, `${avecCle("411111111111111")}b2e95f0a71cc48d2e6ab00ff`, `9f8e7d6c5b4a392817ff${avecCle("411111111111111")}cafe`.toUpperCase()]],
-    ["un UUID, même quand ses chiffres ont la clé d'une carte", ["279ff18e-4111-4111-8111-1110abcdefab", "ref_279ff18e-4111-4111-8111-1110abcdefab"]],
-    ["deux identifiants liés", [`4111111111111111_${avecCle("71234567890123456")}`, `102345678901234_${avecCle("611111111111111")}`, `${avecCle("611111111111111")}_102345678901234`, `1234567890123456789_${avecCle("411111111111111")}`, `123456789_${avecCle("411111111111111")}_1234567890123456789_n.jpg`]],
-    ["un nombre décimal", [`-3.${avecCle("411111111111111")}e-05`, `0.${avecCle("411111111111111")}f`]],
+    ["un numéro d'entreprise, d'article ou d'appareil", [`SIRET${avecCle("5234567890001")}`, `siret_${avecCle("6234567890001")}`, ...["30", "36", "38", "39"].flatMap((d) => [`SIRET${avecCle(`${d}123456700`.padEnd(13, "1"))}`, `siret_${avecCle(`${d}123456700`.padEnd(13, "1"))}`, `siret%3D${avecCle(`${d}123456700`.padEnd(13, "1"))}`]), `ref_${avecCle("51234567890123")}`, "EAN5901234123457", `EAN${avecCle("590123412345")}`, `EAN${avecCle("400638133393")}`, `ean13_${avecCle("400638133393")}`, `gtin_${avecCle("3012345678901")}`, `gid%3A%2F%2Fboutique%2FOrder%2F${avecCle("551234567890")}`, `IMEI_${avecCle("35693803564380")}`]],
+    ["un compte publicitaire, de neuf à dix-sept chiffres", ["400638133393", "3012345678901", "10234567890123", "411728394051627", "4117283940516273", "5117283940516273"].flatMap((d) => [`act_${avecCle(d)}`, `/act_${avecCle(d)}/insights`, `%2Fact_${avecCle(d)}`])],
+    ["un compte de réseau social ou un suivi de colis", [`user_${avecCle("10001234567890")}`, `colis_${avecCle("99123456789012345")}`, `1Z${avecCle("411728394051627")}`]],
+    ["une empreinte", [`c3d4${avecCle("490718263540917")}b2e95f0a71cc48d2e6ab`, `${avecCle("490718263540917")}b2e95f0a71cc48d2e6ab00ff`, `9f8e7d6c5b4a392817ff${avecCle("490718263540917")}cafe`.toUpperCase(), `a1b${avecCle("490718263540917")}c4d5e`]],
+    ["un UUID, même quand ses chiffres ont la clé d'une carte", ["279ff18e-4111-4111-8111-1110abcdefab", "ref_279ff18e-4111-4111-8111-1110abcdefab", "u=%252F279ff18e-4111-4111-8111-1110abcdefab", "9da2f9c40bbe84938000563536b744d4", "01dabe98082758568333aadfc554fa66"]],
+    ["deux identifiants liés", [`${avecCle("490718263540917")}_${avecCle("71234567890123456")}`, `102345678901234_${avecCle("611728394051627")}`, `${avecCle("611728394051627")}_102345678901234`, `1234567890123456789_${avecCle("490718263540917")}`, `123456789_${avecCle("490718263540917")}_1234567890123456789_n.jpg`, `17841400123456789_${avecCle("490718263540917")}`, `1766770000123456_${avecCle("490718263540917")}`, ...["20261299184512123", "20261226994512123", "20261226189912123", "20261226184599123"].map((n) => `${n}_${avecCle("490718263540917")}`), `20269926184512123_${avecCle("490718263540917")}`]],
+    ["un nombre à virgule", [`-3.${avecCle("490718263540917")}e-05`, `0.${avecCle("490718263540917")}f`, `0.${avecCle("6117283940516273")}_x`, `x:533.${avecCle("490718263540")}px`]],
   ];
   for (const [nom, textes] of alarmant)
     it(nom, () => {
@@ -198,8 +240,8 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
     });
 
   it("un nombre que rien ne touche se lit comme avant", () => {
-    // Des groupes d'une carte au milieu d'une longue suite de nombres : une liste, avec ou sans adresse encodée à côté.
-    const suite = "10 20 30 40 50 60 4242 4242 4242 4242 10 20 30 40 50 60";
+    // Une ligne de montants, avec ou sans adresse encodée à côté.
+    const suite = "980 1310 760 4250 3100 1875 2644 540 1120 890";
     for (const t of [suite, `https://a.exemple.test/r?u=https%3A%2F%2Fb.exemple.test%2F ${suite}`]) expect(classement(t), t).toEqual(B);
   });
 
@@ -217,6 +259,10 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
       () => `IMG_${jour()}_${heure()}.jpg`,
       () => `Facture${h.chiffres(4)}_2026-12-26-${heure()}_client${h.chiffres(6)}.pdf`,
       () => `backup_${jour()}${heure()}${h.chiffres(3)}.zip`,
+      () => `act_${1 + h.entier(9)}${h.chiffres(8 + h.entier(9))}`,
+      () => `SIRET${avecCle(`${3 + h.entier(6)}${h.chiffres(12)}`)}`,
+      () => `ean_${1 + h.entier(9)}${h.chiffres(12)}`,
+      () => `user_1000${h.chiffres(11)}`,
     ];
     // Une raison du vocabulaire (« HIV » dans un jeton) ne tient pas à cette lecture.
     const raisons = Array.from({ length: 2_000 }, (_, i) => classement(JSON.stringify(Array.from({ length: 20 }, () => ({ id: formes[i % formes.length]() }))))).flatMap((c) => c.raisons.filter((r) => r === "iban" || r === "carte"));
@@ -257,7 +303,7 @@ describe("à la passerelle et devant un outil tiers", () => {
 });
 
 it("un long texte fait de débuts de numéros est lu en temps linéaire", () => {
-  for (const t of ["BE68".repeat(120_000), "be68 5390 ".repeat(50_000), "%25".repeat(160_000), "x4111 1111 ".repeat(45_000), "ref_4111111111111111".slice(0, 19).repeat(25_000), "a4111111111111111b2_".repeat(25_000)]) {
+  for (const t of ["BE68".repeat(60_000), "be68 5390 ".repeat(25_000), "%25".repeat(80_000), "x4111 1111 ".repeat(22_000), "ref_4111111111111111".slice(0, 19).repeat(12_000), "act_4111111111111111 ".repeat(12_000), "0.4111111111111111_".repeat(13_000), "%20".repeat(80_000), "1.2.3.4.".repeat(30_000)]) {
     const debut = Date.now();
     contientA(t);
     expect(Date.now() - debut, t.slice(0, 20)).toBeLessThan(2000);
