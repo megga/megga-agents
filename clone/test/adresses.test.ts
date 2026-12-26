@@ -587,13 +587,80 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       ["1204 Genève - Mme Martin - Keller", "[ADRESSE_1]"],
       ["1204 Genève Mme Martin", "[ADRESSE_1] Mme [PERSONNE_1]"],
       ["Bahnhofstrasse 12 8001 Zürich\nDr-Weber", "[ADRESSE_1] [ADRESSE_3]"],
-      ["1204 Genève Monsieur Paul Durand\nJulie Martin\nClaire Weber", "[ADRESSE_1] Monsieur [PERSONNE_1]\n[PERSONNE_2]"],
-      ["Dr. Paul Durand\nJulie Martin\nClaire Weber", "Dr. [PERSONNE_1]\n[PERSONNE_2]"],
+      ["1204 Genève Monsieur Paul Durand\nJulie Martin\nClaire Weber", "[ADRESSE_1] Monsieur [PERSONNE_1]"],
+      ["Dr. Paul Durand\nJulie Martin\nClaire Weber", "Dr. [PERSONNE_1]"],
       ["1204 Genève Dr. Keller chez Nadia", "[ADRESSE_1] Dr. [PERSONNE_1] chez [PRENOM_2]"],
       ["Dr. Keller avec Nadia", "Dr. [PERSONNE_1] avec [PRENOM_2]"],
       ["Dr. paul durand Julie", "Dr. [PERSONNE_1] Julie"],
       ["Dr. Keller pour Nadia", "Dr. [PERSONNE_1] pour [PRENOM_2]"],
     ]);
+  });
+
+  it("un nom à la place de la ville se masque partout, en minuscules et en capitales, d'un message à l'autre", () => {
+    for (const t of [
+      "Adresse\tLoyer\tLocataire\nRue du Lac 3\t1450\tPaul Durand\n\nrelance paul durand stp",
+      "Rue du Lac 3\t2019\tPaul Durand\n\nrelance paul durand stp",
+      "Rue du Lac 3 1450 Paul Durand\nrelance PAUL DURAND",
+      "Rue du Lac 3, 1450 Paul Durand\nrelance paul durand",
+      "Rue du Lac 3\t1450\tPaul Durand - Keller Weber\nrelance paul durand",
+    ])
+      expect(pseudonymiser(t, nouvelleTable(), []).texte, t).not.toMatch(/durand/i);
+    // Un mot seul, derrière son article, seulement là où le code postal ne se lit pas seul.
+    expect(pseudonymiser("Bahnhofstrasse 12 / 2300 La Chaux-de-Fonds. avec CHAUX-DE-FONDS", nouvelleTable(), []).texte).toBe("[ADRESSE_1] / [ADRESSE_2]. avec [ADRESSE_3]");
+    expect(pseudonymiser("Bahnhofstrasse 12 / 2400 Le Locle. avec LOCLE", nouvelleTable(), []).texte).toBe("[ADRESSE_1] / [ADRESSE_2]. avec [ADRESSE_3]");
+    expect(pseudonymiser("Rue du Lac 3\t1450\tLe Goff\nrelance goff", nouvelleTable(), []).texte).toBe("[ADRESSE_1]\t[ADRESSE_2]\nrelance [ADRESSE_3]");
+    expect(pseudonymiser("Rue du Lac 3\t1450\tLe Goff\nrelance goff\n1204 Genève", nouvelleTable(), []).texte).toContain("relance [ADRESSE_");
+    for (const t of ["CH-1204 Genève- Le Goff - Mme Martin", "CH-1204 Genève -Le Goff - Mme Martin"]) expect(pseudonymiser(`${t}\nvu goff hier`, nouvelleTable(), []).texte, t).not.toContain("goff");
+    for (const t of ["Rue du Lac 3, 1345 Le Lieu", "Rue du Lac 3\n1345 Le Lieu", "Rue du Lac 3 CH-1345 Le Lieu", "Rue du Lac 3, 2300 La Chaux-de-Fonds", "Rue du Lac 3, 1204 Genève"]) {
+      const table = nouvelleTable();
+      const suite = "Le lieu, à genève ou à la chaux-de-fonds";
+      expect(pseudonymiser(`${t}. ${suite}`, table, []).texte.endsWith(`]. ${suite}`), t).toBe(true);
+      expect(pseudonymiser(suite, table, []).texte, t).toBe(suite);
+    }
+
+    let graine = 742;
+    const hasard = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    const un = <T,>(l: T[]) => l[hasard(l.length)];
+    for (let i = 0; i < 400; i++) {
+      const nom = `${un(["Paul", "Julie", "Jean-Pierre", "Zoé"])} ${un(["Durand", "Rochat", "Müller", "Bianchi"])}${un(["", "", " Favre"])}`;
+      const rue = un(["Rue du Lac 3", "Bahnhofstrasse 12", "Via della Posta 4", "Case postale 45"]);
+      const ligne = `${rue}${un(["\t", " ", ", ", "\n"])}${un(["1450", "2019", "2300", "CH-1204"])}${un(["\t", " "])}${nom}`;
+      const redite = un([(x: string) => x.toLowerCase(), (x: string) => x.toUpperCase(), (x: string) => x])(nom);
+      const [entre, suite] = [un(["\n", "\n\n", ". ", " ; "]), un(["relance", "vu", "appeler"])];
+      const table = nouvelleTable();
+      const lire = (t: string) => pseudonymiser(t, table, []).texte;
+      const sortie = hasard(2) ? lire(`${ligne}${entre}${suite} ${redite} hier`) : `${lire(ligne)}\n${lire(`${suite} ${redite} hier`)}`;
+      expect(sortie, `${ligne} : ${redite}`).not.toMatch(new RegExp(nom.split(" ").join("|"), "i"));
+      expect(fuite(sortie, table, []), ligne).toBeNull();
+    }
+  });
+
+  it("une liste de noms derrière un titre revient telle quelle, sans nom laissé de côté", () => {
+    comme([
+      ["Participants :\nDr. Weber\nJulie Martin\nMme Claire Rochat\n", "Participants :\nDr. [PERSONNE_1]\nMme [PERSONNE_2]\n"],
+      ["Dr. Weber\tJulie Martin\tMme Claire Rochat", "Dr. [PERSONNE_1]\tMme [PERSONNE_2]"],
+      ["M. Paul Durand\nDirecteur\nMme Claire Rochat\nComptable", "M. [PERSONNE_1]\nMme [PERSONNE_2]"],
+      ["Dr. Weber\nAnna Keller\nMarco Bianchi\nDurand", "Dr. [PERSONNE_1]"],
+      ["Mme Weber\nAnna Keller\nMarco Bianchi\nDurand", "Mme [PERSONNE_1]"],
+      ["Dr. Weber\nAnna Keller\nMarco Bianchi\nPaul Durand", "Dr. [PERSONNE_1]\n[PERSONNE_2]"],
+      ["Dr. Weber\nAnna Keller\nMarco Bianchi\nDuPont", "Dr. [PERSONNE_1]\nDuPont"],
+      ["Mme Julie Weber\nAnna Keller\nMarco Bianchi- Hauptstr. 5", "Mme [PERSONNE_1]- [ADRESSE_1]"],
+      ["Mme Julie Weber\nAnna Keller\nMarco Bianchi’Hauptstr. 5", "Mme [PERSONNE_1][ADRESSE_1]"],
+    ]);
+
+    const noms = ["Julie", "Paul", "Claire", "Marco", "Anna", "Martin", "Durand", "Rochat", "Bianchi", "Keller", "Weber"];
+    let graine = 742;
+    const hasard = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    const un = <T,>(l: T[]) => l[hasard(l.length)];
+    for (let i = 0; i < 400; i++) {
+      const entre = un(["\n", "\n", "\t", "\r\n"]);
+      const personnes = Array.from({ length: 1 + hasard(4) }, () => {
+        const mots = Array.from({ length: 1 + hasard(6) }, () => un(noms));
+        return un(["Mme ", "M. ", "Dr. ", "Me ", "Monsieur ", "Frau "]) + mots.map((x, k) => (k ? un([" ", entre]) : "") + x).join("");
+      });
+      const liste = personnes.join(entre);
+      expect(masque(liste).texte, liste).not.toMatch(new RegExp(noms.join("|")));
+    }
   });
 
   it("un nom que porte la rue se masque aussi ailleurs, avec ou sans point à son titre", () => {
