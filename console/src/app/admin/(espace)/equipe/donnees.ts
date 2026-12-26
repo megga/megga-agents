@@ -1,6 +1,6 @@
 import "server-only";
 import type { Vu } from "@/components/admin/formulaire";
-import { aPuDonner, peutDonnerRole, peutEcrireRole, peutToucherMembre, perimetreVu, roleLePlusEtroit, type Acces } from "@/lib/admin/acces";
+import { aPuDonner, ouvreEspace, peutDonnerRole, peutEcrireRole, peutToucherMembre, perimetreVu, roleLePlusEtroit, rolesPourExterne, type Acces } from "@/lib/admin/acces";
 import type { Droit } from "@/lib/admin/droits";
 import { invitationsOuvertes } from "@/lib/admin/invitations";
 import { quandRelatif } from "@/lib/admin/journal-vue";
@@ -57,6 +57,8 @@ export type MembreVu = {
   derniereConnexion: string;
   double: Double;
   soi: boolean;
+  /** Un externe dont le rôle n'ouvre pas l'espace de son entreprise. */
+  sansEspace: boolean;
   /** Rôle, périmètre, fin d'accès, retrait : ce que le membre peut changer chez lui (jamais sur sa propre ligne). */
   modifiable: boolean;
 };
@@ -94,6 +96,9 @@ export type Equipe = {
   /** Les rôles que le membre peut donner (inviter, changer un rôle), le plus étroit proposé d'abord. */
   donnables: { id: string; nom: string }[];
   defaut: string | undefined;
+  /** Parmi eux, ceux qui valent pour un externe (ils lui ouvrent son espace) et celui proposé d'abord. */
+  pourExterne: { id: string; nom: string }[];
+  defautExterne: string | undefined;
   peutCreerRole: boolean;
   /** Les droits que le membre a lui-même : les seuls qu'il peut cocher dans un rôle. */
   permis: Droit[];
@@ -112,6 +117,7 @@ export async function lireEquipe(db: Base, a: Acces, maintenant = new Date()): P
   const nommes = new Set(invitations.filter((i) => i.valableJusqua >= ici).map((i) => i.role));
   const dExternes = a.superadmin ? new Set<string>() : await rolesDExternes(db); // comme roleAEcrire
   const donnables = roles.filter((r) => peutDonnerRole(a, r));
+  const pourExterne = rolesPourExterne(donnables);
   return {
     membres: membres.map((m) => {
       const role = roles.find((r) => r.id === m.role);
@@ -130,6 +136,7 @@ export async function lireEquipe(db: Base, a: Acces, maintenant = new Date()): P
         derniereConnexion: m.derniereConnexion ? quandDe(m.derniereConnexion, maintenant) : TA.pasEncoreNotee,
         double: doubles.get(m.utilisateur) ?? (m.externe ? "sans" : "codeMail"),
         soi,
+        sansEspace: m.externe && !ouvreEspace(role?.droits ?? []),
         modifiable: !soi && peutToucherMembre(a, m) && aPuDonner(a, role, m.perimetre) && (!m.externe || a.superadmin),
       };
     }),
@@ -164,6 +171,8 @@ export async function lireEquipe(db: Base, a: Acces, maintenant = new Date()): P
     }),
     donnables: donnables.map((r) => ({ id: r.id, nom: r.nom })),
     defaut: roleLePlusEtroit(donnables),
+    pourExterne: pourExterne.map((r) => ({ id: r.id, nom: r.nom })),
+    defautExterne: roleLePlusEtroit(pourExterne),
     peutCreerRole: peutEcrireRole(a, [], null),
     permis: [...a.droits],
     tousPermis: a.perimetre === "tous",

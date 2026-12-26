@@ -12,6 +12,8 @@ Gardées dans l'atelier (megga_reglages, clé « propositions ») ; sans réglag
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import OrderedDict
 from typing import Any
@@ -119,6 +121,10 @@ class Propositions(BaseModel):
     def slugs(self) -> frozenset[str]:
         """Tous les outils de Composio de l'offre : un client peut les prendre sans MEGGA (regles.reglages_de_megga)."""
         return frozenset(s for o in self.outils for s in o.outils)
+
+    def empreinte(self) -> str:
+        """Ce qui dit si ces listes ont changé depuis une lecture : rendue avec elles, renvoyée avec un changement."""
+        return hashlib.sha256(json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()).hexdigest()[:32]
 
     def publiques(self) -> dict:
         """Ce que voit le client : sans les configurations de Composio ni les noms d'outils."""

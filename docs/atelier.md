@@ -79,7 +79,7 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `DELETE /clients/{id}/jetons` | MEGGA | retire ses jetons |
 | `GET /clients/{id}/cles` | tous | les clés des logiciels du client (entrée par API), sans empreinte |
 | `POST /clients/{id}/cles` | tous | `{logiciel, par_minute?}` : une clé, montrée une fois ; le client : 5 clés en service et 30 par minute au plus, MEGGA jusqu'à 600 ; une fois l'agent en service |
-| `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite |
+| `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite ; `retiree: false` si aucune clé en service ne porte cet identifiant |
 | `GET /clients/{id}/composio/comptes` | tous | les comptes que le client a connectés dans Composio (boîte d'outils, état), sans jeton (`docs/composio.md`) |
 | `POST /clients/{id}/composio/lien` | MEGGA | `{auth_config, retour?}` : le lien de Composio où le client connecte lui-même un de ses comptes |
 | `GET /clients/{id}/accueil` | tous | ce que l'agent d'accueil a noté (notes, modèle, prénom, dernier brouillon) et la présentation qu'il en tire |
@@ -102,7 +102,7 @@ De la console, seul le texte du dernier message passe (4000 caractères au plus)
 
 ## Les voix et les outils que l'accueil propose (lot E3)
 
-MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais.
+MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais. `GET /propositions` rend aussi à MEGGA l'empreinte des deux listes : renvoyée avec le réglage (`empreinte`), elle le fait refuser (`409`) si les listes ont changé depuis cette lecture. Sans elle, le réglage remplace les deux listes.
 
 - **Les voix** : des voix d'ElevenLabs du compte de MEGGA, avec un nom et une description (Elise seule par défaut). Le client écoute un extrait de chacune (`POST /clients/{id}/voix/{voix}/extrait`, audio/mpeg) : une phrase dite avec son prénom et son entreprise, dans sa langue, jamais un texte venu de la requête. 40 extraits par jour et par client ; gardés en mémoire.
 - **Les outils** : un service où le client branche lui-même son compte (une configuration d'authentification de Composio de MEGGA, `ac_...`, et sa boîte d'outils), et les outils de Composio que son agent reçoit alors. Aucun par défaut. Le lien de branchement (`POST /clients/{id}/outils/{outil}/lien`) ne vaut que pour un outil de la liste ; `GET /clients/{id}/outils` dit lesquels sont déjà branchés. Sans approbations (lot 9.1), MEGGA n'y met que des outils qu'on peut laisser faire à l'agent sans relecture.
@@ -119,7 +119,7 @@ Le lien de branchement ramène seulement sur une page de MEGGA (`https://…megg
 
 Un logiciel du client parle à son agent sans WhatsApp, à l'adresse `https://api.megga.ai/api/<client>/messages` (`docs/api.md`, pour le développeur). Les clés se créent ici pour un client servi par la porte : l'atelier tire la clé, la rend une seule fois, et n'en envoie que l'empreinte (SHA-256) au conteneur du client, par la porte. L'empreinte est gardée dans la base du client (`megga_cles_api`), jamais dans l'atelier : une clé se vérifie là où elle sert, se retire sans redémarrage, et suit le client s'il déménage. Hors Cloudflare, l'atelier refuse (`409`) : les clés se créent sur l'installation (`python -m noyau.cles`), rien n'entrant chez le client.
 
-Le débit d'une clé protège la facture des modèles : un client crée lui-même jusqu'à 5 clés en service, à 30 messages par minute au plus ; au-delà, MEGGA les règle (jusqu'à 600). Une clé se crée une fois une version de l'agent en service, sa base existant alors.
+Le débit d'une clé protège la facture des modèles : un client crée lui-même jusqu'à 5 clés en service, à 30 messages par minute au plus ; au-delà, MEGGA les règle (jusqu'à 600). Une clé se crée une fois une version de l'agent en service, sa base existant alors. Lister, créer ou retirer une clé réveille le conteneur du client : l'atelier attend jusqu'à 90 secondes, et la console 100. Les créations d'un même client se font une à la fois.
 
 Un client peut n'avoir que cette entrée : sa configuration n'a alors pas de `whatsapp`, et l'annuaire pas de numéro. Les rappels WhatsApp qui attendaient encore sont alors annulés (notés `rappel_echec`, « sans WhatsApp ») ; un rappel en échec pour une autre raison est retenté 5 minutes plus tard, plus en boucle. Hors Cloudflare, une telle version n'est pas envoyée à une installation dont l'agent sert une image d'avant ce lot (nos tables en version 1, d'après son dernier relevé) : elle exigerait un numéro.
 

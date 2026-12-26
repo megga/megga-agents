@@ -86,7 +86,7 @@ describe("une invitation", () => {
 
   it("garde les règles d'un membre : pas d'escalade, un externe a un périmètre", async () => {
     const s = await membre(db, { utilisateur: "s", role: "superadmin" });
-    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "versions.preparer", "equipe.gerer"] });
     const petit = await creerRole(db, s, { nom: "Petit", droits: ["clients.voir"] });
     const m = await membre(db, { utilisateur: "m", role: gestion.id, perimetre: ["a1"] });
     const corps = { courriel: "n@megga.test", externe: false, perimetre: ["a1"], finAcces: null };
@@ -103,8 +103,10 @@ describe("une invitation", () => {
     expect(await refusAsync(() => creerInvitation(db, m, { ...corps, role: petit.id, externe: true, finAcces: "2026-12-31" }, T0)))
       .toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
     expect((await creerInvitation(db, m, { ...corps, role: petit.id }, T0)).invitation).toMatchObject({ externe: false, creeePar: "m" });
-    const { invitation } = await creerInvitation(db, s, { ...corps, role: petit.id, externe: true, finAcces: "2026-12-31" }, T0);
-    expect(invitation).toMatchObject({ role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-12-31", creeePar: "s" });
+    // Un externe est invité avec un rôle qui lui ouvre son espace (invitation-entreprise.test.ts).
+    const entreprise = await creerRole(db, s, { nom: "Entreprise", droits: ["clients.voir", "versions.preparer"] });
+    const { invitation } = await creerInvitation(db, s, { ...corps, role: entreprise.id, externe: true, finAcces: "2026-12-31" }, T0);
+    expect(invitation).toMatchObject({ role: entreprise.id, externe: true, perimetre: ["a1"], finAcces: "2026-12-31", creeePar: "s" });
     const large = await creerInvitation(db, s, { ...corps, role: "administration", perimetre: "tous" }, T0);
     expect(await refusAsync(() => retirerInvitation(db, m, large.invitation.id, T0))).toMatchObject({ statut: 403, message: TA.escalade });
     // L'invitation d'un externe en attente : un superadmin seul la retire, comme son accès une fois acceptée.
@@ -194,7 +196,7 @@ describe("renvoyer une invitation (Équipe, « Renvoyer »)", () => {
 
   it("garde les bornes du retrait : ni acceptée ni retirée, l'invitation qu'on aurait pu faire, un externe par un superadmin", async () => {
     const s = await membre(db, { utilisateur: "s", role: "superadmin" });
-    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "versions.preparer", "equipe.gerer"] });
     const m = await membre(db, { utilisateur: "m", role: gestion.id });
     const haute = await creerInvitation(db, s, chef, T0); // administration : plus que ce que m a
     expect(await refusAsync(() => renouvelerInvitation(db, m, haute.invitation.id, T0))).toMatchObject({ statut: 403, message: TA.escalade });

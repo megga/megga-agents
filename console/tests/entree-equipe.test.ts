@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CodePage from "@/app/admin/connexion/code/page";
 import { CodeEquipe } from "@/app/admin/connexion/code/code";
@@ -15,6 +16,7 @@ import { Oubli } from "@/app/connexion/oublie/oubli";
 import PageConnexion from "@/app/connexion/page";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
 import { adresseDeLEquipe, TEXTES_ENTREE } from "@/lib/admin/entree";
+import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 
 // L'entrée de l'équipe de MEGGA (Julien, 27.11.2026) : console.megga.ai/admin/connexion, dans la DA de la console, tout droit
@@ -168,6 +170,13 @@ describe("la page d'une invitation", () => {
       etat.entetes = sur(APP);
       expect((await page()).props.equipe).toBe(false);
     }
+  });
+
+  it("une entreprise rejoint son espace, jamais « l'admin »", () => {
+    const titre = (equipe: boolean) => renderToStaticMarkup(CadreInvitation({ equipe, children: null })).match(/<h1[^>]*>(.*?)<\/h1>/)?.[1];
+    expect(titre(false)).toBe(TA.invitationTitreClient());
+    expect(titre(true)).toBe(TA.invitationTitre.replaceAll("'", "&#x27;"));
+    expect(TA.invitationTitreClient()).not.toContain("admin");
   });
 });
 

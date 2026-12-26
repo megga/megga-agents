@@ -16,6 +16,10 @@ export const T = {
   connecte: "Connecté",
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
+  // Un client de plusieurs entreprises (25.12.2026), à relire par Julien
+  choisirEntreprise: "Choisissez une entreprise",
+  changerEntreprise: "Changer d'entreprise",
+  aucuneEntreprise: "Aucune entreprise n'est ouverte à ce compte.",
   /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
   votreClone: "Votre clone",
   dejaUnCompte: "Déjà un compte ?",
@@ -50,6 +54,13 @@ export const T = {
   seDeconnecter: "Se déconnecter",
   confirmerDeconnexion: "Se déconnecter ?",
   monCompte: "Mon compte", // nouveau
+  // Aide, dans l'espace d'une entreprise : les mots de l'Aide du clone (à relire par Julien)
+  aide: "Aide",
+  ecrireAMegga: "Écrire à MEGGA",
+  ecrire: "Écrire",
+  lire: "Lire",
+  conditionsUtilisation: "Conditions d'utilisation",
+  politiqueConfidentialite: "Politique de confidentialité",
   retourSite: "Retour au site", // nouveau
   chercherPlaceholder: "Chercher un agent ou un groupe",
   aucunResultat: "Aucun agent trouvé", // nouveau
@@ -135,6 +146,31 @@ export const T = {
   menuAccueil: "Accueil",
   menuAlertes: "Alertes",
   menuVersions: "Versions",
+  // Les applications proposées au client et celles qu'il a connectées (à relire par Julien)
+  menuApplications: "Applications",
+  applicationsUsage: "Connectez votre compte, puis demandez dans l'accueil que votre agent utilise l'application, ou cesse de l'utiliser.",
+  ouvrirAccueil: "Ouvrir l'accueil",
+  aucuneApplicationProposee: "Aucune application n'est proposée pour le moment.",
+  brancherNommee: (nom: string) => `Connecter ${nom}`,
+  // Les clés d'API du client (à relire par Julien)
+  menuCles: "Clés d'API",
+  clesUsage: "Avec une clé, un de vos logiciels écrit à votre agent et reçoit sa réponse. Créez une clé par logiciel.",
+  clesRestent: "Une clé reste en service tant que vous ne la retirez pas, même si la personne qui l'a créée n'a plus accès à cet espace.",
+  agentSeReveille: "Votre agent répond. S'il dormait, il se réveille : comptez jusqu'à une minute, sans fermer cette page.",
+  cleIncertaine: "Votre agent n'a pas répondu à temps. Si une clé de ce nom apparaît dans la liste, retirez-la, puis créez-en une autre.",
+  adresseApi: "Adresse à appeler",
+  nouvelleCle: "Nouvelle clé",
+  nomDuLogiciel: "Nom du logiciel",
+  nomLogicielRegle: "Lettres minuscules, chiffres et tirets, 20 caractères au plus.",
+  creerCle: "Créer une clé",
+  creerCleQuestion: (logiciel: string) => `Créer une clé pour ${logiciel} ?`,
+  cleUneFois: "Elle ne sera plus jamais montrée. Copiez-la avant de fermer.",
+  cleCreeeLe: (jour: string) => `Créée le ${jour}`,
+  retirerCle: "Retirer",
+  retirerCleQuestion: (logiciel: string) => `Retirer la clé de ${logiciel} ?`,
+  retirerCleEffet: "Ce logiciel ne pourra plus écrire à votre agent.",
+  clesSansAgent: "Vous pourrez créer des clés dès que votre agent sera en service.",
+  clesChezVous: "Votre agent est installé chez vous : ses clés se créent sur votre serveur.",
   enLigne: "En ligne",
   septJours: "Les 7 derniers jours",
   personnesServies: "Personnes servies",

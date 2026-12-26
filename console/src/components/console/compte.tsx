@@ -3,8 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
-import { oublierSaisie } from "@/components/clone/etats";
-import { authClient } from "@/lib/auth-client";
 import { T } from "@/lib/textes";
 import {
   DropdownMenu,
@@ -15,17 +13,22 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar } from "./avatar";
 import { HautBas } from "./icones";
+import { sortir } from "./sortir";
 
 // Le menu du compte, en bas du rail : la photo ou l'initiale, le thème, un lien facultatif (l'admin depuis la console, la
 // console depuis l'admin), Mon compte (dans l'admin seulement), se déconnecter. Il sert aux deux rails.
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 
-export function Compte({ entreprise, lien, image, monCompte }: {
+export function Compte({ entreprise, lien, choix: choisir, image, monCompte, aide }: {
   entreprise: string;
   lien?: { href: string; texte: string };
+  /** Où un client de plusieurs entreprises en choisit une autre. */
+  choix?: string;
   image?: string | null;
   monCompte?: string;
+  /** La page Aide de l'espace d'une entreprise. */
+  aide?: string;
 }) {
   const router = useRouter();
   const { demander, fenetre } = useDemande();
@@ -44,14 +47,6 @@ export function Compte({ entreprise, lien, image, monCompte }: {
     } catch {}
     setTheme(t);
     (window as unknown as { __theme?: () => void }).__theme?.();
-  }
-  async function sortir() {
-    await authClient.signOut();
-    // Le titulaire d'un clone peut se déconnecter d'ici aussi : rien de ses brouillons ne reste dans l'onglet.
-    oublierSaisie();
-    // Un rechargement complet : rien de la session (conversations gardées en mémoire) ne reste dans la page.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/connexion");
   }
   const choix: [string, string][] = [["clair", T.themeClair], ["sombre", T.themeSombre], ["appareil", T.themeAppareil]];
   return (
@@ -90,10 +85,20 @@ export function Compte({ entreprise, lien, image, monCompte }: {
               {lien.texte}
             </DropdownMenuItem>
           )}
+          {choisir && (
+            <DropdownMenuItem onClick={() => router.push(choisir)} className={entree}>
+              {T.changerEntreprise}
+            </DropdownMenuItem>
+          )}
           {/* « Retour au site » (T.retourSite) revient avec la vitrine : megga.ai ne se voit pas d'ici là (02.12.2026). */}
           {monCompte && (
             <DropdownMenuItem onClick={() => router.push(monCompte)} className={entree}>
               {T.monCompte}
+            </DropdownMenuItem>
+          )}
+          {aide && (
+            <DropdownMenuItem onClick={() => router.push(aide)} className={entree}>
+              {T.aide}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem onClick={() => demander(T.confirmerDeconnexion, T.seDeconnecter, () => void sortir())} className={entree}>

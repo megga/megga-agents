@@ -11,6 +11,10 @@ import httpx
 
 from noyau.config import Config
 
+# Les clés d'un client vivent dans son conteneur, qui se réveille en 20 à 60 s (porte/src/index.js) : l'atelier attend plus que
+# ce réveil, et la console plus que l'atelier (ATTENTE_CLES_MS, console/src/lib/admin/atelier.ts).
+ATTENTE_CLES = 90
+
 
 class PorteErreur(Exception):
     def __init__(self, statut: int, texte: str, sans_effet: bool = False):
@@ -88,8 +92,9 @@ class Porte:
         return {e["id"]: e for e in d.get("clients", [])}
 
     async def cles(self, ident: str, methode: str = "GET", chemin: str = "", corps: dict | None = None) -> dict:
-        """Les clés des logiciels d'un client, gardées dans sa base : lister, ajouter (une empreinte), retirer."""
-        return await self._appel(methode, f"/admin/clients/{ident}/cles{chemin}", json=corps)
+        """Les clés des logiciels d'un client, gardées dans sa base : lister, ajouter (une empreinte), retirer.
+        Son conteneur se réveille s'il dormait : ces appels attendent plus que les autres."""
+        return await self._appel(methode, f"/admin/clients/{ident}/cles{chemin}", json=corps, timeout=ATTENTE_CLES)
 
     async def courriel(self, a: str, sujet: str, texte: str) -> dict:
         """Un courriel en texte seul, envoyé par la porte (Cloudflare Email Service) : l'essai d'une destination."""

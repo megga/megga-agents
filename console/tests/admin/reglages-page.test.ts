@@ -112,14 +112,14 @@ describe("la liste des Réglages", () => {
 
   // Les lignes n'ont pas de sous-titre (Julien, 06.12.2026) : la liste ne lit jamais l'atelier.
   it("Mon compte pour tout membre, son nom ; les alertes et leurs destinations pour un périmètre complet, sans lire l'atelier", async () => {
-    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant" }, alertes: true });
+    expect(await cadre()).toMatchObject({ compte: { nom: "exploitant" }, alertes: true, propositions: true });
     expect(simule.appels).toEqual([]);
   });
 
   it("sans périmètre complet ou sans droit : Mon compte seul", async () => {
     for (const qui of ["limite", "vide"]) {
       etat.qui = qui;
-      expect(await cadre(), qui).toMatchObject({ alertes: false });
+      expect(await cadre(), qui).toMatchObject({ alertes: false, propositions: false });
     }
     expect(simule.appels).toEqual([]);
   });

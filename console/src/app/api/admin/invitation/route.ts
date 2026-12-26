@@ -1,4 +1,4 @@
-import { espaceDArrivee, gardeSession } from "@/lib/admin/garde";
+import { arriveeDuClient, gardeSession } from "@/lib/admin/garde";
 import { accepterInvitation } from "@/lib/admin/invitations";
 import { accesDe } from "@/lib/admin/membres";
 import { unParUn } from "@/lib/un-par-un";
@@ -15,7 +15,7 @@ export const POST = gardeSession({ action: "invitations.accepter", detail: (corp
   // Jamais pendant la suppression du même compte (api/clone/effacer), qui le garde ou l'efface selon sa place.
   const membre = await unParUn(compte.id, () => accepterInvitation(db, typeof jeton === "string" ? jeton : "", compte));
   const acces = await accesDe(db, compte);
-  const espace = acces ? espaceDArrivee(acces) : null;
+  const espace = acces ? arriveeDuClient(acces) : null;
   const h = await entetes();
   return { membre, arrivee: espace ? versApp(espace, h) : versConsole("/admin", h) };
 });

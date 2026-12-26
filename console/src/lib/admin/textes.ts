@@ -80,6 +80,8 @@ export const TA = {
 
   // La page d'une invitation
   invitationTitre: "Rejoindre l'admin",
+  /** Celle d'une entreprise cliente, qui n'entre jamais dans l'admin ; sans nom s'il ne se lit pas (à relire par Julien). */
+  invitationTitreClient: (nom?: string | null) => (nom ? `Rejoindre l'espace « ${nom} »` : "Rejoindre votre espace"),
   invitationPour: (courriel: string) => `Une invitation pour ${courriel}.`,
   rejoindre: "Rejoindre",
   votreNom: "Votre nom",
@@ -127,6 +129,9 @@ export const TA = {
   externeCase: "Externe, limité à des clients nommés",
   externeGarde: "Un externe ne garde que ces droits, quel que soit son rôle :",
   inviter: "Inviter",
+  inviterEntreprise: "Inviter l'entreprise", // 25.12.2026, à relire par Julien, comme les deux suivants
+  inviterEntrepriseSous: (nom: string) => `Cette personne aura l'espace « ${nom} », sans accès à l'admin ni aux autres entreprises.`,
+  lienAEnvoyer: (jours: number) => `Aucun e-mail ne part : vous copierez le lien pour le lui envoyer. Il est valable ${jours} jours.`,
   valableJusqua: "Valable jusqu'au",
   nouveauRole: "Nouveau rôle",
   nomDuRole: "Nom du rôle",
@@ -243,6 +248,7 @@ export const TA = {
     "alertes.destination_ajoutee": "Ajouter une destination d'alerte",
     "alertes.destination_retiree": "Retirer une destination d'alerte",
     "alertes.essai": "Essayer une destination d'alerte",
+    "propositions.regler": "Régler les voix et les applications proposées", // nouveau, à relire par Julien
     // Plus aucune lecture depuis le 20.11.2026 ; le libellé reste pour les lignes déjà au journal.
     "conversations.lire": "Lire une conversation",
     "versions.preparer": "Préparer une version",
@@ -254,6 +260,8 @@ export const TA = {
     "accueil.activer": "Mettre en service, depuis l'espace du client",
     "accueil.regler": "Régler l'agent, depuis l'espace du client",
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
+    "accueil.cle_creee": "Créer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
+    "accueil.cle_retiree": "Retirer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
     "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
@@ -479,6 +487,9 @@ export const TA = {
   superadminSuspendu: "Ce compte est suspendu : réactivez-le avant de le nommer superadmin.",
   externePerimetre: "Un externe suit au moins un client, nommé un par un.",
   externeSuperadmin: "Un externe ne peut pas être superadmin.",
+  // L'invitation d'une entreprise (25.12.2026), à relire par Julien
+  externeRoleFerme: "Ce rôle n'ouvre pas l'espace de l'entreprise : il lui faut « Voir les clients » et « Préparer une version ».",
+  aucunRoleExterne: "Aucun rôle n'ouvre l'espace d'une entreprise : il en faut un avec « Voir les clients » et « Préparer une version ».",
   clientParSuperadmin: "Seul un superadmin invite un externe ou change son accès.",
   perimetreInvalide: "Périmètre invalide : tous les clients, ou une liste d'identifiants de clients.",
   finAccesInvalide: "Fin d'accès invalide : une date au format AAAA-MM-JJ.",
@@ -486,6 +497,12 @@ export const TA = {
   invitationInvalide: "Cette invitation n'est plus valable.",
   autreCourriel: "Cette invitation est pour un autre e-mail. Connectez-vous avec celui qui a été invité.",
   dejaMembre: "Ce compte est déjà membre de l'admin.",
+  /** Le même refus, pour une entreprise (à relire par Julien). */
+  dejaMembreClient: "Ce compte a déjà un accès. Demandez à MEGGA d'y ajouter cette entreprise.",
+  /** À la création de l'invitation, au superadmin (à relire par Julien). */
+  dejaClientInvite: "Ce compte a déjà un accès. Pour lui ouvrir cette entreprise, changez son périmètre dans sa fiche, dans Équipe.",
+  /** À la personne invitée, quand le rôle de son invitation n'ouvre plus d'espace (à relire par Julien). */
+  invitationSansEspace: "Cette invitation n'ouvre plus d'espace. Demandez à MEGGA de vous en envoyer une autre.",
   usageCommande: "Usage : npm run admin:inviter -- <e-mail>",
   erreurInterne: "Un souci est survenu. Réessayez.",
 
@@ -644,6 +661,7 @@ export const TA = {
   // L'onglet Accès : la main, les jetons, les clés des logiciels
   repriseInvalide: "Reprise invalide : gere_par_megga vaut true ou false.",
   cleInvalide: "Identifiant de clé invalide.",
+  cleHorsService: "Cette clé n'est plus en service.", // à relire par Julien
   reprendreMain: "Reprendre la main",
   rendreMain: "Rendre la main",
   reprendreTitre: "Reprendre la main sur cet agent ?",
@@ -884,6 +902,56 @@ export const TA = {
   destinationAjoutee: "Destination ajoutée.", // nouveau, validé par Julien le 06.12.2026
   destinationRetiree: "Destination retirée.", // nouveau, validé par Julien le 06.12.2026
   cleSignatureCourte: "Clé de signature", // nouveau, validé par Julien le 06.12.2026
+
+  // Les voix et les applications proposées à tous les clients, dans les Réglages : tout ce bloc est à relire par Julien
+  propositions: "Voix et applications",
+  voixProposees: "Voix proposées à tous les clients",
+  applicationsProposees: "Applications proposées à tous les clients",
+  aucuneApplicationProposee: "Aucune application proposée",
+  ajouterVoix: "Ajouter une voix",
+  ajouterApplication: "Ajouter une application",
+  nouvelleVoix: "Nouvelle voix",
+  nouvelleApplication: "Nouvelle application",
+  descriptionFacultative: "Description (facultative)",
+  descriptionLueParLeClient: "Description, lue par le client",
+  actionsUneParLigne: "Actions de l'agent, une par ligne",
+  actionsAide: "L'agent fait ces actions sans demander l'accord de personne. Choisissez des actions qui lisent ou qui cherchent.",
+  exempleConnexion: "ac_...",
+  exempleService: "googlecalendar",
+  exempleAction: "GOOGLECALENDAR_FIND_FREE_SLOTS",
+  /** Les champs des deux fenêtres, nommés de la même façon sous un refus. */
+  champsPropositions: {
+    lesPropositions: "Voix et applications",
+    lesVoix: "Voix",
+    lesApplications: "Applications",
+    nom: "Nom",
+    description: "Description",
+    identifiantVoix: "Identifiant de la voix",
+    connexion: "Configuration de connexion",
+    service: "Nom technique du service",
+    actions: "Actions de l'agent",
+  },
+  regleTexte: (n: number) => `doit tenir en ${n} caractères, sans tiret long ni point médian.`,
+  regleIdentifiantVoix: "doit compter 10 à 40 lettres et chiffres.",
+  regleConnexion: "doit commencer par ac_.",
+  regleService: "doit compter 2 à 40 lettres minuscules, chiffres ou tirets bas.",
+  regleActions: "doivent être 1 à 10 noms en majuscules, comme GOOGLECALENDAR_FIND_FREE_SLOTS.",
+  regleGenerale: "sont illisibles.",
+  voixNombre: (n: number) => `doivent être entre 1 et ${n}.`,
+  applicationsNombre: (n: number) => `sont limitées à ${n}.`,
+  voixEnDouble: "est déjà dans la liste.",
+  applicationEnDouble: "sont en double.",
+  propositionsInvalides: "Voix et applications illisibles : rechargez la page, puis recommencez.",
+  propositionsRefusees: "Rien n'a été enregistré.",
+  propositionsChangees: "Ces listes ont changé depuis que vous les avez ouvertes. Elles viennent d'être relues : vérifiez, puis recommencez.", // à relire par Julien
+  voixAjoutee: "Voix ajoutée.",
+  voixModifiee: "Voix changée.",
+  voixRetiree: "Voix retirée.",
+  applicationAjoutee: "Application ajoutée.",
+  applicationModifiee: "Application changée.",
+  applicationRetiree: "Application retirée.",
+  retirerVoixQuestion: (nom: string) => `Retirer la voix ${nom} ? Les clients ne pourront plus la choisir. Les agents en service ne changent pas.`,
+  retirerApplicationQuestion: (nom: string) => `Retirer ${nom} ? Les clients ne pourront plus la connecter. Les agents en service ne changent pas.`,
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,

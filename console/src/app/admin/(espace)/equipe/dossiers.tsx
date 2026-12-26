@@ -70,7 +70,7 @@ export async function FicheMembre({ a, id }: { a: Acces; id: string }) {
   // Le périmètre se change en entier : seulement quand le membre le voit en entier (sans clients hors de son propre périmètre).
   const perimetre: "tous" | string[] = m.perimetre === "tous" ? "tous" : m.perimetre.clients;
   const perimetreEntier = m.perimetre === "tous" || m.perimetre.autres === 0;
-  const roles = m.externe ? e.donnables.filter((r) => r.id !== SUPERADMIN) : e.donnables;
+  const roles = m.externe ? e.pourExterne : e.donnables;
   // Les gestes sur son compte (l'écran Comptes fondu dans l'Équipe) : pour un membre de l'équipe ; ceux d'un externe sont dans
   // l'onglet Accès de son client.
   const c = !m.externe && peut(a, "comptes.gerer") ? await compteVu(db, a, { ...m, derniereConnexion: null }) : null;
@@ -88,6 +88,7 @@ export async function FicheMembre({ a, id }: { a: Acces; id: string }) {
       <Corps key={m.utilisateur}>
         <div className="kjq-panneau">
           <Ligne cle={TA.role} valeur={m.roleNom} geste={m.modifiable && roles.length > 0 ? <ChoixRole membre={m.utilisateur} nom={nom} actuel={{ id: m.role, nom: m.roleNom }} roles={roles} /> : undefined} />
+          {m.sansEspace && <p className="m-0 text-[13.5px] text-muted-ink">{TA.externeRoleFerme}</p>}
           <div className="kjq-kv">
             <span>{TA.statut}</span>
             <b>{m.externe ? TA.externe : TA.interne}</b>

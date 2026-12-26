@@ -11,8 +11,8 @@ import { T } from "@/lib/textes";
 // Le client d'authentification ne se charge qu'au premier geste qui en a besoin : rien de plus au premier affichage.
 const auth = () => import("@/lib/auth-client").then((m) => m.authClient);
 
-// La liste des Réglages (toile Console MEGGA, Reglages.dc.html) : Mon compte, Apparence, Alertes, Destinations, chacun
-// s'ouvrant en dossier, sans sous-titre (Julien, 06.12.2026) ; Se déconnecter tout en bas. Sur un grand cadre, Mon compte
+// La liste des Réglages (toile Console MEGGA, Reglages.dc.html) : Mon compte, Apparence, Alertes, Destinations, Voix et
+// applications, chacun s'ouvrant en dossier, sans sous-titre (Julien, 06.12.2026) ; Se déconnecter tout en bas. Sur un grand cadre, Mon compte
 // s'ouvre d'office à côté (page.tsx). Les gestes des dossiers se disent dans un toast (NotesDossier).
 
 /**
@@ -23,10 +23,12 @@ export function PrechargeReglages() {
   return null;
 }
 
-export function CadreReglages({ compte, alertes, children }: {
+export function CadreReglages({ compte, alertes, propositions, children }: {
   compte: { nom: string; image: string | null };
   /** Les alertes et leurs destinations : seul un périmètre complet les voit. */
   alertes: boolean;
+  /** Les voix et les applications proposées à tous les clients : seul un périmètre complet les voit. */
+  propositions: boolean;
   children: React.ReactNode;
 }) {
   const segment = useSelectedLayoutSegment();
@@ -40,6 +42,7 @@ export function CadreReglages({ compte, alertes, children }: {
           <LigneDossier href={lien("apparence")} actif={segment === "apparence"} gauche={<CaseIcone nom="palette" />} nom={TA.apparence} />
           {alertes && <LigneDossier href={lien("alertes")} actif={segment === "alertes"} gauche={<CaseIcone nom="alerte" />} nom={TA.alertes} />}
           {alertes && <LigneDossier href={lien("destinations")} actif={segment === "destinations"} gauche={<CaseIcone nom="envoyer" />} nom={TA.destinations} />}
+          {propositions && <LigneDossier href={lien("propositions")} actif={segment === "propositions"} gauche={<CaseIcone nom="vue" />} nom={TA.propositions} />}
         </ListeDossiers>
         <PlaceDossier ouvert={ouvert} carte>
           {children}

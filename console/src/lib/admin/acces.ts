@@ -100,6 +100,19 @@ export function aPuDonner(a: Acces, role: { id: string; droits: readonly Droit[]
   return a.superadmin || (!!role && peutDonnerRole(a, role) && perimetreInclus(a, p));
 }
 
+/**
+ * Ces droits ouvrent-ils à un externe l'espace de son entreprise ? Il n'y entre qu'avec tous ceux qu'un externe peut garder
+ * (la règle de l'espace, gardeEspace de lib/accueil.ts) ; avec un seul, son compte ne mène nulle part.
+ */
+export function ouvreEspace(droits: readonly Droit[]): boolean {
+  return DROITS_EXTERNE.every((d) => droits.includes(d));
+}
+
+/** Les rôles qui valent pour un externe : ceux qui lui ouvrent son espace, jamais Superadmin. */
+export function rolesPourExterne<R extends { id: string; droits: readonly Droit[] }>(roles: readonly R[]): R[] {
+  return roles.filter((r) => r.id !== SUPERADMIN && ouvreEspace(r.droits));
+}
+
 /** Le rôle proposé d'abord à une invitation : le plus étroit (le moins de droits), jamais Superadmin ; à égalité, le premier. */
 export function roleLePlusEtroit(roles: readonly { id: string; droits: readonly Droit[] }[]): string | undefined {
   let choisi: { id: string; droits: readonly Droit[] } | undefined;
@@ -157,6 +170,16 @@ export function voitReglesAlertes(a: Acces): boolean {
 /** Les alertes se règlent pour tous les clients à la fois : un membre limité à une liste ne les règle pas. */
 export function peutReglerAlertes(a: Acces): boolean {
   return peut(a, "alertes.regler") && a.perimetre === "tous";
+}
+
+/** Les voix et les applications proposées valent pour tous les clients : seul un périmètre complet les lit. */
+export function voitPropositions(a: Acces): boolean {
+  return peut(a, "clients.voir") && a.perimetre === "tous";
+}
+
+/** Ce que MEGGA propose à tous finit dans l'agent en service d'un client : le droit de mettre en service, sur un périmètre complet. */
+export function peutReglerPropositions(a: Acces): boolean {
+  return peut(a, "clients.piloter") && a.perimetre === "tous";
 }
 
 /** La grille des tarifs vaut pour tous les clients : un membre limité à une liste ne la règle pas (il ne voit pas tous les modèles). */

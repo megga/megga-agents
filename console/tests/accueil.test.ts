@@ -171,6 +171,10 @@ describe("les routes de l'accueil", () => {
     vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
     await brancher(requete("client", {}), outil);
     expect(appels[3].corps).toEqual({ retour: "https://console.megga.ai/accueil/boulangerie" });
+    // Depuis l'écran Applications, le retour y ramène ; une autre valeur ne choisit jamais l'adresse.
+    await brancher(requete("client", { ecran: "applications" }), outil);
+    await brancher(requete("client", { ecran: "../../ailleurs" }), outil);
+    expect(appels.slice(4, 6).map((x) => x.corps)).toEqual([{ retour: "https://console.megga.ai/accueil/boulangerie/applications" }, { retour: "https://console.megga.ai/accueil/boulangerie" }]);
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": "boulangerie" });
     appels.length = 0;
     const piege = { params: Promise.resolve({ client: "boulangerie", voix: "../../jetons" }) };
