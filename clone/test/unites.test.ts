@@ -55,7 +55,7 @@ describe("le sas de pseudonymisation", () => {
     const t3 = pseudonymiser("Marc Dupont", b, []).texte;
     expect(t3).toBe("[PERSONNE_2]");
   });
-  it("une adresse et un numéro ont leur jeton à la casse près, un lien au signe près, un nom sans ses accents", () => {
+  it("une adresse et un numéro ont leur jeton à la casse près, un lien au signe près, un nom sans sa casse", () => {
     for (const [x, y] of [
       ["Écris à rene@exemple.fr", "et à rené@exemple.fr"],
       ["Lis https://exemple.fr/Notes", "puis https://exemple.fr/notes"],
@@ -84,11 +84,12 @@ describe("le sas de pseudonymisation", () => {
     const connus = ["rene.b-2026", "rené.b-2026"].map((valeur) => ({ valeur, genre: "identifiant" as const }));
     const t = nouvelleTable();
     expect(reidentifier(pseudonymiser("Les comptes rene.b-2026 et rené.b-2026.", t, connus).texte, t)).toBe("Les comptes rene.b-2026 et rené.b-2026.");
-    // La casse ne fait ni deux personnes ni deux références ; un nom se reconnaît aussi sans ses accents.
+    // La casse ne fait ni deux personnes ni deux références ; un accent, si : chacun revient tel quel.
     const u = nouvelleTable();
     expect(pseudonymiser("rene@exemple.fr, puis Rene@Exemple.fr", u, []).texte).toBe("[COURRIEL_1], puis [COURRIEL_1]");
     expect(pseudonymiser("dossier ab12345, puis dossier AB12345", u, []).texte).toBe("dossier [NUMERO_1], puis dossier [NUMERO_1]");
-    expect(pseudonymiser("René Blanc", u, []).texte).toBe(pseudonymiser("Rene Blanc", u, []).texte);
+    expect(pseudonymiser("René Blanc", u, []).texte).toBe(pseudonymiser("RENÉ BLANC", u, [{ valeur: "René Blanc", genre: "personne" }]).texte);
+    expect(reidentifier(pseudonymiser("Rene Blanc", u, []).texte, u)).toBe("Rene Blanc");
   });
   it("n'épargne que ses propres jetons : un nom entre crochets est masqué comme un autre", () => {
     const connus = [

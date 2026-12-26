@@ -28,7 +28,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-8])$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-9])$/m, "") };
 };
 
 beforeEach(viderJournaux);
@@ -47,7 +47,7 @@ describe("la migration 21 → 22", () => {
     expect(MIGRATIONS[22]).toHaveLength(3);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(38);
+    expect(VERSION_SCHEMA).toBe(39);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT id, auteur, canal, texte_c, fil, le, cartes FROM echanges ORDER BY id")).toEqual(echanges);

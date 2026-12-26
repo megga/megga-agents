@@ -31,6 +31,7 @@ import {
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
 import * as agents from "./agents";
+import * as groupes from "./groupes";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
@@ -65,10 +66,12 @@ import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
+import { champsDuMail } from "./champs";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
+import { cartesDuTour } from "./confiee";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import * as documents from "./documents";
@@ -129,6 +132,8 @@ const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
+  /** Les écritures des groupes d'agents (ecrireGroupes). */
+  private fileGroupes: Promise<unknown> = Promise.resolve();
   private gestes: Promise<unknown> = Promise.resolve();
   /** Les calculs du Portrait qui tournent, et ce que leurs appels engagent (portrait/calcul.ts). Perdu à une relance. */
   private portraitMem = new portrait.Memoire();
@@ -1266,7 +1271,7 @@ export class Titulaire extends DurableObject<Env> {
         const duTour = m.cartes;
         m.cartes = [];
         r = arret.relire(m, id, r);
-        let cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+        let cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C
         // et G) : figée avant que sa réponse ne soit écrite, sa question se lit ouverte dès qu'elle paraît.
         if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: confier?.faites() ?? 0, cartes });
@@ -1275,7 +1280,7 @@ export class Titulaire extends DurableObject<Env> {
           reprise.abandonnerFigee(m, id);
           arret.arreteeApres(m, id);
           r = arret.relire(m, id, r);
-          cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+          cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         }
         // Arrêtée après sa boucle (lot G) : notée arrêtée, rien ne la reprendra (sur WhatsApp aussi, sans reprise à figer).
         if (canal !== "app") arret.arreteeApres(m, id);
@@ -1330,23 +1335,26 @@ export class Titulaire extends DurableObject<Env> {
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
+      const posees = m.cartes;
       m.cartes = [];
+      await this.garderConfiees(tache, posees);
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
       return;
     }
     const duTour = m.cartes;
     m.cartes = [];
-    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
-    // abandonnée, jamais comptée faite.
+    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation, sauf ce
+    // qu'elle a confié ; abandonnée, jamais comptée faite.
     if (r.echec) {
+      await this.garderConfiees(tache, duTour);
       reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
       return;
     }
     // Arrêtée par le titulaire (lot G), pendant sa boucle ou après : la reprise est close, jamais comptée faite ni figée de
     // nouveau ; sa carte d'arrêt à la place de la réponse du modèle (arret.relire).
     r = arret.relire(m, tache, r);
-    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    let cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
     if (r.arretee) {
       arret.arreteeApres(m, tache);
       reprise.abandonner(m, tache, "arret");
@@ -1368,7 +1376,7 @@ export class Titulaire extends DurableObject<Env> {
         reprise.abandonnerFigee(m, tache);
         arret.arreteeApres(m, tache);
         r = arret.relire(m, tache, r);
-        cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+        cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
         continue;
       }
       m.sql(
@@ -1378,6 +1386,19 @@ export class Titulaire extends DurableObject<Env> {
       await planifierVecteurs(m);
       return;
     }
+  }
+
+  /** Les tâches qu'une reprise sans réponse (une panne, un échec) a confiées : leurs cartes seules, dans le fil du clone (confiee.ts). */
+  private async garderConfiees(tache: string, cartes: Carte[]): Promise<void> {
+    const confiees = cartes.filter((c) => c.genre === "confiee");
+    if (!confiees.length) return;
+    const texte = await this.m.c("", "echanges:texte");
+    // Un arrêt demandé entre-temps (relu sans attente jusqu'à l'écriture) se lit sur la dernière, comme pour une réponse.
+    const gardees = arret.arretee(this.m, { id: tache }) ? await cartesDuTour(this.m, tache, confiees, true) : confiees;
+    this.m.sql(
+      "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
+      texte, Date.now(), JSON.stringify(gardees), tache,
+    );
   }
 
   // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
@@ -1461,6 +1482,53 @@ export class Titulaire extends DurableObject<Env> {
   async imageAgent(id: number): Promise<{ type: string; image: string } | null> {
     this.m.titulaire;
     return agents.imageDe(this.m, id);
+  }
+
+  // ---------- Les groupes d'agents (lot M2 de la barre, groupes.ts) ----------
+
+  /**
+   * Une écriture de groupes à la fois, dans leur propre file : dans celle des tâches, renommer un groupe attendrait la fin de la
+   * demande d'un agent. Le compte peut donc s'effacer pendant qu'elle attend (effacer) : ses tables n'existent plus, elle échoue
+   * sans rien écrire, et la porte répond 401, comme à la requête suivante.
+   */
+  private ecrireGroupes<T>(f: () => Promise<T>): Promise<T | groupes.Refus> {
+    const p = this.fileGroupes.then(async () => {
+      try {
+        this.m.titulaire;
+        return await f();
+      } catch (e) {
+        if (!this.m.sql("SELECT 1 FROM sqlite_master WHERE name = 'reglages'").length) return { statut: 401 as const, erreur: "compte introuvable", champ: "compte" };
+        throw e;
+      }
+    });
+    this.fileGroupes = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Les groupes du titulaire et leurs membres, dans l'ordre. */
+  async groupes(): Promise<groupes.Groupe[]> {
+    this.m.titulaire;
+    return groupes.lister(this.m);
+  }
+
+  async creerGroupe(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.creer(this.m, corps));
+  }
+
+  async modifierGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.modifier(this.m, id, corps));
+  }
+
+  async rangerMembres(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.ranger(this.m, corps));
+  }
+
+  async dissocierGroupe(id: number): Promise<{ groupes: groupes.Groupe[]; dissocie: groupes.Dissocie } | groupes.Refus> {
+    return this.ecrireGroupes(() => groupes.dissocier(this.m, id));
+  }
+
+  async retablirGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.retablir(this.m, id, corps));
   }
 
   // ---------- Les documents des agents (lot D du multi-agents, documents.ts) ----------
@@ -1639,9 +1707,11 @@ export class Titulaire extends DurableObject<Env> {
    * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
    * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
    * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
-   * d'une routine ; absent si rien ne se lit.
+   * d'une routine ; absent si rien ne se lit. `confiee` : l'agent à qui le clone a confié une tâche et son objet, seulement
+   * pendant que cet agent travaille. `depuis` : les millisecondes écoulées depuis qu'elle a commencé à tourner, une durée et non
+   * une date, pour que l'app n'ait pas à comparer deux horloges.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+  async tacheEnCours(): Promise<{ depuis: number; tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; confiee?: { agent: number; objet?: string } } | null> {
     const m = this.m;
     m.titulaire;
     const e = m.enCours;
@@ -1651,14 +1721,14 @@ export class Titulaire extends DurableObject<Env> {
       const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
       // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
       if (m.enCours !== e) return this.tacheEnCours();
-      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      if (brut === undefined) return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.confiee ? { confiee: e.confiee } : {}) };
       // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
       // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
       // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
       const ligne = brut ? routines.couperTitre(brut) : "";
       e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
     }
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+    return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}), ...(e.confiee ? { confiee: e.confiee } : {}) };
   }
 
   /**
@@ -1990,7 +2060,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une source ; avec effacer, tout ce qui en vient s'efface aussi : les mails et les événements gardés, les
    * personnes qu'elle a fait connaître et que le titulaire n'a pas confirmées, ses exemples, et le style tiré des mails
-   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste.
+   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste, et les noms sous lesquels il écrit.
    */
   async arreterSource(genre: string, effacer: boolean): Promise<void> {
     return this.enSerie(async () => {
@@ -2120,7 +2190,8 @@ export class Titulaire extends DurableObject<Env> {
   async repondreQuestion(id: number, oui: boolean): Promise<void> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      await repondre(this.m, id, oui);
+      // Un « non » oublie comme un geste du Portrait : l'un après l'autre.
+      await this.auPortrait(() => repondre(this.m, id, oui));
       apprentissage.noter(this.m, "question");
     });
   }
@@ -2498,9 +2569,9 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
-   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes, un lien que le titulaire n'a jamais donné ni
-   * une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une application tierce (validerWorkflow,
-   * W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
+   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes ou un champ numéroté encore vide, un lien que
+   * le titulaire n'a jamais donné ni une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une
+   * application tierce (validerWorkflow, W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
    * masque les autres : le contenu est revu ici, au clic. Une entrée illisible : écartée, seule.
    */
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {
@@ -2517,6 +2588,8 @@ export class Titulaire extends DurableObject<Env> {
       if (!x || typeof x !== "object" || Array.isArray(x)) return false;
       const e = x as Record<string, unknown>;
       if (v.outil === "envoyer_mail" && Array.isArray(e.pieces) && e.pieces.length) return false;
+      // Un champ numéroté resté dans le mail (champs.ts), masqué par le motif d'une routine ou d'un contenu lu.
+      if (v.outil === "envoyer_mail" && champsDuMail(e).length) return false;
       // Un lien jamais donné par le titulaire, revu comme moteur.ts le voit pour un envoi, sans les clés internes posées à la
       // proposition (mains.figer). Aucune demande du titulaire n'est relue : comme pour une routine, ses mots ne couvrent
       // aucun lien ici.
@@ -2807,10 +2880,11 @@ export class Titulaire extends DurableObject<Env> {
 
   async exporter() {
     this.m.titulaire;
-    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
+    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun. Ses groupes (lot M2 de
+    // la barre) : leur nom, leurs membres dans l'ordre.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré. Ses mesures (plan 29, lot S9) : par jour, telles quelles.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), groupes: await groupes.lister(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */

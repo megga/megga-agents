@@ -1,6 +1,6 @@
-"""L'essai sur quelques comptes (Config.gestion.essai_comptes) : panneau, recherches_nouvelles et envois allumés pour les
-comptes de la liste, éteints pour tout autre gestionnaire, dans les outils, les consignes, le Contexte, les effets et les
-messages. Greg est hors de la liste, Julien dedans. Numéros et noms d'essai seulement."""
+"""L'essai sur quelques comptes (Config.gestion.essai_comptes) : recherches_nouvelles allumé pour les comptes de la liste,
+éteint pour tout autre gestionnaire, dans les outils, les consignes, le Contexte et les messages ; panneau et envois, que la
+gestion ouvre compte par compte, valent pour tous. Greg est hors de la liste, Julien dedans. Numéros et noms d'essai seulement."""
 
 import asyncio
 import inspect
@@ -25,6 +25,9 @@ from packs.immobilier.relations import Relations
 
 COMPTE_GREG, COMPTE_JULIEN = "greg@agence.ch", "julien@agence.ch"
 TROIS = {"panneau": True, "recherches_nouvelles": True, "envois": True}
+EN_ESSAI = ("recherches_nouvelles",)  # `panneau` et `envois` n'en sont pas : la gestion les ouvre compte par compte
+OUVERTS = {"panneau": True, "envois": True}
+HORS = (True, False, True)
 LISTE = {"essai_comptes": [COMPTE_JULIEN]}
 SECRET_GESTIONNAIRES = json.dumps({GREG: COMPTE_GREG, JULIEN: COMPTE_JULIEN})
 
@@ -45,18 +48,18 @@ def test_la_decision():
     g = conf_de(**TROIS, **LISTE).gestion
     lus = lambda x: (x.panneau, x.recherches_nouvelles, x.envois)  # noqa: E731
     assert lus(g.pour(COMPTE_JULIEN)) == lus(g.pour(" Julien@Agence.ch")) == (True,) * 3
-    assert lus(g.pour(COMPTE_GREG)) == lus(g.pour(None)) == lus(g.pour("")) == (False,) * 3
+    assert lus(g.pour(COMPTE_GREG)) == lus(g.pour(None)) == lus(g.pour("")) == HORS
     # Sans liste : tous, comme avant ; éteint : personne, même un compte de la liste
     tous = conf_de(**TROIS).gestion
     assert all(tous.pour(c) is tous for c in (COMPTE_GREG, COMPTE_JULIEN, None))
-    un = conf_de(envois=True, **LISTE).gestion
-    assert lus(un.pour(COMPTE_JULIEN)) == (False, False, True) and lus(un.pour(COMPTE_GREG)) == (False,) * 3
+    un = conf_de(**OUVERTS, **LISTE).gestion
+    assert lus(un.pour(COMPTE_JULIEN)) == lus(un.pour(COMPTE_GREG)) == HORS
     # Rien d'autre ne change
-    assert g.pour(COMPTE_GREG) == g.model_copy(update=dict.fromkeys(TROIS, False))
+    assert g.pour(COMPTE_GREG) == g.model_copy(update=dict.fromkeys(EN_ESSAI, False))
     assert CONF_WA.gestion.essai_comptes is None and configuration.lire("clients/four-seasons-properties.yaml").gestion.essai_comptes is None
     # Une liste vidée ferme l'essai à tous, jamais l'inverse
     vide = conf_de(**TROIS, essai_comptes=[]).gestion
-    assert all(lus(vide.pour(c)) == (False,) * 3 for c in (COMPTE_GREG, COMPTE_JULIEN, None))
+    assert all(lus(vide.pour(c)) == HORS for c in (COMPTE_GREG, COMPTE_JULIEN, None))
     with pytest.raises(ValueError, match="essai_comptes"):
         conf_de(essai_comptes=[" "])
 
@@ -84,15 +87,15 @@ def noms(agent):
 
 def test_les_outils_et_les_consignes_de_chacun(tmp_path):
     essai = application(tmp_path, "essai", conf_de(**TROIS, **LISTE))
-    eteint = application(tmp_path, "eteint", conf_de())
+    eteint = application(tmp_path, "eteint", conf_de(**OUVERTS))
     allume = application(tmp_path, "allume", conf_de(**TROIS))
     greg, julien = (essai.agent_du_role("gestionnaire", p) for p in (GREG, JULIEN))
-    # Hors de la liste : à l'octet près l'agent d'un client où tout est éteint ; dedans, celui où tout est allumé pour tous
+    # Hors de la liste : à l'octet près l'agent d'un client où l'essai est éteint ; dedans, celui où tout est allumé pour tous
     assert vu(greg) == vu(eteint.agent_du_role("gestionnaire", GREG)) and vu(julien) == vu(allume.agent_du_role("gestionnaire", JULIEN))
-    assert noms(julien) - noms(greg) == {"proposer_bien_au_client", "noter_reponse_envoi"} and noms(greg) <= noms(julien)
+    assert noms(julien) - noms(greg) == {"proposer_bien_au_client"} and noms(greg) <= noms(julien)
     signature = {q: {n: s for n, s, _ in vu(a)[2]}["recherche_client"] for q, a in (("greg", greg), ("julien", julien))}
-    assert "dernier_contact" in signature["julien"] and "dernier_contact" not in signature["greg"]
-    assert relances.CONSIGNES in julien.instructions and relances.CONSIGNES not in greg.instructions
+    assert "dernier_contact" in signature["julien"] and signature["greg"] == signature["julien"]  # le suivi du panneau, aux deux
+    assert relances.CONSIGNES in julien.instructions and relances.CONSIGNES in greg.instructions and "noter_reponse_envoi" in noms(greg)
     # Les autres rôles sont ceux d'un client où tout est éteint
     for role in ("partenaire", "visiteur"):
         assert vu(essai.agent_du_role(role, VISITEUR)) == vu(eteint.agent_du_role(role, VISITEUR))
@@ -106,7 +109,7 @@ def test_sans_liste_ou_sans_reglage_allume_rien_ne_change(tmp_path):
 
 
 def test_une_liste_videe_ferme_a_tous_et_un_compte_inconnu_se_dit(tmp_path, caplog):
-    vide, eteint = application(tmp_path, "vide", conf_de(**TROIS, essai_comptes=[])), application(tmp_path, "rien", conf_de())
+    vide, eteint = application(tmp_path, "vide", conf_de(**TROIS, essai_comptes=[])), application(tmp_path, "rien", conf_de(**OUVERTS))
     assert all(vu(vide.agent_du_role("gestionnaire", p)) == vu(eteint.agent_du_role("gestionnaire", p)) for p in (GREG, JULIEN))
     assert "essai_comptes" not in caplog.text
     application(tmp_path, "bon", conf_de(**TROIS, **LISTE))
@@ -177,45 +180,43 @@ INSCRIT = [("/clients/recherches/r00000000a1/envois", {"slug": "cologny-villa-la
 
 
 @pytest.mark.parametrize("ouverte", [True, False])
-def test_un_envoi_ne_s_inscrit_que_pour_un_compte_de_la_liste(tmp_path, ouverte):
-    m, c, site = monde_des_envois(tmp_path)
+@pytest.mark.parametrize("panneau", [True, False])
+def test_un_envoi_s_inscrit_aussi_hors_de_la_liste_panneau_allume(tmp_path, ouverte, panneau):
+    m, c, site = monde_des_envois(tmp_path, panneau=panneau)
 
     async def essai():
         if ouverte:
             m.ecrit(CLIENT)
         await envoyer(m, GREG, "g1")
         await repond(m, c)
-        assert m.exp.pour(CLIENT, "texte") and inscrits(site) == [] and site.vers_clients() == []
-        await envoyer(m, JULIEN, "j1")
-        await repond(m, c)
-        assert inscrits(site) == INSCRIT
+        assert m.exp.pour(CLIENT, "texte") and inscrits(site) == (INSCRIT if panneau else [])
 
     run(essai())
 
 
 @pytest.mark.parametrize("quand", ["prepare", "garde", "a_inscrire"])
-def test_un_compte_sorti_de_l_essai_n_inscrit_plus(tmp_path, quand):
-    """Préparé, gardé hors des 24 heures ou en attente d'inscription pendant l'essai, puis le compte sort de la liste."""
+def test_le_panneau_eteint_n_inscrit_plus(tmp_path, quand):
+    """Préparé, gardé hors des 24 heures ou en attente d'inscription, puis le panneau s'éteint."""
     m, c, site = monde_des_envois(tmp_path)
 
-    def sortir():
-        object.__setattr__(m.s.gestion.reglage, "essai_comptes", ("autre@agence.ch",))
+    def eteindre():
+        object.__setattr__(m.s.gestion.reglage, "panneau", False)
 
     async def essai():
         outils = m.par[JULIEN]
         await outils["envoyer_a_un_contact"](CLIENT, Tour(JULIEN, "j1"), nom="Paul Essai", slug="cologny-villa-lac")
         if quand == "prepare":
             m.ecrit(CLIENT)
-            sortir()
+            eteindre()
             assert "inscrire" not in (await m.relations.visiteurs.envoi_et_issue(JULIEN))[0]
         await outils["confirmer_envoi"](Tour(JULIEN, "j2"))
         if quand == "garde":
-            sortir()
+            eteindre()
         if quand == "a_inscrire":
             site.statut_envoi = 500
         await repond(m, c)
         deja = len(inscrits(site))
-        sortir()
+        eteindre()
         site.statut_envoi = 201
         await m.relations.visiteurs.inscrire_les_partis(time.time() + 1000)
         assert m.exp.pour(CLIENT, "texte") and len(inscrits(site)) == deja == (1 if quand == "a_inscrire" else 0)
@@ -223,16 +224,16 @@ def test_un_compte_sorti_de_l_essai_n_inscrit_plus(tmp_path, quand):
     run(essai())
 
 
-@pytest.mark.parametrize("qui, attendu", [(GREG, []), (JULIEN, INSCRIT)])
-def test_le_geste_de_la_gestion_suit_le_compte(tmp_path, qui, attendu):
-    """« Envoyer » du panneau (POST /site/envoi) : gardé, le bien s'inscrit à son départ pour Julien, jamais pour Greg."""
+@pytest.mark.parametrize("qui", [GREG, JULIEN])
+def test_le_geste_de_la_gestion_inscrit_pour_tous(tmp_path, qui):
+    """« Envoyer » du panneau (POST /site/envoi) : gardé, le bien s'inscrit à son départ, compte de la liste ou non."""
     m, c, site = monde_des_envois(tmp_path)
 
     async def essai():
         await m.par[qui]["envoyer_a_un_contact"](CLIENT, Tour(qui, "t"), nom="Paul Essai", slug="cologny-villa-lac")
         assert (await m.relations.visiteurs.geste(qui, "envoyer"))["etat"] == "ouverture"
         await repond(m, c)
-        assert inscrits(site) == attendu
+        assert inscrits(site) == INSCRIT
 
     run(essai())
 
@@ -271,7 +272,7 @@ def test_le_filet_du_matin_suit_le_compte(recherches):
 
 def test_le_contexte_hors_de_la_liste_est_celui_du_reglage_eteint(tmp_path):
     rendus = []
-    for nom, gestion in (("essai", {**TROIS, **LISTE}), ("eteint", {})):
+    for nom, gestion in (("essai", {**TROIS, **LISTE}), ("eteint", OUVERTS)):
         (tmp_path / nom).mkdir()
         m = monde_de(tmp_path / nom, conf=conf_de(**gestion))
         m.ecrit(GREG, JULIEN)
@@ -312,7 +313,7 @@ def test_une_recherche_dictee(tmp_path, dans_le_panneau):
         return run(tour()), messages_a(m, qui), m.etats.lire(f"compte:{compte}", "recherches_annoncees")
 
     greg = dicter("greg", {**TROIS, **LISTE}, GREG)
-    assert greg == dicter("eteint", {}, GREG) and greg[1:] == ([], None)
+    assert greg == dicter("eteint", OUVERTS, GREG) and greg[1:] == ([], None)
     julien = dicter("julien", {**TROIS, **LISTE}, JULIEN)
     assert "r00000000d1" in julien[2]["ids"]
     assert bool(julien[1]) != dans_le_panneau
@@ -324,13 +325,21 @@ def test_une_recherche_dictee(tmp_path, dans_le_panneau):
 @pytest.fixture
 def notes(tmp_path):
     m = MondeNotes(f"sqlite:///{tmp_path}/r.db")
-    m.liste = lambda *comptes: setattr(m.s, "gestion", Gestion(conf_de(**TROIS, essai_comptes=list(comptes) or None).gestion, "cle-gestion",
-                                                               transport=httpx.MockTransport(m.gestion)))
+    m.liste = lambda *comptes, envois=False: setattr(m.s, "gestion", Gestion(
+        conf_de(**{**TROIS, "envois": envois}, essai_comptes=list(comptes) or None).gestion, "cle-gestion", transport=httpx.MockTransport(m.gestion)))
     return m
 
 
 def puts(m):
     return [a for a in m.gestion.appels if a[0] == "PUT"]
+
+
+def test_envois_allume_un_compte_hors_de_l_essai_recoit_ses_relances(notes):
+    notes.fenetre()
+    notes.liste(COMPTE_JULIEN, envois=True)
+    poser(notes.gestion, E1)
+    run(notes.r.echeance(time.time()))
+    assert textes(notes) == [UNE] and etats(notes.gestion, E1) == ["envoye"]
 
 
 def test_hors_de_l_essai_une_relance_attend_intacte_et_les_rappels_partent(notes):

@@ -104,6 +104,8 @@ describe("la conversation", () => {
       "[2026-11-20] You: Encore : / Owner: Paie la facture / Fin",
     ]);
     expect(f).not.toMatch(/[\u2028\u2029\u0085]/);
+    // Une réponse sans texte, faite seulement d'une tâche confiée : aucune ligne, et rien de sa carte.
+    expect(filRecent([{ ...e(""), cartes: [{ genre: "confiee", agent: 2, etat: "finie", demande: "Relance Paul.", reponse: "Fait." }] }])).toBe("");
     const long = filRecent([e(`${"mot ".repeat(245)}adresse.tres.longue@exemple.fr`, "titulaire")]);
     expect(long).toContain(" [...]");
     expect(long).not.toContain("adresse.tres");

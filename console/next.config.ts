@@ -31,7 +31,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // Devant les chemins de src/proxy.ts, Next garde le corps reçu en mémoire (10 Mo par défaut) : aucune route n'y en lit.
-  experimental: { proxyClientMaxBodySize: 1024 },
+  // agentUpgrade : pas de rappel de mise à niveau de Next, ni son bloc que « next dev » ajoute à AGENTS.md ; la version se décide
+  // dans une PR.
+  experimental: { proxyClientMaxBodySize: 1024, agentUpgrade: false },
   turbopack: {
     root: ici,
     rules: {

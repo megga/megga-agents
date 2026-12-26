@@ -37,7 +37,7 @@ from .annonces import (Services, bien_public, court, derniere_fiche, etat_de_l_a
                        oui_trop_tot, prenom_du_courtier, nomme_la_rue, refuser_apres_lecture, retenir_envoi, rue_de, slug_envoi,
                        tour_de)
 from .blocage import bloquer_chez_meta
-from .gestion import GestionErreur, allume, en_essai
+from .gestion import GestionErreur, allume
 from .reseau import (DUREE_ENVOI, JOUR, Reseau, afficher_reference, criteres_de, decrire_bien, jour_court, norme,
                      numero_international, plat, tete_du_compte)
 
@@ -528,7 +528,7 @@ class Visiteurs:
                                   + _dire_le_doute(attente), "aucun")
             raise EnvoiRefuse("cet envoi a été préparé il y a plus de 15 minutes et n'est plus valable : rien n'est parti. "
                               "Prépare-le de nouveau s'il le veut toujours, et attends un nouveau oui", "aucun")
-        return self._de_l_essai(moi, pris)
+        return self._selon_le_panneau(moi, pris)
 
     def _clore(self, moi: str, attente: dict, etat: str, remettre: bool = False) -> None:
         """L'envoi pris (par _prendre) n'est plus en route. `remettre` : il attend de nouveau, avec ce que l'essai lui a appris
@@ -545,9 +545,9 @@ class Visiteurs:
             else:
                 e.ecrire(ISSUE, _issue(attente, etat))
 
-    def _de_l_essai(self, moi: str, attente: dict) -> dict:
-        """L'envoi préparé, sans son inscription ni la recherche visée si le compte n'est pas (ou plus) de l'essai."""
-        if en_essai(self.s.gestion, self.s.personnes.compte(moi)):
+    def _selon_le_panneau(self, moi: str, attente: dict) -> dict:
+        """L'envoi préparé, sans son inscription ni la recherche visée si le panneau n'est pas (ou plus) en service."""
+        if allume(self.s.gestion, "panneau", self.s.personnes.compte(moi)):
             return attente
         return {k: v for k, v in attente.items() if k not in ("inscrire", "recherche")}
 
@@ -567,8 +567,8 @@ class Visiteurs:
 
         envoi, issue = await asyncio.to_thread(lire)
         if envoi:
-            envoi = {**self._de_l_essai(moi, envoi), "depart": "en_cours" if "pris" in envoi else envoi.get("depart")}
-        return envoi, issue and self._de_l_essai(moi, issue)
+            envoi = {**self._selon_le_panneau(moi, envoi), "depart": "en_cours" if "pris" in envoi else envoi.get("depart")}
+        return envoi, issue and self._selon_le_panneau(moi, issue)
 
     async def geste(self, moi: str, geste: str, quand: float | None = None) -> dict | None:
         """« envoyer » ou « annuler », le geste du panneau de la gestion (POST /site/envoi) : l'envoi avec son `etat`, ou None
@@ -577,7 +577,7 @@ class Visiteurs:
         try:
             attente = await asyncio.to_thread(self._prendre, moi, "panneau", None, quand, "annule" if geste == "annuler" else "")
         except EnvoiRefuse as x:
-            return x.connu and {**self._de_l_essai(moi, x.connu), "deja": True}
+            return x.connu and {**self._selon_le_panneau(moi, x.connu), "deja": True}
         if geste == "annuler":
             return _issue(attente, "annule")
         if await asyncio.to_thread(self.s.bloques.bloque, attente["numero"]):
@@ -814,7 +814,7 @@ class Visiteurs:
         """Le bien gardé vient de partir au client (Envois._rappels_differes) : son inscription, rangée d'abord dans la base,
         puis faite à part, sans retarder la réponse au client."""
         moi = str(suite.get("moi") or "")
-        if not moi or not suite.get("slug") or not en_essai(self.s.gestion, self.s.personnes.compte(moi)):
+        if not moi or not suite.get("slug") or not allume(self.s.gestion, "panneau", self.s.personnes.compte(moi)):
             return
         a_faire = {**suite, "vers": vers, "date": self.aujourdhui(), "depuis": time.time(), "apres": 0, "pris": None}
 

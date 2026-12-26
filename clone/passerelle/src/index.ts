@@ -17,10 +17,12 @@ export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, SORTIE_EXTERIEUR } from "./exterieur";
 import { type AppelGoogle, appelerGoogle, type ContenuGoogle, type EnvGoogle, type PartGoogle, tableAppels } from "./google";
 import { type EnvMoteurs, type FournisseurExterieur, moteurDe } from "./moteurs";
-import { detecter, EchecDetection, MORCEAU } from "./detecteur";
+import { A_MOITIE, autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORCEAU, retenir, TROP } from "./detecteur";
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
+import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
+import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
@@ -56,6 +58,8 @@ interface Fil {
   /** Ce que le détecteur d'entités a trouvé dans la tâche (lot C3.3), masqué à chaque tour, et les textes déjà lus. */
   detectes?: Connu[];
   lus?: string[];
+  /** Les serveurs d'outils tiers dont les descriptions portent trop de valeurs : retenues pour toute la tâche. */
+  retenus?: string[];
   /** Le palier extérieur atteint par la tâche (lot C4.4) : elle n'en redescend jamais. */
   palier?: Palier;
 }
@@ -139,6 +143,8 @@ const LISTES_JETONS_MAX = 200;
 
 /** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
 const RETENUE = "(description withheld)";
+/** Les valeurs que les descriptions d'un serveur d'outils tiers peuvent ajouter à une tâche, à chaque lecture : au-delà, elles sont retenues, la route reste. */
+const DETECTES_SERVEUR_MAX = 300;
 
 /**
  * La phrase de MEGGA qui ouvre la description d'un outil tiers (titulaire/tiers.ts) : retirée avant le détecteur, qui
@@ -195,6 +201,9 @@ function outilNeutre(o: OutilDef): OutilDef {
   const n = outilTransforme({ ...o, description: o.description.slice(ouverture.length) }, (x) => (a(x) ? RETENUE : neutraliserJetons(x)), neutraliserJetons);
   return { ...n, description: neutraliserJetons(ouverture) + n.description };
 }
+
+/** Un outil tiers sans ses descriptions ni ses listes fermées : la phrase d'ouverture de MEGGA reste. */
+const outilRetenu = (o: OutilDef): OutilDef => ({ ...o, schema: appliquerListes(outilTransforme(o, () => RETENUE).schema, new Map()), description: (o.description.match(OUVERTURE_TIERS)?.[0] ?? "") + RETENUE });
 
 /** Un outil dont chaque description est passée par `f`, chaque chaîne d'une liste `enum` par `e`, le reste à l'identique. */
 function outilTransforme(o: OutilDef, f: (s: string) => string, e = (s: string) => s): OutilDef {
@@ -303,12 +312,16 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const parServeur = new Map<string, string[]>();
       outilsNeutres.forEach((o, i) => {
         const s = serveurTiers(o.nom);
-        if (!s) return;
+        if (!s || fil.retenus?.includes(s)) return;
         const lu = [descriptionsOutil(o).join("\n").replace(OUVERTURE_TIERS, ""), ...listes[i].filter((v): v is string => typeof v === "string" && !estA(v))];
         parServeur.set(s, [...(parServeur.get(s) ?? []), lu.join("\n")]);
       });
-      const groupes = [[systemeLibre, req.variable ?? "", ...bruts], ...parServeur.values()];
-      for (const groupe of groupes) {
+      fil.retenus ??= [];
+      const groupes: [string | null, string[]][] = [[null, [systemeLibre, req.variable ?? "", ...bruts]], ...parServeur];
+      // Ce que chaque serveur a déjà fait retenir à ce tour : ses deux lectures partagent son plafond.
+      const ajoutes = new Map<string, number>();
+      const plafond = (serveur: string | null) => (serveur ? Math.min(DETECTES_MAX, fil.detectes!.length + DETECTES_SERVEUR_MAX - (ajoutes.get(serveur) ?? 0)) : DETECTES_MAX);
+      for (const [serveur, groupe] of groupes) {
         const aLire = await nouveauxDe(groupe);
         if (!aLire.length || route !== "exterieur") continue;
         const texte = aLire.join("\n\n");
@@ -320,19 +333,46 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         let du = 0;
         try {
-          const d = await detecter(this.env, texte);
+          const d = await detecter(this.env, texte, fil.detectes, plafond(serveur));
           du = cout(PRIX_DETECTION, d.usage);
-          for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
+          const avant = fil.detectes.length;
+          retenir(fil.detectes, d.connus);
+          if (serveur) ajoutes.set(serveur, fil.detectes.length - avant);
         } catch (x) {
-          route = "maison";
-          motif = "detecteur-indisponible";
+          if (serveur && x instanceof EchecDetection && (x.message === TROP || x.message === A_MOITIE)) fil.retenus.push(serveur);
+          else {
+            route = "maison";
+            motif = "detecteur-indisponible";
+          }
           // Ce que les appels faits ont consommé reste dû, même quand le détecteur échoue ensuite.
           if (x instanceof EchecDetection) du = cout(PRIX_DETECTION, x.usage);
         }
         coutDetection += du;
         await reglerSur(this.env, "maison", resa, du, req.gratuit === true);
       }
+      // Tout ce qui repart à ce tour, déjà lu ou non (les consignes, le dossier, les descriptions) : un nom que la tâche vient de
+      // retenir, ou un contact connu, peut y être sous une autre écriture.
+      const contacts = req.connus.filter((c) => c.genre !== "courriel" && c.genre !== "telephone" && c.genre !== "identifiant");
+      for (const [serveur, groupe] of groupes) {
+        if (route !== "exterieur" || (serveur && fil.retenus.includes(serveur))) continue;
+        try {
+          retenir(fil.detectes, autresEcritures(groupe.join("\n\n"), fil.detectes, contacts, plafond(serveur)));
+        } catch {
+          if (serveur) fil.retenus.push(serveur);
+          else {
+            route = "maison";
+            motif = "detecteur-indisponible";
+          }
+        }
+      }
     }
+    // Un serveur retenu : ses descriptions et ses listes ne partent pas. Un jeton par valeur de liste ferait
+    // masquer un mot courant (« user ») dans toute la tâche, et le contrôle de sortie le verrait dans la forme des messages.
+    outilsNeutres.forEach((o, i) => {
+      if (!fil.retenus?.includes(serveurTiers(o.nom) ?? "")) return;
+      outilsNeutres[i] = outilRetenu(o);
+      listes[i] = [];
+    });
     // Les valeurs connues de l'instance, et celles que le détecteur a trouvées dans la tâche.
     const connus: Connu[] = [...req.connus, ...(fil.detectes ?? [])];
 
@@ -340,8 +380,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       // 3. Le sas : le système et les nouveaux messages, pseudonymisés avec la table de la tâche.
       // Hors des consignes, une valeur fixe d'une liste déclarée (« Organic Search », G1) n'est pas un nom.
       // Le JSON que porte un texte (un résultat tiers dans son enveloppe, une réponse coupée) est lu sans ses échappements.
-      const p = (s: string, consignes = false, message = false) => {
-        const r = pseudonymiserLu(s, fil.table, connus, consignes, consignes ? undefined : VALEURS_FIXES, message);
+      const p = (s: string, consignes = false, message = false, fixes = VALEURS_FIXES) => {
+        const r = pseudonymiserLu(s, fil.table, connus, consignes, consignes ? undefined : fixes, message);
         masques += r.masques;
         return r.texte;
       };
@@ -366,7 +406,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const tableAvant = JSON.stringify(fil.table);
       const premiers = pOutils();
       let parts = decoupe.map((m) => (m.fixe ? m : { ...m, texte: p(m.texte, true) }));
-      variableSortant = req.variable ? p(req.variable) : "";
+      // Le Portrait (RequeteModele.portrait) : dans sa partie variable, et là seulement, un métier de la liste n'est pas un nom.
+      const fixesVariable = req.portrait === true && req.variable ? new Set([...VALEURS_FIXES, ...suitesDeMetier(req.variable)]) : VALEURS_FIXES;
+      variableSortant = req.variable ? p(req.variable, false, false, fixesVariable) : "";
       ajouts = req.nouveaux.map((m) => ({
         role: "user" as const,
         content: m.blocs.map((b) =>
@@ -457,6 +499,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
       }
     }
+
+    // Ce que sont les jetons (consigne-jetons.ts), au bout des consignes stables : après le sas et le contrôle de sortie, qui ne
+    // la lisent pas, et avant la réservation, qui la compte. Une tâche en maison lit les vraies valeurs : elle n'y part pas.
+    if (route === "exterieur") systemeSortant += `\n\n${CONSIGNE_JETONS}`;
 
     // 4 bis. Le palier extérieur (lot C4.4) : le modèle léger d'abord ; le standard pour un texte dans le style du titulaire,
     // ou pour une tâche déjà montée ; le difficile seulement sur demande de l'instance. Tous reçoivent le même texte

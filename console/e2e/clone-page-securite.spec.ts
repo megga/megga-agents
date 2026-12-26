@@ -133,6 +133,7 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await expect(page.getByTestId("appareils").getByText("Firefox sur Windows")).toHaveCount(0);
   await autre.goto(`${APP}/clone`);
   await expect(autre).toHaveURL(/\/connexion/);
+  await autre.context().close();
 
   // Une clé d'accès, puis son nouveau nom.
   await page.goto(`${APP}/clone/securite`);

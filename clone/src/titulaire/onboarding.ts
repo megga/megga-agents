@@ -33,6 +33,7 @@ import * as agents from "./agents";
 import * as documents from "./documents";
 import { type ChoixPortrait, nomFrancais, type Retenu } from "./portrait/calcul";
 import { PRUDENT } from "./portrait/relecture";
+import { tropLongAComposer } from "./texte-borne";
 
 export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
 export type Mascotte = (typeof MASCOTTES)[number];
@@ -137,7 +138,10 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
   /** Le nom du clone : des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire, rien qui
    * forge une ligne dans les consignes du clone (retours à la ligne, caractères invisibles). */
   const nomClone = (v: unknown): string | undefined | RefusChamp => {
-    const nom = texteLibre(typeof v === "string" ? prenomNormal(v) : v, "clone", LIMITES.nom);
+    const lu = typeof v === "string" ? v.trim() : v;
+    // Borné avant le nettoyage.
+    if (typeof lu === "string" && tropLongAComposer(lu, LIMITES.nom)) return refus("clone", "clone trop long");
+    const nom = texteLibre(typeof lu === "string" ? prenomNormal(lu) : lu, "clone", LIMITES.nom);
     if (estRefus(nom) || nom === undefined) return nom;
     return PRENOM.test(nom) ? nom : refus("clone");
   };

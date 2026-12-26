@@ -163,6 +163,18 @@ describe("le dossier du tour", () => {
     expect(d.stable).not.toContain("Zoé");
   });
 
+  it("montre un exemple lu dans un mail sur une ligne, sans marque de ses fins de ligne ; une retouche garde les siennes", async () => {
+    const { titulaire } = await inscrire("dossier10@exemple.fr");
+    const d = await dans(titulaire, async (m) => {
+      await exemple(m, "Bonjour Luc,\n\nLe devis part demain.\nCamille");
+      await exemple(m, "Bonjour Anne,\nLe plan est prêt.\nCamille");
+      m.sql("UPDATE exemples SET source = 'retouche' WHERE id = ?", m.sql("SELECT MAX(id) AS id FROM exemples")[0].id);
+      return dossier(m as never, "Écris à Luc.");
+    });
+    const lignes = d.variable.split("Examples of their writing, closest to this task:\n")[1].split("\n").filter((l) => l.startsWith("- "));
+    expect(lignes).toEqual(["- Bonjour Anne, / Le plan est prêt. / Camille", "- Bonjour Luc, Le devis part demain. Camille"]);
+  });
+
   it("tient dans son budget, et une décision vue une seule fois n'y entre pas", async () => {
     const { titulaire } = await inscrire("dossier3@exemple.fr");
     const d = await dans(titulaire, async (m) => {

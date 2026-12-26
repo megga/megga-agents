@@ -7,6 +7,7 @@ import { oublierSessions } from "@/lib/clone";
 import { VERSION, vides } from "@/lib/clone-premiers-pas";
 import { etatDuClone, profilDeLaPorte, profilDuClone } from "@/lib/clone-profil";
 import { TC } from "@/lib/textes-clone";
+import { flux } from "./flux-aides";
 
 // L'onboarding du clone et la porte (lot 6, contrat du 30.11.2026) : les routes de la console, au nom du titulaire seul, contre
 // une porte simulée qui répond chemin par chemin.
@@ -81,6 +82,18 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect((await reprendre(ecrit("/api/clone/premiers-pas/reprendre", {}, undefined, "u2"))).status).toBe(401);
     expect((await terminer(ecrit("/api/clone/premiers-pas/terminer", {}, undefined, "u2"))).status).toBe(401);
     expect((await lireEtat(new Request("https://app.megga.ai/api/clone/premiers-pas", { headers: { "x-megga-compte": "u2" } }))).status).toBe(401);
+    expect(porte.appels).toEqual([]);
+  });
+
+  it("un corps illisible (coupé, JSON invalide, vide) se réessaie ; lu mais sans réponses valables, il est refusé", async () => {
+    const requete = (body: BodyInit) => new Request("https://app.megga.ai/api/clone/premiers-pas", { method: "POST", headers: ecrit("/", {}).headers, body, duplex: "half" } as RequestInit);
+    const issue = async (body: BodyInit) => {
+      const r = await envoyer(requete(body));
+      return [r.status, await r.json()];
+    };
+    const coupe = () => flux([new TextEncoder().encode('{"reponses":')], { echec: true }).corps;
+    for (const body of [coupe(), '{"reponses":', "", "pas du JSON"]) expect(await issue(body)).toEqual([503, { erreur: TC.erreurGenerale }]);
+    for (const corps of [null, "texte", 3, [], {}, { reponses: null }, { reponses: "x" }]) expect(await issue(JSON.stringify(corps)), JSON.stringify(corps)).toEqual([400, { erreur: TC.erreurChamps }]);
     expect(porte.appels).toEqual([]);
   });
 

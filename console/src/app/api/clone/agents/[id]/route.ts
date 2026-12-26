@@ -14,16 +14,16 @@ export async function PUT(requete: Request, { params }: RouteContext<"/api/clone
   if (!id) return refus(404);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const lu = await corpsBorne(requete);
-  if (lu instanceof Response) return lu;
-  const m = modificationDe(lu.corps);
-  if ("champ" in m) return refusAvant(m);
-  if (id === PREMIER && (m.prenom !== undefined || m.image !== undefined)) return refus(409);
-  try {
-    return rendreAgent(await auClone<unknown>(t.lien.titulaire, `/agents/${id}`, m, process.env, 15_000, "PUT"));
-  } catch (e) {
-    return refusDeLaPorte(e);
-  }
+  return corpsBorne(requete, t.lien.titulaire, async (corps) => {
+    const m = modificationDe(corps);
+    if ("champ" in m) return refusAvant(m);
+    if (id === PREMIER && (m.prenom !== undefined || m.image !== undefined)) return refus(409);
+    try {
+      return rendreAgent(await auClone<unknown>(t.lien.titulaire, `/agents/${id}`, m, process.env, 15_000, "PUT"));
+    } catch (e) {
+      return refusDeLaPorte(e);
+    }
+  });
 }
 
 export async function DELETE(requete: Request, { params }: RouteContext<"/api/clone/agents/[id]">): Promise<Response> {

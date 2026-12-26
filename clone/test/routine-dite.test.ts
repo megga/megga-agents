@@ -248,18 +248,21 @@ describe("la carte", () => {
 
   it("un secret dans le titre ou la consigne : aucune carte, aucune ligne", async () => {
     const { titulaire } = await inscrire("routine-dite-secret@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
     const r = await vrai(titulaire, async (m) => {
       m.cartes = [];
       const ici = { tache: "t-secret", conversation: 1, agents: [1] };
       const a = await proposerDirect(m, ici, { ...LUNDI, consigne: "Mon mot de passe Gmail est Tournesol-8841, vérifie la boîte." });
       const b = await proposerDirect(m, ici, { ...LUNDI, titre: "Mon mot de passe Gmail est Tournesol-8841" });
       const c = await proposerDirect(m, ici, { ...LUNDI, consigne: "Fais le point.\nMon mot de passe Gmail est Tournesol-8841\nMerci." });
-      return { a, b, c, cartes: m.cartes };
+      const d = await proposerDirect(m, ici, { ...LUNDI, consigne: `Vérifie ${cle} chaque lundi.` });
+      const e = await proposerDirect(m, ici, { ...LUNDI, titre: cle });
+      return { a, b, c, d, e, cartes: m.cartes };
     });
-    expect([r.a.raison, r.b.raison, r.c.raison]).toEqual(["secret", "secret", "secret"]);
+    expect([r.a.raison, r.b.raison, r.c.raison, r.d.raison, r.e.raison]).toEqual(["secret", "secret", "secret", "secret", "secret"]);
     expect(r.cartes).toEqual([]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM routines_proposees")).toEqual([{ n: 0 }]);
-    expect(await compteur(titulaire, "routines_proposees_ecartees")).toBe(3);
+    expect(await compteur(titulaire, "routines_proposees_ecartees")).toBe(5);
   });
 });
 
@@ -444,9 +447,11 @@ describe("l'effacement, l'export, À valider", () => {
   it("le titre d'une routine : facultatif, sur une ligne, borné, sans secret ; null le retire", async () => {
     const { jeton } = await inscrire("routine-dite-titre@exemple.fr");
     const base = { agent: 1, consigne: "Bonjour.", frequence: { jour: "07:00" } };
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\u200b");
     expect(await appel("/routines", jeton, { ...base, titre: "x".repeat(81) })).toEqual({ statut: 400, corps: { erreur: "titre trop long", champ: "titre" } });
     expect(await appel("/routines", jeton, { ...base, titre: 3 })).toEqual({ statut: 400, corps: { erreur: "titre invalide", champ: "titre" } });
     expect((await appel("/routines", jeton, { ...base, titre: "Mot de passe Tournesol-8841" })).statut).toBe(400);
+    expect(await appel("/routines", jeton, { ...base, titre: cle })).toMatchObject({ statut: 400, corps: { champ: "titre" } });
     expect(await appel("/routines", jeton, { ...base, consigne: "Fais le point.\nMon mot de passe Gmail est Tournesol-8841\nMerci." })).toMatchObject({ statut: 400, corps: { champ: "consigne" } });
     const r = await appel("/routines", jeton, { ...base, titre: "Le\nbonjour" });
     expect(r.corps.titre).toBe("Le bonjour");
@@ -476,10 +481,10 @@ describe("la migration 26 → 27", () => {
     expect(MIGRATIONS[27]).toEqual(["ALTER TABLE routines ADD COLUMN titre_c TEXT"]);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(38);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "38" }]);
+    expect(VERSION_SCHEMA).toBe(39);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "39" }]);
     const apres = await toutDechiffre(titulaire);
-    expect({ ...apres, reglages: apres.reglages.replace(/^38$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^26$/m, ""), routines_proposees: "" });
+    expect({ ...apres, reglages: apres.reglages.replace(/^39$/m, "") }).toEqual({ ...avant, reglages: avant.reglages.replace(/^26$/m, ""), routines_proposees: "" });
     expect((await appel("/routines", jeton)).corps).toMatchObject([{ titre: null, consigne: "Bonjour." }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'routines_proposees_conversation'")).toEqual([{ n: 1 }]);
     // Le clone propose ensuite comme un neuf.

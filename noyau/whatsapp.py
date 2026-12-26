@@ -196,6 +196,36 @@ def lire_echecs(evenement: dict, numero_id: str) -> list[str]:
     return sortie
 
 
+# Le repère d'un bien envoyé au client depuis Match (packs/immobilier/bien_au_client.py), posé à l'envoi : Meta le rend dans
+# ses accusés. La porte n'éveille le conteneur pour un « remis » ou un « lu » que s'il y est (porte/src/meta.js).
+REPERE_BIEN = re.compile(r"bien:([0-9a-f]{32})")
+ACCUSES = {"delivered": "remis", "read": "remis", "failed": "refuse"}
+
+
+def lire_accuses(evenement: dict, numero_id: str) -> list[tuple[str, str, str]]:
+    """Les accusés de Meta pour les biens envoyés depuis Match : (la clé de l'envoi, « remis » ou « refuse », le code de
+    l'erreur ou « »). « Lu » vaut « remis » : Meta n'envoie pas toujours « remis » quand la conversation est ouverte. Ni
+    numéro ni texte : l'envoi se retrouve par sa clé."""
+    sortie: list[tuple[str, str, str]] = []
+    if not isinstance(evenement, dict) or evenement.get("object") != "whatsapp_business_account":
+        return sortie
+    for e in evenement.get("entry") or []:
+        for c in e.get("changes") or []:
+            v = c.get("value") or {}
+            if c.get("field") != "messages" or (v.get("metadata") or {}).get("phone_number_id") != numero_id:
+                continue
+            for s in v.get("statuses") or []:
+                if not isinstance(s, dict) or (etat := ACCUSES.get(str(s.get("status")))) is None:
+                    continue
+                repere = REPERE_BIEN.fullmatch(str(s.get("biz_opaque_callback_data") or ""))
+                if repere is None:
+                    continue
+                erreur = next((x for x in s.get("errors") or [] if isinstance(x, dict)), {}) if etat == "refuse" else {}
+                code = str(erreur.get("code") or "")
+                sortie.append((repere[1], etat, code if re.fullmatch(r"[0-9]{1,10}", code) else ""))
+    return sortie
+
+
 def decrire_media(media: Media, n: int) -> str:
     """Le média tel que l'agent le lit dans le message : son genre et son numéro, que ses outils comprennent."""
     nom = f", « {media.nom} »" if media.nom else ""
@@ -235,6 +265,11 @@ def depart_incertain(e: BaseException) -> bool:
     le départ de la requête, pour une réponse illisible et pour une panne que Meta n'explique pas (PanneMeta) ; faux pour son
     refus (RuntimeError, _envoyer) et pour une connexion jamais ouverte."""
     return isinstance(e, (httpx.HTTPError, TimeoutError, json.JSONDecodeError, PanneMeta)) and not isinstance(e, JAMAIS_PARTI)
+
+
+def suivi(repere: str) -> dict:
+    """Le repère d'un envoi dont on suit les accusés, au premier niveau du corps envoyé à Meta ; rien sans lui."""
+    return {"biz_opaque_callback_data": repere} if repere else {}
 
 
 class Expediteur:
@@ -278,16 +313,19 @@ class Expediteur:
             })
         return r
 
-    async def modele(self, vers: str, nom: str, langue: str, variables: list[str], charge: str = "") -> dict:
-        """Un modèle approuvé par Meta, seul permis hors des 24 heures. `charge` : ce que rend son bouton de réponse rapide."""
+    async def modele(self, vers: str, nom: str, langue: str, variables: list[str], charge: str = "",
+                     charges: list[str] | None = None, repere: str = "") -> dict:
+        """Un modèle approuvé par Meta, seul permis hors des 24 heures. `charge` : ce que rend son bouton de réponse rapide ;
+        `charges` : ce que rend chacun de ses boutons, dans l'ordre. `repere` : ce que Meta rend dans ses accusés (suivi)."""
         composants = [{"type": "body", "parameters": [{"type": "text", "text": en_ligne(v)} for v in variables]}]
-        if charge:
-            composants.append({"type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [{"type": "payload", "payload": charge}]})
+        for i, c in enumerate(charges or ([charge] if charge else [])):
+            composants.append({"type": "button", "sub_type": "quick_reply", "index": str(i), "parameters": [{"type": "payload", "payload": c}]})
         return await self._envoyer({
             "recipient_type": "individual",
             "to": chiffres(vers),
             "type": "template",
             "template": {"name": nom, "language": {"code": langue}, "components": composants},
+            **suivi(repere),
         })
 
     async def reaction(self, vers: str, message_id: str, emoji: str) -> dict:
@@ -366,8 +404,8 @@ class Expediteur:
             },
         })
 
-    async def boutons(self, vers: str, corps: str, boutons: list[dict]) -> dict:
-        """Jusqu'à trois boutons de réponse : [{id, titre}]."""
+    async def boutons(self, vers: str, corps: str, boutons: list[dict], repere: str = "") -> dict:
+        """Jusqu'à trois boutons de réponse : [{id, titre}]. `repere` : ce que Meta rend dans ses accusés (suivi)."""
         return await self._envoyer({
             "recipient_type": "individual", "to": chiffres(vers), "type": "interactive",
             "interactive": {
@@ -375,6 +413,7 @@ class Expediteur:
                 "body": {"text": str(corps)[:1024]},
                 "action": {"buttons": [{"type": "reply", "reply": {"id": str(b["id"])[:256], "title": str(b["titre"])[:20]}} for b in boutons[:3]]},
             },
+            **suivi(repere),
         })
 
     async def carrousel(self, vers: str, corps: str, cartes: list[dict]) -> dict:
@@ -457,7 +496,8 @@ class SansWhatsApp:
     async def texte(self, vers: str, texte: str, apercu: bool = False) -> dict:
         self._refus()
 
-    async def modele(self, vers: str, nom: str, langue: str, variables: list[str], charge: str = "") -> dict:
+    async def modele(self, vers: str, nom: str, langue: str, variables: list[str], charge: str = "",
+                     charges: list[str] | None = None, repere: str = "") -> dict:
         self._refus()
 
     async def reaction(self, vers: str, message_id: str, emoji: str) -> dict:
@@ -490,7 +530,7 @@ class SansWhatsApp:
     async def liste(self, vers: str, corps: str, bouton: str, section: str, lignes: list[dict]) -> dict:
         self._refus()
 
-    async def boutons(self, vers: str, corps: str, boutons: list[dict]) -> dict:
+    async def boutons(self, vers: str, corps: str, boutons: list[dict], repere: str = "") -> dict:
         self._refus()
 
     async def carrousel(self, vers: str, corps: str, cartes: list[dict]) -> dict:

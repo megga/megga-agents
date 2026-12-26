@@ -323,7 +323,7 @@ describe("le fil d'une tâche", () => {
       await poserReprise(titulaire, t, "en_cours", Date.now() + JOUR);
     }
     await vrai(titulaire, async (m) => {
-      m.enCours = { tache: "menee", agent: 1, genre: "reprise" };
+      m.enCours = { debut: Date.now(), tache: "menee", agent: 1, genre: "reprise" };
       try {
         await mesures.nuit(m);
       } finally {
@@ -865,7 +865,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
         (o as unknown as { migrer(): void }).migrer();
         return m.reglage("schema");
       });
-    expect(await reveiller(true)).toBe("38");
+    expect(await reveiller(true)).toBe("39");
     const l = await lignes(titulaire, "SELECT externe, cite_le, le FROM mails ORDER BY id");
     expect(l.map((x) => [x.externe, x.cite_le === x.le ? "sa date" : x.cite_le === cree ? "son brouillon" : x.cite_le])).toEqual([
       ["outil", "sa date"], ["a-extraire", "sa date"], ["extrait", null], ["brouillon", "son brouillon"], ["ecarte", null], [null, null],

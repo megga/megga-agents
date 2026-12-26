@@ -1,7 +1,6 @@
 # L'image de la console MEGGA (console.megga.ai) : Next.js en sortie autonome (output: "standalone"), servie par Node.
 # Le conteneur du Worker megga-console (hebergement/) la construit depuis ce dossier ; la CI la construit et la démarre une
-# fois (.github/workflows/console.yml, job image). Ni le serveur d'agents de l'essai ni l'atelier d'essai (agents/) n'y
-# entrent (.dockerignore).
+# fois (.github/workflows/console.yml, job image). L'atelier d'essai (agents/) n'y entre pas (.dockerignore).
 # Les images de base par leur empreinte, comme socle/Dockerfile : l'image ne dépend pas du jour où elle est construite.
 # linux/amd64 : la plateforme des conteneurs de Cloudflare.
 

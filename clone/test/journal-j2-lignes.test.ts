@@ -465,7 +465,7 @@ describe("les lignes en cours", () => {
       x.tourne = await tache(m, { le: paris(15, 15), etat: "en_cours" });
       // La demande qui tourne : posée dans l'instance le temps de la page (instance.pendant).
       const vm = m as unknown as VraiMagasin;
-      vm.enCours = { tache: x.tourne, agent: 1, genre: "demande" };
+      vm.enCours = { debut: Date.now(), tache: x.tourne, agent: 1, genre: "demande" };
       try {
         return { x, avec: await page(vm), sans: await page(vm, { avant: Date.now() }) };
       } finally {

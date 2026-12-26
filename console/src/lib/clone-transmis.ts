@@ -9,8 +9,9 @@ import { borner } from "./clone-menu";
 /**
  * Les bornes du champ, celles de la porte (clone/commun/transmis.ts, BORNES_TRANSMIS) : le nombre de textes transmis d'un
  * message, et la longueur de chacun (celle du texte du message). Plus larges, elles laisseraient partir ce qu'elle refuse.
+ * `json` : la liste d'un formulaire, écrite en JSON (six signes par unité au plus, les guillemets et les virgules).
  */
-export const BORNES_TRANSMIS = { nombre: 5, texte: 4000 } as const;
+export const BORNES_TRANSMIS = { nombre: 5, texte: 4000, json: 5 * (6 * 4000 + 3) + 2 } as const;
 
 /** Comme la porte compare : les fins de ligne d'un formulaire (CRLF) et les blancs autour ne font pas manquer un texte. */
 const net = (t: string) => t.replace(/\r\n?/g, "\n").trim();
@@ -41,7 +42,7 @@ export function lireTransmis(v: unknown): string[] | null {
  */
 export function lireTransmisDuFormulaire(valeurs: readonly unknown[]): string[] | null {
   if (!valeurs.length) return [];
-  if (valeurs.length > 1 || typeof valeurs[0] !== "string") return null;
+  if (valeurs.length > 1 || typeof valeurs[0] !== "string" || valeurs[0].length > BORNES_TRANSMIS.json) return null;
   try {
     const v: unknown = JSON.parse(valeurs[0]);
     return Array.isArray(v) ? lireTransmis(v) : null;

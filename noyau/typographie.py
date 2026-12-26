@@ -56,9 +56,10 @@ def crochet_typographie(run_output) -> None:
 
 # Un lien ou une adresse e-mail ne se touche pas : « gregory.x@agence.ch » reste joignable.
 _INTOUCHABLE = re.compile(r"https?://\S+|www\.\S+|(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+", re.I)
-# Les champs techniques d'un message pour Meta : destinataire, identifiants, liens, charges.
+# Les champs techniques d'un message pour Meta : destinataire, identifiants, liens, charges, repère.
 _TECHNIQUES = {"to", "id", "link", "url", "message_id", "payload", "flow_id", "flow_token", "messaging_product", "type",
-               "recipient_type", "code", "name", "sub_type", "index", "status", "screen", "flow_action", "flow_message_version"}
+               "recipient_type", "code", "name", "sub_type", "index", "status", "screen", "flow_action", "flow_message_version",
+               "biz_opaque_callback_data"}
 
 
 class Remplaceur:

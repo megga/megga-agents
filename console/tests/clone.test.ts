@@ -8,7 +8,7 @@ import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { cloneDe, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
 import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
@@ -93,6 +93,25 @@ describe("l'inscription d'un clone", () => {
     expect(porte.appels).toEqual([]);
   });
 
+  // Better Auth et la console partagent une seule connexion SQLite : sans une seule file pour les deux, le BEGIN de l'un tombait
+  // dans la transaction ouverte par l'autre, et une seule inscription sur quatre passait (24.12.2026).
+  it("quatre inscriptions au même instant réussissent toutes, chacune avec son compte, son clone, ses accords et sa session prouvée", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const adresses = ["un@exemple.fr", "deux@exemple.fr", "trois@exemple.fr", "quatre@exemple.fr"];
+    const corps = [];
+    for (const courriel of adresses) corps.push(await avecCode({ ...CORPS, courriel }));
+    const reponses = await Promise.all(corps.map(envoyer));
+    expect(vi.mocked(console.error).mock.calls).toEqual([]);
+    expect(reponses.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect((await comptes()).sort()).toEqual([...adresses].sort());
+    const liens = await etat.db.tous<{ email: string; titulaire: string }>('SELECT u.email, c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur');
+    expect(liens.map((l) => l.titulaire).sort()).toEqual(adresses.map((a) => `t_${a}`).sort());
+    expect(liens.every((l) => l.titulaire === `t_${l.email}`)).toBe(true);
+    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(8);
+    expect((await etat.db.un<{ n: number }>('SELECT count(*) AS n FROM session WHERE "preuveLe" IS NOT NULL'))?.n).toBe(4);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/effacer")).toEqual([]);
+  });
+
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
     const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
@@ -111,10 +130,10 @@ describe("l'inscription d'un clone", () => {
       { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
     ]);
     expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
-    // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
+    // Un compte de clone : lié à son clone, ses sessions de la porte révocables.
     const id = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!.id;
-    expect(await estClone(etat.db, id)).toBe(true);
-    expect(await estClone(etat.db, "une-entreprise")).toBe(false);
+    expect(await cloneDe(etat.db, id)).toBeDefined();
+    expect(await cloneDe(etat.db, "une-entreprise")).toBeUndefined();
     porte.appels.length = 0;
     await revoquerClone(etat.db, id);
     await revoquerClone(etat.db, "une-entreprise");

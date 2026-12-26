@@ -29,6 +29,7 @@
 // le modèle les lit : textesLus les tire de l'arbre de la coupe, jamais de l'identité d'un objet.
 
 import { empreinte } from "./empreinte";
+import { enForme } from "./formes-unicode";
 import { APPLICATIONS, parCle } from "./tables-applications";
 
 /** Une erreur dans une coupe : le clone et le relais ne démarrent pas, jamais en silence. */
@@ -236,8 +237,8 @@ export const cleEtoile = (k: string): boolean => k !== "" && k !== "__proto__" &
 
 /** Le nom d'une colonne qui dit une coordonnée : un e-mail ou un téléphone (« verifiedEmail », « e-mail », « Téléphone »). */
 const NOM_COORDONNEE = /e[\s_.-]?mail|courriel|phone|t[ée]l[ée]phone/i;
-/** Une adresse e-mail, n'importe où dans la chaîne. */
-const EN_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
+/** Une adresse e-mail, n'importe où dans la chaîne, cherchée autour de son « @ » : dit qu'il y en a une, sans la lire en entier. */
+const EN_EMAIL = /[^\s@]@[^\s@]+\.[^\s@]/;
 /** Une chaîne faite d'un numéro seul : un « + » au plus en tête, des chiffres et des séparateurs. */
 const EN_NUMERO = /^\+?[\d\s().\/-]+$/;
 /** Une date écrite en chiffres (« 2026-12-10 », « 2026/12/10 », « 10.12.2026 ») : jamais prise pour un numéro. */
@@ -261,8 +262,8 @@ const ECARTEES: Readonly<Record<string, (k: string, w: unknown) => boolean>> = O
   // Jugée sur les formes simples (NFKC), celles que le modèle lira (texteNettoye, src/titulaire/tiers.ts) : « ＠ », « ﹫ »,
   // « ． » ou des chiffres pleine largeur ne la contournent pas.
   coordonnees: (k: string, w: unknown) => {
-    const v = typeof w === "string" ? w.normalize("NFKC") : w;
-    return NOM_COORDONNEE.test(k.normalize("NFKC")) || (typeof v === "string" && EN_EMAIL.test(v)) || enTelephone(v);
+    const v = typeof w === "string" ? enForme(w, "NFKC") : w;
+    return NOM_COORDONNEE.test(enForme(k, "NFKC")) || (typeof v === "string" && EN_EMAIL.test(v)) || enTelephone(v);
   },
 });
 /** Les règles d'une coupe, lues : une clé part si l'une d'elles l'écarte. */

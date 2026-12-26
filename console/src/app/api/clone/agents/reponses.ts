@@ -2,6 +2,7 @@ import { RefusPorte } from "@/lib/clone";
 import { AGENTS_MAX, type AgentVu, agentDe, agentsDe, type Refus } from "@/lib/clone-agents";
 import { nomSpecialiste } from "@/lib/clone-specialistes";
 import { lireJson } from "@/lib/corps-borne";
+import { avecPlace } from "@/lib/corps-en-vol";
 import { TC } from "@/lib/textes-clone";
 
 // Ce que les routes des agents rendent au navigateur : un agent ou la liste relus champ par champ (le nom français d'un
@@ -46,9 +47,21 @@ export function refusDeLaPorte(e: unknown): Response {
   return refus(503);
 }
 
-/** Le corps d'une écriture : 600 000 octets au plus (une image de 400 Ko en base64 et son JSON), relu sans confiance. */
-export const POIDS_MAX = 600_000;
-export async function corpsBorne(requete: Request): Promise<{ corps: unknown } | Response> {
-  const lu = await lireJson(requete, POIDS_MAX);
-  return lu === "trop" ? refus(413, TC.erreurChamps) : (lu ?? { corps: null });
+/**
+ * Le corps d'une écriture (ECRITURE_MAX octets au plus), que `traiter` relit sans confiance ; illisible, `illisible` répond, ou
+ * `traiter` reçoit null. Un gros corps tient une place du titulaire jusqu'à la fin du traitement (lib/corps-en-vol.ts) ; sans
+ * place, il n'est pas lu.
+ */
+export async function corpsBorne(
+  requete: Request,
+  titulaire: string,
+  traiter: (corps: unknown) => Promise<Response>,
+  illisible: () => Response | Promise<Response> = () => traiter(null),
+): Promise<Response> {
+  const r = await avecPlace("ecritures", titulaire, requete, async ({ max, delais }) => {
+    const lu = await lireJson(requete, max, delais);
+    if (lu === "trop") return refus(413, TC.erreurChamps);
+    return lu ? traiter(lu.corps) : illisible();
+  });
+  return r ?? refus(503);
 }

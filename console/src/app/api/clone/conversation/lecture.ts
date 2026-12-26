@@ -8,7 +8,8 @@ import { connection } from "next/server";
 // La lecture d'une conversation à la porte, pour le clone (/conversation) comme pour un agent (/agents/:id/conversation,
 // docs/clones-et-agents.md, lot 2) : au nom du titulaire seul ; la console n'en garde rien. ?avant=<id> pour remonter. Les
 // pièces jointes d'un message (lot H) : leur nom, leur taille et leur type, relus (lib/clone-pieces.ts) ; jamais leur contenu,
-// que la porte ne rend pas. Les cartes d'une réponse : celles que l'écran montre, relues (les applications à connecter,
+// que la porte ne rend pas. Les cartes d'une réponse : celles que l'écran montre, relues (les tâches confiées à un
+// agent, lib/clone-confiee.ts ; les applications à connecter,
 // lib/clone-outils.ts ; les routines proposées, lib/clone-routines.ts), aucune autre ; un logo d'une autre adresse que /logos/
 // (gardé avant le sous-lot 26.1, chez le fournisseur de connexions) n'arrive jamais au navigateur.
 
