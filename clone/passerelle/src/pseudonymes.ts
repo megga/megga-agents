@@ -1038,14 +1038,15 @@ const PAS_UNE_ANNEE = "(?!(?:19|20)\\d\\d(?!\\d))";
 const PAS_UN_NUMERO =
   `(?!['’:.]\\d|,\\d{1,2}(?!\\d)|${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})\\d|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d)` +
   `|${SUR_LA_LIGNE}?${deuxCasses(`${UNITE}|heures?|uhr|fois|personnes?|semaines?|ans`)}(?![${LETTRE}])|(?:\\.?${SUR_LA_LIGNE}{1,2}|-|${SUR_LA_LIGNE}${deuxCasses("au|et|bis|und|al|e")}${SUR_LA_LIGNE}\\d{1,2}\\.?${SUR_LA_LIGNE})${deuxCasses(MOIS)}(?![${LETTRE}]))`;
-/** « 3 », « n° 3 », « 12-14 », « 12a/14b ». */
-const NUMERO_DE_RUE = `(?:${deuxCasses("n[°ºo.]|nr\\.?|num[ée]ro")}\\.?${SUR_LA_LIGNE}{0,2})?(?<numero>${PAS_UNE_ANNEE}${UN_NUMERO}(?:${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO})?)${PAS_UN_NUMERO}`;
-const VOIES = `${MOTS_DE_VOIE}|bd\\.|rte\\.?|pl\\.|ruelle|sentier|esplanade|promenade|passage|venelle|faubourg|via|viale|piazza|piazzale|piazzetta|vicolo|corso|contrada|largo|strada|salita|riva`;
+/** « 3 », « n° 3 », « 12-14 », « 12a/14b », et « 12/3/4 » en Autriche : la maison, l'escalier et la porte. */
+const NUMERO_DE_RUE = `(?:${deuxCasses("n[°ºo.]|nr\\.?|num[ée]ro")}\\.?${SUR_LA_LIGNE}{0,2})?(?<numero>${PAS_UNE_ANNEE}${UN_NUMERO}(?:${SUR_LA_LIGNE}?[/\\u2013-]${SUR_LA_LIGNE}?(?!${CODE_ET_VILLE("")})${PAS_UNE_ANNEE}${UN_NUMERO}(?:/${PAS_UNE_ANNEE}${UN_NUMERO})?)?)${PAS_UN_NUMERO}`;
+const VOIES = `${MOTS_DE_VOIE}|bd\\.|rte\\.?|pl\\.|ruelle|sentier|esplanade|promenade|passage|venelle|faubourg|square|mont[ée]e|rond-point|cours|via|viale|piazza|piazzale|piazzetta|vicolo|corso|contrada|largo|strada|salita|riva`;
 const VOIE_SEULE = new RegExp(`^(?:${VOIES})$`, "iu");
 const DEBUT_DE_RUE =
   `(?:(?:(?<voie>${deuxCasses(VOIES)})` +
   `(?:${SUR_LA_LIGNE}{1,8}|(?<=\\.))(?<nom>${MOT_DE_RUE}(?:${SUR_LA_LIGNE}{1,8}${MOT_DE_RUE}){0,6}?)` +
-  // « Bahnhofstrasse », « Zürcher Strasse », « Am Bach ».
+  // « Grand-Rue », « Bahnhofstrasse », « Zürcher Strasse », « Am Bach ».
+  `|(?<grande>${deuxCasses("grand(?:e?[ -]|['’])rue")})(?!\\p{L})` +
   `|(?!${FORME_JURIDIQUE})(?<compose>\\p{L}[\\p{L}\\p{M}-]{1,40}?${deuxCasses("stra(?:ss|ß)e|str\\.?|gasse|g[äa]ssli|weg|platz|allee|graben|damm|halde|quai|promenade|steig")})(?!\\p{L})` +
   `|(?!${FORME_JURIDIQUE})(?<adjectif>(?:St\\.${SUR_LA_LIGNE}{0,2})?\\p{Lu}[\\p{L}\\p{M}-]{2,30})${SUR_LA_LIGNE}{1,3}(?<genre>Stra(?:ss|ß)e|Str\\.|Gasse|Weg|Platz|Allee|Graben|Ring|Quai|Promenade)(?!\\p{L})` +
   `|(?<lieu>(?:Am|Im|Zum|Zur|Beim|An de[rn]|Auf de[rm]|In de[rn]|Unter den|Hinter de[rmn]|Vor dem|Bei der|Ob der)${SUR_LA_LIGNE}{1,3}\\p{Lu}[\\p{L}\\p{M}-]{1,30}))` +
@@ -1080,7 +1081,11 @@ const MOTS_DE_PHRASE = new Set("a ai ont est sont était étaient sera fait font
 /** Une voie dont le nom n'est pas celui d'une rue. */
 const PAS_UNE_RUE = /^(?:chemin\s+de\s+fer|place\s+de\s+par[ck]\p{L}*)$/iu;
 /** « Parkplatz 3 », « Heimweg 3 », et les abréviations en « str. ». */
-const PAS_UNE_STRASSE = /^(?:(?:park|arbeits|sitz|steh|stell|start|tabellen|\p{L}*listen|podest|spiel|lager|speicher|camping|schluss|vor)platz|(?:heim|rück|hin|um|aus|rad|arbeits)weg|(?:bahn|bus|flug)steig|(?:regi|admini|mini|illu|magi|con|in|di|indu|orche|trime|seme)str\.?)$/iu;
+const PAS_UNE_STRASSE = /^(?:(?:park|arbeits|sitz|steh|stell|start|tabellen|\p{L}*listen|podest|spiel|lager|speicher|camping|schluss|vor|liege|\p{L}*bildungs|studien|praktikums)platz|(?:heim|rück|hin|um|aus|rad|arbeits|lösungs|rechts|\p{L}*bildungs)weg|(?:bahn|bus|flug)steig|(?:regi|admini|mini|illu|magi|con|in|di|indu|orche|trime|seme)str\.?)$/iu;
+/** « la route GET 200 », « la route de l'API 404 » : le chemin d'un programme. */
+const UNE_ROUTE_TECHNIQUE = /^(?:route|place|passage)\s+(?:de\s+l['’])?\p{Lu}{2,6}$/u;
+/** Derrière « passage de Windows 10 » : « à Windows 11 », « à 11 », pas une heure (« Passage du Marché 3 à 14 h »). */
+const VERS_UN_AUTRE = /\s{1,8}(?:à|vers)\s{1,8}(?:\p{L}{1,30}\s{1,8})?\d{1,6}(?![\d:]|\s?h)/iuy;
 /** Devant « Platz 3 », un mot qui n'est pas d'un nom de rue (« Erster Platz 3 », « Der Weg 2 »). */
 const PAS_UN_ADJECTIF = /^(?:der|die|das|den|dem|ein(?:e[rmn]?)?|dies(?:e[rmns]?)|jede[rmns]?|unsere?r?|ihre?r?|auf|erster|zweiter|dritter|letzter|nächster|guter|bester|freier|immer|oder|aber|über|unter|hinter|weiter)$/iu;
 
@@ -1102,10 +1107,15 @@ function lireRue(texte: string, i: number): Rue | null {
   const seule = () => suit(FIN_NETTE, texte, fin);
   if (g.voie) {
     const sure = nomDeRue(g.voie, g.nom, texte.slice(Math.max(i - 12, 0), i), () => suit(VILLE_PLUS_LOIN, texte, fin));
-    if (sure === null || ((!sure || g.virgule) && !seule())) return null;
+    // « Cours de Français 2 suit » : il lui faut sa ville, ou d'être seul dans son champ.
+    const cours = /^cours$/i.test(g.voie);
+    if (sure === null || ((!sure || g.virgule || cours) && !seule()) || (cours && !sure && !suit(VILLE_PLUS_LOIN, texte, fin))) return null;
+    if (g.numero?.split("/").length > 2 || (/^(?:passage|mont[ée]e)$/i.test(g.voie) && suit(VERS_UN_AUTRE, texte, fin))) return null;
+  } else if (g.grande) {
+    if ((g.virgule || !/^\p{Lu}/u.test(g.grande)) && !seule()) return null;
   } else if (g.compose) {
     const majuscule = /^\p{Lu}/u.test(g.compose);
-    if (PAS_UNE_STRASSE.test(g.compose) || (/str\.?$/i.test(g.compose) && !(majuscule && g.compose.length > 6))) return null;
+    if (PAS_UNE_STRASSE.test(g.compose) || /\p{Ll}Str$/u.test(g.compose) || (/str\.?$/i.test(g.compose) && !(majuscule && g.compose.length > 6))) return null;
     if ((g.virgule || (!majuscule && !/(?:stra(?:ss|ß)e|gasse)$/i.test(g.compose))) && !seule()) return null;
   } else if (g.adjectif) {
     if (PAS_UN_ADJECTIF.test(g.adjectif) || COMPTES.has(g.adjectif.toLowerCase()) || (/^(?:Weg|Platz|Ring)$/.test(g.genre) && !/er$/.test(g.adjectif)) || (g.virgule && !seule())) return null;
@@ -1126,7 +1136,7 @@ function lireRue(texte: string, i: number): Rue | null {
  * aussi français (« via Stripe ») : il lui faut « in », « di » ou un code postal.
  */
 function nomDeRue(voie: string, nom: string, avant: string, ville: () => boolean): boolean | null {
-  if (PAS_UNE_RUE.test(`${voie} ${nom}`)) return null;
+  if (PAS_UNE_RUE.test(`${voie} ${nom}`) || UNE_ROUTE_TECHNIQUE.test(`${voie} ${nom}`)) return null;
   const mots = nom.split(/\s+/);
   let majuscule = false;
   let apresPetit = false;

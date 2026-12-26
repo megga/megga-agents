@@ -258,6 +258,31 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
     ]);
   });
 
+  it("les voies de Suisse sans nom ou moins courantes, et les numéros d'Autriche", () => {
+    for (const [t, attendu] of [
+      ["Grand-Rue 12, 1204 Genève", "[ADRESSE_1], [ADRESSE_2]"],
+      ["vu Grand'Rue 12 hier", "vu [ADRESSE_1] hier"],
+      ["Grande Rue 3", "[ADRESSE_1]"],
+      ["elle habite grand-rue 12.", "elle habite [ADRESSE_1]."],
+      ["Square du Mont-Blanc 3", "[ADRESSE_1]"],
+      ["Montée du Château 5", "[ADRESSE_1]"],
+      ["Rond-Point de Plainpalais 3", "[ADRESSE_1]"],
+      ["Cours de Rive 2", "[ADRESSE_1]"],
+      ["le cours de la gare 2, 1204 Genève", "le [ADRESSE_1], [ADRESSE_2]"],
+      ["Taborstrasse 12/3/4", "[ADRESSE_1]"],
+      ["Mariahilfer Straße 12/3/4, 1070 Wien", "[ADRESSE_1], [ADRESSE_2]"],
+      ["rdv Passage du Marché 3 à 14 h", "rdv [ADRESSE_1] à 14 h"],
+      ["route de la GARE 12", "[ADRESSE_1]"],
+    ])
+      expect(masque(t).texte, t).toBe(attendu);
+  });
+
+  it("les mots techniques et les composés allemands qui ne sont pas des rues", () => {
+    for (const t of ["la route GET 200", "route API 404", "la route de l'API 404", "Lösungsweg 2", "Rechtsweg 3", "Liegeplatz 12", "Ausbildungsplatz 3", "Studienplatz 3", "Praktikumsplatz 3", "Bildungsweg 2", "DateStr 12", "QueryStr 5", "Place de la Fête 12/3/26", "la grand-rue 3 fois barrée", "la grand-rue compte", "la grand-rue 3 commerces", "le cours de la bourse 12.", "Cours de Français 2 commence"])
+      expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
+    for (const t of ["passage de Windows 10 à Windows 11", "Passage de Windows 10 à 11", "montée de Windows 10 vers 11"]) expect(masque(t).texte, t).not.toContain("ADRESSE");
+  });
+
   it("deux mots allemands à majuscule, là où la règle des noms ne passe pas", () => {
     for (const t of ["Der Platz 3", "Erster Platz 3", "Mein Platz 3", "Am Ende 3 Punkte", "Am Montag 12"]) expect(pseudonymiser(t, nouvelleTable(), [], false, undefined, false).texte, t).toBe(t);
   });
