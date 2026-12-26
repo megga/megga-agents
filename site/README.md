@@ -44,9 +44,15 @@ travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit da
 
 ## Le formulaire de contact
 
-`POST /contact/envoyer` (JSON) : depuis l'origine `https://megga.ai` seulement, trois messages par minute et par adresse IP,
-un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers `support@megga.ai`, la réponse
-allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire (`wrangler.jsonc`).
+`POST /contact/envoyer` (JSON) : depuis l'adresse du site seulement (`SITE_HOTE`, sinon `https://megga.ai`), trois messages
+par minute et par adresse IP, un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers
+`support@megga.ai`, la réponse allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire
+(`wrangler.jsonc`).
+
+La page envoie quelle que soit l'adresse du site, et le bouton ne dit « Envoyé » qu'après une réponse réussie. **À reporter
+dans la maquette avant la prochaine reprise** : le 26.12.2026, le script de `contact/index.html` a été corrigé directement
+ici. Il n'envoyait que depuis megga.ai et disait « Envoyé » partout ailleurs. La reprise refuse désormais une page dont un
+script lit l'adresse du site (`location.hostname`).
 
 ## Déployer
 

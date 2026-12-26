@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { defautsDe, empreintesDe, FICHIERS, GARDES } from "../reprendre-maquette.mjs";
 import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
@@ -394,6 +395,7 @@ test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", 
   assert.deepEqual(defautsDe("p", '<script type="module">x()</script>'), ["p : un script à attributs"]);
   assert.deepEqual(defautsDe("p", '<button onclick="x()">'), ["p : un gestionnaire d'événement dans une balise (on…=)"]);
   assert.deepEqual(defautsDe("p", '<a href="javascript:x()">'), ["p : un lien javascript:"]);
+  assert.deepEqual(defautsDe("p", "<script>if(location.hostname==='megga.ai')envoyer()</script>"), ["p : un script qui dépend de l'adresse du site (location.hostname)"]);
   assert.equal(empreintesDe('<script src="/a.js"></script><script>b()</script>').length, 1);
 });
 
@@ -436,6 +438,80 @@ test("adresse provisoire : security.txt et le formulaire de contact suivent l'ad
   const bonne = new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST", headers: { origin: `https://${PROVISOIRE}`, "content-type": "application/json", "cf-connecting-ip": "1.2.3.4" }, body: JSON.stringify(MESSAGE) });
   assert.equal((await Worker.fetch(bonne, e)).status, 204);
   assert.equal(envois.length, 1);
+});
+
+/**
+ * La page Contact telle que le Worker la sert à cette adresse, son script joué dans un navigateur réduit à ce qu'il
+ * touche. fetch revient au Worker, avec l'origine que poserait un vrai navigateur ; `reseau` le remplace (une panne).
+ */
+async function pageContact(hote, env, reseau = null) {
+  const html = await (await Worker.fetch(new Request(`https://${hote}/contact/`), env)).text();
+  const formulaire = html.match(/<form\b[^>]*id="form"[\s\S]*?<\/form>/)[0];
+  const champs = Object.fromEntries([...formulaire.matchAll(/<(?:input|textarea)\b[^>]*\bname="([^"]+)"[^>]*>/g)].map(([balise, nom]) => [nom, balise.match(/\bvalue="([^"]*)"/)?.[1] ?? ""]));
+  const element = (plus = {}) => ({ textContent: "", innerHTML: "", hidden: false, disabled: false, querySelectorAll: () => [], addEventListener: () => {}, ...plus });
+  const bouton = element({ textContent: "Envoyer" });
+  const erreur = element({ hidden: true });
+  const annonce = element();
+  let soumettre;
+  const form = element({ champs, querySelector: () => bouton, addEventListener: (_, f) => (soumettre = f) });
+  const elements = { form, "envoi-err": erreur, "envoi-ok": annonce };
+  const appels = [];
+  const contexte = {
+    location: new URL(`https://${hote}/contact/`),
+    document: { getElementById: (id) => elements[id] ?? element(), querySelectorAll: () => [] },
+    FormData: class {
+      constructor(f) { this.f = f; }
+      [Symbol.iterator]() { return Object.entries(this.f.champs)[Symbol.iterator](); }
+    },
+    fetch: async (chemin, options) => {
+      const url = new URL(chemin, `https://${hote}/contact/`);
+      appels.push(`${options.method} ${url}`);
+      if (reseau) return reseau();
+      return Worker.fetch(new Request(url, { ...options, headers: { ...options.headers, origin: `https://${hote}`, "cf-connecting-ip": "1.2.3.4" } }), env);
+    },
+  };
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if (script.includes("getElementById('form')")) runInNewContext(script, contexte);
+  return { champs, bouton, erreur, annonce, appels, envoyer: () => soumettre({ preventDefault() {} }) };
+}
+
+test("la page Contact envoie partout où le Worker la sert, l'adresse provisoire comprise, et dit « Envoyé » après la réponse", async () => {
+  for (const [hote, plus] of [[PROVISOIRE, { SITE_HOTE: PROVISOIRE }], ["megga.ai", {}]]) {
+    const { env, envois } = environnement();
+    const page = await pageContact(hote, { ...env, ...plus });
+    assert.deepEqual(Object.keys(page.champs).sort(), Object.keys(MESSAGE).sort(), "les champs de la page sont ceux que lit le Worker");
+    Object.assign(page.champs, MESSAGE);
+    const envoi = page.envoyer();
+    // Tant que la réponse n'est pas là : le bouton est bloqué, rien n'est annoncé.
+    assert.deepEqual([page.bouton.textContent, page.bouton.disabled, page.annonce.textContent], ["Envoyer", true, ""], hote);
+    await envoi;
+    assert.deepEqual(page.appels, [`POST https://${hote}/contact/envoyer`]);
+    assert.equal(envois.length, 1, hote);
+    assert.equal(envois[0].replyTo, "camille@exemple.ch");
+    assert.deepEqual([page.bouton.textContent, page.bouton.disabled, page.annonce.textContent, page.erreur.hidden], ["Envoyé", true, "Envoyé", true], hote);
+  }
+});
+
+test("la page Contact, un envoi raté à l'adresse provisoire : l'erreur s'affiche, jamais « Envoyé », et on peut réessayer", async () => {
+  const pannes = [
+    ["refus du service d'envoi", { envoi: new Error("refus") }, null],
+    ["trop de messages", { limite: false }, null],
+    ["réseau coupé", {}, () => Promise.reject(new TypeError("Failed to fetch"))],
+  ];
+  const avant = console.error;
+  console.error = () => {};
+  try {
+    for (const [cas, reglages, reseau] of pannes) {
+      const { env, envois } = environnement(reglages);
+      const page = await pageContact(PROVISOIRE, { ...env, SITE_HOTE: PROVISOIRE }, reseau);
+      Object.assign(page.champs, MESSAGE);
+      await page.envoyer();
+      assert.equal(page.appels.length, 1, cas);
+      assert.equal(envois.length, 0, cas);
+      assert.deepEqual([page.bouton.textContent, page.bouton.disabled, page.annonce.textContent, page.erreur.hidden], ["Envoyer", false, "", false], cas);
+    }
+  } finally {
+    console.error = avant;
+  }
 });
 
 test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async () => {
