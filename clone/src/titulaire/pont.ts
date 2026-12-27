@@ -9,11 +9,11 @@
 // - la réponse n'est jamais envoyée d'office : le moteur la met lui-même dans « À valider » (repondre_question, offert à aucun
 //   modèle), et la décision d'autonomie reste celle de toute action née d'un contenu (toujours proposée, jamais en lot) ;
 // - le destinataire ne vient jamais du modèle : la réponse validée est rattachée à la question par cette table ;
-// - un tiers ne fait pas dépenser sans borne : dix questions par jour, et jamais une tranche de l'usage
-//   achetée (les mêmes contrôles qu'une routine, avant tout appel de modèle et tout crédit).
+// - un tiers ne fait pas dépenser sans borne : dix questions par jour, un quart des crédits compris
+//   du mois, et jamais une tranche de l'usage achetée (les mêmes contrôles qu'une routine, avant tout appel de modèle et tout crédit).
 
 import { POIDS } from "../../commun/offres";
-import { arrete, attente } from "./abonnement";
+import { arrete, attente, inclusDeLaPeriode, periode } from "./abonnement";
 import { rendre } from "./delegation";
 import { dossier } from "./lectures";
 import type { Domaine } from "./autonomie";
@@ -27,10 +27,13 @@ export const REPONDRE_QUESTION = "repondre_question";
 /** L'échéance qui prépare une question rangée (instance.ts, alarm). */
 export const ECHEANCE_PONT = "pont";
 
-/** Les bornes du contrat : les textes en signes, les questions par 24 heures, toutes entreprises confondues. */
+/**
+ * Les bornes du contrat : les textes en signes ; les questions par 24 heures et la part des crédits compris de la période que
+ * le pont peut dépenser, toutes entreprises confondues.
+ */
 // reponse : 1 500 signes, ce que l'agent de l'entreprise remet à un visiteur (packs/immobilier/visiteurs.py, repondre_visiteur).
 // Une réponse plus longue ne partirait pas entière : elle est refusée ici, au « oui », où le titulaire peut la raccourcir.
-export const BORNES_PONT = { client: 64, ref: 40, question: 600, nom: 80, sujet: 120, reponse: 1500, parJour: 10, releve: 50 } as const;
+export const BORNES_PONT = { client: 64, ref: 40, question: 600, nom: 80, sujet: 120, reponse: 1500, parJour: 10, partDuMois: 0.25, releve: 50 } as const;
 
 /**
  * Le domaine des réponses du pont : à part des e-mails, de l'agenda et de l'administratif. Il n'a pas de curseur : sans réglage,
@@ -162,16 +165,27 @@ export function abandonner(m: Magasin, id: number): void {
   if (m.compte("SELECT COUNT(*) AS n FROM pont_questions WHERE id = ? AND etat IN ('indisponible', 'fermee')", id)) rendreSansCarte(m, id);
 }
 
-/** Ce que le clone ne peut pas préparer maintenant, sans rien dépenser : les contrôles d'une routine (routines.ts, saut). */
+/**
+ * Une réponse de plus dépasserait-elle la part du mois ? La période est celle des crédits du titulaire. Ce que les tâches du
+ * pont ont encore compté fait foi : une rédaction rendue ne pèse plus. Les crédits offerts, rechargés ou achetés n'élargissent
+ * pas la part : le titulaire ne les a pas pris pour des inconnus.
+ */
+function moisAtteint(m: Magasin): boolean {
+  const debut = periode(m)?.debut ?? Date.now() - 30 * 86_400_000;
+  const depense = m.sql<{ n: number }>("SELECT COALESCE(SUM(t.credits), 0) AS n FROM pont_questions q JOIN taches t ON t.id = q.tache WHERE t.cree_le >= ?", debut)[0].n;
+  return depense + POIDS.style > Math.floor(inclusDeLaPeriode(m) * BORNES_PONT.partDuMois);
+}
+
+/** Ce que le clone ne peut pas préparer maintenant, sans rien dépenser : les contrôles d'une routine (routines.ts, saut), et la part du mois. */
 const empeche = (m: Magasin): boolean =>
-  m.reglage("pause") === "1" || m.reglage("coupe_megga") === "1" || arrete(m) || attente(m, POIDS.style) !== null || m.depenseDuJour().atteint;
+  m.reglage("pause") === "1" || m.reglage("coupe_megga") === "1" || arrete(m) || attente(m, POIDS.style) !== null || m.depenseDuJour().atteint || moisAtteint(m);
 
 export type Depot = { client: string; ref: string; question: string; nom?: string; sujet?: string; langue?: string };
 
 /**
  * Une question déposée par la porte de l'entreprise. Une fois par (client, ref) : rejouée, elle rend son état du moment.
  * « sans-lien » : le titulaire n'a pas allumé le pont ; « plafond » : dix questions en 24 heures. Un clone
- * qui ne peut pas préparer (en pause, arrêté, sans crédits) la range « indisponible », d'emblée finale : WhatsApp reste le
+ * qui ne peut pas préparer (en pause, arrêté, sans crédits, la part du mois dépensée) la range « indisponible », d'emblée finale : WhatsApp reste le
  * seul canal, et rien n'est tenté plus tard à l'insu du titulaire.
  */
 export async function deposer(m: Magasin, d: Depot): Promise<{ etat: EtatPont; nouvelle: boolean; remise: boolean } | "sans-lien" | "plafond" | "invalide"> {

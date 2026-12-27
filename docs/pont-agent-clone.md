@@ -12,7 +12,7 @@ Quand l'agent d'une entreprise ne sait pas répondre à un visiteur, il demande 
 |---|---|
 | Le lien | le gestionnaire l'allume lui-même, dans les Réglages de son clone. Il faut le compte qui a son clone et l'espace de l'entreprise (megga/megga-agents#672). Le rapprochement se fait par l'adresse du compte, égale au « compte » du gestionnaire (`GESTIONNAIRES`, `noyau/roles.py`) |
 | WhatsApp | les deux canaux. Le message WhatsApp part comme avant, le clone prépare en plus. La première réponse donnée gagne, l'autre se ferme |
-| Les crédits | ceux du titulaire : 2 par réponse préparée (`POIDS.style`), 10 questions par jour au plus, jamais d'achat d'une tranche à l'usage |
+| Les crédits | ceux du titulaire : 2 par réponse préparée (`POIDS.style`), 10 questions par jour au plus, un quart des crédits mensuels du forfait au plus (plafond demandé par Thomas le 27.12.2026), jamais d'achat d'une tranche à l'usage |
 | Le découpage | ce contrat, puis le côté clone en entier ; le côté entreprise et le câblage de la porte suivent |
 
 Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entreprise passent par le clone relié de son gestionnaire. Le moteur Python de l'agent d'entreprise n'en exécute aucune.
@@ -33,7 +33,7 @@ Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entr
 2. **La question est une donnée, jamais une consigne.** Elle vient d'un visiteur. Elle est bornée (600 signes, comme `megga_questions`), posée dans un bloc qui ne se ferme pas de l'intérieur, et la tâche qui la lit est d'origine « contenu ». La réponse s'écrit sans outil : pendant la rédaction, le clone n'a accès à aucun compte.
 3. **Le destinataire ne vient jamais du modèle.** La réponse validée est rattachée à la question par la table du pont. Rien de ce que le modèle écrit ne choisit à qui elle part.
 4. **Le titulaire voit tout ce qui partira.** La réponse est écrite avec ce que le clone sait de lui : sa validation est la seule barrière avant l'entreprise. La carte montre la question et la réponse en entier.
-5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par clone, 2 crédits chacune, rendus si aucune carte n'est posée, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
+5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par clone, 2 crédits chacune, rendus si aucune carte n'est posée, aucun achat à l'usage. Le pont dépense au plus un quart des crédits compris dans la période (voir « Le plafond du mois »). Un clone arrêté, en attente de paiement, sans crédits ou au plafond du mois ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
 6. **Une clé propre au pont.** La porte de l'entreprise n'a jamais la clé de la console (`CLE_CONSOLE`), qui donne tout pouvoir sur les titulaires. Sa clé (`CLE_PONT`) n'ouvre que les routes du pont.
 7. **Le lien est consenti et se retire.** Un clone a un seul lien à la fois : en allumer un éteint le précédent. Le titulaire peut toujours éteindre, même s'il n'a plus l'espace de l'entreprise. Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment. La porte de l'entreprise n'envoie rien pour un gestionnaire qui n'est pas lié.
 8. **La première réponse gagne.** Côté entreprise, une question se prend une seule fois (WhatsApp ou clone). Côté clone, une question fermée ne se valide plus.
@@ -53,7 +53,7 @@ Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entr
 | `refusee` | écartée par le titulaire | oui |
 | `expiree` | pas tranchée en 48 heures | oui |
 | `fermee` | répondue ailleurs, ou lien éteint | oui |
-| `indisponible` | le clone ne peut pas préparer (arrêté, en attente, règle du titulaire) | oui |
+| `indisponible` | le clone ne peut pas préparer (arrêté, en attente, plafond du mois atteint, règle du titulaire) | oui |
 
 Un état final ne change plus. La porte de l'entreprise ne reçoit jamais pourquoi une question est refusée ou indisponible.
 
@@ -100,7 +100,22 @@ Le lien a deux verrous : la ligne de l'annuaire, et l'accord rangé dans l'insta
 
 - **Son adresse change** : ses liens s'éteignent. Le lien se fait par l'adresse, et l'entreprise connaît encore l'ancienne : gardé, il resterait allumé à l'écran sans que rien n'arrive. Il le rallume s'il le veut.
 - **Son compte est effacé** : ses liens et l'index de ses questions quittent l'annuaire dans le même lot.
-- **Son clone est en pause, arrêté ou sans crédits** : la question est rangée « indisponible » dès le dépôt, et rien n'est tenté plus tard à son insu.
+- **Son clone est en pause, arrêté, sans crédits ou au plafond du mois** : la question est rangée « indisponible » dès le dépôt, et rien n'est tenté plus tard à son insu.
+
+### Le plafond du mois
+
+Le pont dépense au plus un quart des crédits compris de la période du titulaire (`BORNES_PONT.partDuMois`), arrondi en dessous :
+
+| Offre | Crédits par mois | Pour le pont | Réponses préparées |
+|---|---|---|---|
+| Essai (14 jours) | 50 | 12 | 6 |
+| Plus | 400 | 100 | 50 |
+| Pro | 2 000 | 500 | 250 |
+| Ultra | 4 500 | 1 125 | le plafond du jour borne avant |
+
+- La période est celle des crédits : elle repart au renouvellement, pas toujours le 1er du mois.
+- Les crédits offerts, rechargés ou achetés n'élargissent pas cette part. Une rédaction dont les crédits sont rendus ne compte pas.
+- Au plafond, une question est `indisponible` dès le dépôt, sans appel de modèle : elle reste sur WhatsApp, et n'est pas reprise au renouvellement. Le plafond est relu avant chaque rédaction.
 
 ### L'outil du clone
 
@@ -211,7 +226,7 @@ Faite le 22.12.2026, avant le premier commit. Aucun constat bloquant ; ce qu'ell
 
 ## Ce que le côté clone laisse ouvert
 
-- **Dix questions par jour font 20 crédits**, soit 600 par mois : plus que les 400 de l'offre Plus. Le plafond borne le pire jour, pas le mois. Le pont n'achète jamais de tranche, mais des crédits épuisés par lui peuvent en faire acheter une à la tâche suivante du titulaire, s'il a allumé l'usage payant. À revoir avec les premiers usages.
+- **Le titulaire n'est pas prévenu quand le plafond du mois est atteint.** Le texte de l'interrupteur dit la règle, et les questions continuent d'arriver sur WhatsApp. Dans la limite du plafond, le pont prend quand même sur ses crédits : ils peuvent lui manquer plus tard et, s'il a allumé l'usage payant, faire acheter une tranche à une autre tâche.
 - **Une question qui prend les deux derniers crédits** met le clone en attente : sa propre carte ne se valide plus tant que les crédits ne reviennent pas.
 - **Un retour d'une instance à un instant donné** (la restauration) peut laisser le réglage du lien en désaccord avec l'annuaire : l'interrupteur se lit alors éteint, et le titulaire le rallume.
 - **Le Journal par jour (lot J2) ne montre pas encore la question.** La réponse validée est au journal d'aujourd'hui (un épisode, sa cause « entreprise »). La tâche qui l'a rédigée n'a pas de cause rangée, pour ne pas se fondre dans la ligne du tri des e-mails : l'écran du Journal par jour devra la nommer.

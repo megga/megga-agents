@@ -296,9 +296,9 @@ export const TC = {
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
   // Réglages, Général, sous « Votre entreprise » : le pont avec l'agent de l'entreprise (docs/pont-agent-clone.md). Les nombres
-  // sont ceux du clone (BORNES_PONT.parJour, et le prix d'une réponse préparée).
+  // sont ceux du clone (BORNES_PONT.parJour et partDuMois, et le prix d'une réponse préparée).
   questionsEntreprise: "Recevoir les questions de l'agent de mon entreprise",
-  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question, 10 questions par jour au plus.",
+  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question, 10 questions par jour et un quart des crédits mensuels de votre forfait au plus. Au-delà, les questions arrivent seulement sur WhatsApp.",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
   garderConversations: "Garder vos conversations",

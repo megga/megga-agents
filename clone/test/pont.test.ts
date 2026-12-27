@@ -6,7 +6,7 @@
 
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { POIDS } from "../commun/offres";
+import { OFFRES, POIDS } from "../commun/offres";
 import { abandonner, BORNES_PONT } from "../src/titulaire/pont";
 import { GARDE, purgerNuit } from "../src/titulaire/purges";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
@@ -483,6 +483,37 @@ describe("un tiers ne fait pas dépenser sans borne", () => {
     // Passer à une autre entreprise ne rend pas dix questions de plus.
     await lier(g.titulaire, g.courriel, true, `${CLIENT}-bis`);
     expect((await deposer(g.courriel, "q1", { client: `${CLIENT}-bis` })).statut).toBe(429);
+  });
+
+  it("un quart des crédits compris du mois, pas plus : relu avant chaque rédaction, au dépôt ensuite, et le mois suivant repart", async () => {
+    const g = await gestionnaire("pont-mois@exemple.fr");
+    const etats = async () => (await questions(g.titulaire)).map((q) => q.etat);
+    await dans(g.titulaire, async (m) => {
+      const poser = (cle: string, v: string) => m.sql("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, v);
+      poser("offre", "free");
+      // Des crédits offerts n'élargissent pas la part, et ses propres tâches ne l'entament pas.
+      poser("credits_offerts", "100");
+      m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES ('a-lui', 'chat', 'standard', 'finie', 20, ?)", Date.now());
+    });
+    // 25 crédits compris : 6 pour le pont, soit trois réponses. Quatre questions déposées d'avance.
+    expect(Math.floor((OFFRES.free.credits * BORNES_PONT.partDuMois) / POIDS.style)).toBe(3);
+    const depart = await credits(g.titulaire);
+    for (let i = 1; i <= 4; i++) expect((await deposer(g.courriel, `q${i}`)).corps.etat, `q${i}`).toBe("recue");
+    for (let i = 1; i <= 4; i++) await jouer(g.titulaire, "pont");
+    expect(await etats()).toEqual(["preparee", "preparee", "preparee", "indisponible"]);
+    expect((await credits(g.titulaire)) - depart).toBe(3 * POIDS.style);
+    // Au plafond, la suivante est « indisponible » dès le dépôt : l'entreprise le relève, WhatsApp reste le canal.
+    expect(await deposer(g.courriel, "q5")).toEqual({ statut: 202, corps: { etat: "indisponible" } });
+    expect((await relever()).map((q) => q.ref)).toEqual(["q4", "q5"]);
+    // Une rédaction rendue ne pèse plus.
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE taches SET credits = 0 WHERE id = (SELECT tache FROM pont_questions WHERE ref = 'q1')"));
+    expect((await deposer(g.courriel, "q6")).corps.etat).toBe("recue");
+    await jouer(g.titulaire, "pont");
+    expect((await deposer(g.courriel, "q7")).corps.etat).toBe("indisponible");
+    // Les réponses du mois d'avant ne comptent plus.
+    const d = new Date();
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE taches SET cree_le = ?", Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - 1));
+    expect((await deposer(g.courriel, "q8")).corps.etat).toBe("recue");
   });
 
   it("un clone en pause ne prépare rien : la question est « indisponible », sans crédit ni carte", async () => {
