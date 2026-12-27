@@ -276,6 +276,13 @@ describe("la carte", () => {
   it("le code : un bloc champ, d'un seul tenant, lu chiffre par chiffre", () => {
     for (const id of ["c-inscription", "c-oubli", "c-adresse", "c-nouvelle", "c-preuve", "c-equipe"] as const) expect(h(id), id).toMatch(/<td class="c-champ c-encre t-c"[^>]*font-size:40px;[^>]*><span role="text" aria-label="\d( \d){5}">\d{6}<\/span>/);
   });
+  it("le code long, à douze chiffres : plus petit et sans la taille de l'ordinateur, pour tenir sur un téléphone", () => {
+    for (const id of ["c-inscription", "c-oubli", "c-adresse", "c-nouvelle", "c-preuve", "c-equipe"] as const) {
+      const html = h(id, { code: "731058264917" });
+      expect(html, id).toMatch(/<td class="c-champ c-encre"[^>]*font-size:24px;line-height:32px;[^>]*white-space:nowrap;"><span role="text" aria-label="\d( \d){11}">731058264917<\/span>/);
+      expect(html, id).not.toMatch(/<td class="[^"]*\bt-c\b/);
+    }
+  });
   it("les parrainages : une case chacun jusqu'à douze, une barre au-delà", () => {
     const cases = (html: string) => [(html.match(/class="c-plein" height="32"/g) ?? []).length, (html.match(/class="c-piste" height="32"/g) ?? []).length];
     expect(cases(h("p-parrain"))).toEqual([3, 7]);
