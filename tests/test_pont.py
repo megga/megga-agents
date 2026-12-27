@@ -318,9 +318,40 @@ def test_une_reponse_whatsapp_arretee_en_route_ne_se_perd_pas(monde, deja_preven
     assert [x["ref"] for x in run(pont(monde).questions_du_pont(time.time()))["ouvertes"]] == [ref(monde, ident)]
 
 
+def test_ce_qui_arrive_a_la_question_pendant_l_envoi(monde):
+    vrai = pont(monde).ecrire
+    ident = poser(monde)
+    pendant = []
+
+    async def lent(personne, texte, *a, **k):
+        etat = await vrai(personne, texte, *a, **k)
+        while pendant:
+            pendant.pop()()
+        return etat
+
+    pont(monde).ecrire = lent
+    # Un envoi plus long que prévu : la question s'est rouverte, puis le message est parti. Elle est répondue, pas ouverte.
+    pendant.append(lambda: monde.s.questions.rendre(ident, REPONSE, None))
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    assert monde.s.questions.lire(ident)["reponse"] == REPONSE
+    # Un complément arrivé pendant l'envoi de WhatsApp : la première réponse n'est pas notée deux fois.
+    ident2 = poser(monde, "Et en avril ?", "avril", "v2")
+    nom = monde.s.questions.lire(ident2)["nom"] or VISITEUR
+    pendant.append(lambda: monde.s.questions.repondre(ident2, "Complément."))
+    run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident2, visiteur=nom, message="Oui."))
+    assert monde.s.questions.lire(ident2)["reponse"] == "Oui.\nComplément."
+
+
 def test_la_meme_reponse_rapportee_deux_fois_ensemble_part_une_fois(monde):
     ident = poser(monde)
     avant = recus(monde)
+    vrai = pont(monde).ecrire
+
+    async def lent(*a, **k):
+        await asyncio.sleep(0.3)  # Meta tarde : la seconde arrive avant que la première soit confirmée
+        return await vrai(*a, **k)
+
+    pont(monde).ecrire = lent
 
     async def ensemble():
         return await asyncio.gather(*(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE) for _ in range(2)))

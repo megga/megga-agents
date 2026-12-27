@@ -1739,10 +1739,13 @@ class Questions:
             return r.rowcount == 1
 
     def confirmer(self, ident: str, reponse: str) -> bool:
-        """La réponse prise par repondre_si_ouverte est partie : plus de suivi. Rend vrai si elle attendait cette confirmation."""
+        """La réponse prise par repondre_si_ouverte est partie : plus de suivi. Rouverte pendant un envoi trop lent, la question
+        reprend cette réponse. Rend vrai si la question attendait cette confirmation."""
         t = self._t
         with ecriture(self._e) as c:
-            r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse, t.c.prevenir.is_not(None)).values(prevenir=None))
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(),
+                                          or_(and_(t.c.reponse == reponse, t.c.prevenir.is_not(None)), t.c.reponse.is_(None)))
+                          .values(reponse=reponse, prevenir=None))
             return r.rowcount == 1
 
     def rendre(self, ident: str, reponse: str, prevenir: float | None = None) -> None:
