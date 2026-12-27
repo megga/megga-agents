@@ -2,6 +2,8 @@
 // rejuge à la lecture : il n'entre pas dans les consignes, et les autres demandes du compte gardent leur route.
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { contientA } from "../passerelle/src/classes";
+import { faire } from "../src/titulaire/faire";
 import { dossier, FAITS_STABLES } from "../src/titulaire/lectures";
 import { appel, dans, inscrire, journal, type Magasin, viderJournaux } from "./c3-outils";
 
@@ -65,5 +67,51 @@ describe("la classe A se juge à la lecture", () => {
     expect(variable).not.toContain("mes enfants");
     for (let i = 1; i <= 4; i++) expect(variable).toContain(`la réunion ${i} est`);
     expect(await dehors(jeton)).toBe(true);
+  });
+
+  it("le lien sensible d'une personne est tu, son nom et son adresse restent", async () => {
+    const { jeton, titulaire } = await inscrire("lecture-personne@exemple.fr");
+    await dans(titulaire, async (m) => {
+      for (const [nom, lien, courriel] of [["Tom", "mon fils, 8 ans", "tom@exemple.fr"], ["Alma", "ma comptable", null]])
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, 0, 'accueil', 1, ?)",
+          await m.c(nom as string, "personnes:nom"), courriel ? await m.c(courriel, "personnes:courriel") : null, await m.c(lien as string, "personnes:lien"), Date.now(),
+        );
+    });
+    const { variable } = await lu(titulaire);
+    expect(variable).toContain("Tom, tom@exemple.fr");
+    expect(variable).not.toContain("8 ans");
+    expect(variable).toContain("Alma, ma comptable");
+    expect(await dehors(jeton)).toBe(true);
+  });
+
+  it("un trait de style devenu sensible est tu, les autres restent", async () => {
+    const { titulaire } = await inscrire("lecture-style@exemple.fr");
+    await dans(titulaire, async (m) => {
+      for (const [contexte, t] of [["mail:pro", "Phrases courtes."], ["mail:proche", "Parle de l'école de ses enfants."]])
+        m.sql("INSERT INTO styles (contexte, description_c, maj_le) VALUES (?, ?, ?)", contexte, await m.c(t, "styles:description"), Date.now());
+    });
+    const { stable } = await lu(titulaire);
+    expect(stable).toContain("Phrases courtes.");
+    expect(stable).not.toContain("enfants");
+  });
+
+  it("une règle avec un détail sensible se redit sans lui avant d'être notée ; une règle déjà là reste", async () => {
+    const { titulaire } = await inscrire("lecture-regle@exemple.fr");
+    const { redite, notee } = await dans(titulaire, async (m) => {
+      const outil = (nom: string, e: Record<string, unknown>) => faire(m as unknown as Parameters<typeof faire>[0], nom, e);
+      return {
+        redite: await outil("noter_regle", { texte: "Mon fils Tom a 8 ans, aucun rendez-vous après 16 h" }),
+        notee: await outil("noter_regle", { texte: "Aucun rendez-vous après 16 h" }),
+      };
+    });
+    expect(redite).toMatch(/^Not recorded/);
+    expect(contientA(redite as string)).toBe(false);
+    expect(notee).toMatch(/^Noted/);
+    await dans(titulaire, async (m) => m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", await m.c("Pas de réunion le mercredi, l'école de mes enfants ferme à midi", "regles:texte"), Date.now()));
+    const { stable } = await lu(titulaire);
+    expect(stable).toContain("Aucun rendez-vous après 16 h");
+    expect(stable).not.toContain("Tom");
+    expect(stable).toContain("Pas de réunion le mercredi");
   });
 });

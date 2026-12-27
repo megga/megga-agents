@@ -190,6 +190,9 @@ const metierDit = (f: { attribut: string; source: string }) => f.attribut === "m
 export const faitSensible = (f: { attribut: string; valeur: string; source: string; sensible: boolean }): boolean =>
   f.sensible || (metierDit(f) ? contientAMetier(f.valeur) : contientA(`${f.attribut}: ${f.valeur}`) || contientA(f.valeur));
 
+/** Le lien d'une personne se montre au modèle, sauf de classe A (« mon fils, 8 ans ») : son nom et son adresse restent. */
+export const lienMontrable = (x: { nom: string; lien: string | null }): boolean => !!x.lien && !contientA(`${x.nom}, ${x.lien}`) && !contientA(`${x.nom}: ${x.lien}`);
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -247,12 +250,13 @@ export async function dossier(
       .filter((x) => confiees.has(x.id))
       .map((x) => ({ agent: confiees.get(x.id) as number, texte: ligne(x.description) }))
       .filter((x, i, l) => l.slice(i + 1).filter((y) => y.agent === x.agent).length < MISSIONS_MAX),
-    outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
+    outils: (await outilsSouhaites(m)).filter((o) => !contientA(o)).slice(0, 100).map((o) => ligne(o)),
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit, dans le
-    // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche).
+    // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche). Une règle ou une préférence reste,
+    // même de classe A : la retirer ferait perdre sa consigne. Un trait de style, lui, vient de ses mails : jugé à la lecture.
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
     style: [
-      ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
+      ...p.styles.map((s) => `${s.contexte}: ${s.description}`).filter((t) => !contientA(t)).map(ligne),
       ...p.regles
         .filter((r) => r.active && !r.dure)
         .slice(-PREFERENCES_MAX)
@@ -270,17 +274,17 @@ export async function dossier(
   const ordre = [...candidates.filter(nommee), ...candidates.filter((x) => x.confirme && !nommee(x)), ...deduites.filter((x) => !nommee(x)).slice(0, PERSONNES_DEDUITES)];
   const personnes = ordre.map((x) =>
     x.confirme
-      ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
+      ? ligne(`${x.nom}${lienMontrable(x) ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
       : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""} (seen in their emails, not confirmed)`),
   );
 
   // Les plus proches de la demande, complétés par les meilleurs exemples et les décisions les plus vues (sans demande, sans
   // vecteurs, ou quand l'index n'est pas encore complet).
-  const p2 = parSens ? await proches(m, demande, ["exemple", "decision", "fait"], 5) : { exemple: [], decision: [], fait: [] };
+  const p2 = parSens ? await proches(m, demande, ["exemple", "decision", "fait"], 15) : { exemple: [], decision: [], fait: [] };
   const completer = (l: number[], autres: number[], n: number) => [...new Set([...l, ...autres])].slice(0, n);
   // exclure : des exemples à taire (le jeu : la vraie réponse du tour, déjà lue par l'ingestion).
   const exemplesIds = completer(
-    p2.exemple.filter((id) => !exclure.has(id)),
+    p2.exemple.slice(0, 5).filter((id) => !exclure.has(id)),
     m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 10").map((x) => x.id).filter((id) => !exclure.has(id)),
     15,
   );
@@ -302,7 +306,7 @@ export async function dossier(
   // place d'une autre.
   const admise = "(vu >= 3 OR dit = 1) AND (expire_le IS NULL OR expire_le > ?)";
   const decisionsIds = new Set([
-    ...p2.decision.filter((id) => m.compte(`SELECT COUNT(*) AS n FROM decisions WHERE id = ? AND ${admise}`, id, instant) > 0),
+    ...p2.decision.slice(0, 5).filter((id) => m.compte(`SELECT COUNT(*) AS n FROM decisions WHERE id = ? AND ${admise}`, id, instant) > 0),
     ...m.sql<{ id: number }>(`SELECT id FROM decisions WHERE ${admise} ORDER BY vu DESC LIMIT 20`, instant).map((x) => x.id),
   ]);
   const decisions = [];
@@ -320,9 +324,10 @@ export async function dossier(
     if (contientA(`${situation} ${choix} ${raison ?? ""}`)) continue;
     decisions.push(ligne(`${situation}: ${choix} (${x.dit ? "said by them" : `seen ${x.vu} times`})${raison !== null ? `, because ${raison}` : ""}`));
   }
-  // Les faits confirmés au-delà de ceux des consignes stables : les plus proches de la demande.
+  // Les faits confirmés au-delà de ceux des consignes stables : les cinq plus proches de la demande, sans compter un fait
+  // devenu sensible.
   const dejaLa = new Set(stables.map((f) => f.id));
-  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id && !faitSensible(f)).map(note));
+  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id && !faitSensible(f)).map(note)).slice(0, 5);
 
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;

@@ -99,6 +99,7 @@ import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
+import { contientA } from "../../passerelle/src/classes";
 import { FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import * as conversations from "./conversations";
 
@@ -827,6 +828,8 @@ export class Titulaire extends DurableObject<Env> {
     if (r.domaine !== undefined && !(DOMAINES as readonly string[]).includes(r.domaine)) throw new Error("domaine inconnu");
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
+    // Une règle reste dans les consignes de chaque tour : une donnée de classe A y ferait passer tout le compte sur les modèles maison.
+    if (contientA(r.texte)) throw new Error("règle invalide : à redire sans le détail personnel");
     m.sql(
       "INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, ?, ?, 1, ?)",
       await m.c(r.texte, "regles:texte"),

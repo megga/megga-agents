@@ -307,7 +307,7 @@ export async function extraireLot(
         const attribut = court(f.attribut, 60);
         const valeur = court(f.valeur, 200);
         if (!l || l.suspect || !attribut || !valeur) continue;
-        await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || contientA(`${attribut} ${valeur}`));
+        await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || contientA(`${attribut}: ${valeur}`) || contientA(valeur));
       }
       for (const st of liste(e.styles)) {
         const langue = typeof st.langue === "string" && /^[a-z]{2}$/.test(st.langue) ? st.langue : null;
