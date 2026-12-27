@@ -3,7 +3,7 @@
 
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
-import { contientA } from "../../passerelle/src/classes";
+import { contientA, contientAMetier } from "../../passerelle/src/classes";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -179,6 +179,17 @@ export function maintenantChez(fuseau: string, quand = new Date()): { date: stri
   }
 }
 
+/** Le métier que le titulaire a dit lui-même (l'onboarding, la séance), jamais un métier lu dans un mail. */
+const metierDit = (f: { attribut: string; source: string }) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance");
+
+/**
+ * Un fait sensible, jugé à la lecture : la marque de sa ligne date du jour où il a été noté, et la classe A s'élargit
+ * (passerelle/src/classes.ts). Un fait que la passerelle jugerait sensible aujourd'hui, laissé dans les consignes, ferait
+ * passer toutes les demandes du compte sur les modèles maison. Le métier dit se juge comme quand il est noté (banque.ts).
+ */
+export const faitSensible = (f: { attribut: string; valeur: string; source: string; sensible: boolean }): boolean =>
+  f.sensible || (metierDit(f) ? contientAMetier(f.valeur) : contientA(`${f.attribut}: ${f.valeur}`) || contientA(f.valeur));
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -195,15 +206,20 @@ export async function dossier(
   // tirée d'un contenu lu deviendrait une consigne), ni une réponse du moment dont la semaine ou le mois est passé. Chaque
   // valeur tient sur une ligne, pour qu'aucune ne forge une section.
   const confirmes = p.faits.filter((f) => !f.sensible && f.confirme && !(f.expire && Date.parse(f.expire) <= instant));
-  // Les plus récents par leur date (un fait corrigé ou reconfirmé prend celle du jour), dans l'ordre des dates.
-  const stables = [...confirmes].sort((x, y) => Date.parse(x.le) - Date.parse(y.le)).slice(-FAITS_STABLES);
+  // Les plus récents par leur date (un fait corrigé ou reconfirmé prend celle du jour), dans l'ordre des dates. Un fait devenu
+  // sensible depuis qu'il est noté ne prend la place d'aucun autre.
+  const stables: typeof confirmes = [];
+  for (const f of [...confirmes].sort((x, y) => Date.parse(x.le) - Date.parse(y.le)).reverse()) {
+    if (stables.length === FAITS_STABLES) break;
+    if (!faitSensible(f)) stables.unshift(f);
+  }
   // Chaque fait avec le jour où il a été noté, chez le titulaire (une date, jamais « il y a » : les consignes stables restent
   // les mêmes d'un tour à l'autre, pour le cache) ; la date suit la valeur bornée, jamais coupée avec elle.
   const note = (f: { attribut: string; valeur: string; le: string }) => `${ligne(`${f.attribut}: ${f.valeur}`)} (noted ${maintenantChez(config.fuseau, new Date(f.le)).date})`;
   // Les lignes de métier que le titulaire a dites lui-même (l'onboarding, la séance), telles qu'elles sont écrites dans les
   // consignes, date comprise : la passerelle les laisse hors de la classe si leur valeur n'a rien d'autre de classe A
   // (commun/modele.ts, Exemptes). Un métier lu dans un mail n'en est jamais.
-  const metiers = stables.filter((f) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance")).map(note);
+  const metiers = stables.filter(metierDit).map(note);
   const maintenant = maintenantChez(config.fuseau, new Date(instant));
   // Les missions acceptées, sans celles de classe A. Celles que les premiers pas ont confiées à un autre agent
   // (onboarding.ts, missions.agent) vont à cet agent (docs/clones-et-agents.md, levier 4). La suppression d'un agent rend
@@ -266,14 +282,17 @@ export async function dossier(
   const exemplesIds = completer(
     p2.exemple.filter((id) => !exclure.has(id)),
     m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 10").map((x) => x.id).filter((id) => !exclure.has(id)),
-    4,
+    15,
   );
   const exemples = [];
-  for (const id of exemplesIds.slice(0, 4)) {
+  for (const id of exemplesIds) {
+    if (exemples.length === 4) break;
     const e = m.sql<{ texte_c: string; source: string }>("SELECT texte_c, source FROM exemples WHERE id = ?", id)[0];
     if (!e) continue;
     // Les lignes d'un exemple lu dans un mail servent à l'oubli (extraction.ts, sesLignes) : le modèle le voit d'un trait.
     const texte = await m.d(e.texte_c, "exemples:texte");
+    // Jugé à la lecture, comme un fait : gardé avant que la classe A s'élargisse, il peut en être aujourd'hui.
+    if (contientA(texte)) continue;
     exemples.push(exemple(e.source === "gmail_envoyes" ? texte.replaceAll("\n", " ") : texte));
   }
   // Une décision observée trois fois au moins, ou dite par le titulaire (une séance, sa réponse à une contradiction) : une
@@ -303,7 +322,7 @@ export async function dossier(
   }
   // Les faits confirmés au-delà de ceux des consignes stables : les plus proches de la demande.
   const dejaLa = new Set(stables.map((f) => f.id));
-  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id).map(note));
+  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id && !faitSensible(f)).map(note));
 
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;
@@ -638,7 +657,7 @@ export function releve(m: Magasin): Record<string, number | string> {
     r[`${cle}_cout_moyen`] = x.n ? Math.round(x.cout / x.n) : 0;
     r[`${cle}_cout_max`] = x.maxi;
   };
-  // Depuis la naissance : les tâches effacées à douze mois y restent par leurs sommes (purges.ts, tachesPurgees).
+  // Depuis la naissance : les tâches effacées à treize mois y restent par leurs sommes (purges.ts, tachesPurgees).
   const champs = "COUNT(*) AS n, COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout, COALESCE(MAX(cout), 0) AS maxi";
   const { origines, missions, payees: purgees } = tachesPurgees(m);
   for (const { origine, ...x } of m.sql<Somme & { origine: string }>(`SELECT origine, ${champs} FROM taches GROUP BY origine`)) origines[origine] = ajouter(origines[origine], x);

@@ -3,7 +3,7 @@
 
 import { DOMAINES, DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
 import { estBranche } from "./comptes";
-import { portrait } from "./lectures";
+import { faitSensible, portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
 import { oublierQuestions } from "./consolidation";
@@ -190,7 +190,7 @@ export async function faire(
       // docs/clone-agent/12). Chaque ligne bornée, sur une ligne. L'écran, lui, montre tout.
       const une = (t: string) => t.replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
       const l = [
-        ...p.faits.filter((f) => f.confirme && !f.sensible).map((f) => `fait ${f.id}: ${une(f.attribut)} = ${une(f.valeur)}`),
+        ...p.faits.filter((f) => f.confirme && !faitSensible(f)).map((f) => `fait ${f.id}: ${une(f.attribut)} = ${une(f.valeur)}`),
         // Une personne notée à l'accueil seulement : une personne tirée d'un mail, même confirmée ensuite d'un geste, garde
         // un nom écrit par quelqu'un d'autre.
         ...p.personnes.filter((x) => x.confirme && x.source === "accueil").map((x) => `personne ${x.id}: ${une(x.nom)}${x.lien ? `, ${une(x.lien)}` : ""}`),
