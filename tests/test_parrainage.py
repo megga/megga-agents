@@ -266,6 +266,13 @@ def test_le_plafond_de_l_annee(atelier):
     assert vu["annee"] == {"recompenses": 1, "restants": 0} and vu["inscrits"] == 2
     payer(t, "f2", "cus_2", "sub_2")  # relivré : toujours rien pour le parrain, aucun courriel
     assert offertes(t)["exemple"] == ["parrainage:f1:parrain"] and len(t.porte.courriels) == 2
+    # Une inscription au plafond : l'e-mail ne promet pas de conversations. Sous le plafond, le champ n'est pas donné.
+    t.porte.courriels.clear()
+    creer_filleul(t, "f3", "100000000000013", parrain=code_de(t))
+    assert t.put("/atelier/parrainage", headers=MEGGA, json={"plafond_annuel": 2}).status_code == 200
+    creer_filleul(t, "f4", "100000000000014", parrain=code_de(t))
+    commun = {"id": "e-inscrit", "conversations": 100, "lien": "https://app.megga.ai"}
+    assert [d for _, _, d in t.porte.courriels] == [{**commun, "plein": True}, commun]
 
 
 def test_l_annee_civile_en_utc():

@@ -1,21 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as accueil } from "@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route";
-import { POST as agents } from "@/app/api/copilotkit/[[...chemin]]/route";
-import { creer } from "@/lib/agents";
 import { TA } from "@/lib/admin/textes";
 import { CORPS_MAX, TOUR_MAX } from "@/lib/corps-borne";
 import type { Base } from "@/lib/donnees/base";
-import { T } from "@/lib/textes";
-import { baseEssai, compte, membre } from "./admin/aides";
+import { baseEssai, membre } from "./admin/aides";
 import { flux, requeteEnFlux, suite } from "./flux-aides";
 
 // Un tour de conversation passe par le vrai runtime de CopilotKit : son corps, borné à 5 000 000 d'octets, arrive entier à
 // l'agent, et la réponse repart en flux. Trop lourd, il est refusé après le contrôle d'accès, et l'agent n'est pas appelé.
-// À l'accueil, sa forme est bornée aussi (les éléments, l'identifiant du fil), et trois adresses seulement sont ouvertes.
+// Sa forme est bornée aussi (les éléments, l'identifiant du fil), et trois adresses seulement sont ouvertes.
 // Seuls l'agent (derrière fetch) et la session sont simulés.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, sessions: 0 }));
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: () => {} }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
@@ -31,7 +27,6 @@ let suiteDuFlux: () => void = () => {};
 beforeEach(async () => {
   appels.length = 0;
   etat.sessions = 0;
-  vi.stubEnv("AGENTS_URL", "http://agents.test");
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
   vi.stubEnv("ATELIER_JETON", "jeton-megga");
   // L'agent commence, puis attend : la fin ne part qu'une fois demandée par l'essai.
@@ -79,66 +74,54 @@ async function lireJusqua(lecteur: ReadableStreamDefaultReader<Uint8Array>, text
   return lu;
 }
 
-async function preparer(): Promise<{ nom: string; envoyer: (r: { entetes: Record<string, string>; corps: ReturnType<typeof flux> }) => Promise<Response>; refus: string }[]> {
-  await compte(etat.db, { id: "u1", courriel: "u1@megga.test" });
-  const agent = await creer(etat.db, "u1", { prenom: "Lou", metier: "garage" });
+async function preparer(): Promise<{ nom: string; envoyer: (r: { entetes: Record<string, string>; corps: ReturnType<typeof flux> }) => Promise<Response>; refus: string }> {
   await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: ["boulangerie"] });
-  return [
-    {
-      nom: "u1",
-      refus: T.erreurGenerale,
-      envoyer: ({ entetes, corps }) => agents(requeteEnFlux(`http://localhost/api/copilotkit/agent/${agent.id}/run`, corps, { entetes })),
-    },
-    {
-      nom: "client",
-      refus: TA.corpsObjet,
-      envoyer: ({ entetes, corps }) =>
-        accueil(requeteEnFlux("http://localhost/api/accueil/boulangerie/copilotkit/agent/accueil/run", corps, { entetes }), { params: Promise.resolve({ client: "boulangerie" }) }),
-    },
-  ];
+  return {
+    nom: "client",
+    refus: TA.corpsObjet,
+    envoyer: ({ entetes, corps }) =>
+      accueil(requeteEnFlux("http://localhost/api/accueil/boulangerie/copilotkit/agent/accueil/run", corps, { entetes }), { params: Promise.resolve({ client: "boulangerie" }) }),
+  };
 }
 
 describe("le corps d'un tour de conversation", () => {
   it("arrive entier à l'agent, et la réponse part en flux avant la fin du tour ; la session n'est lue qu'une fois", async () => {
     const texte = "Zoé 🌿 ".repeat(100_000); // plus de 1 Mo
-    for (const { nom, envoyer } of await preparer()) {
-      appels.length = etat.sessions = 0;
-      const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": nom }, corps: flux(morceaux(tour(nom, texte))) });
-      expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "text/event-stream", "no-cache, no-transform"]);
-      const lecteur = r.body!.getReader();
-      await lireJusqua(lecteur, "RUN_STARTED"); // le début est là, la fin n'est pas encore partie
-      expect(appels).toHaveLength(1);
-      expect(appels[0].corps.messages[0].content).toBe(texte);
-      expect(etat.sessions).toBe(1);
-      suiteDuFlux();
-      await lireJusqua(lecteur, "RUN_FINISHED");
-      while (!(await lecteur.read()).done); // jusqu'au bout, comme le serveur : la place du corps est rendue là
-    }
+    const { nom, envoyer } = await preparer();
+    appels.length = etat.sessions = 0;
+    const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": nom }, corps: flux(morceaux(tour(nom, texte))) });
+    expect([r.status, r.headers.get("content-type"), r.headers.get("cache-control")]).toEqual([200, "text/event-stream", "no-cache, no-transform"]);
+    const lecteur = r.body!.getReader();
+    await lireJusqua(lecteur, "RUN_STARTED"); // le début est là, la fin n'est pas encore partie
+    expect(appels).toHaveLength(1);
+    expect(appels[0].corps.messages[0].content).toBe(texte);
+    expect(etat.sessions).toBe(1);
+    suiteDuFlux();
+    await lireJusqua(lecteur, "RUN_FINISHED");
+    while (!(await lecteur.read()).done); // jusqu'au bout, comme le serveur : la place du corps est rendue là
   });
 
   it("au-delà de 5 000 000 d'octets : 413, la lecture arrêtée, l'agent jamais appelé", async () => {
-    for (const { nom, envoyer, refus } of await preparer()) {
-      const f = flux(suite(10_000, 100_000));
-      const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": nom }, corps: f });
-      expect([r.status, await r.json()]).toEqual([413, { erreur: refus }]);
-      expect([f.demandes, f.annule]).toEqual([TOUR_MAX / 100_000 + 1, true]);
-    }
+    const { nom, envoyer, refus } = await preparer();
+    const f = flux(suite(10_000, 100_000));
+    const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": nom }, corps: f });
+    expect([r.status, await r.json()]).toEqual([413, { erreur: refus }]);
+    expect([f.demandes, f.annule]).toEqual([TOUR_MAX / 100_000 + 1, true]);
     expect(appels).toEqual([]);
   });
 
   it("sans session, le corps n'est pas lu", async () => {
-    for (const { envoyer } of await preparer()) {
-      const f = flux(suite(10, 100));
-      expect((await envoyer({ entetes: ENTETES, corps: f })).status).toBe(401);
-      expect(f.demandes).toBe(0);
-    }
+    const { envoyer } = await preparer();
+    const f = flux(suite(10, 100));
+    expect((await envoyer({ entetes: ENTETES, corps: f })).status).toBe(401);
+    expect(f.demandes).toBe(0);
   });
 });
 
 describe("un tour de l'accueil", () => {
   /** Un tour du client, son corps tel quel. */
   async function preparerAccueil() {
-    const { envoyer } = (await preparer())[1];
+    const { envoyer } = await preparer();
     return (corps: unknown) => {
       const o = new TextEncoder().encode(typeof corps === "string" ? corps : JSON.stringify(corps));
       return envoyer({ entetes: { ...ENTETES, "x-essai-qui": "client" }, corps: flux([o]) });
@@ -172,7 +155,7 @@ describe("un tour de l'accueil", () => {
   });
 
   it("trop d'éléments pour sa taille : 413, la lecture arrêtée, l'agent jamais appelé", async () => {
-    const { envoyer } = (await preparer())[1];
+    const { envoyer } = await preparer();
     const f = flux(morceaux({ ...tour("client", "Bonjour"), state: { liste: Array(100_000).fill({}) } }));
     const r = await envoyer({ entetes: { ...ENTETES, "x-essai-qui": "client" }, corps: f });
     expect([r.status, appels.length, f.demandes, f.annule]).toEqual([413, 0, 1, true]);

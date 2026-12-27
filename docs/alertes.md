@@ -7,7 +7,7 @@ Pour chaque alerte : ce qu'elle veut dire, les signaux, le seuil, ce qui manque,
 ## Où les alertes partent aujourd'hui
 
 - **Les agents d'entreprise** ont une chaîne complète : toutes les 5 minutes, le déclencheur de la porte (`porte/wrangler.jsonc`, `*/5 * * * *`) demande à l'atelier d'évaluer ses règles (`atelier/alertes.py`) sur le relevé chiffré de chaque client, et un e-mail ou un message Slack part au changement d'état, puis en rappel. Une alerte nouvelle s'y ajoute par une mesure (`MESURES` et `mesurer`) et une règle. Depuis le 25.12.2026, `credit_epuise` dit qu'un fournisseur de modèles n'a plus de crédit, ou a atteint son plafond de dépense, pour ce client : le secours répond à sa place, et il faut recharger. Elle est proposée d'office ; là où des règles sont déjà enregistrées, elle s'ajoute à la main.
-- **Le clone** a deux alertes internes, à l'adresse `ALERTES_A` de sa porte : une application qui échoue trop (les mesures de nuit, `clone/src/titulaire/mesures.ts`) et l'alerte de service (`clone/src/porte/alerte-service.ts`, § 2). **Tant que `ALERTES_A` n'est pas posée, aucun e-mail ne part** : la ligne de journal `alerte` seule. Sa passerelle (`megga-clone-passerelle`) et son relais (`megga-clone-relais`) n'ont pas de déclencheur. Ce qui existe aussi : le relevé chiffré `GET /interne/releves` (clé d'administration, lu à la main), et les journaux sans contenu des trois Workers (`observability` allumé, journaux d'invocation éteints), lus par `wrangler tail` ou dans le tableau de bord.
+- **Le clone** a deux alertes internes, à l'adresse `ALERTES_A` de sa porte : une application qui échoue trop (les mesures de nuit, `clone/src/titulaire/mesures.ts`) et l'alerte de service (`clone/src/porte/alerte-service.ts`, § 2). L'adresse est `hello@megga.ai` (Julien, 27.12.2026, `clone/wrangler.jsonc`) ; sans elle, la ligne de journal `alerte` seule. Sa passerelle (`megga-clone-passerelle`) et son relais (`megga-clone-relais`) n'ont pas de déclencheur. Ce qui existe aussi : le relevé chiffré `GET /interne/releves` (clé d'administration, lu à la main), et les journaux sans contenu des trois Workers (`observability` allumé, journaux d'invocation éteints), lus par `wrangler tail` ou dans le tableau de bord.
 
 Les deux premières alertes concernent le clone ; la troisième, les conteneurs des agents d'entreprise.
 
@@ -102,7 +102,7 @@ Elle ne dit ni le premier refus, ni le rétablissement, ni une série d'erreurs 
 
 ## Ce qui manque à toutes : le lieu d'évaluation du clone
 
-Le clone n'avait ni déclencheur ni destinataire d'alerte quand ce document a été écrit. La façon A est celle de l'alerte de service (25.12.2026) ; l'adresse de destination reste à poser. Trois façons, de la plus petite à la plus large :
+Le clone n'avait ni déclencheur ni destinataire d'alerte quand ce document a été écrit. La façon A est celle de l'alerte de service (25.12.2026). Trois façons, de la plus petite à la plus large :
 
 | Façon | Ce qu'il faut | Ce qu'elle ouvre |
 |---|---|---|

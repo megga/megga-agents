@@ -1,6 +1,7 @@
 // Les numéros d'assuré : le numéro AVS (Suisse), le numéro de sécurité sociale (France) et la carte européenne d'assurance maladie.
-// Les règles de classe A (classes.ts) et le sas (pseudonymes.ts) les lisent ici tous les deux : ce que l'une reconnaît, l'autre le
-// masque.
+// Les règles de classe A (classes.ts) et le sas (pseudonymes.ts) les lisent ici tous les deux : le sas masque ce que les
+// règles reconnaissent dans le texte tel qu'il est écrit. Elles lisent aussi sa lecture signe à signe (chiffres d'une autre écriture,
+// signes invisibles) : ce qu'elles y trouvent garde le texte sur les modèles maison.
 //
 // Un numéro se lit en groupes de chiffres : d'un trait, dans ses groupes usuels, ou dans d'autres quand sa clé de contrôle tombe
 // juste, séparés par un à trois blancs, points, tirets, barres, apostrophes ou « _ ». Sa longueur exacte, son début (756 ; 80 et le

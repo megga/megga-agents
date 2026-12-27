@@ -30,7 +30,6 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-vi.mock("@/components/console/console", () => ({ Console: () => null }));
 // La coquille lit le cookie de la barre repliée : hors d'une requête, aucun cookie.
 vi.mock("next/headers", async (original) => ({ ...(await original<typeof import("next/headers")>()), cookies: async () => ({ get: () => undefined }) }));
 
@@ -62,9 +61,8 @@ describe("l'arrivée d'un client", () => {
     await expect(coquille()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
     // Et chaque page, avant d'en rien calculer (gardePage) : ici, Mon compte (dans les Réglages, lot D5).
     await expect(CompteAdmin()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-    // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
+    // L'espace où il arrive l'accepte (la même règle), et la racine de la console l'y mène aussi.
     await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
-    vi.stubEnv("AGENTS_URL", "http://agents.test");
     await expect(Racine()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
   });
 
