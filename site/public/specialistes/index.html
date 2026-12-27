@@ -7,7 +7,7 @@
 <meta name="description" content="283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît.">
 <script>
 document.documentElement.classList.add("js");
-if (/[?&]rm\b/.test(location.search)) document.documentElement.classList.add("rm");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
 </script>
 <link rel="stylesheet" href="/polices/poppins.css">
 <link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
@@ -2855,6 +2855,9 @@ html.rm .carte-pile {
 html.rm .ch-sombre {
   background: var(--c-graphite);
 }
+html:not(.js) .q-rep {
+  height: auto;
+}
 </style>
 </head>
 <style>
@@ -3281,7 +3284,7 @@ html.js .sp-vole {
   <div class="faq-in">
     <h2 class="faq-titre persp" data-io="persp"><span class="persp-in">Questions</span></h2>
     <div class="faq-liste">
-      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Combien de spécialistes puis-je ajouter&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Autant que vous voulez, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Combien de spécialistes puis-je ajouter&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Jusqu'à 99, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra.</p></div></div>
       <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Un spécialiste coûte-t-il plus cher&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Non, l'ajouter ne coûte rien. Son travail utilise les crédits de votre offre, comme celui de votre clone.</p></div></div>
       <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Puis-je retirer un spécialiste&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Oui, à tout moment. Votre clone et vos autres spécialistes restent en place.</p></div></div>
     </div>

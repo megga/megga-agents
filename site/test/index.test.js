@@ -327,6 +327,33 @@ test("les prix affichés : l'année vaut dix mois, et la page Demande connaît c
   for (const forfait of liens) assert.ok(lireDemande({ ...DEMANDE, forfait })?.message, forfait);
 });
 
+test("les prix d'entreprise sont les mêmes partout : la page Entreprises, la demande, la page Prix", () => {
+  const lire = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replaceAll("&#8239;", " ").replace(/[\u00a0\u202f]/g, " ");
+  const entreprises = lire("entreprises/index.html");
+  const demande = lire("entreprises/demande/index.html");
+  const mois = [...entreprises.matchAll(/data-m="(\d+)"/g)].map((m) => Number(m[1]));
+  const ecrit = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  ["Départ", "Essentiel", "Pro", "Business"].forEach((nom, i) => assert.ok(demande.includes(`${nom}, ${ecrit(mois[i])} CHF par mois`), nom));
+  assert.ok(lire("prix/index.html").includes(`Dès ${mois[0]} CHF par mois, hors taxes`));
+  assert.ok(entreprises.match(/<meta name="description" content="([^"]*)"/)[1].includes(`dès ${mois[0]} CHF par mois`));
+});
+
+test("chaque page de la vitrine suit « réduire les animations » de l'appareil, et reste lisible sans JavaScript", () => {
+  for (const f of PAGES) {
+    const html = readFileSync(join(PUBLIC, f), "utf8");
+    const tete = scriptsDe(html.split("</head>")[0]).find((s) => s.includes('classList.add("rm")'));
+    for (const [reduit, adresse, attendu] of [[true, "", true], [false, "", false], [false, "?rm", true]]) {
+      const classes = new Set();
+      runInNewContext(tete, { location: { search: adresse }, matchMedia: (q) => ({ matches: reduit && q === "(prefers-reduced-motion: reduce)" }), document: { documentElement: { classList: { add: (c) => classes.add(c) } } } });
+      assert.equal(classes.has("rm"), attendu, f);
+    }
+    assert.match(html, /html:not\(\.js\) \.q-rep \{\s*height: auto;?\s*\}/, f);
+    if (/<form\b/.test(html)) assert.match(html, /<noscript><p class="ct-err large">[^<]*support@megga\.ai/, f);
+    assert.doesNotMatch(html, /class="px-prix" data-m="\d+" data-a="\d+"><\/span>/, f);
+  }
+  assert.deepEqual(defautsDe("p", '<a class="btn" href="#">Créer</a>'), ["p : un lien qui ne mène nulle part"]);
+});
+
 test("les images et la police des e-mails sont servies par megga.ai/courriels/, que la maquette ne contient pas", async () => {
   const fichiers = readdirSync(join(PUBLIC, "courriels"));
   assert.ok(fichiers.length > 0);

@@ -7,7 +7,7 @@
 <meta name="description" content="Les offres du clone, au mois ou à l'année, et l'offre pour les entreprises.">
 <script>
 document.documentElement.classList.add("js");
-if (/[?&]rm\b/.test(location.search)) document.documentElement.classList.add("rm");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
 </script>
 <link rel="stylesheet" href="/polices/poppins.css">
 <link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
@@ -2855,6 +2855,9 @@ html.rm .carte-pile {
 html.rm .ch-sombre {
   background: var(--c-graphite);
 }
+html:not(.js) .q-rep {
+  height: auto;
+}
 </style>
 </head>
 <style>
@@ -3384,7 +3387,7 @@ html.rm .px-item-in {
   <article class="px-offre">
     <span class="px-noir" aria-hidden="true"></span>
     <div class="px-in">
-      <h3 class="px-nom"><span>Plus</span><br><span class="px-prix" data-m="20" data-a="199"></span></h3>
+      <h3 class="px-nom"><span>Plus</span><br><span class="px-prix" data-m="20" data-a="199">20&nbsp;CHF<span class="unite">/mois</span></span></h3>
       <p class="px-pdesc">Pour confier au clone les tâches de tous les&nbsp;jours.</p>
       <p class="px-cap">Support par e-mail</p>
       <ul class="px-fs">
@@ -3399,7 +3402,7 @@ html.rm .px-item-in {
     <span class="px-noir" aria-hidden="true"></span>
     <span class="px-drapeau">Recommandé</span>
     <div class="px-in">
-      <h3 class="px-nom"><span>Pro</span><br><span class="px-prix" data-m="100" data-a="990"></span></h3>
+      <h3 class="px-nom"><span>Pro</span><br><span class="px-prix" data-m="100" data-a="990">100&nbsp;CHF<span class="unite">/mois</span></span></h3>
       <p class="px-pdesc">Pour le travail courant d'un&nbsp;indépendant.</p>
       <p class="px-cap">Support prioritaire</p>
       <ul class="px-fs">
@@ -3414,7 +3417,7 @@ html.rm .px-item-in {
   <article class="px-offre">
     <span class="px-noir" aria-hidden="true"></span>
     <div class="px-in">
-      <h3 class="px-nom"><span>Ultra</span><br><span class="px-prix" data-m="200" data-a="1990"></span></h3>
+      <h3 class="px-nom"><span>Ultra</span><br><span class="px-prix" data-m="200" data-a="1990">200&nbsp;CHF<span class="unite">/mois</span></span></h3>
       <p class="px-pdesc">Pour presque tout déléguer.</p>
       <p class="px-cap">Support dédié</p>
       <ul class="px-fs">
@@ -3438,11 +3441,12 @@ html.rm .px-item-in {
 </section>
 <section class="px-liste">
   <div class="px-liste-in">
+    <p class="px-idesc" style="margin-bottom:max(48px,5vw)">Prix du clone taxes&nbsp;comprises. Hors de Suisse et du Liechtenstein, vous payez les mêmes montants en&nbsp;euros.</p>
     <h2 class="px-liste-titre">Toutes les offres comprennent</h2>
     <ul class="px-items">
       <li class="px-item" data-io="item"><span class="px-item-in">
         <svg class="px-ic" viewBox="0 0 34 34" aria-hidden="true"><circle cx="12" cy="12" r="5"/><circle cx="23" cy="14" r="4"/><path d="M3 29c0-5 4-9 9-9s9 4 9 9"/><path d="M19 22c1-1 2.5-1.5 4-1.5 4 0 7 3 7 7.5"/></svg>
-        <h3 class="px-label">Agents sans limite</h3><p class="px-idesc">Votre clone crée les agents dont il&nbsp;a&nbsp;besoin, avec votre&nbsp;accord.</p></span></li>
+        <h3 class="px-label">Jusqu'à 99 agents</h3><p class="px-idesc">Votre clone crée les agents dont il&nbsp;a&nbsp;besoin, avec votre&nbsp;accord.</p></span></li>
       <li class="px-item" data-io="item"><span class="px-item-in">
         <svg class="px-ic" viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="3" width="11" height="11" rx="2"/><rect x="20" y="3" width="11" height="11" rx="2"/><rect x="3" y="20" width="11" height="11" rx="2"/><rect x="20" y="20" width="11" height="11" rx="2"/></svg>
         <h3 class="px-label">280+ spécialités</h3><p class="px-idesc">Un agent pour chaque métier, choisi dans le&nbsp;catalogue.</p></span></li>
