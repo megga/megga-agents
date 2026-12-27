@@ -82,8 +82,10 @@ const CORRECTIONS = {
     ['href="#">Essayer Pro', `href="${INSCRIPTION}">Créer mon clone`, 1],
     ['href="#">Essayer Ultra', `href="${INSCRIPTION}">Créer mon clone`, 1],
     // La bêta est gratuite et les offres payantes ne sont pas ouvertes (Conditions, point 9). À défaire quand elles ouvrent.
-    ["<div class=\"px-desc\" data-entree>\n      <div class=\"px-reglages\">", "<div class=\"px-desc\" data-entree>\n      <p style=\"margin-bottom:max(24px,2vw)\">Pendant la bêta, votre clone est gratuit&nbsp;: 25&nbsp;crédits par mois, sans carte ni&nbsp;abonnement. Plus, Pro et Ultra ouvriront&nbsp;ensuite.</p>\n      <div class=\"px-reglages\">", 1],
+    ["<div class=\"px-desc\" data-entree>\n      <div class=\"px-reglages\">", "<div class=\"px-desc\" data-entree>\n      <p style=\"font-size:var(--corps);line-height:1.35;margin-bottom:max(20px,1.6vw)\">Pendant la bêta, votre clone est gratuit&nbsp;: 25&nbsp;crédits par mois, sans carte ni&nbsp;abonnement. Plus, Pro et Ultra ouvriront&nbsp;ensuite.</p>\n      <div class=\"px-reglages\">", 1],
     ['<p>14 jours pour essayer votre clone</p>', '<p>Gratuit pendant la&nbsp;bêta</p>', 1],
+    // Entre 1 000 et 1 400 px, « 200 CHF/mois » débordait de sa carte.
+    ["font-size: max(28px, min(32px, 2vw));", "font-size: max(20px, min(32px, 2vw));", 1],
     // Les prix au mois sont dans la page, pour qui n'a pas JavaScript ; le script les change ensuite.
     ['data-m="20" data-a="199"></span>', 'data-m="20" data-a="199">20&nbsp;CHF<span class="unite">/mois</span></span>', 1],
     ['data-m="100" data-a="990"></span>', 'data-m="100" data-a="990">100&nbsp;CHF<span class="unite">/mois</span></span>', 1],
