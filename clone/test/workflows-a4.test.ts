@@ -311,7 +311,7 @@ describe("les formes des identifiants tapés : le compte Meta, l'annonceur TikTo
   it("les mesures : le compte Meta en « act_ » n'est jamais pris pour une donnée sensible ; un annonceur TikTok à clé de Luhn valable est refusé (un sur dix environ d'après la mesure du plan, non rejouée ici)", () => {
     expect(contientA(texteArguments({ object_id: COMPTE_META }))).toBe(false);
     expect(contientSecret(texteArguments({ object_id: COMPTE_META }))).toBe(false);
-    // Des chiffres qui ont la longueur, le début et la clé d'une carte.
+    // De même pour un autre numéro de compte.
     expect(contientA(texteArguments({ object_id: "act_3515982603696650" }))).toBe(false);
     // Les mêmes chiffres sans « act_ » : 15 chiffres qui commencent par 1 ou 2 (« secu-fr »).
     expect(contientA(texteArguments({ object_id: "120210000000001" }))).toBe(true);
@@ -344,7 +344,7 @@ describe("tableau-publicite-semaine, avec Meta Ads et TikTok Ads", () => {
     expect(await etat(titulaire, r.id)).toBe("finie");
   });
 
-  it("Meta : un compte dont les chiffres ont la clé d'une carte part de même", async () => {
+  it("Meta : un autre numéro de compte part de même", async () => {
     const { titulaire } = await titulaireAvec("a4-meta-cle@exemple.fr", "metaads");
     const compte = "act_3515982603696650";
     expect(await lancer(titulaire, ID, { sujet: "La semaine", compte })).toMatchObject({ etat: "en_pause" });

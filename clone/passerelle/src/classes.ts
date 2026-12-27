@@ -997,20 +997,25 @@ function decoder(t: string, encodes = ENCODE, signe?: string): string {
   }
   return fin ? lu + t.slice(fin) : t;
 }
+/** Un montant à deux décimales, une année ou une date, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
+const MONTANT_OU_DATE =
+  /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
+/** Un IBAN en groupes de quatre, comme il s'imprime. */
+const PAR_QUATRE = /^(?:[A-Z0-9]{4}[ .-])+[A-Z0-9]{1,4}$/i;
 /**
  * Un IBAN collé à un mot (« ref_BE68… », « ref%2FBE68… », « refBE68… ») : aucune limite de mot n'en marque le début ni la fin. Il
  * compte au format exact de son pays, longueur comprise, et tout en majuscules ou tout en minuscules : un jeton tiré au hasard mêle
- * les deux.
+ * les deux. Un chiffre qui le suit en fait un nombre plus long (une date et son heure auraient la clé une fois sur cent), sauf si l'IBAN
+ * est en groupes, ou si la suite est un montant ou une date.
  */
 function ibanColle(t: string): boolean {
   for (const m of t.matchAll(/(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?))/gi)) {
     const s = sansEspaces(m[1]);
     for (const v of auFormat(s.toUpperCase())) {
       if (!(s.startsWith(v) || s.startsWith(v.toLowerCase())) || !ibanValide(v)) continue;
-      // Sa longueur est exacte : aucun chiffre ne le prolonge (une date et son heure en seraient un sur cent).
       let fin = m.index;
       for (let n = 0; n < v.length; fin++) if (/[A-Z0-9]/i.test(t[fin])) n++;
-      if (!/[0-9]/.test(t.charAt(fin))) return true;
+      if (!/[0-9]/.test(t.charAt(fin)) || PAR_QUATRE.test(t.slice(m.index, fin)) || MONTANT_OU_DATE.test(t.slice(fin, fin + 40))) return true;
     }
   }
   return false;
@@ -1051,9 +1056,11 @@ const RESEAUX =
 const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
 /**
  * Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, produit de Google Shopping, SIRET, code-barres,
- * colis, contact Google, brouillon Gmail, téléphone, image de Messenger.
+ * colis, contact Google, brouillon Gmail, téléphone allemand ou autrichien (les seuls de treize chiffres qui commencent par 4).
  */
-const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19}|\+[0-9]{13}|received_[0-9]{15,17})$/i;
+const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19}|\+4[39][0-9]{11})$/i;
+/** L'image, la vidéo ou l'animation que Messenger enregistre (« received_1234567890123456.jpeg »), autour de ses chiffres. */
+const RECU = /(?<![A-Z0-9_])received_\|\.(?:jpe?g|png|gif|webp|mp4)(?![A-Z0-9])/i;
 /**
  * Des débuts que `RESEAUX` admet et qui, contre un mot, sont ceux d'identifiants : 1000 (un compte de réseau social ; aucune carte UATP
  * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), plus de seize avec le
@@ -1061,6 +1068,8 @@ const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_
  * dans chaque lien d'un mail protégé par Outlook), et par 9 ce qui n'est ni Troy ni NAPAS (un suivi de colis).
  */
 const DEBUT_IDENTIFIANT = /^(?:1000|[56].{12,14}$|2(?!20[0-4]).{16}|5[1-5].{15}|6[34].{16}$|9(?!704|792))/;
+/** Le mot qui nomme une carte, juste devant elle (« card_number= ») : ses chiffres ne sont alors ni un SIRET ni un code-barres. */
+const NOMMEE_CARTE = /(?<![A-Z])(?:carte|card|pan)(?:[^A-Z0-9]*(?:number|numero|num|no|nr))?[^A-Z0-9]*$/i;
 /** Treize chiffres à la clé d'un code-barres (une photo de produit). */
 const codeBarres = (s: string) => s.length === 13 && [...s].reduce((somme, c, i) => somme + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0;
 /** Quatorze chiffres dont les neuf premiers, le SIREN, ont aussi leur clé : un SIRET (une facture). Des zéros devant ne la changent pas. */
@@ -1096,7 +1105,7 @@ function carteCollee(brut: string, encodes: RegExp): boolean {
         codes ??= decoder(brut, encodes, "\0");
         if (codes.slice(...autour) === t.slice(...autour)) continue;
       }
-      if (n === 1 && (codeBarres(s) || siret(s) || NOMME.test(devant + s))) continue;
+      if (n === 1 && (((codeBarres(s) || siret(s)) && !NOMMEE_CARTE.test(devant)) || NOMME.test(devant + s) || RECU.test(`${devant}|${derriere}`))) continue;
       const empreinte = hexa(/[A-Z0-9]*$/i.exec(devant)![0]) + hexa(/^[A-Z0-9]*/i.exec(derriere)![0]);
       if (empreinte.length >= 8) continue;
       const entier = /(?<![0-9.])([0-9]+)\.$/.exec(devant)?.[1];
