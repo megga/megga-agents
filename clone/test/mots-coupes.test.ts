@@ -1,0 +1,203 @@
+// Un mot coupé par un trait d'union en fin de ligne se lit aussi recollé (passerelle/src/classes.ts, motsRecolles). Un PDF,
+// un docx ou un texte gardent ces coupures à l'extraction (src/titulaire/documents.ts). Le vocabulaire seul lit les mots
+// recollés, en plus des lectures d'avant : un nombre coupé, un mot composé et un tiret d'incise ne deviennent rien d'autre.
+//
+// Toutes les phrases sont inventées.
+
+import { describe, expect, it } from "vitest";
+import { decouper, extraire } from "../src/titulaire/documents";
+import { classer, contientA, contientFormatA, LECTURE_MAX, lectures, motsRecolles, trouveCle } from "../passerelle/src/classes";
+import { pdf, pdfPages, zip } from "./documents-fichiers";
+
+const classe = (t: string) => ({ t, ...classer([t], true) });
+const A = (t: string) => ({ t, classe: "A", raisons: ["vocabulaire"] });
+const B = (t: string) => ({ t, classe: "B", raisons: [] });
+
+/** Une phrase sensible de chaque langue, et le mot qu'on y coupe. */
+const SENSIBLES: Record<string, [string, string][]> = {
+  fr: [
+    ["Elle souffre de schizophrénie.", "schizophrénie"],
+    ["Elle est sous antidépresseurs.", "antidépresseurs"],
+    ["Il suit une chimiothérapie depuis mars.", "chimiothérapie"],
+  ],
+  en: [
+    ["She was treated for schizophrenia in 2019.", "schizophrenia"],
+    ["He has been taking antidepressants since May.", "antidepressants"],
+    ["The chemotherapy starts on Monday.", "chemotherapy"],
+  ],
+  de: [
+    ["Sie leidet an Schizophrenie.", "Schizophrenie"],
+    ["Er nimmt seit Mai Antidepressiva.", "Antidepressiva"],
+    ["Die Chemotherapie beginnt am Montag.", "Chemotherapie"],
+  ],
+  it: [
+    ["Soffre di schizofrenia da anni.", "schizofrenia"],
+    ["Prende antidepressivi da maggio.", "antidepressivi"],
+    ["La chemioterapia comincia lunedì.", "chemioterapia"],
+  ],
+};
+
+/** Des phrases ordinaires de chaque langue : chaque mot y est coupé, à chaque endroit. */
+const ORDINAIRES: Record<string, string[]> = {
+  fr: [
+    "Le rendez-vous avec le fournisseur est confirmé pour jeudi matin.",
+    "La livraison des imprimantes prendra probablement une semaine.",
+    "Merci de transmettre le portemonnaie oublié à la réception.",
+    "Nous préparons actuellement la présentation du nouveau catalogue.",
+  ],
+  en: [
+    "The follow-up meeting with the supplier is scheduled for Thursday.",
+    "Please forward the updated presentation to the marketing department.",
+    "Our warehouse will probably receive the printers next week.",
+  ],
+  de: [
+    "Die Besprechung mit dem Lieferanten findet am Donnerstag statt.",
+    "Bitte leiten Sie die aktualisierte Unterlage an das Sekretariat weiter.",
+    "Der Online-Katalog wird wahrscheinlich nächste Woche veröffentlicht.",
+  ],
+  it: [
+    "La riunione con il fornitore è confermata per giovedì mattina.",
+    "Vi preghiamo di trasmettere la presentazione aggiornata alla segreteria.",
+    "Il magazzino riceverà probabilmente le stampanti la settimana prossima.",
+  ],
+};
+
+/** Un mot coupé à chaque endroit, une lettre au moins de chaque côté. */
+const coupes = (mot: string, coupure = "-\n") => Array.from({ length: mot.length - 1 }, (_, i) => mot.slice(0, i + 1) + coupure + mot.slice(i + 1));
+
+describe("un mot sensible coupé en fin de ligne", () => {
+  for (const [langue, cas] of Object.entries(SENSIBLES))
+    it(`est de classe A où qu'il soit coupé (${langue})`, () => {
+      for (const [phrase, mot] of cas) {
+        expect(classe(phrase)).toEqual(A(phrase));
+        for (const c of coupes(mot)) expect(classe(phrase.replace(mot, c))).toEqual(A(phrase.replace(mot, c)));
+        const majuscules = phrase.replace(mot, coupes(mot)[4]).toUpperCase();
+        expect(classe(majuscules)).toEqual(A(majuscules));
+      }
+    });
+
+  it("est lu quels que soient le trait d'union, la fin de ligne et les blancs autour", () => {
+    for (const trait of ["-", "\u2010", "\u2011", "\u00AD"])
+      for (const avant of ["", " "])
+        for (const fin of ["\n", "\r\n", " \n", "\n    ", "\n\n", "\n\t", "\u2028", "\f", "\u00A0\n\u3000", "\u200B\n\u200B", "\uFEFF\n\uFEFF"]) {
+          const t = `Elle souffre de schizo${avant}${trait}${fin}phrénie.`;
+          expect(classe(t)).toEqual(A(t));
+          expect(contientA(t)).toBe(true);
+        }
+  });
+
+  it("est lu avec ses accents décomposés, de chaque côté de la coupure, et avec un signe sans largeur devant elle", () => {
+    for (const t of ["Elle est sous antidé-\npresseurs.".normalize("NFD"), "Souffre de schizophr-\nénie".normalize("NFD"), "Una disabi-\nlità grave", "schizo\u200B-\nphrénie"]) expect(classe(t)).toEqual(A(t));
+  });
+
+  it("est lu avec plusieurs coupures dans le texte, et deux dans le même mot", () => {
+    for (const t of ["La réu-\nnion est repor-\ntée : elle souffre de schizo-\nphrénie depuis l'an-\nnée passée.", "Elle souffre de schi-\nzophré-\nnie.", "Elle s-\nu-\ni-\nt une chimio-\nthérapie."]) expect(classe(t)).toEqual(A(t));
+  });
+});
+
+describe("un texte ordinaire coupé en fin de ligne reste hors de la classe A", () => {
+  for (const [langue, phrases] of Object.entries(ORDINAIRES))
+    it(`chaque mot coupé à chaque endroit (${langue})`, () => {
+      let n = 0;
+      for (const phrase of phrases) {
+        expect(classe(phrase)).toEqual(B(phrase));
+        for (const m of phrase.matchAll(/\p{L}{4,}/gu))
+          for (const c of coupes(m[0])) {
+            const t = phrase.slice(0, m.index) + c + phrase.slice(m.index + m[0].length);
+            expect(classe(t)).toEqual(B(t));
+            n++;
+          }
+      }
+      expect(n).toBeGreaterThan(80);
+    });
+
+  it("un mot composé, un nombre, une liste, une incise", () => {
+    for (const t of [
+      "Le rendez-\nvous est à 14 h.",
+      "Notre porte-\nparole et le vice-\nprésident arrivent.",
+      "Un accord franco-\nsuisse et un code e-\ncommerce",
+      "Les salles 12-\n10 et 12-\n11 sont libres.",
+      "Le 2026-\n12-\n27, de 9-\n10 h",
+      "À prendre :\n- du papier\n- des stylos\n-\n- des enveloppes",
+      "Le prix -\nhors taxes -\nest fixé.",
+      "Titre\n-----\nTexte",
+      "Un well-\nknown supplier, state-of-the-\nart",
+      "Der E-\nMail-\nVerteiler, die Nord-\nSüd-\nAchse",
+      "Un non-\nstop, l'ex-\ndirettore",
+      "Signature\n-- \nPaul",
+    ])
+      expect(classe(t)).toEqual(B(t));
+  });
+});
+
+describe("la lecture des mots recollés", () => {
+  it("ne recolle que deux lettres autour d'un trait d'union et d'une fin de ligne", () => {
+    for (const [t, attendu] of [
+      ["schizo-\nphrénie", "schizophrénie"],
+      ["SCHIZO -\r\n  PHRÉNIE", "SCHIZOPHRÉNIE"],
+      ["a-\nb-\nc", "abc"],
+    ])
+      expect(motsRecolles(t)).toBe(attendu);
+    // Un nombre, un tiret dans la ligne, un tiret de liste ou de demi-cadratin, une majuscule après une minuscule : tels quels.
+    for (const t of ["", "rendez-vous", "12-\n10", "B12-\nx", "x-\n12", "a - b\nc", "a\n- b", "a --\nb", "le prix –\nhors taxes", "Jean-\nPierre", "a\nb", "a-\n"]) expect(motsRecolles(t)).toBe(t);
+  });
+
+  it("s'ajoute à la lecture d'avant : un mot sensible entier devant un trait d'union en fin de ligne reste lu", () => {
+    for (const t of ["Il a un cancer-\non le sait depuis mars.", "Her cancer-\nit was found in March."]) {
+      expect(classer([motsRecolles(t)], true).classe).toBe("B");
+      expect(classe(t)).toEqual(A(t));
+    }
+  });
+
+  it("ne change ni les lectures des autres détecteurs, ni celle des secrets", () => {
+    const t = "schizo-\nphrénie";
+    expect(lectures(t)!.some((l) => l.includes("schizophr"))).toBe(false);
+    expect(contientFormatA(t)).toBe(false);
+    // Une clé coupée ne se recolle pas : c'est l'affaire de la recherche des secrets.
+    expect(trouveCle(`gh-\np_${"a1".repeat(18)}`)).toBe(false);
+  });
+
+  it("un long texte plein de coupures, ou de ce qui leur ressemble, est lu en un temps linéaire", () => {
+    const plein = (motif: string) => motif.repeat(Math.floor(LECTURE_MAX / motif.length));
+    for (const [t, fin] of [
+      [plein("a-\n"), "B"],
+      [plein("-"), "B"],
+      [plein("a "), "B"],
+      ["a-".padEnd(LECTURE_MAX, "\n"), "B"],
+      ["a-".padEnd(LECTURE_MAX, " "), "B"],
+      ["a-\n".padEnd(LECTURE_MAX, "\u200B"), "B"],
+      ["a-".padEnd(LECTURE_MAX, "\uFEFF"), "B"],
+      ["a-\n".padEnd(LECTURE_MAX, "\uFEFF"), "B"],
+      ["a".padEnd(LECTURE_MAX, "\u0301"), "B"],
+      [plein(" -\n"), "B"],
+      [plein("La réu-\nnion est repor-\ntée à l'après-midi. "), "B"],
+    ]) {
+      const debut = Date.now();
+      expect(classer([t], true).classe).toBe(fin);
+      // Large : seul un temps qui s'emballe avec la longueur la dépasse.
+      expect(Date.now() - debut).toBeLessThan(8000);
+    }
+  }, 90_000);
+});
+
+describe("un document déposé", () => {
+  const PDF = "application/pdf";
+  const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const lu = async (o: Uint8Array, type: typeof PDF | typeof DOCX | "text/plain") => decouper(await extraire(o as Uint8Array<ArrayBuffer>, type)).morceaux.join("\n");
+  const docx = (corps: string) => zip([{ nom: "word/document.xml", octets: new TextEncoder().encode(`<w:document><w:body>${corps}</w:body></w:document>`) }]);
+
+  it("garde la coupure dans son texte, et sort en classe A", async () => {
+    for (const t of [
+      await lu(pdf(["She was treated for schizo-", "phrenia in 2019."]), PDF),
+      await lu(pdfPages([["She was treated for schizo-"], ["phrenia in 2019."]]), PDF),
+      await lu(await docx("<w:p><w:r><w:t>Elle souffre de schizo-</w:t><w:br/><w:t>phrénie.</w:t></w:r></w:p>"), DOCX),
+      await lu(new TextEncoder().encode("Elle souffre de schizo\u00AD\r\nphrénie."), "text/plain"),
+    ]) {
+      expect(t).toMatch(/schizo[-\u00AD]\nphr/);
+      expect(classe(t)).toEqual(A(t));
+    }
+    const ordinaire = await lu(pdf(["The follow-", "up meeting is sche-", "duled for Thursday."]), PDF);
+    expect(ordinaire).toContain("sche-\nduled");
+    expect(classe(ordinaire)).toEqual(B(ordinaire));
+  });
+});

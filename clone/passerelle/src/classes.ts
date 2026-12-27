@@ -922,6 +922,33 @@ const nomsA = (t: string): boolean => {
   return CONCEPTS_NOMS.some((r) => nomme(r, v));
 };
 
+/** Le vocabulaire entier, noms compris. Ceux-ci dans la dernière lecture seulement : sans marques ni blancs répétés, elle leur suffit. */
+const toutVocabulaire = (ls: readonly string[]): boolean => vocabulaireA(ls) || nomsA(ls[ls.length - 1]);
+
+/**
+ * Une coupure en fin de ligne : une lettre, un trait d'union (« - », U+2010, U+2011, ou la césure U+00AD), une fin de ligne,
+ * puis une lettre. Une espace peut précéder le trait (un PDF le pose parfois à part), et des blancs ou des signes sans largeur
+ * l'entourer. Chaque trait ouvre au plus une suite de blancs, que rien d'autre ne relit : le temps reste linéaire.
+ */
+const COUPURE = /(?<=(\p{L})[\p{M}\p{Cf}]{0,4}) ?[-\u2010\u2011\u00AD][ \t\xA0\u1680\u2000-\u200D\u202F\u205F\u2060\u3000\uFEFF]*[\n\r\f\v\u2028\u2029][\s\u200B-\u200D\u2060]*(?=(\p{L}))/gu;
+/** Le même texte, ses mots coupés en fin de ligne recollés (« schizo-\nphrénie »). Une majuscule après une minuscule ouvre un autre mot (« Jean-\nPierre »). */
+export function motsRecolles(t: string): string {
+  return t.replace(COUPURE, (coupure, avant: string, apres: string) => (/\p{Lu}/u.test(apres) && !/\p{Lu}/u.test(avant) ? coupure : ""));
+}
+
+/**
+ * Le vocabulaire, puis, si le texte a des mots coupés en fin de ligne, le vocabulaire des mots recollés. Il s'ajoute aux
+ * lectures du texte, sans en remplacer une : il ne peut que trouver plus. Les formats et les clés ne le lisent pas.
+ */
+function vocabulaireRecolle(ls: readonly string[]): boolean {
+  if (toutVocabulaire(ls)) return true;
+  const t = ls[0];
+  const recolle = motsRecolles(t);
+  if (recolle === t) return false;
+  const autres = lectures(recolle, CROISSANCE * t.length + MARGE);
+  return autres === null || toutVocabulaire(autres);
+}
+
 /**
  * Un chiffre d'une autre écriture (\p{Nd}) ramené au chiffre ASCII de même valeur. Unicode n'attribue les chiffres décimaux
  * que par suites contiguës de dix, de 0 à 9 : la valeur est le nombre de chiffres qui le précèdent sans interruption,
@@ -1057,9 +1084,7 @@ const DETECTEURS: Detecteur[] = [
   { raison: "ssn-us", trouve: chacune((t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t)) },
   { raison: "mrz", trouve: chacune(mrz) },
   { raison: "cle", trouve: chacune(cleDans) },
-  { raison: "vocabulaire", trouve: vocabulaireA },
-  // La dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin.
-  { raison: "vocabulaire", trouve: (ls) => nomsA(ls[ls.length - 1]) },
+  { raison: "vocabulaire", trouve: vocabulaireRecolle },
 ];
 
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
