@@ -632,6 +632,76 @@ describe("les places d'essai du mois", () => {
     expect(await paiement(t.jeton)).toMatchObject({ essaiPris: false, essaiPossible: true });
   });
 
+  /** Des jours offerts par l'équipe chez Stripe : un abonnement déjà payé repasse en essai, relu deux fois. */
+  const offrirDesJours = async (sub: Json, t: { titulaire: string }) => {
+    await changer(sub.id, { status: "trialing", trial_end: Math.floor(Date.now() / 1000) + 7 * 86_400 });
+    await relire(sub, t, "updated");
+    await relire(sub, t, "updated");
+  };
+  const payerSansEssai = async (sub: Json, t: { jeton: string; titulaire: string }) => {
+    await changer(sub.id, { status: "active", trial_end: null });
+    await relire(sub, t);
+    expect((await moi(t.jeton)).abonnement).toBe("actif");
+  };
+
+  it("un abonnement payé après un premier essai, remis en essai chez Stripe : gardé, même avec la carte d'un autre essai", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    const premier = (await abonner(b)).sub;
+    await relire(premier, b);
+    await changer(premier.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await relire(premier, b, "deleted");
+    expect((await moi(b.jeton)).abonnement).toBe("sans");
+    const { sub } = await abonner(b, "plus", "mois", { carte });
+    await payerSansEssai(sub, b);
+    await offrirDesJours(sub, b);
+    expect((await moi(b.jeton)).abonnement).toBe("essai");
+    expect(await arretes(sub)).toBe(0);
+  });
+
+  it("un abonnement payé sans essai, remis en essai chez Stripe quand le mois est plein : gardé, sans prendre de place", async () => {
+    await laisser(0);
+    const t = await inscrire();
+    const { sub } = await abonner(t);
+    await payerSansEssai(sub, t);
+    await offrirDesJours(sub, t);
+    expect((await moi(t.jeton)).abonnement).toBe("essai");
+    expect(await arretes(sub)).toBe(0);
+    expect(await prises()).toBe(PLACES);
+  });
+
+  it("un essai déjà tenu mais sans place notée (commencé avant le compte des places) : gardé quand le mois est plein", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t);
+    await relire(sub, t);
+    await env.ANNUAIRE.prepare("DELETE FROM essais WHERE genre = 'place'").run();
+    await laisser(0);
+    await relire(sub, t, "updated");
+    expect((await moi(t.jeton)).abonnement).toBe("essai");
+    expect(await arretes(sub)).toBe(0);
+  });
+
+  it("« Commencer maintenant » payé pendant qu'une relecture de l'essai lit une carte déjà servie : l'abonnement est gardé", async () => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    const { sub } = await abonner(b);
+    await relire(sub, b);
+    const moyen = (await etatStripe()).abonnements[sub.id].default_payment_method;
+    await faux(`/__moyen/${moyen}`, { card: { fingerprint: carte } });
+    await faux("/__retenir", { methode: "GET", fin: `/v1/payment_methods/${moyen}` });
+    const relecture = relire(sub, b, "updated");
+    await vi.waitFor(async () => expect(((await (await faux("/__retenues")).json()) as Json).prises).toBe(1), { timeout: 10_000, interval: 20 });
+    expect((await appel("/paiement/maintenant", { jeton: b.jeton, corps: {} })).statut).toBe(200);
+    await faux("/__lacher", {});
+    await relecture;
+    expect((await moi(b.jeton)).abonnement).toBe("actif");
+    expect(await arretes(sub)).toBe(0);
+  });
+
   it("à la dernière place, le même abonnement lu plusieurs fois à la fois garde son essai", async () => {
     await laisser(1);
     const t = await inscrire();

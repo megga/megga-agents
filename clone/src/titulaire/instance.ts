@@ -354,11 +354,11 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.courriel();
   }
 
-  /** Cet abonnement en essai est-il le premier que ce titulaire présente ? (abonnement.ts, premierEssai) */
-  async premierEssai(id: string, noter: boolean): Promise<boolean> {
+  /** Ce que l'instance sait de cet abonnement en essai (abonnement.ts, essaiPresente). */
+  async essaiPresente(id: string, noter: boolean): Promise<abonnement.EssaiPresente> {
     const m = this.m;
     m.titulaire;
-    return abonnement.premierEssai(m, id, noter);
+    return abonnement.essaiPresente(m, id, noter);
   }
 
   /**

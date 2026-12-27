@@ -12,6 +12,8 @@ const erreur = (statut, code) => json({ error: { code, message: "faux" } }, stat
 const maintenant = () => Math.floor(Date.now() / 1000);
 
 let etat;
+/** Les requêtes retenues (/__retenir) : en mémoire seulement. */
+const retenues = [];
 /** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
 let enReel = false;
 function remettre() {
@@ -103,6 +105,11 @@ export default {
       if (c.texte !== texte) return erreur(400, "idempotency_error");
       return new Response(c.corps, { status: c.statut, headers: { "content-type": "application/json" } });
     }
+    const h = chemin.startsWith("/v1/") ? retenues.find((x) => !x.prise && x.methode === r.method && chemin.endsWith(x.fin)) : null;
+    if (h) {
+      h.prise = true;
+      while (!h.lachee) await new Promise((f) => setTimeout(f, 10));
+    }
     const i = chemin.startsWith("/v1/") ? etat.pannes.findIndex((x) => x.methode === r.method && chemin.endsWith(x.fin)) : -1;
     const reponse = i >= 0 ? (etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true }), erreur(etat.pannes.splice(i, 1)[0].statut, "panne")) : await this.repondre(r);
     if (!cle) return reponse;
@@ -146,6 +153,16 @@ export default {
       for (const k of ["status", "cancel_at_period_end", "cancel_at", "ended_at", "trial_end"]) if (k in c) s[k] = c[k];
       if (c.debut) periode(s, c.debut);
       return json(s);
+    }
+    // Retenir la prochaine requête dont le chemin finit ainsi, jusqu'à /__lacher : pour croiser deux traitements dans un ordre sûr.
+    if (chemin === "/__retenir") {
+      retenues.push({ ...(await r.json()), prise: false, lachee: false });
+      return json({ ok: true });
+    }
+    if (chemin === "/__retenues") return json({ prises: retenues.filter((x) => x.prise).length });
+    if (chemin === "/__lacher") {
+      for (const x of retenues.splice(0)) x.lachee = true;
+      return json({ ok: true });
     }
     // Une panne de Stripe, une fois, sur la prochaine requête dont le chemin finit ainsi (« /pay », « /v1/invoices »).
     if (chemin === "/__panne") {

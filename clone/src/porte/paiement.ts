@@ -100,8 +100,10 @@ async function essaiPossible(env: Env, f: Fiche, essaiPris: boolean, mode: "test
  */
 async function accorderEssai(env: Env, f: Fiche, a: Abonnement, mode: "test" | "reel"): Promise<"accorde" | "plein" | "pris"> {
   const moi = await instanceDe(env, f.id, f.zone);
-  // Lu avant d'écrire : un second essai ne prend pas de place et ne note pas sa carte.
-  if (!(await moi.premierEssai(a.id, false))) return "pris";
+  // Lu avant d'écrire : un abonnement déjà payé n'est pas un essai, et un second essai ne prend pas de place ni ne note sa carte.
+  const connu = await moi.essaiPresente(a.id, false);
+  if (connu === "paye") return "accorde";
+  if (connu === "autre") return "pris";
   let carte: string | null = null;
   if (a.moyen) {
     const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
@@ -125,10 +127,13 @@ async function accorderEssai(env: Env, f: Fiche, a: Abonnement, mode: "test" | "
     env.ANNUAIRE.prepare(`SELECT ${A_SA_PLACE} AS place, ${CARTE_D_UN_AUTRE} AS autre`).bind(...base),
   ]);
   const vu = r[r.length - 1].results[0];
-  if (!vu.place && !vu.autre) return "plein";
+  // Un essai que l'instance tient déjà ne dépend plus des places du mois.
+  if (!vu.place && !vu.autre && connu !== "tenu") return "plein";
   // Accordé ou refusé pour sa carte, cet abonnement compte comme l'essai du titulaire : le suivant n'en est plus un.
-  const premier = await moi.premierEssai(a.id, true);
-  return premier && !vu.autre ? "accorde" : "pris";
+  const presente = await moi.essaiPresente(a.id, true);
+  // Payé pendant la lecture de la carte (« Commencer maintenant ») : gardé.
+  if (presente === "paye") return "accorde";
+  return presente !== "autre" && !vu.autre ? "accorde" : "pris";
 }
 
 /**

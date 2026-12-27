@@ -363,15 +363,22 @@ async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
 }
 
 /**
- * Un seul essai par titulaire et par mode : le premier abonnement en essai présenté, accordé ou refusé, est le seul qui puisse
- * l'être (une autre page de paiement ouverte en même temps n'en donne pas un second). Un essai arrêté parce que le mois est
- * plein n'est jamais noté ici. Un essai noté avant cette règle est celui que l'instance tient. `noter` faux : lu seulement.
+ * Ce que l'instance sait d'un abonnement en essai, pour la porte qui l'accorde :
+ * - « paye » : elle le tient et il a déjà été payé. Des jours offerts chez Stripe le remettent en essai : ce n'en est pas un.
+ * - « tenu » : elle le tient, son essai est déjà accordé.
+ * - « premier » : le premier que ce titulaire présente dans ce mode, accordé ou refusé pour sa carte.
+ * - « autre » : un second essai (une autre page de paiement ouverte en même temps, par exemple). Un seul par titulaire.
+ * Un essai arrêté parce que le mois est plein n'est jamais noté ici. Un essai noté avant cette règle est celui que l'instance
+ * tient ou a tenu. `noter` faux : lu seulement.
  */
-export function premierEssai(m: Magasin, id: string, noter: boolean): boolean {
+export type EssaiPresente = "paye" | "tenu" | "premier" | "autre";
+export function essaiPresente(m: Magasin, id: string, noter: boolean): EssaiPresente {
   const md = mode(m), cle = `abo_premier_essai_${md}`;
-  const premier = m.reglage(cle) || (m.reglage("abo_essai_pris") === md && m.reglage("abo_mode") === md ? m.reglage("abo_id") : null) || id;
+  const courant = m.reglage("abo_mode") === md ? m.reglage("abo_id") : null;
+  const premier = m.reglage(cle) || (m.reglage("abo_essai_pris") === md ? courant : null) || id;
   if (noter) m.poser(cle, premier);
-  return premier === id;
+  if (courant === id && m.reglage("abo_etat") !== "sans") return m.reglage("abo_paye") === "1" ? "paye" : "tenu";
+  return premier === id ? "premier" : "autre";
 }
 
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
