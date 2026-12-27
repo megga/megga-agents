@@ -355,7 +355,7 @@ describe("les mains Google (C4.2)", () => {
     const vides = async () => dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE sujet_c = '' ORDER BY id").map((x) => x.id));
     const mail = { de: { adresse: expect.stringContaining("@"), nom: null }, sujet: expect.stringMatching(/^(Devis|Question) \d+$|^Votre facture$/) };
 
-    // Cité à l'instant (entetes.ts) : ses en-têtes restent 400 jours de plus.
+    // Cité à l'instant (entetes.ts) : ses en-têtes restent douze mois de plus.
     const cites = async () => dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE cite_le > ? ORDER BY id", Date.now() - 60_000).map((x) => x.id));
 
     // Lu par un outil : rempli, jamais cité. Retrouvés par une recherche : de même.
