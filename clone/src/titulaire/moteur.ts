@@ -18,7 +18,7 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, rendusPersonnels, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, portees, PROPOSER, proposeur, RefusTiers, rendusPersonnels, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { type IssueGeste, MESSAGES_HORS_FORME } from "../../commun/mesures";
@@ -200,7 +200,7 @@ export interface Tache {
   demande?: Message[];
   /** Ce que la tâche qui l'a confiée avait déjà lu : ses actions attendent l'accord comme les siennes. */
   dejaLu?: Lu;
-  /** Les valeurs que la passerelle a remises dans la demande confiée (commun/modele.ts, Bloc.rendus) : jugées une par une dans tout appel tiers qui les porte. */
+  /** Les valeurs que la passerelle a remises dans la demande confiée (commun/modele.ts, Bloc.rendus) : jugées une par une dans tout appel tiers qui en porte. */
   rendus?: string[];
   /** Une tâche menée sans le titulaire (une routine, lot E) : toute action autre qu'une lecture interne est proposée (une lecture chez un outil tiers aussi), avec cette raison. */
   proposer?: string;
@@ -458,6 +458,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   // Lancer un workflow (W1) compte aussi : il peut écrire au nom du titulaire. Pour la montée seulement, jamais pour le sas.
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function" || o === lanceur?.outil).map((o) => o.nom);
   let aLu = t.dejaLu?.aLu ?? false;
+  /** Les valeurs que la passerelle a remises dans la demande confiée, puis dans les appels de cette tâche. */
+  const remis = new Set(t.rendus);
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
   // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
@@ -601,7 +603,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       break;
     }
     const resultats: Bloc[] = [];
-    for (const a of appels) {
+    for (const appel of appels) {
+      // Avec les valeurs que la passerelle vient d'y remettre, celles qu'il porte parmi les valeurs remises avant lui.
+      const a = { ...appel, rendus: [...new Set([...(appel.rendus ?? []), ...portees(texteArguments(appel.entree), remis)])] };
+      for (const v of a.rendus) remis.add(v);
       // Arrêtée entre deux outils : le reste du tour ne part pas.
       if (stop()) {
         arret = true;
@@ -724,9 +729,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       // s'il a lancé ce tour lui-même, sans rien de lu, comme un workflow lancé par lui (workflows.ts, lanceur) ; sinon, aucun.
       const parLui = t.origine === "titulaire" && !contenuLu() && !aLuTiers && !aLuDocuments;
       const sesMots = parLui ? (t.demande ?? t.nouveaux).flatMap((x) => (x.role === "titulaire" ? x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])) : [])) : undefined;
-      // Une valeur remise dans la demande confiée à cet agent se juge comme si elle venait de l'être dans son appel.
-      const confies = t.rendus?.filter((v) => texteArguments(a.entree).includes(v)) ?? [];
-      const r = await executerOutil(m, { ...a, rendus: [...(a.rendus ?? []), ...confies] }, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots);
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -1011,7 +1014,7 @@ export async function executerOutil(
       const c = choixDe(reste, def.schema as Record<string, unknown>);
       personnel = (await filtreTiers(m, texteArguments(reste), { reste: texteArguments(c.reste), valeurs: c.valeurs })) !== "libre";
     }
-    // Les valeurs que la passerelle a remises dans l'appel, jugées une par une (modele.ts, Bloc.rendus).
+    // Les valeurs remises que l'appel porte, jugées une par une (modele.ts, Bloc.rendus).
     if (!personnel) personnel = await rendusPersonnels(m, a.rendus, c.valeurs);
     // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
     // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).

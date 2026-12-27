@@ -1440,6 +1440,19 @@ const mots = (t: string) =>
     .replace(/\p{M}/gu, "")
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/**
+ * Celles de ces valeurs que le texte porte, ses mots lus comme horsDemande les lit : la casse, les accents, l'ordre et les
+ * séparateurs ne comptent pas. Un prénom seul (« Luc ») ne se cherche pas dans un autre mot (« Lucerne »).
+ */
+export function portees(texte: string, valeurs: ReadonlySet<string>): string[] {
+  if (!valeurs.size) return [];
+  const l = mots(texte), vus = new Set(l), colles = l.join("");
+  return [...valeurs].filter((v) => {
+    const x = mots(v), colle = x.join("");
+    return !!colle && (x.every((w) => vus.has(w)) || ((x.length > 1 || /\d/.test(colle)) && colles.includes(colle)));
+  });
+}
+
 /** Au-delà, des choix (oui ou non, une valeur d'une liste) pourraient faire passer une donnée bit par bit. */
 const CHOIX_MAX = 3;
 

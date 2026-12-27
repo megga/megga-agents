@@ -699,7 +699,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         if (route === "exterieur" && dernier?.role === "assistant") fil.natif[fil.natif.length - 1] = { role: "assistant", content: [{ type: "text", text: reponseNeutre(req.langue) }] };
       }
     }
-    if (blocs.length) fil.neutre.push({ role: "clone", blocs });
+    // `rendus` est pour l'instance : le fil, qui a déjà ces valeurs dans l'entrée de l'appel, ne le garde pas.
+    if (blocs.length) fil.neutre.push({ role: "clone", blocs: blocs.map((b) => (b.type === "outil" ? { ...b, rendus: undefined } : b)) });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
     const ext = route === "exterieur" ? { palier, ...(montee ? { montee } : {}), appels } : {};

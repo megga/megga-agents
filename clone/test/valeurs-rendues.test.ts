@@ -1,6 +1,7 @@
 // Les valeurs que la passerelle remet dans l'appel d'un outil à la place de leurs jetons (commun/modele.ts, Bloc.rendus) : avant un
 // outil tiers, l'instance juge chacune seule (src/titulaire/tiers.ts, rendusPersonnels). Le verdict d'une valeur ne dépend pas de ce
-// que le modèle a écrit autour ; l'identifiant d'un outil, seul, ne demande rien au titulaire. Tous les numéros sont inventés.
+// que le modèle a écrit autour ; l'identifiant d'un outil, seul, ne demande rien au titulaire. Le dernier essai garde la règle des
+// lectures d'un workflow (workflows.ts, tapeTelQuel), qui n'emploie pas `rendus`. Tous les numéros sont inventés.
 
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +10,7 @@ import { verifier, WORKFLOWS } from "../commun/workflows";
 import { nouvelleTable, pseudonymiser, reidentifier, reidentifierCle } from "../passerelle/src/pseudonymes";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerOutil, texteDe } from "../src/titulaire/moteur";
-import { outilTiers, rendusPersonnels } from "../src/titulaire/tiers";
+import { outilTiers, portees, rendusPersonnels } from "../src/titulaire/tiers";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
 
@@ -66,6 +67,8 @@ describe("à la passerelle", () => {
   it("deux appels du même tour ont chacun les leurs", async () => {
     const r = await generer(`SUITE ${JSON.stringify([{ ensemble: [["maj_fiche", { proprietes: { tel: "079 555 01 23" } }], ["maj_fiche", { proprietes: { mail: "julie.martin@atelier.example" } }]] }])}`);
     expect(r.blocs.filter((b) => b.type === "outil").map((b) => (b as Extract<Bloc, { type: "outil" }>).rendus)).toEqual([["079 555 01 23"], ["julie.martin@atelier.example"]]);
+    // Le fil de la tâche ne les garde pas en double.
+    expect(r.fil).not.toContain('"rendus"');
   });
 
   it("un texte où une valeur est remise n'en porte pas", async () => {
@@ -101,7 +104,7 @@ describe("à la passerelle", () => {
 });
 
 describe("dans le sas des outils tiers", () => {
-  it("chaque valeur est jugée seule : une donnée du titulaire ou d'une personne, un format, un nom ; jamais un UUID ni un mot", async () => {
+  it("chaque valeur est jugée seule : une donnée du titulaire ou d'une personne, un format, un nom ; pas un UUID ordinaire ni un mot", async () => {
     const { titulaire } = await inscrire("rendues-verdicts@exemple.fr");
     const juger = (rendus?: string[], choix?: string[]) => dans(titulaire, (m) => rendusPersonnels(vrai(m), rendus, choix));
     for (const v of ["0795550123", "079 555 01 23", "+41 79 555 01 23", "48291730", "Julie Martin", "Camille", "rendues-verdicts@exemple.fr", "https://exemple.ch/dossier"]) {
@@ -117,6 +120,15 @@ describe("dans le sas des outils tiers", () => {
     expect(await juger(["Last Month", "Julie Martin"], ["Last Month"])).toBe(true);
   });
 
+  it("une valeur déjà remise se retrouve dans un texte par ses mots, jamais dans un morceau d'un autre mot", () => {
+    const vu = (texte: string, ...valeurs: string[]) => portees(texte, new Set(valeurs));
+    for (const t of ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "paul_durand"]) expect(vu(t, "Paul Durand"), t).toEqual(["Paul Durand"]);
+    for (const t of ["079 555 01 23", "079;555;01;23", "23 01 555 079", "x0795550123", "\uff10\uff17\uff19 555 01 23"]) expect(vu(t, "079 555 01 23"), t).toEqual(["079 555 01 23"]);
+    expect(vu("x48291730", "48291730", "Luc")).toEqual(["48291730"]);
+    for (const [t, v] of [["Lucerne", "Luc"], ["Marchandises", "Marc"], ["Durand", "Paul Durand"], ["4829", "48291730"], ["pain", "!"], ["", "Luc"]]) expect(vu(t, v), t).toEqual([]);
+    expect(vu("Bonjour Luc", "Luc")).toEqual(["Luc"]);
+  });
+
   it("de bout en bout : la valeur remise attend l'accord du titulaire, même quand sa demande porte tous les mots de l'appel", async () => {
     // La demande porte le mot tel que le modèle l'écrit, et la valeur seule, que le sas masque.
     for (const [i, [demande, ecrit, parti]] of (
@@ -126,6 +138,7 @@ describe("dans le sas des outils tiers", () => {
         ["x079 555 01 23 et 079 555 01 23", "x(TELEPHONE_1)", "x079 555 01 23"],
         ["xPaul Durand et Paul Durand", "x(PERSONNE_1)", "xPaul Durand"],
         ["48291730", "-(NUMERO_1)", "-48291730"],
+        ["Des restaurants à 8001 Zürich", "restaurants (ADRESSE_1)", "restaurants 8001 Zürich"],
       ] as const
     ).entries()) {
       const { jeton } = await avecNotes(`rendues-chaine-${i}@exemple.fr`);
@@ -134,6 +147,13 @@ describe("dans le sas des outils tiers", () => {
       // Le titulaire voit la valeur entière, et l'appel ne passe pas par « Tout valider ».
       expect((await appel("/a-valider", jeton)).corps, ecrit).toMatchObject([{ motif: "tiers", lot: false, apercu: { arguments: { texte: parti } } }]);
     }
+  });
+
+  it("de bout en bout : une valeur remise plus tôt dans la tâche est jugée aussi quand le modèle la récrit sans son jeton", async () => {
+    const { jeton } = await avecNotes("rendues-tot@exemple.fr");
+    const r = (await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify([["retenir", { fait: "Dossier 48291730" }], ["t_essai__creer_note", { texte: "-48291730" }]])}` })).corps as Json;
+    expect(r.actions).toMatchObject([{ outil: "retenir" }, { outil: "t_essai__creer_note", decision: "proposer", raison: ACCORD }]);
+    expect(await recus()).toEqual([]);
   });
 
   it("de bout en bout : l'UUID d'un outil, masqué dans la demande, repart entier sans rien demander", async () => {
@@ -169,7 +189,7 @@ describe("dans la tâche d'un agent à qui le clone confie une demande", () => {
       [
         ["48291730", lire("(NUMERO_1)"), true],
         ["48291730", lire("-(NUMERO_1)"), true],
-        ["0795550123", lire("x(TELEPHONE_1)"), true],
+        ["x0795550123 0795550123", lire("x(TELEPHONE_1)"), true],
         [UUID, lire("(NUMERO_1)"), false],
         // Un numéro confié que l'appel de l'agent ne porte pas n'y change rien.
         ["pain 48291730", `SUITE ${JSON.stringify([["t_airtable__list_records", { texte: "pain" }], "FIN", "-(NUMERO_1)"])}`, false],
