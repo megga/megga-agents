@@ -390,7 +390,7 @@ type Pose = [jeton: string, debut: number, fin: number];
 /**
  * Remplace dans les morceaux, hors des jetons déjà posés, ce que prend `motif` : `par` rend son jeton, ceux de ses parts, ou null
  * (rien n'est masqué). `dans` : le morceau, `ou` : la place dans le morceau, `place` : celle dans la lecture. Un jeton peut déborder ce
- * que le motif a pris, sans sortir du morceau.
+ * que le motif a pris, sans sortir du morceau : `par` avance alors `motif` jusqu'à sa fin.
  */
 function remplacer(l: Morceau[], motif: RegExp, par: (m: string, ou: number, dans: string, place: number) => string | Pose[] | null): Morceau[] {
   let sortie: Morceau[] | undefined;
@@ -408,7 +408,6 @@ function remplacer(l: Morceau[], motif: RegExp, par: (m: string, ou: number, dan
           sortie.push({ texte: jeton, ou: x.ou + la, jeton: true });
           garde = m.index + fin;
         }
-        motif.lastIndex = Math.max(motif.lastIndex, garde);
       }
     }
     if (garde < x.texte.length) sortie?.push(garde ? { texte: x.texte.slice(garde), ou: x.ou + garde } : x);
@@ -423,9 +422,15 @@ function morceaux(l: Lecture): Morceau[] {
 }
 /** Ce que dit `dite` à ces places de la lecture `l` : une valeur telle que le texte l'écrit. */
 const ecrite = (dite: Lecture, l: Lecture, debut: number, fin: number) => dite.texte.slice(rang(dite, place(l, debut)), rang(dite, place(l, fin)));
-/** Une valeur lue à travers une tabulation ou une fin de ligne échappées, avec une espace à leur place : telles quelles, elles casseraient le JSON qui la porte. */
-const surUneLigne = (l: Lecture, debut: number, fin: number, v: string): string =>
-  /[\t\n\r]/.test(v) && /\\(?:[tnr]|u000[9ad])/i.test(l.brut.slice(place(l, debut), place(l, fin))) ? v.replace(/[\t\n\r]+/g, " ") : v;
+/**
+ * Une valeur lue à travers une tabulation ou une fin de ligne échappées, avec une espace à leur place : telles quelles, elles casseraient
+ * le JSON qui la porte. Un texte qui en a une vraie à cet endroit n'est pas du JSON : la valeur y garde les siennes.
+ */
+const surUneLigne = (l: Lecture, debut: number, fin: number, v: string): string => {
+  if (!/[\t\n\r]/.test(v)) return v;
+  const ecrit = l.brut.slice(place(l, debut), place(l, fin));
+  return /\\(?:[tnr]|u000[9ad])/i.test(ecrit) && !/[\t\n\r]/.test(ecrit) ? v.replace(/[\t\n\r]+/g, " ") : v;
+};
 /** Les morceaux d'une lecture, écrits : ses jetons, et le texte qui reste signe pour signe. */
 const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l.brut.slice(place(l, x.ou), place(l, x.ou + x.texte.length)))).join("");
 
@@ -1142,16 +1147,20 @@ function voiler(texte: string, plages: Plage[]): string {
 /** Un téléphone est-il écrit dans cet UUID, ou à cheval dessus ? Lu comme partout ailleurs avec ce qui le précède, puis seul : ce qui le précède peut le cacher. */
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
-  const x = texte.slice(de, fin).replace(/[\u2010\u2011]/g, "-");
-  const dedans = ([a, b]: Plage) => {
-    PAS_UN_PREFIXE.lastIndex = a;
-    return b > debut - de && !(PAS_UN_PREFIXE.test(x) && PAS_UN_PREFIXE.lastIndex === debut - de);
+  const vu = texte.slice(de, fin);
+  // Un tiret insécable se juge des deux façons : tel quel, comme dans la vraie lecture, et comme un tiret.
+  const porte = (x: string) => {
+    const dedans = ([a, b]: Plage) => {
+      PAS_UN_PREFIXE.lastIndex = a;
+      return b > debut - de && !(PAS_UN_PREFIXE.test(x) && PAS_UN_PREFIXE.lastIndex === debut - de);
+    };
+    const telephones = telephonesDe(x);
+    if (telephones.some(dedans)) return true;
+    // Comme dans la vraie lecture : ce que les téléphones et les numéros d'assuré ont pris ne cache pas l'indicatif qui les suit.
+    const pris = avecAssures(telephones, [...numerosAssures(x)]).map(([a, b]): Plage => [a, b]);
+    return enCellules(voiler(x, pris)).some(dedans);
   };
-  const telephones = telephonesDe(x);
-  if (telephones.some(dedans)) return true;
-  // Comme dans la vraie lecture : ce que les téléphones et les numéros d'assuré ont pris ne cache pas l'indicatif qui les suit.
-  const pris = avecAssures(telephones, [...numerosAssures(x)]).map(([a, b]): Plage => [a, b]);
-  return enCellules(voiler(x, pris)).some(dedans) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
+  return [...new Set([vu, vu.replace(/[\u2010\u2011]/g, "-")])].some(porte) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
 }
 /**
  * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
@@ -1362,16 +1371,19 @@ const FIN_NETTE = new RegExp(`${FIN_DE_CHAMP}|${SUR_LA_LIGNE}{1,8}(?:[(-]|${deux
 const FIN_ICI = new RegExp(FIN_DE_CHAMP, "uy");
 const SUITE_ICI = new RegExp(SUITE_A_PART, "uy");
 const VILLE_PLUS_LOIN = new RegExp(`(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}[,\\n\\r\\u2028]\\s{0,8})${CODE_ET_VILLE("")}`, "uy");
-/** Le plus grand nombre de cette liste ordonnée qui ne dépasse pas `x`, ou -1. */
-const dernier = (liste: number[], x: number): number => {
+/** Combien de nombres de cette liste ordonnée ne dépassent pas `x`. */
+const combien = (liste: number[], x: number): number => {
   let [a, b] = [0, liste.length];
   while (a < b) {
     const m = (a + b) >> 1;
     if (liste[m] <= x) a = m + 1;
     else b = m;
   }
-  return liste[a - 1] ?? -1;
+  return a;
 };
+/** Le plus grand d'entre eux, ou -1 ; et le premier à partir de `x`. */
+const dernier = (liste: number[], x: number): number => liste[combien(liste, x) - 1] ?? -1;
+const premier = (liste: number[], x: number): number | undefined => liste[combien(liste, x - 1)];
 const suit = (motif: RegExp, texte: string, i: number): boolean => {
   motif.lastIndex = i;
   return motif.test(texte);
@@ -1790,8 +1802,8 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const surSaLigne = (m: string, la: number) => surUneLigne(lecture, la, la + m.length, telle(m, la));
   const uuids = lesUuid(lecture.texte);
   const chiffres = sansUuid(lecture.texte, uuids);
-  /** Les jetons de ces plages, prises en `ou` dans un morceau, en `la` dans la lecture. Un UUID que l'une coupe est pris entier avec elle. */
-  const prendre = (dans: string, ou: number, la: number, plages: [debut: number, fin: number, genre: string][]): Pose[] => {
+  /** Les jetons de ces plages, prises en `ou` dans un morceau, en `la` dans la lecture. Un UUID que l'une coupe est pris entier avec elle, et `motif` reprend après lui. */
+  const prendre = (dans: string, ou: number, la: number, plages: [debut: number, fin: number, genre: string][], motif?: RegExp): Pose[] => {
     const l: { debut: number; fin: number; genre: string }[] = [];
     for (const [d, f, g] of plages) {
       let [debut, fin, genre] = [la + d, la + f, g];
@@ -1808,6 +1820,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       if (avant && debut < avant.fin) avant.fin = Math.max(avant.fin, fin);
       else l.push({ debut, fin, genre });
     }
+    if (motif && l.length) motif.lastIndex = Math.max(motif.lastIndex, ou + l.at(-1)!.fin);
     return l.map(({ debut, fin, genre }) => [compter(jetonDe(table, telle(dans.slice(ou + debut, ou + fin), la + debut), genre)), debut, fin]);
   };
 
@@ -1886,9 +1899,6 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // qu'un jeton, sans rien laisser au bord. Ceux-ci sont lus dans tout le texte : ce qui les annonce peut être derrière un jeton. Ils sont
   // lus aussi avec ses UUID : la phrase en a besoin, et une clé juste fait reconnaître un numéro jusque dans l'un d'eux.
   const assures = [...numerosAssures(chiffres), ...(chiffres === lecture.texte ? [] : [...numerosAssures(lecture.texte)].filter((n) => n.niveau === "sur" || !chiffres.slice(n.debut, n.fin).includes(VOILE)))].sort((a, b) => a.debut - b.debut);
-  /** Où finit le plus loin des premiers d'entre eux : lus de deux façons, l'un peut en couvrir un autre. */
-  const finsAssures: number[] = [];
-  for (const { fin } of assures) finsAssures.push(Math.max(fin, finsAssures.at(-1) ?? 0));
   /** Le premier qui commence en `la` ou après. */
   const rangAssure = (la: number): number => {
     let [a, b] = [0, assures.length];
@@ -1900,7 +1910,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     return a;
   };
   /** L'un d'eux a-t-il un chiffre entre ces deux places ? */
-  const assureEntre = (debut: number, fin: number) => (finsAssures[rangAssure(fin) - 1] ?? 0) > debut;
+  const assureEntre = (debut: number, fin: number) => (assures[rangAssure(fin) - 1]?.fin ?? 0) > debut;
   const assuresDe = (la: number, longueur: number): NumeroAssure[] => {
     let a = rangAssure(la);
     const l: NumeroAssure[] = [];
@@ -1933,9 +1943,12 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     villes.push({ debut, fin, rue: true, seul: false });
   };
   let prise = 0;
+  const caches = uuids.flatMap(([a]) => (chiffres[a] === VOILE ? [a] : []));
   t = remplacer(t, LES_ADRESSES, (m, ou, dans, la) => {
     const lire = (debut: number): Rue | null => {
-      const rue = lireRue(dans, debut);
+      // Un UUID ferme ce qui le précède : ses chiffres ne sont pas la suite du numéro de la rue.
+      const uuid = premier(caches, la - ou + debut);
+      const rue = lireRue(uuid === undefined ? dans : dans.slice(0, uuid - la + ou), debut);
       return rue && !assureEntre(la + rue.numero - ou, la + (rue.ville?.[1] ?? rue.fin) - ou) ? rue : null;
     };
     const devant = /^\d/.test(m);
@@ -2043,16 +2056,11 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
   // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage, ni le début d'un UUID que rien n'annonce.
   // Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
-  t = remplacer(
-    t,
-    new RegExp(
-      REFERENCE_ANNONCEE,
-      "giu",
-    ),
-    (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]]),
-  );
+  const annonces = new RegExp(REFERENCE_ANNONCEE, "giu");
+  t = remplacer(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
   t = possibles(t);
-  t = remplacer(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m, ou, dans, la) => (chiffres[la] === VOILE || /^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : prendre(dans, ou, la, [[0, m.length, "NUMERO"]])));
+  const seuls = /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu;
+  t = remplacer(t, seuls, (m, ou, dans, la) => (chiffres[la] === VOILE || /^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : prendre(dans, ou, la, [[0, m.length, "NUMERO"]], seuls)));
   /** Où finit chaque adresse masquée, et chaque ligne, dans l'ordre : la dernière avant une place se trouve sans relire le texte. */
   const villesSeules = new Set(villes.filter((v) => v.seul).map((v) => v.fin));
   const bouts = [...fins, ...villesSeules].sort((a, b) => a - b);
@@ -2198,8 +2206,12 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
 export function reidentifier(texte: string, table: Table): string {
   return texte.replace(JETON, (j) => table.jetons[j] ?? j);
 }
-/** Dans une clé d'objet, les UUID seuls : poserUuid est le seul à y écrire un jeton, tout autre reste tel quel. */
-export const reidentifierCle = (cle: string, table: Table): string => cle.replace(JETON, (j) => (table.jetons[j]?.replace(UN_UUID, "") === "" ? table.jetons[j] : j));
+/** Dans une clé d'objet, les UUID seuls : tout autre jeton, qu'un JSON cité dans un message peut aussi y avoir, reste tel quel. */
+export const reidentifierCle = (cle: string, table: Table): string =>
+  cle.replace(JETON, (j) => {
+    const v = table.jetons[j];
+    return v !== undefined && v.length <= 36 && v.replace(UN_UUID, "") === "" ? v : j;
+  });
 
 /**
  * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un
