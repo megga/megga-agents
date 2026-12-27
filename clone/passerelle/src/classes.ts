@@ -14,16 +14,17 @@ import { type GenreAssure, numerosAssures } from "./assures";
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
 interface Detecteur {
   raison: string;
-  /** `signes`, avec la dernière lecture : la lecture signe à signe dont elle vient, où les séparateurs sont encore (carteDans). */
-  trouve(texte: string, signes?: string): boolean;
-  /** Lit la dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin. */
-  derniere?: true;
   /**
-   * Lit le texte et sa lecture signe à signe, jamais la dernière : les fins de ligne et les tabulations y sont encore, et deux
-   * cellules d'un tableau ne font pas un numéro.
+   * Dans les lectures d'un texte (`lectures`). `cellules` : le texte et sa lecture signe à signe, sans la dernière. Les fins de ligne
+   * et les tabulations y sont encore, et deux cellules d'un tableau ne font pas un numéro.
    */
-  cellules?: true;
+  trouve(ls: readonly string[], cellules: readonly string[]): boolean;
 }
+/** Un détecteur qui juge chaque lecture pour elle-même. */
+const chacune = (f: (t: string) => boolean) => (ls: readonly string[]) => ls.some(f);
+/** Dans l'une des lectures d'un texte ? La dernière va avec `signes`, la lecture signe à signe dont elle vient, où les séparateurs sont encore. */
+const dansLues = (f: (t: string, signes?: string) => boolean, ls: readonly string[], cellules: readonly string[]) =>
+  ls.some((l, i) => f(l, i === ls.length - 1 ? cellules[cellules.length - 1] : undefined));
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
 
@@ -77,10 +78,10 @@ function carteEnCellules(t: string): boolean {
   for (const brute of t.split(ENTRE_CELLULES)) {
     if (!brute.trim()) continue;
     const lues = /\p{Nd}/u.test(brute) ? lire(brute) : { toutes: [""], cellules: [""] };
-    const premiers = premiersChiffres(fins);
-    // Les blancs de tête s'ôtent des deux lectures à la même place : un signe a pu y devenir une espace.
-    const avec = (l: string, signes?: string, n = l.search(/\S|$/)) => carteDans(premiers + l.slice(n), signes && premiers + signes.slice(n));
-    if (lues === null || dansLues((l, signes) => avec(l, signes), lues)) return true;
+    // Les deux lectures reçoivent les mêmes premiers chiffres, sans blancs répétés, et chacune perd ses propres blancs de tête.
+    const premiers = premiersChiffres(fins).replace(BLANCS, genreDeBlanc);
+    const avec = (l: string, signes?: string) => carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart());
+    if (lues === null || dansLues(avec, lues.toutes, lues.cellules)) return true;
     const cellule = lues.toutes.at(-1)!.trim();
     const [a, b] = [groupesA(avant.slice(-30), -1), groupesA(cellule.slice(0, 30), 0)];
     for (let i = 0; i < a.length; i++)
@@ -96,19 +97,39 @@ function carteEnCellules(t: string): boolean {
 }
 
 /**
- * Les pays dont le code s'écrit avec des lettres de A à F, les seuls qu'un identifiant en hexadécimal puisse imiter : huit au registre
- * (ISO 13616), chacun avec sa longueur et la place de ses chiffres. Andorre, Émirats arabes unis, Bosnie-Herzégovine, Belgique,
- * Burkina Faso, Centrafrique, Allemagne, Estonie.
+ * Le format d'un IBAN dans chaque pays, après ses deux lettres et sa clé : n des chiffres, a des lettres, c les deux, et leur nombre.
+ * D'abord le registre (ISO 13616), puis ses anciens formats, que de vieux documents gardent, puis les pays qui emploient la même
+ * écriture sans y être inscrits (le Burkina Faso en a deux).
  */
-const IBAN_HEXA = /^(?:AD\d{10}[A-Z0-9]{12}|AE\d{21}|BA\d{18}|BE\d{14}|BF\d{2}[A-Z0-9]{2}\d{21,22}|CF\d{25}|DE\d{20}|EE\d{18})$/;
+const FORMATS_IBAN = new Map<string, RegExp[]>();
+for (const format of (
+  "AD n8c12,AE n19,AL n8c16,AT n16,AZ a4c20,BA n16,BE n12,BG a4n6c8,BH a4c14,BI n23,BR n23a1c1,BY c4n4c16,CH n5c12,CR n18,CY n8c16," +
+  "CZ n20,DE n18,DJ n23,DK n14,DO c4n20,EE n16,EG n25,ES n20,FI n14,FK a2n12,FO n14,FR n10c11n2,GB a4n14,GE a2n16,GI a4c15,GL n14," +
+  "GR n7c16,GT c24,HN a4n20,HR n17,HU n24,IE a4n14,IL n19,IQ a4n15,IS n22,IT a1n10c12,JO a4n4c18,KW a4c22,KZ n3c13,LB n4c20,LC a4c24," +
+  "LI n5c12,LT n16,LU n3c13,LV a4c13,LY n21,MC n10c11n2,MD c20,ME n18,MK n3c10n2,MN n16,MR n23,MT a4n5c18,MU a4n19a3,NI a4n20,NL a4n10," +
+  "NO n11,OM n3c16,PK a4c16,PL n24,PS a4c21,PT n21,QA a4c21,RO a4c16,RS n18,RU n14c15,SA n2c18,SC a4n20a3,SD n14,SE n20,SI n15,SK n20," +
+  "SM a1n10c12,SO n19,ST n21,SV a4n20,TL n19,TN n20,TR n6c16,UA n6c19,VA n18,VG a4n16,XK n16,YE a4n4c18," +
+  "BI n12,CR n17,EG n23,NI a4n24," +
+  "AO n21,BF c2n22,BF c2n21,BJ c2n22,CF n23,CG n23,CI c2n22,CM n23,CV n21,DZ n22,GA n23,GQ n23,GW c2n19,IR n22,KM n23,MA n24,MG n23," +
+  "ML c2n22,MZ n21,NE c2n22,SN c2n22,TD n23,TG c2n22"
+).split(",")) {
+  const [pays, compte] = format.split(" ");
+  const signes: Record<string, string> = { n: "[0-9]", a: "[A-Z]", c: "[A-Z0-9]" };
+  const corps = compte.replace(/([nac])([0-9]+)/g, (_, genre: string, nombre: string) => `${signes[genre]}{${nombre}}`);
+  FORMATS_IBAN.set(pays, [...(FORMATS_IBAN.get(pays) ?? []), new RegExp(`^${pays}[0-9]{2}${corps}`)]);
+}
+/** Ce qui, au début d'une suite de signes en majuscules, a le format exact d'un IBAN de son pays. */
+const auFormat = (s: string): string[] => (FORMATS_IBAN.get(s.slice(0, 2)) ?? []).flatMap((f) => f.exec(s)?.[0] ?? []);
 
+/** Les pays hors du registre : plusieurs écritures y ont cours, et `ibanValide` leur demande la forme générale, pas leur ligne de la table. */
+const HORS_REGISTRE = /^(?:AO|BJ|CG|CI|CM|CV|DZ|GA|GQ|GW|IR|KM|MA|MG|ML|MZ|NE|SN|TD|TG)/;
 /**
- * IBAN : forme et clé de contrôle (mod 97). Un UUID tiré au hasard en a souvent la forme et la clé : un pays écrit de A à F ne compte
- * que s'il existe, dans son format exact. Les autres pays gardent la forme générale.
+ * IBAN : forme et clé de contrôle (mod 97). Une référence (« FR26-1028-2952 ») ou un UUID en a parfois la forme et la clé : un pays du
+ * registre, ou un code écrit de A à F, ne compte que dans un de ses formats exacts. Les autres gardent la forme générale.
  */
 function ibanValide(brut: string): boolean {
   const s = sansEspaces(brut).toUpperCase();
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || (/^[A-F]{2}/.test(s) && !IBAN_HEXA.test(s))) return false;
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || ((/^[A-F]{2}/.test(s) || (FORMATS_IBAN.has(s.slice(0, 2)) && !HORS_REGISTRE.test(s))) && !auFormat(s).includes(s))) return false;
   const tourne = s.slice(4) + s.slice(0, 4);
   let reste = 0;
   for (const c of tourne) {
@@ -153,6 +174,10 @@ interface ConceptA {
    * chaque nom d'un groupe, son seul groupe ; `estUnNom` décide ensuite, sur sa majuscule.
    */
   noms?: string;
+  /** Les mots à majuscule qui, dans ce concept seulement, ne sont personne (une ville qui vote, un service qu'on paie). */
+  pasUnNom?: RegExp;
+  /** Un nom tout en capitales demande une civilité, un prénom ou « salaire de » devant lui : « BONUS DE VENTE » est un titre. */
+  capitalesNommees?: true;
 }
 
 /** Un âge de moins de 18 ans, ou une suite d'âges (« 6 et 9 »), en chiffres ou en lettres ; jamais un intervalle (« 3 à 6 »). */
@@ -176,7 +201,24 @@ const MOIS = String.raw`(?:3[0-6]|[12]\d|[1-9])`;
 const NOM = String.raw`(?<!\b(?:les?|la|une?|the|an?|der|die|das|den|dem|il|lo|i|gli) )(\w{2,21})`;
 /** Un nom se reconnaît à sa majuscule ; ces mots en prennent une en tête de phrase, ou ne sont pas des personnes. */
 const PAS_UN_NOM = /^(?:Les?|La|Une?|Ce|Cet|Cette|Ces|Cela|Ca|Tout|Tous|Toute|Rien|Qui|Que|Quel|Quelle|On|Il|Elle|The|This|That|These|Those|It|There|Here|What|Who|Which|One|Congress|Parliament|Senate|Der|Die|Das|Es|Dies|Diese|Dieser|Dieses|Was|Wer|Hier|Da|Alles|Lo|Gli|Questo|Questa|Quello|Quella|Tutto|Che|Chi|Base|Depart|Rent|Invoice|Client|Kunde|Cliente|Loyer|Facture|Abonnement|Subscription|Miete|Affitto|Mars|Marche|Marché|Market|Markt|Mercato|Projet|Project|Projekt|Progetto)$/;
-const estUnNom = (v: string) => /^[A-Z][a-z]/.test(v) && !PAS_UN_NOM.test(v);
+/** Des villes, dont on dit qu'elles votent ou penchent (« Lausanne est de gauche »). Jamais une ville qui est aussi un prénom (Milan). */
+const VILLES = /^(?:Lausanne|Gen[eè]ve|Geneva|Genf|Ginevra|Zurich|Zue?rich|Bern|Berne|Bale|Basel|Fribourg|Neuchatel|Nyon|Montreux|Vevey|Lugano|Paris|Lyon|Marseille|Bordeaux|Toulouse|Lille|Bruxelles|Brussels|Berlin|London|Londres|Rome)$/;
+/** Des services et des sociétés qu'on paie ou qui paient (« Netflix est payé 1500 euros »). */
+const SERVICES = /^(?:Amazon|Apple|Google|Microsoft|Netflix|Spotify|Stripe|Paypal|Twint|Swisscom|Sunrise|Orange|Facebook|Instagram|Linkedin|Youtube|Airbnb|Booking|Uber|Shopify)$/;
+/** Devant un nom de famille : une civilité ou un prénom (« M. Berlin », « Marie Paris », « Paul DUPONT »). */
+const NOMME_AVANT = /(?:\b(?:M|Mr|Mme|Mlle|Mrs|Ms|Dr|Herr|Frau|Sig|Signora?)\.?|(?:^|[^\wÀ-ÿ])[A-ZÀ-Ý][a-zà-ÿ-]+) $/;
+const SALAIRE_DE = /(?:alaire|ehalt|ohn|tipendio) (?:de|di|von) $/;
+/**
+ * Un nom a sa majuscule ; tout en capitales (« MARIE »), il a quatre lettres au moins : plus court, c'est un sigle. `avant` :
+ * ce qui le précède, où une civilité ou un prénom l'emporte sur les listes d'un concept.
+ */
+const estUnNom = (v: string, avant: string, c: Pick<ConceptA, "pasUnNom" | "capitalesNommees">) => {
+  const capitales = /^[A-Z]{4,}$/.test(v);
+  const n = capitales ? v[0] + v.slice(1).toLowerCase() : v;
+  if (!/^[A-Z][a-z]/.test(n) || PAS_UN_NOM.test(n)) return false;
+  if (NOMME_AVANT.test(avant)) return true;
+  return !c.pasUnNom?.test(n) && !(capitales && c.capitalesNommees && !SALAIRE_DE.test(avant));
+};
 const MOT = String.raw`[a-zà-ÿ][\wà-ÿ-]{0,30}`;
 /** De qui on parle : un pronom, un proche (« ma femme », « mein Chef »). Un nom se lit à part (`noms`). Sans l'un des trois, la phrase parle d'une chose. */
 const QUI = {
@@ -200,6 +242,19 @@ const EST_APRES_NOM = {
   it: String.raw` (?:è|e'|e|era) (?:(?:una?|molto|anche|apertamente) )?`,
 } as const;
 
+/**
+ * D'une étiquette à sa valeur, comme dans une fiche ou la réponse d'une application : « salaire: 7000 », « "salaire":7000 »,
+ * « \\"syndicat\\": \\"Unia\\" » (un JSON dans un autre).
+ */
+const DP = String.raw`\\{0,3}["']? ?[:=] ?\[?\\{0,3}["']?`;
+/** Une personne désignée par ce qu'elle est pour nous (« le client est juif »), quand « la cohorte est catholique » ne dit rien de personne. */
+const DESIGNEE = {
+  fr: String.raw`(?:l[ea]|l'|une?|cet(?:te)?|ce) ?(?:(?:nouve(?:au|lle|l)|ancien(?:ne)?|jeune|future?) )?(?:client|patron|chef|voisin|candidat|patient|assistant|employ[ée]|associ[ée]|avocat|directeur|directrice|coll[èe]gue|locataire|propri[ée]taire|stagiaire|[ée]l[èe]ve)(?:n?e|fe)? (?:est|[ée]tait) (?:(?:tr[èe]s|une?|plut[ôo]t|aussi|ouvertement) )?`,
+  en: String.raw`(?:the|an?|this|that) (?:(?:new|former|old|young|future) )?(?:client|customer|boss|manager|neighbou?r|candidate|patient|assistant|employee|partner|lawyer|director|colleague|coworker|tenant|landlord|landlady|intern|student) (?:is|was) (?:(?:an?|very|also|openly) )?`,
+  de: String.raw`(?:der|die|ein|eine|diese[rn]?) (?:(?:neue|ehemalige|junge|kue?nftige)r? )?(?:kunde|chef|nachbar|kandidat|patient|assistent|mitarbeiter|partner|anwalt|anwae?lt|direktor|kollege|kolleg|mieter|vermieter|praktikant|schue?ler|kund)(?:in)? (?:ist|war) (?:(?:sehr|streng|offen|auch|eine?) )?`,
+  it: String.raw`(?:il|la|l'|lo|una?|un'|quest[oa]) ?(?:(?:nuov[oa]|ex|vecchi[oa]|giovane) )?(?:client|cap|vicin|candidat|pazient|assistent|dipendent|soci|avvocat|direttor|direttric|collega|inquilin|proprietari|stagista|student)[oaei]? (?:è|e'|e|era) (?:(?:una?|molto|anche|apertamente) )?`,
+} as const;
+
 const DEVISE = String.raw`(?:€|£|\$|euros?|eur|chf|francs?|franken|franchi|fr\.?|usd|dollars|gbp|pounds)`;
 /** Une somme : « 8500 », « 8 500 », « 8'500 », « 8.500 », « 8,5k » ; pas une teneur (« Gehalt von 5000 mg »), des points ou des vues. */
 const SOMME = String.raw`(?:(?:\d{1,3}(?:[ '.,]\d{3})+|\d{4,6})(?!\d)|\d{1,3}(?:[.,]\d)? ?k(?!\w))(?! ?(?:mg|ml|kg|g|km|punkte|points?|punti|vues|views)(?!\w))`;
@@ -212,9 +267,40 @@ const GAIN = String.raw`(?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})?(?: ?(?:bruts?|n
  */
 const gain = (produit: string, suite: string) =>
   String.raw`(?!(?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})?(?: ?${PERIODE})? (?:${produit})(?!\w))${GAIN}(?!\w)(?=(?<=(?:${DEVISE}|k|${PERIODE}|bruts?|nets?|brutto|netto|gross|mensuels?|annuels?|mensili|annui))|(?<=(?:€|£|\$) ?[\d '.,]{4,9})| ?(?:[.,!?;:)]|$)| (?:${suite})(?!\w))`;
-const GAIN_FR = gain("sur|avec|en|gr[âa]ce|de", "et|mais|depuis|donc|pour|chez|comme");
-const GAIN_EN = gain("on|in|from|with", "and|but|since|so|at|as");
-const GAIN_DE = gain("mit|an|durch", "und|aber|seit|bei|als");
+/** Une somme réglée par un client est une facture payée, pas une paie. */
+const PAR_UN_CLIENT = {
+  fr: "par (?:le|la|les|l'|une?|des|mon|ma|mes|notre|nos|votre|vos|son|sa|ses|leurs?) ?(?:client(?:e?s?|[èe]le)|acheteu(?:rs?|ses?)|locataires?|assurances?|assureurs?|fournisseurs?)",
+  en: "by (?:the|an?|my|our|your|his|her|their) (?:clients?|customers?|buyers?|tenants?|insurers?|insurance|suppliers?)",
+  de: "(?:vom|von (?:der|den|einem|einer|meinem|meiner|unserem|unserer)) (?:kund(?:e|en|in|innen)|mieter(?:in|n)?|versicherung|lieferant(?:en|in)?)",
+} as const;
+/** Ce qui gagne de l'argent sans être une personne (« notre agence gagne 12 000 euros par mois »). */
+const PAS_UNE_PERSONNE = {
+  fr: String.raw`(?<!\b(?:agence|soci[ée]t[ée]|entreprise|bo[îi]te|boutique|magasin|start-?up|filiale|[ée]quipe|association|fondation|marque|site|appli|application|produit|projet|cabinet|restaurant|plateforme|offre|studio|commerce|activit[ée])s?)`,
+  en: String.raw`(?<!\b(?:agency|agencies|company|companies|firm|store|shop|start-?up|business|businesses|team|brand|site|website|app|product|project|subsidiary|studio|restaurant|platform|charity)s?)`,
+  de: String.raw`(?<!\b(?:agentur(?:en)?|firma|firmen|unternehmen|geschae?ft|laden|filialen?|teams?|marken?|seiten?|website|apps?|produkte?|projekte?|vereine?|studios?|restaurants?))`,
+  it: String.raw`(?<!\b(?:agenzi[ae]|aziend[ae]|societ[àa]|ditt[ae]|negozi[oi]?|filial[ei]|squadr[ae]|marchi[oi]?|sit[oi]|app|prodott[oi]|progett[oi]|studi[oi]?|ristorant[ei]|start-?up|piattaform[ae]) )`,
+} as const;
+const GAIN_FR = gain(`sur|avec|en|gr[âa]ce|de|${PAR_UN_CLIENT.fr}`, "et|mais|depuis|donc|pour|chez|comme");
+const GAIN_EN = gain(`on|in|from|with|${PAR_UN_CLIENT.en}`, "and|but|since|so|at|as");
+const GAIN_DE = gain(`mit|an|durch|${PAR_UN_CLIENT.de}`, "und|aber|seit|bei|als");
+/** Payé pour une prestation (« 1500 euros pour la journée », « $5000 for the logo ») : un prix. « Pour un 80 % » reste une paie. */
+const PRESTATION = {
+  fr: String.raw`(?! pour (?:la |les? |l'|une? |ce |cette |ces |son |sa |ses )(?:journ[ée]e|affiches?|projet|mission|mandat|logos?|site|formation|prestation|shooting|s[ée]ance|photos?|reportage|visuels?|vid[ée]os?|maquettes?|chantier|travaux|livraison)(?!\w))`,
+  en: String.raw`(?! for (?:the|an?|this|that|these|your|our|my|his|her|their) (?:logos?|projects?|gig|website|site|designs?|articles?|photos?|shoot|videos?|session|event|delivery|artwork)(?!\w))`,
+} as const;
+/** Ce qu'on reçoit sans que ce soit une paie : un loyer, un chiffre d'affaires, le paiement d'un client. */
+const PAS_UNE_RECETTE = String.raw`(?!(?: ?${PERIODE})? (?:vom kunden|miete|mieteinnahmen|umsatz|${PAR_UN_CLIENT.de})(?!\w))`;
+/** Devant « fille : 8 ans », un article en vente ou sa taille. */
+const PAS_UN_ARTICLE = String.raw`(?<!\b(?:robes?|lingerie|gar[çc]ons? ou|v[ée]los?|pantalons?|manteaux?|chaussures?|v[êe]tements?|tailles?|livres?|jouets?|jeux?|jeu|t-shirts?|pulls?|vestes?|jupes?|maillots?|pyjamas?|costumes?|d[ée]guisements?|lits?|menus?|tarifs?|rayons?|collections?|mode|gr(?:oe|ö|o)sse|size|kleid|taglia) (?:pour |de |fue?r |da )?)`;
+/** Les mois et les occasions : « paie de novembre », « bonus de bienvenue » ne sont à personne ; « Gehalt von August Meier », si. */
+const OCCASION = String.raw`(?!(?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|mae?rz|april|juni|juli|august|september|oktober|november|dezember|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|dicembre|no[ëe]l|bienvenue|parrainage|fid[ée]lit[ée]|performance|natale|benvenuto|weihnachten)(?!\w))`;
+/** Qui, dans une entreprise : « notre directrice du restaurant gagne » parle d'elle, « notre restaurant gagne » non. */
+const POSTE = {
+  fr: String.raw`(?:direct(?:eur|rice)|cheff?e?|patron(?:ne)?|responsable|g[ée]rante?|employ[ée]e?|assistante?|coll[èe]gue|stagiaire|comptable|vendeu(?:r|se)|serveu(?:r|se)|cuisini(?:er|[èe]re))`,
+  en: String.raw`(?:director|manager|boss|head|employee|assistant|colleague|intern|accountant|chef|waiter|waitress)`,
+  de: String.raw`(?:direktor(?:in)?|chef(?:in)?|leiter(?:in)?|mitarbeiter(?:in)?|assistent(?:in)?|kolleg(?:e|in)|praktikant(?:in)?|buchhalter(?:in)?|koch|koe?chin)`,
+  it: String.raw`(?:direttore|direttrice|capo|responsabile|dipendente|assistente|collega|stagista|contabile|cuoc[oa]|camerier[ea])`,
+} as const;
 /**
  * Une somme seule après « salaire » : la fourchette d'une annonce (« 45 000 à 50 000 € ») n'en est pas une, une année sans
  * devise non plus (« salaire 2026 »).
@@ -232,14 +318,22 @@ const FOI = {
 } as const;
 /** Les partis et leurs sigles, seulement après un vote ou une adhésion : seuls, « PS » ou « SP » sont aussi autre chose. */
 const PARTI = {
-  fr: String.raw`(?:udc|plr|ps|pss|verts|vert-e-s|[ée]cologistes|rn|rassemblement national|lfi|france insoumise|lr|r[ée]publicains|modem|pcf|reconqu[êe]te|macron|le pen|m[ée]lenchon|mcg|socialistes?|communistes?|extr[êe]me[- ](?:droite|gauche)|ptb|vlaams belang)(?!\w)(?! ?\d)`,
+  fr: String.raw`(?:udc|plr|ps|pss|verts(?! (?:pomme|olive|clairs?|fonc[ée]s?|sapin|menthe|anis|d'eau|bouteille|[ée]meraude|pastel|kaki|lime)(?!\w))|vert-e-s|[ée]cologistes|rn|rassemblement national|lfi|france insoumise|lr|r[ée]publicains|modem|pcf|reconqu[êe]te|macron|le pen|m[ée]lenchon|mcg|socialistes?|communistes?|extr[êe]me[- ](?:droite|gauche)|ptb|vlaams belang)(?!\w)(?! ?\d)`,
   en: String.raw`(?:labour|tory|tories|conservatives?|democrats?|democratic|republicans?|reform uk|lib dems?|greens?|trump|biden|harris|gop|snp)(?!\w)(?! ?\d)(?! (?:hours|rules|day|costs?|on the))`,
-  de: String.raw`(?:svp|sp(?! fue?r)|fdp|glp|afd|cdu|csu|spd|bsw|oe?vp|fpoe?|neos|(?:grue?ne|linke)n?(?= ?[.,!?;:)]|$| (?:und|seit|weil|wie|aber|bei)(?!\w)))(?!\w)(?! ?\d)`,
+  de: String.raw`(?:svp|sp(?! fue?r)|fdp|glp|afd|cdu|csu|spd|bsw|oe?vp|fpoe?|neos|(?:grue?ne|linke)n?(?= ?[.,!?;:)]|$| (?:und|seit|weil|wie|aber|bei|gewae?hlt)(?!\w)))(?!\w)(?! ?\d)`,
   it: String.raw`(?:lega|pd|fratelli d'italia|forza italia|movimento (?:5|cinque) stelle|m5s|meloni|salvini|udc|plr|verdi|rifondazione)(?!\w)(?! ?\d)`,
 } as const;
+/** « Er ist links » dit un bord politique ; « mein Auto ist links », une place : seulement un pronom ou un proche. */
+const BORD_DE = String.raw`ich|du|er|sie|wir|ihr|(?:mein|dein|sein|ihr|unser|euer)e? (?:vater|mutter|bruder|schwester|sohn|tochter|mann|frau|freund(?:in)?|chef(?:in)?|kolleg(?:e|in)|nachbar(?:in)?|partner(?:in)?|eltern|familie|onkel|tante)`;
 /** Un vote pour une couleur ou un côté, dans la même phrase : un logo, une maquette (« je vote à gauche, le logo de droite… »). */
 const DU_DESIGN = String.raw`(?:logos?|maquettes?|palettes?|couleurs?|bleus?|rouges?|ic[ôo]nes?|boutons?|visuels?|colou?rs?|blues?|layouts?|buttons?|designs?|mockups?|farben?|colori?|bozza)`;
+/** Une fonction et son parti. « Le maire PLR de Nyon » ne dit que la fonction ; « Paul est le candidat UDC » dit quelqu'un. */
+const ELU = String.raw`(?:conseill(?:er|[èe]re)|d[ée]put[ée]e?|[ée]lue?|candidate?|s[ée]nat(?:eur|rice)|maire|syndique?|municipale?)(?: (?:communale?|municipale?|cantonale?|nationale?|r[ée]gionale?|aux? \w{1,20}))? ${PARTI.fr}`;
+/** Une place sur une image (« Paul est de gauche sur la photo »), pas un bord politique. */
+const PAS_SUR_UNE_IMAGE = String.raw`(?! (?:sur|dans|de|nella|sulla|in|im|auf dem) ?(?:la |le |les |l'|une? |cette |ce |votre |notre |ma |mon )?(?:photos?|images?|visuels?|[ée]crans?|pages?|plans?|sch[ée]mas?|dessins?|captures?|maquettes?|affiches?|cartes?|foto|immagine|schermo|bild|bildschirm)(?!\w))`;
 const PAS_DU_DESIGN = String.raw`(?<!\b${DU_DESIGN}(?!\w)[^.!?]{0,90})(?![^.!?]{0,80}\b${DU_DESIGN}(?!\w))`;
+/** Après un vote : un parti nommé (« UDC ») n'est jamais une couleur ni un côté, « les verts » ou « à gauche » peuvent l'être. */
+const VOTE_SANS_DESIGN = String.raw`(?:(?<!(?:verts|vert-e-s|gauche|droite|greens?|verdi|sinistra|destra|grue?nen?|linken?))|${PAS_DU_DESIGN})`;
 
 /**
  * La santé et le droit, un concept par ligne, tenus au même niveau en français, anglais, allemand et italien : un concept
@@ -517,7 +611,7 @@ export const CONCEPTS_A: readonly ConceptA[] = [
     // Un âge seul (« un jouet pour enfants de 3 à 6 ans »), « un détail mineur », une interdiction aux mineurs, un « child
     // process » n'en sont pas.
     concept: "enfants mineurs",
-    fr: String.raw`(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leurs?) (?:petite?s? |jeunes? |a[îi]n[ée]e?s? )?(?:beau-|belle-|petits?-|petites?-)?(?:fils|filles?|enfants?|gar[çc]ons?|jumeaux|jumelles|b[ée]b[ée]s?|neveux?|ni[èe]ces?|filleule?s?|a[îi]n[ée]e?s?|cadet(?:te)?s?|puce|gosses?|gamine?s?|m[ôo]mes?)(?:`
+    fr: String.raw`(?!(?:votre|vos) [^.!?]{0,60}(?:tarif|gratuit|r[ée]duit))(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leurs?) (?:(?:${NOMBRES.fr}|[2-9]) )?(?:petite?s? |jeunes? |a[îi]n[ée]e?s? )?(?:beau-|belle-|petits?-|petites?-)?(?:fils|filles?|enfants?|gar[çc]ons?|jumeaux|jumelles|b[ée]b[ée]s?|neveux?|ni[èe]ces?|filleule?s?|a[îi]n[ée]e?s?|cadet(?:te)?s?|puce|gosses?|gamine?s?|m[ôo]mes?)(?:`
       + String.raw`(?: (?!de |a |ont |vient )${MOT}){0,3} ?(?:,| de| d'| a| a eu| ont| ont eu| aura| auront| vient d'avoir| viennent d'avoir| va avoir| vont avoir| f[êe]te(?:ra)? ses|,? (?:il|elle|qui) a|,? (?:ils|elles|qui) ont)(?: bient[ôo]t| presque| d[ée]j[àa]| seulement| maintenant)? ?(?:${AGE.fr} ans|${MOIS} mois)(?! d(?:e |'))`
       + String.raw`|, ${AGE.fr}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.fr} (?:ans|mois)\)(?![^.!?]{0,60}(?:tarif|gratuit|r[ée]duit))|(?: ${MOT})? \(${AGES.fr}\)|(?<!enfants?)(?: ${MOT})? \(${AGE.fr}\)`
       + String.raw`|(?: ${MOT})? (?:est|sont|va|vont|entre|rentre|passe|sera) (?:d[ée]j[àa] |encore )?(?:en|au|[àa] la|[àa] l') ?(?:cp|ce[12]|cm[12]|[3-6](?:e|[èe]me)|[1-9]1?h|maternelle|primaire|cr[èe]che|[ée]cole|coll[èe]ge|lyc[ée]e|garderie)`
@@ -525,96 +619,102 @@ export const CONCEPTS_A: readonly ConceptA[] = [
       + String.raw`|(?:ai|a|as|avons|avez|ont) (?:une?|deux|trois|quatre|cinq|[1-9]) (?:jeunes? |petite?s? )?(?:enfants?|fils|filles?|gar[çc]ons?) (?:[âa]g[ée]e?s? )?de ${AGE.fr} ans|(?<!(?:pour|d[èe]s) )b[ée]b[ée]s? de ${MOIS} mois|(?:le petit|la petite|notre petite?) a ${AGE.fr} ans`
       + String.raw`|(?:enfants?|[ée]l[èe]ves?|fils|filles?|gar[çc]ons?|adolescente?s?|apprentie?s?) mineure?s?|mineure? (?:de|d'|[âa]g[ée]e? de) ?${AGE.fr} ans`
       + String.raw`|(?:[ée]cole|cr[èe]che|garderie|coll[èe]ge|ma[îi]tresse|enseignante?|instit\w*|classe|nounou|bulletin) (?:de |d')(?:mon|ma|mes|son|sa|ses|notre|nos|votre|vos|leurs?) (?:fils|filles?|enfants?)`
-      + String.raw`|garde (?:des enfants|altern[ée]e|partag[ée]e|exclusive)|autorit[ée] parentale|bulletins? scolaires?|protection de l'enfance(?! ?(?::|appel))|aide sociale [àa] l'enfance`,
-    en: String.raw`(?:my|his|her|our|your|their) (?:(?:little|youngest|eldest|oldest|younger|older) )?(?:sons?|daughters?|child(?:ren)?|kids?|bab(?:y|ies)|nephews?|nieces?|grand(?:son|daughter)s?|step(?:son|daughter)s?|god(?:son|daughter)s?|twins?)(?! (?:process(?:es)?|components?|nodes?|elements?|class(?:es)?|themes?|accounts?|workflows?|tables?|records?|pages?|tickets?|issues?|tasks?|compan(?:y|ies))(?!\w))(?:`
+      + String.raw`|${PAS_UN_ARTICLE}(?:fils|fille|tochter|sohn|daughter|figli[oa])${DP}${AGE.fr} (?:ans|jahre|years?|anni)(?! (?:et|ou|und|and|or|e|o) (?:plus|moins|mehr|ae?lter|jue?nger|over|older|under|younger|pi[ùu]|meno))(?!,? ?\d+(?:[.,]\d+)? ?(?:€|chf|eur))(?!(?:, ?\d+ (?:ans|jahre|anni))* en stock)|garde (?:des enfants|altern[ée]e|partag[ée]e|exclusive)|autorit[ée] parentale|bulletins? scolaires?|protection de l'enfance(?! ?(?::|appel))|aide sociale [àa] l'enfance`,
+    en: String.raw`(?!your [^.!?]{0,60}(?:(?:travels?|go(?:es)?|stays?|eats?|for) free|free of charge|discount|half price))(?:my|his|her|our|your|their) (?:(?:${NOMBRES.en}|[2-9]) )?(?:(?:little|youngest|eldest|oldest|younger|older) )?(?:sons?|daughters?|child(?:ren)?|kids?|bab(?:y|ies)|nephews?|nieces?|grand(?:son|daughter)s?|step(?:son|daughter)s?|god(?:son|daughter)s?|twins?)(?! (?:process(?:es)?|components?|nodes?|elements?|class(?:es)?|themes?|accounts?|workflows?|tables?|records?|pages?|tickets?|issues?|tasks?|compan(?:y|ies))(?!\w))(?:`
       + String.raw`(?: (?!is |are |aged |age |just |turn)${MOT}){0,3}(?:(?: is| are| turns| turned| just turned)(?: now| only| just| almost)? (?:${AGE.en}(?= (?:years?|yrs?|and )| ?[.,!?;)]|$)|${MOIS} months? old)|,? aged? ${AGE.en}|, ${AGE.en}(?= years? old|,| ?[.!?;)]|$)| ${AGE.en} years? old)`
       + String.raw`|(?: ${MOT})? \((?:aged? )?${AGE.en} years?(?: old)?\)|(?: ${MOT})? \(aged? ${AGE.en}\)|(?: ${MOT})? \(${AGES.en}\)|(?<!child|children)(?: ${MOT})? \(${AGE.en}\))`
       + String.raw`|(?:${AGE.en}(?: |-)years?|${MOIS}(?: |-)months?)(?: |-)old (?:son|daughter|nephew|niece|baby|grandson|granddaughter|stepson|stepdaughter)s?|(?:my|his|her|our|their|your) ${AGE.en}(?: |-)years?(?: |-)olds?(?= (?:has|had|is|was|needs|can|cannot|will|starts?|started|goes|loves|got|boy|girl|child|kid|twins?)(?!\w)| ?[.,!?]|$)`
       + String.raw`|(?:minor|underage) (?:child(?:ren)?|sons?|daughters?|students?|pupils?)|(?:my|his|her|our|their) (?:sons?|daughters?|child(?:ren)?|kids?)'s? (?:school|teachers?|daycare|kindergarten|nursery|class|grades)`
       + String.raw`|child protect(?:ion|ive) services|parental (?:responsibility|authority)`,
-    de: String.raw`(?:mein|dein|sein|ihr|unser|euer|eure)(?:e|er|en|em|es)? (?:(?:kleine|jue?ngste|ae?lteste)[nrs]? )?(?:sohn|soe?hne|toe?chter|kind(?:er|ern)?|enkel(?:in|kind)?|neffen?|nichten?|bab(?:y|ys)|zwillinge)(?:`
-      + String.raw`(?: (?!ist |sind |wird )${MOT}){0,3}(?: ist| sind| wird| werden|,)?(?: erst| schon| jetzt| bald| gerade)? (?:${AGE.de} jahre|${MOIS} monate) alt|(?: ist| sind| wird|,)(?: erst| schon| jetzt| bald)? ${AGE.de}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.de} (?:jahre|monate)\)(?![^.!?]{0,60}(?:gratis|kostenlos|ermae?ssigt))|(?: ${MOT})? \(${AGES.de}\)|(?<!kind|kinder|kindern)(?: ${MOT})? \(${AGE.de}\))`
+    de: String.raw`(?!(?:ihre?|eure?)[nrms]? [^.!?]{0,60}(?:gratis|kostenlos|ermae?ssigt))(?:mein|dein|sein|ihr|unser|euer|eure)(?:e|er|en|em|es)? (?:(?:${NOMBRES.de}|[2-9]) )?(?:(?:kleine|jue?ngste|ae?lteste)[nrs]? )?(?:sohn|soe?hne|toe?chter|kind(?:er|ern)?|enkel(?:in|kind)?|neffen?|nichten?|bab(?:y|ys)|zwillinge)(?:`
+      + String.raw`(?: (?!ist |sind |wird )${MOT}){0,3}(?: ist| sind| wird| werden|,)?(?: erst| schon| jetzt| bald| gerade)? (?:${AGE.de} jahre|${MOIS} monate) alt|(?: (?!ist |sind |wird )${MOT})?(?: ist| sind| wird|,)(?: erst| schon| jetzt| bald)? ${AGE.de}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.de} (?:jahre|monate)\)(?![^.!?]{0,60}(?:gratis|kostenlos|ermae?ssigt))|(?: ${MOT})? \(${AGES.de}\)|(?<!kind|kinder|kindern)(?: ${MOT})? \(${AGE.de}\))`
       + String.raw`|${AGE.de}(?: |-)?jae?hrige[nrsm]? (?:sohn(?:es)?|toe?chter|enkel(?:in)?|neffen?|nichte)(?! (?:der|des|von) (?:holding|gruppe|firma|gesellschaft|ag|gmbh))|(?:mein|dein|sein|ihr|unser)(?:e|er|en|em|es)? ${AGE.de}(?: |-)?jae?hrige[nrsm]? (?:kind(?:er|ern|es)?|junge|mae?dchen)`
       + String.raw`|minderjae?hrige[nrsm]? (?:kind(?:er|ern|es)?|sohn(?:es)?|soe?hne|toe?chter|schue?ler\w*|lernende[nr]?|lehrlinge?n?)`
       + String.raw`|(?:kita|schule|kindergarten|klasse|lehrer(?:in)?|klassenlehrer(?:in)?) (?:von )?(?:meine|seine|ihre|unsere)[rsmn] (?:sohn(?:e?s)?|tochter|kind(?:e?s|er|ern)?)|jugendamt\w*|kesb|elterliche[nr]? sorge|schulzeugnis\w*|kindeswohlgefae?hrdung`,
-    it: String.raw`(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|vostr[oa]|miei|mie|tuoi|tue|suoi|sue|nostri|nostre|loro) (?:figli[oae]?|bambin[oaie]|nipot(?:e|i|in[oaie])|figliocci[oa]|gemell[ie])(?:`
+    it: String.raw`(?!vostr[oaie] [^.!?]{0,60}(?:gratis|gratuit|ridott))(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|vostr[oaie]|miei|mie|tuoi|tue|suoi|sue|nostri|nostre|loro) (?:(?:${NOMBRES.it}|[2-9]) )?(?:figli[oae]?|bambin[oaie]|nipot(?:e|i|in[oaie])|figliocci[oa]|gemell[ie])(?:`
       + String.raw`(?: (?!di |ha |hanno )${MOT}){0,3} ?(?:,| di| ha| hanno| compie)(?: quasi| gi[àa]| solo| appena compiuto)? (?:${AGE.it} anni|${MOIS} mesi)(?! di )|, ${AGE.it}(?= ?(?:[,.!?;)]|$))|(?: ${MOT})? \(${AGE.it}(?: anni| mesi)?\))`
       + String.raw`|figli[oae]? minor(?:e|i|enne|enni)|(?:alunn[oaie]|student[ei]|ragazz[oaie]|bambin[oaie]) minorenn[ei]|minorenne di ${AGE.it} anni`
       + String.raw`|(?:scuola|asilo|maestr[ao]|classe) (?:di|del|della|dei|delle) (?:mi[oa]|su[oa]|nostr[oa]|miei|mie|suoi|sue|nostri|nostre) (?:figli[oae]?|bambin[oaie])|responsabilit[àa] genitoriale|pagell[ae] scolastic(?:a|he)`,
-    noms: String.raw`(?:notre|mon|ma|ton|ta|votre|le|la) petite? (\w{2,21}) a ${AGE.fr} ans|(?:anniversaire de|compleanno di|birthday,|geburtstag von) (\w{2,21}),? \(?${AGE.fr} (?:ans|anni|jahre)|${NOM}'s ${AGE.en}(?:st|nd|rd|th) birthday`,
+    noms: String.raw`(?:enfants?|fils|filles?|children|child|kids?|sons?|daughters?|kind(?:er)?|sohn|soe?hne|tochter|toe?chter|figli[oae]?)${DP}(\w{2,21})(?: (?:et|and|und|e) \w{2,21})?(?:, ?| \(| (?<!\b(?:livres?|jouets?|jeux?|v[êe]tements?|v[ée]los?|robes?|rayons?|menus?|collections?|buch|book|libro|toys?) (?:pour )?(?:enfants?|filles?|fils|kids?|children)[^.!?]{0,60}))(?:${AGE.fr} ans|${AGE.en}(?: years?| ?(?:[,.;)]|$))|${AGE.de} jahre|${AGE.it} anni)|(?:notre|mon|ma|ton|ta|votre|le|la) petite? (\w{2,21}) a ${AGE.fr} ans|(?:anniversaire de|compleanno di|birthday,|geburtstag von) (\w{2,21}),? \(?${AGE.fr} (?:ans|anni|jahre)|${NOM}'s ${AGE.en}(?:st|nd|rd|th) birthday`
+      + String.raw`|(?:fils|filles?|enfants?|jumeaux|b[ée]b[ée]) (?:de |d')(\w{2,21}),? (?:a|ont|[âa]g[ée]e?s? de|de) ${AGE.fr} ans|(\w{2,21})'s? (?:sons?|daughters?|kids?|child(?:ren)?|baby)(?: \w{2,21})? (?:is|are|(?:just )?turn(?:s|ed)|aged) ${AGE.en}(?= (?:years?|yrs?)| ?[.,!?;)]|$)`
+      + String.raw`|(?:sohn|tochter|toe?chter|kind(?:er)?|baby) von (\w{2,21}) (?:ist|sind|wird|werden) ${AGE.de}(?= jahre| ?[.,!?;)]|$)|(\w{2,20}s) (?:sohn|tochter|kind(?:er)?) (?:ist|sind|wird) ${AGE.de}(?= jahre| ?[.,!?;)]|$)|figli[oae]? di (\w{2,21}) (?:ha|hanno|compie) ${AGE.it} anni`
+      + String.raw`|(?:votre|vos|your|ihre?|vostr[oaie]) (?:fils|filles?|enfants?|sons?|daughters?|child(?:ren)?|kids?|sohn|tochter|kind(?:er)?|figli[oae]?) (\w{2,21}),? \(?(?:de |a |aged? |is |ist |ha )?(?:${AGE.fr} ans|${AGE.en}(?: years?|(?= ?[.,;)]))|${AGE.de} jahre|${AGE.it} anni)`,
   },
   {
     // L'annonce d'un poste, le budget des salaires, l'avis d'un service de paie, le revenu d'un produit n'en sont pas. Une aide
     // sociale ou le chômage de quelqu'un, si.
     concept: "rémunération et aides d'une personne",
+    pasUnNom: SERVICES,
+    capitalesNommees: true,
     sauf: String.raw`(?:my|his|her|their) (?:\w+ )?(?:salary|wages?) (?:bands?|survey|calculator|ranges?|reports?|data|benchmarks?)|salaires? (?:\w+ )?(?:minimums?|minimal|m[ée]dian|moyen)|(?:\w+ )?gehalt an |(?:minimum|average|median) (?:salary|wage)`,
     fr: String.raw`(?:mon|ton|son|mes|ses|leurs?) (?:(?:ancien|nouveau|premier|futur|dernier|propre)s? )?(?:salaires?|r[ée]mun[ée]rations?)(?! (?:arrive|tombe|(?:est|sera|sont|seront) vers[ée]))|(?:mes|ses) pr[ée]tentions? salariales?`
-      + String.raw`|(?:salaire|r[ée]mun[ée]ration)(?<!(?:cherch|recrut|embauch|poste)[^.!?]{0,90})(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}? ?(?:[:=] ?)?${MONTANT}|(?:mon|ton|son|mes|tes|ses|votre|vos) (?:revenus?|bonus|primes?|treizi[èe]me)(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}? ?(?:[:=] ?)?${MONTANT}`
+      + String.raw`|(?:salaire|r[ée]mun[ée]ration)(?<!(?:cherch|recrut|embauch|poste)[^.!?]{0,90})(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}?(?:(?: (?:19|20)\d\d)?${DP}| ?)${MONTANT}|revenu (?:imposable|du foyer)(?: (?:net|brut))?(?:${DP}| ?)${MONTANT}|revenu${DP}${MONTANT}|(?:jahres|monats)?einkommen${DP}${MONTANT}|(?:household|personal) income(?:${DP}| ?)${MONTANT}|reddito(?: imponibile)?${DP}${MONTANT}|(?:mon|ton|son|mes|tes|ses|votre|vos) (?:revenus?|bonus|primes?|treizi[èe]me)(?! d'assurances?)(?!(?<=\b(?:votre|vos) \w{1,12}) (?:locati\w*|publicitaires?|[ée]nergie|[àa] la (?:conversion|casse|r[ée]novation)))(?: [a-zà-ÿ'][\wà-ÿ'-]{0,30}){0,4}? ?(?:[:=] ?)?${MONTANT}`
       + String.raw`|(?:(?:la|ma|ta|sa|une|cette|votre|derni[èe]re) (?:fiche|feuille) de (?:paie|paye|salaire)(?! automatique)|(?:le|mon|ton|son|un|ce|votre|dernier) (?:bulletin|d[ée]compte|certificat) de (?:paie|paye|salaire)|(?:mes|tes|ses|vos) (?:(?:trois|deux|six) )?(?:derni[èe]res? |derniers? )?(?:fiches|feuilles|bulletins|d[ée]comptes|certificats) de (?:paie|paye|salaire))${PAS_UN_AVIS}`
       + String.raw`|(?:saisies?|avances?) (?:de|sur) (?:le |son |mon )?salaires?|augmentation de (?:mon |son )?salaire(?! (?:g[ée]n[ée]rale|pour tous))`
-      + String.raw`|${QUI.fr}(?<!\bon) (?:gagn|touch|per[çc]o)(?:e|es|ent|ons|ait|aient|ais|is|it|ivent)(?: environ| actuellement| plus de| pr[èe]s de| moins de)? ${GAIN_FR}|${QUI.fr}(?<!(?:factures?|loyers?|abonnements?|acomptes?|devis)) (?:ne |n')?(?:suis|es|est|sommes|[êe]tes|sont|[ée]tais|[ée]tait|[ée]taient|serais?|sera) (?:bien |mal )?pay[ée]e?s? (?:environ |[àa] )?${GAIN_FR}|me (?:paie|paye|paient|payent|paiera) (?:environ )?${GAIN_FR}`
+      + String.raw`|${QUI.fr}(?<!\bon)${PAS_UNE_PERSONNE.fr} (?:gagn|touch|per[çc]o)(?:e|es|ent|ons|ait|aient|ais|is|it|ivent)(?: environ| actuellement| plus de| pr[èe]s de| moins de)? ${GAIN_FR}|${QUI.fr}(?<!(?:factures?|loyers?|abonnements?|acomptes?|devis)) (?:ne |n')?(?:suis|es|est|sommes|[êe]tes|sont|[ée]tais|[ée]tait|[ée]taient|serais?|sera) (?:bien |mal )?pay[ée]e?s? (?:environ |[àa] )?${GAIN_FR}${PRESTATION.fr}|me (?:paie|paye|paient|payent|paiera) (?:environ )?${GAIN_FR}|(?:mon|ma|notre|votre|son|sa|le|la|l') ?${POSTE.fr} (?:du |de la |de l'|des |de |d')${MOT} (?:gagne|touche|per[çc]oit|est pay[ée]e?) (?:environ )?${GAIN_FR}`
       + String.raw`|${QUI.fr} (?:touch(?:e|es|ent|ait)|per[çc]oi[ts]|re[çc]oi[ts]|suis|es|est|sommes|sont|[ée]tait) (?:le |au |du |[àa] l'|l'|des )(?:ch[ôo]mage|rsa|aide sociale|assurance[- ]ch[ôo]mage|prestations? compl[ée]mentaires?)`,
     en: String.raw`(?:my|his|her|their) (?:(?:current|new|old|base|annual|monthly|net|gross|last|own) )?(?:salary|salaries|wages?|payslips?|pay ?slips?|pay ?stubs?|pay ?che(?:ck|que)s?|pay (?:rise|raise|cut))|(?:the|this|a|your) (?:latest |last )?(?:payslip|pay slip|pay ?stub)(?! (?:software|generator|templates?|app|portal))${PAS_UN_AVIS}`
-      + String.raw`|salary(?<!(?:hiring|looking for|recruiting)[^.!?]{0,90})(?: (?:of|is|was|at|to))? ?(?:[:=] ?)?${MONTANT}`
-      + String.raw`|(?:(?:i|you|he|she|they|we|(?:my|your|his|her|their) ${MOT}) (?:earns?|earned|earning)|(?:i|you|he|she|(?:my|your|his|her) ${MOT}) (?:makes?|made))(?: about| around| over| only)? ${GAIN_EN}|(?:${QUI.en}(?<!(?:invoices?|rent|bills?|subscriptions?)) (?:am|is|are|was|were|gets?|got|am getting|is getting)|i'm|he's|she's|they're|you're) paid (?:about |around |over |only )?${GAIN_EN}`
+      + String.raw`|salary(?<!(?:hiring|looking for|recruiting)[^.!?]{0,90})(?:(?: (?:of|is|was|at|to))?(?:(?: (?:19|20)\d\d)?${DP}| ?))${MONTANT}`
+      + String.raw`|(?:(?:i|you|he|she|they|we|(?:my|your|his|her|their) ${MOT})${PAS_UNE_PERSONNE.en} (?:earns?|earned|earning)|(?:i|you|he|she|(?:my|your|his|her) ${MOT})${PAS_UNE_PERSONNE.en} (?:makes?|made))(?: about| around| over| only)? ${GAIN_EN}|(?:(?:i|he|she|we|they|(?:my|your|his|her|our|their) ${MOT})(?<!(?:invoices?|rent|bills?|subscriptions?)) (?:am|is|are|was|were|gets?|got|am getting|is getting)|i'm|he's|she's|they're) paid (?:about |around |over |only )?${GAIN_EN}${PRESTATION.en}|(?:you are|you get|you're) paid (?:about |around |over |only )?${GAIN_EN}${PRESTATION.en}|you (?:were|got) paid (?:about |around |over |only )?(?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:gross|net|${PERIODE})(?!\w)|(?:my|our|your|his|her|the) ${POSTE.en} (?:of|at) (?:the |our )?${MOT} (?:earns|makes|is paid) (?:about |around )?${GAIN_EN}`
       + String.raw`|(?:i'm|he's|she's|${QUI.en} (?:am|is|are|was)) on (?:benefits|welfare|unemployment|universal credit)|wage garnishment|salary advance`,
     de: String.raw`(?:mein|dein|sein|unser)(?:e|er|en|em|es)? (?:(?:aktuelle|neue|alte|letzte|jetzige)[nrsm]? )?(?:(?:brutto|netto|monats|jahres|grund)?(?:gehalt(?:e?s)?|gehae?lter|lohn(?:e?s)?|loe?hne))|ihr (?:gehalt|lohn) (?:ist|war|betrae?gt|liegt|steigt|sinkt)|(?:meine|deine|seine|ihre)[nrs]? (?:letzte[nr]? )?(?:lohn|gehalts)abrechnung(?:en)?${PAS_UN_AVIS}`
-      + String.raw`|(?:gehalt|lohn)(?<!(?:suchen|gesucht|stelle)[^.!?]{0,90})(?: (?:von|betrae?gt|ist|bei|auf))? ?(?:[:=] ?)?${MONTANT}|${QUI.de} verdien(?:e|st|t|te|en|ten)(?: etwa| rund| ca\.?| nur| ue?ber| knapp)? ${GAIN_DE}|(?:bekomm(?:e|st|t|en)|erhalten?|erhae?lt)(?: etwa| rund| nur)? (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:brutto|netto|im monat|pro monat|im jahr|pro jahr)`
+      + String.raw`|(?:(?:brutto|netto|jahres|monats)?(?:gehalt|lohn))(?<!(?:suchen|gesucht|stelle)[^.!?]{0,90})(?: (?:von|betrae?gt|ist|bei|auf|(?:von|im|fue?r) [a-z]{3,9}))?(?:(?: (?:19|20)\d\d)?${DP}| ?)${MONTANT}|${QUI.de}${PAS_UNE_PERSONNE.de} verdien(?:e|st|t|te|en|ten)(?: etwa| rund| ca\.?| nur| ue?ber| knapp)? ${GAIN_DE}|(?:bekomm(?:e|st|t|en)|erhalten?|erhae?lt)(?: etwa| rund| nur)? (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:brutto|netto|im monat|pro monat|im jahr|pro jahr)(?!\w)${PAS_UNE_RECETTE}|(?:mein|dein|sein|ihr|unser)e? ${POSTE.de} (?:der|des|im|vom|von) ${MOT} (?:verdient|bekommt|erhae?lt) (?:etwa |rund )?${GAIN_DE}`
       + String.raw`|${QUI.de} (?:bekomm(?:e|st|t|en)|bezieh(?:e|st|t|en)|erhae?lt|erhalten?) (?:arbeitslosengeld|sozialhilfe|bue?rgergeld|ergae?nzungsleistungen)|(?<!auf dem )lohnausweis(?:es)?|lohnzettel|(?:lohn|gehalts)(?:pfae?ndung|erhoe?hung|vorschuss|vorschusses)(?:en)?`,
     it: String.raw`(?:mi[oa]|tu[oa]|su[oa]|nostr[oa]|loro) (?:(?:nuov|ultim|attual|vecchi)[oae] )?(?:stipendi[oi]?|salari[oi]?|retribuzion[ei])|(?:(?:la|una|mia|tua|sua|questa) (?:ultima )?busta paga|(?:mie|tue|sue) (?:ultime )?(?:(?:tre|due|sei) )?(?:ultime )?buste paga|(?:il|un|mio|tuo|suo) cedolino)${PAS_UN_AVIS}`
-      + String.raw`|stipendio(?: (?:di|da|[èe] di|attuale|mensile|annuo|netto|lordo)){0,2} ?(?:[:=] ?)?${MONTANT}|(?:(?:guadagn[oai]|guadagnano|percepisc(?:o|e|ono))(?: circa| solo| quasi)?|pagat[oa](?: circa)?) (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:nett[oi]|lord[oi])? ?(?:al mese|all'anno|mensili|annui)(?! (?:il|lo|la|l'|i|con|su|di|in) ?(?:negozio|sito|azienda|attivita|attività|app|ditta|abbonament\w*|licenz\w*))`
+      + String.raw`|stipendio(?: (?:di|da|[èe] di|attuale|mensile|annuo|netto|lordo)){0,2}(?:(?: (?:19|20)\d\d)?${DP}| ?)${MONTANT}|(?:il |la |l'|mi[oa] |nostr[oa] |su[oa] )${POSTE.it} (?:del |della |dell'|di )${MOT} (?:guadagna|prende|percepisce) (?:circa )?${GAIN}(?!\w)|${PAS_UNE_PERSONNE.it}(?:(?:guadagn[oai]|guadagnano|percepisc(?:o|e|ono))(?: circa| solo| quasi)?|pagat[oa](?: circa)?) (?:${DEVISE} ?)?${SOMME}(?: ?${DEVISE})? ?(?:nett[oi]|lord[oi])? ?(?:al mese|all'anno|mensili|annui)(?! (?:il|lo|la|l'|i|con|su|di|in) ?(?:negozio|sito|azienda|attivita|attività|app|ditta|abbonament\w*|licenz\w*))`
       + String.raw`|(?:prend[oe]|ricev[oe]|percepisc[oe]) (?:la disoccupazione|la naspi|il reddito di cittadinanza|l'assistenza sociale)|pignoramento dello stipendio|cessione del quinto|aumento di stipendio(?! per tutti)`,
-    noms: String.raw`(?:salaire|r[ée]mun[ée]ration|paie|bonus|stipendio|gehalt|lohn) (?:de|d'|di|von) ?(\w{2,21})(?! (?:sa|ag|gmbh|srl|spa|sarl))|${NOM}(?:'s (?:salary|wages?|pay|payslip)(?! (?:bands?|survey|calculator|ranges?|reports?|data|benchmarks?|day|slips?))|(?<=s) (?:gehalt|lohn)`
-      + String.raw`| (?:gagne|touche|per[çc]oit|est pay[ée]e?) ${GAIN_FR}| (?:est|touche|per[çc]oit) (?:le |au |du )(?:ch[ôo]mage|rsa)| (?:earns?|earned|makes|is paid|gets paid) (?:about |around |over )?${GAIN_EN}| (?:verdient|bekommt|erhae?lt) (?:etwa |rund )?${GAIN_DE}| (?:guadagna|prende|percepisce) (?:circa )?${GAIN}(?!\w))`,
+    noms: String.raw`(?:salaire|r[ée]mun[ée]ration|paie|bonus|stipendio|gehalt|lohn) (?:de|d'|di|von) ?(?:${OCCASION}|(?:avril|april|mai|juni|august|no[ëe]l) )(\w{2,21})(?! (?:sa|ag|gmbh|srl|spa|sarl))|${NOM}(?:'s (?:salary|wages?|pay|payslip)(?! (?:bands?|survey|calculator|ranges?|reports?|data|benchmarks?|day|slips?))|(?<=s) (?:gehalt|lohn)`
+      + String.raw`|${PAS_UNE_PERSONNE.fr} (?:gagne|touche|per[çc]oit) ${GAIN_FR}|(?<!\b(?:factures?|devis|loyers?|acomptes?|abonnements?|commandes?) (?:de |d'|pour )(?:\w{2,21} )?\w{2,21}) est pay[ée]e? ${GAIN_FR}${PRESTATION.fr}| (?:est|touche|per[çc]oit) (?:le |au |du )(?:ch[ôo]mage|rsa)|${PAS_UNE_PERSONNE.en} (?:earns?|earned|makes|is paid|gets paid) (?:about |around |over )?${GAIN_EN}|${PAS_UNE_PERSONNE.de} (?:verdient|bekommt|erhae?lt) (?:etwa |rund )?${GAIN_DE}| (?:guadagna|prende|percepisce) (?:circa )?${GAIN}(?!\w))`,
   },
   {
     // Le syndic d'un immeuble, un syndicat d'initiative, une grève, le passage du délégué syndical, l'Union européenne n'en sont pas.
     concept: "appartenance syndicale",
-    fr: String.raw`syndiqu[ée]e?s?|(?:suis|es|est|sommes|sont|[ée]tait|sera|devenue?|comme|nomm[ée]e?|[ée]lue?|mon|ma|son|sa) (?:une? |le |la )?(?:syndicalistes?|(?:d[ée]l[ée]gu[ée]e?s?|repr[ée]sentante?s?|permanente?s?) (?:syndica(?:le?s?|ux)|du personnel))|(?:cartes?|cotisations?|adh[ée]sion|appartenance|engagement) syndicale?s?`
-      + String.raw`|(?:adh[ée]rente?|membre|d[ée]l[ée]gu[ée]e?|[ée]lue?|encart[ée]e?|cotise|milite|adh[èe]re|adh[ée]r[ée]|inscrite?|affili[ée]e?) (?:de la |de l'|du |de |d'un |d'|[àa] la |[àa] l'|[àa] un |[àa] |au |chez |dans un )?(?:syndicat(?! (?:d'initiative|de copropri|des copropri|de communes|des eaux|de gestion|intercommunal|mixte|professionnel des))|cgt|cfdt|cftc|cfe-cgc|force ouvri[èe]re|fo|unsa|sud-rail|solidaires|unia|syna|ssp|fgtb|csc)`,
-    en: String.raw`(?:trade|labou?r) union (?:members?|membership|reps?|representatives?|dues|card|officials?|stewards?|activists?)|trade unionists?|(?:i'm|he's|she's|${QUI.en} (?:am|is|was|became)) (?:an? |our |the |their )?(?:union (?:member|rep|representative|steward|activist|organi[sz]er)|shop steward)(?! states?)|(?:my|his|her|their) union (?:dues|card|membership|rep)`
+    fr: String.raw`syndiqu[ée]e?s?|syndicat${DP}(?:la |le |l'|[àa] la )?(?:cgt|cfdt|cftc|cfe-cgc|force ouvri[èe]re|fo|unsa|sud-rail|solidaires|unia|syna|ssp|fgtb|csc)|(?:suis|es|est|sommes|sont|[ée]tait|sera|devenue?|comme|nomm[ée]e?|[ée]lue?|mon|ma|son|sa) (?:une? |le |la )?(?:syndicalistes?|(?:d[ée]l[ée]gu[ée]e?s?|repr[ée]sentante?s?|permanente?s?) (?:syndica(?:le?s?|ux)|du personnel))|(?:cartes?|cotisations?|adh[ée]sion|appartenance|engagement) syndicale?s?`
+      + String.raw`|${QUI.fr} (?:suis|es|est|sommes|sont|[ée]tait) [àa] la (?:cgt|cfdt|cftc|cfe-cgc)|(?:adh[ée]rente?|membre|d[ée]l[ée]gu[ée]e?|[ée]lue?|encart[ée]e?|cotise|milite|adh[èe]re|adh[ée]r[ée]|inscrite?|affili[ée]e?) (?:de la |de l'|du |de |d'un |d'|[àa] la |[àa] l'|[àa] un |[àa] |au |chez |dans un )?(?:syndicat(?! (?:d'initiative|de copropri|des copropri|de communes|des eaux|de gestion|intercommunal|mixte|professionnel des))|cgt|cfdt|cftc|cfe-cgc|force ouvri[èe]re|fo|unsa|sud-rail|solidaires|unia|syna|ssp|fgtb|csc)`,
+    en: String.raw`union${DP}(?:unite|unison|gmb|usdaw|teamsters|seiu|uaw|unia)|(?:i'm|he's|she's|(?:i|he|she) (?:am|is|was)|(?:my|his|her) ${MOT} (?:is|was)) (?:also )?a member of the (?:(?:trade|labou?r|teachers'?|workers'?|nurses'?) )?union(?! (?:of|types?|square|jack|city))|(?:trade|labou?r) union (?:members?|membership|reps?|representatives?|dues|card|officials?|stewards?|activists?)|trade unionists?|(?:i'm|he's|she's|${QUI.en} (?:am|is|was|became)) (?:an? |our |the |their )?(?:union (?:member|rep|representative|steward|activist|organi[sz]er)|shop steward)(?! states?)|(?:my|his|her|their) union (?:dues|card|membership|rep)`
       + String.raw`|(?:joined|member of|belongs? to) (?:a|my|his|her|their) (?:(?:trade|labou?r|teachers'?|workers'?|nurses'?) )?union(?! (?:of|types?|square|jack|city|office|call|meeting))|(?:i'm|he's|she's|(?:am|is|are)) in (?:a|the|my|his|her) (?:trade |labou?r |teachers' |workers' )?union(?= ?(?:[.,!?;)]|$)| (?:since|at work|and|too)(?!\w))`,
-    de: String.raw`gewerkschafts(?:mitglied\w*|beitrag(?:s|es)?|beitrae?gen?|ausweis(?:e?s)?|zugehoe?rigkeit)|${QUI.de} (?:bin|ist|war|sind) (?:eine? )?(?:gewerkschafter(?:in)?|gewerkschafts(?:sekretae?r|vertreter|funktionae?r)(?:in)?|betriebsrat|betriebsrae?tin)|mitglied (?:der|bei der|in der|in einer|einer|bei|von) (?:gewerkschaft|unia|syna|ver\.?di|ig metall|igbce|vpod)|(?:ist|bin|war|sind) (?:in (?:der|einer) gewerkschaft|gewerkschaftlich organisiert)`,
-    it: String.raw`(?:(?<=(?:^|[.!?:;,(]) ?)(?:è|e'|e)|sono|siamo|${QUI.it} (?:è|e'|e|era)) (?:una? )?(?:sindacalist[aei]|(?:delegat[oaie]|rappresentant[ei]) sindacal[ei])|(?:iscritt[oaie]|aderent[ei]|tesserat[oaie]|delegat[oaie]) (?:al |alla |all'|a |della |del |a un |ad un )(?:sindacato|cgil|cisl|uil|unia|ocst|fiom|cobas|ugl)|(?:tessera|iscrizione|quota) sindacale`,
+    de: String.raw`gewerkschaft${DP}(?:unia|syna|ver\.?di|ig metall|igbce|vpod)|gewerkschafts(?:mitglied\w*|beitrag(?:s|es)?|beitrae?gen?|ausweis(?:e?s)?|zugehoe?rigkeit)|${QUI.de} (?:bin|ist|war|sind) (?:eine? )?(?:gewerkschafter(?:in)?|gewerkschafts(?:sekretae?r|vertreter|funktionae?r)(?:in)?|betriebsrat|betriebsrae?tin)|mitglied (?:der|bei der|in der|in einer|einer|bei|von) (?:gewerkschaft|unia|syna|ver\.?di|ig metall|igbce|vpod)|(?:ist|bin|war|sind) (?:in (?:der|einer) gewerkschaft|gewerkschaftlich organisiert)`,
+    it: String.raw`sindacato${DP}(?:cgil|cisl|uil|unia|ocst|fiom|cobas|ugl)|(?:(?<=(?:^|[.!?:;,(]) ?)(?:è|e'|e)|sono|siamo|${QUI.it} (?:è|e'|e|era)) (?:una? )?(?:sindacalist[aei]|(?:delegat[oaie]|rappresentant[ei]) sindacal[ei])|(?:iscritt[oaie]|aderent[ei]|tesserat[oaie]|delegat[oaie]) (?:al |alla |all'|a |della |del |a un |ad un )(?:sindacato|cgil|cisl|uil|unia|ocst|fiom|cobas|ugl)|(?:tessera|iscrizione|quota) sindacale`,
     noms: String.raw`${NOM}(?: (?:is|was) (?:an? |our |the )?(?:union (?:member|rep|representative|steward)|shop steward)| (?:ist|war) (?:eine? )?(?:gewerkschafter(?:in)?|betriebsrat|betriebsrae?tin)| (?:è|e'|e) (?:una? )?(?:sindacalista|delegat[oa] sindacale))`,
   },
   {
     // Une fête, une école, un lieu de culte, une règle d'entreprise ne disent la religion de personne ; « Christian » est un prénom.
     concept: "convictions religieuses",
-    fr: String.raw`${EST.fr}${FOI.fr}|(?:de|sa|ma|leur) confession (?:musulmane|juive|catholique|protestante|orthodoxe|isra[ée]lite|[ée]vang[ée]lique|chr[ée]tienne)|convertie?s? (?:[àa] l'islam|au (?:juda[ïi]sme|catholicisme|christianisme|bouddhisme|protestantisme))(?! (?:au|du|vers le) [ivx]+e(?!\w))`
-      + String.raw`|(?:fait|font|fais|faisons|faites|suit|suivons|observe|observons) (?:le|son|notre) (?:ramadan|car[êe]me|shabbat|sabbat)|port(?:e|es|ent|ait|ons) (?:le |un |son |une |la )(?:voile(?! de)|hijab|niqab|foulard islamique|kippa)|mang(?:e|es|ent|eons) (?:(?:que|toujours|strictement) )?(?:halal|casher|kasher)`,
-    en: String.raw`${EST.en}${FOI.en}|(?:practi[cs]ing|devout|born-again) (?:muslim|christian|catholic|jew|protestant|buddhist|hindu)s?|converted to (?:islam|judaism|catholicism|christianity|buddhism)|(?:my|his|her|their) religious (?:beliefs?|affiliation|denomination)`
+    fr: String.raw`(?:${EST.fr}|${DESIGNEE.fr})${FOI.fr}|(?:confession|religion)${DP}${FOI.fr}|(?:de|sa|ma|leur) confession (?:musulmane|juive|catholique|protestante|orthodoxe|isra[ée]lite|[ée]vang[ée]lique|chr[ée]tienne)|convertie?s? (?:[àa] l'islam|au (?:juda[ïi]sme|catholicisme|christianisme|bouddhisme|protestantisme))(?! (?:au|du|vers le) [ivx]+e(?!\w))`
+      + String.raw`|(?:fait|font|fais|faisons|faites|suit|suivons|observe|observons) (?:le|son|notre) (?:ramadan|car[êe]me|shabbat|sabbat)|port(?:e|es|ent|ait|ons) (?:(?:le |un |son )(?:voile(?! d[eu])|hijab|niqab|foulard islamique)|(?:la |une |sa )kippa)|mang(?:e|es|ent|eons) (?:(?:que|toujours|strictement) )?(?:halal|casher|kasher)`,
+    en: String.raw`(?:${EST.en}|${DESIGNEE.en})${FOI.en}|(?:faith|religion|denomination)${DP}(?:${FOI.en}|christian(?!\w))|(?:i'm|he's|she's|${QUI.en} (?:am|is|was)) (?:an? )(?:\w+ )?christian(?= ?(?:[.,!?;)]|$)| (?:and|but)(?!\w))|(?:practi[cs]ing|devout|born-again) (?:muslim|christian|catholic|jew|protestant|buddhist|hindu)s?|converted to (?:islam|judaism|catholicism|christianity|buddhism)|(?:my|his|her|their) religious (?:beliefs?|affiliation|denomination)`
       + String.raw`|(?:observ(?:e|es|ing)|keeps?|fasting (?:for|during)) (?:ramadan|lent|shabbat|sabbath)|(?:wears?|wearing) (?:a |the |her |his )(?:hijab|niqab|headscarf|kippah|yarmulke)|(?:eats?|only eats?|keeps?) (?:halal|kosher)`,
-    de: String.raw`${EST.de}${FOI.de}|(?:meine|deine|seine|ihre|unsere)[rn]? konfession|konfession ?:|konfessionszugehoe?rigkeit|religionszugehoe?rigkeit|(?:meine|seine|ihre)[rn]? religioe?se[nr]? ue?berzeugung(?:en)?|zum (?:islam|judentum|katholizismus|christentum|buddhismus) (?:konvertiert|ue?bergetreten)`
+    de: String.raw`(?:${EST.de}|${DESIGNEE.de})${FOI.de}|(?:meine|deine|seine|ihre|unsere)[rn]? konfession|konfession(?: ?:|${DP}[\wà-ÿ-]+)|konfessionszugehoe?rigkeit|religionszugehoe?rigkeit|(?:meine|seine|ihre)[rn]? religioe?se[nr]? ue?berzeugung(?:en)?|zum (?:islam|judentum|katholizismus|christentum|buddhismus) (?:konvertiert|ue?bergetreten)`
       + String.raw`|faste(?:n|t)?(?: ${MOT}){0,3} (?:im|wae?hrend des) ramadan|trae?gt (?:ein |das |einen )?(?:kopftuch|hidschab|kippa)|(?:isst|esse|essen) (?:nur )?(?:halal|koscher)`,
-    it: String.raw`${EST.it}${FOI.it}|convertit[oaie] (?:all'(?:islam|ebraismo)|al (?:cattolicesimo|cristianesimo|buddismo))|(?:musulman[oa]|cattolic[oa]|ebre[oa]) praticante|di (?:religione|fede|confessione) (?:musulmana|cattolica|ebraica|islamica|ortodossa|protestante|valdese)|(?:mie|sue|mio|suo) (?:convinzioni|credo) religios[eo]`
+    it: String.raw`(?:${EST.it}|${DESIGNEE.it})${FOI.it}|(?:confessione|religione)${DP}(?:${FOI.it}|cristian[oa]|cattolica)|(?:sono|è) una? cristian[oa]|siamo cristiani|convertit[oaie] (?:all'(?:islam|ebraismo)|al (?:cattolicesimo|cristianesimo|buddismo))|(?:musulman[oa]|cattolic[oa]|ebre[oa]) praticante|di (?:religione|fede|confessione) (?:musulmana|cattolica|ebraica|islamica|ortodossa|protestante|valdese)|(?:mie|sue|mio|suo) (?:convinzioni|credo) religios[eo]`
       + String.raw`|(?:facci(?:o|amo)|fa|fanno|osserv[ao]) (?:il )?(?:ramadan|la quaresima|lo shabbat)|port[ao] (?:il |lo )(?:velo|hijab|niqab)|mangi[ao] (?:solo )?(?:halal|kosher)`,
     noms: String.raw`${NOM}(?:${EST_APRES_NOM.fr}${FOI.fr}|${EST_APRES_NOM.en}${FOI.en}|${EST_APRES_NOM.de}${FOI.de}|${EST_APRES_NOM.it}${FOI.it}| (?:fait|observes|macht) (?:le )?ramadan| (?:porte le voile|wears (?:a|the) (?:hijab|headscarf)|trae?gt (?:ein )?kopftuch))`,
   },
   {
     // Le vote d'une assemblée, d'un jury ou d'une équipe devant une maquette n'en est pas un : il faut quelqu'un, et un parti ou un bord.
     concept: "opinions politiques",
-    fr: String.raw`(?:j'ai |${QUI.fr} (?:ne |n')?(?:a |as |ont |avons |avez )?)vot(?:e|es|ent|ons|ait|ais|era|erai|erait|[ée]) (?:toujours |encore )?(?:(?:pour )?(?:les? |la |l')?${PARTI.fr}|(?:pour )?(?:l'|[àa] l')?extr[êe]me[- ](?:droite|gauche)|(?:[àa] |pour la )(?:gauche|droite))(?!\w)${PAS_DU_DESIGN}`
-      + String.raw`|${EST.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! (?:de|[àa]) )|(?:milit(?:e|es|ent|ons|ait)|sympathis(?:e|ent)) (?:chez |au |[àa] |pour |avec )(?:les? |la |l')?${PARTI.fr}`
+    pasUnNom: VILLES,
+    fr: String.raw`(?<!\b(?:est|es|suis|sont|sera|[ée]tait|bien|d[ée]j[àa]) )parti(?: politique)?${DP}(?:les? |la |l')?${PARTI.fr}(?! ?:)|vote${DP}(?:les? |la |l')?${PARTI.fr}(?! ?:)${VOTE_SANS_DESIGN}|${EST.fr}(?:socialiste|communiste|trotskiste)s?(?= ?(?:[.,!?;)]|$)| (?:et|mais|depuis)(?!\w))|(?:j'ai |${QUI.fr} (?:ne |n')?(?:a |as |ont |avons |avez )?)vot(?:e|es|ent|ons|ait|ais|era|erai|erait|[ée]) (?:toujours |encore )?(?:(?:pour )?(?:les? |la |l')?${PARTI.fr}|(?:pour )?(?:l'|[àa] l')?extr[êe]me[- ](?:droite|gauche)|(?:[àa] |pour la )(?:gauche|droite))(?!\w)${VOTE_SANS_DESIGN}`
+      + String.raw`|${EST.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! (?:de|[àa]) )${PAS_SUR_UNE_IMAGE}${PAS_DU_DESIGN}|(?:milit(?:e|es|ent|ons|ait)|sympathis(?:e|ent)) (?:chez |au |[àa] |pour |avec )(?:les? |la |l')?${PARTI.fr}`
       + String.raw`|${QUI.fr}(?:,| suis| es| est| sommes| sont| [ée]tait| fut| reste| a [ée]t[ée])? (?:une? |une? ancienne? |ancienne? )?(?:membre|adh[ée]rente?|militante?|encart[ée]e?|[ée]lue?|sympathisante?|candidate?) (?:du |de la |de l'|des |au |aux |[àa] l'|[àa] la |chez les |pour l'|pour les? )(?:${PARTI.fr}|parti(?: (?:socialiste|lib[ée]ral|communiste|radical|pirate))?(?!\w)(?! (?:pris|prenant)))`
-      + String.raw`|(?:conseill(?:er|[èe]re)|d[ée]put[ée]e?|[ée]lue?|candidate?|s[ée]nat(?:eur|rice)|maire|syndique?|municipale?)(?: (?:communale?|municipale?|cantonale?|nationale?|r[ée]gionale?|aux? \w{1,20}))? ${PARTI.fr}|${QUI.fr} (?:suis|es|est|sommes|sont|[ée]tait) (?:au (?:ps|pss|plr|rn|pcf|rassemblement national)|[àa] (?:l'udc|lfi|la france insoumise)|chez les (?:verts|r[ée]publicains|[ée]cologistes|socialistes))(?!\w)(?! ?\d)|(?:mes|ses|tes|vos|mon|son|ton|votre) (?:opinions?|convictions?|appartenance|engagement) politiques?`,
-    en: String.raw`${QUI.en} (?:(?:always|will|usually|did|am|is|are|have|has|had) )?(?:votes?|voted|voting) (?:for )?(?:the )?${PARTI.en}${PAS_DU_DESIGN}|${QUI.en} (?:am |is |are |was )?(?:an? )?(?:member of the|joined the|card-carrying|registered) (?:(?:labour|conservative|republican|democratic|communist|socialist|green) party|(?:republican|democrat)s?)`
+      + String.raw`|(?:(?<!\b(?:les?|la|du|des|aux?) |\bl')|(?<=\b(?:suis|es|est|sommes|sont|[ée]tait|fut|devient|devenue?s?) (?:les? |la |l')))${ELU}|${ELU}(?! (?:de|du|des) | d')|${QUI.fr} (?:suis|es|est|sommes|sont|[ée]tait) (?:au (?:ps|pss|plr|rn|pcf|rassemblement national)|[àa] (?:l'udc|lfi|la france insoumise)|chez les (?:verts|r[ée]publicains|[ée]cologistes|socialistes))(?!\w)(?! ?\d)|(?:mes|ses|tes|vos|mon|son|ton|votre) (?:opinions?|convictions?|appartenance|engagement) politiques?`,
+    en: String.raw`(?:political party|vote)${DP}(?:the )?${PARTI.en}(?! ?:)${VOTE_SANS_DESIGN}|(?<!\b(?:third|3rd|related) )party${DP}(?:the )?(?!trump|biden|harris)(?:${PARTI.en}|${PARTI.de})(?= ?(?:["'\\.,;!?)}\]]|$))|${QUI.en} (?:(?:always|will|usually|did|am|is|are|have|has|had) )?(?:votes?|voted|voting) (?:for )?(?:the )?${PARTI.en}${VOTE_SANS_DESIGN}|${QUI.en} (?:am |is |are |was )?(?:an? )?(?:member of the|joined the|card-carrying|registered) (?:(?:labour|conservative|republican|democratic|communist|socialist|green) party|(?:republican|democrat)s?)`
       + String.raw`|${EST.en}(?:left|right)-?wing(?:er)?(?= ?(?:[.,!?;)]|$))|${EST.en}(?:republican|democrat|tory|communist|socialist)(?= ?(?:[.,!?;)]|$)| (?:and|but|since)(?!\w))|(?:my|his|her|their) political (?:opinions?|affiliations?|beliefs|views)`,
-    de: String.raw`${QUI.de} (?:hae?tte |hat |habe |haben )?(?:wae?hl(?:e|st|t|te|ten|en)|stimm(?:e|t|te|en) fue?r) (?:immer )?(?:die )?${PARTI.de}${PAS_DU_DESIGN}|(?:mitglied|kandidat(?:in)?) (?:der|bei der|in der|fue?r die) (?:${PARTI.de}|partei)|parteimitglied\w*|parteibuch|(?:meine|deine|seine|ihre)[nr]? politische[nr]? (?:meinung|gesinnung|ue?berzeugung|einstellung)(?:en)?`
-      + String.raw`|${EST.de}(?:links|rechts)(?:extrem|radikal)?(?= ?(?:[.,!?;)]|$))(?<!zu)`,
-    it: String.raw`(?<!\b(?:il|del|un|al) )(?:vot(?:o|a|iamo|ano|ava|er[àa]|er[òo])|(?:ho|ha|hanno|abbiamo) votato) (?:per )?(?:(?:la|il|i|le|l'|al|alla) ?)?${PARTI.it}(?! del )${PAS_DU_DESIGN}|(?:iscritt[oa]|tesserat[oa]|militante|membro|candidat[oa]) (?:al |alla |del |della |dei |di )(?:${PARTI.it}|partito)`
-      + String.raw`|${EST.it}di (?:estrema )?(?:sinistra|destra)|(?:mie|sue|mia|sua|tue|tua) opinion[ei] politic(?:a|he)|(?:mio|suo|tuo) orientamento politico`,
-    noms: String.raw`${NOM}(?:(?: vote (?:pour )?(?:les? |la |l')?${PARTI.fr}| (?:votes|voted) (?:for )?(?:the )?${PARTI.en}| (?:wae?hlt|stimmt fue?r) (?:die )?${PARTI.de}| vota (?:per )?(?:la |il |i )?${PARTI.it})${PAS_DU_DESIGN}|${EST_APRES_NOM.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! de)`
+    de: String.raw`partei${DP}(?:die )?${PARTI.de}(?! ?:)|(?:hae?tten?|hast|habt|hat|haben?) (?:immer |auch )?(?:die )?${PARTI.de} (?:immer )?gewae?hlt${VOTE_SANS_DESIGN}|${EST.de}(?:sozialist|kommunist|sozialdemokrat)(?:in|en)?(?= ?(?:[.,!?;)]|$)| (?:und|aber|seit)(?!\w))|${QUI.de} (?:hae?tte |hat |habe |haben )?(?:wae?hl(?:e|st|t|te|ten|en)|stimm(?:e|t|te|en) fue?r) (?:immer )?(?:die )?${PARTI.de}${VOTE_SANS_DESIGN}|(?:mitglied|kandidat(?:in)?) (?:der|bei der|in der|fue?r die) (?:${PARTI.de}|partei)|parteimitglied\w*|parteibuch|(?:meine|deine|seine|ihre)[nr]? politische[nr]? (?:meinung|gesinnung|ue?berzeugung|einstellung)(?:en)?`
+      + String.raw`|${EST.de}(?:links|rechts)(?:extrem|radikal)(?!\w)|(?:${BORD_DE}) (?:bin|bist|ist|sind|seid|war|waren) (?:(?:nicht|sehr|eher|auch|politisch) ){0,2}(?:links|rechts)(?= ?(?:[.,!?;)]|$))`,
+    it: String.raw`(?:partito|voto)${DP}(?:la |il |i )?${PARTI.it}(?! ?:)${VOTE_SANS_DESIGN}|${EST.it}(?:socialist[ai]|comunist[ai])(?= ?(?:[.,!?;)]|$)| (?:e|ma|da)(?!\w))|(?<!\b(?:il|del|un|al) )(?:vot(?:o|a|iamo|ano|ava|er[àa]|er[òo])|(?:ho|ha|hanno|abbiamo) votato) (?:per )?(?:(?:la|il|i|le|l'|al|alla) ?)?${PARTI.it}(?! del )${VOTE_SANS_DESIGN}|(?:iscritt[oa]|tesserat[oa]|militante|membro|candidat[oa]) (?:al |alla |del |della |dei |di )(?:${PARTI.it}|partito)`
+      + String.raw`|${EST.it}di (?:estrema )?(?:sinistra|destra)(?!\w)${PAS_SUR_UNE_IMAGE}${PAS_DU_DESIGN}|(?:mie|sue|mia|sua|tue|tua) opinion[ei] politic(?:a|he)|(?:mio|suo|tuo) orientamento politico`,
+    noms: String.raw`${NOM}(?:(?: vote (?:pour )?(?:les? |la |l')?${PARTI.fr}| (?:votes|voted) (?:for )?(?:the )?${PARTI.en}| (?:wae?hlt|stimmt fue?r) (?:die )?${PARTI.de}| vota (?:per )?(?:la |il |i )?${PARTI.it})${VOTE_SANS_DESIGN}|${EST_APRES_NOM.fr}(?:de (?:gauche|droite)|d'extr[êe]me[- ](?:gauche|droite))(?! de)${PAS_SUR_UNE_IMAGE}${PAS_DU_DESIGN}`
       + String.raw`| (?:est|is|ist|è|e'|e) (?:une? |an? |eine? |una? )?(?:membre|adh[ée]rente?|militante?|encart[ée]e?|[ée]lue?|member|mitglied|iscritt[oa]) (?:du|de la|des|au|of the|der|bei der|al|alla|del|della) (?:${PARTI.fr}|${PARTI.en}|${PARTI.de}|${PARTI.it}))`,
   },
   {
     // « Es ist schwül », un marché « gay », un débat sur l'identité de genre ne parlent de personne.
     concept: "orientation et identité de genre",
-    fr: String.raw`${EST.fr}(?:(?:femme|homme|personne) )?(?:gays?|lesbiennes?|homos?|bi(?!-)|bisexuel(?:le)?s?|pansexuel(?:le)?s?|transgenres?|trans(?!-)|queers?|non[- ]binaires?)|couples? (?:gays?|homos?|lesbiens?)|(?:son|mon|leur) coming[- ]out|(?:ma|sa) transition de genre|changement de sexe|(?:mon|son|ton|votre|leur) identit[ée] de genre`
+    fr: String.raw`(?:${EST.fr}|${DESIGNEE.fr})(?:(?:femme|homme|personne) )?(?:gays?|lesbiennes?|homos?|bi(?!-)|bisexuel(?:le)?s?|pansexuel(?:le)?s?|transgenres?|trans(?!-)|queers?|non[- ]binaires?)|orientation(?: sexuelle)?${DP}(?:gay|homo|bi(?!-)|lesb|h[ée]t[ée]ro|pansex|asex)\w*|couples? (?:gays?|homos?|lesbiens?)|(?:son|mon|leur) coming[- ]out|(?:ma|sa) transition de genre|changement de sexe|(?:mon|son|ton|votre|leur) identit[ée] de genre`
       + String.raw`|mon (?:mari|[ée]poux|copain|compagnon)(?!\w)[^.!?]{0,40}je suis un homme|ma (?:femme|[ée]pouse|copine|compagne)(?!\w)[^.!?]{0,40}je suis une femme`,
-    en: String.raw`${EST.en}(?:gay|lesbians?|bi(?!-)|bisexual|homosexual|pansexual|transgender|trans(?!-)|queer|non-?binary)(?!\w)(?! (?:bars?|clubs?|pride|friendly))|sexual orientation|(?:my|his|her|their) gender identity|gender reassignment`,
-    de: String.raw`(?<!\b(?:es|wetter|luft|sommer|abend) ist )${EST.de}(?:schwul|lesbisch|bi(?!-)|bisexuell|homosexuell|transgender|trans(?!-)|queer|non-?binae?r)|homosexuell\w*|sexuelle[nr]? orientierung|(?:meine|seine|ihre)[nr]? geschlechtsidentitae?t|geschlechtsangleichung`,
-    it: String.raw`${EST.it}(?:(?:donna|uomo|persona) )?(?:gay|lesbic(?:a|he)|bisessual[ei]|transgender|transessual[ei]|trans(?!-))|omosessual[ei]|orientamento sessuale|(?:mia|sua) identit[àa] di genere`,
+    en: String.raw`(?:${EST.en}|${DESIGNEE.en})(?:gay|lesbians?|bi(?!-)|bisexual|homosexual|pansexual|transgender|trans(?!-)|queer|non-?binary)(?!\w)(?! (?:bars?|clubs?|pride|friendly))|sexual orientation|(?:my|his|her|their) gender identity|gender reassignment`,
+    de: String.raw`(?<!\b(?:es|wetter|luft|sommer|abend) ist )(?:${EST.de}|${DESIGNEE.de})(?:schwul|lesbisch|bi(?!-)|bisexuell|homosexuell|transgender|trans(?!-)|queer|non-?binae?r)|homosexuell\w*|sexuelle[nr]? orientierung|(?:meine|seine|ihre)[nr]? geschlechtsidentitae?t|geschlechtsangleichung`,
+    it: String.raw`(?:${EST.it}|${DESIGNEE.it})(?:(?:donna|uomo|persona) )?(?:gay|lesbic(?:a|he)|bisessual[ei]|transgender|transessual[ei]|trans(?!-))|omosessual[ei]|orientamento sessuale|(?:mia|sua) identit[àa] di genere`,
     noms: String.raw`${NOM}(?:${EST_APRES_NOM.fr}|${EST_APRES_NOM.en}|${EST_APRES_NOM.de}|${EST_APRES_NOM.it})(?:gays?|lesbiennes?|lesbian|lesbisch|lesbica|homo|homosexuel(?:le)?|homosexual|bi(?!-)|bisexuel(?:le)?|bisexual|bisexuell|bisessuale|transgenre|transgender|transessuale|trans(?!-)|queer|non-?binary|non[- ]binaire|schwul)(?!\w)(?! (?:bars?|clubs?|pride|friendly))`,
   },
   {
@@ -642,14 +742,35 @@ export const CONCEPTS_A: readonly ConceptA[] = [
 
 // Santé et droit (CONCEPTS_A). Le début d'un mot par \b, sa fin par (?!\w). Lus sur la lecture du vocabulaire, noms de
 // fichier et CamelCase coupés compris (lectureVocabulaire).
-const CONCEPTS_MOTS = CONCEPTS_A.map((c) => motifConcept(c));
+//
+// Chaque motif relit tout le texte : les petits concepts se lisent donc ensemble, par paquets d'environ 2 Ko, mesurés les plus
+// rapides. Plus gros, un paquet s'essaie plus lentement à chaque mot. Le résultat ne change pas : un paquet trouve ce qu'un de
+// ses concepts trouve, et chacun garde ses exclusions.
+const PAQUET = 2_000;
+export const CONCEPTS_MOTS: readonly RegExp[] = enPaquets(CONCEPTS_A.map((c) => corpsConcept(c))).map(motifDe);
+
+/** Des corps de motif réunis, du plus court au plus long. Un corps plus long qu'un paquet reste seul. */
+function enPaquets(corps: readonly string[]): string[] {
+  const paquets: string[] = [];
+  for (const c of [...corps].sort((a, b) => a.length - b.length)) {
+    const dernier = paquets.length - 1;
+    if (dernier >= 0 && paquets[dernier].length + c.length < PAQUET) paquets[dernier] += `|${c}`;
+    else paquets.push(c);
+  }
+  return paquets;
+}
+
 /** Leurs tournures avec un nom, lues à part : la majuscule du nom compte, celle des autres mots non. */
-const CONCEPTS_NOMS = CONCEPTS_A.flatMap((c) => (c.noms ? [new RegExp(String.raw`\b(?:${c.noms})(?!\w)`, "gi")] : []));
+const CONCEPTS_NOMS = CONCEPTS_A.flatMap((c) => (c.noms ? [{ c, motif: new RegExp(String.raw`\b(?:${c.noms})(?!\w)`, "gi") }] : []));
 
 /** Une tournure avec un nom est là, et c'en est bien un. Sans matchAll, qui refait le motif à chaque appel : il se lirait plus lentement. */
-function nomme(motif: RegExp, t: string): boolean {
+function nomme({ c, motif }: (typeof CONCEPTS_NOMS)[number], t: string): boolean {
   motif.lastIndex = 0;
-  for (let m = motif.exec(t); m; m = motif.exec(t)) if (estUnNom(m.slice(1).find((g) => g !== undefined) ?? "")) return true;
+  for (let m = motif.exec(t); m; m = motif.exec(t)) {
+    const nom = m.slice(1).find((g) => g !== undefined) ?? "";
+    const debut = m.index + m[0].indexOf(nom);
+    if (estUnNom(nom, t.slice(Math.max(0, debut - 40), debut), c)) return true;
+  }
   return false;
 }
 
@@ -658,8 +779,14 @@ function nomme(motif: RegExp, t: string): boolean {
  * la langue qui trouve le mot.
  */
 export function motifConcept(c: ConceptA, langue?: "fr" | "en" | "de" | "it"): RegExp {
+  return motifDe(corpsConcept(c, langue));
+}
+function corpsConcept(c: ConceptA, langue?: "fr" | "en" | "de" | "it"): string {
   const corps = langue ? c[langue] : [c.fr, c.en, c.de, c.it, c.es].filter(Boolean).join("|");
-  return new RegExp(String.raw`\b${c.avant ? `(?<!${c.avant})` : ""}${c.sauf ? `(?!${c.sauf})` : ""}(?:${corps})(?!\w)`, "i");
+  return `${c.avant ? `(?<!${c.avant})` : ""}${c.sauf ? `(?!${c.sauf})` : ""}(?:${corps})`;
+}
+function motifDe(corps: string): RegExp {
+  return new RegExp(String.raw`\b(?:${corps})(?!\w)`, "i");
 }
 
 // Le reste du vocabulaire, lu sans couper « _ » ni le CamelCase : « ${DB_MDP} » est un nom de variable, pas un secret dit.
@@ -822,11 +949,20 @@ function lectureCommune(t: string): string {
 /** La prophylaxie du VIH, écrite comme son sigle : « prep » en minuscules est une préparation (« meal prep »). */
 const PREP = /\bPrEP\b/;
 
-function vocabulaireA(t: string): boolean {
-  const commune = lectureCommune(t);
-  if (PREP.test(commune) || MOTS_A.some((r) => r.test(commune))) return true;
-  const v = coupee(commune);
-  return CONCEPTS_MOTS.some((r) => r.test(v));
+/**
+ * Le vocabulaire dans les lectures d'un texte, l'une après l'autre : les garder toutes prendrait, sur un long texte, la
+ * mémoire de plusieurs copies. Une lecture qui ne diffère de la précédente que par ses blancs est ici la même : lue une fois.
+ */
+function vocabulaireA(ls: readonly string[]): boolean {
+  let precedente: string | undefined;
+  return ls.some((l) => {
+    const commune = lectureCommune(l);
+    if (commune === precedente) return false;
+    precedente = commune;
+    if (PREP.test(commune) || MOTS_A.some((r) => r.test(commune))) return true;
+    const v = coupee(commune);
+    return CONCEPTS_MOTS.some((r) => r.test(v));
+  });
 }
 
 /** Les tournures avec un nom (CONCEPTS_A, noms). */
@@ -936,7 +1072,7 @@ export function lectures(t: string, borne = CROISSANCE * t.length + MARGE): read
   return lire(t, borne)?.toutes ?? null;
 }
 
-/** Les lectures d'un texte, et les deux premières seules (Detecteur, cellules). */
+/** Les lectures d'un texte, et les deux premières seules (Detecteur, `cellules`). */
 interface Lues {
   toutes: readonly string[];
   cellules: readonly string[];
@@ -946,7 +1082,7 @@ function lire(t: string, borne = CROISSANCE * t.length + MARGE): Lues | null {
   if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return { toutes: [t], cellules: [t] };
   const signes = lectureDesSignes(t, borne);
   if (signes === null) return null;
-  const separes = signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " ").replace(BLANCS, " ");
+  const separes = reunirBlancs(signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " "));
   return { toutes: [...new Set([t, signes, separes])], cellules: [...new Set([t, signes])] };
 }
 
@@ -966,16 +1102,92 @@ export function trouveCle(t: string, borne?: number): boolean {
 }
 
 /**
+ * Un signe encodé dans une adresse (« %2F »), même deux fois (« %252F »). Une suite de signes hors de l'ASCII visible (une fin de
+ * ligne, une espace insécable, « ° », « é ») se lit comme une espace.
+ */
+const encode = (sauf = "") => new RegExp(`(?:%${sauf}(?:25)*[0189A-F][0-9A-F])+|%${sauf}(?:25)*([2-7][0-9A-F])`, "gi");
+const ENCODE = encode();
+/** « % » entre un nombre et quatre chiffres peut être un signe du texte (« 100%4111… »). « %20 » et « %25 » restent des signes encodés. */
+const POUR_CENT = "(?<=[0-9] ?%)(?!2[05])[0-9]{4}";
+const AVEC_POUR_CENT = new RegExp(`%${POUR_CENT}`);
+const ENCODE_SAUF_POUR_CENT = encode(`(?!${POUR_CENT})`);
+/**
+ * Le texte décodé ; `signe` remplace chaque signe décodé. Signe par signe, et non par `replace`, qui garde toutes les occurrences en
+ * mémoire avant de commencer.
+ */
+function decoder(t: string, encodes = ENCODE, signe?: string): string {
+  let lu = "";
+  let fin = 0;
+  for (const m of t.matchAll(encodes)) {
+    lu += t.slice(fin, m.index) + (signe ?? (m[1] ? String.fromCharCode(parseInt(m[1], 16)) : " "));
+    fin = m.index + m[0].length;
+  }
+  return fin ? lu + t.slice(fin) : t;
+}
+/** Un montant à deux décimales, une année ou la plupart des dates en chiffres, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
+const MONTANT_OU_DATE =
+  /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:0[1-9]|[12][0-9]|3[01])([/-])(?:0[1-9]|1[0-2])\1(?:19|20)[0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
+/** Un IBAN en groupes de quatre, comme il s'imprime. */
+const PAR_QUATRE = /^(?:[A-Z0-9]{4}[ .-])+[A-Z0-9]{1,4}$/i;
+/**
+ * Un IBAN collé à un mot (« ref_BE68… », « ref%2FBE68… », « refBE68… ») : aucune limite de mot n'en marque le début ni la fin. Il
+ * compte au format exact de son pays, longueur comprise, et tout en majuscules ou tout en minuscules : un jeton tiré au hasard mêle
+ * les deux. Un chiffre qui le suit en fait un nombre plus long (une date et son heure auraient la clé une fois sur cent), sauf si l'IBAN
+ * est en groupes, ou si `MONTANT_OU_DATE` admet la suite.
+ */
+function ibanColle(t: string): boolean {
+  for (const m of t.matchAll(/(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?))/gi)) {
+    const s = sansEspaces(m[1]);
+    for (const v of auFormat(s.toUpperCase())) {
+      if (!(s.startsWith(v) || s.startsWith(v.toLowerCase())) || !ibanValide(v)) continue;
+      let fin = m.index;
+      for (let n = 0; n < v.length; fin++) if (/[A-Z0-9]/i.test(t[fin])) n++;
+      if (!/[0-9]/.test(t.charAt(fin)) || PAR_QUATRE.test(t.slice(m.index, fin)) || MONTANT_OU_DATE.test(t.slice(fin, fin + 40))) return true;
+    }
+  }
+  return false;
+}
+/**
+ * Les groupes du compte dans les pays où il s'écrit aussi comme avant l'IBAN : la banque, le guichet, le compte et sa clé, dans l'ordre
+ * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les six
+ * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »), et les huit du compte aussi
+ * (« 31926819 », « 3192 6819 »). Les huit et dix chiffres de l'Allemagne se lisent déjà par quatre.
+ */
+const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 4, 4] };
+const IBAN_NATIONAL = new RegExp(
+  `\\b(?=((?:${Object.entries(GROUPES_NATIONAUX).map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`).join("|")})\\b))`,
+  "gi",
+);
+/**
  * Un IBAN en majuscules ou non, groupé par des espaces, des points ou des tirets. Chaque début possible est essayé : un groupe qui
  * précède l'IBAN (« ab12 », la fin d'un identifiant) n'en avale pas les premiers chiffres.
  */
-const ibanDans = (t: string) => [...t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)].some((m) => debuts(m[1]).some(([s]) => ibanValide(s)));
+function ibanSeul(t: string): boolean {
+  for (const m of t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)) if (debuts(m[1]).some(([s]) => ibanValide(s))) return true;
+  for (const m of t.matchAll(IBAN_NATIONAL)) if (ibanValide(m[1])) return true;
+  return false;
+}
 
 /**
  * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
- * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
+ * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche. Ses huit premiers se cherchent avant ce qui les
+ * précède : sur un long texte, c'est bien plus rapide.
  */
-const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+const UUID = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+/** Le même, avec ses quatre tirets ou sans aucun : un numéro collé et une date peuvent en imiter un, leurs tirets posés à moitié. */
+const UUID_ENTIER = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
+/** Un texte sans ses UUID, chacun à sa place pour que rien ne se rejoigne. */
+const sansUuid = (t: string, uuid = UUID_ENTIER) => t.replace(uuid, (u) => "|".repeat(u.length));
+
+/** Un IBAN, seul ou collé à un mot, dans le texte décodé puis tel quel (« 100%DE89… »). Le second se cherche hors des UUID. */
+function ibanDans(t: string): boolean {
+  if (ibanSeul(t)) return true;
+  // Les UUID ne se retirent que si un premier passage trouve un IBAN : le cas est rare.
+  const colle = (lu: string) => ibanColle(lu) && ibanColle(sansUuid(lu));
+  const lu = decoder(t);
+  return colle(lu) || (lu !== t && colle(t));
+}
+
 /**
  * Les débuts et les longueurs des cartes de paiement : UATP, GPN, JCB, Mastercard et Mir, Diners Club, China T-Union, American
  * Express, Visa, tout ce qui commence par 5 ou par 6 (Mastercard, Maestro, Discover, UnionPay, RuPay, Verve), RuPay en 81 et 82,
@@ -984,25 +1196,107 @@ const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?
 const RESEAUX =
   /^(?:1\d{14}|1946\d{12,15}|2131\d{11}|2[2-7]\d{14,17}|3[0689]\d{12,17}|31\d{17}|3[47]\d{13}|35\d{14,17}|4(?:\d{12}|\d{15}|\d{17,18})|[56]\d{12,18}|8(?:[12]\d\d|600)\d{12,15}|9\d{15,18})$/;
 
+/** Les cartes de carburant, qui commencent par 7. */
+const CARBURANT = /^7\d{15,18}$/;
+/** Le début et la longueur d'une vraie carte, de paiement ou de carburant. */
+const debutDeCarte = (s: string) => RESEAUX.test(s) || CARBURANT.test(s);
+
+/** Une date à la milliseconde (« 20261226184512123 »), ou des millisecondes écrites en microsecondes : un horodatage, pas un identifiant. */
+const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
+/**
+ * Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, produit de Google Shopping, SIRET, code-barres,
+ * colis, contact Google, brouillon Gmail.
+ */
+const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19})$/i;
+/** Un téléphone de treize chiffres après son « + » (Allemagne, Autriche, ou Royaume-Uni avec son zéro). */
+const TELEPHONE = /(?<![A-Z0-9])\+4(?:[39][0-9]|40)[0-9]{10}$/i;
+/** L'image, la vidéo ou l'animation que Messenger enregistre (« received_1234567890123456.jpeg »), jusqu'au bout de ses chiffres. */
+const RECU = /(?<![A-Z0-9_])received_[0-9]{15,17}$/i;
+/** La fin de son nom, avec ce qu'y ajoute une copie ou une vignette (« (1) », « -300x225 »). */
+const FIN_IMAGE = /^(?: ?\([0-9]{1,3}\)|[ _-][0-9]{1,4}(?:x[0-9]{1,4})?|-scaled)?\.(?:jpe?g|png|gif|webp|mp4)(?![A-Z0-9])/i;
+/**
+ * Des débuts que `RESEAUX` admet et qui, contre un mot, sont ceux d'identifiants : 1000 (un compte de réseau social ; aucune carte UATP
+ * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), plus de seize avec le
+ * début d'une Mastercard, qui en a toujours seize (une campagne publicitaire), dix-huit qui commencent par 63 ou 64 (un horodatage .NET,
+ * dans chaque lien d'un mail protégé par Outlook), et par 9 ce qui n'est ni Troy ni NAPAS (un suivi de colis).
+ */
+const DEBUT_IDENTIFIANT = /^(?:1000|[56].{12,14}$|2(?!20[0-4]).{16}|5[1-5].{15}|6[34].{16}$|9(?!704|792))/;
+/** Le mot qui nomme une carte, juste devant elle (« card_number= ») : ses chiffres ne sont alors ni un SIRET, ni un code-barres, ni un téléphone. */
+const NOMMEE_CARTE = /(?<![A-Z])(?:carte|card|pan)(?:[^A-Z0-9]*(?:number|numero|num|no|nr))?[^A-Z0-9]*$/i;
+/** Treize chiffres à la clé d'un code-barres (une photo de produit). */
+const codeBarres = (s: string) => s.length === 13 && [...s].reduce((somme, c, i) => somme + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0;
+/** Quatorze chiffres dont les neuf premiers, le SIREN, ont aussi leur clé : un SIRET (une facture). Des zéros devant ne la changent pas. */
+const siret = (s: string) => s.length === 14 && luhn("0000" + s.slice(0, 9));
+/** Seize chiffres, ou une American Express : deux cartes liées par « _ » ne comptent que dans ces longueurs, les plus courantes. */
+const COURANTE = /^(?:[0-9]{16}|3[47][0-9]{13})$/;
+/** Une suite de lettres et de chiffres, si elle est tout entière en hexadécimal. */
+const hexa = (s: string) => (/^[0-9A-F]*$/i.test(s) ? s : "");
+/**
+ * Une carte collée à un mot (« ref_4111… », « ref%2F4111… », « 4111…CHF »), dans l'un de ses groupes usuels, tous séparés par le même
+ * signe, avec le début et la longueur d'une vraie carte. Beaucoup d'identifiants s'écrivent ainsi et gardent leur lecture : ceux que leur
+ * début, leur clé ou leur préfixe désigne, une empreinte (au moins huit signes hexadécimaux autour), un nombre à virgule (dix-sept
+ * chiffres au plus en tout, sans le zéro de devant), deux longs identifiants liés par « _ » (quinze chiffres ou plus, sauf un horodatage
+ * ou une autre carte).
+ */
+function carteCollee(brut: string, encodes: RegExp): boolean {
+  const lu = decoder(brut, encodes);
+  // Le décodage peut découvrir un UUID (« %252F279ff18e-… »).
+  const t = lu === brut ? lu : sansUuid(lu);
+  // Le même texte, un signe nul à la place de chaque signe encodé : là où les deux diffèrent, un signe l'était.
+  let codes: string | undefined;
+  for (const m of t.matchAll(/(?<![0-9])(?=([0-9]{4,19}(?![0-9])(?:([ .-])[0-9]{1,6}(?![0-9])(?:\2[0-9]{1,6}(?![0-9])){0,3})?))/g)) {
+    const groupes = m[1].split(/[ .-]/);
+    for (let n = 1, fin = m.index - 1; n <= groupes.length; n++) {
+      fin += groupes[n - 1].length + 1;
+      const g = groupes.slice(0, n);
+      const s = g.join("");
+      if (!(formeCarte(g) || g.map((x) => x.length).join() === "4,6,4") || !RESEAUX.test(s) || DEBUT_IDENTIFIANT.test(s) || !luhn(s)) continue;
+      const devant = t.slice(Math.max(m.index - 64, 0), m.index);
+      const derriere = t.slice(fin, fin + 64);
+      if (!/[A-Z_]$/i.test(devant) && !/^[A-Z_]/i.test(derriere)) {
+        const autour = [Math.max(m.index - 1, 0), fin];
+        codes ??= decoder(brut, encodes, "\0");
+        if (codes.slice(...autour) === t.slice(...autour)) continue;
+      }
+      if (n === 1 && (((codeBarres(s) || siret(s) || TELEPHONE.test(devant + s)) && !NOMMEE_CARTE.test(devant)) || NOMME.test(devant + s) || (RECU.test(devant + s) && FIN_IMAGE.test(derriere)))) continue;
+      const empreinte = hexa(/[A-Z0-9]*$/i.exec(devant)![0]) + hexa(/^[A-Z0-9]*/i.exec(derriere)![0]);
+      if (empreinte.length >= 8) continue;
+      const entier = /(?<![0-9.])([0-9]+)\.$/.exec(devant)?.[1];
+      if (entier && entier.replace(/^0+/, "").length + s.length <= 17) continue;
+      const liee = /(?<![0-9])([0-9]{15,19})_$/.exec(devant)?.[1] ?? /^_([0-9]{15,19})(?![0-9])/.exec(derriere)?.[1];
+      if (!liee || HORODATAGE.test(liee) || (COURANTE.test(s) && COURANTE.test(liee) && RESEAUX.test(liee) && luhn(liee))) return true;
+    }
+  }
+  return false;
+}
+
 /** Une carte, sans les zéros devant elle (« 0.00 », ou un numéro complété à gauche) : ils ne changent pas sa clé. */
 function deReseau(s: string): boolean {
   const n = s.replace(/^0+/, "");
-  return RESEAUX.test(n) && luhn(n);
+  return debutDeCarte(n) && luhn(n);
 }
 
 /** Une suite de blancs, comme un seul signe : une fin de ligne, une tabulation ou une espace. */
 const genreDeBlanc = (blancs: string) => (/[\n\v\f\r\u2028\u2029]/.test(blancs) ? "\n" : blancs.includes("\t") ? "\t" : " ");
 const DATE = /^(?:(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d|(?:19|20)\d\d[./-](?:0?[1-9]|1[0-2])[./-](?:0?[1-9]|[12]\d|3[01]))$/;
 const DECIMAL = /^\d+\.\d{1,3}$/;
+/** Un seul nombre de treize chiffres ou plus, en groupes de trois, avec ses centimes : aucun montant n'est si grand. */
+const GRAND_NOMBRE = /^\s*\d{1,3}(?: \d{3}){4,}\.\d\d\s*$/;
 /** Un téléphone français en tête d'un passage, avec autre chose que des paires après lui : sans son zéro, il a le début d'une carte. */
-const TELEPHONE = /^0[1-9](?:[ .]\d\d){4}\s(?!(?:\d\d\s)*\d\d?[./-]*$)/;
+const TELEPHONE_FRANCAIS = /^0[1-9](?:[ .]\d\d){4}\s(?!(?:\d\d\s)*\d\d?[./-]*$)/;
+/**
+ * Un mobile en 07 en tête d'un passage, d'un trait ou dans ses groupes usuels (« 079 555 12 34 », « 0721 555 107 », « 07700 900 123 ») :
+ * sans son zéro, il a le début d'une carte de carburant.
+ */
+const MOBILE = /^07(?:\d[ ./-]?\d{3}[ ./-]?\d\d[ ./-]?\d\d|\d\d[ .-]\d{3}[ .-]\d{3}|\d{3} ?\d{3} ?\d{3})\s/;
 /**
  * Des valeurs qui se suivent, pas un numéro : une date ou un nombre à décimales y est seul entre des blancs. Entre deux ou
  * trois mots qui n'ont qu'un genre de signe, il faut une date, et deux valeurs s'il n'y a que deux mots : une carte écrite avec des
  * points et coupée une ou deux fois (« 4111.11 », « 11.1111.1111 ») reste lue. `entier` : le passage, ses bouts de mots complétés.
  */
 function valeursVoisines(passage: string, entier: string): boolean {
-  if (TELEPHONE.test(entier)) return true;
+  if (GRAND_NOMBRE.test(entier)) return false;
+  if (TELEPHONE_FRANCAIS.test(entier) || MOBILE.test(entier)) return true;
   const mots = entier.split(/\s+/);
   const [dates, decimaux] = [DATE, DECIMAL].map((r) => mots.filter((x) => r.test(x)).length);
   if (mots.length > 3 || new Set(passage.replace(/[\d\s]/g, "")).size > 1) return dates + decimaux > 0;
@@ -1037,9 +1331,10 @@ function carteSeule(t: string, signes?: string): boolean {
         const forme = formeCarte(chiffres.slice(i, j));
         const suite = forme || (cle && i === 0 && j > dernier) ? chiffres.slice(i, j).join("") : "";
         if (!suite || !luhn(suite)) continue;
-        if (forme && RESEAUX.test(suite)) return true;
+        if (forme && debutDeCarte(suite)) return true;
         ecrit ??= signes!.replace(BLANCS, genreDeBlanc);
         const [debut, fin] = [index + groupes[i].index, index + groupes[j - 1].index + chiffres[j - 1].length];
+        // Sur une seule ligne, sa forme suffit, sauf si elle commence comme un téléphone (0) ou une année (19, 20) : une facture, un horodatage.
         if (forme && !/^(?:0|19|20)/.test(suite) && !/[\t\n]/.test(ecrit.slice(debut, fin))) return true;
         const premiers = premiersChiffres(t.slice(Math.max(0, debut - 30), debut));
         for (const { index: k } of `${premiers}0`.matchAll(/\d+/g)) {
@@ -1052,15 +1347,37 @@ function carteSeule(t: string, signes?: string): boolean {
   return false;
 }
 /**
- * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID, chacun à sa
- * place pour que rien ne se rejoigne. Une suite de chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie
- * carte, dans n'importe quels groupes.
+ * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID. Une suite de
+ * chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie carte, dans n'importe quels groupes.
  */
 function carteDans(t: string, signes?: string): boolean {
-  const sans = t.replace(UUID, (u) => "|".repeat(u.length));
+  const sans = sansUuid(t, UUID);
   if (carteSeule(sans, signes)) return true;
+  // `UUID` trouve aussi les UUID entiers : s'il n'a rien trouvé, il n'y en a pas.
+  const entier = sans === t ? t : sansUuid(t);
+  if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;
   const touche = (debut: number, fin: number) => sans.slice(debut, fin) !== t.slice(debut, fin);
-  return sans !== t && [...t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g)].some((m) => debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s)));
+  if (sans === t) return false;
+  for (const m of t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g))
+    if (touche(m.index, m.index + m[1].length) && debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s))) return true;
+  return false;
+}
+/**
+ * Huit nombres de trois ou quatre chiffres à la suite, ou plus, séparés par le même signe : une liste (des codes postaux, des quantités),
+ * et non une carte. Une liste à espaces n'entame pas un numéro écrit avec un autre signe, juste avant ou juste après elle.
+ */
+const LISTE = /(?<!\d[./-])\b(?:\d{3,4} {1,3}){7,}\d{3,4}\b(?![./-]\d)|\b\d{3,4}([./-])(?:\d{3,4}\1){6,}\d{3,4}\b/g;
+/**
+ * Une carte en groupes après un autre nombre (« 26.12.2026 4111 1111 1111 1111 ») : elle se cherche à chaque début de groupe, en
+ * 4-4-4-4, 4-6-5 ou 4-6-4, le même signe entre les groupes, avec le début et la longueur d'une vraie carte. Celles qui commencent par
+ * 5 ou 6 ont ici seize chiffres ou plus. Dans une ligne ou une cellule seulement (cellules) : une colonne de nombres à quatre chiffres
+ * en aurait souvent la forme.
+ */
+function carteApresNombre(t: string): boolean {
+  const sans = t.replace(LISTE, (l) => "|".repeat(l.length));
+  for (const m of sans.matchAll(/\b(?=(\d{4}( {1,3}|[./-])(?:\d{6}\2\d{4,5}|\d{4}\2\d{4}(?:\2\d{4})?\2\d{1,4})\b))/g))
+    if (debuts(m[1]).some(([s]) => RESEAUX.test(s) && !/^[56]\d{12,14}$/.test(s) && luhn(s))) return true;
+  return false;
 }
 
 /** Ce qui sépare deux groupes d'un numéro, et une fin de ligne parmi ces signes ; un saut de ligne ou une tabulation s'écrit « \n » ou « \t » en JSON. */
@@ -1069,7 +1386,7 @@ const FIN_DE_LIGNE = /[\n\r]|\\[nr]/;
 /** Des groupes de la même taille, huit chiffres au plus, le dernier parfois plus court. */
 const reguliers = (l: number[]) => l[0] <= 8 && l.slice(0, -1).every((n) => n === l[0]) && l[l.length - 1] <= l[0];
 /** Une date, un nombre à décimales ou un téléphone parmi les mots d'un passage. */
-const valeurDans = (mots: string) => TELEPHONE.test(mots) || mots.split(/\s+/).some((x) => DATE.test(x) || DECIMAL.test(x));
+const valeurDans = (mots: string) => TELEPHONE_FRANCAIS.test(mots) || mots.split(/\s+/).some((x) => DATE.test(x) || DECIMAL.test(x));
 /**
  * Le numéro d'une carte dont une partie au moins est dans le passage de `debut` à `fin`, ou un IBAN qui commence dans ce passage ou juste
  * avant. La carte a son début, sa longueur et sa clé, dans des groupes réguliers (une fin de ligne a pu en couper un), ou dans d'autres
@@ -1086,7 +1403,7 @@ function numeroTouche(t: string, ecrit: string, debut: number, fin: number, depu
     for (let j = i; j < g.length && s.length + g[j].s.length <= 19; j++) {
       if (j > i && !ENTRE_GROUPES.test(ecrit.slice(g[j - 1].fin, g[j].debut))) break;
       s += g[j].s;
-      if (g[j].fin <= debut || s.length < 12 || !RESEAUX.test(s) || !luhn(s)) continue;
+      if (g[j].fin <= debut || s.length < 12 || !debutDeCarte(s) || !luhn(s)) continue;
       const l = g.slice(i, j + 1).map((x) => x.s.length);
       if (reguliers(l) || !valeurDans(motsEntiers(ecrit, g[i].debut, g[j].fin))) return true;
       for (let k = 1; k < l.length; k++)
@@ -1122,7 +1439,7 @@ function* aCheval(cellules: string, ecrit: string): Generator<[debut: number, fi
  * `cases` : le passage se cherche dans une ligne ou une cellule, ou à cheval sur deux, comme dans `carteEnCellules`.
  */
 function numeroVoisin(brut: string, signes?: string, cases = false): boolean {
-  const t = brut.replace(UUID, (u) => "|".repeat(u.length));
+  const t = sansUuid(brut, UUID);
   const enCases = cases && signes !== undefined;
   let ecrit = signes === undefined ? t : undefined;
   let passages = t;
@@ -1146,36 +1463,42 @@ function numeroVoisin(brut: string, signes?: string, cases = false): boolean {
 /** Les numéros d'assuré d'un genre (assures.ts) ; un numéro seulement possible est masqué par le sas, sans changer la classe. */
 const assure = (genre: GenreAssure): Detecteur => ({
   raison: genre,
-  trouve: (t) => {
-    for (const n of numerosAssures(t, genre)) if (n.niveau !== "possible") return true;
-    return false;
-  },
-  cellules: true,
+  trouve: (_, cellules) =>
+    cellules.some((t) => {
+      for (const n of numerosAssures(t, genre)) if (n.niveau !== "possible") return true;
+      return false;
+    }),
 });
 
+/** Une carte dans le texte seul. Sans ses échappements, le texte se lit ligne à ligne et cellule à cellule (carteEnCellules). */
+const CARTE: Detecteur = { raison: "carte", trouve: (ls, cellules) => dansLues(carteDans, ls, cellules) };
+const VOISIN: Detecteur = { raison: "carte", trouve: (ls, cellules) => dansLues(numeroVoisin, ls, cellules) };
+
 const DETECTEURS: Detecteur[] = [
-  { raison: "iban", trouve: ibanDans },
-  { raison: "carte", trouve: carteDans },
-  { raison: "carte", trouve: numeroVoisin },
+  { raison: "iban", trouve: chacune(ibanDans) },
+  CARTE,
+  { raison: "carte", trouve: (_, cellules) => cellules.some(carteApresNombre) },
+  VOISIN,
   assure("avs"),
   assure("secu-fr"),
   assure("carte-assure"),
-  { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
-  { raison: "mrz", trouve: mrz },
-  { raison: "cle", trouve: cleDans },
+  { raison: "ssn-us", trouve: chacune((t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t)) },
+  { raison: "mrz", trouve: chacune(mrz) },
+  { raison: "cle", trouve: chacune(cleDans) },
   { raison: "vocabulaire", trouve: vocabulaireA },
-  { raison: "vocabulaire", trouve: nomsA, derniere: true },
+  // La dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin.
+  { raison: "vocabulaire", trouve: (ls) => nomsA(ls[ls.length - 1]) },
 ];
 
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
 export const RAISON_BORNEE = "lecture-bornee";
 
-/** Dans l'une des lectures d'un texte ? La dernière va avec la lecture signe à signe dont elle vient. */
-const dansLues = (trouve: Detecteur["trouve"], { toutes, cellules }: Lues) => toutes.some((l, i) => trouve(l, i === toutes.length - 1 ? cellules[cellules.length - 1] : undefined));
-
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, lues: Lues, lu: boolean) =>
-  lu && d.trouve === carteDans ? carteEnCellules(texte) : lu && d.trouve === numeroVoisin ? dansLues((l, signes) => numeroVoisin(l, signes, true), lues) : d.derniere ? d.trouve(lues.toutes[lues.toutes.length - 1]) : d.cellules ? lues.cellules.some((l) => d.trouve(l)) : dansLues(d.trouve, lues);
+function trouveDans(d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean): boolean {
+  if (lu && d === CARTE) return carteEnCellules(texte);
+  if (lu && d === VOISIN) return dansLues((l, signes) => numeroVoisin(l, signes, true), toutes, cellules);
+  return d.trouve(toutes, cellules);
+}
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {

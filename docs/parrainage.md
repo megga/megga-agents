@@ -69,10 +69,10 @@ Tous en français, courts, de `notifications.megga.ai`, avec le gabarit des cour
 
 | Quand | À qui | Sujet | Ce qu'il dit |
 |---|---|---|---|
-| Un filleul s'inscrit avec le code | le parrain | « Quelqu'un a rejoint MEGGA grâce à vous » | une personne s'est inscrite avec votre lien ; vous recevrez 100 crédits (conversations) quand elle s'abonnera |
+| Un filleul s'inscrit avec le code | le parrain | « Quelqu'un a rejoint MEGGA grâce à vous » | une personne s'est inscrite avec votre lien ; vous recevrez 100 crédits (conversations) quand elle s'abonnera ; plafond de l'année déjà atteint : vos parrainages rapportent de nouveau dès le 1er janvier |
 | Le filleul paie | le filleul | « 100 crédits offerts pour votre premier abonnement » | merci, 100 crédits ajoutés, ils ne périment pas (clone) ou s'ajoutent à ce mois (atelier) ; votre propre lien pour parrainer à votre tour |
 | Le filleul paie | le parrain | « Votre parrainage vous rapporte 100 crédits » | la personne invitée s'est abonnée, 100 crédits ajoutés ; combien de parrainages il lui reste cette année |
-| Le filleul paie, plafond atteint | le parrain | « Votre parrainage a bien compté » | merci ; le plafond de l'année est atteint, il revient le 1er janvier |
+| Le filleul paie, plafond atteint | le parrain | « Plafond de parrainages atteint » | merci ; vos parrainages rapportent de nouveau dès le 1er janvier |
 
 **Clone** : c'est l'instance du titulaire qui écrit le courriel (elle seule connaît l'adresse, chiffrée) et l'envoie par la liaison Email Service du Worker (`COURRIEL`, expéditeur `COURRIEL_DE`). Sans liaison (les essais), rien ne part et rien ne casse. Chaque courriel s'ajoute aussi aux notifications de l'app.
 

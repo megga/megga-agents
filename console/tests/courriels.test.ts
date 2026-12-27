@@ -63,7 +63,8 @@ describe("le code d'inscription (c-inscription)", () => {
     const [m] = etat.courriels;
     expect(m).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("c-inscription") });
     const code = m.texte.match(/\d{6}/)![0];
-    expect(m.html).toContain(codeAffiche(code));
+    // Nouvelle mise en page (lot 1, 20.12.2026) : le code d'inscription s'affiche d'un seul tenant (un double clic le sélectionne).
+    expect(m.html).toContain(`>${code}</span>`);
     expect(themeDe(m.html)).toBe("clair");
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
     expect(JSON.stringify(journal)).not.toContain("ondine");
@@ -86,7 +87,7 @@ describe("le rendu", () => {
   });
 
   it("le thème demandé, le sujet, le HTML et le texte du gabarit vont tels quels à l'envoi", async () => {
-    await envoyerCourriel("a@exemple.fr", { id: "c-preuve", code: "123456" }, "sombre");
+    await envoyerCourriel("a@exemple.fr", { id: "c-preuve", code: "123456", sansMotDePasse: false }, "sombre");
     const [m] = etat.courriels;
     expect(m.sujet).toBe(sujetDe("c-preuve"));
     expect(themeDe(m.html)).toBe("sombre");

@@ -105,6 +105,9 @@ describe("un tableau de nombres ne passe pas pour une carte", () => {
       "2435.16 14/03/2026",
       "5457.20\t14.03.2026",
       "2455.0 2026-03-14 68",
+      "11.12.2026 3108.474",
+      "48 923 980 640.36",
+      "4 765 624 565 912.90 917",
       "51620 2026-03-14 3657",
       "55904 14/03/2026 5916",
       "5918 180.2 1586 8.1",
@@ -135,12 +138,33 @@ describe("un tableau de nombres ne passe pas pour une carte", () => {
       expect(classement(t), t).toEqual(B);
   });
 
+  it("un mobile en 07 et des nombres entiers : sans son zéro, il a le début d'une carte de carburant", () => {
+    const suite = () => `${1 + entier(9)}${chiffres(3)} ${1 + entier(9)}${chiffres(3)}`;
+    const mobiles = [() => `079 555 ${chiffres(2)} ${chiffres(2)}`, () => `079555${chiffres(4)}`, () => `079 555 ${chiffres(4)}`, () => `079.555.${chiffres(2)}.${chiffres(2)}`, () => `0721 555 ${chiffres(3)}`, () => `0721.555.${chiffres(3)}`, () => `0721-555-${chiffres(3)}`, () => `07700 900${chiffres(3)}`, () => `07700 900 ${chiffres(3)}`, () => `07700900${chiffres(3)}`];
+    for (const mobile of mobiles) {
+      const faux = Array.from({ length: 300 }, () => `${mobile()} ${suite()}`).filter((t) => lue(t) || lue(enJson(t)));
+      // Une ligne sur dix sans la règle.
+      expect(faux.length, faux[0]).toBeLessThanOrEqual(9);
+    }
+  });
+
   it("quatre cellules d'un début qui n'est celui d'aucune carte", () => {
-    for (const t of ["7878\t7810\t7650\t4496", "7878\n7810\n7650\n4496", "Total\u200b\u200b\u200b 7697\t7269\t9535\t6576"]) expect(classement(t), t).toEqual(B);
+    for (const t of ["8378\t7810\t7650\t4499", "8378\n7810\n7650\n4499", "Total\u200b\u200b\u200b 8476\t9772\t6995\t3565"]) expect(classement(t), t).toEqual(B);
   });
 
   it("un nombre voisin et une carte sans sa clé, même si leurs chiffres réunis en ont une", () => {
-    expect(classement("7 4111 1111 1111 1650")).toEqual(B);
+    expect(classement("8 4111 1111 1111 1105")).toEqual(B);
+  });
+
+  it("quatre colonnes de nombres à quatre chiffres, dans du JSON", () => {
+    const quatre = () => `${1 + entier(9)}${chiffres(3)}`;
+    const faux = Array.from({ length: 200 }, () => enJson(Array.from({ length: 4 }, () => `${quatre()}\t${quatre()}\t${quatre()}\t${quatre()}\tx`).join("\n"))).filter(lue);
+    expect(faux.length, faux[0]).toBe(0);
+  });
+
+  it("un identifiant dont une partie des tirets manque", () => {
+    for (const t of ["d12db39634f9 a369-7995791367767130", "1376496393439942-2c5b-06f4d89a634f 8097", "3749 366094278848 26c5-a381 112d8017dc80", "2753647a6ff0 f455-7258-475499326179\n2752"])
+      for (const x of [t, enJson(t)]) expect(classement(x), x).toEqual(B);
   });
 
   it("un numéro qui commence par zéro ou par une année", () => {
@@ -156,7 +180,7 @@ describe("un tableau de nombres ne passe pas pour une carte", () => {
 const RESEAUX: [string, number][] = [
   ["1", 15], ["1946", 16], ["2131", 15], ["2200", 16], ["2204", 19], ["2221", 16], ["2720", 16], ["30", 14], ["31", 19], ["34", 15], ["36", 14], ["37", 15],
   ["3528", 16], ["3589", 19], ["4", 13], ["4", 16], ["4", 19], ["5018", 13], ["51", 16], ["55", 16], ["58", 18], ["6011", 16], ["62", 16], ["62", 19], ["6521", 16],
-  ["6759", 18], ["8172", 16], ["8600", 16], ["9704", 19], ["9792", 16], ["9860", 16],
+  ["6759", 18], ["70", 16], ["7", 18], ["7", 19], ["8172", 16], ["8600", 16], ["9704", 19], ["9792", 16], ["9860", 16],
 ];
 const vraies = () => RESEAUX.map(([debut, n]) => carte(debut + chiffres(n - debut.length - 1)));
 const groupes = (s: string, tailles: number[]) => {
@@ -241,6 +265,8 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
         const t = groupes(v.padStart(n, "0"), [2]).join(" ");
         for (const x of [t, `Carte ${t}.`, enJson(t)]) expect(lue(x), x).toBe(true);
       }
+    // Un zéro devant une carte de carburant ne suffit pas à en faire un mobile.
+    for (const t of ["0725 816852 3773157", "0757 170 138708 8567"]) for (const x of [t, enJson(t)]) expect(lue(x), x).toBe(true);
   });
 
   it("écrite avec des points et coupée deux fois, dans des groupes inhabituels", () => {
@@ -324,15 +350,36 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
       expect(lue(t), t).toBe(true);
   });
 
+  it("avec des centimes, dans un nombre en groupes de trois, ou à côté d'un montant", () => {
+    for (const v of [...vraies(), "4111111111111111"]) {
+      const nombre = `${v.replace(/\B(?=(?:\d{3})+$)/g, " ")}.00`;
+      for (const t of [nombre, `Solde ${nombre} CHF`, `26.12.2026\n${nombre}\n12`]) for (const x of [t, enJson(t)]) expect(lue(x), x).toBe(true);
+    }
+    for (const t of ["5194\n9557\n9332\n7487 8719.369 1601.883", "892 8171\n9025\n1601\n9901 5836 8552.97"]) expect(lue(enJson(t)), t).toBe(true);
+  });
+
+  it("en groupes inégaux, avec plusieurs signes entre eux et des nombres autour", () => {
+    for (const t of ["2084 7508   795542   60373   109", "079 555 65 90 45883 - 68024 - 394\n  6341"]) for (const x of [t, enJson(t)]) expect(lue(x), x).toBe(true);
+  });
+
+  it("dans une cellule qui commence par plusieurs blancs", () => {
+    for (const blancs of ["", " ", "  ", "   ", " \u00a0 "]) for (const fin of ["\n", "\t"]) expect(contientA(`Total${fin}${blancs}628398  0834.0859  6355.3\nfin`, true), JSON.stringify(blancs + fin)).toBe(true);
+    expect(contientA("25.11.2025\n   7018  251974  07568.5 1774.80 8517.44", true)).toBe(true);
+    // Des cellules sans chiffre devant elle ne décalent pas sa lecture.
+    for (const n of [0, 1, 2, 3, 4, 8]) expect(lue(enJson(`4471\t${"payé\t".repeat(n)}36 148 900 647 913.00\t26.12.2026`)), String(n)).toBe(true);
+    // Un montant, lui, reste un montant.
+    expect(lue(enJson("7972\n  44 908 675 983.01"))).toBe(false);
+  });
+
   it("après un « + »", () => {
     for (const v of vraies()) for (const d of DECOUPES) expect(lue(`+${groupes(v, d).join(" ")}`), `${v} ${d}`).toBe(true);
   });
 
   it("et un numéro en quatre groupes sur une ligne garde sa classe, même d'un réseau inconnu", () => {
-    for (const s of [" ", "-", "/", "  "]) expect(lue(groupes(carte("708812345678901"), [4]).join(s)), s).toBe(true);
-    expect(lue(carte("708812345678901"))).toBe(true);
+    for (const s of [" ", "-", "/", "  "]) expect(lue(groupes(carte("838812345678901"), [4]).join(s)), s).toBe(true);
+    expect(lue(carte("838812345678901"))).toBe(true);
     // Des signes sans largeur avant sa ligne ne décalent pas sa lecture.
-    expect(lue(`Total${"\u200b".repeat(9)}\n${groupes(carte("708812345678901"), [4]).join("/")}`)).toBe(true);
+    expect(lue(`Total${"\u200b".repeat(9)}\n${groupes(carte("838812345678901"), [4]).join("/")}`)).toBe(true);
   });
 });
 
@@ -385,6 +432,17 @@ describe("un vrai numéro à côté d'une date, d'un téléphone ou d'un montant
     ["des nombres dans trois cellules de suite", enJson("\n 084695\t7443\n1785 7674\t82 79588742330880 1")],
     ["un téléphone et des nombres au-dessus d'un UUID", enJson("079 555 20 70 7147\n512864 55758\n329aa295-56e6-405d-ab44-f1117fb10021")],
   ])("sans vrai numéro, le texte part en classe B : %s", (_, t) => expect(classement(t)).toEqual(B));
+});
+
+it("une carte collée à un mot ou placée après une date, et un IBAN en groupes nationaux, se lisent aussi dans un tableau", () => {
+  const suite = "Lina Rossi\t078 555 43 21\t980.50\t27.12.2026";
+  for (const [t, raison] of [
+    ["Paul Durand\t079 555 12 34\t1250.00\tref_4111111111111111\t26.12.2026", "carte"],
+    ["Paul Durand\t26.12.2026 4111 1111 1111 1111\t1250.00", "carte"],
+    ["Paul Durand\tFR14 20041 01005 0500013M026 06\t1250.00", "iban"],
+    ["Paul Durand\tref_BE68539007547034\t1250.00", "iban"],
+  ])
+    for (const x of [`${t}\n${suite}`, enJson(`${suite}\n${t}`)]) expect(classement(x).raisons, x).toContain(raison);
 });
 
 describe("à la passerelle", () => {

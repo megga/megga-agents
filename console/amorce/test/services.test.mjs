@@ -94,7 +94,7 @@ describe("les routes internes de la console (interne.mjs)", () => {
     const lents = new Set();
     const s = createServer((req, res) => {
       const url = new URL(req.url, "http://console");
-      if (url.pathname === "/api/copilotkit/flux" || url.pathname === "/flux") {
+      if (url.pathname === "/api/accueil/four-seasons/copilotkit/flux" || url.pathname === "/flux") {
         res.writeHead(200, { "content-type": "text/event-stream" });
         res.write("data: un\n\n");
         return; // un flux long : il ne finit jamais seul
@@ -132,7 +132,7 @@ describe("les routes internes de la console (interne.mjs)", () => {
 
   it("/interne/vider ferme les flux longs, attend les requêtes en cours, et dit ce qui reste", async (t) => {
     const { port } = await serveur(t);
-    const flux = requeteOuverte(port, "/api/copilotkit/flux");
+    const flux = requeteOuverte(port, "/api/accueil/four-seasons/copilotkit/flux");
     const flux2 = requeteOuverte(port, "/flux");
     await pause(50);
     const lent = requeteOuverte(port, "/lent");
@@ -158,7 +158,7 @@ describe("les routes internes de la console (interne.mjs)", () => {
     assert.equal(fluxLong({ url: "/x" }, res("text/event-stream; charset=utf-8")), true);
     assert.equal(fluxLong({ url: "/x" }, res(undefined, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n")), true);
     assert.equal(fluxLong({ url: "/api/accueil/four-seasons/copilotkit/agent/run" }, res(undefined)), true);
-    assert.equal(fluxLong({ url: "/api/copilotkit" }, res(undefined)), true);
+    assert.equal(fluxLong({ url: "/api/accueil/four-seasons/copilotkit" }, res(undefined)), true);
     assert.equal(fluxLong({ url: "/api/agents" }, res("application/json")), false);
   });
 
