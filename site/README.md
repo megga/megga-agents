@@ -30,8 +30,8 @@ d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un 
 
 ## La maquette fait foi
 
-`public/` est la copie, à l'octet près, des pages de la maquette du site. On ne modifie jamais une page ici : on la change
-dans la maquette, puis :
+`public/` est la copie, à l'octet près, des pages de la maquette du site (sauf la page Contact, corrigée ici : voir « Le
+formulaire de contact »). On ne modifie jamais une page ici : on la change dans la maquette, puis :
 
 ```bash
 node reprendre-maquette.mjs <dossier où sont exportés les fichiers de la maquette>
@@ -44,9 +44,15 @@ travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit da
 
 ## Le formulaire de contact
 
-`POST /contact/envoyer` (JSON) : depuis l'origine `https://megga.ai` seulement, trois messages par minute et par adresse IP,
-un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers `support@megga.ai`, la réponse
-allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire (`wrangler.jsonc`).
+`POST /contact/envoyer` (JSON) : depuis l'adresse du site seulement (`SITE_HOTE`, sinon `https://megga.ai`), trois messages
+par minute et par adresse IP, un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers
+`support@megga.ai`, la réponse allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire
+(`wrangler.jsonc`).
+
+La page envoie quelle que soit l'adresse du site, et le bouton ne dit « Envoyé » qu'après une réponse réussie. **À reporter
+dans la maquette avant la prochaine reprise** : le 26.12.2026, le script de `contact/index.html` a été corrigé directement
+ici. Il n'envoyait que depuis megga.ai (et en local) et disait « Envoyé » partout ailleurs. La reprise s'arrête en erreur, et
+les essais échouent, si le script d'une page lit l'adresse du site (`location.hostname` et ses variantes courantes).
 
 ## Déployer
 

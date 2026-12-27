@@ -1054,13 +1054,11 @@ main.contact-l{padding-block:48px 80px}
  ['Où sont gardées mes données ?','Dans l’Union européenne, chiffrées, avec une clé propre à chacun.'],
  ['Mon clone peut-il payer à ma place ?','Jamais sans votre accord. Tout engagement attend votre oui.'],
  ['Faut-il installer quelque chose ?','Non. Tout se passe dans l’app.']]);
-  /* le formulaire : sur megga.ai, le message part vers support@megga.ai ; dans la maquette, rien ne part */
+  /* le formulaire : le message part vers support@megga.ai, quelle que soit l'adresse du site ; « Envoyé » seulement après
+     une réponse réussie. Dans la maquette, sans serveur, l'erreur s'affiche. */
   const f=document.getElementById('form'),b=f.querySelector('button[type="submit"]'),err=document.getElementById('envoi-err'),ok=document.getElementById('envoi-ok');
-  const enLigne=['megga.ai','localhost','127.0.0.1'].includes(location.hostname);
   f.addEventListener('submit',async e=>{
-    e.preventDefault();err.hidden=true;
-    if(!enLigne){b.textContent='Envoyé';b.disabled=true;ok.textContent='Envoyé';return}
-    b.disabled=true;
+    e.preventDefault();err.hidden=true;b.disabled=true;
     const r=await fetch('/contact/envoyer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(f)))}).catch(()=>null);
     if(r&&r.ok){b.textContent='Envoyé';ok.textContent='Envoyé';return}
     b.disabled=false;err.hidden=false;

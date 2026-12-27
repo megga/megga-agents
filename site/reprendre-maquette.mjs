@@ -31,11 +31,14 @@ export const FICHIERS = [
   "img/c-zephi.webp",
 ];
 
-/** Les empreintes (sha256, en base 64) des scripts écrits dans une page HTML, dans l'ordre (un script chargé n'en a pas). */
+/** Les scripts écrits dans une page HTML, dans l'ordre, sans ceux qu'elle charge. Un navigateur lit aussi <SCRIPT> et </script x>. */
+export function scriptsDe(html) {
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)].filter((m) => !/\bsrc\s*=/i.test(m[1])).map((m) => m[2]);
+}
+
+/** Les empreintes (sha256, en base 64) de ces scripts. */
 export function empreintesDe(html) {
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
-    .filter((m) => !/\bsrc\s*=/i.test(m[1]))
-    .map((m) => `sha256-${createHash("sha256").update(m[2], "utf8").digest("base64")}`);
+  return scriptsDe(html).map((s) => `sha256-${createHash("sha256").update(s, "utf8").digest("base64")}`);
 }
 
 /** Ce qu'une page mise en ligne ne doit jamais contenir : un appel à un tiers, une marque de travail, un script chargé. */
@@ -51,6 +54,10 @@ export function defautsDe(chemin, html) {
   if (/javascript:/i.test(html)) d.push("un lien javascript:");
   if (/\bsrc="https?:/.test(html) || /<link[^>]+href="https?:/.test(html)) d.push("une ressource chez un tiers");
   if (/connexion\/index\.html/.test(html)) d.push("un lien vers le prototype de connexion");
+  // Une page qui regarde son adresse se tait ailleurs que sur megga.ai : jusqu'au 26.12.2026, le formulaire de contact disait
+  // « Envoyé » à l'adresse provisoire sans rien envoyer. Le site change d'adresse (SITE_HOTE), ses pages n'ont pas à le savoir.
+  // Les écritures courantes seulement : ce que fait vraiment la page Contact, les essais le vérifient.
+  if (/\bhostname\b|\blocation\s*\??\.\s*(host|href|origin)\b|\bdocument\s*\.\s*(domain|URL)\b/.test(scriptsDe(html).join("\n"))) d.push("un script qui lit l'adresse du site");
   return d.map((x) => `${chemin} : ${x}`);
 }
 

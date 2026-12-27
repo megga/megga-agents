@@ -199,8 +199,8 @@ async function dansLePlafond(env) {
 }
 
 /**
- * POST /contact/envoyer : depuis megga.ai seulement, trois messages par minute par visiteur (son IPv4, ou son préfixe /64
- * en IPv6), PLAFOND_JOUR par jour pour tous, vers CONTACT seulement.
+ * POST /contact/envoyer : depuis l'adresse du site seulement (SITE_HOTE, sinon megga.ai), trois messages par minute par
+ * visiteur (son IPv4, ou son préfixe /64 en IPv6), PLAFOND_JOUR par jour pour tous, vers CONTACT seulement.
  */
 export async function envoyerContact(requete, env) {
   if (requete.method !== "POST") return nonPermise("POST");
