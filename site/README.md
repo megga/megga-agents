@@ -1,8 +1,8 @@
 # Le site public, megga.ai
 
 **Depuis le 02.12.2026, megga.ai ne se voit pas** (décision de Julien) : le Worker n'a plus de route sur la zone et répond à
-`https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, la racine est une page introuvable,
-`robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
+`https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, tout le site se lit, vitrine
+comprise, mais `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
 (`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
 `clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
 `ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Le pied des e-mails n'a que le lien « Aide » :
@@ -11,32 +11,41 @@ megga.ai en ligne : les deux routes (en commentaire dans `wrangler.jsonc`), `wor
 liens remis sur megga.ai, les deux liens rendus au pied des e-mails, puis les trois déploiements.
 Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
 
-Lot 1 de l'audit du logiciel (01.12.2026). Décision de Julien : les pages légales et la page Contact vivent sur le site,
-jamais dans le logiciel ni l'application ; la vitrine attend la fin du logiciel. En ligne pour l'instant :
+Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
+ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.
 
 | Adresse | Ce qu'elle sert |
 |---|---|
 | `megga.ai/conditions/`, `/confidentialite/`, `/cookies/`, `/mentions-legales/` | les quatre pages légales |
+| `megga.ai/`, `/specialistes/`, `/integrations/`, `/prix/`, `/blog/…` | la vitrine, reprise de la maquette |
+| `megga.ai/entreprises/` | l'agent d'une entreprise : ce qu'il fait, ses tarifs, la mise en service |
+| `megga.ai/entreprises/demande/` | la demande d'une entreprise ; son formulaire part vers support@megga.ai |
 | `megga.ai/contact/` | la page Contact ; son formulaire part vers support@megga.ai |
+| `megga.ai/tiers/…` | ce que la vitrine prend à d'autres, servi d'ici avec sa licence : Lenis (défilement), Font Awesome (icônes), les drapeaux |
+| `megga.ai/sitemap.xml`, `/robots.txt` | pour les moteurs de recherche |
 | `megga.ai/courriels/…` | les images des e-mails de MEGGA Agent (logo, mascottes, visages, en PNG) et leur police Figtree (licence SIL OFL) ; la reprise de la maquette les garde |
-| `megga.ai/` | un renvoi provisoire (302) vers app.megga.ai |
 | `www.megga.ai/…` | un renvoi (301) vers megga.ai |
 | `megga.ai/.well-known/security.txt` | le contact de sécurité (RFC 9116) |
 | `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
 | toute autre adresse | la page introuvable (404) |
 
-Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines ; les pages de `public/` restent la copie exacte de la maquette. La police Poppins est servie d'ici. Les journaux
+Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines.
+Les scripts de la vitrine n'attendent pas son bandeau, parce qu'ils n'enregistrent rien chez le visiteur. La police Poppins est servie d'ici. Les journaux
 d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
 
-## La maquette fait foi
+## D'où viennent les pages
 
-`public/` est la copie, à l'octet près, des pages de la maquette du site. On ne modifie jamais une page ici : on la change
-dans la maquette, puis :
+Aucune page de `public/` ne se modifie à la main. Trois sources :
 
-```bash
-node reprendre-maquette.mjs <dossier où sont exportés les fichiers de la maquette>
-npm test
-```
+| Pages | Source | Commande |
+|---|---|---|
+| Légales, introuvable, polices, mascottes | la maquette du site, telle quelle (`FICHIERS`) | `node reprendre-maquette.mjs <dossier>` |
+| Vitrine et Contact | la maquette du site, corrigée par le script (`VITRINE`) | `node reprendre-vitrine.mjs <dossier>` |
+| Entreprises et Demande | `pages/`, dans ce dossier (`ENTREPRISES`) | `node reprendre-vitrine.mjs` |
+
+Puis `npm test`. Les deux scripts refusent une page qui appellerait un tiers ou garderait une marque de travail, et écrivent
+dans `empreintes.json` l'empreinte de chaque script écrit dans une page : la politique de sécurité (`src/index.js`) n'en
+accepte aucun autre, sauf ceux servis par le site lui-même (`/tiers/lenis.min.js`).
 
 **À reporter dans la maquette avant la prochaine reprise** : les 25 et 27.12.2026, des faits ont été corrigés directement
 dans `conditions/`, `confidentialite/` et `cookies/`. Une reprise faite sans ce report les effacerait.
@@ -45,17 +54,33 @@ dans `conditions/`, `confidentialite/` et `cookies/`. Une reprise faite sans ce 
 - Confidentialité : la dictée, les fournisseurs d'IA au pluriel, Apple retiré, Intercom pour le support, ce qui est lu au
   départ, le Journal à 13 mois, les sauvegardes de 36 et 366 jours, l'empreinte contre un second essai, Cookiebot.
 - Cookies : la ligne du bandeau Cookiebot et les choix de cookies.
+- Conditions, le 27.12.2026 : le lien « Offres », qui mène à `/prix/`.
 - La date des trois pages.
 
-Le script copie les fichiers listés dans `FICHIERS`, refuse une page qui appellerait un tiers ou garderait une marque de
-travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit dans une page : la politique de sécurité
-(`src/index.js`) n'en accepte aucun autre. Les essais échouent si une empreinte manque.
+`reprendre-vitrine.mjs` change la maquette sur trois points, et s'arrête si un passage à remplacer a bougé :
 
-## Le formulaire de contact
+- les images écrites dans la page deviennent des fichiers, et les ressources prises sur des CDN sont servies d'ici ;
+- les textes que la maquette laisse à écrire sont dans `REPONSES`, ceux qui ne sont plus justes dans `CORRECTIONS` ;
+- « Entreprises » entre dans les menus, et « Support » en sort : ses articles n'ont pas encore de texte.
 
-`POST /contact/envoyer` (JSON) : depuis l'origine `https://megga.ai` seulement, trois messages par minute et par adresse IP,
-un champ piège pour les robots. Le message part de `contact@notifications.megga.ai` vers `support@megga.ai`, la réponse
-allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire (`wrangler.jsonc`).
+Les pages Entreprises prennent leur en-tête, leur pied et leurs styles à la page Prix de `public/`. Les prix affichés sont
+ceux de l'étude tarifaire (`docs/etude-tarifaire.md`, dans la pull request 668), écrits à la main dans `pages/entreprises.html` et
+`pages/demande.html`. Le « Dès 149 CHF » est aussi dans `CORRECTIONS` (page Prix) et dans la description de `pages/entreprises.html`.
+Les essais échouent si ces endroits ne disent pas la même chose.
+
+## Les deux formulaires
+
+`POST /contact/envoyer` et `POST /entreprises/demande/envoyer` (JSON) : depuis l'adresse du site seulement (`SITE_HOTE`, sinon
+`https://megga.ai`), trois messages par minute et par adresse IP, cent par jour pour tous (`PLAFOND_JOUR`), un champ piège pour
+les robots. Les deux partagent ces limites. Le message part de `contact@notifications.megga.ai` vers `support@megga.ai`, la
+réponse allant à l'adresse donnée. La liaison d'envoi ne permet que cet expéditeur et ce destinataire (`wrangler.jsonc`).
+
+Une demande d'entreprise ne crée rien : MEGGA la lit, crée l'entreprise dans la console d'administration (« Nouvelle
+entreprise », dont l'e-mail suit l'ordre), puis l'invite. L'agent d'accueil prend la suite (`docs/atelier.md`).
+
+Les pages envoient quelle que soit l'adresse du site, et le bouton ne dit « Envoyé » qu'après une réponse réussie. La reprise
+s'arrête en erreur, et les essais échouent, si le script d'une page lit l'adresse du site (`location.hostname` et ses
+variantes courantes).
 
 ## Déployer
 

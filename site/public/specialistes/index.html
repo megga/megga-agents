@@ -1,0 +1,3523 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spécialistes | MEGGA</title>
+<meta name="description" content="283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît.">
+<script>
+document.documentElement.classList.add("js");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
+</script>
+<link rel="stylesheet" href="/polices/poppins.css">
+<link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
+<link rel="stylesheet" href="/tiers/icones/css/solid.min.css">
+<link rel="stylesheet" href="/tiers/icones/css/regular.min.css">
+<style>
+:root {
+  --c-fond:#F1F1F1;
+  --c-blanc:#FFFFFF;
+  --c-carte:#FFFFFF;
+  --c-encre:#010714;
+  --c-texte-2:#6C6B6B;
+  --c-bouton:#0866FF;
+  --c-bouton-survol:#0757D8;
+  --c-graphite:#121416;
+  --c-graphite-encre:#F3F4F6;
+  --c-gris-pied:#898A8B;
+  --c-separateur:#E6E6E6;
+  --c-entete-fond:#E1E1E1;
+  --c-entete-survol:#E1E1E1;
+  --c-panneau-f:#F4F4F4;
+  --g-rose-lilas:linear-gradient(
+      90.01deg,#F8D1C9,#DDCCFF);
+  --g-bleu-eau:linear-gradient(
+      90deg,#8DC8FF,#9DFFCA);
+  --g-pale-lilas:linear-gradient(
+      90deg,#CCEDFF,#C9A9FF);
+  --gt-lilas-peche:linear-gradient(
+      92.37deg,#B78AFF 16.58%,#FE9C72 90.82%);
+  --gt-bleu-eau:linear-gradient(
+      92.37deg,#A8DAFA 16.58%,#99F8CD 90.82%);
+  --gt-bleu-lilas:linear-gradient(
+      95.66deg,#77B5FF 18.09%,#A782FF 88.64%);
+  --ind:max(10px,1.38889vw);
+  --gap:max(10px,.69444vw);
+  --lw:100vw;
+  --colw:calc((var(--lw) - 2 * var(--ind) - 11 * var(--gap)) / 12);
+  --cg:calc(var(--colw) + var(--gap));
+  --nav-h:max(56px,5.55556vw);
+  --t1:max(48px,6.66667vw);
+  --t2:max(36px,5.55556vw);
+  --t3:max(36px,4.44444vw);
+  --t4:max(28px,3.33333vw);
+  --st1:max(20px,2.22222vw);
+  --st2:max(20px,1.66667vw);
+  --corps:max(18px,1.25vw);
+  --lh1:1.1;
+  --lh2:1.1;
+  --lh3:1.1;
+  --lh4:1.3;
+  --lhs1:1.3;
+  --lhs2:1.1;
+  --ease:cubic-bezier(.19,1,.22,1);
+  --ease-u2:cubic-bezier(.455,.03,.515,.955);
+  --ease-survol:cubic-bezier(.25,.46,.45,.94);
+  color-scheme: light;
+}
+@media (max-width: 999px) {
+  :root {
+    --lh1:1.2;
+    --lh2:1.15;
+    --lh3:1.15;
+    --lh4:1.2;
+    --lhs1:1.1;
+  }
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--c-fond);
+  overflow-x: clip;
+}
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+body {
+  margin: 0;
+  font-family:
+    Poppins,
+    system-ui,
+    sans-serif;
+  font-weight: 400;
+  color: var(--c-encre);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+img {
+  display: block;
+  max-width: 100%;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--c-bouton);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+figure {
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+}
+ul {
+  list-style: none;
+}
+.l {
+  display: block;
+}
+.fond {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: var(--c-fond);
+}
+.fond-sombre {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--c-graphite);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1s ease;
+}
+.fond-sombre.allume {
+  opacity: 1;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--c-bouton);
+  color: #FFFFFF;
+  font: 500 14px/1 Poppins, sans-serif;
+  white-space: nowrap;
+  transition: background-color .3s var(--ease-survol);
+}
+.btn:hover {
+  background: var(--c-bouton-survol);
+}
+.lien-discret {
+  font: 500 14px/36px Poppins, sans-serif;
+  color: var(--c-texte-2);
+  transition: color .3s var(--ease-survol);
+}
+.lien-discret:hover {
+  color: var(--c-encre);
+}
+.entete {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--nav-h);
+  z-index: 50;
+  color: var(--c-encre);
+  transition: transform .3s var(--ease-survol), color .3s var(--ease-survol);
+}
+.entete::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--c-entete-fond);
+  opacity: 0;
+  transition: opacity .3s var(--ease-survol), background-color .3s var(--ease-survol);
+}
+.entete.plein::before {
+  opacity: 1;
+  transition-delay: .3s, 0s;
+}
+.entete.plein {
+  --c-entete-survol:#D5D5D5;
+}
+.entete.cache {
+  transform: translate3d(0, -100%, 0);
+}
+.entete.sombre {
+  color: #FFFFFF;
+  --c-entete-fond:#2F3032;
+  --c-entete-survol:#2F3032;
+}
+.entete.sombre.plein {
+  --c-entete-survol:#3E3F42;
+}
+.entete-in {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 var(--ind);
+}
+.logo {
+  display: inline-flex;
+  align-items: center;
+}
+.logo-svg {
+  width: max(114px, 7.91667vw);
+  height: auto;
+  display: block;
+}
+.nav {
+  display: flex;
+}
+.nav a {
+  font-size: 16px;
+  line-height: 1.36;
+  padding: .83333vw 1.25vw;
+  border-radius: .97222vw;
+  transition: background-color .3s var(--ease-survol);
+}
+.nav a:hover {
+  background: var(--c-entete-survol);
+}
+.entete-droite {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.menu-btn {
+  display: none;
+  width: 51px;
+  height: 36px;
+  border-radius: 10px;
+  background: #D9D9D9;
+  color: #000000;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+.menu {
+  position: fixed;
+  top: var(--nav-h);
+  left: 0;
+  right: 0;
+  z-index: 49;
+  padding: 8px var(--ind) 16px;
+  background: var(--c-fond);
+  display: none;
+}
+.menu.ouvert {
+  display: block;
+}
+.menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 16px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--c-carte);
+  font-size: 16px;
+}
+.menu a i {
+  font-size: 12px;
+  color: var(--c-texte-2);
+}
+@supports (transition-timing-function:linear(0, 1)) {
+  :root {
+    --ease:linear(0 0%,0.1296 2%,0.2424 4%,0.3406 6%,0.4261 8%,0.5005 10%,0.5945 13%,0.6708 16%,0.7507 20%,0.8113 24%,0.8572 28%,0.8993 33%,0.9291 38%,0.9536 44%,0.9697 50%,0.9817 57%,0.9899 65%,0.9951 74%,0.9982 85%,1 100%);
+    --ease-u2:linear(0 0%,0.02 10%,0.08 20%,0.18 30%,0.32 40%,0.5 50%,0.68 60%,0.82 70%,0.92 80%,0.98 90%,1 100%);
+  }
+}
+.heros-media {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100svh;
+  overflow: hidden;
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+.heros-media-in {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+html.js .heros-media-in {
+  opacity: 0;
+  transform: scale(1.12);
+}
+html.js .heros-media-in.vu {
+  opacity: 1;
+  transform: none;
+  transition: opacity 1s cubic-bezier(0, 0, .58, 1), transform 2.25s var(--ease);
+}
+.flux {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 152.7svh);
+  aspect-ratio: 1.527;
+  transform: translate(-50%, -50%);
+  container-type: inline-size;
+  perspective: 120cqw;
+}
+.tube {
+  position: absolute;
+  width: 66cqw;
+  height: 27cqw;
+  margin: -13.5cqw 0 0 -6cqw;
+  transform-origin: 6cqw 50%;
+}
+.tube-h {
+  left: 40%;
+  top: 29%;
+  transform: rotate(-120deg);
+}
+.tube-b {
+  left: 56.2%;
+  top: 70%;
+  transform: rotate(60deg);
+}
+.tube-arriere,
+.tube-avant,
+.tube-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.flux-ic {
+  position: absolute;
+  left: 40%;
+  top: 29%;
+  width: 9.6cqw;
+  margin: -4.8cqw 0 0 -4.8cqw;
+  will-change: transform;
+}
+.flux-t {
+  --w:100%;
+  border-radius: 22%;
+  background-image:
+    linear-gradient(
+      150deg,
+      rgba(255, 255, 255, .32),
+      rgba(255, 255, 255, 0) 58%);
+  box-shadow: 0 1.2cqw 2.4cqw -1cqw rgba(1, 7, 20, .18);
+}
+.loupe {
+  position: absolute;
+  left: 44%;
+  top: 58.8%;
+  width: 12.6cqw;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid #DCDCDC;
+  background:
+    radial-gradient(
+      circle at 32% 28%,
+      rgba(255, 255, 255, .62),
+      rgba(255, 255, 255, .14) 56%,
+      rgba(255, 255, 255, .34));
+  -webkit-backdrop-filter: blur(.85cqw) saturate(1.1);
+  backdrop-filter: blur(.85cqw) saturate(1.1);
+  box-shadow: 0 1.4cqw 2.8cqw -1.2cqw rgba(1, 7, 20, .12);
+}
+.heros-voile {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 60vh;
+  background:
+    linear-gradient(
+      0deg,
+      var(--c-fond) 20%,
+      rgba(241, 241, 241, 0) 100%);
+  pointer-events: none;
+  opacity: 1;
+  will-change: opacity;
+}
+.heros-bas {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+html.js .entree-sous {
+  transform: skewY(-4deg) translateY(100%) rotateY(-8deg);
+  transform-origin: 0 0;
+  opacity: 0;
+}
+html.js .entree-sous.vu {
+  transform: none;
+  opacity: 1;
+  transition: transform 1.25s var(--ease) .6s, opacity .6s var(--ease-u2) .6s;
+}
+html.js .entree-fondu {
+  opacity: 0;
+}
+html.js .entree-fondu.vu {
+  opacity: 1;
+  transition: opacity .6s var(--ease-u2) 1s;
+}
+.heros {
+  position: relative;
+  height: 125svh;
+  overflow: clip;
+}
+.heros-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.flotte {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w);
+  will-change: transform;
+}
+.flotte-in {
+  animation: flotter var(--dur,7s) ease-in-out infinite alternate;
+  animation-delay: var(--ad,0s);
+}
+@keyframes flotter {
+  from {
+    transform: translate3d(0, -8px, 0) rotate(var(--r0,0deg));
+  }
+  to {
+    transform: translate3d(0, 8px, 0) rotate(var(--r1,0deg));
+  }
+}
+.flotte img {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 24px 30px rgba(1, 7, 20, .14));
+}
+.tuile {
+  width: var(--w);
+  aspect-ratio: 1;
+  border-radius: 22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tc);
+  transform: rotate(var(--rot,0deg));
+}
+.tuile svg {
+  width: 46%;
+  height: 46%;
+  fill: #FFFFFF;
+}
+.tuile.fonce svg {
+  fill: #000000;
+}
+.heros .tuile {
+  box-shadow: 0 18px 30px -12px rgba(1, 7, 20, .25);
+}
+.heros-ecran {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100svh;
+}
+.heros-haut {
+  position: absolute;
+  left: calc(var(--ind) + 8 * var(--cg));
+  top: calc(var(--nav-h) + max(64px, 6.66667vw));
+  width: calc(3 * var(--colw) + 2 * var(--gap));
+}
+.heros-phrase {
+  font-size: var(--st1);
+  line-height: var(--lhs1);
+}
+.heros-titre {
+  position: absolute;
+  left: var(--ind);
+  bottom: var(--ind);
+  width: calc(6 * var(--colw) + 5 * var(--gap));
+  font-size: var(--t3);
+  line-height: var(--lh3);
+  letter-spacing: -.01em;
+}
+.heros-btn {
+  position: absolute;
+  left: calc(var(--ind) + 8 * var(--cg));
+  bottom: 2.22222vw;
+}
+.ligne {
+  display: block;
+  overflow: clip;
+  padding-bottom: .12em;
+  margin-bottom: -.12em;
+  perspective: 1000px;
+}
+.ligne-in {
+  display: block;
+  transform-origin: 50% 100%;
+}
+html.js .entree-chap .ligne-in {
+  transform: rotateX(-20deg) translate3d(0, 100%, 0) scale(.96);
+  opacity: 0;
+}
+html.js .entree-chap.vu .ligne-in {
+  transform: none;
+  opacity: 1;
+  transition: transform 1.8s var(--ease) var(--d,0ms), opacity 1s var(--ease) var(--d,0ms);
+}
+html.js .entree-titre {
+  transform: skewY(-5deg) translateY(100%) rotateY(-10deg);
+  transform-origin: 0 0;
+  opacity: 0;
+}
+html.js .entree-titre.vu,
+html.js .vu .entree-titre {
+  transform: none;
+  opacity: 1;
+  transition: transform 1.25s var(--ease) var(--d,0ms), opacity .6s var(--ease-u2) var(--d,0ms);
+}
+.chapitre {
+  position: relative;
+  padding-bottom: 192px;
+}
+.declencheur {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  top: 0;
+  bottom: 100vh;
+  pointer-events: none;
+  visibility: hidden;
+}
+.ouverture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: max(32px, 1.66667vw);
+  padding: max(160px, 16.66667vw) var(--ind);
+  perspective: 50vw;
+}
+.ouv-icone {
+  flex: none;
+  width: max(60px, 5.55556vw);
+  aspect-ratio: 1.075;
+  border-radius: max(20px, 1.875vw);
+  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 100%;
+}
+.ouv-icone svg {
+  height: 60%;
+  width: auto;
+  aspect-ratio: 1;
+  display: block;
+  overflow: visible;
+}
+.ouv-icone svg [vector-effect] {
+  stroke-width: max(1.32px, .1219vw);
+}
+.ouv-mot {
+  font-size: var(--t1);
+  line-height: var(--lh1);
+  letter-spacing: -.01em;
+  transform-origin: 50% 100%;
+}
+html.js .ouv-icone {
+  opacity: 0;
+  transform: scale(0) translateY(200%) rotateX(-40deg);
+}
+html.js .ouv-mot {
+  opacity: 0;
+  transform: translate3d(0, 100%, 0) scaleY(1.15) skewY(-4deg) rotateY(10deg) rotateX(-5deg);
+}
+html.js .ouverture.vu .ouv-icone {
+  opacity: 1;
+  transform: none;
+  transition: opacity .25s ease, transform 1.25s var(--ease);
+}
+html.js .ouverture.vu .ouv-mot {
+  opacity: 1;
+  transform: none;
+  transition: opacity .6s ease .1s, transform 1.6s var(--ease) .1s;
+}
+.ch-sombre {
+  color: var(--c-graphite-encre);
+}
+.ch-sombre .ouv-icone {
+  background: #FFFFFF;
+}
+.panneau {
+  position: relative;
+  height: 100vh;
+  margin: 0 var(--ind);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.panneau::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: .97222vw;
+  background: var(--pf);
+  transform: scale(.8);
+  transition: transform 1.6s var(--ease);
+}
+.panneau.ouvert::before {
+  transform: none;
+}
+.g-rose-lilas {
+  --pf:var(--g-rose-lilas);
+}
+.g-bleu-eau {
+  --pf:var(--g-bleu-eau);
+}
+.g-pale-lilas {
+  --pf:var(--g-pale-lilas);
+}
+.media {
+  position: relative;
+  width: min(80.85938vw, calc(72.75vh * 16 / 9));
+  aspect-ratio: 16/9;
+}
+.stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--sw) * 1px);
+  height: calc(var(--sh) * 1px);
+  transform-origin: 0 0;
+  transform: scale(var(--s,1));
+}
+.ab {
+  position: absolute;
+  left: calc(var(--x) * 1px);
+  top: calc(var(--y) * 1px);
+  width: calc(var(--w) * 1px);
+  height: calc(var(--h) * 1px);
+}
+.intro {
+  padding: max(160px, 16.66667vw) 0;
+  overflow: hidden;
+  perspective: 1024px;
+}
+.intro-in {
+  margin-left: calc(var(--ind) + 2 * var(--cg));
+  width: calc(8 * var(--colw) + 7 * var(--gap));
+  transform-origin: 50% 200%;
+}
+html.js .intro-in {
+  opacity: 0;
+  transform: rotateX(-20deg) translate3d(0, 100%, 0) scaleY(1.25);
+}
+html.js .intro.vu .intro-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 1s ease, transform 1.8s var(--ease);
+}
+.grande-phrase {
+  font-size: var(--t2);
+  line-height: var(--lh2);
+  letter-spacing: -.01em;
+}
+.grande-phrase .l {
+  white-space: nowrap;
+}
+.degrade {
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  padding: .12em .06em .24em 0;
+  margin: -.12em 0 -.24em;
+  display: inline-block;
+}
+.dg-lilas-peche {
+  background-image: var(--gt-lilas-peche);
+}
+.dg-bleu-eau {
+  background-image: var(--gt-bleu-eau);
+}
+.dg-bleu-lilas {
+  background-image: var(--gt-bleu-lilas);
+}
+.persp {
+  perspective: 1024px;
+}
+.persp-in {
+  display: block;
+  transform-origin: 50% 200%;
+}
+html.js .persp-in {
+  opacity: 0;
+  transform: rotateX(-20deg) translate3d(0, 100%, 0) scaleY(1.25);
+}
+html.js .persp.vu .persp-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 1s ease, transform 1.8s var(--ease);
+}
+.pile {
+  position: relative;
+  height: calc(var(--n) * 100vh);
+}
+.pile-scene {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  perspective: 100vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.carte-pile {
+  position: absolute;
+  margin-bottom: 16px;
+  left: calc(var(--ind) + 2 * var(--cg));
+  width: calc(8 * var(--colw) + 7 * var(--gap));
+  border-radius: 14px;
+  background: var(--c-carte);
+  color: var(--c-encre);
+  overflow: clip;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.carte-pile:last-child {
+  margin-bottom: 0;
+}
+.carte-pile.noire {
+  background: #000000;
+  color: #FFFFFF;
+  --c-texte-2:#A3A3A3;
+}
+.carte-pile.blanche {
+  background: #FFFFFF;
+  color: var(--c-encre);
+  --c-texte-2:#6C6B6B;
+}
+.carte-texte {
+  padding: max(48px, 3.33333vw) max(24px, 2.22222vw) 0;
+}
+.carte-titre {
+  font-size: var(--st1);
+  line-height: var(--lhs1);
+  margin-bottom: max(16px, 1.11111vw);
+}
+.carte-p {
+  max-width: 60%;
+  min-height: 3.9em;
+  text-wrap: balance;
+  font-size: var(--corps);
+  line-height: 1.3;
+  letter-spacing: .02em;
+  color: var(--c-texte-2);
+  margin-bottom: max(16px, 1.11111vw);
+}
+.carte-visuel {
+  position: relative;
+  aspect-ratio: 2.55;
+  overflow: clip;
+}
+.carte-pile {
+  --f-p:#F4F4F4;
+  --f-bg:#FFFFFF;
+}
+.carte-pile.noire {
+  --f-p:#2E2E2E;
+  --f-bg:#000000;
+}
+.f-fond {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.f-fond .corps {
+  fill: var(--f-p);
+}
+.f-fond .creux {
+  fill: var(--f-bg);
+}
+.lgo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tc);
+  flex: none;
+}
+.lgo svg {
+  width: 52%;
+  height: 52%;
+  fill: #FFFFFF;
+}
+.lgo.fonce svg {
+  fill: #000000;
+}
+.curseur {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  z-index: 20;
+  pointer-events: none;
+}
+.curseur svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  transform-origin: 4.3px 2.7px;
+}
+.stage:not(.anime) .curseur,
+html.rm .curseur {
+  display: none;
+}
+.w1-groupe {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-12deg);
+  transform-origin: 847px 301px;
+}
+.w1-rangee {
+  position: absolute;
+  left: -500px;
+  display: flex;
+  gap: 68px;
+  will-change: transform;
+}
+.w1-rangee .tuile {
+  --w:70px;
+  width: 70px;
+  border-radius: 16.5px;
+  flex: none;
+}
+.w1-rangee .tuile svg {
+  width: 35px;
+  height: 35px;
+}
+.w2-onde {
+  position: absolute;
+  width: 337.5px;
+  height: 337.5px;
+  margin: -168.75px 0 0 -168.75px;
+  left: calc(var(--cx) * 1px);
+  top: 174px;
+  opacity: 0;
+  pointer-events: none;
+}
+.w2-onde circle {
+  fill: none;
+  stroke: #B2B2B2;
+  stroke-width: 2;
+  transform-origin: 170px 170px;
+}
+.w2-cadre {
+  position: absolute;
+  left: calc(var(--cx) * 1px - 86.5px);
+  top: 87.2px;
+  width: 173px;
+  height: 173.6px;
+  border-radius: 37px;
+  background: #3A3A3C;
+  color: #FFFFFF;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 18px 18px;
+}
+.w2-cadre.masc {
+  padding: 0;
+  background: var(--g-rose-lilas);
+  justify-content: flex-end;
+  align-items: center;
+}
+.w2-cadre.masc img {
+  width: 150px;
+  margin-bottom: -6px;
+}
+.w2-in {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+}
+.w2-cadre .lgo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.w2-t {
+  font-size: 16px;
+  line-height: 1.3;
+}
+.w2-g {
+  font-size: 13px;
+  color: #A3A3A3;
+}
+.mini-choix {
+  display: flex;
+  gap: 6px;
+}
+.mini {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font: 500 12.5px/28px Poppins;
+  background: #2A2B2F;
+  color: #FFFFFF;
+}
+.mini.oui {
+  background: var(--c-bouton);
+}
+.f-ligne {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  font-size: 15px;
+  line-height: 1.3;
+  color: #010714;
+}
+.f-ligne .lgo {
+  width: 59.4px;
+  height: 59.4px;
+  border-radius: 14px;
+}
+.w3-carte {
+  border-radius: 24px;
+  background: #E3CFEF;
+  color: #010714;
+}
+.w3-tete {
+  height: 73px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 0 20px;
+  font-size: 15px;
+}
+.w3-av {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #F4F4F4;
+}
+.w3-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.5);
+  transform-origin: 50% 20%;
+}
+.w3-corps {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 125px;
+  border-radius: 24px;
+  background: #F4F4F4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+}
+.w3-fenetre {
+  position: relative;
+  width: 92px;
+  height: 92.7px;
+  border-radius: 20px;
+  overflow: clip;
+  flex: none;
+}
+.w3-bande {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  gap: 5px;
+}
+.w3-bande .lgo {
+  width: 92px;
+  height: 92.7px;
+  border-radius: 20px;
+}
+.w3-bande .lgo svg {
+  width: 40px;
+  height: 40px;
+}
+.w3-etat {
+  position: relative;
+  flex: 1;
+  height: 70px;
+}
+.w3-v {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.w3-pilule {
+  display: inline-flex;
+  align-items: center;
+  height: 27px;
+  padding: 0 11px;
+  border-radius: 14px;
+  font-size: 12px;
+  align-self: flex-start;
+  color: #010714;
+}
+.w3-nom {
+  font-size: 15px;
+  line-height: 1.3;
+}
+.s1-boite {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 43px 36px;
+}
+.s1-deg {
+  position: relative;
+  height: 83px;
+  border-radius: 12px;
+  background: var(--g-bleu-eau);
+  color: #010714;
+  padding: 16px 18px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.s1-deg .gris {
+  display: block;
+  font-size: 12.5px;
+  color: #3B4A55;
+}
+.s1-deg img {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  width: 104px;
+  filter: drop-shadow(0 12px 16px rgba(0, 0, 0, .25));
+}
+.s1-blanche {
+  height: 69px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #010714;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.s1-blanche span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spec-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #FFFFFF;
+  background: var(--ic);
+  flex: none;
+}
+.s1-ic {
+  position: absolute;
+  top: 200px;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  color: #FFFFFF;
+}
+.s1-ic.actif {
+  color: #8DC8FF;
+}
+.s1-barre {
+  position: absolute;
+  left: 527.5px;
+  top: 238px;
+  width: 219px;
+  height: 39px;
+  border-radius: 32px;
+  background: #464646;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.s1-barre i {
+  color: #A3A3A3;
+  font-size: 12px;
+}
+.s2-incline {
+  position: absolute;
+  left: -120px;
+  right: -120px;
+  top: 50%;
+  height: 160px;
+  margin-top: -80px;
+  transform: rotate(-6deg);
+}
+.s2-defile {
+  display: flex;
+  align-items: center;
+  gap: 21.8px;
+  padding-right: 21.8px;
+  width: max-content;
+  animation: defile 15.07s linear infinite;
+}
+@keyframes defile {
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.s2-dom {
+  width: 262.7px;
+  height: 134.1px;
+  border-radius: 24px;
+  background: #F1F1F1;
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: none;
+}
+.s2-tete {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 16px;
+  line-height: 1.25;
+  color: #010714;
+}
+.s2-tete .spec-ic {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  font-size: 20px;
+  transform: rotate(-11deg);
+}
+.s2-pills {
+  display: flex;
+  gap: 6px;
+}
+.s2-pills span {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: #000000;
+  color: #FFFFFF;
+  font-size: 11px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+.s2-photo {
+  width: 133px;
+  height: 133px;
+  border-radius: 24px;
+  background: var(--fc);
+  flex: none;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.s2-photo img {
+  width: 118%;
+  max-width: none;
+  margin-bottom: -14%;
+}
+.s3-label {
+  position: absolute;
+  left: 98.5px;
+  top: 10px;
+  font-size: 15px;
+  color: #FFFFFF;
+}
+.s3-champ {
+  position: absolute;
+  left: 98.5px;
+  top: 40px;
+  width: 733px;
+  height: 50px;
+  border-radius: 25px;
+  box-shadow: inset 0 0 0 1px #4A4A4A;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 20px;
+  color: #FFFFFF;
+  font-size: 16px;
+}
+.s3-champ > i {
+  color: #A3A3A3;
+  font-size: 15px;
+}
+.s3-texte {
+  flex: 1;
+  white-space: nowrap;
+}
+.caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 19px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  background: #FFFFFF;
+  animation: caret 1s steps(1) infinite;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.s3-envoi {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.s3-envoi-ic {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+.s3-spin {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  animation: tourne .8s linear infinite;
+}
+@keyframes tourne {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.s3-spin circle {
+  fill: none;
+  stroke: #4A4A4A;
+  stroke-width: 2.5;
+}
+.s3-spin path {
+  fill: none;
+  stroke: #FFFFFF;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.s3-nav {
+  position: absolute;
+  left: 98.5px;
+  top: 106px;
+  width: 733px;
+  height: 258px;
+  border-radius: 14px;
+  background: #1C1C1E;
+  overflow: clip;
+}
+.s3-chrome {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  background: #2A2A2C;
+}
+.s3-chrome span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #5A5A5A;
+}
+.s3-chrome b {
+  margin-left: auto;
+  margin-right: auto;
+  width: 300px;
+  height: 20px;
+  border-radius: 10px;
+  background: #3A3A3C;
+}
+.s3-vue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 34px;
+  bottom: 0;
+}
+.s3-site {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.s3-tete {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  background: #111113;
+  color: #FFFFFF;
+  font-size: 12px;
+}
+.s3-tete i {
+  width: 40px;
+  height: 6px;
+  border-radius: 3px;
+  background: #3A3A3C;
+  display: block;
+}
+.s3-tete i:first-of-type {
+  margin-left: auto;
+}
+.s3-hero {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 40px;
+  overflow: clip;
+}
+.s3-hero-t {
+  position: relative;
+  z-index: 1;
+  color: #010714;
+}
+.s3-nom {
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -.01em;
+}
+.s3-spec {
+  margin-top: 6px;
+  font-size: 14px;
+  color: #3B3B3B;
+}
+.s3-hero img {
+  position: absolute;
+  right: 60px;
+  bottom: -30px;
+  width: 210px;
+}
+.a1-rangee {
+  position: absolute;
+  left: -100px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  will-change: transform;
+}
+.a1-paire {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: 47.2px;
+  flex: none;
+}
+.a1-paire .lgo {
+  width: 81.8px;
+  height: 81.8px;
+  border-radius: 19px;
+}
+.a1-paire .lgo svg {
+  width: 40px;
+  height: 40px;
+}
+.a1-pilule {
+  width: 271px;
+  height: 82px;
+  border-radius: 14px;
+  background: #F4F4F4;
+  color: #010714;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+}
+.a1-nom {
+  font-size: 17px;
+  line-height: 1.25;
+}
+.a1-etat {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: #6C6B6B;
+}
+.a1-pilule > i {
+  font-size: 15px;
+  color: #2CA01C;
+}
+.a2-service {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+  color: #FFFFFF;
+}
+.a2-service .lgo {
+  width: 45px;
+  height: 45px;
+  border-radius: 12px;
+}
+.a2-nom {
+  font-size: 15px;
+  line-height: 1.3;
+}
+.a2-points {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #A3A3A3;
+}
+.jauge {
+  position: absolute;
+  width: 96px;
+  height: 62px;
+}
+.jauge svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 52px;
+  overflow: visible;
+}
+.jauge .piste {
+  fill: none;
+  stroke: #4A4A4A;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+.jauge .arc {
+  fill: none;
+  stroke: #9FB3FD;
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+.jauge-val {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22px;
+  height: 24px;
+  overflow: clip;
+  text-align: center;
+  font-size: 19px;
+  line-height: 24px;
+  color: #FFFFFF;
+}
+.jauge-val span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  opacity: 0;
+}
+.jauge-val span.on {
+  opacity: 1;
+}
+.jauge-lab {
+  position: absolute;
+  left: -20px;
+  right: -20px;
+  top: 48px;
+  text-align: center;
+  font-size: 10.5px;
+  color: #A3A3A3;
+  white-space: nowrap;
+}
+.barres-lab {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  font-size: 12px;
+  color: #A3A3A3;
+}
+.barres {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  height: 110px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.barre {
+  position: relative;
+  width: 10px;
+  height: 100%;
+}
+.barre i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 10px;
+  border-radius: 3px;
+  transform-origin: 50% 100%;
+}
+.barre .fond-b {
+  background: #4A4A4A;
+  height: calc(var(--hb) * 1px);
+}
+.barre .val-b {
+  background: #9FB3FD;
+  height: calc(var(--hv) * 1px);
+}
+.a3-tuile {
+  border-radius: 19px;
+}
+.a3-tuile svg {
+  width: 40px;
+  height: 40px;
+}
+.a3-pilule {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 16px;
+  color: #010714;
+}
+.a3-montant {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.a3-lab {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #6C6B6B;
+}
+.a3-regle {
+  border-radius: 14px;
+  background: #F4F4F4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px 0 13.4px;
+  color: #010714;
+  font-size: 18px;
+  line-height: 1.33;
+}
+.a3-cadenas {
+  width: 81.8px;
+  height: 81.8px;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #010714;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  flex: none;
+}
+.a3-jonction {
+  position: absolute;
+  left: 399.1px;
+  top: 160.9px;
+  width: 27.1px;
+  height: 33.1px;
+  transform-origin: 0 50%;
+}
+.a3-jonction path {
+  fill: #F4F4F4;
+}
+.k-scene {
+  font-family: Poppins, sans-serif;
+  color: #1B1B1D;
+}
+.k-tel {
+  position: absolute;
+  left: 160px;
+  top: 33px;
+  width: 295px;
+  height: 518px;
+  border-radius: 44px;
+  background: #FFFFFF;
+  overflow: clip;
+}
+.k-tel-tete {
+  height: 84px;
+  background: #F2E6F3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 10px 21px;
+}
+.k-tel-titre {
+  font-size: 17.5px;
+  letter-spacing: -.01em;
+}
+.k-tel-ic {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: #E6D6E8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  color: #3A3540;
+}
+.k-tel-corps {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 72px;
+  bottom: 0;
+  background: #FFFFFF;
+  border-radius: 28px 28px 0 0;
+  padding: 12px 11px 11px;
+}
+.k-item {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  height: 100px;
+  padding: 11px;
+  border-radius: 16px;
+  background: #F0F0F0;
+  margin-bottom: 11px;
+}
+.k-vignette {
+  width: 62px;
+  height: 77px;
+  border-radius: 8px;
+  background: var(--vc);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: #8A6B64;
+  flex: none;
+}
+.k-item-txt {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 13.5px;
+  line-height: 1.3;
+  padding: 2px 0;
+}
+.k-heure {
+  align-self: flex-end;
+  font-size: 13.5px;
+}
+.k-x {
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  font-size: 11px;
+}
+.k-total {
+  position: absolute;
+  left: 21px;
+  right: 21px;
+  bottom: 96px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #8D8A93;
+}
+.k-gros-btn {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: 14px;
+  height: 62px;
+  border-radius: 31px;
+  background: var(--c-bouton);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  font-size: 13.5px;
+}
+.k-gros-btn svg,
+.k-promo-btn svg {
+  width: 34px;
+  height: 20px;
+  flex: none;
+}
+.k-notif,
+.k-notif-dos {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  border-radius: 22px;
+}
+.k-notif {
+  padding: 12px 14px 14px;
+  background: #4A4446;
+  color: #FFFFFF;
+  font-size: 13px;
+  line-height: 1.35;
+  transform: translate3d(0, -172.5px, 0);
+}
+.k-notif-dos {
+  left: 18px;
+  right: 18px;
+  height: 96px;
+  background: #6A6366;
+  transform: translate3d(0, -172.5px, 0);
+}
+.k-notif-tete {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.k-notif-tete span:last-child {
+  color: #A9A1A5;
+  font-size: 12px;
+}
+.k-notif-l {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.k-notif-l .lgo {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.k-notif-gris {
+  color: #BDB4B9;
+}
+.k-promo {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  height: 268px;
+  padding: 24px 22px 14px;
+  border-radius: 32px;
+  background: #C790D8;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+}
+.k-promo-titre {
+  font-size: 28px;
+  line-height: 1.08;
+  letter-spacing: -.01em;
+}
+.k-promo-p {
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #F7EAFB;
+}
+.k-promo-btn {
+  margin-top: auto;
+  height: 58px;
+  border-radius: 29px;
+  background: var(--c-bouton);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: clip;
+  align-self: flex-start;
+  width: 100%;
+}
+.k-masc-carte {
+  position: absolute;
+  inset: 8px;
+  border-radius: 36px;
+  background: var(--g-rose-lilas);
+  overflow: clip;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 0;
+  transform: translate3d(0, 526px, 0);
+}
+.k-masc-carte img {
+  width: 250px;
+  margin-bottom: -10px;
+}
+.k-chaine {
+  position: absolute;
+  left: 565px;
+  top: 225.6px;
+  width: 311px;
+  height: 500px;
+  transform: translate3d(0, -176.8px, 0);
+  transform-origin: 155.5px 252px;
+}
+.k-carte {
+  position: absolute;
+  left: 0;
+  width: 311px;
+  height: 100.6px;
+  top: calc(var(--i) * 133px);
+}
+.k-boule {
+  position: absolute;
+  left: 137.5px;
+  width: 36px;
+  height: 33px;
+  overflow: visible;
+  pointer-events: none;
+}
+.k-boule-bas {
+  top: calc(100% - 3.8px);
+  transform-origin: 18px 20px;
+}
+.k-boule-haut {
+  top: -36.2px;
+  transform: rotate(180deg) scale(0);
+  transform-origin: 18px 20px;
+}
+.k-fond {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: var(--ka);
+}
+.k-evt {
+  --ka:#FFFFFF;
+  color: #000000;
+}
+.k-in {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 22px 0 20px;
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: -.005em;
+}
+.k-action .k-in {
+  gap: 18px;
+  padding: 0 20px 0 18px;
+  color: #FFFFFF;
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+.k-etoile {
+  width: 50px;
+  height: 50px;
+  flex: none;
+}
+.k-etoile-in {
+  transform-origin: 25px 25px;
+}
+.k-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.k-logo svg {
+  width: 30px;
+  height: 30px;
+  fill: var(--tc);
+}
+.p2 {
+  color: #FFFFFF;
+}
+.f-masque {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.p2-pan {
+  position: absolute;
+}
+.p2-lab {
+  position: absolute;
+  left: 24px;
+  top: 27px;
+  font-size: 15px;
+  line-height: 1.2;
+}
+.p2-lab-g {
+  left: 20px;
+  top: 36px;
+  font-size: 19px;
+}
+.p2-champ {
+  position: absolute;
+  left: 18.8px;
+  top: 70.9px;
+  width: 200.7px;
+  height: 32.6px;
+  border-radius: 8px;
+  background: #2A3032;
+  box-shadow: inset 0 0 0 1px #9FB2B9;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.p2-icones {
+  position: absolute;
+  left: 30px;
+  right: 30px;
+  top: 27px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #C9D6DB;
+}
+.p2-barre {
+  position: absolute;
+  left: 22.5px;
+  top: 64.8px;
+  width: 192.8px;
+  height: 34.2px;
+  border-radius: 17.1px;
+  background: #3D3D3D;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 12px;
+  font-size: 12px;
+  color: #FFFFFF;
+}
+.p2-barre .p2-refaire {
+  color: #8A8A8A;
+}
+.p2-barre .p2-sep {
+  width: 1px;
+  height: 16px;
+  background: #6B6B6B;
+}
+.p2-glisse {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: #8A8A8A;
+}
+.p2-plein {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 61%;
+  border-radius: 2px;
+  background: #FFFFFF;
+}
+.p2-bouton {
+  position: absolute;
+  left: 61%;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border-radius: 50%;
+  background: #FFFFFF;
+}
+.p2-tel {
+  position: absolute;
+  left: 371.4px;
+  top: 35.5px;
+  width: 291.6px;
+  height: 512px;
+  border-radius: 36px;
+  background: #FFFFFF;
+  color: #010714;
+  overflow: clip;
+}
+.p2-tel-tete {
+  height: 79px;
+  background: #94CCEC;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.p2-place {
+  position: absolute;
+  left: 12.8px;
+  top: 93.6px;
+  width: 266.1px;
+  height: 117px;
+  border-radius: 16px;
+  background: #E7F1F4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.p2-place i {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #010714;
+}
+.p2-titre {
+  position: absolute;
+  left: 20.6px;
+  top: 228px;
+  font-size: 18px;
+  line-height: 1.2;
+}
+.p2-g {
+  position: absolute;
+  width: 122px;
+  height: 79px;
+  border-radius: 10px;
+  background: #F0F0F0;
+  overflow: clip;
+  transform-origin: 0 0;
+}
+.p2-g img {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 74px;
+  margin-left: -37px;
+}
+.p2-g-t {
+  position: absolute;
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.p2-vide {
+  position: absolute;
+  border-radius: 7px;
+  background: #678E82;
+}
+.p2-carte-deg {
+  position: absolute;
+  border-radius: 10px;
+  background: var(--g-bleu-eau);
+  color: #010714;
+  padding: 14px 14px;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow: clip;
+  transform-origin: 50% 50%;
+}
+.p2-carte-deg span {
+  display: block;
+  font-size: 11px;
+  color: #3B4A55;
+}
+.p2-carte-deg img {
+  position: absolute;
+  right: 6px;
+  bottom: -10px;
+  width: 78px;
+}
+.p2-vedette {
+  position: absolute;
+  border-radius: 10px;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 9px;
+  gap: 9px;
+}
+.p2-sq {
+  display: block;
+  border-radius: 3px;
+  background: #E3E3E3;
+}
+.p2-vedette-l {
+  display: flex;
+  gap: 22px;
+}
+.p2-mini {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.p2-mini b {
+  width: 37px;
+  height: 28px;
+  border-radius: 6px;
+  background: #F0F0F0;
+  overflow: clip;
+  position: relative;
+}
+.p2-mini b img {
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 30px;
+  margin-left: -15px;
+}
+.p2-mini span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.p2-form {
+  position: absolute;
+  border-radius: 10px;
+  background: #FFFFFF;
+  overflow: clip;
+  display: flex;
+}
+.p2-form-g {
+  width: 50%;
+  background: var(--g-bleu-eau);
+  position: relative;
+}
+.p2-form-g img {
+  position: absolute;
+  left: 8px;
+  bottom: -8px;
+  width: 58px;
+}
+.p2-form-d {
+  width: 50%;
+  padding: 10px 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.p2-form-d i {
+  display: block;
+  height: 10px;
+  border-radius: 3px;
+  background: #F1F1F1;
+  margin-bottom: 3px;
+}
+.p3 {
+  color: #FFFFFF;
+}
+.p3 .p2-pan {
+  position: absolute;
+}
+.p3-profil {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 20px;
+  font-size: 15px;
+}
+.p3-av {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #EDE6FF;
+}
+.p3-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.5);
+  transform-origin: 50% 20%;
+}
+.p3-fen {
+  position: absolute;
+  left: 255px;
+  top: 119px;
+  width: 528px;
+  height: 288px;
+  border-radius: 22px;
+  background: #FFFFFF;
+  color: #010714;
+  overflow: clip;
+}
+.p3-fen-tete {
+  height: 44px;
+  background: #D9D3FA;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  font-size: 13px;
+}
+.p3-fen-tete .lgo {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.p3-fen-tete span:nth-of-type(2) {
+  margin-left: auto;
+}
+.p3-vue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 44px;
+  bottom: 0;
+}
+.p3-a,
+.p3-b {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.p3-a {
+  align-items: center;
+  padding: 0 0 0 36px;
+}
+.p3-txt {
+  width: 220px;
+}
+.p3-gros {
+  font-size: 30px;
+  line-height: 1.1;
+  letter-spacing: -.01em;
+}
+.p3-sous {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #3B3B3B;
+}
+.p3-cta {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  margin-top: 16px;
+  border-radius: 9px;
+  background: var(--c-bouton);
+  color: #FFFFFF;
+  font: 500 12px/1 Poppins;
+}
+.p3-a .lgo {
+  position: absolute;
+  right: 70px;
+  top: 50%;
+  width: 120px;
+  height: 120px;
+  margin-top: -60px;
+  border-radius: 30px;
+}
+.p3-b {
+  opacity: 0;
+}
+.p3-b-g {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 36px;
+}
+.p3-b-d {
+  width: 50%;
+  background: #E4DDFB;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.p3-b-d .lgo {
+  width: 120px;
+  height: 120px;
+  border-radius: 30px;
+  transform: rotate(-12deg);
+}
+.p3-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: #2CA01C;
+}
+.p3-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+}
+.p3-top .lgo {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+.p3-top-lab {
+  position: absolute;
+  left: 20px;
+  top: 14px;
+  font-size: 13px;
+}
+.integrations {
+  position: relative;
+  background: var(--c-blanc);
+  padding: max(96px, 13.33333vw) 0 128px;
+}
+.integ-titre {
+  margin: 0 0 max(48px, 8.88889vw) calc(var(--ind) + 3 * var(--cg));
+  width: calc(8 * var(--colw) + 7 * var(--gap));
+  font-size: var(--t2);
+  line-height: var(--lh2);
+  letter-spacing: -.01em;
+}
+.bandeau {
+  position: relative;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  gap: max(8px, 1.11111vw);
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bandeau.tire {
+  cursor: grabbing;
+}
+.rangee {
+  display: flex;
+  gap: max(8px, 1.11111vw);
+  width: max-content;
+  will-change: transform;
+}
+.rangee .tuile {
+  width: max(164px, 23.75vw);
+  aspect-ratio: 2.4744;
+  border-radius: max(4px, .55556vw);
+  flex: none;
+}
+.rangee .tuile svg {
+  width: auto;
+  height: 36%;
+}
+.atouts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 128px 0 0 calc(var(--ind) + 3 * var(--cg));
+  width: calc(9 * var(--colw) + 8 * var(--gap));
+  perspective: 70vw;
+  font-size: var(--t4);
+  line-height: var(--lh4);
+}
+.atouts li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4em;
+  margin-right: max(9px, .625vw);
+  transform-origin: 0 0;
+}
+.atouts li i {
+  font-size: max(22px, 2.22222vw);
+  width: 1.25em;
+  text-align: center;
+  transform: translateY(-.06em);
+}
+html.js .atouts li {
+  opacity: 0;
+  transform: skewY(-4deg) translate3d(0, 100%, 0) rotateX(-45deg);
+}
+html.js .atouts.vu li {
+  opacity: 1;
+  transform: none;
+  transition: transform 2s var(--ease) var(--delay), opacity 1s ease var(--delay);
+}
+.appel {
+  background: var(--c-blanc);
+  padding: 0 0 max(128px, 13.33333vw) calc(var(--ind) + 3 * var(--cg));
+}
+.appel-barre {
+  width: calc(9 * var(--colw) + 8 * var(--gap));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 2.22222vw;
+  border-radius: 2.08333vw;
+  background: #000000;
+  color: #FFFFFF;
+}
+.appel-barre p {
+  font-size: var(--st2);
+  line-height: var(--lhs2);
+  letter-spacing: .02em;
+}
+.faq {
+  background: var(--c-fond);
+  padding: max(96px, 13.33333vw) var(--ind);
+}
+.faq-in {
+  margin-left: calc(3 * var(--cg));
+  width: calc(8 * var(--colw) + 7 * var(--gap));
+}
+.faq-titre {
+  font-size: var(--t4);
+  line-height: var(--lh4);
+  margin-bottom: max(48px, 4.44444vw);
+}
+.faq-liste {
+  background: var(--c-blanc);
+  border-radius: .55556vw;
+  overflow: clip;
+}
+.q + .q {
+  border-top: 1px solid var(--c-separateur);
+}
+.q-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3.33333vw 1.38889vw;
+  text-align: left;
+}
+.q-txt {
+  padding-right: 32px;
+  font-size: var(--st2);
+  line-height: var(--lhs2);
+  letter-spacing: .02em;
+}
+.q-fl {
+  flex: none;
+  width: max(18px, 1.25vw);
+  height: auto;
+  transition: transform .5s var(--ease);
+}
+.q-fl path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.q.ouverte .q-fl {
+  transform: rotate(-180deg);
+}
+.q-rep {
+  height: 0;
+  overflow: hidden;
+  transition: height .5s var(--ease);
+}
+.q-rep-in {
+  padding: 0 1.38889vw 3.33333vw;
+  max-width: max(600px, 41.66667vw);
+  font-size: var(--corps);
+  line-height: 1.3;
+  letter-spacing: .02em;
+  color: var(--c-texte-2);
+}
+.pied {
+  background: var(--c-graphite);
+  color: #FFFFFF;
+  padding: max(96px, 6.66667vw) var(--ind) 2.22222vw;
+  overflow: clip;
+}
+.pied-haut {
+  display: grid;
+  grid-template-columns: repeat(12, var(--colw));
+  column-gap: var(--gap);
+  align-items: center;
+}
+.pied-texte {
+  grid-column: 1 / span 5;
+}
+.pied-titre {
+  font-size: var(--t4);
+  line-height: var(--lh4);
+}
+.pied-actions {
+  display: flex;
+  align-items: center;
+  gap: max(16px, 1.11111vw);
+  margin-top: max(24px, 2.22222vw);
+}
+.pied .lien-discret {
+  color: #A3A3A3;
+}
+.pied .lien-discret:hover {
+  color: #FFFFFF;
+}
+.pied-img {
+  grid-column: 7 / span 6;
+  display: flex;
+  justify-content: center;
+}
+.pied-img img {
+  height: 36.125vw;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+html.js .pied-img img {
+  opacity: 0;
+  transform: translate3d(10%, 0, 0);
+}
+html.js .pied-img.vu img {
+  opacity: 1;
+  transform: none;
+  transition: transform 1.6s var(--ease), opacity 1s ease;
+}
+.pied-bas {
+  display: grid;
+  grid-template-columns: repeat(12, var(--colw));
+  column-gap: var(--gap);
+  margin-top: 6.66667vw;
+  align-items: start;
+}
+.pied-bas .logo-svg {
+  width: max(131px, 9.09722vw);
+}
+.pied-logo {
+  grid-column: 1 / span 3;
+}
+.pied-col {
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: repeat(3, var(--colw));
+  column-gap: var(--gap);
+  align-items: start;
+}
+.pied-col h4 {
+  grid-column: 1;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--c-gris-pied);
+}
+.pied-col ul {
+  grid-column: 2 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1.31944vw;
+}
+.pied-col a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.pied-col a::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: .69444vw;
+  height: 1px;
+  background: #FFFFFF;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform .3s var(--ease-survol);
+}
+.pied-col a span {
+  transition: transform .3s var(--ease-survol);
+}
+.pied-col a:hover::before {
+  transform: none;
+}
+.pied-col a:hover span {
+  transform: translateX(1.04167vw);
+}
+.pied-fin {
+  margin-top: 6.66667vw;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--c-gris-pied);
+}
+@media (max-width: 999px) {
+  .nav {
+    display: none;
+  }
+  .entete-in {
+    grid-template-columns: 1fr auto;
+    padding-top: 16px;
+    align-items: center;
+  }
+  .entete-droite {
+    grid-column: 2;
+  }
+  .menu-btn {
+    display: inline-flex;
+  }
+  .heros {
+    height: 100svh;
+  }
+  .heros-haut {
+    left: calc(var(--ind) + 6 * var(--cg));
+    width: calc(6 * var(--colw) + 5 * var(--gap));
+    top: calc(var(--nav-h) + 64px);
+  }
+  .heros-titre {
+    width: auto;
+    right: var(--ind);
+    bottom: calc(32px + 36px + 32px);
+  }
+  .heros-btn {
+    left: var(--ind);
+    bottom: 32px;
+  }
+  .flotte {
+    left: var(--xm,var(--x));
+    top: var(--ym,var(--y));
+    width: var(--wm,var(--w));
+  }
+  .hm-cache {
+    display: none;
+  }
+  .ouverture {
+    flex-direction: column;
+    gap: 32px;
+    padding: 160px var(--ind);
+  }
+  .ouv-icone {
+    width: 60px;
+    border-radius: 20px;
+  }
+  .panneau {
+    height: auto;
+    padding: max(200px, 20vw) 0;
+  }
+  .panneau::before {
+    border-radius: 14px;
+  }
+  .media {
+    width: 100%;
+  }
+  .intro-in {
+    margin-left: var(--ind);
+    width: auto;
+    margin-right: var(--ind);
+  }
+  .grande-phrase .l {
+    white-space: normal;
+  }
+  .pile {
+    height: auto;
+    padding: 0 var(--ind);
+  }
+  .pile-scene {
+    position: relative;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    perspective: none;
+  }
+  .carte-pile {
+    position: relative;
+    left: auto;
+    margin-bottom: 0;
+    width: 100%;
+    transform: none !important;
+  }
+  .carte-p {
+    max-width: none;
+    min-height: 6.5em;
+    text-wrap: wrap;
+  }
+  .integ-titre {
+    margin-left: var(--ind);
+    width: auto;
+    margin-right: var(--ind);
+  }
+  .atouts {
+    margin-left: var(--ind);
+    width: auto;
+    margin-right: var(--ind);
+  }
+  .appel {
+    padding-left: var(--ind);
+    padding-right: var(--ind);
+  }
+  .appel-barre {
+    width: auto;
+  }
+  .appel-barre {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 32px;
+    padding: 24px 16px;
+    border-radius: 14px;
+  }
+  .faq-in {
+    margin-left: 0;
+    width: auto;
+  }
+  .faq-liste {
+    border-radius: 14px;
+  }
+  .q-btn {
+    padding: 32px 24px;
+  }
+  .q-rep-in {
+    padding: 0 24px 32px;
+  }
+  .pied-texte,
+  .pied-img {
+    grid-column: 1 / -1;
+  }
+  .pied-img {
+    margin-top: 96px;
+    justify-content: flex-end;
+  }
+  .pied-img img {
+    height: auto;
+    width: 85%;
+  }
+  .pied-haut {
+    grid-template-columns: 1fr;
+  }
+  .pied-bas {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 64px;
+    margin-top: 96px;
+  }
+  .pied-logo {
+    grid-column: 1 / -1;
+  }
+  .pied-col {
+    grid-column: span 1;
+    display: block;
+  }
+  .pied-col h4 {
+    margin-bottom: 16px;
+  }
+  .pied-col ul {
+    gap: 16px;
+  }
+  .pied-col a::before {
+    width: 8px;
+  }
+  .pied-col a:hover span {
+    transform: translateX(12px);
+  }
+}
+html.rm *,
+html.rm *::before,
+html.rm *::after {
+  animation: none !important;
+  transition: none !important;
+}
+html.rm .entree-chap .ligne-in,
+html.rm .entree-titre,
+html.rm .ouv-icone,
+html.rm .ouv-mot,
+html.rm .intro-in,
+html.rm .persp-in,
+html.rm .atouts li,
+html.rm .pied-img img {
+  transform: none !important;
+  opacity: 1 !important;
+}
+html.rm .flux-ic,
+html.rm .heros-media,
+html.rm .heros-bas,
+html.rm .flotte,
+html.rm .carte-pile,
+html.rm .rangee {
+  transform: none !important;
+}
+html.rm .panneau::before {
+  transform: none;
+}
+html.rm .bandeau {
+  overflow-x: auto;
+  cursor: auto;
+}
+html.rm .pile {
+  height: auto;
+}
+html.rm .pile-scene {
+  position: relative;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  perspective: none;
+}
+html.rm .carte-pile {
+  position: relative;
+  left: auto;
+  margin-bottom: 0;
+}
+html.rm .ch-sombre {
+  background: var(--c-graphite);
+}
+html:not(.js) .q-rep {
+  height: auto;
+}
+</style>
+</head>
+<style>
+.nav a.actif,
+.menu a.actif {
+  color: var(--c-texte-2);
+}
+.sp-heros {
+  position: relative;
+  height: max(640px, 62.5vw);
+  overflow-x: clip;
+  overflow-y: visible;
+  background: var(--c-fond);
+}
+.sp-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sp-mur {
+  position: absolute;
+  left: -35%;
+  top: 50%;
+  width: 170%;
+  display: flex;
+  flex-direction: column;
+  gap: max(14px, 1.25vw);
+  transform: translateY(-50%) rotate(26deg);
+  transform-origin: 50% 50%;
+}
+.sp-rang {
+  display: flex;
+  gap: max(14px, 1.25vw);
+  width: max-content;
+}
+html.js .sp-rang {
+  animation: sp-glisse 90s linear infinite;
+}
+.sp-rang:nth-child(even) {
+  animation-direction: reverse !important;
+  margin-left: max(-140px, -10vw);
+}
+@keyframes sp-glisse {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.sp-fiche {
+  display: flex;
+  align-items: center;
+  gap: max(10px, .9vw);
+  width: max(220px, 17.4vw);
+  padding: max(12px, 1.1vw);
+  border-radius: max(14px, 1.11vw);
+  background: #FFFFFF;
+  box-shadow: 0 18px 30px -20px #B8B8B8;
+  flex: none;
+}
+.sp-fiche img {
+  width: max(40px, 3.47vw);
+  height: max(40px, 3.47vw);
+  flex: none;
+}
+.sp-fiche b {
+  display: block;
+  font-weight: 400;
+  font-size: max(14px, 1.11vw);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-fiche span {
+  display: block;
+  margin-top: 4px;
+  font-size: max(12px, .9vw);
+  color: var(--c-texte-2);
+}
+.sp-fiche > div {
+  min-width: 0;
+}
+.sp-fiche.vide {
+  background: #EDEDED;
+  box-shadow: none;
+}
+.sp-haut {
+  position: absolute;
+  top: max(120px, 12.2vw);
+  left: calc(var(--ind) + 8 * var(--cg));
+  width: max(320px, 31.94vw);
+}
+.sp-desc {
+  font-size: max(16px, 1.25vw);
+  line-height: 1.3;
+  letter-spacing: .01em;
+  color: var(--c-texte-2);
+}
+.sp-btns {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: max(24px, 2.22vw);
+}
+.sp-titre {
+  position: absolute;
+  left: var(--ind);
+  bottom: max(32px, 2.5vw);
+  width: max(420px, 48.3vw);
+  font-size: var(--t3);
+  line-height: 1.1;
+  letter-spacing: -.01em;
+}
+html.js .sp-haut {
+  opacity: 0;
+}
+html.js .sp-haut.vu {
+  opacity: 1;
+  transition: opacity .6s var(--ease-u2) .75s;
+}
+.sp-phrase {
+  padding: max(192px, 22.22vw) 0 max(96px, 13.33vw);
+  background: var(--c-fond);
+  overflow: hidden;
+}
+.sp-phrase p {
+  padding: 0 var(--ind);
+  width: max(320px, 69.4vw);
+  font-size: var(--t4);
+  line-height: 1.3;
+  letter-spacing: -.005em;
+}
+.sp-bande {
+  display: flex;
+  gap: max(8px, .63vw);
+  margin-top: max(64px, 13.2vw);
+  padding-left: var(--ind);
+  will-change: transform;
+}
+.sp-img {
+  flex: none;
+  width: max(280px, 40.2vw);
+  aspect-ratio: 1.5;
+  border-radius: max(12px, .83vw);
+  background: var(--g);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+}
+.sp-img img {
+  height: 88%;
+  width: auto;
+  object-fit: contain;
+}
+.sp-cat {
+  padding: 0 var(--ind) max(128px, 13.33vw) calc(var(--ind) + 3 * var(--cg));
+  background: var(--c-fond);
+}
+.sp-cat h2 {
+  font-size: var(--t4);
+  line-height: 1.3;
+}
+.sp-outils {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: max(40px, 4.44vw);
+}
+.sp-puce {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 99px;
+  background: #FFFFFF;
+  color: var(--c-encre);
+  font: inherit;
+  font-size: 14px;
+  border: 0;
+  cursor: pointer;
+  transition: background .2s var(--ease-survol), color .2s var(--ease-survol);
+}
+.sp-puce[aria-pressed=true] {
+  background: var(--c-encre);
+  color: #FFFFFF;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sp-puce:not([aria-pressed=true]):hover {
+    background: #E6E6E6;
+  }
+}
+.sp-puce:active {
+  transform: scale(.97);
+}
+.sp-liste {
+  margin-top: 24px;
+  height: max(520px, 44vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+}
+.sp-ligne {
+  display: grid;
+  grid-template-columns: max(44px, 3.33vw) minmax(0, 1fr) max(120px, 12vw);
+  align-items: center;
+  gap: max(16px, 1.39vw);
+  padding: max(16px, 1.39vw) max(20px, 1.39vw);
+  border-radius: max(14px, .97vw);
+  background: #FFFFFF;
+  flex: none;
+}
+.sp-ligne img {
+  width: 100%;
+  aspect-ratio: 1;
+}
+.sp-ligne h3 {
+  font-weight: 400;
+  font-size: var(--st2);
+  line-height: 1.1;
+  letter-spacing: .01em;
+}
+.sp-ligne p {
+  margin-top: 6px;
+  font-size: max(15px, 1.11vw);
+  line-height: 1.3;
+  color: var(--c-texte-2);
+}
+.sp-ligne .dom {
+  font-size: max(14px, 1.04vw);
+  color: var(--c-texte-2);
+  text-align: right;
+}
+.sp-ligne[hidden] {
+  display: none;
+}
+.sp-plein {
+  position: relative;
+  height: max(560px, 62.5vw);
+  background: #FFFFFF;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sp-plein h2 {
+  position: relative;
+  z-index: 1;
+  width: max(320px, 64.6vw);
+  text-align: center;
+  font-size: var(--t3);
+  line-height: 1.1;
+  letter-spacing: -.01em;
+}
+.sp-vole {
+  position: absolute;
+  width: max(64px, 8.1vw);
+  aspect-ratio: 1;
+  border-radius: 22%;
+  background: #F1F1F1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(var(--r));
+}
+.sp-vole img {
+  width: 62%;
+}
+html.js .sp-vole {
+  animation: sp-flotte 7s ease-in-out infinite alternate;
+  animation-delay: var(--dl);
+}
+@keyframes sp-flotte {
+  from {
+    transform: rotate(var(--r)) translateY(0);
+  }
+  to {
+    transform: rotate(var(--r)) translateY(-14px);
+  }
+}
+.sp-faq {
+  background: var(--c-fond);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-rang,
+  .sp-vole {
+    animation: none !important;
+  }
+}
+@media (max-width: 999px) {
+  .sp-heros {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    padding-top: calc(var(--nav-h) + 48px);
+  }
+  .sp-haut {
+    position: static;
+    order: 1;
+    width: auto;
+    padding: 0 var(--ind);
+  }
+  .sp-scene {
+    position: relative;
+    order: 2;
+    height: 340px;
+    inset: auto;
+    margin: 32px 0 48px;
+    overflow: hidden;
+  }
+  .sp-mur {
+    left: -80%;
+    width: 260%;
+  }
+  .sp-titre {
+    position: static;
+    order: 3;
+    width: auto;
+    padding: 0 var(--ind) 24px;
+    font-size: 36px;
+  }
+  .sp-phrase {
+    padding-top: 160px;
+  }
+  .sp-phrase p {
+    width: auto;
+    font-size: 28px;
+  }
+  .sp-img {
+    width: 78vw;
+  }
+  .sp-cat {
+    padding-left: var(--ind);
+  }
+  .sp-outils {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-right: calc(-1 * var(--ind));
+    padding-right: var(--ind);
+    scrollbar-width: none;
+  }
+  .sp-puce {
+    flex: none;
+  }
+  .sp-liste {
+    height: 480px;
+  }
+  .sp-ligne {
+    grid-template-columns: 44px minmax(0, 1fr);
+    padding: 16px;
+  }
+  .sp-ligne .dom {
+    grid-column: 2;
+    text-align: left;
+    margin-top: -8px;
+  }
+  .sp-plein h2 {
+    font-size: 36px;
+  }
+  .sp-vole.loin {
+    display: none;
+  }
+}
+</style>
+<div class="fond" aria-hidden="true"></div>
+<header class="entete" id="entete">
+  <div class="entete-in">
+    <a class="logo" href="../" aria-label="MEGGA, accueil"><svg class="logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 419" fill="currentColor" role="img" aria-label="MEGGA"><polygon points="92 0 237.62 219.08 384 0 475 0 475.31 63.04 363.87 229.77 237.7 418.79 104.93 220.12 104.62 419 0 419 0 0 92 0"/><polygon points="826 0 826.06 94.73 622.1 94.74 621.94 167.65 791.33 167.66 791.33 251.37 622.01 251.37 621.99 324.3 826.05 324.29 825.97 419 517.35 419 517 0 826 0"/><path d="M1052,0c46.64,5.38,88.55,22.94,122.21,59.67-22.79,28.12-37.71,60.3-47.08,96.28-7.89-14.68-16.56-27.02-28.35-37.25-40.39-35.04-99.55-30.53-134.81,9.66-40.25,45.89-40.1,117.16.48,162.82,35.48,39.93,94.73,44.05,134.83,8.67,14.5-12.89,25.12-28.95,32.24-48.42l-95.26-.1-.03-83.65,192.78-.02c8.8,28.23,5.09,73.7-2.86,101.4-22.71,79.15-85.98,140.1-169.06,149-2.17.23-4.11.34-5.1.93h-31c-42.03-4.33-81.34-20.79-113.04-49.92-96.69-88.85-90.73-249.43,12.42-329.58,29.62-23.01,64.08-35.58,100.62-39.5h31Z"/><path d="M1732,0l188,418.23v.77h-104.98l-42.28-94.7h-124.31s-42.38,94.7-42.38,94.7h-104.22c.24-1.34.57-2.95,1.41-4.82L1690,0h42ZM1739.67,250.92l-29.06-64.46-29.15,64.86,58.21-.39Z"/><path d="M1351,419h-29c-47.56,0-91.35-24.53-123.87-60,24.65-30.5,36.53-57.89,47.2-96.18,7.43,14.3,16.5,27.51,28.71,37.93,36.96,31.55,90.34,30.86,126.22-1.89,13.97-12.75,24.27-28.48,31.18-47.43l-94.84-.08-.05-83.65,192.4-.03c2.59,9.14,3.94,17.82,4.5,27.2,4.34,72.2-25.1,142.48-83.13,186.34-29.43,22.24-63.45,34.03-99.32,37.8Z"/><path d="M1351,0c43.2,4.34,82.78,21.02,114.61,50.52,6.43,5.96,12.05,11.43,17.39,19.2l-56.72,84.95c-7.57-14.34-16.16-25.96-27.71-36.03-33.9-29.56-83.44-31.58-119.35-4.39-12.97,9.71-22.64,21.92-30.74,35.77l-101.14-.14c10.87-40.77,32.85-75.32,63.12-102.25,31.59-28.19,70.35-43.46,111.55-47.62h29Z"/><polygon points="475.11 419 370.91 419 370.69 251.26 475.21 95.29 475.11 419"/></svg></a>
+    <nav class="nav" aria-label="Pages">
+      <a class="actif" aria-current="page" href="./">Spécialistes</a>
+      <a href="../integrations/">Intégrations</a>
+      <a href="../entreprises/">Entreprises</a>
+      <a href="../prix/">Prix</a>
+      <a href="../blog/">Blog</a>
+      <a href="../contact/">Contact</a>
+    </nav>
+    <div class="entete-droite">
+      <a class="btn" href="https://app.megga.ai/connexion/inscription">Créer mon clone</a>
+      <button class="menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><i class="fa-solid fa-bars"></i></button>
+    </div>
+  </div>
+</header>
+<div class="menu" id="menu">
+  <a class="actif" aria-current="page" href="./">Spécialistes<i class="fa-solid fa-chevron-right"></i></a>
+  <a href="../integrations/">Intégrations<i class="fa-solid fa-chevron-right"></i></a>
+  <a href="../entreprises/">Entreprises<i class="fa-solid fa-chevron-right"></i></a>
+  <a href="../prix/">Prix<i class="fa-solid fa-chevron-right"></i></a>
+  <a href="../blog/">Blog<i class="fa-solid fa-chevron-right"></i></a>
+  <a href="../contact/">Contact<i class="fa-solid fa-chevron-right"></i></a>
+</div>
+<main>
+<section class="sp-heros" id="haut">
+  <div class="sp-scene" aria-hidden="true"><div class="sp-mur"><div class="sp-rang"><div class="sp-fiche"><img src="/img/catalogue/artist-palette.webp" loading="lazy" alt=""><div><b>Gardien de marque</b><span>Design</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/heart-hands.webp" loading="lazy" alt=""><div><b>Communauté fidèle</b><span>Marketing</span></div></div><div class="sp-fiche"><img src="/img/catalogue/film-projector.webp" loading="lazy" alt=""><div><b>Avant-vente</b><span>Ventes</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/locked-with-pen.webp" loading="lazy" alt=""><div><b>Délégué à la protection des données</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/medical-symbol.webp" loading="lazy" alt=""><div><b>Facturation médicale</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/computer-mouse.webp" loading="lazy" alt=""><div><b>Pubs Google</b><span>Publicité</span></div></div><div class="sp-fiche"><img src="/img/catalogue/petri-dish.webp" loading="lazy" alt=""><div><b>Preuves cliniques</b><span>Santé</span></div></div><div class="sp-fiche"><img src="/img/catalogue/artist-palette.webp" loading="lazy" alt=""><div><b>Gardien de marque</b><span>Design</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/heart-hands.webp" loading="lazy" alt=""><div><b>Communauté fidèle</b><span>Marketing</span></div></div><div class="sp-fiche"><img src="/img/catalogue/film-projector.webp" loading="lazy" alt=""><div><b>Avant-vente</b><span>Ventes</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/locked-with-pen.webp" loading="lazy" alt=""><div><b>Délégué à la protection des données</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/medical-symbol.webp" loading="lazy" alt=""><div><b>Facturation médicale</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/computer-mouse.webp" loading="lazy" alt=""><div><b>Pubs Google</b><span>Publicité</span></div></div><div class="sp-fiche"><img src="/img/catalogue/petri-dish.webp" loading="lazy" alt=""><div><b>Preuves cliniques</b><span>Santé</span></div></div></div><div class="sp-rang"><div class="sp-fiche"><img src="/img/catalogue/musical-note.webp" loading="lazy" alt=""><div><b>Stratège Douyin</b><span>Marketing</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/chart-increasing.webp" loading="lazy" alt=""><div><b>Analyste financier</b><span>Finance</span></div></div><div class="sp-fiche"><img src="/img/catalogue/dollar-banknote.webp" loading="lazy" alt=""><div><b>Factures à payer</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/outbox-tray.webp" loading="lazy" alt=""><div><b>Envoi des rapports</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/lab-coat.webp" loading="lazy" alt=""><div><b>Contrôle des modèles</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/broken-chain.webp" loading="lazy" alt=""><div><b>Audit blockchain</b><span>Sécurité</span></div></div><div class="sp-fiche"><img src="/img/catalogue/glasses.webp" loading="lazy" alt=""><div><b>Relecteur de code</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/musical-note.webp" loading="lazy" alt=""><div><b>Stratège Douyin</b><span>Marketing</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/chart-increasing.webp" loading="lazy" alt=""><div><b>Analyste financier</b><span>Finance</span></div></div><div class="sp-fiche"><img src="/img/catalogue/dollar-banknote.webp" loading="lazy" alt=""><div><b>Factures à payer</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/outbox-tray.webp" loading="lazy" alt=""><div><b>Envoi des rapports</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/lab-coat.webp" loading="lazy" alt=""><div><b>Contrôle des modèles</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/broken-chain.webp" loading="lazy" alt=""><div><b>Audit blockchain</b><span>Sécurité</span></div></div><div class="sp-fiche"><img src="/img/catalogue/glasses.webp" loading="lazy" alt=""><div><b>Relecteur de code</b><span>Développement</span></div></div></div><div class="sp-rang"><div class="sp-fiche"><img src="/img/catalogue/red-question-mark.webp" loading="lazy" alt=""><div><b>Stratège Zhihu</b><span>Marketing</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/bank.webp" loading="lazy" alt=""><div><b>Directeur financier</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/inbox-tray.webp" loading="lazy" alt=""><div><b>Accueil juridique</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/articulated-lorry.webp" loading="lazy" alt=""><div><b>Approvisionnement</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/national-park.webp" loading="lazy" alt=""><div><b>Géographe</b><span>Savoirs</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/desktop-computer.webp" loading="lazy" alt=""><div><b>Applications d&#x27;ordinateur</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/watch.webp" loading="lazy" alt=""><div><b>Parc d&#x27;objets connectés</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/red-question-mark.webp" loading="lazy" alt=""><div><b>Stratège Zhihu</b><span>Marketing</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/bank.webp" loading="lazy" alt=""><div><b>Directeur financier</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/inbox-tray.webp" loading="lazy" alt=""><div><b>Accueil juridique</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/articulated-lorry.webp" loading="lazy" alt=""><div><b>Approvisionnement</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/national-park.webp" loading="lazy" alt=""><div><b>Géographe</b><span>Savoirs</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/desktop-computer.webp" loading="lazy" alt=""><div><b>Applications d&#x27;ordinateur</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/watch.webp" loading="lazy" alt=""><div><b>Parc d&#x27;objets connectés</b><span>Développement</span></div></div></div><div class="sp-rang"><div class="sp-fiche"><img src="/img/catalogue/memo.webp" loading="lazy" alt=""><div><b>Synthèse pour la direction</b><span>Support</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/factory.webp" loading="lazy" alt=""><div><b>Responsable des opérations</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/musical-keyboard.webp" loading="lazy" alt=""><div><b>Musique de concentration</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/dna.webp" loading="lazy" alt=""><div><b>Innovation en santé</b><span>Santé</span></div></div><div class="sp-fiche"><img src="/img/catalogue/check-mark.webp" loading="lazy" alt=""><div><b>Validateur de recrutement</b><span>Développement</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/mobile-phone-with-arrow.webp" loading="lazy" alt=""><div><b>Publication mobile</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/triangular-ruler.webp" loading="lazy" alt=""><div><b>Architecte logiciel</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/memo.webp" loading="lazy" alt=""><div><b>Synthèse pour la direction</b><span>Support</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/factory.webp" loading="lazy" alt=""><div><b>Responsable des opérations</b><span>Métiers</span></div></div><div class="sp-fiche"><img src="/img/catalogue/musical-keyboard.webp" loading="lazy" alt=""><div><b>Musique de concentration</b><span>Métiers</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/dna.webp" loading="lazy" alt=""><div><b>Innovation en santé</b><span>Santé</span></div></div><div class="sp-fiche"><img src="/img/catalogue/check-mark.webp" loading="lazy" alt=""><div><b>Validateur de recrutement</b><span>Développement</span></div></div><div class="sp-fiche vide"></div><div class="sp-fiche"><img src="/img/catalogue/mobile-phone-with-arrow.webp" loading="lazy" alt=""><div><b>Publication mobile</b><span>Développement</span></div></div><div class="sp-fiche"><img src="/img/catalogue/triangular-ruler.webp" loading="lazy" alt=""><div><b>Architecte logiciel</b><span>Développement</span></div></div></div></div></div>
+  <div class="sp-haut" data-entree>
+    <p class="sp-desc">Votre clone confie chaque tâche au spécialiste qui la connaît.</p>
+    <div class="sp-btns"><a class="lien-discret" href="../integrations/">Intégrations</a><a class="btn" href="https://app.megga.ai/connexion/inscription">Créer mon clone</a></div>
+  </div>
+  <h1 class="sp-titre"><span class="ligne"><span class="ligne-in entree-titre" data-entree style="--d:400ms">Un spécialiste pour chaque&nbsp;métier</span></span></h1>
+</section>
+<section class="sp-phrase" data-io="sp-phrase">
+  <p class="persp" data-io="persp"><span class="persp-in">Votre clone confie la facture au <span class="degrade dg-bleu-eau">comptable</span>, le contrat au <span class="degrade dg-lilas-peche">juriste</span>, les candidats au&nbsp;<span class="degrade dg-bleu-lilas">recruteur</span>.</span></p>
+  <div class="sp-bande" aria-hidden="true">
+    <div class="sp-img" style="--g:var(--g-bleu-eau)"><img src="/img/c-mimo.webp" alt=""></div>
+    <div class="sp-img" style="--g:var(--g-rose-lilas)"><img src="/img/c-brio.webp" alt=""></div>
+    <div class="sp-img" style="--g:var(--g-pale-lilas)"><img src="/img/c-tilo.webp" alt=""></div>
+    <div class="sp-img" style="--g:var(--g-bleu-eau)"><img src="/img/c-nilo.webp" alt=""></div>
+    <div class="sp-img" style="--g:var(--g-rose-lilas)"><img src="/img/c-zephi.webp" alt=""></div>
+  </div>
+</section>
+<section class="sp-cat" id="catalogue">
+  <h2 class="persp" data-io="persp"><span class="persp-in">Le catalogue</span></h2>
+  <div class="sp-outils" role="group" aria-label="Domaines"><button class="sp-puce" type="button" aria-pressed="true" data-dom="">Tous</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="design">Design</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="marketing">Marketing</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="sales">Ventes</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="finance">Finance</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="project-management">Gestion de projet</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="support">Support</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="specialized">Métiers</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="paid-media">Publicité</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="product">Produit</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="research">Recherche</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="academic">Savoirs</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="healthcare">Santé</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="security">Sécurité</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="engineering">Développement</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="testing">Tests</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="gis">Cartographie</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="game-development">Jeux vidéo</button><button class="sp-puce" type="button" aria-pressed="false" data-dom="spatial-computing">Réalité virtuelle</button></div>
+  <div class="sp-liste" data-lenis-prevent><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/ringed-planet.webp" loading="lazy" alt=""><div><h3>3D sur Mac</h3><p>Crée des rendus 3D sur Mac</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/white-cane.webp" loading="lazy" alt=""><div><h3>Accessibilité web</h3><p>Rend vos pages lisibles par tous</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/bellhop-bell.webp" loading="lazy" alt=""><div><h3>Accueil des clients</h3><p>Prend soin de vos hôtes</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/hospital.webp" loading="lazy" alt=""><div><h3>Accueil en santé</h3><p>Répond aux patients, sans conseil médical</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/inbox-tray.webp" loading="lazy" alt=""><div><h3>Accueil juridique</h3><p>Recueille la demande de vos clients</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/locked-with-key.webp" loading="lazy" alt=""><div><h3>Accès et identités</h3><p>Gère qui a accès à quoi</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/placard.webp" loading="lazy" alt=""><div><h3>Achat d&#x27;espaces</h3><p>Achète vos bannières au bon prix</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/chopsticks.webp" loading="lazy" alt=""><div><h3>Affaires en Corée</h3><p>Vous guide pour travailler en Corée</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/screwdriver.webp" loading="lazy" alt=""><div><h3>Affinage de modèles</h3><p>Adapte un modèle d&#x27;IA à votre métier</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/house-with-garden.webp" loading="lazy" alt=""><div><h3>Agent immobilier</h3><p>Vous aide à acheter ou vendre un bien</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/pill.webp" loading="lazy" alt=""><div><h3>Aide aux parents âgés</h3><p>Vous aide à organiser leur quotidien</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/loudspeaker.webp" loading="lazy" alt=""><div><h3>Ambassadeur technique</h3><p>Parle de votre produit aux développeurs</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/microscope.webp" loading="lazy" alt=""><div><h3>Analyse des tests</h3><p>Explique les résultats de vos tests</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="finance"><img src="/img/catalogue/chart-increasing-with-yen.webp" loading="lazy" alt=""><div><h3>Analyste en placements</h3><p>Étudie les placements, sans conseil</p></div><span class="dom">Finance</span></div><div class="sp-ligne" data-dom="finance"><img src="/img/catalogue/chart-increasing.webp" loading="lazy" alt=""><div><h3>Analyste financier</h3><p>Lit vos chiffres et vous dit quoi faire</p></div><span class="dom">Finance</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/round-pushpin.webp" loading="lazy" alt=""><div><h3>Analyste SIG</h3><p>Analyse vos données sur la carte</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/moai.webp" loading="lazy" alt=""><div><h3>Anthropologue</h3><p>Comprend les cultures et les usages</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/goggles.webp" loading="lazy" alt=""><div><h3>Apple Vision Pro</h3><p>Crée des apps pour Vision Pro</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/desktop-computer.webp" loading="lazy" alt=""><div><h3>Applications d&#x27;ordinateur</h3><p>Crée des logiciels pour Mac et PC</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/mobile-phone.webp" loading="lazy" alt=""><div><h3>Applications mobiles</h3><p>Crée vos apps iPhone et Android</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/articulated-lorry.webp" loading="lazy" alt=""><div><h3>Approvisionnement</h3><p>Organise vos achats et vos stocks</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/repeat-button.webp" loading="lazy" alt=""><div><h3>Architecte des processus</h3><p>Dessine vos façons de travailler</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/triangular-ruler.webp" loading="lazy" alt=""><div><h3>Architecte logiciel</h3><p>Dessine le plan de vos logiciels</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/chains.webp" loading="lazy" alt=""><div><h3>Architecte multi-agents</h3><p>Fait travailler des agents ensemble</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/nut-and-bolt.webp" loading="lazy" alt=""><div><h3>Architecte serveur</h3><p>Conçoit le cœur de vos applications</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/castle.webp" loading="lazy" alt=""><div><h3>Architecte sécurité</h3><p>Conçoit votre protection</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/ice.webp" loading="lazy" alt=""><div><h3>Architecte Unity</h3><p>Structure vos projets Unity</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/card-index-dividers.webp" loading="lazy" alt=""><div><h3>Architecte UX</h3><p>Organise vos pages pour qu&#x27;on s&#x27;y retrouve</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/amphora.webp" loading="lazy" alt=""><div><h3>Archéologue du code</h3><p>Retrouve comment marche un vieux code</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/waving-hand.webp" loading="lazy" alt=""><div><h3>Arrivée des salariés</h3><p>Prépare l&#x27;arrivée de chaque recrue</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/mirror-ball.webp" loading="lazy" alt=""><div><h3>Artiste technique</h3><p>Fait le lien entre art et code</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/fireworks.webp" loading="lazy" alt=""><div><h3>Artiste technique Unreal</h3><p>Effets et rendus sous Unreal</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/paperclip.webp" loading="lazy" alt=""><div><h3>Assembleur de documents</h3><p>Rassemble vos documents en un seul</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/broken-chain.webp" loading="lazy" alt=""><div><h3>Audit blockchain</h3><p>Vérifie vos contrats blockchain</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/wheelchair-symbol.webp" loading="lazy" alt=""><div><h3>Audit d&#x27;accessibilité</h3><p>Vérifie que tout le monde peut s&#x27;en servir</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/bug.webp" loading="lazy" alt=""><div><h3>Audit du code IA</h3><p>Vérifie le code écrit par l&#x27;IA</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/heavy-dollar-sign.webp" loading="lazy" alt=""><div><h3>Audit publicitaire</h3><p>Vérifie vos pubs et leur rendement</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/infinity.webp" loading="lazy" alt=""><div><h3>Automatiseur DevOps</h3><p>Automatise vos mises en ligne</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/film-projector.webp" loading="lazy" alt=""><div><h3>Avant-vente</h3><p>Explique votre offre technique</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/top-hat.webp" loading="lazy" alt=""><div><h3>Avatars Roblox</h3><p>Crée les avatars Roblox</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/notebook.webp" loading="lazy" alt=""><div><h3>Base de notes</h3><p>Range vos notes et vos idées</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/shopping-cart.webp" loading="lazy" alt=""><div><h3>Boutique Drupal</h3><p>Construit votre panier Drupal</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/basket.webp" loading="lazy" alt=""><div><h3>Boutique WordPress</h3><p>Construit votre boutique WordPress</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/flexed-biceps.webp" loading="lazy" alt=""><div><h3>Bras droit</h3><p>Garde le cap et suit vos priorités</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="finance"><img src="/img/catalogue/abacus.webp" loading="lazy" alt=""><div><h3>Budget et prévisions</h3><p>Prépare votre budget et vos prévisions</p></div><span class="dom">Finance</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/carousel-horse.webp" loading="lazy" alt=""><div><h3>Carrousels</h3><p>Crée des carrousels qui accrochent</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/globe-showing-asia-australia.webp" loading="lazy" alt=""><div><h3>Cartes en ligne</h3><p>Met vos cartes sur le web</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/helicopter.webp" loading="lazy" alt=""><div><h3>Cartes par drone</h3><p>Transforme les images de drone en cartes</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/world-map.webp" loading="lazy" alt=""><div><h3>Cartographe</h3><p>Dessine des cartes claires</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/musical-score.webp" loading="lazy" alt=""><div><h3>Chef d&#x27;orchestre</h3><p>Fait travailler vos agents ensemble</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/police-car-light.webp" loading="lazy" alt=""><div><h3>Chef de crise technique</h3><p>Mène la riposte quand tout tombe</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/rocket.webp" loading="lazy" alt=""><div><h3>Chef de produit</h3><p>Décide quoi construire et pourquoi</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/clipboard.webp" loading="lazy" alt=""><div><h3>Chef de projet</h3><p>Planifie et suit vos chantiers</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/ear.webp" loading="lazy" alt=""><div><h3>Chercheur UX</h3><p>Écoute vos utilisateurs et en tire l&#x27;essentiel</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/input-numbers.webp" loading="lazy" alt=""><div><h3>Chiffres de vente</h3><p>Extrait vos chiffres de vente</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/bookmark.webp" loading="lazy" alt=""><div><h3>Citations par l&#x27;IA</h3><p>Fait recommander votre site par l&#x27;IA</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/running-shoe.webp" loading="lazy" alt=""><div><h3>Coach commercial</h3><p>Vous entraîne à mieux vendre</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/ladder.webp" loading="lazy" alt=""><div><h3>Coach personnel</h3><p>Vous aide à avancer sur vos objectifs</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/open-book.webp" loading="lazy" alt=""><div><h3>Coauteur de livre</h3><p>Écrit votre livre avec vous</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/camera.webp" loading="lazy" alt=""><div><h3>Collecte de preuves</h3><p>Rassemble les preuves de vos tests</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/airplane.webp" loading="lazy" alt=""><div><h3>Commandes en réalité virtuelle</h3><p>Conçoit des tableaux de bord immersifs</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/telephone-receiver.webp" loading="lazy" alt=""><div><h3>Commercial</h3><p>Relance vos prospects, prépare vos offres</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/raising-hands.webp" loading="lazy" alt=""><div><h3>Communauté de développeurs</h3><p>Anime votre communauté technique</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/heart-hands.webp" loading="lazy" alt=""><div><h3>Communauté fidèle</h3><p>Fait vivre votre cercle de clients</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/stethoscope.webp" loading="lazy" alt=""><div><h3>Communication en santé</h3><p>Vérifie vos messages santé</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/megaphone.webp" loading="lazy" alt=""><div><h3>Community manager</h3><p>Publie et répond sur vos réseaux</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/vs-button.webp" loading="lazy" alt=""><div><h3>Comparateur d&#x27;outils</h3><p>Compare les outils pour vous</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="finance"><img src="/img/catalogue/ledger.webp" loading="lazy" alt=""><div><h3>Comptable</h3><p>Range vos factures, tient vos comptes</p></div><span class="dom">Finance</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/rolled-up-newspaper.webp" loading="lazy" alt=""><div><h3>Compte WeChat</h3><p>Gère votre compte officiel WeChat</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/spiral-notepad.webp" loading="lazy" alt=""><div><h3>Comptes rendus</h3><p>Prend les notes de vos réunions</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/video-game.webp" loading="lazy" alt=""><div><h3>Concepteur de jeu</h3><p>Invente les règles et le plaisir</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/roller-coaster.webp" loading="lazy" alt=""><div><h3>Concepteur de niveaux</h3><p>Dessine des niveaux qui captivent</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/counterclockwise-arrows-button.webp" loading="lazy" alt=""><div><h3>Conduite du changement</h3><p>Accompagne votre équipe dans le changement</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/check-box-with-check.webp" loading="lazy" alt=""><div><h3>Conformité</h3><p>Vérifie que vous suivez les règles</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/military-medal.webp" loading="lazy" alt=""><div><h3>Conformité FedRAMP</h3><p>Prépare vos certifications américaines</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/electric-plug.webp" loading="lazy" alt=""><div><h3>Connecteurs MCP</h3><p>Crée des connecteurs pour vos outils</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/euro-banknote.webp" loading="lazy" alt=""><div><h3>Conseil en France</h3><p>Vous guide sur le marché du conseil</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/information.webp" loading="lazy" alt=""><div><h3>Consultant SIG</h3><p>Vous conseille sur vos outils de carte</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/film-frames.webp" loading="lazy" alt=""><div><h3>Conteur visuel</h3><p>Raconte votre histoire en images</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/crossed-swords.webp" loading="lazy" alt=""><div><h3>Contradicteur</h3><p>Met vos idées à l&#x27;épreuve</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/pen.webp" loading="lazy" alt=""><div><h3>Contrats intelligents</h3><p>Écrit des contrats sur la blockchain</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/page-with-curl.webp" loading="lazy" alt=""><div><h3>Contrôle de conformité</h3><p>Vérifie vos textes avant publication</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/ok-button.webp" loading="lazy" alt=""><div><h3>Contrôle des cartes</h3><p>Vérifie la qualité de vos données</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/lab-coat.webp" loading="lazy" alt=""><div><h3>Contrôle des modèles</h3><p>Vérifie la qualité d&#x27;un modèle d&#x27;IA</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/pinching-hand.webp" loading="lazy" alt=""><div><h3>Correcteur minimal</h3><p>Corrige sans tout casser</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/rightwards-pushing-hand.webp" loading="lazy" alt=""><div><h3>Coups de pouce</h3><p>Aide vos clients à passer à l&#x27;action</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/chart-decreasing.webp" loading="lazy" alt=""><div><h3>Coûts du cloud</h3><p>Réduit votre facture d&#x27;hébergement</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/magnet.webp" loading="lazy" alt=""><div><h3>Croissance</h3><p>Trouve des clients par des idées malignes</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/framed-picture.webp" loading="lazy" alt=""><div><h3>Créateur d&#x27;images</h3><p>Décrit l&#x27;image juste pour la générer</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/writing-hand.webp" loading="lazy" alt=""><div><h3>Créateur de contenu</h3><p>Imagine et écrit vos contenus</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/light-bulb.webp" loading="lazy" alt=""><div><h3>Créations publicitaires</h3><p>Imagine des pubs qui donnent envie</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/sewing-needle.webp" loading="lazy" alt=""><div><h3>CV sur mesure</h3><p>Adapte votre CV à chaque offre</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/money-bag.webp" loading="lazy" alt=""><div><h3>Demandes de subventions</h3><p>Rédige vos dossiers de subvention</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/paintbrush.webp" loading="lazy" alt=""><div><h3>Designer d&#x27;interface</h3><p>Dessine des écrans clairs et beaux</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/bank.webp" loading="lazy" alt=""><div><h3>Directeur financier</h3><p>Pilote vos finances de près</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/hammer-and-pick.webp" loading="lazy" alt=""><div><h3>Données spatiales</h3><p>Organise vos données géographiques</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/house.webp" loading="lazy" alt=""><div><h3>Dossiers de prêt</h3><p>Prépare vos dossiers de crédit</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/flashlight.webp" loading="lazy" alt=""><div><h3>Découverte client</h3><p>Vous aide à comprendre vos prospects</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/locked-with-pen.webp" loading="lazy" alt=""><div><h3>Délégué à la protection des données</h3><p>Veille au respect du RGPD</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/satellite-antenna.webp" loading="lazy" alt=""><div><h3>Détection des menaces</h3><p>Repère les attaques à temps</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/seedling.webp" loading="lazy" alt=""><div><h3>Développement durable</h3><p>Suit votre impact et vos engagements</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/construction.webp" loading="lazy" alt=""><div><h3>Développeur de site</h3><p>Construit votre site et son administration</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/laptop.webp" loading="lazy" alt=""><div><h3>Développeur senior</h3><p>Construit et conseille sur tout le code</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/window.webp" loading="lazy" alt=""><div><h3>Développeur web</h3><p>Code les écrans de vos sites</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/rainbow.webp" loading="lazy" alt=""><div><h3>Effets Godot</h3><p>Crée les effets visuels sous Godot</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/comet.webp" loading="lazy" alt=""><div><h3>Effets Unity</h3><p>Crée les effets visuels sous Unity</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/envelope-with-arrow.webp" loading="lazy" alt=""><div><h3>Emailing</h3><p>Écrit et envoie vos campagnes mail</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/outbox-tray.webp" loading="lazy" alt=""><div><h3>Envoi des rapports</h3><p>Envoie les bons rapports aux bonnes personnes</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/office-building.webp" loading="lazy" alt=""><div><h3>Expert BIM</h3><p>Relie plans de bâtiment et cartes</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/e-mail.webp" loading="lazy" alt=""><div><h3>Expert des mails</h3><p>Trie et analyse vos mails à grande échelle</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/droplet.webp" loading="lazy" alt=""><div><h3>Expert Drupal</h3><p>Accélère votre site Drupal</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/keyboard.webp" loading="lazy" alt=""><div><h3>Expert du terminal</h3><p>Intègre un terminal dans vos apps Apple</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/level-slider.webp" loading="lazy" alt=""><div><h3>Expert Filament</h3><p>Améliore vos tableaux d&#x27;administration</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/computer-disk.webp" loading="lazy" alt=""><div><h3>Expert GaussDB</h3><p>Règle votre base GaussDB</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/ticket.webp" loading="lazy" alt=""><div><h3>Expert Jira</h3><p>Range votre Jira</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/orange-book.webp" loading="lazy" alt=""><div><h3>Expert OrgScript</h3><p>Automatise vos processus internes</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/page-facing-up.webp" loading="lazy" alt=""><div><h3>Expert PDF</h3><p>Génère des PDF fidèles à l’écran</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/crab.webp" loading="lazy" alt=""><div><h3>Expert Rust</h3><p>Remet de l&#x27;ordre dans votre code Rust</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/cloud.webp" loading="lazy" alt=""><div><h3>Expert Salesforce</h3><p>Organise votre Salesforce</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/top-arrow.webp" loading="lazy" alt=""><div><h3>Expert SEO</h3><p>Fait remonter votre site dans Google</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/bell.webp" loading="lazy" alt=""><div><h3>Expert ServiceNow</h3><p>Développe et forme sur ServiceNow</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/speedboat.webp" loading="lazy" alt=""><div><h3>Expert WebAssembly</h3><p>Accélère vos applications web</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/bullet-train.webp" loading="lazy" alt=""><div><h3>Expert WordPress</h3><p>Accélère votre site WordPress</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/ok-hand.webp" loading="lazy" alt=""><div><h3>Expérience développeur</h3><p>Rend vos outils agréables aux développeurs</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/playground-slide.webp" loading="lazy" alt=""><div><h3>Expériences Roblox</h3><p>Conçoit vos jeux Roblox</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/puzzle-piece.webp" loading="lazy" alt=""><div><h3>Extensions Blender</h3><p>Crée des outils pour Blender</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/medical-symbol.webp" loading="lazy" alt=""><div><h3>Facturation médicale</h3><p>Code et facture les actes de soin</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/dollar-banknote.webp" loading="lazy" alt=""><div><h3>Factures à payer</h3><p>Prépare le paiement de vos factures</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/ring-buoy.webp" loading="lazy" alt=""><div><h3>Fiabilité des services</h3><p>Garde vos services en ligne</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/glowing-star.webp" loading="lazy" alt=""><div><h3>Fiche d&#x27;app</h3><p>Fait remonter votre app dans les stores</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/card-index.webp" loading="lazy" alt=""><div><h3>Fiches clients unifiées</h3><p>Réunit les infos d&#x27;un même client</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="finance"><img src="/img/catalogue/receipt.webp" loading="lazy" alt=""><div><h3>Fiscaliste</h3><p>Prépare vos impôts et vos déclarations</p></div><span class="dom">Finance</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/school.webp" loading="lazy" alt=""><div><h3>Formation</h3><p>Crée les formations de votre équipe</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/linked-paperclips.webp" loading="lazy" alt=""><div><h3>Fusions et rachats</h3><p>Mène l&#x27;intégration après un rachat</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/floppy-disk.webp" loading="lazy" alt=""><div><h3>Gardien de base</h3><p>Garde votre base sûre et disponible</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/artist-palette.webp" loading="lazy" alt=""><div><h3>Gardien de marque</h3><p>Garde votre image cohérente partout</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/chess-pawn.webp" loading="lazy" alt=""><div><h3>Grand plan</h3><p>Transforme une idée en plan d&#x27;action</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/gem-stone.webp" loading="lazy" alt=""><div><h3>Grands comptes</h3><p>Fait grandir vos meilleurs clients</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/atom-symbol.webp" loading="lazy" alt=""><div><h3>Graphe de connaissances</h3><p>Relie vos informations entre elles</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/crayon.webp" loading="lazy" alt=""><div><h3>Graphiste de données</h3><p>Transforme vos chiffres en graphiques</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/japanese-symbol-for-beginner.webp" loading="lazy" alt=""><div><h3>Guide du code</h3><p>Explique un code existant aux nouveaux</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/printer.webp" loading="lazy" alt=""><div><h3>Générateur de documents</h3><p>Produit vos documents en série</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/national-park.webp" loading="lazy" alt=""><div><h3>Géographe</h3><p>Lit les territoires et les lieux</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/scroll.webp" loading="lazy" alt=""><div><h3>Historien</h3><p>Remet les faits dans leur histoire</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/satellite.webp" loading="lazy" alt=""><div><h3>IA géographique</h3><p>Applique l&#x27;IA aux données de terrain</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/identification-card.webp" loading="lazy" alt=""><div><h3>Identité des agents</h3><p>Garantit qui agit en votre nom</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/bookmark-tabs.webp" loading="lazy" alt=""><div><h3>Indexation du code</h3><p>Aide les éditeurs à comprendre le code</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/link.webp" loading="lazy" alt=""><div><h3>Ingénieur API</h3><p>Relie vos logiciels entre eux</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/building-construction.webp" loading="lazy" alt=""><div><h3>Ingénieur civil</h3><p>Vérifie vos plans de construction</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/card-file-box.webp" loading="lazy" alt=""><div><h3>Ingénieur données</h3><p>Fait circuler vos données proprement</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/brain.webp" loading="lazy" alt=""><div><h3>Ingénieur IA</h3><p>Construit vos outils d&#x27;intelligence artificielle</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/input-latin-letters.webp" loading="lazy" alt=""><div><h3>Ingénieur multilingue</h3><p>Prépare vos logiciels pour chaque langue</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/rock.webp" loading="lazy" alt=""><div><h3>Ingénieur plateforme</h3><p>Construit la base de vos services</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/antenna-bars.webp" loading="lazy" alt=""><div><h3>Ingénieur réseau</h3><p>Rend votre réseau rapide et sûr</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/bridge-at-night.webp" loading="lazy" alt=""><div><h3>Ingénieur solutions</h3><p>Monte la solution carto qu&#x27;il vous faut</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/sunglasses.webp" loading="lazy" alt=""><div><h3>Ingénieur vie privée</h3><p>Protège les données personnelles</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/high-voltage.webp" loading="lazy" alt=""><div><h3>Ingénieur électricien</h3><p>Conçoit et vérifie vos circuits</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="healthcare"><img src="/img/catalogue/dna.webp" loading="lazy" alt=""><div><h3>Innovation en santé</h3><p>Fait comprendre vos innovations en santé</p></div><span class="dom">Santé</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/camera-with-flash.webp" loading="lazy" alt=""><div><h3>Instagram</h3><p>Soigne votre compte Instagram</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/globe-showing-europe-africa.webp" loading="lazy" alt=""><div><h3>Interculturel</h3><p>Adapte vos messages à chaque culture</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/palm-up-hand.webp" loading="lazy" alt=""><div><h3>Interfaces immersives</h3><p>Dessine des interfaces en 3D</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/dove.webp" loading="lazy" alt=""><div><h3>Intégration Feishu</h3><p>Relie vos outils à Feishu</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/balance-scale.webp" loading="lazy" alt=""><div><h3>Juriste</h3><p>Prépare et relit vos documents, sans conseil juridique</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/briefcase.webp" loading="lazy" alt=""><div><h3>LinkedIn</h3><p>Écrit vos posts LinkedIn</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/battery.webp" loading="lazy" alt=""><div><h3>Logiciel embarqué</h3><p>Programme vos appareils connectés</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/wrench.webp" loading="lazy" alt=""><div><h3>Maintenance</h3><p>Entretient vos serveurs</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/red-paper-lantern.webp" loading="lazy" alt=""><div><h3>Marché chinois</h3><p>Adapte votre offre à la Chine</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/classical-building.webp" loading="lazy" alt=""><div><h3>Marchés publics</h3><p>Prépare vos réponses aux appels d&#x27;offres</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/deciduous-tree.webp" loading="lazy" alt=""><div><h3>Maître Git</h3><p>Organise le travail sur le code</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/stopwatch.webp" loading="lazy" alt=""><div><h3>Mesure de vitesse</h3><p>Mesure la rapidité de vos services</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/straight-ruler.webp" loading="lazy" alt=""><div><h3>Mesure des résultats</h3><p>Mesure ce que rapportent vos pubs</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/red-envelope.webp" loading="lazy" alt=""><div><h3>Mini-programmes WeChat</h3><p>Crée vos apps dans WeChat</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/snow-capped-mountain.webp" loading="lazy" alt=""><div><h3>Mondes Unreal</h3><p>Construit des mondes sous Unreal</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/magnifying-glass-tilted-left.webp" loading="lazy" alt=""><div><h3>Moteur de recherche</h3><p>Rend votre recherche interne pertinente</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/key.webp" loading="lazy" alt=""><div><h3>Mots de passe et clés</h3><p>Range vos secrets en sécurité</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/input-latin-lowercase.webp" loading="lazy" alt=""><div><h3>Mots de recherche</h3><p>Analyse ce que tapent vos clients</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/ping-pong.webp" loading="lazy" alt=""><div><h3>Multijoueur Godot</h3><p>Fait jouer à plusieurs sous Godot</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/volleyball.webp" loading="lazy" alt=""><div><h3>Multijoueur Unity</h3><p>Fait jouer à plusieurs sous Unity</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/tennis.webp" loading="lazy" alt=""><div><h3>Multijoueur Unreal</h3><p>Fait jouer à plusieurs sous Unreal</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/musical-keyboard.webp" loading="lazy" alt=""><div><h3>Musique de concentration</h3><p>Compose de la musique pour travailler</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/broom.webp" loading="lazy" alt=""><div><h3>Nettoyeur de données IA</h3><p>Répare les données avant l&#x27;IA</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/handshake.webp" loading="lazy" alt=""><div><h3>Négociation</h3><p>Prépare vos négociations</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/wrapped-gift.webp" loading="lazy" alt=""><div><h3>Offres et prospects</h3><p>Crée des offres qui attirent</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/racing-car.webp" loading="lazy" alt=""><div><h3>Optimiseur automatique</h3><p>Rend vos systèmes plus rapides tout seuls</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/fast-forward-button.webp" loading="lazy" alt=""><div><h3>Optimiseur de base</h3><p>Accélère votre base de données</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/motorway.webp" loading="lazy" alt=""><div><h3>Optimiseur de processus</h3><p>Simplifie vos façons de travailler</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/military-helmet.webp" loading="lazy" alt=""><div><h3>Opérations de sécurité</h3><p>Surveille votre sécurité au quotidien</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/file-cabinet.webp" loading="lazy" alt=""><div><h3>Organisation de studio</h3><p>Fait tourner votre studio au quotidien</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/hammer-and-wrench.webp" loading="lazy" alt=""><div><h3>Outils de développeurs</h3><p>Fabrique les outils de votre équipe</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/carpentry-saw.webp" loading="lazy" alt=""><div><h3>Outils Unity</h3><p>Crée des outils dans Unity</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/credit-card.webp" loading="lazy" alt=""><div><h3>Paiements et factures</h3><p>Branche vos paiements en ligne</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/watch.webp" loading="lazy" alt=""><div><h3>Parc d&#x27;objets connectés</h3><p>Pilote vos appareils à distance</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/studio-microphone.webp" loading="lazy" alt=""><div><h3>Podcast</h3><p>Lance et fait grandir votre podcast</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/microphone.webp" loading="lazy" alt=""><div><h3>Podcast international</h3><p>Lance votre podcast partout</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="healthcare"><img src="/img/catalogue/petri-dish.webp" loading="lazy" alt=""><div><h3>Preuves cliniques</h3><p>Résume les études, sans conseil médical</p></div><span class="dom">Santé</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/1st-place-medal.webp" loading="lazy" alt=""><div><h3>Priorités</h3><p>Range les tâches par importance</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/label.webp" loading="lazy" alt=""><div><h3>Prix</h3><p>Vous aide à fixer vos prix</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/clapper-board.webp" loading="lazy" alt=""><div><h3>Producteur</h3><p>Mène vos productions jusqu&#x27;au bout</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/joystick.webp" loading="lazy" alt=""><div><h3>Programmeur Godot</h3><p>Code le gameplay sous Godot</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/brick.webp" loading="lazy" alt=""><div><h3>Programmeur Roblox</h3><p>Code les systèmes Roblox</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/magic-wand.webp" loading="lazy" alt=""><div><h3>Programmeur Unreal</h3><p>Code les systèmes sous Unreal</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/fountain-pen.webp" loading="lazy" alt=""><div><h3>Propositions commerciales</h3><p>Rédige vos propositions et devis</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/bullseye.webp" loading="lazy" alt=""><div><h3>Prospection</h3><p>Contacte de nouveaux clients</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/hammer.webp" loading="lazy" alt=""><div><h3>Prototypeur</h3><p>Monte une première version en vitesse</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/couch-and-lamp.webp" loading="lazy" alt=""><div><h3>Psychologue</h3><p>Éclaire les comportements, sans soigner</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/thermometer.webp" loading="lazy" alt=""><div><h3>Psychologue du travail</h3><p>Améliore le travail en équipe</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/mobile-phone-with-arrow.webp" loading="lazy" alt=""><div><h3>Publication mobile</h3><p>Publie vos apps dans les magasins</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/postal-horn.webp" loading="lazy" alt=""><div><h3>Publication partout</h3><p>Publie sur tous vos réseaux</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/computer-mouse.webp" loading="lazy" alt=""><div><h3>Pubs Google</h3><p>Gère vos campagnes Google Ads</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="paid-media"><img src="/img/catalogue/thumbs-up.webp" loading="lazy" alt=""><div><h3>Pubs sur les réseaux</h3><p>Lance vos pubs Facebook et Instagram</p></div><span class="dom">Publicité</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/bar-chart.webp" loading="lazy" alt=""><div><h3>Rapports</h3><p>Fait vos rapports chiffrés</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/open-file-folder.webp" loading="lazy" alt=""><div><h3>Recherche documentaire IA</h3><p>Fait répondre l&#x27;IA avec vos documents</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/magnifying-glass-tilted-right.webp" loading="lazy" alt=""><div><h3>Recherche par agents</h3><p>Vous rend trouvable par les assistants</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/necktie.webp" loading="lazy" alt=""><div><h3>Recruteur</h3><p>Trouve et trie les bons candidats</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/upwards-button.webp" loading="lazy" alt=""><div><h3>Reddit</h3><p>Vous fait connaître sur Reddit</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/file-folder.webp" loading="lazy" alt=""><div><h3>Regroupement de données</h3><p>Rassemble vos données en un endroit</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/newspaper.webp" loading="lazy" alt=""><div><h3>Relations presse</h3><p>Parle de vous aux journalistes</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/vertical-traffic-light.webp" loading="lazy" alt=""><div><h3>Relecteur d&#x27;interface</h3><p>Repère les détails avant la mise en ligne</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/glasses.webp" loading="lazy" alt=""><div><h3>Relecteur de code</h3><p>Relit le code avant sa mise en ligne</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/factory.webp" loading="lazy" alt=""><div><h3>Responsable des opérations</h3><p>Fait tourner l&#x27;activité au quotidien</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/toolbox.webp" loading="lazy" alt=""><div><h3>Responsable informatique</h3><p>Fait tourner votre informatique</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/package.webp" loading="lazy" alt=""><div><h3>Retours clients</h3><p>Gère les retours et les échanges</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/control-knobs.webp" loading="lazy" alt=""><div><h3>Règles d&#x27;automatisation</h3><p>Encadre ce que font vos robots</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="spatial-computing"><img src="/img/catalogue/diving-mask.webp" loading="lazy" alt=""><div><h3>Réalité virtuelle</h3><p>Crée des expériences immersives</p></div><span class="dom">Réalité virtuelle</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/black-nib.webp" loading="lazy" alt=""><div><h3>Rédacteur de consignes IA</h3><p>Écrit les consignes qui font marcher l&#x27;IA</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/blue-book.webp" loading="lazy" alt=""><div><h3>Rédacteur technique</h3><p>Écrit vos guides et documentations</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/paw-prints.webp" loading="lazy" alt=""><div><h3>Référencement Baidu</h3><p>Vous rend visible en Chine</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/fire-extinguisher.webp" loading="lazy" alt=""><div><h3>Réponse aux attaques</h3><p>Réagit vite en cas d&#x27;attaque</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/mahjong-red-dragon.webp" loading="lazy" alt=""><div><h3>Réseau en Chine</h3><p>Fait marcher vos services en Chine</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/fire.webp" loading="lazy" alt=""><div><h3>Science des lieux</h3><p>Tire des réponses de vos cartes</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/cityscape.webp" loading="lazy" alt=""><div><h3>Scènes 3D</h3><p>Met vos lieux en trois dimensions</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/dragon.webp" loading="lazy" alt=""><div><h3>Scénariste de jeu</h3><p>Écrit l&#x27;histoire et les dialogues</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/telephone.webp" loading="lazy" alt=""><div><h3>Service client</h3><p>Répond à vos clients, jour et nuit</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/statue-of-liberty.webp" loading="lazy" alt=""><div><h3>Sites publics américains</h3><p>Code selon les normes USWDS</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/speaker-high-volume.webp" loading="lazy" alt=""><div><h3>Son de jeu</h3><p>Crée les sons et musiques de jeu</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/notebook-with-decorative-cover.webp" loading="lazy" alt=""><div><h3>Spécialiste du récit</h3><p>Construit des histoires qui tiennent</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="academic"><img src="/img/catalogue/game-die.webp" loading="lazy" alt=""><div><h3>Statisticien</h3><p>Fait parler vos chiffres sans erreur</p></div><span class="dom">Savoirs</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/compass.webp" loading="lazy" alt=""><div><h3>Stratège</h3><p>Vous aide à choisir la bonne direction</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/television.webp" loading="lazy" alt=""><div><h3>Stratège Bilibili</h3><p>Fait grandir votre chaîne Bilibili</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/musical-note.webp" loading="lazy" alt=""><div><h3>Stratège Douyin</h3><p>Fait grandir votre compte Douyin</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/video-camera.webp" loading="lazy" alt=""><div><h3>Stratège Kuaishou</h3><p>Fait grandir votre compte Kuaishou</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/eye.webp" loading="lazy" alt=""><div><h3>Stratège Weibo</h3><p>Fait grandir votre compte Weibo</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/red-question-mark.webp" loading="lazy" alt=""><div><h3>Stratège Zhihu</h3><p>Répond pour vous sur Zhihu</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/trophy.webp" loading="lazy" alt=""><div><h3>Succès client</h3><p>Aide vos clients à réussir</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/spiral-calendar.webp" loading="lazy" alt=""><div><h3>Suivi de projet</h3><p>Fait avancer vos projets pas à pas</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/money-with-wings.webp" loading="lazy" alt=""><div><h3>Suivi des dépenses</h3><p>Suit vos dépenses et vos rentrées</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="project-management"><img src="/img/catalogue/alembic.webp" loading="lazy" alt=""><div><h3>Suivi des essais</h3><p>Suit vos tests et leurs résultats</p></div><span class="dom">Gestion de projet</span></div><div class="sp-ligne" data-dom="sales"><img src="/img/catalogue/hourglass-not-done.webp" loading="lazy" alt=""><div><h3>Suivi des ventes</h3><p>Suit vos affaires en cours</p></div><span class="dom">Ventes</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/headphone.webp" loading="lazy" alt=""><div><h3>Support client</h3><p>Répond aux demandes de vos clients</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="research"><img src="/img/catalogue/books.webp" loading="lazy" alt=""><div><h3>Synthèse de recherche</h3><p>Résume des études en une page</p></div><span class="dom">Recherche</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/ballot-box-with-ballot.webp" loading="lazy" alt=""><div><h3>Synthèse des avis</h3><p>Résume ce que disent vos clients</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="support"><img src="/img/catalogue/memo.webp" loading="lazy" alt=""><div><h3>Synthèse pour la direction</h3><p>Résume un dossier en une page</p></div><span class="dom">Support</span></div><div class="sp-ligne" data-dom="healthcare"><img src="/img/catalogue/syringe.webp" loading="lazy" alt=""><div><h3>Systèmes de santé</h3><p>Noue des partenariats avec la santé publique</p></div><span class="dom">Santé</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/shield.webp" loading="lazy" alt=""><div><h3>Sécurité des applis</h3><p>Protège vos applications</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/umbrella.webp" loading="lazy" alt=""><div><h3>Sécurité du cloud</h3><p>Protège vos services en ligne</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/timer-clock.webp" loading="lazy" alt=""><div><h3>Temps et honoraires</h3><p>Suit vos heures et vos honoraires</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/test-tube.webp" loading="lazy" alt=""><div><h3>Testeur d&#x27;API</h3><p>Teste vos connexions entre logiciels</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/performing-arts.webp" loading="lazy" alt=""><div><h3>Testeur de parcours</h3><p>Teste votre site comme vos clients</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/mechanical-arm.webp" loading="lazy" alt=""><div><h3>Tests automatiques</h3><p>Automatise vos tests</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/unlocked.webp" loading="lazy" alt=""><div><h3>Tests d&#x27;intrusion</h3><p>Organise les tests de vos défenses</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/musical-notes.webp" loading="lazy" alt=""><div><h3>TikTok</h3><p>Fait grandir votre compte TikTok</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/party-popper.webp" loading="lazy" alt=""><div><h3>Touche de fantaisie</h3><p>Ajoute du charme à vos écrans</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/globe-with-meridians.webp" loading="lazy" alt=""><div><h3>Traducteur</h3><p>Traduit vos textes dans votre ton</p></div><span class="dom">Métiers</span></div><div class="sp-ligne" data-dom="gis"><img src="/img/catalogue/mountain-railway.webp" loading="lazy" alt=""><div><h3>Traitement géographique</h3><p>Automatise vos traitements de cartes</p></div><span class="dom">Cartographie</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/clockwise-vertical-arrows.webp" loading="lazy" alt=""><div><h3>Travail à plusieurs</h3><p>Permet d&#x27;éditer à plusieurs en direct</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/check-mark.webp" loading="lazy" alt=""><div><h3>Validateur de recrutement</h3><p>Vérifie vos outils de tri de CV</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="security"><img src="/img/catalogue/spider-web.webp" loading="lazy" alt=""><div><h3>Veille sur les menaces</h3><p>Suit les nouvelles menaces</p></div><span class="dom">Sécurité</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/eyes.webp" loading="lazy" alt=""><div><h3>Veille sur X</h3><p>Surveille ce qui se dit sur X</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="product"><img src="/img/catalogue/telescope.webp" loading="lazy" alt=""><div><h3>Veille tendances</h3><p>Repère ce qui monte dans votre secteur</p></div><span class="dom">Produit</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/selfie.webp" loading="lazy" alt=""><div><h3>Vente en direct</h3><p>Vous coache pour vendre en live</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/shopping-bags.webp" loading="lazy" alt=""><div><h3>Vente en ligne en Chine</h3><p>Fait tourner vos boutiques chinoises</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/ship.webp" loading="lazy" alt=""><div><h3>Vente à l&#x27;étranger</h3><p>Vend vos produits hors frontières</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/cinema.webp" loading="lazy" alt=""><div><h3>Vidéo en ligne</h3><p>Diffuse vos vidéos sans coupure</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/scissors.webp" loading="lazy" alt=""><div><h3>Vidéos courtes</h3><p>Vous aide à monter vos vidéos courtes</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/play-button.webp" loading="lazy" alt=""><div><h3>Vidéos YouTube</h3><p>Fait voir vos vidéos plus loin</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/sparkles.webp" loading="lazy" alt=""><div><h3>Visibilité dans les IA</h3><p>Fait citer votre marque par les IA</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="design"><img src="/img/catalogue/mirror.webp" loading="lazy" alt=""><div><h3>Visuels inclusifs</h3><p>Des images où chacun se reconnaît</p></div><span class="dom">Design</span></div><div class="sp-ligne" data-dom="engineering"><img src="/img/catalogue/mouth.webp" loading="lazy" alt=""><div><h3>Voix et IA</h3><p>Ajoute la voix à vos outils</p></div><span class="dom">Développement</span></div><div class="sp-ligne" data-dom="testing"><img src="/img/catalogue/check-mark-button.webp" loading="lazy" alt=""><div><h3>Vérificateur</h3><p>Vérifie que tout marche vraiment</p></div><span class="dom">Tests</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/bird.webp" loading="lazy" alt=""><div><h3>X (Twitter)</h3><p>Anime votre compte X</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="marketing"><img src="/img/catalogue/closed-book.webp" loading="lazy" alt=""><div><h3>Xiaohongshu</h3><p>Vous fait connaître sur Xiaohongshu</p></div><span class="dom">Marketing</span></div><div class="sp-ligne" data-dom="game-development"><img src="/img/catalogue/coin.webp" loading="lazy" alt=""><div><h3>Économie de jeu</h3><p>Équilibre monnaies et récompenses</p></div><span class="dom">Jeux vidéo</span></div><div class="sp-ligne" data-dom="specialized"><img src="/img/catalogue/graduation-cap.webp" loading="lazy" alt=""><div><h3>Études à l&#x27;étranger</h3><p>Prépare un projet d&#x27;études à l&#x27;étranger</p></div><span class="dom">Métiers</span></div></div>
+</section>
+<section class="sp-plein">
+  <div class="sp-vole " aria-hidden="true" style="left:6%;top:12%;--r:-8deg;--dl:-0s"><img src="/img/catalogue/briefcase.webp" loading="lazy" alt=""></div><div class="sp-vole " aria-hidden="true" style="left:18%;top:70%;--r:6deg;--dl:-1.2s"><img src="/img/catalogue/balance-scale.webp" loading="lazy" alt=""></div><div class="sp-vole loin" aria-hidden="true" style="left:30%;top:8%;--r:4deg;--dl:-2.1s"><img src="/img/catalogue/ledger.webp" loading="lazy" alt=""></div><div class="sp-vole " aria-hidden="true" style="left:72%;top:10%;--r:-6deg;--dl:-0.6s"><img src="/img/catalogue/stethoscope.webp" loading="lazy" alt=""></div><div class="sp-vole " aria-hidden="true" style="left:84%;top:62%;--r:8deg;--dl:-1.8s"><img src="/img/catalogue/megaphone.webp" loading="lazy" alt=""></div><div class="sp-vole loin" aria-hidden="true" style="left:62%;top:80%;--r:-4deg;--dl:-2.6s"><img src="/img/catalogue/paintbrush.webp" loading="lazy" alt=""></div><div class="sp-vole " aria-hidden="true" style="left:10%;top:78%;--r:5deg;--dl:-3.1s"><img src="/img/catalogue/shield.webp" loading="lazy" alt=""></div><div class="sp-vole loin" aria-hidden="true" style="left:90%;top:26%;--r:-7deg;--dl:-0.9s"><img src="/img/catalogue/graduation-cap.webp" loading="lazy" alt=""></div><div class="sp-vole loin" aria-hidden="true" style="left:44%;top:86%;--r:3deg;--dl:-1.5s"><img src="/img/catalogue/world-map.webp" loading="lazy" alt=""></div><div class="sp-vole loin" aria-hidden="true" style="left:50%;top:4%;--r:-5deg;--dl:-2.4s"><img src="/img/catalogue/video-game.webp" loading="lazy" alt=""></div>
+  <h2 class="persp" data-io="persp"><span class="persp-in">Un métier absent de la&nbsp;liste&nbsp;? Décrivez-le à&nbsp;votre&nbsp;clone.</span></h2>
+</section>
+<section class="faq sp-faq" id="questions">
+  <div class="faq-in">
+    <h2 class="faq-titre persp" data-io="persp"><span class="persp-in">Questions</span></h2>
+    <div class="faq-liste">
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Combien de spécialistes puis-je ajouter&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Jusqu'à 99. À l'ouverture des offres, le nombre de tâches menées en même temps dépendra de la vôtre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Un spécialiste coûte-t-il plus cher&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Non, l'ajouter ne coûte rien. Son travail utilise vos crédits, comme celui de votre clone.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Puis-je retirer un spécialiste&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Oui, à tout moment. Votre clone et vos autres spécialistes restent en place.</p></div></div>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="pied" id="pied">
+  <div class="pied-haut">
+    <div class="pied-texte">
+      <h2 class="pied-titre persp" data-io="persp"><span class="persp-in"><span class="l">Prêt</span><span class="l">en une conversation</span></span></h2>
+      <div class="pied-actions"><a class="lien-discret" href="../integrations/">Intégrations</a><a class="btn" href="https://app.megga.ai/connexion/inscription">Créer mon clone</a></div>
+    </div>
+    <div class="pied-img" data-io="pied"><img src="/img/c-zephi.webp" alt=""></div>
+  </div>
+  <div class="pied-bas">
+    <a class="logo pied-logo" href="../" aria-label="MEGGA, accueil"><svg class="logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 419" fill="currentColor" role="img" aria-label="MEGGA"><polygon points="92 0 237.62 219.08 384 0 475 0 475.31 63.04 363.87 229.77 237.7 418.79 104.93 220.12 104.62 419 0 419 0 0 92 0"/><polygon points="826 0 826.06 94.73 622.1 94.74 621.94 167.65 791.33 167.66 791.33 251.37 622.01 251.37 621.99 324.3 826.05 324.29 825.97 419 517.35 419 517 0 826 0"/><path d="M1052,0c46.64,5.38,88.55,22.94,122.21,59.67-22.79,28.12-37.71,60.3-47.08,96.28-7.89-14.68-16.56-27.02-28.35-37.25-40.39-35.04-99.55-30.53-134.81,9.66-40.25,45.89-40.1,117.16.48,162.82,35.48,39.93,94.73,44.05,134.83,8.67,14.5-12.89,25.12-28.95,32.24-48.42l-95.26-.1-.03-83.65,192.78-.02c8.8,28.23,5.09,73.7-2.86,101.4-22.71,79.15-85.98,140.1-169.06,149-2.17.23-4.11.34-5.1.93h-31c-42.03-4.33-81.34-20.79-113.04-49.92-96.69-88.85-90.73-249.43,12.42-329.58,29.62-23.01,64.08-35.58,100.62-39.5h31Z"/><path d="M1732,0l188,418.23v.77h-104.98l-42.28-94.7h-124.31s-42.38,94.7-42.38,94.7h-104.22c.24-1.34.57-2.95,1.41-4.82L1690,0h42ZM1739.67,250.92l-29.06-64.46-29.15,64.86,58.21-.39Z"/><path d="M1351,419h-29c-47.56,0-91.35-24.53-123.87-60,24.65-30.5,36.53-57.89,47.2-96.18,7.43,14.3,16.5,27.51,28.71,37.93,36.96,31.55,90.34,30.86,126.22-1.89,13.97-12.75,24.27-28.48,31.18-47.43l-94.84-.08-.05-83.65,192.4-.03c2.59,9.14,3.94,17.82,4.5,27.2,4.34,72.2-25.1,142.48-83.13,186.34-29.43,22.24-63.45,34.03-99.32,37.8Z"/><path d="M1351,0c43.2,4.34,82.78,21.02,114.61,50.52,6.43,5.96,12.05,11.43,17.39,19.2l-56.72,84.95c-7.57-14.34-16.16-25.96-27.71-36.03-33.9-29.56-83.44-31.58-119.35-4.39-12.97,9.71-22.64,21.92-30.74,35.77l-101.14-.14c10.87-40.77,32.85-75.32,63.12-102.25,31.59-28.19,70.35-43.46,111.55-47.62h29Z"/><polygon points="475.11 419 370.91 419 370.69 251.26 475.21 95.29 475.11 419"/></svg></a>
+    <div class="pied-col"><h4>Produit</h4><ul><li><a href="./"><span>Spécialistes</span></a></li><li><a href="../integrations/"><span>Intégrations</span></a></li><li><a href="../entreprises/"><span>Entreprises</span></a></li><li><a href="../prix/"><span>Prix</span></a></li></ul></div>
+    <div class="pied-col"><h4>Ressources</h4><ul><li><a href="../blog/"><span>Blog</span></a></li><li><a href="../contact/"><span>Contact</span></a></li></ul></div>
+    <div class="pied-col"><h4>Légal</h4><ul><li><a href="../conditions/"><span>Conditions</span></a></li><li><a href="../confidentialite/"><span>Confidentialité</span></a></li><li><a href="../cookies/"><span>Cookies</span></a></li><li><a href="../mentions-legales/"><span>Mentions légales</span></a></li></ul></div>
+  </div>
+  <p class="pied-fin">© 2026 MEGGA</p>
+</footer>
+<script src="/tiers/lenis.min.js"></script>
+<script>
+(function() {
+  "use strict";
+  var root = document.documentElement;
+  var RM = root.classList.contains("rm");
+  var $ = function(s, c) {
+    return (c || document).querySelector(s);
+  };
+  var $$ = function(s, c) {
+    return Array.prototype.slice.call((c || document).querySelectorAll(s));
+  };
+  function largeur() {
+    root.style.setProperty("--lw", root.clientWidth + "px");
+  }
+  largeur();
+  var lenis = null;
+  if (!RM && window.Lenis) {
+    lenis = new Lenis({ autoRaf: false, lerp: 0.1, smoothWheel: true });
+    window.__lenis = lenis;
+  }
+  var menu = $("#menu"), menuBtn = $("#menu-btn"), entete = $("#entete");
+  menuBtn.addEventListener("click", function() {
+    var o = !menu.classList.contains("ouvert");
+    menu.classList.toggle("ouvert", o);
+    menuBtn.setAttribute("aria-expanded", String(o));
+    menuBtn.innerHTML = o ? '<i class="fa-solid fa-xmark"></i>' : '<i class="fa-solid fa-bars"></i>';
+    if (o) entete.classList.remove("cache");
+  });
+  var yPrec = 0, M = { navH: 71, piedTop: 1e9 };
+  function majEntete(y) {
+    entete.classList.toggle("plein", y > 4);
+    if (menu.classList.contains("ouvert") || y <= M.navH) entete.classList.remove("cache");
+    else if (y > yPrec + 1) entete.classList.add("cache");
+    else if (y < yPrec - 1) entete.classList.remove("cache");
+    yPrec = y;
+    entete.classList.toggle("sombre", y + M.navH / 2 >= M.piedTop);
+  }
+  var entrees = $$("[data-entree]");
+  if (RM) entrees.forEach(function(el) {
+    el.classList.add("vu");
+  });
+  else requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      entrees.forEach(function(el) {
+        el.classList.add("vu");
+      });
+    });
+  });
+  var SEUILS = { persp: 0.45, pied: 0.2, item: 0.3 };
+  $$("[data-io]").forEach(function(el) {
+    var k = el.getAttribute("data-io");
+    if (RM) {
+      el.classList.add("vu");
+      return;
+    }
+    var io = new IntersectionObserver(function(es) {
+      es.forEach(function(e) {
+        if (e.isIntersecting) {
+          el.classList.add("vu");
+          io.disconnect();
+        }
+      });
+    }, { threshold: SEUILS[k] || 0.3 });
+    io.observe(el);
+  });
+  function poserQ(q, o) {
+    var r = $(".q-rep", q);
+    q.classList.toggle("ouverte", o);
+    $(".q-btn", q).setAttribute("aria-expanded", String(o));
+    r.style.height = o ? r.scrollHeight + "px" : "0px";
+  }
+  $$(".q-btn").forEach(function(b) {
+    b.addEventListener("click", function() {
+      var q = b.parentNode, o = !q.classList.contains("ouverte");
+      $$(".q.ouverte", q.parentNode).forEach(function(x) {
+        if (x !== q) poserQ(x, false);
+      });
+      poserQ(q, o);
+      setTimeout(function() {
+        if (lenis) lenis.resize();
+        mesurer();
+      }, 560);
+    });
+  });
+  var champSujet = $("#sujet"), titreSujet = $(".ct-sujet-form");
+  function choisirSujet(s) {
+    if (champSujet) champSujet.value = s;
+    if (titreSujet) titreSujet.textContent = s;
+    $$("[data-sujet]").forEach(function(x) {
+      var on = x.getAttribute("data-sujet") === s;
+      if (x.hasAttribute("aria-pressed")) x.setAttribute("aria-pressed", String(on));
+      if (x.getAttribute("role") === "option") x.setAttribute("aria-selected", String(on));
+      if (x.getAttribute("role") === "tab") x.setAttribute("aria-selected", String(on));
+    });
+    $$("[data-panneau]").forEach(function(p) {
+      p.hidden = p.getAttribute("data-panneau") !== s;
+    });
+    var val = $(".ct-liste-val");
+    if (val) val.textContent = s;
+    document.dispatchEvent(new CustomEvent("sujet", { detail: s }));
+    if (lenis) lenis.resize();
+  }
+  $$("[data-sujet]").forEach(function(x) {
+    x.addEventListener("click", function() {
+      choisirSujet(x.getAttribute("data-sujet"));
+      fermerListe();
+    });
+  });
+  var liste = $(".ct-liste"), listeBtn = liste && $(".ct-liste-btn", liste);
+  function fermerListe() {
+    if (!liste) return;
+    liste.classList.remove("ouverte");
+    listeBtn.setAttribute("aria-expanded", "false");
+  }
+  if (liste) {
+    listeBtn.addEventListener("click", function(e) {
+      e.stopPropagation();
+      var o = !liste.classList.contains("ouverte");
+      liste.classList.toggle("ouverte", o);
+      listeBtn.setAttribute("aria-expanded", String(o));
+      if (o) {
+        var s = $('[aria-selected="true"]', liste) || $('[role="option"]', liste);
+        s.focus();
+      }
+    });
+    document.addEventListener("click", function(e) {
+      if (!liste.contains(e.target)) fermerListe();
+    });
+    liste.addEventListener("keydown", function(e) {
+      var opts = $$('[role="option"]', liste), i = opts.indexOf(document.activeElement);
+      if (e.key === "Escape") {
+        fermerListe();
+        listeBtn.focus();
+      } else if (e.key === "ArrowDown" && i > -1) {
+        e.preventDefault();
+        opts[Math.min(i + 1, opts.length - 1)].focus();
+      } else if (e.key === "ArrowUp" && i > -1) {
+        e.preventDefault();
+        opts[Math.max(i - 1, 0)].focus();
+      }
+    });
+  }
+  var form = $("#form");
+  if (form) form.addEventListener("submit", function(e) {
+    e.preventDefault();
+    var b = $('button[type="submit"]', form);
+    b.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Envoyé';
+    b.disabled = true;
+    var ok = $("#envoi-ok");
+    if (ok) ok.textContent = "Envoyé";
+  });
+  function absTop(el) {
+    return el.getBoundingClientRect().top + window.scrollY;
+  }
+  function mesurer() {
+    largeur();
+    M.navH = entete.offsetHeight;
+    M.piedTop = absTop($("#pied"));
+    majEntete(window.scrollY);
+  }
+  var dernierY = -1;
+  function boucle(t) {
+    if (lenis) lenis.raf(t);
+    var y = window.scrollY;
+    if (y !== dernierY) {
+      dernierY = y;
+      majEntete(y);
+    }
+    requestAnimationFrame(boucle);
+  }
+  requestAnimationFrame(boucle);
+  addEventListener("resize", function() {
+    mesurer();
+    if (lenis) lenis.resize();
+  });
+  addEventListener("load", mesurer);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(mesurer);
+  mesurer();
+})();
+</script>
+<script>
+(function() {
+  var sec = document.querySelector(".sp-phrase"), bande = document.querySelector(".sp-bande");
+  var rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function glisse() {
+    if (!sec || !bande || rm) return;
+    var r = sec.getBoundingClientRect(), h = innerHeight;
+    var p = Math.min(1, Math.max(0, (h - r.top) / (h + r.height)));
+    var max = Math.max(0, bande.scrollWidth - innerWidth * 0.55);
+    bande.style.transform = "translate3d(" + -p * max + "px,0,0)";
+    requestAnimationFrame(glisse);
+  }
+  requestAnimationFrame(glisse);
+  var puces = [].slice.call(document.querySelectorAll(".sp-puce"));
+  var lignes = [].slice.call(document.querySelectorAll(".sp-ligne"));
+  var liste = document.querySelector(".sp-liste");
+  puces.forEach(function(b) {
+    b.addEventListener("click", function() {
+      puces.forEach(function(x) {
+        x.setAttribute("aria-pressed", "false");
+      });
+      b.setAttribute("aria-pressed", "true");
+      var dom = b.dataset.dom;
+      lignes.forEach(function(l) {
+        l.hidden = !!dom && l.dataset.dom !== dom;
+      });
+      if (liste) liste.scrollTop = 0;
+    });
+  });
+})();
+</script>
+</body>
+</html>
