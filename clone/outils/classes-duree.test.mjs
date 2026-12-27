@@ -91,6 +91,7 @@ test("une longue suite d'adresses se masque dans un temps proportionnel à sa lo
 const lettres = (i) => (i < 26 ? "" : lettres(Math.floor(i / 26) - 1)) + "abcdefghijklmnopqrstuvwxyz"[i % 26];
 const DIFFERENTES = {
   "la rue, puis la ville": (i) => `Rue du X${lettres(i)} ${(i % 90) + 1}, ${1000 + (i % 8000)} V${lettres(i)}`,
+  "la rue, puis un nom": (i) => `Rue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)}\tPaul D${lettres(i)}`,
   "le nom, la rue, la ville": (i) => `Paul D${lettres(i)}\tRue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)} V${lettres(i)}`,
 };
 
@@ -103,6 +104,15 @@ test("des adresses toutes différentes se masquent dans un temps proportionnel �
     const court = Math.max(duree(texte(600), 0, masquer), 1);
     assert.ok(long < court * RAPPORT, `${forme} : ${Math.round(court)} ms pour 600 adresses, ${Math.round(long)} ms pour ${600 * FOIS}`);
   }
+});
+
+// Un prénom que portent beaucoup de noms connus, écrit seul : ces noms ne se cherchent pas un par un, puisque leur autre mot n'est pas là.
+test("un prénom seul ne fait pas chercher tous les noms qui le portent", () => {
+  const texte = (vu) => Array.from({ length: 1200 }, (_, i) => `Rue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)}\tPaul D${lettres(i)}\tvu par ${vu}`).join("\n");
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  const sans = Math.max(duree(texte("lui"), 0, masquer), 1);
+  const avec = duree(texte("paul"), Infinity, masquer);
+  assert.ok(avec < sans * 6, `${Math.round(sans)} ms sans ce prénom, ${Math.round(avec)} ms avec`);
 });
 
 // Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
