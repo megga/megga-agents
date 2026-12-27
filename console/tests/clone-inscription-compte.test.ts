@@ -112,7 +112,7 @@ async function client(o: Parameters<typeof compte>[0] = {}): Promise<Compte> {
   return c;
 }
 
-const CORPS = { prenom: "Léa", pays: "CH", accordConditions: true, accordConfidentialite: true };
+const CORPS = { prenom: "Léa", pays: "CH", majeur: true, accordConditions: true, accordConfidentialite: true };
 /** L'appel ; `corps` sans « code » : celui reçu à l'adresse du compte y est mis. */
 const envoyer = async (c: Compte | null, corps: unknown = CORPS, o: { origine?: string | null; compte?: string | null } = {}) => {
   const donne = c && corps && typeof corps === "object" && !("code" in corps) ? { ...corps, code: await nouveauCode(etat.db, c.courriel) } : corps;
@@ -193,8 +193,10 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
 
   it("les champs et les deux accords", async () => {
     const lea = await client();
-    for (const corps of [null, "x", { ...CORPS, prenom: "" }, { ...CORPS, prenom: "R2" }, { ...CORPS, pays: "XX" }, { ...CORPS, accordConditions: false }, { ...CORPS, accordConfidentialite: "oui" }])
+    for (const corps of [null, "x", { ...CORPS, prenom: "" }, { ...CORPS, prenom: "R2" }, { ...CORPS, pays: "XX" }, { ...CORPS, majeur: false }, { ...CORPS, accordConditions: false }, { ...CORPS, accordConfidentialite: "oui" }])
       expect(await lu(await envoyer(lea, corps))).toEqual([400, { erreur: TC.erreurChamps }]);
+    // Une page ouverte avant la mise en ligne n'envoie pas l'âge : il faut la recharger.
+    expect(await lu(await envoyer(lea, { ...CORPS, majeur: undefined }))).toEqual([400, { erreur: TC.erreurPageAncienne }]);
     expect(porte.appels).toEqual([]);
   });
 
@@ -230,7 +232,7 @@ describe("les refus : rien ne naît, le compte ne change pas", () => {
       [409, "Un compte existe déjà pour ce courriel.", 409, TC.erreurDejaInscrit],
       [403, "pays non ouvert", 403, TC.inscriptionFermee],
       [403, "bloqué par le pare-feu", 503, TC.erreurGenerale],
-      [429, "trop", 429, TC.erreurGenerale],
+      [429, "trop", 429, TC.erreurTropDInscriptions],
       [503, "panne", 503, TC.erreurGenerale],
     ] as const) {
       Object.assign(porte, { statut, erreur });
@@ -255,6 +257,7 @@ describe("la naissance", () => {
     expect(await accordsDe(lea.id)).toEqual([
       { accord: "conditions", version: VERSIONS.conditions },
       { accord: "confidentialite", version: VERSIONS.confidentialite },
+      { accord: "majeur", version: VERSIONS.majeur },
     ]);
     // Le compte garde son nom, son mot de passe et sa place ; l'adresse est vérifiée, la session prouvée par le code.
     const apres = await photo(lea.id);

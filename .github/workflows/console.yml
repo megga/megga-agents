@@ -8,10 +8,10 @@ name: console
 # Les sauvegardes de la console (console/sauvegarde) s'essaient contre la vraie entrée des exports de la porte (porte/src) et le vrai outil du noyau (noyau/sauvegarde.py) : leurs changements la relancent aussi.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", "site/public/confidentialite/**", "site/public/conditions/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "clone/commun/courriels.ts", "clone/commun/pieces.ts", "clone/src/titulaire/texte-borne.ts", "porte/test/outils/**", "porte/test/bouchons/**", "design/**", "site/public/confidentialite/**", "site/public/conditions/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read

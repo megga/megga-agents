@@ -12,8 +12,9 @@ export interface Env {
   /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
   DEBIT_ADRESSE: RateLimit;
   DEBIT_TITULAIRE: RateLimit;
-  /** Les naissances demandées par la console, toutes ensemble : 5 par minute. */
+  /** Les naissances demandées par la console (src/porte/naissances.ts) : toutes ensemble, puis par adresse du visiteur. */
   DEBIT_NAISSANCES: RateLimit;
+  DEBIT_NAISSANCES_ADRESSE: RateLimit;
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
@@ -23,7 +24,8 @@ export interface Env {
   COURRIEL_DE?: string;
   /**
    * L'adresse interne de MEGGA où partent les alertes des mesures de nuit (plan 29, lot S9, src/titulaire/mesures.ts) : une
-   * application au-delà du seuil d'échecs techniques dans une zone. Absente, la ligne de journal « alerte » seule.
+   * application au-delà du seuil d'échecs techniques dans une zone ; et l'alerte de service (src/porte/alerte-service.ts).
+   * Absente, la ligne de journal « alerte » seule.
    */
   ALERTES_A?: string;
   /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
