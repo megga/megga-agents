@@ -1515,12 +1515,17 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   return { texte: ecrire(lecture, t), masques };
 }
 
-/** Rend les vraies valeurs. */
-export function reidentifier(texte: string, table: Table): string {
-  return texte.replace(JETON, (j) => table.jetons[j] ?? j);
+/** Rend les vraies valeurs. `rendus` reçoit chacune de celles qui sont remises. */
+export function reidentifier(texte: string, table: Table, rendus?: Set<string>): string {
+  return texte.replace(JETON, (j) => {
+    const v = table.jetons[j];
+    if (v !== undefined) rendus?.add(v);
+    return v ?? j;
+  });
 }
 /** Dans une clé d'objet, les UUID seuls : poserUuid est le seul à y écrire un jeton, tout autre reste tel quel. */
-export const reidentifierCle = (cle: string, table: Table): string => cle.replace(JETON, (j) => (table.jetons[j]?.replace(UN_UUID, "") === "" ? table.jetons[j] : j));
+export const reidentifierCle = (cle: string, table: Table, rendus?: Set<string>): string =>
+  cle.replace(JETON, (j) => (table.jetons[j]?.replace(UN_UUID, "") === "" ? reidentifier(j, table, rendus) : j));
 
 /**
  * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un

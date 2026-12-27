@@ -646,9 +646,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             Object.assign((fil.appelsGoogle ??= tableAppels()), s.appels ?? {});
           } else fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
         }
-        // 5. Le retour, ré-identifié.
-        const f = (x: string) => reidentifier(x, fil.table);
-        blocs = s.blocs.map((b) => transformer(b, f, (k) => reidentifierCle(k, fil.table)) as Bloc);
+        // 5. Le retour, ré-identifié. Un appel d'outil porte aussi les valeurs qui y sont remises : l'instance les juge une par une.
+        blocs = s.blocs.map((b) => {
+          const rendus = new Set<string>();
+          const r = transformer(b, (x) => reidentifier(x, fil.table, rendus), (k) => reidentifierCle(k, fil.table, rendus)) as Bloc;
+          return r.type === "outil" && rendus.size ? { ...r, rendus: [...rendus] } : r;
+        });
         arret = s.arret;
         // Les jetons de tous les appels du tour, montée comprise.
         usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };

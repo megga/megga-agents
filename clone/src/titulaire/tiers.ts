@@ -1354,6 +1354,11 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
   return s;
 }
 
+/** Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas. */
+const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
+/** Un argument qui porte du JSON se juge aussi sans ses échappements (« \\nJulie »). */
+const lus = (x: string) => [...new Set([x, lisible(x)].map(sansCrochets))];
+
 /**
  * Ce qu'une action peut envoyer à un serveur : « refus » (une donnée sensible, un secret), « personnel » (tout ce que le sas
  * masquerait avant Claude : le titulaire, ses personnes, un courriel, un téléphone, une adresse, un numéro, un lien, un nom
@@ -1363,10 +1368,6 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
  * tout le reste (une valeur connue du titulaire, un format). Le refus juge toujours le texte entier.
  */
 export async function filtre(m: Magasin, texte: string, choix?: { reste: string; valeurs: readonly string[] }): Promise<"refus" | "personnel" | "libre"> {
-  // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
-  const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
-  // Un argument qui porte du JSON se juge aussi sans ses échappements (« \\nJulie »).
-  const lus = (x: string) => [...new Set([x, lisible(x)].map(sansCrochets))];
   const entiers = lus(texte);
   if (entiers.some((t, i) => contientA(t, i > 0) || contientSecret(t))) return "refus";
   const connus = await m.connus();
@@ -1380,6 +1381,19 @@ export async function filtre(m: Magasin, texte: string, choix?: { reste: string;
     if (pseudonymiser(x, nouvelleTable(), connus, false, new Set([x])).masques > 0) return "personnel";
   }
   return "libre";
+}
+
+/**
+ * Une des valeurs que la passerelle a remises dans cet appel (Bloc.rendus) est-elle personnelle ? Chacune est jugée seule, comme
+ * filtre la jugerait si elle était tout l'argument : ce que le modèle a écrit autour n'y change rien. L'UUID d'un outil, seul,
+ * n'est pas personnel. `choix` : les valeurs de liste de l'appel (G1, choixDe), que filtre a déjà jugées. Ne rend jamais
+ * « refus » : seul le texte qui part en décide (filtre).
+ */
+export async function rendusPersonnels(m: Magasin, rendus: readonly string[] | undefined, choix: readonly string[] = []): Promise<boolean> {
+  const aJuger = rendus?.filter((v) => !choix.includes(v)) ?? [];
+  if (!aJuger.length) return false;
+  const connus = await m.connus();
+  return aJuger.some((v) => lus(v).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0));
 }
 
 /**
