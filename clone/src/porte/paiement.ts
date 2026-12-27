@@ -269,9 +269,10 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   if (ab.etat !== "sans") throw new RefusPaiement("abonnement déjà en cours", 409);
   // Avant tout refus : une page payée dont l'application a échoué se reprend ici, même si son adresse est déjà notée.
   const connu = idsDe(env, f).client;
+  const vu = Date.now();
   const vivant = connu ? (await abonnementsDu(env, connu)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s)) : undefined;
   if (vivant) {
-    await appliquer(env, f, lireAbonnement(vivant)!, vivant, `relu:${crypto.randomUUID()}`);
+    await appliquer(env, f, lireAbonnement(vivant, vu)!, vivant, `relu:${crypto.randomUUID()}`);
     throw new RefusPaiement("abonnement déjà en cours", 409);
   }
   const essai = await essaiPossible(env, f, ab.essaiPris, mode);
@@ -307,7 +308,7 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   return { url: s.url, essai };
 }
 
-/** Rembourser en entier les factures payées d'un abonnement (un doublon arrêté), une fois par facture. */
+/** Rembourser en entier les factures payées d'un abonnement (un doublon, un essai payé pendant son arrêt), une fois par facture. */
 async function rembourserTout(env: Env, abonnement: string, motif: string): Promise<void> {
   const l = await stripe<{ data: { id: string; amount_paid: number; post_payment_credit_notes_amount?: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
   for (const f of l.data) {
@@ -324,8 +325,36 @@ async function rembourserTout(env: Env, abonnement: string, motif: string): Prom
 }
 
 /**
+ * Arrêter un essai qui n'est pas accordé. Relu juste avant : s'il n'est plus en essai (« Commencer maintenant » entre-temps, ou
+ * déjà arrêté par un autre traitement), il est rendu tel quel. Un paiement passé entre cette relecture et l'arrêt est remboursé.
+ * Si l'arrêt ou le remboursement échoue, le journal le dit à l'équipe : à la relivraison, l'abonnement peut être déjà fini, et
+ * rien ne referait ce remboursement (un annuel rend quand même ses mois non commencés, rembourserAnnuel).
+ */
+async function arreterEssai(env: Env, a: Abonnement): Promise<{ a: Abonnement; brut: ObjetAbonnement }> {
+  const relu = await relireAbonnement(env, a.id);
+  if (relu.a && relu.a.etat !== "essai") return { a: relu.a, brut: relu.brut };
+  const aVerifier = () => console.log(JSON.stringify({ porte: "essai-arrete-remboursement-a-verifier", abonnement: a.id }));
+  let brut: ObjetAbonnement;
+  try {
+    brut = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
+  } catch (e) {
+    // Une réponse perdue : l'arrêt a pu se faire.
+    aVerifier();
+    throw e;
+  }
+  // Un arrêt est définitif : daté à la réponse, il passe après toute lecture partie avant lui.
+  const fini = lireAbonnement(brut) ?? a;
+  try {
+    await rembourserTout(env, a.id, "Abonnement arrêté");
+  } catch {
+    aVerifier();
+  }
+  return { a: fini, brut };
+}
+
+/**
  * L'abonnement relu chez Stripe, appliqué à l'instance puis recopié dans l'annuaire (offre, statut, client, abonnement, mode).
- * Un essai n'est gardé que s'il est accordé (accorderEssai) ; sinon il est arrêté (rien n'a été prélevé) : le titulaire revient
+ * Un essai n'est gardé que s'il est accordé (accorderEssai) ; sinon il est arrêté (arreterEssai) : le titulaire revient
  * sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
  * vivant, que l'instance ne prend pas, est arrêté et remboursé.
  */
@@ -336,8 +365,9 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
   if (a.etat === "essai") {
     const reponse = await accorderEssai(env, f, a, mode);
     if (reponse !== "accorde") {
-      const arrete = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
-      a = lireAbonnement(arrete) ?? a;
+      const s = await arreterEssai(env, a);
+      a = s.a;
+      brut = s.brut;
       if (reponse === "pris") p.essaiPris = true;
     }
   }

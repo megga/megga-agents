@@ -17,6 +17,8 @@ const retenues = [];
 /** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
 let enReel = false;
 function remettre() {
+  // Un essai qui a échoué avant de lâcher ne laisse rien retenu aux suivants.
+  for (const x of retenues.splice(0)) x.lachee = true;
   etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [], rejouables: {}, pannes: [] };
   for (const o of Object.keys(PRIX))
     for (const r of ["mois", "an"])
@@ -106,12 +108,19 @@ export default {
       return new Response(c.corps, { status: c.statut, headers: { "content-type": "application/json" } });
     }
     const h = chemin.startsWith("/v1/") ? retenues.find((x) => !x.prise && x.methode === r.method && chemin.endsWith(x.fin)) : null;
-    if (h) {
+    const attendre = async () => {
       h.prise = true;
       while (!h.lachee) await new Promise((f) => setTimeout(f, 10));
-    }
+    };
+    if (h && !h.apres) await attendre();
     const i = chemin.startsWith("/v1/") ? etat.pannes.findIndex((x) => x.methode === r.method && chemin.endsWith(x.fin)) : -1;
     const reponse = i >= 0 ? (etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true }), erreur(etat.pannes.splice(i, 1)[0].statut, "panne")) : await this.repondre(r);
+    // `apres` : Stripe a déjà répondu, la réponse est en route.
+    if (h?.apres) {
+      const texteRendu = await reponse.text();
+      await attendre();
+      return new Response(texteRendu, { status: reponse.status, headers: { "content-type": "application/json" } });
+    }
     if (!cle) return reponse;
     const corps = await reponse.text();
     etat.rejouables[cle] = { statut: reponse.status, corps, texte };
@@ -154,7 +163,7 @@ export default {
       if (c.debut) periode(s, c.debut);
       return json(s);
     }
-    // Retenir la prochaine requête dont le chemin finit ainsi, jusqu'à /__lacher : pour croiser deux traitements dans un ordre sûr.
+    // Retenir la prochaine requête dont le chemin finit ainsi, jusqu'à /__lacher (`apres` : sa réponse) : pour croiser deux traitements dans un ordre sûr.
     if (chemin === "/__retenir") {
       retenues.push({ ...(await r.json()), prise: false, lachee: false });
       return json({ ok: true });
