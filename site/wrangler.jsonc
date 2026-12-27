@@ -12,7 +12,7 @@
   "workers_dev": true,
   "preview_urls": false,
   // Des routes et non des domaines personnalisés : les enregistrements DNS de megga.ai et www.megga.ai restent tels quels.
-  // Tant que la règle de la zone qui renvoie megga.ai vers megga.ch existe, elle passe avant le Worker (README.md).
+  // Une route n'appartient qu'à un Worker : le README dit comment les reprendre à la page d'attente.
   "routes": [
     { "pattern": "megga.ai/*", "zone_name": "megga.ai" },
     { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }
