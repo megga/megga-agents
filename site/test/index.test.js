@@ -349,6 +349,16 @@ test("tant que les Conditions disent la bêta gratuite, la page Prix le dit auss
   assert.doesNotMatch(prix, /14 jours|Essayer (Plus|Pro|Ultra)/);
 });
 
+test("« Créer mon clone » mène à l'inscription du clone, pas à la connexion", () => {
+  assert.ok(existsSync(join(PUBLIC, "../../console/src/app/clone/inscription/page.tsx")));
+  for (const f of PAGES) {
+    const html = readFileSync(join(PUBLIC, f), "utf8");
+    const liens = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>Créer mon clone<\/a>/g)].map((x) => x[1]);
+    assert.ok(liens.length > 0, f);
+    for (const l of liens) assert.equal(l, "https://app.megga.ai/clone/inscription", f);
+  }
+});
+
 test("chaque page de la vitrine suit « réduire les animations » de l'appareil, et reste lisible sans JavaScript", () => {
   for (const f of PAGES) {
     const html = readFileSync(join(PUBLIC, f), "utf8");

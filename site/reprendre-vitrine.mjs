@@ -15,7 +15,7 @@ import { defautsDe, empreintesPubliques, FICHIERS } from "./reprendre-maquette.m
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(ICI, "public");
-const INSCRIPTION = "https://app.megga.ai/connexion/inscription";
+const INSCRIPTION = "https://app.megga.ai/clone/inscription";
 const SITE = "https://megga.ai";
 
 const ARTICLES = [
