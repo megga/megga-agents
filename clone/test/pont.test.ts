@@ -128,6 +128,15 @@ describe("le parcours", () => {
     expect(await file(g.jeton)).toHaveLength(1);
     expect(await questions(g.titulaire)).toHaveLength(1);
     expect(await credits(g.titulaire)).toBe(avant);
+    // Une question dont aucune carte ne sort (ici, une règle du titulaire refuse la réponse) : ses crédits lui reviennent.
+    await dans(g.titulaire, async (m) => {
+      m.sql("INSERT INTO regles (texte_c, motif_c, domaine, dure, active, cree_le) VALUES (?, ?, NULL, 1, 1, ?)", await m.c("Jamais d'accord", "regles:texte"), await m.c("d'accord", "regles:motif"), Date.now());
+    });
+    expect((await deposer(g.courriel, "q2")).statut).toBe(202);
+    await jouer(g.titulaire, "pont");
+    expect(await file(g.jeton)).toHaveLength(1);
+    expect((await relever()).filter((x) => x.ref === "q2")).toEqual([{ ref: "q2", etat: "indisponible" }]);
+    expect(await credits(g.titulaire)).toBe(avant);
   });
 
   it("pas tranchée en 48 heures : expirée, rien ne part", async () => {
@@ -216,6 +225,8 @@ describe("le lien, allumé par le titulaire", () => {
     await jouer(t.titulaire, "pont");
     expect(await file(t.jeton)).toHaveLength(1);
     expect((await lier(t.titulaire, "pont-un-seul@exemple.fr")).statut).toBe(200);
+    // La porte de l'ancienne entreprise ne la visite plus pour rien.
+    expect((await pont("/pont/liens")).corps.liees).not.toContain(autre);
     expect(await file(t.jeton)).toEqual([]);
     expect(await relever(autre)).toEqual([{ ref: "q1", etat: "fermee" }]);
     expect((await deposer("pont-un-seul@exemple.fr", "q2", { client: autre })).statut).toBe(404);
@@ -562,15 +573,19 @@ describe("les liens, demandés avant d'envoyer une question", () => {
     const g = await gestionnaire("pont-liens-a@exemple.fr");
     await inscrire("pont-liens-b@exemple.fr");
     const tous = ["Pont-Liens-A@exemple.fr", "pont-liens-b@exemple.fr", "sans-clone@exemple.fr", "pas une adresse"];
-    expect(await lies(tous)).toEqual({ statut: 200, corps: { lies: ["pont-liens-a@exemple.fr"] } });
+    expect(await lies(tous)).toEqual({ statut: 200, corps: { lies: ["pont-liens-a@exemple.fr"], muets: 0 } });
     // Le lien vaut pour une entreprise, pas pour une autre.
-    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [] });
+    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [], muets: 0 });
     // Même avec l'accord d'une autre entreprise resté chez le titulaire : sans sa ligne dans l'annuaire, pas lié.
     await dans(g.titulaire, async (m) => void m.sql("INSERT INTO reglages (cle, valeur) VALUES ('pont:autre-entreprise', '1')"));
-    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [] });
+    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [], muets: 0 });
+    // Son instance injoignable (ici, une zone que rien ne connaît) : pas liée à ce passage, et la réponse le dit.
+    await env.ANNUAIRE.prepare("UPDATE ponts SET zone = 'zz' WHERE client = ?").bind(CLIENT).run();
+    expect((await lies(tous)).corps).toEqual({ lies: [], muets: 1 });
+    await env.ANNUAIRE.prepare("UPDATE ponts SET zone = 'europe' WHERE client = ?").bind(CLIENT).run();
     // L'accord retiré chez le titulaire, l'annuaire oublié : pas lié.
     await dans(g.titulaire, async (m) => void m.sql("UPDATE reglages SET valeur = '0' WHERE cle = ?", `pont:${CLIENT}`));
-    expect((await lies(tous)).corps).toEqual({ lies: [] });
+    expect((await lies(tous)).corps).toEqual({ lies: [], muets: 0 });
   });
 
   it("une demande mal formée est refusée, et la clé du pont est exigée", async () => {

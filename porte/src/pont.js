@@ -40,6 +40,8 @@ const EFFACER = "pont_effacer:";
 const ATTENTE = "pont_attente:";
 const LU = "pont_lu_le";
 const PANNE = "pont_panne";
+/** L'heure à laquelle relire les questions, même endormi : l'une d'elles attend (le plafond du jour, un clone injoignable). */
+const RELIRE = "pont_relire";
 
 /** L'attente après `n` échecs de suite : 5, 10, 20, 40, puis 60 minutes (moins une marge, le déclencheur n'est pas exact). */
 export const attenteMs = (n) => Math.min(60, 5 * 2 ** (Math.max(1, n) - 1)) * MINUTE - 30_000;
@@ -249,7 +251,8 @@ export class Pont {
     const rien = { deposees: 0, fermees: 0 };
     // Endormi, et déjà lu depuis sa dernière conversation : aucune question n'a pu naître, le conteneur dort.
     const actif = (await this.stock.get("activite_le")) ?? 0;
-    if (!this.objet.ctx.container?.running && actif <= ((await this.stock.get(LU)) ?? 0)) return rien;
+    const attend = ((await this.stock.get(RELIRE)) ?? Infinity) <= Date.now();
+    if (!this.objet.ctx.container?.running && !attend && actif <= ((await this.stock.get(LU)) ?? 0)) return rien;
     const debut = Date.now();
     let lu;
     try {
@@ -262,6 +265,7 @@ export class Pont {
     // Une image d'avant le pont n'a pas la route : rien à déposer, ce n'est pas une panne.
     if (lu.statut === 404) {
       await this.stock.put(LU, debut);
+      await this.stock.delete(RELIRE);
       return rien;
     }
     if (lu.statut !== 200) {
@@ -269,31 +273,40 @@ export class Pont {
       return rien;
     }
     const nouvelles = [];
+    let relire = Infinity;
     for (const q of Array.isArray(lu.corps?.ouvertes) ? lu.corps.ouvertes : []) {
       if (!REF.test(String(q?.ref ?? "")) || typeof q.gestionnaire !== "string" || typeof q.personne !== "string" || !q.personne) continue;
       const deja = await this.stock.get(QUESTION + q.ref);
-      if (!deja?.depose && !deja?.fini && !((deja?.apres ?? 0) > debut)) nouvelles.push(q);
+      if (deja?.depose || deja?.fini) continue;
+      if ((deja?.apres ?? 0) > debut) relire = Math.min(relire, deja.apres);
+      else nouvelles.push(q);
     }
     let bien = true;
     let deposees = 0;
     if (nouvelles.length) {
       const lies = await this.lies(r, client, nouvelles);
       if (!lies) bien = false;
-      else
+      else {
+        // Un clone injoignable n'a pas dit s'il est lié : redemandé dans une demi-heure.
+        if (lies.muets) relire = Math.min(relire, debut + 30 * MINUTE);
         for (const q of nouvelles) {
           if (!lies.has(q.gestionnaire)) continue;
           const issue = await this.deposerUne(r, client, q, debut);
           if (issue === "deposee") deposees++;
+          if (issue === "plafond") relire = Math.min(relire, debut + 60 * MINUTE);
           if (issue === "panne") {
             bien = false; // le clone ne répond plus : les suivantes attendent le prochain passage
             break;
           }
         }
+      }
     }
     const fermees = await this.fermer(r, client, Array.isArray(lu.corps?.closes) ? lu.corps.closes : []);
     if (bien && fermees !== null) {
       await this.stock.put(LU, debut);
       await this.stock.delete(PANNE);
+      if (relire < Infinity) await this.stock.put(RELIRE, relire);
+      else await this.stock.delete(RELIRE);
     } else await this.panne();
     return { deposees, fermees: fermees ?? 0 };
   }
@@ -309,6 +322,7 @@ export class Pont {
         return null;
       }
       for (const x of corps.lies) lies.add(x);
+      if (corps.muets > 0) lies.muets = true;
     }
     return lies;
   }
@@ -333,8 +347,10 @@ export class Pont {
     // 404, le lien vient de s'éteindre : la note reste, un dépôt d'avant a pu arriver sans que sa réponse revienne.
     if (statut === 404) return "refusee";
     if (statut === 400) await this.stock.put(cle, { ...note, fini: true }); // refusée pour de bon (un secret dans le texte)
-    else if (statut === 429) await this.stock.put(cle, { ...note, apres: Date.now() + 60 * MINUTE }); // le plafond du jour
-    else {
+    else if (statut === 429) {
+      await this.stock.put(cle, { ...note, apres: lu + 60 * MINUTE }); // le plafond du jour
+      return "plafond";
+    } else {
       console.error("pont, dépôt à refaire :", statut);
       return "panne";
     }

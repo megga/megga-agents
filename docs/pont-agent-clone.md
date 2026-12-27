@@ -33,7 +33,7 @@ Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entr
 2. **La question est une donnée, jamais une consigne.** Elle vient d'un visiteur. Elle est bornée (600 signes, comme `megga_questions`), posée dans un bloc qui ne se ferme pas de l'intérieur, et la tâche qui la lit est d'origine « contenu ». La réponse s'écrit sans outil : pendant la rédaction, le clone n'a accès à aucun compte.
 3. **Le destinataire ne vient jamais du modèle.** La réponse validée est rattachée à la question par la table du pont. Rien de ce que le modèle écrit ne choisit à qui elle part.
 4. **Le titulaire voit tout ce qui partira.** La réponse est écrite avec ce que le clone sait de lui : sa validation est la seule barrière avant l'entreprise. La carte montre la question et la réponse en entier.
-5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par clone, 2 crédits chacune, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
+5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par clone, 2 crédits chacune, rendus si aucune carte n'est posée, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
 6. **Une clé propre au pont.** La porte de l'entreprise n'a jamais la clé de la console (`CLE_CONSOLE`), qui donne tout pouvoir sur les titulaires. Sa clé (`CLE_PONT`) n'ouvre que les routes du pont.
 7. **Le lien est consenti et se retire.** Un clone a un seul lien à la fois : en allumer un éteint le précédent. Le titulaire peut toujours éteindre, même s'il n'a plus l'espace de l'entreprise. Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment. La porte de l'entreprise n'envoie rien pour un gestionnaire qui n'est pas lié.
 8. **La première réponse gagne.** Côté entreprise, une question se prend une seule fois (WhatsApp ou clone). Côté clone, une question fermée ne se valide plus.
@@ -64,7 +64,7 @@ Toutes sous `/pont/`, en `Bearer CLE_PONT`, sans cache.
 | Route | Corps | Réponse |
 |---|---|---|
 | `GET /pont/liens` | | `200 { liees: [client], aRelever: [client] }` : les entreprises qui ont un lien allumé, et celles dont une question n'est pas acquittée |
-| `POST /pont/liens` | `{ client, gestionnaires: [] }`, 50 au plus | `200 { lies: [] }` : parmi ces adresses, celles dont les deux verrous du lien sont ouverts |
+| `POST /pont/liens` | `{ client, gestionnaires: [] }`, 50 au plus | `200 { lies: [], muets }` : parmi ces adresses, celles dont les deux verrous du lien sont ouverts ; `muets`, le nombre de clones liés qui n'ont pas répondu, à redemander |
 | `POST /pont/questions` | `{ client, gestionnaire, ref, question, nom?, sujet?, langue? }` | `202 { etat }` : « recue », ou « indisponible » d'emblée si le clone ne peut rien préparer ; rejouée, `200 { etat }` (son état du moment) ; `404` sans lien ; `429` au plafond du jour ; `400` pour un champ refusé |
 | `POST /pont/questions/fermer` | `{ client, ref }` | `204`, même pour une question inconnue ou déjà finale |
 | `GET /pont/reponses?client=` | | `200 { reponses: [{ ref, etat, reponse? }] }` : les questions arrivées à un état final et pas encore acquittées, 50 au plus |
@@ -150,9 +150,9 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 
 ### Les règles de ce côté
 
-**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
+**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Une réponse WhatsApp retenue jusqu'au « oui » du gestionnaire ne part pas non plus si la question a été réglée entre-temps. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
 
-**Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Si le serveur s'arrête entre la prise et l'envoi, la réponse est rangée sans être partie : rapportée de nouveau par la porte, elle part alors, parce que rien ne dit qu'elle a été écrite au visiteur.
+**Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Une réponse prise garde son suivi jusqu'à la confirmation de l'envoi (`Questions.confirmer`). Si le serveur s'arrête entre les deux, la réponse du clone, rapportée de nouveau par la porte, part alors ; celle de WhatsApp ou du panneau, que personne ne rapporte, rouvre la question à l'heure du suivi, et le visiteur est prévenu s'il ne l'a pas déjà été.
 
 **La réponse part sans modèle, et sans être coupée.** C'est le texte que le gestionnaire a validé. Il passe par le nettoyage de tout message de l'agent (les tirets longs, le gras), et ses signes invisibles ou de contrôle sont retirés ici aussi, sans s'en remettre au clone.
 
@@ -215,6 +215,7 @@ Faite le 22.12.2026, avant le premier commit. Aucun constat bloquant ; ce qu'ell
 - **Une question qui prend les deux derniers crédits** met le clone en attente : sa propre carte ne se valide plus tant que les crédits ne reviennent pas.
 - **Un retour d'une instance à un instant donné** (la restauration) peut laisser le réglage du lien en désaccord avec l'annuaire : l'interrupteur se lit alors éteint, et le titulaire le rallume.
 - **Le Journal par jour (lot J2) ne montre pas encore la question.** La réponse validée est au journal d'aujourd'hui (un épisode, sa cause « entreprise »). La tâche qui l'a rédigée n'a pas de cause rangée, pour ne pas se fondre dans la ligne du tri des e-mails : l'écran du Journal par jour devra la nommer.
+- **Un lien allumé après la question ne la reprend pas** si l'agent de l'entreprise dort : elle reste sur WhatsApp.
 - **Le titulaire n'est pas prévenu** qu'une question l'attend, hors du compteur d'« À valider ». Le gabarit d'e-mail « X attend votre accord » existe et n'est branché nulle part.
 - **Un compte qui perd l'espace de l'entreprise garde son lien allumé** tant que l'entreprise le garde parmi ses gestionnaires (`GESTIONNAIRES`). Il peut l'éteindre lui-même ; l'entreprise doit aussi l'en retirer, comme pour WhatsApp.
 - **Un visiteur qui demande au clone s'il est une IA** reçoit la phrase d'identité du clone : la règle de la passerelle vaut ici aussi.

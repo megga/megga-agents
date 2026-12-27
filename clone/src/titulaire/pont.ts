@@ -14,6 +14,7 @@
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
+import { rendre } from "./delegation";
 import { dossier } from "./lectures";
 import type { Domaine } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -223,14 +224,21 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
     ],
   });
   const corps = [...visible(r.reponse)].slice(0, BORNES_PONT.reponse).join("");
-  if (r.echec || !corps) return indisponible();
+  // Aucune carte posée : le titulaire ne verra rien de cette rédaction, ses crédits lui reviennent (comme une routine sans effet).
+  const sansCarte = () => {
+    if (r.credits) rendre(m, tache, r.credits);
+  };
+  if (r.echec || !corps) return sansCarte(), indisponible();
   // Fermée ou éteinte pendant la rédaction : rien n'entre dans « À valider ».
-  if (m.sql<{ etat: string }>("SELECT etat FROM pont_questions WHERE id = ?", id)[0]?.etat !== "recue" || !lienActif(m, q.client)) return;
+  if (m.sql<{ etat: string }>("SELECT etat FROM pont_questions WHERE id = ?", id)[0]?.etat !== "recue" || !lienActif(m, q.client)) return sansCarte();
   const o = await executerOutil(m, { type: "outil", id: crypto.randomUUID(), nom: REPONDRE_QUESTION, entree: { ref: id, corps } }, [OUTIL_PONT], "contenu", tache, [], true, true);
-  if (o.action.decision !== "proposer" || !o.action.aValider) return indisponible();
+  if (o.action.decision !== "proposer" || !o.action.aValider) return sansCarte(), indisponible();
   const posee = m.sql("UPDATE pont_questions SET etat = 'preparee', proposition = ? WHERE id = ? AND etat = 'recue' RETURNING id", o.action.aValider, id).length;
   // Fermée ou effacée pendant que la carte se posait : la carte ne reste pas seule dans la file, avec sa réponse.
-  if (!posee) clore(m, o.action.aValider, "expire");
+  if (!posee) {
+    clore(m, o.action.aValider, "expire");
+    sansCarte();
+  }
 }
 
 /**

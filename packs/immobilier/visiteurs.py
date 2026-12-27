@@ -807,7 +807,7 @@ class Visiteurs:
         réponse validée dans le clone du gestionnaire, rapportée pendant cet envoi, ne part pas en plus. Rend la question telle
         qu'elle était, ou None : aucune, ou déjà réglée."""
         avant = await asyncio.to_thread(self.s.questions.lire, question) if question else None
-        return avant if avant and await asyncio.to_thread(self.s.questions.repondre_si_ouverte, question, message) else None
+        return avant if avant and await asyncio.to_thread(self.s.questions.repondre_si_ouverte, question, message, time.time() + EN_COURS_MAX) else None
 
     async def _rendre_la_question(self, prise: dict | None, message: str) -> None:
         """Rien n'est parti : la question prise se rouvre, avec son suivi des six heures."""
@@ -815,8 +815,8 @@ class Visiteurs:
             await asyncio.to_thread(self.s.questions.rendre, prise["id"], message, prise["prevenir"])
 
     async def _noter_reponse(self, question: str, vers: str, message: str, etat: str, prise: dict | None = None) -> None:
-        # Prise avant l'envoi, la question porte déjà la réponse ; sinon c'est un complément.
-        if question and not prise:
+        # Prise avant l'envoi (ou par un essai arrêté en route), la question porte déjà la réponse ; sinon c'est un complément.
+        if question and not await asyncio.to_thread(self.s.questions.confirmer, question, message) and not prise:
             await asyncio.to_thread(self.s.questions.repondre, question, message)
         await self.noter_message(vers, message, remis=etat != "aucune")
 
@@ -1417,16 +1417,22 @@ class Visiteurs:
                                   "--- début du message ---", message, "--- fin du message ---", *([remplace] if remplace else []),
                                   "Redis à qui il part et ce qu'il contient, sans rien changer, et demande un oui explicite. "
                                   "N'appelle confirmer_envoi qu'au message suivant, après ce oui."])
-            envoi = {"question": q["id"] if q else "", "vers": vers, "nom": nom, "message": message, "langue": langue}
+            envoi = {"question": q["id"] if q else "", "vers": vers, "nom": nom, "message": message, "langue": langue,
+                     "ouverte": bool(q and not q["reponse"])}
             if retenue := await asyncio.to_thread(retenir_envoi, s, moi, run_context, {"action": "répondre à un visiteur",
                                                                                      "slug": slug_envoi("visiteur", vers), "envoi": envoi},
                                                   f"à {avec_numero(nom, vers)}, ce message : « {message} »"):
                 return retenue
             return await envoyer_reponse(**envoi)
 
-        async def envoyer_reponse(question: str, vers: str, nom: str, message: str, langue: str) -> str:
-            """La réponse part au visiteur : tout de suite, ou au oui (confirmer_action) si retenir_envoi l'a retenue."""
+        async def envoyer_reponse(question: str, vers: str, nom: str, message: str, langue: str, ouverte: bool = False) -> str:
+            """La réponse part au visiteur : tout de suite, ou au oui (confirmer_action) si retenir_envoi l'a retenue.
+            `ouverte` : la question attendait sa réponse quand celle-ci a été écrite. Réglée depuis (sa réponse validée dans
+            le clone, par exemple), rien ne part : ce n'est pas un complément que le gestionnaire a voulu."""
             prise = await self._prendre_la_question(question, message)
+            if ouverte and not prise:
+                return (f"La question {de(avec_numero(nom, vers))} a été réglée entre-temps : ce message n'est pas parti. Dis-le. "
+                        "Pour lui écrire quand même, repondre_visiteur avec son nom seul, sans identifiant.")
             try:
                 etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
             except BaseException:
@@ -1869,6 +1875,14 @@ class Visiteurs:
         """Les visiteurs dont la question attend depuis six heures (jamais la nuit) : prévenus une fois. Rend la prochaine heure."""
         s = self.s
         for q in await asyncio.to_thread(s.questions.a_prevenir, maintenant):
+            if q["reponse"] and not q["prise"]:
+                # Prise, mais jamais confirmée : le serveur s'est arrêté avant la fin de l'envoi. La question se rouvre, le
+                # gestionnaire la retrouve, et le visiteur est prévenu s'il ne l'a pas déjà été.
+                await asyncio.to_thread(s.questions.rendre, q["id"], q["reponse"], None if q["prevenu"] else q["prevenir"])
+                log.warning("une réponse à un visiteur n'est pas partie : sa question est rouverte")
+                if q["prevenu"]:
+                    continue
+                q = {**q, "reponse": None}
             if q["reponse"] or q["prise"] or par_api(q["visiteur"]):
                 await asyncio.to_thread(s.questions.prevenu, q["id"], None)
                 continue
@@ -1939,11 +1953,11 @@ class Visiteurs:
         if await asyncio.to_thread(s.bloques.bloque, q["visiteur"]):
             return "deja"  # bloqué depuis sa question : rien ne lui part
         async with self._pont:
-            if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message):
-                # « deja », sauf une réponse que ce même chemin a prise sans que rien dise qu'elle est partie (le serveur
-                # arrêté entre la prise et l'envoi) : rapportée de nouveau par la porte, elle part cette fois.
+            if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message, time.time() + EN_COURS_MAX):
+                # « deja », sauf cette même réponse, prise sans que son envoi soit confirmé (le serveur arrêté entre les
+                # deux) : rapportée de nouveau par la porte, elle part cette fois.
                 actuelle = await asyncio.to_thread(s.questions.lire, q["id"])
-                if not actuelle or actuelle["reponse"] != message or await self.deja_ecrit(q["visiteur"], message):
+                if not actuelle or actuelle["reponse"] != message or actuelle["prevenir"] is None:
                     return "deja"
             try:
                 etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
@@ -1953,12 +1967,9 @@ class Visiteurs:
                 # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.
                 await asyncio.to_thread(s.questions.rendre, q["id"], message, q["prevenir"])
                 raise
+            await asyncio.to_thread(s.questions.confirmer, q["id"], message)
             await self.noter_message(q["visiteur"], message, remis=etat != "aucune")
         return "remise" if etat == "libre" else "gardee"
-
-    async def deja_ecrit(self, visiteur: str, message: str) -> bool:
-        """Ce message est-il noté parmi ceux que le courtier a fait écrire à cette personne (noter_message) ?"""
-        return any(m.get("texte") == court(message, 1500) for m in (await self.etat(visiteur)).get("messages") or [])
 
     async def demande_du_site(self, corps) -> int:
         """Une demande d'information laissée sur une fiche du site : au courtier du bien (sinon à tous les courtiers qui

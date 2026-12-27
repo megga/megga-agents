@@ -140,6 +140,12 @@ def test_la_prise_est_une_seule_ecriture(tmp_path, genre):
     assert q.repondre_si_ouverte(suivie, "Six") and q.lire(suivie)["prevenir"] is None
     q.rendre(suivie, "Six", 1234.0)
     assert q.lire(suivie)["reponse"] is None and q.lire(suivie)["prevenir"] == 1234.0
+    # En route : le suivi reste, à l'heure dite au plus tôt, jusqu'à la confirmation ; un autre texte ne confirme rien.
+    for prevu, attendu in ((None, 500.0), (100.0, 500.0), (900.0, 900.0)):
+        route = q.poser(VISITEUR, GREG, "En route ?", "", "fr", prevu)
+        assert q.repondre_si_ouverte(route, "Sept", 500.0) and q.lire(route)["prevenir"] == attendu
+        assert not q.confirmer(route, "Huit") and q.lire(route)["prevenir"] == attendu
+        assert q.confirmer(route, "Sept") and q.lire(route)["prevenir"] is None and not q.confirmer(route, "Sept")
     # Prise en charge par le gestionnaire : fermée à l'autre canal.
     close = q.poser(VISITEUR, GREG, "Close ?", "", "fr", None)
     q.repondre(close, None, True)
@@ -279,13 +285,59 @@ def test_un_visiteur_venu_par_un_logiciel(monde):
 def test_le_serveur_arrete_entre_la_prise_et_l_envoi(monde):
     ident = poser(monde)
     avant = recus(monde)
-    # La question est prise, puis le serveur s'arrête : rien n'est parti, rien n'est noté.
-    assert monde.s.questions.repondre_si_ouverte(ident, REPONSE)
+    # La question est prise, puis le serveur s'arrête : rien n'est parti, rien n'est confirmé.
+    assert monde.s.questions.repondre_si_ouverte(ident, REPONSE, time.time() + pack.EN_COURS_MAX)
     # Un autre texte : « deja », comme pour une réponse donnée sur WhatsApp.
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), "Un autre texte.")) == "deja" and recus(monde) == avant
     # La même réponse, rapportée de nouveau par la porte, part cette fois ; une troisième fois, plus rien.
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise" and recus(monde) == [*avant, REPONSE]
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja" and recus(monde) == [*avant, REPONSE]
+    # Même après d'autres messages à cette personne : la preuve est sur la question, pas dans les derniers messages notés.
+    for i in range(8):
+        run(pont(monde).noter_message(VISITEUR, f"Message {i}.", remis=True))
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja" and recus(monde) == [*avant, REPONSE]
+
+
+@pytest.mark.parametrize("deja_prevenu", [False, True])
+def test_une_reponse_whatsapp_arretee_en_route_ne_se_perd_pas(monde, deja_prevenu):
+    # Prise par repondre_visiteur, puis le serveur s'arrête avant l'envoi : personne ne la rapportera.
+    ident = poser(monde)
+    if deja_prevenu:
+        monde.s.questions.prevenu(ident, time.time())
+    assert run(pont(monde)._prendre_la_question(ident, "Oui, samedi à 10 h."))
+    avant = recus(monde)
+    suivi = monde.s.questions.lire(ident)["prevenir"]
+    assert suivi >= time.time() + pack.EN_COURS_MAX - 5
+    # Pendant l'envoi, le suivi n'y touche pas ; à son heure, la question se rouvre et le visiteur est prévenu une fois.
+    run(pont(monde).suivre_questions(suivi - 1))
+    assert monde.s.questions.lire(ident)["reponse"] and recus(monde) == avant
+    run(pont(monde).suivre_questions(suivi + 1))
+    q = monde.s.questions.lire(ident)
+    assert q["reponse"] is None and q["prevenir"] is None and q["prevenu"]
+    assert len(recus(monde)) == len(avant) + (0 if deja_prevenu else 1) and "Oui, samedi à 10 h." not in recus(monde)
+    assert [x["ref"] for x in run(pont(monde).questions_du_pont(time.time()))["ouvertes"]] == [ref(monde, ident)]
+
+
+def test_la_meme_reponse_rapportee_deux_fois_ensemble_part_une_fois(monde):
+    ident = poser(monde)
+    avant = recus(monde)
+
+    async def ensemble():
+        return await asyncio.gather(*(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE) for _ in range(2)))
+
+    assert sorted(run(ensemble())) == ["deja", "remise"] and recus(monde) == [*avant, REPONSE]
+
+
+def test_retenue_pour_un_oui_la_reponse_ne_part_pas_si_le_clone_a_repondu(monde):
+    """Le gestionnaire répond sur WhatsApp, l'envoi attend son oui ; sa réponse validée dans le clone part avant."""
+    ident = poser(monde)
+    q = monde.s.questions.lire(ident)
+    avant = recus(monde)
+    envoi = {"question": ident, "vers": VISITEUR, "nom": q["nom"] or VISITEUR, "message": "Oui, samedi à 10 h.", "langue": "", "ouverte": True}
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    dit = run(monde.s.executants["répondre à un visiteur"](GREG, "greg@agence.ch", {"envoi": envoi}))
+    assert "réglée entre-temps" in dit and "pas parti" in dit
+    assert recus(monde) == [*avant, REPONSE] and monde.s.questions.lire(ident)["reponse"] == REPONSE
 
 
 def test_pendant_un_envoi_sur_whatsapp_la_reponse_du_clone_ne_part_pas(monde):

@@ -39,7 +39,7 @@ beforeEach(() => {
     if (refus === 0) throw new TypeError("réseau");
     if (refus) return Response.json({ erreur: "non" }, { status: refus });
     if (cle === "GET /pont/liens") return Response.json({ liees: clone.liees, aRelever: clone.aRelever });
-    if (cle === "POST /pont/liens") return Response.json({ lies: clone.lies });
+    if (cle === "POST /pont/liens") return Response.json({ lies: clone.lies, muets: clone.muets ?? 0 });
     if (cle === "POST /pont/questions") return Response.json({ etat: "recue" }, { status: 202 });
     if (cle === "GET /pont/reponses") return Response.json({ reponses: clone.reponses });
     return new Response(null, { status: 204 });
@@ -306,6 +306,47 @@ test("un dépôt refusé pour de bon ne se rejoue pas ; au plafond du jour, une 
   await o.passe();
   await o.passe();
   assert.equal(clone.de(DEPOTS).length, 2);
+});
+
+test("une question qui attend se relit à son heure, conteneur endormi et sans nouvelle conversation", async () => {
+  for (const attente of ["plafond", "muet"]) {
+    const o = objet({ running: false });
+    clone.appels.length = 0;
+    o.noyau.ouvertes = [question()];
+    if (attente === "plafond") clone.refus[DEPOTS] = 429;
+    else Object.assign(clone, { lies: [], muets: 1 });
+    await o.passe();
+    assert.equal(o.reveils(), 1, attente);
+    const heure = o.stock.get("pont_relire");
+    assert.ok(heure > Date.now() + 25 * MINUTE && heure <= Date.now() + 60 * MINUTE, attente);
+    // Avant l'heure, il dort.
+    o.conteneur.running = false;
+    await o.passe();
+    assert.equal(o.reveils(), 1, attente);
+    // À l'heure dite, le clone revenu : la question part, et plus rien ne le réveille.
+    delete clone.refus[DEPOTS];
+    Object.assign(clone, { lies: ["greg@agence.ch"], muets: 0 });
+    o.stock.set("pont_relire", Date.now() - 1);
+    const cle = `pont_question:${REF}`;
+    if (o.stock.has(cle)) o.stock.set(cle, { ...o.stock.get(cle), apres: Date.now() - 1 });
+    assert.equal((await o.passe()).deposees, 1, attente);
+    assert.equal(o.reveils(), 2, attente);
+    assert.equal(o.stock.has("pont_relire"), false, attente);
+    o.conteneur.running = false;
+    await o.passe();
+    assert.equal(o.reveils(), 2, attente);
+  }
+});
+
+test("relue avant l'heure pour une autre raison, une question au plafond garde son heure", async () => {
+  const o = objet();
+  o.noyau.ouvertes = [question()];
+  clone.refus[DEPOTS] = 429;
+  await o.passe();
+  const heure = o.stock.get("pont_relire");
+  await o.passe();
+  assert.equal(o.stock.get("pont_relire"), heure);
+  assert.equal(clone.de(DEPOTS).length, 1);
 });
 
 test("le visiteur effacé : ses questions et elles seules sont effacées chez le clone, tout de suite", async () => {

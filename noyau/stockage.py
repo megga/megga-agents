@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from sqlalchemy import (JSON, REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
-                        create_engine, delete, event, func, insert, inspect, or_, select, text, update)
+                        case, create_engine, delete, event, func, insert, inspect, or_, select, text, update)
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.pool import NullPool
@@ -1725,14 +1725,24 @@ class Questions:
                 valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
             c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
 
-    def repondre_si_ouverte(self, ident: str, reponse: str) -> bool:
+    def repondre_si_ouverte(self, ident: str, reponse: str, en_route: float | None = None) -> bool:
         """La réponse venue d'un autre canal que WhatsApp (le clone du gestionnaire, docs/pont-agent-clone.md) : rangée
         seulement si la question est encore ouverte, sans réponse ni prise en charge. Une seule écriture, qui porte sa
-        condition : de deux réponses au même instant, une seule passe. Rend vrai si celle-ci a pris la question."""
+        condition : de deux réponses au même instant, une seule passe. Rend vrai si celle-ci a pris la question.
+        `en_route` : l'heure à partir de laquelle un envoi encore sans confirmation (confirmer) s'est arrêté au milieu. Le
+        suivi de la question reste posé, à cette heure au plus tôt : une réponse rangée avec un suivi n'est pas partie."""
         t = self._t
+        suivi = None if en_route is None else case((t.c.prevenir > en_route, t.c.prevenir), else_=en_route)
         with ecriture(self._e) as c:
             r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse.is_(None), t.c.prise.is_(None))
-                          .values(reponse=reponse, prevenir=None))
+                          .values(reponse=reponse, prevenir=suivi))
+            return r.rowcount == 1
+
+    def confirmer(self, ident: str, reponse: str) -> bool:
+        """La réponse prise par repondre_si_ouverte est partie : plus de suivi. Rend vrai si elle attendait cette confirmation."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse, t.c.prevenir.is_not(None)).values(prevenir=None))
             return r.rowcount == 1
 
     def rendre(self, ident: str, reponse: str, prevenir: float | None = None) -> None:

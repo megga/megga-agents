@@ -109,15 +109,21 @@ export async function lies(env: Env, c: Record<string, unknown>): Promise<Issue>
   const l = Array.isArray(c.gestionnaires) ? c.gestionnaires : null;
   if (!CLIENT.test(client) || !l || !l.length || l.length > BORNES_PONT.releve || !l.every((x) => typeof x === "string" && x.length <= 256)) return refus(400, "champs invalides");
   const rendus: string[] = [];
+  let muets = 0;
   for (const g of new Set((l as string[]).map((x) => x.trim().toLowerCase()))) {
     if (!COURRIEL.test(g)) continue;
     const lien = await env.ANNUAIRE.prepare(`SELECT p.titulaire, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.gestionnaire_e = ?`)
       .bind(client, await empreinte(env, g))
       .first<{ titulaire: string; zone: string }>();
-    // Une instance injoignable : pas lié pour ce passage, rien ne part vers elle.
-    if (lien && (await (await instanceDe(env, lien.titulaire, lien.zone)).pontActif(client).catch(() => false))) rendus.push(g);
+    if (!lien) continue;
+    // Une instance injoignable : rien ne part vers elle à ce passage. `muets` le dit, pour que la porte redemande plus tard.
+    const actif = await instanceDe(env, lien.titulaire, lien.zone)
+      .then((i) => i.pontActif(client))
+      .catch(() => null);
+    if (actif) rendus.push(g);
+    else if (actif === null) muets++;
   }
-  return { statut: 200, corps: { lies: rendus } };
+  return { statut: 200, corps: { lies: rendus, muets } };
 }
 
 /** Une question déposée (POST /pont/questions). */
