@@ -552,4 +552,10 @@ describe("à la passerelle", () => {
       expect(o, ou).toMatchObject({ route: "exterieur", classe: "B" });
     }
   });
+
+  it("le dernier contrôle relit ce qui sort : un numéro que le masquage rapproche de son annonce reste", async () => {
+    const t = (mot: string) => `ligne\t${mot}\tjean-christophe.montgolfier@exemple-invente.ch\t1850578990094`;
+    expect(await env.PASSERELLE.generer(requete(t("nir")))).toMatchObject({ route: "maison", motif: "fuite-evitee:classe-A" });
+    expect(await env.PASSERELLE.generer(requete(t("ref")))).toMatchObject({ route: "exterieur" });
+  });
 });
