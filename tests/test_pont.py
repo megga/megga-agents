@@ -3,8 +3,8 @@
 La porte lit les questions à déposer et à fermer chez les clones (questions_du_pont, GET /interne/pont/questions), puis
 rapporte la réponse que le gestionnaire a validée dans son clone (repondre_par_le_pont, POST /interne/pont/reponse) :
 rendue au visiteur sans modèle. WhatsApp reste le premier canal. Les règles essayées : une question se prend une seule
-fois, la première réponse gagne ; rien ne part deux fois ; un gestionnaire sans adresse ne passe pas le pont ; rien du
-visiteur ni du gestionnaire (leurs numéros) ne sort ; un envoi en échec rouvre la question.
+fois, la première réponse gagne ; rien ne part deux fois ; un gestionnaire sans adresse ne passe pas le pont ; le numéro
+du gestionnaire ne sort pas, celui du visiteur ne va qu'à la porte ; un envoi en échec rouvre la question.
 """
 
 import asyncio
@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from packs.immobilier import visiteurs as pack
 from test_lot7_4 import GREG, JULIEN, VISITEUR, Monde, Tour, run, serveur
+from test_panneau_envois_retenus import Panneau, geste
 
 QUESTION = "La villa G8LR-2DW8 est-elle libre en mars ?"
 REPONSE = "Oui, elle est libre tout le mois de mars."
@@ -65,12 +66,13 @@ def recus(monde):
 def test_la_question_se_depose_et_la_reponse_validee_part_sans_modele(monde):
     ident = poser(monde)
     lot = run(pont(monde).questions_du_pont(time.time()))
-    assert lot == {"ouvertes": [{"ref": ref(monde, ident), "gestionnaire": "greg@agence.ch", "question": QUESTION,
+    assert lot == {"ouvertes": [{"ref": ref(monde, ident), "personne": VISITEUR, "gestionnaire": "greg@agence.ch", "question": QUESTION,
                                  "nom": lot["ouvertes"][0]["nom"], "sujet": "la villa G8LR-2DW8", "langue": "fr"}], "closes": []}
     empreinte = hashlib.sha256(b"greg@agence.ch").hexdigest()[:8]
     assert ref(monde, ident) == f"{ident}.{int(monde.s.questions.lire(ident)['cree'])}.{empreinte}"
-    # Ni le numéro du visiteur, ni celui du gestionnaire : le clone n'en a pas besoin.
-    brut = json.dumps(lot)
+    # Le numéro du visiteur n'est que dans `personne`, que la porte garde pour elle (porte/src/pont.js) : le texte destiné au
+    # clone n'en porte aucun, ni celui du gestionnaire.
+    brut = json.dumps([{k: v for k, v in q.items() if k != "personne"} for q in lot["ouvertes"]])
     assert VISITEUR not in brut and VISITEUR.lstrip("+") not in brut and GREG.lstrip("+") not in brut
     avant = recus(monde)
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident).lower(), f"  {REPONSE}  ")) == "remise"
@@ -433,3 +435,60 @@ def test_un_ref_ne_se_reutilise_jamais(tmp_path):
     assert run(pont(monde).repondre_par_le_pont(vieux, REPONSE)) == "inconnue"
     assert recus(monde) == avant and monde.s.questions.lire(ancienne)["reponse"] is None
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ancienne), REPONSE)) == "remise"
+
+
+# « Envoyer », dans le panneau de la gestion : la troisième voie d'une réponse, tenue par la même prise
+
+
+def au_panneau(p, t):
+    """Une réponse préparée dans le panneau, qui attend « Envoyer » : la question, son `ref`, et l'heure de l'envoi."""
+    ident = p.m.s.questions.poser(VISITEUR, GREG, QUESTION, "la villa", "fr", time.time() + 3600, "Anna Essai")
+    assert p.repondre(t, question=ident, visiteur="Anna Essai", message="Oui, samedi.").startswith("À confirmer")
+    return ident, ref(p.m, ident), p.lu(t)["quand"]
+
+
+def test_au_panneau_la_reponse_du_clone_arrivee_pendant_l_envoi_ne_part_pas(tmp_path):
+    p = Panneau(tmp_path)
+    with TestClient(p.app) as t:
+        ident, le_ref, quand = au_panneau(p, t)
+        texte, etats = p.exp.texte, []
+
+        async def pendant(*a, **k):
+            if not etats:
+                etats.append("en route")
+                etats.append(await pont(p.m).repondre_par_le_pont(le_ref, REPONSE))
+            await texte(*a, **k)
+
+        p.exp.texte = pendant
+        assert geste(t, {"geste": "envoyer", "quand": quand}).json()["etat"] == "envoye"
+    assert etats == ["en route", "deja"]
+    assert [e[2] for e in p.recus(VISITEUR)] == ["Oui, samedi."] and p.m.s.questions.lire(ident)["reponse"] == "Oui, samedi."
+
+
+def test_au_panneau_une_question_deja_reglee_par_le_clone_ne_repart_pas(tmp_path):
+    p = Panneau(tmp_path)
+    with TestClient(p.app) as t:
+        ident, le_ref, quand = au_panneau(p, t)
+        assert t.portal.call(pont(p.m).repondre_par_le_pont, le_ref, REPONSE) == "remise"
+        assert geste(t, {"geste": "envoyer", "quand": quand}).json()["etat"] != "envoye"
+    assert [e[2] for e in p.recus(VISITEUR)] == [REPONSE] and p.m.s.questions.lire(ident)["reponse"] == REPONSE
+
+
+def test_au_panneau_un_envoi_en_echec_rouvre_la_question(tmp_path):
+    p = Panneau(tmp_path)
+    with TestClient(p.app) as t:
+        ident, le_ref, quand = au_panneau(p, t)
+        suivi = p.m.s.questions.lire(ident)["prevenir"]
+        texte = p.exp.texte
+
+        async def panne(*a, **k):
+            raise RuntimeError("Meta ne répond pas")
+
+        p.exp.texte = panne
+        assert geste(t, {"geste": "envoyer", "quand": quand}).json().get("etat") != "envoye"
+        q = p.m.s.questions.lire(ident)
+        assert q["reponse"] is None and q["prevenir"] == suivi and p.recus(VISITEUR) == []
+        # Le clone peut encore y répondre : la question n'est pas restée prise par un envoi qui n'est pas parti.
+        p.exp.texte = texte
+        assert t.portal.call(pont(p.m).repondre_par_le_pont, le_ref, REPONSE) == "remise"
+    assert [e[2] for e in p.recus(VISITEUR)] == [REPONSE]

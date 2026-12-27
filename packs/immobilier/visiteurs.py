@@ -1893,7 +1893,9 @@ class Visiteurs:
         """Ce que la porte dépose et ferme chez les clones. `ouvertes` : les questions de moins de 48 heures, sans réponse
         ni prise en charge, d'un gestionnaire relié par une adresse ; le texte est celui du visiteur, une donnée.
         `closes` : les `ref` de celles des cinq derniers jours qui ont eu leur réponse, sont prises en charge, ou dont le
-        visiteur est bloqué depuis (le clone ferme alors sa carte). Jamais le numéro du visiteur ni celui du gestionnaire.
+        visiteur est bloqué depuis (le clone ferme alors sa carte). `personne` : le visiteur, pour la porte seule. Elle
+        n'en garde qu'une empreinte et ne l'envoie jamais au clone : c'est ce qui lui permet, quand il est effacé, de faire
+        effacer ses questions chez le clone. Jamais le numéro du gestionnaire.
 
         `ref` nomme une question pour le clone, et ne se réutilise jamais (ref_du_pont)."""
         ouvertes, closes = [], []
@@ -1905,7 +1907,8 @@ class Visiteurs:
             if q["reponse"] or q["prise"] or q["visiteur"] in bloques:
                 closes.append(ref_du_pont(q, adresse))
             elif q["cree"] >= maintenant - OUVERTES_DU_PONT:
-                ouvertes.append({"ref": ref_du_pont(q, adresse), "gestionnaire": adresse, "question": court(q["question"], 600),
+                ouvertes.append({"ref": ref_du_pont(q, adresse), "personne": q["visiteur"], "gestionnaire": adresse,
+                                 "question": court(q["question"], 600),
                                  "nom": court(q["nom"], 80), "sujet": court(q["sujet"], 120), "langue": langue_du_pont(q["langue"])})
         # Les plus récentes : la porte repasse toutes les cinq minutes, un dépôt ou une fermeture rejoués ne changent rien.
         # Les clôtures se trient par l'heure de la question, pas par celle de sa réponse, que rien ne garde : au-delà de
