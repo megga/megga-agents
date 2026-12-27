@@ -50,6 +50,20 @@ export async function creerTablesCode(b: Base): Promise<void> {
   await b.executer("CREATE INDEX IF NOT EXISTS clone_echec_cle ON clone_echec (cle, le)");
 }
 
+/** La part d'une adresse IP : la même que celle des naissances et de la dictée (clone/src/porte/dictee.ts, cleAdresseDictee). */
+export function cleAdresseIp(adresse: string): string {
+  const ipv4 = adresse.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (ipv4) return ipv4[1];
+  if (!adresse.includes(":")) return adresse;
+  const [tete, queue = ""] = adresse.split("::");
+  const debut = tete.split(":").filter(Boolean);
+  const fin = queue.split(":").filter(Boolean);
+  while (debut.length + fin.length < 8) debut.push("0");
+  const g = [...debut, ...fin].slice(0, 4).map((x) => parseInt(x, 16) || 0);
+  g[3] &= 0xff00;
+  return `${g.map((x) => x.toString(16)).join(":")}/56`;
+}
+
 /**
  * Le sujet d'une demande de code, pour son budget : le motif, et le courriel d'une demande sans session (inscription, mot de
  * passe oublié) ou le compte d'une demande sous session. Un inconnu qui épuise le budget d'une adresse ne touche ainsi ni un
@@ -64,12 +78,12 @@ export const sujetDeDemande = (motif: "inscription" | "oubli" | "preuve" | "actu
  * Jamais pour un code qu'un compte connecté demande à sa propre adresse : un inconnu ne doit pas pouvoir l'en priver.
  */
 export async function demandePermise(b: Base, ip: string, sujet: string, destination: string | null, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`sujet:${sujet}`, env)], maintenant, destination === null ? [] : [empreinte(`dest:${destination}`, env)]);
+  return permis(b, [empreinte(`ip:${cleAdresseIp(ip)}`, env), empreinte(`sujet:${sujet}`, env)], maintenant, destination === null ? [] : [empreinte(`dest:${destination}`, env)]);
 }
 
 /** Une vérification de code de plus depuis cette adresse IP, sur une route sans session ; false au-delà de 20 dans l'heure. */
 export async function verificationPermise(b: Base, ip: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  return permis(b, [], maintenant, [empreinte(`verif:${ip}`, env)], VERIFS_PAR_HEURE);
+  return permis(b, [], maintenant, [empreinte(`verif:${cleAdresseIp(ip)}`, env)], VERIFS_PAR_HEURE);
 }
 
 /** Un export de plus pour ce compte (Mes données) ; false au-delà de 5 dans l'heure. À part des essais de mot de passe : l'un n'épuise jamais l'autre. */

@@ -38,6 +38,15 @@ node reprendre-maquette.mjs <dossier où sont exportés les fichiers de la maque
 npm test
 ```
 
+**À reporter dans la maquette avant la prochaine reprise** : les 25 et 27.12.2026, des faits ont été corrigés directement
+dans `conditions/`, `confidentialite/` et `cookies/`. Une reprise faite sans ce report les effacerait.
+
+- Conditions : la bêta gratuite, les devises, les 18 ans, le renvoi à la section 8 de la Confidentialité.
+- Confidentialité : la dictée, les fournisseurs d'IA au pluriel, Apple retiré, Intercom pour le support, ce qui est lu au
+  départ, le Journal à 13 mois, les sauvegardes de 36 et 366 jours, l'empreinte contre un second essai, Cookiebot.
+- Cookies : la ligne du bandeau Cookiebot et les choix de cookies.
+- La date des trois pages.
+
 Le script copie les fichiers listés dans `FICHIERS`, refuse une page qui appellerait un tiers ou garderait une marque de
 travail, et écrit dans `empreintes.json` l'empreinte de chaque script écrit dans une page : la politique de sécurité
 (`src/index.js`) n'en accepte aucun autre. Les essais échouent si une empreinte manque.
