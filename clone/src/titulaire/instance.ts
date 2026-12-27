@@ -99,6 +99,7 @@ import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
+import { contientA } from "../../passerelle/src/classes";
 import { FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import * as conversations from "./conversations";
 
@@ -301,7 +302,7 @@ export class Titulaire extends DurableObject<Env> {
     return x;
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées, 400 jours au plus : purges.ts), lisible par le titulaire seul (l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées, treize mois au plus : purges.ts), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
@@ -311,7 +312,7 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
-   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, 400 jours au plus (purges.ts). Un événement rejoué (même
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, treize mois au plus (purges.ts). Un événement rejoué (même
    * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
    */
   async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
@@ -827,6 +828,8 @@ export class Titulaire extends DurableObject<Env> {
     if (r.domaine !== undefined && !(DOMAINES as readonly string[]).includes(r.domaine)) throw new Error("domaine inconnu");
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
+    // Une règle reste dans les consignes de chaque tour : une donnée de classe A y ferait passer tout le compte sur les modèles maison.
+    if (contientA(r.texte)) throw new Error("règle invalide : à redire sans le détail personnel");
     m.sql(
       "INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, ?, ?, 1, ?)",
       await m.c(r.texte, "regles:texte"),

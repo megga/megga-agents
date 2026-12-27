@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { codeMailAttendu, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, type Lien, lier, naitre, RefusPorte } from "@/lib/clone";
+import { adresseDuClient, changerPrenomALaPorte, cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, type Lien, lier, naitre, RefusPorte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
@@ -10,6 +10,7 @@ import { jsonBorne } from "@/lib/corps-borne";
 import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { confirme } from "@/lib/donnees/recopie";
+import { refusAccords, refusNaissance } from "@/lib/inscription-refus";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { recente } from "@/lib/preuve";
@@ -24,7 +25,7 @@ import { unParUn } from "@/lib/un-par-un";
 // Le code de l'inscription (api/clone/code), reçu à l'adresse du compte, est toujours demandé : il prouve l'adresse et
 // l'identité. Un compte qui a une clé d'accès ou l'application donne en plus l'une des deux, depuis moins de 10 minutes. Celui
 // qui n'en a pas en pose une avant d'entrer dans son clone (lib/clone-facteur.ts). Un e-mail et l'activité notent l'ouverture.
-// POST { prenom, pays, accordConditions, accordConfidentialite, code, parrain? }, l'en-tête ENTETE_COMPTE exigé :
+// POST { prenom, pays, majeur, accordConditions, accordConfidentialite, code, parrain? }, l'en-tête ENTETE_COMPTE exigé :
 // - 201 { suite } : le clone est né et lié ; 200 { suite: "/clone" } : le compte avait déjà le sien ;
 // - 403 { erreur, preuve: true } : la clé d'accès ou l'application d'abord (un code de secours ne suffit pas) ; le code reçu
 //   n'est pas dépensé ;
@@ -54,7 +55,7 @@ function lierEtNoter(b: Base, utilisateur: string, courriel: string, jeton: stri
     if (!compte) throw new Error("compte absent");
     if (compte.email.toLowerCase() !== courriel) return { issue: "adresse" };
     await lier(tx, utilisateur, lien, prenom, true);
-    await noterAccords(tx, utilisateur, ["conditions", "confidentialite"], maintenant);
+    await noterAccords(tx, utilisateur, ["conditions", "confidentialite", "majeur"], maintenant);
     const quand = maintenant.toISOString();
     await tx.ecrire('UPDATE "user" SET "emailVerified" = ?, "updatedAt" = ? WHERE id = ?', true, quand, utilisateur);
     await tx.ecrire('UPDATE session SET "preuveLe" = ? WHERE token = ? AND "userId" = ?', quand, jeton, utilisateur);
@@ -90,7 +91,8 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
   const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
   const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
-  if (c.accordConditions !== true || c.accordConfidentialite !== true) return refus(400, TC.erreurChamps);
+  const manque = refusAccords(c);
+  if (manque) return refus(400, manque);
   // La clé d'accès ou l'application du compte avant le code : un refus ici ne le dépense pas.
   const facteurs = await facteursDe(b, utilisateur);
   if ((facteurs.cle || facteurs.code) && !recente(session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
@@ -101,7 +103,7 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
   let lien;
   try {
     // accordUe : pour un résident suisse, ses données dans l'UE, ce que les conditions acceptées et la politique (§ 7) disent.
-    lien = await naitre({ courriel: ouverture.courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
+    lien = await naitre({ courriel: ouverture.courriel, prenom, pays: c.pays, accordUe: true, adresse: adresseDuClient(entetes), ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");
@@ -109,7 +111,7 @@ async function ouvrir(b: Base, utilisateur: string, session: Session, corps: unk
     // Un pays fermé ou les places du mois prises : le code n'est pas rendu, comme aux autres inscriptions.
     if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
     await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
-    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+    return refus(...refusNaissance(statut));
   }
 
   // Un titulaire déjà là garde son prénom d'avant : le nouveau part à la porte avant le lien, et jamais sur le clone d'un autre

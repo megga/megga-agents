@@ -13,8 +13,9 @@ export const TC = {
   // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
   rechercherPays: "Rechercher un pays",
   rechercher: "Rechercher",
-  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
-  accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
+  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site. La première
+  // dit aussi l'âge : si sa phrase change, la version de l'accord « majeur » change avec elle (lib/accords.ts).
+  accordConditions: { avant: "J'ai 18 ans ou plus et j'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
@@ -742,6 +743,8 @@ export const TC = {
   inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
+  erreurTropDInscriptions: "Trop d'inscriptions en même temps. Réessayez dans une minute.",
+  erreurPageAncienne: "Cette page a changé. Rechargez-la pour continuer.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
