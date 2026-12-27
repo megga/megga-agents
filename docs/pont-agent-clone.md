@@ -15,14 +15,16 @@ Quand l'agent d'une entreprise ne sait pas répondre à un visiteur, il demande 
 | Les crédits | ceux du titulaire : 2 par réponse préparée (`POIDS.style`), 10 questions par jour au plus, jamais d'achat d'une tranche à l'usage |
 | Le découpage | ce contrat, puis le côté clone en entier ; le côté entreprise et le câblage de la porte suivent |
 
+Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entreprise passent par le clone relié de son gestionnaire. Le moteur Python de l'agent d'entreprise n'en exécute aucune.
+
 ## Le parcours
 
 1. Le gestionnaire allume « Recevoir les questions de l'agent de mon entreprise » dans son clone. La console pose le lien à la porte du clone.
 2. Un visiteur pose une question que l'agent ne sait pas traiter. L'agent appelle `demander_au_courtier` : la question est rangée (`megga_questions`) et part sur WhatsApp, comme aujourd'hui.
-3. La porte de l'entreprise dépose la question à la porte du clone, à son prochain passage (toutes les 5 minutes au plus).
+3. À son prochain passage (toutes les 5 minutes), la porte de l'entreprise demande au clone si ce gestionnaire est lié. S'il l'est, elle dépose la question.
 4. L'instance du titulaire la range, puis écrit une réponse dans son style, sans aucun outil, et la met dans « À valider ».
 5. Le titulaire valide, corrige puis valide, ou écarte.
-6. La porte de l'entreprise relève les réponses à son passage suivant, les remet à l'agent, qui les rend au visiteur par le chemin d'aujourd'hui (`envoyer_reponse`), puis accuse réception.
+6. La porte de l'entreprise relève les réponses à son passage suivant, les remet à l'agent, qui les rend au visiteur par le chemin d'aujourd'hui (`envoyer_reponse`), puis accuse réception. Le clone efface alors les textes de la question.
 7. Si le gestionnaire a répondu sur WhatsApp entre-temps, la porte de l'entreprise ferme la question chez le clone : sa carte quitte « À valider ».
 
 ## Les règles
@@ -32,11 +34,12 @@ Quand l'agent d'une entreprise ne sait pas répondre à un visiteur, il demande 
 3. **Le destinataire ne vient jamais du modèle.** La réponse validée est rattachée à la question par la table du pont. Rien de ce que le modèle écrit ne choisit à qui elle part.
 4. **Le titulaire voit tout ce qui partira.** La réponse est écrite avec ce que le clone sait de lui : sa validation est la seule barrière avant l'entreprise. La carte montre la question et la réponse en entier.
 5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par lien, 2 crédits chacune, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
-6. **Une clé propre au pont.** La porte de l'entreprise n'a jamais la clé de la console (`CLE_CONSOLE`), qui donne tout pouvoir sur les titulaires. Sa clé (`CLE_PONT`) n'ouvre que les quatre routes du pont.
-7. **Le lien est consenti et se retire.** Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment.
+6. **Une clé propre au pont.** La porte de l'entreprise n'a jamais la clé de la console (`CLE_CONSOLE`), qui donne tout pouvoir sur les titulaires. Sa clé (`CLE_PONT`) n'ouvre que les routes du pont.
+7. **Le lien est consenti et se retire.** Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment. La porte de l'entreprise n'envoie rien pour un gestionnaire qui n'est pas lié.
 8. **La première réponse gagne.** Côté entreprise, une question se prend une seule fois (WhatsApp ou clone). Côté clone, une question fermée ne se valide plus.
 9. **Rien du clone ne remonte, hormis l'état et la réponse validée.** Pas de motif, pas de brouillon écarté, pas de texte corrigé avant correction.
 10. **L'instance n'appelle personne.** Le retour se fait par relevé : la porte de l'entreprise vient lire. Le moteur du clone garde sa règle, aucune sortie réseau hors des modèles et des comptes du titulaire.
+11. **Le texte d'un visiteur ne reste pas chez le clone.** La question, le nom, le sujet et la réponse sont retirés à l'accusé de réception, et au plus tard après 9 jours. Un visiteur effacé chez l'entreprise l'est aussi chez le clone, quel que soit l'état de sa question. Ni le journal du clone ni son apprentissage du style n'en gardent le texte.
 
 ## Le contrat
 
@@ -60,10 +63,13 @@ Toutes sous `/pont/`, en `Bearer CLE_PONT`, sans cache.
 
 | Route | Corps | Réponse |
 |---|---|---|
+| `GET /pont/liens` | | `200 { liees: [client], aRelever: [client] }` : les entreprises qui ont un lien allumé, et celles dont une question n'est pas acquittée |
+| `POST /pont/liens` | `{ client, gestionnaires: [] }`, 50 au plus | `200 { lies: [] }` : parmi ces adresses, celles dont les deux verrous du lien sont ouverts |
 | `POST /pont/questions` | `{ client, gestionnaire, ref, question, nom?, sujet?, langue? }` | `202 { etat }` : « recue », ou « indisponible » d'emblée si le clone ne peut rien préparer ; rejouée, `200 { etat }` (son état du moment) ; `404` sans lien ; `429` au plafond du jour ; `400` pour un champ refusé |
 | `POST /pont/questions/fermer` | `{ client, ref }` | `204`, même pour une question inconnue ou déjà finale |
 | `GET /pont/reponses?client=` | | `200 { reponses: [{ ref, etat, reponse? }] }` : les questions arrivées à un état final et pas encore acquittées, 50 au plus |
-| `POST /pont/reponses/acquitter` | `{ client, refs: [] }` | `204` |
+| `POST /pont/reponses/acquitter` | `{ client, refs: [] }` | `204` ; les textes de ces questions sont retirés |
+| `POST /pont/questions/effacer` | `{ client, refs: [] }`, 50 au plus | `204`, même pour une question inconnue : la question se ferme et ses textes sont retirés, même ceux d'une réponse validée |
 
 - `client` : l'identifiant du client de l'atelier (minuscules, chiffres, tirets). `gestionnaire` : l'adresse de son compte, en minuscules.
 - `ref` : l'identifiant de la question chez l'entreprise, 40 signes au plus (lettres, chiffres, `_ . : -`). **Il ne se réutilise jamais.** L'identifiant court d'une question (3 signes) se libère après 30 jours chez l'entreprise : le `ref` lui joint donc l'heure de la question, puis l'empreinte de l'adresse du gestionnaire (`K7Q.1766400000.3fa9c1d2`, voir « Le `ref` » plus bas). Sans cela, une question nouvelle recevrait l'état, voire la réponse, d'une ancienne.
@@ -86,7 +92,7 @@ Dans l'annuaire de la porte du clone (D1, migration `0014`) :
 - `ponts (client, gestionnaire_e, titulaire, zone, cree_le)`, clé `(client, gestionnaire_e)`. `gestionnaire_e` est l'empreinte de l'adresse, jamais l'adresse.
 - `pont_questions (client, ref, titulaire, zone, cree_le)`, clé `(client, ref)` : l'index des questions pas encore acquittées, pour que le relevé sache quelles instances réveiller. Aucun texte.
 
-Dans l'instance du titulaire : `pont_questions`, avec la question, le nom et le sujet chiffrés, l'état, la réponse chiffrée, et la proposition d'« À valider » qui la porte. Elle part à l'export des données, s'efface avec le compte, et la purge de nuit en retire les lignes de plus de 90 jours.
+Dans l'instance du titulaire : `pont_questions`, avec la question, le nom et le sujet chiffrés, l'état, la réponse chiffrée, et la proposition d'« À valider » qui la porte. Elle part à l'export des données, s'efface avec le compte, et la purge de nuit retire les textes après 9 jours et les lignes après 90. Une ligne sans texte garde son `ref` et son état : un dépôt rejoué ne la recrée pas.
 
 Le lien a deux verrous : la ligne de l'annuaire, et l'accord rangé dans l'instance (le réglage `pont:<client>`), relu à chaque dépôt. L'un sans l'autre ne dépose rien.
 
@@ -106,8 +112,8 @@ Le lien a deux verrous : la ligne de l'annuaire, et l'accord rangé dans l'insta
 |---|---|---|
 | 5a. Le clone | les tables, les routes du pont, la préparation, la carte, les états, le relevé | fait (`clone/src/porte/pont.ts`, `clone/src/titulaire/pont.ts`, `clone/test/pont.test.ts`) |
 | 5b. L'agent d'entreprise | deux routes internes du noyau : lister les questions à déposer et à fermer, recevoir une réponse et la rendre au visiteur sans modèle ; la prise exclusive d'une question | fait (`noyau/app.py`, `noyau/stockage.py`, `packs/immobilier/visiteurs.py`, `tests/test_pont.py`) |
-| 5c. La porte de l'entreprise | à chaque passage (son déclencheur de 5 minutes) : déposer les questions nouvelles, relever les réponses, fermer celles qui ont eu leur réponse sur WhatsApp ; le secret `CLE_PONT` et l'adresse de la porte du clone, posés par Julien | à faire |
-| 5d. La console | l'interrupteur dans les Réglages du clone ; la carte de la question dans « À valider », corrigeable | à faire |
+| 5c. La porte de l'entreprise | à chaque passage (son déclencheur de 5 minutes) : déposer les questions nouvelles, relever les réponses, fermer celles qui ont eu leur réponse sur WhatsApp ; l'effacement d'un visiteur | fait (`porte/src/pont.js`, `porte/test/pont.test.js`) ; le secret `CLE_PONT` reste à poser par Julien |
+| 5d. La console | l'interrupteur dans les Réglages du clone ; la carte de la question dans « À valider », corrigeable | fait (`console/src/lib/clone-entreprise.ts`, `console/src/app/api/clone/entreprise/route.ts`, `console/tests/clone-entreprise.test.ts`) |
 
 ## Le côté agent d'entreprise (5b)
 
@@ -115,13 +121,14 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 
 | Route | Rend |
 |---|---|
-| `GET /interne/pont/questions` | `{ ouvertes: [{ ref, gestionnaire, question, nom, sujet, langue }], closes: [ref] }` |
+| `GET /interne/pont/questions` | `{ ouvertes: [{ ref, personne, gestionnaire, question, nom, sujet, langue }], closes: [ref] }` |
 | `POST /interne/pont/reponse` `{ ref, reponse }` | `{ etat }` : « remise », « gardee », « deja » ou « inconnue » |
 
 - **`ouvertes`** : les questions de moins de 48 heures, sans réponse ni prise en charge, d'un gestionnaire dont le compte est une adresse e-mail (c'est elle qui le relie à son clone). Un gestionnaire sans adresse ne passe pas le pont. Cinquante par passage, les plus récentes.
 - **`closes`** : celles des cinq derniers jours qui ont eu leur réponse, sur WhatsApp ou par le pont, que le gestionnaire prend en charge lui-même, ou dont le visiteur a été bloqué. La porte les ferme chez le clone. Cinq jours, parce qu'une question se dépose pendant deux jours et que sa carte vit deux jours de plus. Deux cents par passage.
 - Un dépôt ou une fermeture rejoués ne changent rien : la porte peut tout reporter à chaque passage.
-- Ni le numéro du visiteur ni celui du gestionnaire ne sortent : le clone reçoit la question, le nom du visiteur, le sujet et la langue (deux lettres, celle du visiteur, pour que le clone rédige dans la bonne).
+- **`personne`** : le numéro du visiteur, pour la porte seule. Elle le compare à ses effacements avant chaque dépôt, puis n'en garde qu'une empreinte à côté du `ref`.
+- Ni le numéro du visiteur ni celui du gestionnaire n'arrivent au clone : le clone reçoit la question, le nom du visiteur, le sujet et la langue (deux lettres, celle du visiteur, pour que le clone rédige dans la bonne).
 
 ### Le `ref`
 
@@ -139,11 +146,11 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 | `deja` | la question avait déjà sa réponse, le gestionnaire s'en charge, ou le visiteur est bloqué : rien n'est parti | accuse réception |
 | `inconnue` | aucune question sous ce `ref`, ou une question de plus de cinq jours | accuse réception |
 | `400`, `404` | une réponse vide ou de plus de 1 500 signes, un `ref` mal formé : elle ne partira jamais | accuse réception, et le signale |
-| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures | n'accuse pas, rapporte la réponse au passage suivant |
+| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures |
 
 ### Les règles de ce côté
 
-**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont comme par WhatsApp : de deux réponses au même instant, une seule part. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
+**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
 
 **Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Si le serveur s'arrête entre la prise et l'envoi, la réponse est rangée sans être partie : rapportée de nouveau par la porte, elle part alors, parce que rien ne dit qu'elle a été écrite au visiteur.
 
@@ -151,12 +158,44 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 
 ### Ce que ce côté laisse ouvert
 
-- **L'effacement d'un visiteur n'atteint pas sa question chez le clone.** `/interne/effacer` retire sa question de l'entreprise ; chez le clone, le texte et son nom restent jusqu'à la purge de 90 jours, et la carte n'est même pas fermée. À régler avant que le pont serve un premier utilisateur : une route de purge côté clone, que la porte appelle pour les `ref` de la personne effacée, et sans doute un texte retiré du clone dès que l'entreprise a accusé réception.
-- **La porte dépose pour tout gestionnaire qui a une adresse**, lié ou non. Sans lien, le clone refuse (`404`) et ne range rien, mais la question et le nom du visiteur ont fait le voyage, à chaque passage pendant 48 heures. À régler en 5c : demander d'abord au clone quels gestionnaires sont liés.
 - **Un envoi qui échoue après être parti** (Meta l'a accepté, l'écriture qui suit a levé) rouvre la question : le passage suivant peut l'envoyer une seconde fois. Le choix inverse perdrait une réponse validée sans que personne le sache.
-- **Une panne durable de Meta** fait rapporter la réponse toutes les cinq minutes, jusqu'aux cinq jours. La porte (5c) doit espacer ses essais.
 - **Le Contexte de l'agent du visiteur cite la réponse telle quelle**, retours à la ligne compris, comme il le fait déjà pour une réponse dictée sur WhatsApp. Celui qui écrit la réponse est le gestionnaire dans les deux cas.
 - **Le gestionnaire n'est pas prévenu sur WhatsApp** que la réponse de son clone est partie. Son agent le sait : la question passe dans ses « déjà répondues ».
+
+## La porte de l'entreprise (5c)
+
+Le déclencheur de 5 minutes demande d'abord `GET /pont/liens`. Il ne visite que les entreprises qui ont un lien allumé ou une question à relever, cinq à la fois. Une entreprise en panne ne retient pas les autres.
+
+Pour chacune, dans cet ordre :
+
+1. les effacements en attente partent au clone ;
+2. les réponses sont relevées, remises au noyau, puis acquittées selon le tableau plus haut ;
+3. les questions nouvelles des gestionnaires liés sont déposées, une seule fois chacune ;
+4. les questions réglées ailleurs sont fermées, si la porte les avait déposées ;
+5. les effacements demandés pendant le passage partent à leur tour.
+
+- **Sans réglage, rien ne se passe.** Il faut `CLE_PONT` (32 signes au moins) et `CLONE_URL`, une adresse en `https`. Si l'un manque, la porte n'appelle personne et n'écrit aucune erreur.
+- **Le conteneur dort toujours.** La porte ne le réveille que pour une conversation qu'elle n'a pas encore lue, ou pour une réponse à remettre.
+- **Un visiteur effacé l'est aussi chez le clone.** La demande part avec l'effacement, même si la cellule est gelée. Si le clone ne répond pas, elle est gardée et repart à chaque passage. Une réponse de ce visiteur, validée entre-temps, n'est plus remise.
+- **Une image d'avant le pont** n'a pas les routes internes. Son `404` n'est pas celui du contrat : la réponse n'est pas acquittée et sera rapportée.
+- **Les traces ne disent rien du contenu.** Le stockage de la porte garde des `ref`, des empreintes et des heures. Ses journaux et ses alertes ne portent ni texte, ni numéro, ni adresse.
+
+## La console (5d)
+
+L'interrupteur « Recevoir les questions de l'agent de mon entreprise » est dans les Réglages du clone, Général, sous « Votre entreprise ». Il apparaît pour un compte qui a son clone et l'espace d'une seule entreprise, quand la porte du clone dit l'état du lien. Le navigateur n'envoie que « allumé » ou « éteint » : le titulaire, l'entreprise et l'adresse sont relus du compte à chaque appel.
+
+La carte montre la question et la réponse en entier. « Modifier » ouvre la réponse, 1 500 signes au plus. Elle n'entre jamais dans un lot : la porte ne le propose pas, l'écran l'écarte et la route le refuse.
+
+## La mise en service
+
+Dans cet ordre, chaque étape fonctionnant sans la suivante :
+
+1. la migration `0014` sur l'annuaire du clone, puis le clone ;
+2. la console ;
+3. la porte de l'entreprise, avec l'image du noyau qui porte les deux routes internes ;
+4. le même secret `CLE_PONT` sur le clone, puis sur la porte. Il diffère de `CLE_CONSOLE`.
+
+Le pont s'ouvre à la dernière étape. Retirer `CLE_PONT` de la porte arrête tout, y compris les effacements qui attendent : le clone retire alors les textes après 9 jours.
 
 ## Ce que la relecture de sécurité a changé
 
@@ -175,10 +214,9 @@ Faite le 22.12.2026, avant le premier commit. Aucun constat bloquant ; ce qu'ell
 - **Dix questions par jour font 20 crédits**, soit 600 par mois : plus que les 400 de l'offre Plus. Le plafond borne le pire jour, pas le mois. À revoir avec les premiers usages.
 - **Une question qui prend les deux derniers crédits** met le clone en attente : sa propre carte ne se valide plus tant que les crédits ne reviennent pas.
 - **Un retour d'une instance à un instant donné** (la restauration) peut laisser le réglage du lien en désaccord avec l'annuaire : l'interrupteur se lit alors éteint, et le titulaire le rallume.
-
 - **Le Journal par jour (lot J2) ne montre pas encore la question.** La réponse validée est au journal d'aujourd'hui (un épisode, sa cause « entreprise »). La tâche qui l'a rédigée n'a pas de cause rangée, pour ne pas se fondre dans la ligne du tri des e-mails : l'écran du Journal par jour devra la nommer.
 - **Le titulaire n'est pas prévenu** qu'une question l'attend, hors du compteur d'« À valider ». Le gabarit d'e-mail « X attend votre accord » existe et n'est branché nulle part.
-- **La réponse corrigée devient un exemple de style**, comme tout texte corrigé dans « À valider ».
+- **Un compte qui perd l'espace de l'entreprise ne voit plus l'interrupteur.** Son lien reste allumé tant que l'entreprise le garde parmi ses gestionnaires (`GESTIONNAIRES`). Il faut l'en retirer.
 - **Un visiteur qui demande au clone s'il est une IA** reçoit la phrase d'identité du clone : la règle de la passerelle vaut ici aussi.
 
 ## Hors de ce lot

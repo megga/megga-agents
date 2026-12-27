@@ -128,17 +128,17 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 
 ## Les lots
 
-| Lot | Ce qu'il apporte | Où | État au 22.12.2026 |
+| Lot | Ce qu'il apporte | Où | État au 27.12.2026 |
 |---|---|---|---|
 | 1. Les mots | « clone » dans le lexique ; « votre clone » quand on parle de lui seul (l'e-mail de bienvenue) ; « agent » à la place de « spécialiste » et d'« équipe » ; « métier » pour ce qu'un agent a appris | `docs/VOIX.md`, console, e-mails | fait |
 | 2. Le logiciel | la conversation de chaque agent, comme le clone a la sienne ; la fiche qui dit ce que chacun a appris ; « Préparé par » dans « À valider » ; trois textes des premiers pas | console, et `GET /a-valider` dans le moteur | fait |
 | 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait ; un client membre d'une seule entreprise ouvre son clone depuis son compte |
 | 4. Le moteur | la mission confiée qui arrive à son agent (levier 4) ; « Transmettre » de l'agent au clone (levier 2) | `clone/`, console | fait |
-| 5. Le pont | le passage à l'humain qui arrive au clone du gestionnaire (levier 8) : son contrat est dans [pont-agent-clone.md](pont-agent-clone.md) | atelier, porte, `clone/`, console | le côté clone est fait ; restent l'agent d'entreprise, sa porte et l'interrupteur de la console |
+| 5. Le pont | le passage à l'humain qui arrive au clone du gestionnaire (levier 8) : son contrat est dans [pont-agent-clone.md](pont-agent-clone.md) | atelier, porte, `clone/`, console | les quatre parties sont faites ; reste la mise en service (le secret `CLE_PONT`, posé par Julien) |
 
 Ce qui reste, par ordre d'utilité :
 
-1. **Le pont** (lot 5).
+1. **La mise en service du pont** (lot 5), dans l'ordre donné par son contrat. Les tâches en plusieurs étapes d'une entreprise passeront par lui, dans le clone relié de son gestionnaire : le moteur de l'agent d'entreprise n'en exécute aucune (décision de Thomas du 27.12.2026).
 2. **La routine à relais** (levier 5).
 3. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
 4. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
