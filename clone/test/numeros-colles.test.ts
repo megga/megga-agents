@@ -257,6 +257,15 @@ describe("une carte collée à un mot est de classe A", () => {
     for (const t of ["279ff18e-fe32-4b444a80-123456789012 4111 1111 1111 1111", "4111111111111111-5555555555554444"]) expect(classement(t).raisons, t).toContain("carte");
   });
 
+  it("après un nombre qu'une tabulation ou une fin de ligne en sépare", () => {
+    // La dernière lecture réunit les deux en un seul nombre : la carte se trouve dans les lectures qui la précèdent.
+    for (const signe of ["\t", "\n"])
+      for (const carte of ["4111 1111 1111 1111", "41111111 11111111"]) {
+        const t = `123456${signe}${carte}`;
+        expect([classement(t).raisons, contientA(t)], t).toEqual([["carte"], true]);
+      }
+  });
+
   it("seulement avec sa clé, son début, sa longueur et ses groupes", () => {
     for (const t of [
       "ref_4111111111111112", // la clé est fausse
