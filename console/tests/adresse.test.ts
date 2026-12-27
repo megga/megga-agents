@@ -90,11 +90,26 @@ const courrielDuCompte = async (id: string) => (await etat.db.un<{ email: string
 const appelsCourriel = () => porte.appels.filter((a) => a.chemin === "/interne/courriel");
 
 describe("changer de courriel", () => {
+  it("sans mot de passe, ou quand la lecture échoue : le code part, sans dire de le changer", async () => {
+    const { cookie, id } = await inscrire();
+    const un = etat.db.un.bind(etat.db);
+    const panne = vi.spyOn(etat.db, "un").mockImplementation(((sql: string, ...v: never[]) => (sql.includes("SELECT password FROM account") ? Promise.reject(new Error("panne")) : un(sql, ...v))) as typeof etat.db.un);
+    const lu = () => etat.courriels.at(-1)!.texte.replace(/[\s\u00a0]+/g, " ");
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    panne.mockRestore();
+    expect(lu()).toContain("ne le donnez à personne.");
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    etat.courriels.length = 0;
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    expect(lu()).toContain("ne le donnez à personne.");
+  });
+
   it("le parcours entier : deux codes, la porte puis le compte, les autres sessions fermées, l'ancienne adresse prévenue", async () => {
     const { cookie, id } = await inscrire();
     const autre = cookieDe(await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true }));
     expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
     expect(etat.courriels.at(-1)).toMatchObject({ a: "ondine@exemple.fr", sujet: sujetDe("c-adresse") });
+    expect(etat.courriels.at(-1)!.texte.replace(/[\s\u00a0]+/g, " ")).toContain("changez votre mot de passe.");
     expect((await geste(cookie, { geste: "verifier-actuelle", code: "000000" })).status).toBe(400);
     expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
     expect((await geste(cookie, { geste: "nouvelle", courriel: "Camille.Martin@Exemple.ch" })).status).toBe(204);

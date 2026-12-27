@@ -21,9 +21,12 @@ import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from agno.models.base import Model
+from agno.models.response import ModelResponse
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -31,7 +34,6 @@ from atelier.app import creer
 from atelier.porte import PorteErreur
 from noyau import pilotage
 from noyau.config import SANS_WHATSAPP_SCHEMA
-from serveur import ModeleEssai
 
 journal = logging.getLogger("megga.console.atelier-essai")
 
@@ -100,6 +102,44 @@ PANNES = {
     "garage-essai": (("demarrage", 180, "secret manquant", 150), ("transmission", 40, "conteneur arrêté", None)),
     "fleuriste-essai": (("transmission", 25, "conteneur injoignable", None),),
 }
+
+
+@dataclass
+class ModeleEssai(Model):
+    """Le modèle de l'atelier d'essai (l'essai d'une version, l'agent d'accueil) : il répond sans réseau ni clé."""
+
+    id: str = "essai"
+    name: str = "Essai"
+    provider: str = "essai"
+
+    def _repondre(self, messages):
+        des_gens = [m for m in (messages or []) if getattr(m, "role", "") == "user"]
+        texte = str(getattr(des_gens[-1], "content", "") or "") if des_gens else ""
+        if texte == "ESSAI-PANNE":  # les essais de bout en bout simulent ainsi une panne du modèle
+            raise RuntimeError("panne simulée du modèle d'essai")
+        reponse = f"Bien reçu\u00a0: «\u00a0{texte}\u00a0». Je transmets à l'équipe."
+        # Il compte les messages de la conversation qu'il voit : les essais vérifient ainsi qu'il s'en souvient.
+        if len(des_gens) > 1:
+            reponse += f" C'est votre {len(des_gens)}e message."
+        return ModelResponse(role="assistant", content=reponse)
+
+    def invoke(self, messages=None, **kw):
+        return self._repondre(messages)
+
+    async def ainvoke(self, messages=None, **kw):
+        return self._repondre(messages)
+
+    def invoke_stream(self, messages=None, **kw):
+        yield self._repondre(messages)
+
+    async def ainvoke_stream(self, messages=None, **kw):
+        yield self._repondre(messages)
+
+    def _parse_provider_response(self, response, **kw):
+        return response
+
+    def _parse_provider_response_delta(self, response):
+        return response
 
 
 class Disque:

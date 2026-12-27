@@ -7,6 +7,7 @@ import { envoyerCourriel, momentCourriel } from "./courriel-modele";
 import type { DonneesCourriel } from "./courriels-gabarit";
 import type { Base } from "./donnees/base";
 import { confirme } from "./donnees/recopie";
+import { sansMotDePasse } from "./fournisseurs";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
 
@@ -73,7 +74,7 @@ export async function parcoursAdresse(o: OptionsParcours): Promise<Response> {
     if (!(await demandePermise(b, ip, actuelle))) return refus(429, TC.erreurTropDeDemandes);
     await commencer(b, utilisateur, s.session.id);
     const code = await nouveauCode(b, cleDeCode("actuelle", utilisateur, actuelle));
-    return (await envoyerSansBruit(actuelle, { id: "c-adresse", code }, await o.theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
+    return (await envoyerSansBruit(actuelle, { id: "c-adresse", code, sansMotDePasse: await sansMotDePasse(b, utilisateur) }, await o.theme())) ? repondre(204) : refus(503, TC.erreurGenerale);
   }
 
   const changement = await changementDe(b, utilisateur, s.session.id);
