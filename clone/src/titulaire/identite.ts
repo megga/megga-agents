@@ -61,8 +61,8 @@ const nombre = (langue: string, n: number) => NOMBRES[langue][n - 2] ?? String(n
 export const PREMIER_MESSAGE: Record<string, (prenom: string, taches: string[]) => string> = {
   fr: (p, t) =>
     !t.length
-      ? `Bonjour ${p}. Quelle tâche de cette semaine aimeriez-vous me laisser ?`
-      : `Bonjour ${p}. Vous m'avez confié ${t.length === 1 ? "une tâche" : `${nombre("fr", t.length)} tâches`} :\n\n${t.join("\n")}\n\n${t.length === 1 ? "Je commence ?" : "Par laquelle je commence ?"}`,
+      ? `Bonjour ${p}. Quelle tâche de cette semaine aimeriez-vous me laisser\u00a0?`
+      : `Bonjour ${p}. Vous m'avez confié ${t.length === 1 ? "une tâche" : `${nombre("fr", t.length)} tâches`}\u00a0:\n\n${t.join("\n")}\n\n${t.length === 1 ? "Je commence\u00a0?" : "Par laquelle je commence\u00a0?"}`,
   en: (p, t) =>
     !t.length
       ? `Hello ${p}. Which task from this week would you like to leave to me?`

@@ -5,6 +5,8 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { appel, dans, inscrire, type Json } from "./c3-outils";
+import { contientA } from "../passerelle/src/classes";
+import { chercher } from "../src/titulaire/conversations";
 import { PREMIER_MESSAGE } from "../src/titulaire/identite";
 import { conversation, dossier, filRecent } from "../src/titulaire/lectures";
 import { lireReponsesAccueil } from "../src/titulaire/onboarding";
@@ -160,10 +162,10 @@ describe("l'onboarding de la console", () => {
     expect(consignes).toContain("- notion");
     // Le premier message du clone : les tâches encore là, sans celle retirée, et celle par laquelle commencer.
     const premier = async () => ((await appel("/conversation", jeton)).corps as Json[]).map((e) => [e.auteur, e.canal, e.texte]);
-    const attendu = [["clone", "app", expect.stringMatching(/^Bonjour .+\. Vous m'avez confié deux tâches :\n\nEnvoyer les devis\nChercher une information\n\nPar laquelle je commence \?$/)]];
+    const attendu = [["clone", "app", expect.stringMatching(/^Bonjour .+\. Vous m'avez confié deux tâches\u00a0:\n\nEnvoyer les devis\nChercher une information\n\nPar laquelle je commence\u00a0\?$/)]];
     expect(await premier()).toEqual(attendu);
     // Il est dans le fil redonné au clone, qui comprend alors « la première ».
-    expect(await dans(titulaire, async (m) => filRecent(await conversation(m as never, 10, undefined, true)))).toContain("Envoyer les devis / Chercher une information / Par laquelle je commence ?");
+    expect(await dans(titulaire, async (m) => filRecent(await conversation(m as never, 10, undefined, true)))).toContain("Envoyer les devis / Chercher une information / Par laquelle je commence\u00a0?");
     // Rejoué, « Entrer » ne change rien : une mission remise en proposition depuis le portrait le reste.
     await dans(titulaire, async (m) => void m.sql("UPDATE missions SET etat = 'proposee' WHERE id = ?", acceptees[0].id));
     expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
@@ -309,21 +311,48 @@ describe("l'onboarding de la console", () => {
     const consignes = await dans(titulaire, async (m) => (await dossier(m as never)).stable);
     expect(consignes).toContain("- Envoyer les devis");
     expect(consignes).not.toContain("avocat");
-    // Le premier message la montre au titulaire, mais ne repart pas dans le fil donné au clone.
-    expect((await appel("/conversation", jeton)).corps[0].texte).toContain("Prendre les rendez-vous chez mon avocat");
-    expect(await dans(titulaire, async (m) => filRecent(await conversation(m as never, 10, undefined, true)))).toBe("");
+    // Le premier message la montre au titulaire ; dans le fil donné au clone, elle est masquée à son rang.
+    const vu = (await appel("/conversation", jeton)).corps[0];
+    expect(vu.texte).toContain("Prendre les rendez-vous chez mon avocat");
+    expect(vu).not.toHaveProperty("masque");
+    const fil = await dans(titulaire, async (m) => filRecent(await conversation(m as never, 10, undefined, true)));
+    expect(fil).toContain("Envoyer les devis / Chercher une information / [tâche sensible] / Par laquelle je commence");
+    expect(fil).not.toContain("avocat");
+  });
+
+  it("le premier message se juge tâche par tâche : une année devant « Avocate » ne la cache pas, ni au fil, ni à la recherche", async () => {
+    const { jeton, titulaire } = await inscrire("onboarding-premier-sensible@exemple.fr");
+    await appel("/accueil/reponses", jeton, { ...REPONSES, corvees: [], corveeAutre: "Relancer les factures de 2026" });
+    // Une seconde tâche, comme le Portrait peut en garder plusieurs : seule elle est de classe A, le texte entier ne l'est pas.
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO missions (description_c, domaine, etat, cree_le) VALUES (?, 'administratif', 'proposee', 1)", await m.c("Avocate : envoyer les pièces", "missions:description"));
+      const c = JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'construction'")[0].valeur);
+      m.sql("UPDATE reglages SET valeur = ? WHERE cle = 'construction'", JSON.stringify({ ...c, missions: m.sql("SELECT id FROM missions ORDER BY id").map((x) => x.id) }));
+    });
+    expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
+    const texte = (await appel("/conversation", jeton)).corps[0].texte as string;
+    expect(texte).toContain("Relancer les factures de 2026\nAvocate : envoyer les pièces");
+    expect(contientA(texte)).toBe(false);
+    const r = await dans(titulaire, async (m) => ({
+      fil: filRecent(await conversation(m as never, 10, undefined, true)),
+      app: await chercher(m as never, 1, "factures"),
+      whatsapp: await chercher(m as never, 1, "factures", { canal: "whatsapp" }),
+    }));
+    expect(r.fil).toContain("Relancer les factures de 2026 / [tâche sensible] / Par laquelle");
+    expect(r.app).toMatchObject([{ maison: true }]);
+    expect(r.whatsapp).toEqual([]);
   });
 
   it("le premier message : une seule tâche, plus de dix, une tâche écrite sur deux lignes ; illisible, « Entrer » ouvre quand même", async () => {
-    expect(PREMIER_MESSAGE.fr("Claire", ["Préparer la commande de farine"])).toBe("Bonjour Claire. Vous m'avez confié une tâche :\n\nPréparer la commande de farine\n\nJe commence ?");
-    expect(PREMIER_MESSAGE.fr("Claire", Array(10).fill("x"))).toContain("confié dix tâches :");
-    expect(PREMIER_MESSAGE.fr("Claire", Array(13).fill("x"))).toContain("confié 13 tâches :");
+    expect(PREMIER_MESSAGE.fr("Claire", ["Préparer la commande de farine"])).toBe("Bonjour Claire. Vous m'avez confié une tâche\u00a0:\n\nPréparer la commande de farine\n\nJe commence\u00a0?");
+    expect(PREMIER_MESSAGE.fr("Claire", Array(10).fill("x"))).toContain("confié dix tâches\u00a0:");
+    expect(PREMIER_MESSAGE.fr("Claire", Array(13).fill("x"))).toContain("confié 13 tâches\u00a0:");
     expect(PREMIER_MESSAGE.en("Claire", ["a", "b"])).toBe("Hello Claire. You've given me two tasks:\n\na\nb\n\nWhich one should I start with?");
 
     const lignes = await inscrire("onboarding-premier-lignes@exemple.fr");
     await appel("/accueil/reponses", lignes.jeton, { ...REPONSES, corvees: [], corveeAutre: "Classer les contrats\n\net les relire" });
     expect((await appel("/accueil/terminer", lignes.jeton, {})).statut).toBe(200);
-    expect((await appel("/conversation", lignes.jeton)).corps[0].texte).toContain("\n\nClasser les contrats et les relire\n\nJe commence ?");
+    expect((await appel("/conversation", lignes.jeton)).corps[0].texte).toContain("\n\nClasser les contrats et les relire\n\nJe commence\u00a0?");
 
     const casse = await inscrire("onboarding-premier-illisible@exemple.fr");
     await appel("/accueil/reponses", casse.jeton, REPONSES);
@@ -442,7 +471,7 @@ describe("l'onboarding de la console", () => {
       expect((await appel("/export", jeton)).corps.onboarding.clone).toEqual({ mascotte: "Kumo", nom: "Lili" });
       expect(await appel("/accueil/terminer", jeton, {})).toEqual({ statut: 200, corps: { ok: true } });
       // Sans tâche gardée, le premier message en demande une.
-      expect((await appel("/conversation", jeton)).corps.map((e: Json) => e.texte)).toEqual([expect.stringMatching(/^Bonjour .+\. Quelle tâche de cette semaine aimeriez-vous me laisser \?$/)]);
+      expect((await appel("/conversation", jeton)).corps.map((e: Json) => e.texte)).toEqual([expect.stringMatching(/^Bonjour .+\. Quelle tâche de cette semaine aimeriez-vous me laisser\u00a0\?$/)]);
     });
 
     it("garde les réponses K chiffrées, protections comprises ; une mascotte sans nom garde le sien ; toutes les questions passées", async () => {

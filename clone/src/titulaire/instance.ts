@@ -1010,8 +1010,12 @@ export class Titulaire extends DurableObject<Env> {
       if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
       m.poser("accueil_termine", 1);
       m.poser("accueil_etape", "fin");
-      // Dans le fil redonné au clone (fil = 1) : « la première » se comprend. Une donnée de classe A l'en écarte (lectures.montres).
-      if (premier) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'app', ?, 1, ?, 1)", premier, Date.now());
+      // Dans le fil redonné au clone (fil = 1) : « la première » se comprend. Son numéro gardé, une tâche sensible y est masquée à
+      // son rang (lectures.conversation) ; la recherche peut encore rendre le message entier, dans l'app seulement.
+      if (premier) {
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'app', ?, 1, ?, 1)", premier, Date.now());
+        m.poser("premier_message", m.dernier());
+      }
       return { ok: true };
     });
   }
@@ -1262,7 +1266,7 @@ export class Titulaire extends DurableObject<Env> {
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         let confier: Awaited<ReturnType<typeof delegation>>;
         try {
-          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
+          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).flatMap((e) => (e.masque ? [] : [e.id])));
           confier = x.confier;
           // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
           // Des pièces jointes (lot H) : leur texte entre dans le message, la demande des contrôles reste ses mots, et la tâche
