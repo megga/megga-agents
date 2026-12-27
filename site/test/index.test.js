@@ -95,7 +95,7 @@ test("robots.txt de megga.ai : tout se lit, avec le plan du site, qui ne nomme q
   const robots = await (await Worker.fetch(new Request("https://megga.ai/robots.txt"), env)).text();
   assert.equal(robots, "User-agent: *\nAllow: /\nSitemap: https://megga.ai/sitemap.xml\n");
   const plan = [...readFileSync(join(PUBLIC, "sitemap.xml"), "utf8").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  assert.ok(plan.includes("https://megga.ai/entreprises/"));
+  assert.ok(plan.some((adresse) => adresse === "https://megga.ai/entreprises/"));
   for (const adresse of plan) assert.equal((await Worker.fetch(new Request(adresse), env)).status, 200, adresse);
 });
 
@@ -303,11 +303,14 @@ test("la vitrine ne garde aucune marque de travail", () => {
   for (const f of PAGES) assert.doesNotMatch(readFileSync(join(PUBLIC, f), "utf8"), /à fournir|maquette|brouillon à relire|Julien/i, f);
 });
 
+/** Une page sans ses scripts, écrits comme les lit un navigateur (<SCRIPT>, </script x>). */
+const sansScripts = (html) => html.split(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/i).join("");
+
 test("aucun lien, image, style ou script de nos pages ne mène à rien, et chaque ancre existe", () => {
   for (const f of pagesDe(PUBLIC)) {
     const html = readFileSync(join(PUBLIC, f), "utf8");
     // Sans les scripts : ils composent des adresses par morceaux.
-    for (const [, lien] of html.replace(/<script>[\s\S]*?<\/script>/g, "").matchAll(/\b(?:href|src)="([^"]*)"/g)) {
+    for (const [, lien] of sansScripts(html).matchAll(/\b(?:href|src)="([^"]*)"/g)) {
       if (/^(https:|mailto:|data:)/.test(lien)) continue;
       const url = new URL(lien, `https://megga.ai/${f.replace(/index\.html$/, "")}`);
       const chemin = join(PUBLIC, decodeURIComponent(url.pathname), url.pathname.endsWith("/") ? "index.html" : "");
@@ -379,7 +382,7 @@ test("les images et la police des e-mails sont servies par megga.ai/courriels/, 
 
 test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-mail", () => {
   for (const f of pagesDe(PUBLIC)) {
-    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/<script>[\s\S]*?<\/script>/g, "");
+    const html = sansScripts(readFileSync(join(PUBLIC, f), "utf8"));
     for (const [, lien] of html.matchAll(/href="([^"]+)"/g)) {
       if (/^(\.\.?\/|\/|#|mailto:support@megga\.ai$)/.test(lien)) continue;
       assert.ok(/^https:\/\/(app\.megga\.ai|developers\.google\.com|myaccount\.google\.com|account\.live\.com|myapps\.microsoft\.com|stripe\.com|edoeb\.admin\.ch|cloudflare\.com)(\/|$|[?#])/.test(lien) || /^([a-z-]+\/)+(#[a-z]+)?$/.test(lien), `${f} : ${lien}`);
@@ -540,7 +543,7 @@ async function pageFormulaire(chemin, hote, env, reseau = null) {
   const balise = (id) => html.match(new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
   const [, texteBouton] = formulaire.match(/<button\b[^>]*\btype="submit"[^>]*>([^<]*)<\/button>/) ?? [];
   const ecouteurs = {};
-  const bouton = { textContent: texteBouton, disabled: false, set innerHTML(h) { this.textContent = h.replace(/<[^>]+>/g, ""); } };
+  const bouton = { textContent: texteBouton, disabled: false, set innerHTML(h) { this.textContent = h.split(/<[^>]+>/).join(""); } };
   const page = {
     env,
     reseau,
@@ -755,9 +758,14 @@ test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async 
 test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses domaines sont dans la politique", async () => {
   const { env } = environnement();
   const posé = [];
+  const attributs = [];
   globalThis.HTMLRewriter = class {
-    on(sel, h) { this.sel = sel; this.h = h; return this; }
-    transform(r) { this.h.element({ prepend: (html, o) => posé.push([this.sel, html, o]) }); return r; }
+    regles = [];
+    on(sel, h) { this.regles.push([sel, h]); return this; }
+    transform(r) {
+      for (const [sel, h] of this.regles) h.element({ prepend: (html, o) => posé.push([sel, html, o]), setAttribute: (nom, v) => attributs.push([sel, nom, v]) });
+      return r;
+    }
   };
   try {
     const r = await Worker.fetch(new Request("https://megga.ai/conditions/"), env);
@@ -769,6 +777,16 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     assert.match(csp, /script-src [^;]*https:\/\/consent\.cookiebot\.com/);
     assert.match(csp, /connect-src [^;]*https:\/\/consentcdn\.cookiebot\.com/);
     assert.match(csp, /frame-src https:\/\/consentcdn\.cookiebot\.com/);
+    // Les pages légales gardent un thème : leurs scripts attendent le bandeau. Ceux de la vitrine n'attendent pas.
+    assert.deepEqual(attributs, []);
+    for (const f of PAGES) {
+      attributs.length = 0;
+      await Worker.fetch(new Request(`https://megga.ai/${f.replace(/index\.html$/, "")}`), env);
+      assert.deepEqual(attributs, [["script", "data-cookieconsent", "ignore"]], f);
+      const enregistre = /localStorage|sessionStorage|indexedDB|cookieStore|\bdocument\s*\.\s*cookie\b/;
+      assert.doesNotMatch(scriptsDe(readFileSync(join(PUBLIC, f), "utf8")).join("\n"), enregistre, `${f} enregistre quelque chose chez le visiteur`);
+      assert.doesNotMatch(readFileSync(join(PUBLIC, "tiers/lenis.min.js"), "utf8"), enregistre);
+    }
   } finally {
     delete globalThis.HTMLRewriter;
   }

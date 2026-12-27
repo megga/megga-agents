@@ -40,7 +40,8 @@ ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y 
 | `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
 | toute autre adresse | la page introuvable (404) |
 
-Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines ; La police Poppins est servie d'ici. Les journaux
+Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines.
+Les scripts de la vitrine n'attendent pas son bandeau, parce qu'ils n'enregistrent rien chez le visiteur. La police Poppins est servie d'ici. Les journaux
 d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
 
 ## D'où viennent les pages
