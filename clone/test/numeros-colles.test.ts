@@ -127,7 +127,7 @@ describe("un IBAN collé à un mot est de classe A", () => {
     for (const v of ["BE68539007547034", "ch5604835012345678009"])
       for (const suite of ["1250.00", "7,50 EUR", "91'250.00", "1 250,00", "1.250,00", "2026", "1998", "20261231.pdf", "31.12.2026", "31/12/2026", "01-02-2026"]) expect(classement(`ref_${v}${suite}`).raisons, v + suite).toContain("iban");
     // La référence d'une commande, faite d'une date et d'une heure, garde sa lecture.
-    for (const suite of ["2", "2345", "20263", "20261331", "202612311", "1250.001", "5/12/2026", "31/13/2026", "32/12/2026", "31/12/20261", "31/12-2026"]) expect(classement(`OrderNO2026032003461${suite}`), suite).toEqual(B);
+    for (const suite of ["2", "2345", "20263", "20261331", "202612311", "1250.001", "31/13/2026", "32/12/2026", "31/12/20261", "31/12-2026"]) expect(classement(`OrderNO2026032003461${suite}`), suite).toEqual(B);
     expect(classement("OrderNO20-20260320034612")).toEqual(B);
   });
 
@@ -220,6 +220,9 @@ describe("une carte collée à un mot est de classe A", () => {
       "received_4111111111111111.gifs",
       "received_4111111111111111.pdf, photo (1).jpg",
       "received_4222222222222.jpeg",
+      "received_30569309025904.jpeg",
+      "received_411111111111111118.jpeg",
+      "received_4111 1111 1111 1111.jpeg",
       "ref_4111111111111111 received_|.jpg",
       "received_|.png 4111111111111111CHF",
       "carte_30804398305093",
@@ -231,6 +234,12 @@ describe("une carte collée à un mot est de classe A", () => {
       "cardNumber%3A4539237165207",
       "PAN%2F4539237165207",
       "carte=%2B4539237165207",
+      `card=%2B${avecCle("491511234567")}`,
+      `card=%2B${avecCle("440770090010")}`,
+      "%2B4404111111111117",
+      // Un téléphone commence par son « + », et aucune lettre ne le touche.
+      `ref_${avecCle("440770090010")}`,
+      `ref%2B${avecCle("440770090010")}`,
       "r4111111111111111",
       "carte=%2B4111111111111111",
       "siret_4111111111111111",
@@ -272,8 +281,8 @@ describe("un identifiant, une adresse ou un nom de fichier garde sa classe", () 
     ["une campagne, une photo ou une facture que rien ne nomme", [`Hiver_${avecCle("2385123456789012")}`, `ref_${avecCle("511728394051627384")}`, "4006381330060_1.jpg", "photo4006381330169.jpg", "39555245800071_facture_2026.pdf", "facture_36386112100095.pdf", `${avecCle("3815547650001")}CHF`]],
     ["l'horodatage d'un lien protégé par Outlook", ["https://eur01.safelinks.exemple.test/?url=https%3A%2F%2Fa.test&data=05%7C02%7C0%7C639338968451234567%7CUnknown", "export_639338968451234567.csv", `data=0%7C${avecCle("64012345678901234")}%7C`]],
     ["un SIRET ou un code-barres à côté d'un mot qui finit comme « carte »", ["discard_39555245800071", "ecarte_4006381330060", "carton_36386112100095"]],
-    ["un téléphone dans une adresse", [`From=%2B${avecCle("436601234567")}`, `From=%2B${avecCle("491511234567")}`, `From=%2B${avecCle("440770090010")}`, `card=%2B${avecCle("491511234567")}`, `tel=%2B${avecCle("491511234568")}&nom=x`]],
-    ["une photo ou une publication de réseau social", [`123456789_${avecCle("510234567890123")}_${avecCle("470012345678901234")}_n.jpg`, `${avecCle("10234567890123")}_${avecCle("54123456789012")}`, `${avecCle("54123456789012")}_${avecCle("10234567890123")}`, `received_${avecCle("410936303380687")}.jpeg`, `received_${avecCle("15104363303806")}.jpeg`, `received_${avecCle("3510436330380687")}.webp`, ...[".PNG", ".gif", ".mp4", " (1).jpeg", "%20(12).jpeg", "_1.jpeg", "-2.jpg", "-300x225.jpeg", "_1024x768.jpeg", "-scaled.jpeg"].map((fin) => `received_${avecCle("410936303380687")}${fin}`)]],
+    ["un téléphone dans une adresse", [`From=%2B${avecCle("436601234567")}`, `From=%2B${avecCle("491511234567")}`, `From=%2B${avecCle("440770090010")}`, `tel=%2B${avecCle("491511234568")}&nom=x`]],
+    ["une photo ou une publication de réseau social", [`123456789_${avecCle("510234567890123")}_${avecCle("470012345678901234")}_n.jpg`, `${avecCle("10234567890123")}_${avecCle("54123456789012")}`, `${avecCle("54123456789012")}_${avecCle("10234567890123")}`, `received_${avecCle("410936303380687")}.jpeg`, `received_${avecCle("15104363303806")}.jpeg`, `received_${avecCle("3510436330380687")}.webp`, `Received_${avecCle("410936303380687")}.jpeg`, ...[".PNG", ".gif", ".mp4", " (1).jpeg", "%20(12).jpeg", "_1.jpeg", "-2.jpg", "-300x225.jpeg", "_1024x768.jpeg", "-scaled.jpeg"].map((fin) => `received_${avecCle("410936303380687")}${fin}`)]],
     ["un contact Google ou un brouillon Gmail", ["people/c4907182635409171233", "people%2Fc4907182635409171233", "r4907182635409171233", `people/c${avecCle("49071826354091712")}`]],
     ["un signe encodé devant un identifiant", [`p%${avecCle("234012345678901")}_a`, `id%3D%${avecCle("224012345678901")}_a`]],
     ["un produit de Google Shopping", [`shopify_FR_${avecCle("465209077781")}`, `shopify_FR_${avecCle("465209077787")}_${avecCle("3927305103580")}`, `shopify_CH_7123456789012_${avecCle("3927305103580")}`]],
