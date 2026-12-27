@@ -11,16 +11,19 @@ L'ordre de la bascule, une seule fois :
    megga.ch : elle passe avant le Worker. D'ici là, les autres pages de l'adresse provisoire mènent à megga.ch.
 3. Vérifier avec `curl -I` que `https://megga.ai/conditions/` et `https://megga.ai/courriels/logo-bandeau.png` répondent 200.
    Un navigateur peut avoir gardé l'ancien renvoi vers megga.ch : essayer dans une fenêtre privée.
-4. Déployer le clone, la console et la porte (« déployer », avec son image) : leurs e-mails et leurs liens légaux mènent
-   alors à megga.ai.
+4. Déployer le clone, la console et la porte : leurs e-mails et leurs liens légaux mènent alors à megga.ai. Pour la porte
+   (« déployer »), garder l'image suffit, sauf si elle a changé sur `main` depuis son dernier déploiement.
 5. Remettre les adresses légales du portail Stripe (`clone/outils/catalogue-stripe.mjs`).
 
-Pour revenir en arrière, avant de remettre la règle de la zone :
+Pour revenir en arrière :
 
-1. Remettre l'adresse provisoire dans `console/src/lib/liens-legaux.ts`, `clone/commun/courriels.ts` (copié dans la console),
-   `clone/wrangler.jsonc` et `clone/outils/catalogue-stripe.mjs`, puis déployer le clone, la console et la porte.
-2. Supprimer les deux routes megga.ai à la main dans Cloudflare : une liste `routes` vide n'en retire aucune.
-3. Remettre `SITE_HOTE`, vider `routes` dans `wrangler.jsonc`, puis déployer le site.
+1. Défaire avec `git revert` la fusion de la bascule : le code et ses essais reviennent ensemble. Changer les adresses à la
+   main ne suffit pas, les essais arrêteraient les déploiements.
+2. Déployer le clone, la console et la porte, puis remettre les adresses légales du portail Stripe.
+3. Supprimer les deux routes megga.ai à la main dans Cloudflare : une liste `routes` vide n'en retire aucune.
+4. Déployer le site.
+5. Dans la zone, envoyer d'abord `/courriels/`, `/polices/` et les quatre textes légaux de megga.ai vers l'adresse provisoire,
+   où des e-mails déjà partis les cherchent. Remettre ensuite la règle qui envoie le reste vers megga.ch.
 
 Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
 ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.
