@@ -500,8 +500,11 @@ describe("les liens, demandés avant d'envoyer une question", () => {
     expect(await lies(tous)).toEqual({ statut: 200, corps: { lies: ["pont-liens-a@exemple.fr"] } });
     // Le lien vaut pour une entreprise, pas pour une autre.
     expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [] });
+    // Même avec l'accord d'une autre entreprise resté chez le titulaire : sans sa ligne dans l'annuaire, pas lié.
+    await dans(g.titulaire, async (m) => void m.sql("INSERT INTO reglages (cle, valeur) VALUES ('pont:autre-entreprise', '1')"));
+    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [] });
     // L'accord retiré chez le titulaire, l'annuaire oublié : pas lié.
-    await dans(g.titulaire, async (m) => m.poser(`pont:${CLIENT}`, "0"));
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE reglages SET valeur = '0' WHERE cle = ?", `pont:${CLIENT}`));
     expect((await lies(tous)).corps).toEqual({ lies: [] });
   });
 
@@ -549,7 +552,7 @@ describe("le texte d'un visiteur ne reste pas", () => {
         ["SELECT texte_c AS x FROM exemples", "exemples:texte"],
         ["SELECT entree_c AS x FROM a_valider", "a_valider:entree"],
       ] as const)
-        for (const { x } of m.sql<{ x: string | null }>(requete)) if (x) l.push(await m.d(x, ou));
+        for (const { x } of m.sql(requete) as { x: string | null }[]) if (x) l.push(await m.d(x, ou));
       return l.join("\n");
     });
 
@@ -632,7 +635,7 @@ describe("le texte d'un visiteur ne reste pas", () => {
 
   it("un dépôt refusé ne laisse aucune ligne dans l'index", async () => {
     const g = await gestionnaire("pont-refus-index@exemple.fr");
-    await dans(g.titulaire, async (m) => m.poser(`pont:${CLIENT}`, "0"));
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE reglages SET valeur = '0' WHERE cle = ?", `pont:${CLIENT}`));
     expect((await deposer(g.courriel, "q1")).statut).toBe(404);
     expect(await index()).toEqual([]);
   });

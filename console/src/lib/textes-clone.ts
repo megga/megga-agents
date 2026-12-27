@@ -673,7 +673,7 @@ export const TC = {
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
   // La réponse à un visiteur (docs/pont-agent-clone.md) : 1 500 signes, comme sur WhatsApp.
-  reponseLongue: "Réponse trop longue : 1 500 signes au plus.",
+  reponseLongue: "Réponse trop longue : 1 500 signes au plus.",
   // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
   // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
