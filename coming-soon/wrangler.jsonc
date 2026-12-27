@@ -7,9 +7,12 @@
   "observability": { "enabled": false },
   "workers_dev": true,
   "preview_urls": false,
-  // Vide tant que la règle de renvoi de la zone vers megga.ch est active.
-  // Pour brancher megga.ai : { "pattern": "megga.ai/*", "zone_name": "megga.ai" }, { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }.
-  "routes": [],
+  // Branché sur megga.ai le 27.12.2026, règle de renvoi « megga.ai vers megga.ch » désactivée (pas supprimée).
+  // Des routes et non des domaines personnalisés : les enregistrements DNS de megga.ai et www.megga.ai restent tels quels.
+  "routes": [
+    { "pattern": "megga.ai/*", "zone_name": "megga.ai" },
+    { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }
+  ],
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application"
