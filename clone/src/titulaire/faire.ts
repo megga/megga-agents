@@ -251,10 +251,11 @@ async function retenir(m: Magasin, e: Record<string, unknown>, fait: string, mai
 
 /**
  * Une règle entre dans les consignes de chaque tour : avec une donnée de classe A, elle ferait passer tout le compte sur les
- * modèles maison. Le clone la fait redire sans ce détail. Ce message revient au modèle : aucun mot de la classe A.
+ * modèles maison. Le clone la fait redire sans ce détail, ou, quand le sujet privé est la règle elle-même (« ne réponds
+ * jamais à mon avocat »), avec un mot plus large. Ce message revient au modèle : aucun mot de la classe A.
  */
 const REGLE_A_REDIRE =
-  "Not recorded: this rule carries a private detail about someone. Suggest the same rule without that detail, keeping only what to do or avoid (for example: no meetings after 4 pm), and record it once the user agrees.";
+  "Not recorded yet: its wording names a private matter. Tell the user, and suggest a wording that keeps the protection. If the detail only explains the rule, leave it out (for example: no meetings after 4 pm). If the private matter is what the rule protects, name it with a broader word (for example: my advisers, my private life, confidential information). Record the new wording once the user agrees.";
 
 /** Les écritures de l'agent d'accueil dans le modèle de soi : ce que le titulaire a dit, donc confirmé. */
 async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (k: string) => string, maintenant: number, sesMots?: readonly string[]): Promise<string> {

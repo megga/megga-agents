@@ -183,15 +183,22 @@ export function maintenantChez(fuseau: string, quand = new Date()): { date: stri
 const metierDit = (f: { attribut: string; source: string }) => f.attribut === "métier" && (f.source === "accueil" || f.source === "seance");
 
 /**
+ * Un fait se juge comme une fiche (« salaire: 7000 ») et comme une phrase : sa coupe entre l'attribut et la valeur est celle
+ * d'un modèle (« garde » et « alternée », « membre de » et « Unia »).
+ */
+export const coupeSensible = (attribut: string, valeur: string): boolean =>
+  contientA(`${attribut}: ${valeur}`) || contientA(`${attribut} ${valeur}`) || contientA(valeur);
+
+/**
  * Un fait sensible, jugé à la lecture : la marque de sa ligne date du jour où il a été noté, et la classe A s'élargit
  * (passerelle/src/classes.ts). Un fait que la passerelle jugerait sensible aujourd'hui, laissé dans les consignes, ferait
  * passer toutes les demandes du compte sur les modèles maison. Le métier dit se juge comme quand il est noté (banque.ts).
  */
 export const faitSensible = (f: { attribut: string; valeur: string; source: string; sensible: boolean }): boolean =>
-  f.sensible || (metierDit(f) ? contientAMetier(f.valeur) : contientA(`${f.attribut}: ${f.valeur}`) || contientA(f.valeur));
+  f.sensible || (metierDit(f) ? contientAMetier(f.valeur) : coupeSensible(f.attribut, f.valeur));
 
 /** Le lien d'une personne se montre au modèle, sauf de classe A (« mon fils, 8 ans ») : son nom et son adresse restent. */
-export const lienMontrable = (x: { nom: string; lien: string | null }): boolean => !!x.lien && !contientA(`${x.nom}, ${x.lien}`) && !contientA(`${x.nom}: ${x.lien}`);
+export const lienMontrable = (x: { nom: string; lien: string | null }): boolean => !!x.lien && ![`${x.nom}, ${x.lien}`, `${x.nom}: ${x.lien}`, `${x.nom} est ${x.lien}`].some((t) => contientA(t));
 
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
