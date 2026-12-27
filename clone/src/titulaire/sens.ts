@@ -73,19 +73,13 @@ export function oublierVecteur(m: Magasin, genre: GenreVecteur, ref: number): vo
   changer(m);
 }
 
-/** Le texte qui représente un élément pour la recherche. */
-async function texteDe(m: Magasin, genre: GenreVecteur, ref: number): Promise<string | null> {
-  if (genre === "exemple") {
-    const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", ref)[0];
-    return e ? m.d(e.texte_c, "exemples:texte") : null;
-  }
-  if (genre === "decision") {
-    const d = m.sql<{ situation_c: string; choix_c: string }>("SELECT situation_c, choix_c FROM decisions WHERE id = ?", ref)[0];
-    return d ? `${await m.d(d.situation_c, "decisions:situation")} : ${await m.d(d.choix_c, "decisions:choix")}` : null;
-  }
-  const f = m.sql<{ attribut_c: string; valeur_c: string }>("SELECT attribut_c, valeur_c FROM faits WHERE id = ? AND confirme = 1 AND sensible = 0", ref)[0];
-  return f ? `${await m.d(f.attribut_c, "faits:attribut")} : ${await m.d(f.valeur_c, "faits:valeur")}` : null;
-}
+/** Ce qui représente un élément pour la recherche, chiffré : un champ, ou deux. [] : la ligne n'est plus à chercher. */
+const CHAMPS: Record<GenreVecteur, { requete: string; ou: string[] }> = {
+  exemple: { requete: "SELECT texte_c FROM exemples WHERE id = ?", ou: ["exemples:texte"] },
+  decision: { requete: "SELECT situation_c, choix_c FROM decisions WHERE id = ?", ou: ["decisions:situation", "decisions:choix"] },
+  fait: { requete: "SELECT attribut_c, valeur_c FROM faits WHERE id = ? AND confirme = 1 AND sensible = 0", ou: ["faits:attribut", "faits:valeur"] },
+};
+const chiffresDe = (m: Magasin, genre: GenreVecteur, ref: number): string[] => Object.values(m.sql<Record<string, string>>(CHAMPS[genre].requete, ref)[0] ?? {});
 
 /** Les vecteurs de quelques textes, par la passerelle (modèles maison) ; leur coût est compté. null si elle ne répond pas. */
 async function calculer(m: Magasin, textes: string[]): Promise<number[][] | null> {
@@ -121,14 +115,18 @@ export async function vectoriser(m: Magasin, max = 200): Promise<number> {
   for (let i = 0; i < manquants.length; i += PAR_APPEL) {
     const lot = [];
     for (const x of manquants.slice(i, i + PAR_APPEL)) {
-      const t = await texteDe(m, x.genre, x.ref);
-      if (t) lot.push({ ...x, texte: t });
+      const chiffres = chiffresDe(m, x.genre, x.ref);
+      const texte = (await Promise.all(chiffres.map((c, j) => m.d(c, CHAMPS[x.genre].ou[j])))).join(" : ");
+      if (texte) lot.push({ ...x, texte, chiffres: chiffres.join() });
     }
     if (!lot.length) continue;
     const v = await calculer(m, lot.map((x) => x.texte));
     if (!v) break;
-    for (const [j, x] of lot.entries())
-      m.sql("INSERT OR REPLACE INTO vecteurs (genre, ref, v_c) VALUES (?, ?, ?)", x.genre, x.ref, await m.c(encoder(v[j]), "vecteurs:v"));
+    for (const [j, x] of lot.entries()) {
+      const v_c = await m.c(encoder(v[j]), "vecteurs:v");
+      // Corrigée ou effacée pendant l'appel (un geste du Portrait) : ce vecteur est celui de l'ancien texte.
+      if (chiffresDe(m, x.genre, x.ref).join() === x.chiffres) m.sql("INSERT OR REPLACE INTO vecteurs (genre, ref, v_c) VALUES (?, ?, ?)", x.genre, x.ref, v_c);
+    }
     faits += lot.length;
   }
   if (faits) changer(m);

@@ -31,6 +31,7 @@ import {
 import * as apprentissage from "./apprentissage";
 import * as abonnement from "./abonnement";
 import * as agents from "./agents";
+import * as groupes from "./groupes";
 import { agentCourriel, dateCourriel, envoyerService, lienConsole } from "./courriels";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
@@ -41,6 +42,7 @@ import * as premier from "./premier";
 import * as pont from "./pont";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
+import { citerDesigne, effacerMails } from "./entetes";
 import { ECRITURE, fournisseurDe, LECTURE, type Service, SERVICES, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import {
   auHasard,
@@ -60,20 +62,24 @@ import {
   servicesDe,
 } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
-import { ACCUEIL, OUVERTURE } from "./identite";
+import { ACCUEIL, OUVERTURE, PREMIER_MESSAGE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
-import { executerTache, pourClient, type ResultatTache, type Tache, texteDe } from "./moteur";
+import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
 import { liensInconnus } from "./bornes";
+import { champsDuMail } from "./champs";
 import { RAISONS as RAISONS_COHERENCE } from "./coherence";
 import { BORNES, delegation } from "./delegation";
 import * as reprise from "./reprise";
 import * as arret from "./arret";
+import { cartesDuTour } from "./confiee";
 import { cartesDeFin } from "./question";
 import * as trace from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
+import { EXPEDITEUR_MAX } from "../../commun/expediteur";
+import { motsDuTitulaire } from "../../commun/transmis";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as journalJ2 from "./journal";
@@ -89,11 +95,12 @@ import * as routinesProposees from "./routines-proposees";
 import * as workflows from "./workflows";
 import * as mesures from "./mesures";
 import * as themes from "./theme";
+import * as gardes from "./garde";
 import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
-import { borner, FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
+import { FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import * as conversations from "./conversations";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
@@ -126,6 +133,9 @@ const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
+  /** Les écritures des groupes d'agents (ecrireGroupes). */
+  private fileGroupes: Promise<unknown> = Promise.resolve();
+  private gestes: Promise<unknown> = Promise.resolve();
   /** Les calculs du Portrait qui tournent, et ce que leurs appels engagent (portrait/calcul.ts). Perdu à une relance. */
   private portraitMem = new portrait.Memoire();
   private fenetre: number[] = [];
@@ -175,6 +185,16 @@ export class Titulaire extends DurableObject<Env> {
   private enSerie<T>(f: () => Promise<T>): Promise<T> {
     const p = this.file.then(f, f);
     this.file = p.catch(() => undefined);
+    return p;
+  }
+
+  /**
+   * Le travail de nuit sur le Portrait et les gestes du titulaire, l'un après l'autre : il lit, attend, puis écrit, et un geste
+   * fait entre-temps se perdrait. À part de enSerie : un geste n'attend jamais la fin d'un tour.
+   */
+  private auPortrait<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.gestes.then(f, f);
+    this.gestes = p.catch(() => undefined);
     return p;
   }
 
@@ -265,7 +285,24 @@ export class Titulaire extends DurableObject<Env> {
     return themes.poserTheme(this.m, t);
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (l'export). */
+  /** Combien de temps ses conversations sont gardées : 30 jours, un an ou toujours (titulaire/garde.ts). */
+  async gardeConversations(): Promise<gardes.Garde> {
+    this.m.titulaire;
+    return gardes.gardeConversations(this.m);
+  }
+
+  /**
+   * La durée choisie dans l'app (PUT /reglages/conversations) ; une autre valeur est refusée. Rejouable. Rien ne s'efface ici :
+   * la nuit suivante l'applique, posée si elle manque.
+   */
+  async poserGardeConversations(g: unknown): Promise<gardes.Garde> {
+    this.m.titulaire;
+    const x = gardes.poserGardeConversations(this.m, g);
+    mesures.assurerNuit(this.m);
+    return x;
+  }
+
+  /** Une connexion : notée (les 1 000 dernières gardées, 400 jours au plus : purges.ts), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
@@ -305,8 +342,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
-   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés. Un événement rejoué (même heure, même genre) ne compte
-   * qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, 400 jours au plus (purges.ts). Un événement rejoué (même
+   * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
    */
   async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
     const m = this.m;
@@ -388,13 +425,18 @@ export class Titulaire extends DurableObject<Env> {
    * avoir relu chez Stripe tous les abonnements du client. L'instance écrit au titulaire seulement si elle aussi le voit sans
    * abonnement (ni offert, ni essai, ni pause, ni paiement coupé pour lui), et une seule fois par fin d'abonnement
    * (`sansLe`). Un envoi en échec n'est pas retenu : la porte retire la veille et réessaie au passage suivant.
+   *
+   * `jamais`, ici et dans les deux méthodes de l'effacement : un compte jamais abonné, `sansLe` valant alors sa naissance.
+   * L'instance refuse à la moindre trace d'un abonnement ou d'un accès offert (`abonnement.jamaisAbonne`).
    */
-  async avisVeille(p: { sansLe: number; effacementLe: number }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
+  async avisVeille(p: { sansLe: number; effacementLe: number; jamais: boolean }): Promise<"envoye" | "deja" | "refuse" | "echec"> {
     return this.enSerie(async () => {
       const m = this.m;
-      m.titulaire;
+      // Une naissance interrompue (la ligne de l'annuaire sans son instance) : un refus, pas un échec. Cinq échecs de suite
+      // arrêteraient le passage pour tous les autres.
+      if (!m.brut("titulaire")) return "refuse";
       if (!Number.isInteger(p.sansLe) || !Number.isInteger(p.effacementLe) || p.effacementLe <= p.sansLe) throw new Error("veille : dates invalides");
-      if (abonnement.etat(m) !== "sans") return "refuse";
+      if (abonnement.etat(m) !== "sans" || (p.jamais && !abonnement.jamaisAbonne(m))) return "refuse";
       // L'avis retenu porte la fin d'abonnement et l'instant annoncé : l'effacement, quand il viendra, ne pourra jamais
       // tomber avant la fin du jour annoncé, ni compter d'une autre date.
       if ((m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return "deja";
@@ -402,7 +444,7 @@ export class Titulaire extends DurableObject<Env> {
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
       // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
       m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
-      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), jamais: p.jamais, lien: lienConsole(m, "forfait") }));
       if (parti) return "envoye";
       m.poser("veille_avis", "");
       return "echec";
@@ -430,6 +472,7 @@ export class Titulaire extends DurableObject<Env> {
     annonce: number;
     vuLe: number | null;
     veilleLe: number;
+    jamais: boolean;
   }): Promise<{ issue: "envoye" | "deja" | "refuse" | "echec"; annonce?: number }> {
     return this.enSerie(async () => {
       const m = this.m;
@@ -437,7 +480,7 @@ export class Titulaire extends DurableObject<Env> {
       if (![p.sansLe, p.effacementLe, p.annonce, p.veilleLe].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe || p.annonce < p.effacementLe) {
         throw new Error("effacement : dates invalides");
       }
-      if (abonnement.etat(m) !== "sans") return { issue: "refuse" };
+      if (abonnement.etat(m) !== "sans" || (p.jamais && !abonnement.jamaisAbonne(m))) return { issue: "refuse" };
       // L'avis de la veille pour cette résiliation a été demandé (src/porte/veille.ts, posé avant son envoi) : sans lui, pas
       // d'avis d'effacement.
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return { issue: "refuse" };
@@ -450,12 +493,11 @@ export class Titulaire extends DurableObject<Env> {
       // abonnement ou une coupure depuis la lecture de la porte, et le titulaire ne reçoit rien.
       // Reste une fenêtre, le temps de l'envoi : une visite ou un paiement pendant ces quelques instants laisse partir l'e-mail,
       // mais la marque de l'annuaire ne se pose pas et l'`effacementLe` gardé ne correspond plus : aucun effacement n'en suit.
-      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
+      const l = await m.env.ANNUAIRE.prepare("SELECT etat, coupe, statut, abonnement, cree_le, sans_le, vu_le, veille_le FROM titulaires WHERE id = ?")
         .bind(id)
-        .first<{ etat: string; coupe: number; statut: string | null; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
-      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.sans_le !== p.sansLe || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) {
-        return { issue: "refuse" };
-      }
+        .first<{ etat: string; coupe: number; statut: string | null; abonnement: string | null; cree_le: number; sans_le: number | null; vu_le: number | null; veille_le: number | null }>();
+      if (!l || l.etat !== "actif" || l.coupe !== 0 || l.statut !== "sans" || l.vu_le !== p.vuLe || l.veille_le !== p.veilleLe) return { issue: "refuse" };
+      if (p.jamais ? l.sans_le !== null || l.abonnement !== null || l.cree_le !== p.sansLe : l.sans_le !== p.sansLe) return { issue: "refuse" };
       const fuseau = m.config().fuseau;
       const garde = `${p.sansLe}:${p.effacementLe}:${p.annonce}:${fuseau}`;
       m.poser("effacement_avis", `${garde}:en-cours`);
@@ -506,9 +548,10 @@ export class Titulaire extends DurableObject<Env> {
    * - aucune connexion ni aucun événement de sécurité noté depuis le dernier signe de vie que la porte compte (la preuve
    *   d'absence ne repose pas sur la seule écriture de `vu_le`, qui avale ses pannes) ;
    * - aucun accès offert ou retiré depuis la fin de l'abonnement (l'annuaire a pu ne pas le voir, et `sans_le` serait resté
-   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue).
+   *   ancien), ni un accès offert un jour sans instant noté (une histoire qu'on n'a pas vue) ;
+   * - pour un compte jamais abonné (`jamais`), aucune trace d'un abonnement ni d'un accès offert.
    */
-  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number }): Promise<{ accord: true } | { accord: false; raison: string }> {
+  async accordEffacement(p: { sansLe: number; vuLe: number | null; effacementLe: number; maintenant: number; jamais: boolean }): Promise<{ accord: true } | { accord: false; raison: string }> {
     return this.enSerie(async () => {
       const m = this.m;
       if (![p.sansLe, p.effacementLe, p.maintenant].every(Number.isInteger) || !(p.vuLe === null || Number.isInteger(p.vuLe)) || p.effacementLe <= p.sansLe) {
@@ -521,6 +564,7 @@ export class Titulaire extends DurableObject<Env> {
       // Coupé par l'équipe (l'instance l'écrit avant l'annuaire, qui a pu ne pas le voir), ou la coupure générale de MEGGA.
       if (m.reglage("coupe_megga") === "1") return non("coupe");
       if (abonnement.etat(m, p.maintenant) !== "sans") return non("abonnement");
+      if (p.jamais && !abonnement.jamaisAbonne(m)) return non("abonnement-passe");
       if (!(m.reglage("veille_avis") ?? "").startsWith(`${p.sansLe}:`)) return non("sans-veille");
       const [sans, du, annonce, , etat] = (m.reglage("effacement_avis") ?? "").split(":");
       if (etat !== "envoye" || Number(sans) !== p.sansLe || Number(du) !== p.effacementLe) return non("sans-avis");
@@ -589,7 +633,7 @@ export class Titulaire extends DurableObject<Env> {
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
-        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "forfait") });
+        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "logiciel") });
       }
       return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
     });
@@ -618,9 +662,12 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
-  async annoncerFilleul(filleul: string): Promise<boolean> {
-    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");
+  /**
+   * Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul.
+   * `plein` : il a déjà tous ses parrainages récompensés de l'année, l'e-mail ne lui promet pas de crédits.
+   */
+  async annoncerFilleul(filleul: string, plein = false): Promise<boolean> {
+    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit", { plein });
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
@@ -637,9 +684,11 @@ export class Titulaire extends DurableObject<Env> {
     const coupe = this.m.reglage("coupe_megga") === "1";
     if (r.pause === false && coupe) throw new Error("clone coupé par MEGGA : relance impossible");
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
+    // Levée : ce qui restait tenu pour des agents repris avant le clone repart (lot M1 de la barre).
+    if (r.pause === false) await agents.reveillerTenus(this.m);
     // La pause arrête aussi la demande en cours, au prochain point de contrôle (lot G, choix de Julien du 03.12.2026) ; elle ne
     // change rien à ce qu'elle fait des demandes suivantes.
-    if (r.pause === true && this.m.enCours) await this.arreterEnCours(this.m.enCours.tache);
+    if (r.pause === true) await this.arreterParPause();
     // Une pause demandée pendant la coupure est celle que la relance rendra.
     if (r.pause === true && coupe) this.m.poser("pause_avant_coupe", 1);
     if (r.niveau) {
@@ -665,6 +714,8 @@ export class Titulaire extends DurableObject<Env> {
       m.poser("pause", m.reglage("pause_avant_coupe") === "1" ? 1 : 0);
       // Seules les échéances mises de côté pendant la coupure (marquées) reprennent tout de suite.
       m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, '$.coupee') WHERE json_extract(donnees, '$.coupee') = 1", Date.now());
+      // Sans la pause du titulaire, ce qui restait tenu pour des agents repris pendant la coupure repart (lot M1 de la barre).
+      await agents.reveillerTenus(m);
       const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
       if (prochaine) await this.ctx.storage.setAlarm(prochaine);
     }
@@ -676,11 +727,12 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Le retour à un instant donné (plan F2, src/porte/restauration.ts, qui seule l'appelle, sur un clone coupé et en liste de
    * retour) : armer le retour à l'instant, ou au signet d'annulation que cette instance a gardé (24 heures au plus). Rend le
-   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, ou un refus.
+   * signet visé, celui de l'état d'avant, le témoin, l'argent de l'instance et ce que le retour lui fera perdre, le temps que le
+   * titulaire garde ses conversations (reposé après le retour, apresRestauration), ou un refus.
    * Rien ne change tant que l'instance ne redémarre pas (redemarrer).
    */
   async armerRestauration(cible: { quand: number } | { signet: string }): Promise<
-    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number } } | { refus: string }
+    { signet: string; annuler: string; temoin: string; argent: Record<string, number | string>; perdus: { stripe: string[]; factures: string[]; credits_offerts: number }; garde: gardes.Garde } | { refus: string }
   > {
     const m = this.m;
     const s = this.ctx.storage;
@@ -713,7 +765,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_temoin", temoin);
     m.poser("restauration_annuler", annuler);
     m.poser("restauration_annuler_le", Date.now());
-    return { signet, annuler, temoin, argent, perdus };
+    return { signet, annuler, temoin, argent, perdus, garde: gardes.gardeConversations(m) };
   }
 
   /** L'argent de l'instance, en nombres : avant et après un retour, pour la réconciliation. */
@@ -735,10 +787,11 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Après le redémarrage. Le témoin de l'armement encore là : le retour n'a pas eu lieu. Sinon, la trace d'abord (quand, vers
-   * quoi, le signet pour annuler, seul accepté ensuite), puis la coupure, que l'état rendu peut ne pas avoir et qui peut
-   * échouer (une clé de zone retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
+   * quoi, le signet pour annuler, seul accepté ensuite) et le temps de garde des conversations d'avant le retour, d'après lequel
+   * la nuit efface (purges.ts), puis la coupure, que l'état rendu peut ne pas avoir et qui peut échouer (une clé de zone
+   * retirée) : la trace est alors déjà écrite. Rend l'argent de l'état rendu.
    */
-  async apresRestauration(trace: { temoin: string; vers: string; annuler: string }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
+  async apresRestauration(trace: { temoin: string; vers: string; annuler: string; garde?: gardes.Garde }): Promise<{ applique: boolean; argent: Record<string, number | string>; fermes?: Record<string, number> }> {
     const m = this.m;
     if (m.brut("restauration_temoin") === trace.temoin) {
       await this.couperParMegga(true);
@@ -749,6 +802,7 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("restauration_vers", trace.vers);
     m.poser("restauration_annuler", trace.annuler);
     m.poser("restauration_annuler_le", Date.now());
+    if (trace.garde) gardes.poserGardeConversations(m, trace.garde);
     // La coupure d'abord : aucune alarme intercalée pendant les fermetures n'envoie un mail ni ne reprend un workflow. Si elle
     // lève (une clé de zone retirée), les fermetures passent quand même, puis l'erreur remonte.
     let fermes: Record<string, number> = {};
@@ -836,7 +890,7 @@ export class Titulaire extends DurableObject<Env> {
   /** Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé, sauf une personne qui a une adresse. */
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
     this.m.titulaire;
-    await corrigerPortrait(this.m, c);
+    await this.auPortrait(() => corrigerPortrait(this.m, c));
     // Une correction du titulaire, en mode Learning, est un apprentissage (oublier n'en est pas un).
     if (!c.supprimer) apprentissage.noter(this.m, "correction");
   }
@@ -971,7 +1025,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * « Entrer » : l'onboarding fini, le logiciel s'ouvre ; les missions encore proposées sont acceptées. Rejouable ; refusé
-   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer.
+   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer. Le premier
+   * message du clone s'écrit avec la marque de fin : une seule fois.
    */
   async terminerAccueil(): Promise<{ ok: true } | { ok: false; erreur: string }> {
     return this.enSerie(async () => {
@@ -982,11 +1037,31 @@ export class Titulaire extends DurableObject<Env> {
       if (!c.finie) return { ok: false, erreur: "construction en cours" };
       // Rejoué : rien ne change (une mission remise en proposition depuis le portrait le reste).
       if (m.reglage("accueil_termine") === "1") return { ok: true };
+      const premier = await this.premierMessage(c);
       if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
       m.poser("accueil_termine", 1);
       m.poser("accueil_etape", "fin");
+      // Dans le fil redonné au clone (fil = 1) : « la première » se comprend. Son numéro gardé, une tâche sensible y est masquée à
+      // son rang (lectures.conversation) ; la recherche peut encore rendre le message entier, dans l'app seulement.
+      if (premier) {
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'app', ?, 1, ?, 1)", premier, Date.now());
+        m.poser("premier_message", m.dernier());
+      }
       return { ok: true };
     });
+  }
+
+  /** Le premier message, chiffré ; null s'il ne peut pas s'écrire : « Entrer » n'attend jamais après lui. */
+  private async premierMessage(c: onboarding.Construction): Promise<string | null> {
+    const m = this.m;
+    try {
+      // Chaque tâche tient sur sa ligne, même écrite sur plusieurs.
+      const taches = (await onboarding.missionsPretes(m, c)).map((x) => x.description.replace(/\s+/g, " ").trim());
+      return await m.c((PREMIER_MESSAGE[m.config().langue] ?? PREMIER_MESSAGE.fr)(await m.prenom(), taches), "echanges:texte");
+    } catch (x) {
+      console.log(JSON.stringify({ premier_message: "echec", genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+      return null;
+    }
   }
 
   // ---------- Le Portrait de l'onboarding K (écran 7, lot O5b, portrait/calcul.ts) ----------
@@ -1086,19 +1161,21 @@ export class Titulaire extends DurableObject<Env> {
         const le = Date.now();
         m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent, tache) VALUES ('titulaire', 'accueil', ?, 0, ?, 1, ?)", titulaire, le, id);
         if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'accueil', ?, 0, ?, ?, 1, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null, id);
-        borner(m, agents.PREMIER);
         await planifierVecteurs(m);
       };
       m.cartes = [];
       let r: ResultatTache;
       try {
-        r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte });
+        r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte, suivie: true });
       } catch (x) {
         // Ce que les outils ont déjà fait reste, et ses cartes avec : une mission proposée garde sa carte dans le fil.
         const cartes = m.cartes;
         m.cartes = [];
         await garder(null, cartes);
         throw x;
+      } finally {
+        // Terminé : aucun message ne suit, son fil n'a plus d'usage.
+        if (m.reglage("accueil_termine") === "1") reprise.oublierFil(m, id);
       }
       const cartes = m.cartes;
       m.cartes = [];
@@ -1111,11 +1188,12 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à son clone, depuis l'app ou WhatsApp (canal). La demande et la réponse sont gardées,
    * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone avant la demande, jamais dans ses
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
-   * demande en cours compte).
+   * demande en cours compte). `transmis` : les réponses d'agents que le titulaire a transmises dans ce message
+   * (commun/transmis.ts), qui ne comptent pas comme ses mots.
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app", transmis?: string[]): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
-    return this.enSerie(() => this.faireMessage(texte, canal));
+    return this.enSerie(() => this.faireMessage(texte, canal, undefined, transmis));
   }
 
   /**
@@ -1136,7 +1214,8 @@ export class Titulaire extends DurableObject<Env> {
     const propres = [...(docs ? [docs] : []), ...(passe ? [passe] : [])];
     // Proposer une routine (la routine dite) : dans l'app seulement, pour lui-même ou l'un de ses agents (leurs prénoms sont
     // dans la consigne de `confier`, jamais dans l'outil).
-    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents ORDER BY id").map((a) => a.id) } : undefined;
+    // Un agent en pause ou archivé (lot M1 de la barre) n'est pas offert, comme pour confier ; le clone l'est toujours.
+    const routine = canal === "app" ? { conversation: agents.PREMIER, agents: m.sql<{ id: number }>("SELECT id FROM agents WHERE id = ? OR (pause = 0 AND archive_le IS NULL) ORDER BY id", agents.PREMIER).map((a) => a.id) } : undefined;
     // Lancer un workflow (sous-lot W1, workflows.ts) : le clone a tous ceux qui sont livrés.
     const lanceur = workflows.lanceur(m);
     const tache: Omit<Tache, "nouveaux"> = {
@@ -1154,6 +1233,7 @@ export class Titulaire extends DurableObject<Env> {
     texte: string,
     canal: "app" | "whatsapp",
     jointes?: Jointes,
+    transmis?: string[],
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
       const m = this.m;
@@ -1166,6 +1246,9 @@ export class Titulaire extends DurableObject<Env> {
       const recents = await lectures.conversation(m, FIL_RECENT, undefined, true);
       const contexte = lectures.filRecent(recents, m.config().fuseau);
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+      // La réponse d'un agent transmise dans le message (commun/transmis.ts) : ses mots sont le message sans elle, ou rien
+      // si elle ne s'y retrouve plus telle quelle. Le message gardé, montré et donné au modèle reste entier.
+      const mots = transmis?.length ? motsDuTitulaire(garde, transmis) : undefined;
       // Les pièces jointes (lot H, pieces.ts) : les numéros des documents qu'elles sont devenues, avec le message du titulaire.
       const idsPieces = piecesGardees(jointes);
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
@@ -1184,7 +1267,6 @@ export class Titulaire extends DurableObject<Env> {
         const le = Date.now();
         for (const [auteur, c, k, p] of lignes)
           m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
-        borner(m, agents.PREMIER);
         await planifierVecteurs(m);
         return true;
       };
@@ -1215,7 +1297,7 @@ export class Titulaire extends DurableObject<Env> {
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         let confier: Awaited<ReturnType<typeof delegation>>;
         try {
-          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
+          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).flatMap((e) => (e.masque ? [] : [e.id])));
           confier = x.confier;
           // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
           // Des pièces jointes (lot H) : leur texte entre dans le message, la demande des contrôles reste ses mots, et la tâche
@@ -1223,8 +1305,11 @@ export class Titulaire extends DurableObject<Env> {
           lirePar(m, id, jointes);
           r = await executerTache(m, {
             ...x.tache, id, nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
+            // Un texte transmis d'un agent : de même, un contenu joint à ses mots, hors de la demande des contrôles.
             // Une pièce classée A à son dépôt : la tâche part au niveau strict, rien ne sort.
-            ...(jointes ? { demande: [demande], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes.sensible ? { niveau: "strict" as const } : {}) } : {}),
+            ...(jointes || mots !== undefined
+              ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
+              : {}),
           });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
@@ -1241,16 +1326,16 @@ export class Titulaire extends DurableObject<Env> {
         const duTour = m.cartes;
         m.cartes = [];
         r = arret.relire(m, id, r);
-        let cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+        let cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         // Une demande de l'app qui s'arrête sur une action à valider, une application à connecter ou une question reprendra (lots C
         // et G) : figée avant que sa réponse ne soit écrite, sa question se lit ouverte dès qu'elle paraît.
-        if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, r, faites: confier?.faites() ?? 0, cartes });
+        if (canal === "app") await reprise.figer(m, { tache: id, demande: texteDemande, ...(mots === undefined ? {} : { mots }), r, faites: confier?.faites() ?? 0, cartes });
         while (!(await garder(r.reponse || null, !r.arretee && r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes, () => !r.arretee && arret.arretee(m, { id })))) {
           // Arrêtée pendant l'écriture : sa reprise figée est abandonnée, sa carte d'arrêt remplace la réponse du modèle.
           reprise.abandonnerFigee(m, id);
           arret.arreteeApres(m, id);
           r = arret.relire(m, id, r);
-          cartes = [...duTour, ...(await cartesDeFin(m, id, r))];
+          cartes = [...(await cartesDuTour(m, id, duTour, r.arretee)), ...(await cartesDeFin(m, id, r))];
         }
         // Arrêtée après sa boucle (lot G) : notée arrêtée, rien ne la reprendra (sur WhatsApp aussi, sans reprise à figer).
         if (canal !== "app") arret.arreteeApres(m, id);
@@ -1263,18 +1348,22 @@ export class Titulaire extends DurableObject<Env> {
    * La reprise d'une demande du clone (lot C, reprise.ts), par l'alarme : sa boucle repart de son état figé, avec le seul
    * message de MEGGA ; sa réponse rejoint la conversation. Aucun crédit de plus ; une panne n'est jamais rejouée.
    */
-  private async reprendreTache(tache: string): Promise<void> {
+  private async reprendreTache(tache: string, fin?: number): Promise<void> {
     const m = this.m;
     // La demande directe à un agent (lot G, choix de Julien du 03.12.2026) : sa tâche, sa conversation.
     const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? agents.PREMIER;
-    // En cours dès avant la préparation (lot G) : un arrêt pendant qu'elle se prépare est relu par la boucle.
-    return arret.pendant(m, { tache, agent, genre: "reprise" }, () => this.reprendreEnCours(tache, agent));
+    // Son agent en pause ou archivé (lot M1 de la barre), relu ici, dans la file : la reprise prête est tenue, rien n'est pris ;
+    // échue, elle est abandonnée plus bas (reprise.preparer). De même pour celle tenue puis relâchée (`fin`), le clone en pause.
+    if (m.sql("SELECT 1 FROM reprises WHERE tache = ? AND etat = 'prete' AND expire_le > ?", tache, Date.now()).length && (await agents.tenir(m, "reprise", { tache, fin }, agent))) return;
+    // En cours dès avant la préparation (lot G) : un arrêt pendant qu'elle se prépare est relu par la boucle ;
+    // une pause, par la préparation, qui la tient (arreterParPause).
+    return arret.pendant(m, { tache, agent, genre: "reprise", preparation: { fin } }, () => this.reprendreEnCours(tache, agent, fin));
   }
 
-  private async reprendreEnCours(tache: string, agent: number): Promise<void> {
+  private async reprendreEnCours(tache: string, agent: number, fin?: number): Promise<void> {
     const m = this.m;
     // Un état illisible (scellé à une autre tâche, abîmé) : abandonnée, jamais rejouée.
-    const p = await reprise.preparer(m, tache).catch(() => {
+    const p = await reprise.preparer(m, tache, fin).catch(() => {
       reprise.abandonner(m, tache, "illisible");
       return null;
     });
@@ -1286,7 +1375,8 @@ export class Titulaire extends DurableObject<Env> {
     const choix = { permis: reprise.choixPermis(m, tache, true), garder: p.message.blocs.some((b) => b.type === "resultat") };
     try {
       const commun = {
-        id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat, choix,
+        // Ses mots seuls, quand son message portait un texte transmis d'un agent (commun/transmis.ts).
+        id: tache, cout: 0, nouveaux: [p.message], demande: [texteDe(p.etat.mots ?? p.etat.demande)], dejaLu: p.etat.lu, reprise: p.etat, choix,
         ...(p.etat.maison ? { niveau: "strict" as const } : {}),
       };
       if (agent === agents.PREMIER) {
@@ -1300,30 +1390,33 @@ export class Titulaire extends DurableObject<Env> {
         r = await executerTache(m, { origine: "titulaire", gamme: "standard", ...t, ...(propres.length ? { propres } : {}), routine: { conversation: agent, agents: [agent] }, ...commun });
       }
     } catch (e) {
+      const posees = m.cartes;
       m.cartes = [];
+      await this.garderConfiees(tache, posees);
       reprise.abandonner(m, tache, "panne");
       console.log(JSON.stringify({ instance: "reprise-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
       return;
     }
     const duTour = m.cartes;
     m.cartes = [];
-    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation,
-    // abandonnée, jamais comptée faite.
+    // Une reprise qui n'a pas pu se faire (une panne, le plafond du jour atteint en route) : rien dans la conversation, sauf ce
+    // qu'elle a confié ; abandonnée, jamais comptée faite.
     if (r.echec) {
+      await this.garderConfiees(tache, duTour);
       reprise.abandonner(m, tache, r.coupure === "jour" ? "jour" : "panne");
       return;
     }
     // Arrêtée par le titulaire (lot G), pendant sa boucle ou après : la reprise est close, jamais comptée faite ni figée de
     // nouveau ; sa carte d'arrêt à la place de la réponse du modèle (arret.relire).
     r = arret.relire(m, tache, r);
-    let cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+    let cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
     if (r.arretee) {
       arret.arreteeApres(m, tache);
       reprise.abandonner(m, tache, "arret");
     } else {
       // Figée avant que sa réponse ne soit écrite : une nouvelle question se lit ouverte dès qu'elle paraît.
       reprise.finir(m, tache);
-      await reprise.figer(m, { tache, demande: p.etat.demande, r, faites: confier?.faites() ?? 0, cartes });
+      await reprise.figer(m, { tache, demande: p.etat.demande, ...(p.etat.mots === undefined ? {} : { mots: p.etat.mots }), r, faites: confier?.faites() ?? 0, cartes });
     }
     // La réponse, comme une réponse dans l'app, avec ses cartes, dans la conversation de l'agent qui l'a menée. Jamais redonnée
     // ensuite (fil = 0), sauf une question à choix (lot G) partie vers l'extérieur : le message écrit à sa place la voit,
@@ -1338,17 +1431,29 @@ export class Titulaire extends DurableObject<Env> {
         reprise.abandonnerFigee(m, tache);
         arret.arreteeApres(m, tache);
         r = arret.relire(m, tache, r);
-        cartes = [...duTour, ...(await cartesDeFin(m, tache, r))];
+        cartes = [...(await cartesDuTour(m, tache, duTour, r.arretee)), ...(await cartesDeFin(m, tache, r))];
         continue;
       }
       m.sql(
         "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, ?, ?, ?, ?, ?)",
         texte, fil, Date.now(), cartes.length ? JSON.stringify(cartes) : null, agent, tache,
       );
-      borner(m, agent);
       await planifierVecteurs(m);
       return;
     }
+  }
+
+  /** Les tâches qu'une reprise sans réponse (une panne, un échec) a confiées : leurs cartes seules, dans le fil du clone (confiee.ts). */
+  private async garderConfiees(tache: string, cartes: Carte[]): Promise<void> {
+    const confiees = cartes.filter((c) => c.genre === "confiee");
+    if (!confiees.length) return;
+    const texte = await this.m.c("", "echanges:texte");
+    // Un arrêt demandé entre-temps (relu sans attente jusqu'à l'écriture) se lit sur la dernière, comme pour une réponse.
+    const gardees = arret.arretee(this.m, { id: tache }) ? await cartesDuTour(this.m, tache, confiees, true) : confiees;
+    this.m.sql(
+      "INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache) VALUES ('clone', 'app', ?, 0, ?, ?, 1, ?)",
+      texte, Date.now(), JSON.stringify(gardees), tache,
+    );
   }
 
   // ---------- Les agents (lot A du multi-agents, agents.ts) ----------
@@ -1373,6 +1478,53 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * L'état d'un agent (lot M1 de la barre, PUT /agents/:id/etat) : en pause, archivé. Le clone se met en pause et reprend par
+   * le chemin de POST /pause (regler), hors de la file comme lui ; coupé par MEGGA, il ne reprend pas (409) ; il ne s'archive
+   * pas (409). Un autre agent : son état s'écrit tout de suite, hors de la file comme la pause du clone (dans la file, la route
+   * attendrait la fin de la demande qu'elle arrête) ; mis en pause ou archivé, sa demande en cours est arrêtée au prochain
+   * point de contrôle.
+   */
+  async etatAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    const m = this.m;
+    m.titulaire;
+    if (!agents.existe(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+    const e = agents.lireEtat(corps);
+    if ("champ" in e) return { statut: 400, ...e };
+    if (id === agents.PREMIER) {
+      if (e.archive !== undefined) return { statut: 409, erreur: "le premier agent ne s'archive pas", champ: "archive" };
+      try {
+        await this.regler({ pause: e.pause });
+      } catch (x) {
+        if (x instanceof Error && x.message.startsWith("clone coupé par MEGGA")) return { statut: 409, erreur: x.message, champ: "pause" };
+        throw x;
+      }
+      return { agent: (await agents.lire(m, id)) as agents.Agent };
+    }
+    // La pause posée ici a son numéro : un message reçu pendant une pause d'avant la lève, jamais celle-ci (messageAgent).
+    if (e.pause === true) this.pauses.set(id, (this.pauses.get(id) ?? 0) + 1);
+    // L'état s'écrit avant le premier await de poserEtat ; l'arrêt est noté juste après, avant ses déchiffrements : une tâche
+    // qui tourne n'écrit plus rien entre les deux (le moteur relit aussi l'état de l'agent, moteur.ts).
+    const pose = agents.poserEtat(m, id, e);
+    const fins: Promise<number>[] = [];
+    if (e.pause === true || e.archive === true) {
+      if (m.enCours?.agent === id) fins.push(this.arreterParPause());
+      // La demande que le clone lui a confiée (confier, delegation.ts) : la tâche de l'agent s'arrête seule au prochain point
+      // de contrôle, son arrêt noté sur sa ligne ; le clone continue et reçoit « failed » pour elle.
+      else if (m.enCours)
+        for (const t of m.sql<{ id: string }>("SELECT id FROM taches WHERE agent = ? AND etat = 'en_cours' AND trace = ? AND id <> trace", id, m.enCours.tache)) {
+          arret.noterArret(m, t.id);
+          fins.push(arret.annulerEnvois(m, t.id));
+        }
+    }
+    const [x] = await Promise.all([pose, Promise.all(fins)]);
+    if (!("agent" in x) || (e.pause !== true && e.archive !== true)) return x;
+    // Ses autres mails envoyés seuls, encore dans leur fenêtre (une demande finie, un workflow, une tâche confiée) : annulés
+    // comme à l'arrêt, après lui (sa carte compte les siens). Un mail parti après un « Oui » du titulaire suit son cours.
+    await arret.annulerEnvoisDe(m, id);
+    return x;
+  }
+
   /** Supprimer un agent efface ses données ; le premier, le clone, ne se supprime pas. */
   async supprimerAgent(id: number) {
     return this.enSerie(async () => {
@@ -1385,6 +1537,53 @@ export class Titulaire extends DurableObject<Env> {
   async imageAgent(id: number): Promise<{ type: string; image: string } | null> {
     this.m.titulaire;
     return agents.imageDe(this.m, id);
+  }
+
+  // ---------- Les groupes d'agents (lot M2 de la barre, groupes.ts) ----------
+
+  /**
+   * Une écriture de groupes à la fois, dans leur propre file : dans celle des tâches, renommer un groupe attendrait la fin de la
+   * demande d'un agent. Le compte peut donc s'effacer pendant qu'elle attend (effacer) : ses tables n'existent plus, elle échoue
+   * sans rien écrire, et la porte répond 401, comme à la requête suivante.
+   */
+  private ecrireGroupes<T>(f: () => Promise<T>): Promise<T | groupes.Refus> {
+    const p = this.fileGroupes.then(async () => {
+      try {
+        this.m.titulaire;
+        return await f();
+      } catch (e) {
+        if (!this.m.sql("SELECT 1 FROM sqlite_master WHERE name = 'reglages'").length) return { statut: 401 as const, erreur: "compte introuvable", champ: "compte" };
+        throw e;
+      }
+    });
+    this.fileGroupes = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Les groupes du titulaire et leurs membres, dans l'ordre. */
+  async groupes(): Promise<groupes.Groupe[]> {
+    this.m.titulaire;
+    return groupes.lister(this.m);
+  }
+
+  async creerGroupe(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.creer(this.m, corps));
+  }
+
+  async modifierGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.modifier(this.m, id, corps));
+  }
+
+  async rangerMembres(corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.ranger(this.m, corps));
+  }
+
+  async dissocierGroupe(id: number): Promise<{ groupes: groupes.Groupe[]; dissocie: groupes.Dissocie } | groupes.Refus> {
+    return this.ecrireGroupes(() => groupes.dissocier(this.m, id));
+  }
+
+  async retablirGroupe(id: number, corps: Record<string, unknown>): Promise<groupes.Ecriture> {
+    return this.ecrireGroupes(() => groupes.retablir(this.m, id, corps));
   }
 
   // ---------- Les documents des agents (lot D du multi-agents, documents.ts) ----------
@@ -1428,19 +1627,49 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Le numéro de la dernière pause posée sur chaque agent (etatAgent), en mémoire comme la file des messages. */
+  private pauses = new Map<number, number>();
+
+  /**
+   * Un message reçu pour un agent (lot M1 de la barre), noté avant la file : l'agent était-il en pause, et sous quelle pause ?
+   * Dans la file, `refus` le rend comme non envoyé (409) s'il est archivé, ou si une pause est tombée après la réception (le
+   * message attendait déjà quand elle est tombée). `lever` lève la pause d'avant la réception au premier appel du modèle
+   * (moteur.ts, boucle) : un message refusé avant (un secret, un spécialiste retiré, une pièce refusée, le clone coupé, la
+   * limite du jour) ne la lève pas.
+   */
+  private reception(id: number): Reception {
+    const enPause = id !== agents.PREMIER && agents.repos(this.m, id) === "agent en pause";
+    const numero = this.pauses.get(id) ?? 0;
+    const meme = () => enPause && (this.pauses.get(id) ?? 0) === numero;
+    return {
+      refus: () => {
+        const r = agents.repos(this.m, id);
+        return r === "agent en pause" && meme() ? null : r;
+      },
+      lever: async () => {
+        if (meme()) await agents.leverPause(this.m, id);
+      },
+    };
+  }
+
   /**
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
    */
-  async messageAgent(id: number, texte: string): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
-    if (id === agents.PREMIER) return this.message(texte);
+  async messageAgent(id: number, texte: string, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
+    if (id === agents.PREMIER) return this.message(texte, "app", transmis);
     this.m.titulaire;
-    // Un agent qui n'existe pas ne compte pas dans le débit des messages.
+    // Un agent qui n'existe pas ne compte pas dans le débit des messages ; un agent archivé non plus (lot M1 de la barre).
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
+    if (agents.archive(this.m, id)) return { statut: 409, erreur: "agent archivé" };
     this.debit();
+    const recue = this.reception(id);
     return this.enSerie(async () => {
       this.m.titulaire;
-      return agents.demander(this.m, id, texte);
+      const r = recue.refus();
+      if (r) return { statut: 409 as const, erreur: r };
+      // Un texte transmis ne compte pas plus comme ses mots chez un agent que chez le clone (commun/transmis.ts).
+      return agents.demander(this.m, id, texte, undefined, transmis, recue);
     });
   }
 
@@ -1449,11 +1678,13 @@ export class Titulaire extends DurableObject<Env> {
    * devient un document de cet agent, dans la file comme tout dépôt, juste avant la demande. Une pièce refusée ne lance rien
    * et ne garde rien. Les documents sont dans la fiche de cet agent seulement, et sa conversation les montre.
    */
-  async messagePieces(agent: number, texte: string, recues: PieceRecue[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
+  async messagePieces(agent: number, texte: string, recues: PieceRecue[], transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
+    if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409, erreur: "agent archivé" };
     // L'extraction d'un fichier coûte : le même débit que les messages, compté une fois pour le message et ses pièces.
     this.debit();
+    const recue = this.reception(agent);
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
     return this.enSerie(async () => {
@@ -1463,13 +1694,16 @@ export class Titulaire extends DurableObject<Env> {
       // L'agent a pu être supprimé pendant l'attente de la file ; un agent qui ne peut pas travailler (409) ne dépose rien.
       if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404 as const, erreur: "agent introuvable" };
       if (agent !== agents.PREMIER && !(await agents.peutTravailler(this.m, agent))) return { statut: 409 as const, erreur: "spécialiste introuvable" };
+      // Archivé ou mis en pause pendant l'attente, comme messageAgent : rien n'est déposé.
+      const repos = recue.refus();
+      if (repos) return { statut: 409 as const, erreur: repos };
       // Un secret dans les mots du titulaire : aucune tâche ne partira, les images ne sont pas décrites (rien n'est dépensé).
       const jointes = await deposerPieces(this.m, agent, pieces, { decrire: !contientSecret(texte) });
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes);
-      const r = await agents.demander(this.m, agent, texte, jointes);
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes, transmis);
+      const r = await agents.demander(this.m, agent, texte, jointes, transmis, recue);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;
@@ -1528,9 +1762,11 @@ export class Titulaire extends DurableObject<Env> {
    * agent (1, le clone), son genre (une demande, sa reprise, une routine) et ce qu'elle fait (`quoi`, la ligne du Journal) ;
    * jamais les champs internes (l'arrêt noté, les envois annulés). `quoi` : la demande du titulaire, déjà sans secret (celle
    * gardée dans la conversation, relue pour une reprise), ou le titre de la routine, sur une ligne et coupé comme le titre
-   * d'une routine ; absent si rien ne se lit.
+   * d'une routine ; absent si rien ne se lit. `confiee` : l'agent à qui le clone a confié une tâche et son objet, seulement
+   * pendant que cet agent travaille. `depuis` : les millisecondes écoulées depuis qu'elle a commencé à tourner, une durée et non
+   * une date, pour que l'app n'ait pas à comparer deux horloges.
    */
-  async tacheEnCours(): Promise<{ tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string } | null> {
+  async tacheEnCours(): Promise<{ depuis: number; tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; confiee?: { agent: number; objet?: string } } | null> {
     const m = this.m;
     m.titulaire;
     const e = m.enCours;
@@ -1540,14 +1776,14 @@ export class Titulaire extends DurableObject<Env> {
       const brut = e.quoi ?? (await this.quoiDeLaReprise(e.tache).then((x) => x ?? "", () => undefined));
       // Relu après la lecture : la tâche a pu finir, ou une autre prendre sa place, pendant qu'on déchiffrait.
       if (m.enCours !== e) return this.tacheEnCours();
-      if (brut === undefined) return { tache: e.tache, agent: e.agent, genre: e.genre };
+      if (brut === undefined) return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.confiee ? { confiee: e.confiee } : {}) };
       // Le texte tel que la ligne le montre (sur une ligne, coupé) : relu sous cette forme et sous sa forme entière d'une ligne,
       // un secret qui ne se lirait qu'une fois les lignes jointes ou le texte coupé tait la ligne plutôt que de l'afficher.
       // Gardé pour les lectures suivantes (la ligne est relue tant que la tâche tourne).
       const ligne = brut ? routines.couperTitre(brut) : "";
       e.ligne = ligne && !contientSecret(routines.nettoyer(brut, false).replace(/\s+/g, " ")) && !contientSecret(ligne) ? ligne : "";
     }
-    return { tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}) };
+    return { depuis: Math.max(0, Date.now() - e.debut), tache: e.tache, agent: e.agent, genre: e.genre, ...(e.ligne ? { quoi: e.ligne } : {}), ...(e.confiee ? { confiee: e.confiee } : {}) };
   }
 
   /**
@@ -1593,6 +1829,16 @@ export class Titulaire extends DurableObject<Env> {
     return { etat: !attend && lances.includes("arretee") ? "arretee" : "abandonnee", annules: await arret.annulerEnvois(m, racine) };
   }
 
+  /**
+   * Une pause (celle du clone, ou de l'agent qui la mène) arrête la demande en cours. Une reprise dont l'état se lit encore et que
+   * cette pause tient (reprise.preparer) n'est pas arrêtée : rien n'est noté qui l'empêche de repartir.
+   */
+  private async arreterParPause(): Promise<number> {
+    const e = this.m.enCours;
+    if (!e || (e.preparation && agents.tenueJusque(this.m, e.agent, e.preparation.fin) !== null)) return 0;
+    return this.arreterEnCours(e.tache);
+  }
+
   private async arreterEnCours(racine: string): Promise<number> {
     const m = this.m;
     arret.noterArret(m, racine);
@@ -1612,6 +1858,9 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     const racine = arret.racineDe(m, tache);
     if (!racine) return { statut: 404 as const, erreur: "question introuvable" };
+    // Une question d'un agent en pause ou archivé (lot M1 de la barre) : le choix est refusé, la question reste ouverte.
+    const repos = agents.repos(m, agents.agentDeLaTache(m, racine));
+    if (repos) return { statut: 409 as const, erreur: repos };
     return reprise.choisir(m, racine, rang, option);
   }
 
@@ -1866,7 +2115,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Arrêter une source ; avec effacer, tout ce qui en vient s'efface aussi : les mails et les événements gardés, les
    * personnes qu'elle a fait connaître et que le titulaire n'a pas confirmées, ses exemples, et le style tiré des mails
-   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste.
+   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste, et les noms sous lesquels il écrit.
    */
   async arreterSource(genre: string, effacer: boolean): Promise<void> {
     return this.enSerie(async () => {
@@ -1881,9 +2130,9 @@ export class Titulaire extends DurableObject<Env> {
         if (genre !== "agenda") await effacerEnAttente(m, genre);
         return;
       }
-      m.sql("DELETE FROM mails WHERE source = ?", genre);
+      effacerMails(m, genre);
       // Les mails vus par le premier service (leurs en-têtes) partent avec les reçus.
-      if (genre === "gmail_recus") m.sql("DELETE FROM mails WHERE source = 'premier_service'");
+      if (genre === "gmail_recus") effacerMails(m, "premier_service");
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       // L'agenda effacé : aussi les événements vus par les outils du clone (lot C4.2c).
       if (genre === "agenda") m.sql("DELETE FROM evenements WHERE source = 'outil'");
@@ -1996,7 +2245,8 @@ export class Titulaire extends DurableObject<Env> {
   async repondreQuestion(id: number, oui: boolean): Promise<void> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      await repondre(this.m, id, oui);
+      // Un « non » oublie comme un geste du Portrait : l'un après l'autre.
+      await this.auPortrait(() => repondre(this.m, id, oui));
       apprentissage.noter(this.m, "question");
     });
   }
@@ -2201,8 +2451,10 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM echeances WHERE genre = 'source'");
       // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
       // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
-      m.sql("DELETE FROM mails WHERE source = 'outil'");
+      effacerMails(m, "outil");
       m.sql("DELETE FROM evenements WHERE source = 'outil'");
+      // Les mails lus par une source et pas encore extraits ne gardent pas leur corps : plus rien ne les extraira.
+      await effacerEnAttente(m);
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
@@ -2222,7 +2474,7 @@ export class Titulaire extends DurableObject<Env> {
     const tries = Number(m.reglage("mails_tries") ?? 0);
     m.sql(
       "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le) VALUES ('recu', ?, ?, ?, ?, ?)",
-      await m.c(x.de.slice(0, 300), "mails:de"),
+      await m.c(x.de.slice(0, EXPEDITEUR_MAX), "mails:de"),
       await m.c(await m.courriel(), "mails:a"),
       await m.c(x.sujet.slice(0, 300), "mails:sujet"),
       await m.c(x.corps.slice(0, 20000), "mails:corps"),
@@ -2254,8 +2506,9 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     // Une alarme perdue ne laisse jamais une proposition échue en attente : elle est close ici, en série avec les gestes.
-    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
-      await this.enSerie(() => validation.expirerEchues(m));
+    const maintenant = Date.now();
+    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant))
+      await this.enSerie(() => validation.expirerEchues(m, maintenant));
     // Au plancher, quand MEGGA exige la preuve (PLANCHER_PREUVE) : la carte le dit (plancher), l'écran y met le cadenas et la
     // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
     const exige = this.env.PLANCHER_PREUVE === "1";
@@ -2268,10 +2521,14 @@ export class Titulaire extends DurableObject<Env> {
     }));
   }
 
-  /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
+  /**
+   * Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). L'heure de sa réponse est relevée avant la
+   * file : reçue avant l'échéance, elle tient, même si l'échéance passe avant son tour.
+   */
   async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
-    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve));
+    const recu = Date.now();
+    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve, recu));
   }
 
   /**
@@ -2281,6 +2538,7 @@ export class Titulaire extends DurableObject<Env> {
   async validerLot(domaine: string, genre: string, ids: number[]): Promise<{ valides: number[]; ecartes: number[] }> {
     const m = this.m;
     m.titulaire;
+    const recu = Date.now();
     return this.enSerie(async () => {
       if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       if (abonnement.arrete(m)) throw new Error("clone en attente : rien ne part");
@@ -2301,7 +2559,7 @@ export class Titulaire extends DurableObject<Env> {
           continue;
         }
         try {
-          await this.trancherUn(id, "oui", undefined, true);
+          await this.trancherUn(id, "oui", undefined, true, false, recu);
           valides.push(id);
         } catch {
           ecartes.push(id);
@@ -2323,6 +2581,7 @@ export class Titulaire extends DurableObject<Env> {
   async validerWorkflow(workflow: string, ids: number[], preuve = false): Promise<{ valides: number[]; ecartes: number[] } | null> {
     const m = this.m;
     m.titulaire;
+    const recu = Date.now();
     return this.enSerie(async () => {
       const ligne = m.sql<{ workflow: string }>("SELECT workflow FROM workflows WHERE id = ?", workflow)[0];
       if (!ligne) return null;
@@ -2339,7 +2598,7 @@ export class Titulaire extends DurableObject<Env> {
           "SELECT tache, genre, motif, outil, entree_c, etat, expire_le, raison FROM a_valider WHERE id = ?",
           id,
         )[0];
-        if (!v || seul || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= Date.now() || !(await this.workflowEnGroupe(v))) {
+        if (!v || seul || v.tache !== workflow || v.etat !== "en_attente" || v.expire_le <= recu || !(await this.workflowEnGroupe(v))) {
           ecartes.push(id);
           continue;
         }
@@ -2352,7 +2611,7 @@ export class Titulaire extends DurableObject<Env> {
           continue;
         }
         try {
-          await this.trancherUn(id, "oui", undefined, true, preuve);
+          await this.trancherUn(id, "oui", undefined, true, preuve, recu);
           valides.push(id);
         } catch {
           ecartes.push(id);
@@ -2365,9 +2624,9 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Ce que « Tout valider pour ce workflow » laisse partir en groupe (choix de Julien du 07.12.2026) : jamais un engagement
-   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes, un lien que le titulaire n'a jamais donné ni
-   * une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une application tierce (validerWorkflow,
-   * W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
+   * (payer, signer...), un destinataire inconnu, un mail avec des pièces jointes ou un champ numéroté encore vide, un lien que
+   * le titulaire n'a jamais donné ni une action dont le contrôle de cohérence a douté, ni rien d'un workflow qui lit une
+   * application tierce (validerWorkflow, W6). Ceux-là se valident un par un. Le motif d'une routine (« routine »)
    * masque les autres : le contenu est revu ici, au clic. Une entrée illisible : écartée, seule.
    */
   private async workflowEnGroupe(v: { genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }): Promise<boolean> {
@@ -2384,6 +2643,8 @@ export class Titulaire extends DurableObject<Env> {
       if (!x || typeof x !== "object" || Array.isArray(x)) return false;
       const e = x as Record<string, unknown>;
       if (v.outil === "envoyer_mail" && Array.isArray(e.pieces) && e.pieces.length) return false;
+      // Un champ numéroté resté dans le mail (champs.ts), masqué par le motif d'une routine ou d'un contenu lu.
+      if (v.outil === "envoyer_mail" && champsDuMail(e).length) return false;
       // Un lien jamais donné par le titulaire, revu comme moteur.ts le voit pour un envoi, sans les clés internes posées à la
       // proposition (mains.figer). Aucune demande du titulaire n'est relue : comme pour une routine, ses mots ne couvrent
       // aucun lien ici.
@@ -2397,10 +2658,14 @@ export class Titulaire extends DurableObject<Env> {
     }
   }
 
-  /** La tâche de départ de cette tâche est un workflow arrêté (son arrêt noté, workflows.arreter) : plus rien n'en part. */
+  /**
+   * La tâche de départ de cette tâche est un workflow arrêté (son arrêt noté, workflows.arreter), ou clos en échec ou abandonné
+   * (workflows.fermerAttentes) : plus rien n'en part.
+   */
   private workflowArrete(tache: string): boolean {
     const racine = arret.racineDe(this.m, tache) ?? tache;
-    return this.m.sql("SELECT 1 FROM workflows WHERE id = ?", racine).length > 0 && arret.arretee(this.m, { id: racine });
+    const w = this.m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ?", racine)[0];
+    return !!w && (w.etat === "echec" || w.etat === "abandonnee" || arret.arretee(this.m, { id: racine }));
   }
 
   private async revoirProposition(id: number) {
@@ -2411,15 +2676,16 @@ export class Titulaire extends DurableObject<Env> {
     return validation.revoir(m, v.tache, v.domaine, v.genre, v.outil, entree);
   }
 
-  /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. recu : l'heure de la réponse, avant la file. */
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false, recu = Date.now()): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
-    // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow arrêté (ses propositions
-    // seront échues au prochain point de contrôle) : plus rien ne part, seul « non » reste.
-    if ((v.expire_le <= Date.now() || this.workflowArrete(v.tache)) && decision !== "non") {
+    // Expirée à la réception de la réponse, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow
+    // arrêté (ses propositions seront échues au prochain point de contrôle) ou clos pendant que la réponse attendait dans la
+    // file : plus rien ne part, seul « non » reste.
+    if ((v.expire_le <= recu || this.workflowArrete(v.tache)) && decision !== "non") {
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
@@ -2439,7 +2705,21 @@ export class Titulaire extends DurableObject<Env> {
     if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, entree))
       throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
-    if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
+    // De même pour la proposition d'un agent en pause ou archivé (lot M1 de la barre), la sienne ou celle d'un workflow qu'il a
+    // lancé : elle reste en attente, rien n'est consommé ; seul « non » passe.
+    const refuserAuRepos = () => {
+      if (m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
+      const repos = agents.repos(m, agents.agentDeLaTache(m, v.tache));
+      if (repos) throw new Error(`${repos} : rien ne part`);
+    };
+    // Pendant une attente, la proposition a pu être close, rendue échue par son workflow (fermerAttentes ramène son échéance à
+    // maintenant : plus tôt que celle lue au début), ou son workflow arrêté (arreterTache tourne hors de la file). Un « oui »
+    // donné avant les 48 h tient, même si ce qui suit déborde l'échéance.
+    const perimee = () => {
+      const l = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
+      return !l || l.etat !== "en_attente" || l.expire_le < v.expire_le || this.workflowArrete(v.tache);
+    };
+    if (decision !== "non") refuserAuRepos();
     // Une proposition d'un workflow (en pause, ou une boucle en cours) dont un geste a changé depuis le lancement (plan 29,
     // S2d : son en-tête, sa correspondance, ou le fichier de son application), ou dont le graphe a changé de version ou a
     // quitté le catalogue (section 5 et annexe F : la reprise le refuserait après le départ de l'action) : l'appel figé ne
@@ -2472,28 +2752,42 @@ export class Titulaire extends DurableObject<Env> {
       validation.clore(m, id, "refuse");
       // Une leçon (lot C5) : ce que le titulaire refuse.
       await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
+      const le = Date.now();
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
         await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
-        Date.now(),
+        le,
         v.etape,
       );
+      // Le Journal nomme le mail aussi longtemps que cette ligne.
+      citerDesigne(m, v.outil, entree, le);
       // La demande reprend peut-être (lot C, reprise.ts) : quand sa dernière proposition est close, s'il y a eu un oui.
       await reprise.apresDecision(m, v.tache);
       return { etat: "refuse" };
     }
     let dist = 0;
     const avant = typeof entree.corps === "string" ? entree.corps : undefined;
+    let exemple: string | undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
-      // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
-      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
+      exemple = await m.c(corps, "exemples:texte");
     }
+    // Relus sans attente jusqu'à l'action (faire) : un arrêt, une coupure, une pause ou une archive tombés pendant les contrôles
+    // refusent le « oui » de même (arreterTache, couperParMegga, regler et etatAgent écrivent hors de la file). Commencée, l'action
+    // suit son cours.
+    if (perimee()) {
+      await validation.expirer(m, id);
+      throw new Error("proposition déjà expirée");
+    }
+    if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    refuserAuRepos();
+    // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
+    if (exemple !== undefined) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", exemple, Date.now());
     mains.oublierNeuves(m);
     // Le geste d'un workflow qui part après le « oui » : mesuré comme au pont (plan 29, lot S9), avec l'issue de son appel.
     const geste = workflows.gesteDeLaProposition(m, v.tache, v.outil);
@@ -2529,14 +2823,11 @@ export class Titulaire extends DurableObject<Env> {
         );
       throw x;
     }
-    // Pendant l'action (une attente chez le fournisseur), la proposition a pu être close, rendue échue par son workflow
-    // (fermerAttentes ramène son échéance à maintenant : plus tôt que celle lue avant l'action), ou son workflow arrêté
-    // (arreterTache tourne hors de la file). Le mail qu'elle vient de prévoir est alors annulé, jamais écrit « valide ». Un
-    // « oui » donné avant les 48 h tient, même si l'action déborde l'échéance. Ce qui est déjà fait chez le fournisseur
-    // (archiver, un événement, un outil tiers) reste fait, et écrit comme tel.
-    const apres = m.sql<{ etat: string; expire_le: number }>("SELECT etat, expire_le FROM a_valider WHERE id = ?", id)[0];
-    if ((!apres || apres.etat !== "en_attente" || apres.expire_le < v.expire_le || this.workflowArrete(v.tache)) && mains.annulerNeuves(m)) {
-      if (apres?.etat === "en_attente") await validation.expirer(m, id);
+    // Close, échue ou arrêtée pendant l'action (une attente chez le fournisseur) : le mail qu'elle vient de prévoir est annulé,
+    // jamais écrit « valide ». Ce qui est déjà fait chez le fournisseur (archiver, un événement, un outil tiers) reste fait, et
+    // écrit comme tel.
+    if (perimee() && mains.annulerNeuves(m)) {
+      await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
@@ -2644,10 +2935,11 @@ export class Titulaire extends DurableObject<Env> {
 
   async exporter() {
     this.m.titulaire;
-    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun.
+    // Les agents du titulaire (lot A du multi-agents) : ce qu'il en a écrit, et l'image importée de chacun. Ses groupes (lot M2 de
+    // la barre) : leur nom, leurs membres dans l'ordre.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré. Ses mesures (plan 29, lot S9) : par jour, telles quelles.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), groupes: await groupes.lister(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -2750,6 +3042,9 @@ export class Titulaire extends DurableObject<Env> {
     // Les routines mises de côté le notent (routines.ts) : à la relance, elles partent avec moins d'une heure de retard.
     // Les reprises dues d'un clone arrêté sont abandonnées, jamais repoussées (lot C, choix de Julien du 03.12.2026). La nuit
     // des mesures (plan 29, lot S9) passe : elle ne parle qu'à l'annuaire de MEGGA, et ses purges ne doivent pas attendre un an.
+    // Sauf celles tenues pour un agent, relâchées et pas encore commencées, si le clone est en pause (lot M1 de la barre) : tenues
+    // de nouveau, quel que soit l'arrêt.
+    if (m.reglage("pause") === "1") await agents.retenirDues(m);
     if (m.brut("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
@@ -2777,9 +3072,9 @@ export class Titulaire extends DurableObject<Env> {
         Date.now() + 86_400_000,
         Date.now(),
       );
-      // Le point du jour attend avec les autres : la nuit des mesures est posée ici si elle manque.
-      mesures.assurerNuit(m);
     }
+    // Le point du jour peut être mis de côté : la nuit des mesures est posée ici si elle manque, ses purges passent pour tous.
+    mesures.assurerNuit(m);
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
@@ -2791,8 +3086,12 @@ export class Titulaire extends DurableObject<Env> {
         // La nuit des mesures et des purges (plan 29, lot S9), posée si elle manque : chaque titulaire a son point du jour.
         mesures.assurerNuit(m);
       }
-      // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante.
-      else if (e.genre === mesures.NUIT) await this.enSerie(() => mesures.nuit(m)).catch(() => this.reprendre(e.genre, donnees));
+      // La nuit des mesures (plan 29, lot S9) : la poussée vers l'annuaire, l'alerte, les purges, puis la nuit suivante. Son heure
+      // est celle d'avant la file : un « oui » reçu à temps peut y attendre derrière elle, et sa demande reprend ensuite.
+      else if (e.genre === mesures.NUIT) {
+        const entree = Date.now();
+        await this.enSerie(() => mesures.nuit(m, entree)).catch(() => this.reprendre(e.genre, donnees));
+      }
       else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
       // Le Portrait de l'onboarding K : ses appels au modèle hors de la file, ses lectures et écritures dedans. Il passe
       // malgré une coupure (il n'appelle alors rien et se dit en échec) et pour un compte qui attend (il ne coûte rien au
@@ -2809,12 +3108,11 @@ export class Titulaire extends DurableObject<Env> {
         await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "consolidation")
         await this.enSerie(async () => {
-          await consolider(m);
-          // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
-          await apprendre.apprendre(m);
-          // Les traces de plus de 30 jours, et les reprises closes (lot C).
-          trace.purger(m);
-          reprise.purger(m);
+          await this.auPortrait(async () => {
+            await consolider(m);
+            // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
+            await apprendre.apprendre(m);
+          });
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
@@ -2854,16 +3152,18 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "conversations") await this.enSerie(() => conversations.vectoriser(m)).catch(() => this.reprendre(e.genre, donnees));
       // La vectorisation des outils gardés (sous-lot 26.2, la recherche d'un outil), dans le plafond du jour.
       else if (e.genre === "outils") await this.enSerie(() => tiers.vectoriserOutils(m)).catch(() => this.reprendre(e.genre, donnees));
-      // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne.
-      else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache))).catch(() => m.compter("reprises_pannes"));
+      // La reprise d'une demande du clone (lot C) : jamais rejouée après une panne. Celle d'un agent en pause ou archivé est
+      // tenue au moment où elle passerait, dans la file (reprendreTache ; workflows.reprendre).
+      else if (e.genre === "reprise") await this.enSerie(() => this.reprendreTache(String(donnees.tache), donnees.fin as number | undefined)).catch(() => m.compter("reprises_pannes"));
       // La reprise d'un workflow d'un spécialiste (workflows.ts) : jamais rejouée après une panne.
-      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined)).catch(() => m.compter("workflows_pannes"));
+      else if (e.genre === "workflow") await this.enSerie(() => workflows.reprendre(m, String(donnees.id), typeof donnees.episode === "number" ? donnees.episode : undefined, donnees.fin as number | undefined)).catch(() => m.compter("workflows_pannes"));
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));
     // Les propositions échues dont l'échéance s'est perdue.
-    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
-      await this.enSerie(() => validation.expirerEchues(m));
+    const maintenant = Date.now();
+    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant))
+      await this.enSerie(() => validation.expirerEchues(m, maintenant));
     const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
     if (prochaine) await this.ctx.storage.setAlarm(prochaine);
   }

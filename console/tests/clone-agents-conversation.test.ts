@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireConversationAgent } from "@/app/api/clone/agents/[id]/conversation/route";
 import { GET as lireConversationClone } from "@/app/api/clone/conversation/route";
-import { cleSaisie, oublierSaisie } from "@/components/clone/etats";
+import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
+import { cleSaisie, oublierBrouillons, oublierBrouillonsPartis, oublierSaisie } from "@/components/clone/etats";
 import { oublierSessions } from "@/lib/clone";
-import { estConversation } from "@/lib/clone-agents";
+import { ATTENTE_LISTE, attenteListe, ecranDeLAgent, estConversation } from "@/lib/clone-agents";
+import { prendre, viser } from "@/lib/clone-cible";
 import { type Carte, carte } from "@/lib/clone-validation";
 
 // Le clone et les autres agents (docs/clones-et-agents.md, lot 2), côté console : la conversation de chaque agent se lit à sa
@@ -97,25 +99,148 @@ describe("l'adresse d'une conversation", () => {
   });
 });
 
+/** Le stockage de l'onglet, simulé : ce que `sessionStorage` offre, sur une table. */
+function onglet(depart: Record<string, string> = {}) {
+  const garde = new Map<string, string>(Object.entries(depart));
+  const s = {
+    get length() {
+      return garde.size;
+    },
+    key: (i: number) => [...garde.keys()][i] ?? null,
+    getItem: (k: string) => garde.get(k) ?? null,
+    setItem: (k: string, v: string) => void garde.set(k, v),
+    removeItem: (k: string) => void garde.delete(k),
+  };
+  return { garde, s, cles: () => [...garde.keys()].sort() };
+}
+
 describe("le message en cours d'une conversation", () => {
-  it("se garde sous une clé par conversation : celle du clone, celle de chaque agent", () => {
-    expect(cleSaisie()).toBe("clone-saisie");
-    expect(cleSaisie(12)).toBe("clone-saisie:12");
-    expect(cleSaisie(12)).not.toBe(cleSaisie(13));
+  it("se garde sous une clé par compte et par conversation : celle du clone, celle de chaque agent", () => {
+    expect(cleSaisie("uA")).toBe("clone-saisie:0:uA");
+    expect(cleSaisie("uA", 12)).toBe("clone-saisie:12:uA");
+    expect(cleSaisie("uA", 12)).not.toBe(cleSaisie("uA", 13));
+    // Deux comptes n'ont jamais la même clé, ni pour le clone ni pour un agent du même rang.
+    expect(cleSaisie("uA")).not.toBe(cleSaisie("uB"));
+    expect(cleSaisie("uA", 12)).not.toBe(cleSaisie("uB", 12));
+    // Un compte dont l'identifiant ressemble à la fin d'une autre clé reste le sien.
+    expect(cleSaisie("12:uA")).not.toBe(cleSaisie("uA", 12));
+  });
+
+  it("un autre compte connecté dans le même onglet ne retrouve aucun brouillon", () => {
+    // La session de A a expiré, l'onglet est resté ouvert : ses brouillons (dont une réponse d'agent transmise) y sont encore.
+    const { s, garde, cles } = onglet({
+      [cleSaisie("uA")]: "Lea a répondu : le bilan de A",
+      [cleSaisie("uA", 12)]: "un message de A à son agent",
+      "clone-cible": JSON.stringify({ ecran: "transmis", id: "le texte de A en route", t: Date.now(), compte: "uA" }),
+      autre: "f",
+    });
+    // B arrive dans la coquille : la clé qu'il lit n'est pas celle de A, et rien de A ne reste dans l'onglet.
+    expect(garde.get(cleSaisie("uB"))).toBeUndefined();
+    expect(garde.get(cleSaisie("uB", 12))).toBeUndefined();
+    oublierBrouillons(s, "uB");
+    expect(cles()).toEqual(["autre"]);
+  });
+
+  it("l'arrivée d'un compte garde ses propres brouillons (un rechargement, sa session expirée puis rouverte)", () => {
+    const cible = JSON.stringify({ ecran: "transmis", id: "x", t: Date.now(), compte: "uA" });
+    const { s, garde, cles } = onglet({ [cleSaisie("uA")]: "a", [cleSaisie("uA", 12)]: "b", [cleSaisie("uB", 12)]: "c", "clone-cible": cible, "clone-saisies": "e" });
+    oublierBrouillons(s, "uA");
+    expect(cles()).toEqual([cleSaisie("uA"), cleSaisie("uA", 12), "clone-cible", "clone-saisies"].sort());
+    expect(garde.get("clone-cible")).toBe(cible);
+  });
+
+  it("une clé de l'ancien format, sans compte, ne reste pour personne ; ni une cible sans compte ou illisible", () => {
+    for (const cible of [JSON.stringify({ ecran: "transmis", id: "x", t: Date.now() }), "pas du JSON", JSON.stringify({ compte: 3 })]) {
+      const { s, cles } = onglet({ "clone-saisie": "a", "clone-saisie:12": "b", "clone-saisie:uA": "c", "clone-cible": cible, [cleSaisie("uA", 7)]: "d" });
+      oublierBrouillons(s, "uA");
+      expect(cles()).toEqual([cleSaisie("uA", 7)]);
+    }
   });
 
   it("la déconnexion les oublie tous, et ce qui attendait d'être remis au clone, sans toucher au reste de l'onglet", () => {
-    const garde = new Map<string, string>([["clone-saisie", "a"], ["clone-saisie:12", "b"], ["clone-saisie:7", "c"], ["clone-cible", "d"], ["clone-saisies", "e"], ["autre", "f"]]);
-    vi.stubGlobal("sessionStorage", {
-      get length() {
-        return garde.size;
-      },
-      key: (i: number) => [...garde.keys()][i] ?? null,
-      removeItem: (k: string) => void garde.delete(k),
-    });
+    const { s, cles } = onglet({ "clone-saisie": "a", "clone-saisie:12": "b", [cleSaisie("uA")]: "c", [cleSaisie("uA", 7)]: "d", "clone-cible": JSON.stringify({ ecran: "transmis", id: "x", t: 1, compte: "uA" }), "clone-saisies": "e", autre: "f" });
+    vi.stubGlobal("sessionStorage", s);
     vi.stubGlobal("localStorage", { length: 0, key: () => null, removeItem: () => {}, getItem: () => null });
     oublierSaisie();
-    expect([...garde.keys()].sort()).toEqual(["autre", "clone-saisies"]);
+    expect(cles()).toEqual(["autre", "clone-saisies"]);
+  });
+
+  it("le brouillon d'un agent qui n'est plus dans la liste ne reste pas ; ceux du clone, des agents présents et d'un autre compte ne bougent pas", () => {
+    const { s, cles } = onglet({ [cleSaisie("uA")]: "a", [cleSaisie("uA", 7)]: "b", [cleSaisie("uA", 12)]: "c", [cleSaisie("uB", 12)]: "d", autre: "f" });
+    oublierBrouillonsPartis(s, "uA", [1, 7]);
+    expect(cles()).toEqual([cleSaisie("uA"), cleSaisie("uA", 7), cleSaisie("uB", 12), "autre"].sort());
+  });
+});
+
+describe("ce qui attend d'arriver dans un autre écran", () => {
+  const poser = (v: unknown) => onglet({ "clone-cible": JSON.stringify(v) });
+
+  it("n'est remis qu'au compte qui l'a visé, et une seule fois", () => {
+    const { s, cles } = poser({ ecran: "transmis", id: "le texte de A", t: Date.now(), compte: "uA" });
+    vi.stubGlobal("sessionStorage", s);
+    // B, arrivé dans le même onglet avant les dix secondes : rien, et la cible de A s'en va.
+    expect(prendre("transmis", "uB")).toBeNull();
+    expect(cles()).toEqual([]);
+    const a = poser({ ecran: "transmis", id: "le texte de A", t: Date.now(), compte: "uA" });
+    vi.stubGlobal("sessionStorage", a.s);
+    expect(prendre("transmis", "uA")).toBe("le texte de A");
+    expect(prendre("transmis", "uA")).toBeNull();
+  });
+
+  it("une cible de l'ancien format, sans compte, n'est remise à personne", () => {
+    const { s, cles } = poser({ ecran: "transmis", id: "x", t: Date.now() });
+    vi.stubGlobal("sessionStorage", s);
+    expect(prendre("transmis", "uA")).toBeNull();
+    expect(cles()).toEqual([]);
+  });
+
+  it("celle d'un autre écran attend le sien", () => {
+    const { s, cles } = poser({ ecran: "journal", id: "fait:3", t: Date.now(), compte: "uA" });
+    vi.stubGlobal("sessionStorage", s);
+    expect(prendre("transmis", "uA")).toBeNull();
+    expect(cles()).toEqual(["clone-cible"]);
+  });
+
+  it("viser écrit le compte de l'onglet avec la cible", () => {
+    const { s, garde } = onglet();
+    vi.stubGlobal("sessionStorage", s);
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    retenirCompteOnglet("uA");
+    viser({ ecran: "transmis", id: "x" });
+    expect(JSON.parse(garde.get("clone-cible") ?? "null")).toMatchObject({ ecran: "transmis", id: "x", compte: "uA" });
+    expect(prendre("transmis", "uA")).toBe("x");
+  });
+});
+
+describe("l'écran d'un agent", () => {
+  it("la liste pas encore lue : la forme de l'écran ; l'agent présent : sa conversation", () => {
+    expect(ecranDeLAgent({ lue: false, present: false, supprimeIci: false })).toBe("attente");
+    expect(ecranDeLAgent({ lue: true, present: true, supprimeIci: false })).toBe("conversation");
+  });
+
+  it("disparu ailleurs (un 404 à la lecture ou à l'envoi, la liste relue sans lui) : l'écran le dit, sans renvoi muet", () => {
+    expect(ecranDeLAgent({ lue: true, present: false, supprimeIci: false })).toBe("introuvable");
+  });
+
+  it("supprimé par le titulaire dans cet onglet, depuis la fiche : retour à la conversation du clone", () => {
+    expect(ecranDeLAgent({ lue: true, present: false, supprimeIci: true })).toBe("retour");
+  });
+});
+
+describe("la liste des agents qui ne vient pas", () => {
+  it("chaque « Réessayer » relance le délai : un second échec ramène la panne, et ainsi de suite", () => {
+    let e = ATTENTE_LISTE;
+    expect(e.tarde).toBe(false);
+    for (let i = 1; i <= 3; i++) {
+      // Le délai passé sans liste : la panne, qu'on peut relancer.
+      e = attenteListe(e, "delai");
+      expect(e.tarde).toBe(true);
+      // « Réessayer » : la forme de l'écran revient, et l'essai change (la minuterie, qui en dépend, repart).
+      const avant = e.essai;
+      e = attenteListe(e, "reessayer");
+      expect(e.tarde).toBe(false);
+      expect(e.essai).not.toBe(avant);
+    }
   });
 });
 

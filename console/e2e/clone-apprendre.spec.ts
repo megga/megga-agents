@@ -10,13 +10,15 @@ import { passerPremiersPas } from "./premiers-pas";
 // en local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.144" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
 const COURRIEL = `parcours-apprendre-${Date.now()}@exemple.fr`;
 const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-apprendre";
-/** Les tiers de la boîte « camille » : l'expéditeur se montre par l'un de ces noms, jamais par son adresse. */
-const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
+/** Les tiers de la boîte « camille » : aucun n'est confirmé dans le portrait, l'expéditeur se montre par son adresse. */
+const TIERS = /^(paul@durand-btp|anna@weber-design|john@carter-studio|maman@famille-martin|tom@baker-friends|facture@free)\.example$/;
 
 async function codeRecu(): Promise<string> {
   for (let i = 0; i < 20; i++) {

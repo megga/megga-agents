@@ -770,7 +770,7 @@ describe("arrêter la demande qui a lancé le workflow", () => {
   /** La demande qui tourne encore (Magasin.enCours, comme pendant sa boucle), le temps de f. */
   const enCoursPendant = async <T>(titulaire: string, tache: string, f: () => Promise<T>): Promise<T> => {
     await dans(titulaire, async (m) => {
-      vrai(m).enCours = { tache, agent: 1, genre: "demande" };
+      vrai(m).enCours = { debut: Date.now(), tache, agent: 1, genre: "demande" };
     });
     try {
       return await f();

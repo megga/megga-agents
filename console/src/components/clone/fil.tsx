@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, forwardRef, useContext } from "react";
+import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
 import { departDePastille, useDirePastille } from "./pastille-conv";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { BoutonJoindre } from "./pieces";
+import type { Geste } from "@/lib/clone-transmis";
 import { type AgentVu, couleurDe, PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { useAgents, useCouleurClone, VisageAgent } from "./agents";
 import { useProfilClone, VisageClone } from "./mascotte";
@@ -98,6 +99,9 @@ export function aEnvoyerDe(texte: string, codes: readonly unknown[]): boolean {
   return !!texte.trim() || codes.some((c) => !c);
 }
 
+/** Les frappes qui écrivent à la place de la sélection (`inputType`). */
+const REMPLACE = new Set(["insertText", "insertCompositionText", "insertFromPaste", "insertLineBreak"]);
+
 /**
  * La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). joindre : le
  * trombone à gauche (lot H) ; plateau : les pièces qui attendent, au-dessus du champ.
@@ -114,7 +118,7 @@ export const Saisie = forwardRef<
   HTMLTextAreaElement,
   {
     texte: string;
-    ecrire: (t: string) => void;
+    ecrire: (t: string, geste?: Geste) => void;
     envoyer: () => void;
     aEnvoyer: boolean;
     peutEnvoyer: boolean;
@@ -123,6 +127,20 @@ export const Saisie = forwardRef<
   }
 >(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, plateau }, zone) {
   const orthographe = useOrthographe();
+  const champ = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(zone, () => champ.current as HTMLTextAreaElement, []);
+  // Un texte tapé ou collé sur tout le champ sélectionné le remplace : la sélection ne se lit qu'avant la frappe. Une
+  // correction du système ou un texte réécrit par lui (insertReplacementText) n'en est pas un.
+  const remplace = useRef(false);
+  useEffect(() => {
+    const z = champ.current;
+    if (!z) return;
+    const avant = (ev: InputEvent) => {
+      remplace.current = REMPLACE.has(ev.inputType) && !!z.value.trim() && z.selectionStart === 0 && z.selectionEnd === z.value.length;
+    };
+    z.addEventListener("beforeinput", avant);
+    return () => z.removeEventListener("beforeinput", avant);
+  }, []);
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
       {plateau}
@@ -135,7 +153,7 @@ export const Saisie = forwardRef<
       >
         {joindre && <BoutonJoindre choisir={joindre} />}
         <textarea
-          ref={zone}
+          ref={champ}
           rows={1}
           value={texte}
           maxLength={MESSAGE_MAX}
@@ -143,7 +161,8 @@ export const Saisie = forwardRef<
           spellCheck={orthographe}
           className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none focus-visible:outline-none"
           onChange={(ev) => {
-            ecrire(ev.target.value);
+            const type = (ev.nativeEvent as InputEvent).inputType;
+            ecrire(ev.target.value, type === "historyUndo" || type === "historyRedo" ? "annuler" : remplace.current ? "remplacer" : undefined);
             ev.target.style.height = "auto";
             ev.target.style.height = Math.min(ev.target.scrollHeight, 200) + "px";
           }}

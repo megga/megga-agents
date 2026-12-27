@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { ecritureRoutineDe } from "@/lib/clone-routines";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { refus, refusDeLaPorte, rendreRoutine, rendreRoutines } from "./reponses";
 import { connection } from "next/server";
@@ -26,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = ecritureRoutineDe(await requete.json().catch(() => null), true);
+  const c = ecritureRoutineDe(await jsonBorne(requete), true);
   if (!c) return refus(400, TC.erreurChamps);
   try {
     return rendreRoutine(await auClone<unknown>(t.lien.titulaire, "/routines", c), 201);

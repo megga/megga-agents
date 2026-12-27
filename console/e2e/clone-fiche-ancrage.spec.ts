@@ -12,6 +12,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // L'essai ouvre la fiche, coupe le réseau, et vérifie que le bandeau paraît sous l'en-tête et que l'écart ne change pas.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.150" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";

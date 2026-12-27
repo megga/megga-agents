@@ -30,7 +30,6 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-vi.mock("@/components/console/console", () => ({ Console: () => null }));
 // La coquille lit le cookie de la barre repliée : hors d'une requête, aucun cookie.
 vi.mock("next/headers", async (original) => ({ ...(await original<typeof import("next/headers")>()), cookies: async () => ({ get: () => undefined }) }));
 
@@ -62,29 +61,9 @@ describe("l'arrivée d'un client", () => {
     await expect(coquille()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
     // Et chaque page, avant d'en rien calculer (gardePage) : ici, Mon compte (dans les Réglages, lot D5).
     await expect(CompteAdmin()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-    // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
+    // L'espace où il arrive l'accepte (la même règle), et la racine de la console l'y mène aussi.
     await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
-    vi.stubEnv("AGENTS_URL", "http://agents.test");
     await expect(Racine()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-  });
-
-  it("un client qui a aussi son clone arrive dans l'espace de son entreprise ; un titulaire sans entreprise, à son clone", async () => {
-    // docs/clones-et-agents.md, règle 7 : un clone ouvert sans finir ses premiers pas ne l'enferme pas loin de son espace.
-    await membre(etat.db, { utilisateur: "fleuriste", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
-    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('fleuriste', 't_fleuriste', 'europe', 'x')");
-    etat.qui = "fleuriste";
-    vi.stubEnv("AGENTS_URL", "http://agents.test");
-    await expect(Racine()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-    // Un externe de plusieurs entreprises n'a pas d'espace d'arrivée : avec un clone, son clone.
-    await membre(etat.db, { utilisateur: "agence", role: "administration", externe: true, perimetre: ["a-un", "a-deux"] });
-    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('agence', 't_agence', 'europe', 'x')");
-    etat.qui = "agence";
-    await expect(Racine()).rejects.toThrow("redirect:/clone");
-    // Un titulaire sans place dans une entreprise : son clone, comme avant.
-    await etat.db.ecrire('INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (\'seul\', \'Seul\', \'seul@megga.test\', 1, \'x\', \'x\')');
-    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('seul', 't_seul', 'europe', 'x')");
-    etat.qui = "seul";
-    await expect(Racine()).rejects.toThrow("redirect:/clone");
   });
 
   it("l'équipe de MEGGA, un externe de plusieurs entreprises ou sans la règle de l'espace : la vue d'ensemble, comme avant", async () => {

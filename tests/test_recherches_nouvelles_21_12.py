@@ -444,7 +444,7 @@ class DoublureRecherches:
     def __init__(self, allume=True):
         self.allume, self.signaux = allume, 0
 
-    def actif(self):
+    def en_service(self):
         return self.allume
 
     async def signal(self):

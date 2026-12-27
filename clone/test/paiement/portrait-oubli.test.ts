@@ -41,6 +41,8 @@ async function prepare() {
     expect(metier).toHaveLength(1);
     m.sql("UPDATE faits SET confirme = 1, sensible = 0 WHERE id = ?", metier[0]);
     m.sql("INSERT OR REPLACE INTO vecteurs (genre, ref, v_c) VALUES ('fait', ?, 'v')", metier[0]);
+    // Un mail lu dit un autre métier : sa question cite celui du titulaire.
+    m.sql("INSERT INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', 999, ?, 'q', 'gmail_envoyes', ?)", metier[0], Date.now());
     // Comme l'alarme : l'échéance retirée, puis jouée.
     expect(m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = ?", calcul.OUBLI)[0].n).toBe(1);
     m.sql("DELETE FROM echeances WHERE genre = ?", calcul.OUBLI);
@@ -65,6 +67,7 @@ describe("le métier d'un compte qui n'a jamais payé, paiement réel", () => {
       expect(m.reglage("portrait_c")).toBeNull();
       expect(m.reglage("construction_reponses")).toBeNull();
       expect(m.sql("SELECT COUNT(*) AS n FROM vecteurs WHERE genre = 'fait'")[0].n).toBe(0);
+      expect(m.sql("SELECT COUNT(*) AS n FROM questions WHERE genre = 'conflit'")[0].n).toBe(0);
       expect(m.sql("SELECT COUNT(*) AS n FROM faits")[0].n).toBe(faitsAutres);
       expect(m.sql("SELECT COUNT(*) AS n FROM agents")[0].n).toBe(agents);
       expect(m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = ?", calcul.OUBLI)[0].n).toBe(0);

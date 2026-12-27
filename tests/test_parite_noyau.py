@@ -544,7 +544,7 @@ def test_la_memoire_ne_va_qu_aux_roles_qui_l_ont():
             return ["retenir"]
 
     assert outils_du_client(fsp, None, ("memoire",), memoire=FausseMemoire()) == ["retenir"]
-    assert outils_du_client(fsp, None, ("vitrine",), relations=type("R", (), {"outils": lambda self, g: []})(), memoire=FausseMemoire()) == []
+    assert outils_du_client(fsp, None, ("vitrine",), relations=type("R", (), {"outils": lambda self, g, reglage=None: []})(), memoire=FausseMemoire()) == []
 
 
 def test_la_consigne_de_base_est_en_anglais():

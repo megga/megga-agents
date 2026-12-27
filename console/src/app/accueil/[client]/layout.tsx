@@ -5,7 +5,22 @@ import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { imageDe } from "@/lib/admin/photo";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
-import { aSonClone, REGLAGES_DU_CLONE } from "@/lib/deux-espaces";
+import { aSonClone, ouvertureDuClone } from "@/lib/deux-espaces";
+import type { CloneDuCompte } from "@/lib/espace";
+
+/**
+ * Ce que le menu du compte dit du clone : rien à l'équipe de MEGGA, ni sans la porte du clone. Une lecture en panne ne ferme pas
+ * l'espace : le lien manque, c'est tout.
+ */
+async function cloneDuCompte(externe: boolean, utilisateur: string): Promise<CloneDuCompte> {
+  if (!externe || !cloneBranche()) return null;
+  try {
+    if (await aSonClone(utilisateur)) return "ouvert";
+    return (await ouvertureDuClone()) ? "a-ouvrir" : null;
+  } catch {
+    return null;
+  }
+}
 
 // L'espace du client (lot E4.1) : le menu à gauche, autour de sa conversation avec l'agent d'accueil (l'Accueil), puis ses
 // alertes et ses versions. La mise en page vérifie le membre pour dessiner le menu ; chaque page le revérifie elle-même (une
@@ -16,7 +31,6 @@ export default async function EspaceClient({ children, params }: LayoutProps<"/a
   if (!atelierBranche()) notFound();
   const fiche = await ouRefus(ficheDuRendu(client));
   if (fiche instanceof RefusChamps && fiche.statut === 404) notFound();
-  const sonClone = a.externe && (await aSonClone(a.utilisateur).catch(() => false));
   return (
     <div className="flex h-dvh">
       <RailEspace
@@ -25,10 +39,7 @@ export default async function EspaceClient({ children, params }: LayoutProps<"/a
         nom={a.nom || a.courriel}
         image={await imageDe(await pret(), a.utilisateur)}
         megga={!a.externe}
-        // « Votre clone » : pour un client qui a le sien, ou qui peut l'ouvrir depuis ce compte (le clone branché ici).
-        clone={a.externe && (cloneBranche() || sonClone)}
-        // Son compte se règle alors dans son clone (lib/deux-espaces.ts).
-        monCompte={sonClone ? REGLAGES_DU_CLONE : undefined}
+        clone={await cloneDuCompte(a.externe, a.utilisateur)}
       />
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>

@@ -130,6 +130,13 @@ describe("l'écran 1, Créer mon compte", () => {
     expect(html).toContain(TC.dejaUnCompte);
   });
 
+  it("au rendu du serveur, l'écran est celui de l'adresse demandée, pas de la page où le proxy la ramène", () => {
+    nav.chemin = "/clone/inscription";
+    expect(rendre({ pays: PAYS, fournisseurs: ["google"], adresse: "/clone/inscription/email" })).toContain(`>${TC.motDePasse}<`);
+    expect(rendre({ pays: PAYS, fournisseurs: ["google"], adresse: "/clone/inscription" })).not.toContain(`>${TC.motDePasse}<`);
+    expect(rendre({ pays: PAYS, fournisseurs: ["google"], adresse: "/clone/inscription?error=account_not_linked" })).toContain(TC.erreurDejaInscrit);
+  });
+
   it("sans fournisseur allumé, il mène au repli", () => {
     nav.chemin = "/clone/inscription";
     expect(rendre({ pays: PAYS })).toContain(`>${TC.motDePasse}<`);

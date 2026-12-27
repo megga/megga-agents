@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 import { useAgents } from "@/components/clone/agents";
 import { Panne, Squelette } from "@/components/clone/etats";
 import { EnTeteAgent } from "@/components/clone/fil";
+import { ATTENTE_LISTE, attenteListe, ecranDeLAgent } from "@/lib/clone-agents";
 import { TC } from "@/lib/textes-clone";
 import { Conversation } from "../../conversation";
 
@@ -28,36 +29,37 @@ const ATTENTE_LISTE_MS = 8000;
 /** Sa conversation, remontée quand l'agent change. */
 export function ConversationAgent({ id, cloneAttend }: { id: number; cloneAttend: boolean }) {
   const agent = useAgentDe(id);
-  const { relire } = useAgents();
+  const { relire, supprimes } = useAgents();
   const router = useRouter();
-  // L'agent était là, il n'y est plus (supprimé depuis sa fiche, ou ailleurs) : retour à la conversation du clone, plutôt
-  // que de rester sur un écran sans issue. Une adresse qui n'a jamais été celle d'un agent garde son message.
-  const [vu, setVu] = useState(false);
-  if (agent && !vu) setVu(true);
-  const parti = vu && agent === null;
+  // Supprimé par le titulaire dans cet onglet (depuis sa fiche) : retour à la conversation du clone. Disparu autrement
+  // (supprimé ailleurs, vu à un 404 de la lecture ou de l'envoi), ou une adresse qui n'est pas celle d'un agent : l'écran le
+  // dit, sans renvoi muet (lib/clone-agents.ts).
+  const ecran = ecranDeLAgent({ lue: agent !== undefined, present: !!agent, supprimeIci: supprimes.has(id) });
   useEffect(() => {
-    if (parti) router.replace("/clone");
-  }, [parti, router]);
-  // La liste pas encore lue : la forme de l'écran, puis une panne à relancer si elle tarde (la porte muette).
-  const [tarde, setTarde] = useState(false);
-  const attend = agent === undefined;
+    if (ecran === "retour") router.replace("/clone");
+  }, [ecran, router]);
+  // La liste pas encore lue : la forme de l'écran, puis une panne à relancer si elle tarde (la porte muette). La minuterie
+  // repart à chaque « Réessayer » (`essai`) : un essai qui échoue encore ramène la panne.
+  const [attente, dire] = useReducer(attenteListe, ATTENTE_LISTE);
   useEffect(() => {
-    if (!attend) return;
-    const t = setTimeout(() => setTarde(true), ATTENTE_LISTE_MS);
+    if (ecran !== "attente") return;
+    const t = setTimeout(() => dire("delai"), ATTENTE_LISTE_MS);
     return () => clearTimeout(t);
-  }, [attend]);
-  if (attend)
-    return tarde ? (
+  }, [ecran, attente.essai]);
+  if (ecran === "attente")
+    return attente.tarde ? (
       <Panne
         texte={TC.conversationIndisponible}
         reessayer={() => {
-          setTarde(false);
+          dire("reessayer");
           void relire();
         }}
       />
     ) : (
       <Squelette conversation />
     );
-  if (!agent) return parti ? <Squelette conversation /> : <Panne texte={TC.agents.introuvable} />;
+  if (ecran === "retour") return <Squelette conversation />;
+  // « Réessayer » relit la liste des agents : relire l'écran (le défaut de Panne) ne la relirait pas.
+  if (!agent) return <Panne texte={TC.agents.introuvable} reessayer={() => void relire()} />;
   return <Conversation key={agent.id} agent={agent} cloneAttend={cloneAttend} />;
 }

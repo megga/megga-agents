@@ -10,6 +10,7 @@
 // effacés dès la réponse. Rien n'est jamais envoyé.
 
 import { classer, contientA } from "../../passerelle/src/classes";
+import { adresseExpediteur } from "../../commun/expediteur";
 import type { RechercheMail } from "../../commun/relais";
 import * as boite from "./boite";
 import { brancheDe, jetonsBoite } from "./comptes";
@@ -18,9 +19,12 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
+import { secretDOrigine } from "./secret-origine";
+import { ADRESSE_OU_LIEN, injonction, normal, normalCourriel } from "./extraction";
 import { arrete } from "./abonnement";
-import { adresse, preferenceConnue } from "./apprendre";
+import { preferenceConnue } from "./apprendre";
+import { nommeUneOubliee } from "./reparler";
+import { annuaire, contact } from "./validation";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -52,8 +56,11 @@ function bornerRemarques(m: Magasin): void {
 
 type Raison = "compte" | "aucun" | "panne" | "pause" | "plafond" | "limite";
 
-/** numero : le tour, parmi ceux qui se jouent vraiment (un fil passé ne compte pas) ; total, dans partie. */
-export type TourMontre = { id: number; rang: number; numero: number; de: string; sujet: string; recu: string; a: string; b: string };
+/**
+ * numero : le tour, parmi ceux qui se jouent vraiment (un fil passé ne compte pas) ; total, dans partie. de et nom : comme
+ * un brouillon (premier.Brouillon).
+ */
+export type TourMontre = { id: number; rang: number; numero: number; de: string; nom: string | null; sujet: string; recu: string; a: string; b: string };
 export type EtatJeu = {
   partie: { id: number; tours: number; trompes: number; finie: boolean; total: number } | null;
   tour: TourMontre | null;
@@ -148,12 +155,10 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
   return { tours: paires.length };
 }
 
-/** L'adresse d'un en-tête « De » : celle entre chevrons s'il y en a, l'en-tête entier sinon ; en minuscules. */
-const adresseDe = (t: string) => (t.match(/<([^>]+)>/)?.[1] ?? t).trim().toLowerCase();
-
 /**
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
- * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu).
+ * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu). Un mail
+ * reçu dont l'adresse ne se lit pas : rien ne dit de qui il vient, le fil n'est pas joué.
  */
 export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
   // Un fil supprimé chez Gmail rend [] : il n'est plus jouable.
@@ -163,10 +168,13 @@ export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye:
   // Un mail envoyé par le clone n'est jamais sa réponse, ni un exemple de son style.
   if (duClone(mails[i].messageId) || m.sql("SELECT 1 FROM sorties WHERE genre = 'mail' AND externe = ?", envoye).length) return null;
   const nous = await moi(m);
-  // Le mail reçu : d'un autre que le titulaire (ni ses adresses, ni celle d'où part sa réponse, un alias compris).
-  nous.add(adresseDe(mails[i].de));
-  const recu = [...mails.slice(0, i)].reverse().find((x) => !nous.has(adresseDe(x.de)));
-  if (!recu) return null;
+  // Le mail reçu : d'un autre que le titulaire (ni un envoi, d'après sa boîte ; ni ses adresses, ni celle d'où part sa
+  // réponse, un alias compris).
+  const sienne = adresseExpediteur(mails[i].de);
+  if (sienne) nous.add(sienne);
+  const avant = mails.slice(0, i).filter((x) => x.sens === "recu").reverse().map((mail) => ({ mail, de: adresseExpediteur(mail.de) }));
+  const { mail: recu, de } = avant.find((x) => !x.de || !nous.has(x.de)) ?? {};
+  if (!recu || !de) return null;
   const corpsRecu = propre(recu.corps).slice(0, 4000);
   const reponse = propre(mails[i].corps);
   if (corpsRecu.length < 20 || reponse.length < 20 || reponse.length > REPONSE_MAX) return null;
@@ -248,11 +256,13 @@ async function montrer(m: Magasin, id: number): Promise<TourMontre> {
     "SELECT rang, partie, de_c, sujet_c, recu_c, a_c, b_c FROM jeu_tours WHERE id = ?",
     id,
   )[0];
+  const de = contact(await m.d(t.de_c, "jeu:de"), await annuaire(m));
   return {
     id,
     rang: t.rang,
     numero: m.compte("SELECT COUNT(*) AS n FROM jeu_tours WHERE partie = ? AND etat = 'joue'", t.partie) + 1,
-    de: await m.d(t.de_c, "jeu:de"),
+    de: de.adresse,
+    nom: de.nom,
     sujet: await m.d(t.sujet_c, "jeu:sujet"),
     recu: await m.d(t.recu_c, "jeu:recu"),
     a: await m.d(t.a_c, "jeu:a"),
@@ -298,11 +308,11 @@ const proche = (lien: string) => normal(lien).split(/[^\p{L}]+/u).some((w) => PR
  * (la famille ou un ami : proche) ; pro sinon, ou sans personne connue. L'adresse du mail reçu se lit comme pour la paire.
  */
 async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "proche"> {
-  const a = de_c ? adresseDe(await m.d(de_c, "jeu:de").catch(() => "")) : "";
+  const a = de_c ? adresseExpediteur(await m.d(de_c, "jeu:de").catch(() => "")) : null;
   // Sans adresse (un nom seul), aucune personne du portrait ne peut être la sienne.
-  if (!a.includes("@")) return "pro";
+  if (!a) return "pro";
   for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
-    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
+    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === normalCourriel(a)) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
   return "pro";
 }
 
@@ -319,13 +329,15 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   )[0];
   if (!t || t.etat !== "pret") throw new Error("tour introuvable");
   const r = (remarque ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque ?? ""))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   const juste = choix === t.vrai;
   // Préparer d'abord tout ce qui se chiffre, puis écrire d'un coup : jamais un tour à moitié répondu.
   let exemple: string | null = null;
+  let sienne = "";
   // Sa réponse reconnue : un exemple de son style, seulement s'il a choisi de faire lire ses mails envoyés (Mes sources).
   if (juste && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes'").length) {
-    const sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
+    sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
     if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne) && !injonction(sienne)) exemple = await m.c(sienne, "exemples:texte");
   }
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
@@ -333,6 +345,9 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   const preference = juste ? await preferenceDe(m, r) : null;
   // Le registre du tour, lu avant que ses textes s'effacent.
   const registre = await registreDe(m, t.de_c);
+  // Une personne oubliée depuis que ce tour est prêt ne revient pas par un exemple. En dernier : plus rien ne s'attend ensuite ;
+  // sans réponse sûre (des refus illisibles), rien ne s'apprend, et le tour compte.
+  if (exemple && (await nommeUneOubliee(m, sienne).catch(() => true))) exemple = null;
   m.ctx.storage.transactionSync(() => {
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'jeu', ?, 0.6)", `mail:${registre}`, exemple, Date.now());
     if (preference) {
@@ -376,7 +391,8 @@ export async function remarquer(m: Magasin, id: number, remarque: string): Promi
   if (tour !== String(id)) throw new Error("tour introuvable");
   const registre = registreLu === "proche" ? "proche" : "pro";
   const r = remarque.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   const preference = await preferenceDe(m, r);
   if (!preference) return { retenue: false };

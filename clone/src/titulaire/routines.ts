@@ -31,7 +31,7 @@
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
-import { PREMIER, peutTravailler, tacheDe } from "./agents";
+import { auRepos, PREMIER, peutTravailler, tacheDe } from "./agents";
 import { arreteeApres, pendant } from "./arret";
 import { rendre } from "./delegation";
 import { dossier, filRecent } from "./lectures";
@@ -40,6 +40,7 @@ import { executerTache, type ResultatTache, type Tache, texteDe } from "./moteur
 import { type RefusChamp, SECRET } from "./onboarding";
 import { OUTILS_CLONE } from "./outils";
 import { contientSecret, sansSecret } from "./secrets";
+import { secretDOrigine } from "./secret-origine";
 import { expirer } from "./validation";
 import { lanceur } from "./workflows";
 
@@ -204,15 +205,16 @@ function lireEntree(m: Magasin, c: Record<string, unknown>, creation: boolean): 
     if (typeof c.titre !== "string") return { statut: 400, erreur: "titre invalide", champ: "titre" };
     const t = nettoyer(c.titre, false);
     if ([...t].length > TITRE_MAX) return { statut: 400, erreur: "titre trop long", champ: "titre" };
-    if (sansSecret(t, m.config().langue).retire) return { statut: 400, erreur: SECRET, champ: "titre" };
+    // Le secret se cherche aussi dans le texte d'origine.
+    if (sansSecret(t, m.config().langue).retire || secretDOrigine(c.titre)) return { statut: 400, erreur: SECRET, champ: "titre" };
     e.titre = t ? couperTitre(t) : null;
   } else if (c.titre === null) e.titre = null;
   if (c.consigne !== undefined || creation) {
     const t = typeof c.consigne === "string" ? nettoyer(c.consigne, true) : "";
     if (!t) return { statut: 400, erreur: "consigne invalide", champ: "consigne" };
     if ([...t].length > CONSIGNE_MAX) return { statut: 400, erreur: "consigne trop longue", champ: "consigne" };
-    // Relue aussi d'une seule ligne.
-    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " "))) return { statut: 400, erreur: SECRET, champ: "consigne" };
+    // Relue aussi d'une seule ligne, et dans le texte d'origine.
+    if (sansSecret(t, m.config().langue).retire || contientSecret(t.replace(/\s+/g, " ")) || secretDOrigine(c.consigne as string)) return { statut: 400, erreur: SECRET, champ: "consigne" };
     e.consigne = t;
   }
   if (c.frequence !== undefined || creation) {
@@ -475,14 +477,17 @@ export async function executer(m: Magasin, id: number, prevue: number): Promise<
 }
 
 /** Ce qui saute une occurrence avant tout appel de modèle et tout crédit, ou null : la pause, la coupure par MEGGA, le clone qui
- * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. */
-function saut(m: Magasin): Etat | null {
-  return m.reglage("pause") === "1" ? "pause" : m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
+ * attend (sans crédit, rien n'est lancé, jamais une tranche de l'usage achetée sans le titulaire), le plafond du jour. Son
+ * agent en pause ou archivé (lot M1 de la barre) la saute aussi, comme la pause : la routine reste active, la suivante
+ * planifiée, et elle reprend avec lui. */
+function saut(m: Magasin, agent: number): Etat | null {
+  if (m.reglage("pause") === "1" || auRepos(m, agent)) return "pause";
+  return m.reglage("coupe_megga") === "1" ? "coupee" : arrete(m) || attente(m, POIDS.tache) !== null ? "attente" : m.depenseDuJour().atteint ? "plafond" : null;
 }
 
 /** Une occurrence attendue, à mener : sautée avant tout crédit, ou sa tâche lancée et notée (l'horaire et « Lancer maintenant »). */
 async function occurrence(m: Magasin, r: Ligne, id: number, prevue: number): Promise<void> {
-  const s = saut(m);
+  const s = saut(m, r.agent);
   if (s) {
     await noter(m, id, prevue, s);
     m.compter("routines_sautees");
@@ -569,7 +574,7 @@ export async function lancer(m: Magasin, id: number): Promise<Lancement> {
   if (!r) return { statut: 404, erreur: "routine introuvable", champ: "id" };
   if (r.active !== 1) return { statut: 409, erreur: "routine en pause", champ: "active" };
   if (!(await travaille(m, r.agent))) return indisponible;
-  const s = saut(m);
+  const s = saut(m, r.agent);
   if (s) return { statut: 409, erreur: `clone indisponible : ${s}`, champ: "etat" };
   const maintenant = Date.now();
   if (lancee(m, id, maintenant)) return { statut: 409, erreur: "routine déjà lancée", champ: "id" };

@@ -84,6 +84,12 @@ function etatStripe(m: Magasin, maintenant = Date.now()): Exclude<Etat, "ancien"
   return "sans";
 }
 
+/**
+ * Ni abonnement, ni essai, ni accès offert, jamais, dans aucun mode : ce que l'instance prouve pour un compte sans date de fin
+ * (src/porte/veille.ts). Elle garde ce que l'annuaire oublie : un accès offert puis retiré, un abonnement de test d'avant le réel.
+ */
+export const jamaisAbonne = (m: Magasin): boolean => ["abo_id", "abo_mode", "abo_essai_pris", "abo_offert"].every((c) => m.reglage(c) === null);
+
 /** L'offre qui vaut : l'offre offerte par MEGGA, sinon celle de l'abonnement ; « aucune » sans rien. */
 function offreDe(m: Magasin): Offre {
   const offert = m.reglage("abo_offert");
@@ -522,13 +528,13 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
   if (quoi === "plafond") {
     const p = plafondUsage(m);
-    if (p !== null && une("alerte_plafond")) await envoyerService(m, { id: "a-plafond", plafond: somme(p, devise), lien: forfait, lienCredits: forfait });
+    if (p !== null && une("alerte_plafond")) await envoyerService(m, async () => ({ id: "a-plafond", agent: await agentCourriel(m), plafond: somme(p, devise), fin: dateCourriel(m, fin, false), lien: forfait }));
     return;
   }
   if (quoi === "refus") {
     // Le paiement d'une tranche de l'usage refusé, sans la pause, qui ne vient pas d'ici.
     const le = Date.now();
-    if (une("alerte_refus_usage")) await envoyerService(m, () => ({ id: "a-usage", montant: somme(montant, devise), date: dateCourriel(m, le), lien: forfait }));
+    if (une("alerte_refus_usage")) await envoyerService(m, async () => ({ id: "a-usage", agent: await agentCourriel(m), montant: somme(montant, devise), date: dateCourriel(m, le), lien: forfait }));
     return;
   }
   const j = m.jauge();
@@ -536,12 +542,12 @@ export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 
   if (!total) return;
   const usage = m.reglage("usage_actif") === "1";
   if (j.reste <= 0) {
-    if (!usage && une("alerte_epuises")) await envoyerService(m, () => ({ id: "a-epuises", fin: dateCourriel(m, fin, false), lien: forfait, lienUsage: forfait }));
+    if (!usage && une("alerte_epuises")) await envoyerService(m, async () => ({ id: "a-epuises", agent: await agentCourriel(m), fin: dateCourriel(m, fin, false), lien: forfait }));
     return;
   }
   // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
   if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
-    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, fin: dateCourriel(m, fin, false), lien: forfait, ...(usage ? {} : { lienUsage: forfait }) }));
+    await envoyerService(m, () => ({ id: "a-reste", reste: j.reste, total, lien: forfait }));
 }
 
 // ---------- Les e-mails de l'abonnement (gabarit commun, d'après la toile) ----------

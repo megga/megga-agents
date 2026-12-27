@@ -6,6 +6,8 @@
 // jamais sur une donnée du titulaire rendue par un outil, jamais avant une décision du sas (genre, plancher, preuve,
 // empreinte), qui se prend toujours sur le texte brut.
 
+import { enForme } from "./formes-unicode.ts";
+
 /** Une lettre du nom, puis au plus une espace : le texte gardé avant ce lot a changé un invisible en espace (« com posio »). */
 const lettres = (mot: string) => mot.split("").join("\\s?");
 
@@ -21,7 +23,7 @@ const NOM_1 = new RegExp(NOM, "i");
 const INVISIBLES = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** Le texte ramené à ses formes simples (NFKC : « ｃｏｍｐｏｓｉｏ » devient « composio »), sans invisible, jamais remplacé par une espace. */
-const simple = (t: string) => t.normalize("NFKC").replace(INVISIBLES, "");
+const simple = (t: string) => enForme(t, "NFKC").replace(INVISIBLES, "");
 
 /** Ce qu'un texte coupé garde en plus de sa longueur finale : le nom entier à la coupure se voit encore, et se masque. */
 export const MARGE = 64;

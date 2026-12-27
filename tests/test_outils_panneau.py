@@ -222,7 +222,7 @@ def test_allume_inscription(tmp_path):
     assert monde.exp.pour(CLIENT, "texte") and monde.etats.lire(GREG, "envois")["n"] == 1
 
 
-# Lot 4 du panneau : le cœur de confirmer_envoi sorti dans Visiteurs.confirmer_l_envoi, que le geste « Envoyer » de la
+# Lot 4 du panneau : le cœur de confirmer_envoi sorti de l'outil (Visiteurs._envoyer), que le geste « Envoyer » de la
 # gestion appelle aussi (POST /site/envoi). L'outil rend les mêmes textes qu'avant, cas par cas (relevés le 19.12.2026 sur
 # 17459544, avant le changement).
 

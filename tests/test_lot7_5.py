@@ -11,6 +11,7 @@ import pytest
 
 from noyau import config as configuration, stockage
 from packs.immobilier import carnet as carnets
+from packs.immobilier.annonces import lu_ailleurs, source_lue
 from packs.immobilier.marche import Portails, domaine_de, est_annonce, extraire, requetes, sans_marque
 from packs.immobilier.relations import Relations
 from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLite et Postgres)
@@ -158,6 +159,8 @@ def test_chercher_puis_montrer(m):
     t = Tour(GREG, "g1")
     r = run(m.mo["chercher_marche"]("villa Cologny à vendre", t))
     assert m.s.portails.requetes == ["villa Cologny à vendre site:homegate.ch OR site:immoscout24.ch OR site:comparis.ch"]
+    # Une page des portails lue dans le tour retient les envois à quelqu'un d'autre, sans gêner la fiche d'une annonce.
+    assert lu_ailleurs(m.s, GREG, t) is not None and not source_lue(m.s, GREG, t)
     assert r.startswith("3 annonce(s) pour « villa Cologny à vendre » (mode simple, sur homegate.ch, immoscout24.ch, comparis.ch")
     assert "http" not in r and "hors portail" not in r and "1 page(s) d'accueil ou de liste écartée(s)" in r  # ni lien, ni autre site, ni liste
     assert "| Villa familiale |" in r  # sans le nom du portail
@@ -167,7 +170,9 @@ def test_chercher_puis_montrer(m):
     (genre, vers, carte), = m.exp.envois
     assert genre == "carte" and carte == "*Villa 6 pièces à Cologny*\nCHF 9’800’000, 6 pièces, 320 m²\nhomegate.ch\nhttps://www.homegate.ch/acheter/4000123456"
     assert r.startswith("1 carte(s) envoyée(s)") and "écartée(s)" in r
-    assert run(m.mo["lire_annonce_marche"](n["https://www.homegate.ch/acheter/4000123456"], t)).startswith("Annonce lue (homegate.ch)")
+    lecture = Tour(GREG, "g2")
+    assert run(m.mo["lire_annonce_marche"](n["https://www.homegate.ch/acheter/4000123456"], lecture)).startswith("Annonce lue (homegate.ch)")
+    assert lu_ailleurs(m.s, GREG, lecture) is not None and not source_lue(m.s, GREG, lecture)
     with pytest.raises(ValueError, match="gestionnaires"):
         run(m.mo["chercher_marche"]("villa Cologny", Tour(VISITEUR, "v1")))
     with pytest.raises(ValueError, match="trop courte"):

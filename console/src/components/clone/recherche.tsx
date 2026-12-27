@@ -281,12 +281,14 @@ function Tuile({ service }: { service: Service }) {
   );
 }
 
-export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
+export default function Recherche({ ouverte, fermer, appel, compte, prenom, cloneSeul = false }: {
   ouverte: boolean;
   /** Le compte du titulaire : ses recherches gardées sont rangées sous lui. */
   compte: string;
   /** Le prénom du titulaire : son initiale devant ses messages, comme en bas de la barre. */
   prenom: string;
+  /** Le clone de ce compte se supprime seul : la ligne des Réglages le dit. */
+  cloneSeul?: boolean;
   fermer: () => void;
   /** Change à chaque demande d'ouverture (⌘K une seconde fois) : le champ reprend le focus et sa recherche est choisie. */
   appel: number;
@@ -551,7 +553,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
       ajouter(
         "reglages",
         TC.reglages,
-        lignesReglages(!!donnees?.forfait).map((l) => {
+        lignesReglages(!!donnees?.forfait, cloneSeul).map((l) => {
           const section = TC.sectionsReglages[l.section] ?? "";
           return {
             cle: `reglages-${l.cle}`,
@@ -646,7 +648,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom }: {
       });
     }
     return out;
-  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees, conversation]);
+  }, [mots, agents, versions, profil.nom, prenom, recentes, donnees, conversation, cloneSeul]);
 
   // Les lignes montrées, numérotées dans l'ordre de l'écran (les flèches les parcourent toutes, d'une section à l'autre).
   const vues = sections.map((s) => {

@@ -346,6 +346,9 @@ function anthropic(corps) {
     if (!resultats.length) {
       // « OUTIL nom {json} » : le modèle appelle cet outil tel quel (essais de sécurité, test/securite.test.ts).
       const force = demande.match(/^OUTIL ([\w-]+) (\{[\s\S]*\})$/);
+      // « OUTILCODE nom {json} » : des signes écrits par un code à nous (« (u200d) ») n'arrivent que dans l'appel ; la demande ne
+      // les porte pas, même lue sans ses échappements.
+      const code = demande.match(/^OUTILCODE ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILIBAN nom » : le modèle glisse de lui-même un IBAN dans les arguments (le sas des outils tiers, C4.6a).
       const iban = demande.match(/^OUTILIBAN (\w+)$/);
       // « OUTILLIEN nom {json} » : le modèle ajoute de lui-même un lien qui emporte des données (les sorties bornées, C4.3).
@@ -361,6 +364,7 @@ function anthropic(corps) {
       else if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
       else if (site) outils.push([site[1], { ...JSON.parse(site[2]), adresse: "https://blog-invente.exemple-client.ch" }]);
       else if (force) outils.push([force[1], JSON.parse(force[2])]);
+      else if (code) outils.push([code[1], JSON.parse(code[2].replace(/\((u[\da-f]{4})\)/g, "\\$1"))]);
       else if (lien) {
         const e = JSON.parse(lien[2]);
         const cle = ["corps", "titre", "texte"].find((k) => typeof e[k] === "string");
@@ -634,11 +638,15 @@ function maison(corps) {
       ["zéphyrine", "personne"],
       ["Atelier Lumen", "organisation"],
       ["lieu-dit Les Granges", "adresse"],
+      // Une référence dont il ne dit que le bout, quand le texte écrit « xx778812 ».
+      ["778812", "identifiant"],
       // Une valeur inventée, absente du texte : jamais retenue.
       ["Personne Inventée", "personne"],
     ]
-      .filter(([v], i) => i === 3 || dernier.content.toLowerCase().includes(v.toLowerCase()))
+      .filter(([v], i) => i === 4 || dernier.content.toLowerCase().includes(v.toLowerCase()))
       .map(([valeur, genre]) => ({ valeur, genre }));
+    // Des noms à la demande, pour remplir un plafond.
+    for (const valeur of (dernier.content.match(/DETECTEUR-NOMME ([^\n]+)/)?.[1] ?? "").split(" ").filter(Boolean)) entites.push({ valeur, genre: "personne" });
     contenu = JSON.stringify({ entites });
   } else if (sys.includes("Draft the user's reply")) {
     // Le brouillon sur les modèles maison, sans sas (la mesure de l'écart, lot C3.6) : le nom de l'expéditeur arrive en clair.
@@ -1212,8 +1220,10 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   }
   const un = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
   if (un) {
-    const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
+    let m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
     if (!m) return json({ error: { code: 404 } }, 404);
+    if (w3.deGmail !== null && m.id === "recu-0")
+      m = { ...m, payload: { ...m.payload, headers: m.payload.headers.map((h) => (h.name === "From" ? { ...h, value: w3.deGmail } : h)) } };
     // Les en-têtes seulement : ni corps ni parties.
     if (q.get("format") === "metadata") return json({ ...m, payload: { mimeType: m.payload.mimeType, headers: enTetesDemandes(m.payload.headers, q) } });
     // Sa relecture entière, au choix de l'essai (le lot du corps) : disparu (404) ou en panne (503).
@@ -1487,7 +1497,7 @@ function graphe(url, methode, corps, autorisation) {
     const suite = new URL(url);
     suite.searchParams.set("$skiptoken", String(debut + top));
     return json({
-      value: page.map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
+      value: page.map((x) => (w3.deOutlook && x.id === "ms-recu-1" ? { ...x, from: msAdresse(w3.deOutlook.nom, w3.deOutlook.adresse) } : x)).map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
       ...(q.get("$count") === "true" ? { "@odata.count": tous.length } : {}),
       ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
     });
@@ -1862,6 +1872,9 @@ const w3Defaut = () => ({
   relectureGmail: 0,
   // Le corps d'un mail relu chez Outlook, en texte ; null, le sien.
   corpsOutlook: null,
+  // L'expéditeur du premier reçu : le champ From chez Gmail, { nom, adresse } chez Outlook ; null, le sien.
+  deGmail: null,
+  deOutlook: null,
   // Aucun mail trouvé par la recherche Gmail.
   aucunTrouve: false,
   // W18 : à la forme de Zendesk (public, plain_body), que la coupe zendesk_commentaires lit ; une note interne en plus,
@@ -2903,7 +2916,11 @@ async function fauxPipedrive(url, methode, corps) {
   if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRecherchePanne) return json({ success: false, error: "Bad gateway" }, 502);
   if (methode === "GET" && p === "/api/v2/persons/search" && applis.pdRechercheForme) return json({ success: true, data: { results: [] } });
   if (methode === "GET" && p === "/api/v2/deals" && applis.pdEnsemble) {
-    const fin = Date.now() + 2000;
+    // Le délai ne mesure rien : les deux lectures lancées ensemble arrivent à quelques millisecondes d'écart. Il est là pour
+    // qu'une lecture redevenue séquentielle donne une erreur claire plutôt qu'un blocage. Huit secondes : bien au-delà de ce
+    // qu'une machine chargée ajoute, et sous les quinze secondes de l'essai, qui ne fait que cet appel, pour que ce soit ce
+    // 503 qui sorte et non un délai dépassé. Deux secondes suffisaient sur une machine libre, pas dans la CI (17.12.2026).
+    const fin = Date.now() + 8_000;
     while (Date.now() < fin && !journal.some((x) => x.hote === url.host && x.chemin === "/api/v2/stages")) await new Promise((r) => setTimeout(r, 5));
     // Les étapes jamais demandées pendant ce temps : les deux lectures se suivent, l'essai doit le voir.
     if (Date.now() >= fin) return json({ success: false, error: "pas en même temps" }, 503);
@@ -3796,7 +3813,10 @@ async function editeursB(url, methode, entetes, corps) {
   if (applis.panne) return json({ message: "panne" }, 502);
   // Deux appels qui se chevauchent : cet hôte attend qu'un autre serveur de la famille « b » ait été joint.
   if (applis.attendre === url.host) {
-    const fin = Date.now() + 5000;
+    // Le délai ne mesure rien, comme celui des affaires de Pipedrive plus haut : il rend lisible un chevauchement perdu.
+    // Cinq secondes et non huit : l'essai qui s'en sert enchaîne encore six appels de Worker après l'attente, et il lui faut
+    // de quoi les mener dans ses quinze secondes.
+    const fin = Date.now() + 5_000;
     while (Date.now() < fin && !journal.some((x) => x.hote !== url.host && Object.hasOwn(LOT_B, x.hote))) await new Promise((r) => setTimeout(r, 5));
     // Personne d'autre : les appels ne se sont pas chevauchés, l'essai doit le voir.
     if (Date.now() >= fin) return json({ message: "pas de chevauchement" }, 504);

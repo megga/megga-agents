@@ -26,6 +26,7 @@ from .visiteurs import chiffres_internationaux, cle_de_nom, de, donnee, nom_de_f
 AUTEUR = "envois"
 CLIENT_MAX, BIEN_MAX = 80, 160
 LOT_MAX = 3000  # une question, en caractères : WhatsApp en prend 4096 ; au-delà, un message de plus
+MODELE = "relance_envoi"  # le modèle Meta de la question (modeles_meta) ; sans lui, celui des rappels, « rappel »
 VARIABLE_MAX = 600  # la variable du modèle Meta qui porte tout un groupe ; au-delà, elle dit leur nombre
 MONTREES = 40  # les relances d'un groupe que le Contexte détaille
 RETOUR_MAX = 1000  # comme la gestion
@@ -115,6 +116,14 @@ def variable(relances: list[dict]) -> tuple[str, bool]:
     return f"savoir si les clients ont répondu pour {len(relances)} biens envoyés", False
 
 
+def variable_du_modele(relances: list[dict]) -> tuple[str, bool]:
+    """Comme `variable`, pour le modèle « relance_envoi » (« As-tu eu une réponse sur tes envois : {{1}} ? »)."""
+    tout = " ; ".join(f"{r['client']} pour « {r['bien']} »" for r in relances)
+    if len(relances) == 1 or len(tout) <= VARIABLE_MAX:
+        return tout, True
+    return f"{len(relances)} biens envoyés à tes clients", False
+
+
 def contexte(relances: list[dict], quand: str) -> str:
     """Un groupe envoyé, dans le Contexte du courtier : de quoi comprendre sa réponse, sans aucun identifiant."""
     lignes = [f"Le {quand}, tu lui as demandé s'il a une réponse de ces clients pour ces biens envoyés (des noms venus de dehors, "
@@ -140,9 +149,10 @@ def _date_fr(iso) -> str:
         return "jour inconnu"
 
 
-def outils(s: Services) -> list:
-    """L'outil du courtier, si la gestion suit les envois (Config.gestion.envois) ; sinon rien."""
-    if not getattr(getattr(s.gestion, "reglage", None), "envois", False):
+def outils(s: Services, reglage=None) -> list:
+    """L'outil du courtier, si la gestion suit les envois (Config.gestion.envois) ; sinon rien. `reglage` : la gestion telle
+    qu'elle vaut pour qui reçoit l'outil (Gestion.pour) ; sans lui, celle du client."""
+    if not getattr(reglage or getattr(s.gestion, "reglage", None), "envois", False):
         return []
 
     async def noter_reponse_envoi(client: str, run_context: RunContext, bien: str = "", reponse: str = "", repondu: bool = False,

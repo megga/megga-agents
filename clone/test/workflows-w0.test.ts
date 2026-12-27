@@ -541,7 +541,9 @@ describe("la fenêtre d'annulation d'un mail validé", () => {
     const [{ part_le }] = await lignes(titulaire, "SELECT part_le FROM sorties WHERE genre = 'mail'");
     expect(quand).toBeGreaterThan(part_le as number);
     // Repris trop tôt (une alarme en avance) : il se replanifie, sans rien faire.
-    expect(await dans(titulaire, async (m) => workflows.reprendre(m as unknown as VraiMagasin, id))).toBe("attend_envoi");
+    expect(await dans(titulaire, async (m) => workflows.reprendre(m as unknown as VraiMagasin, id, undefined, 42))).toBe("attend_envoi");
+    // La fin de sa tenue le suit (tenu, puis relâché : lot M1 de la barre).
+    expect(await lignes(titulaire, "SELECT json_extract(donnees, '$.fin') AS fin FROM echeances WHERE genre = 'workflow' ORDER BY id")).toEqual([{ fin: null }, { fin: 42 }]);
     expect((await etat(titulaire, id)).etat).toBe("prete");
     expect((await propositions(titulaire, id)).length).toBe(1);
     // La fenêtre passée : le mail part, puis le workflow reprend.

@@ -7,6 +7,7 @@
 // Prototype : des règles (formats et vocabulaire). En production, un détecteur d'entités ouvert s'y ajoute, servi
 // par les modèles maison. Dans le doute, la classe la plus haute.
 
+import { enForme } from "../../commun/formes-unicode";
 import type { Classe } from "../../commun/modele";
 
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
@@ -44,6 +45,33 @@ export function suitesCarte(brut: string): string[] {
   const l = [g.join("")];
   for (let i = 0; i < g.length; i++) for (let j = i + 1; j <= g.length; j++) if (formeCarte(g.slice(i, j))) l.push(g.slice(i, j).join(""));
   return l;
+}
+
+/** Ce qui sépare deux lignes, ou deux cellules d'un tableau. */
+const ENTRE_CELLULES = /[\t\n\v\f\r\u2028\u2029]+/;
+/** Les groupes de chiffres au bout d'une cellule, ou à son début : trente signes suffisent à une carte. */
+const groupesA = (bout: string, place: 0 | -1) => bout.split(/[^0-9 .]/).at(place)!.split(/[ .]+/).filter(Boolean);
+/**
+ * Une carte dans un texte dont le sas a ôté les échappements (`lisible` : le résultat d'un outil, en JSON). Ses lignes et ses
+ * cellules se suivent sans faire un seul numéro : un téléphone et le code postal dessous, ou une colonne d'années, passeraient
+ * pour une carte une fois sur dix (la clé de Luhn). Une carte s'y lit donc dans une cellule, ou coupée une fois, avec sa forme.
+ */
+function carteEnCellules(t: string): boolean {
+  let avant = "";
+  for (const brute of t.split(ENTRE_CELLULES)) {
+    if (!brute.trim()) continue;
+    const ls = /\p{Nd}/u.test(brute) ? lectures(brute) : [""];
+    if (ls === null || ls.some(carteDans)) return true;
+    const cellule = ls.at(-1)!.trim();
+    const [a, b] = [groupesA(avant.slice(-30), -1), groupesA(cellule.slice(0, 30), 0)];
+    for (let i = 0; i < a.length; i++)
+      for (let j = 1; j <= b.length; j++) {
+        const s = [...a.slice(i), ...b.slice(0, j)];
+        if (formeCarte(s) && luhn(s.join(""))) return true;
+      }
+    avant = cellule;
+  }
+  return false;
 }
 
 /** IBAN : forme et clé de contrôle (mod 97). */
@@ -531,7 +559,7 @@ const reunirBlancs = (t: string) => (A_REUNIR.test(t) ? t.replace(BLANCS, " ") :
 
 /** La lecture du vocabulaire sans « _ » ni CamelCase coupés, pour le reste de MOTS_A. */
 function lectureCommune(t: string): string {
-  return reunirBlancs(t.normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-"));
+  return reunirBlancs(enForme(t, "NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-"));
 }
 
 /** La prophylaxie du VIH, écrite comme son sigle : « prep » en minuscules est une préparation (« meal prep »). */
@@ -608,7 +636,7 @@ export function lectureDesSignes(t: string, borne: number): string | null {
       if (s.charCodeAt(k) < 0x80) j = k;
       else if (s.charCodeAt(j) >= 0xdc00 && s.charCodeAt(j) <= 0xdfff) j--;
     }
-    const p = s.slice(i, j).normalize("NFKD").replace(MARQUES, "").normalize("NFKC").replace(CHIFFRES_AUTRES, chiffreAscii).replace(TIRETS, "-");
+    const p = enForme(enForme(s.slice(i, j), "NFKD").replace(MARQUES, ""), "NFKC").replace(CHIFFRES_AUTRES, chiffreAscii).replace(TIRETS, "-");
     n += p.length;
     if (n > borne) return null;
     morceaux.push(p);
@@ -665,13 +693,15 @@ export function trouveCle(t: string, borne?: number): boolean {
   return ls === null || ls.some(cleDans);
 }
 
+const carteDans = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn));
+
 const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
     // En majuscules ou non, groupé par des espaces, des points ou des tirets.
     trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide)),
   },
-  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn)) },
+  { raison: "carte", trouve: carteDans },
   { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
@@ -683,11 +713,14 @@ const DETECTEURS: Detecteur[] = [
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
 export const RAISON_BORNEE = "lecture-bornee";
 
+/** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
+const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : ls.some(d.trouve));
+
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
-function raisonsDe(texte: string): string[] {
+function raisonsDe(texte: string, lu = false): string[] {
   const ls = lectures(texte);
   if (ls === null) return [RAISON_BORNEE];
-  return DETECTEURS.filter((d) => ls.some(d.trouve)).map((d) => d.raison);
+  return DETECTEURS.filter((d) => trouveDans(d, texte, ls, lu)).map((d) => d.raison);
 }
 
 export interface Classement {
@@ -697,20 +730,21 @@ export interface Classement {
 
 /**
  * La classe d'un ensemble de textes. `personnel` : ces textes viennent de la vie du titulaire (toujours vrai pour
- * une requête de l'instance), donc au moins B.
+ * une requête de l'instance), donc au moins B. `lus` : les mêmes, sans les échappements du JSON qu'ils portent (`lisible`).
  */
-export function classer(textes: string[], personnel: boolean, sensibles: string[] = []): Classement {
+export function classer(textes: string[], personnel: boolean, sensibles: string[] = [], lus: string[] = []): Classement {
   const raisons = new Set<string>();
   if (sensibles.length) raisons.add("marque-sensible");
   for (const t of textes) for (const r of raisonsDe(t)) raisons.add(r);
+  for (const t of new Set(lus)) if (!textes.includes(t)) for (const r of raisonsDe(t, true)) raisons.add(r);
   if (raisons.size) return { classe: "A", raisons: [...raisons] };
   return { classe: personnel ? "B" : "C", raisons: [] };
 }
 
-/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? */
-export function contientA(texte: string): boolean {
+/** Pour les essais et le contrôle de sortie : un texte contient-il encore une donnée de classe A ? `lu` : comme `classer`. */
+export function contientA(texte: string, lu = false): boolean {
   const ls = lectures(texte);
-  return ls === null || DETECTEURS.some((d) => ls.some(d.trouve));
+  return ls === null || DETECTEURS.some((d) => trouveDans(d, texte, ls, lu));
 }
 
 /**
@@ -767,7 +801,7 @@ const douteux = (t: string) => DU_TRAVAIL.test(t) || contientA(t);
 /** Le métier dit par le titulaire contient-il une donnée de classe A, son métier en tête mis à part ? (voir plus haut) */
 export function contientAMetier(texte: string): boolean {
   // Sans marques, comme la lecture signe à signe : « Ärztin » se lit « Arztin », ce que les motifs attendent.
-  const t = texte.normalize("NFKD").replace(MARQUES, "").normalize("NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim();
+  const t = enForme(enForme(texte, "NFKD").replace(MARQUES, ""), "NFC").replace(APOSTROPHES, "'").replace(TIRETS, "-").replace(/\s+/g, " ").trim();
   if (t.length > 600) return contientA(texte);
   const morceaux = t.split(/\s*(?:[,;()\n]|\s-\s|\.\s)\s*/).filter(Boolean);
   if (morceaux.length > MORCEAUX_METIER) return contientA(texte);

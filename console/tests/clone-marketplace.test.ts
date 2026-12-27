@@ -13,7 +13,7 @@ import { TC } from "@/lib/textes-clone";
 // la question de l'ajout, et l'écran rendu avec les agents de la coquille.
 
 const rien = async () => ({ ok: false as const, erreur: "" });
-const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien };
+const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
 
 describe("les fiches", () => {
@@ -114,9 +114,9 @@ describe("l'écran", () => {
 
   it("montre « Ouvrir » pour un spécialiste déjà dans l'équipe, « Ajouter » pour les autres", () => {
     const agents: AgentVu[] = [
-      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null },
-      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null },
-      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null },
+      { id: 1, premier: true, prenom: "Zephi", specialite: null, couleur: null, image: null, pause: false, archive: false },
+      { id: 2, premier: false, prenom: "Gardien de marque", specialite: { catalogue: "design-brand-guardian", nom: "Gardien de marque" }, couleur: null, image: null, pause: false, archive: false },
+      { id: 3, premier: false, prenom: "Mimo", specialite: { libre: "Comptable" }, couleur: null, image: null, pause: false, archive: false },
     ];
     const h = rendre(agents);
     expect(h.split(`>${TC.marketplace.ouvrir}</a>`).length - 1).toBe(1);

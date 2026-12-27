@@ -320,7 +320,8 @@ describe("les sources de l'ingestion", () => {
       };
     });
     expect(lu).toEqual({
-      sujets: ["Question 0", "Question 1", "Votre facture"],
+      // Les en-têtes d'un reçu que rien n'attend se vident avec le corps (choix de Julien du 22.12.2026, entetes.ts).
+      sujets: ["Question 0", "", ""],
       corps: ["", "", ""],
       titres: ["Rendez-vous avec Julie", "Congés"],
       avec: ["julie@exemple.fr"],
@@ -468,6 +469,7 @@ describe("les sources de l'ingestion", () => {
     const versionDe = (t: string) => dans(t, async (m) => m.sql("SELECT valeur FROM reglages WHERE cle = 'schema'")[0]?.valeur);
     const retirer = [
       "DROP INDEX mails_externe",
+      "DROP INDEX mails_entetes",
       "DROP INDEX evenements_externe",
       "ALTER TABLE mails DROP COLUMN externe",
       "ALTER TABLE mails DROP COLUMN fil",

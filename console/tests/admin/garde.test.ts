@@ -7,6 +7,16 @@ import { Refus } from "@/lib/agents";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { config, proxy } from "@/proxy";
+import { PUT as reglesAlertes } from "@/app/api/admin/alertes/regles/route";
+import { POST as creerClient } from "@/app/api/admin/clients/route";
+import { PUT as logo } from "@/app/api/admin/clients/[id]/logo/route";
+import { POST as valider } from "@/app/api/admin/clients/[id]/valider/route";
+import { POST as preparer } from "@/app/api/admin/clients/[id]/versions/route";
+import { PUT as photo } from "@/app/api/admin/compte/photo/route";
+import { PUT as forfaits } from "@/app/api/admin/forfaits/route";
+import { PUT as tarifs } from "@/app/api/admin/tarifs/route";
+import { CORPS_MAX } from "@/lib/corps-borne";
+import { flux, requeteEnFlux, suite } from "../flux-aides";
 import { acces, baseEssai, compte, membre, roleVide } from "./aides";
 
 // La session vient de l'en-tête x-essai-qui (routes) ou de etat.qui (pages) ; la base est celle de l'essai.
@@ -260,6 +270,91 @@ describe("la garde des routes", () => {
   });
 });
 
+describe("le corps d'un geste, lu jusqu'à sa limite", () => {
+  const URL_ESSAI = "http://localhost/api/admin/essai/garage-essai";
+  const ENTETES = { origin: "http://localhost" };
+
+  it("trop lourd : 413 après la session, le membre, l'origine, le droit et le client, avant le geste, noté au journal", async () => {
+    await compte(etat.db, { id: "c", courriel: "c@megga.test" });
+    await membre(etat.db, { utilisateur: "l", role: "lecture" });
+    await membre(etat.db, { utilisateur: "p", role: "exploitation", perimetre: ["garage-essai"] });
+    let faits = 0;
+    const geste = garde({ droit: "clients.piloter", client: (p: { id: string }) => p.id, action: "essai.lourd" }, async () => ({ faits: ++faits }));
+    const envoi = async (id: string, qui: string | null, origin = "http://localhost") => {
+      const f = flux(suite(10_000, 1024));
+      const r = await geste(requeteEnFlux(URL_ESSAI, f, { entetes: { origin, ...(qui ? { "x-essai-qui": qui } : {}) } }), { params: Promise.resolve({ id }) });
+      return { statut: r.status, corps: await r.json(), demandes: f.demandes };
+    };
+    expect(await envoi("garage-essai", null)).toMatchObject({ statut: 401, demandes: 0 });
+    expect(await envoi("garage-essai", "c")).toMatchObject({ statut: 404 });
+    expect(await envoi("garage-essai", "p", "https://ailleurs.example")).toMatchObject({ statut: 403, corps: { erreur: TA.origineRefusee } });
+    expect(await envoi("garage-essai", "l")).toMatchObject({ statut: 403 });
+    expect(await envoi("boulangerie-essai", "p")).toMatchObject({ statut: 404 });
+    expect(await envoi("garage-essai", "p")).toEqual({ statut: 413, corps: { erreur: TA.corpsObjet }, demandes: 65 });
+    expect(faits).toBe(0);
+    expect((await lignes()).map((l) => [l.qui, l.cible, l.resultat, l.detail]).reverse()).toEqual([
+      ["p", "client:garage-essai", "refuse 403", null],
+      ["l", "client:garage-essai", "refuse 403", null],
+      ["p", "client:boulangerie-essai", "refuse 404", null],
+      ["p", "client:garage-essai", "refuse 413", null],
+    ]);
+  });
+
+  it("un corps illisible n'est pas trop lourd : le geste le reçoit null, comme un corps juste à la limite arrive entier", async () => {
+    await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+    const recus: unknown[] = [];
+    const geste = garde({ droit: "equipe.gerer" }, async ({ corps }) => void recus.push(corps));
+    const juste = "a".repeat(CORPS_MAX - 2);
+    for (const body of ["{", "", JSON.stringify(juste)])
+      expect((await geste(new Request(URL_ESSAI, { method: "POST", headers: { ...ENTETES, "x-essai-qui": "s" }, body }), { params: Promise.resolve({}) })).status).toBe(204);
+    expect(recus).toEqual([null, null, juste]);
+  });
+
+  it("gardeMembre et gardeSession aussi", async () => {
+    await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+    const traiter = vi.fn(async () => ({}));
+    for (const route of [gardeMembre({ action: "essai.membre" }, traiter), gardeSession({ action: "essai.session", detail: () => ({}) }, traiter)]) {
+      const envoi = (entetes: Record<string, string>) => route(requeteEnFlux(URL_ESSAI, flux(suite(10_000, 1024)), { entetes }), { params: Promise.resolve({}) });
+      expect((await envoi({ "x-essai-qui": "s", origin: "https://ailleurs.example" })).status).toBe(403);
+      const r = await envoi({ "x-essai-qui": "s", ...ENTETES });
+      expect([r.status, await r.json()]).toEqual([413, { erreur: TA.corpsObjet }]);
+    }
+    expect(traiter).not.toHaveBeenCalled();
+    expect((await lignes()).map((l) => [l.action, l.resultat])).toEqual([
+      ["essai.session", "refuse 413"],
+      ["essai.session", "refuse 403"],
+      ["essai.membre", "refuse 413"],
+      ["essai.membre", "refuse 403"],
+    ]);
+  });
+
+  type Route = (r: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
+  it.each([
+    { nom: "la photo", route: photo as Route, max: 300_000, refus: TA.photoTropLourde },
+    { nom: "le logo", route: logo as Route, max: 750_000, refus: TA.logoTropLourd },
+    { nom: "un client créé", route: creerClient as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "une version préparée", route: preparer as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "une version validée", route: valider as Route, max: 1_000_000, refus: TA.corpsObjet },
+    { nom: "les tarifs", route: tarifs as Route, max: 262_144, refus: TA.tarifsInvalides },
+    { nom: "les forfaits", route: forfaits as Route, max: 262_144, refus: TA.forfaitsInvalides },
+    { nom: "les alertes", route: reglesAlertes as Route, max: 262_144, refus: TA.reglesInvalides },
+  ])("$nom : sa limite et la phrase de son refus", async ({ route, max, refus }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ erreur: "refusé par l'atelier simulé" }, { status: 422 })));
+    try {
+      await membre(etat.db, { utilisateur: "s", role: "superadmin" });
+      const envoi = (octets: number) =>
+        route(new Request(URL_ESSAI, { method: "PUT", headers: { ...ENTETES, "x-essai-qui": "s" }, body: JSON.stringify("a".repeat(octets - 2)) }), { params: Promise.resolve({ id: "garage-essai" }) });
+      const trop = await envoi(max + 1);
+      expect([trop.status, await trop.json()]).toEqual([413, { erreur: refus }]);
+      // Juste à la limite, le corps arrive au geste, qui le refuse pour ce qu'il est (une phrase, pas un objet).
+      expect((await envoi(max)).status).not.toBe(413);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("la garde des pages", () => {
   it("renvoie à la connexion sans session, répond 404 sans être membre, sans le droit ou hors périmètre", async () => {
     await compte(etat.db, { id: "c", courriel: "c@megga.test" });
@@ -303,12 +398,43 @@ describe("le tri de /admin, avant toute page", () => {
     expect(vers("http://localhost/admin/connexions")).toBe("http://localhost/admin/connexion");
     const avecCookie = new NextRequest("http://localhost/admin/clients", { headers: { cookie: "better-auth.session_token=x" } });
     expect(proxy(avecCookie).headers.get("location")).toBeNull();
-    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone"]);
+    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone", "/clone/premiers-pas/:path*", "/clone/inscription/:path*", "/clone/securite/premiere/:path*"]);
   });
 
   it("marque la conversation du clone pour sa mise en page (l'onboarding décidé avant la page, lot 6), sans rien rediriger", () => {
     const r = proxy(new NextRequest("http://localhost/clone"));
     expect(r.headers.get("location")).toBeNull();
     expect(r.headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
+  });
+
+  it("mène tous les écrans d'un parcours à une seule page, sans recherche, l'adresse demandée gardée pour elle", () => {
+    for (const [page, chemin, recherche] of [
+      ["/clone/premiers-pas", "", ""],
+      ["/clone/premiers-pas", "/metier", ""],
+      ["/clone/premiers-pas", "/clone/avatar", ""],
+      ["/clone/premiers-pas", "/portrait", "?offre=pro&rythme=an"],
+      ["/clone/inscription", "", "?parrain=ABCD2345"],
+      ["/clone/inscription", "/code", ""],
+      ["/clone/securite/premiere", "", "?parrainage=ignore"],
+      ["/clone/securite/premiere", "/application/code", ""],
+    ]) {
+      const r = proxy(new NextRequest(`http://localhost${page}${chemin}${recherche}`));
+      expect(r.headers.get("location")).toBeNull();
+      expect(r.headers.get("x-middleware-rewrite")).toBe(`http://localhost${page}`);
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(`${page}${chemin}${recherche}`);
+    }
+    // Une adresse encodée est le même écran ; l'en-tête la garde encodée (un en-tête ne porte pas « € »).
+    for (const chemin of ["/clone/%70remiers-pas", "/clone/premiers-pas%2Fmetier", "/clone/premiers-pas/%E2%82%AC"]) {
+      const r = proxy(new NextRequest(`http://localhost${chemin}`));
+      expect(r.headers.get("location")).toBeNull();
+      expect(r.headers.get("x-middleware-rewrite")).toBe("http://localhost/clone/premiers-pas");
+      expect(r.headers.get("x-middleware-request-x-megga-ecran")).toBe(chemin);
+    }
+    expect(proxy(new NextRequest("http://localhost/%63lone")).headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
+    // L'admin encodée reste à l'entrée de l'équipe.
+    for (const chemin of ["/%61dmin/clients", "/admin/invitation%2Fabc"]) expect(proxy(new NextRequest(`http://localhost${chemin}`)).headers.get("location")).toBe("http://localhost/admin/connexion");
+    // Un en-tête venu du navigateur ne passe pas.
+    const forge = new NextRequest("http://localhost/clone/premiers-pas/metier", { headers: { "x-megga-ecran": "/clone/premiers-pas/portrait" } });
+    expect(proxy(forge).headers.get("x-middleware-request-x-megga-ecran")).toBe("/clone/premiers-pas/metier");
   });
 });

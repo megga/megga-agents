@@ -11,6 +11,7 @@ import {
   AVATAR,
   avatarValide,
   basculerOutil,
+  BORNES_PORTRAIT,
   chercher,
   cleAvatar,
   cleReponses,
@@ -405,6 +406,7 @@ describe("ce que le navigateur garde", () => {
   });
 
   it("a un texte pour chaque limite et chaque famille", () => {
+    expect(TC.premiersPas.portrait.statutLimite).toContain(String(BORNES_PORTRAIT.specialistes));
     for (const r of REGLES) expect(TC.premiersPas.regles[r]).toBeTruthy();
     for (const f of [...Object.keys(FAMILLES), "pourVous", "toutes"] as const) expect(TC.premiersPas.famille[f as keyof typeof TC.premiersPas.famille]).toBeTruthy();
   });

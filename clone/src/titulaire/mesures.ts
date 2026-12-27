@@ -2,12 +2,15 @@
 // (chaque clôture d'un workflow) et mesures_gestes (chaque appel d'un geste par le pont), des identifiants du catalogue et des
 // issues ou motifs d'une liste fermée seulement (commun/mesures.ts). La nuit (l'échéance « mesures »), les jours clos partent
 // vers l'annuaire, additionnés par zone et sans titulaire (migrations/0007_mesures.sql) ; puis l'alerte à MEGGA, puis les purges
-// (purges.ts). Une mesure ne casse jamais ce qu'elle mesure : une panne est comptée, jamais relancée.
+// (purges.ts, trace.ts, reprise.ts, entetes.ts). Une mesure ne casse jamais ce qu'elle mesure : une panne est comptée, jamais relancée.
 
 import { ECHECS_TECHNIQUES, identifiantMesure, type IssueGeste, JOUR_MS, jourDe, motifWorkflow, SEUIL_ALERTE } from "../../commun/mesures";
 import { prochainHoraire } from "./echeances";
+import { purgerEntetes } from "./entetes";
 import type { Magasin } from "./magasin";
 import { purgerNuit } from "./purges";
+import * as reprise from "./reprise";
+import * as trace from "./trace";
 
 /** Le genre de l'échéance de nuit des mesures. */
 export const NUIT = "mesures";
@@ -71,7 +74,7 @@ export function mesurerGeste(m: Magasin, x: { geste: string; application: string
 }
 
 /** L'heure de la prochaine nuit des mesures : quatre heures, heure du titulaire (après la consolidation de trois heures). */
-const prochaineNuit = (m: Magasin, apres = Date.now()) => prochainHoraire("04:00", m.config().fuseau, apres + 60_000);
+const prochaineNuit = (m: Magasin) => prochainHoraire("04:00", m.config().fuseau, Date.now() + 60_000);
 
 /**
  * L'échéance de nuit, posée si elle manque : à la première mesure, et après chaque point du jour (instance.ts), pour que les
@@ -85,8 +88,32 @@ export function assurerNuit(m: Magasin): void {
 }
 
 /**
- * La nuit des mesures, une fois par nuit : la poussée vers l'annuaire et l'alerte, puis les purges (purges.ts), puis la nuit
- * suivante. Une panne de l'annuaire ne casse rien : comptée, la poussée reprend la nuit suivante au jour qui suit la marque.
+ * Les purges, dans l'ordre, chacune à part : les traces de plus de 30 jours et les reprises closes d'abord (ce qui est échu ne
+ * tient plus rien), puis les tables (purges.ts), les fils que rien n'attend, les en-têtes. Elles passent pour tous, même un clone
+ * coupé ou qui attend, et un titulaire sans source, que la consolidation ne sert pas (Julien, 22.12.2026) : aucune n'appelle rien
+ * à l'extérieur. Une panne de l'une, comptée, n'empêche ni les autres ni la nuit suivante.
+ */
+async function purges(m: Magasin, maintenant: number): Promise<void> {
+  const l: [string, () => unknown][] = [
+    ["traces", () => trace.purger(m, maintenant)],
+    ["reprises", () => reprise.purger(m, maintenant)],
+    ["tables", () => purgerNuit(m, maintenant)],
+    ["fils", () => reprise.purgerFils(m)],
+    ["entetes", () => purgerEntetes(m, maintenant)],
+  ];
+  for (const [nom, purge] of l)
+    try {
+      await purge();
+    } catch {
+      m.compter("purges_en_panne");
+      console.log(JSON.stringify({ instance: "purge-en-panne", purge: nom }));
+    }
+}
+
+/**
+ * La nuit des mesures, une fois par nuit : la poussée vers l'annuaire et l'alerte, puis les purges, puis la nuit suivante. Une
+ * panne de l'annuaire ne casse rien : comptée, la poussée reprend la nuit suivante au jour qui suit la marque. `maintenant` :
+ * l'heure d'avant la file (instance.ts, alarm) ; la nuit suivante se compte de sa fin.
  */
 export async function nuit(m: Magasin, maintenant = Date.now()): Promise<void> {
   try {
@@ -96,13 +123,9 @@ export async function nuit(m: Magasin, maintenant = Date.now()): Promise<void> {
       m.compter("mesures_poussees_en_panne");
       console.log(JSON.stringify({ instance: "mesures-en-panne" }));
     }
-    try {
-      purgerNuit(m, maintenant);
-    } catch {
-      m.compter("purges_en_panne");
-    }
+    await purges(m, maintenant);
   } finally {
-    if (!m.sql("SELECT 1 FROM echeances WHERE genre = ? LIMIT 1", NUIT).length) await m.planifier(NUIT, prochaineNuit(m, maintenant));
+    if (!m.sql("SELECT 1 FROM echeances WHERE genre = ? LIMIT 1", NUIT).length) await m.planifier(NUIT, prochaineNuit(m));
   }
 }
 

@@ -724,6 +724,8 @@ export function estStatique(requete) {
  *  - sur l'admin, l'espace client (/accueil, /clone et leur API) part sur app.megga.ai ;
  *  - sur l'espace client, l'admin (/admin et son API) part sur console.megga.ai, sauf la page d'une invitation, qu'un
  *    client ouvre depuis son lien sur l'une ou l'autre adresse, et les routes de Mon compte (/api/admin/compte).
+ * Le chemin est comparé tel quel et décodé ; la redirection garde l'écriture reçue. Les exceptions se lisent sur le chemin
+ * tel quel : une écriture encodée part sur l'admin.
  * Une redirection (308, la méthode gardée), ou null pour transmettre. Sans APP_URL, rien ne change.
  */
 export function aiguiller(requete, env) {
@@ -736,14 +738,25 @@ export function aiguiller(requete, env) {
   }
   const url = new URL(requete.url);
   const chemin = url.pathname;
-  const sous = (racine) => chemin === racine || chemin.startsWith(`${racine}/`);
+  const dans = (c, racine) => c === racine || c.startsWith(`${racine}/`);
+  const formes = formesDuChemin(chemin);
+  const sous = (racine) => formes.some((c) => dans(c, racine));
   const vers = (cible) => Response.redirect(`${cible.origin}${chemin}${url.search}`, 308);
   if (url.host === admin.host && (sous("/accueil") || sous("/api/accueil") || sous("/clone") || sous("/api/clone"))) return vers(app);
   // Restent ouverts sur app : la page d'une invitation, et les routes de Mon compte (nom, photo, mot de passe, appareils),
   // que l'espace client appelle depuis sa page Compte.
-  const ouvert = sous("/admin/invitation") || sous("/api/admin/invitation") || sous("/api/admin/compte");
+  const ouvert = ["/admin/invitation", "/api/admin/invitation", "/api/admin/compte"].some((racine) => dans(chemin, racine));
   if (url.host === app.host && !ouvert && (sous("/admin") || sous("/api/admin"))) return vers(admin);
   return null;
+}
+
+/** Un chemin tel quel, puis décodé ; un encodage invalide laisse la forme brute seule. */
+function formesDuChemin(chemin) {
+  try {
+    return [chemin, decodeURIComponent(chemin)];
+  } catch {
+    return [chemin];
+  }
 }
 
 /**
@@ -751,13 +764,7 @@ export function aiguiller(requete, env) {
  * comptées pour une, sans tenir compte de la casse : aucune écriture détournée ne passe.
  */
 export function cheminInterne(chemin) {
-  const formes = [chemin];
-  try {
-    formes.push(decodeURIComponent(chemin));
-  } catch {
-    // un encodage invalide : la forme brute seule
-  }
-  return formes.some((c) => /^\/+interne(\/|$)/i.test(c.replace(/\\/g, "/")));
+  return formesDuChemin(chemin).some((c) => /^\/+interne(\/|$)/i.test(c.replace(/\\/g, "/")));
 }
 
 /**

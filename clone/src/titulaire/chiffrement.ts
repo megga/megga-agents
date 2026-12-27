@@ -7,7 +7,8 @@
 
 const enc = new TextEncoder();
 const octets = (s: string) => new Uint8Array(enc.encode(s));
-const dec = new TextDecoder();
+// Le texte ressort tel qu'il est entré : sans ignoreBOM, une marque U+FEFF en tête disparaîtrait.
+const dec = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
 function b64(o: Uint8Array): string {
   // Par tranches : un fil de tâche chiffré peut peser des centaines de kilo-octets.

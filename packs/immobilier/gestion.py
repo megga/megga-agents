@@ -25,6 +25,8 @@ CHEMIN = re.compile(
     # Une recherche, ses biens, un bien envoyé au client (POST …/envois, gestion/clients.mjs du site) et sa réponse ou sa
     # relance (PUT …/envois/<n>).
     r"|clients/recherches(?:/[A-Za-z0-9_-]{1,64}(?:/biens|/envois(?:/[0-9]{1,9})?)?)?"
+    # L'état d'un bien envoyé au client depuis Match (gestion/envoi-match.mjs du site), poussé par bien_au_client.py.
+    r"|clients/correspondances/envoi/etat"
     # Les accès nominatifs aux sites (gestion/personnes.mjs du site, 06.12.2026) : la liste, un accès, son mot de passe.
     r"|personnes(?:/[0-9a-f]{12}(?:/mot-de-passe)?)?"
     # Les notes du courtier (gestion/notes.mjs du site, 14.12.2026) : la liste, une note, la corbeille, la remise, un ajout,
@@ -37,6 +39,24 @@ CHEMIN = re.compile(
 PIECE_DU_PANNEAU = re.compile(r"/alix/pieces/p[0-9a-f]{24}")
 # Une pièce du panneau, au plus : un PDF de 30 Mo (POIDS_DOCUMENT de la gestion).
 PIECE_MAX = 30 * 1024 * 1024
+
+
+def en_essai(gestion, compte: str | None) -> bool:
+    """Ce compte a-t-il les réglages en essai (Config.gestion.essai_comptes) ? Sans liste, tous."""
+    reglage = getattr(gestion, "reglage", None)
+    return reglage is None or reglage.en_essai(compte)
+
+
+def relances_ouvertes(gestion, compte: str | None) -> bool:
+    """Ce compte peut-il répondre aux relances des biens envoyés ? `envois` allumé, tous (la gestion n'en pose que pour les
+    comptes de sa liste) ; éteint, ceux de l'essai."""
+    return bool(getattr(getattr(gestion, "reglage", None), "envois", False)) or en_essai(gestion, compte)
+
+
+def allume(gestion, nom: str, compte: str | None) -> bool:
+    """Le réglage `nom` de la gestion (panneau, recherches_nouvelles) vaut-il pour ce compte ?"""
+    reglage = getattr(gestion, "reglage", None)
+    return reglage is not None and bool(getattr(reglage.pour(compte), nom, False))
 
 
 class GestionErreur(Exception):

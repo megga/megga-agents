@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { fermerEffacesAuPassage } from "@/lib/admin/comptes";
@@ -8,10 +9,13 @@ import { cloneBranche } from "@/lib/clone";
 import { contactSecurite } from "@/lib/courriel";
 import { purgerAuPassage } from "@/lib/fournisseurs";
 import { entetes, surApp } from "@/lib/hotes";
-import { serveurAgents } from "@/lib/serveur-agents";
+import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
 import { Connexion } from "./connexion";
 import { estAnnulation, messageErreur } from "./erreurs";
 import { retourSur } from "./retour";
+
+export const metadata: Metadata = { title: { absolute: TC.onboarding.titreOnglet(T.seConnecter) } };
 
 // ?error= : le code d'une erreur au retour de Google, Microsoft ou Apple (un compte suspendu : BANNED_USER), dit par une phrase
 // de T, jamais tel quel. Les fournisseurs ne servent que l'espace client : l'équipe a sa propre entrée (/admin/connexion).
@@ -23,9 +27,8 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
     // Le code d'une erreur au retour de Google ou Microsoft suit, pour que l'entrée le dise.
     redirect(typeof p.error === "string" && p.error ? `${vers}${vers.includes("?") ? "&" : "?"}error=${encodeURIComponent(p.error)}` : vers);
   }
-  // Sans équipe d'agents (en ligne), « / » ne fait que renvoyer à /admin : on y va directement, sans ce détour. Sur
-  // l'espace client (app.megga.ai), « / » par défaut, qui mène à l'espace du client ; une invitation garde son retour.
-  const retour = retourSur(p.retour, surApp(await entetes()) || serveurAgents() ? "/" : "/admin");
+  // « / » par défaut, qui mène chacun chez lui (app/page.tsx) ; une invitation garde son retour.
+  const retour = retourSur(p.retour);
   if (await session()) redirect(retour);
   // ?error= vide, ou une connexion annulée chez le fournisseur : comme sans paramètre.
   const erreur = p.error === undefined || p.error === "" || estAnnulation(p.error) ? null : messageErreur(p.error);

@@ -11,7 +11,7 @@ import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulair
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import { navigateurDe } from "@/lib/navigateur";
-import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { type Facteurs, DERNIER_FACTEUR, PREUVE_ATTENDUE } from "@/lib/preuve";
 import { useHabitsCompte } from "./habits";
 import { FenetrePreuve } from "./preuve";
 
@@ -64,6 +64,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false, ro
     if (code === PREUVE_ATTENDUE && (facteurs.cle || facteurs.code || parCourriel)) return setApresPreuve(() => refaire);
     if (code === PREUVE_ATTENDUE || code === "SESSION_NOT_FRESH") return setReconnecter(true);
     if (code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED") return setErreur(TS.cleDejaPosee);
+    if (code === DERNIER_FACTEUR) return setErreur(TS.sansFacteur);
     setErreur(sinon);
   };
 

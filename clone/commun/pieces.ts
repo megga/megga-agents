@@ -2,6 +2,7 @@
 //
 // La console envoie un corps multipart/form-data à POST /messages ou POST /agents/:id/messages : le champ « texte » (une fois
 // au plus, vide permis s'il y a une pièce) et un champ « pieces » par fichier. Le JSON { texte } d'avant reste accepté tel quel.
+// Un champ « transmis », une fois au plus, porte les textes transmis d'un agent (commun/transmis.ts).
 // Chaque pièce acceptée devient un document de l'agent à qui le message est adressé (le clone pour POST /messages), comme un
 // dépôt de sa fiche (src/titulaire/documents.ts) : mêmes types, même borne d'un fichier (BORNES_DOCUMENTS.fichier, 10 Mio) et
 // d'un nom (BORNES_DOCUMENTS.nom, 200 caractères), mêmes quotas. Toutes les pièces d'un message sont déposées, ou aucune.

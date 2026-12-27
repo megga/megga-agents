@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { genreDuRefus } from "@/lib/clone-cle";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 
 // Connecter une application à clé (sous-lot 26.8) : les champs saisis dans la fenêtre, au clone, qui les vérifie chez
 // l'application, les chiffre et n'en rend jamais rien. La console les passe sans les garder ni les journaliser : sans espaces
@@ -27,7 +28,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, "indispo");
   const t = await titulaireDe(requete);
   if (!t) return refus(401, "indispo");
-  const c = (await requete.json().catch(() => null)) as { application?: unknown; cle?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { application?: unknown; cle?: unknown } | null;
   const application = typeof c?.application === "string" && /^[a-z0-9_]{1,40}$/.test(c.application) ? c.application : null;
   const cle = cleRecue(c?.cle);
   if (!application || !cle) return refus(400, "invalide");

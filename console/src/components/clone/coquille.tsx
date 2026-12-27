@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
@@ -11,11 +11,11 @@ import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
 import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
-import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
+import { CompteOnglet, enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
 import { CompterFournisseur, departDePastille, NombreFournisseur } from "./pastille-conv";
 import { useEcouterDepartReglages } from "./depart-reglages";
-import { AvisHorsLigne, SessionExpiree } from "./etats";
+import { AvisHorsLigne, oublierBrouillons, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { type Ouverture, useMenuContexte } from "./menu-contexte";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -161,10 +161,13 @@ export function Coquille({
   police,
   reglages,
   entreprise = null,
+  cloneSeul = false,
   children,
 }: {
   /** L'espace de son entreprise, s'il en a un (lib/deux-espaces.ts) : un lien de la barre y mène. */
   entreprise?: string | null;
+  /** Le clone de ce compte se supprime seul (lib/clone.ts, aUnePlaceEnCours). */
+  cloneSeul?: boolean;
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
   /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
@@ -189,9 +192,17 @@ export function Coquille({
     } catch {
       // le stockage refusé : rien n'y est gardé
     }
+    // Ni de ses brouillons, ni de ce qu'il remettait au clone (etats.tsx) : sa session a pu expirer dans cet onglet resté
+    // ouvert, sans passer par la déconnexion. Les siens restent (un rechargement, une session rouverte).
+    try {
+      oublierBrouillons(sessionStorage, utilisateur);
+    } catch {
+      // le stockage refusé
+    }
   }, [utilisateur]);
-  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts). Dit avant les
+  // effets des écrans, dont les premières lectures le portent déjà ; oublié quand le logiciel se démonte ou se cache.
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
   // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
@@ -229,6 +240,7 @@ export function Coquille({
   const recherche = useRecherche();
 
   return (
+    <CompteOnglet.Provider value={utilisateur}>
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
@@ -363,7 +375,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} cloneSeul={cloneSeul} />
             </Suspense>
           )}
         </div>
@@ -371,6 +383,7 @@ export function Coquille({
       </ListeContexte.Provider>
     </FournirHabitsCompte>
     </FournirProfil>
+    </CompteOnglet.Provider>
   );
 }
 

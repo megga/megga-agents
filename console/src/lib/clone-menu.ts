@@ -65,15 +65,26 @@ export function lignesDuMessage(
 }
 
 /**
+ * Un texte coupé à la borne de la saisie, comptée comme l'envoi la compte (la route, la porte et le `maxLength` du champ :
+ * `length`, en unités UTF-16) et non en signes : un émoji pèse deux unités, et un texte compté en signes passerait la coupe
+ * puis serait refusé à l'envoi. La coupe ne tombe jamais au milieu d'un caractère (une moitié d'émoji seule).
+ */
+export function borner(texte: string, max: number): string {
+  if (texte.length <= max) return texte;
+  const dernier = texte.charCodeAt(max - 1);
+  return texte.slice(0, dernier >= 0xd800 && dernier <= 0xdbff ? max - 1 : max);
+}
+
+/**
  * Ce qui arrive dans la saisie du clone quand la réponse d'un agent lui est remise : `entete` (« Lea a répondu : »), puis le
  * texte, sans aucun signe qui ne se voit pas (contrôle, format, usage privé ; le saut de ligne et la tabulation restent) : la
- * personne relit tout ce qui partira. Coupé à `max` signes, la borne de la saisie, avec des points de suspension : un texte
- * plus long ne pourrait ni se compléter ni partir.
+ * personne relit tout ce qui partira. Coupé à `max`, la borne de la saisie (`borner`), avec des points de suspension : un
+ * texte plus long ne pourrait ni se compléter ni partir.
  */
 export function texteTransmis(entete: string, texte: string, max: number): string {
   const propre = texte.replace(/[^\P{C}\n\t]/gu, "").trim();
-  const signes = [...`${entete}${propre}`];
-  return signes.length <= max ? signes.join("") : `${signes.slice(0, max - 1).join("")}…`;
+  const tout = `${entete}${propre}`;
+  return tout.length <= max ? tout : `${borner(tout, max - 1)}…`;
 }
 
 /**

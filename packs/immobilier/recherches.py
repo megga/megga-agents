@@ -28,7 +28,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from .annonces import Services, court, normaliser, resume_criteres
-from .gestion import GestionErreur
+from .gestion import GestionErreur, allume
 from .visiteurs import donnee, nom_du_client
 
 log = logging.getLogger("megga")
@@ -120,7 +120,12 @@ class SuiviRecherches:
         self._moi: dict[str, str] = {}  # compte -> son courtier (/resume), pour ne lire /resume qu'avec une recherche à annoncer
         self._en_cours, self._encore = False, False  # les signaux de la gestion (signal)
 
-    def actif(self) -> bool:
+    def actif(self, compte: str | None) -> bool:
+        """Les recherches nouvelles s'annoncent-elles à ce compte ?"""
+        return allume(self.s.gestion, "recherches_nouvelles", compte)
+
+    def en_service(self) -> bool:
+        """Le réglage est-il allumé, pour un compte au moins ? À qui annoncer se décide compte par compte (actif)."""
         return bool(getattr(getattr(self.s.gestion, "reglage", None), "recherches_nouvelles", False))
 
     async def echeance(self, maintenant: float) -> float | None:
@@ -144,7 +149,7 @@ class SuiviRecherches:
                 except Exception as e:
                     logging.getLogger("megga").error("recherches clients en échec : %s", str(e)[:200])
                 # Le filet des recherches nouvelles : celles restées sans annonce (un signal perdu, une annonce reportée).
-                if self.actif() and compte not in repris:
+                if self.actif(compte) and compte not in repris:
                     repris.add(compte)
                     try:
                         await self.annoncer_nouvelles(compte, maintenant)
@@ -304,7 +309,7 @@ class SuiviRecherches:
     async def _annoncer(self, compte: str, maintenant: float | None, limite: int) -> tuple[list[str], float]:
         """(les messages partis, les secondes à attendre si un oui est en attente chez le courtier)."""
         s = self.s
-        if not self.actif() or not compte:
+        if not compte or not self.actif(compte):
             return [], 0.0
         if getattr(getattr(s.conversations, "conf", None), "whatsapp", 1) is None:
             return [], 0.0  # un agent sans WhatsApp : rien ne peut partir, rien n'est noté
@@ -490,7 +495,7 @@ class SuiviRecherches:
     async def contexte(self, personne: str) -> str:
         """Pour le Contexte du courtier : les recherches annoncées ces deux derniers jours, et leurs biens, en données."""
         compte = self.s.personnes.compte(personne)
-        if not self.actif() or not compte:
+        if not compte or not self.actif(compte):
             return ""
         etat = await asyncio.to_thread(self.s.etats.lire, self._cle(compte), "recherches_annoncees") or {}
         maintenant = time.time()

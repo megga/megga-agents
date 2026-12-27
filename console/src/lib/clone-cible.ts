@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { compteOnglet, useCompteOnglet } from "@/components/clone/compte-onglet";
 
 // Ce que la recherche vise dans un autre écran (la planche Recherche : « clone-cible ») : l'écran ouvert le reçoit par un
 // évènement ; pas encore ouvert, il le lit dans la session de l'onglet à son arrivée. Une cible ne sert qu'une fois, et pas
-// au-delà de quelques secondes : un écran rouvert plus tard ne rejoue pas une recherche ancienne.
+// au-delà de quelques secondes : un écran rouvert plus tard ne rejoue pas une recherche ancienne. Elle porte le compte qui l'a
+// visée (elle peut être la réponse entière d'un agent, remise au clone) : un autre compte, arrivé dans le même onglet, ne la
+// reçoit jamais.
 
-const CLE = "clone-cible";
+export const CLE_CIBLE = "clone-cible";
+const CLE = CLE_CIBLE;
 const EVENEMENT = "clone-cible";
 const DUREE = 10_000;
 
@@ -14,18 +18,37 @@ export type Cible = { ecran: string; id: string };
 
 export function viser(c: Cible): void {
   try {
-    sessionStorage.setItem(CLE, JSON.stringify({ ...c, t: Date.now() }));
+    sessionStorage.setItem(CLE, JSON.stringify({ ...c, t: Date.now(), compte: compteOnglet() }));
   } catch {
     // la session refusée : seul l'écran déjà ouvert la reçoit
   }
   window.dispatchEvent(new CustomEvent<Cible>(EVENEMENT, { detail: c }));
 }
 
-/** Lire (et retirer) la cible gardée pour cet écran, si elle est récente. */
-function prendre(ecran: string): string | null {
+/** Le compte qui a visé la cible gardée ; null pour une cible sans compte (l'ancien format) ou illisible. */
+export function compteDeLaCible(brut: string | null): string | null {
   try {
-    const v: unknown = JSON.parse(sessionStorage.getItem(CLE) ?? "null");
+    const v: unknown = JSON.parse(brut ?? "null");
+    const c = v && typeof v === "object" ? (v as Record<string, unknown>).compte : null;
+    return typeof c === "string" ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lire (et retirer) la cible gardée pour cet écran, si elle est récente et visée par ce compte. Celle d'un autre compte, ou
+ * sans compte, est retirée sans être remise.
+ */
+export function prendre(ecran: string, compte: string | null): string | null {
+  try {
+    const brut = sessionStorage.getItem(CLE);
+    const v: unknown = JSON.parse(brut ?? "null");
     if (!v || typeof v !== "object") return null;
+    if (!compte || compteDeLaCible(brut) !== compte) {
+      sessionStorage.removeItem(CLE);
+      return null;
+    }
     const { ecran: e, id, t } = v as Record<string, unknown>;
     if (e !== ecran) return null;
     sessionStorage.removeItem(CLE);
@@ -38,21 +61,23 @@ function prendre(ecran: string): string | null {
 /** Recevoir ce que la recherche vise dans cet écran : à son arrivée, puis tant qu'il est ouvert. */
 export function useCible(ecran: string, recevoir: (id: string) => void): void {
   const f = useRef(recevoir);
+  // Le compte de la coquille, lu au rendu : à l'arrivée d'un écran, celui de l'onglet (compte-onglet.ts) est encore l'ancien.
+  const compte = useCompteOnglet();
   useEffect(() => {
     f.current = recevoir;
   });
   useEffect(() => {
-    const id = prendre(ecran);
+    const id = prendre(ecran, compte);
     if (id) f.current(id);
     const ecouter = (e: Event) => {
       const d = (e as CustomEvent<Cible>).detail;
       if (d?.ecran !== ecran) return;
-      prendre(ecran);
+      prendre(ecran, compte);
       f.current(d.id);
     };
     window.addEventListener(EVENEMENT, ecouter);
     return () => window.removeEventListener(EVENEMENT, ecouter);
-  }, [ecran]);
+  }, [ecran, compte]);
 }
 
 /** Une couleur calculée sans rien à l'écran : « transparent », ou une transparence nulle (rgba(…, 0), color(… / 0)). */

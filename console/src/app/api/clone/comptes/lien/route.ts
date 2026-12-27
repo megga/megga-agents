@@ -4,6 +4,7 @@ import { pret } from "@/lib/base";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { fournisseurDe, SERVICES, type Service } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 
 // Le lien de consentement pour brancher un compte (Google au lot C2.3, Microsoft au lot C4.5 du clone) : le titulaire branche
@@ -32,7 +33,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { service?: unknown; ecriture?: unknown; accord?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { service?: unknown; ecriture?: unknown; accord?: unknown } | null;
   if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
   const boite = c!.service === "gmail" || c!.service === "outlook";
   if (boite && c!.accord !== true) return refus(400, TC.erreurChamps);

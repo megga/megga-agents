@@ -1641,18 +1641,31 @@ def test_un_retrait_en_echec_apres_l_envoi_ne_renvoie_pas_l_e_mail(url, monkeypa
     assert sorted(sujets(t)) == PREVENUS, "chaque e-mail une fois"
 
 
-class PorteIndisponible(PorteAlertes):
-    """La porte répond `statut` jusqu'à `jusqua`, puis envoie ; chaque essai noté."""
+class Horloge:
+    """L'heure que lit atelier.parrainage (mise à la place de son module `time`) : elle n'avance que quand l'essai le dit.
+    Le reste de l'atelier garde l'heure du système."""
 
-    def __init__(self, statut: int = 503, **k):
+    sleep = staticmethod(time.sleep)
+
+    def __init__(self):
+        self.maintenant = time.time()
+
+    def time(self) -> float:
+        return self.maintenant
+
+
+class PorteIndisponible(PorteAlertes):
+    """La porte répond `statut` jusqu'à `jusqua` (à l'heure de `horloge`), puis envoie ; chaque essai noté."""
+
+    def __init__(self, statut: int = 503, horloge=time.monotonic, **k):
         super().__init__(**k)
-        self.statut, self.jusqua, self.essais = statut, 0.0, []
+        self.statut, self.horloge, self.jusqua, self.essais = statut, horloge, 0.0, []
 
     async def courriel_gabarit(self, a, donnees, theme="clair"):
         from atelier.porte import PorteErreur
 
-        self.essais.append(time.monotonic())
-        if time.monotonic() < self.jusqua:
+        self.essais.append(self.horloge())
+        if self.horloge() < self.jusqua:
             raise PorteErreur(self.statut, "indisponible")
         return await super().courriel_gabarit(a, donnees, theme)
 
@@ -1661,20 +1674,23 @@ class PorteIndisponible(PorteAlertes):
 def test_une_porte_indisponible_une_seconde_ne_perd_pas_les_e_mails(url, monkeypatch, statut):
     """Les événements d'un même paiement arrivent dans la même seconde, et chacun retentait tous les e-mails dus. Avant :
     les trois essais s'épuisaient en une seconde, et les e-mails étaient perdus pour de bon (relecture de la seconde
-    ronde). Les essais d'un même e-mail sont espacés ; une porte injoignable ou mal réglée (503) ne les use pas."""
+    ronde). Les essais d'un même e-mail sont espacés ; une porte injoignable ou mal réglée (503) ne les use pas. L'essai
+    avance l'heure lui-même : sur un poste chargé, les trois événements prenaient plus que l'espacement (CI, 23.12.2026)."""
     from atelier import parrainage as module
 
+    horloge = Horloge()
+    monkeypatch.setattr(module, "time", horloge)
     monkeypatch.setattr(module, "ESPACEMENTS", (0.6, 0.6))
-    porte = PorteIndisponible(statut)
+    porte = PorteIndisponible(statut, horloge.time)
     t = parrainage_avec(url, porte)
     porte.essais.clear()  # l'e-mail d'inscription de f1, parti à la mise en place
-    porte.jusqua = time.monotonic() + 1.0
+    porte.jusqua = horloge.time() + 1.0
     assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
     maj = {"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {}}
     assert evenement(t, "customer.subscription.updated", maj).status_code == 200
     assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
     assert len(porte.essais) == 2, "un essai par e-mail dans la même seconde, pas trois"
-    time.sleep(max(0.0, porte.jusqua - time.monotonic()) + 0.1)  # la porte est revenue
+    horloge.maintenant += 1.1  # la porte est revenue
     for _ in range(3):
         assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200
     assert sorted(sujets(t)) == PREVENUS and dus(t) == []

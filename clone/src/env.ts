@@ -35,8 +35,8 @@ export interface Env {
    */
   PAIEMENT?: string;
   /**
-   * La veille des comptes sans abonnement (src/porte/veille.ts) : « fermee » (par défaut : le passage du jour ne fait rien),
-   * « a-vide » (il compte ce qu'il ferait, sans rien écrire) ou « ouverte ». Seul le paiement réel est concerné.
+   * La veille des comptes sans abonnement, jamais abonnés compris (src/porte/veille.ts) : « fermee » (par défaut : le passage du
+   * jour ne fait rien), « a-vide » (il compte ce qu'il ferait, sans rien écrire) ou « ouverte ». Seul le paiement réel est concerné.
    */
   VEILLE?: string;
   /**
@@ -46,7 +46,8 @@ export interface Env {
   AVIS_EFFACEMENT?: string;
   /**
    * L'effacement à douze mois sans retour (src/porte/effacement-douze.ts) : « fermee » (par défaut), « a-vide » (le passage du
-   * jour compte ce qu'il effacerait, sans rien écrire) ou « ouverte ». Jamais ouvert par une session de la boucle.
+   * jour compte ce qu'il effacerait, sans rien écrire) ou « ouverte ». Jamais ouvert par une session de la boucle, ni avant la
+   * fermeture des comptes effacés dans la console (sa variable FERMETURE_EFFACES).
    */
   EFFACEMENT?: string;
   /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */

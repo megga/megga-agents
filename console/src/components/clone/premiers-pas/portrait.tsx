@@ -10,8 +10,8 @@ import { Bouton, Ecran, Fa, LienDiscret, Pied } from "../onboarding/coquille";
 import { appeler, enSortie } from "./garde";
 
 // Le Portrait (écran 7 de l'onboarding K, lot O5b ; pré-production validée par Julien le 20.12.2026, pp-7 et pp-etat-7-vide) :
-// le travail repris et son « Corriger » (retour à l'écran 3, puis un nouveau calcul), l'équipe proposée (0 à 3 spécialistes, à
-// cocher) et « Ajouter » (les 283), les tâches repérées en puces et « Autre chose », le livrable et son « Corriger ». La porte
+// le travail repris et son « Corriger » (retour à l'écran 3, puis un nouveau calcul), les tâches repérées en puces et « Autre
+// chose » (le clone), les agents proposés (0 à 3, à cocher) et « Ajouter » (les 283), le livrable et son « Corriger ». La porte
 // calcule (POST /accueil/portrait) ; l'écran la relit toutes les 1,75 s, 90 s au plus, les formes de la pré-production à la
 // place de ce qui vient. « Continuer » reste toujours possible : le Portrait n'enferme jamais le client.
 
@@ -232,7 +232,7 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
     </Pied>
   );
 
-  // Écrans 3 et 4 passés (pp-etat-7-vide) : le contenu à fournir, et « Continuer ».
+  // Écrans 3 et 4 passés (pp-etat-7-vide) : ce qui manque, et « Continuer ».
   if (sansRien)
     return (
       <Ecran titre={T.titre} pied={pied}>
@@ -242,11 +242,13 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
     );
 
   // Les étapes : l'équipe et les tâches viennent ensemble (analyse puis équipe), le livrable après.
+  // Une lecture en panne, ou 90 s passées, arrête la relecture : ce qui n'est pas venu se dit comme un échec, avec « Réessayer ».
+  const arrete = panne || tropLong;
   const etatEquipe = !calcul ? (panne ? "echec" : "en_cours") : etapeDe(calcul, "analyse") === "echec" ? "echec" : etapeDe(calcul, "equipe");
-  const equipeEchec = etatEquipe === "echec" || (tropLong && enAttente(etatEquipe));
+  const equipeEchec = etatEquipe === "echec" || (arrete && enAttente(etatEquipe));
   const equipeVient = !equipeEchec && enAttente(etatEquipe);
   const livrable = calcul?.livrable;
-  const livrableEchec = !!livrable && (livrable.etat === "echec" || (tropLong && enAttente(livrable.etat)));
+  const livrableEchec = !!livrable && (livrable.etat === "echec" || (arrete && enAttente(livrable.etat)));
   const proposes = calcul && !equipeVient && !equipeEchec ? calcul.equipe : [];
   const lignesAjoutees = ajoutes.filter((id) => !proposes.some((e) => e.specialiste === id));
   const tachesVues = calcul && !equipeVient && !equipeEchec ? calcul.taches : [];
@@ -283,6 +285,57 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
             {TC.corriger}
           </button>
         </div>
+      )}
+
+      {/* Le clone d'abord, puis les agents (docs/clones-et-agents.md) : la pré-production du 20.12.2026 avait l'ordre inverse. */}
+      {(equipeVient || tachesVues.length > 0) && (
+        <>
+          <span className="ob-lib" id="portrait-taches">
+            {T.taches}
+          </span>
+          <div className="ob-puces ob-pt-puces" role="group" aria-labelledby="portrait-taches">
+            {equipeVient ? (
+              <span className="contents" aria-busy="true">
+                {["150px", "118px"].map((l) => (
+                  <span key={l} aria-hidden className="ob-pt-puce-forme" style={{ "--l": l } as React.CSSProperties} />
+                ))}
+              </span>
+            ) : (
+              tachesVues.map((t) => (
+                  <button
+                    key={t.rang}
+                    type="button"
+                    className="ob-puce ob-pt-arrive"
+                    aria-pressed={taches.includes(t.rang)}
+                    onClick={() => setTaches((x) => (x.includes(t.rang) ? x.filter((y) => y !== t.rang) : [...x, t.rang]))}
+                  >
+                    {t.texte}
+                  </button>
+                ))
+            )}
+            {!autreOuvert && (
+              <button
+                type="button"
+                className="ob-puce ob-plus"
+                onClick={() => {
+                  // Le champ prend la place de la puce, et la main.
+                  flushSync(() => setAutreOuvert(true));
+                  champAutre.current?.focus();
+                }}
+              >
+                <Fa nom="plus" />
+                {P.autreChose}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {/* Ouvert, le champ reste, même si l'équipe échoue ensuite : ce qui y est écrit ne se perd pas. */}
+      {autreOuvert && (
+        <label className="ob-ch">
+          <span className="ob-lib">{T.autre}</span>
+          <input ref={champAutre} type="text" autoComplete="off" maxLength={LIMITES.autre} value={autre} onChange={(e) => setAutre(e.target.value)} className="ob-in" />
+        </label>
       )}
 
       <span className="ob-lib ob-pt-etiquette" id="portrait-equipe" tabIndex={-1}>
@@ -376,56 +429,6 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
             </p>
           </div>
         </div>
-      )}
-
-      {(equipeVient || tachesVues.length > 0) && (
-        <>
-          <span className="ob-lib" id="portrait-taches">
-            {T.taches}
-          </span>
-          <div className="ob-puces ob-pt-puces" role="group" aria-labelledby="portrait-taches">
-            {equipeVient ? (
-              <span className="contents" aria-busy="true">
-                {["150px", "118px"].map((l) => (
-                  <span key={l} aria-hidden className="ob-pt-puce-forme" style={{ "--l": l } as React.CSSProperties} />
-                ))}
-              </span>
-            ) : (
-              tachesVues.map((t) => (
-                  <button
-                    key={t.rang}
-                    type="button"
-                    className="ob-puce ob-pt-arrive"
-                    aria-pressed={taches.includes(t.rang)}
-                    onClick={() => setTaches((x) => (x.includes(t.rang) ? x.filter((y) => y !== t.rang) : [...x, t.rang]))}
-                  >
-                    {t.texte}
-                  </button>
-                ))
-            )}
-            {!autreOuvert && (
-              <button
-                type="button"
-                className="ob-puce ob-plus"
-                onClick={() => {
-                  // Le champ prend la place de la puce, et la main.
-                  flushSync(() => setAutreOuvert(true));
-                  champAutre.current?.focus();
-                }}
-              >
-                <Fa nom="plus" />
-                {P.autreChose}
-              </button>
-            )}
-          </div>
-        </>
-      )}
-      {/* Ouvert, le champ reste, même si l'équipe échoue ensuite : ce qui y est écrit ne se perd pas. */}
-      {autreOuvert && (
-        <label className="ob-ch">
-          <span className="ob-lib">{T.autre}</span>
-          <input ref={champAutre} type="text" autoComplete="off" maxLength={LIMITES.autre} value={autre} onChange={(e) => setAutre(e.target.value)} className="ob-in" />
-        </label>
       )}
 
       {avecLivrable && (

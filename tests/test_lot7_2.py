@@ -5,6 +5,7 @@ import time
 import json
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -239,7 +240,12 @@ def test_du_brouillon_a_l_annonce(alix):
     # Pas dans le même tour que le brouillon
     with pytest.raises(ValueError, match="pas encore vu le brouillon"):
         run(o["creer_annonce"](t1))
-    r = run(o["creer_annonce"](Tour(GREG, "t2")))
+    # Ni par un oui écrit avant que le brouillon ne soit à l'écran (`vu`, donné par le panneau)
+    prepare = etats.lire(GREG, "brouillon")["quand"]
+    with pytest.raises(ValueError, match="pas encore vu le brouillon"):
+        run(o["creer_annonce"](SimpleNamespace(user_id=GREG, run_id="t2", metadata={"tour": "t2", "vu": prepare - 1})))
+    assert "cologny-nouvelle" not in site.annonces
+    r = run(o["creer_annonce"](SimpleNamespace(user_id=GREG, run_id="t2", metadata={"tour": "t2", "vu": prepare + 1})))
     assert "Annonce créée, slug cologny-nouvelle, avec 2 photo(s)" in r and "plaquette PDF est rangée" in r
     envoi = site.annonces["cologny-nouvelle"]["envoi"]
     assert envoi["prix"] == {"montant": 9500000, "devise": "CHF"} and envoi["description"] == ["Une villa lumineuse.", ["liste", ["Piscine", "Jardin"]]]

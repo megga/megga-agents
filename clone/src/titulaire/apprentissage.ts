@@ -18,6 +18,7 @@ import type { Magasin } from "./magasin";
 import { GARDE } from "./purges";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
+import { tropLongAComposer } from "./texte-borne";
 
 /** Ce que le mode Learning observe. */
 export type Canal = "comptes" | "ecran";
@@ -121,6 +122,7 @@ export function acquis(m: Magasin, maintenant = Date.now()): Acquis {
     regles: n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure <> 0") + Math.min(PREFERENCES_MAX, n("SELECT COUNT(*) AS n FROM regles WHERE active = 1 AND dure = 0")),
     missions: Math.min(MISSIONS_MAX, n("SELECT COUNT(*) AS n FROM missions WHERE etat = 'acceptee'")),
     habitudes: n(`SELECT COUNT(*) AS n FROM faits WHERE source IN ('seance_habitude', 'ecran') AND confirme = 1 AND sensible = 0 AND ${enCours}`, maintenant),
+    // Tous, même ceux dont le titre est vidé (entetes.ts) : une purge ne fait pas bouger le score.
     evenements: n("SELECT COUNT(*) AS n FROM evenements"),
     jeuTours: jeu?.tours ?? 0,
     jeuTrompes: jeu?.trompes ?? 0,
@@ -484,7 +486,9 @@ export function lireObservations(brut: unknown): Observation[] {
   if (!Array.isArray(brut) || !brut.length || brut.length > OBSERVATIONS_MAX) throw new Error(`observations invalides : de 1 à ${OBSERVATIONS_MAX} attendues`);
   return brut.map((o) => {
     const x = (o ?? {}) as Record<string, unknown>;
-    const app = typeof x.app === "string" ? x.app.normalize("NFC").replace(/\s+/g, " ").trim() : "";
+    // Borné avant le nettoyage : un nom trop long est refusé comme un nom vide.
+    const lu = typeof x.app === "string" ? x.app.replace(/\s+/g, " ").trim() : "";
+    const app = tropLongAComposer(lu, 40) ? "" : lu.normalize("NFC");
     const debut = typeof x.debut === "string" ? Date.parse(x.debut) : Number(x.debut);
     const minutes = Number(x.minutes);
     if (!app || app.length > 40 || /[/\\@:]/.test(app)) throw new Error("observation invalide : le nom de l'application seulement (40 caractères)");

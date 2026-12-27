@@ -7,6 +7,8 @@ import { expect, type Page, test } from "@playwright/test";
 // téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.152" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -360,8 +362,9 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   // Le Portrait (écran 7, lot O5b) : la porte simulée ici pour jouer chaque état (le calcul, l'échec, le plafond, sans livrable,
   // rien à calculer) ; la dernière fois, la vraie porte calcule, et sa clé part avec les réponses.
   const CLE = `p2_${"a".repeat(64)}`;
-  let modePortrait: "calcul" | "echec" | "plafond" | "absent" | "vide" | "relance" | "relancePlafond" | "reel" = "vide";
+  let modePortrait: "calcul" | "echec" | "plafond" | "absent" | "vide" | "relance" | "relancePlafond" | "coupure" | "reel" = "vide";
   let envoisRelance = 0;
+  let coupee = true;
   let lecturesPortrait = 0;
   const lances: unknown[] = [];
   const corrections: unknown[] = [];
@@ -397,6 +400,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
       if (modePortrait === "relancePlafond") return vue({ etat: "plafond" }, { restantes: 0 });
       return envoisRelance === 2 ? vue({ etat: "en_cours" }) : vue({ etat: "fait", texte: LIVRABLE });
     }
+    if (modePortrait === "coupure") return coupee ? vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] }) : vue({ etat: "fait", texte: LIVRABLE });
     // Le calcul : l'équipe et les tâches à la deuxième lecture, le livrable à la quatrième.
     lecturesPortrait++;
     if (lecturesPortrait < 3) return vue({ etat: "attente" }, { etapes: [{ cle: "analyse", etat: "en_cours" }, { cle: "equipe", etat: "attente" }, { cle: "livrable", etat: "attente" }], equipe: [], taches: [] });
@@ -408,6 +412,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     if (route.request().method() === "POST") lances.push(route.request().postDataJSON());
     // Le premier envoi lance le calcul ; le second est « Réessayer » ; ensuite, les relectures.
     if (modePortrait === "relance" || modePortrait === "relancePlafond") envoisRelance += route.request().method() === "POST" ? 1 : envoisRelance >= 2 ? 1 : 0;
+    if (modePortrait === "coupure" && route.request().method() === "GET") return route.fulfill({ status: 502, json: {} });
     await route.fulfill({ json: portrait() });
   });
   await page.route("**/api/clone/premiers-pas/portrait/corriger", async (route) => {
@@ -420,8 +425,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${PP}/portrait`);
   await expect(ici(page)).toHaveText("Portrait");
-  // Rien à calculer (pp-etat-7-vide) : le contenu à fournir, et « Continuer ».
-  await expect(page.locator("main")).toContainText("[à fournir\u00A0: contenu]");
+  // Rien à calculer (pp-etat-7-vide) : le fait, et « Continuer ».
+  await expect(page.locator("main")).toContainText("Métier et outils non renseignés");
   await capture(page, "portrait-vide");
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "portrait-vide-tel");
@@ -432,10 +437,19 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
   await expect(continuer()).toBeEnabled();
   await capture(page, "portrait-echec");
+  // La relecture coupée pendant le calcul : l'échec et « Réessayer », jamais les formes d'attente sans fin.
+  modePortrait = "coupure";
+  await page.reload();
+  await expect(page.locator("main")).toContainText("Un souci est survenu.");
+  await expect(page.locator(".ob-pt-forme")).toHaveCount(0);
+  coupee = false;
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.locator(".ob-pt-texte")).toContainText("Madame Favre");
+  await expect(page.locator("#portrait-equipe")).toBeFocused();
   // Le plafond : l'équipe et les tâches, le livrable dit plafond, sans « Corriger ».
   modePortrait = "plafond";
   await page.reload();
-  await expect(page.locator("main")).toContainText("[à fournir\u00A0: plafond]");
+  await expect(page.locator("main")).toContainText("Limite atteinte");
   await expect(page.locator(".ob-pt-preuve").getByRole("button", { name: "Corriger" })).toHaveCount(0);
   await capture(page, "portrait-plafond");
   // Sans livrable (pas d'adresse, ou rien à produire) : ni son titre ni sa carte.
@@ -452,7 +466,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   envoisRelance = 0;
   await page.reload();
   const preuve = page.locator(".ob-pt-preuve");
-  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await expect(preuve).toContainText("Un souci est survenu.");
   await page.getByRole("checkbox", { name: /Comptable/ }).check({ force: true });
   await page.getByRole("button", { name: "Préparer les factures du mois" }).click();
   await capture(page, "portrait-livrable-echec");
@@ -468,21 +482,25 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   modePortrait = "relancePlafond";
   envoisRelance = 0;
   await page.reload();
-  await expect(preuve).toContainText("[à fournir\u00A0: échec]");
+  await expect(preuve).toContainText("Un souci est survenu.");
   await preuve.getByRole("button", { name: "Réessayer" }).click();
-  await expect(preuve).toContainText("[à fournir\u00A0: plafond]");
+  await expect(preuve).toContainText("Limite atteinte");
   await expect(preuve.getByRole("button")).toHaveCount(0);
   // Le calcul : les formes de la pré-production à la place de l'équipe, des tâches et du livrable ; rien ne bouge à l'arrivée.
   modePortrait = "calcul";
   await page.reload();
   await expect(page.locator(".ob-pt-forme")).toHaveCount(3);
   await capture(page, "portrait-calcul");
+  // L'entrée de l'écran (12 px) finie avant de mesurer ; le calcul, lui, dure deux relectures de 1,75 s.
+  await page.waitForTimeout(800);
   const haut = (await page.locator(".ob-carte").boundingBox())!.y;
   await expect(page.getByRole("checkbox", { name: /Gardien de marque/ })).toBeVisible({ timeout: 15_000 });
   expect((await page.locator(".ob-carte").boundingBox())!.y).toBe(haut);
   // Le métier repris, et sa correction possible.
   await expect(page.locator(".ob-pt-resume")).toContainText("Graphiste indépendante à Lausanne.");
   expect(lances.at(-1)).toEqual({ travail: "Graphiste indépendante à Lausanne.", outils: ["gmail", "stripe"] });
+  // Le clone d'abord, puis les agents, puis l'exemple (docs/clones-et-agents.md).
+  await expect(page.locator(".ob-carte").locator("#portrait-taches, #portrait-equipe, #portrait-livrable")).toHaveText(["Pour votre clone", "Vos agents", "Un exemple pour votre métier"]);
   // L'équipe : on coche ; « Ajouter » ouvre les 283, une recherche, et la ligne choisie rejoint l'équipe.
   await page.getByRole("checkbox", { name: /Gardien de marque/ }).check({ force: true });
   await page.getByRole("button", { name: /^Ajouter/ }).click();

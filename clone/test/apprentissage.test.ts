@@ -3,7 +3,7 @@
 // les comptes en direct et l'écran (avec accord exprès).
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Acquis, AFFICHE_MAX, calculer, RIEN } from "../commun/apprentissage";
 import { instanceDe } from "../src/porte/instances";
 import * as apprentissage from "../src/titulaire/apprentissage";
@@ -435,6 +435,39 @@ describe("le mode Learning : l'observation", () => {
     await appel("/apprentissage", jeton, { canaux: { ecran: false } }, "PUT");
     expect((await appel("/apprentissage", jeton)).corps.accordEcran).toBeNull();
     expect((await appel("/apprentissage", jeton, { canaux: { ecran: true } }, "PUT")).statut).toBe(400);
+  });
+
+  it("le nom d'une application est borné avant le nettoyage : trop long, refusé sans être composé ; à sa borne, accepté comme avant", () => {
+    const lue = (app: string) => apprentissage.lireObservations([{ app, debut: Date.now(), minutes: 5, appareil: "ordinateur" }])[0].app;
+    const recus = (app: string) => {
+      const espion = vi.spyOn(String.prototype, "normalize");
+      try {
+        try {
+          lue(app);
+        } catch {
+          // Refusé : seules les longueurs comptent ici.
+        }
+        return espion.mock.contexts.map((t) => String(t).length);
+      } finally {
+        espion.mockRestore();
+      }
+    };
+    const REFUS = "observation invalide : le nom de l'application seulement (40 caractères)";
+    for (const n of [161, 5000]) {
+      expect(() => lue("a".repeat(n))).toThrow(REFUS);
+      expect(Math.max(0, ...recus("a".repeat(n)))).toBeLessThanOrEqual(160);
+    }
+    const quatre = "\u1fa7".normalize("NFD");
+    expect([...quatre]).toHaveLength(4);
+    expect(lue(quatre.repeat(40))).toBe("\u1fa7".repeat(40));
+    expect(() => lue(quatre.repeat(41))).toThrow(REFUS);
+    // Quarante unités au plus : vingt émojis.
+    expect(lue("\u{1f33f}".repeat(20))).toBe("\u{1f33f}".repeat(20));
+    expect(() => lue("\u{1f33f}".repeat(21))).toThrow(REFUS);
+    const rempli = `${" \n".repeat(5000)}Final${"\t ".repeat(5000)}Cut${"\u2028".repeat(5000)}`;
+    expect(lue(rempli)).toBe("Final Cut");
+    expect(recus(rempli)).toEqual([9]);
+    for (const vide of ["", "   "]) expect(() => lue(vide)).toThrow(REFUS);
   });
 
   it("les comptes en direct : une source finie repart sur ce qui est arrivé depuis, toutes les heures, et un mail envoyé compte", async () => {

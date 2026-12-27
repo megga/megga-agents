@@ -5,6 +5,10 @@
 @import "./admin.css";
 /* La coquille de l'onboarding K (pré-production du 20.12.2026), ses variables --ob-* et ses pièces ob- (onboarding.css). */
 @import "./onboarding.css";
+/* L'étape de sécurité du clone dans cette coquille (maquette du 22.12.2026) : ses seules pièces, préfixées sc- (securite.css). */
+@import "./securite.css";
+/* Le bouton qui se tient 3 secondes : « J'ai noté mes codes » (appui.css). */
+@import "./appui.css";
 
 /* Le sombre de la maquette s'appelle « Nuit douce » : data-theme="douce" (posé par le thème, ou par l'appareil). */
 @custom-variant dark (&:is([data-theme="douce"] *));
@@ -297,26 +301,7 @@
 @keyframes flotte {
   50% { transform: translateY(-8px); }
 }
-@keyframes sol {
-  50% { transform: scaleX(0.88); opacity: 0.7; }
-}
-@keyframes monte {
-  from { opacity: 0; transform: translateY(10px) scale(0.96); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes secoue {
-  20%, 60% { transform: translateX(-8px); }
-  40%, 80% { transform: translateX(8px); }
-}
-@keyframes nouveau {
-  0% { background: var(--soft); transform: scale(0.96); }
-  30% { transform: scale(1.02); }
-  100% { background: transparent; transform: none; }
-}
 .flotte { animation: flotte 3.4s ease-in-out infinite; }
-.sol { animation: sol 3.4s ease-in-out infinite; }
-.monte { animation: monte 0.35s cubic-bezier(0.2, 0.9, 0.25, 1.2) both; }
-.secoue { animation: secoue 0.4s ease; }
 /* La fenêtre « Confirmez votre identité » (la toile, .c-etape et .c-meth.attente) : une étape arrive de la droite ; la clé
    attendue bat doucement. */
 @keyframes etape-preuve {
@@ -328,9 +313,8 @@
 }
 .etape-preuve { animation: etape-preuve 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .pouls-preuve { animation: pouls-preuve 1s ease-in-out infinite; }
-.nouveau { animation: nouveau 1.4s ease; }
 @media (prefers-reduced-motion: reduce) {
-  .flotte, .sol, .monte, .secoue, .nouveau, .points i, .etape-preuve, .pouls-preuve { animation: none !important; }
+  .flotte, .points i, .etape-preuve, .pouls-preuve { animation: none !important; }
 }
 
 /* La fenêtre « Se connecter à … » (maquette du logiciel, cx-fen) : elle grandit depuis le bouton de la carte (--depart),
@@ -648,65 +632,6 @@
 @media (prefers-reduced-motion: reduce) {
   .kd-pousse, .kd-entre { animation: none; }
 }
-
-/*
- * Les écrans d'entrée des clients (connexion, création du clone, « Presque fini », codes, mot de passe oublié, première
- * protection) : la nouvelle DA de la toile « Logiciel du clone », page Connexion (29.11.2026). Sombre seulement, comme la
- * toile (le clair abîme les mascottes détourées) : fond #121416, cartes #1E2023, champs #27292D, bleu #0866FF, Poppins. La
- * tête GG (l'ancienne DA) n'y est plus. .entree-clone : la page ; html.entree-actif : posé tant qu'elle est ouverte, pour
- * les fenêtres et les listes qui s'ouvrent hors d'elle (portails).
- */
-.entree-clone,
-:root.entree-actif {
-  --bg: #121416;
-  --side: #121416;
-  --eleve: #1e2023;
-  --carte: #1e2023;
-  --champ: #27292d;
-  --hover: #2f3135;
-  --line: #37393e;
-  --ink: #ecedef;
-  --muted: #a0a3aa;
-  --faint: #7c7f87;
-  --c-eteint-fond: #27292d;
-  --c-eteint-texte: #7c7f87;
-  --accent: #0866ff;
-  --on-accent: #ffffff;
-  --bleu: #0866ff;
-  --on-bleu: #ffffff;
-  --rouge: #ff8e85;
-  --coupe: #e5484d;
-  --trait: rgba(255, 255, 255, 0.075);
-  --trait-fort: rgba(255, 255, 255, 0.16);
-  --shadow: none;
-  --background: var(--bg);
-  --foreground: var(--ink);
-  --card: #232528;
-  --card-foreground: var(--ink);
-  --popover: #232528;
-  --popover-foreground: var(--ink);
-  --primary: var(--bleu);
-  --primary-foreground: var(--on-bleu);
-  --secondary: var(--champ);
-  --secondary-foreground: var(--ink);
-  --muted-foreground: var(--muted);
-  --accent-foreground: var(--ink);
-  --border: var(--trait);
-  --input: var(--trait);
-  --ring: var(--ink);
-  color-scheme: dark;
-}
-.entree-clone,
-:root.entree-actif body {
-  font-family: var(--font-poppins), system-ui, sans-serif;
-}
-:root.entree-actif body {
-  background: var(--bg);
-}
-:is(.entree-clone, :root.entree-actif) .font-extrabold { font-weight: 500; }
-:is(.entree-clone, :root.entree-actif) .font-bold { font-weight: 500; }
-:is(.entree-clone, :root.entree-actif) .font-semibold { font-weight: 500; }
-:is(.entree-clone, :root.entree-actif) .text-marque { color: var(--rouge); }
 
 /*
  * Le logiciel du titulaire (/clone, hors entrée) : la DA de la toile « Logiciel du clone » (project/app.css, lot 5 de l'audit).
@@ -1264,6 +1189,9 @@
    respirent à côté de « En cours », immobiles quand le mouvement est réduit. */
 .jr-ondes { display: flex; align-items: center; gap: 3px; height: 14px; flex: none; }
 .jr-ondes i { width: 3px; border-radius: 3px; background: color-mix(in srgb, var(--c-texte) 85%, var(--jr-sous, var(--c-fond))); }
+/* Les mêmes, plus fines, dans la ligne d'une tâche confiée (le fil de la conversation). */
+.jr-ondes.confiee { gap: 2px; margin: 0 4px 0 2px; }
+.jr-ondes.confiee i { width: 2px; background: var(--c-texte-2); }
 @media (prefers-reduced-motion: no-preference) {
   .jr-ondes i { animation: jr-onde 1.2s ease-in-out infinite; }
   .jr-ondes i:nth-child(2n) { animation-delay: 0.15s; }

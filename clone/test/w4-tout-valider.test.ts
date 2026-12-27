@@ -203,6 +203,16 @@ describe("tout valider pour ce workflow", () => {
     expect(await envoyes(titulaire)).toEqual(["Simple"]);
   });
 
+  it("jamais en groupe : un mail qui garde un champ numéroté, dans son corps ou son sujet, même sous le motif d'une routine", async () => {
+    const { jeton, titulaire } = await titulaireAvecJulie("w4-champ@exemple.fr");
+    const w = await tache(titulaire, true);
+    const simple = await proposer(titulaire, w, "Simple", undefined, { corps: "Votre demande [TICKET_4521] est close." });
+    const corps = await proposer(titulaire, w, "Corps", undefined, { corps: "Votre commande [COMMANDE_1] est prête." });
+    const sujet = await proposer(titulaire, w, "Votre commande [COMMANDE_1]");
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [simple, corps, sujet] })).corps).toEqual({ valides: [simple], ecartes: [corps, sujet] });
+    expect(await envoyes(titulaire)).toEqual(["Simple"]);
+  });
+
   it("jamais en groupe : une règle pas encore confirmée, un outil tiers, même sous le motif d'une routine", async () => {
     const { jeton, titulaire } = await titulaireAvecJulie("w4-regle-tiers@exemple.fr");
     // Une règle dite en mots, traduite (« relance ») mais pas encore confirmée par le titulaire.

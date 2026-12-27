@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { connexion } from "./connexion";
+import { connexion, parEmail } from "./connexion";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), avec la vraie porte (CLONE_DIR) : depuis la connexion,
@@ -56,17 +56,23 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   const oubli = await (await browser.newContext({ locale: "fr-FR", extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } })).newPage();
   oubli.on("pageerror", (e) => erreurs.push(e.message));
   await oubli.goto(`${APP}/connexion`);
+  await parEmail(oubli);
   await oubli.getByRole("link", { name: "Mot de passe oublié", exact: true }).click();
   await expect(oubli.getByRole("heading", { name: "Mot de passe oublié" })).toBeVisible();
-  // Le retour est sous la carte (la toile, C. Mot de passe oublié) et mène à la connexion.
+  // Le retour, à gauche du bouton, mène à la connexion.
   await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveAttribute("href", "/connexion");
   await oubli.getByLabel("E-mail").fill(COURRIEL);
   await oubli.getByRole("button", { name: "Recevoir un code" }).click();
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
-  // Le deuxième temps garde sa forme : pas de retour sous la carte.
+  // Le deuxième temps a son adresse : Précédent revient à l'e-mail rempli, Suivant au code ; « Renvoyer le code » à gauche.
+  await expect(oubli).toHaveURL(`${APP}/connexion/oublie/code`);
+  await oubli.goBack();
+  await expect(oubli.getByLabel("E-mail")).toHaveValue(COURRIEL);
+  await oubli.goForward();
+  await expect(oubli.getByRole("button", { name: "Renvoyer le code" })).toBeVisible();
   await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
   // Le titre lie les petits mots au suivant (espaces insécables, « mot\u00a0de\u00a0passe ») : \s les accepte.
-  const code = (await recu((t) => /Changer\sde\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
+  const code = (await recu((t) => /Changer\sle\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
@@ -90,5 +96,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await oubli.goto(`${APP}/clone/securite/activite`);
   await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
 
+  // Fermé ici : laissé ouvert, il fournirait l'image de page d'un échec d'un parcours suivant (Playwright prend le premier).
+  await oubli.context().close();
   expect(erreurs).toEqual([]);
 });

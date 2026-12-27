@@ -10,7 +10,8 @@
 // de la tâche est rendu seulement si l'arrêt tombe avant son premier tour payé. Ce qui est fait reste fait (au journal), ce
 // qui attend dans « À valider » y reste sans reprise ; un mail envoyé seul par la demande (ou un workflow qu'elle a lancé), encore dans sa fenêtre
 // d'annulation et jamais tenté (mains.ts, annuler), est annulé, jamais un mail parti après un « Oui » du titulaire. La pause du titulaire arrête aussi la tâche
-// en cours (instance.ts, regler).
+// en cours (instance.ts, regler), sauf une reprise dont l'état se lit encore et qu'elle tient (arreterParPause). La pause ou l'archive d'un agent (lot M1 de la barre) arrête ses tâches et annule de même
+// tous ses mails envoyés seuls encore dans leur fenêtre (annulerEnvoisDe ; mains.ts, partirSeul, le relit au départ).
 
 import { annuler, oublierTexte } from "./mains";
 import type { Magasin } from "./magasin";
@@ -24,8 +25,8 @@ export const racineDe = (m: Magasin, tache: string): string | null =>
  * La demande qui tourne (Magasin.enCours), de l'annonce de son identifiant à sa fin (la reprise figée ou non) : un arrêt
  * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
  */
-export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string }, f: () => Promise<T>): Promise<T> {
-  m.enCours = { ...x };
+export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; preparation?: { fin?: number } }, f: () => Promise<T>): Promise<T> {
+  m.enCours = { ...x, debut: Date.now() };
   try {
     return await f();
   } finally {
@@ -35,13 +36,19 @@ export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; 
 
 /**
  * La demande de cette tâche est-elle arrêtée ? Une lecture, à chaque point de contrôle : l'arrêt noté sur la tâche de départ,
- * ou demandé pour la demande en cours avant que sa ligne n'existe.
+ * ou demandé pour la demande en cours avant que sa ligne n'existe. Une tâche confiée s'arrête aussi seule, son arrêt noté sur
+ * sa propre ligne : son agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) ; la demande du clone
+ * continue.
  */
 export function arretee(m: Magasin, t: { id: string; trace?: string }): boolean {
   const racine = t.trace ?? t.id;
   if (m.enCours?.tache === racine && m.enCours.arret) return true;
-  return (m.sql<{ a: number | null }>("SELECT arret_le AS a FROM taches WHERE id = ?", racine)[0]?.a ?? null) !== null;
+  return m.sql("SELECT 1 FROM taches WHERE id IN (?, ?) AND arret_le IS NOT NULL", racine, t.id).length > 0;
 }
+
+/** Une tâche confiée arrêtée seule (son agent mis au repos), la demande qui l'a confiée ne l'étant pas. */
+export const arreteeSeule = (m: Magasin, tache: string, racine: string): boolean =>
+  tache !== racine && !arretee(m, { id: racine }) && m.sql("SELECT 1 FROM taches WHERE id = ? AND arret_le IS NOT NULL", tache).length > 0;
 
 /** Noter l'arrêt sur la tâche de départ : la première heure reste. Sur la demande en cours aussi, que sa ligne existe ou non. */
 export function noterArret(m: Magasin, racine: string): void {
@@ -96,6 +103,31 @@ export async function annulerEnvois(m: Magasin, racine: string): Promise<number>
     // Pour la carte de la demande en cours : les seuls envois que cet arrêt a annulés.
     if (m.enCours?.tache === racine) m.enCours.annules = (m.enCours.annules ?? 0) + n;
   }
+  return n;
+}
+
+/** Un mail de la demande a-t-il été annulé avant de partir (par son arrêt, ou par le titulaire) ? */
+export const envoiAnnule = (m: Magasin, racine: string): boolean =>
+  m.sql(`SELECT 1 FROM sorties s JOIN episodes e ON s.episode = e.id WHERE s.genre = 'mail' AND s.etat = 'annule' AND e.tache IN (${DE_LA_DEMANDE}) LIMIT 1`, racine).length > 0;
+
+/**
+ * Un agent mis en pause ou archivé (lot M1 de la barre, instance.ts, etatAgent) : les mails que ses tâches ont envoyés seuls
+ * (ses demandes, celles qu'on lui a confiées, ses workflows et leurs étapes) et qui attendent encore dans leur fenêtre sont
+ * annulés, leur texte retiré du journal, comme à l'arrêt ; jamais un mail parti après un « Oui » du titulaire. Rend leur nombre.
+ */
+export async function annulerEnvoisDe(m: Magasin, agent: number): Promise<number> {
+  const episodes = m.sql<{ id: number }>(
+    `SELECT e.id FROM episodes e JOIN sorties s ON s.episode = e.id
+     WHERE e.resultat = 'fait' AND s.genre = 'mail' AND s.etat = 'en_attente' AND e.tache IN (SELECT id FROM taches WHERE agent = ?)`,
+    agent,
+  );
+  let n = 0;
+  for (const { id } of episodes)
+    if (annuler(m, id)) {
+      n++;
+      await oublierTexte(m, id);
+    }
+  if (n) m.compter("arrets_envois_annules", n);
   return n;
 }
 
