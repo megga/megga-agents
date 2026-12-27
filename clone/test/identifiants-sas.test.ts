@@ -226,6 +226,14 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
     for (const tete of ["+41 79 ", "+4179", "+41 ", "0041 79 ", "079 ", "079-", "(079) ", "06 ", "Tél. 06 ", "+41 79\t", "12/06 ", "7837/079 ", "1.079 ", "4;079\n", "+41 0 ", "0 2 6\t", "079.151 079-0041\t", "0049 (0) 151 "]) cache(`${tete}55501234-4abc-4abc-8abc-abcdefabcdef`, "55501234", tete.trim());
   });
 
+  it("un téléphone lu jusque dans un UUID reste masqué, tirets insécables compris", () => {
+    for (const tiret of ["\u2010", "\u2011"]) {
+      const s = sas(`Tél. ${["079", "835", "32", "08"].join(tiret)} 48825085-ac98-4b1d-9eb2-ee9a7302d2b9`);
+      expect(s.masques).toBe(1);
+      expect(s.texte).not.toContain("48825085");
+    }
+  });
+
   it("un numéro d'assuré sans sa clé reste masqué dans une phrase qui cite un UUID", () => {
     // D'un trait et sans clé, seule la phrase le fait reconnaître : l'UUID en fait partie.
     for (const t of ["La fiche U, patient 1850578990094.", "Fiche U pour 1850578990094 merci", "Dossier de Paul : U, assuré 2790675123456."]) cache(t.replace("U", "3f2504e0-4f89-41d3-9a0c-0305e82c33ab"), "1850578990094", "2790675123456");
@@ -267,7 +275,48 @@ describe("ce qui est masqué juste devant un UUID", () => {
   });
 });
 
+describe("une adresse postale contre un UUID", () => {
+  const u = "02798467-b69e-41b7-bcb8-19f4cc3ae378";
+
+  it("la rue garde son numéro, et l'UUID reste lisible", () => {
+    for (const masquer of [pseudonymiser, pseudonymiserLu])
+      for (const rue of ["chemin du Lac, 12", "Rue du Lac 12 bis", "Bahnhofstrasse, 3", "12, rue du Lac"])
+        for (const x of [u, "b283fc2e-65c3-4773-bdf2-66565a3706ad"]) {
+          const s = sas(`${rue}\n${x}`, [], masquer);
+          expect(s.texte, rue).toBe(`[ADRESSE_1]\n${x}`);
+          if (/^12/.test(rue)) continue;
+          expect(sas(`${rue} ${x}`, [], masquer).texte, rue).toBe(`[ADRESSE_1] ${x}`);
+        }
+  });
+
+  it("deux rues à la suite d'un UUID ont chacune leur jeton", () => {
+    expect(sas(`${u}\nRue du Marché 3\nRue du Lac 5 1204 Genève`).texte).toBe(`${u}\n[ADRESSE_1]\n[ADRESSE_2]`);
+  });
+
+  it("un UUID que l'adresse entame est pris entier, même quand le texte se lit deux fois", () => {
+    for (const t of ["3, rue du Lac\\t+41 79 585 20 98 07783757-1a01-48a8-9337-7c448f575129", "3000 Berne-db5ffa7e-58c2-4833-8846-719783795491\\nfiche"]) {
+      const s = sas(t, [], pseudonymiserLu);
+      expect(s.texte, t).toMatch(/^\[ADRESSE_\d\](?:\\nfiche)?$/);
+      expect(entiers(t, s), t).toBe(true);
+    }
+  });
+
+  it("au retour, un JSON reste un JSON, et une vraie tabulation reste elle-même", () => {
+    const deux = `${u}/359f91b4-ccc7-4226-be6a-3a5a8452a0a5`;
+    const table = nouvelleTable();
+    const { texte } = pseudonymiserLu(JSON.stringify({ a: `3, rue du Lac\t${deux}` }), table, []);
+    expect(texte).toMatch(/^\{"a":"\[ADRESSE_\d\]"\}$/);
+    expect(JSON.parse(reidentifier(texte, table))).toEqual({ a: `3, rue du Lac ${deux}` });
+    expect(sas(`28, rue du Lac\\t${u}\t359f91b4-ccc7-4226-be6a-3a5a8452a0a5`, [], pseudonymiserLu).texte).toMatch(/^\[ADRESSE_\d\]$/);
+  });
+});
+
 describe("le nombre de données masquées", () => {
+  it("un UUID tout en chiffres, pris entier par la règle des numéros, n'a qu'un jeton", () => {
+    for (const u of ["29787681-5818-4625-8405-531140411639", "73424618-5954-4782-8682-502662891785"])
+      for (const x of [u, u.replaceAll("-", "\u2011")]) for (const masquer of [pseudonymiser, pseudonymiserLu]) expect(sas(`à ${x} fin`, [], masquer), x).toMatchObject({ texte: "à [NUMERO_1] fin", masques: 1 });
+  });
+
   it("compte un UUID pour une, même quand plusieurs règles en ont pris une part", () => {
     const [u] = COMME_UN_NUMERO;
     const connu: Connu[] = [{ genre: "identifiant", valeur: "42292677" }];
@@ -283,6 +332,16 @@ describe("le nombre de données masquées", () => {
     ] as [string, Connu[], number][]) {
       for (const masquer of [pseudonymiser, pseudonymiserLu]) expect(sas(t, connus, masquer).masques, t).toBe(n);
     }
+  });
+
+  it("le compte de même quand un texte a deux lectures, et quand les valeurs des listes sont posées après coup", () => {
+    const [u] = COMME_UN_NUMERO;
+    const groupes = ["42292677", "dc4910ee64fd"];
+    expect(sas(`voir C:\\docs\\${u} et \\nPaul Durand`, groupes.map((valeur) => ({ genre: "identifiant", valeur })), pseudonymiserLu).masques).toBe(2);
+    const table = nouvelleTable();
+    const entrees = groupes.map((v, i): [string, string] => [`[VALEUR_${i + 1}]`, v]);
+    expect(masquerValeursLues(`Fiche ${u}`, entrees, table)).toEqual({ texte: "Fiche [NUMERO_1]", masques: 1 });
+    expect(masquerValeursLues(`voir C:\\docs\\${u} et \\nautre`, entrees, table)).toEqual({ texte: "voir C:\\docs\\[NUMERO_1] et \\nautre", masques: 1 });
   });
 });
 
@@ -310,7 +369,7 @@ describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe"
         const table: ReturnType<typeof nouvelleTable> = { jetons: { "[NUMERO_1]": code.replaceAll("-", tiret) }, compteurs: { NUMERO: 1 } };
         const t = JSON.stringify({ [x]: autre, id: x });
         const { texte, masques } = poserUuid(table)(t);
-        expect(texte, code).toMatch(/^\{"\[NUMERO_\d\]":"c1d2e3f4-6d01-4fea-a7d2-239126bd6abc","id":"\[NUMERO_\d\]"\}$/);
+        expect(texte, code).toMatch(/^\{"(\[NUMERO_\d\])":"c1d2e3f4-6d01-4fea-a7d2-239126bd6abc","id":"\1"\}$/);
         expect(masques).toBe(2);
         expect(fuite(texte, table, [], [texte]), code).toBeNull();
         expect(reidentifier(texte, table)).toBe(t);
@@ -332,6 +391,22 @@ describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe"
     };
     for (const id of [u, u.toUpperCase()]) expect(tour([`Tél. 079 ${u}`, JSON.stringify({ id })])).toEqual(["Tél. [TELEPHONE_1]", '{"id":"[NUMERO_1]"}']);
     expect(tour([`Voir https://exemple.fr/fiches/${id}`, JSON.stringify({ id })])).toEqual(["Voir [LIEN_1]", JSON.stringify({ id })]);
+    // De même une référence masquée qui finit en lui.
+    const ref = "b8829f5c-6d01-4fea-a7d2-239126bd6123";
+    expect(tour([`ticket SAV-${ref} ouvert`, JSON.stringify({ id: ref })])).toEqual(["ticket [NUMERO_1] ouvert", '{"id":"[NUMERO_2]"}']);
+  });
+
+  it("beaucoup d'UUID qui partagent un groupe masqué ont chacun leur jeton, en un temps court", () => {
+    const h = hasard(17);
+    const uuids = Array.from({ length: 4000 }, () => h.uuid().replace(/^.{8}/, "42292677"));
+    const table = nouvelleTable();
+    table.jetons["[NUMERO_1]"] = "42292677";
+    const debut = performance.now();
+    const { texte, masques } = poserUuid(table)(uuids.join("\n"));
+    expect(performance.now() - debut).toBeLessThan(1000);
+    expect(masques).toBe(uuids.length);
+    expect(new Set(texte.split("\n")).size).toBe(uuids.length);
+    expect(reidentifier(texte, table)).toBe(uuids.join("\n"));
   });
 
   it("dans une clé d'objet, seul le jeton d'un UUID est rendu", () => {
@@ -339,6 +414,11 @@ describe("un UUID qu'un autre texte du tour annonce, ou dont il donne un groupe"
     const rendre = (cle: string) => reidentifierCle(cle, { jetons, compteurs: {} });
     expect(rendre("fiche_[NUMERO_1]/[NUMERO_1]")).toBe(`fiche_${id}/${id}`);
     for (const cle of ["[NUMERO_2]", "[TELEPHONE_1]", "[PERSONNE_1]", "[NUMERO_9]", "nom"]) expect(rendre(cle)).toBe(cle);
+    // Une valeur plus longue qu'un UUID n'est pas relue à chaque clé.
+    const longue = { jetons: { "[NUMERO_3]": "1a2b3c4d-".repeat(11_000) }, compteurs: {} };
+    const debut = performance.now();
+    for (let i = 0; i < 1000; i++) expect(reidentifierCle(`[NUMERO_3]${i}`, longue)).toBe(`[NUMERO_3]${i}`);
+    expect(performance.now() - debut).toBeLessThan(1000);
   });
 
   it("le jeton d'une valeur de liste, lié à elle au signe près, n'est pas repris ailleurs", () => {
@@ -390,7 +470,7 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     ]) {
       await viderJournaux();
       const tache = `tache-${crypto.randomUUID()}`;
-      expect(await env.PASSERELLE.generer(tour(tache, nouveaux))).toMatchObject({ route: "exterieur" });
+      expect(await env.PASSERELLE.generer(tour(tache, nouveaux))).toMatchObject({ route: "exterieur", masques: 2 });
       const parti = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n");
       expect(parti).not.toContain(id);
       expect(parti.match(/\[NUMERO_1\]/g)?.length).toBeGreaterThanOrEqual(2);
@@ -439,7 +519,11 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       niveau: "standard",
       systeme: "You are the user's personal AI clone.",
       outils: [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: ["42292677", "ouvert"] } } } }],
-      nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: message }] }],
+      nouveaux: [
+        { role: "titulaire", blocs: [{ type: "texte", texte: message }] },
+        // Une clé d'objet, que la pose des valeurs des listes ne lit pas.
+        { role: "titulaire", blocs: [{ type: "resultat", id: "toolu_1", contenu: JSON.stringify({ [COMME_UN_NUMERO[0]]: "Fiche" }) }] },
+      ],
       connus: [],
       langue: "fr",
     });
@@ -447,6 +531,26 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     const { table } = JSON.parse(r.fil);
     expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).toContain("commande [NUMERO_1], id [NUMERO_2]");
     expect(reidentifier("commande [NUMERO_1], id [NUMERO_2]", table)).toBe(message);
+  });
+
+  it("un UUID masqué dans le tour l'est aussi dans la liste d'un outil, et la tâche part au bon modèle", async () => {
+    const id = "55501234-4abc-4abc-8abc-abcdefabcdef";
+    const r = await env.PASSERELLE.generer({
+      titulaire: "t_essai_identifiants_sas",
+      tache: `tache-${crypto.randomUUID()}`,
+      gamme: "standard",
+      niveau: "standard",
+      systeme: "You are the user's personal AI clone.",
+      outils: [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: [id, "ouvert"] } } } }],
+      nouveaux: [
+        { role: "titulaire", blocs: [{ type: "texte", texte: `Tél. 079 ${id}` }] },
+        { role: "titulaire", blocs: [{ type: "resultat", id: "toolu_1", contenu: JSON.stringify({ id }) }] },
+      ],
+      connus: [],
+      langue: "fr",
+    });
+    expect(r).toMatchObject({ route: "exterieur" });
+    expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).not.toContain(id);
   });
 
   it("un UUID envoyé à un outil tiers est libre ; avec un vrai numéro, il est personnel", async () => {

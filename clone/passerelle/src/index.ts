@@ -266,7 +266,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // 1. La classe : celle des nouveaux messages, jamais plus basse que celle déjà vue dans la tâche.
     // Un texte qui porte du JSON se juge aussi sans ses échappements : un mot collé à eux (« \\nMot ») n'y échappe pas.
     const bruts = textes(req.nouveaux);
-    const c = classer([systemeClasse, variableClasse, ...bruts], true, req.sensibles, bruts.map(lisible));
+    const juges = [systemeClasse, variableClasse, ...bruts];
+    const c = classer(juges, true, req.sensibles, juges.map(lisible));
     if (RANG[c.classe] > RANG[fil.classe]) fil.classe = c.classe;
 
     // 2. La route. Une tâche passée par les modèles maison y reste : son fil contient des données en clair.
@@ -417,6 +418,29 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: p(b.type === "texte" ? b.texte : JSON.stringify(b.entree), false, true) },
         ),
       }));
+      const repasser = (m: (x: string) => string, mJson = m) => {
+        parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
+        if (variableSortant) variableSortant = m(variableSortant);
+        ajouts = ajouts.map(
+          (a): Anthropic.Beta.Messages.BetaMessageParam => ({
+            role: "user",
+            content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
+              b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+            ),
+          }),
+        );
+      };
+      // Un UUID qu'un seul des textes annonce, ou dont un autre donne un groupe, a le même jeton dans tous. Avant les listes : jugées
+      // avec la table, elles le masquent aussi.
+      const poserLesUuid = () => {
+        const uuid = poserUuid(fil.table);
+        repasser((x) => {
+          const r = uuid(x);
+          masques += r.masques;
+          return r.texte;
+        });
+      };
+      poserLesUuid();
       // 3 bis. Les listes fermées des outils tiers, jugées après les messages (un nom qu'ils font masquer l'est aussi dans une
       // liste) et avant le second passage des descriptions (une valeur masquée dans une liste l'est aussi dans une description).
       // Le sas tourne sur une copie de la table : une liste ne fixe jamais un jeton de la tâche (« Camille » seul ne devient pas
@@ -428,18 +452,6 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
       {
         const { sortie, sures, nouveaux } = jugement;
-        const repasser = (m: (x: string) => string, mJson = m) => {
-          parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
-          if (variableSortant) variableSortant = m(variableSortant);
-          ajouts = ajouts.map(
-            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
-              role: "user",
-              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
-                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
-              ),
-            }),
-          );
-        };
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
@@ -458,14 +470,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             }
           };
           repasser(m, mJson);
+          poserLesUuid();
         }
-        // De même un UUID qu'un seul des textes annonce, ou dont un autre donne un groupe.
-        const uuid = poserUuid(fil.table);
-        repasser((x) => {
-          const r = uuid(x);
-          masques += r.masques;
-          return r.texte;
-        });
         systemeSortant = parts.map((x) => x.texte).join("");
         const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
         // Le contrôle de la classe A en sortie, sans ce que l'instance a exempté (vérifié plus haut) ; les fuites, sur tout.

@@ -45,13 +45,15 @@
   // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
   // EFFACEMENT vaut « fermee ».
   // Celui de l'alerte de service (src/porte/alerte-service.ts, CRON_ALERTES), toutes les cinq minutes : la dépense du jour lue
-  // dans la passerelle. L'e-mail part à ALERTES_A, une adresse interne à poser dans « vars » ; sans elle, le journal seul.
+  // dans la passerelle. L'e-mail part à ALERTES_A (« vars ») ; sans elle, le journal seul.
   "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *", "*/5 * * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
     // Les e-mails de l'abonnement (lot 3 de l'audit, décision G de Julien du 01.12.2026).
     "COURRIEL_COMPTE_DE": "compte@notifications.megga.ai",
+    // Les alertes internes (docs/alertes.md) : l'adresse choisie par Julien le 27.12.2026.
+    "ALERTES_A": "hello@megga.ai",
     // Le paiement du clone (lot 3 de l'audit) : « coupe » tant que Julien n'a pas posé la clé de test de Stripe (STRIPE_CLE,
     // rk_test_…) ; « test » ensuite ; « reel » seulement avec son accord exprès et la clé réelle. Une clé d'un autre mode coupe
     // tout (src/porte/stripe.ts, modePaiement).

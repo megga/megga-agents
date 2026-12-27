@@ -360,7 +360,9 @@ class Parrainages:
         elif bit == A_L_INSCRIPTION and parrain and etat == "inscrit" and r.actif:
             # Seulement pour un parrainage encore inscrit et ouvert : il promet des conversations « quand elle s'abonnera »
             # (refusé, récompensé ou fermé, il est dépassé ; relecture de la seconde ronde).
-            client, donnees = parrain, donnees_inscription(r)
+            with self._e.connect() as c:
+                plein = self._recompenses_de_l_annee(c, parrain, time.time()) >= r.plafond_annuel
+            client, donnees = parrain, donnees_inscription(r, plein)
         else:
             return None
         return self._courriel(client, donnees)
@@ -514,8 +516,10 @@ def message_a_envoyer(r: Reglage, code: str) -> str:
 # Les e-mails : leurs valeurs seulement, rendues par la porte avec le gabarit commun (e-inscrit, e-filleul, e-parrain,
 # e-plafond de la maquette des e-mails, version 55).
 
-def donnees_inscription(r: Reglage) -> dict:
-    return {"id": "e-inscrit", "conversations": r.conversations_parrain, "lien": ESPACE_CLIENT}
+def donnees_inscription(r: Reglage, plein: bool = False) -> dict:
+    """`plein` : le parrain a déjà tous ses parrainages récompensés de l'année, l'e-mail ne lui promet pas de conversations.
+    Donné seulement alors : une porte plus ancienne refuse un champ qu'elle ne connaît pas."""
+    return {"id": "e-inscrit", "conversations": r.conversations_parrain, "lien": ESPACE_CLIENT, **({"plein": True} if plein else {})}
 
 
 def donnees_filleul(r: Reglage, code: str, offertes: int | None = None) -> dict:
