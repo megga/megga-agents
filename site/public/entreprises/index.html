@@ -4655,7 +4655,11 @@ html.js [data-io=ig].vu .ap {
     });
     $$(".px-prix[data-m]").forEach(function(p) {
       var an = rythme === "an";
-      p.innerHTML = nombre(p.getAttribute(an ? "data-a" : "data-m")) + ' CHF<span class="unite">' + (an ? "/an" : "/mois") + "</span>";
+      var unite = document.createElement("span");
+      unite.className = "unite";
+      unite.textContent = an ? "/an" : "/mois";
+      p.textContent = nombre(p.getAttribute(an ? "data-a" : "data-m")) + " CHF";
+      p.appendChild(unite);
     });
     pastille();
   }

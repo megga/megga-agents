@@ -178,8 +178,8 @@ function tete(html, titre, description) {
 const propre = (html) =>
   html
     .replace(/<style>([\s\S]*?)<\/style>/g, (_, c) => `<style>\n${css(c)}</style>`)
-    .replace(/<script>([\s\S]*?)<\/script>/g, (_, c) => `<script>\n${js(c)}</script>`)
-    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<script>([\s\S]*?)<\/script\b[^>]*>/gi, (_, c) => `<script>\n${js(c)}</script>`)
+    .split(/<!--[\s\S]*?--!?>/).join("")
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{2,}/g, "\n");
 
@@ -214,7 +214,7 @@ function reprendre(source, page) {
   for (const [avant, apres, fois] of CORRECTIONS[page] ?? []) html = remplacer(html, avant, apres, fois, page);
   html = commun(html, page);
   const titre = html.match(/<title>([^<]*)<\/title>/)[1];
-  const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].replace(/<[^>]+>/g, "").replaceAll("&nbsp;", "\u00a0").trim();
+  const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].split(/<[^>]+>/).join("").replaceAll("&nbsp;", "\u00a0").trim();
   const [t, d] = VITRINE[page] ?? [titre.replace(/, Blog MEGGA Agent, maquette$/, " | MEGGA"), premier];
   if (!d) throw new Error(`${page} : pas de description`);
   html = remplacer(propre(tete(html, t, d)), CALME, CALME_SUIVI, 1, page).replace("</style>", `${SANS_SCRIPT}\n</style>`);

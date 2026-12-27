@@ -168,7 +168,8 @@ function poser(rythme){
   $$('button',bascule).forEach(function(b){ b.setAttribute('aria-pressed',String(b.getAttribute('data-rythme')===rythme)); });
   $$('.px-prix[data-m]').forEach(function(p){
     var an=rythme==='an';
-    p.innerHTML=nombre(p.getAttribute(an?'data-a':'data-m'))+'\u00A0CHF<span class="unite">'+(an?'/an':'/mois')+'</span>';
+    var unite=document.createElement('span'); unite.className='unite'; unite.textContent=an?'/an':'/mois';
+    p.textContent=nombre(p.getAttribute(an?'data-a':'data-m'))+'\u00A0CHF'; p.appendChild(unite);
   });
   pastille();
 }
