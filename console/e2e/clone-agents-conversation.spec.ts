@@ -53,11 +53,17 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await passerPremiersPas(page, APP, "Je suis graphiste.");
   await expect(page).toHaveURL(`${APP}/clone`);
 
+  // Le premier message du clone est déjà là. Sa réponse est donc la deuxième bulle ; ses trois points (il écrit) n'en sont pas une.
+  const bulles = page.locator(".bulle:visible").filter({ hasNot: page.locator(".points") });
+  await expect(bulles).toHaveCount(1);
+  await expect(bulles.first()).toContainText("Bonjour Camille.");
+  await image("0-premier-message");
+
   // Un message au clone : il reste dans sa conversation.
   const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill("Bonjour, ceci est pour mon clone.");
   await page.getByRole("button", { name: "Envoyer" }).click();
-  await expect(page.locator(".bulle:visible").first()).toBeVisible({ timeout: 60_000 });
+  await expect(bulles).toHaveCount(2, { timeout: 60_000 });
 
   // La barre : le clone d'abord, « Votre clone » là où les autres diront leur métier.
   const barre = page.getByRole("navigation", { name: "Vos agents" });

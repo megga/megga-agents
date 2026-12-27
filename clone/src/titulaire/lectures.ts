@@ -321,7 +321,16 @@ export const ECHANGES_CHERCHES = 2000;
  * `pieces` : les pièces jointes au message du titulaire (lot H, pieces.ts), les documents de l'agent qu'elles sont devenues
  * (numéro, nom, taille, type) ; un document supprimé depuis n'y est plus.
  */
-export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[]; agent?: number; pieces?: VuePiece[] };
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[]; agent?: number; pieces?: VuePiece[]; /** Donné au clone sans ses lignes sensibles (sansSensibles). */ masque?: true };
+
+/** Une ligne sensible : une donnée de classe A, ou un secret. */
+const sensible = (ligne: string) => contientA(ligne) || contientSecret(ligne);
+/** Le premier message du clone (instance.terminerAccueil) : une tâche par ligne, chacune jugée seule. */
+export const estPremierMessage = (m: Magasin, id: number) => m.reglage("premier_message") === String(id);
+/** Une tâche au moins y est sensible, même quand le texte entier ne l'est plus (« … de 2026 », puis « Avocate : … »). */
+export const uneLigneSensible = (texte: string) => texte.split("\n").some(sensible);
+/** Le premier message pour le clone : chaque tâche garde son rang, une tâche sensible n'y est que nommée ainsi. */
+const sansSensibles = (texte: string) => texte.split("\n").map((l) => (sensible(l) ? "[tâche sensible]" : l)).join("\n");
 
 /** Le fil ne remonte pas plus loin : au-delà, un échange n'est plus « récent » pour le clone. */
 const FIL_JOURS = 7;
@@ -329,7 +338,8 @@ const FIL_JOURS = 7;
 /**
  * La conversation d'un agent (lot F ; 1, le clone, accueil compris), du plus ancien au plus récent : les `limite` derniers
  * messages, ou ceux d'avant l'identifiant `avant`. seulementFil : ceux qui peuvent être redonnés à l'agent, des 7 derniers
- * jours, jamais un échange que la recherche écarte (cherche = 0, conversations.ts). Un agent ne lit que les siens ; `agent`
+ * jours, jamais un échange que la recherche écarte (cherche = 0, conversations.ts), et le premier message sans ses tâches
+ * sensibles. Un agent ne lit que les siens ; `agent`
  * null (l'export seulement) : ceux de tous, chacun avec son agent.
  */
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false, agent: number | null = 1): Promise<Echange[]> {
@@ -347,12 +357,15 @@ export async function conversation(m: Magasin, limite = 50, avant?: number, seul
   for (const e of (fin < 0 ? lignes : lignes.slice(0, fin)).reverse()) {
     const pieces = e.auteur === "titulaire" ? await piecesLues(m, e.agent, e.pieces) : undefined;
     const cartes = e.cartes ? await cartesLues(m, JSON.parse(e.cartes) as Carte[]) : [];
+    const texte = await m.d(e.texte_c, "echanges:texte");
+    const masque = seulementFil && estPremierMessage(m, e.id) && uneLigneSensible(texte);
     l.push({
       id: e.id,
       auteur: e.auteur as Echange["auteur"],
       canal: e.canal,
-      texte: await m.d(e.texte_c, "echanges:texte"),
+      texte: masque ? sansSensibles(texte) : texte,
       le: new Date(e.le).toISOString(),
+      ...(masque ? { masque } : {}),
       ...(cartes.length ? { cartes } : {}),
       ...(agent === null ? { agent: e.agent } : {}),
       ...(pieces ? { pieces } : {}),
