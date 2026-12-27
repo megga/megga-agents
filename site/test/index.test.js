@@ -603,6 +603,30 @@ test("la page Contact pose l'indicatif du pays choisi devant un numéro qui n'en
   }
 });
 
+test("ce que le navigateur laisse passer, le Worker l'accepte : une adresse e-mail, et le numéro le plus long avec son indicatif", async () => {
+  for (const [chemin, valeurs] of FORMULAIRES) {
+    const html = readFileSync(join(PUBLIC, chemin, "index.html"), "utf8");
+    const motif = new RegExp(`^(?:${html.match(/name="courriel"[^>]*\bpattern="([^"]+)"/)[1]})$`, "v");
+    const lire = chemin === "/contact/" ? lireMessage : lireDemande;
+    for (const courriel of ["a@b", "camille@exemple", "camille@exemple.c", "camille", "camille@exemple.ch", "c.martin+essai@mail.exemple.ch"]) {
+      assert.equal(motif.test(courriel), !!lire({ ...valeurs, courriel }), `${chemin} ${courriel}`);
+    }
+  }
+  const contact = readFileSync(join(PUBLIC, "contact/index.html"), "utf8");
+  const indicatifs = [...contact.matchAll(/\["[A-Z]{2}", "[^"]*", "(\d+)"/g)].map((m) => m[1].length);
+  assert.ok(indicatifs.length > 200);
+  const numero = Number(contact.match(/name="telephone"[^>]*\bmaxlength="(\d+)"/)[1]);
+  assert.ok(lireMessage({ ...MESSAGE, telephone: `+${"9".repeat(Math.max(...indicatifs))} ${"0".repeat(numero)}` })?.message);
+});
+
+test("une liste fermée sort du parcours au clavier, sur les deux formulaires", () => {
+  for (const [chemin] of FORMULAIRES) {
+    const html = readFileSync(join(PUBLIC, chemin, "index.html"), "utf8");
+    assert.match(html.match(/\n\.ct-options \{([^}]*)\}/)[1], /visibility: hidden/, chemin);
+    assert.match(html.match(/\n\.ct-liste\.ouverte \.ct-options \{([^}]*)\}/)[1], /visibility: visible/, chemin);
+  }
+});
+
 test("un envoi raté à l'adresse provisoire : l'erreur s'affiche, jamais « Envoyé », et on peut réessayer", async () => {
   const pannes = [
     ["refus du service d'envoi", { envoi: new Error("refus") }, null],

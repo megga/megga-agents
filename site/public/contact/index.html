@@ -3294,9 +3294,15 @@ html.js .ct-desc.vu {
   transform: translateY(-4px) scale(.98);
   transform-origin: 50% 0;
   pointer-events: none;
-  transition: opacity .2s var(--ease), transform .2s var(--ease);
+  visibility: hidden;
+  transition:
+    opacity .2s var(--ease),
+    transform .2s var(--ease),
+    visibility 0s .2s;
 }
 .ct-liste.ouverte .ct-options {
+  visibility: visible;
+  transition-delay: 0s;
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -3396,8 +3402,8 @@ html.js .ct-desc.vu {
       </div>
       <label class="ct-champ">Prénom<input name="prenom" required maxlength="80" autocomplete="given-name"></label>
       <label class="ct-champ">Nom<input name="nom" required maxlength="80" autocomplete="family-name"></label>
-      <label class="ct-champ">E-mail<input name="courriel" type="email" required maxlength="254" autocomplete="email"></label>
-      <div class="ct-champ"><label for="tel">Téléphone</label><div class="ct-tel"><button type="button" class="ct-tel-pays" aria-haspopup="listbox" aria-expanded="false" aria-controls="ct-tel-liste" aria-label="Pays : Suisse, +41"><img src="/tiers/drapeaux/ch.svg" alt="" width="20" height="15"><span class="ct-tel-code">+41</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><input id="tel" name="telephone" type="tel" maxlength="40" autocomplete="tel-national" placeholder="79 000 00 00"><input type="hidden" name="pays" value="CH"><div class="ct-tel-liste" id="ct-tel-liste" role="listbox" aria-label="Indicatif du pays" tabindex="-1" data-lenis-prevent></div></div></div>
+      <label class="ct-champ">E-mail<input name="courriel" type="email" required maxlength="254" pattern="[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}" autocomplete="email"></label>
+      <div class="ct-champ"><label for="tel">Téléphone</label><div class="ct-tel"><button type="button" class="ct-tel-pays" aria-haspopup="listbox" aria-expanded="false" aria-controls="ct-tel-liste" aria-label="Pays : Suisse, +41"><img src="/tiers/drapeaux/ch.svg" alt="" width="20" height="15"><span class="ct-tel-code">+41</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><input id="tel" name="telephone" type="tel" maxlength="35" autocomplete="tel-national" placeholder="79 000 00 00"><input type="hidden" name="pays" value="CH"><div class="ct-tel-liste" id="ct-tel-liste" role="listbox" aria-label="Indicatif du pays" tabindex="-1" data-lenis-prevent></div></div></div>
       <label class="ct-champ large">Message<textarea name="message" required maxlength="5000"></textarea></label>
       <input type="hidden" name="sujet" id="sujet" value="Une question sur votre clone">
       <label class="pot" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>

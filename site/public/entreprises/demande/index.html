@@ -3773,9 +3773,15 @@ html.js .ct-desc.vu {
   transform: translateY(-4px) scale(.98);
   transform-origin: 50% 0;
   pointer-events: none;
-  transition: opacity .2s var(--ease), transform .2s var(--ease);
+  visibility: hidden;
+  transition:
+    opacity .2s var(--ease),
+    transform .2s var(--ease),
+    visibility 0s .2s;
 }
 .ct-liste.ouverte .ct-options {
+  visibility: visible;
+  transition-delay: 0s;
   opacity: 1;
   transform: none;
   pointer-events: auto;
@@ -3886,7 +3892,7 @@ html.js .ct-desc.vu {
       <div class="ct-champ large"><span id="l-forfait">Forfait</span><div class="ct-liste" data-liste="forfait"><button type="button" class="ct-liste-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-forfait v-forfait"><span class="ct-liste-val" id="v-forfait">Je ne sais pas encore</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div class="ct-options" role="listbox" aria-labelledby="l-forfait"><button type="button" role="option" data-valeur="indecis" aria-selected="true">Je ne sais pas encore<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="depart" aria-selected="false">Départ, 149 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="essentiel" aria-selected="false">Essentiel, 349 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="pro" aria-selected="false">Pro, 790 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="business" aria-selected="false">Business, 1&#8239;790 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="entreprise" aria-selected="false">Entreprise, sur devis<i class="fa-solid fa-check" aria-hidden="true"></i></button></div></div><input type="hidden" name="forfait" value="indecis"></div>
       <label class="ct-champ">Prénom<input name="prenom" required maxlength="80" autocomplete="given-name"></label>
       <label class="ct-champ">Nom<input name="nom" required maxlength="80" autocomplete="family-name"></label>
-      <label class="ct-champ">E-mail professionnel<input name="courriel" type="email" required maxlength="254" autocomplete="email"></label>
+      <label class="ct-champ">E-mail professionnel<input name="courriel" type="email" required maxlength="254" pattern="[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}" autocomplete="email"></label>
       <label class="ct-champ">Téléphone (facultatif)<input name="telephone" type="tel" maxlength="40" autocomplete="tel"></label>
       <label class="ct-champ large">Vos outils (facultatif)<input name="outils" maxlength="300" placeholder="Google Agenda, HubSpot"></label>
       <label class="ct-champ large">Ce que vos clients vous demandent le plus souvent<textarea name="message" required maxlength="3000"></textarea></label>

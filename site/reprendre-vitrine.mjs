@@ -92,6 +92,12 @@ const CORRECTIONS = {
   ],
   "contact/index.html": [
     ["https://cdn.jsdelivr.net/npm/flag-icons@7.9.0/flags/4x3/", "/tiers/drapeaux/", 2],
+    // Une adresse que le Worker refuserait (« a@b ») est signalée par le navigateur, sur son champ.
+    ['name="courriel" type="email" required maxlength="254"', 'name="courriel" type="email" required maxlength="254" pattern="[^@\\s]{1,64}@[^@\\s]{1,190}\\.[^@\\s]{2,}"', 1],
+    // L'indicatif s'ajoute au numéro (cinq signes au plus), et le Worker en accepte quarante en tout.
+    ['name="telephone" type="tel" maxlength="40"', 'name="telephone" type="tel" maxlength="35"', 1],
+    // Une liste fermée sort aussi du parcours au clavier ; la page Demande reprend ces styles.
+    ["pointer-events:none;transition:opacity .2s var(--ease),transform .2s var(--ease)}\n.ct-liste.ouverte .ct-options{opacity:1;", "pointer-events:none;visibility:hidden;transition:opacity .2s var(--ease),transform .2s var(--ease),visibility 0s .2s}\n.ct-liste.ouverte .ct-options{visibility:visible;transition-delay:0s;opacity:1;", 1],
     ['<p class="sr-l" id="envoi-ok" role="status"></p>', '<p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n\'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p>', 1],
   ],
 };
