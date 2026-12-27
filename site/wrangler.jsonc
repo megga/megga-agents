@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Le site public, megga.ai (lot 1 de l'audit) : les pages légales et la page Contact, copiées de la maquette (README.md).
+  // Le site public, megga.ai : la vitrine, les pages Entreprises, les pages légales et la page Contact (README.md).
   // Déployé par le flux « déployer le site », depuis main, sur « Fusionne et déploie ».
   "name": "megga-ai",
   "main": "src/index.js",
@@ -23,7 +23,7 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
-  // Le formulaire de contact : un seul expéditeur, un seul destinataire. Rien d'autre ne peut partir de ce Worker.
+  // Les deux formulaires : un seul expéditeur, un seul destinataire. Rien d'autre ne peut partir de ce Worker.
   "send_email": [
     {
       "name": "COURRIEL",
@@ -38,7 +38,6 @@
   "durable_objects": { "bindings": [{ "name": "PLAFOND", "class_name": "Plafond" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Plafond"] }],
   "vars": {
-    "APP_URL": "https://app.megga.ai",
     // L'adresse où le site répond tant qu'il est provisoire : sans elle, le Worker sert megga.ai.
     "SITE_HOTE": "megga-ai.api-963.workers.dev",
     // L'adresse du support et de la sécurité (Q5 de l'audit) : le seul destinataire du formulaire, le contact de security.txt.

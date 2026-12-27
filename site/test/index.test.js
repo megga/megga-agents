@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { defautsDe, empreintesDe, FICHIERS, GARDES, scriptsDe } from "../reprendre-maquette.mjs";
-import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
+import { defautsDe, empreintesDe, FICHIERS, LENIS, pagesDe, scriptsDe } from "../reprendre-maquette.mjs";
+import { composer, ENTREPRISES, PAGES } from "../reprendre-vitrine.mjs";
+import Worker, { cleVisiteur, entetesSecurite, lireDemande, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const EMPREINTES = JSON.parse(readFileSync(new URL("../empreintes.json", import.meta.url), "utf8"));
@@ -41,7 +42,6 @@ function environnement({ limite = true, envoi = null, max = 100 } = {}) {
     env: {
       PLAFOND: p,
       ASSETS,
-      APP_URL: "https://app.megga.ai",
       CONTACT: "support@megga.ai",
       EXPEDITEUR: "contact@notifications.megga.ai",
       MICROSOFT_APPLICATION_ID: "11139c37-e038-4859-a519-4a71fd8250b8",
@@ -62,7 +62,8 @@ function environnement({ limite = true, envoi = null, max = 100 } = {}) {
   };
 }
 
-const MESSAGE = { prenom: "Camille", nom: "Martin", courriel: "Camille@Exemple.ch", telephone: "+41 79 000 00 00", message: "Bonjour,\nune question.", sujet: "Vos données", site: "" };
+const MESSAGE = { prenom: "Camille", nom: "Martin", courriel: "Camille@Exemple.ch", telephone: "+41 79 000 00 00", message: "Bonjour,\nune question.", sujet: "Vos données", pays: "CH", site: "" };
+const DEMANDE = { entreprise: "Atelier Martin", metier: "Hôtel", pays: "Suisse", taille: "6 à 20", forfait: "pro", prenom: "Camille", nom: "Martin", courriel: "Camille@Exemple.ch", telephone: "", outils: "Google Agenda", message: "Les horaires.\nLes prix.", site: "" };
 
 const poster = (corps, entetes = {}) =>
   new Request("https://megga.ai/contact/envoyer", {
@@ -81,18 +82,26 @@ test("www.megga.ai et http renvoient vers https://megga.ai, chemin et paramètre
   }
 });
 
-test("la racine renvoie vers l'application, pour l'instant (302)", async () => {
+test("la racine sert la vitrine, sans renvoi", async () => {
   const { env } = environnement();
-  for (const chemin of ["/", "/index.html"]) {
-    const r = await Worker.fetch(new Request(`https://megga.ai${chemin}`), env);
-    assert.equal(r.status, 302);
-    assert.equal(r.headers.get("location"), "https://app.megga.ai/");
-  }
+  const r = await Worker.fetch(new Request("https://megga.ai/"), env);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("location"), null);
+  assert.equal(await r.text(), readFileSync(join(PUBLIC, "index.html"), "utf8"));
+});
+
+test("robots.txt de megga.ai : tout se lit, avec le plan du site, qui ne nomme que des pages servies", async () => {
+  const { env } = environnement();
+  const robots = await (await Worker.fetch(new Request("https://megga.ai/robots.txt"), env)).text();
+  assert.equal(robots, "User-agent: *\nAllow: /\nSitemap: https://megga.ai/sitemap.xml\n");
+  const plan = [...readFileSync(join(PUBLIC, "sitemap.xml"), "utf8").matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(plan.includes("https://megga.ai/entreprises/"));
+  for (const adresse of plan) assert.equal((await Worker.fetch(new Request(adresse), env)).status, 200, adresse);
 });
 
 test("les pages légales et Contact sont servies, avec les en-têtes de sécurité", async () => {
   const { env } = environnement();
-  for (const page of ["conditions", "confidentialite", "cookies", "mentions-legales", "contact"]) {
+  for (const page of ["conditions", "confidentialite", "cookies", "mentions-legales", "contact", "prix", "entreprises", "entreprises/demande"]) {
     const r = await Worker.fetch(new Request(`https://megga.ai/${page}/`), env);
     assert.equal(r.status, 200, page);
     const csp = r.headers.get("content-security-policy");
@@ -131,7 +140,7 @@ test("une page sans sa barre finale y est renvoyée", async () => {
 
 test("toute autre adresse : la page introuvable, en 404", async () => {
   const { env } = environnement();
-  for (const chemin of ["/specialistes", "/confidentialité", "/404", "/404.html", "/a/b/c", "/connexion/index.html"]) {
+  for (const chemin of ["/support/", "/confidentialité", "/404", "/404.html", "/a/b/c", "/connexion/index.html"]) {
     const r = await Worker.fetch(new Request(`https://megga.ai${chemin}`), env);
     assert.equal(r.status, 404, chemin);
     assert.match(await r.text(), /<h1>Page introuvable<\/h1>/);
@@ -272,23 +281,53 @@ test("un envoi refusé : 502, et le journal ne garde ni l'adresse ni le message"
   assert.match(journal[0], /E_DELIVERY_FAILED/);
 });
 
-test("public/ est la copie de la maquette : tous les fichiers, chaque script autorisé, rien chez un tiers", () => {
+test("chaque page de public/ : reprise par un des deux scripts, chaque script autorisé, rien chez un tiers", () => {
+  assert.deepEqual(pagesDe(PUBLIC), [...FICHIERS.filter((f) => f.endsWith(".html")), ...PAGES].sort());
   const vues = new Set();
-  for (const f of FICHIERS) {
-    assert.ok(existsSync(join(PUBLIC, f)), f);
-    if (!f.endsWith(".html")) continue;
+  for (const f of pagesDe(PUBLIC)) {
     const html = readFileSync(join(PUBLIC, f), "utf8");
     assert.deepEqual(defautsDe(f, html), []);
     for (const e of empreintesDe(html)) {
-      assert.ok(EMPREINTES.includes(e), `${f} : script sans empreinte, relancer reprendre-maquette.mjs`);
+      assert.ok(EMPREINTES.includes(e), `${f} : script sans empreinte, relancer reprendre-vitrine.mjs`);
       vues.add(e);
     }
   }
   assert.deepEqual([...vues].sort(), [...EMPREINTES].sort(), "une empreinte ne sert plus");
 });
 
-test("les images et la police des e-mails sont servies par megga.ai/courriels/, gardées à la reprise de la maquette", async () => {
-  assert.ok(GARDES.includes("courriels"));
+test("les pages Entreprises en ligne sont celles de pages/", () => {
+  for (const page of Object.keys(ENTREPRISES)) assert.equal(readFileSync(join(PUBLIC, page), "utf8"), composer(page), `${page} : relancer reprendre-vitrine.mjs`);
+});
+
+test("la vitrine ne garde aucune marque de travail", () => {
+  for (const f of PAGES) assert.doesNotMatch(readFileSync(join(PUBLIC, f), "utf8"), /à fournir|maquette|brouillon à relire|Julien/i, f);
+});
+
+test("aucun lien, image, style ou script de nos pages ne mène à rien, et chaque ancre existe", () => {
+  for (const f of pagesDe(PUBLIC)) {
+    const html = readFileSync(join(PUBLIC, f), "utf8");
+    // Sans les scripts : ils composent des adresses par morceaux.
+    for (const [, lien] of html.replace(/<script>[\s\S]*?<\/script>/g, "").matchAll(/\b(?:href|src)="([^"]*)"/g)) {
+      if (/^(https:|mailto:|data:)/.test(lien)) continue;
+      const url = new URL(lien, `https://megga.ai/${f.replace(/index\.html$/, "")}`);
+      const chemin = join(PUBLIC, decodeURIComponent(url.pathname), url.pathname.endsWith("/") ? "index.html" : "");
+      assert.ok(existsSync(chemin), `${f} : ${lien}`);
+      // La page Demande lit le forfait dans l'ancre : ses valeurs sont vérifiées plus bas.
+      if (url.hash && !url.pathname.endsWith("/demande/")) assert.ok(readFileSync(chemin, "utf8").includes(`id="${decodeURIComponent(url.hash.slice(1))}"`), `${f} : ${lien}, ancre absente`);
+    }
+  }
+});
+
+test("les prix affichés : l'année vaut dix mois, et la page Demande connaît chaque forfait", () => {
+  const html = readFileSync(join(PUBLIC, "entreprises/index.html"), "utf8");
+  const prix = [...html.matchAll(/data-m="(\d+)" data-a="(\d+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.deepEqual(prix, [[149, 1490], [349, 3490], [790, 7900], [1790, 17900]]);
+  const liens = [...html.matchAll(/href="demande\/#([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(liens, ["depart", "essentiel", "pro", "business", "entreprise"]);
+  for (const forfait of liens) assert.ok(lireDemande({ ...DEMANDE, forfait })?.message, forfait);
+});
+
+test("les images et la police des e-mails sont servies par megga.ai/courriels/, que la maquette ne contient pas", async () => {
   const fichiers = readdirSync(join(PUBLIC, "courriels"));
   assert.ok(fichiers.length > 0);
   for (const f of fichiers) {
@@ -312,11 +351,11 @@ test("les images et la police des e-mails sont servies par megga.ai/courriels/, 
 });
 
 test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-mail", () => {
-  for (const f of FICHIERS.filter((x) => x.endsWith(".html"))) {
-    const html = readFileSync(join(PUBLIC, f), "utf8");
+  for (const f of pagesDe(PUBLIC)) {
+    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/<script>[\s\S]*?<\/script>/g, "");
     for (const [, lien] of html.matchAll(/href="([^"]+)"/g)) {
-      if (/^(\.\.\/|\/|#|mailto:support@megga\.ai$)/.test(lien)) continue;
-      assert.ok(/^https:\/\/(app\.megga\.ai|developers\.google\.com|myaccount\.google\.com|account\.live\.com|myapps\.microsoft\.com|stripe\.com|edoeb\.admin\.ch|cloudflare\.com)(\/|$|[?#])/.test(lien) || /^[a-z-]+\/$/.test(lien), `${f} : ${lien}`);
+      if (/^(\.\.?\/|\/|#|mailto:support@megga\.ai$)/.test(lien)) continue;
+      assert.ok(/^https:\/\/(app\.megga\.ai|developers\.google\.com|myaccount\.google\.com|account\.live\.com|myapps\.microsoft\.com|stripe\.com|edoeb\.admin\.ch|cloudflare\.com)(\/|$|[?#])/.test(lien) || /^([a-z-]+\/)+(#[a-z]+)?$/.test(lien), `${f} : ${lien}`);
     }
   }
 });
@@ -392,6 +431,9 @@ test("un corps trop long n'est jamais lu en entier : la taille annoncée, puis l
 
 test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", () => {
   assert.deepEqual(defautsDe("p", "<script>ok()</script>"), []);
+  assert.deepEqual(defautsDe("p", LENIS), []);
+  assert.equal(defautsDe("p", '<script src="/tiers/autre.js"></script>').length, 2);
+  assert.equal(defautsDe("p", '<script src="https://cdn.example/lenis.min.js"></script>').length, 3);
   assert.deepEqual(defautsDe("p", '<script type="module">x()</script>'), ["p : un script à attributs"]);
   assert.deepEqual(defautsDe("p", '<button onclick="x()">'), ["p : un gestionnaire d'événement dans une balise (on…=)"]);
   assert.deepEqual(defautsDe("p", '<a href="javascript:x()">'), ["p : un lien javascript:"]);
@@ -409,14 +451,14 @@ test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", 
 // Adresse provisoire (02.12.2026) : le site répond à SITE_HOTE, jamais à megga.ai, sans renvoi vers l'application.
 const PROVISOIRE = "megga-ai.api-963.workers.dev";
 
-test("adresse provisoire : les pages se servent, la racine n'est rien, rien pour les moteurs de recherche", async () => {
+test("adresse provisoire : les pages et la vitrine se servent, rien pour les moteurs de recherche", async () => {
   const { env } = environnement();
   const e = { ...env, SITE_HOTE: PROVISOIRE };
   const page = await Worker.fetch(new Request(`https://${PROVISOIRE}/conditions/`), e);
   assert.equal(page.status, 200);
   assert.equal(page.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
   const racine = await Worker.fetch(new Request(`https://${PROVISOIRE}/`), e);
-  assert.equal(racine.status, 404);
+  assert.equal(racine.status, 200);
   assert.equal(racine.headers.get("location"), null);
   assert.equal(racine.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
   const robots = await Worker.fetch(new Request(`https://${PROVISOIRE}/robots.txt`), e);
@@ -449,71 +491,119 @@ test("adresse provisoire : security.txt et le formulaire de contact suivent l'ad
   assert.equal(envois.length, 1);
 });
 
+/** Un objet qui accepte tout : ce que les scripts touchent en plus du formulaire (menu, défilement, listes) ne compte pas ici. */
+const indifferent = () =>
+  new Proxy(function () {}, {
+    get: (_, p) => (p === Symbol.toPrimitive ? () => 0 : p === Symbol.iterator ? [][Symbol.iterator].bind([]) : p === "length" ? 0 : p === "matches" ? false : indifferent()),
+    set: () => true,
+    apply: () => indifferent(),
+    construct: () => indifferent(),
+  });
+
 /**
- * La page Contact telle que le Worker la sert à cette adresse, son script joué dans un navigateur réduit à ce qu'il
- * touche : un élément n'existe que si le HTML servi le contient. fetch revient au Worker (page.env, qu'un essai peut
- * changer), avec l'origine que poserait un vrai navigateur ; page.reseau le remplace (une panne).
+ * Un formulaire tel que le Worker le sert à cette adresse, son script joué dans un navigateur réduit à ce qu'il touche :
+ * le formulaire, son bouton et ses deux annonces n'existent que si le HTML servi les contient. fetch revient au Worker
+ * (page.env, qu'un essai peut changer), avec l'origine que poserait un vrai navigateur ; page.reseau le remplace (une panne).
  */
-async function pageContact(hote, env, reseau = null) {
-  const html = await (await Worker.fetch(new Request(`https://${hote}/contact/`), env)).text();
+async function pageFormulaire(chemin, hote, env, reseau = null) {
+  const html = await (await Worker.fetch(new Request(`https://${hote}${chemin}`), env)).text();
   const formulaire = html.match(/<form\b[^>]*id="form"[\s\S]*?<\/form>/)[0];
+  const action = formulaire.match(/\baction="([^"]+)"/)?.[1];
   const champs = Object.fromEntries([...formulaire.matchAll(/<(?:input|textarea)\b[^>]*\bname="([^"]+)"[^>]*>/g)].map(([balise, nom]) => [nom, balise.match(/\bvalue="([^"]*)"/)?.[1] ?? ""]));
-  const element = (plus = {}) => ({ textContent: "", innerHTML: "", hidden: false, disabled: false, querySelectorAll: () => [], addEventListener: () => {}, ...plus });
   const balise = (id) => html.match(new RegExp(`<[a-z]+\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
   const [, texteBouton] = formulaire.match(/<button\b[^>]*\btype="submit"[^>]*>([^<]*)<\/button>/) ?? [];
   const ecouteurs = {};
+  const bouton = { textContent: texteBouton, disabled: false, set innerHTML(h) { this.textContent = h.replace(/<[^>]+>/g, ""); } };
   const page = {
     env,
     reseau,
     champs,
+    action,
     appels: [],
     retenus: 0,
-    bouton: element({ textContent: texteBouton }),
-    erreur: element({ hidden: /\shidden\b/.test(balise("envoi-err") ?? "") }),
-    annonce: element(),
+    bouton,
+    erreur: { hidden: /\shidden\b/.test(balise("envoi-err") ?? "") },
+    annonce: { textContent: "" },
     envoyer: () => ecouteurs.submit({ preventDefault: () => void page.retenus++ }),
     vue: () => [page.bouton.textContent, page.bouton.disabled, page.annonce.textContent, page.erreur.hidden],
   };
-  const form = element({ champs, querySelector: (s) => (s === 'button[type="submit"]' && texteBouton !== undefined ? page.bouton : null), addEventListener: (type, f) => (ecouteurs[type] = f) });
-  const elements = { form, "envoi-err": page.erreur, "envoi-ok": page.annonce };
+  const form = {
+    champs,
+    elements: new Proxy({}, { get: (_, nom) => ({ get value() { return champs[nom]; }, set value(v) { champs[nom] = v; } }) }),
+    getAttribute: (nom) => (nom === "action" ? action : null),
+    querySelector: (s) => (s === 'button[type="submit"]' && texteBouton !== undefined ? bouton : s === ".ct-tel-code" ? { textContent: code } : indifferent()),
+    querySelectorAll: () => [],
+    addEventListener: (type, f) => (ecouteurs[type] = f),
+  };
+  const code = formulaire.match(/class="ct-tel-code"[^>]*>([^<]*)</)?.[1];
+  const elements = { "#form": form, "#envoi-err": balise("envoi-err") && page.erreur, "#envoi-ok": balise("envoi-ok") && page.annonce };
+  const document = new Proxy({}, { get: (_, p) => (p === "querySelector" ? (s) => (s in elements ? elements[s] : indifferent()) : p === "querySelectorAll" ? () => [] : p === "getElementById" ? (id) => elements[`#${id}`] ?? indifferent() : indifferent()) });
   const contexte = {
-    location: new URL(`https://${hote}/contact/`),
-    document: { getElementById: (id) => (balise(id) ? (elements[id] ?? element()) : null), querySelectorAll: () => [] },
+    location: new URL(`https://${hote}${chemin}`),
+    document,
+    scrollY: 0,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame() {},
+    addEventListener() {},
+    setTimeout() {},
+    clearTimeout() {},
+    getComputedStyle: () => indifferent(),
+    IntersectionObserver: class { observe() {} disconnect() {} },
     FormData: class {
       constructor(f) { this.f = f; }
       [Symbol.iterator]() { return Object.entries(this.f.champs)[Symbol.iterator](); }
     },
-    fetch: async (chemin, options) => {
-      const url = new URL(chemin, `https://${hote}/contact/`);
+    fetch: async (vers, options) => {
+      const url = new URL(vers, `https://${hote}${chemin}`);
       page.appels.push(`${options.method} ${url}`);
       if (page.reseau) return page.reseau();
       return Worker.fetch(new Request(url, { ...options, headers: { ...options.headers, origin: `https://${hote}`, "cf-connecting-ip": "1.2.3.4" } }), page.env);
     },
   };
-  for (const script of scriptsDe(html)) if (script.includes("getElementById('form')")) runInNewContext(script, contexte);
+  contexte.window = contexte;
+  for (const script of scriptsDe(html)) if (/__PAYS\s*=|\bfetch\(/.test(script)) runInNewContext(script, contexte);
   return page;
 }
 
-test("la page Contact envoie partout où le Worker la sert, l'adresse provisoire comprise, et dit « Envoyé » après la réponse", async () => {
-  for (const [hote, plus] of [[PROVISOIRE, { SITE_HOTE: PROVISOIRE }], ["megga.ai", {}]]) {
-    const { env, envois } = environnement();
-    const page = await pageContact(hote, { ...env, ...plus });
-    assert.deepEqual(Object.keys(page.champs).sort(), Object.keys(MESSAGE).sort(), "les champs de la page sont ceux que lit le Worker");
-    assert.deepEqual(page.vue(), ["Envoyer", false, "", true], hote);
-    Object.assign(page.champs, MESSAGE);
-    const envoi = page.envoyer();
-    // Tant que la réponse n'est pas là : le bouton est bloqué, rien n'est annoncé. Le navigateur n'envoie pas lui-même.
-    assert.deepEqual(page.vue(), ["Envoyer", true, "", true], hote);
-    assert.equal(page.retenus, 1);
-    await envoi;
-    assert.deepEqual(page.appels, [`POST https://${hote}/contact/envoyer`]);
-    assert.equal(envois.length, 1, hote);
-    assert.equal(envois[0].replyTo, "camille@exemple.ch");
-    assert.deepEqual(page.vue(), ["Envoyé", true, "Envoyé", true], hote);
+const FORMULAIRES = [
+  ["/contact/", MESSAGE, "/contact/envoyer"],
+  ["/entreprises/demande/", DEMANDE, "/entreprises/demande/envoyer"],
+];
+
+test("les deux formulaires envoient partout où le Worker les sert, l'adresse provisoire comprise, et disent « Envoyé » après la réponse", async () => {
+  for (const [chemin, valeurs, vers] of FORMULAIRES) {
+    for (const [hote, plus] of [[PROVISOIRE, { SITE_HOTE: PROVISOIRE }], ["megga.ai", {}]]) {
+      const cas = `${hote}${chemin}`;
+      const { env, envois } = environnement();
+      const page = await pageFormulaire(chemin, hote, { ...env, ...plus });
+      assert.deepEqual(Object.keys(page.champs).sort(), Object.keys(valeurs).sort(), "les champs de la page sont ceux que lit le Worker");
+      assert.equal(page.action, vers);
+      assert.deepEqual(page.vue(), ["Envoyer", false, "", true], cas);
+      Object.assign(page.champs, valeurs);
+      const envoi = page.envoyer();
+      // Tant que la réponse n'est pas là : le bouton est bloqué, rien n'est annoncé. Le navigateur n'envoie pas lui-même.
+      assert.deepEqual(page.vue(), ["Envoyer", true, "", true], cas);
+      assert.equal(page.retenus, 1);
+      await envoi;
+      assert.deepEqual(page.appels, [`POST https://${hote}${vers}`]);
+      assert.equal(envois.length, 1, cas);
+      assert.equal(envois[0].replyTo, "camille@exemple.ch");
+      assert.deepEqual(page.vue(), ["Envoyé", true, "Envoyé", true], cas);
+    }
   }
 });
 
-test("la page Contact, un envoi raté à l'adresse provisoire : l'erreur s'affiche, jamais « Envoyé », et on peut réessayer", async () => {
+test("la page Contact pose l'indicatif du pays choisi devant un numéro qui n'en a pas", async () => {
+  for (const [telephone, attendu] of [["79 000 00 00", /^Téléphone : \+41 79 000 00 00$/m], ["+33 6 00 00 00 00", /^Téléphone : \+33 6 00 00 00 00$/m]]) {
+    const { env, envois } = environnement();
+    const page = await pageFormulaire("/contact/", "megga.ai", env);
+    Object.assign(page.champs, { ...MESSAGE, telephone });
+    await page.envoyer();
+    assert.match(envois[0].text, attendu);
+  }
+});
+
+test("un envoi raté à l'adresse provisoire : l'erreur s'affiche, jamais « Envoyé », et on peut réessayer", async () => {
   const pannes = [
     ["refus du service d'envoi", { envoi: new Error("refus") }, null],
     ["trop de messages", { limite: false }, null],
@@ -522,25 +612,86 @@ test("la page Contact, un envoi raté à l'adresse provisoire : l'erreur s'affic
   const avant = console.error;
   console.error = () => {};
   try {
-    for (const [cas, reglages, reseau] of pannes) {
-      const { env, envois } = environnement(reglages);
-      const page = await pageContact(PROVISOIRE, { ...env, SITE_HOTE: PROVISOIRE }, reseau);
-      Object.assign(page.champs, MESSAGE);
-      await page.envoyer();
-      assert.equal(page.appels.length, 1, cas);
-      assert.equal(envois.length, 0, cas);
-      assert.deepEqual(page.vue(), ["Envoyer", false, "", false], cas);
-      // La panne passée, le même message repart et l'erreur s'efface.
-      const repare = environnement();
-      page.env = { ...repare.env, SITE_HOTE: PROVISOIRE };
-      page.reseau = null;
-      await page.envoyer();
-      assert.equal(repare.envois.length, 1, cas);
-      assert.deepEqual(page.vue(), ["Envoyé", true, "Envoyé", true], cas);
+    for (const [chemin, valeurs] of FORMULAIRES) {
+      for (const [panne, reglages, reseau] of pannes) {
+        const cas = `${chemin} ${panne}`;
+        const { env, envois } = environnement(reglages);
+        const page = await pageFormulaire(chemin, PROVISOIRE, { ...env, SITE_HOTE: PROVISOIRE }, reseau);
+        Object.assign(page.champs, valeurs);
+        await page.envoyer();
+        assert.equal(page.appels.length, 1, cas);
+        assert.equal(envois.length, 0, cas);
+        assert.deepEqual(page.vue(), ["Envoyer", false, "", false], cas);
+        // La panne passée, le même message repart et l'erreur s'efface.
+        const repare = environnement();
+        page.env = { ...repare.env, SITE_HOTE: PROVISOIRE };
+        page.reseau = null;
+        await page.envoyer();
+        assert.equal(repare.envois.length, 1, cas);
+        assert.deepEqual(page.vue(), ["Envoyé", true, "Envoyé", true], cas);
+      }
     }
   } finally {
     console.error = avant;
   }
+});
+
+const demander = (corps, entetes = {}) =>
+  new Request("https://megga.ai/entreprises/demande/envoyer", {
+    method: "POST",
+    headers: { origin: "https://megga.ai", "content-type": "application/json", "cf-connecting-ip": "1.2.3.4", ...entetes },
+    body: JSON.stringify(corps),
+  });
+
+test("la demande d'une entreprise part au support, avec ce que demande « Nouvelle entreprise »", async () => {
+  const { env, envois } = environnement();
+  assert.equal((await Worker.fetch(demander(DEMANDE), env)).status, 204);
+  const [m] = envois;
+  assert.equal(m.to, "support@megga.ai");
+  assert.equal(m.replyTo, "camille@exemple.ch");
+  assert.equal(m.subject, "Demande d'entreprise : Atelier Martin, forfait Pro");
+  assert.equal(m.html, undefined);
+  assert.equal(m.text, `Entreprise : Atelier Martin
+Métier : Hôtel
+Pays : Suisse
+Taille : 6 à 20 personnes
+Forfait : Pro
+Responsable : Camille Martin <camille@exemple.ch>
+Outils : Google Agenda
+
+Ce que ses clients demandent le plus souvent :
+Les horaires.
+Les prix.
+`);
+});
+
+test("une demande mal remplie est refusée : champ requis vide ou trop long, choix hors des listes", async () => {
+  const { env, envois } = environnement();
+  for (const faux of [
+    { entreprise: "" }, { metier: " " }, { prenom: "" }, { nom: "" }, { courriel: "a@b" }, { message: "\n" },
+    { entreprise: "x".repeat(121) }, { metier: "x".repeat(121) }, { outils: "x".repeat(301) }, { telephone: "0".repeat(41) }, { message: "x".repeat(3001) },
+    { pays: "Ailleurs" }, { taille: "12" }, { forfait: "gratuit" }, { forfait: "constructor" }, { forfait: "__proto__" }, { forfait: ["pro"], pays: null },
+  ]) assert.equal((await Worker.fetch(demander({ ...DEMANDE, ...faux }), env)).status, 400, JSON.stringify(faux).slice(0, 60));
+  assert.equal(lireDemande(null), null);
+  assert.equal(lireDemande([DEMANDE]), null);
+  assert.equal(envois.length, 0);
+});
+
+test("la demande a les mêmes protections que le contact : origine, format, piège, retours à la ligne, limite et plafond partagés", async () => {
+  const { env, envois, cles } = environnement({ max: 2 });
+  assert.equal((await Worker.fetch(demander(DEMANDE, { origin: "https://ailleurs.example" }), env)).status, 403);
+  assert.equal((await Worker.fetch(demander(DEMANDE, { "content-type": "text/plain" }), env)).status, 415);
+  assert.equal((await Worker.fetch(new Request("https://megga.ai/entreprises/demande/envoyer"), env)).status, 405);
+  assert.equal((await Worker.fetch(demander({ ...DEMANDE, site: "https://spam.example" }), env)).status, 204);
+  assert.equal(envois.length, 0);
+  assert.equal((await Worker.fetch(demander({ ...DEMANDE, entreprise: "A\r\nBcc: autre@exemple.ch", outils: "x\nForfait : Entreprise" }), env)).status, 204);
+  assert.doesNotMatch(envois[0].subject, /[\r\n]/);
+  assert.equal(envois[0].text.match(/^Forfait : /gm).length, 1);
+  // Un message de contact compte dans le même plafond : le troisième envoi du jour ne part pas.
+  assert.equal((await Worker.fetch(poster(MESSAGE), env)).status, 204);
+  assert.equal((await Worker.fetch(demander(DEMANDE), env)).status, 429);
+  assert.equal(envois.length, 2);
+  assert.deepEqual([...new Set(cles)], ["1.2.3.4"]);
 });
 
 test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async () => {

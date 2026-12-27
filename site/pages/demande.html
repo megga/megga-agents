@@ -1,0 +1,85 @@
+<title>Faire une demande pour votre entreprise | MEGGA</title>
+<description>Votre métier, vos outils, vos clients : décrivez l'agent dont votre entreprise a besoin. MEGGA étudie votre demande et vous écrit.</description>
+<reprend>contact</reprend>
+<style>
+.nav a.actif,.menu a.actif{color:var(--c-texte-2)}
+.en-guichet{padding-bottom:max(96px,11vw)}
+.en-vie{font-size:14px;line-height:1.4;color:var(--c-texte-2)}
+.en-lien{color:var(--c-encre);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+</style>
+<main>
+<section class="ct-heros" id="haut">
+  <div class="ct-contenu">
+    <h1 class="ct-titre-page"><span class="ligne"><span class="ligne-in entree-titre" data-entree style="--d:400ms">Demande</span></span></h1>
+    <p class="ct-desc" data-entree>Dites-nous ce que l'agent ferait pour vos&nbsp;clients</p>
+  </div>
+</section>
+<section class="cb-guichet en-guichet">
+  <div class="cb-gauche"><div class="cb-collant"><div class="cb-tilo"><img src="/img/c-brio.webp" alt=""><p class="cb-bulle">Nous lisons votre demande, puis nous vous&nbsp;écrivons</p></div></div></div>
+  <div class="cb-droite">
+    <form class="ct-form" id="form" method="post" action="/entreprises/demande/envoyer">
+      <label class="ct-champ">Entreprise<input name="entreprise" required maxlength="120" autocomplete="organization"></label>
+      <label class="ct-champ">Métier<input name="metier" required maxlength="120" placeholder="Agence immobilière"></label>
+      <div class="ct-champ"><span id="l-pays">Pays</span><div class="ct-liste" data-liste="pays"><button type="button" class="ct-liste-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-pays v-pays"><span class="ct-liste-val" id="v-pays">Suisse</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div class="ct-options" role="listbox" aria-labelledby="l-pays"><button type="button" role="option" data-valeur="Suisse" aria-selected="true">Suisse<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="France" aria-selected="false">France<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="Belgique" aria-selected="false">Belgique<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="Luxembourg" aria-selected="false">Luxembourg<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="Autre pays" aria-selected="false">Autre pays<i class="fa-solid fa-check" aria-hidden="true"></i></button></div></div><input type="hidden" name="pays" value="Suisse"></div>
+      <div class="ct-champ"><span id="l-taille">Taille</span><div class="ct-liste" data-liste="taille"><button type="button" class="ct-liste-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-taille v-taille"><span class="ct-liste-val" id="v-taille">1 à 5 personnes</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div class="ct-options" role="listbox" aria-labelledby="l-taille"><button type="button" role="option" data-valeur="1 à 5" aria-selected="true">1 à 5 personnes<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="6 à 20" aria-selected="false">6 à 20 personnes<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="21 à 100" aria-selected="false">21 à 100 personnes<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="Plus de 100" aria-selected="false">Plus de 100 personnes<i class="fa-solid fa-check" aria-hidden="true"></i></button></div></div><input type="hidden" name="taille" value="1 à 5"></div>
+      <div class="ct-champ large"><span id="l-forfait">Forfait</span><div class="ct-liste" data-liste="forfait"><button type="button" class="ct-liste-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="l-forfait v-forfait"><span class="ct-liste-val" id="v-forfait">Je ne sais pas encore</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div class="ct-options" role="listbox" aria-labelledby="l-forfait"><button type="button" role="option" data-valeur="indecis" aria-selected="true">Je ne sais pas encore<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="depart" aria-selected="false">Départ, 149 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="essentiel" aria-selected="false">Essentiel, 349 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="pro" aria-selected="false">Pro, 790 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="business" aria-selected="false">Business, 1&#8239;790 CHF par mois<i class="fa-solid fa-check" aria-hidden="true"></i></button><button type="button" role="option" data-valeur="entreprise" aria-selected="false">Entreprise, sur devis<i class="fa-solid fa-check" aria-hidden="true"></i></button></div></div><input type="hidden" name="forfait" value="indecis"></div>
+      <label class="ct-champ">Prénom<input name="prenom" required maxlength="80" autocomplete="given-name"></label>
+      <label class="ct-champ">Nom<input name="nom" required maxlength="80" autocomplete="family-name"></label>
+      <label class="ct-champ">E-mail professionnel<input name="courriel" type="email" required maxlength="254" autocomplete="email"></label>
+      <label class="ct-champ">Téléphone (facultatif)<input name="telephone" type="tel" maxlength="40" autocomplete="tel"></label>
+      <label class="ct-champ large">Vos outils (facultatif)<input name="outils" maxlength="300" placeholder="Google Agenda, HubSpot"></label>
+      <label class="ct-champ large">Ce que vos clients vous demandent le plus souvent<textarea name="message" required maxlength="3000"></textarea></label>
+      <label class="pot" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
+      <p class="en-vie large">Ces informations servent à répondre à votre demande. <a class="en-lien" href="../../confidentialite/">Confidentialité</a></p>
+      <div class="ct-pied-form large"><p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre demande n'est pas partie. Réessayez, ou écrivez à support@megga.ai.</p><button class="btn" type="submit">Envoyer</button></div>
+    </form>
+  </div>
+</section>
+</main>
+<script>
+(function(){
+var $=function(s,c){return (c||document).querySelector(s)}, $$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))};
+var form=$('#form'), listes=$$('[data-liste]',form);
+function fermer(l){ l.classList.remove('ouverte'); $('.ct-liste-btn',l).setAttribute('aria-expanded','false'); }
+function choisir(l,valeur){
+  var o=$$('[role="option"]',l).filter(function(x){ return x.getAttribute('data-valeur')===valeur; })[0];
+  if(!o) return;
+  $$('[role="option"]',l).forEach(function(x){ x.setAttribute('aria-selected',String(x===o)); });
+  $('.ct-liste-val',l).textContent=o.textContent;
+  form.elements[l.getAttribute('data-liste')].value=valeur;
+}
+listes.forEach(function(l){
+  var btn=$('.ct-liste-btn',l), opts=$$('[role="option"]',l);
+  btn.addEventListener('click',function(){
+    var o=!l.classList.contains('ouverte');
+    listes.forEach(fermer);
+    if(!o) return;
+    l.classList.add('ouverte'); btn.setAttribute('aria-expanded','true');
+    $('[aria-selected="true"]',l).focus({preventScroll:true});
+  });
+  opts.forEach(function(x){ x.addEventListener('click',function(){ choisir(l,x.getAttribute('data-valeur')); fermer(l); btn.focus({preventScroll:true}); }); });
+  l.addEventListener('keydown',function(e){
+    var i=opts.indexOf(document.activeElement);
+    if(e.key==='Escape'){ fermer(l); btn.focus(); }
+    else if(e.key==='Tab') fermer(l);
+    else if(i>-1&&(e.key==='ArrowDown'||e.key==='ArrowUp')){ e.preventDefault(); opts[Math.max(0,Math.min(opts.length-1,i+(e.key==='ArrowDown'?1:-1)))].focus(); }
+  });
+});
+document.addEventListener('click',function(e){ listes.forEach(function(l){ if(!l.contains(e.target)) fermer(l); }); });
+/* Le forfait choisi sur la page Entreprises arrive dans l'adresse (« #pro »). */
+var forfait=$('[data-liste="forfait"]',form);
+function duLien(){ choisir(forfait,location.hash.slice(1)); }
+duLien(); addEventListener('hashchange',duLien);
+
+form.addEventListener('submit',function(e){
+  e.preventDefault();
+  var b=$('button[type="submit"]',form), ok=$('#envoi-ok'), err=$('#envoi-err');
+  b.disabled=true; err.hidden=true; ok.textContent='';
+  return fetch(form.getAttribute('action'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))}).then(function(r){
+    if(!r.ok) throw new Error(String(r.status));
+    b.innerHTML='<i class="fa-solid fa-check" aria-hidden="true"></i>Envoyé';
+    ok.textContent='Envoyé';
+  }).catch(function(){ b.disabled=false; err.hidden=false; });
+});
+})();
+</script>

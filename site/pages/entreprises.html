@@ -1,0 +1,203 @@
+<title>Entreprises : un agent pour vos clients | MEGGA</title>
+<description>Un agent d'IA répond à vos clients sur le WhatsApp de votre entreprise, par écrit ou en vocal. Cinq forfaits, dès 149 CHF par mois hors taxes.</description>
+<reprend>integrations</reprend>
+<style>
+.nav a.actif,.menu a.actif{color:var(--c-texte-2)}
+.en-defs{position:absolute;width:0;height:0}
+.ti i{color:#FFFFFF;font-size:max(18px,1.6vw)}
+.ig-plaque .ti i{font-size:max(28px,2.7vw)}
+.en-masc{width:84%;height:84%;object-fit:contain}
+.wa{width:min(72%,560px);padding:max(12px,1.1vw);display:flex;flex-direction:column;gap:max(8px,.7vw);background:#F6F6F6}
+.wa-tete{display:flex;align-items:center;gap:10px;padding-bottom:max(6px,.5vw)}
+.ig-media .wa-tete .tuile{--w:max(26px,2.2vw);box-shadow:none}
+.wa-nom,.nt{font-size:max(12px,.97vw);line-height:1.3;color:#010714}
+.nt2{font-size:max(12px,.97vw);line-height:1.35;color:var(--c-texte-2)}
+.wa-b{max-width:82%;padding:max(8px,.7vw) max(10px,.9vw);border-radius:max(12px,1vw);font-size:max(12px,1.05vw);line-height:1.35;color:#010714;background:#FFFFFF;box-shadow:0 1px 1px rgba(1,7,20,.06)}
+.wa-b.elle{align-self:flex-start;border-bottom-left-radius:4px}
+.wa-b.lui{align-self:flex-end;background:#D9F5E2;border-bottom-right-radius:4px}
+.wa-h{display:inline-block;margin-left:8px;font-size:max(10px,.7vw);color:#6C6B6B}
+.voc{display:flex;align-items:center;gap:10px;width:62%}
+.voc i{color:var(--c-bouton)}
+.onde{flex:1;display:flex;align-items:center;justify-content:space-between;gap:max(2px,.16vw);height:max(20px,1.8vw)}
+.onde b{flex:1;max-width:4px;border-radius:9px;background:#9A9A9A}
+.voc2{flex-direction:row;align-items:center;width:70%}
+.voc2 i{font-size:max(18px,1.6vw);color:var(--c-bouton)}
+.voc2 .onde{height:max(40px,4vw)}
+.wa2{position:absolute;left:5%;top:9%;width:54%}
+.f-rappel .nt{font-weight:500}
+.ac-fil{position:absolute;left:6%;top:14%;width:48%;padding:max(14px,1.3vw);display:flex;flex-direction:column;gap:max(12px,1vw)}
+.ac-fil .qui{display:flex;align-items:center;gap:10px}
+.ac-fil .qui img{width:max(34px,3.2vw);height:max(34px,3.2vw);object-fit:contain;flex:none}
+.ac-q{font-size:max(13px,1.15vw);line-height:1.3}
+.ac-r{align-self:flex-end;max-width:86%;padding:max(9px,.8vw) max(11px,1vw);border-radius:max(12px,1vw) max(12px,1vw) 4px;background:#EEF4FF;font-size:max(12px,1.05vw);line-height:1.35}
+.ac-notes{position:absolute;right:6%;bottom:9%;width:38%}
+.ac-notes .nt{flex:1}
+.ch-l{width:74%;padding:max(10px,1vw);display:flex;flex-direction:column;gap:max(5px,.4vw)}
+.ch{display:flex;align-items:center;gap:12px;padding:max(10px,.85vw);border-radius:max(8px,.7vw);font-size:max(13px,1.05vw);line-height:1.2;color:var(--c-texte-2)}
+.ch i{width:1.3em;text-align:center}
+.ch.sel{background:#EEF4FF;color:#010714}
+.ch.sel i{color:var(--c-bouton)}
+.ch .l1{flex:none}
+.pu.gris{background:#E6E6E6;color:#010714}
+.lien-m{width:max(72px,7.4vw);height:max(72px,7.4vw);object-fit:contain}
+.en-tarifs{padding:max(64px,6.66667vw) 0 0;background:var(--c-fond)}
+.en-tarifs-tete{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 max(var(--ind),calc((100% - 1520px) / 2)) max(32px,3.33vw)}
+.en-tarifs h2{font-size:var(--t2);line-height:1.1;letter-spacing:-.01em;font-weight:400}
+.en-cinq.px-offres{padding-bottom:max(24px,2.2vw)}
+.en-cinq .px-offre{width:20%;padding-left:max(16px,1.25vw);padding-right:max(16px,1.25vw);min-height:min(40vw,560px)}
+.en-cinq .px-nom{font-size:max(22px,min(28px,1.8vw))}
+.en-cinq .px-cta{padding:0 8px}
+.en-notes{padding:0 max(var(--ind),calc((100% - 1520px) / 2)) max(80px,9vw);background:var(--c-fond)}
+.en-notes p{max-width:920px;font-size:max(14px,min(16px,1.1vw));line-height:1.45;color:var(--c-texte-2)}
+.en-notes p + p{margin-top:12px}
+.en-ic{display:block;margin-bottom:max(24px,1.66667vw);font-size:max(26px,2.1vw)}
+.en-num{display:block;margin-bottom:max(24px,1.66667vw);font-size:var(--t4);line-height:1;color:var(--c-bouton)}
+.en-etapes{padding-top:max(80px,9vw)}
+.en-lien{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+@media (min-width:1000px) and (max-width:1279px){
+  .en-cinq .px-offre{padding-left:12px;padding-right:12px}
+  .en-cinq .px-nom .unite{display:block;font-size:16px;line-height:1.4}
+  .en-cinq .px-nom{font-size:20px} .en-cinq .px-ft,.en-cinq .px-cta{font-size:12px} .en-cinq .px-f{gap:6px}
+}
+@media (max-width:999px){
+  .wa{width:88%} .wa2{left:4%;top:4%;width:78%} .ig-grand .ig-media{aspect-ratio:auto;min-height:380px}
+  .ac-fil{left:4%;top:5%;width:82%} .ac-notes{right:4%;bottom:4%;width:66%} .ac-notes .p-t{padding:6px 8px}
+  .m-brouillon,.f-rappel{right:4%;bottom:4%;width:66%}
+  #metier .ig-grand .ig-media{min-height:480px} #decisions .ig-grand .ig-media{min-height:440px}
+  .en-tarifs-tete{flex-direction:column;align-items:flex-start}
+  .en-cinq .px-offre{width:100%;min-height:0;padding:32px 24px 24px}
+}
+</style>
+<main>
+<svg class="en-defs" aria-hidden="true"><symbol id="i-wa" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></symbol></svg>
+<section class="ig-heros" id="haut">
+  <div class="ig-scene" aria-hidden="true"><div class="ig-plateau"><div class="ig-plaque"><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-zephi.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#010714"><i class="fa-solid fa-microphone"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-zephi.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#010714"><i class="fa-solid fa-microphone"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-zephi.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#010714"><i class="fa-solid fa-microphone"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-zephi.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#010714"><i class="fa-solid fa-microphone"></i></div></div><div class="case"></div></div><div class="ig-plaque"><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#0866FF"><i class="fa-solid fa-calendar-check"></i></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-brio.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#0866FF"><i class="fa-solid fa-calendar-check"></i></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-brio.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#0866FF"><i class="fa-solid fa-calendar-check"></i></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-brio.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#0866FF"><i class="fa-solid fa-calendar-check"></i></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-brio.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div></div><div class="ig-plaque"><div class="case"><img class="en-masc" src="/img/c-nilo.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#7B61FF"><i class="fa-solid fa-comments"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-nilo.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#7B61FF"><i class="fa-solid fa-comments"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-nilo.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#7B61FF"><i class="fa-solid fa-comments"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div><div class="case"><img class="en-masc" src="/img/c-nilo.webp" alt=""></div><div class="case"></div><div class="case"><div class="tuile ti" style="--tc:#7B61FF"><i class="fa-solid fa-comments"></i></div></div><div class="case"></div><div class="case"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div></div><div class="case"></div></div></div></div>
+  <div class="ig-haut" data-entree>
+    <p class="ig-desc">Il répond sur le WhatsApp de votre entreprise, en&nbsp;son&nbsp;nom, avec ce que vous lui avez&nbsp;appris.</p>
+    <div class="ig-btns"><a class="lien-discret" href="#tarifs">Voir les tarifs</a><a class="btn" href="demande/">Faire une demande</a></div>
+  </div>
+  <h1 class="ig-titre"><span class="ligne"><span class="ligne-in entree-titre" data-entree style="--d:400ms">Un agent pour vos&nbsp;clients</span></span></h1>
+</section>
+<section class="ig-familles" aria-label="Ce que fait l'agent">
+  <a class="ig-fam-carte" href="#clients" style="--g:var(--gt-bleu-eau)"><i class="ic fa-solid fa-comments" aria-hidden="true"></i><h2>Vos clients</h2><p>Il leur répond, par écrit ou en vocal</p></a>
+  <a class="ig-fam-carte" href="#metier" style="--g:var(--gt-lilas-peche)"><i class="ic fa-solid fa-briefcase" aria-hidden="true"></i><h2>Votre métier</h2><p>Vous le lui racontez en une conversation</p></a>
+  <a class="ig-fam-carte" href="#decisions" style="--g:var(--gt-bleu-lilas)"><i class="ic fa-solid fa-user-check" aria-hidden="true"></i><h2>Vos décisions</h2><p>Vous essayez, puis vous mettez en service</p></a>
+</section>
+
+<section class="ig-fam" id="clients" style="--g:var(--g-bleu-eau);--teinte:#DCEFF1">
+  <div class="ig-var"><span class="ic"><i class="fa-solid fa-comments" aria-hidden="true"></i></span><h2>Vos clients</h2></div>
+  <h3 class="ig-fam-titre persp" data-io="persp"><span class="persp-in">Vos clients écrivent, il&nbsp;leur&nbsp;répond</span></h3>
+  <p class="ig-fam-desc">Horaires, prix, services&nbsp;: il répond avec les informations de votre entreprise et garde le fil de la&nbsp;conversation.</p>
+  <article class="ig-grand">
+    <div class="ig-texte"><h4>Sur votre numéro</h4><p>Vos clients lui écrivent sur WhatsApp, comme à un&nbsp;contact.</p></div>
+    <div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec wa"><div class="wa-tete ap"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div><span class="wa-nom">Votre entreprise</span></div>
+<div class="wa-b elle ap" style="--t:150ms">Bonjour, êtes-vous ouverts samedi&nbsp;?<span class="wa-h">21:42</span></div>
+<div class="wa-b lui ap" style="--t:500ms">Bonjour. Oui, samedi de 9&nbsp;h à 16&nbsp;h. Souhaitez-vous passer pour une&nbsp;commande&nbsp;?<span class="wa-h">21:42</span></div>
+<div class="wa-b elle voc ap" style="--t:850ms"><i class="fa-solid fa-play"></i><span class="onde"><b style="height:30%"></b><b style="height:55%"></b><b style="height:80%"></b><b style="height:45%"></b><b style="height:95%"></b><b style="height:60%"></b><b style="height:35%"></b><b style="height:75%"></b><b style="height:50%"></b><b style="height:88%"></b><b style="height:40%"></b><b style="height:62%"></b><b style="height:28%"></b><b style="height:70%"></b><b style="height:45%"></b><b style="height:55%"></b><b style="height:30%"></b></span><span class="wa-h">21:43</span></div>
+</div></div>
+  </article>
+  <div class="ig-deux"><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec v-inv voc2 ap"><i class="fa-solid fa-microphone"></i><span class="onde"><b style="height:25%"></b><b style="height:45%"></b><b style="height:70%"></b><b style="height:95%"></b><b style="height:60%"></b><b style="height:40%"></b><b style="height:80%"></b><b style="height:55%"></b><b style="height:90%"></b><b style="height:65%"></b><b style="height:35%"></b><b style="height:50%"></b><b style="height:75%"></b><b style="height:45%"></b><b style="height:30%"></b><b style="height:60%"></b><b style="height:85%"></b><b style="height:50%"></b><b style="height:35%"></b><b style="height:25%"></b></span></div><span class="pu a-pose ap" style="--t:220ms"><i class="fa-solid fa-check"></i>Entendu</span></div><div class="ig-texte"><h4>Les vocaux</h4><p>Il écoute les messages vocaux de vos clients et peut répondre de vive&nbsp;voix.</p></div></article><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="r-col"><div class="r-lien ap"><div class="tuile ti" style="--tc:#010714"><i class="fa-solid fa-laptop-code"></i></div><span class="trait"></span><div class="tuile ti" style="--tc:#0866FF"><i class="fa-solid fa-comments"></i></div></div><span class="pu ap" style="--t:200ms">API</span></div></div><div class="ig-texte"><h4>Vos logiciels</h4><p>Avec Pro et Business, votre site ou votre application lui parle par une&nbsp;API.</p></div></article></div>
+</section>
+
+<section class="ig-fam" id="metier" style="--g:var(--g-rose-lilas);--teinte:#F2E6F2">
+  <div class="ig-var"><span class="ic"><i class="fa-solid fa-briefcase" aria-hidden="true"></i></span><h2>Votre métier</h2></div>
+  <h3 class="ig-fam-titre persp" data-io="persp"><span class="persp-in">Vous racontez, il&nbsp;se&nbsp;prépare</span></h3>
+  <p class="ig-fam-desc">L'agent d'accueil vous interroge sur votre entreprise, puis prépare l'agent qui répondra à vos&nbsp;clients.</p>
+  <article class="ig-grand">
+    <div class="ig-texte"><h4>La conversation d'accueil</h4><p>Activité, horaires, demandes fréquentes, règles, ton&nbsp;: il note vos réponses au fil de la&nbsp;conversation.</p></div>
+    <div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec ac-fil ap"><div class="qui"><img src="/img/c-tilo.webp" alt=""><span class="ac-q">Que vous demandent vos clients le plus&nbsp;souvent&nbsp;?</span></div><div class="ac-r">Les horaires, les prix, et si un article est en&nbsp;stock.</div></div>
+<div class="ec ac-notes p-taches ap" style="--t:220ms"><div class="p-t"><span class="ck ok"><i class="fa-solid fa-check"></i></span><span class="nt">Votre activité</span></div><div class="p-t"><span class="ck ok"><i class="fa-solid fa-check"></i></span><span class="nt">Vos horaires</span></div><div class="p-t"><span class="ck ok"><i class="fa-solid fa-check"></i></span><span class="nt">Vos services</span></div><div class="p-t"><span class="ck ok"><i class="fa-solid fa-check"></i></span><span class="nt">Les demandes fréquentes</span></div><div class="p-t"><span class="ck"></span><span class="nt">Vos règles</span></div><div class="p-t"><span class="ck"></span><span class="nt">Le ton</span></div></div></div>
+  </article>
+  <div class="ig-deux"><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec ch-l ap"><div class="ch sel"><i class="fa-solid fa-house"></i>Agence immobilière</div><div class="ch"><i class="fa-solid fa-bell-concierge"></i>Hôtel</div><div class="ch"><i class="fa-solid fa-scale-balanced"></i>Cabinet d'avocats</div><div class="ch"><i class="fa-solid fa-stethoscope"></i>Cabinet médical</div></div></div><div class="ig-texte"><h4>Un modèle de départ</h4><p>Il cherche celui de votre métier. S'il n'existe pas, il part d'un modèle&nbsp;général.</p></div></article><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec ch-l ap"><div class="ch sel"><i class="fa-solid fa-circle-play"></i>Élise<span class="onde"><b style="height:40%"></b><b style="height:80%"></b><b style="height:55%"></b><b style="height:95%"></b><b style="height:45%"></b><b style="height:70%"></b><b style="height:30%"></b><b style="height:60%"></b></span></div><div class="ch"><i class="fa-solid fa-circle-play"></i><span class="l1" style="width:38%"></span></div><div class="ch"><i class="fa-solid fa-circle-play"></i><span class="l1" style="width:46%"></span></div></div></div><div class="ig-texte"><h4>Sa voix</h4><p>Vous écoutez un extrait avec le nom de votre entreprise avant de&nbsp;choisir.</p></div></article></div>
+</section>
+
+<section class="ig-fam" id="decisions" style="--g:var(--g-pale-lilas);--teinte:#E7E4F8">
+  <div class="ig-var"><span class="ic"><i class="fa-solid fa-user-check" aria-hidden="true"></i></span><h2>Vos décisions</h2></div>
+  <h3 class="ig-fam-titre persp" data-io="persp"><span class="persp-in">Ce qu'il ne peut trancher vous&nbsp;revient</span></h3>
+  <p class="ig-fam-desc">Dans une agence immobilière, une demande de visite ou de négociation part au courtier. Sa réponse revient au&nbsp;client.</p>
+  <article class="ig-grand">
+    <div class="ig-texte"><h4>Le relais au courtier</h4><p>L'agent lui pose la question sur WhatsApp, puis donne la réponse au client dans la même&nbsp;conversation.</p></div>
+    <div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec wa wa2"><div class="wa-tete ap"><div class="tuile" style="--tc:#25D366"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg></div><span class="wa-nom">Une cliente</span></div>
+<div class="wa-b elle ap" style="--t:150ms">Peut-on visiter la maison samedi&nbsp;?<span class="wa-h">10:12</span></div>
+<div class="wa-b lui ap" style="--t:450ms">Je pose la question au courtier et je reviens vers vous&nbsp;ici.<span class="wa-h">10:12</span></div>
+<div class="wa-b lui ap" style="--t:1250ms">Oui, samedi à 10&nbsp;h.<span class="wa-h">10:31</span></div></div>
+<div class="ec f-rappel ap" style="--t:850ms"><div class="qui"><img src="/img/c-brio.webp" alt=""><span class="nt">Le courtier</span></div><span class="nt2">Une cliente demande une visite samedi.</span><div style="display:flex;justify-content:flex-end"><span class="pu bleu">Libre à 10&nbsp;h</span></div></div></div>
+  </article>
+  <div class="ig-deux"><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="ec v-inv ap"><span class="l1 f" style="width:46%"></span><span class="l1" style="width:82%"></span><span class="l1" style="width:60%"></span><div style="display:flex;gap:8px;margin-top:6px"><span class="pu gris">Essai</span><span class="pu"><i class="fa-solid fa-check"></i>En service</span></div></div></div><div class="ig-texte"><h4>L'essai d'abord</h4><p>Vous parlez à votre agent comme un client le ferait. Vos clients n'y ont accès qu'une fois la version mise en&nbsp;service.</p></div></article><article class="ig-petit"><div class="ig-media" data-io="ig" aria-hidden="true"><div class="r-col"><div class="r-lien ap"><img class="lien-m" src="/img/c-nilo.webp" alt=""><span class="trait"></span><img class="lien-m" src="/img/c-zephi.webp" alt=""></div><span class="pu gris ap" style="--t:200ms">En préparation</span></div></div><div class="ig-texte"><h4>Avec votre clone</h4><p>Les questions de l'agent arriveront à votre clone, qui préparera la réponse. D'abord pour les agences&nbsp;immobilières.</p></div></article></div>
+</section>
+<section class="en-tarifs" id="tarifs">
+  <div class="en-tarifs-tete"><h2>Tarifs</h2>
+    <div class="bascule" role="group" aria-label="Rythme de paiement"><span class="bascule-pastille" aria-hidden="true"></span><button type="button" data-rythme="mois" aria-pressed="true">Au mois</button><button type="button" data-rythme="an" aria-pressed="false">À l’année<span class="px-offert">2 mois offerts</span></button></div>
+  </div>
+  <div class="px-offres en-cinq" role="group" aria-label="Forfaits"><article class="px-offre"><span class="px-noir" aria-hidden="true"></span><div class="px-in"><h3 class="px-nom"><span>Départ</span><br><span class="px-prix" data-m="149" data-a="1490">149&nbsp;CHF<span class="unite">/mois</span></span></h3><p class="px-pdesc">Pour essayer un agent sur un seul&nbsp;numéro.</p><p class="px-cap">Mise en service&nbsp;: 990&nbsp;CHF</p><ul class="px-fs"><li class="px-f"><span class="px-q">100</span><span class="px-ft">conversations</span></li><li class="px-f"><span class="px-q">1</span><span class="px-ft">agent, 1&nbsp;numéro</span></li></ul></div><a class="btn px-cta" href="demande/#depart">Demander Départ</a></article><article class="px-offre ouverte" data-defaut><span class="px-noir" aria-hidden="true"></span><div class="px-in"><h3 class="px-nom"><span>Essentiel</span><br><span class="px-prix" data-m="349" data-a="3490">349&nbsp;CHF<span class="unite">/mois</span></span></h3><p class="px-pdesc">Pour des clients qui écrivent tous&nbsp;les&nbsp;jours.</p><p class="px-cap">Mise en service&nbsp;: 990&nbsp;CHF</p><ul class="px-fs"><li class="px-f"><span class="px-q">300</span><span class="px-ft">conversations</span></li><li class="px-f"><span class="px-q">1</span><span class="px-ft">agent, 1&nbsp;numéro</span></li></ul></div><a class="btn px-cta" href="demande/#essentiel">Demander Essentiel</a></article><article class="px-offre"><span class="px-noir" aria-hidden="true"></span><div class="px-in"><h3 class="px-nom"><span>Pro</span><br><span class="px-prix" data-m="790" data-a="7900">790&nbsp;CHF<span class="unite">/mois</span></span></h3><p class="px-pdesc">Pour relier l'agent à vos&nbsp;logiciels.</p><p class="px-cap">Mise en service&nbsp;: 2&#8239;500&nbsp;CHF</p><ul class="px-fs"><li class="px-f"><span class="px-q">800</span><span class="px-ft">conversations</span></li><li class="px-f"><span class="px-q">2</span><span class="px-ft">agents et numéros</span></li><li class="px-f"><span class="px-q"><i class="fa-solid fa-check" aria-hidden="true"></i></span><span class="px-ft">Votre voix, l'API</span></li></ul></div><a class="btn px-cta" href="demande/#pro">Demander Pro</a></article><article class="px-offre"><span class="px-noir" aria-hidden="true"></span><div class="px-in"><h3 class="px-nom"><span>Business</span><br><span class="px-prix" data-m="1790" data-a="17900">1&#8239;790&nbsp;CHF<span class="unite">/mois</span></span></h3><p class="px-pdesc">Pour plusieurs équipes ou&nbsp;plusieurs&nbsp;lieux.</p><p class="px-cap">Mise en service&nbsp;: 2&#8239;500&nbsp;CHF</p><ul class="px-fs"><li class="px-f"><span class="px-q">2&#8239;000</span><span class="px-ft">conversations</span></li><li class="px-f"><span class="px-q">5</span><span class="px-ft">agents et numéros</span></li><li class="px-f"><span class="px-q"><i class="fa-solid fa-check" aria-hidden="true"></i></span><span class="px-ft">Votre voix, l'API</span></li></ul></div><a class="btn px-cta" href="demande/#business">Demander Business</a></article><article class="px-offre"><span class="px-noir" aria-hidden="true"></span><div class="px-in"><h3 class="px-nom"><span>Entreprise</span><br><span class="px-prix texte">Dès 3&#8239;500&nbsp;CHF</span></h3><p class="px-pdesc">Pour un volume ou un hébergement à&nbsp;part.</p><p class="px-cap">Mise en service sur&nbsp;devis</p><ul class="px-fs"><li class="px-f"><span class="px-q"><i class="fa-solid fa-check" aria-hidden="true"></i></span><span class="px-ft">Volume au&nbsp;contrat</span></li><li class="px-f"><span class="px-q"><i class="fa-solid fa-check" aria-hidden="true"></i></span><span class="px-ft">Votre voix, l'API</span></li></ul></div><a class="btn px-cta" href="demande/#entreprise">Demander un devis</a></article></div>
+  <div class="en-notes">
+    <p>Prix hors taxes, conversations comptées par mois. Une conversation, c'est une personne servie sur une journée, jusqu'à 20&nbsp;messages de l'agent. La mise en service se paie une&nbsp;fois.</p>
+    <p>Au-delà du forfait&nbsp;: 50&nbsp;conversations pour 85&nbsp;CHF avec Départ, 100 pour 135&nbsp;CHF avec Essentiel, 100 pour 115&nbsp;CHF avec Pro, 250 pour 250&nbsp;CHF avec Business. Un agent ou un numéro de plus coûte 99&nbsp;CHF par mois. Les messages publicitaires sur WhatsApp sont facturés à&nbsp;part.</p>
+  </div>
+</section>
+<section class="px-liste">
+  <div class="px-liste-in">
+    <h2 class="px-liste-titre">De la demande à la mise en service</h2>
+    <ul class="px-items">
+      <li class="px-item" data-io="item"><span class="px-item-in"><span class="en-num" aria-hidden="true">1</span><h3 class="px-label">Vous faites une demande</h3><p class="px-idesc">Votre métier, vos outils, le forfait qui vous intéresse&nbsp;: un seul formulaire.</p></span></li>
+      <li class="px-item" data-io="item"><span class="px-item-in"><span class="en-num" aria-hidden="true">2</span><h3 class="px-label">MEGGA vous invite</h3><p class="px-idesc">Nous étudions votre demande et vous écrivons. Si l'agent convient à votre métier, vous recevez une&nbsp;invitation.</p></span></li>
+      <li class="px-item" data-io="item"><span class="px-item-in"><span class="en-num" aria-hidden="true">3</span><h3 class="px-label">Vous parlez à l'agent d'accueil</h3><p class="px-idesc">Il vous interroge sur votre entreprise et prépare votre&nbsp;agent.</p></span></li>
+      <li class="px-item" data-io="item"><span class="px-item-in"><span class="en-num" aria-hidden="true">4</span><h3 class="px-label">Vous essayez, puis vous lancez</h3><p class="px-idesc">Vous testez les réponses, vous corrigez, et l'agent prend votre numéro&nbsp;WhatsApp.</p></span></li>
+    </ul>
+  </div>
+</section>
+<section class="faq ct-faq en-faq" id="questions">
+  <div class="faq-in">
+    <h2 class="faq-titre persp" data-io="persp"><span class="persp-in">Les questions des entreprises</span></h2>
+    <div class="faq-liste">
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Et si mon métier n'a pas de&nbsp;modèle&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">L'agent d'accueil part d'un modèle général. Si votre métier demande des outils à lui, comme la recherche dans un catalogue de biens, nous les développons sur devis, à partir de 7&#8239;500&nbsp;CHF.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Quelle différence avec le&nbsp;clone&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Le clone a appris de vous&nbsp;: il écrit et agit en votre nom, dans vos comptes. L'agent d'une entreprise a appris un métier et votre entreprise&nbsp;: il parle à vos clients, en son&nbsp;nom.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">L'agent et mon clone travaillent-ils&nbsp;ensemble&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">Pas encore. Nous préparons le lien entre les deux, d'abord pour les agences immobilières&nbsp;: vous déciderez de l'allumer, et votre clone recevra les questions que l'agent ne peut pas&nbsp;trancher.</p></div></div>
+      <div class="q"><button class="q-btn" aria-expanded="false"><span class="q-txt">Où sont stockées les données&nbsp;?</span><svg class="q-fl" viewBox="0 0 18 10.5" aria-hidden="true"><path d="M1 1.2l8 8 8-8"/></svg></button><div class="q-rep"><p class="q-rep-in">En Europe. Un hébergement en Suisse ou sur vos propres serveurs s'étudie sur&nbsp;devis.</p></div></div>
+    </div>
+  </div>
+</section>
+<section class="ig-appel en-appel"><div class="appel-barre"><p>Parlez-nous de votre entreprise</p><a class="btn" href="demande/">Faire une demande</a></div></section>
+</main>
+<script>
+(function(){
+var $=function(s,c){return (c||document).querySelector(s)}, $$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))};
+var bascule=$('.bascule');
+function nombre(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'\u202F'); }
+function poser(rythme){
+  $$('button',bascule).forEach(function(b){ b.setAttribute('aria-pressed',String(b.getAttribute('data-rythme')===rythme)); });
+  $$('.px-prix[data-m]').forEach(function(p){
+    var an=rythme==='an';
+    p.innerHTML=nombre(p.getAttribute(an?'data-a':'data-m'))+'\u00A0CHF<span class="unite">'+(an?'/an':'/mois')+'</span>';
+  });
+  pastille();
+}
+function pastille(){
+  var b=$('button[aria-pressed="true"]',bascule);
+  bascule.style.setProperty('--px',b.offsetLeft+'px'); bascule.style.setProperty('--pw',b.offsetWidth+'px');
+}
+$$('button',bascule).forEach(function(b){ b.addEventListener('click',function(){ poser(b.getAttribute('data-rythme')); }); });
+poser('mois');
+var offres=$('.px-offres'), cartes=$$('.px-offre'), defaut=$('.px-offre[data-defaut]'), bureau=matchMedia('(min-width:1000px)'), retour=0;
+function contenu(){
+  if(!bureau.matches) return;
+  var cs=getComputedStyle(offres), pc=getComputedStyle(cartes[0]), n=cartes.length;
+  var W=offres.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), g=parseFloat(cs.columnGap)||0;
+  var px=parseFloat(pc.paddingLeft)+parseFloat(pc.paddingRight);
+  offres.style.setProperty('--cw',((W-(n-1)*g-n*px)/(n+1))+'px');
+}
+function ouvrir(c){ cartes.forEach(function(x){ x.classList.toggle('ouverte',x===c); }); }
+if(matchMedia('(hover:hover) and (pointer:fine)').matches){
+  offres.addEventListener('pointermove',function(e){
+    if(!bureau.matches) return;
+    var c=e.target.closest&&e.target.closest('.px-offre');
+    if(c){ clearTimeout(retour); retour=0; ouvrir(c); }
+    else if(!retour) retour=setTimeout(function(){ retour=0; ouvrir(defaut); },150);
+  });
+  offres.addEventListener('pointerleave',function(){ clearTimeout(retour); retour=setTimeout(function(){ retour=0; ouvrir(defaut); },150); });
+}
+function tout(){ contenu(); pastille(); }
+tout(); addEventListener('resize',tout);
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(tout);
+})();
+</script>

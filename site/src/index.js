@@ -1,11 +1,10 @@
-// Le site public de MEGGA, megga.ai (lot 1 de l'audit, 01.12.2026). Pour l'instant, seulement ce que Julien a voulu en
-// ligne : les quatre pages légales et la page Contact, copiées telles quelles de la maquette du site (public/, voir
-// README.md). La vitrine attend la fin du logiciel ; d'ici là, la racine renvoie vers l'application.
+// Le site public de MEGGA, megga.ai : la vitrine, les pages Entreprises, la page Contact et les quatre pages légales
+// (public/, voir README.md).
 //
 // Ce que le Worker ajoute aux fichiers :
-//  - https seulement, www.megga.ai renvoie vers megga.ai, et la racine vers app.megga.ai (302 : provisoire) ;
+//  - https seulement, et www.megga.ai renvoie vers megga.ai ;
 //  - les en-têtes de sécurité, sur toutes les réponses ;
-//  - POST /contact/envoyer : le formulaire de contact, envoyé à la seule adresse CONTACT, jamais ailleurs ;
+//  - POST /contact/envoyer et POST /entreprises/demande/envoyer : les deux formulaires, envoyés à la seule adresse CONTACT ;
 //  - /.well-known/security.txt (RFC 9116) et le fichier qui prouve le domaine d'éditeur chez Microsoft ;
 //  - la page introuvable pour toute autre adresse.
 // Aucun cookie, aucune mesure d'audience ; le journal ne garde jamais une adresse ni un message.
@@ -14,13 +13,18 @@ const HOTE = "megga.ai";
 
 // Tant que megga.ai ne doit pas se voir (décision de Julien du 02.12.2026), le Worker répond à une adresse provisoire de
 // Cloudflare : SITE_HOTE, par exemple megga-ai.api-963.workers.dev. Sans SITE_HOTE, il sert megga.ai, comme avant. À
-// l'adresse provisoire : rien pour les moteurs de recherche (robots.txt, en-tête noindex) et aucun renvoi vers l'application.
+// l'adresse provisoire : rien pour les moteurs de recherche (robots.txt, en-tête noindex).
 const hoteDe = (env) => (typeof env?.SITE_HOTE === "string" && env.SITE_HOTE ? env.SITE_HOTE : HOTE);
 const provisoire = (env) => hoteDe(env) !== HOTE;
 
 // Les scripts écrits dans les pages (le thème, la page Contact) : leurs empreintes, calculées par reprendre-maquette.mjs
 // quand la maquette change (empreintes.json). Tout autre script est refusé par le navigateur.
 import EMPREINTES from "../empreintes.json" with { type: "json" };
+
+/** Les choix de la demande d'une entreprise : ce que la page envoie, et ce que l'e-mail en dit. */
+const FORFAITS = { indecis: "à définir", depart: "Départ", essentiel: "Essentiel", pro: "Pro", business: "Business", entreprise: "Entreprise" };
+const PAYS = ["Suisse", "France", "Belgique", "Luxembourg", "Autre pays"];
+const TAILLES = ["1 à 5", "6 à 20", "21 à 100", "Plus de 100"];
 
 const SUJETS = ["Facturation et abonnement", "Une question sur votre clone", "Vos données", "Une demande pour votre entreprise", "Un problème de sécurité"];
 // Une adresse sans espace, sans caractère de contrôle, sans rien qui sépare des adresses ou des champs d'un en-tête.
@@ -43,7 +47,8 @@ export function entetesSecurite(entetes) {
     "content-security-policy",
     [
       "default-src 'self'",
-      `script-src ${scripts || "'none'"}`,
+      // 'self' pour le seul script chargé (public/tiers/lenis.min.js) ; ceux écrits dans les pages, par leur empreinte.
+      `script-src 'self' ${scripts}`,
       // Les pages ont leurs styles écrits dans la page et quelques attributs style (la scène de Contact).
       "style-src 'self' 'unsafe-inline'",
       `img-src 'self' data: ${COOKIEBOT_HOTES.join(" ")} https://imgsct.cookiebot.com`,
@@ -129,6 +134,50 @@ export function lireMessage(corps) {
   return { message: { prenom, nom, courriel, telephone, message, sujet } };
 }
 
+/** La demande d'une entreprise, vérifiée champ par champ : mêmes règles et mêmes réponses que lireMessage. */
+export function lireDemande(corps) {
+  if (!corps || typeof corps !== "object" || Array.isArray(corps)) return null;
+  if (texte(corps.site, 200) !== "") return { piege: true };
+  const d = {};
+  for (const [champ, max, requis] of [["entreprise", 120, true], ["metier", 120, true], ["prenom", 80, true], ["nom", 80, true], ["telephone", 40, false], ["outils", 300, false]]) {
+    const brut = texte(corps[champ], max);
+    d[champ] = uneLigne(brut);
+    if (brut.length > max || (requis && !d[champ])) return null;
+  }
+  d.courriel = texte(corps.courriel, 254).toLowerCase();
+  if (d.courriel.length > 254 || !COURRIEL.test(d.courriel)) return null;
+  d.message = corpsPropre(texte(corps.message, 3000));
+  if (!d.message.trim() || d.message.length > 3000) return null;
+  if (!PAYS.includes(corps.pays) || !TAILLES.includes(corps.taille) || !Object.hasOwn(FORFAITS, corps.forfait)) return null;
+  return { message: { ...d, pays: corps.pays, taille: corps.taille, forfait: FORFAITS[corps.forfait] } };
+}
+
+const lignes = (...l) => l.filter((x) => x !== null).join("\n");
+
+const courrielContact = (m) => ({
+  subject: `Contact : ${m.sujet}, ${m.prenom} ${m.nom}`,
+  text: lignes(`Sujet : ${m.sujet}`, `De : ${m.prenom} ${m.nom} <${m.courriel}>`, m.telephone ? `Téléphone : ${m.telephone}` : null, "", m.message, ""),
+});
+
+/** Dans l'ordre de « Nouvelle entreprise » (console d'administration), où MEGGA la crée avant de l'inviter. */
+const courrielDemande = (m) => ({
+  subject: `Demande d'entreprise : ${m.entreprise}, forfait ${m.forfait}`,
+  text: lignes(
+    `Entreprise : ${m.entreprise}`,
+    `Métier : ${m.metier}`,
+    `Pays : ${m.pays}`,
+    `Taille : ${m.taille} personnes`,
+    `Forfait : ${m.forfait}`,
+    `Responsable : ${m.prenom} ${m.nom} <${m.courriel}>`,
+    m.telephone ? `Téléphone : ${m.telephone}` : null,
+    m.outils ? `Outils : ${m.outils}` : null,
+    "",
+    "Ce que ses clients demandent le plus souvent :",
+    m.message,
+    "",
+  ),
+});
+
 /**
  * La clé de la limite par visiteur : l'adresse IPv4 entière ; en IPv6, son préfixe /64, que reçoit d'ordinaire une seule
  * connexion (une adresse par message en changerait sinon à volonté).
@@ -199,10 +248,11 @@ async function dansLePlafond(env) {
 }
 
 /**
- * POST /contact/envoyer : depuis l'adresse du site seulement (SITE_HOTE, sinon megga.ai), trois messages par minute par
- * visiteur (son IPv4, ou son préfixe /64 en IPv6), PLAFOND_JOUR par jour pour tous, vers CONTACT seulement.
+ * Un formulaire du site, lu par `lire`, écrit par `rediger` : depuis l'adresse du site seulement (SITE_HOTE, sinon
+ * megga.ai), trois messages par minute par visiteur (son IPv4, ou son préfixe /64 en IPv6), PLAFOND_JOUR par jour pour tous,
+ * vers CONTACT seulement. Les deux formulaires partagent la limite et le plafond.
  */
-export async function envoyerContact(requete, env) {
+async function envoyer(requete, env, lire, rediger) {
   if (requete.method !== "POST") return nonPermise("POST");
   if (requete.headers.get("origin") !== `https://${hoteDe(env)}`) return vide(403);
   if (!(requete.headers.get("content-type") ?? "").startsWith("application/json")) return vide(415);
@@ -219,7 +269,7 @@ export async function envoyerContact(requete, env) {
   } catch {
     return vide(400);
   }
-  const lu = lireMessage(corps);
+  const lu = lire(corps);
   if (!lu) return vide(400);
   if (lu.piege) return vide(204);
   if (!(await dansLePlafond(env))) return vide(429);
@@ -229,13 +279,10 @@ export async function envoyerContact(requete, env) {
       to: env.CONTACT,
       from: { email: env.EXPEDITEUR, name: "megga.ai" },
       replyTo: m.courriel,
-      subject: `Contact : ${m.sujet}, ${m.prenom} ${m.nom}`,
-      text: [`Sujet : ${m.sujet}`, `De : ${m.prenom} ${m.nom} <${m.courriel}>`, m.telephone ? `Téléphone : ${m.telephone}` : null, "", m.message, ""]
-        .filter((l) => l !== null)
-        .join("\n"),
+      ...rediger(m),
     });
   } catch (e) {
-    console.error("contact refusé :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60)); // jamais le message ni l'adresse
+    console.error("formulaire refusé :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60)); // jamais le message ni l'adresse
     return vide(502);
   }
   return vide(204);
@@ -269,15 +316,12 @@ async function repondre(requete, env) {
     return avecEntetes(Response.redirect(url.toString(), 301));
   }
   const chemin = url.pathname;
-  if (chemin === "/contact/envoyer") return envoyerContact(requete, env);
+  if (chemin === "/contact/envoyer") return envoyer(requete, env, lireMessage, courrielContact);
+  if (chemin === "/entreprises/demande/envoyer") return envoyer(requete, env, lireDemande, courrielDemande);
   if (!lecture(requete)) return nonPermise("GET, HEAD");
-  if (chemin === "/robots.txt" && provisoire(env)) {
-    return avecEntetes(new Response(requete.method === "HEAD" ? null : "User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } }));
-  }
-  if (chemin === "/" || chemin === "/index.html") {
-    // À l'adresse provisoire, la racine n'est rien : ni vitrine ni renvoi vers l'application.
-    if (provisoire(env)) return introuvable(requete, env);
-    return avecEntetes(Response.redirect(env.APP_URL || `https://app.${HOTE}`, 302));
+  if (chemin === "/robots.txt") {
+    const regles = provisoire(env) ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\nSitemap: https://${hote}/sitemap.xml\n`;
+    return avecEntetes(new Response(requete.method === "HEAD" ? null : regles, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } }));
   }
   if (chemin === "/.well-known/security.txt") {
     const t = securityTxt(env);

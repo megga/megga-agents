@@ -1,0 +1,256 @@
+// Reprend la vitrine (accueil, spécialistes, intégrations, prix, blog, contact) d'un export de la maquette, et compose les
+// pages Entreprises (pages/) avec le même en-tête, le même pied et les mêmes styles. Voir README.md, « La vitrine ».
+//
+//   node reprendre-vitrine.mjs <dossier de la maquette>   reprend tout
+//   node reprendre-vitrine.mjs                            recompose seulement les pages Entreprises
+//
+// La maquette est faite pour être regardée, pas pour être en ligne : ses images sont écrites dans la page, ses polices et ses
+// icônes viennent d'autres sites, ses boutons ne mènent nulle part. La reprise change cela et rien d'autre. Chaque
+// remplacement ci-dessous doit se trouver exactement le nombre de fois annoncé : si la maquette a changé, elle s'arrête.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { transformSync } from "esbuild";
+import { defautsDe, empreintesPubliques, FICHIERS } from "./reprendre-maquette.mjs";
+
+const ICI = dirname(fileURLToPath(import.meta.url));
+const PUBLIC = join(ICI, "public");
+const INSCRIPTION = "https://app.megga.ai/connexion/inscription";
+const SITE = "https://megga.ai";
+
+const ARTICLES = [
+  "creer-son-clone-en-une-conversation",
+  "le-journal-note-chaque-action-et-son-resultat",
+  "ou-restent-vos-donnees",
+  "pourquoi-votre-clone-dit-qu-il-est-une-ia",
+  "regler-ce-que-votre-clone-fait-seul",
+  "relancer-une-facture-impayee-sans-l-ecrire-soi-meme",
+  "relire-avant-l-envoi-avec-la-file-a-valider",
+  "vider-sa-boite-mail-sans-y-passer-la-soiree",
+  "voir-corriger-exporter-ou-effacer-vos-donnees",
+];
+
+/** Les pages reprises de la maquette : leur titre (sinon celui de la maquette) et leur description pour les moteurs de recherche. */
+export const VITRINE = {
+  "index.html": ["MEGGA, votre clone fait le travail à votre place", "Votre clone connaît votre métier, écrit comme vous et travaille dans vos applications : e-mails, agenda, factures, formulaires."],
+  "specialistes/index.html": ["Spécialistes | MEGGA", "283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît."],
+  "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Notion, Stripe, HubSpot : votre clone lit, range, prépare et relance dans les outils que vous utilisez déjà."],
+  "prix/index.html": ["Prix | MEGGA", "Les offres du clone, au mois ou à l'année, et l'offre pour les entreprises."],
+  "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses factures et son agenda à son clone."],
+  "contact/index.html": ["Contact | MEGGA", "Écrivez à MEGGA : votre clone, la facturation, vos données, votre entreprise."],
+  ...Object.fromEntries(ARTICLES.map((a) => [`blog/${a}/index.html`, null])),
+};
+
+/** Les pages écrites ici (pages/), que la maquette n'a pas. */
+export const ENTREPRISES = {
+  "entreprises/index.html": "entreprises.html",
+  "entreprises/demande/index.html": "demande.html",
+};
+
+/** Toutes les pages que ce script écrit dans public/. */
+export const PAGES = [...Object.keys(VITRINE), ...Object.keys(ENTREPRISES)];
+
+function remplacer(html, avant, apres, fois, ou) {
+  const n = html.split(avant).length - 1;
+  if (n !== fois) throw new Error(`${ou} : « ${String(avant).slice(0, 80)} » trouvé ${n} fois, attendu ${fois}. La maquette a changé.`);
+  return html.replaceAll(avant, () => apres);
+}
+
+/** Les réponses que la maquette laissait « à fournir », tirées du produit (README.md, « Les textes écrits ici »). */
+const REPONSES = {
+  "index.html": [
+    ["Mon clone dit-il qu'il&nbsp;est&nbsp;une&nbsp;IA&nbsp;?", "Oui, dès qu'on le lui demande. Chaque e-mail qu'il envoie se termine aussi par «&nbsp;Rédigé avec mon assistant&nbsp;»."],
+    ["Peut-il agir sans&nbsp;mon&nbsp;accord&nbsp;?", "C'est vous qui le réglez, pour les mails, l'agenda et l'administratif&nbsp;: il observe, il propose ou il agit. Payer, signer et supprimer définitivement attendent toujours votre oui."],
+    ["Comment je le crée&nbsp;?", "En répondant à six questions&nbsp;: votre métier, ce que vous aimeriez ne plus faire, vos outils, votre façon d'écrire et ce qu'il ne doit jamais faire seul."],
+    ["Qui sont les&nbsp;283&nbsp;spécialistes&nbsp;?", "Des agents d'IA qui connaissent chacun un métier, comme la comptabilité ou le recrutement. Vous ajoutez ceux qui vous servent, et votre clone leur confie les tâches."],
+    ["Puis-je tout arrêter&nbsp;?", "Oui. «&nbsp;Arrêter&nbsp;» interrompt la tâche en cours, une routine se met en pause, et vous pouvez déconnecter vos comptes ou effacer vos données quand vous le voulez."],
+  ],
+  "specialistes/index.html": [
+    ["Combien de spécialistes puis-je ajouter&nbsp;?", "Autant que vous voulez, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra."],
+    ["Un spécialiste coûte-t-il plus cher&nbsp;?", "Non, l'ajouter ne coûte rien. Son travail utilise les crédits de votre offre, comme celui de votre clone."],
+    ["Puis-je retirer un spécialiste&nbsp;?", "Oui, à tout moment. Votre clone et vos autres spécialistes restent en place."],
+  ],
+};
+
+/** Les corrections propres à une page : [avant, après, nombre de fois]. */
+const CORRECTIONS = {
+  "index.html": [
+    ['<a class="btn" href="#">Vos données</a>', '<a class="btn" href="blog/ou-restent-vos-donnees/">Vos données</a>', 1],
+  ],
+  "prix/index.html": [
+    ['href="#">Essayer Plus', `href="${INSCRIPTION}">Essayer Plus`, 1],
+    ['href="#">Essayer Pro', `href="${INSCRIPTION}">Essayer Pro`, 1],
+    ['href="#">Essayer Ultra', `href="${INSCRIPTION}">Essayer Ultra`, 1],
+    ['<p class="px-pdesc">[à fournir]</p>', "<p class=\"px-pdesc\">Un agent qui répond à vos&nbsp;clients, au nom de votre&nbsp;entreprise.</p>", 1],
+    ['<p class="px-cap">[à fournir]</p>', '<p class="px-cap">Dès 149&nbsp;CHF par mois, hors&nbsp;taxes</p>', 1],
+    ['<span class="px-prix texte">Sur mesure</span>', '<span class="px-prix texte">Cinq forfaits</span>', 1],
+    ['href="#">Nous contacter', 'href="../entreprises/">Voir les forfaits', 1],
+    ['<h3 class="px-label">Trois zones</h3><p class="px-idesc">Vos données restent en Suisse, en Europe ou&nbsp;en&nbsp;Amérique du&nbsp;Nord.</p>', '<h3 class="px-label">Stockage en Europe</h3><p class="px-idesc">Vos données sont stockées dans l\'Union&nbsp;européenne, chiffrées avec votre propre&nbsp;clé.</p>', 1],
+  ],
+  "blog/ou-restent-vos-donnees/index.html": [
+    ["Le code prévoit une seconde zone, aux États-Unis, pour les personnes qui y résident. [à fournir\u00a0: la date d'ouverture de la zone États-Unis.]", "Une seconde zone est prévue aux États-Unis, pour les personnes qui y résident. Elle n'est pas encore ouverte.", 1],
+  ],
+  "contact/index.html": [
+    ["https://cdn.jsdelivr.net/npm/flag-icons@7.9.0/flags/4x3/", "/tiers/drapeaux/", 2],
+    ['<p class="sr-l" id="envoi-ok" role="status"></p>', '<p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n\'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p>', 1],
+  ],
+};
+
+/** L'envoi du formulaire de contact : dans la maquette, rien ne part. « Envoyé » seulement après une réponse réussie. */
+const ENVOI_MAQUETTE = /var form = \$\("#form"\);\s*if \(form\) form\.addEventListener\("submit", function\(e\) \{[\s\S]*?\n  \}\);/;
+const ENVOI = `var form = $("#form");
+  if (form) form.addEventListener("submit", function(e) {
+    e.preventDefault();
+    var b = $('button[type="submit"]', form), ok = $("#envoi-ok"), err = $("#envoi-err");
+    var champs = Object.fromEntries(new FormData(form));
+    var code = $(".ct-tel-code", form);
+    if (champs.telephone && code && !/^\\s*(\\+|00)/.test(champs.telephone)) champs.telephone = code.textContent + " " + champs.telephone;
+    b.disabled = true;
+    err.hidden = true;
+    ok.textContent = "";
+    return fetch(form.getAttribute("action"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(champs) }).then(function(r) {
+      if (!r.ok) throw new Error(String(r.status));
+      b.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Envoyé';
+      ok.textContent = "Envoyé";
+    }).catch(function() {
+      b.disabled = false;
+      err.hidden = false;
+    });
+  });`;
+
+const css = (c) => transformSync(c, { loader: "css", legalComments: "none" }).code;
+const js = (c) => transformSync(c, { loader: "js", legalComments: "none", charset: "utf8" }).code;
+
+/** Une image écrite dans la page devient un fichier de public/img/. */
+function image(nom, base64) {
+  const f = join(PUBLIC, "img", nom);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, Buffer.from(base64, "base64"));
+}
+
+/** Les liens communs à toutes les pages, selon la profondeur (« ../ » autant de fois qu'il faut). */
+function commun(html, page) {
+  const r = "../".repeat(page.split("/").length - 1);
+  html = html
+    .replaceAll('<a class="btn" href="#">Créer mon clone</a>', `<a class="btn" href="${INSCRIPTION}">Créer mon clone</a>`)
+    .replace(/<li><a href="[^"]*support\/"><span>Support<\/span><\/a><\/li>/g, "");
+  for (const [nom, lien] of [["Conditions", "conditions"], ["Confidentialité", "confidentialite"], ["Cookies", "cookies"], ["Mentions légales", "mentions-legales"]]) {
+    html = remplacer(html, `<a href="#"><span>${nom}</span></a>`, `<a href="${r}${lien}/"><span>${nom}</span></a>`, 1, page);
+  }
+  // « Entreprises », juste avant « Prix » : en-tête, menu du téléphone et pied.
+  const prix = page === "prix/index.html" ? "./" : `${r}prix/`;
+  const actif = prix === "./" ? ' class="actif" aria-current="page"' : "";
+  html = remplacer(html, `<a${actif} href="${prix}">Prix</a>`, `<a href="${r}entreprises/">Entreprises</a>\n      <a${actif} href="${prix}">Prix</a>`, 1, `${page}, en-tête`);
+  html = remplacer(html, `<a${actif} href="${prix}">Prix<i`, `<a href="${r}entreprises/">Entreprises<i class="fa-solid fa-chevron-right"></i></a>\n  <a${actif} href="${prix}">Prix<i`, 1, `${page}, menu`);
+  return remplacer(html, `<li><a href="${prix}"><span>Prix</span></a></li>`, `<li><a href="${r}entreprises/"><span>Entreprises</span></a></li><li><a href="${prix}"><span>Prix</span></a></li>`, 1, `${page}, pied`);
+}
+
+const attribut = (t) => t.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+
+function tete(html, titre, description) {
+  html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${titre}</title>`);
+  html = html.replace(/<meta name="(claude:search|description)"[^>]*>\n?/g, "");
+  return html.replace("</title>", () => `</title>\n<meta name="description" content="${attribut(description)}">`);
+}
+
+const propre = (html) =>
+  html
+    .replace(/<style>([\s\S]*?)<\/style>/g, (_, c) => `<style>\n${css(c)}</style>`)
+    .replace(/<script>([\s\S]*?)<\/script>/g, (_, c) => `<script>\n${js(c)}</script>`)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{2,}/g, "\n");
+
+function reprendre(source, page) {
+  let html = readFileSync(join(source, page), "utf8");
+  // Les images écrites dans la page : les cinq mascottes, et les icônes du catalogue.
+  html = html.replace(/"([\w-]+)":\s*"data:image\/webp;base64,([A-Za-z0-9+/=]+)"/g, (_, nom, b64) => {
+    const fichier = nom.startsWith("c-") ? `${nom}.webp` : `catalogue/${nom}.webp`;
+    image(fichier, b64);
+    return `"${nom}":"/img/${fichier}"`;
+  });
+  html = html.replace(/<script>\(function\(\)\{var I=\{[\s\S]*?<\/script>/, "");
+  html = html.replace(/<img data-img="([\w-]+)"/g, (_, n) => `<img src="/img/${n}.webp"`);
+  if (page === "specialistes/index.html") {
+    html = html.replace(/var IC=\{[\s\S]*?\};\s*document\.querySelectorAll\('img\[data-ic\]'\)\.forEach\([\s\S]*?\}\);/, "");
+    html = html.replace(/<img([^>]*?) data-ic="([\w-]+)"/g, (_, a, n) => `<img${a} src="/img/catalogue/${n}.webp" loading="lazy"`);
+  }
+  // Ce que la maquette charge chez un tiers : servi d'ici.
+  html = html.replace(/<link[^>]+(fonts\.googleapis\.com|fonts\.gstatic\.com)[^>]*>\n?/g, "");
+  html = html.replace(/<link[^>]+font-awesome[^>]+>/, ['<link rel="stylesheet" href="/polices/poppins.css">', '<link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">', '<link rel="stylesheet" href="/tiers/icones/css/solid.min.css">', '<link rel="stylesheet" href="/tiers/icones/css/regular.min.css">'].join("\n"));
+  html = html.replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/lenis[^"]*"><\/script>/, '<script src="/tiers/lenis.min.js"></script>');
+  // Un script après la fin de la page y rentre.
+  const [corps, reste = ""] = html.split("</body>");
+  html = `${corps}${reste.replace("</html>", "").trim()}\n</body>\n</html>\n`;
+
+  for (const [question, r] of REPONSES[page] ?? []) {
+    const i = html.indexOf(question);
+    const j = html.indexOf("[à fournir]", i);
+    if (i < 0 || j < 0 || j - i > 600) throw new Error(`${page} : question introuvable, « ${question} »`);
+    html = html.slice(0, j) + r + html.slice(j + "[à fournir]".length);
+  }
+  for (const [avant, apres, fois] of CORRECTIONS[page] ?? []) html = remplacer(html, avant, apres, fois, page);
+  html = commun(html, page);
+  const titre = html.match(/<title>([^<]*)<\/title>/)[1];
+  const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].replace(/<[^>]+>/g, "").replaceAll("&nbsp;", "\u00a0").trim();
+  const [t, d] = VITRINE[page] ?? [titre.replace(/, Blog MEGGA Agent, maquette$/, " | MEGGA"), premier];
+  if (!d) throw new Error(`${page} : pas de description`);
+  html = propre(tete(html, t, d));
+  if (page === "contact/index.html") {
+    if (!ENVOI_MAQUETTE.test(html)) throw new Error("contact : l'envoi de la maquette est introuvable");
+    html = html.replace(ENVOI_MAQUETTE, () => ENVOI);
+  }
+  return html;
+}
+
+/**
+ * Une page Entreprises : la tête, l'en-tête, le pied et les styles communs de la page Prix ; son contenu, ses styles et son
+ * script viennent de pages/. Rend le HTML, sans rien écrire (les essais comparent avec public/).
+ */
+export function composer(page) {
+  const gabarit = readFileSync(join(PUBLIC, "prix/index.html"), "utf8");
+  const source = readFileSync(join(ICI, "pages", ENTREPRISES[page]), "utf8");
+  const bloc = (nom) => source.match(new RegExp(`<${nom}>([\\s\\S]*?)</${nom}>`))?.[1] ?? "";
+  const r = "../".repeat(page.split("/").length - 1);
+  let html = gabarit;
+  const styles = [...html.matchAll(/<style>[\s\S]*?<\/style>/g)].map((m) => m[0]);
+  // Les styles d'autres pages de la vitrine, quand la page les demande (<reprend>integrations contact</reprend>).
+  const repris = bloc("reprend").split(/\s+/).filter(Boolean).flatMap((nom) => [...readFileSync(join(PUBLIC, nom, "index.html"), "utf8").matchAll(/<style>[\s\S]*?<\/style>/g)].slice(1).map((m) => m[0]));
+  html = html.replace(styles[1], () => [styles[1], ...repris, `<style>${bloc("style")}</style>`].join("\n"));
+  html = html.replace(/<main>[\s\S]*?<\/main>/, () => `<main>${bloc("main")}</main>`);
+  // Le script de la page : la partie commune (défilement, menu, en-tête, pied), et le sien.
+  const commun = readFileSync(join(ICI, "pages", "commun.js"), "utf8");
+  html = html.replace(/<script>(?![\s\S]*<script>)[\s\S]*?<\/script>/, () => `<script>${commun}</script>${bloc("script") ? `\n<script>${bloc("script")}</script>` : ""}`);
+  html = html.replaceAll('href="../', `href="${r}`);
+  html = html.replaceAll(' class="actif" aria-current="page" href="./"', ` href="${r}prix/"`).replaceAll('href="./"><span>Prix', `href="${r}prix/"><span>Prix`);
+  html = html.replaceAll(`<a href="${r}entreprises/">Entreprises`, `<a class="actif"${page === "entreprises/index.html" ? ' aria-current="page"' : ""} href="${r}entreprises/">Entreprises`);
+  return propre(tete(html, bloc("title"), bloc("description")));
+}
+
+/** Les adresses du site, pour les moteurs de recherche. */
+function planDuSite() {
+  const pages = [...PAGES, ...FICHIERS.filter((f) => f.endsWith("/index.html"))];
+  const adresses = [...new Set(pages)].map((p) => `${SITE}/${p.replace(/index\.html$/, "")}`).sort();
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${adresses.map((a) => `<url><loc>${a}</loc></url>`).join("\n")}\n</urlset>\n`;
+}
+
+function principal() {
+  const source = process.argv[2];
+  const ecrire = (page, html) => {
+    mkdirSync(dirname(join(PUBLIC, page)), { recursive: true });
+    writeFileSync(join(PUBLIC, page), html);
+  };
+  if (source) for (const page of Object.keys(VITRINE)) ecrire(page, reprendre(source, page));
+  for (const page of Object.keys(ENTREPRISES)) ecrire(page, composer(page));
+  writeFileSync(join(PUBLIC, "sitemap.xml"), planDuSite());
+  const defauts = PAGES.flatMap((f) => defautsDe(f, readFileSync(join(PUBLIC, f), "utf8")));
+  const empreintes = empreintesPubliques(PUBLIC);
+  if (defauts.length) {
+    console.error(`à corriger :\n${defauts.join("\n")}`);
+    process.exit(1);
+  }
+  writeFileSync(join(ICI, "empreintes.json"), `${JSON.stringify(empreintes, null, 2)}\n`);
+  console.log(`${PAGES.length} pages, ${empreintes.length} scripts autorisés.`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) principal();
