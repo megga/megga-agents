@@ -758,9 +758,14 @@ test("sans SITE_HOTE, le Worker sert megga.ai comme avant, sans noindex", async 
 test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses domaines sont dans la politique", async () => {
   const { env } = environnement();
   const posé = [];
+  const attributs = [];
   globalThis.HTMLRewriter = class {
-    on(sel, h) { this.sel = sel; this.h = h; return this; }
-    transform(r) { this.h.element({ prepend: (html, o) => posé.push([this.sel, html, o]) }); return r; }
+    regles = [];
+    on(sel, h) { this.regles.push([sel, h]); return this; }
+    transform(r) {
+      for (const [sel, h] of this.regles) h.element({ prepend: (html, o) => posé.push([sel, html, o]), setAttribute: (nom, v) => attributs.push([sel, nom, v]) });
+      return r;
+    }
   };
   try {
     const r = await Worker.fetch(new Request("https://megga.ai/conditions/"), env);
@@ -772,6 +777,16 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     assert.match(csp, /script-src [^;]*https:\/\/consent\.cookiebot\.com/);
     assert.match(csp, /connect-src [^;]*https:\/\/consentcdn\.cookiebot\.com/);
     assert.match(csp, /frame-src https:\/\/consentcdn\.cookiebot\.com/);
+    // Les pages légales gardent un thème : leurs scripts attendent le bandeau. Ceux de la vitrine n'attendent pas.
+    assert.deepEqual(attributs, []);
+    for (const f of PAGES) {
+      attributs.length = 0;
+      await Worker.fetch(new Request(`https://megga.ai/${f.replace(/index\.html$/, "")}`), env);
+      assert.deepEqual(attributs, [["script", "data-cookieconsent", "ignore"]], f);
+      const enregistre = /localStorage|sessionStorage|indexedDB|cookieStore|\bdocument\s*\.\s*cookie\b/;
+      assert.doesNotMatch(scriptsDe(readFileSync(join(PUBLIC, f), "utf8")).join("\n"), enregistre, `${f} enregistre quelque chose chez le visiteur`);
+      assert.doesNotMatch(readFileSync(join(PUBLIC, "tiers/lenis.min.js"), "utf8"), enregistre);
+    }
   } finally {
     delete globalThis.HTMLRewriter;
   }

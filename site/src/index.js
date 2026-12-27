@@ -79,13 +79,21 @@ export function entetesSecurite(entetes) {
 
 /** Le script Cookiebot, en tout premier dans le <head> d'une page HTML (blocage automatique des cookies). */
 const scriptCookiebot = `<script id="Cookiebot" src="${COOKIEBOT_HOTES[0]}/uc.js" data-cbid="${COOKIEBOT_ID}" data-blockingmode="auto" type="text/javascript"></script>`;
-const avecCookiebot = (r) =>
-  typeof HTMLRewriter !== "undefined" && /^text\/html/i.test(r.headers.get("content-type") ?? "")
-    ? new HTMLRewriter().on("head", { element: (e) => e.prepend(scriptCookiebot, { html: true }) }).transform(r)
-    : r;
+/**
+ * Cookiebot retient tous les scripts d'une page jusqu'à ce que son bandeau soit prêt : menus, prix et formulaires n'y
+ * répondraient pas. Ceux de la vitrine n'enregistrent rien chez le visiteur (les essais le vérifient) : ils n'attendent pas.
+ * Les pages légales gardent le thème choisi : leurs scripts attendent.
+ */
+const PAGES_LEGALES = ["/conditions/", "/confidentialite/", "/cookies/", "/mentions-legales/"];
+function avecCookiebot(r, sansAttente) {
+  if (typeof HTMLRewriter === "undefined" || !/^text\/html/i.test(r.headers.get("content-type") ?? "")) return r;
+  const page = new HTMLRewriter().on("head", { element: (e) => e.prepend(scriptCookiebot, { html: true }) });
+  if (sansAttente) page.on("script", { element: (e) => e.setAttribute("data-cookieconsent", "ignore") });
+  return page.transform(r);
+}
 
-function avecEntetes(r) {
-  const s = new Response(avecCookiebot(r).body, r);
+function avecEntetes(r, sansAttente = false) {
+  const s = new Response(avecCookiebot(r, sansAttente).body, r);
   entetesSecurite(s.headers);
   return s;
 }
@@ -334,7 +342,7 @@ async function repondre(requete, env) {
   if (chemin === "/404" || chemin === "/404.html") return introuvable(requete, env);
   const r = await env.ASSETS.fetch(requete);
   if (r.status === 404) return introuvable(requete, env);
-  const s = avecEntetes(r);
+  const s = avecEntetes(r, !PAGES_LEGALES.includes(chemin));
   // Les polices et les images des e-mails se chargent depuis une messagerie : une police demande CORS (Apple Mail).
   if (chemin.startsWith("/polices/") || chemin.startsWith("/courriels/")) s.headers.set("access-control-allow-origin", "*");
   return s;
