@@ -6,7 +6,8 @@ import { TAG } from "./textes-argent";
 // L'écran Argent de la console (toile Console MEGGA, Argent.dc.html assemblé dans Console.dc.html) : ce que chaque côté
 // (Entreprises, Clones) ouvre selon les droits du membre, et les calculs de ses blocs, purs, sans serveur. Les pages
 // (app/admin/(espace)/argent) et les essais s'en servent. Le cadre de l'écran, côté navigateur, l'importe aussi : rien
-// d'acces.ts ici sinon son type (acces.ts tire @/lib/agents, réservé au serveur) ; un droit se lit dans a.droits.
+// d'acces.ts ici sinon son type (acces.ts tire @/lib/agents, réservé au serveur) ; un droit se lit dans a.droits, et ceux des
+// clones avec un périmètre complet seulement, comme peut (acces.ts).
 
 /** Le côté de la bascule : les entreprises (l'atelier) ou les clones (la porte). */
 export type Qui = "entreprises" | "clones";
@@ -24,7 +25,7 @@ export const quiDe = (v: string | string[] | undefined): Qui => (v === "clones" 
  */
 export function vuesOuvertes(a: Acces, branches: boolean): Record<Qui, VueArgent[]> {
   const couts = a.droits.has("couts.voir");
-  const clones = a.droits.has("clones.voir");
+  const clones = a.droits.has("clones.voir") && a.perimetre === "tous";
   return {
     entreprises: couts ? [...VUES] : [],
     clones: !branches ? [] : VUES.filter((v) => (v === "mois" ? couts && clones : v === "forfaits" ? couts : v === "parrainage" ? clones : false)),

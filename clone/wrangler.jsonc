@@ -24,11 +24,13 @@
     { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "5f77c656-136f-461d-9982-34292643424e", "migrations_dir": "migrations" }
   ],
   // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
-  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite.
+  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite. Les
+  // naissances ont deux bornes (src/porte/naissances.ts) : toutes ensemble, et par adresse du visiteur.
   "ratelimits": [
     { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES_ADRESSE", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
   "services": [
@@ -42,7 +44,9 @@
   // l'avis des onze mois (src/porte/effacement.ts, CRON_AVIS), à 3 h 47 UTC : rien tant que AVIS_EFFACEMENT vaut « fermee ».
   // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
   // EFFACEMENT vaut « fermee ».
-  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *"] },
+  // Celui de l'alerte de service (src/porte/alerte-service.ts, CRON_ALERTES), toutes les cinq minutes : la dépense du jour lue
+  // dans la passerelle. L'e-mail part à ALERTES_A, une adresse interne à poser dans « vars » ; sans elle, le journal seul.
+  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *", "*/5 * * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
