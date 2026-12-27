@@ -355,6 +355,7 @@ test("« Créer mon clone » mène à l'inscription du clone, pas à la connexio
     const html = readFileSync(join(PUBLIC, f), "utf8");
     const liens = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>Créer mon clone<\/a>/g)].map((x) => x[1]);
     assert.ok(liens.length > 0, f);
+    assert.ok(!html.includes("/connexion/inscription"), f);
     for (const l of liens) assert.equal(l, "https://app.megga.ai/clone/inscription", f);
   }
 });
