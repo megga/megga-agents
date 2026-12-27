@@ -248,6 +248,10 @@ describe("un numéro d'assuré est de classe A et masqué en entier, par les rè
     expect([...numerosAssures(t)].map((x) => x.genre).sort()).toEqual(["avs", "carte-assure"]);
     expect(masque(t)).toBe("Carte d'assuré : [NUMERO_1]");
   });
+
+  it("un signe collé derrière le numéro, que la lecture signe à signe joint à ses chiffres, ne le cache pas", () => {
+    for (const [x, raison] of [["AVS 756.1234.5678.97\u00b2", "avs"], ["AVS 7561234567897\u200b12", "avs"], ["NIR 185057899009449\u00ad2", "secu-fr"]]) expect(classer([x], true), JSON.stringify(x)).toEqual({ classe: "A", raisons: [raison] });
+  });
 });
 
 describe("un numéro français écrit sans sa clé", () => {
@@ -537,5 +541,15 @@ describe("à la passerelle", () => {
     expect(JSON.stringify((await journal()).filter((l) => /anthropic|googleapis/.test(l.hote)))).not.toMatch(/756|8075|1\.85/);
     const r = await env.PASSERELLE.generer(requete("Range cette commande : 75 69 21 70 76 98 4"));
     expect(r).toMatchObject({ route: "exterieur", classe: "B" });
+  });
+
+  it("un texte échappé des consignes se juge comme celui des messages", async () => {
+    const echappe = JSON.stringify({ note: "756\t9217\t0769\t85" });
+    for (const ou of ["systeme", "variable"] as const) {
+      const r = await env.PASSERELLE.generer({ ...requete("Range ce dossier."), [ou]: echappe });
+      expect(r, ou).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:avs" });
+      const o = await env.PASSERELLE.generer({ ...requete("Range ce dossier."), [ou]: JSON.stringify({ note: "Commande\t48\nLivraison lundi" }) });
+      expect(o, ou).toMatchObject({ route: "exterieur", classe: "B" });
+    }
   });
 });
