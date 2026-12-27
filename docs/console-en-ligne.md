@@ -10,7 +10,7 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
 - **Un seul conteneur**, en juridiction `eu`, de type `basic`, construit depuis `console/Dockerfile`. Il ne s'endort plus (décision D5 du 30.11.2026) : une alarme le relance toutes les 4 minutes s'il s'est arrêté, et un déclencheur repose l'alarme toutes les 5 minutes. Une visite n'attend la console qu'une minute au plus ; sinon, et sous le gel, elle reçoit une page d'attente en français (statut 503), qui se recharge seule.
 - **Les chemins internes** (`/interne/…`) ne viennent jamais d'Internet : le Worker les refuse, et le conteneur exige en plus son jeton interne.
 - **L'inscription sur invitation** : en ligne, un compte ne se crée que depuis un lien d'invitation, et Google ou Microsoft ne créent jamais de compte (leurs clés ne sont de toute façon pas posées : seul le mot de passe sert).
-- **Pas encore d'équipe d'agents** : `AGENTS_URL` n'est pas posée. La racine mène à `/admin`.
+- **La racine** de `console.megga.ai` mène à `/admin`.
 
 | Ce que le conteneur reçoit | Nature | Qui le pose |
 |---|---|---|

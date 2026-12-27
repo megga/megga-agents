@@ -62,12 +62,13 @@ async function calculer(titulaire: string) {
 }
 const compteur = (titulaire: string, nom: string) => dans(titulaire, async (m) => Number(m.sql("SELECT COALESCE(SUM(valeur), 0) AS n FROM compteurs WHERE nom = ?", nom)[0].n));
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
-/** Les appels du Portrait partis aux modèles (Claude ou maison), le corps lu. */
-const appelsPortrait = async () =>
+/** Les appels du Portrait partis aux modèles (Claude ou maison), leur chemin et le corps lu ; le détecteur de noms n'en est pas. */
+const departsPortrait = async () =>
   (await journal())
     .filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions"))
-    .map((x) => JSON.parse(x.corps) as Json)
-    .filter((c) => /You help a small business owner|You write a short example of a document/.test(JSON.stringify(c.system ?? c.messages?.[0]?.content ?? "")));
+    .map((x) => ({ chemin: x.chemin, corps: JSON.parse(x.corps) as Json }))
+    .filter(({ corps: c }) => /You help a small business owner|You write a short example of a document/.test(JSON.stringify(c.system ?? c.messages?.[0]?.content ?? "")));
+const appelsPortrait = async () => (await departsPortrait()).map((x) => x.corps);
 const reservations = (titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM portraits WHERE titulaire = ?").bind(titulaire).first<number>("n");
 
@@ -133,6 +134,20 @@ describe("le calcul", () => {
     expect(tout).not.toContain("Graphiste");
     expect(tout).not.toContain("Lausanne");
     expect(tout).not.toContain(adresse);
+  });
+
+  it("le livrable suit la route de la lecture ; pour un métier de la santé, les deux restent au modèle maison", async () => {
+    for (const [travail, chemin] of [
+      [METIER, /^\/v1\/messages$/],
+      ["Dentiste à Sion.", /\/chat\/completions$/],
+    ] as const) {
+      await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+      const t = await inscrire();
+      await appel("/accueil/portrait", t.jeton, nouvelleAdresse(), { travail, outils: [] });
+      await calculer(t.titulaire);
+      const partis = (await departsPortrait()).map((x) => x.chemin);
+      expect(partis).toEqual([expect.stringMatching(chemin), expect.stringMatching(chemin)]);
+    }
   });
 
   it("la même clé : rien n'est recalculé ni compté ; le Portrait gardé est chiffré", async () => {

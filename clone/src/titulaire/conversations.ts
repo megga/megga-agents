@@ -27,7 +27,7 @@ import { contientA } from "../../passerelle/src/classes";
 import type { Bloc } from "../../commun/modele";
 import { arrete } from "./abonnement";
 import { motsDe } from "./documents";
-import { couper, ECHANGES_CHERCHES, maintenantChez } from "./lectures";
+import { couper, ECHANGES_CHERCHES, estPremierMessage, maintenantChez, uneLigneSensible } from "./lectures";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
 import type { DefOutil } from "./outils";
@@ -201,10 +201,12 @@ export async function chercher(m: Magasin, agent: number, requete: string, o: Op
     }
   }
   if (!mots.size && !q) return [];
+  // Le premier message du clone se juge tâche par tâche (lectures.ts), les autres d'un bloc.
+  const classeA = (id: number, texte: string) => contientA(texte) || (estPremierMessage(m, id) && uneLigneSensible(texte));
   // Un texte qui se lit sous cet agent, sans secret, et sans donnée de classe A sur WhatsApp ; null sinon.
   const lisible = async (l: Ligne): Promise<string | null> => {
     const texte = await m.d(l.texte_c, "echanges:texte").catch(() => null);
-    if (texte === null || !texte.trim() || contientSecret(texte) || (whatsapp && contientA(texte))) return null;
+    if (texte === null || !texte.trim() || contientSecret(texte) || (whatsapp && classeA(l.id, texte))) return null;
     return texte;
   };
   // Ses 2 000 échanges les plus récents, quelle que soit la période demandée : la conversation gardée n'a plus de borne en
@@ -247,7 +249,7 @@ export async function chercher(m: Magasin, agent: number, requete: string, o: Op
     le: new Date(l.le).toISOString(),
     auteur: l.auteur === "clone" ? "clone" : "titulaire",
     texte: neutre(extrait(texte, mots)),
-    maison: contientA(texte) || (l.fil !== 1 && !exterieur(l.tache)),
+    maison: classeA(l.id, texte) || (l.fil !== 1 && !exterieur(l.tache)),
     tache: l.tache,
   });
   // L'autre moitié du tour : écrite juste avant ou juste après, au même instant, par l'autre auteur, du même agent.

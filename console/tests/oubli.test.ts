@@ -108,7 +108,7 @@ const demander = (courriel = COURRIEL) => geste({ geste: "demander", courriel })
 const changer = (code: string, nouveau = NOUVEAU, courriel = COURRIEL) => geste({ geste: "changer", courriel, code, nouveau });
 /** Les codes déjà lus à chaque adresse : codeRecu attend le suivant (les e-mails partent sans retarder la réponse). */
 const lus = new Map<string, number>();
-/** Le code du prochain e-mail « Changer de mot de passe » (c-oubli) reçu à cette adresse ; les alertes n'en ont pas. */
+/** Le code du prochain e-mail « Changer le mot de passe » (c-oubli) reçu à cette adresse ; les alertes n'en ont pas. */
 async function codeRecu(courriel = COURRIEL): Promise<string> {
   const codes = () => etat.courriels.filter((c) => c.a === courriel && c.sujet === sujetDe("c-oubli"));
   await vi.waitFor(() => expect(codes().length).toBeGreaterThan(lus.get(courriel) ?? 0));
@@ -123,7 +123,7 @@ describe("demander un code", () => {
     await inscrire("sans-clone@exemple.fr", false);
     expect((await demander()).status).toBe(204);
     await vi.waitFor(() => expect(etat.courriels).toHaveLength(1));
-    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: sujetDe("c-oubli"), texte: expect.stringContaining("Changer de mot\u00a0de\u00a0passe"), html: expect.any(String) }]);
+    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: sujetDe("c-oubli"), texte: expect.stringContaining("Changer le mot\u00a0de\u00a0passe"), html: expect.any(String) }]);
     expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect((await demander("sans-clone@exemple.fr")).status).toBe(204);
     await new Promise((f) => setTimeout(f, 20));

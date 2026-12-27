@@ -2,8 +2,9 @@
 // consignes (consignes.ts) : le métier reste une donnée entre balises, la réponse ne passe que relue.
 
 import { describe, expect, it } from "vitest";
+import { classer } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiserLu, VALEURS_FIXES } from "../passerelle/src/pseudonymes";
-import { consigneLecture, consigneLivrable, DEMANDE_LECTURE, donnee, SORTIE_LECTURE, SORTIE_LIVRABLE, SYSTEME_LECTURE, SYSTEME_LIVRABLE } from "../src/titulaire/portrait/consignes";
+import { consigneLecture, consigneLivrable, DEMANDE_LECTURE, DEMANDE_LIVRABLE, donnee, SORTIE_LECTURE, SORTIE_LIVRABLE, SYSTEME_LECTURE, SYSTEME_LIVRABLE } from "../src/titulaire/portrait/consignes";
 import { couperMots, PRUDENT, recouvre, relireLecture, relireLivrable, sansArtefacts } from "../src/titulaire/portrait/relecture";
 
 const CANDIDATS = ["finance-bookkeeper-controller", "marketing-instagram-curator", "customer-service", "sales-outreach"];
@@ -213,6 +214,19 @@ describe("les consignes", () => {
     const table = nouvelleTable();
     expect(pseudonymiserLu(variable, table, [], false, VALEURS_FIXES).texte).toBe(variable);
     expect(table.jetons).toEqual({});
+  });
+
+  it("la classe se décide sur ce que le titulaire écrit : les consignes fixes seules sont en classe B", () => {
+    // La requête du calcul (calcul.ts), classée comme la passerelle le fait : la consigne fixe, la partie variable, la demande.
+    const classe = (travail: string, correction?: string) => {
+      const c = consigneLivrable({ travail, equipe: [{ tache: "Préparer les devis" }], taches: ["Relancer les factures"], correction });
+      return classer([c.systeme, c.variable, DEMANDE_LIVRABLE], true);
+    };
+    for (const t of [SYSTEME_LECTURE, SYSTEME_LIVRABLE, DEMANDE_LECTURE, DEMANDE_LIVRABLE]) expect(classer([t], true)).toEqual({ classe: "B", raisons: [] });
+    for (const t of ["Graphiste indépendante à Lausanne", "Agent Immobilier", "Coaching", "Schreinerei in Luzern", "Wedding photographer in Boston"]) expect([t, classe(t).classe]).toEqual([t, "B"]);
+    // Un métier de la santé ou du droit, ou une correction qui parle de santé, gardent la classe A.
+    for (const t of ["Dentiste", "Dentist", "Médecin généraliste à Sion", "Infirmière indépendante", "Psychologue", "Avocate", "Family lawyer in Boston", "Zahnarztpraxis in Bern"]) expect([t, classe(t).classe]).toEqual([t, "A"]);
+    expect(classe("Coaching", "Ajoute que mon client suit un traitement contre le cancer.").classe).toBe("A");
   });
 
   it("les consignes fixes : la liste fermée des documents, aucun tiret long, des bornes de sortie", () => {

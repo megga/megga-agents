@@ -39,7 +39,7 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   return (
     <>
       {place === "logiciel" && <OublierOffreVoulue />}
-      <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages} entreprise={entreprise} cloneSeul={cloneSeul}>
+      <Coquille key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages} entreprise={entreprise} cloneSeul={cloneSeul}>
         {children}
       </Coquille>
     </>
