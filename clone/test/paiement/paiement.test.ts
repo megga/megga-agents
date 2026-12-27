@@ -1049,6 +1049,64 @@ describe("l'abonnement", () => {
     expect(c[0].texte).toContain("200\u00A0CHF");
   });
 
+  describe("la fin naturelle d'un essai : Stripe le rend actif avant de tenter le prélèvement", () => {
+    const finir = async () => {
+      const t = await inscrire();
+      const { sub } = await abonner(t);
+      const relire = (type = "updated") => evenement(`customer.subscription.${type}`, { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+      await relire("created");
+      const { facture } = await changer(sub.id, { finEssai: true });
+      await relire();
+      expect((await moi(t.jeton)).abonnement).toBe("actif");
+      return { t, sub, facture, relire };
+    };
+    const regler = async (id: string, x: Json) => (await faux(`/__facture/${id}`, x)).json() as Promise<Json>;
+
+    it("refusé : la pause tout de suite, sans les crédits de l'offre ni ses 14 jours ; payé ensuite, il reprend", async () => {
+      const { t, sub, facture, relire } = await finir();
+      await changer(sub.id, { status: "past_due" });
+      expect((await evenement("invoice.payment_failed", await regler(facture.id, { status: "open" }))).statut).toBe(200);
+      const m = await moi(t.jeton);
+      expect(m).toMatchObject({ abonnement: "pause", attente: "pause" });
+      expect(m.credits.inclus).toBe(0);
+      expect((await duService()).map((x) => x.sujet)).toEqual([expect.stringMatching(/est en pause$/)]);
+      await changer(sub.id, { status: "active" });
+      await evenement("invoice.paid", await regler(facture.id, { status: "paid", amount_paid: 2000 }));
+      await relire();
+      expect(await moi(t.jeton)).toMatchObject({ abonnement: "actif", attente: null });
+    });
+
+    it("payé, puis un renouvellement en attente et refusé : les 14 jours d'un impayé", async () => {
+      const { t, sub, facture, relire } = await finir();
+      await evenement("invoice.paid", await regler(facture.id, { status: "paid", amount_paid: 2000 }));
+      const suite = (await changer(sub.id, { finEssai: true })).facture;
+      await relire();
+      await changer(sub.id, { status: "past_due" });
+      await evenement("invoice.payment_failed", await regler(suite.id, { status: "open" }));
+      const m = await moi(t.jeton);
+      expect(m).toMatchObject({ abonnement: "impaye", attente: null });
+      expect(m.credits.inclus).toBe(400);
+    });
+
+    it("payé sans que l'événement arrive, puis un renouvellement refusé : les 14 jours quand même", async () => {
+      const { t, sub, facture } = await finir();
+      await regler(facture.id, { status: "paid", amount_paid: 2000 });
+      const suite = await changer(sub.id, { renouveler: true, refuser: true });
+      await evenement("invoice.payment_failed", suite.facture);
+      expect(await moi(t.jeton)).toMatchObject({ abonnement: "impaye", attente: null });
+    });
+
+    it("un abonnement déjà payé, repris par « Commencer » (la liste de Stripe) : payé aussi", async () => {
+      const t = await inscrire();
+      const { sub } = await abonner(t);
+      await changer(sub.id, { renouveler: true });
+      expect((await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois", tout_de_suite: true } })).statut).toBe(409);
+      const { facture } = await changer(sub.id, { renouveler: true, refuser: true });
+      await evenement("invoice.payment_failed", facture);
+      expect((await moi(t.jeton)).abonnement).toBe("impaye");
+    });
+  });
+
   it("la période des crédits suit la facture : « Commencer maintenant » le jour même de l'essai ouvre un mois neuf", async () => {
     const t = await inscrire();
     const { sub } = await abonner(t);

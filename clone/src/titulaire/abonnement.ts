@@ -438,7 +438,8 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   m.poser("abo_arret", a.arret ?? 0);
   m.poser("abo_moyen", a.moyen ?? "");
   if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", md);
-  if (a.etat === "actif") m.poser("abo_paye", 1);
+  // Payé une fois, il le reste (une facture suivante en attente ne l'efface pas) ; « actif » seul n'en est pas la preuve.
+  if (a.paye) m.poser("abo_paye", 1);
 
   // Un paiement refusé : daté au refus ; 14 jours plus tard, la pause. Jamais payé : la pause tout de suite.
   if (a.etat === "impaye") {
