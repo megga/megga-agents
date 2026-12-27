@@ -103,7 +103,7 @@ Une ligne de journal par appel de geste, dans l'instance et dans le relais : le 
 | Validations en attente | instance, `a_valider` | id | jusqu'à l'expiration ; la ligne close 90 jours (S9) |
 | Routines | instance, `routines`, `routines_taches` | id | jusqu'à la suppression |
 | Trace | instance, `etapes` | la trace | 30 jours, 200 étapes par trace |
-| Journal | instance, `episodes`, `sorties`, `taches` | id | 12 mois pour les lignes closes (400 jours en S9 ; la durée de la page Confidentialité depuis le 25.12.2026) |
+| Journal | instance, `episodes`, `sorties`, `taches` | id | 13 mois, soit 390 jours, pour les lignes closes (400 en S9 ; la durée de la page Confidentialité) |
 | Crédits et usage | instance, `reglages`, `taches.credits`, `cout` | | la période |
 | **Mesures par workflow et par geste (nouveau)** | instance, `mesures_workflows`, `mesures_gestes` | le jour et les dimensions | 13 mois, soit 390 jours (400 en S9 ; la durée de la page Confidentialité depuis le 25.12.2026) |
 | **Mesures consolidées (nouveau)** | annuaire D1, sans titulaire | le jour, la zone, les dimensions | sans fin |

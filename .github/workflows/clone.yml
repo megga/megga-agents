@@ -8,10 +8,10 @@ name: clone
 # Le passage de la nuit joue tout, sans filtre : il trouve une lecture oubliée dans cette liste.
 on:
   pull_request:
-    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
+    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", "site/public/confidentialite/**", "site/public/conditions/**", "site/public/cookies/**", "site/src/index.js", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
   push:
     branches: [main]
-    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
+    paths: ["clone/**", "atelier/gabarits/**", "console/src/lib/clone-specialistes.json", "console/public/logos/**", "site/public/courriels/**", "site/public/confidentialite/**", "site/public/conditions/**", "site/public/cookies/**", "site/src/index.js", ".github/workflows/clone.yml", ".github/workflows/deployer-clone.yml"]
   # 02:41 UTC ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
   schedule:
     - cron: "41 2 * * *"
