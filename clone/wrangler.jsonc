@@ -9,7 +9,8 @@
   // Les journaux d'invocation sont coupés : ils gardent 7 jours l'adresse et les en-têtes des requêtes, donc les clés de
   // la console et de l'administration. Restent les lignes que le code écrit, sans aucune valeur.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026). Ni
+  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026), et par la porte
+  // des entreprises pour le pont (docs/pont-agent-clone.md). Ni
   // l'adresse workers.dev ni celles des aperçus ne restent ouvertes.
   "routes": [{ "pattern": "clone.megga.ai", "custom_domain": true }],
   "workers_dev": false,
