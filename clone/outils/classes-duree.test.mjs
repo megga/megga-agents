@@ -11,7 +11,7 @@ const charger = async (fichier) => {
   return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
 };
 const { contientA } = await charger("classes.ts");
-const { nouvelleTable, pseudonymiser } = await charger("pseudonymes.ts");
+const { nouvelleTable, pseudonymiser, pseudonymiserLu } = await charger("pseudonymes.ts");
 
 const COURT = 5_000;
 const FOIS = 8;
@@ -87,6 +87,23 @@ test("une longue suite d'adresses se masque dans un temps proportionnel à sa lo
   }
 });
 
+// Un très long mot derrière une adresse : il se lit depuis son début, pas depuis chacune de ses lettres.
+const LONGS_MOTS = {
+  "des capitales": (n) => `Rue du Lac 3, 1204 Genève\tMme Petra ${"A".repeat(n)} Müller\tPaulin Durandot`,
+  "des capitales et des apostrophes": (n) => `Rue du Lac 3, 1204 Genève\tMme Petra ${"A'".repeat(n / 2)}A Müller\tPaulin Durandot`,
+};
+
+test("un très long mot derrière une adresse se masque dans un temps proportionnel à sa longueur", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  masquer("Rue du Lac 3");
+  for (const [forme, texte] of Object.entries(LONGS_MOTS)) {
+    const long = duree(texte(COURT * FOIS), NEGLIGEABLE_MS, masquer);
+    if (long < NEGLIGEABLE_MS) continue;
+    const court = Math.max(duree(texte(COURT), 0, masquer), 1);
+    assert.ok(long < court * RAPPORT, `${forme} : ${Math.round(court)} ms pour ${COURT} signes, ${Math.round(long)} ms pour ${COURT * FOIS}`);
+  }
+});
+
 // La fin de la ligne d'une rue se cherche une fois, pas depuis chaque ville qui la suit. Il faut une très longue ligne pour le voir.
 test("une très longue ligne de villes derrière une rue se masque dans un temps proportionnel à sa longueur", () => {
   const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
@@ -123,6 +140,15 @@ test("un prénom seul ne fait pas chercher tous les noms qui le portent", () => 
   const sans = Math.max(duree(texte("lui"), 0, masquer), 1);
   const avec = duree(texte("paul"), Infinity, masquer);
   assert.ok(avec < sans * 6, `${Math.round(sans)} ms sans ce prénom, ${Math.round(avec)} ms avec`);
+});
+
+// Des adresses que coupe une fin de ligne échappée : un code postal resté seul ne les fait pas chercher une par une.
+test("un code postal seul ne fait pas chercher toutes les adresses échappées qui le portent", () => {
+  const texte = (fin) => `${Array.from({ length: 1200 }, (_, i) => `Rue du Lac ${(i % 90) + 1} 1450 Zoé\\nMül${lettres(i)}é`).join(" ")} Rue du Lac 3 ${fin}`;
+  const masquer = (t) => pseudonymiserLu(t, nouvelleTable(), []);
+  const sans = Math.max(duree(texte("payé"), 0, masquer), 1);
+  const avec = duree(texte("1450"), Infinity, masquer);
+  assert.ok(avec < sans * 4, `${Math.round(sans)} ms sans ce code postal, ${Math.round(avec)} ms avec`);
 });
 
 // Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
