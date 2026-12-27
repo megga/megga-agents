@@ -5,6 +5,7 @@ import { noterAccord } from "@/lib/clone-accord";
 import { adresseSure, APPLICATIONS_ACCORD, avecHttps, ETAT_ACCORD, genreDuRefus, pageAccordAdmise } from "@/lib/clone-cle";
 import { temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 
 // La page d'accord de WordPress ou de WooCommerce (sous-lot 26.8) : l'adresse saisie dans la fenêtre va au clone, qui rend
 // l'adresse de la page d'accord de l'éditeur. La console ne mène que sur le site même que le titulaire a donné. Partie de la
@@ -18,7 +19,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, "indispo");
   const t = await titulaireDe(requete);
   if (!t) return refus(401, "indispo");
-  const c = (await requete.json().catch(() => null)) as { application?: unknown; adresse?: unknown; depuis?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { application?: unknown; adresse?: unknown; depuis?: unknown } | null;
   const application = typeof c?.application === "string" && APPLICATIONS_ACCORD.includes(c.application) ? c.application : null;
   if (!application) return refus(400, "invalide");
   const adresse = typeof c?.adresse === "string" && c.adresse.length <= 300 ? adresseSure(avecHttps(c.adresse.trim())) : null;

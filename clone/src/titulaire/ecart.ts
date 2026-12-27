@@ -4,6 +4,7 @@
 // ni les mails, ni les brouillons, ni les tâches qui les ont écrits ; seulement des nombres (docs/clone-agent/17-essais-c3.md).
 // La dépense des modèles, elle, est comptée au titulaire comme toute autre. Réservé aux essais.
 
+import { enForme } from "../../commun/formes-unicode";
 import * as boite from "./boite";
 import { paire, propre, RECHERCHE } from "./jeu";
 import type { Magasin } from "./magasin";
@@ -12,7 +13,7 @@ import { rediger } from "./premier";
 /** Un pseudonyme du sas (« [PERSONNE_2] ») resté dans un brouillon : la ré-identification l'a manqué. */
 const PSEUDONYME = /\[(?:TITULAIRE|PRENOM_TITULAIRE|[A-Z]{3,}_\d+)\]/g;
 
-const mots = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+const mots = (t: string) => enForme(t.toLowerCase(), "NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** La distance d'édition entre deux textes, en mots, rapportée à la longueur du plus long : 0 identiques, 1 tout diffère. */
 export function distance(a: string, b: string): number {
@@ -35,11 +36,11 @@ export function distance(a: string, b: string): number {
 export function details(recu: string, reponse: string): string[] {
   // Les mots à majuscule (hors début de phrase) et les nombres ; une ligne seule à majuscule (une signature) compte aussi.
   const propres = new Set(
-    (recu.match(/(?<![.!?]\s)(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]+|\p{N}+)(?![\p{L}\p{N}])/gu) ?? []).map((x) => x.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")),
+    (recu.match(/(?<![.!?]\s)(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]+|\p{N}+)(?![\p{L}\p{N}])/gu) ?? []).map((x) => enForme(x.toLowerCase(), "NFD").replace(/\p{M}/gu, "")),
   );
   // Le premier mot du texte prend sa majuscule au début de la phrase : ce n'est pas un détail.
   const premier = recu.trim().match(/^\p{Lu}[\p{L}-]*/u)?.[0];
-  if (premier) propres.delete(premier.toLowerCase().normalize("NFD").replace(/\p{M}/gu, ""));
+  if (premier) propres.delete(enForme(premier.toLowerCase(), "NFD").replace(/\p{M}/gu, ""));
   const r = new Set(mots(reponse));
   return [...propres].filter((x) => r.has(x));
 }
@@ -90,7 +91,7 @@ export async function mesurerEcart(m: Magasin, n = 10): Promise<Ecart | { raison
       const t = l[cle];
       t.d.push(distance(texte, p.reponse));
       const m2 = new Set(mots(texte));
-      if (d.length) t.k.push(d.filter((x) => m2.has(x.normalize("NFD").replace(/\p{M}/gu, ""))).length / d.length);
+      if (d.length) t.k.push(d.filter((x) => m2.has(x)).length / d.length);
       t.p += texte.match(PSEUDONYME)?.length ?? 0;
       t.n.push(texte.length / Math.max(1, p.reponse.length));
     }

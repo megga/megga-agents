@@ -98,7 +98,7 @@ function heure(d: Date): string {
 }
 
 /** « 2026-12-01T14:00 » : « mar. 1 déc., 14 h ». Une date illisible reste telle quelle. Lue dans le fuseau de l'écran :
- * à rendre avec suppressHydrationWarning (le serveur n'a pas le fuseau du titulaire). */
+ * à rendre par `Heures` (a-valider/ecran.tsx) : le serveur n'a pas le fuseau du titulaire. */
 export function quand(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

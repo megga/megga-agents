@@ -221,7 +221,7 @@ describe("une personne lue dans un reçu, puis nommée sans adresse dans un envo
         for (let i = 0; i < n; i++)
           m.sql(
             "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?)",
-            recu ? "recu" : "envoye", await m.c("x@exemple.fr", "mails:de"), await m.c("y@exemple.fr", "mails:a"), await m.c("Dossier", "mails:sujet"), await m.c("Bonjour Marc Durand,", "mails:corps"), Date.now(), crypto.randomUUID(), recu ? "gmail_recus" : "gmail_envoyes",
+            recu ? "recu" : "envoye", await m.c("Marc Durand <marc@inconnu.example>", "mails:de"), await m.c("y@exemple.fr", "mails:a"), await m.c("Dossier", "mails:sujet"), await m.c("Bonjour Marc Durand,", "mails:corps"), Date.now(), crypto.randomUUID(), recu ? "gmail_recus" : "gmail_envoyes",
           );
         const mails = m.sql("SELECT id, de_c, a_c, sujet_c, corps_c, source, le FROM mails WHERE lu_par_ingestion = 0");
         expect(await extraireLot(m as never, mails as never, recu)).toBe("fait");

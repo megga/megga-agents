@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneDepuis } from "@/lib/clone";
 import { ID_OUTIL, LIMITES, lirePortrait } from "@/lib/clone-premiers-pas";
 import { titulaireDuCompte } from "@/lib/clone-session";
+import { lireJson } from "@/lib/corps-borne";
 import { connection } from "next/server";
 import { refus, refusDeLaPorte, SANS_CACHE } from "./commun";
 
@@ -9,7 +10,7 @@ import { refus, refusDeLaPorte, SANS_CACHE } from "./commun";
 // métier et ces outils), GET le relit pendant le calcul et à la reprise. Tout ce qui revient de la porte est relu champ par
 // champ (lirePortrait) ; le POST relaie l'adresse du visiteur, signée (auCloneDepuis) : la porte borne les livrables par adresse.
 
-/** Le métier et les outils (2 000 signes, 100 outils au plus) : un envoi plus lourd n'est pas lu. */
+/** Le métier et les outils (2 000 signes, 100 outils au plus), en octets : au-delà, la lecture s'arrête. */
 const POIDS_MAX = 20_000;
 
 export async function GET(requete: Request): Promise<Response> {
@@ -29,16 +30,9 @@ export async function POST(requete: Request): Promise<Response> {
   // Jamais pour un autre compte que celui de l'onglet.
   const t = await titulaireDuCompte(requete, true);
   if (!t) return refus(401);
-  if (Number(requete.headers.get("content-length") ?? 0) > POIDS_MAX) return refus(413);
-  const brut = await requete.text().catch(() => "");
-  if (brut.length > POIDS_MAX) return refus(413);
-  let c: Record<string, unknown> | null = null;
-  try {
-    const v = JSON.parse(brut) as unknown;
-    if (v && typeof v === "object" && !Array.isArray(v)) c = v as Record<string, unknown>;
-  } catch {
-    // illisible
-  }
+  const lu = await lireJson(requete, POIDS_MAX);
+  if (lu === "trop") return refus(413);
+  const c = lu?.corps as Record<string, unknown> | null | undefined;
   if (!c || typeof c.travail !== "string" || !Array.isArray(c.outils)) return refus(400);
   const travail = c.travail.trim().slice(0, LIMITES.travail);
   const outils = [...new Set(c.outils.filter((x): x is string => typeof x === "string" && ID_OUTIL.test(x)))].slice(0, LIMITES.outils);

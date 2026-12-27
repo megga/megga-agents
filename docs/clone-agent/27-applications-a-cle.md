@@ -253,7 +253,7 @@ Le découpage se fait donc par isolation, jamais par taille. Les applications do
 | les liaisons du relais (`relais/wrangler.jsonc`) | écrites à la main, gardées par l'essai |
 | `vitest.config.ts` : liaisons du relais et des essais, Workers construits | déduits |
 | `package.json`, `construire-applications` et `dev` | écrits à la main, gardés par l'essai |
-| `deployer-clone.yml` et `tests.yml` | une boucle sur `applications/*.jsonc` |
+| `deployer-clone.yml` et `clone.yml` | une boucle sur `applications/*.jsonc` |
 | `outils/licences-applications.mjs` et `outils/sorties-directes.mjs` | leur copie de `FAMILLES`, gardée par l'essai |
 | le Worker d'essai de la sortie (`test/applications-sortie.ts`) | écrit à la main, gardé par l'essai |
 | le choix du Worker dans `test/applications-cle.test.ts` | écrit à la main ; une famille oubliée y échoue en « application inconnue » |

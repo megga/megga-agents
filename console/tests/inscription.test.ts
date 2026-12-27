@@ -86,6 +86,44 @@ describe("l'inscription sur invitation", () => {
     expect(await db.tous("SELECT * FROM admin_membre")).toEqual([]); // le compte existe, il n'est pas encore membre
   });
 
+  it("refuse avant le calcul du mot de passe, qui ne se fait qu'avec le jeton de l'invitation", async () => {
+    const jeton = await inviter("chef@megga.test");
+    const o = optionsAuth(db, INVITATION);
+    const calculs: string[] = [];
+    const auth = betterAuth({
+      ...o,
+      secret: SECRET,
+      emailAndPassword: { ...o.emailAndPassword!, password: { hash: async (m) => (calculs.push(m), `h:${m}`), verify: async ({ hash, password }) => hash === `h:${password}` } },
+    });
+    const avec = (j: string) => new Headers({ [ENTETE_INVITATION]: j });
+    for (const p of [
+      auth.api.signUpEmail({ body: corps("intrus@megga.test") }),
+      auth.api.signUpEmail({ body: corps("chef@megga.test") }),
+      auth.api.signUpEmail({ body: corps("intrus@megga.test"), headers: avec(jeton) }),
+      auth.api.signUpEmail({ body: corps("chef@megga.test"), headers: avec("a".repeat(43)) }),
+    ]) expect((await refus(p)).body).toMatchObject({ code: "INSCRIPTION_SUR_INVITATION" });
+    expect(calculs).toEqual([]);
+    await auth.api.signUpEmail({ body: corps("chef@megga.test"), headers: avec(jeton) });
+    expect(calculs).toEqual(["motdepasse"]);
+  });
+
+  it("répond de même pour une adresse qui a déjà un compte et pour une adresse inconnue", async () => {
+    await authEn(OUVERTE).api.signUpEmail({ body: corps("chef@megga.test") });
+    const auth = authEn(INVITATION);
+    const [pris, inconnu] = [await refus(auth.api.signUpEmail({ body: corps("chef@megga.test") })), await refus(auth.api.signUpEmail({ body: corps("autre@megga.test") }))];
+    expect(pris).toEqual(inconnu);
+    expect(pris.status).toBe("FORBIDDEN");
+  });
+
+  it("laisse à Better Auth le refus d'un corps sans adresse lisible", async () => {
+    const auth = authEn(INVITATION);
+    for (const email of [undefined, 12, { a: 1 }]) {
+      const r = await refus(auth.api.signUpEmail({ body: { ...corps("x@megga.test"), email } as never }));
+      expect(r.status, String(email)).not.toBe("FORBIDDEN");
+    }
+    expect(await comptes()).toEqual([]);
+  });
+
   it("passe aussi par HTTP, comme la page du lien : le jeton dans l'en-tête de la requête", async () => {
     const jeton = await inviter("chef@megga.test");
     const auth = betterAuth({ ...optionsAuth(db, INVITATION), secret: SECRET, baseURL: "http://localhost:3000" });

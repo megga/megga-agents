@@ -19,9 +19,11 @@ import type { Magasin } from "./magasin";
 import { duClone } from "./mains";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
+import { secretDOrigine } from "./secret-origine";
+import { ADRESSE_OU_LIEN, injonction, normal, normalCourriel } from "./extraction";
 import { arrete } from "./abonnement";
-import { adresse, preferenceConnue } from "./apprendre";
+import { preferenceConnue } from "./apprendre";
+import { nommeUneOubliee } from "./reparler";
 import { annuaire, contact } from "./validation";
 
 export const TOURS = 5;
@@ -310,7 +312,7 @@ async function registreDe(m: Magasin, de_c: string | null): Promise<"pro" | "pro
   // Sans adresse (un nom seul), aucune personne du portrait ne peut être la sienne.
   if (!a) return "pro";
   for (const p of m.sql<{ courriel_c: string; lien_c: string }>("SELECT courriel_c, lien_c FROM personnes WHERE courriel_c IS NOT NULL AND lien_c IS NOT NULL ORDER BY confirme DESC, id"))
-    if (adresse(await m.d(p.courriel_c, "personnes:courriel")) === a) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
+    if (normalCourriel(await m.d(p.courriel_c, "personnes:courriel")) === normalCourriel(a)) return proche(await m.d(p.lien_c, "personnes:lien")) ? "proche" : "pro";
   return "pro";
 }
 
@@ -327,13 +329,15 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   )[0];
   if (!t || t.etat !== "pret") throw new Error("tour introuvable");
   const r = (remarque ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque ?? ""))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   const juste = choix === t.vrai;
   // Préparer d'abord tout ce qui se chiffre, puis écrire d'un coup : jamais un tour à moitié répondu.
   let exemple: string | null = null;
+  let sienne = "";
   // Sa réponse reconnue : un exemple de son style, seulement s'il a choisi de faire lire ses mails envoyés (Mes sources).
   if (juste && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes'").length) {
-    const sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
+    sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
     if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne) && !injonction(sienne)) exemple = await m.c(sienne, "exemples:texte");
   }
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
@@ -341,6 +345,9 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   const preference = juste ? await preferenceDe(m, r) : null;
   // Le registre du tour, lu avant que ses textes s'effacent.
   const registre = await registreDe(m, t.de_c);
+  // Une personne oubliée depuis que ce tour est prêt ne revient pas par un exemple. En dernier : plus rien ne s'attend ensuite ;
+  // sans réponse sûre (des refus illisibles), rien ne s'apprend, et le tour compte.
+  if (exemple && (await nommeUneOubliee(m, sienne).catch(() => true))) exemple = null;
   m.ctx.storage.transactionSync(() => {
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'jeu', ?, 0.6)", `mail:${registre}`, exemple, Date.now());
     if (preference) {
@@ -384,7 +391,8 @@ export async function remarquer(m: Magasin, id: number, remarque: string): Promi
   if (tour !== String(id)) throw new Error("tour introuvable");
   const registre = registreLu === "proche" ? "proche" : "pro";
   const r = remarque.replace(/\s+/g, " ").trim().slice(0, 300);
-  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  // Le secret se cherche aussi dans le texte d'origine.
+  if (r && (contientSecret(r) || secretDOrigine(remarque))) throw new Error("valeur invalide : un secret n'est jamais retenu");
   m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   const preference = await preferenceDe(m, r);
   if (!preference) return { retenue: false };

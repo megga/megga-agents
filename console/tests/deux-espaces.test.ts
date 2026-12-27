@@ -74,11 +74,11 @@ describe("de l'entreprise vers le clone", () => {
     expect(await aSonClone("sans")).toBe(false);
   });
 
-  it("le menu du compte de l'espace y mène, pour un client qui a son clone ; l'équipe de MEGGA garde l'administration", () => {
-    expect(lienDuCompte(false, true, "Administration")).toEqual({ href: "/clone", texte: "Votre clone" });
-    expect(lienDuCompte(false, false, "Administration")).toBeUndefined();
-    expect(lienDuCompte(true, false, "Administration")).toEqual({ href: "/admin", texte: "Administration" });
-    expect(lienDuCompte(true, true, "Administration")).toEqual({ href: "/admin", texte: "Administration" });
+  it("le menu du compte de l'espace y mène : à son clone, ou à son inscription ; l'équipe de MEGGA garde l'administration", () => {
+    expect(lienDuCompte(false, "ouvert", "Administration")).toEqual({ href: "/clone", texte: "Votre clone" });
+    expect(lienDuCompte(false, "a-ouvrir", "Administration")).toEqual({ href: "/clone/inscription", texte: "Votre clone" });
+    expect(lienDuCompte(false, null, "Administration")).toBeUndefined();
+    for (const clone of ["ouvert", "a-ouvrir", null] as const) expect(lienDuCompte(true, clone, "Administration")).toEqual({ href: "/admin", texte: "Administration" });
   });
 
   it("les mots : « Votre clone » d'un côté, « Votre entreprise » de l'autre", () => {

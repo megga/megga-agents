@@ -4,7 +4,8 @@ import { pret } from "@/lib/base";
 import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { confirme } from "@/lib/donnees/recopie";
-import { sessionDuCompte } from "@/lib/clone-session";
+import { sessionDuClone } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { navigateurDe } from "@/lib/navigateur";
 import { TC } from "@/lib/textes-clone";
 
@@ -21,10 +22,10 @@ const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDuCompte(requete);
+  const s = await sessionDuClone(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; session?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; session?: unknown } | null;
 
   if (c?.geste === "pas-moi") {
     const id = typeof c.session === "string" ? c.session : "";

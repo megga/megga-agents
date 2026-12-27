@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, randomInt } from "node:crypto";
 import type { Base } from "./donnees/base";
+import { tropLongAComposer } from "./texte-borne";
 
 // L'identifiant de support d'un titulaire (lot 4 de l'audit, B7 ; toile « Logiciel du clone », Réglages › Aide, et console,
 // onglet Accès) : MG, puis huit signes en deux groupes (MG-7Q4K-2PXD), tirés au hasard parmi des chiffres et des lettres qu'on
@@ -62,12 +63,18 @@ export async function titulaireParSupport(b: Base, identifiant: string): Promise
   return l?.titulaire ?? null;
 }
 
+/** Une adresse e-mail, en caractères, au plus. */
+const COURRIEL_MAX = 254;
+
 /** Une adresse e-mail entière et bien formée, en minuscules ; sinon null. */
 export function courrielCherche(x: unknown): string | null {
   if (typeof x !== "string") return null;
+  // Bornée avant le nettoyage.
+  const t = x.trim();
+  if (tropLongAComposer(t, COURRIEL_MAX)) return null;
   // Comme Better Auth : la forme NFC (un « é » collé depuis un Mac), puis les minuscules.
-  const c = x.trim().normalize("NFC").toLowerCase();
-  return c.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : null;
+  const c = t.normalize("NFC").toLowerCase();
+  return c.length <= COURRIEL_MAX && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : null;
 }
 
 /**
@@ -118,7 +125,8 @@ export const MORCEAU_MAX = 1000;
 
 /** Un morceau d'e-mail tapé dans la grille, comme Better Auth garde les adresses (NFC, minuscules) ; vide : pas de recherche. */
 export function morceauCherche(x: unknown): string {
-  return typeof x === "string" ? x.trim().normalize("NFC").toLowerCase().slice(0, 254) : "";
+  // Coupé avant le nettoyage, assez loin pour que ses premiers signes restent les mêmes.
+  return typeof x === "string" ? x.trim().slice(0, 8 * COURRIEL_MAX).normalize("NFC").toLowerCase().slice(0, COURRIEL_MAX) : "";
 }
 
 /**

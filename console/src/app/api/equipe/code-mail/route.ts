@@ -4,6 +4,7 @@ import { TA } from "@/lib/admin/textes";
 import { auth, codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
+import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { TC } from "@/lib/textes-clone";
 
@@ -25,7 +26,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!s) return refus(401, TA.connectezVous);
   if (!codeMailAttendu(s)) return refus(409, TC.erreurGenerale);
   const b = await pret();
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; code?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; code?: unknown } | null;
   const courriel = s.user.email.toLowerCase();
   const cle = cleDeCode("connexion", s.user.id, courriel);
   const ville = (s.session as { ville?: unknown }).ville;

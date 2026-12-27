@@ -31,12 +31,21 @@ export function droitsEffectifs(droits: readonly string[], externe: boolean, sup
   return new Set(externe ? connus.filter((d) => DROITS_EXTERNE.includes(d)) : connus);
 }
 
+/** Le titulaire d'un clone n'appartient à aucune entreprise : aucune liste de clients ne le contient. */
+const DROITS_DES_CLONES: readonly Droit[] = ["clones.voir", "clones.gerer"];
+
+/** Les droits sur les clones valent sur un périmètre complet seulement ; les autres se bornent client par client (voitClient). */
 export function peut(a: Acces, d: Droit): boolean {
-  return a.droits.has(d);
+  return a.droits.has(d) && (a.perimetre === "tous" || !DROITS_DES_CLONES.includes(d));
 }
 
 export function exiger(a: Acces, d: Droit): void {
   if (!peut(a, d)) throw new Refus(403, TA.sansDroit);
+}
+
+/** Pour ce qui porte sur tous les clones, ou sur le compte d'un titulaire : refusé à un membre limité à une liste de clients. */
+export function exigerPerimetreComplet(a: Acces): void {
+  if (a.perimetre !== "tous") throw new Refus(403, TA.sansDroit);
 }
 
 /** Un client se voit s'il est bien formé et dans le périmètre ; une adresse tapée à la main ne passe pas autrement. */
@@ -128,10 +137,13 @@ export function peutToucherMembre(a: Acces, cible: { utilisateur: string; role: 
   return peut(a, "equipe.gerer") && cible.role !== SUPERADMIN;
 }
 
-/** Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. */
+/**
+ * Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. Un compte hors de
+ * l'équipe (le titulaire d'un clone) n'est dans aucune liste de clients : il demande un périmètre complet.
+ */
 export function peutSuspendre(a: Acces, cible: { id: string; membre: { role: string } | null }): boolean {
   if (!peut(a, "comptes.gerer") || cible.id === a.utilisateur) return false;
-  if (!cible.membre) return true;
+  if (!cible.membre) return a.perimetre === "tous";
   return a.superadmin && cible.membre.role !== SUPERADMIN;
 }
 

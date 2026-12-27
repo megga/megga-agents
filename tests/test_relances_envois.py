@@ -535,8 +535,7 @@ def test_le_geste_du_panneau_s_inscrit_aussi_au_depart(tmp_path):
 
     async def essai():
         await m.o["envoyer_a_un_contact"](CLIENT, Tour(GREG, "g1"), nom="Paul Essai", slug="cologny-villa-lac")
-        etat = (await m.relations.visiteurs.confirmer_l_envoi(GREG, inscrire=False, remettre=True))[0]
-        assert etat == "ouverture" and inscrits(site) == []
+        assert (await m.relations.visiteurs.geste(GREG, "envoyer"))["etat"] == "ouverture" and inscrits(site) == []
         await repond(m, c)
         assert len(inscrits(site)) == 1
 

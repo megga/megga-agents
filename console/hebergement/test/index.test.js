@@ -251,6 +251,29 @@ test("l'aiguillage : l'espace client sur app.megga.ai, l'admin sur console.megga
   assert.equal(aiguiller(new Request("https://console.megga.ai/accueil/x"), { BETTER_AUTH_URL: "https://console.megga.ai" }), null);
 });
 
+test("l'aiguillage : une adresse encodée se trie comme sa forme décodée, sans boucle ni autre origine", () => {
+  const env = { BETTER_AUTH_URL: "https://console.megga.ai", APP_URL: "https://app.megga.ai" };
+  const vers = (url) => aiguiller(new Request(url), env)?.headers.get("location") ?? null;
+  const cas = [
+    ["https://console.megga.ai", "https://app.megga.ai", ["/clone%2Finscription", "/%63lone/inscription?x=1", "/%63lone/premiers-pas/metier", "/api%2Fclone/inscription", "/%61ccueil/four-seasons", "/api/%61ccueil/four-seasons"]],
+    ["https://app.megga.ai", "https://console.megga.ai", ["/%61dmin/clients", "/admin%2Fclients", "/api/%61dmin/comptes", "/admin/invitation%2F..%2Fclients"]],
+  ];
+  for (const [depart, arrivee, chemins] of cas)
+    for (const chemin of chemins) {
+      assert.equal(vers(depart + chemin), arrivee + chemin, depart + chemin); // l'écriture reçue est gardée
+      assert.equal(vers(arrivee + chemin), null, `${arrivee + chemin} : une seule redirection`);
+    }
+  // Une barre encodée en tête ne mène jamais hors des deux adresses.
+  for (const chemin of ["/%2Fautre.example/clone", "/%5Cautre.example/admin", "//autre.example/clone"])
+    for (const depart of ["https://console.megga.ai", "https://app.megga.ai"]) assert.equal(vers(depart + chemin), null, depart + chemin);
+  // Un encodage invalide : la forme brute seule.
+  assert.equal(vers("https://console.megga.ai/clone/%zz"), "https://app.megga.ai/clone/%zz");
+  assert.equal(vers("https://console.megga.ai/%zz/clone"), null);
+  // Ce qui reste ouvert le reste, un caractère encodé dans la suite du chemin compris.
+  assert.equal(vers("https://app.megga.ai/admin/invitation/a%2Fb"), null);
+  assert.equal(vers("https://app.megga.ai/%61dministration"), null);
+});
+
 test("la redirection passe avant le cache et avant le conteneur", async () => {
   let appels = 0;
   const env = {

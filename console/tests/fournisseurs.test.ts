@@ -1,10 +1,13 @@
 import { betterAuth } from "better-auth";
+import { NextRequest } from "next/server";
 import { generateKeyPairSync, sign as signerRsa, verify as verificateur } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as authGet, POST as authPost } from "@/app/api/auth/[...all]/route";
 import { POST as notifierApple } from "@/app/api/clone/apple/route";
 import { POST as gesteLie } from "@/app/api/clone/comptes-lies/route";
 import { DELETE as abandonner, POST as finir } from "@/app/api/clone/inscription/fournisseur/route";
 import { POST as motDePasse } from "@/app/api/clone/mot-de-passe/route";
+import { messageErreur } from "@/app/connexion/erreurs";
 import { VERSIONS } from "@/lib/accords";
 import { optionsAuth } from "@/lib/auth";
 import { ENTETE_CLONE, effacerCompte, jetonInscriptionClone } from "@/lib/clone";
@@ -27,8 +30,10 @@ import {
   revoquerApple,
   secretApple,
 } from "@/lib/fournisseurs";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
+import { flux, requeteEnFlux, suite } from "./flux-aides";
 import { sousOptionB } from "./recopie-aides";
 
 // Créer son compte et se connecter avec Google, Microsoft ou Apple (décisions de Julien du 29.11.2026). Les fournisseurs, la
@@ -194,10 +199,12 @@ describe("un compte neuf par un fournisseur", () => {
   it("« Presque fini » fait naître le clone ; sans garantie, le code d'abord", async () => {
     const { cookie } = await allerRetour("microsoft", { ...MICROSOFT, email: "ondine@outlook.com" });
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "CH", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "CH", majeur: true, accordConditions: true, accordConfidentialite: true };
     // Les deux accords de « Presque fini » (lot 1 de l'audit) : sans l'un d'eux, rien ne naît.
-    expect((await finir(await presque({ ...corps, accordConditions: false }, cookie))).status).toBe(400);
-    expect((await finir(await presque({ ...corps, accordConfidentialite: false }, cookie))).status).toBe(400);
+    for (const [manque, erreur] of [[{ accordConditions: false }, TC.erreurChamps], [{ majeur: false }, TC.erreurChamps], [{ majeur: undefined }, TC.erreurPageAncienne], [{ accordConfidentialite: false }, TC.erreurChamps]] as const) {
+      const r = await finir(await presque({ ...corps, ...manque }, cookie));
+      expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([400, erreur]);
+    }
     const sansCode = await finir(await presque(corps, cookie));
     expect([sansCode.status, ((await sansCode.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurCode]);
     expect(reseau.porte).toEqual([]);
@@ -211,6 +218,7 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await etat.db.tous("SELECT accord, version FROM compte_accord WHERE utilisateur = ? ORDER BY accord", u.id)).toEqual([
       { accord: "conditions", version: VERSIONS.conditions },
       { accord: "confidentialite", version: VERSIONS.confidentialite },
+      { accord: "majeur", version: VERSIONS.majeur },
     ]);
     expect(await attenteDe(etat.db, u.id)).toBeNull();
     // La session naît prouvée, comme après le code de l'inscription par e-mail ; l'adresse est prouvée.
@@ -221,7 +229,7 @@ describe("un compte neuf par un fournisseur", () => {
   it("pas de liste d'attente : un refus de la porte ne fait rien naître, le dit, et ne rend pas le code", async () => {
     const { cookie } = await allerRetour("microsoft", { ...MICROSOFT, email: "ondine@outlook.com" });
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
     reseau.fermee = true;
     const code = await nouveauCode(etat.db, "ondine@outlook.com");
     const r = await finir(await presque({ ...corps, code }, cookie));
@@ -243,14 +251,14 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await etat.db.tous('SELECT id FROM account')).toEqual([]);
     expect(reseau.porte).toEqual([]);
     const deux = await allerRetour("google", GMAIL);
-    const ok = await finir(await presque({ prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true }, deux.cookie));
+    const ok = await finir(await presque({ prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true }, deux.cookie));
     expect(ok.status).toBe(201);
   });
 
   it("« Presque fini » et « Changer de compte » n'agissent que depuis l'onglet de ce compte", async () => {
     const { cookie } = await allerRetour("google", GMAIL);
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
     const url = "/api/clone/inscription/fournisseur";
     // L'onglet d'un autre compte, ou un geste qui ne dit pas le sien : rien ne naît, rien ne s'efface.
     for (const compte of ["u-autre", undefined]) {
@@ -399,7 +407,7 @@ describe("une adresse déjà inscrite", () => {
 
   it("le dernier moyen reste : un compte né de Google crée d'abord un mot de passe", async () => {
     const { cookie } = await allerRetour("google", GMAIL);
-    expect((await finir(await presque({ prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true }, cookie))).status).toBe(201);
+    expect((await finir(await presque({ prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true }, cookie))).status).toBe(201);
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
     const r = await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie));
     expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([409, TC.lienDernier]);
@@ -576,5 +584,56 @@ describe("Apple", () => {
       expect((await envoyer("account-delete", lie + 1000)).status).toBe(200);
       expect(await comptes(id)).toEqual(["credential"]);
     });
+  });
+});
+
+describe("la route de Better Auth (/api/auth), son corps borné à 64 Kio", () => {
+  const CONNEXION = `${BASE}/api/auth/sign-in/email`;
+  const corps = { email: "ondine@gmail.com", password: "un-bon-mot-de-passe" };
+
+  it("une connexion normale passe : l'adresse, les en-têtes et le corps arrivent inchangés, puis la session se relit", async () => {
+    const { id } = await cloneParCourriel();
+    const recues: Request[] = [];
+    const handler = auth().handler;
+    vi.spyOn(auth(), "handler").mockImplementation((r: Request) => (recues.push(r.clone()), handler(r)));
+    const entetes = { origin: BASE, cookie: "a=1; b=2", "x-forwarded-for": "203.0.113.9", "user-agent": "essai", "content-type": "application/json", host: "localhost:3000" };
+    // Comme Next.js la remet : une NextRequest, son corps en flux.
+    const envoi = new NextRequest(`${CONNEXION}?depuis=essai`, { method: "POST", headers: entetes, body: flux([new TextEncoder().encode(JSON.stringify(corps))]).corps, duplex: "half" } as never);
+    const r = await authPost(envoi);
+    expect(r.status).toBe(200);
+    expect([recues[0].url, recues[0].method, Object.fromEntries(recues[0].headers), await recues[0].json()]).toEqual([`${CONNEXION}?depuis=essai`, "POST", entetes, corps]);
+    const lue = await authGet(new NextRequest(`${BASE}/api/auth/get-session`, { headers: { cookie: cookies("", r) } }));
+    expect((await lue.json()).user.id).toBe(id);
+  });
+
+  it("les contrôles de Better Auth restent : une autre origine est refusée, un mauvais mot de passe aussi", async () => {
+    // Better Auth ne vérifie pas l'origine sous un essai : rallumé, comme en ligne.
+    const options = optionsAuth(etat.db, ENV);
+    etat.auth = betterAuth({ ...options, advanced: { ...options.advanced, disableOriginCheck: false }, secret: SECRET, baseURL: BASE });
+    const { cookie } = await cloneParCourriel();
+    const envoi = (c: object, origin: string) => authPost(new Request(CONNEXION, { method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(c) }));
+    expect((await envoi(corps, "https://ailleurs.example")).status).toBe(403);
+    const r = await envoi({ ...corps, password: "un-autre-mot-de-passe" }, BASE);
+    expect([r.status, messageErreur((await r.json()).code)]).toEqual([401, "E-mail ou mot de passe incorrect."]);
+  });
+
+  it("trop lourd : 413 sans rien remettre à Better Auth ni au retour d'Apple ; l'écran montre sa phrase générale", async () => {
+    vi.stubEnv("APP_URL", "https://app.megga.test");
+    const handler = vi.spyOn(auth(), "handler");
+    for (const [url, type] of [[CONNEXION, "application/json"], [`${BASE}/api/auth/callback/apple`, "application/x-www-form-urlencoded"]]) {
+      const f = flux(suite(10_000, 1024));
+      const r = await authPost(requeteEnFlux(url, f, { entetes: { origin: BASE, "content-type": type } }));
+      const refus = await r.json();
+      expect([r.status, refus, r.headers.get("cache-control")]).toEqual([413, { erreur: TC.erreurChamps }, "no-store"]);
+      expect([f.demandes, f.annule]).toEqual([65, true]);
+      expect(messageErreur(refus.code)).toBe(T.erreurGenerale);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("le retour d'Apple passe par la même route, ses champs entiers", async () => {
+    vi.stubEnv("APP_URL", "https://app.megga.test");
+    const r = await authPost(new Request(`${BASE}/api/auth/callback/apple`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: "c1", state: "é&=" }) }));
+    expect([r.status, Object.fromEntries(new URL(r.headers.get("location")!).searchParams)]).toEqual([303, { code: "c1", state: "é&=" }]);
   });
 });

@@ -21,7 +21,7 @@ vi.mock("@/lib/clone-garde", async (original) => ({
   ...(await original<typeof import("@/lib/clone-garde")>()),
   gardeClone: async () => ({ etape: "pret", utilisateur: "u1", prenom: "Ondine", lien: { titulaire: "t_essai", zone: "europe" }, deuxFacteurs: false }),
 }));
-vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({}) }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => ({ un: async () => undefined }) }));
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), facteursDe: async () => ({ cle: false, code: true }) }));
 
 const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown, muette: false };

@@ -1,5 +1,7 @@
 import "server-only";
 import { sessionDe } from "@/lib/auth";
+import { cloneDe } from "@/lib/clone";
+import type { Base } from "@/lib/donnees/base";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import type { Acces } from "./acces";
@@ -21,10 +23,16 @@ export const sessionProuvee = (s: SessionPreuve | null | undefined, maintenant =
 export const refusSansPreuve = () => Response.json({ erreur: T.preuveAttendue, preuve: true }, { status: 403, headers: { "cache-control": "no-store" } });
 
 /**
- * Pour un membre interne sans preuve récente, le refus à rendre ; sinon null. Un externe de l'admin garde la règle des autres
- * comptes (lib/auth.ts, exigerPreuve).
+ * Un externe qui a aussi un clone (docs/clones-et-agents.md, règle 7) : la règle de la preuve d'un clone vaut pour son compte,
+ * et /update-user lui est fermé (lib/auth.ts) ; son nom et sa photo s'écrivent par lib/admin/compte-clone.ts.
  */
-export async function refusSiSansPreuve(acces: Acces, requete: Request): Promise<Response | null> {
-  if (acces.externe) return null;
+export const externeAvecClone = async (db: Base, acces: Acces): Promise<boolean> => acces.externe && !!(await cloneDe(db, acces.utilisateur));
+
+/**
+ * Pour un membre interne, ou un externe qui a aussi un clone, sans preuve récente : le refus à rendre ; sinon null. Un autre
+ * externe garde la règle des autres comptes (lib/auth.ts, exigerPreuve).
+ */
+export async function refusSiSansPreuve(db: Base, acces: Acces, requete: Request): Promise<Response | null> {
+  if (acces.externe && !(await externeAvecClone(db, acces))) return null;
   return sessionProuvee((await sessionDe(requete)) as SessionPreuve | null) ? null : refusSansPreuve();
 }

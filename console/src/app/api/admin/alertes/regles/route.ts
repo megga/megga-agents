@@ -18,7 +18,7 @@ function resume(corps: unknown) {
     estObjet(r) ? { id: typeof r.id === "string" && ID.test(r.id) ? r.id : null, mesure: typeof r.mesure === "string" && MESURE.test(r.mesure) ? r.mesure : null } : null);
 }
 
-export const PUT = garde({ droit: "alertes.regler", action: "alertes.regles", detail: resume }, async ({ acces, corps }) => {
+export const PUT = garde({ droit: "alertes.regler", action: "alertes.regles", detail: resume, corpsMax: { octets: 256 * 1024, refus: TA.reglesInvalides } }, async ({ acces, corps }) => {
   if (!peutReglerAlertes(acces)) throw new Refus(403, TA.sansDroit);
   if (!Array.isArray(corps)) throw new Refus(400, TA.reglesInvalides);
   return atelier.reglerAlertes(corps);

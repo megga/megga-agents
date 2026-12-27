@@ -25,6 +25,7 @@ import { contientAMetier } from "../../../passerelle/src/classes";
 import { rendreLivrable } from "../../porte/quota-portrait";
 import { paiementOuvert } from "../abonnement";
 import type { Domaine, Genre } from "../autonomie";
+import { oublierQuestions } from "../consolidation";
 import type { Magasin } from "../magasin";
 import { lireConstruction } from "../onboarding";
 import { oublierVecteurs } from "../sens";
@@ -39,7 +40,7 @@ export const OUBLI = "oubli_metier";
 /** Après combien de temps le métier d'un compte qui n'a jamais payé s'efface, en ms. */
 export const OUBLI_MS = 30 * 86_400_000;
 /** La version du calcul, dans la clé : une consigne ou une relecture changée ne rend jamais un Portrait d'avant. */
-export const VERSION_CALCUL = 1;
+export const VERSION_CALCUL = 4;
 /** Le budget du Portrait d'un compte, en millionièmes de dollar (l'unité de la passerelle) : 0,05 $. */
 export const BUDGET_MICRO = 50_000;
 /** Les lectures d'un compte au plus : la première, puis deux après un métier changé. */
@@ -435,6 +436,8 @@ async function generer(m: Magasin, g: Garde, c: { systeme: string; variable: str
       lecture: false,
       systeme: c.systeme,
       variable: c.variable,
+      // Le métier écrit avec des majuscules n'y passe pas pour un nom (passerelle/src/metiers.ts).
+      portrait: true,
       outils: [],
       nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: demande }] }],
       connus: await m.connus(),
@@ -691,7 +694,10 @@ export async function oublier(m: Magasin, maintenant = Date.now()): Promise<void
     if ((await m.d(f.attribut_c, "faits:attribut").catch(() => "")) === "métier") metiers.push(f.id);
   m.ctx.storage.transactionSync(() => {
     m.sql("DELETE FROM reglages WHERE cle IN ('portrait_c', 'construction_reponses')");
-    for (const id of metiers) m.sql("DELETE FROM faits WHERE id = ?", id);
+    for (const id of metiers) {
+      m.sql("DELETE FROM faits WHERE id = ?", id);
+      oublierQuestions(m, "fait", id);
+    }
     m.sql("DELETE FROM echeances WHERE genre = ?", GENRE);
   });
   oublierVecteurs(m);

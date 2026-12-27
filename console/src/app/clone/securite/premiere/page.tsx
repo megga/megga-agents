@@ -1,38 +1,37 @@
-import { redirect } from "next/navigation";
-import { EntreeClone } from "@/components/clone/entree";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { TS } from "@/lib/admin/textes-securite";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { etapeClone } from "@/lib/clone-garde";
-import { aUnMotDePasse } from "@/lib/fournisseurs";
+import { facteurExige } from "@/lib/clone";
+import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
+import { ENTETE_ECRAN, lireAdresse } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { PremiereFois } from "./premiere-fois";
+import { vueDe } from "./adresses";
 
-// Juste après l'inscription, sans clé ni code : la carte les propose, la clé d'abord ; facultatives, on peut passer (décision
-// de Julien du 22.11.2026). Un compte qui en a déjà une va à Sécurité. ?parrainage=ignore : l'inscription avait un code de
-// parrainage que la porte n'a pas reconnu (docs/parrainage.md) ; la carte le dit en un mot.
-export default async function PagePremiereFois({ searchParams }: PageProps<"/clone/securite/premiere">) {
+// Une adresse par temps de l'étape de sécurité (adresses.ts), que le proxy ramène toutes à cette page (proxy.ts) : l'écran vit
+// dans la mise en page (layout.tsx). La page refuse une adresse inconnue et mène plus loin un compte qui n'a rien à faire ici.
+// Un compte qui a déjà un facteur va à Sécurité ; un clone d'entreprise dont la session vient de donner le sien (ou rouvert,
+// déjà donné) va à son clone, qui mène à l'onboarding tant qu'il n'est pas fini. ?parrainage=ignore (docs/parrainage.md) : le
+// code de parrainage n'a pas été reconnu, l'écran le dit.
+
+/** Le nom de l'onglet avant l'écran, qui le tient ensuite. */
+export async function generateMetadata(): Promise<Metadata> {
+  const e = await etapeClone();
+  return { title: { absolute: TC.onboarding.titreOnglet(e.etape === "a-proteger" && e.manque === "preuve" ? TS.preuveTitre : TC.onboarding.listeK[1]) } };
+}
+
+export default async function PageEtapeSecurite() {
+  if (!vueDe(lireAdresse((await headers()).get(ENTETE_ECRAN)).chemin ?? PAGE_SECURITE)) notFound();
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
+  if (e.etape === "a-proteger") return null;
   const b = await pret();
   const facteurs = await facteursDe(b, e.utilisateur);
-  if (facteurs.cle || facteurs.code) redirect("/clone/securite");
-  const ignore = (await searchParams).parrainage === "ignore";
-  return (
-    // Le titre est rendu par PremiereFois : il change avec le temps de la mise en place (la toile, E ter).
-    <EntreeClone scene="securite">
-      <PremiereFois
-        motDePasse={await aUnMotDePasse(b, e.utilisateur)}
-        note={
-          ignore && (
-            <p role="status" className="m-0 mb-4 text-[13.5px] font-semibold text-muted-ink">
-              {TC.parrainageIgnore}
-            </p>
-          )
-        }
-      />
-    </EntreeClone>
-  );
+  if (facteurs.cle || facteurs.code) redirect((await facteurExige(b, e.utilisateur)) ? "/clone" : "/clone/securite");
+  return null;
 }
 
 export const instant = false;

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 36;
+export const VERSION_SCHEMA = 39;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -183,6 +183,38 @@ export const MIGRATIONS: Record<number, string[]> = {
     "UPDATE mails SET cite_le = (SELECT cree_le FROM brouillons WHERE mail = mails.id) WHERE cite_le IS NULL AND id IN (SELECT mail FROM brouillons WHERE etat <> 'ecarte')",
     "UPDATE mails SET cite_le = le WHERE cite_le IS NULL AND source = 'premier_service'",
   ],
+  // À la fusion de deux personnes, l'ancien code passait la question de l'une à l'autre avec son texte : un « oui » pouvait
+  // confirmer une autre personne que celle qu'elle nomme (choix de Julien du 23.12.2026). La consolidation repose celles qui
+  // valent encore. Aucune colonne : rien à ajouter aux PREUVES.
+  37: ["DELETE FROM questions WHERE genre = 'personne'"],
+  // Oublier une personne en entier (choix de Julien du 23.12.2026). lien_dit : le lien vient du titulaire, et l'emporte sur un
+  // lien lu ; d'avant, seul celui de l'accueil se reconnaît. faits.personne : la personne dont parle un fait dit en séance ;
+  // NULL pour ceux d'avant, que leur nom désigne. Les deux tables sont refaites avec AUTOINCREMENT, chaque ligne sous son numéro.
+  // Leurs colonnes sont celles de cette version : une colonne ajoutée plus tard passe par sa propre migration.
+  38: [
+    "ALTER TABLE personnes ADD COLUMN lien_dit INTEGER NOT NULL DEFAULT 0",
+    "UPDATE personnes SET lien_dit = 1 WHERE source = 'accueil' AND lien_c IS NOT NULL",
+    "ALTER TABLE faits ADD COLUMN personne INTEGER",
+    `CREATE TABLE personnes_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+      source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0)`,
+    `INSERT INTO personnes_38 (id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit)
+      SELECT id, nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude, lien_dit FROM personnes`,
+    "DROP TABLE personnes",
+    "ALTER TABLE personnes_38 RENAME TO personnes",
+    `CREATE TABLE faits_38 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+      certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+      ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER)`,
+    `INSERT INTO faits_38 (id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne)
+      SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu, expire_le, personne FROM faits`,
+    "DROP TABLE faits",
+    "ALTER TABLE faits_38 RENAME TO faits",
+  ],
+  // Les groupes d'agents (lot M2 de la barre, groupes.ts) : deux tables neuves (SCHEMA), rejouées à chaque réveil. Aucune colonne
+  // ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : aucun groupe ne naît d'une migration.
+  39: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -272,6 +304,8 @@ export const PREUVES: [number, string, string][] = [
   [33, "decisions", "dit"],
   [34, "agents", "pause"],
   [35, "mails", "cite_le"],
+  [37, "personnes", "lien_dit"],
+  [37, "faits", "personne"],
 ];
 
 export const SCHEMA = `
@@ -279,15 +313,17 @@ CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL)
 
 -- Le modèle de soi.
 -- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent ; expire_le : la fin de
--- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste.
+-- la période d'une réponse du moment (banque.ts), effacée la nuit qui suit ; NULL pour tout le reste ; personne : la personne
+-- dont parle un fait dit en séance ; lien_dit : le lien vient du titulaire. Un numéro ne ressert jamais (AUTOINCREMENT) : un
+-- geste sur un écran d'avant ne touche pas une autre ligne.
 CREATE TABLE IF NOT EXISTS faits (
-  id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
   certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER);
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, expire_le INTEGER, personne INTEGER);
 CREATE TABLE IF NOT EXISTS personnes (
-  id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
-  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
+  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3, lien_dit INTEGER NOT NULL DEFAULT 0);
 -- Une préférence (dure 0) : registre, celui des mails où elle vaut (pro, proche ; NULL : tous) ; contredit, proposée, la
 -- préférence qu'elle remplacerait au « oui » du titulaire.
 CREATE TABLE IF NOT EXISTS regles (
@@ -344,7 +380,7 @@ CREATE TABLE IF NOT EXISTS questions (
 -- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
 -- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
 -- fil_c : le fil d'une demande qui peut reprendre, vidé dès que rien ne l'attend plus (reprise.ts). cause_c : pour une demande
--- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à 400 jours (purges.ts).
+-- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à treize mois (purges.ts).
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
@@ -382,6 +418,16 @@ CREATE TABLE IF NOT EXISTS etapes (
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
   cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
+-- Les groupes d'agents (lot M2 de la barre, groupes.ts) : nom_c, le nom ; maj_le, l'heure de son dernier nom. Un identifiant ne
+-- resert jamais (AUTOINCREMENT), sauf pour rétablir le même groupe.
+CREATE TABLE IF NOT EXISTS groupes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, nom_c TEXT NOT NULL, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL) STRICT;
+-- La place de chacun dans la barre : genre et ref, un agent (agents.id), une conversation ou un groupe (groupes.id) ; groupe, le
+-- groupe où il est (NULL : le premier niveau) ; rang, sa position dans cette liste. La clé primaire interdit d'être à deux
+-- places, le contrôle un groupe dans un autre. Le lot M2 n'y écrit que les groupes et leurs membres. Aucun index : 200 lignes.
+CREATE TABLE IF NOT EXISTS places (
+  genre TEXT NOT NULL CHECK (genre IN ('agent', 'conversation', 'groupe')), ref INTEGER NOT NULL, groupe INTEGER, rang INTEGER NOT NULL,
+  PRIMARY KEY (genre, ref), CHECK (genre <> 'groupe' OR groupe IS NULL)) STRICT, WITHOUT ROWID;
 -- Les documents des agents (lot D du multi-agents, documents.ts), le clone compris (agent 1) : chacun ne sert qu'à son agent.
 -- nom_c ; type, le type reçu ; taille, en octets ; origine, qui l'a donné (titulaire) ; sensible, 1 s'il est classé A à son
 -- dépôt (sa lecture garde la tâche sur les modèles maison) ; texte, les caractères extraits (0 : une image, un PDF scanné).
@@ -465,7 +511,7 @@ CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, applic
 -- ON CONFLICT DO UPDATE SET n = n + excluded.n, ...). jour : minuit UTC, en ms, comme titulaires.vu_le dans l'annuaire. Des
 -- identifiants du catalogue et des issues ou motifs d'une liste fermée seulement (IDENTIFIANT) ; des nombres entiers (STRICT :
 -- un coût fractionnaire est refusé, il s'arrondit avant). Sans rowid : la clé primaire est la table, une seule écriture par
--- événement. 400 jours, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
+-- événement. Treize mois, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
 -- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
 -- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
 -- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
@@ -540,7 +586,7 @@ CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL)
 CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NULL);
 
 -- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
--- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, 400 jours au plus, lisibles
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, treize mois au plus, lisibles
 -- par le titulaire seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
 `;

@@ -178,6 +178,37 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     expect(await vivante(cookie)).toBe(false);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(genres()).toContain("codes_faux");
+    // La session est fermée : le bouton mène à « Mot de passe oublié », pas à la liste des appareils.
+    const sujet = sujetDe("s-modif", "Cinq codes faux, session fermée");
+    await vi.waitFor(() => expect(etat.courriels.find((m) => m.sujet === sujet)).toBeDefined());
+    expect(etat.courriels.find((m) => m.sujet === sujet)!.html).toMatch(/href="https?:\/\/[^"]+\/connexion\/oublie\?alerte=1"/);
+  });
+
+  // La note de « Confirmer votre identité » et l'issue de « Cinq codes faux » suivent le compte ; une panne de cette lecture
+  // ne retient ni le code ni l'alerte.
+  it("sans mot de passe, ou quand la lecture échoue : aucun e-mail ne dit de le changer, et tous partent", async () => {
+    const lu = (sujet: string) => etat.courriels.filter((m) => m.sujet === sujet).at(-1)?.texte.replace(/[\s\u00a0]+/g, " ");
+    const envoyer = async (cookie: string) => expect((await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer", renvoyer: true })).status).toBe(200);
+    const { cookie, id } = await inscrire();
+    await envoyer(cookie);
+    expect(lu(sujetDe("c-preuve"))).toContain("ne le donnez à personne et changez votre mot de passe.");
+    // La lecture en panne : le code part, sans parler du mot de passe.
+    const un = etat.db.un.bind(etat.db);
+    const panne = vi.spyOn(etat.db, "un").mockImplementation(((sql: string, ...v: never[]) => (sql.includes("SELECT password FROM account") ? Promise.reject(new Error("panne")) : un(sql, ...v))) as typeof etat.db.un);
+    etat.courriels.length = 0;
+    await envoyer(cookie);
+    expect(panne.mock.calls.some(([sql]) => String(sql).includes("SELECT password FROM account"))).toBe(true);
+    panne.mockRestore();
+    expect(lu(sujetDe("c-preuve"))).toContain("ne le donnez à personne.");
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    etat.courriels.length = 0;
+    await envoyer(cookie);
+    expect(lu(sujetDe("c-preuve"))).toContain("ne le donnez à personne.");
+    const faux = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0] === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 5; i++) await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux });
+    const cinq = sujetDe("s-modif", "Cinq codes faux, session fermée");
+    await vi.waitFor(() => expect(lu(cinq)).toBeDefined());
+    expect(lu(cinq)).toContain("Si ce n'est pas vous, contactez le support.");
   });
 
   // D3, point 7 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : la session que la console ferme après cinq
@@ -288,6 +319,8 @@ describe("le mot de passe", () => {
     expect(await vivante(cookieDe(change))).toBe(true);
     expect(genres()).toEqual(["mot_de_passe", "mot_de_passe"]);
     await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(2));
+    // L'alerte mène à « Mot de passe oublié » : la personne reprend son compte seule.
+    expect(etat.courriels.find((c) => c.sujet === sujetDe("s-modif", "Mot de passe changé"))!.html).toMatch(/href="https?:\/\/[^"]+\/connexion\/oublie\?alerte=1"/);
   });
 });
 
@@ -381,8 +414,8 @@ describe("les codes de secours", () => {
     // Better Auth les lit lui-même : un ancien code ne vaut plus, un nouveau oui.
     await expect(api().verifyBackupCode({ body: { code: secours[1] }, headers: entetes(double) })).rejects.toBeTruthy();
     await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
-    expect(genres()).toEqual(["codes_secours", "codes_secours_vus"]);
-    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(2));
+    expect(genres()).toEqual(["codes_secours", "codes_secours_vus", "code_secours"]);
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => estModif(c.sujet))).toHaveLength(3));
     // 5 renouvellements par heure : chacun part en alerte par e-mail.
     for (let i = 0; i < 4; i++) expect((await renouveler(double)).status).toBe(200);
     expect([(await renouveler(double)).status]).toEqual([429]);

@@ -92,6 +92,12 @@ export interface RequeteModele {
   sensibles?: string[];
   /** Ce qui ne compte pas pour la classe, nommé par l'instance et vérifié par la passerelle (Exemptes). */
   exemptes?: Exemptes;
+  /**
+   * Un appel du Portrait de l'onboarding, nommé par l'instance : dans `variable` seulement, un métier écrit avec des majuscules
+   * (« Agent Immobilier ») et la langue demandée dans une correction (« In English ») ne passent pas pour un nom de personne. La
+   * passerelle ne laisse que ce que porte sa liste fermée (passerelle/src/metiers.ts).
+   */
+  portrait?: true;
   /** Un titulaire de l'offre gratuite : sa dépense compte aussi dans la part des gratuits (passerelle/src/tresorerie.ts). */
   gratuit?: boolean;
   /**
@@ -170,6 +176,23 @@ export interface PasserelleRpc {
   soldeGoogle?(): Promise<SoldeEstime>;
   /** Saisir une recharge de Google : le solde estimé après elle, ou le refus en une ligne. */
   rechargerGoogle?(d: { montant: unknown; date: unknown }): Promise<RechargeGoogle>;
+  /**
+   * La dépense du jour (UTC) de chaque caisse, pour l'alerte de service de la porte (src/porte/alerte-service.ts) : une lecture,
+   * des nombres, aucun titulaire. Facultative : une passerelle d'avant ne l'a pas.
+   */
+  depenses?(): Promise<DepenseDuJour[]>;
+}
+
+/** Une caisse de la trésorerie, en millionièmes de dollar : tout le fournisseur, ou la part des comptes gratuits. */
+export interface DepenseDuJour {
+  fournisseur: "anthropic" | "google" | "maison";
+  gratuit: boolean;
+  depense: number;
+  /** Les appels en cours, à leur coût le plus haut. */
+  reserve: number;
+  plafond: number;
+  /** La caisse n'a pas répondu : sa dépense et sa réserve, à zéro ici, ne sont pas connues. */
+  illisible?: true;
 }
 
 /**

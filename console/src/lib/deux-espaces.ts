@@ -4,6 +4,7 @@ import { accesDe } from "./admin/membres";
 import { session } from "./auth";
 import { pret } from "./base";
 import { cloneDe } from "./clone";
+import type { Base } from "./donnees/base";
 
 // Un compte, deux espaces (docs/clones-et-agents.md, règle 7 ; décision de Julien du 21.11.2026, docs/clone-agent/11) : la
 // personne qui a son clone et l'agent de son entreprise passe de l'un à l'autre sans se reconnecter. Ce fichier dit seulement
@@ -24,4 +25,33 @@ export async function espaceDuCompte(): Promise<string | null> {
 /** Le compte a-t-il son clone ? */
 export async function aSonClone(utilisateur: string): Promise<boolean> {
   return !!(await cloneDe(await pret(), utilisateur));
+}
+
+/** Ce qu'il faut au client d'une entreprise pour ouvrir son clone depuis son compte (api/clone/inscription/compte). */
+export type Ouverture = {
+  utilisateur: string;
+  courriel: string;
+  /** Le prénom proposé : le premier mot du nom du compte, s'il est fait de lettres ; sinon "". */
+  prenom: string;
+};
+
+type Compte = { id: string; email: string; name: string };
+
+/**
+ * Ce compte peut-il ouvrir son clone ? Un client d'une seule entreprise dont l'espace s'ouvre à lui (espaceDArrivee), sans clone
+ * encore : jamais l'équipe de MEGGA, ni un membre de plusieurs entreprises, ni un compte sans entreprise. La seule règle, pour
+ * l'écran (ouvertureDuClone) et pour la route, qui la relit à chaque appel.
+ */
+export async function ouvertureDe(b: Base, u: Compte): Promise<Ouverture | null> {
+  if (await cloneDe(b, u.id)) return null;
+  const a = await accesDe(b, u);
+  if (!a || !espaceDArrivee(a)) return null;
+  const premier = u.name.trim().split(/\s+/)[0] ?? "";
+  return { utilisateur: u.id, courriel: u.email.toLowerCase(), prenom: /^[\p{L}][\p{L}'-]{0,39}$/u.test(premier) ? premier : "" };
+}
+
+/** ouvertureDe pour la session courante ; null sans session. */
+export async function ouvertureDuClone(): Promise<Ouverture | null> {
+  const s = await session();
+  return s ? ouvertureDe(await pret(), s.user) : null;
 }

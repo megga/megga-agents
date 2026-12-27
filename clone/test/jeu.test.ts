@@ -156,6 +156,8 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     await appel("/jeu/repondre", jeton, { tour: t2.id, choix: sienne2 });
     // Un secret est refusé, et la remarque reste possible ; puis elle est retenue, une seule fois.
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "mon mot de passe est hunter2" })).statut).toBe(400);
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\ufeff");
+    expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: `Pas ${cle} ici.` })).statut).toBe(400);
     expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: "Trop long." })).statut).toBe(400);
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: true });
     expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Encore une." })).statut).toBe(400);
@@ -165,6 +167,21 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     const t3 = (await appel("/jeu/tour", jeton, {})).corps.tour;
     await appel("/jeu/repondre", jeton, { tour: t3.id, choix: t3.a.includes("je vous réponds demain") ? "b" : "a" });
     expect((await appel("/jeu/remarque", jeton, { tour: t3.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: false });
+  });
+
+  it("une remarque sur plusieurs lignes suit la règle d'une consigne d'agent, sur les deux routes", async () => {
+    const { jeton } = await inscrire("jeu-remarque-lignes@exemple.fr");
+    await brancher(jeton);
+    await appel("/jeu", jeton, {});
+    const refusee = "Trop sec.\nMot de passe : tournesol\nIl faut le dire.";
+    const acceptee = "Trop sec.\nLe mot de passe est confidentiel.\nIl faut le dire.";
+    const t1 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    await appel("/jeu/repondre", jeton, { tour: t1.id, choix: t1.a.includes("je vous réponds demain") ? "b" : "a" });
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: refusee })).statut).toBe(400);
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: acceptee })).statut).toBe(200);
+    const t2 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: refusee })).statut).toBe(400);
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: acceptee })).statut).toBe(200);
   });
 
   it("ne garde ni secret ni signature, et n'apprend rien sans la source des envoyés", async () => {
@@ -178,6 +195,8 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM exemples WHERE source = 'jeu'")[0].n)).toBe(0);
     const t2 = (await appel("/jeu/tour", jeton, {})).corps.tour;
     expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: "mon mot de passe est hunter2" })).statut).toBe(400);
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_").replace(/^.{14}/, "$&\ufeff");
+    expect((await appel("/jeu/repondre", jeton, { tour: t2.id, choix: "a", remarque: `Pas ${cle} ici.` })).statut).toBe(400);
     // Débrancher Google : le tour en cours perd ses textes.
     await appel("/comptes/google", jeton, undefined);
     await SELF.fetch("https://clone.megga.ai/comptes/google", { method: "DELETE", headers: { authorization: `Bearer ${jeton}` } });

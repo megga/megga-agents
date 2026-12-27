@@ -1,6 +1,6 @@
 // Les durées de conservation que la page Confidentialité promet (choix de Julien du 22.12.2026) : la conversation gardée 30
 // jours, un an ou toujours ; le fil d'une tâche et l'état figé de sa reprise vidés dès que rien ne les attend ; les tâches,
-// l'activité et les en-têtes des mails à 400 jours ; les purges passent chaque nuit, pour tous. Une ligne tenue par quelque
+// l'activité et les en-têtes des mails à treize mois ; les purges passent chaque nuit, pour tous. Une ligne tenue par quelque
 // chose d'ouvert ne s'efface jamais, jugée sur son état, pas sur son âge.
 
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
@@ -15,7 +15,7 @@ import { estGarde, gardeConversations, poserGardeConversations } from "../src/ti
 import { conversation } from "../src/titulaire/lectures";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as mesures from "../src/titulaire/mesures";
-import { LOT_PURGE, purgerNuit } from "../src/titulaire/purges";
+import { GARDE, LOT_PURGE, purgerNuit } from "../src/titulaire/purges";
 import * as reprise from "../src/titulaire/reprise";
 import { appel, brancherBoite, dans, inscrire, jouer, toutDechiffre, viderJournaux } from "./c3-outils";
 
@@ -121,7 +121,7 @@ describe("la nuit efface la conversation au-delà de la durée choisie", () => {
     const agent = await creerAgent(jeton);
     if (garde !== "1_an") await vrai(titulaire, async (m) => poserGardeConversations(m, garde));
     // Dans l'ordre du temps, comme l'instance les écrit.
-    for (const [age, texte] of [[380, "trois"], [40, "deux"], [10, "un"]] as const) for (const a of [1, agent]) await echanges(titulaire, 1, age, { agent: a, texte });
+    for (const [age, texte] of [[410, "trois"], [40, "deux"], [10, "un"]] as const) for (const a of [1, agent]) await echanges(titulaire, 1, age, { agent: a, texte });
     await nuit(titulaire);
     const n = restent.reduce<number>((x, y) => x + y, 0);
     for (const a of [1, agent]) expect((await lignes(titulaire, "SELECT COUNT(*) AS n, COUNT(v_c) AS v FROM echanges WHERE agent = ? AND canal = 'app'", a))[0]).toEqual({ n, v: n });
@@ -140,16 +140,17 @@ describe("la nuit efface la conversation au-delà de la durée choisie", () => {
 
   it("le texte recopié pour le Journal se vide avec l'échange, sur la tâche confiée aussi ; la cause d'une autre origine et l'échange récent restent", async () => {
     const { titulaire } = await inscrire("durees-cause@exemple.fr");
-    await tache(titulaire, "vieille", 380, { cause: "Relance Paul Okapi" });
-    await tache(titulaire, "vieille-fille", 380, { cause: "Relance Paul Okapi", trace: "vieille", parent: "vieille", agent: 2 });
-    await tache(titulaire, "mission", 380, { cause: "La routine Wombat", origine: "mission" });
-    await echanges(titulaire, 1, 380, { tache: "vieille" });
+    await vrai(titulaire, async (m) => poserGardeConversations(m, "30_jours"));
+    await tache(titulaire, "vieille", 60, { cause: "Relance Paul Okapi" });
+    await tache(titulaire, "vieille-fille", 60, { cause: "Relance Paul Okapi", trace: "vieille", parent: "vieille", agent: 2 });
+    await tache(titulaire, "mission", 60, { cause: "La routine Wombat", origine: "mission" });
+    await echanges(titulaire, 1, 60, { tache: "vieille" });
     await tache(titulaire, "recente", 20, { cause: "Relance récente" });
     await echanges(titulaire, 1, 20, { tache: "recente" });
     await nuit(titulaire);
     expect((await lignes(titulaire, "SELECT id FROM taches WHERE cause_c IS NOT NULL ORDER BY id")).map((x) => x.id)).toEqual(["mission", "recente"]);
     expect(JSON.stringify(await toutDechiffre(titulaire))).not.toContain("Okapi");
-    // La ligne du Journal reste : elle suit les 400 jours.
+    // La ligne du Journal reste : elle suit les treize mois du Journal.
     expect(await nombre(titulaire, "taches", "id = 'vieille'")).toBe(1);
   });
 
@@ -176,7 +177,7 @@ describe("la nuit efface la conversation au-delà de la durée choisie", () => {
   it("l'accueil a eu lieu : ses échanges effacés, il ne se rouvre pas, et sa tâche ne paraît pas au Journal", async () => {
     const { jeton, titulaire } = await inscrire("durees-accueil@exemple.fr");
     await appel("/accueil", jeton, { message: "Bonjour, je tiens une librairie." });
-    await lignes(titulaire, "UPDATE echanges SET le = ?", Date.now() - 380 * JOUR);
+    await lignes(titulaire, "UPDATE echanges SET le = ?", Date.now() - 410 * JOUR);
     // Un accueil arrêté par le titulaire : sa tâche ferait une ligne.
     await lignes(titulaire, "UPDATE taches SET etat = 'arretee', arret_le = cree_le");
     const journalAvant = (await appel("/journal/taches", jeton)).corps as Json;
@@ -193,7 +194,7 @@ describe("la nuit efface la conversation au-delà de la durée choisie", () => {
     await appel("/conversation", jeton);
     expect(await nombre(titulaire, "echanges", "canal = 'accueil'")).toBe(1);
     await lignes(titulaire, "DELETE FROM reglages WHERE cle IN ('accueil_ouvert', 'accueil_termine', 'tache_accueil', 'construction')");
-    await lignes(titulaire, "UPDATE echanges SET le = ?", Date.now() - 380 * JOUR);
+    await lignes(titulaire, "UPDATE echanges SET le = ?", Date.now() - 410 * JOUR);
     await nuit(titulaire);
     await appel("/conversation", jeton);
     expect(await nombre(titulaire, "echanges")).toBe(0);
@@ -323,7 +324,7 @@ describe("le fil d'une tâche", () => {
       await poserReprise(titulaire, t, "en_cours", Date.now() + JOUR);
     }
     await vrai(titulaire, async (m) => {
-      m.enCours = { tache: "menee", agent: 1, genre: "reprise" };
+      m.enCours = { debut: Date.now(), tache: "menee", agent: 1, genre: "reprise" };
       try {
         await mesures.nuit(m);
       } finally {
@@ -369,20 +370,34 @@ describe("le fil d'une tâche", () => {
   });
 });
 
-describe("les tâches, l'activité et les connexions de plus de 400 jours", () => {
+describe("les durées que la page Confidentialité annonce", () => {
+  const PAGE = Object.values(import.meta.glob("../../site/public/confidentialite/index.html", { eager: true, query: "?raw", import: "default" }))[0] as string;
+  /** Les mois écrits sur la ligne du tableau de la section 8 qui porte ce titre. */
+  const mois = (titre: string) => Number(PAGE.match(new RegExp(`<td>${titre}</td><td>(\\d+) mois</td>`))?.[1]);
+
+  it("le code ne garde rien plus longtemps", () => {
+    // Un mois compte au moins 30 jours, douze mois en font 365.
+    const jours = (n: number) => 365 * Math.floor(n / 12) + 30 * (n % 12);
+    const journal = jours(mois("Journal des actions, activité du compte"));
+    for (const cle of ["sorties", "episodes", "taches", "activite", "entetes"] as const) expect(GARDE[cle] / JOUR, cle).toBeLessThanOrEqual(journal);
+    expect(GARDE.mesures / JOUR).toBeLessThanOrEqual(jours(mois("Nombres techniques sans contenu")));
+  });
+});
+
+describe("les tâches, l'activité et les connexions de plus de treize mois", () => {
   it("s'effacent avec ce qui n'existe que par elles ; le relevé depuis la naissance ne baisse pas", async () => {
     const { jeton, titulaire } = await inscrire("durees-taches@exemple.fr");
-    await tache(titulaire, "vieille", 420, { credits: 1, cout: 900, cause: "Ancienne" });
-    await tache(titulaire, "vieille-fille", 420, { origine: "delegation", parent: "vieille", trace: "vieille", agent: 2, cout: 300 });
-    await tache(titulaire, "vieille-mission", 420, { origine: "mission", mission: 7, credits: 2, cout: 5000 });
-    await tache(titulaire, "recente", 390, { credits: 1, cout: 100 });
+    await tache(titulaire, "vieille", 400, { credits: 1, cout: 900, cause: "Ancienne" });
+    await tache(titulaire, "vieille-fille", 400, { origine: "delegation", parent: "vieille", trace: "vieille", agent: 2, cout: 300 });
+    await tache(titulaire, "vieille-mission", 400, { origine: "mission", mission: 7, credits: 2, cout: 5000 });
+    await tache(titulaire, "recente", 380, { credits: 1, cout: 100 });
     await tache(titulaire, "recente-mission", 5, { origine: "mission", mission: 7, credits: 1, cout: 50 });
     await poserReprise(titulaire, "vieille", "faite");
     await poserWorkflow(titulaire, "vieille-mission", "finie");
     await lignes(titulaire, "INSERT INTO routines_taches (routine, tache) VALUES (3, 'vieille-mission'), (3, 'recente-mission')");
     await lignes(titulaire, "INSERT INTO documents_lus (tache, document, agent) VALUES ('vieille-fille', 5, 2), ('recente', 5, 1)");
-    for (const [t, age] of [["vieille", 420], ["recente", 390]] as const) await lignes(titulaire, "INSERT INTO etapes (trace, tache, genre, debut) VALUES (?, ?, 'tour', ?)", t, t, Date.now() - (age === 420 ? 420 : 5) * JOUR);
-    for (const age of [420, 390]) {
+    for (const [t, age] of [["vieille", 400], ["recente", 380]] as const) await lignes(titulaire, "INSERT INTO etapes (trace, tache, genre, debut) VALUES (?, ?, 'tour', ?)", t, t, Date.now() - (age === 400 ? 400 : 5) * JOUR);
+    for (const age of [400, 380]) {
       await lignes(titulaire, "INSERT INTO activite (le, genre) VALUES (?, 'connexion')", Date.now() - age * JOUR);
       await lignes(titulaire, "INSERT INTO connexions (le) VALUES (?)", Date.now() - age * JOUR);
     }
@@ -410,8 +425,8 @@ describe("les tâches, l'activité et les connexions de plus de 400 jours", () =
     await poserReprise(titulaire, "reprise", "prete", Date.now() + JOUR);
     await poserWorkflow(titulaire, "workflow", "en_pause", Date.now());
     await poserProposition(titulaire, "proposition");
-    await dans(titulaire, async (m) => void m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES ('episode', 'mails', 'envoyer', ?, 'fait', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now() - 390 * JOUR));
-    await tache(titulaire, "fille-recente", 390, { origine: "delegation", parent: "racine", trace: "racine", agent: 2 });
+    await dans(titulaire, async (m) => void m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES ('episode', 'mails', 'envoyer', ?, 'fait', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now() - 380 * JOUR));
+    await tache(titulaire, "fille-recente", 380, { origine: "delegation", parent: "racine", trace: "racine", agent: 2 });
     await vrai(titulaire, async (m) => purgerNuit(m));
     expect((await lignes(titulaire, "SELECT id FROM taches ORDER BY rowid")).map((x) => x.id)).toEqual([...tenues, "fille-recente"]);
   });
@@ -663,13 +678,13 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect([await cite(titulaire, "refuse"), await cite(titulaire, "echue"), await cite(titulaire, "repondu")]).toEqual(les);
   });
 
-  it("la nuit, à 400 jours : ce qui reste d'un message, et le titre d'un événement passé ; la ligne et son identifiant restent", async () => {
+  it("la nuit, à treize mois : ce qui reste d'un message, et le titre d'un événement passé ; la ligne et son identifiant restent", async () => {
     const { jeton, titulaire } = await inscrire("durees-entetes-nuit@exemple.fr");
-    // Les 400 jours courent depuis la plus tardive de la date du message et de sa dernière citation.
+    // Les treize mois courent depuis la plus tardive de la date du message et de sa dernière citation.
     await ranger(titulaire, [
-      ["vieux", 410], ["vieux-envoye", 410, { sens: "envoye" }], ["vieux-attend", 410, { attend: 1 }], ["vieux-outil", 500, { source: "outil", lu: 0, cite: 410 }],
-      ["recent", 390, { cite: 390 }], ["vieux-cite-hier", 500, { cite: 1 }], ["vieux-outil-cite-hier", 500, { source: "outil", lu: 0, cite: 1 }],
-      ["vieux-a-extraire", 410, { lu: 0 }], ["vieux-propose", 410], ["vieux-brouillon", 410], ["vieux-garde", 410], [null, 410, { source: null }],
+      ["vieux", 400], ["vieux-envoye", 400, { sens: "envoye" }], ["vieux-attend", 400, { attend: 1 }], ["vieux-outil", 500, { source: "outil", lu: 0, cite: 400 }],
+      ["recent", 380, { cite: 380 }], ["vieux-cite-hier", 500, { cite: 1 }], ["vieux-outil-cite-hier", 500, { source: "outil", lu: 0, cite: 1 }],
+      ["vieux-a-extraire", 400, { lu: 0 }], ["vieux-propose", 400], ["vieux-brouillon", 400], ["vieux-garde", 400], [null, 400, { source: null }],
     ]);
     await dans(titulaire, async (m) => {
       for (const [x, etat] of [["vieux-brouillon", "propose"], ["vieux-garde", "garde"], ["vieux", "ecarte"]])
@@ -677,11 +692,11 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
       const evenement = async (externe: string | null, debut: string, fin: string, age: number) =>
         m.sql("INSERT INTO evenements (titre_c, debut, fin, avec_c, cree_le, externe) VALUES (?, ?, ?, ?, ?, ?)", await m.c("Rendez-vous", "evenements:titre"), debut, fin, await m.c('["julie@exemple.fr"]', "evenements:avec"), Date.now() - age * JOUR, externe);
       const le = (age: number) => new Date(Date.now() - age * JOUR).toISOString();
-      await evenement("ev-vieux", le(411), le(410), 420);
-      await evenement("ev-vieux-jour", le(412).slice(0, 10), le(411).slice(0, 10), 420);
-      await evenement("ev-a-venir", le(-10), le(-9), 420);
-      await evenement("ev-fini-hier", le(500), le(1), 420);
-      await evenement(null, le(411), le(410), 420);
+      await evenement("ev-vieux", le(401), le(400), 410);
+      await evenement("ev-vieux-jour", le(402).slice(0, 10), le(401).slice(0, 10), 410);
+      await evenement("ev-a-venir", le(-10), le(-9), 410);
+      await evenement("ev-fini-hier", le(500), le(1), 410);
+      await evenement(null, le(401), le(400), 410);
       await evenement("ev-entre-tard", le(900), le(899), 30);
     });
     const [{ id }] = await lignes(titulaire, "SELECT id FROM mails WHERE externe = 'vieux-propose'");
@@ -773,11 +788,11 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     });
     await poserProposition(titulaire, "t", "envoyer_mail", { ...ENVOI, en_reponse_a: await numero(titulaire, "propose") });
     await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "journal") }, 5);
-    await episode(titulaire, "envoyer_mail", { ...ENVOI, en_reponse_a: String(await numero(titulaire, "repondu")) }, 390);
+    await episode(titulaire, "envoyer_mail", { ...ENVOI, en_reponse_a: String(await numero(titulaire, "repondu")) }, 380);
     // Cité depuis par une autre action : la date de celle-ci ne recule pas la sienne.
     await episode(titulaire, "etiqueter_mail", { id: await numero(titulaire, "cite"), etiquette: "Devis" }, 5);
     // Ni un épisode plus vieux que le Journal, ni celui d'un autre outil, ne cite.
-    await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "recu") }, 401);
+    await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "recu") }, 400);
     await episode(titulaire, "autre_outil", { id: await numero(titulaire, "recu") }, 5);
     await nuit(titulaire);
     expect(await pleins(titulaire)).toEqual(["attend", "a-extraire", "cite", "journal", "repondu", "propose", "brouillon", "garde", null]);
@@ -787,7 +802,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
     expect(await compteur(titulaire, "purges_entetes_mails")).toBe(LOT_PURGE + 13);
     // À la date de l'action, jamais à celle de la nuit.
     const age = async (x: string) => Math.round((Date.now() - Number(await cite(titulaire, x))) / JOUR);
-    expect([await age("journal"), await age("repondu"), await age("propose"), await age("cite"), await cite(titulaire, "recu")]).toEqual([5, 390, 0, 2, null]);
+    expect([await age("journal"), await age("repondu"), await age("propose"), await age("cite"), await cite(titulaire, "recu")]).toEqual([5, 380, 0, 2, null]);
     expect(((await appel("/journal", jeton)).corps as Json[]).some((x) => x.apercu?.outil === "archiver_mail" && x.apercu.mail?.sujet === "Devis")).toBe(true);
     // Une seule fois : un épisode illisible ensuite n'arrête plus rien.
     await lignes(titulaire, "UPDATE episodes SET resume_c = 'abîmé'");
@@ -815,7 +830,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
   it("le relevé : un épisode illisible arrête la nuit, recommencée la suivante, et n'en bloque que six ; sans clé, aucune ne compte", async () => {
     const { titulaire } = await inscrire("durees-entetes-releve@exemple.fr");
     await ranger(titulaire, [["vise", 20], ["libre", 20]]);
-    await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "libre") }, 401);
+    await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "libre") }, 400);
     await episode(titulaire, "archiver_mail", { id: await numero(titulaire, "vise") }, 5);
     const [{ id, resume_c }] = await lignes(titulaire, "SELECT id, resume_c FROM episodes ORDER BY id DESC LIMIT 1");
     const releve = async () => (await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'entetes_releve'"))[0]?.valeur ?? null;
@@ -865,7 +880,7 @@ describe("les en-têtes des mails d'une boîte branchée", () => {
         (o as unknown as { migrer(): void }).migrer();
         return m.reglage("schema");
       });
-    expect(await reveiller(true)).toBe("36");
+    expect(await reveiller(true)).toBe("39");
     const l = await lignes(titulaire, "SELECT externe, cite_le, le FROM mails ORDER BY id");
     expect(l.map((x) => [x.externe, x.cite_le === x.le ? "sa date" : x.cite_le === cree ? "son brouillon" : x.cite_le])).toEqual([
       ["outil", "sa date"], ["a-extraire", "sa date"], ["extrait", null], ["brouillon", "son brouillon"], ["ecarte", null], [null, null],

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
@@ -161,10 +161,13 @@ export function Coquille({
   police,
   reglages,
   entreprise = null,
+  cloneSeul = false,
   children,
 }: {
   /** L'espace de son entreprise, s'il en a un (lib/deux-espaces.ts) : un lien de la barre y mène. */
   entreprise?: string | null;
+  /** Le clone de ce compte se supprime seul (lib/clone.ts, aUnePlaceEnCours). */
+  cloneSeul?: boolean;
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
   /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
@@ -197,8 +200,9 @@ export function Coquille({
       // le stockage refusé
     }
   }, [utilisateur]);
-  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts). Dit avant les
+  // effets des écrans, dont les premières lectures le portent déjà ; oublié quand le logiciel se démonte ou se cache.
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
   // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
@@ -371,7 +375,7 @@ export function Coquille({
           <FenetreNouvelAgent />
           {recherche.montee && (
             <Suspense fallback={null}>
-              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} />
+              <Recherche ouverte={recherche.ouverte} fermer={recherche.fermer} appel={recherche.appel} compte={utilisateur} prenom={prenom} cloneSeul={cloneSeul} />
             </Suspense>
           )}
         </div>

@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import type { Question } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -26,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { id?: unknown; oui?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { id?: unknown; oui?: unknown } | null;
   const id = Number(c?.id);
   if (!c || !Number.isInteger(id) || id <= 0 || typeof c.oui !== "boolean") return refus(400, TC.erreurChamps);
   try {

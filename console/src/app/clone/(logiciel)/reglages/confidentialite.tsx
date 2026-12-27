@@ -53,7 +53,8 @@ function GarderConversations({ gardee }: { gardee: Conservation }) {
 // Réglages, Confidentialité (la toile) : combien de temps garder les conversations, télécharger toutes vos données, ou supprimer
 // le compte (la raison, la confirmation, puis l'identité au plancher). `garde` est lue avec la page : nulle (une porte en panne,
 // ou d'avant ce réglage), la ligne n'est pas là, plutôt qu'une valeur qui ne serait pas la vraie ; rien ne bouge ensuite.
-export function ReglagesConfidentialite({ facteurs, garde = null, abonnement = null }: { facteurs: Facteurs; garde?: Conservation | null; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null }) {
+// `cloneSeul` : le compte a une place en cours dans une entreprise, seul le clone se supprime.
+export function ReglagesConfidentialite({ facteurs, garde = null, abonnement = null, cloneSeul = false }: { facteurs: Facteurs; garde?: Conservation | null; abonnement?: { etat: EtatAbonnement; offre: Offre | null } | null; cloneSeul?: boolean }) {
   const [geste, setGeste] = useState<GesteDonnees | null>(null);
   return (
     <>
@@ -65,11 +66,11 @@ export function ReglagesConfidentialite({ facteurs, garde = null, abonnement = n
           <button type="button" className={R_PETIT} onClick={() => setGeste("telecharger")}>{TC.telechargerBouton}</button>
         </div>
         <div className={R_LIGNE}>
-          <span className={R_TXT}>{TC.supprimerLeCompte}</span>
+          <span className={R_TXT}>{cloneSeul ? TC.supprimerLeClone : TC.supprimerLeCompte}</span>
           <button type="button" className={R_PETIT_ROUGE} onClick={() => setGeste("effacer")}>{TC.supprimer}</button>
         </div>
       </div>
-      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} arrete={ceQuiSArrete(abonnement)} />
+      <FenetresDonnees geste={geste} fermer={() => setGeste(null)} facteurs={facteurs} arrete={ceQuiSArrete(abonnement)} cloneSeul={cloneSeul} />
     </>
   );
 }

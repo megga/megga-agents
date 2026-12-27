@@ -95,6 +95,36 @@ describe("les vecteurs effacés", () => {
     })).toBe(0);
   });
 
+  it("un fait corrigé, ou une ligne remplacée, pendant le calcul : le vecteur de l'ancien texte n'est pas gardé", async () => {
+    const { titulaire } = await inscrire("dossier-vecteurs@exemple.fr");
+    const { corrigerPortrait } = await import("../src/titulaire/faire");
+    const restes = await dans(titulaire, async (m) => {
+      const fait = async (attribut: string, valeur: string) => {
+        m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?)", await m.c(attribut, "faits:attribut"), await m.c(valeur, "faits:valeur"), Date.now());
+        return m.sql("SELECT last_insert_rowid() AS id")[0].id as number;
+      };
+      const [metier, ville] = [await fait("métier", "menuisière"), await fait("ville", "Lyon")];
+      await exemple(m, "Ancien exemple sur la menuiserie.");
+      const { PASSERELLE } = (m as any).env;
+      let appels = 0;
+      const pendant = {
+        vecteurs: async (d: unknown) => {
+          const r = await PASSERELLE.vecteurs(d);
+          appels++;
+          await corrigerPortrait(m as never, { genre: "fait", id: metier, valeur: "ébéniste" });
+          m.sql("DELETE FROM exemples");
+          await exemple(m, "Nouvel exemple sur les vacances.");
+          return r;
+        },
+      };
+      const env = { ...(m as any).env, PASSERELLE: pendant };
+      await vectoriser(new Proxy(m, { get: (t: any, k) => (k === "env" ? env : typeof t[k] === "function" ? t[k].bind(t) : t[k]) }) as never);
+      return { appels, vecteurs: m.sql("SELECT genre, ref FROM vecteurs"), ville };
+    });
+    expect(restes.appels).toBe(1);
+    expect(restes.vecteurs).toEqual([{ genre: "fait", ref: restes.ville }]);
+  });
+
   it("une décision vue une seule fois n'a pas de vecteur ; il en faut trois pour entrer dans le dossier", async () => {
     const { titulaire } = await inscrire("dossier8@exemple.fr");
     const d = await dans(titulaire, async (m) => {
@@ -131,6 +161,18 @@ describe("le dossier du tour", () => {
     // Rien de propre à la demande dans les consignes stables.
     expect(d.stable).not.toContain("menuiserie");
     expect(d.stable).not.toContain("Zoé");
+  });
+
+  it("montre un exemple lu dans un mail sur une ligne, sans marque de ses fins de ligne ; une retouche garde les siennes", async () => {
+    const { titulaire } = await inscrire("dossier10@exemple.fr");
+    const d = await dans(titulaire, async (m) => {
+      await exemple(m, "Bonjour Luc,\n\nLe devis part demain.\nCamille");
+      await exemple(m, "Bonjour Anne,\nLe plan est prêt.\nCamille");
+      m.sql("UPDATE exemples SET source = 'retouche' WHERE id = ?", m.sql("SELECT MAX(id) AS id FROM exemples")[0].id);
+      return dossier(m as never, "Écris à Luc.");
+    });
+    const lignes = d.variable.split("Examples of their writing, closest to this task:\n")[1].split("\n").filter((l) => l.startsWith("- "));
+    expect(lignes).toEqual(["- Bonjour Anne, / Le plan est prêt. / Camille", "- Bonjour Luc, Le devis part demain. Camille"]);
   });
 
   it("tient dans son budget, et une décision vue une seule fois n'y entre pas", async () => {

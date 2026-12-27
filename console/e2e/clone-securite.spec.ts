@@ -1,6 +1,7 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
+import { tenir } from "./appui";
 import { reglerJauge } from "./autonomie";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
@@ -14,6 +15,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // neuve de la porte porte forte_le. Le navigateur a une clé d'accès virtuelle (Chromium). Le clone tourne en local (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Son adresse à lui : l'inscription compte ses codes par adresse IP.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.153" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -112,7 +115,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // La connexion par la clé d'accès, sans mot de passe ni code.
   await seDeconnecter(page);
-  await page.getByRole("button", { name: "Se connecter avec une clé d'accès" }).click();
+  await page.getByRole("button", { name: "Clé d'accès", exact: true }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // La double authentification : le mot de passe, la clé lue à l'écran, le premier code, les codes de secours.
@@ -125,8 +128,13 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByRole("button", { name: "Vérifier" }).click();
   // Un code de secours noté, pour une connexion plus loin.
   const secours = (await page.getByRole("listitem").filter({ hasText: /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/ }).first().innerText()).trim();
-  await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
-  await confirmer(page, "J'ai noté mes codes");
+  // Un clic court ne fait rien ; tenu 3 s, le bouton finit, sans question.
+  const note = page.getByRole("button", { name: "J'ai noté mes codes" });
+  await note.click();
+  await tenir(page, note, 2_000);
+  await expect(note).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
+  await tenir(page, note);
   await expect(page.getByText("Double authentification activée.")).toBeVisible();
   await capture(page, "securite-gestion");
 
@@ -143,6 +151,11 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(/\/connexion\/code$/);
   await page.getByRole("button", { name: "Utiliser un code de secours" }).click();
+  // Le code de secours a son adresse : Précédent revient au code de l'application, Suivant au code de secours.
+  await expect(page).toHaveURL(/\/connexion\/code\/secours$/);
+  await page.goBack();
+  await expect(page.getByLabel("Le code de votre application")).toBeFocused();
+  await page.goForward();
   await page.getByLabel("Code de secours").fill(secours.replace("-", ""));
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);

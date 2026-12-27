@@ -1,6 +1,7 @@
 import { inviterParLaCommande } from "@/lib/admin/commande";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
+import { jsonBorne } from "@/lib/corps-borne";
 import { jetonInterneValide } from "@/lib/interne";
 
 // L'invitation d'un superadmin en ligne (npm run admin:inviter, avec CONSOLE_ADMIN_URL ; phase 6, lot 3) : la commande
@@ -12,7 +13,7 @@ const SANS_CACHE = { "cache-control": "no-store" };
 
 export async function POST(requete: Request) {
   if (!jetonInterneValide(requete.headers.get("x-megga-interne"))) return new Response(null, { status: 404 });
-  const corps = (await requete.json().catch(() => null)) as { courriel?: unknown } | null;
+  const corps = (await jsonBorne(requete)) as { courriel?: unknown } | null;
   const courriel = typeof corps?.courriel === "string" ? corps.courriel : "";
   try {
     const lien = await inviterParLaCommande(await pret(), courriel, process.env.BETTER_AUTH_URL || "http://localhost:3000");

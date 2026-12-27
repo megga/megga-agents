@@ -13,8 +13,9 @@ export const TC = {
   // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
   rechercherPays: "Rechercher un pays",
   rechercher: "Rechercher",
-  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
-  accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
+  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site. La première
+  // dit aussi l'âge : si sa phrase change, la version de l'accord « majeur » change avec elle (lib/accords.ts).
+  accordConditions: { avant: "J'ai 18 ans ou plus et j'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
@@ -27,7 +28,6 @@ export const TC = {
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   nouveauCodeEnvoyeA: "Nouveau code envoyé à",
-  pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
   // L'activité et les alertes (docs/clone-agent/24, étape 3).
@@ -40,12 +40,13 @@ export const TC = {
     mot_de_passe: "Mot de passe changé",
     mot_de_passe_oublie: "Mot de passe réinitialisé par e-mail",
     double_authentification: "Double authentification activée",
-    double_authentification_retiree: "Double authentification retirée",
+    double_authentification_retiree: "Double authentification désactivée",
     cle_ajoutee: "Clé d'accès ajoutée",
-    cle_retiree: "Clé d'accès retirée",
+    cle_retiree: "Clé d'accès supprimée",
     cle_renommee: "Clé d'accès renommée",
     codes_secours: "Nouveaux codes de secours",
     codes_secours_vus: "Codes de secours affichés",
+    code_secours: "Code de secours utilisé",
     nom: "Prénom changé",
     courriel: "E-mail changé",
     sessions_fermees: "Autres appareils déconnectés",
@@ -59,6 +60,7 @@ export const TC = {
     google_delie: "Google délié",
     microsoft_delie: "Microsoft délié",
     apple_delie: "Apple délié",
+    clone_ouvert: "Clone ouvert",
   } as Record<string, string>,
   activiteAutre: "Modification du compte",
   presDe: (ville: string) => `près de ${ville}`,
@@ -146,6 +148,7 @@ export const TC = {
   recommande: "Recommandé",
   confirmerMotDePasse: "Votre mot de passe",
   continuer: "Continuer",
+  codeQr: "Code QR", // la maquette du 22.12.2026, pour les lecteurs d'écran
   cle: "Clé",
   code: "Code à 6 chiffres",
   verifier: "Vérifier",
@@ -169,6 +172,14 @@ export const TC = {
   plusAnciens: "Messages plus anciens",
   sansReponse: "Pas encore de réponse.",
   enAttente: "Votre clone écrit",
+  // La tâche confiée à un agent, dans le fil (maquette et textes validés par Julien le 24.12.2026). « à » et le prénom ne se
+  // séparent pas en fin de ligne.
+  confiee: {
+    enCours: (clone: string, agent: string, objet?: string) => (objet ? `${clone} confie à\u00A0${agent} ${objet}` : `${clone} confie une tâche à\u00A0${agent}`),
+    faite: (clone: string, agent: string, objet?: string) => (objet ? `${clone} a confié à\u00A0${agent} ${objet}` : `${clone} a confié une tâche à\u00A0${agent}`),
+    arretee: "Arrêtée",
+    interrompue: "Interrompue",
+  },
   reglages: "Réglages",
   // Les pièces jointes d'un message (lot H ; toile, Main : .joindre, .pj-plateau, .doc-msg)
   pieces: {
@@ -290,6 +301,7 @@ export const TC = {
   conservations: { "30_jours": "30 jours", "1_an": "1 an", toujours: "Toujours" } satisfies Record<string, string>,
   toutesVosDonnees: "Toutes vos données",
   supprimerLeCompte: "Supprimer le compte",
+  supprimerLeClone: "Supprimer le clone",
   supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
   aideEcrireAMegga: "Écrire à MEGGA",
@@ -473,6 +485,8 @@ export const TC = {
       garder: ["Garder vos conversations", "historique durée effacer"],
       donnees: ["Toutes vos données", "exporter télécharger copie"],
       supprimer: ["Supprimer le compte", "fermer effacer mon compte"],
+      // À la place de la précédente, pour un compte dont le clone se supprime seul (lignesReglages).
+      supprimerClone: ["Supprimer le clone", "fermer effacer mon compte"],
       coordonnees: ["Nom et coordonnées", "nom e-mail mail téléphone"],
       cles: ["Clés d’accès", "passkey empreinte face id"],
       motDePasse: ["Mot de passe", "changer mot de passe"],
@@ -701,6 +715,7 @@ export const TC = {
   telechargerBouton: "Télécharger",
   // Supprimer le compte (décision de Julien du 27.11.2026) : pourquoi, des précisions, la confirmation, puis l'identité.
   pourquoiPartir: "Pourquoi partez-vous ?",
+  pourquoiSupprimerClone: "Pourquoi supprimez-vous votre clone ?",
   raisonsDepart: {
     cher: "Trop cher",
     "plus-besoin": "Je n’en ai plus besoin",
@@ -712,6 +727,8 @@ export const TC = {
   },
   precisions: "Précisions",
   supprimerConfirmer: "Supprimer définitivement votre compte ?",
+  // Un compte qui a aussi une place dans une entreprise : le clone seul (décision de Julien du 22.12.2026).
+  supprimerCloneConfirmer: "Supprimer définitivement votre clone ?",
   supprimerBouton: "Supprimer définitivement",
   // Ce qui s'arrête avec le compte (la toile, Reglages) : l'abonnement ou l'essai ; rien sans abonnement.
   abonnementArrete: (offre: string) => `Votre abonnement ${offre} s’arrête aussi.`,
@@ -726,6 +743,8 @@ export const TC = {
   inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
+  erreurTropDInscriptions: "Trop d'inscriptions en même temps. Réessayez dans une minute.",
+  erreurPageAncienne: "Cette page a changé. Rechargez-la pour continuer.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),

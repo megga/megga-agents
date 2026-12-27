@@ -1,11 +1,12 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as securityTxt } from "@/app/.well-known/security.txt/route";
 import { EcranAide } from "@/app/clone/(logiciel)/aide/ecran";
+import { Message } from "@/app/connexion/connexion";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { FormulaireClone } from "@/app/clone/inscription/formulaire";
-import { Erreur } from "@/components/clone/entree-styles";
 import { R_VAL } from "@/components/clone/styles";
 import { accordsDe, noterAccords, retirerAccord, VERSIONS } from "@/lib/accords";
 import { effacerCompte } from "@/lib/clone";
@@ -78,6 +79,16 @@ describe("les accords d'un compte", () => {
 
   it("chaque version est une date, celle du texte sur le site", () => {
     for (const v of Object.values(VERSIONS)) expect(v).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const dateDe = (page: string) => {
+      const m = /Dernière mise à jour\s*:\s*(\d{1,2})(?:er)? (\S+) (\d{4})/.exec(readFileSync(new URL(`../../site/public/${page}/index.html`, import.meta.url), "utf8"))!;
+      return `${m[3]}-${String(MOIS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    };
+    expect({ conditions: VERSIONS.conditions, confidentialite: VERSIONS.confidentialite, boite: VERSIONS.boite }).toEqual({
+      conditions: dateDe("conditions"),
+      confidentialite: dateDe("confidentialite"),
+      boite: dateDe("confidentialite"),
+    });
   });
 });
 
@@ -94,7 +105,9 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
     expect(html).toContain(TC.accordConditions.lien.replaceAll("'", "&#x27;"));
     expect(html).toContain(TC.accordConfidentialite.lien);
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2);
-    expect(html).not.toMatch(/18 ans|traitement de mes données|Union européenne/);
+    // L'âge, dit dans la case des conditions ; jamais une date de naissance.
+    expect(html).toContain("J&#x27;ai 18 ans ou plus et j&#x27;accepte les ");
+    expect(html).not.toMatch(/naissance|type="date"|traitement de mes données|Union européenne/);
     // Éteint, et non désactivé (toile) : atteignable au clavier, il ne fait rien tant que le pays et les deux cases manquent.
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*aria-disabled="true"/);
     expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);
@@ -116,11 +129,11 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
 describe("le contact", () => {
   it("un compte suspendu : « Contactez le support », le support en lien vers l'adresse quand elle est posée", () => {
     expect(messageErreur("BANNED_USER")).toBe(T.compteSuspendu);
-    const avec = renderToStaticMarkup(createElement(Erreur, { texte: T.compteSuspendu, lien: { mot: T.leSupport, href: "mailto:support@megga.ai" } }));
-    expect(avec).toBe('<p role="alert" class="m-0 text-[14px] leading-5 font-medium text-marque">Compte suspendu. Contactez <a href="mailto:support@megga.ai" class="text-inherit underline underline-offset-[3px]">le support</a>.</p>');
-    const sans = renderToStaticMarkup(createElement(Erreur, { texte: T.compteSuspendu }));
+    const avec = renderToStaticMarkup(createElement(Message, { texte: T.compteSuspendu, contact: "support@megga.ai" }));
+    expect(avec).toMatch(/^<p role="alert"[^>]*>Compte suspendu\.\nContactez <a href="mailto:support@megga\.ai"[^>]*>le support<\/a>\.<\/p>$/);
+    const sans = renderToStaticMarkup(createElement(Message, { texte: T.compteSuspendu, contact: null }));
     expect(sans).not.toContain("<a");
-    expect(sans).toContain(T.compteSuspendu);
+    expect(sans).toContain(T.compteSuspendu.replaceAll(". ", ".\n"));
   });
 
   it("security.txt sur app.megga.ai et console.megga.ai : le contact, la politique sur le site, l'adresse canonique de l'hôte", async () => {

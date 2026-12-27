@@ -134,7 +134,7 @@ describe("2. l'arrêt de l'annonce à la fin", () => {
     const avant = await utilises(titulaire);
     const id = crypto.randomUUID();
     await instance(titulaire, async (o) => {
-      o.m.enCours = { tache: id, agent: 1, genre: "demande" };
+      o.m.enCours = { debut: Date.now(), tache: id, agent: 1, genre: "demande" };
     });
     expect((await arreter(jeton, id)).corps).toEqual({ etat: "arretee", annules: 0 });
     const r = await instance(titulaire, async (o) => {

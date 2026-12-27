@@ -189,7 +189,8 @@ describe("le champ image, hors de l'envoi vérifié", () => {
 describe("un corps de photo démesuré", () => {
   it("est refusé 413 vite, sans travail en proportion de sa taille", async () => {
     const c = await membreInscrit();
-    for (const donnees of ["=".repeat(300_000), "A".repeat(300_000), "=".repeat(300_000) + "x"]) {
+    // Trop lourde pour une photo, mais sous la limite du corps (300 000 octets) : lue, et refusée pour sa taille.
+    for (const donnees of ["=".repeat(299_000), "A".repeat(299_000), "=".repeat(299_000) + "x"]) {
       const debut = performance.now();
       const r = await appel(poserPhoto, "PUT", c.cookie, { donnees, type: "image/png" });
       expect(r.status).toBe(413);
@@ -203,7 +204,14 @@ describe("un corps de photo démesuré", () => {
     expect(await lirePhoto(etat.db, c.id)).toBeUndefined();
     const lignes = await journal();
     expect(lignes.map((l) => l.resultat)).toEqual(["refuse 400", "refuse 413", "refuse 413", "refuse 413"]);
-    expect(lignes[1].detail).toEqual({ type: "image/png", octets: 225_000 });
+    expect(lignes[1].detail).toEqual({ type: "image/png", octets: 224_250 });
+  });
+
+  it("au-delà de la limite du corps, il n'est pas lu en entier : le même refus, et le journal n'en connaît ni le type ni la taille", async () => {
+    const c = await membreInscrit();
+    const r = await appel(poserPhoto, "PUT", c.cookie, { donnees: "A".repeat(300_000), type: "image/png" });
+    expect([r.status, await r.json()]).toEqual([413, { erreur: TA.photoTropLourde }]);
+    expect((await journal()).map((l) => [l.resultat, l.detail])).toEqual([["refuse 413", { type: null, octets: null }]]);
   });
 });
 

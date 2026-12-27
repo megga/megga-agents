@@ -366,6 +366,11 @@
   height: 15px;
   fill: currentColor;
 }
+/* La clé d'accès : 15 px de haut, dans la largeur d'un logo. */
+.ob-btn .ob-cle {
+  height: 15px;
+  fill: currentColor;
+}
 /* Le bouton d'un fournisseur revenu en erreur : un contour rouge d'un point. */
 .ob-btn.ob-err {
   box-shadow: inset 0 0 0 1px var(--ob-rouge-texte);
@@ -661,6 +666,13 @@ div.ob-vx-texte {
   font-size: 14px;
   line-height: 1.35;
   color: var(--ob-rouge-texte);
+}
+/* Ce que l'écran dit, seul dans la carte (« Mot de passe changé. »). */
+.ob-dit {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  text-wrap: balance;
 }
 .ob-puces {
   display: flex;
@@ -1459,6 +1471,22 @@ div.ob-vx-texte {
   .ob-pied.ob-renvoi .ob-btn {
     grid-column: 1 / -1;
     justify-self: end;
+  }
+  /* Le code de connexion : ses deux liens ne tiennent pas côte à côte ; le code de secours au-dessus, à droite, puis le retour et
+     le bouton sur la même ligne. */
+  .ob-pied.ob-renvoi.ob-long {
+    grid-template-columns: 1fr auto;
+  }
+  .ob-pied.ob-long .ob-groupe > .ob-lien {
+    grid-column: 1 / -1;
+    justify-self: end;
+    order: -1;
+  }
+  .ob-pied.ob-renvoi.ob-long .ob-btn {
+    grid-column: 2;
+  }
+  .ob-pied.ob-long > .ob-lien {
+    justify-self: start;
   }
 }
 /* Un écran bas (un téléphone couché, un zoom fort) : la page défile, la colonne prend sa hauteur dans le flux. Au-dessus,
