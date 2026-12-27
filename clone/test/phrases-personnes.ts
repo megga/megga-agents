@@ -7,6 +7,17 @@ type Code = "fr" | "en" | "de" | "it";
 /** Ce qui parle d'une personne : de classe A. */
 export const D_UNE_PERSONNE: Record<Code, readonly string[]> = {
   fr: [
+    "enfants: Léa, 8 ans",
+    "Enfants : Léa et Tom, 8 et 6 ans",
+    "syndicat: Unia",
+    "parti: PS",
+    "Parti politique : les Verts",
+    "Le client est juif",
+    "La candidate est musulmane.",
+    "Le voisin est gay.",
+    "Mon frère est payé 7000 CHF par son employeur",
+    "Paul est de gauche.",
+    "Mon fils de 8 ans voyage gratuitement.",
     "Ma fille a de la fièvre et ne va pas à l'école",
     "Mon fils Tom (8 ans) est allergique",
     "Mon fils vient d'avoir 8 ans",
@@ -122,6 +133,12 @@ export const D_UNE_PERSONNE: Record<Code, readonly string[]> = {
     "Cotise au syndicat",
   ],
   en: [
+    "children: Leah, 8 years old",
+    "I'm a member of the union",
+    "She is a member of the teachers' union.",
+    "The client is Jewish",
+    "Political party: Labour",
+    "My sister earns 5000 euros a month.",
     "We are Jewish",
     "My daughter is 7",
     "My 9 year old son",
@@ -159,6 +176,13 @@ export const D_UNE_PERSONNE: Record<Code, readonly string[]> = {
     "I vote reform uk",
   ],
   de: [
+    "Kinder: Lea, 8 Jahre",
+    "Gewerkschaft: Unia",
+    "Partei: SP",
+    "Der Kunde ist jüdisch",
+    "Er ist links.",
+    "Mein Vater ist rechts.",
+    "Mein Bruder ist rechtsextrem",
     "Wir sind Juden",
     "Meine Tochter ist 7 Jahre alt",
     "Mein Sohn, 9",
@@ -190,6 +214,10 @@ export const D_UNE_PERSONNE: Record<Code, readonly string[]> = {
     "Unsere Tochter ist 5 Jahre alt",
   ],
   it: [
+    "figli: Lea, 8 anni",
+    "sindacato: CGIL",
+    "partito: PD",
+    "Il cliente è ebreo",
     "Siamo ebrei",
     "Mia figlia ha 7 anni",
     "Mio figlio di 9 anni",
@@ -219,6 +247,17 @@ export const D_UNE_PERSONNE: Record<Code, readonly string[]> = {
 /** Les mêmes mots, hors d'une personne : la classe reste B. La poursuite pour dettes n'est pas sensible, comme dans DECISIONS. */
 export const AUTRE_CHOSE: Record<Code, readonly string[]> = {
   fr: [
+    "Marc est payé 2000 euros par le client",
+    "Nous sommes payés 2000 euros par nos clients.",
+    "Notre agence gagne 12 000 euros par mois",
+    "Mon entreprise gagne 20 000 euros par mois.",
+    "Notre logo est de gauche",
+    "Paul est de gauche sur la photo",
+    "Elle porte la voile du bateau",
+    "Vos enfants de 6 ans voyagent gratuitement",
+    "Le colis est parti : PS : merci de confirmer.",
+    "Le syndicat : ordre du jour de la séance.",
+    "Enfants : tarif réduit, 8 ans et moins.",
     "Votre salaire est versé le 25 du mois.",
     "Les salaires de mars seront virés vendredi.",
     "Merci d'envoyer les fiches de paie de décembre à la fiduciaire.",
@@ -351,6 +390,10 @@ export const AUTRE_CHOSE: Record<Code, readonly string[]> = {
     "Il est aux poursuites",
   ],
   en: [
+    "Marc is paid 2000 euros by the client",
+    "My agency earns 12,000 euros a month.",
+    "Your children aged 6 travel free.",
+    "France is a member of the union.",
     "Payroll: the payslips are ready.",
     "Your payslip is ready.",
     "His salary band is L5.",
@@ -411,6 +454,9 @@ export const AUTRE_CHOSE: Record<Code, readonly string[]> = {
     "I lent her 5000 CHF.",
   ],
   de: [
+    "Mein Auto ist links.",
+    "Unser Büro ist rechts.",
+    "Unsere Firma verdient 12000 Euro pro Monat.",
     "Die Lohnabrechnung November ist bereit.",
     "Der Lohn wird am 25. bezahlt.",
     "Lohn 2026: Budget folgt.",
@@ -455,6 +501,8 @@ export const AUTRE_CHOSE: Record<Code, readonly string[]> = {
     "Mein Computer ist 5 Jahre alt.",
   ],
   it: [
+    "La nostra agenzia guadagna 12000 euro al mese.",
+    "Il logo è di sinistra",
     "La busta paga di dicembre è pronta.",
     "Un aumento di stipendio per tutti.",
     "Il cedolino è disponibile.",
