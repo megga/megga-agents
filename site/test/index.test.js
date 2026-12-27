@@ -341,6 +341,14 @@ test("les prix d'entreprise sont les mêmes partout : la page Entreprises, la de
   assert.ok(entreprises.match(/<meta name="description" content="([^"]*)"/)[1].includes(`dès ${mois[0]} CHF par mois`));
 });
 
+test("tant que les Conditions disent la bêta gratuite, la page Prix le dit aussi et ne vend pas d'essai", () => {
+  const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const prix = texte("prix/index.html");
+  assert.match(texte("conditions/index.html"), /Pendant la bêta, votre compte est gratuit : il reçoit 25 crédits par mois, sans carte ni abonnement/);
+  assert.match(prix, /Pendant la bêta, votre clone est gratuit : 25 crédits par mois, sans carte ni abonnement\. Plus, Pro et Ultra ouvriront ensuite\./);
+  assert.doesNotMatch(prix, /14 jours|Essayer (Plus|Pro|Ultra)/);
+});
+
 test("chaque page de la vitrine suit « réduire les animations » de l'appareil, et reste lisible sans JavaScript", () => {
   for (const f of PAGES) {
     const html = readFileSync(join(PUBLIC, f), "utf8");
