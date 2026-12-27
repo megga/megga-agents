@@ -768,10 +768,11 @@ class Visiteurs:
         prise = None
         try:
             if question:
+                await asyncio.to_thread(self.s.questions.rouvrir_perdues, time.time(), question)
                 q = await asyncio.to_thread(self.s.questions.lire, question)
                 # Un essai arrêté en route (`doute`) a pu prendre la question sans la rendre : sa réponse est alors ce message.
                 admises = {attente.get("reponse") or "", *([message] if attente.get("doute") else [])}
-                regle = q is None or q["gestionnaire"] != moi or q["prise"] or (q["reponse"] or "") not in admises
+                regle = q is None or q["gestionnaire"] != moi or q["prise"] or q["en_route"] or (q["reponse"] or "") not in admises
                 if not regle and not q["reponse"]:
                     prise = await self._prendre_la_question(question, message)
                     regle = prise is None  # réglée à cet instant, par le pont
@@ -805,6 +806,8 @@ class Visiteurs:
         """Une question encore ouverte est prise avant l'envoi, en une écriture, comme par le pont (repondre_par_le_pont) : la
         réponse validée dans le clone du gestionnaire, rapportée pendant cet envoi, ne part pas en plus. Rend la question telle
         qu'elle était, ou None : aucune, ou déjà réglée."""
+        if question:
+            await asyncio.to_thread(self.s.questions.rouvrir_perdues, time.time(), question)
         avant = await asyncio.to_thread(self.s.questions.lire, question) if question else None
         return avant if avant and await asyncio.to_thread(self.s.questions.repondre_si_ouverte, question, message, time.time() + EN_COURS_MAX) else None
 
@@ -1433,7 +1436,8 @@ class Visiteurs:
                 return (f"La question {de(avec_numero(nom, vers))} a été réglée entre-temps : ce message n'est pas parti. Dis-le. "
                         "Pour lui écrire quand même, repondre_visiteur avec son nom seul, sans identifiant.")
             try:
-                etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
+                async with asyncio.timeout(DUREE_ENVOI):  # moins qu'EN_COURS_MAX : perdu, il ne peut plus partir
+                    etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
             except BaseException:
                 await self._rendre_la_question(prise, message)
                 raise
@@ -1956,8 +1960,9 @@ class Visiteurs:
                 raise RuntimeError("une réponse est déjà en route")
             return "deja"
         try:
-            etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
-                                     "" if langue_du_pont(q["langue"]) == "fr" else "en")
+            async with asyncio.timeout(DUREE_ENVOI):  # moins qu'EN_COURS_MAX : perdu, il ne peut plus partir
+                etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
+                                         "" if langue_du_pont(q["langue"]) == "fr" else "en")
         except BaseException:
             # Rien n'est parti (un échec, ou le tour annulé) : la question se rouvre avec son suivi, le gestionnaire
             # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.

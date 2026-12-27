@@ -157,7 +157,9 @@ function rendreSansCarte(m: Magasin, id: number): void {
 
 /** Une panne pendant la préparation : la question est « indisponible », rien n'est retenté, et ses crédits sont rendus. */
 export function abandonner(m: Magasin, id: number): void {
-  if (m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue' RETURNING id", id).length) rendreSansCarte(m, id);
+  m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue'", id);
+  // Fermée pendant la rédaction : rendus aussi.
+  if (m.compte("SELECT COUNT(*) AS n FROM pont_questions WHERE id = ? AND etat IN ('indisponible', 'fermee')", id)) rendreSansCarte(m, id);
 }
 
 /** Ce que le clone ne peut pas préparer maintenant, sans rien dépenser : les contrôles d'une routine (routines.ts, saut). */
@@ -215,6 +217,8 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
   const q = m.sql<Ligne>("SELECT * FROM pont_questions WHERE id = ?", id)[0];
   if (!q || q.etat !== "recue") return;
   const indisponible = () => void m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue'", id);
+  // Trop près de son échéance : un relevé la dirait « indisponible », et rendrait ses crédits, pendant sa rédaction.
+  if (q.recu_le < Date.now() - PREPARATION_MAX_MS + 10 * 60_000) return indisponible();
   if (!lienActif(m, q.client) || empeche(m)) return indisponible();
   const question = await m.d(q.question_c, "pont:question").catch(() => "");
   if (!question) return indisponible();

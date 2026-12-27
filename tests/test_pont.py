@@ -333,6 +333,34 @@ def test_une_reponse_whatsapp_arretee_en_route_ne_se_perd_pas(monde, deja_preven
     assert len(recus(monde)) == len(avant) + (0 if deja_prevenu else 1) and "Oui, samedi à 10 h." not in recus(monde)
 
 
+def test_un_envoi_trop_long_est_coupe_avant_d_etre_dit_perdu(monde, monkeypatch):
+    assert pack.DUREE_ENVOI < pack.EN_COURS_MAX
+    monkeypatch.setattr(pack, "DUREE_ENVOI", 0.05)
+    ident = poser(monde)
+    avant = recus(monde)
+    vrai = pont(monde).ecrire
+
+    async def lent(*a, **k):
+        await asyncio.sleep(1)
+        return await vrai(*a, **k)
+
+    pont(monde).ecrire = lent
+    with pytest.raises(TimeoutError):
+        run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    assert monde.s.questions.lire(ident)["reponse"] is None
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    with pytest.raises(TimeoutError):
+        run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui."))
+    assert monde.s.questions.lire(ident)["reponse"] is None and recus(monde) == avant
+
+
+def test_une_reponse_perdue_ne_bloque_pas_la_suivante(monde):
+    ident = poser(monde)
+    assert run(pont(monde)._prendre_la_question(ident, "Un.")) and run(pont(monde)._prendre_la_question(ident, "Deux.")) is None
+    perdre(monde, ident)
+    assert run(pont(monde)._prendre_la_question(ident, "Deux.")) and monde.s.questions.lire(ident)["reponse"] == "Deux."
+
+
 def test_ce_qui_arrive_a_la_question_pendant_l_envoi(monde):
     vrai = pont(monde).ecrire
     ident = poser(monde)
@@ -569,6 +597,20 @@ def test_au_panneau_la_reponse_du_clone_arrivee_pendant_l_envoi_ne_part_pas(tmp_
         etats.append(t.portal.call(pont(p.m).repondre_par_le_pont, le_ref, REPONSE))
     assert etats == ["en route", "deja"]
     assert [e[2] for e in p.recus(VISITEUR)] == ["Oui, samedi."] and p.m.s.questions.lire(ident)["reponse"] == "Oui, samedi."
+
+
+@pytest.mark.parametrize("perdue", [True, False])
+def test_au_panneau_apres_un_envoi_arrete_en_route(tmp_path, perdue):
+    p = Panneau(tmp_path)
+    with TestClient(p.app) as t:
+        ident, _, quand = au_panneau(p, t)
+        assert t.portal.call(pont(p.m)._prendre_la_question, ident, "Oui, samedi.")
+        if perdue:
+            perdre(p.m, ident)
+        etat = geste(t, {"geste": "envoyer", "quand": quand}).json()
+    # Perdue : la question se reprend, et le message part. Encore en route : rien ne part en plus.
+    assert (etat.get("etat") == "envoye") is perdue
+    assert [e[2] for e in p.recus(VISITEUR)] == (["Oui, samedi."] if perdue else [])
 
 
 def test_au_panneau_une_question_deja_reglee_par_le_clone_ne_repart_pas(tmp_path):

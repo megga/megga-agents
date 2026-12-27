@@ -393,13 +393,22 @@ describe("rien ne reste en suspens", () => {
         return m.dernier();
       };
       const panne = payee("panne");
-      abandonner(m, panne);
+      abandonner(m as never, panne);
       m.sql("UPDATE pont_questions SET etat = 'recue' WHERE id = ?", panne);
-      abandonner(m, panne);
+      abandonner(m as never, panne);
+      const fermee = payee("fermee");
+      m.sql("UPDATE pont_questions SET etat = 'fermee' WHERE id = ?", fermee);
+      abandonner(m as never, fermee);
       const posee = payee("posee");
       m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES ('t-posee', 'entreprise', 'envoyer', 'repondre_question', 'x', 'x', ?, ?)", Date.now(), Date.now() + 1000);
-      abandonner(m, posee);
+      abandonner(m as never, posee);
     });
+    expect((await credits(g.titulaire)) - avant).toBe(2);
+    // Reprise à cinq minutes de son échéance : rien n'est rédigé, rien n'est compté.
+    await deposer(g.courriel, "tard");
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE pont_questions SET recu_le = ? WHERE ref = 'tard'", Date.now() - 55 * 60_000));
+    await jouer(g.titulaire, "pont");
+    expect((await questions(g.titulaire)).find((q) => q.ref === "tard")).toMatchObject({ etat: "indisponible" });
     expect((await credits(g.titulaire)) - avant).toBe(2);
   });
 
