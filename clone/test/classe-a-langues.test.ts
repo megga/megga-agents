@@ -941,14 +941,32 @@ const PERSONNES: Record<Code, { a: string[]; b: string[] }> = {
 const classeDe = (t: string) => ({ t, ...classer([t], true) });
 
 describe("la santé et le droit en classe A, dans les quatre langues", () => {
-  it("chaque concept est lu une fois, avec ses exclusions, dans les paquets", () => {
+  it("les paquets reconnaissent ce que reconnaissent les concepts lus un à un, chacun une fois", () => {
     const lus = CONCEPTS_MOTS.map((r) => r.source).join("|");
-    for (const c of CONCEPTS_A) {
-      const corps = motifConcept(c).source.slice(String.raw`\b(?:`.length, -String.raw`)(?!\w)`.length);
-      expect(lus.split(corps).length - 1, c.concept).toBe(1);
-      if (c.sauf) expect(corps, c.concept).toContain(`(?!${c.sauf})`);
-      if (c.avant) expect(corps, c.concept).toContain(`(?<!${c.avant})`);
+    const seuls = CONCEPTS_A.map((c) => motifConcept(c));
+    for (const [i, r] of seuls.entries()) {
+      const corps = r.source.slice(String.raw`\b(?:`.length, -String.raw`)(?!\w)`.length);
+      expect(lus.split(corps).length - 1, CONCEPTS_A[i].concept).toBe(1);
     }
+    const phrases = [EXCLUSIONS, TROUS_SUITE, ...(["fr", "en", "de", "it"] as const).flatMap((l) => [
+      LANGUES[l].sante, LANGUES[l].droit, LANGUES[l].ambigus, TROUS[l], DECISIONS[l].a, DECISIONS[l].b, METIERS[l].a, METIERS[l].b, COUVERTURE[l], PERSONNES[l].a, PERSONNES[l].b, D_UNE_PERSONNE[l], AUTRE_CHOSE[l],
+    ])].flat();
+    const jugees = { oui: 0, non: 0 };
+    for (const t of phrases) {
+      const v = lectureVocabulaire(t);
+      // Telle quelle, en majuscules (la casse ne compte pas), puis chaque mot allongé d'une lettre (la fin d'un mot compte).
+      for (const x of [v, v.toUpperCase(), v.replace(/\w(?!\w)/g, "$&x")]) {
+        const attendu = seuls.some((r) => r.test(x));
+        expect({ x, a: CONCEPTS_MOTS.some((r) => r.test(x)) }).toEqual({ x, a: attendu });
+        jugees[attendu ? "oui" : "non"]++;
+      }
+    }
+    expect(Math.min(jugees.oui, jugees.non)).toBeGreaterThan(1000);
+  });
+
+  it("un mot que seul le texte tel quel laisse reconnaître est lu", () => {
+    expect(contientA(lectures("una disabilità")!.at(-1)!)).toBe(false);
+    expect(classeDe("una disabilità")).toEqual({ t: "una disabilità", classe: "A", raisons: ["vocabulaire"] });
   });
 
   it("chaque concept est décliné en français, anglais, allemand et italien, et chaque langue a son cas de classe A", () => {

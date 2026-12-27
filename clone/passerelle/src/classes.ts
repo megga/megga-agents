@@ -900,11 +900,20 @@ function lectureCommune(t: string): string {
 /** La prophylaxie du VIH, écrite comme son sigle : « prep » en minuscules est une préparation (« meal prep »). */
 const PREP = /\bPrEP\b/;
 
-/** Le vocabulaire dans les lectures d'un texte. Deux lectures qui ne diffèrent que par leurs blancs sont ici la même : lue une fois. */
+/**
+ * Le vocabulaire dans les lectures d'un texte, l'une après l'autre : les garder toutes prendrait, sur un long texte, la
+ * mémoire de plusieurs copies. Une lecture qui ne diffère de la précédente que par ses blancs est ici la même : lue une fois.
+ */
 function vocabulaireA(ls: readonly string[]): boolean {
-  const communes = [...new Set(ls.map(lectureCommune))];
-  if (communes.some((t) => PREP.test(t) || MOTS_A.some((r) => r.test(t)))) return true;
-  return [...new Set(communes.map(coupee))].some((v) => CONCEPTS_MOTS.some((r) => r.test(v)));
+  let precedente: string | undefined;
+  return ls.some((l) => {
+    const commune = lectureCommune(l);
+    if (commune === precedente) return false;
+    precedente = commune;
+    if (PREP.test(commune) || MOTS_A.some((r) => r.test(commune))) return true;
+    const v = coupee(commune);
+    return CONCEPTS_MOTS.some((r) => r.test(v));
+  });
 }
 
 /** Les tournures avec un nom (CONCEPTS_A, noms). */
