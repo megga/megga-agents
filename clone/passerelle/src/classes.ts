@@ -926,27 +926,34 @@ const nomsA = (t: string): boolean => {
 const toutVocabulaire = (ls: readonly string[]): boolean => vocabulaireA(ls) || nomsA(ls[ls.length - 1]);
 
 /**
- * Une coupure en fin de ligne : une lettre, un trait d'union (« - », U+2010, U+2011, ou la césure U+00AD), une fin de ligne,
- * puis une lettre. Une espace peut précéder le trait (un PDF le pose parfois à part), et des blancs ou des signes sans largeur
- * l'entourer. Chaque trait ouvre au plus une suite de blancs, que rien d'autre ne relit : le temps reste linéaire.
+ * Une coupure en fin de ligne : une lettre, un trait d'union, une fin de ligne, puis une lettre. Le trait est « - », l'un de ses
+ * jumeaux, la césure U+00AD, « ¬ » ou les signes que rend la copie d'un PDF (U+0002, U+FFFE) ; jamais le demi-cadratin d'une
+ * incise. Deux espaces au plus le précèdent (un PDF le pose parfois à part) ; des blancs, des signes sans largeur et le « > »
+ * d'un mail cité peuvent le suivre. Aucun trait n'est de ceux-là, donc chaque suite se lit une fois : le temps reste linéaire.
  */
-const COUPURE = /(?<=(\p{L})[\p{M}\p{Cf}]{0,4}) ?[-\u2010\u2011\u00AD][ \t\xA0\u1680\u2000-\u200D\u202F\u205F\u2060\u3000\uFEFF]*[\n\r\f\v\u2028\u2029][\s\u200B-\u200D\u2060]*(?=(\p{L}))/gu;
-/** Le même texte, ses mots coupés en fin de ligne recollés (« schizo-\nphrénie »). Une majuscule après une minuscule ouvre un autre mot (« Jean-\nPierre »). */
-export function motsRecolles(t: string): string {
-  return t.replace(COUPURE, (coupure, avant: string, apres: string) => (/\p{Lu}/u.test(apres) && !/\p{Lu}/u.test(avant) ? coupure : ""));
+const COUPURE = /(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE][ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*[\n\r\f\v\x85\u2028\u2029][\s\x85\u200B-\u200F\u2060>]*(?=\p{L})/gu;
+/**
+ * Le même texte, ses coupures en fin de ligne ôtées. `trait` prend leur place : aucun pour un mot coupé (« schizo-\nphrénie »),
+ * « - » pour un mot composé, coupé au trait qu'il a déjà (« sage-\nfemme », « IV-\nRente »).
+ */
+export function motsRecolles(t: string, trait: "" | "-" = ""): string {
+  return t.replace(COUPURE, trait);
 }
 
 /**
- * Le vocabulaire, puis, si le texte a des mots coupés en fin de ligne, le vocabulaire des mots recollés. Il s'ajoute aux
- * lectures du texte, sans en remplacer une : il ne peut que trouver plus. Les formats et les clés ne le lisent pas.
+ * Le vocabulaire, puis, si le texte a des coupures en fin de ligne, le vocabulaire des mots recollés, sans le trait puis avec.
+ * Ces lectures s'ajoutent à celles du texte, sans en remplacer une : elles ne peuvent que trouver plus. Les formats et les clés
+ * ne les lisent pas. Avec le trait, la dernière lecture suffit : les mots où un accent compte se lisent déjà sans lui.
  */
 function vocabulaireRecolle(ls: readonly string[]): boolean {
   if (toutVocabulaire(ls)) return true;
   const t = ls[0];
-  const recolle = motsRecolles(t);
-  if (recolle === t) return false;
-  const autres = lectures(recolle, CROISSANCE * t.length + MARGE);
-  return autres === null || toutVocabulaire(autres);
+  if (t.search(COUPURE) < 0) return false;
+  const relu = (trait: "" | "-") => {
+    const autres = lectures(motsRecolles(t, trait), CROISSANCE * t.length + MARGE);
+    return autres === null || toutVocabulaire(trait ? autres.slice(-1) : autres);
+  };
+  return relu("") || relu("-");
 }
 
 /**

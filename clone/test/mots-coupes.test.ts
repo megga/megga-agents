@@ -1,6 +1,7 @@
-// Un mot coupé par un trait d'union en fin de ligne se lit aussi recollé (passerelle/src/classes.ts, motsRecolles). Un PDF,
-// un docx ou un texte gardent ces coupures à l'extraction (src/titulaire/documents.ts). Le vocabulaire seul lit les mots
-// recollés, en plus des lectures d'avant : un nombre coupé, un mot composé et un tiret d'incise ne deviennent rien d'autre.
+// Un mot coupé par un trait d'union en fin de ligne se lit aussi recollé, sans son trait puis avec (passerelle/src/classes.ts,
+// motsRecolles). Un PDF, un docx ou un texte gardent ces coupures à l'extraction (src/titulaire/documents.ts). Le vocabulaire
+// seul lit les mots recollés, en plus des lectures d'avant : un nombre ne se recolle pas, un mot ordinaire reste hors de la
+// classe A.
 //
 // Toutes les phrases sont inventées.
 
@@ -77,9 +78,9 @@ describe("un mot sensible coupé en fin de ligne", () => {
     });
 
   it("est lu quels que soient le trait d'union, la fin de ligne et les blancs autour", () => {
-    for (const trait of ["-", "\u2010", "\u2011", "\u00AD"])
-      for (const avant of ["", " "])
-        for (const fin of ["\n", "\r\n", " \n", "\n    ", "\n\n", "\n\t", "\u2028", "\f", "\u00A0\n\u3000", "\u200B\n\u200B", "\uFEFF\n\uFEFF"]) {
+    for (const trait of ["-", "\u2010", "\u2011", "\u2012", "\u00AD", "\u00AC", "\u2212", "\uFE63", "\uFF0D", "\u0002", "\uFFFE"])
+      for (const avant of ["", " ", "\u00A0", "  "])
+        for (const fin of ["\n", "\r\n", " \n", "\n    ", "\n\n", "\n\t", "\u2028", "\u2029", "\u0085", "\v", "\f", "\n> ", "\r\n> > ", "\u200E\n\u200F", "\u00A0\n\u3000", "\u200B\n\u200B", "\uFEFF\n\uFEFF"]) {
           const t = `Elle souffre de schizo${avant}${trait}${fin}phrénie.`;
           expect(classe(t)).toEqual(A(t));
           expect(contientA(t)).toBe(true);
@@ -88,6 +89,25 @@ describe("un mot sensible coupé en fin de ligne", () => {
 
   it("est lu avec ses accents décomposés, de chaque côté de la coupure, et avec un signe sans largeur devant elle", () => {
     for (const t of ["Elle est sous antidé-\npresseurs.".normalize("NFD"), "Souffre de schizophr-\nénie".normalize("NFD"), "Una disabi-\nlità grave", "schizo\u200B-\nphrénie"]) expect(classe(t)).toEqual(A(t));
+  });
+
+  it("est lu quand c'est un mot composé, coupé au trait qu'il a déjà", () => {
+    for (const t of [
+      "Je suis sage-femme.", "Ma belle-fille a 8 ans.", "Il vote à l'extrême-droite", "Elle est non-binaire", "Il a fait son coming-out",
+      "Our 5-year-old starts school.", "She is non-binary",
+      "Er bezieht eine IV-Rente.", "Termin für die MRT-Untersuchung", "Er hat das Down-Syndrom.",
+    ]) {
+      expect(classe(t)).toEqual(A(t));
+      for (const fin of ["-\n", "-\r\n  ", "\u2010\n"]) {
+        const coupe = t.replace(/-(?=\p{L}+(?!\S*-))/u, fin);
+        expect(coupe).not.toBe(t);
+        expect(classe(coupe)).toEqual(A(coupe));
+      }
+    }
+  });
+
+  it("est lu dans une tournure avec un nom, ce nom coupé", () => {
+    for (const t of ["Ma-\nrie gagne 7000 CHF", "Le salaire de MA-\nRIE"]) expect(classe(t)).toEqual(A(t));
   });
 
   it("est lu avec plusieurs coupures dans le texte, et deux dans le même mot", () => {
@@ -124,6 +144,7 @@ describe("un texte ordinaire coupé en fin de ligne reste hors de la classe A", 
       "Un well-\nknown supplier, state-of-the-\nart",
       "Der E-\nMail-\nVerteiler, die Nord-\nSüd-\nAchse",
       "Un non-\nstop, l'ex-\ndirettore",
+      "Jean-\nPierre et Marie-\nClaire arrivent à Yverdon-\nles-\nBains",
       "Signature\n-- \nPaul",
     ])
       expect(classe(t)).toEqual(B(t));
@@ -138,8 +159,12 @@ describe("la lecture des mots recollés", () => {
       ["a-\nb-\nc", "abc"],
     ])
       expect(motsRecolles(t)).toBe(attendu);
-    // Un nombre, un tiret dans la ligne, un tiret de liste ou de demi-cadratin, une majuscule après une minuscule : tels quels.
-    for (const t of ["", "rendez-vous", "12-\n10", "B12-\nx", "x-\n12", "a - b\nc", "a\n- b", "a --\nb", "le prix –\nhors taxes", "Jean-\nPierre", "a\nb", "a-\n"]) expect(motsRecolles(t)).toBe(t);
+    // Un nombre, un tiret dans la ligne, un tiret de liste ou un demi-cadratin : tels quels.
+    for (const t of ["", "rendez-vous", "12-\n10", "B12-\nx", "x-\n12", "a - b\nc", "a\n- b", "a --\nb", "le prix –\nhors taxes", "a\nb", "a-\n"]) {
+      expect(motsRecolles(t)).toBe(t);
+      expect(motsRecolles(t, "-")).toBe(t);
+    }
+    expect(motsRecolles("sage\u00AD\n  femme", "-")).toBe("sage-femme");
   });
 
   it("s'ajoute à la lecture d'avant : un mot sensible entier devant un trait d'union en fin de ligne reste lu", () => {
@@ -170,14 +195,17 @@ describe("la lecture des mots recollés", () => {
       ["a-\n".padEnd(LECTURE_MAX, "\uFEFF"), "B"],
       ["a".padEnd(LECTURE_MAX, "\u0301"), "B"],
       [plein(" -\n"), "B"],
+      [plein("a\u00AD\n"), "B"],
+      [plein("ﬃ-\n"), "B"],
+      ["a-\n".padEnd(LECTURE_MAX, ">"), "B"],
       [plein("La réu-\nnion est repor-\ntée à l'après-midi. "), "B"],
     ]) {
       const debut = Date.now();
       expect(classer([t], true).classe).toBe(fin);
       // Large : seul un temps qui s'emballe avec la longueur la dépasse.
-      expect(Date.now() - debut).toBeLessThan(8000);
+      expect(Date.now() - debut).toBeLessThan(15_000);
     }
-  }, 90_000);
+  }, 180_000);
 });
 
 describe("un document déposé", () => {
