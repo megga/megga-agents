@@ -66,8 +66,8 @@ const REPONSES = {
     ["Puis-je tout arrêter&nbsp;?", "Oui. «&nbsp;Arrêter&nbsp;» interrompt la tâche en cours, une routine se met en pause, et vous pouvez déconnecter vos comptes ou effacer vos données quand vous le voulez."],
   ],
   "specialistes/index.html": [
-    ["Combien de spécialistes puis-je ajouter&nbsp;?", "Jusqu'à 99, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra."],
-    ["Un spécialiste coûte-t-il plus cher&nbsp;?", "Non, l'ajouter ne coûte rien. Son travail utilise les crédits de votre offre, comme celui de votre clone."],
+    ["Combien de spécialistes puis-je ajouter&nbsp;?", "Jusqu'à 99. À l'ouverture des offres, le nombre de tâches menées en même temps dépendra de la vôtre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra."],
+    ["Un spécialiste coûte-t-il plus cher&nbsp;?", "Non, l'ajouter ne coûte rien. Son travail utilise vos crédits, comme celui de votre clone."],
     ["Puis-je retirer un spécialiste&nbsp;?", "Oui, à tout moment. Votre clone et vos autres spécialistes restent en place."],
   ],
 };
@@ -85,7 +85,7 @@ const CORRECTIONS = {
     ["<div class=\"px-desc\" data-entree>\n      <div class=\"px-reglages\">", "<div class=\"px-desc\" data-entree>\n      <p style=\"font-size:var(--corps);line-height:1.35;margin-bottom:max(20px,1.6vw)\">Pendant la bêta, votre clone est gratuit&nbsp;: 25&nbsp;crédits par mois, sans carte ni&nbsp;abonnement. Plus, Pro et Ultra ouvriront&nbsp;ensuite.</p>\n      <div class=\"px-reglages\">", 1],
     ['<p>14 jours pour essayer votre clone</p>', '<p>Gratuit pendant la&nbsp;bêta</p>', 1],
     // Entre 1 000 et 1 400 px, « 200 CHF/mois » débordait de sa carte.
-    ["font-size: max(28px, min(32px, 2vw));", "font-size: max(20px, min(32px, 2vw));", 1],
+    ["font-size:max(28px,min(32px,2vw));", "font-size:max(20px,min(32px,2vw));", 1],
     // Les prix au mois sont dans la page, pour qui n'a pas JavaScript ; le script les change ensuite.
     ['data-m="20" data-a="199"></span>', 'data-m="20" data-a="199">20&nbsp;CHF<span class="unite">/mois</span></span>', 1],
     ['data-m="100" data-a="990"></span>', 'data-m="100" data-a="990">100&nbsp;CHF<span class="unite">/mois</span></span>', 1],
