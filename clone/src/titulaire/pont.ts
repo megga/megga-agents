@@ -205,7 +205,9 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
   if (m.sql<{ etat: string }>("SELECT etat FROM pont_questions WHERE id = ?", id)[0]?.etat !== "recue" || !lienActif(m, q.client)) return;
   const o = await executerOutil(m, { type: "outil", id: crypto.randomUUID(), nom: REPONDRE_QUESTION, entree: { ref: id, corps } }, [OUTIL_PONT], "contenu", tache, [], true, true);
   if (o.action.decision !== "proposer" || !o.action.aValider) return indisponible();
-  m.sql("UPDATE pont_questions SET etat = 'preparee', proposition = ? WHERE id = ? AND etat = 'recue'", o.action.aValider, id);
+  const posee = m.sql("UPDATE pont_questions SET etat = 'preparee', proposition = ? WHERE id = ? AND etat = 'recue' RETURNING id", o.action.aValider, id).length;
+  // Fermée ou effacée pendant que la carte se posait : la carte ne reste pas seule dans la file, avec sa réponse.
+  if (!posee) clore(m, o.action.aValider, "expire");
 }
 
 /**
@@ -238,6 +240,32 @@ function fermerUne(m: Magasin, q: Ligne): void {
   m.sql("UPDATE pont_questions SET etat = 'fermee' WHERE id = ?", q.id);
 }
 
+/**
+ * Les textes d'une question arrivée à sa fin quittent l'instance : la question, le nom, le sujet et la réponse. La ligne reste,
+ * avec son `ref` et son état : un dépôt rejoué ne la recrée pas. Sa carte échue que l'alarme n'a pas encore close part aussi ;
+ * celle d'une réponse validée se clôt d'elle-même (instance.ts, trancherUn). Le journal ne porte jamais ce texte.
+ */
+function retirerTextes(m: Magasin, q: Ligne): void {
+  if (q.proposition !== null && m.sql<{ etat: string }>("SELECT p.etat FROM pont_questions p JOIN a_valider a ON a.id = p.proposition WHERE p.id = ? AND a.etat = 'en_attente' AND p.etat <> 'repondue'", q.id).length) clore(m, q.proposition, "expire");
+  m.sql("UPDATE pont_questions SET question_c = '', nom_c = NULL, sujet_c = NULL, reponse_c = NULL, remis_le = COALESCE(remis_le, ?) WHERE id = ?", Date.now(), q.id);
+}
+
+/**
+ * Le visiteur a été effacé chez l'entreprise : ses questions se ferment et leurs textes partent, quel que soit leur état, même
+ * une réponse validée qui attendait son relevé. Rend les `ref` que la porte retire de son index : tous, connus ou non.
+ */
+export function effacer(m: Magasin, client: string, refs: readonly string[]): string[] {
+  const l = refs.slice(0, BORNES_PONT.releve);
+  for (const ref of l) {
+    const q = m.sql<Ligne>("SELECT * FROM pont_questions WHERE client = ? AND ref = ?", ligne(client, BORNES_PONT.client), ligne(ref, BORNES_PONT.ref))[0];
+    if (!q) continue;
+    fermerUne(m, q);
+    retirerTextes(m, q);
+    m.compter("pont_effacees");
+  }
+  return [...l];
+}
+
 /** La question a eu sa réponse ailleurs (le gestionnaire a répondu sur WhatsApp) : fermée ici, sans effet si elle est finale ou inconnue. */
 export function fermer(m: Magasin, client: string, ref: string): void {
   const q = m.sql<Ligne>("SELECT * FROM pont_questions WHERE client = ? AND ref = ?", ligne(client, BORNES_PONT.client), ligne(ref, BORNES_PONT.ref))[0];
@@ -261,31 +289,33 @@ export async function relever(m: Magasin, client: string): Promise<{ ref: string
 }
 
 /**
- * L'entreprise a bien reçu ces états : ils ne sont plus relevés. Seulement des questions arrivées à leur fin. Rend celles que
+ * L'entreprise a bien reçu ces états : ils ne sont plus relevés, et leurs textes quittent l'instance. Seulement des questions arrivées à leur fin. Rend celles que
  * la porte retire de son index : les acquittées, celles qui l'étaient déjà, et celles que l'instance ne connaît plus (purgées).
  * Une question qui n'est pas finie y reste.
  */
 export function acquitter(m: Magasin, client: string, refs: readonly string[]): string[] {
   const aRetirer: string[] = [];
-  const maintenant = Date.now();
   for (const ref of refs.slice(0, BORNES_PONT.releve)) {
     const q = m.sql<Ligne>("SELECT * FROM pont_questions WHERE client = ? AND ref = ?", ligne(client, BORNES_PONT.client), ligne(ref, BORNES_PONT.ref))[0];
     if (q && q.remis_le === null) {
       if (!FINALS.includes(fixer(m, q))) continue;
-      m.sql("UPDATE pont_questions SET remis_le = ? WHERE id = ?", maintenant, q.id);
+      retirerTextes(m, q);
     }
     aRetirer.push(ref);
   }
   return aRetirer;
 }
 
-/** Les questions reçues, pour l'export des données du titulaire : lisibles, avec leur état et la réponse qu'il a validée. */
+/**
+ * Les questions reçues, pour l'export des données du titulaire : lisibles, avec leur état et la réponse qu'il a validée. Une
+ * question que l'entreprise a relevée n'a plus de texte : reste son état.
+ */
 export async function exporter(m: Magasin) {
   const l = [];
   for (const q of m.sql<Ligne>("SELECT * FROM pont_questions ORDER BY id"))
     l.push({
       entreprise: q.client,
-      question: await m.d(q.question_c, "pont:question").catch(() => ""),
+      question: q.question_c ? await m.d(q.question_c, "pont:question").catch(() => "") : null,
       de: q.nom_c ? await m.d(q.nom_c, "pont:nom").catch(() => null) : null,
       sujet: q.sujet_c ? await m.d(q.sujet_c, "pont:sujet").catch(() => null) : null,
       recue: new Date(q.recu_le).toISOString(),

@@ -714,6 +714,9 @@ async function route(env: Env, r: Request): Promise<Response> {
     const rendre = (i: pont.Issue) => (i.corps === undefined ? new Response(null, { status: i.statut, headers: { "cache-control": "no-store" } }) : reponse(i.corps, i.statut));
     if (r.method === "POST" && chemin === "/pont/questions") return rendre(await pont.deposer(env, await lireCorps(r)));
     if (r.method === "POST" && chemin === "/pont/questions/fermer") return rendre(await pont.fermer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/effacer") return rendre(await pont.effacer(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/liens") return rendre(await pont.entreprises(env));
+    if (r.method === "POST" && chemin === "/pont/liens") return rendre(await pont.lies(env, await lireCorps(r)));
     if (r.method === "GET" && chemin === "/pont/reponses") return rendre(await pont.relever(env, url.searchParams.get("client") ?? ""));
     if (r.method === "POST" && chemin === "/pont/reponses/acquitter") return rendre(await pont.acquitter(env, await lireCorps(r)));
     return erreur("introuvable", 404);

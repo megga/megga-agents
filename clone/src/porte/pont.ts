@@ -85,6 +85,37 @@ export async function etatDuLien(env: Env, c: Record<string, unknown>): Promise<
   return { statut: 200, corps: { actif } };
 }
 
+/**
+ * Les entreprises qui ont quelque chose à faire au pont (GET /pont/liens), pour que leur porte ne réveille aucun agent pour
+ * rien : `liees`, un lien allumé au moins ; `aRelever`, une question pas encore acquittée. Des identifiants seulement.
+ */
+export async function entreprises(env: Env): Promise<Issue> {
+  const liees = (await env.ANNUAIRE.prepare(`SELECT DISTINCT p.client FROM ponts p ${TITULAIRE_DU_LIEN} ORDER BY p.client`).all<{ client: string }>()).results;
+  const aRelever = (await env.ANNUAIRE.prepare("SELECT DISTINCT client FROM pont_questions ORDER BY client").all<{ client: string }>()).results;
+  return { statut: 200, corps: { liees: liees.map((x) => x.client), aRelever: aRelever.map((x) => x.client) } };
+}
+
+/**
+ * Parmi ces gestionnaires, ceux qui ont allumé le pont avec cette entreprise (POST /pont/liens) : demandé avant tout dépôt,
+ * pour que la question d'un visiteur ne voyage jamais vers quelqu'un qui n'a rien allumé. Les deux verrous, comme au dépôt.
+ * Les autres ne sont pas dits : avoir un clone sans lien ne se lit pas ici.
+ */
+export async function lies(env: Env, c: Record<string, unknown>): Promise<Issue> {
+  const client = chaine(c.client);
+  const l = Array.isArray(c.gestionnaires) ? c.gestionnaires : null;
+  if (!CLIENT.test(client) || !l || !l.length || l.length > BORNES_PONT.releve || !l.every((x) => typeof x === "string" && x.length <= 256)) return refus(400, "champs invalides");
+  const rendus: string[] = [];
+  for (const g of new Set((l as string[]).map((x) => x.trim().toLowerCase()))) {
+    if (!COURRIEL.test(g)) continue;
+    const lien = await env.ANNUAIRE.prepare(`SELECT p.titulaire, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.gestionnaire_e = ?`)
+      .bind(client, await empreinte(env, g))
+      .first<{ titulaire: string; zone: string }>();
+    // Une instance injoignable : pas lié pour ce passage, rien ne part vers elle.
+    if (lien && (await (await instanceDe(env, lien.titulaire, lien.zone)).pontActif(client).catch(() => false))) rendus.push(g);
+  }
+  return { statut: 200, corps: { lies: rendus } };
+}
+
 /** Une question déposée (POST /pont/questions). */
 export async function deposer(env: Env, c: Record<string, unknown>): Promise<Issue> {
   const client = chaine(c.client);
@@ -99,14 +130,16 @@ export async function deposer(env: Env, c: Record<string, unknown>): Promise<Iss
     .first<{ titulaire: string; zone: string }>();
   if (!lien) return refus(404, "aucun lien");
   const depot: Depot = { client, ref, question, ...(typeof c.nom === "string" ? { nom: c.nom } : {}), ...(typeof c.sujet === "string" ? { sujet: c.sujet } : {}), ...(typeof c.langue === "string" ? { langue: c.langue } : {}) };
+  // L'index d'abord : une question rangée chez le titulaire sans y être, l'effacement de son visiteur ne la trouverait pas.
+  const posee = (await env.ANNUAIRE.prepare("INSERT INTO pont_questions (client, ref, titulaire, zone, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, ref) DO NOTHING").bind(client, ref, lien.titulaire, lien.zone, Date.now()).run()).meta.changes > 0;
   const r = await (await instanceDe(env, lien.titulaire, lien.zone)).deposerPont(depot);
+  // Rien de rangé, ou un état dont l'entreprise a déjà accusé réception : la ligne posée ici ne partirait plus jamais. Celle
+  // d'un dépôt d'avant reste.
+  if (posee && (typeof r === "string" || r.remise)) await env.ANNUAIRE.prepare("DELETE FROM pont_questions WHERE client = ? AND ref = ?").bind(client, ref).run();
   if (r === "invalide") return refus(400, "champs invalides");
   // L'annuaire dit le lien, l'instance dit l'accord : éteint chez elle, le dépôt est refusé comme sans lien.
   if (r === "sans-lien") return refus(404, "aucun lien");
   if (r === "plafond") return refus(429, "plafond du jour");
-  // L'index du relevé : pour une question dont l'entreprise n'a pas encore accusé l'état. Rejouée après son accusé, elle n'y
-  // revient pas (sa ligne ne partirait plus jamais).
-  if (!r.remise) await env.ANNUAIRE.prepare("INSERT INTO pont_questions (client, ref, titulaire, zone, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, ref) DO NOTHING").bind(client, ref, lien.titulaire, lien.zone, Date.now()).run();
   return { statut: r.nouvelle ? 202 : 200, corps: { etat: r.etat } };
 }
 
@@ -144,8 +177,19 @@ export async function relever(env: Env, client: string): Promise<Issue> {
   return { statut: 200, corps: { reponses } };
 }
 
-/** L'accusé de réception (POST /pont/reponses/acquitter) : ces états ne sont plus relevés, leurs lignes quittent l'index. */
-export async function acquitter(env: Env, c: Record<string, unknown>): Promise<Issue> {
+/** L'accusé de réception (POST /pont/reponses/acquitter) : ces états ne sont plus relevés, leurs textes et leurs lignes d'index partent. */
+export const acquitter = (env: Env, c: Record<string, unknown>) => parInstance(env, c, (stub, client, refs) => stub.acquitterPont(client, refs));
+
+/**
+ * Le visiteur effacé chez l'entreprise (POST /pont/questions/effacer) : ses questions se ferment et leurs textes partent. 204,
+ * même pour une question inconnue. Une instance qui ne répond pas lève : la porte de l'entreprise redemande jusqu'au 204.
+ * Une question absente de l'index a déjà perdu ses textes (acquittée, ou rangée depuis plus de neuf jours).
+ */
+export const effacer = (env: Env, c: Record<string, unknown>) => parInstance(env, c, (stub, client, refs) => stub.effacerPont(client, refs));
+
+type Instance = Awaited<ReturnType<typeof instanceDe>>;
+/** Un geste sur des questions, porté à l'instance de chacune ; les `ref` qu'elle rend quittent l'index. */
+async function parInstance(env: Env, c: Record<string, unknown>, geste: (stub: Instance, client: string, refs: string[]) => Promise<string[]>): Promise<Issue> {
   const client = chaine(c.client);
   const refs = Array.isArray(c.refs) ? c.refs : null;
   if (!CLIENT.test(client) || !refs || !refs.length || refs.length > BORNES_PONT.releve || !refs.every((x) => typeof x === "string" && REF.test(x))) return refus(400, "champs invalides");
@@ -159,7 +203,7 @@ export async function acquitter(env: Env, c: Record<string, unknown>): Promise<I
   }
   for (const [titulaire, g] of parTitulaire) {
     // Quittent l'index : les questions arrivées à leur fin, et celles que l'instance ne connaît plus. Pas celles qui attendent.
-    const aRetirer = await (await instanceDe(env, titulaire, g.zone)).acquitterPont(client, g.refs);
+    const aRetirer = await geste(await instanceDe(env, titulaire, g.zone), client, g.refs);
     for (const ref of aRetirer) await env.ANNUAIRE.prepare("DELETE FROM pont_questions WHERE client = ? AND ref = ?").bind(client, ref).run();
   }
   return { statut: 204 };

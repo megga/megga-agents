@@ -489,3 +489,162 @@ describe("les données du titulaire", () => {
     expect(brut).not.toContain("D'accord");
   });
 });
+
+describe("les liens, demandés avant d'envoyer une question", () => {
+  const lies = (gestionnaires: unknown, client = CLIENT) => pont("/pont/liens", { client, gestionnaires });
+
+  it("seuls les gestionnaires qui ont allumé le pont avec cette entreprise sont rendus, les deux verrous relus", async () => {
+    const g = await gestionnaire("pont-liens-a@exemple.fr");
+    await inscrire("pont-liens-b@exemple.fr");
+    const tous = ["Pont-Liens-A@exemple.fr", "pont-liens-b@exemple.fr", "sans-clone@exemple.fr", "pas une adresse"];
+    expect(await lies(tous)).toEqual({ statut: 200, corps: { lies: ["pont-liens-a@exemple.fr"] } });
+    // Le lien vaut pour une entreprise, pas pour une autre.
+    expect((await lies(tous, "autre-entreprise")).corps).toEqual({ lies: [] });
+    // L'accord retiré chez le titulaire, l'annuaire oublié : pas lié.
+    await dans(g.titulaire, async (m) => m.poser(`pont:${CLIENT}`, "0"));
+    expect((await lies(tous)).corps).toEqual({ lies: [] });
+  });
+
+  it("une demande mal formée est refusée, et la clé du pont est exigée", async () => {
+    expect((await lies([])).statut).toBe(400);
+    expect((await lies("pont@exemple.fr")).statut).toBe(400);
+    expect((await lies(Array.from({ length: 51 }, (_, i) => `g${i}@exemple.fr`))).statut).toBe(400);
+    expect((await lies([12])).statut).toBe(400);
+    for (const cle of [CONSOLE, "une-autre-cle-de-trente-deux-signes!"]) {
+      expect((await pont("/pont/liens", undefined, cle)).statut).toBe(401);
+      expect((await pont("/pont/liens", { client: CLIENT, gestionnaires: ["a@exemple.fr"] }, cle)).statut).toBe(401);
+      expect((await pont("/pont/questions/effacer", { client: CLIENT, refs: ["q1"] }, cle)).statut).toBe(401);
+    }
+  });
+
+  it("les entreprises à servir : un lien allumé, ou une question pas encore acquittée ; rien d'autre", async () => {
+    const etat = async () => {
+      const { liees, aRelever } = (await pont("/pont/liens")).corps;
+      return { liee: liees.includes(CLIENT), aRelever: aRelever.includes(CLIENT) };
+    };
+    expect(await etat()).toEqual({ liee: false, aRelever: false });
+    const g = await gestionnaire("pont-servir@exemple.fr");
+    expect(await etat()).toEqual({ liee: true, aRelever: false });
+    await deposer(g.courriel, "q1");
+    // Éteint : plus rien à déposer, mais l'état « fermee » attend encore son relevé.
+    await lier(g.titulaire, g.courriel, false);
+    expect(await etat()).toEqual({ liee: false, aRelever: true });
+    await acquitter(["q1"]);
+    expect(await etat()).toEqual({ liee: false, aRelever: false });
+  });
+});
+
+describe("le texte d'un visiteur ne reste pas", () => {
+  const effacer = (refs: unknown, client = CLIENT) => pont("/pont/questions/effacer", { client, refs });
+  const textes = (titulaire: string) => dans(titulaire, async (m) => m.sql("SELECT ref, etat, question_c, nom_c, sujet_c, reponse_c FROM pont_questions ORDER BY id") as Json[]);
+  const VIDE = { question_c: "", nom_c: null, sujet_c: null, reponse_c: null };
+  /** Tout ce que l'instance garde en clair, déchiffré : le journal, les leçons, les exemples et la file. */
+  const partout = (titulaire: string) =>
+    dans(titulaire, async (m) => {
+      const l: string[] = [];
+      for (const [requete, ou] of [
+        ["SELECT resume_c AS x FROM episodes", "episodes:resume"],
+        ["SELECT avant_c AS x FROM lecons", "lecons:avant"],
+        ["SELECT apres_c AS x FROM lecons", "lecons:apres"],
+        ["SELECT texte_c AS x FROM exemples", "exemples:texte"],
+        ["SELECT entree_c AS x FROM a_valider", "a_valider:entree"],
+      ] as const)
+        for (const { x } of m.sql<{ x: string | null }>(requete)) if (x) l.push(await m.d(x, ou));
+      return l.join("\n");
+    });
+
+  it("l'entreprise a accusé réception : la question, le nom, le sujet et la réponse partent, l'état reste", async () => {
+    const g = await preparee("pont-retire@exemple.fr", "q1");
+    await appel(`/a-valider/${g.carte.id}`, g.jeton, { decision: "oui" });
+    // Avant l'accusé, la réponse est encore là : une entreprise qui a perdu la première lecture la relit.
+    expect(await relever()).toHaveLength(1);
+    expect((await textes(g.titulaire))[0].question_c).not.toBe("");
+    await acquitter(["q1"]);
+    expect(await textes(g.titulaire)).toEqual([{ ref: "q1", etat: "repondue", ...VIDE }]);
+    expect(((await appel("/export", g.jeton)).corps as Json).pont).toMatchObject([{ question: null, de: null, sujet: null, reponse: null, etat: "repondue" }]);
+    // Un dépôt rejoué ne la recrée pas, et rien ne revient dans l'index.
+    expect(await deposer(g.courriel, "q1")).toEqual({ statut: 200, corps: { etat: "repondue" } });
+    expect((await textes(g.titulaire))[0]).toMatchObject(VIDE);
+    expect(await index()).toEqual([]);
+  });
+
+  it("une question qui attend encore garde son texte : l'accusé d'un état pas final ne retire rien", async () => {
+    const g = await preparee("pont-attend@exemple.fr", "q1");
+    await acquitter(["q1"]);
+    expect((await textes(g.titulaire))[0].question_c).not.toBe("");
+    expect(await file(g.jeton)).toHaveLength(1);
+  });
+
+  it("une réponse corrigée ne laisse de copie ni au journal, ni dans les leçons, ni dans les exemples de style", async () => {
+    const g = await preparee("pont-copies@exemple.fr", "q1");
+    expect((await appel(`/a-valider/${g.carte.id}`, g.jeton, { decision: "modifier", corps: "Bonjour Marc Visiteur, les chats sont acceptés." })).statut).toBe(200);
+    const reste = await partout(g.titulaire);
+    expect(reste).toContain("repondre_question");
+    expect(reste).not.toContain("Marc");
+    expect(reste).not.toContain("chats");
+    expect(await relever()).toEqual([{ ref: "q1", etat: "repondue", reponse: "Bonjour Marc Visiteur, les chats sont acceptés." }]);
+  });
+
+  it("le visiteur effacé : sa carte quitte la file, ses textes partent, et la question ne revient pas", async () => {
+    const g = await preparee("pont-visiteur@exemple.fr", "q1");
+    await deposer(g.courriel, "q2", { question: "Je voudrais une place de parc." });
+    expect((await effacer(["q1", "inconnue"])).statut).toBe(204);
+    expect(await file(g.jeton)).toEqual([]);
+    const [q1, q2] = await textes(g.titulaire);
+    expect(q1).toEqual({ ref: "q1", etat: "fermee", ...VIDE });
+    // Celle d'un autre visiteur n'est pas touchée.
+    expect(q2.question_c).not.toBe("");
+    expect(await index()).toEqual([{ client: CLIENT, ref: "q2" }]);
+    expect(await relever()).toEqual([]);
+    expect((await appel(`/a-valider/${g.carte.id}`, g.jeton, { decision: "oui" })).statut).not.toBe(200);
+    expect(await partout(g.titulaire)).not.toContain("D'accord.");
+    expect((await deposer(g.courriel, "q1")).statut).toBe(200);
+    expect((await textes(g.titulaire))[0]).toMatchObject(VIDE);
+    // Rejoué : la même réponse.
+    expect((await effacer(["q1"])).statut).toBe(204);
+  });
+
+  it("effacé après le « oui » et avant le relevé : la réponse n'est plus rendue", async () => {
+    const g = await preparee("pont-visiteur-oui@exemple.fr", "q1");
+    await appel(`/a-valider/${g.carte.id}`, g.jeton, { decision: "oui" });
+    await effacer(["q1"]);
+    expect(await relever()).toEqual([]);
+    expect(await textes(g.titulaire)).toEqual([{ ref: "q1", etat: "repondue", ...VIDE }]);
+  });
+
+  it("effacé avant la préparation : rien n'est rédigé, aucun crédit n'est compté", async () => {
+    const g = await gestionnaire("pont-visiteur-tot@exemple.fr");
+    const depart = await credits(g.titulaire);
+    await deposer(g.courriel, "q1");
+    await effacer(["q1"]);
+    await jouer(g.titulaire, "pont");
+    expect(await file(g.jeton)).toEqual([]);
+    expect(await credits(g.titulaire)).toBe(depart);
+  });
+
+  it("une entreprise n'efface jamais la question d'une autre ; une demande mal formée est refusée", async () => {
+    const g = await preparee("pont-visiteur-autre@exemple.fr", "q1");
+    expect((await effacer(["q1"], "autre-entreprise")).statut).toBe(204);
+    expect(await file(g.jeton)).toHaveLength(1);
+    expect((await effacer([])).statut).toBe(400);
+    expect((await effacer(["avec espace"])).statut).toBe(400);
+  });
+
+  it("un dépôt refusé ne laisse aucune ligne dans l'index", async () => {
+    const g = await gestionnaire("pont-refus-index@exemple.fr");
+    await dans(g.titulaire, async (m) => m.poser(`pont:${CLIENT}`, "0"));
+    expect((await deposer(g.courriel, "q1")).statut).toBe(404);
+    expect(await index()).toEqual([]);
+  });
+
+  it("jamais relevée, une question perd ses textes après neuf jours ; sa ligne reste", async () => {
+    const g = await preparee("pont-neuf-jours@exemple.fr", "q1");
+    await deposer(g.courriel, "q2");
+    await dans(g.titulaire, async (m) => void m.sql("UPDATE pont_questions SET recu_le = ? WHERE ref = 'q1'", Date.now() - GARDE.pont_textes - 1000));
+    const n = await dans(g.titulaire, async (m) => purgerNuit(m as never));
+    expect(n.pont_textes).toBe(1);
+    const [q1, q2] = await textes(g.titulaire);
+    expect(q1).toMatchObject(VIDE);
+    expect(q2.question_c).not.toBe("");
+  });
+});

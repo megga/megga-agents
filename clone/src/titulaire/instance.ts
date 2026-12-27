@@ -313,7 +313,7 @@ export class Titulaire extends DurableObject<Env> {
   /**
    * Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts). Le lien, allumé ou éteint par le titulaire
    * depuis la console ; puis ce que la porte de l'entreprise fait par la porte du clone (src/porte/pont.ts), avec sa propre
-   * clé : déposer une question, la fermer, relever les réponses validées, en accuser réception.
+   * clé : déposer une question, la fermer, relever les réponses validées, en accuser réception, effacer celles d'un visiteur.
    */
   async poserPont(client: string, actif: boolean): Promise<void> {
     this.m.titulaire;
@@ -338,6 +338,10 @@ export class Titulaire extends DurableObject<Env> {
   async acquitterPont(client: string, refs: string[]): Promise<string[]> {
     this.m.titulaire;
     return pont.acquitter(this.m, client, refs);
+  }
+  async effacerPont(client: string, refs: string[]): Promise<string[]> {
+    this.m.titulaire;
+    return pont.effacer(this.m, client, refs);
   }
 
   /**
@@ -2769,13 +2773,16 @@ export class Titulaire extends DurableObject<Env> {
       return { etat: "refuse" };
     }
     let dist = 0;
-    const avant = typeof entree.corps === "string" ? entree.corps : undefined;
+    // La réponse à la question d'une entreprise (pont.ts) nomme parfois un visiteur, que l'entreprise peut devoir effacer : son
+    // texte n'est gardé qu'avec sa question. Ni exemple de style, ni leçon avec ses textes, ni journal ne le portent.
+    const auPont = v.outil === pont.REPONDRE_QUESTION;
+    const avant = !auPont && typeof entree.corps === "string" ? entree.corps : undefined;
     let exemple: string | undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
-      exemple = await m.c(corps, "exemples:texte");
+      if (!auPont) exemple = await m.c(corps, "exemples:texte");
     }
     // Relus sans attente jusqu'à l'action (faire) : un arrêt, une coupure, une pause ou une archive tombés pendant les contrôles
     // refusent le « oui » de même (arreterTache, couperParMegga, regler et etatAgent écrivent hors de la file). Commencée, l'action
@@ -2839,7 +2846,7 @@ export class Titulaire extends DurableObject<Env> {
       v.tache,
       v.domaine,
       v.genre,
-      await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
+      await m.c(`${v.outil} ${JSON.stringify(auPont ? validation.sansTexte(entree) : entree)}`, "episodes:resume"),
       resultat,
       dist,
       Date.now(),
