@@ -12,9 +12,7 @@ import { PUT as modifierGroupe } from "@/app/api/clone/groupes/[id]/route";
 import { PUT as ranger } from "@/app/api/clone/groupes/membres/route";
 import { POST as creerGroupe } from "@/app/api/clone/groupes/route";
 import { POST as envoyerReponses } from "@/app/api/clone/premiers-pas/route";
-import { POST as agents } from "@/app/api/copilotkit/[[...chemin]]/route";
 import { TA } from "@/lib/admin/textes";
-import { creer } from "@/lib/agents";
 import { oublierSessions } from "@/lib/clone";
 import { VERSION, vides } from "@/lib/clone-premiers-pas";
 import { BLOC, CORPS_MAX } from "@/lib/corps-borne";
@@ -27,17 +25,16 @@ import { type Flux, flux, requeteEnFlux, suite } from "./flux-aides";
 
 // Les places des gros corps et des tours (lib/corps-en-vol.ts), par les vraies routes : une part par compte, un total pour tous,
 // deux réserves d'octets séparées, et le nombre de tours en cours. La place se prend avant la lecture et se rend à la fin, quelle
-// qu'elle soit. La porte du clone et l'agent (derrière fetch), la session et after sont simulés ; la bibliothèque des tours est la
+// qu'elle soit. La porte du clone et l'agent (derrière fetch), et la session sont simulés ; la bibliothèque des tours est la
 // vraie, sauf là où un essai la remplace.
 
 const etat = vi.hoisted(() => ({
   db: undefined as unknown as Base,
-  apres: [] as unknown[],
   /** À la place de la bibliothèque des tours (la vraie en second), pour un essai ; et la dernière réponse rendue à la route. */
   bibliotheque: null as null | ((r: Request, vraie: (r: Request) => Promise<Response>) => Promise<Response>),
   rendue: null as Response | null,
 }));
-vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {}, after: (f: unknown) => void etat.apres.push(f) }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => ({
   ...(await original<typeof import("@/lib/auth")>()),
@@ -65,7 +62,6 @@ vi.mock("@copilotkit/runtime/v2", async (original) => {
 type Agent = (tour: { threadId: string; runId: string }, retenue: Promise<void> | null, signal: AbortSignal) => Response | Promise<Response>;
 /** `agent` : à la place du tour ordinaire (tourDe), pour un essai. */
 const porte = { appels: 0, statut: 200, retenue: null as Promise<void> | null, agent: null as Agent | null };
-const agentDe: Record<string, string> = {};
 const octets = (t: string) => new TextEncoder().encode(t);
 
 type EnVol = Record<string, { parCompte: Map<string, number>; total: number }>;
@@ -78,19 +74,17 @@ function viderLesReserves() {
   }
 }
 
-/** Un compte avec un agent, membre externe de l'accueil d'un client. */
+/** Un compte, membre externe de l'accueil d'un client. */
 async function inscrire(qui: string) {
   await compte(etat.db, { id: qui, courriel: `${qui}@megga.test` });
-  agentDe[qui] = (await creer(etat.db, qui, { prenom: "Lou", metier: "garage" })).id;
   await membre(etat.db, { utilisateur: qui, role: "administration", externe: true, perimetre: ["boulangerie"] });
 }
 
 beforeEach(async () => {
   viderLesReserves();
   Object.assign(porte, { appels: 0, statut: 200, retenue: null, agent: null });
-  Object.assign(etat, { apres: [], bibliotheque: null, rendue: null });
+  Object.assign(etat, { bibliotheque: null, rendue: null });
   oublierSessions();
-  vi.stubEnv("AGENTS_URL", "http://agents.test");
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
   vi.stubEnv("ATELIER_JETON", "jeton-megga");
   vi.stubEnv("CLONE_URL", "http://porte.test");
@@ -160,7 +154,6 @@ const ECRITURES: Route[] = [
   { ...ecriture, nom: "un groupe rétabli", chemin: () => "/api/clone/groupes/3/retablir", route: (q) => retablirGroupe(q, id(3)), corps: () => ({ nom: "Ventes", rang: 1, membres: [{ agent: 4 }] }) },
 ];
 const TOURS: Route[] = [
-  { reserve: "tours", nom: "un tour avec un agent", chemin: (qui) => `/api/copilotkit/agent/${agentDe[qui]}/run`, route: agents, corps: tour, ok: 200, illisible: 400, pleine: T.erreurGenerale, lourd: T.erreurGenerale },
   {
     reserve: "tours", nom: "un tour de l'accueil", chemin: () => "/api/accueil/boulangerie/copilotkit/agent/accueil/run",
     route: (q) => accueil(q, { params: Promise.resolve({ client: "boulangerie" }) }), corps: tour, ok: 200, illisible: 400, pleine: T.serviceIndisponible, lourd: TA.corpsObjet,
@@ -297,18 +290,16 @@ describe("la part d'un compte", () => {
     expect(await statut(complet(route, "u1"))).toBe(route.ok);
   });
 
-  it("est la même pour toutes les écritures, et pour les deux routes des tours", async () => {
-    for (const routes of [ECRITURES, TOURS]) {
-      for (const pleine of [routes[0], routes[1]]) {
-        const { finir } = await remplirLaPart(pleine, "u1");
-        for (const route of routes) expect(await issue(envoi(route, "u1")), `${pleine.nom}, puis ${route.nom}`).toEqual(refusee(route));
-        await finir();
-      }
+  it("est la même pour toutes les écritures", async () => {
+    for (const pleine of [ECRITURES[0], ECRITURES[1]]) {
+      const { finir } = await remplirLaPart(pleine, "u1");
+      for (const route of ECRITURES) expect(await issue(envoi(route, "u1")), `${pleine.nom}, puis ${route.nom}`).toEqual(refusee(route));
+      await finir();
     }
   });
 
   it("laisse passer ensemble plusieurs onglets du même compte, avec des corps de quelques centaines de Ko", async () => {
-    for (const [route, taille, onglets] of [[ECRITURES[0], 300_000, 8], [TOURS[0], 500_000, 10], [TOURS[1], 500_000, 10]] as const) {
+    for (const [route, taille, onglets] of [[ECRITURES[0], 300_000, 8], [TOURS[0], 500_000, 10]] as const) {
       const { finir } = await ouvrir(route, Array<string>(onglets).fill("u1"), taille);
       await finir();
     }
@@ -433,7 +424,7 @@ describe("la place d'un tour", () => {
     await autre.finir();
   };
 
-  it.each(TOURS)("$nom : tenue jusqu'à la fin du flux ; le tour se compte comme avant", async (route) => {
+  it.each(TOURS)("$nom : tenue jusqu'à la fin du flux", async (route) => {
     let lacher = () => {};
     porte.retenue = new Promise<void>((r) => (lacher = r));
     const r = await complet(route, "u1").reponse;
@@ -445,9 +436,7 @@ describe("la place d'un tour", () => {
       return !done;
     };
     while (!lu.includes("RUN_STARTED")) await lire();
-    expect(etat.apres).toHaveLength(route === TOURS[0] ? 1 : 0);
     expect(await issue(envoi(route, "u1"))).toEqual(refusee(route));
-    expect(etat.apres).toHaveLength(route === TOURS[0] ? 1 : 0);
     lacher();
     while (await lire());
     expect(lu).toContain("RUN_FINISHED");
@@ -823,14 +812,6 @@ describe("le nombre de tours en cours", () => {
     await (await douze(route)).finir();
   });
 
-  it("la part est la même pour les deux routes", async () => {
-    for (const [prise, autre] of [[TOURS[0], TOURS[1]], [TOURS[1], TOURS[0]]]) {
-      const { finir } = await douze(prise);
-      expect(await issue(envoi(autre, "u1", PETIT)), autre.nom).toEqual(refusee(autre));
-      await finir();
-    }
-  });
-
   it.each(TOURS)("$nom : 60 en tout ; un compte qui n'en a aucun est refusé aussi, puis passe quand l'un finit", async (route) => {
     const { envois } = await remplirLeNombre(route);
     expect(await issue(envoi(route, "u6", PETIT))).toEqual(refusee(route));
@@ -882,7 +863,7 @@ describe("le nombre de tours en cours", () => {
   });
 
   it("un arrêt de l'accueil passe aussi avec un corps sans taille annoncée, tours et octets tous pris", async () => {
-    const [, route] = TOURS;
+    const [route] = TOURS;
     const pleins = [await remplirTout(route), await douze(route, "u3")];
     const url = `https://app.megga.ai${route.chemin("u1").replace(/run$/, "stop/fil-inconnu")}`;
     const arret = requeteEnFlux(url, flux([octets('{"runId":"tour-1"}')]), { entetes: ENTETES("u3") });
@@ -907,11 +888,11 @@ describe("le nombre de tours en cours", () => {
 });
 
 describe("l'historique que la bibliothèque garde des tours finis", () => {
-  it("ne garde que le dernier fil fini, tous comptes et les deux routes ensemble", async () => {
+  it("ne garde que le dernier fil fini, tous comptes ensemble", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const faits: [string, string][] = [];
-    for (const [route, qui] of [[TOURS[0], "u1"], [TOURS[1], "u2"], [TOURS[0], "u3"], [TOURS[1], "u1"]] as const) {
-      expect(await statut(complet(route, qui))).toBe(200);
+    for (const qui of ["u1", "u2", "u3", "u1"]) {
+      expect(await statut(complet(TOURS[0], qui))).toBe(200);
       faits.push([`fil-${fils}`, qui]);
       expect(faits.map(([fil, compte]) => historique(fil, compte).length > 0)).toEqual(faits.map((_, i) => i === faits.length - 1));
     }
@@ -920,7 +901,7 @@ describe("l'historique que la bibliothèque garde des tours finis", () => {
   it.each([ISSUES[0], ISSUES[4]])("laisse un tour en cours continuer quand un autre finit ; l'agent $issue", async (tourEnCours) => {
     const { reponse, fil, mener } = await commencer(TOURS[0], tourEnCours);
     porte.retenue = null;
-    expect(await statut(complet(TOURS[1], "u2"))).toBe(200);
+    expect(await statut(complet(TOURS[0], "u2"))).toBe(200);
     const autre = `fil-${fils}`;
     expect(historique(autre, "u2")).toEqual(["RUN_STARTED", "RUN_FINISHED"]);
     await mener();
@@ -936,10 +917,8 @@ describe("l'historique que la bibliothèque garde des tours finis", () => {
     expect(await statut(sur(TOURS[0], "u1"))).toBe(200);
     expect(await statut(complet(TOURS[0], "u2"))).toBe(200);
     expect(historique(corps.threadId, "u1")).toEqual([]);
-    for (const route of TOURS) {
-      const r = await sur(route, "u2").reponse;
-      expect([r.status, await r.json()], route.nom).toEqual([404, { error: "Thread not found" }]);
-    }
+    const r = await sur(TOURS[0], "u2").reponse;
+    expect([r.status, await r.json()]).toEqual([404, { error: "Thread not found" }]);
     expect(await statut(sur(TOURS[0], "u1"))).toBe(200);
   });
 
@@ -968,10 +947,11 @@ describe("les deux réserves", () => {
     const pleines = [await remplirLaPart(ECRITURES[4], "u1"), await remplirLaPart(TOURS[0], "u1")];
     vi.resetModules();
     const groupes = await import("@/app/api/clone/groupes/route");
-    const copilotkit = await import("@/app/api/copilotkit/[[...chemin]]/route");
+    const copilotkit = await import("@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route");
     expect(groupes.POST).not.toBe(creerGroupe);
     expect(await issue(envoi({ ...ECRITURES[4], route: groupes.POST }, "u1"))).toEqual(refusee(ECRITURES[4]));
-    expect(await issue(envoi({ ...TOURS[0], route: copilotkit.POST }, "u1"))).toEqual(refusee(TOURS[0]));
+    expect(copilotkit.POST).not.toBe(accueil);
+    expect(await issue(envoi({ ...TOURS[0], route: (q) => copilotkit.POST(q, { params: Promise.resolve({ client: "boulangerie" }) }) }, "u1"))).toEqual(refusee(TOURS[0]));
     for (const { finir } of pleines) await finir();
   });
 

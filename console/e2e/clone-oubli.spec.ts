@@ -72,7 +72,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(oubli.getByRole("button", { name: "Renvoyer le code" })).toBeVisible();
   await expect(oubli.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
   // Le titre lie les petits mots au suivant (espaces insécables, « mot\u00a0de\u00a0passe ») : \s les accepte.
-  const code = (await recu((t) => /Changer\sde\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
+  const code = (await recu((t) => /Changer\sle\smot\sde\spasse/.test(t))).match(/\d{6}/)![0];
   await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);

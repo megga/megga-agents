@@ -3,7 +3,7 @@ import { HttpAgent, type HttpAgentConfig } from "@ag-ui/client";
 import { InMemoryAgentRunner } from "@copilotkit/runtime/v2";
 import type { Tenir } from "./corps-en-vol";
 
-// Les tours de conversation, pour les deux routes de CopilotKit : l'agent d'un tour, et l'exécuteur qui les mène.
+// Les tours de conversation, pour la route de CopilotKit (l'accueil d'un client) : l'agent d'un tour, et l'exécuteur qui les mène.
 
 /**
  * Un agent branché par AG-UI, qui tient la place de son tour (lib/corps-en-vol.ts) tant qu'il y travaille : le client parti,
@@ -40,5 +40,5 @@ export class AgentSuivi extends HttpAgent {
  */
 const HISTORIQUE = { maxBytes: 0, maxRunsPerThread: 1 };
 const globale = globalThis as unknown as { executeurDesTours?: InMemoryAgentRunner };
-/** Un seul pour les deux routes, sur globalThis comme les places. */
+/** Un seul pour tous les exemplaires de ce module, sur globalThis comme les places. */
 export const executeur = (globale.executeurDesTours ??= new InMemoryAgentRunner(HISTORIQUE));

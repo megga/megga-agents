@@ -173,7 +173,11 @@ def test_hors_des_24_heures_le_modele_porte_le_mot(monde):
     run(b.envoyer(GREG, heure(16, 8)))
     (usage, variables, garder), = vus
     assert usage == "bonjour" and garder is False and variables[0].startswith("Belle journée de lundi") and not variables[0].endswith(".")
-    assert CONF.modeles_meta["bonjour"].nom == "fsp_agent_bonjour"
+
+
+def test_alix_n_a_plus_de_modele_pour_le_mot():
+    """Meta bloquait fsp_agent_bonjour (131049, décembre 2026) : hors des 24 heures, le matin est sauté."""
+    assert CONF.bonjour == "08:00" and "bonjour" not in CONF.modeles_meta
 
 
 def test_la_variable_du_modele():

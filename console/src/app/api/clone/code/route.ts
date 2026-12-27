@@ -7,6 +7,7 @@ import { jsonBorne } from "@/lib/corps-borne";
 import { envoyerCourriel } from "@/lib/courriel-modele";
 import { ouvertureDe } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
+import { sansMotDePasse } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
 
 // Le code de vérification du courriel d'un clone (C1.4b) : envoyé avant toute naissance. La réponse est la même que le
@@ -15,11 +16,11 @@ import { TC } from "@/lib/textes-clone";
 
 const repondre = (statut: number, corps?: unknown) => (corps === undefined ? new Response(null, { status: statut }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } }));
 
-/** L'adresse demandée est-elle celle du compte connecté, qui peut ouvrir son clone (lib/deux-espaces.ts) ? */
-async function ouvreSonClone(b: Base, requete: Request, courriel: string): Promise<boolean> {
+/** Le compte connecté, s'il peut ouvrir son clone (lib/deux-espaces.ts) et que l'adresse demandée est la sienne ; sinon null. */
+async function ouvreSonClone(b: Base, requete: Request, courriel: string): Promise<string | null> {
   const s = await sessionDe(requete);
-  if (!s || codeMailAttendu(s)) return false;
-  return (await ouvertureDe(b, s.user))?.courriel === courriel;
+  if (!s || codeMailAttendu(s)) return null;
+  return (await ouvertureDe(b, s.user))?.courriel === courriel ? s.user.id : null;
 }
 
 export async function POST(requete: Request): Promise<Response> {
@@ -35,9 +36,9 @@ export async function POST(requete: Request): Promise<Response> {
   const code = await nouveauCode(b, courriel);
   // « Créer votre compte » (c-inscription), en clair, le compte n'existant pas encore ; « Confirmer votre identité » (c-preuve)
   // quand la session connectée ouvre son clone depuis son entreprise, à sa propre adresse. La réponse est la même.
-  const depuisSonCompte = await ouvreSonClone(b, requete, courriel).catch(() => false);
+  const compte = await ouvreSonClone(b, requete, courriel).catch(() => null);
   try {
-    await envoyerCourriel(courriel, { id: depuisSonCompte ? "c-preuve" : "c-inscription", code });
+    await envoyerCourriel(courriel, compte ? { id: "c-preuve", code, sansMotDePasse: await sansMotDePasse(b, compte) } : { id: "c-inscription", code });
   } catch (e) {
     console.error("courriel du code :", e instanceof Error ? e.message : "panne");
     return repondre(503, { erreur: TC.erreurGenerale });
