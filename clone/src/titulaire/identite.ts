@@ -48,6 +48,27 @@ export const OUVERTURE: Record<string, (prenom: string) => string> = {
   en: (p) => `Hello ${p}. I'm your clone: I'll do the computer chores you dislike, for you. Tell me about a normal week: what takes your time that you'd rather never do again?`,
 };
 
+const NOMBRES: Record<string, string[]> = {
+  fr: ["deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"],
+  en: ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+};
+const nombre = (langue: string, n: number) => NOMBRES[langue][n - 2] ?? String(n);
+
+/**
+ * Le premier message du clone après l'onboarding de la console, sans modèle (texte choisi par Julien le 27.12.2026) : les
+ * tâches acceptées, avec les mots gardés, et celle par laquelle commencer. Sans tâche, il en demande une.
+ */
+export const PREMIER_MESSAGE: Record<string, (prenom: string, taches: string[]) => string> = {
+  fr: (p, t) =>
+    !t.length
+      ? `Bonjour ${p}. Quelle tâche de cette semaine aimeriez-vous me laisser ?`
+      : `Bonjour ${p}. Vous m'avez confié ${t.length === 1 ? "une tâche" : `${nombre("fr", t.length)} tâches`} :\n\n${t.join("\n")}\n\n${t.length === 1 ? "Je commence ?" : "Par laquelle je commence ?"}`,
+  en: (p, t) =>
+    !t.length
+      ? `Hello ${p}. Which task from this week would you like to leave to me?`
+      : `Hello ${p}. You've given me ${t.length === 1 ? "one task" : `${nombre("en", t.length)} tasks`}:\n\n${t.join("\n")}\n\n${t.length === 1 ? "Shall I start?" : "Which one should I start with?"}`,
+};
+
 export interface Dossier {
   nomAgent: string;
   prenom: string;

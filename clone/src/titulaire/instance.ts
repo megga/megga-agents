@@ -61,7 +61,7 @@ import {
   servicesDe,
 } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
-import { ACCUEIL, OUVERTURE } from "./identite";
+import { ACCUEIL, OUVERTURE, PREMIER_MESSAGE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
@@ -994,7 +994,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * « Entrer » : l'onboarding fini, le logiciel s'ouvre ; les missions encore proposées sont acceptées. Rejouable ; refusé
-   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer.
+   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer. Le premier
+   * message du clone s'écrit avec la marque de fin : une seule fois.
    */
   async terminerAccueil(): Promise<{ ok: true } | { ok: false; erreur: string }> {
     return this.enSerie(async () => {
@@ -1005,11 +1006,27 @@ export class Titulaire extends DurableObject<Env> {
       if (!c.finie) return { ok: false, erreur: "construction en cours" };
       // Rejoué : rien ne change (une mission remise en proposition depuis le portrait le reste).
       if (m.reglage("accueil_termine") === "1") return { ok: true };
+      const premier = await this.premierMessage(c);
       if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
       m.poser("accueil_termine", 1);
       m.poser("accueil_etape", "fin");
+      // Dans le fil redonné au clone (fil = 1) : « la première » se comprend. Une donnée de classe A l'en écarte (lectures.montres).
+      if (premier) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'app', ?, 1, ?, 1)", premier, Date.now());
       return { ok: true };
     });
+  }
+
+  /** Le premier message, chiffré ; null s'il ne peut pas s'écrire : « Entrer » n'attend jamais après lui. */
+  private async premierMessage(c: onboarding.Construction): Promise<string | null> {
+    const m = this.m;
+    try {
+      // Chaque tâche tient sur sa ligne, même écrite sur plusieurs.
+      const taches = (await onboarding.missionsPretes(m, c)).map((x) => x.description.replace(/\s+/g, " ").trim());
+      return await m.c((PREMIER_MESSAGE[m.config().langue] ?? PREMIER_MESSAGE.fr)(await m.prenom(), taches), "echanges:texte");
+    } catch (x) {
+      console.log(JSON.stringify({ premier_message: "echec", genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+      return null;
+    }
   }
 
   // ---------- Le Portrait de l'onboarding K (écran 7, lot O5b, portrait/calcul.ts) ----------
