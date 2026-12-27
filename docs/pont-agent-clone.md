@@ -108,14 +108,17 @@ Le pont dépense au plus un quart des crédits compris de la période du titulai
 
 | Offre | Crédits par mois | Pour le pont | Réponses préparées |
 |---|---|---|---|
-| Essai (14 jours) | 50 | 12 | 6 |
+| Essai (14 jours) | 50 pour l'essai | 12 | 6 |
+| `free` (paiement coupé) | 25 | 6 | 3 |
+| `local` (paiement coupé) | 75 | 18 | 9 |
 | Plus | 400 | 100 | 50 |
 | Pro | 2 000 | 500 | 250 |
 | Ultra | 4 500 | 1 125 | le plafond du jour borne avant |
 
 - La période est celle des crédits : elle repart au renouvellement, pas toujours le 1er du mois.
 - Les crédits offerts, rechargés ou achetés n'élargissent pas cette part. Une rédaction dont les crédits sont rendus ne compte pas.
-- Au plafond, une question est `indisponible` dès le dépôt, sans appel de modèle : elle reste sur WhatsApp, et n'est pas reprise au renouvellement. Le plafond est relu avant chaque rédaction.
+- Au plafond, une question est `indisponible` dès le dépôt, sans appel de modèle : elle reste sur WhatsApp, et n'est pas reprise au renouvellement. Le plafond est relu avant chaque rédaction. Au plafond du jour, en revanche, la porte redépose la question tant qu'elle est ouverte : elle peut arriver le lendemain.
+- Un renouvellement que Stripe annonce en retard (trois jours au plus), ou un accès offert en cours de mois, compte dans la nouvelle part des réponses déjà payées sur l'ancienne. Le pont s'arrête alors plus tôt, jamais plus tard.
 
 ### L'outil du clone
 
@@ -125,7 +128,7 @@ Le pont dépense au plus un quart des crédits compris de la période du titulai
 
 | Partie | Ce qu'elle fait | État |
 |---|---|---|
-| 5a. Le clone | les tables, les routes du pont, la préparation, la carte, les états, le relevé | fait (`clone/src/porte/pont.ts`, `clone/src/titulaire/pont.ts`, `clone/test/pont.test.ts`) |
+| 5a. Le clone | les tables, les routes du pont, la préparation, la carte, les états, le relevé | fait (`clone/src/porte/pont.ts`, `clone/src/titulaire/pont.ts`, `clone/test/pont.test.ts`, `clone/test/pont-abonne.test.ts`) |
 | 5b. L'agent d'entreprise | deux routes internes du noyau : lister les questions à déposer et à fermer, recevoir une réponse et la rendre au visiteur sans modèle ; la prise exclusive d'une question | fait (`noyau/app.py`, `noyau/stockage.py`, `packs/immobilier/visiteurs.py`, `tests/test_pont.py`) |
 | 5c. La porte de l'entreprise | à chaque passage (son déclencheur de 5 minutes) : déposer les questions nouvelles, relever les réponses, fermer celles qui ont eu leur réponse sur WhatsApp ; l'effacement d'un visiteur | fait (`porte/src/pont.js`, `porte/test/pont.test.js`) ; le secret `CLE_PONT` reste à poser par Julien |
 | 5d. La console | l'interrupteur dans les Réglages du clone ; la carte de la question dans « À valider », corrigeable | fait (`console/src/lib/clone-entreprise.ts`, `console/src/app/api/clone/entreprise/route.ts`, `console/tests/clone-entreprise.test.ts`) |
