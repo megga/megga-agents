@@ -1,22 +1,26 @@
 # Le site public, megga.ai
 
 Le site répond à `https://megga.ai`. Du 02.12.2026 à la bascule, il répondait à une adresse provisoire,
-`https://megga-ai.api-963.workers.dev` : elle reste ouverte et renvoie vers megga.ai, parce que des e-mails déjà envoyés y
-prennent leurs images et leurs liens.
+`https://megga-ai.api-963.workers.dev`. Elle reste ouverte et renvoie vers megga.ai. Elle sert encore elle-même les images et
+les polices des e-mails déjà envoyés, et les textes légaux : rien ne casse pendant la bascule.
 
 L'ordre de la bascule, une seule fois :
 
 1. Déployer le site (« déployer le site »).
-2. Retirer, dans la zone megga.ai de Cloudflare, la règle qui renvoie megga.ai et www.megga.ai vers megga.ch : elle passe
-   avant le Worker.
-3. Vérifier que `https://megga.ai/conditions/` et `https://megga.ai/courriels/logo-bandeau.png` répondent 200.
-4. Déployer le clone, puis la console : leurs e-mails et leurs liens légaux mènent à megga.ai.
+2. Aussitôt après, retirer dans la zone megga.ai de Cloudflare la règle qui renvoie megga.ai et www.megga.ai vers
+   megga.ch : elle passe avant le Worker. D'ici là, les autres pages de l'adresse provisoire mènent à megga.ch.
+3. Vérifier avec `curl -I` que `https://megga.ai/conditions/` et `https://megga.ai/courriels/logo-bandeau.png` répondent 200.
+   Un navigateur peut avoir gardé l'ancien renvoi vers megga.ch : essayer dans une fenêtre privée.
+4. Déployer le clone, la console et la porte (« déployer », avec son image) : leurs e-mails et leurs liens légaux mènent
+   alors à megga.ai.
 5. Remettre les adresses légales du portail Stripe (`clone/outils/catalogue-stripe.mjs`).
 
-Pour revenir en arrière, remettre la règle de la zone ne suffit pas : les e-mails et les liens légaux mèneraient à megga.ch.
-Il faut remettre `SITE_HOTE` et `routes` à vide dans `wrangler.jsonc`, et l'adresse provisoire dans
-`console/src/lib/liens-legaux.ts`, `clone/commun/courriels.ts` (copié dans la console), `clone/wrangler.jsonc` et
-`clone/outils/catalogue-stripe.mjs`, puis refaire les trois déploiements.
+Pour revenir en arrière, avant de remettre la règle de la zone :
+
+1. Remettre l'adresse provisoire dans `console/src/lib/liens-legaux.ts`, `clone/commun/courriels.ts` (copié dans la console),
+   `clone/wrangler.jsonc` et `clone/outils/catalogue-stripe.mjs`, puis déployer le clone, la console et la porte.
+2. Supprimer les deux routes megga.ai à la main dans Cloudflare : une liste `routes` vide n'en retire aucune.
+3. Remettre `SITE_HOTE`, vider `routes` dans `wrangler.jsonc`, puis déployer le site.
 
 Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
 ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.

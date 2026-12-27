@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,6 +84,13 @@ describe("les accords d'un compte", () => {
 });
 
 describe("les liens légaux mènent au site, jamais au logiciel", () => {
+  it("le clone et le portail Stripe mènent aux mêmes textes", () => {
+    const lire = (f: string) => readFileSync(join(__dirname, "../../clone", f), "utf8");
+    expect(lire("wrangler.jsonc")).toMatch(/"SECURITE_POLITIQUE": "https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille"/);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[privacy_policy_url]": "${LIENS_LEGAUX.confidentialite}"`);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[terms_of_service_url]": "${LIENS_LEGAUX.conditions}"`);
+  });
+
   it("megga.ai, en https, une page par texte", () => {
     expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga.ai/conditions/", confidentialite: "https://megga.ai/confidentialite/" });
   });

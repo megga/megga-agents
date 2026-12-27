@@ -94,6 +94,7 @@ export function Compte({ entreprise, lien, image, monCompte }: {
           )}
           <MenuPrimitive.LinkItem
             href={SITE_PUBLIC}
+            closeOnClick
             target="_blank"
             rel="noopener noreferrer"
             className={"flex cursor-default items-center text-ink outline-hidden select-none focus:bg-hover " + entree}

@@ -305,15 +305,29 @@ export default {
   },
 };
 
+/**
+ * L'adresse du site du 02.12.2026 à la bascule. Elle renvoie vers megga.ai, sauf ce que des e-mails déjà envoyés y prennent
+ * (une police ne suit pas un renvoi sans CORS) et les textes légaux, que le logiciel y cherche jusqu'à son déploiement.
+ */
+const ANCIENNE_ADRESSE = "megga-ai.api-963.workers.dev";
+const GARDES = ["/courriels/", "/polices/", "/conditions/", "/confidentialite/", "/cookies/", "/mentions-legales/"];
+
 async function repondre(requete, env) {
   const hote = hoteDe(env);
   const url = new URL(requete.url);
   // https seulement, sur l'adresse du site seulement : www et http y renvoient, chemin et paramètres gardés.
+  const ancienne = !provisoire(env) && url.hostname === ANCIENNE_ADRESSE;
   if (url.hostname !== hote || url.protocol !== "https:") {
+    if (ancienne && url.protocol === "https:" && lecture(requete) && GARDES.some((d) => url.pathname.startsWith(d))) {
+      const s = await fichier(requete, env, url.pathname);
+      s.headers.set("x-robots-tag", "noindex, nofollow, noarchive");
+      return s;
+    }
     url.protocol = "https:";
     url.hostname = hote;
     url.port = "";
-    return avecEntetes(Response.redirect(url.toString(), 301));
+    // Depuis l'ancienne adresse, un renvoi que les navigateurs ne gardent pas : la bascule reste réversible.
+    return avecEntetes(Response.redirect(url.toString(), ancienne ? 302 : 301));
   }
   const chemin = url.pathname;
   if (chemin === "/contact/envoyer") return envoyer(requete, env, lireMessage, courrielContact);
@@ -332,6 +346,11 @@ async function repondre(requete, env) {
     return avecEntetes(Response.json({ associatedApplications: [{ applicationId: env.MICROSOFT_APPLICATION_ID }] }));
   }
   if (chemin === "/404" || chemin === "/404.html") return introuvable(requete, env);
+  return fichier(requete, env, chemin);
+}
+
+/** Un fichier de public/, avec ses en-têtes. */
+async function fichier(requete, env, chemin) {
   const r = await env.ASSETS.fetch(requete);
   if (r.status === 404) return introuvable(requete, env);
   const s = avecEntetes(r);
