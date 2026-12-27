@@ -380,7 +380,7 @@ CREATE TABLE IF NOT EXISTS questions (
 -- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
 -- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
 -- fil_c : le fil d'une demande qui peut reprendre, vidé dès que rien ne l'attend plus (reprise.ts). cause_c : pour une demande
--- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à douze mois (purges.ts).
+-- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à treize mois (purges.ts).
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
@@ -586,7 +586,7 @@ CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL)
 CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NULL);
 
 -- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
--- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, douze mois au plus, lisibles
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, treize mois au plus, lisibles
 -- par le titulaire seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
 `;

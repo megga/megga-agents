@@ -112,6 +112,24 @@ function auRythme(taille: number, { silence, arrivee }: Delais) {
 }
 
 /**
+ * Le corps en blocs, comme morceauxBornes. Avec des `delais`, null aussi s'il ne les tient pas : son rythme suit la taille
+ * qu'il annonce, ou `max`. `suivre` voit passer chaque morceau avant le rythme, et peut arrêter la lecture.
+ */
+export async function morceauxAuRythme<Arret extends string = never>(
+  requete: Request,
+  max: number,
+  delais?: Delais,
+  suivre?: (morceau: Uint8Array) => Arret | null,
+): Promise<Morceaux | "trop" | Arret | null> {
+  const rythme = delais && auRythme(tailleAnnoncee(requete) ?? max, delais);
+  const voir = (morceau: Uint8Array) => suivre?.(morceau) ?? rythme?.(morceau) ?? null;
+  const blocs = await morceauxBornes<Arret | "lent">(requete, max, voir, delais && { ms: delais.silence, rend: "lent" });
+  if (blocs !== "lent") return blocs;
+  console.error("corps en vol :", "envoi trop lent ou bloqué");
+  return null;
+}
+
+/**
  * Compte les éléments d'un corps JSON à mesure qu'il arrive, octet par octet : le compte ne dépend pas du découpage reçu.
  * « trop » dès qu'il dépasse ELEMENTS.
  */
@@ -144,13 +162,7 @@ export async function octetsBornes(
   delais?: Delais,
   compter?: (morceau: Uint8Array) => "trop" | null,
 ): Promise<Uint8Array<ArrayBuffer> | "trop" | null> {
-  const rythme = delais && auRythme(tailleAnnoncee(requete) ?? max, delais);
-  const suivre = (morceau: Uint8Array) => compter?.(morceau) ?? rythme?.(morceau) ?? null;
-  const blocs = await morceauxBornes<"lent" | "trop">(requete, max, suivre, delais && { ms: delais.silence, rend: "lent" });
-  if (blocs === "lent") {
-    console.error("corps en vol :", "envoi trop lent ou bloqué");
-    return null;
-  }
+  const blocs = await morceauxAuRythme(requete, max, delais, compter);
   if (!blocs || blocs === "trop") return blocs;
   if (blocs.length === 1) return blocs[0];
   const tout = new Uint8Array(blocs.reduce((n, b) => n + b.byteLength, 0));

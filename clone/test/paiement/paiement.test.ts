@@ -154,6 +154,10 @@ describe("les crédits en plus (Q3)", () => {
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
     expect(c[0].texte).toContain("Plafond du mois atteint\u00A0: 20\u00A0CHF");
+    // L'attente finit avec la période des crédits, où l'usage repart de zéro : sa date, pas « le mois prochain ».
+    const fin = dateFr(new Date((await paiement(t.jeton)).periodeFin), "Europe/Zurich", false);
+    expect(c[0].texte.replace(/\u00A0/g, " ")).toContain(`met ses tâches en attente jusqu'au ${fin}.`);
+    expect(c[0].texte).not.toMatch(/mois prochain|avez fixé/);
     expect(c[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
   });
 
@@ -279,7 +283,7 @@ describe("les crédits en plus (Q3)", () => {
     await reglage(t.titulaire, "credits_utilises", "319");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
-    expect((await courriels()).filter((x) => x.sujet.startsWith("Il vous reste 20"))).toHaveLength(1);
+    expect((await courriels()).filter((x) => x.sujet.startsWith("Il vous reste "))).toHaveLength(1);
     await reglage(t.titulaire, "credits_utilises", "399");
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
     await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
@@ -502,7 +506,9 @@ describe("l'abonnement", () => {
     const jour = (quand: number) => dateFr(new Date(quand), fuseau, false).replace(" ", "\u00A0");
     expect(refus[0].texte.split("\n")[0]).toBe(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`);
     expect(refus[0].texte).toContain(`Sans paiement, Zephi se met en pause le\u00A0${jour(le + 14 * JOUR)}.`);
-    expect(refus[0].html).toContain(`>${lier(`Le paiement de 20\u00A0CHF du\u00A0${jour(le)} a été refusé`)}</h1>`);
+    // Le bandeau : le montant en grand, la date dessous. On le lit sans balises ni insécables.
+    const titre = refus[0].html.match(/<h1[^>]*>(.*?)<\/h1>/)![1].replace(/<[^>]*>/g, " ").replace(/[\s\u00A0]+/g, " ").trim();
+    expect(titre).toBe(`Paiement de 20 CHF refusé le ${jour(le).replace(/\u00A0/g, " ")}`);
     expect(refus[0].html).toContain("https://app.megga.ai/clone/reglages/forfait");
     // Une relivraison ne renvoie rien.
     await evenement("invoice.payment_failed", facture);
@@ -522,9 +528,9 @@ describe("l'abonnement", () => {
     const pause = (await duService()).at(-1)!;
     expect(pause.sujet).toBe("Zephi est en pause");
     expect(pause.texte).toContain("Le paiement de 20\u00A0CHF");
-    // Le prénom du clone (Zephi, celui d'avant l'onboarding), dans le thème clair, sans mascotte (la toile n'en a pas).
-    expect(pause.html).toContain('content="light only"');
-    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-clair.png")]);
+    // Le prénom du clone (Zephi, celui d'avant l'onboarding), dans le thème clair, et sa mascotte sous la couverture.
+    expect(pause.html).toContain('name="supported-color-schemes" content="light only"');
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-bandeau.png"), expect.stringContaining("/courriels/bandeau-pause-zephi.png")]);
     // Payé : plus d'impayé.
     await changer(sub.id, { status: "active" });
     await evenement("invoice.paid", { ...facture, status: "paid", amount_paid: 2000 });
@@ -842,8 +848,10 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(bienvenue).toHaveLength(1);
     expect(bienvenue[0]).toMatchObject({ a: t.courriel, de: COMPTE });
     expect(bienvenue[0].texte).toContain("Bienvenue, Camille");
-    expect(bienvenue[0].texte).toContain("Parler à Kumo");
-    expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
+    // Lot 1 (20.12.2026) : le prénom du clone dans le récapitulatif, le bouton « Commencer ».
+    expect(bienvenue[0].texte).toContain("Votre clone\u00A0: Kumo");
+    expect(bienvenue[0].texte).toContain("Commencer\u00A0: https://app.megga.ai/clone");
+    expect(bienvenue[0].html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-bandeau.png"), expect.stringContaining("/courriels/bandeau-bienvenue-kumo.png")]);
     expect(bienvenue[0].html).toContain('href="https://app.megga.ai/clone"');
 
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
@@ -852,7 +860,7 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     expect(pause.sujet).toBe("Kumo est en pause");
     expect(pause.html).toContain('content="dark only"');
     expect(pause.html).toContain("#121416");
-    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-sombre.png")]);
+    expect(pause.html.match(/<img [^>]*>/g)).toEqual([expect.stringContaining("/courriels/logo-bandeau.png"), expect.stringContaining("/courriels/bandeau-pause-kumo.png")]);
     expect(pause.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
     for (const c of await courriels()) expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });
@@ -865,8 +873,9 @@ describe("les e-mails, au gabarit commun (la toile)", () => {
     await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
     const [pause] = await duService();
     expect(pause.sujet).toBe("Nilo est en pause");
-    expect(pause.html).toContain(">Nilo est\u00A0en\u00A0pause</h1>");
-    expect(pause.html).toContain('content="light only"');
+    expect(pause.html.match(/<h1[^>]*>(.*?)<\/h1>/)![1].replace(/<[^>]*>/g, " ").replace(/[\s\u00A0]+/g, " ").trim()).toBe("Nilo est en pause");
+    expect(pause.html).toContain("/courriels/bandeau-pause-nilo.png");
+    expect(pause.html).toContain('name="supported-color-schemes" content="light only"');
   });
 });
 
@@ -892,7 +901,8 @@ describe("les rappels", () => {
     expect(c[0].sujet).toMatch(/^Votre essai se termine le\u00A0\d/);
     expect(c[0].texte).toContain("Votre essai se termine dans 3\u00A0jours");
     expect(c[0].texte).toContain("Offre\u00A0: Pro, au mois");
-    expect(c[0].texte).not.toContain("résilier");
+    expect(c[0].texte).toMatch(/Premier paiement le\u00A0\d/);
+    expect(c[0].texte).toContain("Vous pouvez résilier avant cette date.");
     expect(c[0].texte).toContain("100\u00A0CHF");
   });
 });
@@ -989,7 +999,7 @@ describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () =>
     const offerts = async () => (await courriels()).filter((c) => c.de === COMPTE && c.sujet === "50\u00A0crédits offerts par MEGGA");
     const [o] = await offerts();
     expect(o).toMatchObject({ a: t.courriel });
-    expect(o.html).toContain("https://app.megga.ai/clone/reglages/forfait");
+    expect(o.html).toContain('href="https://app.megga.ai/clone"');
     expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: t.titulaire, credits: 50, cle } })).corps).toMatchObject({ nouveau: false });
     expect(await offerts()).toHaveLength(1);
     // Aucun appel à Stripe pour un don.
