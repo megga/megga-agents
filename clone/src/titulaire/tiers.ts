@@ -1440,16 +1440,54 @@ const mots = (t: string) =>
     .replace(/\p{M}/gu, "")
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** Les valeurs que le sas masquerait dans ce texte. */
+export async function masquables(m: Magasin, texte: string): Promise<string[]> {
+  const table = nouvelleTable();
+  pseudonymiser(texte, table, await m.connus());
+  return Object.values(table.jetons);
+}
+
+/** Une date n'est pas un numéro : avec ses séparateurs (« 2026-12-27 », « 27.12.2026 »), ou compacte (« 20261227 »). */
+const AN = "(?:19|20)\\d\\d", MOIS = "(?:0[1-9]|1[0-2]|[1-9])", JOUR = "(?:0[1-9]|[12]\\d|3[01]|[1-9])";
+const DATES = new RegExp(`(?<!\\d)(?:${AN}\\D${MOIS}\\D${JOUR}|${JOUR}\\D${MOIS}\\D${AN})(?!\\d)`, "g");
+const COMPACTE = new RegExp(`^${AN}(?=\\d{4}$)${MOIS}${JOUR}$`);
+
 /**
- * Celles de ces valeurs que le texte porte, ses mots lus comme horsDemande les lit : la casse, les accents, l'ordre et les
- * séparateurs ne comptent pas. Un prénom seul (« Luc ») ne se cherche pas dans un autre mot (« Lucerne »).
+ * Celles de ces valeurs que le texte porte, même récrites : sans la casse ni les séparateurs, comme horsDemande lit ses mots.
+ * - Un numéro (sept chiffres ou plus), même dans un lien ou une adresse mail : plus de la moitié de ses chiffres, dans tout
+ *   ordre. Un identifiant qui mêle des lettres et sept chiffres ou plus : entier.
+ * - Une adresse mail : tous les mots d'avant l'arobase s'il y en a plusieurs ; sinon plus de la moitié de l'adresse, avec un mot au
+ *   moins de chaque côté.
+ * - Un nom, une adresse : ses mots à la suite, dans un sens ou dans l'autre.
+ * - Un mot seul (« Rose ») : entier, avec ses accents ; ni « roseraie », ni « rosé ».
  */
 export function portees(texte: string, valeurs: ReadonlySet<string>): string[] {
   if (!valeurs.size) return [];
   const l = mots(texte), vus = new Set(l), colles = l.join("");
+  const entiers = (t: string) => enForme(t, "NFKC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+  const accentues = new Set(entiers(texte));
+  const vu = (w: string) => vus.has(w), colle = (x: string[]) => colles.includes(x.join(""));
+  const long = (t: string) => t.replace(/\P{Nd}/gu, "").length >= 7;
+  const moitie = (x: string[]) => x.filter(vu).join("").length * 2 > x.join("").length;
   return [...valeurs].filter((v) => {
-    const x = mots(v), colle = x.join("");
-    return !!colle && (x.every((w) => vus.has(w)) || ((x.length > 1 || /\d/.test(colle)) && colles.includes(colle)));
+    const x = mots(v), n = x.length - 1;
+    if (n < 0) return false;
+    // Ses groupes de chiffres qui se suivent, avec et sans « / » entre eux, et ses mots.
+    const sansDates = v.replace(DATES, " ");
+    const suites = [/\p{Nd}+(?:[ .+_-]\p{Nd}+)*/gu, /\p{Nd}+(?:[ .+_/-]\p{Nd}+)*/gu].flatMap((g) => sansDates.match(g) ?? []);
+    const numeros = [...new Set([...suites, ...x])].filter((s) => long(s) && !COMPACTE.test(s)).map(mots);
+    // Au-delà de vingt (un long lien), chercher chaque numéro d'un seul tenant, ou chaque mot, serait lent.
+    if (numeros.some((s) => moitie(s) || (numeros.length < 20 && colle(s)))) return true;
+    const chiffres = x.filter((w) => /\d/.test(w));
+    if (long(v) && x.length - chiffres.length <= 1) return moitie(chiffres) || colle(x);
+    if (/^[^\s/@]+@[^\s/@]+$/.test(v)) {
+      const [avant, apres] = v.split("@").map(mots);
+      return colle(x) || (avant.length > 1 && avant.every(vu)) || (avant.some(vu) && apres.some(vu) && moitie(x));
+    }
+    if (n === 0) return accentues.has(entiers(v)[0] ?? "");
+    if (n >= 20) return colle(x);
+    // Une lettre collée devant le premier mot ou derrière le dernier ne les cache pas.
+    return [x, [...x].reverse()].some((o) => l.some((_, i) => o.every((w, k) => (k === 0 ? l[i].endsWith(w) : k === n ? !!l[i + k]?.startsWith(w) : l[i + k] === w))));
   });
 }
 

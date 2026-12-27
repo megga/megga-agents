@@ -18,7 +18,7 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, portees, PROPOSER, proposeur, RefusTiers, rendusPersonnels, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, masquables, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, portees, PROPOSER, proposeur, RefusTiers, rendusPersonnels, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { type IssueGeste, MESSAGES_HORS_FORME } from "../../commun/mesures";
@@ -139,6 +139,8 @@ export interface EtatBoucle {
   vus?: NomsFiges;
   /** La version des noms d'outils tiers de `trouves` (tiers.VERSION_NOMS_TIERS) ; absente, les noms d'avant W7. */
   noms?: number;
+  /** Les valeurs que la passerelle a remises dans la tâche (Tache.rendus, puis ses appels). */
+  remis?: string[];
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -459,7 +461,9 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function" || o === lanceur?.outil).map((o) => o.nom);
   let aLu = t.dejaLu?.aLu ?? false;
   /** Les valeurs que la passerelle a remises dans la demande confiée, puis dans les appels de cette tâche. */
-  const remis = new Set(t.rendus);
+  const remis = new Set([...(t.rendus ?? []), ...(t.reprise?.remis ?? [])]);
+  /** Un modèle maison lit la demande sans jetons : les valeurs que le sas y masquerait s'ajoutent à `remis`, une fois. */
+  let sansJetons = false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
   // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
@@ -604,6 +608,10 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     }
     const resultats: Bloc[] = [];
     for (const appel of appels) {
+      if (route === "maison" && !sansJetons && estTiers(appel.nom)) {
+        sansJetons = true;
+        for (const v of await masquables(m, textesDe((t.demande ?? t.nouveaux).flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))))) remis.add(v);
+      }
       // Avec les valeurs que la passerelle vient d'y remettre, celles qu'il porte parmi les valeurs remises avant lui.
       const a = { ...appel, rendus: [...new Set([...(appel.rendus ?? []), ...portees(texteArguments(appel.entree), remis)])] };
       for (const v of a.rendus) remis.add(v);
@@ -786,7 +794,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
     await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
-  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", noms: VERSION_NOMS_TIERS, ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
+  const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", noms: VERSION_NOMS_TIERS, ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}), ...(remis.size ? { remis: [...remis] } : {}) };
   return {
     reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),

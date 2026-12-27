@@ -11,7 +11,7 @@ import { nouvelleTable, pseudonymiser, reidentifier, reidentifierCle } from "../
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerOutil, texteDe } from "../src/titulaire/moteur";
 import { outilTiers, portees, rendusPersonnels } from "../src/titulaire/tiers";
-import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
@@ -120,13 +120,71 @@ describe("dans le sas des outils tiers", () => {
     expect(await juger(["Last Month", "Julie Martin"], ["Last Month"])).toBe(true);
   });
 
-  it("une valeur déjà remise se retrouve dans un texte par ses mots, jamais dans un morceau d'un autre mot", () => {
+  it("une valeur déjà remise se retrouve dans un texte qui la récrit ; un texte sans rapport ne la porte pas", () => {
+    const LONG = `https://exemple.ch/${"a/".repeat(300)}fin`, SUIVI = `https://exemple.ch/suivi?client=48291730${"&p=v".repeat(15)}`;
     const vu = (texte: string, ...valeurs: string[]) => portees(texte, new Set(valeurs));
-    for (const t of ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "paul_durand"]) expect(vu(t, "Paul Durand"), t).toEqual(["Paul Durand"]);
-    for (const t of ["079 555 01 23", "079;555;01;23", "23 01 555 079", "x0795550123", "\uff10\uff17\uff19 555 01 23"]) expect(vu(t, "079 555 01 23"), t).toEqual(["079 555 01 23"]);
-    expect(vu("x48291730", "48291730", "Luc")).toEqual(["48291730"]);
-    for (const [t, v] of [["Lucerne", "Luc"], ["Marchandises", "Marc"], ["Durand", "Paul Durand"], ["4829", "48291730"], ["pain", "!"], ["", "Luc"]]) expect(vu(t, v), t).toEqual([]);
-    expect(vu("Bonjour Luc", "Luc")).toEqual(["Luc"]);
+    for (const [v, textes] of [
+      ["Paul Durand", ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "Paul Durandx", "paul_durand"]],
+      ["079 555 01 23", ["079;555;01;23", "23 01 555 079", "x0795550123", "\uff10\uff17\uff19 555 01 23", "555;01;23"]],
+      ["+41 79 555 01 23", ["79;555;01;23"]],
+      ["48291730", ["x48291730", "4829 1730"]],
+      ["8001 Zürich", ["restaurants 8001 Zurich", "Zürich 8001"]],
+      ["12 rue du Bac 75007 Paris", ["12, RUE DU BAC, 75007 PARIS"]],
+      ["CH93 0076 2011 6238 5295 7", ["CH93-0076-2011-6238-5295-7", "0076 2011 6238"]],
+      ["Rose", ["Bonjour ROSE"]],
+      ["julie.martin@atelier.example", ["martin julie atelier example", "julie martin atelier", "xjulie.martin@atelier.example"]],
+      ["https://exemple.ch/client/48291730", ["-48291730", "4829 1730"]],
+      [SUIVI, ["x48291730", "4829 1730"]],
+      ["https://exemple.ch/appeler/079-555-01-23", ["079;555;01;23"]],
+      ["https://exemple.ch/contact?tel=079+555+01+23", ["079;555;01;23"]],
+      ["https://exemple.ch/079/555/01/23", ["079;555;01;23"]],
+      ["https://exemple.ch/client/12/48291730", ["x48291730", "4829 1730"]],
+      ["https://exemple.ch/client/12/4829-1730", ["x48291730"]],
+      ["https://exemple.ch/client/2026-17-30", ["2026;17;30"]],
+      ["https://exemple.ch/2026/12/48291730", ["x48291730"]],
+      ["https://exemple.ch/client/4829-17-30", ["4829;17;30"]],
+      ["https://exemple.ch/document/1aB2cD3eF4gH5iJ6kL7m/edit", ["1aB2cD3eF4gH5iJ6kL7m"]],
+      ["41.79.555.01.23@sms.example", ["79;555;01;23"]],
+      ["GB82 WEST 1234 5698 7654 32", ["GB82WEST12345698765432", "1234;5698;7654"]],
+      ["079/555/01/23", ["555;01;23", "x0795550123"]],
+      ["19870412", ["x19870412"]],
+      ["12.03.1985", ["1985;03;12"]],
+      ["paul.durand@exemple.ch", ["paul durand"]],
+      ["paul@exemple.ch", ["xpaul@exemple.ch"]],
+      [LONG, [`voir ${LONG}`]],
+    ] as const)
+      for (const t of textes) expect(vu(t, v), `${v} dans ${t}`).toEqual([v]);
+    for (const [v, t] of [
+      ["Luc", "Lucerne"],
+      ["Rose", "vin rosé"],
+      ["Marc Han", "marchandises"],
+      ["Réunion Équipe", "équipe en réunion"],
+      ["Nom Client", "nom\npain\nclient\n42"],
+      ["8001 Zürich", "hôtel Zürich"],
+      ["8001 Zürich", "ticket 8001"],
+      ["12 rue des Lilas", "12 œufs"],
+      ["12 rue du Bac 75007 Paris", "restaurants 75007"],
+      ["079 555 01 23", "le 23.01.2026"],
+      ["48291730", "4829"],
+      ["@", "pain"],
+      ["https://exemple.ch/2026/12/27/article-5", "réunion 27.12.2026"],
+      ["julie.martin@atelier.example", "julie"],
+      ["julie.martin@atelier.example", "julie à l'atelier"],
+      ["contact@boulangerie.fr", "farine pour la boulangerie"],
+      ["reservation@hotel.ch", "réservation de train"],
+      ["julie@atelier-martin.example", "julie"],
+      ["https://exemple.ch/2026-12-27/article", "réunion 27.12.2026"],
+      ["https://exemple.ch/27.12.2026/article", "réunion 27.12.2026"],
+      ["https://exemple.ch/2026/12/27/10-conseils", "réunion 27.12.2026"],
+      ["https://exemple.ch/photo-2026-12-27-1430", "réunion 27.12.2026"],
+      ["https://exemple.ch/20261227/", "réunion 20261227"],
+      ["https://exemple.ch/?dates=20261227T100000Z", "réunion 2026-12-27"],
+      ["https://exemple.ch/calendrier-2025-2026.pdf", "vacances 2026"],
+      ["https://exemple.ch/@paul/article", "article exemple"],
+      ["!", "pain"],
+      ["Luc", ""],
+    ])
+      expect(vu(t, v), `${v} dans ${t}`).toEqual([]);
   });
 
   it("de bout en bout : la valeur remise attend l'accord du titulaire, même quand sa demande porte tous les mots de l'appel", async () => {
@@ -151,9 +209,41 @@ describe("dans le sas des outils tiers", () => {
 
   it("de bout en bout : une valeur remise plus tôt dans la tâche est jugée aussi quand le modèle la récrit sans son jeton", async () => {
     const { jeton } = await avecNotes("rendues-tot@exemple.fr");
-    const r = (await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify([["retenir", { fait: "Dossier 48291730" }], ["t_essai__creer_note", { texte: "-48291730" }]])}` })).corps as Json;
+    const r = (await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify([["retenir", { fait: "Appeler le 079 555 01 23" }], ["t_essai__creer_note", { texte: "079;555;01;23" }]])}` })).corps as Json;
     expect(r.actions).toMatchObject([{ outil: "retenir" }, { outil: "t_essai__creer_note", decision: "proposer", raison: ACCORD }]);
     expect(await recus()).toEqual([]);
+    // Un appel sans rapport avec cette valeur part seul.
+    const autre = await avecNotes("rendues-tot-autre@exemple.fr");
+    const s = (await appel("/messages", autre.jeton, { texte: `SUITE ${JSON.stringify([["retenir", { fait: "Appeler le 079 555 01 23" }], ["t_essai__creer_note", { texte: "acheter du pain" }]])}` })).corps as Json;
+    expect(s.actions).toMatchObject([{ outil: "retenir" }, { outil: "t_essai__creer_note", decision: "agir" }]);
+  });
+
+  it("de bout en bout : après une question au titulaire, la tâche reprise connaît encore les valeurs remises", async () => {
+    const { jeton, titulaire } = await avecNotes("rendues-reprise@exemple.fr");
+    const suite = [["retenir", { fait: "Appeler le 079 555 01 23" }], ["demander_choix", { question: "Quelle note ?", options: ["La une", "La deux"] }], ["t_essai__creer_note", { texte: "079;555;01;23" }]];
+    expect((await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify(suite)}` })).statut).toBe(200);
+    const [{ tache }] = (await dans(titulaire, async (m) => m.sql("SELECT tache FROM reprises WHERE etat = 'attend'"))) as Json[];
+    expect((await appel("/taches/choisir", jeton, { tache, option: 1, rang: 0 })).statut).toBe(200);
+    await jouer(titulaire, "reprise");
+    expect(await recus()).toEqual([]);
+    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ motif: "tiers", apercu: { arguments: { texte: "079;555;01;23" } } }]);
+  });
+
+  it("de bout en bout : chez un modèle maison, qui lit la demande sans jetons, les valeurs que le sas y masquerait sont jugées de même", async () => {
+    // « ordonnance » (la santé) garde la tâche sur les modèles maison. L'UUID d'un outil part seul, comme ailleurs.
+    for (const [i, [demande, texte, decision]] of (
+      [
+        ["ordonnance 48291730", "-48291730", "proposer"],
+        [`ordonnance ${UUID}`, UUID, "agir"],
+      ] as const
+    ).entries()) {
+      const { jeton } = await avecNotes(`rendues-maison-${i}@exemple.fr`);
+      const r = (await appel("/messages", jeton, { texte: `SUITE [["t_essai__creer_note",{"texte":"${demande}","texte":"${texte}"}]]` })).corps as Json;
+      expect((await journal()).some((x) => x.chemin.endsWith("/chat/completions")), texte).toBe(true);
+      expect(await auModele(), texte).toBe("");
+      expect(r.actions, texte).toMatchObject([{ outil: "t_essai__creer_note", decision }]);
+      expect(await recus(), texte).toEqual(decision === "agir" ? [{ texte }] : []);
+    }
   });
 
   it("de bout en bout : l'UUID d'un outil, masqué dans la demande, repart entier sans rien demander", async () => {
