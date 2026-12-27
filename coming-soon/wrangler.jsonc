@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  // La page « coming soon » de megga.ai (concept 2, choisi par Julien le 27.12.2026).
+  // Fichiers statiques seulement, sans code. Le Worker megga-ai (site/) garde les pages légales sur workers.dev.
+  "name": "megga-ai-coming-soon",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": false },
+  "workers_dev": true,
+  "preview_urls": false,
+  // Vide tant que la règle de renvoi de la zone vers megga.ch est active.
+  // Pour brancher megga.ai : { "pattern": "megga.ai/*", "zone_name": "megga.ai" }, { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }.
+  "routes": [],
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "single-page-application"
+  }
+}
