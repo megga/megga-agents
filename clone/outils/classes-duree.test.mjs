@@ -102,6 +102,7 @@ const DIFFERENTES = {
   "la rue, puis la ville": (i) => `Rue du X${lettres(i)} ${(i % 90) + 1}, ${1000 + (i % 8000)} V${lettres(i)}`,
   "la rue, puis un nom": (i) => `Rue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)}\tPaul D${lettres(i)}`,
   "le nom, la rue, la ville": (i) => `Paul D${lettres(i)}\tRue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)} V${lettres(i)}`,
+  "des lettres accentuées": (i) => `Mme Mül${lettres(i)}é-Zoé Müller-Rüegg\tÉl${lettres(i)} SA\tRue du X${lettres(i)} ${(i % 90) + 1}\t${1000 + (i % 8000)} Vé${lettres(i)}`,
 };
 
 test("des adresses toutes différentes se masquent dans un temps proportionnel à leur nombre", () => {
