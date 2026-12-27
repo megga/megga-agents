@@ -997,9 +997,9 @@ function decoder(t: string, encodes = ENCODE, signe?: string): string {
   }
   return fin ? lu + t.slice(fin) : t;
 }
-/** Un montant à deux décimales, une année ou une date, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
+/** Un montant à deux décimales, une année ou une date en chiffres, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
 const MONTANT_OU_DATE =
-  /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
+  /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:0[1-9]|[12][0-9]|3[01])([/-])(?:0[1-9]|1[0-2])\1(?:19|20)[0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
 /** Un IBAN en groupes de quatre, comme il s'imprime. */
 const PAR_QUATRE = /^(?:[A-Z0-9]{4}[ .-])+[A-Z0-9]{1,4}$/i;
 /**
@@ -1056,11 +1056,13 @@ const RESEAUX =
 const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
 /**
  * Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, produit de Google Shopping, SIRET, code-barres,
- * colis, contact Google, brouillon Gmail, téléphone allemand ou autrichien (les seuls de treize chiffres qui commencent par 4).
+ * colis, contact Google, brouillon Gmail, téléphone de treize chiffres (Allemagne, Autriche, ou Royaume-Uni avec son zéro).
  */
-const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19}|\+4[39][0-9]{11})$/i;
-/** L'image, la vidéo ou l'animation que Messenger enregistre (« received_1234567890123456.jpeg »), autour de ses chiffres. */
-const RECU = /(?<![A-Z0-9_])received_\|\.(?:jpe?g|png|gif|webp|mp4)(?![A-Z0-9])/i;
+const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19}|\+4(?:[39][0-9]|40)[0-9]{10})$/i;
+/** L'image, la vidéo ou l'animation que Messenger enregistre (« received_1234567890123456.jpeg »), jusqu'au bout de ses chiffres. */
+const RECU = /(?<![A-Z0-9_])received_[0-9]{15,17}$/i;
+/** La fin de son nom, avec ce qu'y ajoute une copie ou une vignette (« (1) », « -300x225 »). */
+const FIN_IMAGE = /^(?: ?\([0-9]{1,3}\)|[ _-][0-9]{1,4}(?:x[0-9]{1,4})?|-scaled)?\.(?:jpe?g|png|gif|webp|mp4)(?![A-Z0-9])/i;
 /**
  * Des débuts que `RESEAUX` admet et qui, contre un mot, sont ceux d'identifiants : 1000 (un compte de réseau social ; aucune carte UATP
  * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), plus de seize avec le
@@ -1105,7 +1107,7 @@ function carteCollee(brut: string, encodes: RegExp): boolean {
         codes ??= decoder(brut, encodes, "\0");
         if (codes.slice(...autour) === t.slice(...autour)) continue;
       }
-      if (n === 1 && (((codeBarres(s) || siret(s)) && !NOMMEE_CARTE.test(devant)) || NOMME.test(devant + s) || RECU.test(`${devant}|${derriere}`))) continue;
+      if (n === 1 && (((codeBarres(s) || siret(s)) && !NOMMEE_CARTE.test(devant)) || NOMME.test(devant + s) || (RECU.test(devant + s) && FIN_IMAGE.test(derriere)))) continue;
       const empreinte = hexa(/[A-Z0-9]*$/i.exec(devant)![0]) + hexa(/^[A-Z0-9]*/i.exec(derriere)![0]);
       if (empreinte.length >= 8) continue;
       const entier = /(?<![0-9.])([0-9]+)\.$/.exec(devant)?.[1];
