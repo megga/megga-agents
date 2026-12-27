@@ -70,6 +70,12 @@ async function journaux(f) {
   return lignes;
 }
 
+/** Toutes les images d'un e-mail viennent du site, et il y en a. */
+const imagesDuSite = (html) => {
+  const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((m) => new URL(m[1]));
+  return images.length > 0 && images.every((u) => u.origin === "https://megga.ai" && u.pathname.startsWith("/courriels/"));
+};
+
 test("sans adresse, rien ne part ; l'adresse se pose, ne se rend jamais, entre au journal sans elle, et se retire", async () => {
   const o = atelier({ adresse: null });
   o.stock.m.set("alertes", [alerte("base_export", "aucun export réussi depuis 49 h")]);
@@ -111,7 +117,7 @@ test("une alerte part une fois par genre tant qu'il reste en cours, puis une foi
   // Rendu par le gabarit, en clair : le genre, son message et son heure, et le lien vers l'état de la base.
   assert.ok(brut(m.text).includes(`base_export : aucun export réussi depuis 49 h, ${heureUtc(T0)}`), m.text);
   assert.ok(brut(m.text).includes(`Voir la base : ${LIEN_BASE}`) && m.html.includes(`href="${LIEN_BASE}"`));
-  assert.ok(m.html.includes("https://megga.ai/courriels/") && !/megga\.ch/.test(m.html + m.text));
+  assert.ok(imagesDuSite(m.html) && !/megga\.ch/.test(m.html + m.text));
   assert.ok(!m.text.includes("ancienne") && !m.html.includes("ancienne")); // une alerte déjà levée ne part pas
 
   // La même alerte encore en cours, même répétée (son compte avance) : rien de plus.
