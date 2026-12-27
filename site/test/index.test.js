@@ -800,3 +800,26 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     delete globalThis.HTMLRewriter;
   }
 });
+
+test("en ligne : megga.ai par ses routes, et l'ancienne adresse y renvoie, sans casser les e-mails ni les textes légaux", async () => {
+  const conf = readFileSync(join(PUBLIC, "../wrangler.jsonc"), "utf8");
+  assert.doesNotMatch(conf, /"SITE_HOTE"/);
+  assert.match(conf, /"workers_dev": true/);
+  for (const hote of ["megga.ai", "www.megga.ai"]) assert.ok(conf.includes(`{ "pattern": "${hote}/*", "zone_name": "megga.ai" }`), hote);
+  const { env } = environnement();
+  for (const chemin of ["/", "/entreprises/?a=1", "/contact/"]) {
+    const r = await Worker.fetch(new Request(`https://${PROVISOIRE}${chemin}`), env);
+    assert.equal(r.status, 302); // jamais gardé par un navigateur
+    assert.equal(r.headers.get("location"), `https://megga.ai${chemin}`);
+  }
+  // Ce que prennent les e-mails déjà envoyés, et les textes légaux, sans renvoi : rien ne casse pendant la bascule.
+  for (const chemin of ["/courriels/logo-bandeau.png", "/polices/poppins-400.woff2", "/conditions/", "/confidentialite/", "/cookies/", "/mentions-legales/"]) {
+    const r = await Worker.fetch(new Request(`https://${PROVISOIRE}${chemin}`), env);
+    assert.equal(r.status, 200, chemin);
+    assert.match(r.headers.get("x-robots-tag"), /noindex/);
+    assert.equal(r.headers.get("access-control-allow-origin"), /^\/(courriels|polices)\//.test(chemin) ? "*" : null, chemin);
+  }
+  // Une autre adresse ne sert rien, et l'ancienne n'accepte aucun formulaire.
+  assert.equal((await Worker.fetch(new Request("https://www.megga.ai/conditions/"), env)).status, 301);
+  assert.equal((await Worker.fetch(new Request(`https://${PROVISOIRE}/contact/envoyer`, { method: "POST" }), env)).status, 302);
+});

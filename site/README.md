@@ -1,15 +1,34 @@
 # Le site public, megga.ai
 
-**Depuis le 02.12.2026, megga.ai ne se voit pas** (décision de Julien) : le Worker n'a plus de route sur la zone et répond à
-`https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, tout le site se lit, vitrine
-comprise, mais `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
-(`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
-`clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
-`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Le pied des e-mails n'a que le lien « Aide » :
-Confidentialité et Conditions y reviennent, vers megga.ai, le jour où megga.ai revient (`PIED`, même fichier). Pour remettre
-megga.ai en ligne : les deux routes (en commentaire dans `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les
-liens remis sur megga.ai, les deux liens rendus au pied des e-mails, puis les trois déploiements.
-Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
+Le site répond à `https://megga.ai`. Du 02.12.2026 à la bascule, il répondait à une adresse provisoire,
+`https://megga-ai.api-963.workers.dev`. Elle reste ouverte et renvoie vers megga.ai. Elle sert encore elle-même les images et
+les polices des e-mails déjà envoyés, et les textes légaux : rien ne casse pendant la bascule.
+
+L'ordre de la bascule, une seule fois. Avant elle, un autre Worker, `megga-ai-coming-soon`, sert une page d'attente sur
+megga.ai et www.megga.ai, par deux routes identiques aux nôtres :
+
+1. Déployer le site (« déployer le site »). Le code part d'abord ; la pose des routes peut être refusée, parce que l'autre
+   Worker les tient.
+2. Dans ce cas, attribuer aussitôt les routes `megga.ai/*` et `www.megga.ai/*` au Worker `megga-ai` (zone megga.ai,
+   Workers Routes), puis relancer « déployer le site ». Pas avant l'étape 1 : l'ancien code renverrait megga.ai vers l'adresse
+   provisoire, et les navigateurs garderaient ce renvoi. Ne pas toucher aux enregistrements DNS.
+3. Vérifier le contenu, pas seulement le code 200 : la page d'attente répond 200 à toute adresse.
+   `https://megga.ai/conditions/` montre les Conditions, sans en-tête `x-robots-tag` ;
+   `https://megga.ai/courriels/logo-bandeau.png` est une image (`content-type: image/png`) ; `https://www.megga.ai/` renvoie
+   (301) vers megga.ai.
+4. Déployer le clone, la console et la porte : leurs e-mails et leurs liens légaux mènent alors à megga.ai. Pour la porte
+   (« déployer »), garder l'image suffit, sauf si elle a changé sur `main` depuis son dernier déploiement.
+5. Remettre les adresses légales du portail Stripe (`clone/outils/catalogue-stripe.mjs`).
+
+Pour revenir en arrière :
+
+1. Défaire avec `git revert` la fusion de la bascule : le code et ses essais reviennent ensemble. Changer les adresses à la
+   main ne suffit pas, les essais arrêteraient les déploiements.
+2. Déployer le clone, la console et la porte, puis remettre les adresses légales du portail Stripe.
+3. Rendre les deux routes à `megga-ai-coming-soon` à la main dans Cloudflare : une liste `routes` vide n'en retire aucune.
+4. Déployer le site.
+5. Dans la zone, envoyer `/courriels/`, `/polices/` et les quatre textes légaux de megga.ai vers l'adresse provisoire, où des
+   e-mails déjà partis les cherchent : la page d'attente répondrait à leur place.
 
 Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
 ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.
