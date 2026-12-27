@@ -1027,11 +1027,12 @@ function ibanColle(t: string): boolean {
 const ibanSeul = (t: string) => [...t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)].some((m) => debuts(m[1]).some(([s]) => ibanValide(s)));
 /**
  * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
- * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
+ * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche. Ses huit premiers se cherchent avant ce qui les
+ * précède : sur un long texte, c'est bien plus rapide.
  */
-const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+const UUID = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
 /** Le même, avec ses quatre tirets ou sans aucun : un numéro collé et une date peuvent en imiter un, leurs tirets posés à moitié. */
-const UUID_ENTIER = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
+const UUID_ENTIER = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
 /** Un texte sans ses UUID, chacun à sa place pour que rien ne se rejoigne. */
 const sansUuid = (t: string, uuid = UUID_ENTIER) => t.replace(uuid, (u) => "|".repeat(u.length));
 
@@ -1128,7 +1129,8 @@ const carteSeule = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].so
 function carteDans(t: string): boolean {
   const sans = sansUuid(t, UUID);
   if (carteSeule(sans)) return true;
-  const entier = sansUuid(t);
+  // `UUID` trouve aussi les UUID entiers : s'il n'a rien trouvé, il n'y en a pas.
+  const entier = sans === t ? t : sansUuid(t);
   if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;
   const touche = (debut: number, fin: number) => sans.slice(debut, fin) !== t.slice(debut, fin);
   return sans !== t && [...t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g)].some((m) => debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s)));

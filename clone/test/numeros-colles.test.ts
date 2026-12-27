@@ -184,6 +184,7 @@ describe("une carte collée à un mot est de classe A", () => {
       "%34111111111111111", // le premier chiffre encodé, lui aussi
       "411111111111111%31", // le dernier
       "279ff18e-fe32-4b44-80af-4ac5331ce062_4111111111111111",
+      "279ff18efe324b44a123456789012345_4111111111111111", // un UUID sans ses tirets
     ])
       expect(classement(t).raisons, t).toContain("carte");
     for (const t of ["ref_4111111111111111", "ref%2F4111111111111111"]) expect([contientA(t), contientFormatA(t)], t).toEqual([true, true]);
