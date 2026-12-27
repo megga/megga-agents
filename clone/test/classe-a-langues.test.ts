@@ -5,7 +5,7 @@
 // primes d'assurance maladie en B ; le métier dit du titulaire n'est pas sensible pour ses seuls noms de métier.
 
 import { describe, expect, it } from "vitest";
-import { CONCEPTS_A, classer, contientA, contientAMetier, lectures, lectureVocabulaire, motifConcept } from "../passerelle/src/classes";
+import { CONCEPTS_A, CONCEPTS_MOTS, classer, contientA, contientAMetier, lectures, lectureVocabulaire, motifConcept } from "../passerelle/src/classes";
 import { AUTRE_CHOSE, D_UNE_PERSONNE } from "./phrases-personnes";
 import { appel, inscrire, type Json } from "./c3-outils";
 
@@ -941,6 +941,16 @@ const PERSONNES: Record<Code, { a: string[]; b: string[] }> = {
 const classeDe = (t: string) => ({ t, ...classer([t], true) });
 
 describe("la santé et le droit en classe A, dans les quatre langues", () => {
+  it("chaque concept est lu une fois, avec ses exclusions, dans les paquets", () => {
+    const lus = CONCEPTS_MOTS.map((r) => r.source).join("|");
+    for (const c of CONCEPTS_A) {
+      const corps = motifConcept(c).source.slice(String.raw`\b(?:`.length, -String.raw`)(?!\w)`.length);
+      expect(lus.split(corps).length - 1, c.concept).toBe(1);
+      if (c.sauf) expect(corps, c.concept).toContain(`(?!${c.sauf})`);
+      if (c.avant) expect(corps, c.concept).toContain(`(?<!${c.avant})`);
+    }
+  });
+
   it("chaque concept est décliné en français, anglais, allemand et italien, et chaque langue a son cas de classe A", () => {
     const manquants: string[] = [];
     for (const c of CONCEPTS_A)
