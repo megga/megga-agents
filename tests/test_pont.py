@@ -365,8 +365,11 @@ def test_la_langue_du_visiteur_et_les_signes_invisibles(monde):
     piege = "Oui\u200b, elle est\u202e libre\x00\U000e0041.\r\nÀ samedi."
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), piege)) == "remise"
     assert recus(monde) == [*avant, "Oui, elle est libre.\nÀ samedi."]
+    # Ni un signe qui ne se dessine pas sans être un format, ni des espaces qui porteraient un message.
+    caches = "Oui\u3164\u115f\uffa0\u2800\u034f\u17b4, elle\u2003est\u00a0 libre. \t\n\n\n\nÀ\u2009samedi."
+    assert pack.texte_du_pont(caches) == "Oui, elle est libre.\n\nÀ samedi."
     with pytest.raises(ValueError, match="vide"):
-        run(pont(monde).repondre_par_le_pont(ref(monde, poser(monde, "Et en mai ?", "mai", "v3")), "\u200b\u202e"))
+        run(pont(monde).repondre_par_le_pont(ref(monde, poser(monde, "Et en mai ?", "mai", "v3")), "\u200b\u202e\u3164"))
 
 
 def test_les_routes_internes(tmp_path):

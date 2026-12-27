@@ -14,7 +14,7 @@ import { aUnePlaceEnCours, auClone, prenomAPart, RefusPorte } from "@/lib/clone"
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { estConservation } from "@/lib/clone-conservation";
-import { etatDuPont, pontDe } from "@/lib/clone-entreprise";
+import { etatDuPont, interrupteurDe } from "@/lib/clone-entreprise";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
@@ -190,21 +190,23 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
 
 /**
  * Le lien avec l'agent de l'entreprise (docs/pont-agent-clone.md), allumé ou non, pour un compte qui a son clone et l'espace
- * d'une entreprise. Null pour les autres, sans rien demander à la porte ; null aussi quand elle se tait ou date d'avant le pont.
+ * d'une entreprise. Sans cet espace, la ligne ne se montre que si un lien est resté allumé, pour l'éteindre. Null aussi quand la
+ * porte se tait ou date d'avant le pont.
  */
 async function questionsEntreprise(db: Base): Promise<boolean | null> {
   const s = await session();
-  const p = s && (await pontDe(db, s.user));
-  if (!p) return null;
-  return borne(
+  const i = s && (await interrupteurDe(db, s.user));
+  if (!i) return null;
+  const actif = await borne(
     1_500,
     () =>
-      etatDuPont(p, 1_400).catch((x: unknown) => {
+      etatDuPont(i.titulaire, 1_400).catch((x: unknown) => {
         console.error("pont avec l'entreprise dans Général :", x instanceof RefusPorte ? x.statut : "panne");
         return null;
       }),
     null,
   );
+  return i.pont || actif ? actif : null;
 }
 
 /**

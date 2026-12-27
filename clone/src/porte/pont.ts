@@ -45,43 +45,47 @@ export async function lier(env: Env, c: Record<string, unknown>): Promise<Issue>
   const titulaire = chaine(c.titulaire);
   const client = chaine(c.client);
   const gestionnaire = chaine(c.gestionnaire).trim().toLowerCase();
-  if (!titulaire || titulaire.length > 64 || !CLIENT.test(client) || !COURRIEL.test(gestionnaire) || typeof c.actif !== "boolean") return refus(400, "champs invalides");
+  if (!titulaire || titulaire.length > 64 || typeof c.actif !== "boolean") return refus(400, "champs invalides");
+  // Éteindre ne demande ni l'entreprise ni l'adresse : un gestionnaire parti, ou entré dans une seconde entreprise, le peut aussi.
+  if (c.actif && (!CLIENT.test(client) || !COURRIEL.test(gestionnaire))) return refus(400, "champs invalides");
   const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string; empreinte_courriel: string }>();
   if (!ligne) return refus(404, "titulaire introuvable");
-  const e = await empreinte(env, gestionnaire);
-  if (!egal(e, ligne.empreinte_courriel)) return refus(409, "adresse d'un autre compte");
   const stub = await instanceDe(env, ligne.id, ligne.zone);
   if (c.actif) {
+    const e = await empreinte(env, gestionnaire);
+    if (!egal(e, ligne.empreinte_courriel)) return refus(409, "adresse d'un autre compte");
     // Un gestionnaire d'une entreprise mène à un seul titulaire : le lien d'un autre titulaire n'est jamais remplacé d'ici,
     // tant que cette adresse est encore la sienne. Un lien resté après un changement d'adresse (son extinction a échoué) ne
     // vaut plus rien : celui qui tient l'adresse aujourd'hui le remplace.
     const deja = await env.ANNUAIRE.prepare(`SELECT p.titulaire FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.gestionnaire_e = ?`).bind(client, e).first<{ titulaire: string }>();
     if (deja && deja.titulaire !== ligne.id) return refus(409, "lien déjà pris");
-    // L'instance d'abord : un lien dans l'annuaire sans l'accord rangé chez le titulaire ne déposerait rien (sans-lien).
+    // Un seul lien à la fois : celui d'une autre entreprise s'éteint. L'instance d'abord : un lien dans l'annuaire sans
+    // l'accord rangé chez le titulaire ne déposerait rien (sans-lien).
     await stub.poserPont(client, true);
+    await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ? AND client <> ?").bind(ligne.id, client).run();
     await env.ANNUAIRE.prepare(
       "INSERT INTO ponts (client, gestionnaire_e, titulaire, zone, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, gestionnaire_e) DO UPDATE SET titulaire = excluded.titulaire, zone = excluded.zone, cree_le = excluded.cree_le",
     )
       .bind(client, e, ligne.id, ligne.zone, Date.now())
       .run();
   } else {
-    // L'annuaire d'abord : plus aucun dépôt n'arrive. Puis l'instance, qui ferme ce qui attendait.
-    await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE client = ? AND titulaire = ?").bind(client, ligne.id).run();
-    await stub.poserPont(client, false);
+    // Tous ses liens. L'annuaire d'abord : plus aucun dépôt n'arrive. Puis l'instance, qui ferme ce qui attendait.
+    await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(ligne.id).run();
+    await stub.eteindrePonts();
   }
   return { statut: 200, corps: { actif: c.actif } };
 }
 
 /**
- * Le lien de ce titulaire avec cette entreprise est-il allumé ? Pour l'interrupteur de la console : les deux verrous, l'annuaire
- * et l'accord rangé dans l'instance. Un seul des deux (un geste arrêté au milieu) n'est pas allumé : rien ne se dépose.
+ * Ce titulaire a-t-il un lien allumé, avec quelque entreprise que ce soit ? Pour l'interrupteur de la console : les deux verrous,
+ * l'annuaire et l'accord rangé dans l'instance. Un seul des deux (un geste arrêté au milieu) n'est pas allumé : rien ne se dépose.
  */
 export async function etatDuLien(env: Env, c: Record<string, unknown>): Promise<Issue> {
   const titulaire = chaine(c.titulaire);
-  const client = chaine(c.client);
-  if (!titulaire || !CLIENT.test(client)) return refus(400, "champs invalides");
-  const l = await env.ANNUAIRE.prepare(`SELECT p.titulaire, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.client = ? AND p.titulaire = ?`).bind(client, titulaire).first<{ titulaire: string; zone: string }>();
-  const actif = !!l && (await (await instanceDe(env, l.titulaire, l.zone)).pontActif(client));
+  if (!titulaire) return refus(400, "champs invalides");
+  const { results } = await env.ANNUAIRE.prepare(`SELECT p.client, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.titulaire = ?`).bind(titulaire).all<{ client: string; zone: string }>();
+  let actif = false;
+  for (const l of results) actif ||= await (await instanceDe(env, titulaire, l.zone)).pontActif(l.client);
   return { statut: 200, corps: { actif } };
 }
 
@@ -222,9 +226,6 @@ export const aEffacer = (env: Env, titulaire: string): D1PreparedStatement[] => 
  * l'ancienne empreinte, qui n'est plus celle du titulaire, et ne dépose donc plus rien (TITULAIRE_DU_LIEN).
  */
 export async function eteindreApresChangement(env: Env, titulaire: string, zone: string): Promise<void> {
-  const { results } = await env.ANNUAIRE.prepare("SELECT client FROM ponts WHERE titulaire = ?").bind(titulaire).all<{ client: string }>();
-  if (!results.length) return;
-  await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(titulaire).run();
-  const stub = await instanceDe(env, titulaire, zone);
-  for (const { client } of results) await stub.poserPont(client, false);
+  const { meta } = await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(titulaire).run();
+  if (meta.changes > 0) await (await instanceDe(env, titulaire, zone)).eteindrePonts();
 }

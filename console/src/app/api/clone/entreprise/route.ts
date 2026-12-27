@@ -1,7 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { pret } from "@/lib/base";
 import { RefusPorte } from "@/lib/clone";
-import { pontDe, poserPont } from "@/lib/clone-entreprise";
+import { allumerPont, eteindrePonts, interrupteurDe } from "@/lib/clone-entreprise";
 import { sessionDuClone } from "@/lib/clone-session";
 import { jsonBorne } from "@/lib/corps-borne";
 import { TC } from "@/lib/textes-clone";
@@ -17,10 +17,11 @@ export async function POST(requete: Request): Promise<Response> {
   if (!s) return refus(401);
   const c = (await jsonBorne(requete)) as { actif?: unknown } | null;
   if (typeof c?.actif !== "boolean") return refus(400, TC.erreurChamps);
-  const p = await pontDe(await pret(), s.user);
-  if (!p) return refus(403);
+  const i = await interrupteurDe(await pret(), s.user);
+  // Éteindre reste ouvert à qui n'a plus l'espace de l'entreprise ; allumer, non.
+  if (!i || (c.actif && !i.pont)) return refus(403);
   try {
-    return Response.json({ actif: await poserPont(p, c.actif) }, { headers: { "cache-control": "no-store" } });
+    return Response.json({ actif: c.actif && i.pont ? await allumerPont(i.pont) : await eteindrePonts(i.titulaire) }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error("pont avec l'entreprise :", e instanceof RefusPorte ? e.statut : "panne");
     return refus(e instanceof RefusPorte && e.statut === 409 ? 409 : 503);

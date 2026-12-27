@@ -33,9 +33,9 @@ Le 27.12.2026, Thomas a décidé que les tâches en plusieurs étapes d'une entr
 2. **La question est une donnée, jamais une consigne.** Elle vient d'un visiteur. Elle est bornée (600 signes, comme `megga_questions`), posée dans un bloc qui ne se ferme pas de l'intérieur, et la tâche qui la lit est d'origine « contenu ». La réponse s'écrit sans outil : pendant la rédaction, le clone n'a accès à aucun compte.
 3. **Le destinataire ne vient jamais du modèle.** La réponse validée est rattachée à la question par la table du pont. Rien de ce que le modèle écrit ne choisit à qui elle part.
 4. **Le titulaire voit tout ce qui partira.** La réponse est écrite avec ce que le clone sait de lui : sa validation est la seule barrière avant l'entreprise. La carte montre la question et la réponse en entier.
-5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par lien, 2 crédits chacune, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
+5. **Un tiers ne fait pas dépenser sans borne.** Dix questions par jour et par clone, 2 crédits chacune, aucun achat à l'usage. Un clone arrêté, en attente de paiement ou sans crédits ne prépare rien : la question est rendue « indisponible », et WhatsApp reste le seul canal.
 6. **Une clé propre au pont.** La porte de l'entreprise n'a jamais la clé de la console (`CLE_CONSOLE`), qui donne tout pouvoir sur les titulaires. Sa clé (`CLE_PONT`) n'ouvre que les routes du pont.
-7. **Le lien est consenti et se retire.** Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment. La porte de l'entreprise n'envoie rien pour un gestionnaire qui n'est pas lié.
+7. **Le lien est consenti et se retire.** Un clone a un seul lien à la fois : en allumer un éteint le précédent. Le titulaire peut toujours éteindre, même s'il n'a plus l'espace de l'entreprise. Sans lien allumé par le titulaire, un dépôt est refusé, même pour une adresse qui a un clone. Le lien éteint, les questions en attente se ferment. La porte de l'entreprise n'envoie rien pour un gestionnaire qui n'est pas lié.
 8. **La première réponse gagne.** Côté entreprise, une question se prend une seule fois (WhatsApp ou clone). Côté clone, une question fermée ne se valide plus.
 9. **Rien du clone ne remonte, hormis l'état et la réponse validée.** Pas de motif, pas de brouillon écarté, pas de texte corrigé avant correction.
 10. **L'instance n'appelle personne.** Le retour se fait par relevé : la porte de l'entreprise vient lire. Le moteur du clone garde sa règle, aucune sortie réseau hors des modèles et des comptes du titulaire.
@@ -78,8 +78,8 @@ Toutes sous `/pont/`, en `Bearer CLE_PONT`, sans cache.
 
 Et, pour la console (`Bearer CLE_CONSOLE`) :
 
-- `POST /interne/pont` avec `{ titulaire, client, gestionnaire, actif }` pose ou retire le lien. L'adresse doit être celle du titulaire : son empreinte est relue dans l'annuaire, `409` sinon.
-- `POST /interne/pont/etat` avec `{ titulaire, client }` rend `{ actif }`, pour l'interrupteur.
+- `POST /interne/pont` avec `{ titulaire, client, gestionnaire, actif }` pose ou retire le lien. L'adresse doit être celle du titulaire : son empreinte est relue dans l'annuaire, `409` sinon. Pour éteindre, `{ titulaire, actif: false }` suffit : tous ses liens s'éteignent.
+- `POST /interne/pont/etat` avec `{ titulaire }` rend `{ actif }`, pour l'interrupteur : un lien allumé, avec quelque entreprise que ce soit.
 
 Sans `CLE_PONT` posée, ou avec une autre clé, les routes `/pont/` répondent comme toute route sans session (`401`). Une `CLE_PONT` égale à `CLE_CONSOLE` ferme le pont.
 
@@ -104,7 +104,7 @@ Le lien a deux verrous : la ligne de l'annuaire, et l'accord rangé dans l'insta
 
 ### L'outil du clone
 
-`repondre_question { ref, corps }`, genre « envoyer », dans un domaine à lui (« entreprise »). Ce domaine n'a pas de curseur : la décision propose toujours. Une réponse validée ne compte donc pas comme un e-mail envoyé (ni « la première fois », ni « Tout valider » après cinq validations, ni les leçons d'autonomie), et une boîte débranchée ne la retient pas. Ici `ref` est le rang de la question dans l'instance, posé par le moteur. Il n'est offert à aucun modèle : le moteur le pose lui-même dans « À valider » avec la réponse rédigée. Le champ `corps` rend la carte corrigeable comme celle d'un e-mail. Au « oui », sa main range la réponse et passe la question à `repondue` ; elle n'envoie rien. La réponse est rangée sans aucun signe invisible, et jamais coupée : au-delà de 1 500 signes (ce que l'agent de l'entreprise remet à un visiteur, comme pour une réponse dictée sur WhatsApp), le « oui » est refusé et la carte reste.
+`repondre_question { ref, corps }`, genre « envoyer », dans un domaine à lui (« entreprise »). Ce domaine n'a pas de curseur : la décision propose toujours. Une réponse validée ne compte donc pas comme un e-mail envoyé (ni « la première fois », ni « Tout valider » après cinq validations, ni les leçons d'autonomie), et une boîte débranchée ne la retient pas. Ici `ref` est le rang de la question dans l'instance, posé par le moteur. Il n'est offert à aucun modèle : le moteur le pose lui-même dans « À valider » avec la réponse rédigée. Le champ `corps` rend la carte corrigeable comme celle d'un e-mail. Au « oui », sa main range la réponse et passe la question à `repondue` ; elle n'envoie rien. La réponse est rangée sans aucun signe qui ne se dessine pas, toute espace ramenée à une espace simple, et jamais coupée : au-delà de 1 500 signes (ce que l'agent de l'entreprise remet à un visiteur, comme pour une réponse dictée sur WhatsApp), le « oui » est refusé et la carte reste.
 
 ## Les quatre parties
 
@@ -182,7 +182,7 @@ Pour chacune, dans cet ordre :
 
 ## La console (5d)
 
-L'interrupteur « Recevoir les questions de l'agent de mon entreprise » est dans les Réglages du clone, Général, sous « Votre entreprise ». Il apparaît pour un compte qui a son clone et l'espace d'une seule entreprise, quand la porte du clone dit l'état du lien. Le navigateur n'envoie que « allumé » ou « éteint » : le titulaire, l'entreprise et l'adresse sont relus du compte à chaque appel.
+L'interrupteur « Recevoir les questions de l'agent de mon entreprise » est dans les Réglages du clone, Général, sous « Votre entreprise ». Il apparaît pour un compte qui a son clone et l'espace d'une seule entreprise, quand la porte du clone dit l'état du lien. Sans cet espace (parti de l'entreprise, ou entré dans une seconde), il n'apparaît que si un lien est resté allumé, et ne sert qu'à l'éteindre. Le navigateur n'envoie que « allumé » ou « éteint » : le titulaire, l'entreprise et l'adresse sont relus du compte à chaque appel.
 
 La carte montre la question et la réponse en entier. « Modifier » ouvre la réponse, 1 500 signes au plus. Elle n'entre jamais dans un lot : la porte ne le propose pas, l'écran l'écarte et la route le refuse.
 
@@ -204,19 +204,19 @@ Faite le 22.12.2026, avant le premier commit. Aucun constat bloquant ; ce qu'ell
 - le `ref` qui ne se réutilise jamais (voir plus haut) ;
 - le domaine propre au pont, à la place de « mails » ;
 - la réponse nettoyée de ses signes invisibles, côté rédaction comme au « oui » : sans cela, un visiteur pouvait demander au modèle de cacher une donnée du titulaire dans un texte que la carte ne montre pas ;
-- la rédaction qui ne cherche rien dans le dossier du titulaire d'après les mots du visiteur : seuls ses faits stables, ses règles et son style y entrent ;
+- la rédaction qui ne cherche rien dans le dossier du titulaire d'après les mots du visiteur : seuls ses faits stables, ses règles et la description de son style y entrent, jamais ses contacts, ses décisions ni un extrait de ses e-mails (complété le 27.12.2026) ;
 - l'index de l'annuaire, qui gardait des lignes impossibles à acquitter (une question rejouée après son accusé, une ligne purgée de l'instance) : ses instances auraient été réveillées à chaque relevé, sans fin ;
 - une question rangée que rien n'a préparée en une heure (l'instance arrêtée pendant la rédaction) : rendue « indisponible » ;
 - un lien resté dans l'annuaire après un changement d'adresse : il ne dépose plus, et celui qui tient l'adresse le remplace.
 
 ## Ce que le côté clone laisse ouvert
 
-- **Dix questions par jour font 20 crédits**, soit 600 par mois : plus que les 400 de l'offre Plus. Le plafond borne le pire jour, pas le mois. À revoir avec les premiers usages.
+- **Dix questions par jour font 20 crédits**, soit 600 par mois : plus que les 400 de l'offre Plus. Le plafond borne le pire jour, pas le mois. Le pont n'achète jamais de tranche, mais des crédits épuisés par lui peuvent en faire acheter une à la tâche suivante du titulaire, s'il a allumé l'usage payant. À revoir avec les premiers usages.
 - **Une question qui prend les deux derniers crédits** met le clone en attente : sa propre carte ne se valide plus tant que les crédits ne reviennent pas.
 - **Un retour d'une instance à un instant donné** (la restauration) peut laisser le réglage du lien en désaccord avec l'annuaire : l'interrupteur se lit alors éteint, et le titulaire le rallume.
 - **Le Journal par jour (lot J2) ne montre pas encore la question.** La réponse validée est au journal d'aujourd'hui (un épisode, sa cause « entreprise »). La tâche qui l'a rédigée n'a pas de cause rangée, pour ne pas se fondre dans la ligne du tri des e-mails : l'écran du Journal par jour devra la nommer.
 - **Le titulaire n'est pas prévenu** qu'une question l'attend, hors du compteur d'« À valider ». Le gabarit d'e-mail « X attend votre accord » existe et n'est branché nulle part.
-- **Un compte qui perd l'espace de l'entreprise ne voit plus l'interrupteur.** Son lien reste allumé tant que l'entreprise le garde parmi ses gestionnaires (`GESTIONNAIRES`). Il faut l'en retirer.
+- **Un compte qui perd l'espace de l'entreprise garde son lien allumé** tant que l'entreprise le garde parmi ses gestionnaires (`GESTIONNAIRES`). Il peut l'éteindre lui-même ; l'entreprise doit aussi l'en retirer, comme pour WhatsApp.
 - **Un visiteur qui demande au clone s'il est une IA** reçoit la phrase d'identité du clone : la règle de la passerelle vaut ici aussi.
 
 ## Hors de ce lot

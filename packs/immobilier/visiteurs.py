@@ -64,6 +64,9 @@ DELAI_SUIVI = 6 * 3600
 OUVERTES_DU_PONT, CLOSES_DU_PONT, LOT_DU_PONT, LOT_DES_CLOSES = 2 * JOUR, 5 * JOUR, 50, 200
 ADRESSE_DU_PONT = re.compile(r"[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}")
 REF_DU_PONT = re.compile(r"[A-Za-z0-9]{1,8}\.\d{1,12}\.[0-9A-Fa-f]{8}")
+# Ce qui ne se dessine pas sans être un format (« Default_Ignorable_Code_Point », que Python ne donne pas) : U+034F, les
+# remplissages hangul, les voyelles khmères muettes, les sélecteurs de variante, et le braille vide.
+CACHES_DU_PONT = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
 REPONSE_MAX = 1500  # un message au visiteur : la réponse dictée sur WhatsApp y est coupée, celle du pont refusée au-delà
 RECENTS = 7 * JOUR  # une fiche ou une question récente : le visiteur que le courtier nomme, et ses questions ouvertes
 DEBUT, FIN = 9, 20  # le visiteur n'est jamais prévenu la nuit (heure du client)
@@ -118,13 +121,13 @@ def ref_du_pont(q: dict, adresse: str) -> str:
 
 
 def texte_du_pont(t) -> str:
-    """La réponse venue du clone, telle qu'elle part : sans signe de contrôle ni signe invisible (largeur nulle, sens
-    d'écriture forcé, signes « tag », sélecteurs de variante), les retours à la ligne gardés. Le clone les retire déjà ;
-    ce côté ne s'en remet pas à lui."""
-    garde = "".join(c for c in unicodedata.normalize("NFC", str(t or "")).replace("\r\n", "\n").replace("\t", " ")
-                    if c == "\n" or not (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp")
-                                         or "\ufe00" <= c <= "\ufe0f" or "\U000e0100" <= c <= "\U000e01ef"))
-    return garde.strip()
+    """La réponse venue du clone, telle qu'elle part : sans signe de contrôle ni signe qui ne se dessine pas, toute espace
+    ramenée à une espace simple, les retours à la ligne gardés (deux de suite au plus). Le clone le fait déjà
+    (clone/src/titulaire/pont.ts, visible) ; ce côté ne s'en remet pas à lui."""
+    lignes = re.sub("[\u2028\u2029]", "\n", unicodedata.normalize("NFC", str(t or "")).replace("\r\n", "\n"))
+    garde = "".join(" " if c == "\t" or unicodedata.category(c) == "Zs" else c for c in lignes
+                    if c in "\n\t" or not (unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") or CACHES_DU_PONT.match(c)))
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r" ?\n ?", "\n", re.sub(" +", " ", garde))).strip()
 
 
 def langue_du_pont(langue) -> str:

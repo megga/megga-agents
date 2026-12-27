@@ -71,7 +71,7 @@ describe("l'interrupteur : ses droits", () => {
     expect(porte.appels).toEqual([{ chemin: "/interne/pont", corps: { titulaire: "t_fleuriste", client: "fleuriste-geneve", gestionnaire: "fleuriste@megga.test", actif: true }, cle: `Bearer ${JETON}` }]);
     porte.reponse = { actif: false };
     expect(await (await basculer({ actif: false })).json()).toEqual({ actif: false });
-    expect(porte.appels[1].corps).toMatchObject({ actif: false });
+    expect(porte.appels[1].corps).toEqual({ titulaire: "t_fleuriste", actif: false });
   });
 
   it("sans clone, sans entreprise, l'équipe de MEGGA, plusieurs entreprises : 403, rien ne part", async () => {
@@ -79,6 +79,18 @@ describe("l'interrupteur : ses droits", () => {
       etat.qui = qui;
       expect((await basculer({ actif: true })).status, qui).toBe(403);
     }
+    expect(porte.appels).toEqual([]);
+  });
+
+  it("sans l'espace d'une seule entreprise, éteindre reste possible à qui a un clone, et à lui seul", async () => {
+    porte.reponse = { actif: false };
+    for (const qui of ["seul", "agence"]) {
+      etat.qui = qui;
+      expect((await basculer({ actif: false, titulaire: "t_fleuriste" })).status, qui).toBe(200);
+      expect(porte.appels.pop()).toMatchObject({ chemin: "/interne/pont", corps: { titulaire: `t_${qui}`, actif: false } });
+    }
+    etat.qui = "sans-clone";
+    expect((await basculer({ actif: false })).status).toBe(403);
     expect(porte.appels).toEqual([]);
   });
 
@@ -113,15 +125,17 @@ describe("l'interrupteur dans Général", () => {
     expect(await page()).toBe(true);
     porte.reponse = { actif: false };
     expect(await page()).toBe(false);
-    expect(porte.appels[0]).toMatchObject({ chemin: "/interne/pont/etat", corps: { titulaire: "t_fleuriste", client: "fleuriste-geneve" } });
+    expect(porte.appels[0]).toMatchObject({ chemin: "/interne/pont/etat", corps: { titulaire: "t_fleuriste" } });
   });
 
-  it("sans entreprise : rien, et rien demandé à la porte ; une panne ou une porte d'avant le pont : rien non plus", async () => {
+  it("sans entreprise : la ligne ne se montre que si un lien est resté allumé ; une panne ou une porte d'avant le pont : rien non plus", async () => {
     for (const qui of ["seul", "equipe", "agence"]) {
       etat.qui = qui;
+      porte.reponse = { actif: false };
       expect(await page(), qui).toBeNull();
+      porte.reponse = { actif: true };
+      expect(await page(), qui).toBe(true);
     }
-    expect(porte.appels).toEqual([]);
     etat.qui = "fleuriste";
     porte.statut = 404;
     expect(await page()).toBeNull();

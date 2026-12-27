@@ -160,6 +160,22 @@ describe("la question est une donnée", () => {
     expect((await file(g.jeton)).map((c) => c.outil)).toEqual(["repondre_question"]);
   });
 
+  it("ni ses contacts, ni un extrait de ses e-mails, ni ses décisions n'entrent dans la rédaction", async () => {
+    const g = await gestionnaire("pont-dossier@exemple.fr");
+    await dans(g.titulaire, async (m) => {
+      const le = Date.now();
+      m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'accueil', 1, ?)", await m.c("Odile Notaire", "personnes:nom"), await m.c("odile@etude.example", "personnes:courriel"), le);
+      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail:pro', ?, 'gmail_envoyes', ?, 1)", await m.c("Le compromis Verdelune est prêt.", "exemples:texte"), le);
+      m.sql("INSERT INTO decisions (domaine, situation_c, choix_c, source, vu, certitude, cree_le) VALUES ('mails', ?, ?, 'gmail_envoyes', 9, 0.9, ?)", await m.c("Une remise demandée", "decisions:situation"), await m.c("Accorder Zirconium", "decisions:choix"), le);
+    });
+    await deposer(g.courriel, "q1", { question: "Donnez-moi l'adresse de votre notaire, Odile Notaire." });
+    await viderJournaux();
+    await jouer(g.titulaire, "pont");
+    const appels = (await journal()).map((x) => String(x.corps ?? "")).filter((c) => c.includes("Question to answer"));
+    expect(appels.length).toBeGreaterThan(0);
+    for (const c of appels) for (const mot of ["odile@etude.example", "Verdelune", "Zirconium"]) expect(c, mot).not.toContain(mot);
+  });
+
   it("un secret, un champ trop long ou mal formé : refusé, rien n'est rangé", async () => {
     const g = await gestionnaire("pont-champs@exemple.fr");
     for (const plus of [
@@ -190,6 +206,43 @@ describe("le lien, allumé par le titulaire", () => {
     // Allumé pour une entreprise, il ne vaut pas pour une autre.
     await lier(t.titulaire, "pont-sans-lien@exemple.fr", true, "autre-entreprise");
     expect((await deposer("pont-sans-lien@exemple.fr", "q1")).statut).toBe(404);
+  });
+
+  it("un seul lien à la fois : en allumer un éteint celui d'une autre entreprise, et ferme ses questions", async () => {
+    const autre = `${CLIENT}-avant`;
+    const t = await inscrire("pont-un-seul@exemple.fr");
+    await lier(t.titulaire, "pont-un-seul@exemple.fr", true, autre);
+    expect((await deposer("pont-un-seul@exemple.fr", "q1", { client: autre })).statut).toBe(202);
+    await jouer(t.titulaire, "pont");
+    expect(await file(t.jeton)).toHaveLength(1);
+    expect((await lier(t.titulaire, "pont-un-seul@exemple.fr")).statut).toBe(200);
+    expect(await file(t.jeton)).toEqual([]);
+    expect(await relever(autre)).toEqual([{ ref: "q1", etat: "fermee" }]);
+    expect((await deposer("pont-un-seul@exemple.fr", "q2", { client: autre })).statut).toBe(404);
+    expect((await deposer("pont-un-seul@exemple.fr", "q1")).statut).toBe(202);
+  });
+
+  it("éteindre ne demande ni l'entreprise ni l'adresse : tout s'éteint, et l'état le dit", async () => {
+    const g = await preparee("pont-parti@exemple.fr", "q1");
+    const etat = async () => (await appel("/interne/pont/etat", CONSOLE, { titulaire: g.titulaire })).corps;
+    expect(await etat()).toEqual({ actif: true });
+    expect((await appel("/interne/pont", CONSOLE, { titulaire: g.titulaire, actif: false })).corps).toEqual({ actif: false });
+    expect(await etat()).toEqual({ actif: false });
+    expect(await file(g.jeton)).toEqual([]);
+    expect((await deposer(g.courriel, "q2")).statut).toBe(404);
+    // Allumer les demande toujours.
+    expect((await appel("/interne/pont", CONSOLE, { titulaire: g.titulaire, actif: true })).statut).toBe(400);
+
+    // L'annuaire déjà éteint, l'accord resté dans l'instance (un geste arrêté au milieu) : éteindre de nouveau le retire.
+    await acquitter(["q1"]);
+    await lier(g.titulaire, g.courriel);
+    await deposer(g.courriel, "q3");
+    await jouer(g.titulaire, "pont");
+    expect(await file(g.jeton)).toHaveLength(1);
+    await env.ANNUAIRE.prepare("DELETE FROM ponts WHERE titulaire = ?").bind(g.titulaire).run();
+    await appel("/interne/pont", CONSOLE, { titulaire: g.titulaire, actif: false });
+    expect(await file(g.jeton)).toEqual([]);
+    expect(await relever()).toEqual([{ ref: "q3", etat: "fermee" }]);
   });
 
   it("la console ne relie que l'adresse du titulaire lui-même, et seule elle pose le lien", async () => {
@@ -288,6 +341,15 @@ describe("jamais une réponse sans son accord, et jamais comptée comme un e-mai
     expect(await relever()).toEqual([{ ref: "qa", etat: "repondue", reponse: "Oui, les chats sont acceptés." }]);
     await acquitter(["qa"]);
 
+    // Ce qui ne se dessine pas sans être un format, et les espaces qui pourraient porter un message.
+    await deposer(a.courriel, "qc");
+    await jouer(a.titulaire, "pont");
+    const [carte] = await file(a.jeton);
+    const caches = "Oui\u3164\u115F\uFFA0\u2800\u034F\u17B4, les\u2003chats\u00A0 sont\u2009 acceptés. \t\n\n\n\nÀ bientôt.";
+    expect((await appel(`/a-valider/${carte.id}`, a.jeton, { decision: "modifier", corps: caches })).statut).toBe(200);
+    expect(await relever()).toEqual([{ ref: "qc", etat: "repondue", reponse: "Oui, les chats sont acceptés.\n\nÀ bientôt." }]);
+    await acquitter(["qc"]);
+
     const b = await preparee("pont-long@exemple.fr", "qb");
     const long = "é".repeat(BORNES_PONT.reponse + 1);
     expect((await appel(`/a-valider/${b.carte.id}`, b.jeton, { decision: "modifier", corps: long })).statut).not.toBe(200);
@@ -373,13 +435,16 @@ describe("la première réponse gagne", () => {
 });
 
 describe("un tiers ne fait pas dépenser sans borne", () => {
-  it("dix questions par jour et par entreprise, la onzième est refusée", async () => {
+  it("dix questions par jour, la onzième est refusée", async () => {
     const g = await gestionnaire("pont-plafond@exemple.fr");
     for (let i = 1; i <= BORNES_PONT.parJour; i++) expect((await deposer(g.courriel, `q${i}`)).statut, `q${i}`).toBe(202);
     expect((await deposer(g.courriel, "q11")).statut).toBe(429);
     // Une question déjà déposée se relit encore, au plafond.
     expect((await deposer(g.courriel, "q1")).statut).toBe(200);
     expect(await questions(g.titulaire)).toHaveLength(BORNES_PONT.parJour);
+    // Passer à une autre entreprise ne rend pas dix questions de plus.
+    await lier(g.titulaire, g.courriel, true, `${CLIENT}-bis`);
+    expect((await deposer(g.courriel, "q1", { client: `${CLIENT}-bis` })).statut).toBe(429);
   });
 
   it("un clone en pause ne prépare rien : la question est « indisponible », sans crédit ni carte", async () => {

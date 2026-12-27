@@ -320,6 +320,11 @@ export class Titulaire extends DurableObject<Env> {
     this.m.titulaire;
     await this.enSerie(async () => pont.poserLien(this.m, client, actif));
   }
+  /** Tous ses liens, éteints d'un coup : rend la main au titulaire même s'il n'a plus l'espace de l'entreprise. */
+  async eteindrePonts(): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.eteindre(this.m));
+  }
   async pontActif(client: string): Promise<boolean> {
     this.m.titulaire;
     return pont.lienActif(this.m, client);

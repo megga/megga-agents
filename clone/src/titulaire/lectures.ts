@@ -208,7 +208,7 @@ export async function dossier(
   parSens = true,
   exclure: Set<number> = new Set(),
   consignes: (d: Dossier) => string = consignesClone,
-): Promise<{ stable: string; variable: string; exemptes?: Exemptes }> {
+): Promise<{ stable: string; variable: string; /** La première ligne de `variable`, seule : l'heure du titulaire (pont.ts). */ heure: string; exemptes?: Exemptes }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -340,7 +340,7 @@ export async function dossier(
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;
   const tour = dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER - heure.length - 1);
-  return { stable, variable: tour ? `${heure}\n${tour}` : heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
+  return { stable, variable: tour ? `${heure}\n${tour}` : heure, heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
 }
 
 /**

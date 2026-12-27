@@ -9,10 +9,9 @@
 // - la réponse n'est jamais envoyée d'office : le moteur la met lui-même dans « À valider » (repondre_question, offert à aucun
 //   modèle), et la décision d'autonomie reste celle de toute action née d'un contenu (toujours proposée, jamais en lot) ;
 // - le destinataire ne vient jamais du modèle : la réponse validée est rattachée à la question par cette table ;
-// - un tiers ne fait pas dépenser sans borne : dix questions par jour et par entreprise, et jamais une tranche de l'usage
+// - un tiers ne fait pas dépenser sans borne : dix questions par jour, et jamais une tranche de l'usage
 //   achetée (les mêmes contrôles qu'une routine, avant tout appel de modèle et tout crédit).
 
-import { sansInvisibles } from "../../commun/gestes";
 import { POIDS } from "../../commun/offres";
 import { arrete, attente } from "./abonnement";
 import { dossier } from "./lectures";
@@ -27,7 +26,7 @@ export const REPONDRE_QUESTION = "repondre_question";
 /** L'échéance qui prépare une question rangée (instance.ts, alarm). */
 export const ECHEANCE_PONT = "pont";
 
-/** Les bornes du contrat : les textes en signes, les questions d'une entreprise par 24 heures. */
+/** Les bornes du contrat : les textes en signes, les questions par 24 heures, toutes entreprises confondues. */
 // reponse : 1 500 signes, ce que l'agent de l'entreprise remet à un visiteur (packs/immobilier/visiteurs.py, repondre_visiteur).
 // Une réponse plus longue ne partirait pas entière : elle est refusée ici, au « oui », où le titulaire peut la raccourcir.
 export const BORNES_PONT = { client: 64, ref: 40, question: 600, nom: 80, sujet: 120, reponse: 1500, parJour: 10, releve: 50 } as const;
@@ -70,11 +69,24 @@ const ligne = (v: unknown, max: number) =>
     .slice(0, max)
     .join("")
     .trim();
+/** Ce qui ne se dessine pas : tout signe ignorable par défaut (remplissages hangul et U+034F compris), les formats, le braille vide. */
+const CACHES = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2800]/gu;
 /**
- * La réponse, telle qu'elle sera relevée : sans aucun signe qui ne se voit pas (largeur nulle, sens d'écriture forcé, signes
- * « tag »), pour que le titulaire lise sur la carte tout ce qui partira vers le visiteur. Les sauts de ligne restent.
+ * La réponse, telle qu'elle sera relevée : sans aucun signe qui ne se voit pas, pour que le titulaire lise sur la carte tout ce
+ * qui partira vers le visiteur. Les blancs aussi pourraient porter un message : toute espace devient une espace simple, une
+ * seule à la fois, jamais en bout de ligne. Les sauts de ligne restent, deux de suite au plus. La même règle vaut côté
+ * entreprise (packs/immobilier/visiteurs.py, texte_du_pont).
  */
-const visible = (t: string) => sansInvisibles(t.normalize("NFC")).replace(/[^\P{C}\n\t]/gu, "").trim();
+const visible = (t: string) =>
+  t
+    .normalize("NFC")
+    .replace(CACHES, "")
+    .replace(/[\u2028\u2029]/g, "\n")
+    .replace(/[^\P{C}\n\t]/gu, "")
+    .replace(/[\t\p{Zs}]+/gu, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 const signes = (t: string) => [...t].length;
 /** Un texte qui ne ferme jamais le bloc de données où il est placé (comme premier.ts, dansLeBloc). */
 const dansLeBloc = (t: string) => t.replace(/>{3,}/g, (x) => x.split("").join(" ")).replace(/<{3,}/g, (x) => x.split("").join(" "));
@@ -86,13 +98,23 @@ const cleLien = (client: string) => `pont:${client}`;
 export const lienActif = (m: Magasin, client: string): boolean => m.reglage(cleLien(client)) === "1";
 
 /**
- * Allumer ou éteindre le pont avec une entreprise (la console, à la demande du titulaire). Éteint, ses questions qui attendent
- * se ferment : leurs cartes quittent « À valider », et plus rien ne se prépare pour elle.
+ * Allumer ou éteindre le pont avec une entreprise (la console, à la demande du titulaire). Un seul lien à la fois : en allumer
+ * un éteint celui d'une autre entreprise. Éteint, ses questions qui attendent se ferment : leurs cartes quittent « À valider »,
+ * et plus rien ne se prépare pour elle.
  */
 export function poserLien(m: Magasin, client: string, actif: boolean): void {
+  if (actif) eteindre(m, client);
   m.poser(cleLien(client), actif ? "1" : "0");
   if (actif) return;
   for (const q of m.sql<Ligne>("SELECT * FROM pont_questions WHERE client = ? AND etat IN ('recue', 'preparee')", client)) fermerUne(m, q);
+}
+
+/** Éteindre tous les liens du titulaire, sauf celui de l'entreprise `sauf`. */
+export function eteindre(m: Magasin, sauf = ""): void {
+  for (const { cle } of m.sql<{ cle: string }>("SELECT cle FROM reglages WHERE cle GLOB 'pont:*' AND valeur = '1'")) {
+    const client = cle.slice(cleLien("").length);
+    if (client !== sauf) poserLien(m, client, false);
+  }
 }
 
 /**
@@ -126,7 +148,7 @@ export type Depot = { client: string; ref: string; question: string; nom?: strin
 
 /**
  * Une question déposée par la porte de l'entreprise. Une fois par (client, ref) : rejouée, elle rend son état du moment.
- * « sans-lien » : le titulaire n'a pas allumé le pont ; « plafond » : dix questions de cette entreprise en 24 heures. Un clone
+ * « sans-lien » : le titulaire n'a pas allumé le pont ; « plafond » : dix questions en 24 heures. Un clone
  * qui ne peut pas préparer (en pause, arrêté, sans crédits) la range « indisponible », d'emblée finale : WhatsApp reste le
  * seul canal, et rien n'est tenté plus tard à l'insu du titulaire.
  */
@@ -142,7 +164,7 @@ export async function deposer(m: Magasin, d: Depot): Promise<{ etat: EtatPont; n
   // `remise` : l'entreprise a déjà accusé réception de son état ; la porte ne la remet pas dans son index.
   if (deja) return { etat: fixer(m, deja), nouvelle: false, remise: deja.remis_le !== null };
   const maintenant = Date.now();
-  if (m.compte("SELECT COUNT(*) AS n FROM pont_questions WHERE client = ? AND recu_le > ?", client, maintenant - 86_400_000) >= BORNES_PONT.parJour) return "plafond";
+  if (m.compte("SELECT COUNT(*) AS n FROM pont_questions WHERE recu_le > ?", maintenant - 86_400_000) >= BORNES_PONT.parJour) return "plafond";
   const nom = ligne(d.nom, BORNES_PONT.nom);
   const sujet = ligne(d.sujet, BORNES_PONT.sujet);
   const langue = /^[a-z]{2}$/.test(String(d.langue ?? "")) ? String(d.langue) : null;
@@ -180,8 +202,9 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
   const sujet = q.sujet_c ? await m.d(q.sujet_c, "pont:sujet").catch(() => "") : "";
   const tache = crypto.randomUUID();
   m.sql("UPDATE pont_questions SET tache = ? WHERE id = ?", tache, id);
-  // Le dossier stable du titulaire, sans rien chercher d'après la question : un visiteur ne choisit pas, par ses mots, quelles
-  // personnes, quels faits ni quelles décisions du titulaire entrent dans la rédaction.
+  // Le dossier stable du titulaire (ses faits, ses règles, la description de son style), sans rien chercher d'après la question.
+  // De la partie variable, l'heure seule : ses contacts, des extraits de ses e-mails et ses décisions n'ont rien à faire devant
+  // la question d'un inconnu, qui pourrait les demander.
   const d = await dossier(m, "", false);
   const r = await executerTache(m, {
     id: tache,
@@ -190,7 +213,7 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
     style: true,
     cout: POIDS.style,
     systeme: `${d.stable}\n${CONSIGNE}`,
-    variable: d.variable,
+    variable: d.heure,
     ...(d.exemptes ? { exemptes: d.exemptes } : {}),
     outils: [],
     nouveaux: [
