@@ -90,7 +90,8 @@ function carteEnCellules(t: string): boolean {
 
 /**
  * Le format d'un IBAN dans chaque pays, après ses deux lettres et sa clé : n des chiffres, a des lettres, c les deux, et leur nombre.
- * D'abord le registre (ISO 13616), puis les pays qui emploient la même écriture sans y être inscrits (le Burkina Faso en a deux).
+ * D'abord le registre (ISO 13616), puis ses anciens formats, que de vieux documents gardent, puis les pays qui emploient la même
+ * écriture sans y être inscrits (le Burkina Faso en a deux).
  */
 const FORMATS_IBAN = new Map<string, RegExp[]>();
 for (const format of (
@@ -100,6 +101,7 @@ for (const format of (
   "LI n5c12,LT n16,LU n3c13,LV a4c13,LY n21,MC n10c11n2,MD c20,ME n18,MK n3c10n2,MN n16,MR n23,MT a4n5c18,MU a4n19a3,NI a4n20,NL a4n10," +
   "NO n11,OM n3c16,PK a4c16,PL n24,PS a4c21,PT n21,QA a4c21,RO a4c16,RS n18,RU n14c15,SA n2c18,SC a4n20a3,SD n14,SE n20,SI n15,SK n20," +
   "SM a1n10c12,SO n19,ST n21,SV a4n20,TL n19,TN n20,TR n6c16,UA n6c19,VA n18,VG a4n16,XK n16,YE a4n4c18," +
+  "BI n12,CR n17,EG n23,NI a4n24," +
   "AO n21,BF c2n22,BF c2n21,BJ c2n22,CF n23,CG n23,CI c2n22,CM n23,CV n21,DZ n22,GA n23,GQ n23,GW c2n19,IR n22,KM n23,MA n24,MG n23," +
   "ML c2n22,MZ n21,NE c2n22,SN c2n22,TD n23,TG c2n22"
 ).split(",")) {
@@ -111,11 +113,11 @@ for (const format of (
 /** Ce qui, au début d'une suite de signes en majuscules, a le format exact d'un IBAN de son pays. */
 const auFormat = (s: string): string[] => (FORMATS_IBAN.get(s.slice(0, 2)) ?? []).flatMap((f) => f.exec(s)?.[0] ?? []);
 
-/** Les pays hors du registre : plusieurs écritures y ont cours, et seule la forme générale leur est demandée. */
+/** Les pays hors du registre : plusieurs écritures y ont cours, et `ibanValide` leur demande la forme générale, pas leur ligne de la table. */
 const HORS_REGISTRE = /^(?:AO|BJ|CG|CI|CM|CV|DZ|GA|GQ|GW|IR|KM|MA|MG|ML|MZ|NE|SN|TD|TG)/;
 /**
  * IBAN : forme et clé de contrôle (mod 97). Une référence (« FR26-1028-2952 ») ou un UUID en a parfois la forme et la clé : un pays du
- * registre, ou un code écrit de A à F, ne compte que dans son format exact. Les autres gardent la forme générale.
+ * registre, ou un code écrit de A à F, ne compte que dans un de ses formats exacts. Les autres gardent la forme générale.
  */
 function ibanValide(brut: string): boolean {
   const s = sansEspaces(brut).toUpperCase();
@@ -978,10 +980,11 @@ export function trouveCle(t: string, borne?: number): boolean {
 
 /**
  * Les groupes du compte dans les pays où il s'écrit aussi comme avant l'IBAN : la banque, le guichet, le compte et sa clé, dans l'ordre
- * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les
- * huit et dix chiffres de l'Allemagne se lisent déjà par quatre.
+ * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les six
+ * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »). Les huit et dix chiffres de
+ * l'Allemagne se lisent déjà par quatre.
  */
-const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13] };
+const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 8] };
 const IBAN_NATIONAL = new RegExp(
   `\\b(?=((?:${Object.entries(GROUPES_NATIONAUX).map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`).join("|")})\\b))`,
   "gi",
@@ -1027,8 +1030,11 @@ function carteDans(t: string): boolean {
     if (touche(m.index, m.index + m[1].length) && debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s))) return true;
   return false;
 }
-/** Huit nombres de trois ou quatre chiffres à la suite, ou plus : une liste (des codes postaux, des quantités), et non une carte. */
-const LISTE = /\b(?:\d{3,4}(?: {1,3}|[./-])){7,}\d{3,4}\b/g;
+/**
+ * Huit nombres de trois ou quatre chiffres à la suite, ou plus, séparés par le même signe : une liste (des codes postaux, des quantités),
+ * et non une carte. Une liste à espaces n'entame pas un numéro écrit avec un autre signe, juste avant ou juste après elle.
+ */
+const LISTE = /(?<!\d[./-])\b(?:\d{3,4} {1,3}){7,}\d{3,4}\b(?![./-]\d)|\b\d{3,4}([./-])(?:\d{3,4}\1){6,}\d{3,4}\b/g;
 /**
  * Une carte en groupes après un autre nombre (« 26.12.2026 4111 1111 1111 1111 ») : elle se cherche à chaque début de groupe, en
  * 4-4-4-4, 4-6-5 ou 4-6-4, le même signe entre les groupes, avec le début et la longueur d'une vraie carte. Celles qui commencent par

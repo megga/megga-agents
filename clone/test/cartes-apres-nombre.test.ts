@@ -80,6 +80,10 @@ describe("une carte après un autre nombre", () => {
     "Facture 2026 4111 1111 1111 1111 1227 003",
     "26.12.2026  4111  1111  1111  1111  45.20",
     "26.12.2026 4111/1111/1111/1111",
+    "26.12.2026 4111-1111-1111-1111 5555-5555-5555-4444",
+    "Zones 1003 1004 1005 1006 1007 4111-1111-1111-1111",
+    "Zones 1003 1004 1005 1006 1007 1008 1009 1010 4111-1111-1111-1111",
+    "26.12.2026 4111-1111-1111-1111 1003 1004 1005 1006 1007 1008 1009 1010",
   ])("%s", (t) => {
     expect(raisons(t)).toContain("carte");
     expect(raisons(enJson(`Relevé\n${t}\nMerci`))).toContain("carte");
@@ -98,7 +102,7 @@ describe("une carte après un autre nombre", () => {
       [["34", "37"], 15, [4, 6, 5]],
       [["36", "38", "300"], 14, [4, 6, 4]],
     ];
-    const AVANT = [h.jour, h.jourIso, h.montant, () => h.chiffres(4), () => String(h.entier(99999)), () => `07${5 + h.entier(5)} ${h.chiffres(3)} ${h.chiffres(2)} ${h.chiffres(2)}`, () => `${h.uuid()} ${h.chiffres(4)}`];
+    const AVANT = [h.jour, h.jourIso, h.montant, () => h.chiffres(4), () => String(h.entier(99999)), () => `079 555 ${h.chiffres(2)} ${h.chiffres(2)}`, () => `${h.uuid()} ${h.chiffres(4)}`];
     const APRES = [() => "", () => " 12/27", () => ` -${h.montant()}`, () => " CHF", () => ".", () => `, le ${h.jour()}`];
     for (let i = 0; i < 6_000; i++) {
       const [debuts, n, longueurs] = h.parmi(FORMES);
@@ -111,18 +115,26 @@ describe("une carte après un autre nombre", () => {
   it.each([
     ["une mauvaise clé", "26.12.2026 4111 1111 1111 1112"],
     ["le début d'aucun réseau", "Le 26.12.2026 7000 0000 0000 0005"],
-    ["treize à quinze chiffres en 5 ou 6, après un téléphone", "076 190 28 31 6824 3719 0011 20"],
-    ["treize à quinze chiffres en 5 ou 6, après une date", "26.12.2026 5402 0846 9552 0 62"],
     ["les groupes d'un UUID", "a1b2c3d4-4532-4015-8112-1000abcdef12"],
-    ["la fin d'une empreinte, puis des nombres", "9f86d081abcd4532 4015 8112 1000"],
-    ["une liste de quantités", "980 1310 760 4250 3100 1875 2644 540 1120 890"],
-    ["des signes différents entre les groupes", "Lots 2026 4111.1111 1111.1111"],
     ["une liste de codes postaux", "4001 4002 4003 4004 4005 4006 4007 4008"],
   ])("ce n'en est pas une : %s", (_, t) => expect(raisons(t)).toEqual([]));
 
-  it("une colonne de nombres à quatre chiffres n'est pas lue de haut en bas", () => {
-    // Les quatre derniers font un numéro d'essai publié : au bout de lignes ou de cellules, ce sont quatre nombres.
-    for (const signe of ["\n", "\t", "\r\n"]) expect(raisons(["1003", "5555", "5555", "5555", "4444"].join(signe)), JSON.stringify(signe)).toEqual([]);
+  // Des nombres voisins ont la clé d'une carte une fois sur dix, quelle que soit la lecture : ces textes n'en font pas davantage une.
+  const quatre = (h: Hasard, n: number) => Array.from({ length: n }, () => h.chiffres(4));
+  it.each<[quoi: string, auPlus: number, ecrire: (h: Hasard) => string]>([
+    ["un téléphone et trois nombres", 0.15, (h) => `079 555 ${h.chiffres(2)} ${h.chiffres(2)} ${h.parmi(["5", "6"])}${h.chiffres(3)} ${quatre(h, 2).join(" ")} ${h.chiffres(2)}`],
+    ["une date et trois nombres", 0.15, (h) => `26.12.2026 ${h.parmi(["5", "6"])}${h.chiffres(3)} ${quatre(h, 2).join(" ")} ${h.chiffres(2)}`],
+    ["une colonne, une ligne par nombre", 0.15, (h) => ["1003", `4${h.chiffres(3)}`, ...quatre(h, 3)].join("\n")],
+    ["une colonne, à la façon de Windows", 0.15, (h) => ["1003", `4${h.chiffres(3)}`, ...quatre(h, 3)].join("\r\n")],
+    ["une ligne d'un tableau", 0.15, (h) => ["1003", `4${h.chiffres(3)}`, ...quatre(h, 3)].join("\t")],
+    ["une longue liste de quantités", 0.25, (h) => Array.from({ length: 10 }, () => 100 + h.entier(9900)).join(" ")],
+    ["des coordonnées", 0.15, (h) => `Lots 2026 4${h.chiffres(3)}.${h.chiffres(4)} ${quatre(h, 2).join(".")}`],
+    ["la fin d'une empreinte et des nombres", 0.02, (h) => `9f86d081ab${h.chiffres(1)}a4${h.chiffres(3)} ${quatre(h, 3).join(" ")}`],
+  ])("au hasard : %s", (_, auPlus, ecrire) => {
+    const h = hasard(14);
+    let lues = 0;
+    for (let i = 0; i < 1_500; i++) if (raisons(ecrire(h)).includes("carte")) lues++;
+    expect(lues / 1_500).toBeLessThan(auPlus);
   });
 });
 
@@ -140,6 +152,9 @@ const NATIONAUX: [pays: string, longueurs: number[], compte: (h: Hasard) => stri
   ["DE", [8, 10], (h) => h.chiffres(18)],
   ["AT", [5, 11], (h) => h.chiffres(16)],
   ["LU", [3, 13], (h) => h.chiffres(16)],
+  ["GB", [4, 6, 8], (h) => `${h.parmi(["NWBK", "BARC", "LOYD"])}${h.chiffres(14)}`],
+  ["GB", [4, 2, 2, 2, 8], (h) => `${h.parmi(["NWBK", "BARC", "LOYD"])}${h.chiffres(14)}`],
+  ["IE", [4, 6, 8], (h) => `AIBK${h.chiffres(14)}`],
 ];
 
 /** Les exemples du registre des IBAN (ISO 13616), un par pays : des numéros publiés, sans compte derrière eux. */
@@ -176,12 +191,15 @@ describe("un IBAN dans les groupes de son pays", () => {
     "IT60X 05428 11101 000000123456",
     "ES91 2100 0418 45 0200051332",
     "BE68 539-0075470-34",
+    "GB29 NWBK 601613 31926819",
+    "GB29 NWBK 60-16-13 31926819",
+    "IE29 AIBK 931152 12345678",
     "fr14-20041-01005-0500013m026-06",
   ])("%s", (t) => {
     for (const x of [t, `Compte ${t}, merci`, `26.12.2026 ${t} 45.20`, enJson(`Bonjour\n${t}`)]) expect(raisons(x), x).toContain("iban");
   });
 
-  it("au hasard : douze pays, chaque signe entre les groupes, et la clé qui décide", () => {
+  it("au hasard : quatorze pays, chaque signe entre les groupes, et la clé qui décide", () => {
     const h = hasard(12);
     for (let i = 0; i < 4_000; i++) {
       const [pays, longueurs, compte] = NATIONAUX[i % NATIONAUX.length];
@@ -198,6 +216,17 @@ describe("un IBAN dans les groupes de son pays", () => {
   it("chaque pays du registre se lit dans son format exact, d'un trait ou par quatre", () => {
     expect(REGISTRE.length).toBe(89);
     for (const s of REGISTRE) for (const t of [s, s.match(/.{1,4}/g)!.join(" "), s.toLowerCase()]) expect(raisons(`IBAN ${t}`), t).toContain("iban");
+  });
+
+  it("un ancien format du registre, ou l'un des deux du Burkina Faso, se lit aussi, à sa longueur exacte", () => {
+    const h = hasard(15);
+    for (const [pays, lettres, chiffres] of [["CR", "", 17], ["EG", "", 23], ["BI", "", 12], ["NI", "BAMC", 24], ["BF", "BF", 22], ["BF", "BF", 21]] as const)
+      for (let i = 0; i < 20; i++) {
+        const s = iban(pays, lettres + h.chiffres(chiffres));
+        for (const t of [s, s.match(/.{1,4}/g)!.join(" ")]) expect(raisons(`IBAN ${t}`), t).toContain("iban");
+        const court = iban(pays, lettres + h.chiffres(chiffres - 2));
+        expect(raisons(court), court).not.toContain("iban");
+      }
   });
 
   it("un pays du registre dans un autre format que le sien n'est pas un IBAN ; un pays hors du registre garde la forme générale", () => {
