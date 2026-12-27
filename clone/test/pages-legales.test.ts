@@ -10,6 +10,7 @@ const brut = (x: unknown) => Object.values(x as Record<string, string>)[0];
 const CONDITIONS = brut(import.meta.glob("../../site/public/conditions/index.html", { eager: true, query: "?raw", import: "default" })).replaceAll("\u00a0", " ");
 const POLITIQUE = brut(import.meta.glob("../../site/public/confidentialite/index.html", { eager: true, query: "?raw", import: "default" })).replaceAll("\u00a0", " ");
 const COOKIES = brut(import.meta.glob("../../site/public/cookies/index.html", { eager: true, query: "?raw", import: "default" })).replaceAll("\u00a0", " ");
+const DEROULES = brut(import.meta.glob("../../docs/base-cloudflare/deroules.md", { eager: true, query: "?raw", import: "default" }));
 const SITE = brut(import.meta.glob("../../site/src/index.js", { eager: true, query: "?raw", import: "default" }));
 const REGLAGES = brut(import.meta.glob("../wrangler.jsonc", { eager: true, query: "?raw", import: "default" }));
 
@@ -48,8 +49,15 @@ describe("les pages légales disent ce que fait le code", () => {
     expect(CONDITIONS).toContain("Vous devez avoir 18 ans ou plus pour ouvrir un compte.");
   });
 
-  it("le bandeau que le site ajoute à chaque page est dans la page Cookies", () => {
+  it("les sauvegardes qui restent après une suppression ont les durées posées sur les seaux", () => {
+    const [, jour, mois] = /les exports (\d+) jours ou (\d+) jours après leur écriture/.exec(DEROULES) ?? [];
+    expect([jour, mois]).toEqual(["36", "366"]);
+    expect(POLITIQUE).toContain(`effacées au bout de ${jour} jours pour les quotidiennes et de ${mois} jours pour les mensuelles`);
+  });
+
+  it("le bandeau que le site ajoute à chaque page est dans les pages Cookies et Confidentialité", () => {
     expect(SITE).toContain('id="Cookiebot"');
     expect(COOKIES).toMatch(/<td>Cookie du bandeau \(« CookieConsent », posé par Cookiebot\)<\/td>/);
+    expect(POLITIQUE).toContain("vos choix de cookies, tenue par Cookiebot.");
   });
 });
