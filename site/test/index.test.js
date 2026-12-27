@@ -778,6 +778,7 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     assert.match(csp, /connect-src [^;]*https:\/\/consentcdn\.cookiebot\.com/);
     assert.match(csp, /frame-src https:\/\/consentcdn\.cookiebot\.com/);
     // Les pages légales gardent un thème : leurs scripts attendent le bandeau. Ceux de la vitrine n'attendent pas.
+    for (const page of ["conditions", "confidentialite", "cookies", "mentions-legales"]) await Worker.fetch(new Request(`https://megga.ai/${page}/`), env);
     assert.deepEqual(attributs, []);
     for (const f of PAGES) {
       attributs.length = 0;
