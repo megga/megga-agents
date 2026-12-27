@@ -13,10 +13,11 @@ import type { Classe } from "../../commun/modele";
 /** Ce qui fait passer un texte en classe A, avec le nom de la raison (sans la valeur, pour le journal). */
 interface Detecteur {
   raison: string;
-  trouve(texte: string): boolean;
-  /** Lit la dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin. */
-  derniere?: true;
+  /** Dans les lectures d'un texte (`lectures`). */
+  trouve(ls: readonly string[]): boolean;
 }
+/** Un détecteur qui juge chaque lecture pour elle-même. */
+const chacune = (f: (t: string) => boolean) => (ls: readonly string[]) => ls.some(f);
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
 
@@ -692,7 +693,24 @@ export const CONCEPTS_A: readonly ConceptA[] = [
 
 // Santé et droit (CONCEPTS_A). Le début d'un mot par \b, sa fin par (?!\w). Lus sur la lecture du vocabulaire, noms de
 // fichier et CamelCase coupés compris (lectureVocabulaire).
-const CONCEPTS_MOTS = CONCEPTS_A.map((c) => motifConcept(c));
+//
+// Chaque motif relit tout le texte : les petits concepts se lisent donc ensemble, par paquets d'environ 2 Ko, mesurés les plus
+// rapides. Plus gros, un paquet s'essaie plus lentement à chaque mot. Le résultat ne change pas : un paquet trouve ce qu'un de
+// ses concepts trouve, et chacun garde ses exclusions.
+const PAQUET = 2_000;
+export const CONCEPTS_MOTS: readonly RegExp[] = enPaquets(CONCEPTS_A.map((c) => corpsConcept(c))).map(motifDe);
+
+/** Des corps de motif réunis, du plus court au plus long. Un corps plus long qu'un paquet reste seul. */
+function enPaquets(corps: readonly string[]): string[] {
+  const paquets: string[] = [];
+  for (const c of [...corps].sort((a, b) => a.length - b.length)) {
+    const dernier = paquets.length - 1;
+    if (dernier >= 0 && paquets[dernier].length + c.length < PAQUET) paquets[dernier] += `|${c}`;
+    else paquets.push(c);
+  }
+  return paquets;
+}
+
 /** Leurs tournures avec un nom, lues à part : la majuscule du nom compte, celle des autres mots non. */
 const CONCEPTS_NOMS = CONCEPTS_A.flatMap((c) => (c.noms ? [{ c, motif: new RegExp(String.raw`\b(?:${c.noms})(?!\w)`, "gi") }] : []));
 
@@ -712,8 +730,14 @@ function nomme({ c, motif }: (typeof CONCEPTS_NOMS)[number], t: string): boolean
  * la langue qui trouve le mot.
  */
 export function motifConcept(c: ConceptA, langue?: "fr" | "en" | "de" | "it"): RegExp {
+  return motifDe(corpsConcept(c, langue));
+}
+function corpsConcept(c: ConceptA, langue?: "fr" | "en" | "de" | "it"): string {
   const corps = langue ? c[langue] : [c.fr, c.en, c.de, c.it, c.es].filter(Boolean).join("|");
-  return new RegExp(String.raw`\b${c.avant ? `(?<!${c.avant})` : ""}${c.sauf ? `(?!${c.sauf})` : ""}(?:${corps})(?!\w)`, "i");
+  return `${c.avant ? `(?<!${c.avant})` : ""}${c.sauf ? `(?!${c.sauf})` : ""}(?:${corps})`;
+}
+function motifDe(corps: string): RegExp {
+  return new RegExp(String.raw`\b(?:${corps})(?!\w)`, "i");
 }
 
 // Le reste du vocabulaire, lu sans couper « _ » ni le CamelCase : « ${DB_MDP} » est un nom de variable, pas un secret dit.
@@ -876,11 +900,20 @@ function lectureCommune(t: string): string {
 /** La prophylaxie du VIH, écrite comme son sigle : « prep » en minuscules est une préparation (« meal prep »). */
 const PREP = /\bPrEP\b/;
 
-function vocabulaireA(t: string): boolean {
-  const commune = lectureCommune(t);
-  if (PREP.test(commune) || MOTS_A.some((r) => r.test(commune))) return true;
-  const v = coupee(commune);
-  return CONCEPTS_MOTS.some((r) => r.test(v));
+/**
+ * Le vocabulaire dans les lectures d'un texte, l'une après l'autre : les garder toutes prendrait, sur un long texte, la
+ * mémoire de plusieurs copies. Une lecture qui ne diffère de la précédente que par ses blancs est ici la même : lue une fois.
+ */
+function vocabulaireA(ls: readonly string[]): boolean {
+  let precedente: string | undefined;
+  return ls.some((l) => {
+    const commune = lectureCommune(l);
+    if (commune === precedente) return false;
+    precedente = commune;
+    if (PREP.test(commune) || MOTS_A.some((r) => r.test(commune))) return true;
+    const v = coupee(commune);
+    return CONCEPTS_MOTS.some((r) => r.test(v));
+  });
 }
 
 /** Les tournures avec un nom (CONCEPTS_A, noms). */
@@ -991,7 +1024,7 @@ export function lectures(t: string, borne = CROISSANCE * t.length + MARGE): read
   if (ASCII_VISIBLE.test(t) && !A_RELIRE.test(t)) return [t];
   const signes = lectureDesSignes(t, borne);
   if (signes === null) return null;
-  const separes = signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " ").replace(BLANCS, " ");
+  const separes = reunirBlancs(signes.replace(TIRET_ENTRE_CHIFFRES, " ").replace(BARRE_ENTRE, " "));
   return [...new Set([t, signes, separes])];
 }
 
@@ -1016,23 +1049,24 @@ const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
     // En majuscules ou non, groupé par des espaces, des points ou des tirets.
-    trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide)),
+    trouve: chacune((t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide))),
   },
-  { raison: "carte", trouve: carteDans },
-  { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
-  { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
-  { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },
-  { raison: "mrz", trouve: mrz },
-  { raison: "cle", trouve: cleDans },
+  { raison: "carte", trouve: chacune(carteDans) },
+  { raison: "avs", trouve: chacune((t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t)) },
+  { raison: "secu-fr", trouve: chacune((t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t)) },
+  { raison: "ssn-us", trouve: chacune((t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t)) },
+  { raison: "mrz", trouve: chacune(mrz) },
+  { raison: "cle", trouve: chacune(cleDans) },
   { raison: "vocabulaire", trouve: vocabulaireA },
-  { raison: "vocabulaire", trouve: nomsA, derniere: true },
+  // La dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin.
+  { raison: "vocabulaire", trouve: (ls) => nomsA(ls[ls.length - 1]) },
 ];
 
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */
 export const RAISON_BORNEE = "lecture-bornee";
 
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : d.derniere ? d.trouve(ls[ls.length - 1]) : ls.some(d.trouve));
+const trouveDans = (d: Detecteur, texte: string, ls: readonly string[], lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : d.trouve(ls));
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {
@@ -1142,5 +1176,5 @@ export function contientAMetier(texte: string): boolean {
  */
 export function contientFormatA(texte: string): boolean {
   const ls = lectures(texte);
-  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && ls.some(d.trouve));
+  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && d.trouve(ls));
 }
