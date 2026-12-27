@@ -7,7 +7,7 @@
 <meta name="description" content="Écrivez à MEGGA : votre clone, la facturation, vos données, votre entreprise.">
 <script>
 document.documentElement.classList.add("js");
-if (/[?&]rm\b/.test(location.search)) document.documentElement.classList.add("rm");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
 </script>
 <link rel="stylesheet" href="/polices/poppins.css">
 <link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
@@ -2855,6 +2855,9 @@ html.rm .carte-pile {
 html.rm .ch-sombre {
   background: var(--c-graphite);
 }
+html:not(.js) .q-rep {
+  height: auto;
+}
 </style>
 <style>
 .ct-tel {
@@ -3407,7 +3410,7 @@ html.js .ct-desc.vu {
       <label class="ct-champ large">Message<textarea name="message" required maxlength="5000"></textarea></label>
       <input type="hidden" name="sujet" id="sujet" value="Une question sur votre clone">
       <label class="pot" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
-      <div class="ct-pied-form large"><p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p><button class="btn" type="submit">Envoyer</button></div>
+      <noscript><p class="ct-err large">Ce formulaire demande JavaScript. Vous pouvez écrire à support@megga.ai.</p></noscript><div class="ct-pied-form large"><p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p><button class="btn" type="submit">Envoyer</button></div>
     </form>
   </div>
 </section>
@@ -3545,6 +3548,7 @@ html.js .ct-desc.vu {
     x.addEventListener("click", function() {
       choisirSujet(x.getAttribute("data-sujet"));
       fermerListe();
+      if (x.getAttribute("role") === "option") listeBtn.focus();
     });
   });
   var liste = $(".ct-liste"), listeBtn = liste && $(".ct-liste-btn", liste);

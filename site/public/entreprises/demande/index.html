@@ -7,7 +7,7 @@
 <meta name="description" content="Votre métier, vos outils, vos clients : décrivez l'agent dont votre entreprise a besoin. MEGGA étudie votre demande et vous écrit.">
 <script>
 document.documentElement.classList.add("js");
-if (/[?&]rm\b/.test(location.search)) document.documentElement.classList.add("rm");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
 </script>
 <link rel="stylesheet" href="/polices/poppins.css">
 <link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
@@ -2855,6 +2855,9 @@ html.rm .carte-pile {
 html.rm .ch-sombre {
   background: var(--c-graphite);
 }
+html:not(.js) .q-rep {
+  height: auto;
+}
 </style>
 </head>
 <style>
@@ -3898,6 +3901,7 @@ html.js .ct-desc.vu {
       <label class="ct-champ large">Ce que vos clients vous demandent le plus souvent<textarea name="message" required maxlength="3000"></textarea></label>
       <label class="pot" aria-hidden="true">Site<input name="site" tabindex="-1" autocomplete="off"></label>
       <p class="en-vie large">Ces informations servent à répondre à votre demande. <a class="en-lien" href="../../../confidentialite/">Confidentialité</a></p>
+      <noscript><p class="ct-err large">Ce formulaire demande JavaScript. Vous pouvez écrire à support@megga.ai.</p></noscript>
       <div class="ct-pied-form large"><p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre demande n'est pas partie. Réessayez, ou écrivez à support@megga.ai.</p><button class="btn" type="submit">Envoyer</button></div>
     </form>
   </div>
@@ -4078,8 +4082,10 @@ html.js .ct-desc.vu {
       if (e.key === "Escape") {
         fermer(l);
         btn.focus();
-      } else if (e.key === "Tab") fermer(l);
-      else if (i > -1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      } else if (e.key === "Tab" && l.classList.contains("ouverte")) {
+        fermer(l);
+        btn.focus({ preventScroll: true });
+      } else if (i > -1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();
         opts[Math.max(0, Math.min(opts.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].focus();
       }

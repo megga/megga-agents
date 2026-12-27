@@ -7,7 +7,7 @@
 <meta name="description" content="Votre pays décide de la zone où vos données sont stockées. Votre espace est séparé de celui des autres, chiffré avec sa propre clé, et l'équipe de MEGGA n'en voit que des nombres.">
 <script>
 document.documentElement.classList.add("js");
-if (/[?&]rm\b/.test(location.search)) document.documentElement.classList.add("rm");
+if (/[?&]rm\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
 </script>
 <link rel="stylesheet" href="/polices/poppins.css">
 <link rel="stylesheet" href="/tiers/icones/css/fontawesome.min.css">
@@ -2854,6 +2854,9 @@ html.rm .carte-pile {
 }
 html.rm .ch-sombre {
   background: var(--c-graphite);
+}
+html:not(.js) .q-rep {
+  height: auto;
 }
 </style>
 <style>

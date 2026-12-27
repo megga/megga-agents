@@ -66,7 +66,7 @@ const REPONSES = {
     ["Puis-je tout arrêter&nbsp;?", "Oui. «&nbsp;Arrêter&nbsp;» interrompt la tâche en cours, une routine se met en pause, et vous pouvez déconnecter vos comptes ou effacer vos données quand vous le voulez."],
   ],
   "specialistes/index.html": [
-    ["Combien de spécialistes puis-je ajouter&nbsp;?", "Autant que vous voulez, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra."],
+    ["Combien de spécialistes puis-je ajouter&nbsp;?", "Jusqu'à 99, dans toutes les offres. Le nombre de tâches menées en même temps dépend de l'offre&nbsp;: une avec Plus, trois avec Pro, dix avec Ultra."],
     ["Un spécialiste coûte-t-il plus cher&nbsp;?", "Non, l'ajouter ne coûte rien. Son travail utilise les crédits de votre offre, comme celui de votre clone."],
     ["Puis-je retirer un spécialiste&nbsp;?", "Oui, à tout moment. Votre clone et vos autres spécialistes restent en place."],
   ],
@@ -81,6 +81,14 @@ const CORRECTIONS = {
     ['href="#">Essayer Plus', `href="${INSCRIPTION}">Essayer Plus`, 1],
     ['href="#">Essayer Pro', `href="${INSCRIPTION}">Essayer Pro`, 1],
     ['href="#">Essayer Ultra', `href="${INSCRIPTION}">Essayer Ultra`, 1],
+    // Les prix au mois sont dans la page, pour qui n'a pas JavaScript ; le script les change ensuite.
+    ['data-m="20" data-a="199"></span>', 'data-m="20" data-a="199">20&nbsp;CHF<span class="unite">/mois</span></span>', 1],
+    ['data-m="100" data-a="990"></span>', 'data-m="100" data-a="990">100&nbsp;CHF<span class="unite">/mois</span></span>', 1],
+    ['data-m="200" data-a="1990"></span>', 'data-m="200" data-a="1990">200&nbsp;CHF<span class="unite">/mois</span></span>', 1],
+    // La devise que facture le clone (deviseDuPays, clone/commun/offres.ts) : les mêmes chiffres en euros.
+    ['<h2 class="px-liste-titre">Toutes les offres comprennent</h2>', '<p class="px-idesc" style="margin-bottom:max(48px,5vw)">Prix du clone taxes&nbsp;comprises. Hors de Suisse et du Liechtenstein, vous payez les mêmes montants en&nbsp;euros.</p>\n    <h2 class="px-liste-titre">Toutes les offres comprennent</h2>', 1],
+    // Cent agents au plus, le clone compris (AGENTS_MAX, clone/src/titulaire/agents.ts).
+    ['<h3 class="px-label">Agents sans limite</h3>', '<h3 class="px-label">Jusqu\'à 99 agents</h3>', 1],
     ['<p class="px-pdesc">[à fournir]</p>', "<p class=\"px-pdesc\">Un agent qui répond à vos&nbsp;clients, au nom de votre&nbsp;entreprise.</p>", 1],
     ['<p class="px-cap">[à fournir]</p>', '<p class="px-cap">Dès 149&nbsp;CHF par mois, hors&nbsp;taxes</p>', 1],
     ['<span class="px-prix texte">Sur mesure</span>', '<span class="px-prix texte">Cinq forfaits</span>', 1],
@@ -98,6 +106,7 @@ const CORRECTIONS = {
     ['name="telephone" type="tel" maxlength="40"', 'name="telephone" type="tel" maxlength="35"', 1],
     // Une liste fermée sort aussi du parcours au clavier ; la page Demande reprend ces styles.
     ["pointer-events:none;transition:opacity .2s var(--ease),transform .2s var(--ease)}\n.ct-liste.ouverte .ct-options{opacity:1;", "pointer-events:none;visibility:hidden;transition:opacity .2s var(--ease),transform .2s var(--ease),visibility 0s .2s}\n.ct-liste.ouverte .ct-options{visibility:visible;transition-delay:0s;opacity:1;", 1],
+    ['<div class="ct-pied-form large">', '<noscript><p class="ct-err large">Ce formulaire demande JavaScript. Vous pouvez écrire à support@megga.ai.</p></noscript><div class="ct-pied-form large">', 1],
     ['<p class="sr-l" id="envoi-ok" role="status"></p>', '<p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n\'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p>', 1],
   ],
 };
@@ -123,6 +132,13 @@ const ENVOI = `var form = $("#form");
       err.hidden = false;
     });
   });`;
+
+/** Le réglage « réduire les animations » de l'appareil : la maquette ne le suit que par « ?rm », pour ses captures. */
+const CALME = "if (/[?&]rm\\b/.test(location.search))";
+const CALME_SUIVI = 'if (/[?&]rm\\b/.test(location.search) || matchMedia("(prefers-reduced-motion: reduce)").matches)';
+
+/** Sans JavaScript : les réponses des questions restent lisibles. */
+const SANS_SCRIPT = "html:not(.js) .q-rep {\n  height: auto;\n}";
 
 const css = (c) => transformSync(c, { loader: "css", legalComments: "none" }).code;
 const js = (c) => transformSync(c, { loader: "js", legalComments: "none", charset: "utf8" }).code;
@@ -201,8 +217,10 @@ function reprendre(source, page) {
   const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].replace(/<[^>]+>/g, "").replaceAll("&nbsp;", "\u00a0").trim();
   const [t, d] = VITRINE[page] ?? [titre.replace(/, Blog MEGGA Agent, maquette$/, " | MEGGA"), premier];
   if (!d) throw new Error(`${page} : pas de description`);
-  html = propre(tete(html, t, d));
+  html = remplacer(propre(tete(html, t, d)), CALME, CALME_SUIVI, 1, page).replace("</style>", `${SANS_SCRIPT}\n</style>`);
   if (page === "contact/index.html") {
+    // La liste se ferme et se cache : le clavier revient à son bouton.
+    html = remplacer(html, "      fermerListe();\n    });\n  });", '      fermerListe();\n      if (x.getAttribute("role") === "option") listeBtn.focus();\n    });\n  });', 1, page);
     if (!ENVOI_MAQUETTE.test(html)) throw new Error("contact : l'envoi de la maquette est introuvable");
     html = html.replace(ENVOI_MAQUETTE, () => ENVOI);
   }

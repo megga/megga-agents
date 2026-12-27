@@ -61,7 +61,8 @@ accepte aucun autre, sauf ceux servis par le site lui-même (`/tiers/lenis.min.j
 
 Les pages Entreprises prennent leur en-tête, leur pied et leurs styles à la page Prix de `public/`. Les prix affichés sont
 ceux de l'étude tarifaire (`docs/etude-tarifaire.md`, dans la pull request 668), écrits à la main dans `pages/entreprises.html` et
-`pages/demande.html` : les changer aux deux endroits.
+`pages/demande.html`. Le « Dès 149 CHF » est aussi dans `CORRECTIONS` (page Prix) et dans la description de `pages/entreprises.html`.
+Les essais échouent si ces endroits ne disent pas la même chose.
 
 ## Les deux formulaires
 
