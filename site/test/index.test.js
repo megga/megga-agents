@@ -746,3 +746,17 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     delete globalThis.HTMLRewriter;
   }
 });
+
+test("en ligne : megga.ai par ses routes, et l'ancienne adresse provisoire y renvoie, images des e-mails comprises", async () => {
+  const conf = readFileSync(join(PUBLIC, "../wrangler.jsonc"), "utf8");
+  assert.doesNotMatch(conf, /"SITE_HOTE"/);
+  assert.match(conf, /"workers_dev": true/);
+  for (const hote of ["megga.ai", "www.megga.ai"]) assert.ok(conf.includes(`{ "pattern": "${hote}/*", "zone_name": "megga.ai" }`), hote);
+  const { env } = environnement();
+  for (const chemin of ["/courriels/logo-bandeau.png", "/confidentialite/", "/mentions-legales/?a=1"]) {
+    const r = await Worker.fetch(new Request(`https://${PROVISOIRE}${chemin}`), env);
+    assert.equal(r.status, 301);
+    assert.equal(r.headers.get("location"), `https://megga.ai${chemin}`);
+    assert.equal((await Worker.fetch(new Request(r.headers.get("location")), env)).status, 200, chemin);
+  }
+});

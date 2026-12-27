@@ -1,15 +1,22 @@
 # Le site public, megga.ai
 
-**Depuis le 02.12.2026, megga.ai ne se voit pas** (décision de Julien) : le Worker n'a plus de route sur la zone et répond à
-`https://megga-ai.api-963.workers.dev` (variable `SITE_HOTE`, `wrangler.jsonc`). Là, tout le site se lit, vitrine
-comprise, mais `robots.txt` refuse tout et chaque réponse porte `x-robots-tag: noindex`. Le logiciel et le clone renvoient vers cette adresse
-(`console/src/lib/liens-legaux.ts`, `clone/src/titulaire/courriels.ts`, `clone/wrangler.jsonc`,
-`clone/outils/catalogue-stripe.mjs`), et les e-mails y chargent leurs images et leurs polices (`ADRESSE_IMAGES` et
-`ADRESSE_POLICES` dans `clone/commun/courriels.ts`, copiés dans la console). Le pied des e-mails n'a que le lien « Aide » :
-Confidentialité et Conditions y reviennent, vers megga.ai, le jour où megga.ai revient (`PIED`, même fichier). Pour remettre
-megga.ai en ligne : les deux routes (en commentaire dans `wrangler.jsonc`), `workers_dev` à false, `SITE_HOTE` retiré, les
-liens remis sur megga.ai, les deux liens rendus au pied des e-mails, puis les trois déploiements.
-Le tableau ci-dessous décrit megga.ai une fois remis en ligne.
+Le site répond à `https://megga.ai`. Du 02.12.2026 à la bascule, il répondait à une adresse provisoire,
+`https://megga-ai.api-963.workers.dev` : elle reste ouverte et renvoie vers megga.ai, parce que des e-mails déjà envoyés y
+prennent leurs images et leurs liens.
+
+L'ordre de la bascule, une seule fois :
+
+1. Déployer le site (« déployer le site »).
+2. Retirer, dans la zone megga.ai de Cloudflare, la règle qui renvoie megga.ai et www.megga.ai vers megga.ch : elle passe
+   avant le Worker.
+3. Vérifier que `https://megga.ai/conditions/` et `https://megga.ai/courriels/logo-bandeau.png` répondent 200.
+4. Déployer le clone, puis la console : leurs e-mails et leurs liens légaux mènent à megga.ai.
+5. Remettre les adresses légales du portail Stripe (`clone/outils/catalogue-stripe.mjs`).
+
+Pour revenir en arrière, remettre la règle de la zone ne suffit pas : les e-mails et les liens légaux mèneraient à megga.ch.
+Il faut remettre `SITE_HOTE` et `routes` à vide dans `wrangler.jsonc`, et l'adresse provisoire dans
+`console/src/lib/liens-legaux.ts`, `clone/commun/courriels.ts` (copié dans la console), `clone/wrangler.jsonc` et
+`clone/outils/catalogue-stripe.mjs`, puis refaire les trois déploiements.
 
 Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
 ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.

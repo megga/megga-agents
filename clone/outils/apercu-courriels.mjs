@@ -1,7 +1,7 @@
 // Écrit les e-mails de MEGGA Agent rendus avec les exemples des essais (test/courriels-exemples.ts), dans les deux thèmes,
 // pour les regarder dans un navigateur ou les envoyer à une boîte d'essai.
 //
-//   node outils/apercu-courriels.mjs <dossier>           images servies par https://megga-ai.api-963.workers.dev/courriels/
+//   node outils/apercu-courriels.mjs <dossier>           images servies par https://megga.ai/courriels/
 //   node outils/apercu-courriels.mjs <dossier> --local   images et police lues dans site/public/ (avant déploiement)
 //
 // Chaque e-mail donne <id>-clair.html, <id>-sombre.html, <id>-systeme.html (suit l'appareil) et <id>.txt. index.html les

@@ -11,9 +11,9 @@
 
 const HOTE = "megga.ai";
 
-// Tant que megga.ai ne doit pas se voir (décision de Julien du 02.12.2026), le Worker répond à une adresse provisoire de
-// Cloudflare : SITE_HOTE, par exemple megga-ai.api-963.workers.dev. Sans SITE_HOTE, il sert megga.ai, comme avant. À
-// l'adresse provisoire : rien pour les moteurs de recherche (robots.txt, en-tête noindex).
+// SITE_HOTE fait répondre le Worker à une autre adresse que megga.ai, pour un aperçu ou pour retirer megga.ai (du 02.12.2026
+// à la bascule, c'était megga-ai.api-963.workers.dev). Sans elle, il sert megga.ai et y renvoie toute autre adresse. À une
+// telle adresse : rien pour les moteurs de recherche (robots.txt, en-tête noindex).
 const hoteDe = (env) => (typeof env?.SITE_HOTE === "string" && env.SITE_HOTE ? env.SITE_HOTE : HOTE);
 const provisoire = (env) => hoteDe(env) !== HOTE;
 
