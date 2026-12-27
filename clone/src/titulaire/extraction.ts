@@ -10,7 +10,7 @@ import { hmac } from "./chiffrement";
 import { compteBoite } from "./comptes";
 import { VIDER_ENTETES } from "./entetes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
-import { sansCitations } from "./lectures";
+import { coupeSensible, sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
 import { texteDe } from "./moteur";
 import { nommeurDesRefus } from "./reparler";
@@ -307,7 +307,7 @@ export async function extraireLot(
         const attribut = court(f.attribut, 60);
         const valeur = court(f.valeur, 200);
         if (!l || l.suspect || !attribut || !valeur) continue;
-        await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || contientA(`${attribut} ${valeur}`));
+        await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || coupeSensible(attribut, valeur));
       }
       for (const st of liste(e.styles)) {
         const langue = typeof st.langue === "string" && /^[a-z]{2}$/.test(st.langue) ? st.langue : null;

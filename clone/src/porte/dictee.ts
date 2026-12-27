@@ -9,8 +9,8 @@
 // lu dans son instance, et la fin de l'onboarding bornent le coût d'un même compte dans le temps.
 //
 // L'adresse est celle du visiteur, que la console relaie signée (relayee) : toute vraie requête vient de son serveur, dont
-// cf-connecting-ip est la même pour tous. Le relais ne sert qu'ici ; le débit par adresse (src/porte/debit.ts) garde
-// l'adresse vue, et CLE_CONSOLE n'a rien à faire devant les routes d'administration.
+// cf-connecting-ip est la même pour tous. Le relais sert ici et au débit des naissances (src/porte/naissances.ts) ; le débit
+// par adresse (src/porte/debit.ts) garde l'adresse vue, et CLE_CONSOLE n'a rien à faire devant les routes d'administration.
 
 import type { Env } from "../env";
 import { egal, hmac } from "../titulaire/chiffrement";
@@ -47,7 +47,7 @@ const REGLAGES_SESSION = { model_id: "scribe_v2_realtime", audio_format: "pcm_16
 const FORME_JETON = /^[A-Za-z0-9_-]{8,200}$/;
 
 /**
- * L'adresse du visiteur relayée par la console (console/src/lib/clone.ts, auCloneDepuis) : ENTETE_ADRESSE, l'instant de la
+ * L'adresse du visiteur relayée par la console (console/src/lib/clone.ts, auCloneDepuis et naitre) : ENTETE_ADRESSE, l'instant de la
  * signature en ms dans ENTETE_ADRESSE_LE, et ENTETE_SIGNATURE, HMAC-SHA256 hexadécimal de CLE_CONSOLE sur
  * « dictee-adresse:<adresse>:<instant> ». Le secret lui-même ne voyage pas. Au-delà de ECART_SIGNATURE_MS dans un sens ou
  * dans l'autre, refusée.
@@ -93,7 +93,7 @@ export async function relayee(env: Env, r: Request, maintenant = Date.now()): Pr
 }
 
 /**
- * La clé d'une adresse pour les plafonds de la dictée : une IPv4 entière ; une IPv6 réduite à son préfixe /56, celui qu'un
+ * La clé d'une adresse pour les plafonds de la dictée et le débit des naissances : une IPv4 entière ; une IPv6 réduite à son préfixe /56, celui qu'un
  * abonné reçoit souvent (un /64 de plus ne coûte rien à obtenir). Le débit garde son /64 (cleAdresse).
  */
 export function cleAdresseDictee(adresse: string): string {

@@ -61,7 +61,7 @@ import {
   servicesDe,
 } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
-import { ACCUEIL, OUVERTURE } from "./identite";
+import { ACCUEIL, OUVERTURE, PREMIER_MESSAGE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, pourClient, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
@@ -99,6 +99,7 @@ import * as apprendre from "./apprendre";
 import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREMIER_AGENT, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
+import { contientA } from "../../passerelle/src/classes";
 import { FIL_RECENT, outilConversation, planifierVecteurs } from "./conversations";
 import * as conversations from "./conversations";
 
@@ -301,7 +302,7 @@ export class Titulaire extends DurableObject<Env> {
     return x;
   }
 
-  /** Une connexion : notée (les 1 000 dernières gardées, 400 jours au plus : purges.ts), lisible par le titulaire seul (l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées, treize mois au plus : purges.ts), lisible par le titulaire seul (l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
@@ -311,7 +312,7 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
-   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, 400 jours au plus (purges.ts). Un événement rejoué (même
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, treize mois au plus (purges.ts). Un événement rejoué (même
    * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
    */
   async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
@@ -413,7 +414,7 @@ export class Titulaire extends DurableObject<Env> {
       if (!m.env.COURRIEL || !m.env.COURRIEL_COMPTE_DE || !(await m.courriel())) return "refuse";
       // Posé avant l'envoi : une instance arrêtée pendant l'envoi peut perdre l'avis, jamais l'envoyer deux fois.
       m.poser("veille_avis", `${p.sansLe}:${p.effacementLe}`);
-      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), lien: lienConsole(m, "forfait") }));
+      const parti = await envoyerService(m, async () => ({ id: "a-veille", agent: await agentCourriel(m), date: dateCourriel(m, p.effacementLe), jamais: p.jamais, lien: lienConsole(m, "forfait") }));
       if (parti) return "envoye";
       m.poser("veille_avis", "");
       return "echec";
@@ -602,7 +603,7 @@ export class Titulaire extends DurableObject<Env> {
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
-        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "forfait") });
+        await envoyerService(m, { id: "n-offerts", credits, lien: lienConsole(m, "logiciel") });
       }
       return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
     });
@@ -631,9 +632,12 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
-  async annoncerFilleul(filleul: string): Promise<boolean> {
-    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");
+  /**
+   * Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul.
+   * `plein` : il a déjà tous ses parrainages récompensés de l'année, l'e-mail ne lui promet pas de crédits.
+   */
+  async annoncerFilleul(filleul: string, plein = false): Promise<boolean> {
+    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit", { plein });
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
@@ -824,6 +828,8 @@ export class Titulaire extends DurableObject<Env> {
     if (r.domaine !== undefined && !(DOMAINES as readonly string[]).includes(r.domaine)) throw new Error("domaine inconnu");
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
+    // Une règle reste dans les consignes de chaque tour : une donnée de classe A y ferait passer tout le compte sur les modèles maison.
+    if (contientA(r.texte)) throw new Error("règle invalide : à redire sans le détail personnel");
     m.sql(
       "INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, ?, ?, 1, ?)",
       await m.c(r.texte, "regles:texte"),
@@ -991,7 +997,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * « Entrer » : l'onboarding fini, le logiciel s'ouvre ; les missions encore proposées sont acceptées. Rejouable ; refusé
-   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer.
+   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer. Le premier
+   * message du clone s'écrit avec la marque de fin : une seule fois.
    */
   async terminerAccueil(): Promise<{ ok: true } | { ok: false; erreur: string }> {
     return this.enSerie(async () => {
@@ -1002,11 +1009,31 @@ export class Titulaire extends DurableObject<Env> {
       if (!c.finie) return { ok: false, erreur: "construction en cours" };
       // Rejoué : rien ne change (une mission remise en proposition depuis le portrait le reste).
       if (m.reglage("accueil_termine") === "1") return { ok: true };
+      const premier = await this.premierMessage(c);
       if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
       m.poser("accueil_termine", 1);
       m.poser("accueil_etape", "fin");
+      // Dans le fil redonné au clone (fil = 1) : « la première » se comprend. Son numéro gardé, une tâche sensible y est masquée à
+      // son rang (lectures.conversation) ; la recherche peut encore rendre le message entier, dans l'app seulement.
+      if (premier) {
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, agent) VALUES ('clone', 'app', ?, 1, ?, 1)", premier, Date.now());
+        m.poser("premier_message", m.dernier());
+      }
       return { ok: true };
     });
+  }
+
+  /** Le premier message, chiffré ; null s'il ne peut pas s'écrire : « Entrer » n'attend jamais après lui. */
+  private async premierMessage(c: onboarding.Construction): Promise<string | null> {
+    const m = this.m;
+    try {
+      // Chaque tâche tient sur sa ligne, même écrite sur plusieurs.
+      const taches = (await onboarding.missionsPretes(m, c)).map((x) => x.description.replace(/\s+/g, " ").trim());
+      return await m.c((PREMIER_MESSAGE[m.config().langue] ?? PREMIER_MESSAGE.fr)(await m.prenom(), taches), "echanges:texte");
+    } catch (x) {
+      console.log(JSON.stringify({ premier_message: "echec", genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+      return null;
+    }
   }
 
   // ---------- Le Portrait de l'onboarding K (écran 7, lot O5b, portrait/calcul.ts) ----------
@@ -1242,7 +1269,7 @@ export class Titulaire extends DurableObject<Env> {
       return arret.pendant(m, { tache: id, agent: agents.PREMIER, genre: "demande", quoi: texteDemande }, async () => {
         let confier: Awaited<ReturnType<typeof delegation>>;
         try {
-          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).map((e) => e.id));
+          const x = await this.tacheClone(demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"), canal, 0, lectures.montres(recents).flatMap((e) => (e.masque ? [] : [e.id])));
           confier = x.confier;
           // Une question à choix seulement dans l'app, où le titulaire peut répondre (lot G).
           // Des pièces jointes (lot H) : leur texte entre dans le message, la demande des contrôles reste ses mots, et la tâche

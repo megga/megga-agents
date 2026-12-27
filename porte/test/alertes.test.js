@@ -63,6 +63,7 @@ test("la nouvelle forme : les e-mails de l'atelier seulement, des champs bornés
   }
   const { seuil, ...sansSeuil } = PERMIS["i-regle"];
   assert.ok(seuil && donneesValides(sansSeuil)); // le seuil est facultatif (Rétabli, Sans données)
+  assert.deepEqual(donneesValides({ ...PERMIS["e-inscrit"], plein: true }), { ...PERMIS["e-inscrit"], plein: true }); // facultatif
   // Un e-mail qui n'est pas celui de l'atelier : refusé (codes, sécurité, argent, relais de la porte, inconnu).
   for (const id of ["c-inscription", "s-connexion", "a-refus", "p-parrain", "n-achat", "i-relais", "reponse", "x", "__proto__", "constructor", "toString"])
     assert.equal(donneesValides({ ...exemple(id), id }), null, id);
@@ -96,6 +97,9 @@ test("la nouvelle forme : les e-mails de l'atelier seulement, des champs bornés
     { ...r, etat: "Panique" },
     { ...r, regle: " " },
     { ...r, periode: undefined },
+    { ...PERMIS["e-inscrit"], plein: "oui" },
+    { ...PERMIS["e-inscrit"], plein: false },
+    { ...PERMIS["e-plafond"], plein: true },
     { id: "e-plafond", lien: "https://app.megga.ai" },
     null,
     [],
