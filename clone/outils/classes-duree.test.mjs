@@ -87,6 +87,15 @@ test("une longue suite d'adresses se masque dans un temps proportionnel à sa lo
   }
 });
 
+// La fin de la ligne d'une rue se cherche une fois, pas depuis chaque ville qui la suit. Il faut une très longue ligne pour le voir.
+test("une très longue ligne de villes derrière une rue se masque dans un temps proportionnel à sa longueur", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  const texte = (n) => `Rue du Lac 3, ${"1204 Genève, ".repeat(n)}`;
+  const court = Math.max(duree(texte(4_000), 0, masquer), 1);
+  const long = duree(texte(4_000 * FOIS), NEGLIGEABLE_MS, masquer);
+  assert.ok(long < court * RAPPORT, `${Math.round(court)} ms pour 4000 villes, ${Math.round(long)} ms pour ${4_000 * FOIS}`);
+});
+
 // Des adresses et des noms tous différents : chaque valeur se cherche dans la table sans la relire entière.
 const lettres = (i) => (i < 26 ? "" : lettres(Math.floor(i / 26) - 1)) + "abcdefghijklmnopqrstuvwxyz"[i % 26];
 const DIFFERENTES = {

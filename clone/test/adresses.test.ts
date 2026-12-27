@@ -436,7 +436,7 @@ describe("ce qui ressemble à une adresse et reste lisible", () => {
       ["Bahnhofstrasse 12 am Montag", "[ADRESSE_1] am Montag"],
       ["Bahnhofstrasse 12 am\nBahnhof", "[ADRESSE_1] am\nBahnhof"],
       ["BAHNHOFSTRASSE 12 AM SEE", "[ADRESSE_1] AM SEE"],
-      ["Bahnhofstrasse 12 Fr. Keller", "[ADRESSE_1] Fr. Keller"],
+      ["Bahnhofstrasse 12 Fr. Abend", "[ADRESSE_1] Fr. Abend"],
       ["Bahnhofstrasse 12 Fr. 14 Uhr", "[ADRESSE_1] Fr. 14 Uhr"],
       ["Bahnhofstrasse 12 Anni Keller", "[ADRESSE_1] [PERSONNE_1]"],
       ["Bahnhofstrasse 5a Zimmer", "[ADRESSE_1] Zimmer"],
@@ -541,7 +541,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       ["Rue du Marché 3 - 1204 Genève - Contrat Client 48291", "[ADRESSE_1] - [ADRESSE_2] - [PERSONNE_1] [NUMERO_1]"],
       ["1204 Dossier 48291", "[ADRESSE_1] Dossier [NUMERO_1]"],
       ["Rue du Marché 3 - 1204 Genève-les-Dossier 48291", "[ADRESSE_1] - [ADRESSE_2]-les-Dossier [NUMERO_1]"],
-      ["Rue du Marché 3 - 1204 Genève-dossier Durand 48291", "[ADRESSE_1] - [ADRESSE_2]-dossier Durand 48291"],
+      ["Rue du Marché 3 - 1204 Genève-dossier n° 48291", "[ADRESSE_1] - [ADRESSE_2]-dossier n° [NUMERO_1]"],
       ["le colis va Riva San Vitale Dossier 5892/8274", "le colis va [PERSONNE_1] [NUMERO_1]"],
       ["Grand-Rue Facture 1798/8064", "[PERSONNE_1] [NUMERO_1]"],
       ["Grand-Rue Facture 179/806", "[PERSONNE_1] [NUMERO_1]"],
@@ -572,7 +572,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       ["Rue du Lac 3 1204 Genève-cornavin Durand", "[ADRESSE_1] [ADRESSE_2]"],
       ["Bahnhofstrasse 12 8001 Zürich-von Arx", "[ADRESSE_1] [ADRESSE_2]"],
       ["Rue du Lac 3 1204 Genève-cornavin Paul Durand. Vu paul durand hier.", "[ADRESSE_1] [ADRESSE_2] [PERSONNE_1]. Vu [PERSONNE_1] hier."],
-      ["Rue du Lac 3 - 1204 Genève-cornavin\nJulie MARTIN", "[ADRESSE_1] - [ADRESSE_3] MARTIN"],
+      ["Rue du Lac 3 - 1204 Genève-cornavin\nJulie", "[ADRESSE_1] - [ADRESSE_3]"],
       ["Rue du Lac 3 1204 Yverdon-les-bains-Dr. Weber", "[ADRESSE_1] [ADRESSE_2]-les-bains-Dr. [PERSONNE_1]"],
       ["Rue du Lac 3 1204 Genève-chez Paul. Vu paul hier.", "[ADRESSE_1] [ADRESSE_2]-chez [PRENOM_1]. Vu [PRENOM_1] hier."],
       ["Rue du Lac 3 1204 Genève-l’eau Weber", "[ADRESSE_1] [ADRESSE_3]"],
@@ -595,7 +595,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       ["Dr. Paul Durand\nJulie Martin\nClaire Weber", "Dr. [PERSONNE_1]"],
       ["1204 Genève Dr. Keller chez Nadia", "[ADRESSE_1] Dr. [PERSONNE_1] chez [PRENOM_2]"],
       ["Dr. Keller avec Nadia", "Dr. [PERSONNE_1] avec [PRENOM_2]"],
-      ["Dr. paul durand Julie", "Dr. [PERSONNE_1] Julie"],
+      ["Dr. paul durand Demain", "Dr. [PERSONNE_1] Demain"],
       ["Dr. Keller pour Nadia", "Dr. [PERSONNE_1] pour [PRENOM_2]"],
     ]);
   });
@@ -717,6 +717,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       ["Rue du Lac 3\t1450\tWeber&Fils SA", "weber&fils sa", "[ADRESSE_1]\t1450\t[ORGANISATION_1]"],
       ["Rue du Lac 3\t1450\tDurand-MARTIN SA", "durand-martin sa", "[ADRESSE_1]\t1450\t[ORGANISATION_1]"],
       ["Rue du Lac 3\t1450\tSchönweg GmbH", "schönweg gmbh", "[ADRESSE_1]\t1450\t[ORGANISATION_1]"],
+      ["Rue du Lac 3\t1450\tSchönweg & Fils SA", "schönweg & fils sa", "[ADRESSE_1]\t1450\t[ORGANISATION_1]"],
       ["Rue du Lac 3 / 1450 Durand SA", "durand sa", "[ADRESSE_1] / 1450 [ORGANISATION_1]"],
       ["Rue du Lac 3\tCH-2019 Durand SA", "durand sa", "[ADRESSE_1]\tCH-2019 [ORGANISATION_1]"],
       // La ville qui la laisse dehors reste une ville.
@@ -736,12 +737,71 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
     }
   });
 
+  it("derrière une rue et sa ville, un loyer ou un numéro n'est pas un code postal : le nom et l'entreprise gardent leur règle", () => {
+    for (const [ligne, nom, attendu] of [
+      ["Rue du Lac 3\t1204 Genève\t48291\tPaul Durand", "paul durand", "[ADRESSE_1]\t[ADRESSE_2]\t48291\t[PERSONNE_1]"],
+      ["Rue du Lac 3 1204 Genève 1450 Paul Durand", "PAUL DURAND", "[ADRESSE_1] [ADRESSE_2] 1450 [PERSONNE_1]"],
+      ["Rue du Lac 3\t1204\tGenève\t1450\tPaul\tDurand", "paul durand", "[ADRESSE_1]\t[ADRESSE_2]\t1450\t[PERSONNE_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tKeller SA", "keller sa", "[ADRESSE_1]\t[ADRESSE_2]\t1450\t[ORGANISATION_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tKeller\tSA", "keller sa", "[ADRESSE_1]\t[ADRESSE_2]\t1450\t[ORGANISATION_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tLoué", null, "[ADRESSE_1]\t[ADRESSE_2]\t1450\tLoué"],
+      ["Rue du Lac 3\t1450\tDurand\tSA", "durand sa", "[ADRESSE_1]\t[ADRESSE_3]"],
+      ["Rue du Lac 3\t1450\tMüller\tImmobilien GmbH", "müller immobilien gmbh", "[ADRESSE_1]\t[ADRESSE_2]\t[ORGANISATION_1]"],
+      // Avec son pays, c'est un code postal.
+      ["Hauptstr. 40\tCH-3000 Bern\tKeller AG", null, "[ADRESSE_1]\t[ADRESSE_2] AG"],
+      // Une autre ville, une autre adresse.
+      ["Rue du Lac 3\t1204 Genève\t8001 Zürich", null, "[ADRESSE_1]\t[ADRESSE_2]\t[ADRESSE_3]"],
+      ["Rue du Lac 3\t1204 Genève\tRue du Midi 8\t1003 Lausanne", null, "[ADRESSE_1]\t[ADRESSE_2]\t[ADRESSE_3]\t[ADRESSE_4]"],
+      // Derrière une virgule, il se lit encore comme un code postal : le nom se retient avec lui.
+      ["Rue du Lac 3, 1204 Genève, 48291 Paul Durand", "paul durand", "[ADRESSE_1], [ADRESSE_2], [ADRESSE_3]"],
+      ["Rue du Lac 3\n1204 Genève\n48291 Paul Durand", "paul durand", "[ADRESSE_1]\n[ADRESSE_2]\n[ADRESSE_3]"],
+      ["Rue du Lac 3, 3 pièces, 48291 Paul Durand", "paul durand", "[ADRESSE_1], 3 pièces, [ADRESSE_2]"],
+      // La règle des noms le lit avec la ligne d'après : il se retient aussi seul.
+      ["Rue du Lac 3\t1204 Genève\t1450\tPaul Durand\nVu hier", "paul durand", "[ADRESSE_1]\t[ADRESSE_2]\t1450\t[PERSONNE_1] hier"],
+      // Devant une rue.
+      ["7731 Paul Durand Avenue de la Gare 53", "paul durand", "[ADRESSE_2] [ADRESSE_1]"],
+      ["7731\tPaul Durand\t29, rue du Lac", "paul durand", "[ADRESSE_2]\t[ADRESSE_1]"],
+      ["7731 Atelier Durand SARL Rue du Lac 14", "atelier durand", "[ADRESSE_2] SARL [ADRESSE_1]"],
+    ] as const) {
+      const table = nouvelleTable();
+      const sortie = pseudonymiser(ligne, table, []).texte;
+      expect(sortie, ligne).toBe(attendu);
+      // Un nom sur deux cellules ou deux lignes revient à ses blancs près.
+      expect(reidentifier(sortie, table).replace(/\s/g, " "), ligne).toBe(ligne.replace(/\s/g, " "));
+      if (nom) expect(pseudonymiser(`relance ${nom} demain`, table, []).texte, ligne).toMatch(/^relance \[(?:PERSONNE|ORGANISATION|ADRESSE)_\d\] demain$/);
+      // Une entreprise retenue de deux cellules revient avec une espace.
+      if (ligne === "Rue du Lac 3\t1450\tDurand\tSA") expect(reidentifier(pseudonymiser("relance durand sa demain", table, []).texte, table)).toBe("relance Durand SA demain");
+      // Un seul jeton par valeur.
+      expect(new Set(Object.values(table.jetons)).size, ligne).toBe(Object.keys(table.jetons).length);
+    }
+  });
+
+  it("sans la règle des noms, un nom derrière un loyer reste dans l'adresse", () => {
+    expect(pseudonymiser("Rue du Lac 3\t1204 Genève\t48291\tPaul Durand", nouvelleTable(), [], false, undefined, false).texte).toBe("[ADRESSE_1]\t[ADRESSE_2]\t[ADRESSE_3]");
+  });
+
+  it("dans les consignes, où un nom tient sur sa ligne, la ligne voisine ne laisse rien lire d'une ville ou d'une rue", () => {
+    for (const [texte, attendu, nom] of [
+      ["1204 Genève - Marie\nBonjour", "[ADRESSE_1]\nBonjour", null],
+      ["Rue du Lac 3, 1204 Genève - Marie\nMerci de rappeler", "[ADRESSE_1], [ADRESSE_2]\nMerci de rappeler", null],
+      ["1204 Genève - Paul Durand\nBonjour", "[ADRESSE_1] - [PERSONNE_1]\nBonjour", "paul durand"],
+      ["Lyon\nPaul Schönweg 980", "Lyon\n[ADRESSE_2]", "paul schönweg"],
+    ] as const) {
+      const table = nouvelleTable();
+      expect(pseudonymiser(texte, table, [], true).texte, texte).toBe(attendu);
+      if (nom) expect(pseudonymiser(`relance ${nom} demain`, table, []).texte, texte).toMatch(/^relance \[(?:PERSONNE|ADRESSE)_\d\] demain$/);
+    }
+  });
+
   it("sans rue, quatre ou cinq chiffres et deux mots ne font rien masquer ailleurs", () => {
     for (const [t, suite] of [
       ["1500 Neue Kunden", "Wir haben neue Kunden gewonnen."],
       ["1500 Neue\nKunden", "wir haben neue Kunden gewonnen."],
       ["4512\tIn Progress\n4513\tTo Do", "What to do next? The rest is in progress."],
       ["Rue du Lac 3. Total\n1500 Neue Kunden", "Wir haben neue Kunden gewonnen."],
+      ["Rue du Lac 3\n1204 Genève\nTotal\n1500 Neue Kunden", "Wir haben neue Kunden gewonnen."],
+      ["1500 Neue Kunden\nRue du Lac 3", "Wir haben neue Kunden gewonnen."],
+      ["Lyon\nBahnhofstrasse 3", "an der Bahnhofstrasse"],
       ["julie.martin@exemple.ch 1345 Le Lieu", "au lieu de cela"],
       ["Elle habite à 1345 Le Lieu", "au lieu de cela"],
     ]) {
@@ -796,6 +856,160 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
       // « Jean-pierre » et « Jean-Pierre » ont le même jeton. Une longue liste, ou un nom sur deux cellules, revient à ses blancs près : la règle des noms les lit comme des espaces.
       const lu = (x: string) => (tableau && !reparti ? x : x.replace(/\s+/g, " ")).toLowerCase();
       expect(lu(reidentifier(sortie, table)), texte).toBe(lu(texte));
+      expect(fuite(sortie, table, []), texte).toBeNull();
+    }
+  });
+
+  it("le nom d'une rue se masque aussi sans son numéro, quoi qui la précède", () => {
+    for (const [texte, redit, attendu] of [
+      ["Rue Pestalozzi 5, 1204 Genève\nRue Voltaire 7, 1204 Genève", "Le bien de la rue voltaire est libre ?", "Le bien de la [ADRESSE_5] est libre ?"],
+      ["Via Nassa 7, 6900 Lugano\nVia Pretorio 5, 6900 Lugano", "la via pretorio", "la [ADRESSE_5]"],
+      ["Atelier Weber Sàrl\nRue Voltaire 7\n1204 Genève", "la rue voltaire", "la [ADRESSE_3]"],
+      ["Claire Bernardot\nRue Voltaire 7\n1204 Genève", "la rue voltaire", "la [ADRESSE_3]"],
+      ["1204 Genève\tRue Voltaire 7", "la rue voltaire", "la [ADRESSE_3]"],
+      ["Régie Favre Sàrl Via Pretorio 5", "la via pretorio", "la [ADRESSE_2]"],
+      // Un nom de famille lu comme une rue se retient avec son prénom.
+      ["Mme Jean-Baptiste Hohlweg 28 route de Berne", "relance jean-baptiste hohlweg demain", "relance [ADRESSE_4] demain"],
+      ["Mme Petra Steinweg 12", "petra steinweg", "[ADRESSE_3]"],
+      ["Jean Pierre Steinweg 12", "jean pierre steinweg", "[ADRESSE_2]"],
+      ["Mme Quennoz\nStefan Hohlweg 28 route de Berne", "relance stefan hohlweg demain", "relance [ADRESSE_3] demain"],
+      ["Mme Quennoz\tStefan Hohlweg 28 route de Berne", "relance stefan hohlweg demain", "relance [ADRESSE_3] demain"],
+      // Une voie seule dans sa cellule reste un mot courant.
+      ["Loyer\tHauptstrasse 12", "die hauptstrasse", "die hauptstrasse"],
+    ] as const) {
+      const table = nouvelleTable();
+      pseudonymiser(texte, table, []);
+      expect(pseudonymiser(redit, table, []).texte, texte).toBe(attendu);
+    }
+  });
+
+  it("derrière la ville et le loyer, le locataire se masque aussi redit seul", () => {
+    for (const [texte, redit, attendu] of [
+      ["Rue du Lac 3\t1204 Genève\t1450\tPaul Durand", "relance paul durand", "relance [PERSONNE_1]"],
+      ["Rue du Lac 3\t1204\tGenève\t1450\tPaul\tDurand", "relance PAUL DURAND", "relance [PERSONNE_1]"],
+      ["Rue du Lac 3 1204 Genève 1450 Paul Durand", "relance paul durand", "relance [PERSONNE_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tDurand SA", "relance durand sa", "relance [ORGANISATION_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tWeber & Fils SA", "relance weber & fils sa", "relance [ORGANISATION_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tMüller Immobilien GmbH", "relance müller immobilien gmbh", "relance [ORGANISATION_1]"],
+      // Un tiret entre deux espaces est dans le nom de l'entreprise, ou il la sépare de la ville : les deux se retiennent.
+      ["Rue du Lac 3\t1450\tDurand - Weber SA", "durand - weber sa, weber sa", "[ADRESSE_3], [ORGANISATION_1]"],
+      ["Rue du Lac 3\t1204 Genève\t1450\tDurand - Weber SA", "durand - weber sa, weber sa", "[ADRESSE_4], [ORGANISATION_1]"],
+      ["Rue du Lac 3, 1204 Genève - Keller SA", "keller sa", "[ORGANISATION_1]"],
+      // Un mot à deux majuscules à la place de la ville.
+      ["Rue du Lac 3\t1450\tPostFinance\tNoël Marchand", "noël marchand, la finance", "[PERSONNE_2], la finance"],
+    ] as const) {
+      const table = nouvelleTable();
+      pseudonymiser(texte, table, []);
+      const sortie = pseudonymiser(redit, table, []).texte;
+      expect(sortie, texte).toBe(attendu);
+      expect(reidentifier(sortie, table).toLowerCase(), texte).toBe(redit.toLowerCase());
+    }
+    // De même dans un résultat d'outil.
+    const lu = nouvelleTable();
+    expect(pseudonymiserLu(JSON.stringify({ a: "Rue du Lac 3\t1204 Genève\t1450\tPaul Durand", b: "relance paul durand" }), lu, []).texte).toBe(
+      JSON.stringify({ a: "[ADRESSE_1]\t[ADRESSE_2]\t1450\t[PERSONNE_1]", b: "relance [PERSONNE_1]" }),
+    );
+    // Rien de plus ne se retient : ni la ville avec l'entreprise qui la suit, sans rue devant elles ou à la ligne, ni chaque ligne d'un titre.
+    for (const [texte, valeurs] of [
+      ["1204 Genève - Keller SA", ["1204 Genève", "Keller SA"]],
+      ["Rue du Lac 3\t1204 Genève\n48291 Zurich\nPaul Durand", ["Rue du Lac 3", "1204 Genève", "48291 Zurich", "Paul Durand"]],
+      ["Loyer Net\nSolde Final", ["Loyer Net Solde Final"]],
+    ] as const) {
+      const table = nouvelleTable();
+      pseudonymiser(texte, table, []);
+      expect(Object.values(table.jetons), texte).toEqual(valeurs);
+    }
+  });
+
+  it("dans un tableau société, adresse, contact, chaque nom se masque aussi redit seul", () => {
+    for (const [texte, redit, attendu] of [
+      ["Keller SA\tRue du Lac 3, 1204 Genève\tMme Martin\nBianchini SA\tRue du Port 5, 1204 Genève\tM. Rossi", "relance bianchini sa et martin", "relance [ORGANISATION_3] et [PERSONNE_2]"],
+      ["Keller SA\tRue du Lac 3, 1204 Genève\tMme Claire Martin\nBianchini SA\tRue du Port 5, 1204 Genève\tM. Rossi", "claire martin, bianchini sa", "[PERSONNE_2], [ORGANISATION_3]"],
+      ["Keller SA\t12 rue du Lac, 1204 Genève\tMme Martin\nPaulin Durandot\t5 rue du Port, 1204 Genève\tM. Rossi", "relance paulin durandot demain", "relance [PERSONNE_4] demain"],
+      ["Rue du Lac 3, 1204 Genève\tM. Rossi\nBianchini SA\tRue du Port 5, 1204 Genève", "rossi, bianchini sa", "[PERSONNE_1], [ORGANISATION_2]"],
+      ["Rue du Lac 3, 1204 Genève Mme Martin\nPaulin Durandot passera demain.", "Relance paulin durandot vendredi.", "Relance [PERSONNE_3] vendredi."],
+      ["Mme Claire Martin\tPaulin Durandot\t079 555 12 34", "paulin durandot", "[PERSONNE_3]"],
+      ["Contacts :\nMme Claire Martin\n- Bianchini SA", "bianchini sa", "[ORGANISATION_2]"],
+      ["Mme Claire BERNARD\nBianchini SA", "claire bernard, une réponse claire", "[PERSONNE_1], une réponse claire"],
+      ["Keller SA\tMme Claire BERNARD\nBianchini SA", "keller sa, claire bernard, bianchini sa", "[ORGANISATION_2], [PERSONNE_1], [ORGANISATION_3]"],
+      ["12 rue du Lac, 1450 Paulin Durandot", "paulin durandot", "[ADRESSE_3]"],
+    ] as const) {
+      const table = nouvelleTable();
+      expect(reidentifier(pseudonymiser(texte, table, []).texte, table).replace(/\s+/g, " "), texte).toBe(texte.replace(/\s+/g, " "));
+      const sortie = pseudonymiser(redit, table, []).texte;
+      expect(sortie, texte).toBe(attendu);
+      expect(reidentifier(sortie, table).toLowerCase(), texte).toBe(redit.toLowerCase());
+    }
+    // Une forme juridique seule dans sa cellule n'est pas une entreprise.
+    const seule = nouvelleTable();
+    pseudonymiser("Durand\tSA", seule, []);
+    expect(Object.values(seule.jetons)).toEqual(["Durand\tSA"]);
+    // Une valeur d'une seule cellule ne retient qu'elle.
+    const une = nouvelleTable();
+    pseudonymiser("Dr. paul durand", une, []);
+    expect(Object.values(une.jetons)).toEqual(["paul durand"]);
+    // Une valeur fixe d'une liste déclarée n'entre pas dans la table, ni sans la règle des noms le nom qui précède une entreprise.
+    for (const texte of ["Mme Martin\nLast Month", "Rue du Lac 3\t1450\tLast Month", "Rue du Lac 3\t1204 Genève\t1450\tLast Month"]) {
+      const table = nouvelleTable();
+      pseudonymiser(texte, table, [], false, new Set(["Last Month"]));
+      expect(Object.values(table.jetons), texte).not.toContain("Last Month");
+    }
+    const table = nouvelleTable();
+    pseudonymiser("Claire Martin\nBianchini SA", table, [], false, undefined, false);
+    expect(Object.values(table.jetons)).toEqual(["Claire Martin\nBianchini SA", "Bianchini SA"]);
+  });
+
+  it("dans des tableaux aux colonnes tirées au hasard, aucun nom ne reste lisible, ni redit en minuscules ou en capitales", () => {
+    let graine = 742;
+    const hasard = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
+    const un = <T,>(l: T[]) => l[hasard(l.length)];
+    const nommer = () =>
+      hasard(3) ? `${un(["Paul", "Zoé", "Marco", "Jean-Pierre", "Petra"])} ${un(["Durand", "Rochat", "Müller", "Bianchi", "Favre-Bulle"])}` : `${un(["Keller", "Atelier Durand", "Régie Favre", "Müller Immobilien"])} ${un(["SA", "Sàrl", "AG", "GmbH"])}`;
+    const lisible = (texte: string, nom: string) => nom.split(/[\s-]/).filter((mot) => !["SA", "Sàrl", "AG", "GmbH"].includes(mot) && new RegExp(`(?<!\\p{L})${mot}(?!\\p{L})`, "iu").test(texte));
+    const TITRES: Record<string, string> = { rue: "Adresse", ville: "Ville", loyer: "Loyer", client: "Client", pieces: "Pièces", tel: "Téléphone", nom: "Nom", adresse: "Adresse", contact: "Contact" };
+    for (let i = 0; i < 600; i++) {
+      // Et les noms dont la redite se juge aussi.
+      const [colonnes, redits] = un<[string[], RegExp]>([
+        [["rue", "ville", "loyer", "nom"], /./],
+        [["rue", "ville", "client", "nom", "tel"], /./],
+        [["rue", "ville", "pieces", "loyer", "nom"], /./],
+        [["nom", "rue", "ville", "loyer"], /./],
+        [["loyer", "nom", "rue", "ville"], /(?<!SA|Sàrl|AG|GmbH)$/],
+        [["rue", "loyer", "ville", "nom"], /(?!)/],
+        [["rue", "ville", "nom", "loyer"], /(?!)/],
+        [["nom", "loyer", "rue", "ville"], /(?!)/],
+        [["nom", "adresse", "contact"], /./],
+        [["nom", "adresse", "tel", "contact"], /./],
+        [["contact", "adresse"], /./],
+      ]);
+      const entre = un(["\t", "\t", ";", "; ", " | ", ", "]);
+      const separes = !hasard(3);
+      const noms: string[] = [];
+      const cellule: Record<string, () => string> = {
+        rue: () => un(["Rue du Lac 3", "Bahnhofstrasse 12", "Via della Posta 4", "Chemin des Lilas 7b", "Grand-Rue 86"]),
+        ville: () => un(["1204 Genève", "2300 La Chaux-de-Fonds", "8001 Zürich", "69003 Lyon", "CH-1003 Lausanne"]).replace(" ", separes ? entre : " "),
+        loyer: () => un(["1450", "24500", "980", "1'450.-"]),
+        client: () => un(["48291", "4829", "2019"]),
+        pieces: () => un(["3.5", "3 pièces"]),
+        tel: () => "079 555 12 34",
+        adresse: () => `${cellule.rue()}, ${un(["1204 Genève", "8001 Zürich", "CH-1003 Lausanne"])}`,
+        contact: () => {
+          noms.push(un(["Durand", "Rochat", "Paul Müller", "Zoé Bianchi", "Marco Favre-Bulle"]));
+          return `${un(["Mme", "M.", "Dr", "Frau", "Monsieur"])} ${noms.at(-1)}`;
+        },
+        nom: () => (noms.push(nommer()), noms.at(-1)!),
+      };
+      const lignes = Array.from({ length: 1 + hasard(3) }, () => colonnes.map((c) => cellule[c]()).join(entre));
+      const entete = !hasard(3);
+      if (entete) lignes.unshift(colonnes.map((c) => (c === "ville" && separes ? `NPA${entre}Ville` : TITRES[c])).join(entre));
+      const texte = lignes.join("\n");
+      const table = nouvelleTable();
+      const sortie = pseudonymiser(texte, table, []).texte;
+      for (const nom of noms) {
+        expect(lisible(sortie, nom), `${texte} : ${nom}`).toEqual([]);
+        if (redits.test(nom) && !(entete && ["nom", "contact"].includes(colonnes[0]))) for (const dit of [nom.toLowerCase(), nom.toUpperCase()]) expect(lisible(pseudonymiser(`relance ${dit} demain`, table, []).texte, nom), `${texte} : ${dit}`).toEqual([]);
+      }
+      expect(reidentifier(sortie, table).replace(/\s+/g, " "), texte).toBe(texte.replace(/\s+/g, " "));
       expect(fuite(sortie, table, []), texte).toBeNull();
     }
   });
