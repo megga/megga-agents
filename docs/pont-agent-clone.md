@@ -146,13 +146,13 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 | `deja` | la question avait déjà sa réponse, le gestionnaire s'en charge, ou le visiteur est bloqué : rien n'est parti | accuse réception |
 | `inconnue` | aucune question sous ce `ref`, ou une question de plus de cinq jours | accuse réception |
 | `400`, `404` | une réponse vide ou de plus de 1 500 signes, un `ref` mal formé : elle ne partira jamais | accuse réception, et le signale |
-| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures |
+| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures ; ou une autre réponse est en route | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures |
 
 ### Les règles de ce côté
 
 **La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Une réponse WhatsApp retenue jusqu'au « oui » du gestionnaire ne part pas non plus si la question a été réglée entre-temps. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
 
-**Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Une réponse prise garde son suivi jusqu'à la confirmation de l'envoi (`Questions.confirmer`). Si le serveur s'arrête entre les deux, la réponse du clone, rapportée de nouveau par la porte, part alors ; celle de WhatsApp ou du panneau, que personne ne rapporte, rouvre la question à l'heure du suivi, et le visiteur est prévenu s'il ne l'a pas déjà été.
+**Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Une réponse prise est « en route » jusqu'à la confirmation de l'envoi (`Questions.confirmer`), six minutes au plus. D'ici là, la question ne se dépose ni ne se ferme chez le clone, et une réponse que la porte rapporte attend (`503`). Si le serveur s'est arrêté au milieu, la question se rouvre à cette échéance avec son suivi des six heures : la réponse validée dans le clone part alors, ou le gestionnaire répond de nouveau. Rien ne lui dit que celle dictée sur WhatsApp n'est pas partie, hormis la question revenue parmi les ouvertes.
 
 **La réponse part sans modèle, et sans être coupée.** C'est le texte que le gestionnaire a validé. Il passe par le nettoyage de tout message de l'agent (les tirets longs, le gras), et ses signes invisibles ou de contrôle sont retirés ici aussi, sans s'en remettre au clone.
 

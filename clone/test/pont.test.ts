@@ -7,7 +7,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../commun/offres";
-import { BORNES_PONT } from "../src/titulaire/pont";
+import { abandonner, BORNES_PONT } from "../src/titulaire/pont";
 import { GARDE, purgerNuit } from "../src/titulaire/purges";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 
@@ -383,6 +383,24 @@ describe("rien ne reste en suspens", () => {
     });
     expect(await relever()).toEqual([{ ref: "q1", etat: "indisponible" }]);
     expect((await deposer(g.courriel, "q1")).corps).toEqual({ etat: "indisponible" });
+    // Payée, puis l'instance arrêtée ou en panne avant la carte : les crédits reviennent, une fois, sauf si une carte attend.
+    const avant = await credits(g.titulaire);
+    await dans(g.titulaire, async (m) => {
+      const payee = (ref: string) => {
+        m.sql("UPDATE reglages SET valeur = CAST(valeur AS INTEGER) + 2 WHERE cle = 'credits_utilises'");
+        m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES (?, 'contenu', 'legere', 'en_cours', 2, ?)", `t-${ref}`, Date.now());
+        m.sql("INSERT INTO pont_questions (client, ref, question_c, recu_le, etat, tache) VALUES (?, ?, 'x', ?, 'recue', ?)", CLIENT, ref, Date.now(), `t-${ref}`);
+        return m.dernier();
+      };
+      const panne = payee("panne");
+      abandonner(m, panne);
+      m.sql("UPDATE pont_questions SET etat = 'recue' WHERE id = ?", panne);
+      abandonner(m, panne);
+      const posee = payee("posee");
+      m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES ('t-posee', 'entreprise', 'envoyer', 'repondre_question', 'x', 'x', ?, ?)", Date.now(), Date.now() + 1000);
+      abandonner(m, posee);
+    });
+    expect((await credits(g.titulaire)) - avant).toBe(2);
   });
 
   it("rejouée après son accusé, une question ne revient pas dans l'index ; une ligne que l'instance ne connaît plus en sort", async () => {

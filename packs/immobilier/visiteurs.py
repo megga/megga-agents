@@ -407,7 +407,6 @@ class Visiteurs:
         self._envoi_pris = threading.Lock()
         self._inscrit: dict[str, asyncio.Lock] = {}  # un seul passage des inscriptions à la fois, par gestionnaire
         self._purge_le = 0.0  # la prochaine purge des vieilles inscriptions
-        self._pont = asyncio.Lock()  # une réponse du pont à la fois : la même, rapportée deux fois, ne part qu'une fois
 
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
@@ -812,7 +811,7 @@ class Visiteurs:
     async def _rendre_la_question(self, prise: dict | None, message: str) -> None:
         """Rien n'est parti : la question prise se rouvre, avec son suivi des six heures."""
         if prise:
-            await asyncio.to_thread(self.s.questions.rendre, prise["id"], message, prise["prevenir"])
+            await asyncio.to_thread(self.s.questions.rendre, prise["id"], message)
 
     async def _noter_reponse(self, question: str, vers: str, message: str, etat: str, prise: dict | None = None) -> None:
         # Prise avant l'envoi (ou par un essai arrêté en route), la question porte déjà la réponse ; sinon c'est un complément.
@@ -1874,15 +1873,9 @@ class Visiteurs:
     async def suivre_questions(self, maintenant: float) -> float | None:
         """Les visiteurs dont la question attend depuis six heures (jamais la nuit) : prévenus une fois. Rend la prochaine heure."""
         s = self.s
+        if perdues := await asyncio.to_thread(s.questions.rouvrir_perdues, maintenant):
+            log.warning("réponses à un visiteur jamais confirmées, questions rouvertes : %d", perdues)
         for q in await asyncio.to_thread(s.questions.a_prevenir, maintenant):
-            if q["reponse"] and not q["prise"]:
-                # Prise, mais jamais confirmée : le serveur s'est arrêté avant la fin de l'envoi. La question se rouvre, le
-                # gestionnaire la retrouve, et le visiteur est prévenu s'il ne l'a pas déjà été.
-                await asyncio.to_thread(s.questions.rendre, q["id"], q["reponse"], None if q["prevenu"] else q["prevenir"])
-                log.warning("une réponse à un visiteur n'est pas partie : sa question est rouverte")
-                if q["prevenu"]:
-                    continue
-                q = {**q, "reponse": None}
             if q["reponse"] or q["prise"] or par_api(q["visiteur"]):
                 await asyncio.to_thread(s.questions.prevenu, q["id"], None)
                 continue
@@ -1921,6 +1914,8 @@ class Visiteurs:
             adresse = self.adresse_du_pont(q["gestionnaire"])
             if not adresse:
                 continue
+            if q["en_route"] and q["visiteur"] not in bloques:
+                continue  # sa réponse part : ni à déposer, ni à fermer, tant que rien ne dit si elle est arrivée
             if q["reponse"] or q["prise"] or q["visiteur"] in bloques:
                 closes.append(ref_du_pont(q, adresse))
             elif q["cree"] >= maintenant - OUVERTES_DU_PONT:
@@ -1952,23 +1947,24 @@ class Visiteurs:
             raise ValueError(f"la réponse est vide ou dépasse {REPONSE_MAX} caractères")
         if await asyncio.to_thread(s.bloques.bloque, q["visiteur"]):
             return "deja"  # bloqué depuis sa question : rien ne lui part
-        async with self._pont:
-            if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message, time.time() + EN_COURS_MAX):
-                # « deja », sauf cette même réponse, prise sans que son envoi soit confirmé (le serveur arrêté entre les
-                # deux) : rapportée de nouveau par la porte, elle part cette fois.
-                actuelle = await asyncio.to_thread(s.questions.lire, q["id"])
-                if not actuelle or actuelle["reponse"] != message or actuelle["prevenir"] is None:
-                    return "deja"
-            try:
-                etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
-                                         "" if langue_du_pont(q["langue"]) == "fr" else "en")
-            except BaseException:
-                # Rien n'est parti (un échec, ou le tour annulé) : la question se rouvre avec son suivi, le gestionnaire
-                # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.
-                await asyncio.to_thread(s.questions.rendre, q["id"], message, q["prevenir"])
-                raise
-            await asyncio.to_thread(s.questions.confirmer, q["id"], message)
-            await self.noter_message(q["visiteur"], message, remis=etat != "aucune")
+        # Une réponse perdue en route (le serveur arrêté au milieu) ne ferme pas la question : celle-ci la prend.
+        await asyncio.to_thread(s.questions.rouvrir_perdues, time.time(), q["id"])
+        if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message, time.time() + EN_COURS_MAX):
+            actuelle = await asyncio.to_thread(s.questions.lire, q["id"])
+            if actuelle and actuelle["en_route"]:
+                # Une autre part en ce moment, son issue est inconnue : la porte garde celle-ci et la rapporte plus tard.
+                raise RuntimeError("une réponse est déjà en route")
+            return "deja"
+        try:
+            etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
+                                     "" if langue_du_pont(q["langue"]) == "fr" else "en")
+        except BaseException:
+            # Rien n'est parti (un échec, ou le tour annulé) : la question se rouvre avec son suivi, le gestionnaire
+            # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.
+            await asyncio.to_thread(s.questions.rendre, q["id"], message)
+            raise
+        await asyncio.to_thread(s.questions.confirmer, q["id"], message)
+        await self.noter_message(q["visiteur"], message, remis=etat != "aucune")
         return "remise" if etat == "libre" else "gardee"
 
     async def demande_du_site(self, corps) -> int:

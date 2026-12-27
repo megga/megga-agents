@@ -138,7 +138,26 @@ function etatDe(m: Magasin, q: Ligne): EtatPont {
 function fixer(m: Magasin, q: Ligne): EtatPont {
   const e = etatDe(m, q);
   if (e !== q.etat) m.sql("UPDATE pont_questions SET etat = ? WHERE id = ? AND etat = ?", e, q.id, q.etat);
+  if (e === "indisponible" && q.etat === "recue") rendreSansCarte(m, q.id);
   return e;
+}
+
+/**
+ * Les crédits d'une rédaction dont aucune carte n'est sortie reviennent au titulaire (comme une routine sans effet). Ce que la
+ * tâche a encore compté fait foi : appelée deux fois, elle ne rend qu'une fois.
+ */
+function rendreSansCarte(m: Magasin, id: number): void {
+  const t = m.sql<{ id: string; credits: number }>(
+    `SELECT t.id, t.credits FROM pont_questions q JOIN taches t ON t.id = q.tache
+     WHERE q.id = ? AND t.credits > 0 AND NOT EXISTS (SELECT 1 FROM a_valider v WHERE v.tache = t.id AND v.etat = 'en_attente')`,
+    id,
+  )[0];
+  if (t) rendre(m, t.id, t.credits);
+}
+
+/** Une panne pendant la préparation : la question est « indisponible », rien n'est retenté, et ses crédits sont rendus. */
+export function abandonner(m: Magasin, id: number): void {
+  if (m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue' RETURNING id", id).length) rendreSansCarte(m, id);
 }
 
 /** Ce que le clone ne peut pas préparer maintenant, sans rien dépenser : les contrôles d'une routine (routines.ts, saut). */
@@ -224,10 +243,7 @@ export async function preparer(m: Magasin, id: number): Promise<void> {
     ],
   });
   const corps = [...visible(r.reponse)].slice(0, BORNES_PONT.reponse).join("");
-  // Aucune carte posée : le titulaire ne verra rien de cette rédaction, ses crédits lui reviennent (comme une routine sans effet).
-  const sansCarte = () => {
-    if (r.credits) rendre(m, tache, r.credits);
-  };
+  const sansCarte = () => rendreSansCarte(m, id);
   if (r.echec || !corps) return sansCarte(), indisponible();
   // Fermée ou éteinte pendant la rédaction : rien n'entre dans « À valider ».
   if (m.sql<{ etat: string }>("SELECT etat FROM pont_questions WHERE id = ?", id)[0]?.etat !== "recue" || !lienActif(m, q.client)) return sansCarte();

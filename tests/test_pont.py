@@ -58,6 +58,15 @@ def reculer(monde, ident, secondes):
         c.execute(stockage.update(t).where(t.c.id == ident).values(cree=t.c.cree - secondes))
 
 
+def perdre(monde, ident):
+    """La réponse en route n'a pas été confirmée à l'heure dite."""
+    from noyau import stockage
+
+    t = monde.s.questions._t
+    with stockage.ecriture(monde.s.questions._e) as c:
+        c.execute(stockage.update(t).where(t.c.id == ident).values(en_route=time.time() - 1))
+
+
 def recus(monde):
     """Ce que le visiteur a reçu, dans l'ordre."""
     return [e[2] for e in monde.exp.pour(VISITEUR, "texte")]
@@ -108,10 +117,12 @@ def test_deux_reponses_au_meme_instant_une_seule_part(monde):
     avant = recus(monde)
 
     async def ensemble():
-        return await asyncio.gather(pont(monde).repondre_par_le_pont(ref(monde, ident), "Première."), pont(monde).repondre_par_le_pont(ref(monde, ident), "Seconde."))
+        return await asyncio.gather(pont(monde).repondre_par_le_pont(ref(monde, ident), "Première."), pont(monde).repondre_par_le_pont(ref(monde, ident), "Seconde."),
+                                    return_exceptions=True)
 
+    # L'autre est « deja », ou à rapporter plus tard (503) si la première est encore en route : jamais un second message.
     etats = run(ensemble())
-    assert sorted(etats) == ["deja", "remise"]
+    assert etats.count("remise") == 1 and all(e in ("remise", "deja") or "en route" in str(e) for e in etats)
     partis = recus(monde)[len(avant):]
     assert len(partis) == 1 and monde.s.questions.lire(ident)["reponse"] == partis[0]
     # Rejouée par la porte après une réponse perdue : toujours « deja », jamais un second message.
@@ -125,32 +136,31 @@ def test_la_prise_est_une_seule_ecriture(tmp_path, genre):
 
     q = stockage.Questions(f"sqlite:///{tmp_path}/q.db" if genre == "sqlite" else os.environ["TEST_POSTGRES_URL"])
     ident = q.poser(VISITEUR, GREG, QUESTION, "sujet", "fr", time.time() + 3600)
-    assert q.repondre_si_ouverte(ident.lower(), "Un") and not q.repondre_si_ouverte(ident, "Deux")
-    assert q.lire(ident)["reponse"] == "Un" and q.lire(ident)["prevenir"] is None
+    assert q.repondre_si_ouverte(ident.lower(), "Un", 500.0) and not q.repondre_si_ouverte(ident, "Deux", 500.0)
     # Rendue seulement si la réponse est encore celle-là : un complément du gestionnaire, arrivé depuis, la garde.
     q.repondre(ident, "complément")
     q.rendre(ident, "Un")
-    assert q.lire(ident)["reponse"] == "Un\ncomplément"
-    autre = q.poser(VISITEUR, GREG, "Autre ?", "", "fr", None)
-    assert q.repondre_si_ouverte(autre, "Trois")
-    q.rendre(autre, "Trois")
-    assert q.lire(autre)["reponse"] is None and q.repondre_si_ouverte(autre, "Quatre")
-    # Rendue avec son suivi des six heures, que la prise avait levé.
+    assert q.lire(ident)["reponse"] == "Un\ncomplément" and q.lire(ident)["en_route"] is None and q.lire(ident)["prevenir"] is None
+    # Rendue avec son suivi des six heures, que la prise ne lève pas ; en route, il attend.
     suivie = q.poser(VISITEUR, GREG, "Suivie ?", "", "fr", 1234.0)
-    assert q.repondre_si_ouverte(suivie, "Six") and q.lire(suivie)["prevenir"] is None
-    q.rendre(suivie, "Six", 1234.0)
-    assert q.lire(suivie)["reponse"] is None and q.lire(suivie)["prevenir"] == 1234.0
-    # En route : le suivi reste, à l'heure dite au plus tôt, jusqu'à la confirmation ; un autre texte ne confirme rien.
-    for prevu, attendu in ((None, 500.0), (100.0, 500.0), (900.0, 900.0)):
-        route = q.poser(VISITEUR, GREG, "En route ?", "", "fr", prevu)
-        assert q.repondre_si_ouverte(route, "Sept", 500.0) and q.lire(route)["prevenir"] == attendu
-        assert not q.confirmer(route, "Huit") and q.lire(route)["prevenir"] == attendu
-        assert q.confirmer(route, "Sept") and q.lire(route)["prevenir"] is None and not q.confirmer(route, "Sept")
+    assert q.repondre_si_ouverte(suivie, "Six", 2000.0) and suivie not in [x["id"] for x in q.a_prevenir(1500.0)]
+    q.rendre(suivie, "Six")
+    assert q.lire(suivie)["reponse"] is None and q.lire(suivie)["prevenir"] == 1234.0 and suivie in [x["id"] for x in q.a_prevenir(1500.0)]
+    # Confirmée par sa réponse, pas par une autre : plus de suivi, et plus rien ne la rend ni ne la rouvre.
+    assert q.repondre_si_ouverte(suivie, "Sept", 500.0) and not q.confirmer(suivie, "Huit") and q.lire(suivie)["en_route"] == 500.0
+    assert q.confirmer(suivie, "Sept") and not q.confirmer(suivie, "Sept")
+    q.rendre(suivie, "Sept")
+    assert q.rouvrir_perdues(9999.0, suivie) == 0 and q.lire(suivie)["reponse"] == "Sept" and q.lire(suivie)["prevenir"] is None
+    # Jamais confirmée : rouverte à son heure, pas avant, et elle seule quand on la nomme.
+    perdue, autre = (q.poser(VISITEUR, GREG, "Perdue ?", "", "fr", None) for _ in range(2))
+    assert q.repondre_si_ouverte(perdue, "Neuf", 500.0) and q.repondre_si_ouverte(autre, "Dix", 500.0) and q.prochain() <= 500.0
+    assert q.rouvrir_perdues(499.0, perdue) == 0 and q.rouvrir_perdues(500.0, perdue) == 1
+    assert q.lire(perdue)["reponse"] is None and q.lire(autre)["reponse"] == "Dix"
     # Prise en charge par le gestionnaire : fermée à l'autre canal.
     close = q.poser(VISITEUR, GREG, "Close ?", "", "fr", None)
     q.repondre(close, None, True)
     # (« ZZZZ » : quatre signes, jamais l'identifiant d'une question, même dans une base partagée.)
-    assert not q.repondre_si_ouverte(close, "Cinq") and not q.repondre_si_ouverte("ZZZZ", "Six")
+    assert not q.repondre_si_ouverte(close, "Cinq", 500.0) and not q.repondre_si_ouverte("ZZZZ", "Six", 500.0)
 
 
 def test_apres_le_clone_le_gestionnaire_peut_encore_completer_sur_whatsapp(monde):
@@ -222,7 +232,7 @@ def test_un_passage_porte_les_plus_recentes(monde, monkeypatch):
     lot = run(pont(monde).questions_du_pont(maintenant))
     assert [q["ref"] for q in lot["ouvertes"]] == [ref(monde, i) for i in idents[1:]] and lot["closes"] == []
     for ident in idents:
-        assert monde.s.questions.repondre_si_ouverte(ident, REPONSE)
+        monde.s.questions.repondre(ident, REPONSE)
     assert run(pont(monde).questions_du_pont(maintenant)) == {"ouvertes": [], "closes": [ref(monde, i) for i in idents[1:]]}
 
 
@@ -282,40 +292,45 @@ def test_un_visiteur_venu_par_un_logiciel(monde):
     assert "(déjà transmis)" in run(pont(monde).contexte_visiteur("api:site"))
 
 
-def test_le_serveur_arrete_entre_la_prise_et_l_envoi(monde):
+@pytest.mark.parametrize("rapportee", [REPONSE, "Un autre texte."])
+def test_le_serveur_arrete_entre_la_prise_et_l_envoi(monde, rapportee):
     ident = poser(monde)
     avant = recus(monde)
-    # La question est prise, puis le serveur s'arrête : rien n'est parti, rien n'est confirmé.
-    assert monde.s.questions.repondre_si_ouverte(ident, REPONSE, time.time() + pack.EN_COURS_MAX)
-    # Un autre texte : « deja », comme pour une réponse donnée sur WhatsApp.
-    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), "Un autre texte.")) == "deja" and recus(monde) == avant
-    # La même réponse, rapportée de nouveau par la porte, part cette fois ; une troisième fois, plus rien.
-    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise" and recus(monde) == [*avant, REPONSE]
-    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja" and recus(monde) == [*avant, REPONSE]
-    # Même après d'autres messages à cette personne : la preuve est sur la question, pas dans les derniers messages notés.
+    # Une réponse prend la question, puis le serveur s'arrête : rien n'est parti, rien n'est confirmé.
+    assert run(pont(monde)._prendre_la_question(ident, REPONSE))
+    # Tant qu'elle peut encore partir, celle du clone attend, même du même texte ; sa carte ne se ferme pas.
+    with pytest.raises(RuntimeError, match="en route"):
+        run(pont(monde).repondre_par_le_pont(ref(monde, ident), rapportee))
+    assert run(pont(monde).questions_du_pont(time.time())) == {"ouvertes": [], "closes": []}
+    # Perdue : celle du clone part, une seule fois, même après d'autres messages à cette personne.
+    perdre(monde, ident)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), rapportee)) == "remise" and recus(monde) == [*avant, rapportee]
     for i in range(8):
         run(pont(monde).noter_message(VISITEUR, f"Message {i}.", remis=True))
-    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja" and recus(monde) == [*avant, REPONSE]
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), rapportee)) == "deja" and recus(monde) == [*avant, rapportee]
 
 
 @pytest.mark.parametrize("deja_prevenu", [False, True])
 def test_une_reponse_whatsapp_arretee_en_route_ne_se_perd_pas(monde, deja_prevenu):
     # Prise par repondre_visiteur, puis le serveur s'arrête avant l'envoi : personne ne la rapportera.
     ident = poser(monde)
+    suivi = monde.s.questions.lire(ident)["prevenir"]
     if deja_prevenu:
         monde.s.questions.prevenu(ident, time.time())
     assert run(pont(monde)._prendre_la_question(ident, "Oui, samedi à 10 h."))
     avant = recus(monde)
-    suivi = monde.s.questions.lire(ident)["prevenir"]
-    assert suivi >= time.time() + pack.EN_COURS_MAX - 5
-    # Pendant l'envoi, le suivi n'y touche pas ; à son heure, la question se rouvre et le visiteur est prévenu une fois.
-    run(pont(monde).suivre_questions(suivi - 1))
+    perdue = monde.s.questions.lire(ident)["en_route"]
+    assert time.time() + pack.EN_COURS_MAX - 5 <= perdue < suivi
+    # Pendant l'envoi, rien n'y touche ; à l'heure dite, la question se rouvre, sans attendre le suivi des six heures.
+    assert run(pont(monde).suivre_questions(perdue - 1)) == perdue
     assert monde.s.questions.lire(ident)["reponse"] and recus(monde) == avant
-    run(pont(monde).suivre_questions(suivi + 1))
-    q = monde.s.questions.lire(ident)
-    assert q["reponse"] is None and q["prevenir"] is None and q["prevenu"]
-    assert len(recus(monde)) == len(avant) + (0 if deja_prevenu else 1) and "Oui, samedi à 10 h." not in recus(monde)
+    run(pont(monde).suivre_questions(perdue))
+    assert monde.s.questions.lire(ident)["reponse"] is None and recus(monde) == avant
     assert [x["ref"] for x in run(pont(monde).questions_du_pont(time.time()))["ouvertes"]] == [ref(monde, ident)]
+    # Le visiteur est prévenu à son heure, une seule fois en tout.
+    run(pont(monde).suivre_questions(suivi + 1))
+    run(pont(monde).suivre_questions(suivi + 2))
+    assert len(recus(monde)) == len(avant) + (0 if deja_prevenu else 1) and "Oui, samedi à 10 h." not in recus(monde)
 
 
 def test_ce_qui_arrive_a_la_question_pendant_l_envoi(monde):
@@ -331,7 +346,7 @@ def test_ce_qui_arrive_a_la_question_pendant_l_envoi(monde):
 
     pont(monde).ecrire = lent
     # Un envoi plus long que prévu : la question s'est rouverte, puis le message est parti. Elle est répondue, pas ouverte.
-    pendant.append(lambda: monde.s.questions.rendre(ident, REPONSE, None))
+    pendant.append(lambda: monde.s.questions.rendre(ident, REPONSE))
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
     assert monde.s.questions.lire(ident)["reponse"] == REPONSE
     # Un complément arrivé pendant l'envoi de WhatsApp : la première réponse n'est pas notée deux fois.
@@ -354,9 +369,10 @@ def test_la_meme_reponse_rapportee_deux_fois_ensemble_part_une_fois(monde):
     pont(monde).ecrire = lent
 
     async def ensemble():
-        return await asyncio.gather(*(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE) for _ in range(2)))
+        return await asyncio.gather(*(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE) for _ in range(2)), return_exceptions=True)
 
-    assert sorted(run(ensemble())) == ["deja", "remise"] and recus(monde) == [*avant, REPONSE]
+    etats = run(ensemble())
+    assert etats.count("remise") == 1 and sum("en route" in str(e) for e in etats) == 1 and recus(monde) == [*avant, REPONSE]
 
 
 def test_retenue_pour_un_oui_la_reponse_ne_part_pas_si_le_clone_a_repondu(monde):
@@ -381,13 +397,14 @@ def test_pendant_un_envoi_sur_whatsapp_la_reponse_du_clone_ne_part_pas(monde):
         # Meta tarde : la porte rapporte la réponse du clone pendant que celle de WhatsApp est en route.
         if not du_pont:
             du_pont.append(None)  # une seule fois : si la réponse du clone partait, son propre envoi repasserait ici
-            du_pont[0] = await pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)
+            with pytest.raises(RuntimeError, match="en route"):
+                await pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)
         return await vrai(personne, texte, *a, **k)
 
     pont(monde).ecrire = lent
     nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
     r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui, samedi à 10 h."))
-    assert r.startswith("Transmis") and du_pont == ["deja"]
+    assert r.startswith("Transmis") and run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
     assert recus(monde) == [*avant, "Oui, samedi à 10 h."] and monde.s.questions.lire(ident)["reponse"] == "Oui, samedi à 10 h."
 
 
@@ -542,11 +559,14 @@ def test_au_panneau_la_reponse_du_clone_arrivee_pendant_l_envoi_ne_part_pas(tmp_
         async def pendant(*a, **k):
             if not etats:
                 etats.append("en route")
-                etats.append(await pont(p.m).repondre_par_le_pont(le_ref, REPONSE))
+                with pytest.raises(RuntimeError, match="en route"):
+                    await pont(p.m).repondre_par_le_pont(le_ref, REPONSE)
             await texte(*a, **k)
 
         p.exp.texte = pendant
         assert geste(t, {"geste": "envoyer", "quand": quand}).json()["etat"] == "envoye"
+        # Rapportée de nouveau par la porte, une fois l'envoi confirmé : « deja ».
+        etats.append(t.portal.call(pont(p.m).repondre_par_le_pont, le_ref, REPONSE))
     assert etats == ["en route", "deja"]
     assert [e[2] for e in p.recus(VISITEUR)] == ["Oui, samedi."] and p.m.s.questions.lire(ident)["reponse"] == "Oui, samedi."
 

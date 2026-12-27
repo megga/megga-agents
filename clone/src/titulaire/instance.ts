@@ -3137,7 +3137,7 @@ export class Titulaire extends DurableObject<Env> {
       // La question d'une entreprise à préparer (docs/pont-agent-clone.md) : une panne ne la rejoue pas, elle devient
       // « indisponible » (WhatsApp reste le canal), jamais une seconde dépense à l'insu du titulaire.
       else if (e.genre === pont.ECHEANCE_PONT)
-        await this.enSerie(() => pont.preparer(m, Number(donnees.id))).catch(() => void m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue'", Number(donnees.id)));
+        await this.enSerie(() => pont.preparer(m, Number(donnees.id))).catch(() => pont.abandonner(m, Number(donnees.id)));
       // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
       else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
