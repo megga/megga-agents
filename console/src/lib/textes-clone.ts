@@ -294,6 +294,10 @@ export const TC = {
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
+  // Réglages, Général, sous « Votre entreprise » : le pont avec l'agent de l'entreprise (docs/pont-agent-clone.md). Les nombres
+  // sont ceux du clone (BORNES_PONT.parJour, et le prix d'une réponse préparée).
+  questionsEntreprise: "Recevoir les questions de l'agent de mon entreprise",
+  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question, 10 questions par jour au plus.",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
   garderConversations: "Garder vos conversations",
@@ -568,6 +572,8 @@ export const TC = {
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,
+    // Sans nom : la question d'un visiteur, passée par l'agent de l'entreprise (docs/pont-agent-clone.md).
+    repondreVisiteur: "Répondre à un visiteur",
     archiverDe: (x: string) => `Archiver le mail de ${x}`,
     archiver: "Archiver un mail",
     creer: (titre: string) => `Créer « ${titre} »`,
@@ -594,6 +600,7 @@ export const TC = {
     // Une action proposée par une routine qui a un titre (la toile, À valider, 03.12.2026).
     routineTitre: (titre: string) => `Routine « ${titre} »`,
     regle: "Une de vos règles",
+    entreprise: "Question reçue par l'agent de votre entreprise",
   },
   // La routine dite (toile « Logiciel du clone », Main : roCarte et horaire) : la carte de la conversation, et sa phrase de « Quand ».
   routine: {
@@ -648,6 +655,8 @@ export const TC = {
   },
   a: "À",
   objet: "Objet",
+  question: "Question",
+  sujet: "Sujet",
   quand: "Quand",
   invites: "Invités",
   plage: (debut: string, fin: string) => `${debut} à ${fin}`,
@@ -663,6 +672,8 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
+  // La réponse à un visiteur (docs/pont-agent-clone.md) : 1 500 signes, comme sur WhatsApp.
+  reponseLongue: "Réponse trop longue : 1 500 signes au plus.",
   // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
   // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
