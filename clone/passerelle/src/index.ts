@@ -431,7 +431,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       {
         const { sortie, sures } = jugement;
         // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que la tâche a
-        // retenues (une liste fermée, localites-annees.ts : au plus une centaine) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
+        // retenues (une liste fermée et courte, localites-annees.ts) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
         const localites = Object.entries(fil.table.jetons).filter(([, v]) => estLocaliteEnAnnee(v));
         const nouveaux = [...jugement.nouveaux, ...localites];
         // Un nom composé (« 2000 Neuchâtel-Serrières ») ne se coupe pas : les localités ne sont pas posées dans ce texte.

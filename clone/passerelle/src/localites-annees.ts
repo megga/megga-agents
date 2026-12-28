@@ -1,8 +1,8 @@
 /**
  * Les localités suisses dont le code postal a la forme d'une année (« 2000 Neuchâtel », « 1950 Sion »). Seul, un tel code peut être une
  * année : le sas ne le lit que derrière une rue. Une liste fermée dit sans contexte que c'est bien une ville. Relevée le 28 décembre 2026
- * dans le répertoire officiel des localités (openplzapi.org), sans les hameaux ni les noms qui sont
- * aussi des mots courants en français, en allemand, en italien ou en anglais.
+ * dans le répertoire officiel des localités (openplzapi.org), sans les noms qui se lisent aussi comme des mots courants en français, en
+ * allemand, en italien ou en anglais (relus un à un) : ces tâches restent sur les modèles maison.
  */
 const LOCALITES: Record<number, string[]> = {
   1902: ["Evionnaz"],
@@ -12,7 +12,7 @@ const LOCALITES: Record<number, string[]> = {
   1906: ["Charrat"],
   1908: ["Riddes"],
   1911: ["Ovronnaz"],
-  1912: ["Leytron"],
+  1912: ["Dugny", "Leytron", "Montagnon"],
   1913: ["Saillon"],
   1914: ["Auddes-sur-Riddes", "Isérables"],
   1918: ["La Tzoumaz"],
@@ -23,8 +23,8 @@ const LOCALITES: Record<number, string[]> = {
   1925: ["Finhaut", "Le Châtelard"],
   1928: ["Ravoire"],
   1929: ["Trient"],
-  1932: ["Bovernier"],
-  1933: ["Sembrancher"],
+  1932: ["Bovernier", "Les Valettes"],
+  1933: ["Chamoille", "Sembrancher"],
   1934: ["Bruson", "Le Châble"],
   1936: ["Verbier"],
   1937: ["Orsières"],
@@ -33,12 +33,12 @@ const LOCALITES: Record<number, string[]> = {
   1942: ["Levron"],
   1943: ["Praz-de-Fort"],
   1944: ["La Fouly"],
-  1945: ["Liddes"],
+  1945: ["Chandonne", "Fornex", "Liddes", "Palasuit", "Petit Vichères", "Vichères"],
   1946: ["Bourg-St-Pierre"],
   1947: ["Champsec", "Versegères"],
   1948: ["Fionnay", "Lourtier", "Sarreyer"],
   1950: ["Sion"],
-  1955: ["Chamoson", "Mayens-de-Chamoson", "St-Pierre-de-Clages"],
+  1955: ["Chamoson", "Grugnay", "Les Vérines", "Mayens-de-Chamoson", "Némiaz", "St-Pierre-de-Clages"],
   1957: ["Ardon"],
   1958: ["St-Léonard", "Uvrier"],
   1961: ["Vernamiège"],
@@ -46,9 +46,10 @@ const LOCALITES: Record<number, string[]> = {
   1963: ["Vétroz"],
   1964: ["Conthey"],
   1965: ["Savièse"],
+  1966: ["Argnou", "Blignou", "Botyre", "Fortunau", "Signèse", "St-Romain"],
   1967: ["Bramois"],
-  1969: ["St-Martin"],
-  1971: ["Grimisuat"],
+  1969: ["Eison", "St-Martin", "Suen"],
+  1971: ["Champlan", "Grimisuat"],
   1972: ["Anzère"],
   1973: ["Nax"],
   1974: ["Arbaz"],
@@ -62,10 +63,12 @@ const LOCALITES: Record<number, string[]> = {
   1986: ["Arolla"],
   1987: ["Hérémence"],
   1988: ["Les Collons", "Thyon"],
-  1992: ["Les Agettes", "Les Mayens-de-Sion"],
-  1993: ["Veysonnaz"],
-  1996: ["Basse-Nendaz", "Saclentse"],
-  1997: ["Haute-Nendaz"],
+  1991: ["Arvillard", "Misériez", "Pravidondaz"],
+  1992: ["La Vernaz", "Les Agettes", "Les Mayens-de-Sion"],
+  1993: ["Clèbes", "Veysonnaz"],
+  1994: ["Aproz"],
+  1996: ["Basse-Nendaz", "Beuson", "Bieudron", "Brignon", "Condémines", "Saclentse"],
+  1997: ["Haute-Nendaz", "Siviez", "Sornard"],
   2000: ["Neuchâtel"],
   2012: ["Auvernier"],
   2014: ["Bôle"],
@@ -102,7 +105,8 @@ const LOCALITES: Record<number, string[]> = {
   2088: ["Cressier"],
 };
 
-const enUneForme = (t: string) => t.normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+/** « Saint-Blaise », « St Blaise » et « St-Blaise » sont la même ville. */
+const enUneForme = (t: string) => t.normalize("NFC").toLowerCase().replace(/\s+/g, " ").replace(/(?<!\p{L})(?:saint|st)[ -]/gu, "st-");
 const CONNUES = new Set(Object.entries(LOCALITES).flatMap(([code, noms]) => noms.map((nom) => enUneForme(`${code} ${nom}`))));
 
 /** `valeur` est-elle une de ces localités, avec son code, et rien d'autre ? */

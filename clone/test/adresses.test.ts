@@ -1387,7 +1387,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
 });
 
 it("la liste des localités en forme d'année ne tient que des villes entières, avec leur code", () => {
-  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
+  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise", "2072 Saint-Blaise", "1946 Bourg-Saint-Pierre", "1994 Aproz"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
   for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin", "1926 Fully", "1978 Lens", "1976 Erde", "1984 La Tour"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
 });
 
@@ -1423,7 +1423,7 @@ describe("à la passerelle", () => {
   };
 
   it("une localité dont le code a la forme d'une année part masquée partout quand une rue la fait lire", async () => {
-    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"], ["CH-2000 Neuchâtel", "Rue du Lac 3\tCH-2000 Neuchâtel"]]) {
+    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"], ["CH-2000 Neuchâtel", "Rue du Lac 3\tCH-2000 Neuchâtel"], ["2072 Saint-Blaise", "Rue du Lac 3, 2072 Saint-Blaise"]]) {
       const phrase = `Le titulaire vit à ${ville}.`;
       const cas: [string, Partial<RequeteModele>][] = [
         ["les consignes", { systeme: phrase }],
@@ -1434,7 +1434,7 @@ describe("à la passerelle", () => {
         const { route, corps } = await parti({ ...requete(rue), ...r });
         expect(route, `${ville}, ${ou}`).toBe("exterieur");
         expect(corps, `${ville}, ${ou}`).toMatch(/Le titulaire vit à \[ADRESSE_\d+\]\./);
-        expect(corps, `${ville}, ${ou}`).not.toMatch(/Neuchâtel|Sion\b|rue du Lac/i);
+        expect(corps, `${ville}, ${ou}`).not.toMatch(/Neuchâtel|Sion\b|Blaise|rue du Lac/i);
       }
     }
   });
@@ -1478,10 +1478,31 @@ describe("à la passerelle", () => {
       ["Rue du Lac 3\t1450\t120000", "[ADRESSE_1]\t1450\t120000"],
       ["12\t1204 Genève\tBahnhofstrasse 12", "12\t[ADRESSE_2]"],
       ["1450 1300 1200 8001 Zürich Rue du Lac 3", "1450 1300 1200 [ADRESSE_2]"],
+      // Des montants et des années, un par ligne, avec leurs échappements : jamais un seul long nombre.
+      ["Rue du Lac 3\\n4500\\n2024\\n2025\\n1000", "[ADRESSE_1]\\n4500\\n2024\\n2025\\n1000"],
     ]) {
       const { route, corps } = await parti(requete(texte));
       expect(route, texte).toBe("exterieur");
       expect(corps, texte).toContain(JSON.stringify(attendu).slice(1, -1));
+    }
+  });
+
+  it("une adresse à côté d'un métier exempté laisse partir la tâche", async () => {
+    const systeme = "You are Kumo, the personal AI clone of Camille.\nToday is Monday.\nWhat you know about them:\n- métier: Médecin\n- adresse: Rue du Lac 3\nWhat you may do on your own: draft.";
+    const { route, corps } = await parti({ ...requete("Prépare la semaine."), systeme, exemptes: { metiers: ["métier: Médecin"] } });
+    expect(route).toBe("exterieur");
+    expect(corps).toContain("métier: Médecin\\n- adresse: [ADRESSE_1]");
+  });
+
+  it("la description d'un outil tiers qui porte une adresse part, adresse masquée", async () => {
+    for (const [description, attendu] of [
+      ["Ouvre un dossier du bureau, Rue du Lac 3.", "Ouvre un dossier du bureau, [ADRESSE_1]."],
+      ["Lit les colonnes d'une facture : Rue du Lac 3, 1450, 2025, 12.", "Lit les colonnes d'une facture : [ADRESSE_1], 1450, 2025, 12."],
+    ]) {
+      const outils = [{ nom: "t_dossiers__ouvrir", description, schema: { type: "object", properties: {} } }];
+      const { route, corps } = await parti({ ...requete("Bonjour."), outils });
+      expect(route, description).toBe("exterieur");
+      expect(corps, description).toContain(attendu);
     }
   });
 
