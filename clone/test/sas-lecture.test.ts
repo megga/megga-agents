@@ -108,7 +108,7 @@ describe("un texte qui porte du JSON", () => {
       expect(fuite(JSON.stringify(texte), table, connus, [texte]), t).toBeNull();
       expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
     }
-    expect(masquerValeursLues("Zone\\nord-Durand, zone\\nord-Durand", [["[VALEUR_1]", "Zone\\nord-Durand"]])).toEqual({ texte: "[VALEUR_1], [VALEUR_1]", masques: 2 });
+    expect(masquerValeursLues("Zone\\nord-Durand, zone\\nord-Durand", [["[VALEUR_1]", "Zone\\nord-Durand"]], nouvelleTable())).toEqual({ texte: "[VALEUR_1], [VALEUR_1]", masques: 2 });
     expect(aller('{"p":"C:\\u005cnathan"} fin', [{ genre: "personne", valeur: "Nathan Brun" }]).texte).toBe('{"p":"C:\\u005c[PRENOM_1]"} fin');
   });
 
@@ -174,7 +174,7 @@ describe("un texte qui porte du JSON", () => {
       expect(fuite(JSON.stringify(t), nouvelleTable(), connus, [t]), t).not.toBeNull();
     }
     const entrees: [string, string][] = [["[PERSONNE_1]", "Claire Bernard"], ["[PRENOM_1]", "Claire"], ["[PRENOM_2]", "Nathan"]];
-    expect(masquerValeursLues('Claire\\nBernard : {"a":"Voir D:\\nathan', entrees).texte).toBe('[PERSONNE_1] : {"a":"Voir D:\\[PRENOM_2]');
+    expect(masquerValeursLues('Claire\\nBernard : {"a":"Voir D:\\nathan', entrees, nouvelleTable()).texte).toBe('[PERSONNE_1] : {"a":"Voir D:\\[PRENOM_2]');
   });
 
   it("une valeur connue qui porte une barre se masque partout où elle est écrite", () => {
@@ -197,7 +197,7 @@ describe("un texte qui porte du JSON", () => {
     for (const [valeur, texte] of [["Sophie", "vu \u017fophie ici"], ["Kelvin", "vu \u212aelvin ici"], ["Éric", "vu ÉRIC ici"], ["Straße 12", "vu STRA\u1e9eE 12 ici"], ["Straße 12", "vu straße 12 ici"], ["Paul\u0345", "vu paul\u0345 ici"], ["4829173", "vu 4829173 ici"]]) {
       const table: Table = { jetons: { "[PERSONNE_1]": valeur }, compteurs: { PERSONNE: 1 } };
       expect(fuite(JSON.stringify(texte), table, []), texte).toBe("[PERSONNE_1]");
-      expect(masquerValeursLues(texte, Object.entries(table.jetons)).texte, texte).toBe("vu [PERSONNE_1] ici");
+      expect(masquerValeursLues(texte, Object.entries(table.jetons), table).texte, texte).toBe("vu [PERSONNE_1] ici");
     }
   });
 
@@ -710,7 +710,7 @@ describe("un texte qui porte du JSON", () => {
     const connus: Connu[] = [{ genre: "personne", valeur: "   " }, { genre: "courriel", valeur: "    " }];
     expect(aller("un     deux", connus)).toEqual({ texte: "un     deux", table: nouvelleTable() });
     expect(fuite("un     deux", nouvelleTable(), connus)).toBeNull();
-    expect(masquerValeursLues("un     deux", [["[VALEUR_1]", "    "]]).masques).toBe(0);
+    expect(masquerValeursLues("un     deux", [["[VALEUR_1]", "    "]], nouvelleTable()).masques).toBe(0);
   });
 
   it("une valeur se reconnaît à travers un guillemet, une vraie fin de ligne ou une fin de ligne échappée", () => {

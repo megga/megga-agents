@@ -103,10 +103,9 @@ describe("un UUID ne passe pas pour un numéro", () => {
       for (const t of [u, `https://notes.exemple.test/Fiche-${u}`, JSON.stringify([{ id: u }])]) expect(classement(t), t).toEqual(B);
   });
 
-  it("quand le sas en a masqué le début, au contrôle de sortie", () => {
+  it("tel qu'il sort du sas, et avec un jeton à la place de son début", () => {
     const { texte } = pseudonymiser(JSON.stringify([{ id: COMME_UN_IBAN[2] }]), nouvelleTable(), []);
-    expect(texte).toBe('[{"id":"[NUMERO_1]-ff47-4a4b-ba89-9fa3e5137f37"}]');
-    expect(classement(texte)).toEqual(B);
+    for (const t of [texte, '[{"id":"[NUMERO_1]-ff47-4a4b-ba89-9fa3e5137f37"}]']) expect(classement(t), t).toEqual(B);
   });
 
   it("sur 2 000 listes de vingt UUID tirés au hasard : aucun faux IBAN, presque aucune fausse carte", () => {
@@ -222,9 +221,10 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     const ids = [...COMME_UN_IBAN, ...COMME_UNE_CARTE];
     const r = await env.PASSERELLE.generer(requete(resultat(liste(ids))));
     expect({ route: r.route, motif: r.motif }).toEqual({ route: "exterieur", motif: undefined });
-    // Ce qui part porte les identifiants ; le sas en masque parfois huit chiffres, et les rend au retour.
-    const parti = (await journal()).map((x) => x.corps).join("\n");
-    for (const id of COMME_UN_IBAN.slice(0, 2)) expect(parti).toContain(id);
+    // Ce qui part porte les identifiants, entiers. Le dernier finit comme un téléphone : il est masqué, entier lui aussi.
+    const parti = (await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n");
+    for (const id of ids.slice(0, -1)) expect(parti).toContain(id);
+    expect(parti).not.toMatch(/d69bc866|072726514345/);
     expect(await env.PASSERELLE.generer(requete(resultat(liste([...ids, parQuatre(iban("DE", "370400440532013000"), " ")]))))).toMatchObject({ route: "maison", classe: "A", motif: "classe-A:iban" });
   });
 

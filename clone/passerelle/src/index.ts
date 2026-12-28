@@ -22,8 +22,9 @@ import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAI
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
+import { ecrituresDeLocalite } from "./localites-annees";
 import { suitesDeMetier } from "./metiers";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { aChevalSurUuid, fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, reidentifierCle, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -418,6 +419,29 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             : { type: "text" as const, text: p(b.type === "texte" ? b.texte : JSON.stringify(b.entree), false, true) },
         ),
       }));
+      const repasser = (m: (x: string) => string, mJson = m) => {
+        parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
+        if (variableSortant) variableSortant = m(variableSortant);
+        ajouts = ajouts.map(
+          (a): Anthropic.Beta.Messages.BetaMessageParam => ({
+            role: "user",
+            content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
+              b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+            ),
+          }),
+        );
+      };
+      // Un UUID qu'un seul des textes annonce, ou dont un autre donne un groupe, a le même jeton dans tous. Avant les listes : jugées
+      // avec la table, elles le masquent aussi.
+      const poserLesUuid = () => {
+        const uuid = poserUuid(fil.table);
+        repasser((x) => {
+          const r = uuid(x);
+          masques += r.masques;
+          return r.texte;
+        });
+      };
+      poserLesUuid();
       // 3 bis. Les listes fermées des outils tiers, jugées après les messages (un nom qu'ils font masquer l'est aussi dans une
       // liste) et avant le second passage des descriptions (une valeur masquée dans une liste l'est aussi dans une description).
       // Le sas tourne sur une copie de la table : une liste ne fixe jamais un jeton de la tâche (« Camille » seul ne devient pas
@@ -428,34 +452,49 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         jugement = jugerListes(listes.flat(), (x) => pseudonymiser(x, copie, connus, false, VALEURS_FIXES, !sansRegles).texte, fil.table, LISTES_JETONS_MAX, estA);
       }
       {
-        const { sortie, sures, nouveaux } = jugement;
+        const { sortie, sures } = jugement;
+        // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que la tâche a
+        // retenues (une liste fermée et courte, localites-annees.ts) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
+        const localites = Object.entries(fil.table.jetons).flatMap(([j, v]) => ecrituresDeLocalite(v).map((e): [string, string] => [j, e]));
+        // Un nom composé (« 2000 Neuchâtel-Serrières », « 2000 Neuchâtel/Serrières ») ne se coupe pas : les localités ne sont pas
+        // posées dans ce texte. Un tiret entre deux blancs, ou un tiret cadratin, sépare deux choses.
+        const compose = (x: string) => [...x.matchAll(/(\[ADRESSE_\d+\])(?:[-\u00ad\u2010-\u2013\u2212/]\s*|[^\S\n]+[-\u00ad\u2010-\u2013\u2212/])[\p{L}\p{N}]/gu)].some(([, j]) => localites.some(([l]) => l === j));
+        // Les textes où une localité est posée, tels qu'ils étaient juste avant : le contrôle de sortie y cherche les autres valeurs.
+        const avantPose: string[] = [];
+        // Un résultat en JSON se relit valeur par valeur.
+        const parValeurs = (m: (x: string) => string) => (x: string) => {
+          try {
+            return JSON.stringify(transformer(JSON.parse(x), m));
+          } catch {
+            return m(x);
+          }
+        };
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
         // fois dans `masques` : ces valeurs n'y étaient pas masquées.
-        if (nouveaux.length) {
+        if (jugement.nouveaux.length) {
           const m = (x: string) => {
-            const r = masquerValeursLues(x, nouveaux);
+            const r = masquerValeursLues(x, jugement.nouveaux, fil.table);
             masques += r.masques;
             return r.texte;
           };
-          const mJson = (x: string) => {
-            try {
-              return JSON.stringify(transformer(JSON.parse(x), m));
-            } catch {
-              return m(x);
-            }
+          repasser(m, parValeurs(m));
+          poserLesUuid();
+        }
+        // Les localités en dernier : `avantPose` est ainsi le texte qui part, à elles près. Un UUID posé après y serait encore lisible.
+        if (localites.length) {
+          const m = (x: string) => {
+            const r = masquerValeursLues(x, localites, fil.table);
+            if (!r.masques || compose(r.texte)) return x;
+            avantPose.push(x);
+            masques += r.masques;
+            return r.texte;
           };
-          parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
-          if (variableSortant) variableSortant = m(variableSortant);
-          ajouts = ajouts.map(
-            (a): Anthropic.Beta.Messages.BetaMessageParam => ({
-              role: "user",
-              content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
-                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
-              ),
-            }),
-          );
+          const partsAvant = parts;
+          repasser(m, parValeurs(m));
+          // Les consignes se lisent aussi d'un seul tenant, comme le contrôle les lit plus bas.
+          if (parts.some((x, i) => x.texte !== partsAvant[i].texte)) avantPose.push(partsAvant.map((x) => (x.fixe ? "\n" : x.texte)).join(""));
         }
         systemeSortant = parts.map((x) => x.texte).join("");
         const systemeControle = parts.map((x) => (x.fixe ? "\n" : x.texte)).join("");
@@ -472,11 +511,17 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
         const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: ajouts });
         const sortantOutils = JSON.stringify(outilsSortants.map((o, i) => (listes[i].length ? [...descriptionsOutil(o), ...sortantes[i].map(String)] : descriptionsOutil(o))));
+        // Un nombre dont une adresse a pris un groupe se lit une fois l'adresse remise : les formats se jugent aussi ainsi.
+        const adresses = Object.fromEntries(Object.entries(fil.table.jetons).filter(([j]) => j.startsWith("[ADRESSE_")));
+        const nombreCoupe = (texte: string) => {
+          const remis = reidentifier(texte, { jetons: adresses, compteurs: {} });
+          return remis !== texte && (contientFormatA(remis) || contientFormatA(lisible(remis), true));
+        };
         // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
         const outilsA = outilsSortants.some(
           (o, i) =>
             classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
-            (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
+            (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || nombreCoupe(JSON.stringify(descriptionsOutil(o))) || listeA(sortantes[i], sures, estA))),
         );
         // Chaque texte comme le sas l'a lu : un résultat en JSON, valeur par valeur.
         const partants = ajouts.flatMap((a) =>
@@ -493,8 +538,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             return lus;
           }),
         );
-        const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
-        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || outilsA) {
+        // Avant la pose d'une localité, toute autre valeur retient la tâche. Une valeur tenue dans une localité (« Sion » dans
+        // « 1950 Sion ») n'y compte pas : ailleurs dans le texte, le contrôle d'après la pose la voit.
+        const dansUneLocalite = (v: string) => localites.some(([, l]) => l.toLowerCase().includes(v.toLowerCase()));
+        const autres = { ...fil.table, jetons: Object.fromEntries(Object.entries(fil.table.jetons).filter(([, v]) => !dansUneLocalite(v))) };
+        const fuiteAvantPose = avantPose.length ? fuite(JSON.stringify(avantPose), autres, connus, avantPose) : null;
+        const sortants = [systemeControle, variableSortant, ...partants];
+        const fuiteTrouvee =
+          fuite(sortant, fil.table, connus, sortants) ?? fuite(sortantOutils, fil.table, connus) ?? fuiteAvantPose ?? aChevalSurUuid([...sortants, ...outilsSortants.flatMap(descriptionsOutil), ...sortantes.flat().map(String)], fil.table, connus);
+        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe(sortantA) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }
@@ -639,7 +691,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         }
         // 5. Le retour, ré-identifié.
         const f = (x: string) => reidentifier(x, fil.table);
-        blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
+        blocs = s.blocs.map((b) => transformer(b, f, (k) => reidentifierCle(k, fil.table)) as Bloc);
         arret = s.arret;
         // Les jetons de tous les appels du tour, montée comprise.
         usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
