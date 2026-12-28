@@ -439,12 +439,56 @@ const UN_UUID = new RegExp(formeUuid("[-\\u2010\\u2011]?"), "gu");
 /** Le même dans un texte tel qu'il s'écrit : la lettre d'un échappement (« \\f », « \\b ») n'en est pas le premier signe. */
 const UN_UUID_ECRIT = new RegExp(`${UN_UUID.source}|${formeUuid("[-\\u2010\\u2011]?", "(?<=\\\\[bf])")}`, "gu");
 const lesUuid = (texte: string): Plage[] => [...texte.matchAll(UN_UUID)].map((m) => [m.index, m.index + m[0].length]);
+/** Un UUID, ou l'un de ses groupes du bout : entre deux signes qui ne sont pas d'un mot, il ne déborde pas d'un autre. */
+const SANS_DEBORD = new RegExp(`^(?:${UN_UUID.source}|[\\da-f]{8}|[\\da-f]{12})$`, "iu");
+/**
+ * Celles de ces valeurs qui peuvent être à cheval sur un bord de ces UUID, ou en porter un et davantage : elles portent les huit premiers
+ * signes de l'un, ou ses douze derniers.
+ */
+function debordantes(uuids: string[], valeurs: string[]): string[] {
+  if (!uuids.length) return [];
+  const debuts = new Set(uuids.map((u) => sansCasse(u.slice(0, 8))));
+  const fins = new Set(uuids.map((u) => sansCasse(u.slice(-12))));
+  return [...new Set(valeurs)].filter((valeur) => {
+    const v = sansCasse(valeur);
+    if (SANS_DEBORD.test(v)) return false;
+    for (let i = 0; i + 8 <= v.length; i++) if (debuts.has(v.slice(i, i + 8)) || fins.has(v.slice(i, i + 12))) return true;
+    return false;
+  });
+}
+/** Les places de ces valeurs à cheval sur un bord de ces UUID, ou qui en portent un et davantage. */
+function aCheval(texte: string, uuids: Plage[], valeurs: string[]): Plage[] {
+  const mots = valeurs.length ? motsDe([texte]) : new Set<string>();
+  return valeurs.flatMap((v) => {
+    if (absente(v, mots)) return [];
+    let n = 0;
+    return [...texte.matchAll(motifDe(v))]
+      .map((m): Plage => [m.index, m.index + m[0].length])
+      .filter(([a, b]) => {
+        while (n < uuids.length && uuids[n][1] <= a) n++;
+        return n < uuids.length && uuids[n][0] < b && (a < uuids[n][0] || b > uuids[n][1]);
+      });
+  });
+}
+/** Ces UUID, chacun avec les valeurs de la table à cheval sur lui. */
+function avecLeursValeurs(texte: string, uuids: Plage[], table: Table): Plage[] {
+  const plages = aCheval(texte, uuids, debordantes(uuids.map(([a, b]) => texte.slice(a, b)), Object.values(table.jetons)));
+  if (!plages.length) return uuids;
+  const larges: Plage[] = [];
+  for (const [a, b] of [...uuids, ...plages].sort((x, y) => x[0] - y[0])) {
+    const d = larges.at(-1);
+    if (d && a < d[1]) d[1] = Math.max(d[1], b);
+    else larges.push([a, b]);
+  }
+  return larges;
+}
 /**
  * Un UUID ne sort jamais coupé : l'outil qui l'a rendu ne le reconnaîtrait plus. Celui dont une règle n'a pris qu'une part (une valeur
- * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui. Il compte pour un
- * masque, à la place de ceux qu'il remplace.
+ * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui, et avec toute
+ * valeur à cheval sur lui que la table tient déjà. Il compte pour un masque, à la place de ceux qu'il remplace.
  */
-function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string, n: number) => string, uuids = lesUuid(l.texte)): Morceau[] {
+function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string, n: number) => string, lus = lesUuid(l.texte)): Morceau[] {
+  const uuids = avecLeursValeurs(l.texte, lus, table);
   const bout = (n: number) => t[n + 1]?.ou ?? l.texte.length;
   const plages: { debut: number; fin: number; genre: string; jetons: number }[] = [];
   let i = 0;
@@ -1129,7 +1173,7 @@ function enCellules(x: string): [debut: number, fin: number][] {
   }
   return trouves;
 }
-/** Un UUID de la norme (RFC 9562) : sa version, sa variante, et une lettre au moins. Trente-deux chiffres sont un numéro. */
+/** Un UUID tel que l'écrit la norme (RFC 9562). */
 const DE_LA_NORME = /^(?=.*[a-f]).{8}-.{4}-[1-8].{3}-[89ab]/i;
 /** Le seul où se lit un téléphone : son premier groupe est en chiffres, ou douze chiffres s'y suivent, d'un « 0 ». */
 const A_CHIFFRES = /^\d{8}-|-0\d{3}-\d{4}-\d{4}-|-0\d{11}$/;
@@ -1150,7 +1194,7 @@ function voiler(texte: string, plages: Plage[]): string {
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
   const vu = texte.slice(de, fin);
-  // Les tirets d'Unicode comptent ici comme des tirets.
+  // Le texte se lit tel quel, puis avec des tirets simples.
   const porte = (x: string) => {
     const dedans = ([a, b]: Plage) => {
       PAS_UN_PREFIXE.lastIndex = a;
@@ -1165,8 +1209,8 @@ function porteTelephone(texte: string, debut: number, fin: number): boolean {
   return [...new Set([vu, vu.replace(/[\u2010\u2011]/g, "-")])].some(porte) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
 }
 /**
- * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
- * n'en prolongent pas un. Celui qui porte un téléphone, ou n'est pas de la norme, y reste lisible.
+ * Le texte où se cherchent les numéros : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
+ * n'en prolongent pas un.
  */
 const sansUuid = (texte: string, uuids: Plage[]): string =>
   voiler(
@@ -1804,7 +1848,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const surSaLigne = (m: string, la: number) => surUneLigne(lecture, la, la + m.length, telle(m, la));
   const uuids = lesUuid(lecture.texte);
   const chiffres = sansUuid(lecture.texte, uuids);
-  /** `remplacer`, où le motif lit chaque morceau sans ses UUID : leurs chiffres ne sont pas la suite du numéro d'avant. */
+  /** `remplacer`, où le motif lit chaque morceau dans `chiffres`. */
   const surVoile: typeof remplacer = (l, motif, par) => {
     const lire = (x: Morceau, texte: string) => (x.jeton ? x : { ...x, texte: texte.slice(x.ou, x.ou + x.texte.length) });
     return remplacer(l.map((x) => lire(x, chiffres)), motif, par).map((x) => lire(x, lecture.texte));
@@ -2065,7 +2109,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
   const annonces = new RegExp(REFERENCE_ANNONCEE, "giu");
   t = remplacer(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
-  // Un UUID n'est pas le début du mot qui le touche, et qui annonce peut-être un numéro.
+  // Puis dans `chiffres` : un mot qui touche un UUID annonce peut-être un numéro.
   if (uuids.length) t = surVoile(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
   t = possibles(t);
   const seuls = /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu;
@@ -2236,6 +2280,28 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
   if (Array.isArray(v)) return v.map((x) => transformer(x, f, cle));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cle ? cle(k) : k, transformer(x, f, cle)]));
   return v;
+}
+
+/**
+ * Une valeur de la table, ou connue, est-elle à cheval sur un UUID masqué de ces textes qui partent ? Rend son genre, ou null. Elle s'y lit
+ * une fois l'UUID remis : la table a pu la retenir après lui.
+ */
+export function aChevalSurUuid(textes: string[], table: Table, connus: Connu[]): string | null {
+  const uuids = new Map(Object.entries(table.jetons).filter(([, v]) => v.replace(UN_UUID, "") === ""));
+  const genres = new Map([...connus.map((c): [string, string] => [composer(c.valeur ?? ""), c.genre]), ...Object.entries(table.jetons).map(([j, v]): [string, string] => [v, j])]);
+  const valeurs = debordantes([...uuids.values()], [...genres.keys()]);
+  if (!valeurs.length) return null;
+  for (const t of new Set(textes)) {
+    const remis = t.replace(JETON, (j) => uuids.get(j) ?? j);
+    if (remis === t) continue;
+    for (const sens of ["sure", "echappements", "barres"] as const) {
+      if (sens !== "sure" && !t.includes("\\")) continue;
+      const lu = aChercher(lire(remis, sens)).texte;
+      const places = lesUuid(lu);
+      if (aCheval(lu, places, valeurs).length) return genres.get(valeurs.find((v) => aCheval(lu, places, [v]).length) ?? "") ?? null;
+    }
+  }
+  return null;
 }
 
 /**

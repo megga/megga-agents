@@ -248,13 +248,11 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
     cache("756.92 17076985-4abc-4abc-8abc-abcdefabcdef", "756", "17076985");
   });
 
-  it("un numéro qui n'est dans un UUID qu'en apparence se lit comme avant", () => {
+  it("ce qui n'est pas un UUID se lit comme tout texte", () => {
     for (const t of [
-      // Que des chiffres ; ni la version ni la variante de la norme.
       "48291730-1234-4123-8123-123456789012",
       "48291730-ab12-0c3d-8e5f-0a1b2c3d4e5f",
       "48291730-ab12-4c3d-7e5f-0a1b2c3d4e5f",
-      // Un groupe trop court ou trop long, un signe qui n'est pas hexadécimal, d'autres séparateurs.
       "48291730-ab1-4c3d-8e5f-0a1b2c3d4e5f",
       "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5",
       "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f0",
@@ -297,6 +295,11 @@ describe("une adresse postale contre un UUID", () => {
             const s = sas(`Livraison place du Marché 27${entre}${x}${suite}`, [], masquer);
             expect(s.texte, entre + x).toBe(`Livraison [ADRESSE_1]${entre}${x}${suite}`);
           }
+  });
+
+  it("une référence annoncée qui se poursuit par un UUID n'a qu'un jeton", () => {
+    const x = "3f2504e0-4f89-41d3-9a0c-0305e82c33ab";
+    for (const mot of ["réf.", "ticket"]) expect(sas(`${mot} 48291-${x} merci`).texte, mot).toBe(`${mot} [NUMERO_1] merci`);
   });
 
   it("un mot collé à un UUID annonce encore un numéro", () => {
@@ -507,11 +510,104 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
   });
 
+  it("un numéro annoncé, écrit de nouveau contre un UUID, reste masqué en entier ou garde la tâche en maison", async () => {
+    const x = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const parti = async (r: Partial<RequeteModele>) => {
+      await viderJournaux();
+      const { route, fil } = await env.PASSERELLE.generer({
+        titulaire: "t_essai_identifiants_sas",
+        tache: `tache-${crypto.randomUUID()}`,
+        gamme: "standard",
+        niveau: "standard",
+        systeme: "You are the user's personal AI clone.",
+        outils: [],
+        nouveaux: [],
+        connus: [],
+        langue: "fr",
+        ...r,
+      });
+      return { route, fil, corps: (await journal()).filter((y) => y.chemin === "/v1/messages").map((y) => y.corps).join("\n") };
+    };
+    const dit = (texte: string) => ({ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] });
+    const rendu = (texte: string) => ({ role: "titulaire" as const, blocs: [{ type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ note: texte }) }] });
+    for (const [numero, ecrit, reste] of [
+      ["4512-42292677", `4512-${x}`, "4512"],
+      ["dc4910ee64fd/7788", `${x}/7788`, "7788"],
+    ])
+      for (const ville of ["", "Rue du Lac 3, 2000 Neuchâtel. "]) {
+        const annonce = `${ville}Dossier ${x}. N° client : ${numero}.`;
+        const ailleurs = `Voir ${ecrit}${ville && ", 2000 neuchâtel"}.`;
+        // Dans un texte lu avant que le numéro soit retenu : aux consignes, au dossier du tour, dans un message, dans un résultat.
+        for (const r of [
+          { systeme: ailleurs, nouveaux: [dit(annonce)] },
+          { variable: ailleurs, nouveaux: [dit(annonce)] },
+          { nouveaux: [dit(ailleurs), dit(annonce)] },
+          { nouveaux: [rendu(ailleurs), dit(annonce)] },
+        ])
+          expect(await parti(r), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+        // De même quand l'UUID a son jeton depuis un tour d'avant.
+        const { fil: avant } = await parti({ nouveaux: [dit(`Dossier ${x}.`)] });
+        for (const r of [{ systeme: ailleurs, nouveaux: [dit(annonce)] }, { variable: ailleurs, nouveaux: [rendu(annonce)] }, { nouveaux: [rendu(ailleurs), dit(annonce)] }])
+          expect(await parti({ ...r, fil: avant }), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+        // Dans le même texte, puis au tour suivant : un seul jeton, et la tâche part.
+        let fil: string | undefined;
+        for (const r of [{ nouveaux: [dit(`${annonce} Voir ${ecrit}.`)] }, { systeme: ailleurs, nouveaux: [rendu(ailleurs)] }, { variable: ailleurs, nouveaux: [dit(ailleurs)] }]) {
+          const tour = await parti({ ...r, fil });
+          const { route, corps } = tour;
+          fil = tour.fil;
+          expect(route, JSON.stringify(r)).toBe("exterieur");
+          expect(corps.match(/Voir [^"]*/g)?.join("|")).toMatch(/Voir \[NUMERO_\d+\][.,]/);
+          for (const morceau of [reste, "42292677", "dc4910ee64fd"]) expect(corps, JSON.stringify(r)).not.toContain(morceau);
+        }
+      }
+    // De même derrière un échappement écrit en toutes lettres.
+    const echappe = { nouveaux: [dit(`Voir :\\n4512-${x} ici`), dit(`Dossier ${x}. N° client : 4512-42292677.`)] };
+    expect(await parti(echappe)).toMatchObject({ route: "maison", corps: "" });
+    // Une valeur connue compte comme une valeur de la table, dans un message et dans la description d'un outil.
+    const outil = (description: string, valeurs: string[]) => [{ nom: "t_fiches__ouvrir", description, schema: { type: "object", properties: { fiche: { type: "string", enum: valeurs } } } }];
+    const connue = "047443754163/2537";
+    const lie = `Voir 3340-10540b06-786f-44e3-9120-${connue}`;
+    for (const r of [{ nouveaux: [dit(lie)] }, { outils: outil(lie, ["ouvert", "actif"]), nouveaux: [dit("Bonjour.")] }])
+      expect(await parti({ ...r, connus: [{ valeur: connue, genre: "identifiant" }] }), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+    // Un numéro retenu dans le tour est masqué en entier dans la description et dans la liste de valeurs d'un outil.
+    const { fil: ouvert } = await parti({ nouveaux: [dit(`Dossier ${x}.`)] });
+    const outille = await parti({ outils: outil(`Lit la fiche 4512-${x} du dossier.`, [`4512-${x}`, "actif"]), nouveaux: [dit("N° client : 4512-42292677.")], fil: ouvert });
+    expect(outille.route).toBe("exterieur");
+    expect(outille.corps).toContain("Lit la fiche [VALEUR_1] du dossier.");
+    expect(outille.corps).toContain('"enum":["[VALEUR_1]","actif"]');
+    for (const morceau of ["4512", "42292677", "dc4910ee64fd"]) expect(outille.corps).not.toContain(morceau);
+    // L'UUID seul garde son jeton, ou reste entier.
+    const { route, corps } = await parti({ nouveaux: [rendu(`Voir ${x}.`), dit("N° client : 4512-3381.")] });
+    expect(route).toBe("exterieur");
+    expect(corps).toContain(`Voir ${x}.`);
+  });
+
+  it("une valeur à cheval sur un UUID n'a qu'un jeton avec lui, et revient telle quelle", () => {
+    const x = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    for (const [numero, ecrit] of [["4512-42292677", `4512-${x}`], ["dc4910ee64fd/7788", `${x}/7788`]]) {
+      const { texte } = sas(`N° client : ${numero}. Ticket ${x}. Voir ${ecrit} merci, puis ${x}.`);
+      expect(texte).toMatch(/^N° client : (\[NUMERO_\d+\])\. Ticket (\[NUMERO_\d+\])\. Voir (\[NUMERO_\d+\]) merci, puis \2\.$/);
+    }
+  });
+
   it("un UUID a son jeton aussi derrière un échappement écrit avec une lettre", () => {
     const table = nouvelleTable();
     const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
     pseudonymiser(`ticket ${x}`, table, []);
     for (const e of ["\\f", "\\b", "\\n"]) expect(poserUuid(table)(`{"a":"${e}${x}"}`).texte, e).toBe(`{"a":"${e}[NUMERO_1]"}`);
+    // De même entre des tirets d'Unicode.
+    for (const tiret of ["\u2010", "\u2011"]) {
+      const [y, t] = [x.replaceAll("-", tiret), nouvelleTable()];
+      pseudonymiser(`ticket ${y}`, t, []);
+      for (const e of ["\\f", "\\b"]) expect(poserUuid(t)(`{"a":"${e}${y}"}`).texte, e).toBe(`{"a":"${e}[NUMERO_1]"}`);
+    }
+  });
+
+  it("un UUID ne commence pas au milieu d'une suite plus longue de chiffres hexadécimaux", () => {
+    const table = nouvelleTable();
+    const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
+    pseudonymiser(`ticket ${x}`, table, []);
+    for (const devant of ["b", "xb", "xf", "0", "a1"]) expect(poserUuid(table)(`{"a":"${devant}${x}"}`), devant).toEqual({ texte: `{"a":"${devant}${x}"}`, masques: 0 });
   });
 
   it("un UUID masqué dans une clé d'objet revient tel quel à l'outil", async () => {

@@ -8,8 +8,11 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { contientA } from "../passerelle/src/classes";
+import { ecrituresDeLocalite, estLocaliteEnAnnee } from "../passerelle/src/localites-annees";
 import { fuite, jetonsDeValeurs, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
-import { journal, viderJournaux } from "./c3-outils";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { filtre } from "../src/titulaire/tiers";
+import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 /** Le texte masqué, contrôlé : rien ne fuit, et le retour le rend tel qu'il est écrit (`blancs` : à ses retours à la ligne près). */
 function masque(brut: string, passer: typeof pseudonymiser | typeof pseudonymiserLu = pseudonymiser, blancs = false): { texte: string; valeurs: string[] } {
@@ -1383,6 +1386,13 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
   });
 });
 
+it("la liste des localités en forme d'année ne tient que des villes entières, avec leur code", () => {
+  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise", "2072 Saint-Blaise", "2072 St Blaise", "1946 Bourg-Saint-Pierre", "1994 Aproz"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
+  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin", "1926 Fully", "1978 Lens", "1976 Erde", "1984 La Tour", "2019 Rochefort"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
+  expect(ecrituresDeLocalite("CH-2072 St-Blaise")).toEqual(["CH-2072 St-Blaise", "2072 St-Blaise", "2072 Saint-Blaise", "2072 Saint Blaise", "2072 St Blaise"]);
+  expect(ecrituresDeLocalite("2000 Francs")).toEqual([]);
+});
+
 describe("à la passerelle", () => {
   beforeEach(viderJournaux);
   const requete = (texte: string): RequeteModele => ({
@@ -1405,6 +1415,191 @@ describe("à la passerelle", () => {
     expect(l.length).toBeGreaterThan(0);
     for (const x of l) expect(x.corps).not.toMatch(/chemin du Lac|Lausanne|Bahnhofstrasse|Zürich/);
     expect(l[0].corps).toContain("[ADRESSE_1]");
+  });
+
+  /** Le texte des consignes, du dossier et des messages, tel qu'il est parti. */
+  const parti = async (r: RequeteModele) => {
+    await viderJournaux();
+    const { route, motif } = await env.PASSERELLE.generer(r);
+    return { route, motif, corps: (await partis()).map((x) => x.corps).join("\n") };
+  };
+
+  it("une localité dont le code a la forme d'une année part masquée partout quand une rue la fait lire", async () => {
+    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"], ["CH-2000 Neuchâtel", "Rue du Lac 3\tCH-2000 Neuchâtel"], ["2072 Saint-Blaise", "Rue du Lac 3, 2072 Saint-Blaise"]]) {
+      const phrase = `Le titulaire vit à ${ville}.`;
+      const cas: [string, Partial<RequeteModele>][] = [
+        ["les consignes", { systeme: phrase }],
+        ["le dossier du tour", { variable: phrase }],
+        ["un message d'avant", { nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: phrase }, { type: "texte", texte: rue }] }] }],
+      ];
+      for (const [ou, r] of cas) {
+        const { route, corps } = await parti({ ...requete(rue), ...r });
+        expect(route, `${ville}, ${ou}`).toBe("exterieur");
+        expect(corps, `${ville}, ${ou}`).toMatch(/Le titulaire vit à \[ADRESSE_\d+\]\./);
+        expect(corps, `${ville}, ${ou}`).not.toMatch(/Neuchâtel|Sion\b|Blaise|rue du Lac/i);
+      }
+    }
+  });
+
+  it("les consignes gardent leurs nombres et leurs mots, quoi que dise un message", async () => {
+    for (const [texte, systeme] of [
+      ["Rue du Lac 3\t1204 Genève\tLoyer Mensuel\t1450", "Rappelle le loyer mensuel."],
+      ["Place Centrale 2", "Décris la place centrale."],
+      ["Rue du Lac 3, 5000 Francs", "Ne dépasse jamais 5000 francs sans accord."],
+      ["Rue du Lac 3, 2000 Francs", "Ne dépasse jamais 2000 francs sans accord."],
+      ["Rue du Lac 3, 1950 Personnes", "Prévois 1950 personnes."],
+      ["Rue du Lac 3, 1926 Fully", "Since 1926 fully owned."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Le titulaire vit à 2000 Neuchâtel-Serrières."],
+      ...["\u2011", "\u2013", "\u2212", "/", " -", "- "].map((tiret) => ["Rue du Lac 3, 2000 Neuchâtel", `Le titulaire vit à 2000 Neuchâtel${tiret}Serrières.`]),
+    ]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme });
+      if (route === "exterieur") expect(corps, texte).toContain(systeme);
+      else expect(corps, texte).toBe("");
+    }
+  });
+
+  it("toutes les écritures d'une même localité se masquent, et un tiret qui sépare deux choses n'y change rien", async () => {
+    for (const [texte, systeme, attendu] of [
+      ["Rue du Lac 3, 2072 Saint-Blaise", "Entre 2072 St-Blaise et 2072 SAINT-BLAISE.", "Entre [ADRESSE_2] et [ADRESSE_2]."],
+      ["Rue du Lac 3\tCH-2000 Neuchâtel", "Il vit à 2000 Neuchâtel.", "Il vit à [ADRESSE_2]."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Il vit à 2000 Neuchâtel - Suisse.", "Il vit à [ADRESSE_2] - Suisse."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Il vit à 2000 Neuchâtel\u2014Suisse.", "Il vit à [ADRESSE_2]\u2014Suisse."],
+    ]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme });
+      expect(route, systeme).toBe("exterieur");
+      expect(corps, systeme).toContain(attendu);
+    }
+  });
+
+  it("une autre valeur connue garde la tâche sur les modèles maison, même contre une localité", async () => {
+    const ville = "Rue du Lac 3, 1950 Sion.";
+    const cas = [
+      [`${ville} N° client : 4512-1950.`, "Ouvre le 4512-1950 sion."],
+      [`${ville} Monsieur Sion Tavernoux.`, "Ouvre le dossier 1950 sion tavernoux."],
+      // La même valeur que la ville, seule, loin d'elle.
+      [`${ville} Monsieur Sion Tavernoux.`, "À 1950 Sion, demande sion tavernoux."],
+    ];
+    for (const [texte, phrase] of cas)
+      for (const r of [
+        { ...requete(texte), systeme: phrase },
+        { ...requete(texte), variable: phrase },
+        { ...requete(texte), nouveaux: [{ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: phrase }, { type: "texte" as const, texte }] }] },
+      ]) {
+        const { route, corps } = await parti(r);
+        expect(route, phrase).toBe("maison");
+        expect(corps, phrase).toBe("");
+      }
+    // Une valeur connue de l'instance est masquée avant : la localité ne la découvre pas.
+    for (const genre of ["personne", "organisation"] as const) {
+      const { corps } = await parti({ ...requete(ville), systeme: "Demande 1950 sion tavernoux, puis sion.", connus: [{ valeur: "Sion Tavernoux", genre }] });
+      expect(corps, genre).not.toMatch(/tavernoux/i);
+    }
+  });
+
+  it("une localité et un UUID qui se touchent : l'un masqué, l'autre entier, et la tâche part", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    for (const signe of [" ", ", ", "\n", "\t", " : ", " / ", " - "])
+      for (const phrase of [`Fiche 2000 Neuchâtel${signe}${id}.`, `Voir ${id}${signe}2000 Neuchâtel.`]) {
+        const attendu = phrase.replace("2000 Neuchâtel", "[ADRESSE_2]");
+        const ville = requete("Rue du Lac 3, 2000 Neuchâtel");
+        const resultat = { type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ note: phrase }) };
+        for (const r of [{ ...ville, variable: phrase }, { ...ville, nouveaux: [{ role: "titulaire" as const, blocs: [resultat] }, ...ville.nouveaux] }]) {
+          const { route, corps } = await parti(r);
+          // Un nom composé (« 2000 Neuchâtel / … ») garde la tâche en maison, UUID compris.
+          if (/Neuchâtel (?:\/|-) /.test(phrase) && route === "maison") expect(corps, phrase).toBe("");
+          else {
+            expect(route, phrase).toBe("exterieur");
+            expect(corps, phrase).not.toContain("Neuchâtel");
+            expect(corps, phrase).toContain(id);
+            if (!/[\n\t]/.test(signe)) expect(corps, phrase).toContain(attendu);
+          }
+        }
+      }
+  });
+
+  it("un UUID que la liste d'un outil fait masquer l'est aussi dans un texte où une localité est posée", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const outils = [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: ["42292677", "ouvert"] } } } }];
+    const phrase = `Fiche ${id}, 2000 Neuchâtel.`;
+    const ville = { ...requete("Rue du Lac 3, 2000 Neuchâtel"), outils };
+    // Une clé d'objet, que seule la pose des UUID lit : un second texte la porte.
+    const cle = { type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ [id]: phrase }) };
+    for (const r of [{ ...ville, systeme: phrase }, { ...ville, variable: phrase }, { ...ville, nouveaux: [{ role: "titulaire" as const, blocs: [cle] }, ...ville.nouveaux] }]) {
+      const { route, corps } = await parti(r);
+      expect(route).toBe("exterieur");
+      expect(corps).toMatch(/Fiche \[NUMERO_\d+\], \[ADRESSE_\d+\]\./);
+      expect(corps).not.toMatch(/42292677|dc4910ee64fd|Neuchâtel/);
+    }
+  });
+
+  it("une valeur qu'une localité coupe garde la tâche sur les modèles maison, à côté d'un UUID aussi", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const texte = "Rue du Lac 3, 1950 Sion. N° client : 4512-1950.";
+    for (const phrase of [`Ouvre ${id} 4512-1950 sion.`, `Ouvre le 4512-1950 sion ${id}.`]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme: phrase });
+      expect(route, phrase).toBe("maison");
+      expect(corps, phrase).toBe("");
+    }
+  });
+
+  it("un long nombre à côté d'une adresse garde la tâche sur les modèles maison", async () => {
+    // Des numéros d'essai publiés par les réseaux de cartes.
+    for (const texte of [
+      "Case postale 1204 5555-5555-5555-4444",
+      "rue du Lac 1204 5555.5555.5555.4444",
+      "rue du Lac 3782 822463 10005",
+      "5555 5555 5555 4444 Durand Rue du Lac 3",
+      "079 555 12 34-5555-5555-5555-4444\true du Lac 3",
+      // Celui-ci ne se lit qu'une fois l'adresse remise : l'entrée ne le classe pas.
+      "55555-5555 55.54\n444 rue du Lac, 1204 Genève",
+    ])
+      for (const r of [requete(texte), { ...requete("Range ce dossier."), systeme: texte }, { ...requete("Range ce dossier."), variable: texte }]) {
+        const { route, corps } = await parti(r);
+        expect(route, texte).toBe("maison");
+        expect(corps, texte).toBe("");
+      }
+  });
+
+  it("une adresse et des nombres courants partent, adresse masquée", async () => {
+    for (const [texte, attendu] of [
+      ["Case postale 1450\t2025\t2026\t12", "[ADRESSE_1]\t2025\t2026\t12"],
+      ["Rue du Lac 3\t1450\t120000", "[ADRESSE_1]\t1450\t120000"],
+      ["12\t1204 Genève\tBahnhofstrasse 12", "12\t[ADRESSE_2]"],
+      ["1450 1300 1200 8001 Zürich Rue du Lac 3", "1450 1300 1200 [ADRESSE_2]"],
+      // Des montants et des années, un par ligne, avec leurs échappements : jamais un seul long nombre.
+      ["Rue du Lac 3\\n4500\\n2024\\n2025\\n1000", "[ADRESSE_1]\\n4500\\n2024\\n2025\\n1000"],
+    ]) {
+      const { route, corps } = await parti(requete(texte));
+      expect(route, texte).toBe("exterieur");
+      expect(corps, texte).toContain(JSON.stringify(attendu).slice(1, -1));
+    }
+  });
+
+  it("une adresse à côté d'un métier exempté laisse partir la tâche", async () => {
+    const systeme = "You are Kumo, the personal AI clone of Camille.\nToday is Monday.\nWhat you know about them:\n- métier: Médecin\n- adresse: Rue du Lac 3\nWhat you may do on your own: draft.";
+    const { route, corps } = await parti({ ...requete("Prépare la semaine."), systeme, exemptes: { metiers: ["métier: Médecin"] } });
+    expect(route).toBe("exterieur");
+    expect(corps).toContain("métier: Médecin\\n- adresse: [ADRESSE_1]");
+  });
+
+  it("la description d'un outil tiers qui porte une adresse part, adresse masquée", async () => {
+    for (const [description, attendu] of [
+      ["Ouvre un dossier du bureau, Rue du Lac 3.", "Ouvre un dossier du bureau, [ADRESSE_1]."],
+      ["Lit les colonnes d'une facture : Rue du Lac 3, 1450, 2025, 12.", "Lit les colonnes d'une facture : [ADRESSE_1], 1450, 2025, 12."],
+    ]) {
+      const outils = [{ nom: "t_dossiers__ouvrir", description, schema: { type: "object", properties: {} } }];
+      const { route, corps } = await parti({ ...requete("Bonjour."), outils });
+      expect(route, description).toBe("exterieur");
+      expect(corps, description).toContain(attendu);
+    }
+  });
+
+  it("un argument d'outil tiers qui porte une adresse compte comme personnel, quels que soient les nombres voisins", async () => {
+    const { titulaire } = await inscrire("adresses-voisines@exemple.fr");
+    const juger = (lieu: string) => dans(titulaire, (m) => filtre(m as unknown as VraiMagasin, JSON.stringify({ lieu })));
+    for (const lieu of ["Case postale 1204 5555-5555-5555-4444", "rue du Zorbelin 12-3056 930902 5904", "Rue du Lac 7569\t2170\t7698\t5", "Case postale 1450\t2025\t2026\t12"])
+      expect(await juger(lieu), lieu).not.toBe("libre");
+    expect(await juger("1450 2025 2026 12")).toBe("libre");
   });
 
   it("le détecteur en panne, rien ne part", async () => {
