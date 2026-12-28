@@ -178,7 +178,7 @@ def test_le_plafond_borne_la_facture_mais_n_efface_pas_ce_qui_est_deja_depense()
         # Un tarif manque : le rang se note quand même, et la suite, une fois chiffrée, ne s'ajoute pas non plus.
         aveugle = d.noter_depense(bas, 100, lambda r: None)
         assert aveugle["plafond_rang"] == montant and aveugle["depense_inconnue"]
-        assert d.regler_plafond(aveugle, 9)["plafond_rang"] == montant
+        assert d.regler_plafond(aveugle, 9)["plafond_rang"] == montant and "plafond_a_revoir" not in d.regler_plafond(aveugle, 9)
         chiffre = d.noter_depense({**aveugle, "rang": 500}, 200, au(500))
         assert chiffre["garanti"] == attendu and "depense_inconnue" not in chiffre
     # Une recharge fait baisser la dépense : la facture suivante revient au plafond.
@@ -199,6 +199,7 @@ def test_la_depense_ne_s_invente_pas():
     t, u = Tarifs.model_validate(TARIFS), {"mois": "2026-11-01", "fin": "2026-12-01", "depuis": 0, "conversations": 10}
     c = relevé({"2026-11-01": jour(20, 20_000_000)})
     assert d.depense(u, c, 0, t, 1, 10) == 11 and d.depense(u, c, 4, t, 1, 10) == 6.6
+    assert d.depense(u, c, 0, t, 1, 10, 14) == 4.4 and d.depense({**u, "depuis": None, "tranches": [[0, 12], [15, 20]]}, c, 0, t, 1, 10, 16) == 3.3
     assert d.depense({**u, "conversations": 0}, c, 0, t, 1, 10) == 0  # un forfait sans enveloppe ne se dépasse pas
     assert d.depense(u, c, 0, t, None, 10) is None and d.depense(u, c, 0, t, 1, None) is None
     assert d.depense(u, relevé({"2026-11-01": jour(20, 5, modele="gemini-inconnu")}), 0, t, 1, 10) is None
@@ -689,6 +690,9 @@ def test_l_agent_s_arrete_au_plafond_et_reprend_s_il_est_releve(t):
     assert choisir(t, "usage").json()["plafond"] == 20 and choisir(t, "usage", plafond=20).status_code == 200 and usage(t) == avant
     refus = choisir(t, "usage", client, plafond=33)
     assert refus.status_code == 409 and "33 USD" in refus.json()["erreur"]
+    choisir(t, "arret", client)
+    assert choisir(t, "usage", client, plafond=30).status_code == 409  # l'arrêt n'est pas un détour
+    assert choisir(t, "usage", client).status_code == 200
     assert t.porte.enveloppes == [("exemple", True)] and vu_par_le_client(t)["montant"] == 20
     choisir(t, "usage", plafond=50)
     assert t.porte.enveloppes[-1] == ("exemple", False)
@@ -731,6 +735,13 @@ def test_un_plafond_change_apres_la_fin_du_mois_ne_vaut_que_pour_le_suivant(t, p
     assert lignes(t) == ["2000"]
 
 
+def test_un_forfait_baisse_ne_deborde_pas_sur_le_mois_suivant(t):
+    payer(t)
+    mois_fini(t, [jour(150, 1)], conversations=900, plafond=20, garanti=20)
+    choisir(t, "usage", plafond=30)
+    assert usage(t)["conversations"] == 200 and usage(t)["a_clore"][0]["conversations"] == 900
+
+
 def test_un_premier_plafond_pose_en_fin_de_mois_n_est_pas_perdu(t):
     payer(t)
     # Posé au rang 210, sans relevé depuis : 10 conversations étaient dues, les 40 suivantes ne dépassent pas le plafond.
@@ -760,6 +771,10 @@ def test_un_tarif_retire_se_dit_a_megga(t):
     t.porte.client = relevé({JOUR.isoformat(): jour(230, 230_000_000, modele="gemini-inconnu")}, releve_le=time.time() + 5)
     passer(t)
     assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["depassement"]["plafond_aveugle"] is True
+    t.db.fusionner_stripe("exemple", lambda s: {"usage": {**s["usage"], "plafond_rang": 210}})
+    assert choisir(t, "usage", plafond=5).status_code == 409 and choisir(t, "usage", plafond=25).status_code == 200
+    choisir(t, "usage", plafond=None)
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["depassement"]["plafond_aveugle"] is False
 
 
 def test_sous_le_plafond_la_facture_ne_change_pas(t):
@@ -797,6 +812,21 @@ def test_un_plafond_releve_pendant_le_passage_annule_l_arret(t, monkeypatch):
         return vrai(u)
     monkeypatch.setattr(d, "plafond_atteint", pendant)
     assert "depassements" not in passer(t) and t.porte.enveloppes == []
+
+
+def test_un_plafond_abaisse_pendant_le_passage_arrete_l_agent_au_meme_passage(t, monkeypatch):
+    payer(t)
+    choisir(t, "usage", plafond=20)
+    passer(t)
+    t.porte.client = relevé({JOUR.isoformat(): jour(230, 230_000_000)}, releve_le=time.time() + 5)
+    vrai = d.plafond_atteint
+
+    def pendant(u):
+        monkeypatch.setattr(d, "plafond_atteint", vrai)
+        t.db.fusionner_stripe("exemple", lambda s: {"usage": {**s["usage"], "plafond": 19}})
+        return vrai(u)
+    monkeypatch.setattr(d, "plafond_atteint", pendant)
+    assert passer(t)["depassements"] == [{"client": "exemple", "resultat": "agent suspendu"}]
 
 
 def test_le_plafond_se_change_meme_quand_le_choix_ne_se_propose_plus(t):

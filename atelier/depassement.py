@@ -135,7 +135,7 @@ def regler_plafond(u: dict, plafond: float | None) -> dict:
     if plafond is not None and tranches_de(u) and (ancien is None or plafond < ancien):
         # Un rang déjà noté et pas encore chiffré reste le bon : ce qui l'a suivi était déjà sous un plafond.
         return {**u, "plafond": plafond, **({} if u.get("plafond_rang") is not None else {"plafond_a_revoir": True})}
-    return {k: v for k, v in u.items() if k not in ("plafond_a_revoir", "plafond_rang")} | {"plafond": plafond, "garanti": plafond}
+    return {k: v for k, v in u.items() if k not in ("plafond_a_revoir", "plafond_rang", *(("depense_inconnue",) if plafond is None else ()))} | {"plafond": plafond, "garanti": plafond}
 
 
 def depense(u: dict, client: dict, achats: int, tarifs: Tarifs, taux: float | None, marge: float | None,

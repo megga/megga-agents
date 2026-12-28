@@ -124,7 +124,11 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
 
         def change(actuel: dict) -> dict:
             u = au_present(actuel.get("usage") or {})
-            if change_plafond and demande is not None and d.plafond_atteint(u) and u["plafond"] < demande <= u["depense"]:
+            avant = u.get("plafond")
+            if change_plafond and demande is not None and avant is not None and demande < avant and u.get("depense_inconnue") and u.get("plafond_rang") is not None:
+                # Deux plafonds abaissés de suite sans tarif : le premier rang ne dirait plus ce qui est dû entre les deux.
+                raise Refus(409, "le plafond ne peut pas baisser pour l'instant, la dépense du mois se calcule encore")
+            if change_plafond and demande is not None and avant is not None and avant < demande <= (u.get("depense") or 0):
                 raise Refus(409, f"{d.en_clair(u['depense'], devise)} sont déjà dépensés ce mois-ci : choisissez un plafond plus haut")
             u = {**u, "choix": choix, "quand": quand, "par": qui.role}
             if statut in ("essai", "parti"):  # noté ici : l'entreprise paie souvent aussitôt, avant le premier passage
