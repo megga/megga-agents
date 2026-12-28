@@ -411,6 +411,8 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
       for (const t of [l.join("\n"), enJson(l.join("\n")), enJson(`Prix\n${l.join("\n")}`), JSON.stringify(l), JSON.stringify(l, null, 2), enJson(JSON.stringify(l)), JSON.stringify({ lignes: l }), l.map((x) => `"${x}"`).join(",")]) expect(classement(t), t).toEqual(B);
     for (const t of [`${ligne} ${"article ".repeat(18)}\n${autre}`, `12 articles\nPrix\n${ligne}`, `Prix\n${ligne}\n12 articles`, `12 articles ${"mot ".repeat(30)}${ligne}`]) for (const x of [t, enJson(t)]) expect(classement(x), x).toEqual(B);
     expect(classement(enJson(`١٢ articles\nPrix\n${ligne}`))).toEqual(B);
+    // Une date garde ses tirets, même loin sous un autre nombre.
+    expect(classement(enJson(`Tome 3\n${"mot ".repeat(60)}\n6281 6784 2026-04-16`))).toEqual(B);
     for (const t of ["48 923 980 640.36", "5918 180.2 1586 8.1", "62 289.89  565 180"]) expect(classement(t), t).toEqual(B);
     // Un montant en milliers est un nombre entier à lui seul, sans signe collé.
     for (const t of ["5-6 460.46 825258", "3.8 988 065.07-00087"]) expect(lue(t), t).toBe(true);
