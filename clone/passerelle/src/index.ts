@@ -22,6 +22,7 @@ import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAI
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
+import { estLocaliteEnAnnee } from "./localites-annees";
 import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
@@ -140,8 +141,6 @@ function descriptionsOutil(o: OutilDef): string[] {
  * coût par tour reste borné, sans être nul (deux cents valeurs masquées coûtent quelques millisecondes à chaque texte).
  */
 const LISTES_JETONS_MAX = 200;
-/** Une adresse qui est un code postal et sa ville (« 2000 Neuchâtel »), sans rue. */
-const UN_CODE_POSTAL = /^(?:(?:CH|F|D|B|L)-)?\d{4,5}\s+\p{L}/u;
 
 /** Ce qui remplace une description qui porte une donnée de classe A (une carte, un IBAN, une clé, même en exemple). */
 const RETENUE = "(description withheld)";
@@ -432,9 +431,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
       {
         const { sortie, sures } = jugement;
-        // Un code postal et sa ville se lisent derrière une rue là où, seuls, ils ne se lisent pas (« 2000 Neuchâtel » peut être une
-        // année) : ceux que ce tour a fait retenir sont posés de même. Un nom ou un mot, non : les consignes gardent les leurs.
-        const nouveaux = [...jugement.nouveaux, ...Object.entries(fil.table.jetons).filter(([j, v]) => !Object.hasOwn(jetonsAvant, j) && j.startsWith("[ADRESSE_") && UN_CODE_POSTAL.test(v))];
+        // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que ce tour a fait
+        // retenir (une liste fermée, localites-annees.ts) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
+        const nouveaux = [...jugement.nouveaux, ...Object.entries(fil.table.jetons).filter(([j, v]) => !Object.hasOwn(jetonsAvant, j) && j.startsWith("[ADRESSE_") && estLocaliteEnAnnee(v))];
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
@@ -500,7 +499,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           }),
         );
         const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
-        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || outilsA) {
+        // Un nombre dont une adresse a pris un groupe se lit une fois l'adresse remise : les formats se jugent aussi ainsi.
+        const adresses = Object.fromEntries(Object.entries(fil.table.jetons).filter(([j]) => j.startsWith("[ADRESSE_")));
+        const remis = reidentifier(sortantA, { jetons: adresses, compteurs: {} });
+        const nombreCoupe = remis !== sortantA && (contientFormatA(remis) || contientFormatA(lisible(remis), true));
+        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }

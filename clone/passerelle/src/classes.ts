@@ -1196,9 +1196,9 @@ export function contientAMetier(texte: string): boolean {
 
 /**
  * contientA sans le vocabulaire : les formats seuls (un IBAN, une carte, une clé), et toujours la garde de la lecture. Pour
- * les descriptions des outils de MEGGA, qui nomment des workflows et des spécialistes (« litige », « Medical Billing »).
+ * les descriptions des outils de MEGGA, qui nomment des workflows et des spécialistes (« litige », « Medical Billing »). `lu` : comme `classer`.
  */
-export function contientFormatA(texte: string): boolean {
+export function contientFormatA(texte: string, lu = false): boolean {
   const ls = lire(texte);
-  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && trouveDans(d, texte, ls, false));
+  return ls === null || DETECTEURS.some((d) => d.raison !== "vocabulaire" && trouveDans(d, texte, ls, lu));
 }

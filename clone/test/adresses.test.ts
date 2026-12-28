@@ -8,6 +8,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { contientA } from "../passerelle/src/classes";
+import { estLocaliteEnAnnee } from "../passerelle/src/localites-annees";
 import { fuite, jetonsDeValeurs, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
 import { journal, viderJournaux } from "./c3-outils";
 
@@ -1383,43 +1384,9 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
   });
 });
 
-describe("une adresse contre un long nombre écrit par groupes", () => {
-  // Des numéros d'essai publiés par les réseaux de cartes, et un numéro d'assuré d'exemple.
-  const NOMBRES = ["3782 822463 10005", "3782\t822463\t10005", "3056-930902-5904", "4111 1111 1111 1111", "5555.5555.5555.4444", "123-45-6789"];
-
-  it("le nombre reste entier derrière une rue, une fourchette ou une case postale", () => {
-    for (const n of NOMBRES)
-      for (const x of [`rue du Lac ${n}`, `rue du Lac 12-${n}`, `Case postale ${n}`]) {
-        const m = masque(x).texte;
-        expect(m, x).toContain(n);
-        // Le contrôle de sortie juge le texte masqué comme il jugeait le texte écrit.
-        expect(contientA(m), x).toBe(contientA(x));
-      }
-    for (const n of NOMBRES) expect(contientA(`rue du Lac ${n}`), n).toBe(true);
-  });
-
-  it("un numéro d'assuré par cellules garde son jeton", () => {
-    expect(masque("rue du Lac 756\t9217\t0769\t85").texte).toBe("rue du Lac [NUMERO_1]");
-  });
-
-  it("et devant un nom collé à une rue", () => {
-    for (const n of NOMBRES) {
-      const m = masque(`${n} Durand Rue du Lac 3`).texte;
-      expect(m, n).toBe(`${n} [ADRESSE_2]`);
-      expect(contientA(m), n).toBe(true);
-    }
-  });
-
-  it("un code postal se lit derrière une ligne numérotée, un prix ou un nombre complet", () => {
-    for (const [x, attendu] of [
-      ["12\t1204 Genève\tBahnhofstrasse 12", "12\t[ADRESSE_2]"],
-      ["Loyer 1450-1450 1204 Genève\nRue du Lac 3", "Loyer 1450-1450 [ADRESSE_2]"],
-      ["5555 5555 5555 4444 1450 Sainte-Croix\nBahnhofstrasse 12", "5555 5555 5555 4444 [ADRESSE_2]"],
-      ["Rue du Lac 3\t1450\t120000", "[ADRESSE_1]\t1450\t120000"],
-      ["Case postale 1450", "[ADRESSE_1]"],
-    ])
-      expect(masque(x).texte, x).toBe(attendu);
-  });
+it("la liste des localités en forme d'année ne tient que des villes entières, avec leur code", () => {
+  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
+  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
 });
 
 describe("à la passerelle", () => {
@@ -1446,30 +1413,70 @@ describe("à la passerelle", () => {
     expect(l[0].corps).toContain("[ADRESSE_1]");
   });
 
-  it("un code postal qui a la forme d'une année part masqué partout quand une rue le fait lire", async () => {
-    const rue = "Rue du Lac 3, 2000 Neuchâtel";
-    const cas: [string, Partial<RequeteModele>][] = [
-      ["les consignes", { systeme: "Le titulaire vit à 2000 Neuchâtel." }],
-      ["le dossier du tour", { variable: "Le titulaire vit à 2000 Neuchâtel." }],
-      ["un message d'avant", { nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: "Je vis à 2000 Neuchâtel." }, { type: "texte", texte: rue }] }] }],
-    ];
-    for (const [ou, r] of cas) {
-      await viderJournaux();
-      const rep = await env.PASSERELLE.generer({ ...requete(rue), ...r });
-      expect([rep.route, rep.motif], ou).toEqual(["exterieur", undefined]);
-      const l = await partis();
-      expect(l.length, ou).toBeGreaterThan(0);
-      for (const x of l) expect(x.corps, ou).not.toMatch(/Neuchâtel|rue du Lac/i);
+  /** Le texte des consignes, du dossier et des messages, tel qu'il est parti. */
+  const parti = async (r: RequeteModele) => {
+    await viderJournaux();
+    const { route, motif } = await env.PASSERELLE.generer(r);
+    return { route, motif, corps: (await partis()).map((x) => x.corps).join("\n") };
+  };
+
+  it("une localité dont le code a la forme d'une année part masquée partout quand une rue la fait lire", async () => {
+    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"]]) {
+      const phrase = `Le titulaire vit à ${ville}.`;
+      const cas: [string, Partial<RequeteModele>][] = [
+        ["les consignes", { systeme: phrase }],
+        ["le dossier du tour", { variable: phrase }],
+        ["un message d'avant", { nouveaux: [{ role: "titulaire", blocs: [{ type: "texte", texte: phrase }, { type: "texte", texte: rue }] }] }],
+      ];
+      for (const [ou, r] of cas) {
+        const { route, corps } = await parti({ ...requete(rue), ...r });
+        expect(route, `${ville}, ${ou}`).toBe("exterieur");
+        expect(corps, `${ville}, ${ou}`).toMatch(/Le titulaire vit à \[ADRESSE_\d+\]\./);
+        expect(corps, `${ville}, ${ou}`).not.toMatch(/Neuchâtel|Sion\b|rue du Lac/i);
+      }
     }
   });
 
-  it("les mots d'un message ne changent pas les consignes : la tâche reste sur les modèles maison", async () => {
+  it("les consignes gardent leurs nombres et leurs mots, quoi que dise un message", async () => {
     for (const [texte, systeme] of [
       ["Rue du Lac 3\t1204 Genève\tLoyer Mensuel\t1450", "Rappelle le loyer mensuel."],
       ["Place Centrale 2", "Décris la place centrale."],
+      ["Rue du Lac 3, 5000 Francs", "Ne dépasse jamais 5000 francs sans accord."],
+      ["Rue du Lac 3, 2000 Francs", "Ne dépasse jamais 2000 francs sans accord."],
+      ["Rue du Lac 3, 1950 Personnes", "Prévois 1950 personnes."],
+    ]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme });
+      if (route === "exterieur") expect(corps, texte).toContain(systeme);
+      else expect(corps, texte).toBe("");
+    }
+  });
+
+  it("un long nombre à côté d'une adresse garde la tâche sur les modèles maison", async () => {
+    // Des numéros d'essai publiés par les réseaux de cartes.
+    for (const texte of [
+      "Case postale 1204 5555-5555-5555-4444",
+      "rue du Lac 1204 5555.5555.5555.4444",
+      "rue du Lac 3782 822463 10005",
+      "5555 5555 5555 4444 Durand Rue du Lac 3",
+      "079 555 12 34-5555-5555-5555-4444\true du Lac 3",
     ])
-      expect(await env.PASSERELLE.generer({ ...requete(texte), systeme }), texte).toMatchObject({ route: "maison" });
-    expect(await partis()).toEqual([]);
+      for (const r of [requete(texte), { ...requete("Range ce dossier."), systeme: texte }, { ...requete("Range ce dossier."), variable: texte }]) {
+        const { route, corps } = await parti(r);
+        expect(route, texte).toBe("maison");
+        expect(corps, texte).toBe("");
+      }
+  });
+
+  it("une adresse et des nombres courants partent, adresse masquée", async () => {
+    for (const [texte, attendu] of [
+      ["Case postale 1450\t2025\t2026\t12", "[ADRESSE_1]\t2025\t2026\t12"],
+      ["Rue du Lac 3\t1450\t120000", "[ADRESSE_1]\t1450\t120000"],
+      ["12\t1204 Genève\tBahnhofstrasse 12", "12\t[ADRESSE_2]"],
+    ]) {
+      const { route, corps } = await parti(requete(texte));
+      expect(route, texte).toBe("exterieur");
+      expect(corps, texte).toContain(JSON.stringify(attendu).slice(1, -1));
+    }
   });
 
   it("le détecteur en panne, rien ne part", async () => {
