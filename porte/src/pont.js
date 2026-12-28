@@ -22,6 +22,8 @@ const MINUTE = 60_000;
 const JOUR = 24 * 60 * MINUTE;
 /** Ce que le clone accepte par appel (clone/src/titulaire/pont.ts, BORNES_PONT.releve). */
 const LOT = 50;
+/** Une réponse que rien n'a pu remettre depuis trois jours se signale : le clone en efface le texte après neuf. */
+const RETARD_MS = 3 * JOUR;
 /** Une question oubliée ici après dix jours, comme dans l'index du clone, où son texte est parti après neuf. */
 const GARDE_MS = 10 * JOUR;
 /** Un dépôt sans réponse peut encore arriver au clone : un effacement est redemandé tant que le dépôt date de moins. */
@@ -241,6 +243,8 @@ export class Pont {
     }
     // Trop vieille (cinq jours d'envois en échec), ou sa question n'existe plus sous ce `ref` : validée, elle ne partira plus.
     if (statut === 200 && corps?.etat === "inconnue") {
+      // Son visiteur, effacé pendant cet appel : rien n'est perdu.
+      if (await this.stock.get(EFFACER + ref)) return true;
       await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est abandonnée : sa question a plus de cinq jours, ou n'existe plus");
       return true;
     }
@@ -254,7 +258,11 @@ export class Pont {
     const n = (attente?.n ?? 0) + 1;
     // Peut-être arrivée : son seul autre essai attend une heure, qu'une courte panne de WhatsApp ne prenne pas les deux.
     const delai = corps?.incertain === true ? 60 * MINUTE - 30_000 : attenteMs(n);
-    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand: attente?.quand ?? Date.now() });
+    const quand = attente?.quand ?? Date.now();
+    const tard = quand < Date.now() - RETARD_MS;
+    // Dit une fois : le noyau muet jusqu'au bout ne dirait jamais « inconnue ». Elle peut encore partir.
+    if (tard && !attente?.dite) await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire n'a pas pu être remise depuis trois jours");
+    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand, ...(tard ? { dite: true } : {}) });
     return false;
   }
 

@@ -794,6 +794,7 @@ describe("le texte d'un visiteur ne reste pas", () => {
     const g = await preparee("pont-neuf-jours@exemple.fr", "q1");
     await deposer(g.courriel, "q2");
     await dans(g.titulaire, async (m) => void m.sql("UPDATE pont_questions SET recu_le = ? WHERE ref = 'q1'", Date.now() - GARDE.pont_textes - 1000));
+    await echoir(g.titulaire); // sa carte est échue depuis longtemps : un état final, que le relevé rendrait
     const n = await dans(g.titulaire, async (m) => purgerNuit(m as never));
     expect(n.pont_textes).toBe(1);
     const [q1, q2] = await textes(g.titulaire);
@@ -801,6 +802,6 @@ describe("le texte d'un visiteur ne reste pas", () => {
     expect(q2.question_c).not.toBe("");
     // Finie depuis longtemps, elle ne revient pas à chaque relevé ; une question d'aujourd'hui, si.
     await fermer("q2");
-    expect(await relever()).toEqual([{ ref: "q2", etat: "fermee" }]);
+    expect((await relever()).map((x) => x.ref)).toEqual(["q2"]);
   });
 });

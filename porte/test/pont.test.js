@@ -259,6 +259,36 @@ test("un envoi peut-être arrivé attend une heure avant son seul autre essai", 
   assert.deepEqual(clone.de(ACCUSES), []);
 });
 
+test("un envoi en échec depuis trois jours se signale une fois, et la réponse reste rapportée", async () => {
+  const o = objet();
+  o.noyau.reponse = () => Response.json({ erreur: "envoi impossible" }, { status: 503 });
+  clone.reponses = [{ ref: REF, etat: "repondue", reponse: "Oui." }];
+  const cle = `pont_attente:${REF}`;
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((x) => x.quoi === "pont");
+  await o.passe();
+  assert.equal(alertes().length, 0);
+  for (const n of [2, 3]) {
+    o.stock.set(cle, { ...o.stock.get(cle), jusqua: 0, quand: Date.now() - 73 * 60 * MINUTE });
+    await o.passe();
+    assert.equal(o.remises().length, n);
+    assert.equal(alertes().length, 1);
+    assert.equal(alertes()[0].fois ?? 1, 1);
+  }
+  assert.deepEqual(clone.de(ACCUSES), []);
+});
+
+test("le visiteur effacé pendant la remise : « inconnue » ne lève aucune alerte", async () => {
+  const o = objet();
+  o.noyau.reponse = () => {
+    o.stock.set(`pont_effacer:${REF}`, { quand: Date.now(), depot: 0 });
+    return Response.json({ etat: "inconnue" });
+  };
+  clone.reponses = [{ ref: REF, etat: "repondue", reponse: "Oui." }];
+  await o.passe();
+  assert.equal(o.remises().length, 1);
+  assert.deepEqual((o.stock.get("alertes") ?? []).filter((x) => x.quoi === "pont"), []);
+});
+
 test("l'accusé perdu : la réponse est rapportée de nouveau, et le noyau dit « deja »", async () => {
   const o = objet();
   clone.reponses = [{ ref: REF, etat: "repondue", reponse: "Oui." }];

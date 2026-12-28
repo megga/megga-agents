@@ -2007,7 +2007,10 @@ class Visiteurs:
             return "inconnue"
         if q["cree"] < time.time() - CLOSES_DU_PONT:
             # Réglée entre-temps, rien n'est perdu : la porte ne lève pas d'alerte. Une réponse encore en route ne règle rien.
-            return "deja" if q["prise"] or (q["reponse"] and not q["en_route"]) else "inconnue"
+            if (q["en_route"] or 0) > time.time():
+                raise RuntimeError("une réponse est déjà en route")
+            reglee = q["prise"] or (q["reponse"] and not q["en_route"])
+            return "deja" if reglee or await asyncio.to_thread(s.bloques.bloque, q["visiteur"]) else "inconnue"
         # Jamais coupée : c'est le texte que le gestionnaire a validé. Le clone le borne à la même longueur.
         message = texte_du_pont(message)
         if not message or len(message) > REPONSE_MAX:
