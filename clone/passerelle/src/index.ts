@@ -689,9 +689,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             Object.assign((fil.appelsGoogle ??= tableAppels()), s.appels ?? {});
           } else fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
         }
-        // 5. Le retour, ré-identifié.
-        const f = (x: string) => reidentifier(x, fil.table);
-        blocs = s.blocs.map((b) => transformer(b, f, (k) => reidentifierCle(k, fil.table)) as Bloc);
+        // 5. Le retour, ré-identifié. Un appel d'outil porte aussi les valeurs qui y sont remises : l'instance les juge une par une.
+        blocs = s.blocs.map((b) => {
+          const rendus = new Set<string>();
+          const r = transformer(b, (x) => reidentifier(x, fil.table, rendus), (k) => reidentifierCle(k, fil.table, rendus)) as Bloc;
+          return r.type === "outil" && rendus.size ? { ...r, rendus: [...rendus] } : r;
+        });
         arret = s.arret;
         // Les jetons de tous les appels du tour, montée comprise.
         usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
@@ -739,7 +742,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         if (route === "exterieur" && dernier?.role === "assistant") fil.natif[fil.natif.length - 1] = { role: "assistant", content: [{ type: "text", text: reponseNeutre(req.langue) }] };
       }
     }
-    if (blocs.length) fil.neutre.push({ role: "clone", blocs });
+    // `rendus` est pour l'instance : le fil, qui a déjà ces valeurs dans l'entrée de l'appel, ne le garde pas.
+    if (blocs.length) fil.neutre.push({ role: "clone", blocs: blocs.map((b) => (b.type === "outil" ? { ...b, rendus: undefined } : b)) });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
     const ext = route === "exterieur" ? { palier, ...(montee ? { montee } : {}), appels } : {};

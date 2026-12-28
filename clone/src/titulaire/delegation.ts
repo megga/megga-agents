@@ -142,7 +142,7 @@ export async function delegation(
       if (auRepos(m, id)) return refus("Invalid: give one of the agents and the request.", "entrée invalide");
       faites++;
       m.compter("delegations");
-      const tache = sousTache(parent, sienne, texte, lu, bornes, route);
+      const tache = { ...sousTache(parent, sienne, texte, lu, bornes, route), rendus: appel.rendus };
       const objet = objetDe(e.objet);
       // Sa carte dans le fil (confiee.ts) : dans l'app seulement (`cartes`), avec la réponse du clone.
       const carte = async (etat: "finie" | "arretee" | "interrompue", reponse?: () => Promise<string>) => {

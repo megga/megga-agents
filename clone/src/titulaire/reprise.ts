@@ -7,8 +7,9 @@
 // reprise part par l'alarme (le « oui » répond tout de suite), une à la fois, dans la conversation du clone seulement.
 //
 // Ce qui est figé (etat_c, chiffré) : ce que la demande a lu, sa route maison, les services ouverts, ses tours, sa dépense,
-// ses délégations et la demande entière (les contrôles ne lisent que les mots du titulaire : ses mots seuls sont figés à côté
-// quand son message portait un texte transmis d'un agent, commun/transmis.ts). Le fil reste dans taches.fil_c :
+// ses délégations, les valeurs remises à la place de leurs jetons (moteur.ts, EtatBoucle.remis) et la demande entière (les
+// contrôles ne lisent que les mots du titulaire : ses mots seuls sont figés à côté quand son message portait un texte transmis
+// d'un agent, commun/transmis.ts). Le fil reste dans taches.fil_c :
 // une tâche dont le fil n'est pas gardé (un mail Gmail lu, choix de Julien du 22.11.2026 ; un document ou un agent supprimé
 // depuis) ne reprend pas. L'un et l'autre ne servent qu'à reprendre : etat_c se vide à la clôture, le fil dès que rien ne
 // l'attend plus (choix de Julien du 22.12.2026 ; oublierFil, et purgerFils la nuit). Le modèle ne reçoit qu'un message de

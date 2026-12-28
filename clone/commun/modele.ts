@@ -5,10 +5,15 @@
 // modèle, et ré-identifie. Le fil de la tâche (au format du fournisseur, pseudonymisé, avec la table des jetons) lui
 // revient opaque : l'instance le garde chiffré et le renvoie tel quel au tour suivant.
 
-/** Un bloc de message. */
+/**
+ * Un bloc de message. `rendus`, sur l'appel d'un outil : les valeurs que la passerelle vient d'y remettre à la place de leurs
+ * jetons, une fois chacune. Absent si l'appel ne portait aucun jeton, ou d'une passerelle d'avant. L'instance y ajoute celles
+ * que l'appel porte parmi les valeurs remises avant lui (src/titulaire/moteur.ts), et les juge une par une avant un outil tiers
+ * (src/titulaire/tiers.ts, rendusPersonnels). Le modèle ne l'écrit pas : une clé « rendus » de ses arguments reste dans `entree`.
+ */
 export type Bloc =
   | { type: "texte"; texte: string }
-  | { type: "outil"; id: string; nom: string; entree: Record<string, unknown> }
+  | { type: "outil"; id: string; nom: string; entree: Record<string, unknown>; rendus?: string[] }
   | { type: "resultat"; id: string; contenu: string; erreur?: boolean };
 
 /** Un message : du titulaire (ou d'un résultat d'outil), ou du clone. */
