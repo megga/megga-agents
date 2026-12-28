@@ -14,6 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { issueDe, noterGeste } from "./journal.js";
 import { signatureValide } from "./meta.js";
+import { Pont } from "./pont.js";
 import { CHEMIN_BASE, CLES_DE_LA_MIGRATION, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { SOMMEIL_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
 
@@ -54,7 +55,7 @@ const suiteDeRefus = (juge) => juge.suite >= REFUS_SUITE_MAX;
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
-  "recopie_effacements", "recopie_confirmations", "recopie_restauration", "base_effacements", "base_purge", "hors_option_b"]);
+  "recopie_effacements", "recopie_confirmations", "recopie_restauration", "base_effacements", "base_purge", "hors_option_b", "pont"]);
 // Une cellule hors de l'option B qui reçoit une requête ou une alarme : elle n'a aucune base où tourner (Neon est retiré).
 // Une alerte à acquitter, jamais le silence : ses webhooks gardés se perdent après GARDE_MS.
 export const HORS_OPTION_B = "hors_option_b";
@@ -522,7 +523,7 @@ export class Conteneur extends DurableObject {
     // À la borne de ALERTES_EN_COURS_MAX, il ne reste que des alertes à acquitter et des genres seuls qui se lèvent seuls :
     // d'abord le plus ancien doublon d'un genre à acquitter (le genre reste dans la liste) ; puis la plus ancienne alerte
     // d'un genre qui se lève seul, sauf « injoignable » (sa mesure, une base_*, la reposera) ; en dernier recours la plus
-    // ancienne, un filet qu'aucun ensemble de genres d'aujourd'hui n'atteint (14 genres à acquitter, une dizaine qui se
+    // ancienne, un filet qu'aucun ensemble de genres d'aujourd'hui n'atteint (15 genres à acquitter, une dizaine qui se
     // lèvent seuls). Troisième relecture de la PR 284 : une alerte à acquitter partait avant les alertes de la base.
     while (garder.length > ALERTES_EN_COURS_MAX) {
       let i = garder.findIndex((a, k, l) => ALERTES_A_ACQUITTER.has(a.quoi) && encore(a, k, l));
@@ -589,10 +590,7 @@ export class Conteneur extends DurableObject {
     // trace : justement le coût que le sommeil vient supprimer (enVolVivantes).
     // Élaguée ici, et pas seulement à la passe du sommeil : l'atelier remplit la même carte par cette méthode et n'a pas
     // d'endormir, donc rien n'y retirerait jamais une entrée perdue, qui s'y accumulerait pour la vie de l'instance.
-    this.enVolVivantes();
-    const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
-    (this.enVol ??= new Map()).set(enVol, Date.now());
-    try {
+    return this.pendantUnAppel(async () => {
       await this.pret();
       url.protocol = "http:";
       url.host = "container";
@@ -601,8 +599,18 @@ export class Conteneur extends DurableObject {
       const reponse = await this.ctx.container.getTcpPort(this.constructor.port).fetch(transmise);
       await this.apres(url.pathname, reponse.status);
       return reponse;
+    }, async (e) => this.noterAlerte("transmission", e));
+  }
+
+  /** Un appel au conteneur, noté en vol jusqu'à sa réponse. `echec` : ce qui se note avant de lever l'erreur. */
+  async pendantUnAppel(appel, echec = async () => {}) {
+    this.enVolVivantes();
+    const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
+    (this.enVol ??= new Map()).set(enVol, Date.now());
+    try {
+      return await appel();
     } catch (e) {
-      await this.noterAlerte("transmission", e);
+      await echec(e);
       throw e;
     } finally {
       this.enVol.delete(enVol);
@@ -1108,8 +1116,11 @@ class AgentClient extends Conteneur {
    */
   async effacerPersonne(personne, qui = null) {
     if (!PERSONNE_A_EFFACER.test(String(personne ?? ""))) throw new Error("personne : un numéro au format +41… ou un identifiant d'API");
-    const { nouvelle } = await this.registre().inscrire(personne);
+    const { empreinte: e, nouvelle } = await this.registre().inscrire(personne);
     this.cacheSuivi?.clear(); // le suivi gardé en mémoire ne montre plus sa conversation
+    // Ses questions passées au clone d'un gestionnaire y sont effacées aussi (src/pont.js) : même la cellule gelée, et plus
+    // tard si le clone ne répond pas. Une panne ici ne retient pas l'effacement de la base.
+    await this.pont().oublier(e).catch((x) => console.error("pont, effacement d'un visiteur :", String(x?.name ?? "erreur").slice(0, 60)));
     // Ses messages gardés (cellule gelée ou endormie) ne doivent pas revenir après l'effacement, au rejeu des webhooks.
     const gardes = await this.oublierWebhooksDe(personne);
     const n = await this.registre().nombre();
@@ -1129,6 +1140,16 @@ class AgentClient extends Conteneur {
       { qui, ...(r.ok || r.status === 503 ? {} : { resultat: "refuse", raison: `refusé par le conteneur (${r.status})` }), detail: { statut: r.status, lignes: tables, recopie_confirmee: Boolean(d.confirme), webhooks_retires: gardes } });
     if (!r.ok && r.status !== 503) throw new Error(`effacement refusé par le conteneur (${r.status})`);
     return { inscrite: true, nouvelle, faite: r.ok || r.status === 503, lignes: tables, confirme: Boolean(d.confirme), rejeu: optionB, webhooks_retires: gardes };
+  }
+
+  /** Le pont avec le clone des gestionnaires (src/pont.js), et son passage au déclencheur. */
+  pont() {
+    this.lePont ??= new Pont(this);
+    return this.lePont;
+  }
+
+  async passerLePont(aFaire) {
+    return this.pont().passer(aFaire);
   }
 
   /**
@@ -1713,6 +1734,28 @@ class AgentClient extends Conteneur {
     return { statut: r.status, donnees };
   }
 
+  /**
+   * Les conversations du mois épuisées (atelier/depassement.py) : l'agent ne répond plus aux visiteurs, ou reprend. Gardé
+   * d'abord dans l'objet, donné au conteneur à chaque démarrage (environnement) ; un conteneur qui tourne le reçoit tout de
+   * suite, un conteneur endormi n'est pas réveillé. Un refus du conteneur est levé : l'atelier redemande au passage suivant.
+   */
+  async enveloppe(vide) {
+    if (vide) await this.ctx.storage.put("enveloppe_vide", true);
+    else await this.ctx.storage.delete("enveloppe_vide");
+    // Un démarrage en cours a pu lire l'ancien état : il va au bout, puis le conteneur reçoit le nouveau.
+    if (this.demarrage) await this.demarrage.catch(() => {});
+    if (!this.ctx.container?.running) return { vide, conteneur: false };
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/enveloppe", {
+      method: "POST",
+      headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
+      body: JSON.stringify({ vide }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    await r.body?.cancel();
+    if (!r.ok) throw new Error(`enveloppe ${r.status}`);
+    return { vide, conteneur: true };
+  }
+
   /** Les clés des logiciels (entrée par API), gardées en empreinte par le conteneur : lister, ajouter, retirer. */
   async cles(methode, chemin = "", corps = null) {
     if (!/^(\/[0-9a-f]{12})?$/.test(chemin)) throw new Error("chemin de clé");
@@ -1907,6 +1950,8 @@ class AgentClient extends Conteneur {
     const env = { ...variablesDeConfiguration(client.config), ...secrets, INTERNE_TOKEN: await this.jeton() };
     for (const k of ADRESSES_DE_BASE) delete env[k];
     for (const k of SECRETS_MEGGA) if (this.env[k]) env[k] = this.env[k];
+    delete env.ENVELOPPE_VIDE;
+    if (await this.ctx.storage.get("enveloppe_vide")) env.ENVELOPPE_VIDE = "1";
     // Internet : Meta, les modèles. Le resserrer hôte par hôte viendra avec les outils.
     return env;
   }

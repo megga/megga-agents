@@ -1,6 +1,8 @@
 """Stripe, pour les forfaits des clients payants (21.11.2026, décision de Julien) : le lien de paiement d'un abonnement, le
 portail où le client gère sa carte, les recharges prélevées sous le seuil, et la vérification des événements que Stripe
-envoie. Rien d'autre ne part chez Stripe que l'entreprise du client, son identifiant, le forfait et les montants.
+envoie. Rien d'autre ne part chez Stripe que l'entreprise du client, son identifiant, le forfait et les montants ; et, pour
+une entreprise facturée (25.12.2026), ce qu'une facture doit porter : l'e-mail de son responsable, son adresse, son numéro de
+TVA et son bon de commande, lus dans sa fiche et son contrat.
 
 L'API est appelée directement (formulaires encodés, https://docs.stripe.com/api), sans le SDK : quelques appels suffisent.
 La clé (STRIPE_CLE) et le secret de signature des événements (STRIPE_SIGNATURE) se posent dans l'objet de l'atelier par la
@@ -36,6 +38,9 @@ def adresse_api(env: dict) -> str:
 SANS_CENTIMES = frozenset({"JPY", "KRW", "VND", "CLP", "XOF", "XAF"})
 
 
+MISE_EN_SERVICE = "Mise en service"  # sa ligne sur la première facture
+
+
 class StripeErreur(Exception):
     def __init__(self, statut: int, message: str):
         super().__init__(message)
@@ -65,6 +70,22 @@ def _aplatir(donnees: dict, prefixe: str = "") -> list[tuple[str, str]]:
         else:
             sortie.append((cle, str(v)))
     return sortie
+
+
+def periode_fin(abonnement: dict) -> int | None:
+    """La fin de la période en cours (secondes), le jour de la prochaine facture. Depuis la version 2025-03-31.basil de l'API,
+    elle se lit sur la ligne de l'abonnement, plus sur l'abonnement."""
+    lignes = (abonnement.get("items") or {}).get("data") or [{}]
+    fin = abonnement.get("current_period_end") or lignes[0].get("current_period_end")
+    return fin if isinstance(fin, int) and not isinstance(fin, bool) else None
+
+
+def fin_de(abonnement: dict) -> int | None:
+    """La fin prévue d'un abonnement résilié pour plus tard (secondes), ou None."""
+    fin = abonnement.get("cancel_at")
+    if isinstance(fin, int) and not isinstance(fin, bool):
+        return fin
+    return periode_fin(abonnement) if abonnement.get("cancel_at_period_end") else None
 
 
 def verifier_signature(corps: bytes, entete: str, secret: str, maintenant: float | None = None) -> None:
@@ -103,6 +124,8 @@ class Stripe:
         except ValueError:
             corps = {}
         if r.status_code >= 400:
+            if r.status_code in (401, 403):  # la phrase de Stripe cite un bout de la clé : jamais à l'écran ni au journal
+                raise StripeErreur(r.status_code, "la clé de Stripe est refusée, ou n'a pas le droit de faire ce geste")
             erreur = (corps.get("error") or {}) if isinstance(corps, dict) else {}
             raise StripeErreur(r.status_code, str(erreur.get("message") or f"Stripe {r.status_code}")[:200])
         return corps
@@ -112,8 +135,9 @@ class Stripe:
         return c["id"]
 
     async def lien_abonnement(self, client_stripe: str, ident: str, nom: str, montant: float, devise: str, annuel: bool,
-                              retour: str, forfait: str, expire: int | None = None) -> dict:
-        """Le lien de paiement d'un abonnement (Checkout) : le forfait, son prix, son rythme ; le client y saisit sa carte."""
+                              retour: str, forfait: str, expire: int | None = None, mise_en_service: float = 0) -> dict:
+        """Le lien de paiement d'un abonnement (Checkout) : le forfait, son prix, son rythme ; le client y saisit sa carte.
+        `mise_en_service` : une ligne sans récurrence, que Stripe ne met que sur la première facture."""
         session = await self._appel("POST", "/checkout/sessions", {
             "mode": "subscription",
             "customer": client_stripe,
@@ -121,9 +145,12 @@ class Stripe:
                 "currency": devise.lower(), "unit_amount": centimes(montant, devise),
                 "recurring": {"interval": "year" if annuel else "month"},
                 "product_data": {"name": nom},
-            }}],
+            }}, *([{"quantity": 1, "price_data": {
+                "currency": devise.lower(), "unit_amount": centimes(mise_en_service, devise), "product_data": {"name": MISE_EN_SERVICE},
+            }}] if mise_en_service > 0 else [])],
             "subscription_data": {"metadata": {"client": ident, "forfait": forfait}},
-            "metadata": {"client": ident, "forfait": forfait},
+            # « mise_en_service » : la fin de session dit seule qu'elle est payée, même si l'atelier a ouvert un autre lien depuis.
+            "metadata": {"client": ident, "forfait": forfait, **({"mise_en_service": "1"} if mise_en_service > 0 else {})},
             "success_url": retour,
             "cancel_url": retour,
             **({"expires_at": expire} if expire else {}),
@@ -200,13 +227,124 @@ class Stripe:
         return {"devise": devise, "montant": float(t["amount"]) if devise in SANS_CENTIMES else round(t["amount"] / 100, 2),
                 "taux": float(taux) if isinstance(taux, (int, float)) and taux > 0 else 1.0}
 
-    async def facturer_recharge(self, client_stripe: str, moyen: str | None, montant: float, devise: str, description: str,
-                                metadata: dict[str, Any], idem: str) -> dict:
-        """Une facture d'un paquet de recharge, prélevée tout de suite sur la carte de l'abonnement. Chaque étape porte sa
-        clé d'idempotence : rejouée après une coupure, elle ne crée ni ne prélève une seconde fois."""
+    # La facturation d'une entreprise (25.12.2026) : un abonnement payé sur facture, son prix, sa fin, ses factures.
+
+    async def completer_client(self, client_stripe: str, champs: dict[str, Any]) -> None:
+        """Ce que ses factures portent : son nom, son e-mail, son adresse, ses mentions (custom_fields)."""
+        await self._appel("POST", f"/customers/{client_stripe}", champs)
+
+    async def lire_abonnement(self, abonnement: str) -> dict:
+        return await self._appel("GET", f"/subscriptions/{abonnement}")
+
+    async def abonnements_de(self, client_stripe: str) -> list[dict]:
+        """Ses abonnements qui ne sont pas résiliés (Stripe laisse les résiliés de côté sans `status`)."""
+        page = await self._appel("GET", "/subscriptions", {"customer": client_stripe, "limit": 100})
+        return [a for a in page.get("data") or [] if isinstance(a, dict) and isinstance(a.get("id"), str)]
+
+    async def _produit(self, nom: str, idem: str) -> str:
+        """Le prix d'un abonnement créé ou changé par l'API demande un produit déjà là (price_data.product)."""
+        return (await self._appel("POST", "/products", {"name": nom}, idem=f"{idem}-produit"))["id"]
+
+    async def abonnement_sur_facture(self, client_stripe: str, ident: str, nom: str, montant: float, devise: str, annuel: bool,
+                                     forfait: str, echeance_jours: int, mise_en_service: float, idem: str, achat: str) -> dict:
+        """Un abonnement payé sur facture (send_invoice) : Stripe émet une facture par période, à payer sous l'échéance, sans
+        carte ; la mise en service part avec la première. Chaque étape porte sa clé d'idempotence ; `achat`, l'empreinte de ce
+        qui est vendu, permet de reconnaître un abonnement ouvert par un essai interrompu."""
+        produit = await self._produit(nom, idem)
+        en_plus = []
+        if mise_en_service > 0:
+            en_plus = [{"quantity": 1, "price_data": {"currency": devise.lower(), "unit_amount": centimes(mise_en_service, devise),
+                                                      "product": await self._produit(MISE_EN_SERVICE, f"{idem}-mise-en-service")}}]
+        return await self._appel("POST", "/subscriptions", {
+            "customer": client_stripe, "collection_method": "send_invoice", "days_until_due": echeance_jours,
+            "items": [{"quantity": 1, "price_data": {"currency": devise.lower(), "unit_amount": centimes(montant, devise),
+                                                     "product": produit, "recurring": {"interval": "year" if annuel else "month"}}}],
+            "add_invoice_items": en_plus,
+            "metadata": {"client": ident, "forfait": forfait, "achat": achat},
+        }, idem=f"{idem}-abonnement")
+
+    async def changer_prix(self, abonnement: str, ident: str, nom: str, montant: float, devise: str, annuel: bool, forfait: str,
+                           refus: int = 0) -> dict:
+        """Le nouveau prix d'un abonnement en cours, au prorata. Au mois, l'écart va sur la prochaine facture ; à l'année,
+        elle serait trop loin : il se facture tout de suite. La clé d'idempotence porte le prix remplacé : revenir plus tard à
+        un ancien prix refait bien le changement. `refus` : les refus nets déjà reçus, qui changent la clé."""
+        a = await self.lire_abonnement(abonnement)
+        lignes = (a.get("items") or {}).get("data") or []
+        if len(lignes) != 1:
+            raise StripeErreur(409, "cet abonnement a plusieurs lignes : changez-le chez Stripe")
+        ancien = (lignes[0].get("price") or {}).get("id") or ""
+        rythme = "year" if annuel else "month"
+        idem = "prix-" + hashlib.sha256("|".join([abonnement, ancien, forfait, rythme, devise, str(centimes(montant, devise)),
+                                                         *([str(refus)] if refus else [])]).encode()).hexdigest()[:32]
+        return await self._appel("POST", f"/subscriptions/{abonnement}", {
+            "items": [{"id": lignes[0]["id"], "price_data": {"currency": devise.lower(), "unit_amount": centimes(montant, devise),
+                                                             "product": await self._produit(nom, idem), "recurring": {"interval": rythme}}}],
+            "proration_behavior": "always_invoice" if annuel else "create_prorations",
+            "metadata": {"client": ident, "forfait": forfait},
+        }, idem=idem)
+
+    async def renommer(self, abonnement: str, nom: str) -> None:
+        """Le nom de l'abonnement sur ses prochaines factures : celui de son produit, qui n'est qu'à lui."""
+        lignes = ((await self.lire_abonnement(abonnement)).get("items") or {}).get("data") or [{}]
+        produit = (lignes[0].get("price") or {}).get("product")
+        if isinstance(produit, str) and produit:
+            await self._appel("POST", f"/products/{produit}", {"name": nom})
+
+    async def changer_echeance(self, abonnement: str, jours: int) -> None:
+        """Le délai de paiement de ses prochaines factures."""
+        await self._appel("POST", f"/subscriptions/{abonnement}", {"days_until_due": jours})
+
+    async def programmer_fin(self, abonnement: str, finir: bool) -> int | None:
+        """Résilié à la fin de la période déjà facturée, ou cette résiliation retirée ; rend la fin prévue."""
+        return fin_de(await self._appel("POST", f"/subscriptions/{abonnement}", {"cancel_at_period_end": finir}))
+
+    async def factures_de(self, client_stripe: str, limite: int = 24) -> list[dict]:
+        """Ses factures, les plus récentes d'abord."""
+        page = await self._appel("GET", "/invoices", {"customer": client_stripe, "limit": limite})
+        return [f for f in page.get("data") or [] if isinstance(f, dict) and isinstance(f.get("id"), str)]
+
+    async def factures_ouvertes(self, client_stripe: str) -> list[dict]:
+        """Ses factures émises qui attendent encore de l'argent."""
+        page = await self._appel("GET", "/invoices", {"customer": client_stripe, "status": "open", "limit": 100})
+        return [f for f in page.get("data") or [] if isinstance(f, dict) and isinstance(f.get("id"), str)]
+
+    async def factures_a_part(self, client_stripe: str, **meta: str) -> list[dict]:
+        """Les factures que l'atelier a déjà émises hors de l'abonnement (facture_a_part) et qui portent ces métadonnées, les plus
+        récentes d'abord. Un brouillon ne compte pas : il ne part jamais seul."""
+        return [f for f in await self.factures_de(client_stripe, 100)
+                if f.get("status") != "draft" and all((f.get("metadata") or {}).get(k) == v for k, v in meta.items())]
+
+    async def finaliser(self, facture: str) -> dict:
+        """Un brouillon d'abonnement émis sans attendre l'heure que Stripe lui laisse ; Stripe l'envoie et la suit ensuite
+        (auto_advance), selon les réglages d'e-mail du compte."""
+        return await self._appel("POST", f"/invoices/{facture}/finalize", {"auto_advance": True})
+
+    async def envoyer(self, facture: str) -> dict:
+        """Une facture que l'atelier a émise lui-même (une recharge, une mise en service), envoyée par e-mail."""
+        return await self._appel("POST", f"/invoices/{facture}/send", {})
+
+    async def lire_facture(self, facture: str) -> dict:
+        return await self._appel("GET", f"/invoices/{facture}")
+
+    async def annuler_facture(self, facture: str) -> dict:
+        """Une facture émise que plus personne n'a à payer : annulée, elle garde son numéro."""
+        return await self._appel("POST", f"/invoices/{facture}/void", {})
+
+    async def noter_payee(self, facture: str) -> dict:
+        """Une facture réglée hors de Stripe (un virement reçu) : payée chez Stripe, sans rien prélever."""
+        return await self._appel("POST", f"/invoices/{facture}/pay", {"paid_out_of_band": True}, idem=f"payee-{facture}")
+
+    async def facture_a_part(self, client_stripe: str, moyen: str | None, montant: float, devise: str, description: str,
+                             metadata: dict[str, Any], idem: str, echeance_jours: int | None = None) -> dict:
+        """Une facture d'une seule ligne, hors de l'abonnement (une recharge, une mise en service), émise et pas encore
+        réglée : à prélever ensuite sur la carte de l'abonnement (prelever) ; avec `echeance_jours`, à envoyer à l'entreprise
+        (envoyer), qui la paie sous cette échéance. Chaque étape porte sa clé d'idempotence : rejouée après une coupure, elle
+        ne crée pas une seconde facture."""
         facture = await self._appel("POST", "/invoices", {
             # Finalisée seulement par nous, une fois sa ligne posée : un brouillon resté vide ne part jamais seul.
-            "customer": client_stripe, "collection_method": "charge_automatically", "auto_advance": False,
+            "customer": client_stripe, "auto_advance": False,
+            **({"collection_method": "charge_automatically"} if echeance_jours is None else
+               {"collection_method": "send_invoice", "days_until_due": echeance_jours}),
             "pending_invoice_items_behavior": "exclude", "currency": devise.lower(), "description": description,
             "default_payment_method": moyen, "metadata": metadata,
         }, idem=f"{idem}-facture")
@@ -214,5 +352,7 @@ class Stripe:
             "customer": client_stripe, "invoice": facture["id"], "amount": centimes(montant, devise), "currency": devise.lower(),
             "description": description,
         }, idem=f"{idem}-ligne")
-        await self._appel("POST", f"/invoices/{facture['id']}/finalize", {}, idem=f"{idem}-finale")
-        return await self._appel("POST", f"/invoices/{facture['id']}/pay", {}, idem=f"{idem}-paiement")
+        return await self._appel("POST", f"/invoices/{facture['id']}/finalize", {}, idem=f"{idem}-finale")
+
+    async def prelever(self, facture: str, idem: str) -> dict:
+        return await self._appel("POST", f"/invoices/{facture}/pay", {}, idem=f"{idem}-paiement")

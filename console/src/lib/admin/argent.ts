@@ -1,6 +1,7 @@
 import { filtrerClients, type Acces } from "./acces";
 import { DEVISE_LECTURE, prixDe, taux, tauxDeLaFacture, type Devise, type FactureAtelier, type Taux } from "./argent-devises";
 import type { Forfait, LignePayant, StatutAbonnement, VuePayants } from "./atelier";
+import { forfaitDuContrat } from "./facturation";
 import type { Releves } from "./releves";
 import type { Point } from "./vue";
 
@@ -49,7 +50,7 @@ export type LigneArgent = {
   multiple: number | null;
   proche: boolean;
   sansStripe: boolean;
-  /** Relié à Stripe : ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
+  /** Relié à Stripe : ses recharges passent par lui (sa carte ou une facture), jamais par une recharge ajoutée à la main. */
   stripeRelie: boolean;
   rechargeEnCours: boolean;
 };
@@ -168,7 +169,7 @@ export function moisArgent(
     const parDevise = l.revenu_par_devise ?? (l.revenu ? { [devise]: l.revenu } : {});
     const revenuLecture = somme(Object.entries(parDevise).map(([dv, x]) => revenuEnLecture(l.client, x, dv)));
     const cout = versLecture(coutDe(l), deviseCouts);
-    const forfait = forfaits.get(l.abonnement.forfait) ?? null;
+    const forfait = l.contrat ? forfaitDuContrat(l.contrat) : (forfaits.get(l.abonnement.forfait) ?? null);
     const prixRecharge = forfait?.recharge ? prixDe(forfait.recharge, forfait.recharge.prix, v.catalogue.devise)[devise as Devise] : undefined;
     return {
       client: l.client,
