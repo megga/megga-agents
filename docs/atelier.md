@@ -230,6 +230,7 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 | Route | Qui | Effet |
 |---|---|---|
 | `GET /depassement`, `PUT /depassement` | MEGGA | `{marge, devise_couts, taux}` : la marge en % (vide au départ, saisie par MEGGA) et ce que vaut une unité de la devise des tarifs en CHF, EUR et USD ; un taux ne s'invente pas. La marge ne s'écrit pas dans ce dépôt, qui est public, et aucune réponse ni aucun texte destiné à une entreprise ne la donne |
+| `DELETE /clients/{id}/depassement/{mois}` | MEGGA | un mois au relevé trop ancien, facturé à la main, quitte les mois à clore |
 | `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix}` : `usage` ou `arret` |
 
 - **`usage`** : l'agent continue. Chaque conversation au-delà de l'enveloppe se paie au coût des modèles de Google (`gemini-*`), plus la marge. Une seule facture part après la fin du mois d'abonnement, prélevée sur la carte ou envoyée si l'entreprise paie sur facture ou a résilié.

@@ -142,12 +142,18 @@ def avancer(u: dict, a: Abonnement, s: dict, conversations: int | None, client: 
     while aujourdhui.isoformat() >= u["fin"]:
         u, neuf = rouvrir(u, a), True
     if conversations is not None:
-        u["conversations"] = conversations if neuf else max(conversations, u.get("conversations") or 0)
+        u["conversations"] = conversations if neuf or u.get("essai") else max(conversations, u.get("conversations") or 0)
     rang = u["rang"] = consommees(client, u["mois"], u["fin"])
     if a.statut == "essai":
         u["essai"] = True
-    elif paye(a, s) and u.pop("essai", False):
-        u["offertes"] = rang
+    elif a.statut == "parti":
+        u["parti"] = True
+    elif paye(a, s) and (u.get("essai") or u.get("parti")):
+        # Un premier paiement, ou un retour : les conversations achetées commencent là. Un retour ne remet pas à zéro ce que
+        # ce mois doit déjà à l'usage.
+        if u.get("essai") or not tranches_de(u):
+            u["offertes"] = rang
+        u = {k: v for k, v in u.items() if k not in ("essai", "parti")}
     if u.get("choix") == "usage" and paye(a, s):
         u["abonnement"] = s["abonnement"]
         if u.get("depuis") is None:
@@ -186,7 +192,7 @@ def message(choix: str, enveloppe: int, reste: int, du: bool = False) -> tuple[s
     `du` : une facture d'usage reste à payer, le paiement à l'usage ne la porte plus."""
     if enveloppe <= 0 or reste > enveloppe * PROCHE_PART:
         return None
-    reprise = ("réglez la facture reçue de Stripe" if du else "choisissez le paiement à l'usage dans votre espace MEGGA, page Abonnement")
+    reprise = ("réglez la facture en attente dans votre espace MEGGA, page Abonnement" if du else "choisissez le paiement à l'usage dans votre espace MEGGA, page Abonnement")
     if choix == "arret" or du:
         if reste > 0:
             return ("proche", "Vos conversations du mois sont bientôt épuisées",

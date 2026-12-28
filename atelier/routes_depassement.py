@@ -2,6 +2,7 @@
 
   GET /depassement, PUT /depassement   MEGGA : la marge et les taux de change
   PUT /clients/{id}/depassement        {choix: "usage" | "arret"} MEGGA, ou l'entreprise depuis son espace
+  DELETE /clients/{id}/depassement/{mois}  MEGGA : ce mois a été facturé à la main, il n'est plus à clore
 
 Le reste se fait au passage de la porte, toutes les 5 minutes (POST /recharges/evaluer, routes_stripe) : `passage`.
 """
@@ -98,10 +99,12 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         deja = (await bd(abonnements.stripe, ident)).get("usage") or {}
         if not (choix == "arret" and deja.get("choix")) and (raison := await bd(indisponible, ident)):
             raise Refus(409, f"choix indisponible : {raison}" if qui.role == "megga" else "ce choix n'est pas proposé pour votre agent")
-        quand = int(time.time())
+        quand, en_essai = int(time.time()), getattr((await bd(abonnements.tous)).get(ident), "statut", None) == "essai"
 
         def change(actuel: dict) -> dict:
             u = {**(actuel.get("usage") or {}), "choix": choix, "quand": quand, "par": qui.role}
+            if en_essai:  # noté ici : l'entreprise paie souvent aussitôt, avant le premier passage
+                u["essai"] = True
             u["historique"] = [*(u.get("historique") or []), {"choix": choix, "quand": quand, "par": qui.role}][-20:]
             if choix == "usage" and actuel.get("suspendu") and u.get("mois") and u.get("depuis") is None:
                 # Un agent suspendu reprend à l'instant : ce qui suit se paie dès maintenant, sans attendre le passage.
@@ -113,6 +116,17 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if choix == "usage" and ecrit.get("suspendu") and not d.impaye(ecrit, time.time()):  # l'agent reprend tout de suite ; sinon, au passage suivant
             await taire(ident, False)
         return {"client": ident, "choix": choix}
+
+    @r.delete("/clients/{ident}/depassement/{mois}")
+    def regle_a_la_main(ident: str, mois: str, qui=Depends(identite)):
+        """MEGGA a facturé elle-même un mois que l'atelier ne peut plus clore (relevé trop ancien) : il quitte les mois à clore."""
+        megga(qui)
+        client_de(qui, ident)
+        est_la = lambda actuel: any(m["mois"] == mois for m in (actuel.get("usage") or {}).get("a_clore") or [])  # noqa: E731
+        if abonnements.fusionner_stripe(ident, lambda actuel: {"usage": {**actuel["usage"], "a_clore": [
+                m for m in actuel["usage"]["a_clore"] if m["mois"] != mois]}}, est_la) is None:
+            raise Refus(404, "aucun mois à clore à cette date")
+        return {"client": ident, "mois": mois, "regle": True}
 
     serrure = asyncio.Lock()
 
@@ -336,6 +350,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if a.statut == "parti":
             return  # une entreprise partie garde l'état de son agent
         choix, du = u.get("choix"), d.impaye(s, maintenant)
+        if du and not avec_stripe:
+            return  # peut-être réglée depuis : son agent garde son état jusqu'à la réponse de Stripe
         # Ce que l'entreprise a vraiment devant elle : son forfait du moment, plus ce que ce mois garde (forfait baissé, essai).
         garde = d.garde(u, ligne["mois"]["debut"], f.conversations if f else 0)
         enveloppe, reste = ligne["enveloppe"] + garde, ligne["reste"] + garde

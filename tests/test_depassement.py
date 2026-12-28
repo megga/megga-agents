@@ -118,6 +118,21 @@ def test_un_forfait_baisse_et_l_essai_ne_se_font_pas_payer():
     u = d.avancer(u, a, s, 200, c, j)
     assert (d.comprises(u), u["depuis"], "essai" in u) == (390, 190, False)
     assert d.comprises({"conversations": 0, "offertes": 50}) == 0
+    # Le forfait de l'essai, ramené plus bas avant le paiement, n'a jamais été payé.
+    u = d.avancer({"choix": "usage"}, a.model_copy(update={"statut": "essai"}), {}, 5000, c, j)
+    assert d.comprises(d.avancer(u, a, s, 200, c, j)) == 390
+
+
+def test_un_retour_dans_le_meme_mois_ouvre_un_forfait_neuf():
+    a, s, j = Abonnement(forfait="essentiel", statut="actif", debut="2026-11-01"), {"abonnement": "s"}, date(2026, 11, 20)
+    parti, c = a.model_copy(update={"statut": "parti"}), relevé({"2026-11-01": jour(200)})
+    u = d.avancer(d.avancer({"choix": "arret"}, a, s, 200, c, j), parti, {}, 200, c, j)
+    assert d.comprises(d.avancer(u, a, {"abonnement": "s2"}, 200, c, j)) == 400
+    # Des conversations déjà dues à l'usage ne s'effacent pas en résiliant puis en revenant.
+    u = d.avancer({"choix": "usage"}, a, s, 200, relevé({}), j)
+    c = relevé({"2026-11-01": jour(400)})
+    u = d.avancer(d.avancer(u, parti, {}, 200, c, j), a, {"abonnement": "s2"}, 200, c, j)
+    assert d.comprises(u) == 200 and u["tranches"] == [[0, 400]]
 
 
 def test_les_paliers_du_paiement_a_l_usage():
@@ -372,6 +387,23 @@ def test_l_essai_ne_s_arrete_pas_et_n_entame_pas_le_mois_paye(t):
     assert (vu["enveloppe"], vu["consommees"], vu["reste"]) == (450, 250, 200) and t.porte.enveloppes == []
 
 
+def test_payer_juste_apres_avoir_choisi(t):
+    t.porte.client = relevé({JOUR.isoformat(): jour(250, 1)})
+    choisir(t, "arret")
+    payer(t)  # aucun passage entre les deux
+    passer(t)
+    assert t.porte.enveloppes == [] and usage(t)["offertes"] == 250
+
+
+def test_le_client_ne_lit_pas_ses_jetons_par_modele(t):
+    async def suivi(ident, chemin="", **p):
+        return {"modeles": {GEMINI: {"entree": 5, "sortie": 5}}, "personnes": 3}
+    t.porte.suivi = suivi
+    assert "modeles" in t.get("/atelier/clients/exemple/suivi?jours=7", headers=MEGGA).json()["activite"]
+    vu = t.get("/atelier/clients/exemple/suivi?jours=7", headers=jeton_client(t))
+    assert vu.status_code == 200 and vu.json()["activite"] == {"personnes": 3}
+
+
 def test_l_abonnement_retire_fait_reprendre_l_agent(t):
     choisir(t, "arret")
     t.db.fusionner_stripe("exemple", {"suspendu": True})
@@ -408,6 +440,10 @@ def test_sans_stripe_l_agent_reprend_quand_meme(t, monkeypatch):
     monkeypatch.setattr(routes_stripe, "suivre_tous", muet)
     r = passer(t)
     assert r["attente"] == "stripe" and r["depassements"] == [{"client": "exemple", "resultat": "agent repris"}]
+    # Une facture échue qu'on ne peut pas relire : rien ne se coupe.
+    t.db.fusionner_stripe("exemple", {"usage_impayes": [{"facture": "in_1", "des": 1}]})
+    t.porte.client = relevé({JOUR.isoformat(): jour(500, 1)})
+    assert "depassements" not in passer(t)
 
 
 def test_une_entreprise_en_panne_n_arrete_pas_les_recharges(t, monkeypatch):
@@ -465,6 +501,10 @@ def test_un_releve_trop_ancien_se_facture_a_la_main(t):
                                                 "tranches": [], "depuis": 0, "conversations": 200, "abonnement": "sub_1"}})
     passer(t)
     assert factures(t) == [] and "à la main" in usage(t)["a_clore"][0]["attente"]
+    route = f"/atelier/clients/exemple/depassement/{usage(t)['a_clore'][0]['mois']}"
+    assert t.delete(route, headers=jeton_client(t)).status_code == 403
+    assert t.delete(route, headers=MEGGA).status_code == 200 and usage(t)["a_clore"] == []
+    assert t.delete(route, headers=MEGGA).status_code == 404
 
 
 def test_apres_une_resiliation_la_facture_s_envoie(t):
