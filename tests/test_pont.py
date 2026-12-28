@@ -706,8 +706,23 @@ def test_une_question_trop_ancienne_ou_un_visiteur_bloque(monde):
     # Passé cinq jours, une carte de clone n'existe plus : une réponse rapportée si tard ne part pas.
     reculer(monde, ident, pack.CLOSES_DU_PONT + 60)
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "inconnue" and recus(monde) == avant
+    # Son visiteur bloqué : rien n'était à envoyer. Une autre réponse en route : son issue d'abord.
+    monde.bloques.bloquer(VISITEUR, GREG)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
+    monde.bloques.debloquer(VISITEUR)
+    assert monde.s.questions.repondre_si_ouverte(ident, REPONSE, time.time() + 60)
+    with pytest.raises(RuntimeError, match="déjà en route"):
+        run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    monde.s.questions.rendre(ident, REPONSE)
+    # Prise et jamais confirmée, sa réponse est perdue aussi.
+    assert monde.s.questions.repondre_si_ouverte(ident, REPONSE, time.time() - 1)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "inconnue"
+    monde.s.questions.rouvrir_perdues(time.time(), ident)
     reculer(monde, ident, -120)
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    # Déjà répondue, elle le reste après cinq jours : la porte n'a rien à signaler.
+    reculer(monde, ident, pack.CLOSES_DU_PONT + 60)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
 
 
 def test_la_langue_du_visiteur_et_les_signes_invisibles(monde):

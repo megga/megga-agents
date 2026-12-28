@@ -22,6 +22,8 @@ const MINUTE = 60_000;
 const JOUR = 24 * 60 * MINUTE;
 /** Ce que le clone accepte par appel (clone/src/titulaire/pont.ts, BORNES_PONT.releve). */
 const LOT = 50;
+/** Une réponse que rien n'a pu remettre depuis trois jours se signale : le clone en efface le texte après neuf. */
+const RETARD_MS = 3 * JOUR;
 /** Une question oubliée ici après dix jours, comme dans l'index du clone, où son texte est parti après neuf. */
 const GARDE_MS = 10 * JOUR;
 /** Un dépôt sans réponse peut encore arriver au clone : un effacement est redemandé tant que le dépôt date de moins. */
@@ -33,7 +35,7 @@ const DE_FRONT = 5;
 const CLIENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 /** Ce que le noyau dit d'une réponse remise : arrivée à sa fin, l'accusé peut partir (le tableau du contrat). */
-const FINIES = new Set(["remise", "gardee", "deja", "inconnue"]);
+const FINIES = new Set(["remise", "gardee", "deja"]);
 
 const QUESTION = "pont_question:";
 const EFFACER = "pont_effacer:";
@@ -239,6 +241,13 @@ export class Pont {
       await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est peut-être arrivée : deux envois sans confirmation, elle ne repart plus");
       return true;
     }
+    // Trop vieille (cinq jours d'envois en échec), ou sa question n'existe plus sous ce `ref` : validée, elle ne partira plus.
+    if (statut === 200 && corps?.etat === "inconnue") {
+      // Son visiteur, effacé pendant cet appel : rien n'est perdu.
+      if (await this.stock.get(EFFACER + ref)) return true;
+      await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est abandonnée : sa question a plus de cinq jours, ou n'existe plus");
+      return true;
+    }
     // Elle ne partira jamais : l'accusé part, et quelqu'un doit le savoir. Un 404 sans le message du noyau n'en est pas un :
     // une image d'avant le pont, qui n'a pas la route, ne fait pas perdre une réponse validée.
     if (statut === 400 || (statut === 404 && typeof corps?.erreur === "string")) {
@@ -249,7 +258,11 @@ export class Pont {
     const n = (attente?.n ?? 0) + 1;
     // Peut-être arrivée : son seul autre essai attend une heure, qu'une courte panne de WhatsApp ne prenne pas les deux.
     const delai = corps?.incertain === true ? 60 * MINUTE - 30_000 : attenteMs(n);
-    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand: attente?.quand ?? Date.now() });
+    const quand = attente?.quand ?? Date.now();
+    const tard = quand < Date.now() - RETARD_MS;
+    // Dit une fois : le noyau muet jusqu'au bout ne dirait jamais « inconnue ». Elle peut encore partir.
+    if (tard && !attente?.dite) await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire n'a pas pu être remise depuis trois jours");
+    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand, ...(tard ? { dite: true } : {}) });
     return false;
   }
 

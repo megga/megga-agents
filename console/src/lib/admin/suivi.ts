@@ -39,6 +39,7 @@ export const GENRES_CONNUS: readonly string[] = [
   "conteneur_demarrage",
   "conteneur_transmission",
   "conteneur_rappels",
+  "conteneur_pont",
   "ordre_refuse",
   "ordre_echec",
   "ordre_expire",
