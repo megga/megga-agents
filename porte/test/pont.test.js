@@ -186,6 +186,7 @@ test("le tableau du contrat : l'accusé part pour ce qui est arrivé à sa fin, 
   const cas = [
     [() => Response.json({ etat: "remise" }), true], [() => Response.json({ etat: "gardee" }), true],
     [() => Response.json({ etat: "deja" }), true], [() => Response.json({ etat: "inconnue" }), true],
+    [() => Response.json({ etat: "incertaine" }), true, true],
     [() => Response.json({ erreur: "trop long" }, { status: 400 }), true, true],
     [() => Response.json({ erreur: "introuvable" }, { status: 404 }), true, true],
     // Une image d'avant le pont n'a pas la route : ce 404-là ne fait pas perdre une réponse validée.

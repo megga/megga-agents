@@ -136,7 +136,7 @@ Routes :
   GET  /interne/pont/questions       les questions à déposer et à fermer chez les clones des gestionnaires
                                      (docs/pont-agent-clone.md) (jeton INTERNE_TOKEN)
   POST /interne/pont/reponse         {ref, reponse} la réponse validée dans un clone, rendue au visiteur sans modèle :
-                                     {etat: remise, gardee, deja ou inconnue} (jeton INTERNE_TOKEN)
+                                     {etat: remise, gardee, deja, incertaine ou inconnue} (jeton INTERNE_TOKEN)
   GET  /interne/suivi[?depuis=]                 volumes, modèles, échecs (jeton INTERNE_TOKEN)
   GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro, et les envois refusés
                                                 (code et titre de Meta) (jeton INTERNE_TOKEN)

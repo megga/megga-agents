@@ -1686,6 +1686,7 @@ class Questions:
             Column("prise", Float, nullable=True),  # le gestionnaire s'en charge lui-même
             Column("prevenu", Float, nullable=True),
             Column("en_route", Float, nullable=True),  # sa réponse part : l'heure où, sans confirmation, l'envoi est perdu
+            Column("doutes", Integer, nullable=True),  # les envois dont personne ne sait s'ils sont arrivés
         )
 
     def poser(self, visiteur: str, gestionnaire: str, question: str, sujet: str, langue: str, prevenir: float | None,
@@ -1747,21 +1748,24 @@ class Questions:
                           .values(reponse=reponse, prevenir=None, en_route=None))
             return r.rowcount == 1
 
-    def rendre(self, ident: str, reponse: str) -> None:
+    def rendre(self, ident: str, reponse: str, doute: bool = False) -> None:
         """Défaire repondre_si_ouverte quand le message n'a pas pu partir : la question se rouvre avec son suivi, si sa réponse
-        est encore celle-là et n'est pas confirmée (un complément du gestionnaire, arrivé depuis, la garde)."""
+        est encore celle-là et n'est pas confirmée (un complément du gestionnaire, arrivé depuis, la garde). `doute` : le
+        message est peut-être arrivé quand même, et la question le compte (doutes)."""
         t = self._t
         with ecriture(self._e) as c:
             c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse, t.c.en_route.is_not(None))
-                      .values(reponse=None, en_route=None))
+                      .values(reponse=None, en_route=None, **({"doutes": func.coalesce(t.c.doutes, 0) + 1} if doute else {})))
 
     def rouvrir_perdues(self, maintenant: float, ident: str = "") -> int:
         """Les réponses en route que rien n'a confirmées à l'heure dite (le serveur s'est arrêté au milieu) : leurs questions
-        se rouvrent, avec leur suivi. `ident` : cette question seulement. Rend leur nombre."""
+        se rouvrent, avec leur suivi, et comptent un doute : l'arrêt a pu suivre le départ. `ident` : cette question
+        seulement. Rend leur nombre."""
         t = self._t
         with ecriture(self._e) as c:
             q = update(t).where(t.c.en_route <= maintenant)
-            return c.execute((q.where(t.c.id == str(ident).upper()) if ident else q).values(reponse=None, en_route=None)).rowcount
+            q = q.where(t.c.id == str(ident).upper()) if ident else q
+            return c.execute(q.values(reponse=None, en_route=None, doutes=func.coalesce(t.c.doutes, 0) + 1)).rowcount
 
     def depuis(self, quand: float) -> list[dict]:
         """Toutes les questions posées depuis `quand`, de tous les gestionnaires, dans l'ordre."""

@@ -23,13 +23,19 @@ const TITULAIRE_DU_LIEN = "JOIN titulaires t ON t.id = p.titulaire AND t.etat = 
 const CLIENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 
-/** La clé du pont : 32 signes au moins, comparée par son empreinte (comme celle de la console). Absente, le pont est fermé. */
+/**
+ * La clé du pont, si elle vaut : 32 signes au moins, et jamais celle de la console sous un autre nom, qui donne tout pouvoir sur
+ * les titulaires. Null : le pont est fermé.
+ */
+const cleDuPont = (env: Env): string | null => (env.CLE_PONT && env.CLE_PONT.length >= 32 && env.CLE_PONT !== env.CLE_CONSOLE ? env.CLE_PONT : null);
+
+/** L'appel porte-t-il la clé du pont ? Comparée par son empreinte (comme celle de la console). */
 export async function pontAutorise(env: Env, r: Request): Promise<boolean> {
-  // Jamais la clé de la console sous un autre nom : celle-ci donne tout pouvoir sur les titulaires.
-  if (!env.CLE_PONT || env.CLE_PONT.length < 32 || env.CLE_PONT === env.CLE_CONSOLE) return false;
+  const cle = cleDuPont(env);
+  if (!cle) return false;
   const entete = r.headers.get("authorization") ?? "";
   if (!entete.startsWith("Bearer ")) return false;
-  return egal(await hmac(env.CLE_PONT, entete.slice(7)), await hmac(env.CLE_PONT, env.CLE_PONT));
+  return egal(await hmac(cle, entete.slice(7)), await hmac(cle, cle));
 }
 
 export type Issue = { statut: number; corps?: unknown };
@@ -48,6 +54,8 @@ export async function lier(env: Env, c: Record<string, unknown>): Promise<Issue>
   if (!titulaire || titulaire.length > 64 || typeof c.actif !== "boolean") return refus(400, "champs invalides");
   // Éteindre ne demande ni l'entreprise ni l'adresse : un gestionnaire parti, ou entré dans une seconde entreprise, le peut aussi.
   if (c.actif && (!CLIENT.test(client) || !COURRIEL.test(gestionnaire))) return refus(400, "champs invalides");
+  // Le pont fermé, un lien allumé ne recevrait rien. Éteindre reste possible.
+  if (c.actif && !cleDuPont(env)) return refus(503, "pont fermé");
   const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string; empreinte_courriel: string }>();
   if (!ligne) return refus(404, "titulaire introuvable");
   const stub = await instanceDe(env, ligne.id, ligne.zone);
@@ -79,6 +87,8 @@ export async function lier(env: Env, c: Record<string, unknown>): Promise<Issue>
 /**
  * Ce titulaire a-t-il un lien allumé, avec quelque entreprise que ce soit ? Pour l'interrupteur de la console : les deux verrous,
  * l'annuaire et l'accord rangé dans l'instance. Un seul des deux (un geste arrêté au milieu) n'est pas allumé : rien ne se dépose.
+ * Le pont fermé (sans CLE_PONT), un lien éteint ne se dit pas : la console ne montre alors aucun interrupteur. Un lien resté
+ * allumé se dit, pour que le titulaire puisse l'éteindre.
  */
 export async function etatDuLien(env: Env, c: Record<string, unknown>): Promise<Issue> {
   const titulaire = chaine(c.titulaire);
@@ -86,6 +96,7 @@ export async function etatDuLien(env: Env, c: Record<string, unknown>): Promise<
   const { results } = await env.ANNUAIRE.prepare(`SELECT p.client, p.zone FROM ponts p ${TITULAIRE_DU_LIEN} WHERE p.titulaire = ?`).bind(titulaire).all<{ client: string; zone: string }>();
   let actif = false;
   for (const l of results) actif ||= await (await instanceDe(env, titulaire, l.zone)).pontActif(l.client);
+  if (!actif && !cleDuPont(env)) return refus(503, "pont fermé");
   return { statut: 200, corps: { actif } };
 }
 

@@ -81,7 +81,7 @@ Et, pour la console (`Bearer CLE_CONSOLE`) :
 - `POST /interne/pont` avec `{ titulaire, client, gestionnaire, actif }` pose ou retire le lien. L'adresse doit être celle du titulaire : son empreinte est relue dans l'annuaire, `409` sinon. Pour éteindre, `{ titulaire, actif: false }` suffit : tous ses liens s'éteignent.
 - `POST /interne/pont/etat` avec `{ titulaire }` rend `{ actif }`, pour l'interrupteur : un lien allumé, avec quelque entreprise que ce soit.
 
-Sans `CLE_PONT` posée, ou avec une autre clé, les routes `/pont/` répondent comme toute route sans session (`401`). Une `CLE_PONT` égale à `CLE_CONSOLE` ferme le pont.
+Sans `CLE_PONT` posée, ou avec une autre clé, les routes `/pont/` répondent comme toute route sans session (`401`). Une `CLE_PONT` égale à `CLE_CONSOLE` ferme le pont. Le pont fermé, l'interrupteur ne s'allume pas (`503`) et la console ne le montre pas ; un lien resté allumé se voit encore et peut s'éteindre.
 
 La clé est commune à toutes les entreprises, et `client` vient de la requête : qui tient la clé peut déposer, relever et fermer pour chacune. La cloison entre entreprises repose donc sur leur porte, qui est une seule et même porte de MEGGA. Une clé par lien viendra si une entreprise est un jour servie par une autre porte.
 
@@ -140,7 +140,7 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 | Route | Rend |
 |---|---|
 | `GET /interne/pont/questions` | `{ ouvertes: [{ ref, personne, gestionnaire, question, nom, sujet, langue }], closes: [ref] }` |
-| `POST /interne/pont/reponse` `{ ref, reponse }` | `{ etat }` : « remise », « gardee », « deja » ou « inconnue » |
+| `POST /interne/pont/reponse` `{ ref, reponse }` | `{ etat }` : « remise », « gardee », « deja », « incertaine » ou « inconnue » |
 
 - **`ouvertes`** : les questions de moins de 48 heures, sans réponse ni prise en charge, d'un gestionnaire dont le compte est une adresse e-mail (c'est elle qui le relie à son clone). Un gestionnaire sans adresse ne passe pas le pont. Cinquante par passage, les plus récentes.
 - **`closes`** : celles des cinq derniers jours qui ont eu leur réponse, sur WhatsApp ou par le pont, que le gestionnaire prend en charge lui-même, ou dont le visiteur a été bloqué. La porte les ferme chez le clone. Cinq jours, parce qu'une question se dépose pendant deux jours et que sa carte vit deux jours de plus. Deux cents par passage.
@@ -162,13 +162,14 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 | `remise` | la réponse est partie au visiteur | accuse réception au clone |
 | `gardee` | le visiteur n'a pas écrit depuis 24 heures, ou il est venu par un logiciel : la réponse l'attend | accuse réception |
 | `deja` | la question avait déjà sa réponse, le gestionnaire s'en charge, ou le visiteur est bloqué : rien n'est parti | accuse réception |
+| `incertaine` | deux envois sans confirmation de WhatsApp : le visiteur a peut-être la réponse, elle ne part plus, la question reste ouverte | accuse réception, et le signale |
 | `inconnue` | aucune question sous ce `ref`, ou une question de plus de cinq jours | accuse réception |
 | `400`, `404` | une réponse vide ou de plus de 1 500 signes, un `ref` mal formé : elle ne partira jamais | accuse réception, et le signale |
 | `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures ; ou une autre réponse est en route | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures |
 
 ### Les règles de ce côté
 
-**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Une réponse WhatsApp retenue jusqu'au « oui » du gestionnaire ne part pas non plus si la question a été réglée entre-temps. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée.
+**La première réponse gagne, en une écriture.** La question est prise avant l'envoi (`Questions.repondre_si_ouverte`, une mise à jour qui porte sa condition), par le pont, par WhatsApp et par « Envoyer » du panneau : de deux réponses au même instant, une seule part. Une réponse WhatsApp retenue jusqu'au « oui » du gestionnaire ne part pas non plus si la question a été réglée entre-temps. Le chemin WhatsApp envoyait d'abord et écrivait ensuite ; il prend maintenant la question d'abord, lui aussi. Après une première réponse, ce que le gestionnaire dicte sur WhatsApp part comme un complément : c'est la règle d'avant, inchangée. Pendant qu'une réponse est en route, rien ne la complète : son message est refusé, et son agent lui propose de réessayer dans quelques minutes. Un complément accepté à ce moment confirmait la réponse en route, qui se perdait si son envoi échouait.
 
 **Une réponse validée n'est pas perdue en silence.** Un envoi qui échoue rouvre la question. Une réponse prise est « en route » jusqu'à la confirmation de l'envoi (`Questions.confirmer`), six minutes au plus (l'envoi est coupé à cinq). D'ici là, la question ne se dépose ni ne se ferme chez le clone, et une réponse que la porte rapporte attend (`503`). Si le serveur s'est arrêté au milieu, la question se rouvre à cette échéance avec son suivi des six heures : la réponse validée dans le clone part alors, ou le gestionnaire répond de nouveau. Rien ne lui dit que celle dictée sur WhatsApp n'est pas partie, hormis la question revenue parmi les ouvertes.
 
@@ -176,7 +177,7 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 
 ### Ce que ce côté laisse ouvert
 
-- **Un envoi qui échoue après être parti** (Meta l'a accepté, l'écriture qui suit a levé) rouvre la question : le passage suivant peut l'envoyer une seconde fois. Le choix inverse perdrait une réponse validée sans que personne le sache.
+- **Un envoi que WhatsApp ne confirme pas** (la connexion coupée après le départ, le serveur arrêté au milieu) rouvre la question et compte un doute (`doutes`). La réponse repart une fois : le visiteur peut donc la recevoir deux fois. Au second doute elle ne part plus, et la porte le signale à MEGGA. Un envoi dont le départ est sûr, suivi d'une panne, ne repart pas. Sur WhatsApp, l'agent dit au gestionnaire que le message est peut-être arrivé.
 - **Le Contexte de l'agent du visiteur cite la réponse telle quelle**, retours à la ligne compris, comme il le fait déjà pour une réponse dictée sur WhatsApp. Celui qui écrit la réponse est le gestionnaire dans les deux cas.
 - **Le gestionnaire n'est pas prévenu sur WhatsApp** que la réponse de son clone est partie. Son agent le sait : la question passe dans ses « déjà répondues ».
 
