@@ -1,13 +1,12 @@
 # La console MEGGA (lot 8.1)
 
-L'espace client : connexion, création d'un agent (prénom et métier), conversation avec lui. D'après la maquette validée par Julien et la designer (Plaquette MEGGA 2). La conception : [docs/superpowers/specs/2026-11-17-console-socle-design.md](../docs/superpowers/specs/2026-11-17-console-socle-design.md).
+La même application sert l'admin de MEGGA (`/admin`, sur console.megga.ai) et, sur app.megga.ai, l'espace des entreprises (`/accueil`) et celui des clones (`/clone`). La racine n'a pas d'écran : elle envoie chaque compte chez lui (`src/app/page.tsx`). La première conception : [docs/superpowers/specs/2026-11-17-console-socle-design.md](../docs/superpowers/specs/2026-11-17-console-socle-design.md).
 
 | Brique | Rôle |
 |---|---|
 | Next.js 16, Tailwind 4, [shadcn/ui](https://ui.shadcn.com) | l'application et ses pièces (`src/components/ui`), aux jetons de la maquette (`src/app/globals.css`) |
 | [Better Auth](https://better-auth.com) | la connexion : clé d'accès (WebAuthn), ou courriel et mot de passe avec la double authentification ; Google et Microsoft dès que leurs clés sont posées |
-| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/copilotkit` branche chaque agent du compte au serveur d'agents |
-| `agents/serveur.py` | le serveur d'agents de l'essai local : un agent Agno par agent de la console, consignes tirées des gabarits et du noyau |
+| [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/accueil/<client>/copilotkit` branche l'accueil d'un client à son agent, dans l'atelier |
 
 Tous les textes visibles sont dans `src/lib/textes.ts`.
 
@@ -53,7 +52,7 @@ D'après docs/clone-agent/24, étape 3 (`src/lib/clone-activite.ts`, crochets da
 
 - **L'activité.** Chaque connexion de la personne (son navigateur, sa ville) et chaque modification du compte (mot de passe, double authentification, clés d'accès, codes de secours, courriel, autres appareils déconnectés, cinq codes faux, « Ce n'était pas moi ») partent à l'instance du titulaire (`POST /interne/activite`), qui les garde dans sa zone et son export. Si la porte ne répond pas, l'événement attend dans `clone_activite_attente` et repart, avec son heure, au suivant du même compte (7 jours, 200 au plus).
 - **La ville, jamais l'adresse IP.** Le Worker d'hébergement écrit la ville que Cloudflare a vue (`x-megga-ville`) ; la session la garde (champ `ville`) et l'efface avec elle. L'adresse IP n'est plus gardée dans la session (`ipAddress` vidé à la création) ; la limite de débit la lit toujours dans la requête.
-- **Le nouvel appareil.** Chaque navigateur reçoit un témoin d'appareil (`megga_appareil`, 400 jours) ; seule son empreinte est gardée (`clone_appareil`). Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un envoie un courriel à l'adresse du compte, sans retarder la connexion.
+- **Le nouvel appareil.** Chaque navigateur reçoit un témoin d'appareil (`megga_appareil`, 390 jours) ; seule son empreinte est gardée (`clone_appareil`). Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un envoie un courriel à l'adresse du compte, sans retarder la connexion.
 - **« Ce n'était pas moi ».** Depuis Sécurité, Activité et appareils (`/clone/securite/activite`, route `src/app/api/clone/activite/route.ts`) : l'autre appareil est déconnecté tout de suite, la porte aussi, sans preuve d'identité ; puis le mot de passe se change, l'actuel à l'appui, et les autres sessions se ferment.
 
 ## Le mot de passe oublié (l'espace client)
@@ -74,11 +73,7 @@ uv venv --python 3.12 && uv pip install -e ".[test]" "ag-ui-protocol==1.0.0"
 cd console && npm ci && cp .env.example .env.local
 ```
 
-Remplir `BETTER_AUTH_SECRET` et `AGENTS_JETON` dans `.env.local`, puis, depuis la racine du dépôt (sans `ANTHROPIC_API_KEY`, l'agent répond avec un modèle d'essai, sans réseau) :
-
-```bash
-AGENTS_JETON=<le même> .venv/bin/python -m uvicorn serveur:app --app-dir console/agents --host 127.0.0.1 --port 8100
-```
+Remplir `BETTER_AUTH_SECRET` dans `.env.local`, puis :
 
 ```bash
 cd console && npm run dev

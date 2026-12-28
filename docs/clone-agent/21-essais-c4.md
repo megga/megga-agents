@@ -14,7 +14,7 @@
 | Outlook, les outils tiers, les règles, la cohérence, les liens : le détail | `c4-5`, `c4-6a` à `c4-6c`, `c4-3`, `c4-3-coherence`, `c4-3-liens`, `audit-c4` | à chaque PR |
 | **La vraie semaine** | un titulaire d'essai, sa vraie boîte | une fois, après l'avis du juriste |
 
-La tâche `clone` de `.github/workflows/tests.yml` tourne à chaque PR, sans filtre de chemin.
+La tâche `clone` de `.github/workflows/clone.yml` tourne à chaque PR qui touche au clone ou à ce qu'il lit, et chaque nuit sans filtre de chemin.
 
 ## Chaque combinaison du curseur
 

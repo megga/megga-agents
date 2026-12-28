@@ -7,6 +7,7 @@ import { BULLES, type Bulle, changerBulles, changerOrthographe, changerTheme, NO
 import { GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { TC } from "@/lib/textes-clone";
 import { FenetreDeconnexion } from "../deconnexion";
+import { poster } from "../gestes";
 
 // Réglages, Général (la toile) : le compte (initiale, prénom, e-mail à copier, se déconnecter), l'apparence (le thème, vos
 // bulles) et l'orthographe. Un choix s'applique dès le geste, sans confirmation ; se déconnecter se confirme. Ce qui n'a pas
@@ -21,7 +22,44 @@ export function Inter({ libelle, coche, basculer }: { libelle: string; coche: bo
   );
 }
 
-export function ReglagesGeneral({ prenom, courriel }: { prenom: string; courriel: string }) {
+/**
+ * « Recevoir les questions de l'agent de mon entreprise » (docs/pont-agent-clone.md) : il se montre changé dès le clic, puis dit
+ * ce que la porte garde ; un échec le ramène où il était, et le dit sous la ligne. Un seul envoi à la fois.
+ */
+function QuestionsEntreprise({ actif }: { actif: boolean }) {
+  const [montre, setMontre] = useState(actif);
+  const [enRoute, setEnRoute] = useState(false);
+  const [echec, setEchec] = useState(false);
+  const basculer = async () => {
+    if (enRoute) return;
+    setEnRoute(true);
+    setEchec(false);
+    setMontre(!montre);
+    const r = await poster("/api/clone/entreprise", { actif: !montre });
+    const garde = r.ok && typeof r.corps.actif === "boolean" ? r.corps.actif : null;
+    setMontre(garde ?? montre);
+    setEchec(garde === null);
+    setEnRoute(false);
+  };
+  return (
+    <section className={GROUPE} aria-labelledby="g-entreprise">
+      <h3 id="g-entreprise" className={GROUPE_TITRE}>{TC.votreEntreprise}</h3>
+      <div className={R_CARTE}>
+        <div className={R_LIGNE}>
+          <span className={R_TXT}>
+            {TC.questionsEntreprise}
+            <span className={R_VAL}>{TC.questionsEntrepriseSous}</span>
+          </span>
+          <Inter libelle={TC.questionsEntreprise} coche={montre} basculer={() => void basculer()} />
+          <span role="status" className={echec ? "basis-full text-[14px] text-c-texte-2" : "sr-only"}>{echec ? TC.erreurGenerale : null}</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** `questions` : le lien avec l'agent de l'entreprise, allumé ou non ; null (pas d'entreprise, ou la porte muette) : pas de ligne. */
+export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom: string; courriel: string; questions?: boolean | null }) {
   const theme = usePreference<Theme>("clone-theme", THEMES, "clair");
   const bulle = usePreference<Bulle>("clone-bulle-moi", NOMS_BULLES, "neutre");
   const orthographe = useOrthographe();
@@ -101,6 +139,7 @@ export function ReglagesGeneral({ prenom, courriel }: { prenom: string; courriel
           </div>
         </div>
       </section>
+      {questions !== null && <QuestionsEntreprise key={String(questions)} actif={questions} />}
       <FenetreDeconnexion ouvert={sortie} fermer={() => setSortie(false)} />
     </>
   );

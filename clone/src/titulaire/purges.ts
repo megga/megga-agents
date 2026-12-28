@@ -17,14 +17,17 @@ import type { Magasin } from "./magasin";
 export const LOT_PURGE = 500;
 const JOUR = 86_400_000;
 /**
- * Les mesures, les sorties closes et leurs épisodes, les épisodes, les tâches, l'activité du compte et ses connexions, les
- * en-têtes des mails et des événements lus chez un fournisseur (entetes.ts) : 400 jours. Les propositions closes : 90 jours. La
- * cause d'un épisode (raison_c) : 30 jours. La conversation : la durée choisie par le titulaire (garde.ts). Le score
- * d'apprentissage ne lit pas les épisodes plus vieux que cette garde (apprentissage.ts, acquis) : leur purge ne le fait pas bouger.
+ * Les durées de la page Confidentialité (site/public/confidentialite, section 8), qui changent ici avec elle. Treize mois
+ * (Julien, 22.12.2026) : le Journal (les sorties closes et leurs épisodes, les épisodes, les tâches), l'activité du compte et
+ * ses connexions, les en-têtes des mails et des événements lus chez un fournisseur (entetes.ts), que le Journal montre, et les
+ * mesures, des nombres sans contenu ; 390 jours, les treize mois les plus courts moins quelques nuits de purge. Les
+ * propositions closes : 90 jours. La cause d'un épisode (raison_c) : 30 jours. La conversation : la durée choisie par le
+ * titulaire (garde.ts). Le score d'apprentissage ne lit pas les épisodes plus vieux que cette garde (apprentissage.ts,
+ * acquis) : leur purge ne le fait pas bouger.
  */
 export const GARDE = {
-  mesures: 400 * JOUR, sorties: 400 * JOUR, episodes: 400 * JOUR, taches: 400 * JOUR, activite: 400 * JOUR, entetes: 400 * JOUR,
-  a_valider: 90 * JOUR, raisons: 30 * JOUR,
+  mesures: 390 * JOUR, sorties: 390 * JOUR, episodes: 390 * JOUR, taches: 390 * JOUR, activite: 390 * JOUR, entetes: 390 * JOUR,
+  a_valider: 90 * JOUR, raisons: 30 * JOUR, pont_textes: 9 * JOUR,
 } as const;
 
 const SORTIES_CLOSES = "('parti', 'annule', 'echec', 'incertain')";
@@ -72,7 +75,7 @@ function effacerEpisodes(m: Magasin, ids: number[]): number {
 type Nuit = (m: Magasin, maintenant: number, n: Record<string, number>) => void;
 
 const mesures: Nuit = (m, maintenant, n) => {
-  // Les mesures de plus de 400 jours, déjà poussées vers l'annuaire (la marque) : la clé commence par le jour.
+  // Les mesures de plus de treize mois, déjà poussées vers l'annuaire (la marque) : la clé commence par le jour.
   const avant = Math.min(maintenant - GARDE.mesures, Number(m.reglage("mesures_poussees") ?? -1) + 1);
   n.mesures_workflows = m.sql(
     `DELETE FROM mesures_workflows WHERE (jour, workflow, specialiste, lanceur, issue, motif) IN
@@ -100,7 +103,7 @@ const propositions: Nuit = (m, maintenant, n) => {
 };
 
 const sortiesEtEpisodes: Nuit = (m, maintenant, n) => {
-  // Les sorties closes (parties, annulées, en échec) de plus de 400 jours dont la tâche n'est plus tenue ; leur épisode avec
+  // Les sorties closes (parties, annulées, en échec) de plus de treize mois dont la tâche n'est plus tenue ; leur épisode avec
   // elles, quand plus aucune sortie (une en attente, par exemple) ne le porte.
   const avantS = maintenant - GARDE.sorties;
   const sorties = m.sql<{ id: number; episode: number | null }>(
@@ -114,7 +117,7 @@ const sortiesEtEpisodes: Nuit = (m, maintenant, n) => {
   const deleurs = [...new Set(sorties.flatMap((s) => (s.episode === null ? [] : [s.episode])))].filter((e) => !m.sql("SELECT 1 FROM sorties WHERE episode = ? LIMIT 1", e).length);
   n.episodes_des_sorties = effacerEpisodes(m, deleurs);
 
-  // Les épisodes de plus de 400 jours sans sortie, d'une tâche qui n'est plus tenue.
+  // Les épisodes de plus de treize mois sans sortie, d'une tâche qui n'est plus tenue.
   // Le lot de la table compte aussi les épisodes des sorties.
   const avantE = maintenant - GARDE.episodes;
   const reste = LOT_PURGE - n.episodes_des_sorties;
@@ -183,7 +186,7 @@ const conversation: Nuit = (m, maintenant, n) => {
   }
 
   // Le texte de la demande recopié pour le Journal (taches.cause_c) : vidé en même temps qu'elle, sur ses tâches filles aussi.
-  // Par l'index partiel taches_demande. La cause des autres origines suit la tâche (400 jours).
+  // Par l'index partiel taches_demande. La cause des autres origines suit la tâche (treize mois).
   n.demandes = 0;
   for (;;) {
     const k = m.sql(
@@ -230,7 +233,7 @@ export function tachesPurgees(m: Magasin): TachesPurgees {
 }
 
 const taches: Nuit = (m, maintenant, n) => {
-  // Les tâches de plus de 400 jours, celles du Journal : jamais une demande encore ouverte, ni une tâche dont un épisode, une
+  // Les tâches de plus de treize mois, celles du Journal : jamais une demande encore ouverte, ni une tâche dont un épisode, une
   // proposition ou une tâche fille reste (les filles partent d'abord, leur demande au lot suivant), ni l'accueil en cours.
   const avant = maintenant - GARDE.taches;
   const accueil = m.reglage("accueil_termine") === "1" ? null : (m.reglage("tache_accueil") ?? null);
@@ -286,8 +289,17 @@ const activite: Nuit = (m, maintenant, n) => {
   n.connexions = m.sql("DELETE FROM connexions WHERE le < ? RETURNING id", maintenant - GARDE.activite).length;
 };
 
+const pont: Nuit = (m, maintenant, n) => {
+  // Les textes d'une question que l'entreprise n'a pas relevée : partis après neuf jours, avant que sa ligne quitte l'index
+  // de l'annuaire (porte/pont.ts, dix jours) et que l'effacement d'un visiteur ne sache plus la retrouver.
+  n.pont_textes = m.sql("UPDATE pont_questions SET question_c = '', nom_c = NULL, sujet_c = NULL, reponse_c = NULL WHERE question_c <> '' AND recu_le < ? RETURNING id", maintenant - GARDE.pont_textes).length;
+  // Les questions d'une entreprise (pont.ts) de plus de 90 jours, comme les propositions closes : aucune n'attend plus (une
+  // proposition échoit à 48 heures), et l'entreprise a relevé leur état depuis longtemps.
+  n.pont_questions = m.sql("DELETE FROM pont_questions WHERE id IN (SELECT id FROM pont_questions WHERE recu_le < ? ORDER BY id LIMIT ?) RETURNING id", maintenant - GARDE.a_valider, LOT_PURGE).length;
+};
+
 /** Dans l'ordre : les tâches après ce qui les tient (les propositions, les épisodes). */
-const PURGES: Record<string, Nuit> = { mesures, propositions, sorties: sortiesEtEpisodes, causes, conversation, taches, activite };
+const PURGES: Record<string, Nuit> = { mesures, propositions, sorties: sortiesEtEpisodes, causes, conversation, taches, activite, pont };
 
 /**
  * Une nuit de purges. Synchrone de bout en bout : rien ne s'écrit entre la lecture d'une ligne et son effacement. Rend les

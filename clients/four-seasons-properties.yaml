@@ -183,8 +183,8 @@ modeles_meta:
   suivi_visiteur_en: {nom: fsp_agent_suivi, langue: en}
   ouverture: {nom: fsp_agent_ouverture}
   ouverture_en: {nom: fsp_agent_ouverture, langue: en}
-  # Le mot du matin (16.11.2026), déclaré marketing : il ne part hors des 24 heures que par lui.
-  bonjour: {nom: fsp_agent_bonjour}
+  # Pas de modèle pour le mot du matin (27.12.2026) : Meta bloquait fsp_agent_bonjour, classé marketing (code 131049).
+  # Hors des 24 heures, ce matin-là est sauté.
   # Les avis des accès nominatifs aux sites (06.12.2026), hors des 24 heures : un seul jusqu'à la réponse de Greg.
   acces: {nom: fsp_agent_greg_acces}
   acces_en: {nom: fsp_agent_greg_acces, langue: en}

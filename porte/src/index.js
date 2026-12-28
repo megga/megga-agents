@@ -129,6 +129,7 @@ import { EVALUATION_MAX_MS, adresseValide, envoyerCourriel, evaluerAlertes, eval
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { lireJournal as lireJournalCentral, quiValide } from "./journal.js";
 import { detailExport } from "./agent.js";
+import { passerLePont, reglage as reglageDuPont } from "./pont.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
 import { drapeaux, transmettreWebhook } from "./webhook.js";
@@ -958,7 +959,8 @@ async function essaiRelais(requete, env) {
 /**
  * Toutes les 5 minutes (triggers.crons) : l'évaluation des alertes, le relais des alertes de l'atelier (après elle, ou
  * deux minutes sans réponse), le relevé de l'atelier (après elle, qui a réveillé son conteneur ; au plus tous les quarts
- * d'heure, releves.js), puis les recharges sous le seuil (Stripe).
+ * d'heure, releves.js), puis les recharges sous le seuil (Stripe). Et le pont avec les clones des gestionnaires (pont.js),
+ * s'il est réglé.
  */
 export function declencher(_controle, env, ctx) {
   const atelier = atelierDe(env);
@@ -972,6 +974,7 @@ export function declencher(_controle, env, ctx) {
     ctx.waitUntil(Promise.race([evaluation, delai]).finally(() => clearTimeout(minuteur)).then(() => atelier.relever()).catch(() => null));
   }
   ctx.waitUntil(evaluerRecharges(env, atelier));
+  if (reglageDuPont(env)) ctx.waitUntil(passerLePont(env));
 }
 
 /** Un événement de Stripe bien formé : une signature (t=…,v1=…) et une longueur annoncée, bornée. L'atelier la vérifie. */

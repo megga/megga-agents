@@ -1,20 +1,22 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // Le site public, megga.ai (lot 1 de l'audit) : les pages légales et la page Contact, copiées de la maquette (README.md).
+  // Le site public, megga.ai : la vitrine, les pages Entreprises, les pages légales et la page Contact (README.md).
   // Déployé par le flux « déployer le site », depuis main, sur « Fusionne et déploie ».
   "name": "megga-ai",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   // Les journaux d'invocation sont coupés : ils garderaient 7 jours l'adresse IP et les en-têtes de chaque visite.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  // Adresse provisoire (décision de Julien du 02.12.2026) : megga.ai ne doit pas se voir tant que la vitrine n'est pas prête.
-  // Le Worker répond à megga-ai.api-963.workers.dev, aucune route sur la zone megga.ai. Pour remettre megga.ai en ligne :
-  // les routes ci-dessous, workers_dev à false, SITE_HOTE retiré, et les liens légaux du logiciel remis (README.md).
+  // L'ancienne adresse provisoire, megga-ai.api-963.workers.dev, reste ouverte et renvoie vers megga.ai (src/index.js) : les
+  // e-mails envoyés entre le 02.12.2026 et le retour de megga.ai y prennent leurs images et leurs liens.
   "workers_dev": true,
   "preview_urls": false,
   // Des routes et non des domaines personnalisés : les enregistrements DNS de megga.ai et www.megga.ai restent tels quels.
-  // Avant le 02.12.2026 : { "pattern": "megga.ai/*", "zone_name": "megga.ai" } et { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }.
-  "routes": [],
+  // Une route n'appartient qu'à un Worker : le README dit comment les reprendre à la page d'attente.
+  "routes": [
+    { "pattern": "megga.ai/*", "zone_name": "megga.ai" },
+    { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }
+  ],
   // Le Worker passe d'abord (en-têtes, renvois, formulaire), puis sert les fichiers de public/.
   "assets": {
     "directory": "./public",
@@ -23,7 +25,7 @@
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
-  // Le formulaire de contact : un seul expéditeur, un seul destinataire. Rien d'autre ne peut partir de ce Worker.
+  // Les deux formulaires : un seul expéditeur, un seul destinataire. Rien d'autre ne peut partir de ce Worker.
   "send_email": [
     {
       "name": "COURRIEL",
@@ -38,9 +40,6 @@
   "durable_objects": { "bindings": [{ "name": "PLAFOND", "class_name": "Plafond" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Plafond"] }],
   "vars": {
-    "APP_URL": "https://app.megga.ai",
-    // L'adresse où le site répond tant qu'il est provisoire : sans elle, le Worker sert megga.ai.
-    "SITE_HOTE": "megga-ai.api-963.workers.dev",
     // L'adresse du support et de la sécurité (Q5 de l'audit) : le seul destinataire du formulaire, le contact de security.txt.
     "CONTACT": "support@megga.ai",
     "EXPEDITEUR": "contact@notifications.megga.ai",

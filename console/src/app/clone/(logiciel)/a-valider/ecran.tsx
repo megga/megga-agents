@@ -21,13 +21,16 @@ import {
   estEvenement,
   estMail,
   estModification,
+  estQuestion,
   estReponse,
   estTiers,
   groupe,
   heuresRestantes,
+  longueurMax,
   phrase,
   plage,
   serviceDe,
+  texteCorrigeable,
   valeurArgument,
   verbe,
 } from "@/lib/clone-validation";
@@ -133,7 +136,7 @@ export function EcranAValider({
     });
   }, []);
   const corrigees = new Set(
-    liste.filter((c) => estMail(c.apercu) && editions.has(c.id) && editions.get(c.id) !== c.apercu.corps).map((c) => c.id),
+    liste.filter((c) => texteCorrigeable(c.apercu) !== null && editions.has(c.id) && editions.get(c.id) !== texteCorrigeable(c.apercu)).map((c) => c.id),
   );
   const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
@@ -398,7 +401,7 @@ export function EcranAValider({
           // Ses lignes, lues à l'ouverture, aux conditions de ses boutons : rien pendant un geste en route sur elle, sur son lot
           // ou sur la carte montrée (on n'en change pas avant sa réponse).
           const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
-            const corps = estMail(c.apercu) ? c.apercu.corps : null;
+            const corps = texteCorrigeable(c.apercu);
             const edite = editions.get(c.id);
             const edition = corps !== null && edite !== undefined;
             // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
@@ -602,6 +605,15 @@ export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rang
         <Rangee nom={TC.objet}>{a.sujet}</Rangee>
       </>
     );
+  // La question d'un visiteur, en entier : ses retours à la ligne et ses mots, tels qu'il les a écrits. Le journal n'en a plus le
+  // texte une fois la réponse remise.
+  if (estQuestion(a))
+    return (
+      <>
+        {a.sujet && <Rangee nom={TC.sujet}>{a.sujet}</Rangee>}
+        {a.question && <Rangee nom={TC.question} brut>{a.question}</Rangee>}
+      </>
+    );
   if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;
   if (estEvenement(a))
     return (
@@ -670,7 +682,7 @@ function DetailAValider({
   demandeFaite: () => void;
 }) {
   const router = useRouter();
-  const corps = estMail(c.apercu) ? c.apercu.corps : null;
+  const corps = texteCorrigeable(c.apercu);
   // La lecture, puis « Modifier » qui ouvre l'édition (la toile) ; « Annuler » rend le texte du clone.
   const edition = corps !== null && edite !== undefined;
   const texte = edition ? edite : (corps ?? "");
@@ -875,7 +887,7 @@ function DetailAValider({
               value={texte}
               readOnly={attend}
               ref={champ}
-              maxLength={20000}
+              maxLength={longueurMax(c.apercu)}
               onChange={(e) => editer(c.id, e.target.value)}
               className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
             />

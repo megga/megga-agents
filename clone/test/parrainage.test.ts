@@ -97,10 +97,10 @@ describe("la naissance avec un code", () => {
     expect((await appel("/reglages/theme", { jeton: p.jeton, methode: "PUT", corps: { theme: "sombre" } })).statut).toBe(200);
     await inscrire("theme-p-f@exemple.fr", { parrain: p.code });
     const [c] = await vers("theme-p@exemple.fr");
-    expect(c.html).toContain('content="dark only"');
+    expect(c.html).toContain('name="supported-color-schemes" content="dark only"');
     expect(c.html).toContain("#121416");
-    expect(c.html).toContain("https://megga-ai.api-963.workers.dev/courriels/logo-sombre.png");
-    expect(c.html).not.toContain("logo-clair.png");
+    expect(c.html).toContain("https://megga.ai/courriels/logo-bandeau.png");
+    expect(c.html).not.toContain("-clair.png");
     expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });
 
@@ -116,7 +116,7 @@ describe("la naissance avec un code", () => {
     expect(c.html).toContain("Quelqu&#39;un a rejoint MEGGA grâce à vous");
     // Le bouton mène à Parrainage ; le gabarit commun, dans le thème clair par défaut, sans les images de megga.ch.
     expect(c.html).toContain('href="https://app.megga.ai/clone/parrainage"');
-    expect(c.html).toContain('content="light only"');
+    expect(c.html).toContain('name="supported-color-schemes" content="light only"');
     expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
     expect(`${c.texte}${c.html}`).not.toMatch(/Dominique|nai1-f/);
     // Le filleul, lui, ne reçoit rien à l'inscription.
@@ -199,8 +199,8 @@ describe("la récompense", () => {
     const [cf1] = await vers("rec1-f@exemple.fr");
     expect(cf1.sujet).toBe("100\u00A0crédits offerts pour votre premier abonnement");
     expect(cf1.texte).toMatch(/ne périment pas/);
-    // « Voir mes crédits » mène à Forfait et crédits, « Parrainer à mon tour » à Parrainage.
-    expect(cf1.html).toContain('href="https://app.megga.ai/clone/reglages/forfait"');
+    // « Ouvrir MEGGA » mène au logiciel, « Parrainer à mon tour » à Parrainage.
+    expect(cf1.html).toContain('href="https://app.megga.ai/clone"');
     expect(cf1.html).toContain('href="https://app.megga.ai/clone/parrainage"');
     const [cp1] = await vers("rec1@exemple.fr");
     expect(cp1.sujet).toBe("Votre parrainage vous rapporte 100\u00A0crédits");
@@ -282,7 +282,13 @@ describe("la récompense", () => {
     expect((await moi(f2.jeton)).credits.offerts).toBe(100);
     expect((await moi(p.jeton)).credits.offerts).toBe(100);
     const mots = (await vers("plaf@exemple.fr")).map((c) => c.sujet);
-    expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Votre parrainage a bien compté"]);
+    expect(mots).toEqual(["Quelqu'un a rejoint MEGGA grâce à vous", "Plafond de parrainages atteint"]);
+    // Inscrit alors que le plafond est atteint : ni la notification ni l'e-mail ne promettent de crédits.
+    expect(await notifications(p.jeton)).toContain("Une personne s'est inscrite avec votre lien de parrainage. Vos parrainages rapportent de nouveau des crédits dès le 1er janvier.");
+    // Une seule promesse de crédits : celle du premier filleul, inscrit sous le plafond.
+    expect((await notifications(p.jeton)).filter((t) => t.includes("Vous recevrez"))).toHaveLength(1);
+    expect((await vers("plaf@exemple.fr"))[0].texte).toContain("rapportent de nouveau");
+    expect((await vers("plaf@exemple.fr"))[0].texte).not.toContain("Vous recevrez");
     expect((await vers("plaf@exemple.fr"))[1].texte).toMatch(/le\u00A01er\u00A0janvier/);
     expect(await notifications(p.jeton)).toContain("Votre parrainage a bien compté. Le plafond de 10 parrainages récompensés de l'année est atteint : il revient le 1er janvier.");
     // Relivré : ni crédit ni mot de plus.
@@ -322,7 +328,7 @@ describe("la jauge et les crédits offerts", () => {
     });
     expect((await moi(t.jeton)).credits).toMatchObject({ inclus: 25, recharges: 0, offerts: 100, utilises: 25, reste: 100, alerte: false });
     const r = (await appel("/messages", { jeton: t.jeton, corps: { texte: "Réponds à Julie." } })).corps;
-    expect(r.reponse).not.toMatch(/jauge de crédits du mois est vide/);
+    expect(r.reponse).not.toMatch(/pas assez de crédits/);
     // 65 utilisés ce mois : 40 pris dans les offerts. Le mois suivant, il en reste 60, et la jauge du mois repart à zéro.
     await runInDurableObject(s, (_i, state: DurableObjectState) => {
       state.storage.sql.exec("UPDATE reglages SET valeur = '65' WHERE cle = 'credits_utilises'");

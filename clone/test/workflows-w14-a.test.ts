@@ -469,7 +469,8 @@ describe("pieces-manquantes", () => {
   });
 
   it("échec : une rédaction refusée par tous les modèles fait échouer le workflow ; rien n'est proposé", async () => {
-    const { titulaire } = await preparer("w14-pieces-echec@exemple.fr");
+    // Un mail sans donnée sensible : une fiche de salaire resterait sur les modèles maison, et seul le faux fournisseur extérieur refuse.
+    const { titulaire } = await preparer("w14-pieces-echec@exemple.fr", "Bonjour, ci-joint le plan du local.");
     const r = await lancer(titulaire, ID, { ...ENTREE, pieces: "ÉCHOUE-TOUT" });
     expect(r).toMatchObject({ etat: "echec" });
     expect(await propositions(titulaire, r.id)).toEqual([]);

@@ -199,10 +199,12 @@ describe("un compte neuf par un fournisseur", () => {
   it("« Presque fini » fait naître le clone ; sans garantie, le code d'abord", async () => {
     const { cookie } = await allerRetour("microsoft", { ...MICROSOFT, email: "ondine@outlook.com" });
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "CH", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "CH", majeur: true, accordConditions: true, accordConfidentialite: true };
     // Les deux accords de « Presque fini » (lot 1 de l'audit) : sans l'un d'eux, rien ne naît.
-    expect((await finir(await presque({ ...corps, accordConditions: false }, cookie))).status).toBe(400);
-    expect((await finir(await presque({ ...corps, accordConfidentialite: false }, cookie))).status).toBe(400);
+    for (const [manque, erreur] of [[{ accordConditions: false }, TC.erreurChamps], [{ majeur: false }, TC.erreurChamps], [{ majeur: undefined }, TC.erreurPageAncienne], [{ accordConfidentialite: false }, TC.erreurChamps]] as const) {
+      const r = await finir(await presque({ ...corps, ...manque }, cookie));
+      expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([400, erreur]);
+    }
     const sansCode = await finir(await presque(corps, cookie));
     expect([sansCode.status, ((await sansCode.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurCode]);
     expect(reseau.porte).toEqual([]);
@@ -216,6 +218,7 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await etat.db.tous("SELECT accord, version FROM compte_accord WHERE utilisateur = ? ORDER BY accord", u.id)).toEqual([
       { accord: "conditions", version: VERSIONS.conditions },
       { accord: "confidentialite", version: VERSIONS.confidentialite },
+      { accord: "majeur", version: VERSIONS.majeur },
     ]);
     expect(await attenteDe(etat.db, u.id)).toBeNull();
     // La session naît prouvée, comme après le code de l'inscription par e-mail ; l'adresse est prouvée.
@@ -226,7 +229,7 @@ describe("un compte neuf par un fournisseur", () => {
   it("pas de liste d'attente : un refus de la porte ne fait rien naître, le dit, et ne rend pas le code", async () => {
     const { cookie } = await allerRetour("microsoft", { ...MICROSOFT, email: "ondine@outlook.com" });
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
     reseau.fermee = true;
     const code = await nouveauCode(etat.db, "ondine@outlook.com");
     const r = await finir(await presque({ ...corps, code }, cookie));
@@ -248,14 +251,14 @@ describe("un compte neuf par un fournisseur", () => {
     expect(await etat.db.tous('SELECT id FROM account')).toEqual([]);
     expect(reseau.porte).toEqual([]);
     const deux = await allerRetour("google", GMAIL);
-    const ok = await finir(await presque({ prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true }, deux.cookie));
+    const ok = await finir(await presque({ prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true }, deux.cookie));
     expect(ok.status).toBe(201);
   });
 
   it("« Presque fini » et « Changer de compte » n'agissent que depuis l'onglet de ce compte", async () => {
     const { cookie } = await allerRetour("google", GMAIL);
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
-    const corps = { prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true };
+    const corps = { prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
     const url = "/api/clone/inscription/fournisseur";
     // L'onglet d'un autre compte, ou un geste qui ne dit pas le sien : rien ne naît, rien ne s'efface.
     for (const compte of ["u-autre", undefined]) {
@@ -404,7 +407,7 @@ describe("une adresse déjà inscrite", () => {
 
   it("le dernier moyen reste : un compte né de Google crée d'abord un mot de passe", async () => {
     const { cookie } = await allerRetour("google", GMAIL);
-    expect((await finir(await presque({ prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true }, cookie))).status).toBe(201);
+    expect((await finir(await presque({ prenom: "Ondine", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true }, cookie))).status).toBe(201);
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
     const r = await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie));
     expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([409, TC.lienDernier]);

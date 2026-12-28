@@ -12,8 +12,9 @@ export interface Env {
   /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
   DEBIT_ADRESSE: RateLimit;
   DEBIT_TITULAIRE: RateLimit;
-  /** Les naissances demandées par la console, toutes ensemble : 5 par minute. */
+  /** Les naissances demandées par la console (src/porte/naissances.ts) : toutes ensemble, puis par adresse du visiteur. */
   DEBIT_NAISSANCES: RateLimit;
+  DEBIT_NAISSANCES_ADRESSE: RateLimit;
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
@@ -23,7 +24,8 @@ export interface Env {
   COURRIEL_DE?: string;
   /**
    * L'adresse interne de MEGGA où partent les alertes des mesures de nuit (plan 29, lot S9, src/titulaire/mesures.ts) : une
-   * application au-delà du seuil d'échecs techniques dans une zone. Absente, la ligne de journal « alerte » seule.
+   * application au-delà du seuil d'échecs techniques dans une zone ; et l'alerte de service (src/porte/alerte-service.ts).
+   * Absente, la ligne de journal « alerte » seule.
    */
   ALERTES_A?: string;
   /** L'expéditeur des courriels de l'abonnement (lot 3 de l'audit, décision G) : compte@notifications.megga.ai, nom « MEGGA ». */
@@ -111,4 +113,9 @@ export interface Env {
   CLE_ADMIN: string;
   /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
   CLE_CONSOLE?: string;
+  /**
+   * La clé de la porte des agents d'entreprise (docs/pont-agent-clone.md) : elle n'ouvre que les routes /pont/, pour déposer
+   * une question et relever une réponse validée. 32 signes au moins ; absente, le pont est fermé (401, comme sans session).
+   */
+  CLE_PONT?: string;
 }
