@@ -131,8 +131,8 @@ def delier(abonnements: Abonnements, client: str, fin: str | None, le_notre: boo
     """Un abonnement Stripe terminé : délié du client et retenu parmi les résiliés (un événement en retard ne le relie plus).
     Le sien ; ou, sans abonnement relié, un abonnement de nos liens (`le_notre`), jamais celui d'un autre produit."""
     return abonnements.fusionner_stripe(
-        client, lambda actuel: {"abonnement": None, "encaissement": None, "preleve": None, "fin_prevue": None, "periode_fin": None,
-                                "panne": None,  # l'ouverture en panne avait abouti
+        client, lambda actuel: {"abonnement": None, "encaissement": None, "preleve": None, "prix_en_doute": None,
+                                "fin_prevue": None, "periode_fin": None, "panne": None,  # l'ouverture en panne avait abouti
                                 "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:],
                                 # Résilié pendant qu'aucun n'était relié : jamais relié (le signal de sa fin de session).
                                 **({} if actuel.get("abonnement") == fin else {"resilies_sans_lien": [
