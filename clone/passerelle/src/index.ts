@@ -406,7 +406,6 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const sansRegles = this.env.DETECTEUR !== "0";
       const pOutils = () => outilsNeutres.map((o) => outilTransforme(o, (x) => pseudonymiser(x, fil.table, connus, false, VALEURS_FIXES, !sansRegles).texte));
       const tableAvant = JSON.stringify(fil.table);
-      const jetonsAvant = { ...fil.table.jetons };
       const premiers = pOutils();
       let parts = decoupe.map((m) => (m.fixe ? m : { ...m, texte: p(m.texte, true) }));
       // Le Portrait (RequeteModele.portrait) : dans sa partie variable, et là seulement, un métier de la liste n'est pas un nom.
@@ -431,9 +430,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
       {
         const { sortie, sures } = jugement;
-        // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que ce tour a fait
-        // retenir (une liste fermée, localites-annees.ts) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
-        const nouveaux = [...jugement.nouveaux, ...Object.entries(fil.table.jetons).filter(([j, v]) => !Object.hasOwn(jetonsAvant, j) && j.startsWith("[ADRESSE_") && estLocaliteEnAnnee(v))];
+        // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que la tâche a
+        // retenues (une liste fermée, localites-annees.ts : au plus une centaine) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
+        const nouveaux = [...jugement.nouveaux, ...Object.entries(fil.table.jetons).filter(([, v]) => estLocaliteEnAnnee(v))];
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une

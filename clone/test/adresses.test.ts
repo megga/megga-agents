@@ -1423,7 +1423,7 @@ describe("à la passerelle", () => {
   };
 
   it("une localité dont le code a la forme d'une année part masquée partout quand une rue la fait lire", async () => {
-    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"]]) {
+    for (const [ville, rue] of [["2000 Neuchâtel", "Rue du Lac 3, 2000 Neuchâtel"], ["1950 Sion", "Rue du Lac 3\n1950 Sion"], ["CH-2000 Neuchâtel", "Rue du Lac 3\tCH-2000 Neuchâtel"]]) {
       const phrase = `Le titulaire vit à ${ville}.`;
       const cas: [string, Partial<RequeteModele>][] = [
         ["les consignes", { systeme: phrase }],
