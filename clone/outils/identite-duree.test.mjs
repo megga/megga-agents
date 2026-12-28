@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { seNomme } from "../passerelle/src/identite.ts";
+import { PARTS, verifierLineaire } from "./lineaire.mjs";
 
 test("aucun motif de l'identité ne s'emballe", () => {
   seNomme("Je suis Gemini.");
@@ -29,10 +30,12 @@ test("aucun motif de l'identité ne s'emballe", () => {
 });
 
 // Les passages excusés (un signe du zodiaque après Gemini, un prénom connu, le titulaire qui signe un mail, une
-// comparaison) ne relisent pas toute la phrase à chaque fois : 256 Ko d'une seule phrase, sans point, en moins de 500 ms (une vingtaine ici, 125 sur la machine de la CI ; plus de 3 s avant la correction).
+// comparaison) ne relisent pas toute la phrase à chaque fois : 256 Ko d'une seule phrase, sans point, en moins de 500 ms de
+// processeur (une vingtaine ici, 125 sur la machine de la CI ; plus de 3 s avant la correction), et sans coûter plus que la
+// même longueur lue en morceaux (lineaire.mjs).
 test("une longue phrase pleine de passages excusés reste linéaire", () => {
   const K = 256 * 1024;
-  const rep = (s) => s.repeat(Math.ceil(K / s.length));
+  const rep = (s) => s.repeat(PARTS * Math.ceil(K / PARTS / s.length));
   const claude = [
     { valeur: "Claude Martin", genre: "personne" },
     { valeur: "Claude", genre: "titulaire" },
@@ -47,9 +50,9 @@ test("une longue phrase pleine de passages excusés reste linéaire", () => {
     [rep("je suis claude, "), claude, true],
     [rep("this assistant runs on gemini "), [], true],
   ]) {
-    const debut = performance.now();
-    assert.equal(seNomme(t, connus, mail), false, t.slice(0, 30));
-    const ms = performance.now() - debut;
-    assert.ok(ms < 500, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
+    const nom = `${t.slice(0, 30)}…`;
+    const lire = (x) => assert.equal(seNomme(x, connus, mail), false, nom);
+    const part = t.slice(0, t.length / PARTS);
+    verifierLineaire(nom, { morceau: () => lire(part), entier: () => lire(t), limite: 500 });
   }
 });

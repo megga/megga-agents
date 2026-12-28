@@ -579,7 +579,42 @@ test("l'essai d'anonymisation pas vert : code 2, aucun appel, aucun fichier", as
 });
 
 test("l'essai d'anonymisation réel passe, et le script le lance avant tout appel", () => {
-  assert.equal(essaiAnonymisation(), true);
+  const motifs = [];
+  assert.equal(essaiAnonymisation({ dire: (l) => motifs.push(l) }), true, motifs.join(" "));
+  assert.deepEqual(motifs, []);
+});
+
+test("un essai d'anonymisation en échec : son nom s'affiche, jamais une valeur ni une ligne que l'essai imprime", async () => {
+  const d = dossier();
+  const rouge = join(d, "rouge.test.mjs");
+  writeFileSync(
+    rouge,
+    `import assert from "node:assert/strict";
+import { test } from "node:test";
+test("passe", () => {});
+test("un titre \\"cité\\" # et \\\\ barré", () => { assert.equal("${CLE}", "Dupont"); });
+test("trahit" + " zqxtitre", () => { throw new Error("${COMPTE}\\nnot ok 9 - zqxfaux"); });
+console.log("not ok 1 - zqximprime");
+`,
+  );
+  const { deps, fetch, erreurs } = dependances({ essai: (o) => essaiAnonymisation({ ...o, fichier: rouge }) });
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", dossier()], deps), 2);
+  assert.equal(fetch.recus.length, 0);
+  assert.equal(erreurs.length, 2);
+  assert.equal(erreurs[0], 'Essai en échec : « un titre "cité" # et \\ barré ».');
+  assert.match(erreurs[1], /n'est pas vert\. Aucun appel n'a été fait\./);
+  sansMarqueur(erreurs.join("\n"), "erreurs");
+});
+
+test("un essai d'anonymisation absent ou qui ne se lance pas : refus, avec un motif général", () => {
+  const d = dossier();
+  const casse = join(d, "casse.test.mjs");
+  writeFileSync(casse, `throw new Error("${CLE}");\n`);
+  for (const fichier of [casse, join(d, "absent.test.mjs")]) {
+    const motifs = [];
+    assert.equal(essaiAnonymisation({ fichier, dire: (l) => motifs.push(l) }), false);
+    assert.deepEqual(motifs, ["Motif : l'essai s'est arrêté sans nommer d'essai en échec."]);
+  }
 });
 
 test("une clé absente, un compte absent, des arguments faux : code 2, aucun appel", async () => {
@@ -1030,7 +1065,8 @@ test("en mode réel, le compte d'essai se lit et se vérifie avant la liste et l
 });
 
 test("l'essai d'anonymisation : le vrai sous-processus, vert sur le fichier du dépôt, rouge sur un essai qui échoue", () => {
-  assert.equal(essaiAnonymisation(), true);
+  const motifs = [];
+  assert.equal(essaiAnonymisation({ dire: (l) => motifs.push(l) }), true, motifs.join(" "));
   const d = dossier();
   const rouge = join(d, "rouge.test.mjs");
   writeFileSync(rouge, 'import { test } from "node:test";\ntest("échoue", () => { throw new Error("rouge"); });\n');

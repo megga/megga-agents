@@ -20,6 +20,7 @@ import {
   nomsDePropriete,
   verifierForme,
 } from "./anonymisation.mjs";
+import { PARTS, verifierLineaire } from "./lineaire.mjs";
 
 /** Une forme rendue sous la forme où elle s'écrit dans le fichier. */
 const plat = (n) => JSON.parse(JSON.stringify(n));
@@ -220,11 +221,11 @@ test("des bornes qui refusent, jamais une troncature", () => {
 });
 
 test("un gros arbre se réduit vite", () => {
-  const gros = Array.from({ length: 30_000 }, (_, i) => ({ id: `zqx${i}`, courriel: `zqx${i}@zqx.test`, n: i, sous: { a: `t${i}` } }));
-  const debut = performance.now();
-  const s = sortie(gros);
-  assert.ok(performance.now() - debut < 3000);
-  assert.ok(!s.includes("zqx"));
+  const N = 30_000;
+  const gros = Array.from({ length: N }, (_, i) => ({ id: `zqx${i}`, courriel: `zqx${i}@zqx.test`, n: i, sous: { a: `t${i}` } }));
+  const part = gros.slice(0, N / PARTS);
+  verifierLineaire("un gros arbre", { morceau: () => sortie(part), entier: () => sortie(gros), limite: 3000 });
+  assert.ok(!sortie(gros).includes("zqx"));
 });
 
 test("les clés piégées ne touchent ni le prototype ni la sortie", () => {
