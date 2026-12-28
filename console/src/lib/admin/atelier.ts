@@ -102,6 +102,7 @@ export type LignePayant = {
   depassement?: {
     choix: ChoixDepassement | null;
     suspendu: boolean;
+    impaye?: boolean;
     attente: string | null;
     facture: { mois: string; montant: number; devise: string; conversations: number } | null;
   };

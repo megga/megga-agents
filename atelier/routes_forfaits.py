@@ -25,6 +25,7 @@ from . import regles as regles_atelier
 from .forfaits import (CLE, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, prix_du_mois,
                        prix_preleve, vue)
 from .regles import Refus
+from . import depassement as d
 from .releves import JOURS_LUS_MAX
 
 # Un mois d'abonnement tient en 31 jours : le relevé et les recharges sont lus sur cette fenêtre.
@@ -33,7 +34,7 @@ JOURS_DU_MOIS = 31
 
 def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            regler_abonnement_paye, verifier_retrait, devises=lambda: {}, figer_devise=lambda ident, devise=None: None,
-           figer_devises_des_payeurs=lambda: None, etat_depassement=lambda ident, ligne, client: None) -> None:
+           figer_devises_des_payeurs=lambda: None, etat_depassement=lambda ident, ligne, client: None, avant_retrait=None) -> None:
     """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
     `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
     avant un changement de devise du catalogue. `regler_abonnement_paye` (routes_facturation.regler) : écrit l'abonnement, son
@@ -102,11 +103,12 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         f = forfait_du_client(catalogue, a, contrat)
         affiche, preleve = prix_du_mois(f, a.rythme, devise) if f else None, prix_preleve(s, devise)
         sur_facture = a.forfait == SUR_CONTRAT and contrat is not None and contrat.paiement == "facture"
+        garde = d.garde(s.get("usage") or {}, ligne["mois"]["debut"], f.conversations if f else 0)
         return {"client": ident, "forfait": f.nom if f else None, "rythme": a.rythme, "statut": a.statut,
                 # Ce qu'il paie vraiment, même si le prix du catalogue a changé depuis.
                 "prix_du_mois": affiche if preleve is None else preleve, "devise": devise,
-                "mois": ligne["mois"], "enveloppe": ligne["enveloppe"], "consommees": ligne["consommees"] if lisible else None,
-                "reste": ligne["reste"] if lisible else None, "recharges": ligne["recharges"]["nombre"],
+                "mois": ligne["mois"], "enveloppe": ligne["enveloppe"] + garde, "consommees": ligne["consommees"] if lisible else None,
+                "reste": ligne["reste"] + garde if lisible else None, "recharges": ligne["recharges"]["nombre"],
                 "recharges_conversations": ligne["recharges"]["conversations"],
                 "stripe": {k: ligne["stripe"][k] for k in ("relie", "encaissement", "fin_prevue")},
                 "retard_depuis": ligne["retard_depuis"],
@@ -139,6 +141,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         await bd(client_de, qui, ident)
         # Retiré ici, Stripe continuerait de l'encaisser sans que personne ne le voie.
         await verifier_retrait(ident)
+        if avant_retrait is not None:
+            await avant_retrait(ident)
         if not await bd(abonnements.retirer, ident):
             raise Refus(404, "aucun abonnement")
         return {"client": ident, "retire": True}

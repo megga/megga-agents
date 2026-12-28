@@ -44,7 +44,8 @@ export function ChoixDepassementClient({ client, depassement, devise }: { client
         <legend className="sr-only">{T.depassementTitre}</legend>
         {options.map(([id, titre, detail]) => (
           <label key={id} className="flex cursor-pointer items-start gap-3">
-            <input type="radio" name="depassement" value={id} checked={choix === id} onChange={() => setChoix(id)} className="mt-1" />
+            <input type="radio" name="depassement" value={id} checked={choix === id}
+              disabled={id === "usage" && !depassement.disponible && depassement.choix !== "usage"} onChange={() => setChoix(id)} className="mt-1" />
             <span className="flex flex-col gap-0.5">
               <b className="text-[14.5px]">{titre}</b>
               <span className="text-[13.5px] text-muted-ink">{detail}</span>
@@ -52,6 +53,7 @@ export function ChoixDepassementClient({ client, depassement, devise }: { client
           </label>
         ))}
       </fieldset>
+      {depassement.impaye && <p role="alert" className="m-0 text-[13.5px] font-semibold text-marque">{T.depassementImpaye}</p>}
       {!!depassement.conversations && (
         <p className="m-0 text-[13.5px] text-muted-ink">
           {T.depassementEnCours(TA.nombre(depassement.conversations), depassement.montant === null ? null : TA.montantEn(depassement.montant, devise))}

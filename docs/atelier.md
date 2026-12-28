@@ -238,11 +238,17 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 
 Le choix ne se propose que si le dépassement peut se facturer : un agent en service sur un modèle de Google, un tarif pour ce modèle, une marge réglée, un taux vers la devise de l'entreprise, un forfait qui comprend des conversations.
 
-Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au moins une heure après sa fin (ou le dernier connu après trois jours de silence). Le coût d'un jour se partage à parts égales entre ses conversations. L'atelier retient les rangs des conversations couvertes par le choix : aucune conversation d'avant le choix, d'un essai ou d'avant l'abonnement chez Stripe n'est facturée. Un tarif ou un taux qui manque garde le mois ouvert, et `GET /abonnements` dit lequel (`depassement.attente`). Sous 0,50, rien n'est facturé. La facture porte la clé `usage-{client}-{mois}`, cherchée chez Stripe avant d'être créée.
+Un essai ne se facture ni ne s'arrête : le choix vaut dès le premier paiement, et les conversations de l'essai n'entament pas le premier mois payé. Un forfait baissé en cours de mois garde son enveloppe jusqu'à la fin du mois. Revenir à l'arrêt est toujours possible. L'entreprise reçoit un e-mail à l'épuisement, puis à 2, 3, 5 et 10 fois son forfait.
+
+Une facture d'usage refusée par la carte, ou envoyée et échue, arrête le paiement à l'usage : l'agent garde ses conversations comprises, puis se tait jusqu'au règlement.
+
+Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au moins une heure après sa fin (ou le dernier connu après trois jours de silence). Le coût d'un jour se partage à parts égales entre ses conversations. Un mois en attente n'empêche pas le suivant ; après 92 jours, son relevé n'existe plus et il se facture à la main. L'atelier retient les rangs des conversations couvertes par le choix : aucune conversation d'avant le choix, d'un essai ou d'avant l'abonnement chez Stripe n'est facturée. Un tarif ou un taux qui manque garde le mois à clore, et `GET /abonnements` dit lequel (`depassement.attente`). Sous 0,50, rien n'est facturé. La facture porte la clé `usage-{client}-{mois}`, cherchée chez Stripe avant d'être créée.
 
 Limites :
 - seuls les jetons des tours comptés par le relevé sont refacturés. La voix, les frais de Meta et les frais de carte restent à MEGGA ;
 - l'arrêt suit le relevé, pris tous les quarts d'heure : l'agent peut répondre à quelques conversations de trop, qui ne sont pas facturées ;
+- aucun plafond de dépense ne se règle encore : seuls les e-mails préviennent ;
+- revenir à une version d'avant de l'atelier : faire d'abord reprendre chaque agent suspendu (`POST /admin/clients/{id}/enveloppe`, `{"vide": false}`), retirer les seuils de recharge des entreprises qui ont choisi, et finir les factures d'usage ouvertes. L'ancien code ne sait faire ni l'un ni l'autre, et lirait une facture d'usage payée comme un mois d'abonnement ;
 - l'atelier, l'image et la porte se déploient ensemble. Avec une porte d'avant, l'arrêt échoue et se redemande à chaque passage.
 
 **La facturation des entreprises** (25.12.2026, `atelier/routes_facturation.py`) : un forfait du catalogue peut aussi se payer sur facture, et le palier Entreprise a son propre contrat.

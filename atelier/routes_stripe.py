@@ -597,11 +597,21 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         if not await attendre(ATTENTE_RATTRAPAGE_S):
             return {"branche": True, "recharges": [], "attente": "rattrapage"}
         async with verrou:
-            if not await suivre_tous(stripe, abonnements, bd, vus):
-                return {"branche": True, "recharges": [], "attente": "stripe"}
+            joint = await suivre_tous(stripe, abonnements, bd, vus)
+            if not joint:  # un agent suspendu n'attend pas Stripe pour reprendre
+                usages = await passer_les_depassements(False)
+                return {"branche": True, "recharges": [], "attente": "stripe", **({"depassements": usages} if usages else {})}
             reprises = await reprendre_les_recharges()
-            usages = await depassements.passage() if depassements is not None else []
+            usages = await passer_les_depassements(True)
             return {"branche": True, "recharges": [*reprises, *await recharger_sous_le_seuil()], **({"depassements": usages} if usages else {})}
+
+    async def passer_les_depassements(avec_stripe: bool) -> list[dict]:
+        """Le dépassement des conversations du mois : son échec n'arrête pas les recharges."""
+        try:
+            return await depassements.passage(avec_stripe) if depassements is not None else []
+        except Exception as e:  # noqa: BLE001
+            log.error("dépassements en échec : %s", type(e).__name__)
+            return []
 
     async def reprendre_les_recharges() -> list[dict]:
         """Les recharges décidées dont Stripe n'a pas dit la fin (une coupure, l'atelier arrêté) : finies avant d'en décider d'autres."""

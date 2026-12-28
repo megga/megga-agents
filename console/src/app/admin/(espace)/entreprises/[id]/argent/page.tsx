@@ -208,6 +208,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
             />
             {contrat && contrat.mise_en_service > 0 && l.stripeRelie && !s?.mise_en_service_facturee && <p className="ken-vide">{TE.miseEnServiceAFacturer}</p>}
             {dep?.suspendu && <p className="ken-vide">{TE.agentSuspendu}</p>}
+            {dep?.impaye && <p className="ken-vide">{TE.depassementImpaye}</p>}
             {dep?.attente && <p className="ken-vide">{TE.depassementAttente(dep.attente)}</p>}
             {geste && <div className="ken-bas">{geste}{dep && l.statut !== "parti" && <ChoisirDepassement id={id} choix={dep.choix} />}</div>}
           </section>

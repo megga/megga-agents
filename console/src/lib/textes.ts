@@ -214,6 +214,7 @@ export const T = {
     montant === null ? `Conversations au-delà du forfait ce mois-ci : ${n}.` : `Conversations au-delà du forfait ce mois-ci : ${n}, soit environ ${montant}.`,
   depassementEnregistrer: "Enregistrer mon choix",
   agentSuspendu: "Vos conversations du mois sont épuisées : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous choisissez le paiement à l'usage.",
+  depassementImpaye: "Une facture de conversations en plus reste à payer. Tant qu'elle l'est, votre agent s'arrête à la fin de votre forfait. Réglez-la avec le lien reçu de Stripe par e-mail.",
   // Le parrainage du client (docs/parrainage.md, nouveau) : à lui seul ; son code, un message prêt, ses nombres, et le code de
   // l'entreprise qui lui a recommandé MEGGA tant qu'il n'a rien payé.
   menuParrainage: "Parrainage",

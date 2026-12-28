@@ -8,6 +8,8 @@ export type Depassement = {
   choix: ChoixDepassement | null;
   disponible: boolean;
   suspendu: boolean;
+  /** Une facture d'usage refusée ou échue : le paiement à l'usage s'arrête jusqu'à son règlement. */
+  impaye?: boolean;
   conversations: number | null;
   montant: number | null;
 };

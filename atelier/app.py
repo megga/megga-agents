@@ -763,7 +763,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                            verifier_retrait=facturation.verifier_retrait,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
                            devises=devises_des_clients, figer_devise=figer_devise,
-                           figer_devises_des_payeurs=figer_devises_des_payeurs, etat_depassement=depassements.etat_client)
+                           figer_devises_des_payeurs=figer_devises_des_payeurs, etat_depassement=depassements.etat_client,
+                           avant_retrait=depassements.avant_retrait)
     routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")

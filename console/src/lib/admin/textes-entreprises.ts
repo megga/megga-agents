@@ -236,6 +236,7 @@ export const TE = {
   sansChoix: "Pas encore choisi",
   agentSuspendu: "Agent arrêté : les conversations du mois sont épuisées.",
   depassementAttente: (raison: string) => `Dépassement du mois dernier pas encore facturé, ${raison}.`,
+  depassementImpaye: "Une facture d'usage reste à payer : l'agent s'arrête à la fin du forfait jusqu'à son règlement.",
   dernierDepassement: "Dernier dépassement",
   depassementTitres: { usage: "Passer au paiement à l'usage ?", arret: "Arrêter l'agent quand le forfait est épuisé ?" },
   depassementEffets: {

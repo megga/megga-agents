@@ -607,8 +607,10 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             "retard_depuis": s.get("retard_depuis") if a.statut == "retard" else None,
             # Ce que l'entreprise a choisi pour ses conversations épuisées (atelier/depassement.py) ; « attente » : ce qui manque
             # pour facturer un mois clos.
-            "depassement": {"choix": (s.get("usage") or {}).get("choix"), "suspendu": bool(s.get("suspendu")),
-                            "attente": (s.get("usage") or {}).get("attente"), "facture": s.get("usage_facture"),
+            "depassement": {"choix": (s.get("usage") or {}).get("choix"), "suspendu": s.get("suspendu") is True,
+                            "attente": next((m["attente"] for m in (s.get("usage") or {}).get("a_clore") or [] if m.get("attente")), None)
+                            or (s.get("usage_a_facturer") or {}).get("erreur"),
+                            "impaye": any(x["des"] <= time.time() for x in s.get("usage_impayes") or []), "facture": s.get("usage_facture"),
                             "a_facturer": bool(s.get("usage_a_facturer"))},
         })
     compte = {s: sum(1 for l in lignes if l["abonnement"]["statut"] == s) for s in STATUTS}

@@ -11,8 +11,11 @@ calcule une fois, à la clôture, d'après le relevé, les tarifs et l'enveloppe
 retirent donc d'eux-mêmes des conversations à payer, et rien d'avant le choix n'est jamais facturé. Le coût d'un jour se
 partage entre ses conversations à parts égales.
 
-L'état vit dans la colonne « stripe » de l'abonnement (clés « usage », « usage_a_facturer », « suspendu »), qu'une image
-d'avant relit sans la comprendre et sans l'effacer.
+L'état vit dans la colonne « stripe » de l'abonnement, qu'une image d'avant relit sans la comprendre et sans l'effacer :
+  usage             le choix, le mois suivi et les mois finis à clore (« a_clore ») ;
+  usage_a_facturer  la facture décidée, tant que Stripe n'a pas dit qu'elle existe ;
+  usage_impayes     les factures d'usage pas encore réglées, et dès quand elles arrêtent le paiement à l'usage ;
+  suspendu          vrai, faux, ou « doute » : demandé à la porte, sans réponse.
 """
 
 from __future__ import annotations
@@ -97,48 +100,77 @@ def tranches_de(u: dict) -> list[list[int | None]]:
     return [*(u.get("tranches") or []), *([[u["depuis"], None]] if u.get("depuis") is not None else [])]
 
 
+def paye(a: Abonnement, s: dict) -> bool:
+    """Un abonnement que Stripe encaisse. Un essai ne se facture ni ne s'arrête : son choix vaut dès qu'il paie."""
+    return a.statut in PAYANTS and bool(s.get("abonnement"))
+
+
+def comprises(u: dict) -> int:
+    """Les conversations déjà payées du mois suivi, hors recharges : le forfait le plus haut qu'il a eu (un forfait baissé en
+    route ne fait pas payer ce qu'il couvrait), et celles de l'essai, qui n'entament pas le premier mois payé. Un forfait à
+    zéro n'a pas d'enveloppe : rien ne se compte."""
+    return (u.get("conversations") or 0) + (u.get("offertes") or 0) if u.get("conversations") else 0
+
+
+def garde(u: dict, mois: str, conversations: int) -> int:
+    """Ce que ce mois garde en plus du forfait du moment : un forfait baissé en route, les conversations de l'essai."""
+    return max(0, comprises(u) - conversations) if u.get("mois") == mois else 0
+
+
+def rouvrir(u: dict, a: Abonnement) -> dict:
+    """Le mois qui suit : il commence où l'autre finit, sans trou ni jour compté deux fois, et ne dure jamais plus d'un mois,
+    même si la date de début a changé entre-temps. Celui qui finit rejoint les mois à clore s'il a de quoi se payer."""
+    debut = date.fromisoformat(u["fin"])
+    fin = min(mois_suivant(debut, debut), mois_suivant(date.fromisoformat(a.debut), debut))
+    if fin <= debut:
+        fin = mois_suivant(debut, debut)
+    a_clore = list(u.get("a_clore") or [])
+    if tranches := tranches_de(u):
+        a_clore.append({k: u.get(k) for k in ("mois", "fin", "conversations", "offertes", "abonnement")} | {"tranches": tranches})
+    return {**u, "mois": debut.isoformat(), "fin": fin.isoformat(), "tranches": [], "offertes": 0, "rang": 0,
+            "depuis": 0 if u.get("depuis") is not None else None, "a_clore": a_clore}
+
+
 def avancer(u: dict, a: Abonnement, s: dict, conversations: int | None, client: dict, aujourdhui: date) -> dict:
-    """L'état du mois suivi, à ce passage : ouvert s'il ne l'était pas, son enveloppe relue, et la tranche payante ouverte ou
-    fermée au rang du moment quand le choix, le statut ou l'abonnement ont changé. Un mois fini n'avance plus : il se clôt."""
-    u = dict(u)
+    """L'état du mois suivi, à ce passage : ouvert s'il ne l'était pas, passé au suivant s'il est fini, son enveloppe relue, et
+    la tranche payante ouverte ou fermée au rang du moment quand le choix, le statut ou l'abonnement ont changé."""
+    u, neuf = dict(u), False
     if not u.get("mois"):
-        debut = date.fromisoformat(a.debut)
+        debut, neuf = date.fromisoformat(a.debut), True
         u |= {"mois": debut_du_mois(debut, aujourdhui).isoformat(), "fin": mois_suivant(debut, aujourdhui).isoformat(),
-              "tranches": [], "depuis": None}
-    if aujourdhui.isoformat() >= u["fin"]:
-        return u
+              "tranches": [], "depuis": None, "offertes": 0}
+    while aujourdhui.isoformat() >= u["fin"]:
+        u, neuf = rouvrir(u, a), True
     if conversations is not None:
-        u["conversations"] = conversations
-    # Rien ne se compte pendant l'essai ni sans abonnement chez Stripe : il n'y aurait personne à facturer.
-    compte = u.get("choix") == "usage" and a.statut in PAYANTS and bool(s.get("abonnement"))
-    rang = consommees(client, u["mois"], u["fin"])
-    if compte:
+        u["conversations"] = conversations if neuf else max(conversations, u.get("conversations") or 0)
+    rang = u["rang"] = consommees(client, u["mois"], u["fin"])
+    if a.statut == "essai":
+        u["essai"] = True
+    elif paye(a, s) and u.pop("essai", False):
+        u["offertes"] = rang
+    if u.get("choix") == "usage" and paye(a, s):
         u["abonnement"] = s["abonnement"]
         if u.get("depuis") is None:
             u["depuis"] = rang
-    elif u.get("depuis") is not None:
+    elif u.get("depuis") is not None and (not paye(a, s) or (client.get("releve_le") or 0) >= (u.get("quand") or 0)):
+        # Revenu à l'arrêt : la tranche ne se ferme qu'avec un relevé d'après ce choix. Sans cela, reprendre l'agent puis
+        # l'arrêter entre deux relevés donnerait des conversations que personne ne paie.
         if rang > u["depuis"]:
             u["tranches"] = [*(u.get("tranches") or []), [u["depuis"], rang]]
         u["depuis"] = None
     return u
 
 
-def pret_a_clore(u: dict, client: dict, maintenant: float) -> bool:
-    fin = float(calendar.timegm(date.fromisoformat(u["fin"]).timetuple()))
+def pret_a_clore(m: dict, client: dict, maintenant: float) -> bool:
+    fin = float(calendar.timegm(date.fromisoformat(m["fin"]).timetuple()))
     if maintenant < fin + CLOTURE_S:
         return False
     return (client.get("releve_le") or 0) >= fin + CLOTURE_S or maintenant >= fin + SILENCE_MAX_S
 
 
-def rouvrir(u: dict, a: Abonnement) -> dict:
-    """Le mois qui suit celui qu'on vient de clore : il commence où l'autre finit, sans trou ni jour compté deux fois."""
-    debut = date.fromisoformat(u["fin"])
-    # Une date de début changée entre-temps : l'anniversaire d'après la fin, jamais avant.
-    fin = mois_suivant(date.fromisoformat(a.debut), debut)
-    if fin <= debut:
-        fin = debut + timedelta(days=31)
-    return {**{k: v for k, v in u.items() if k != "attente"}, "mois": debut.isoformat(), "fin": fin.isoformat(), "tranches": [],
-            "depuis": 0 if u.get("depuis") is not None else None}
+def impaye(s: dict, maintenant: float) -> bool:
+    """Une facture d'usage refusée par la carte, ou envoyée et échue : le paiement à l'usage s'arrête jusqu'à son règlement."""
+    return any(x["des"] <= maintenant for x in s.get("usage_impayes") or [])
 
 
 def montant_du(cout: float, taux: float, marge: float) -> float:
@@ -149,23 +181,31 @@ def doit_se_taire(choix: str | None, enveloppe: int, reste: int) -> bool:
     return choix == "arret" and enveloppe > 0 and reste <= 0
 
 
-def message(choix: str, enveloppe: int, reste: int) -> tuple[str, str, str] | None:
-    """L'e-mail à envoyer à l'entreprise, une fois par mois et par palier : (palier, sujet, texte) ; None : rien à dire."""
+def message(choix: str, enveloppe: int, reste: int, du: bool = False) -> tuple[str, str, str] | None:
+    """L'e-mail à envoyer à l'entreprise, une fois par mois et par palier : (palier, sujet, texte) ; None : rien à dire.
+    `du` : une facture d'usage reste à payer, le paiement à l'usage ne la porte plus."""
     if enveloppe <= 0 or reste > enveloppe * PROCHE_PART:
         return None
-    if choix == "arret":
+    reprise = ("réglez la facture reçue de Stripe" if du else "choisissez le paiement à l'usage dans votre espace MEGGA, page Abonnement")
+    if choix == "arret" or du:
         if reste > 0:
             return ("proche", "Vos conversations du mois sont bientôt épuisées",
                     f"Il vous reste {reste} conversations sur {enveloppe} ce mois-ci. À zéro, votre agent ne répondra plus aux "
-                    "visiteurs jusqu'au mois suivant.\n\nPour qu'il continue, choisissez le paiement à l'usage dans votre espace "
-                    "MEGGA, page Abonnement.")
+                    f"visiteurs jusqu'au mois suivant.\n\nPour qu'il continue, {reprise}.")
         return ("vide", "Votre agent ne répond plus aux visiteurs",
-                f"Vos {enveloppe} conversations du mois sont épuisées. Votre agent garde les messages reçus, mais n'y répond plus "
-                "jusqu'au mois suivant.\n\nPour qu'il reprenne, choisissez le paiement à l'usage dans votre espace MEGGA, page "
-                "Abonnement.")
+                f"Vos {enveloppe} conversations du mois sont épuisées"
+                + (" et votre facture des conversations en plus reste à payer" if du else "") +
+                ". Votre agent garde les messages reçus, mais n'y répond plus jusqu'au mois suivant.\n\n"
+                f"Pour qu'il reprenne, {reprise}.")
     if reste > 0:
         return None
+    suite = "Votre espace MEGGA, page Abonnement, montre le montant du mois en cours."
+    fois = next((n for n in (10, 5, 3, 2) if enveloppe - reste >= n * enveloppe), None)
+    if fois:
+        return (f"x{fois}", f"Votre agent a mené {fois} fois plus de conversations que votre forfait",
+                f"Ce mois-ci, votre agent a mené {enveloppe - reste} conversations, pour {enveloppe} comprises. Celles en plus se "
+                f"paient à l'usage. {suite} Vous pouvez y arrêter le paiement à l'usage à tout moment.")
     return ("vide", "Vos conversations du mois sont épuisées, votre agent continue",
             f"Vos {enveloppe} conversations du mois sont épuisées. Vous avez choisi le paiement à l'usage : votre agent continue de "
-            f"répondre. Les conversations suivantes se paient selon l'usage, au tarif de MEGGA, sur une facture envoyée après la "
-            "fin du mois. Votre espace MEGGA, page Abonnement, montre le montant du mois en cours.")
+            "répondre. Les conversations suivantes se paient selon l'usage, au tarif de MEGGA, sur une facture envoyée après la "
+            f"fin du mois. {suite}")

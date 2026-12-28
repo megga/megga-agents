@@ -156,6 +156,9 @@ describe("l'abonnement de l'espace", () => {
     const sans = await page();
     expect(html(sans)).not.toContain(e(T.depassementTitre));
     expect(geste(sans)?.props.quoi).toBe("lien");
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", impaye: true }))).toContain(e(T.depassementImpaye));
+    // Plus proposé : l'arrêt reste possible, l'usage non.
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret", disponible: false })).match(/disabled=""/g)).toHaveLength(1);
     // Un tarif manque : le nombre se dit, sans montant inventé.
     expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", conversations: 3 }))).toContain(e(T.depassementEnCours("3", null)));
   });
