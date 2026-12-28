@@ -1,8 +1,9 @@
 /**
  * Les localités suisses dont le code postal a la forme d'une année (« 2000 Neuchâtel », « 1950 Sion »). Seul, un tel code peut être une
  * année : le sas ne le lit que derrière une rue. Une liste fermée dit sans contexte que c'est bien une ville. Relevée le 28 décembre 2026
- * dans le répertoire officiel des localités (openplzapi.org), sans les noms qui se lisent aussi comme des mots courants en français, en
- * allemand, en italien ou en anglais (relus un à un) : ces tâches restent sur les modèles maison.
+ * dans le répertoire officiel des localités (openplzapi.org), sans les suffixes officiels (« NE », « VS »), et sans les noms qui se
+ * lisent aussi comme des mots ou des noms de famille courants en français, en allemand, en italien ou en anglais (relus un à un) :
+ * ces tâches restent sur les modèles maison.
  */
 const LOCALITES: Record<number, string[]> = {
   1902: ["Evionnaz"],
@@ -12,7 +13,7 @@ const LOCALITES: Record<number, string[]> = {
   1906: ["Charrat"],
   1908: ["Riddes"],
   1911: ["Ovronnaz"],
-  1912: ["Dugny", "Leytron", "Montagnon"],
+  1912: ["Dugny", "Leytron"],
   1913: ["Saillon"],
   1914: ["Auddes-sur-Riddes", "Isérables"],
   1918: ["La Tzoumaz"],
@@ -62,7 +63,7 @@ const LOCALITES: Record<number, string[]> = {
   1985: ["La Forclaz"],
   1986: ["Arolla"],
   1987: ["Hérémence"],
-  1988: ["Les Collons", "Thyon"],
+  1988: ["Thyon"],
   1991: ["Arvillard", "Misériez", "Pravidondaz"],
   1992: ["La Vernaz", "Les Agettes", "Les Mayens-de-Sion"],
   1993: ["Clèbes", "Veysonnaz"],
@@ -75,7 +76,7 @@ const LOCALITES: Record<number, string[]> = {
   2015: ["Areuse"],
   2016: ["Cortaillod"],
   2017: ["Boudry"],
-  2019: ["Chambrelien", "Rochefort"],
+  2019: ["Chambrelien"],
   2022: ["Bevaix"],
   2023: ["Gorgier"],
   2024: ["St-Aubin-Sauges"],
@@ -92,11 +93,9 @@ const LOCALITES: Record<number, string[]> = {
   2053: ["Cernier"],
   2054: ["Chézard-St-Martin", "Les Vieux-Prés"],
   2056: ["Dombresson"],
-  2057: ["Villiers"],
   2058: ["Le Pâquier"],
   2063: ["Engollon", "Fenin", "Vilars"],
   2065: ["Savagnier"],
-  2067: ["Chaumont"],
   2068: ["Hauterive"],
   2072: ["St-Blaise"],
   2074: ["Marin-Epagnier"],
@@ -106,8 +105,16 @@ const LOCALITES: Record<number, string[]> = {
 };
 
 /** « Saint-Blaise », « St Blaise » et « St-Blaise » sont la même ville. */
-const enUneForme = (t: string) => t.normalize("NFC").toLowerCase().replace(/\s+/g, " ").replace(/(?<!\p{L})(?:saint|st)[ -]/gu, "st-");
+const enUneForme = (t: string) => t.normalize("NFC").toLowerCase().replace(/\s+/g, " ").replace(/(?:saint|st)[ -]/g, "st-");
 const CONNUES = new Set(Object.entries(LOCALITES).flatMap(([code, noms]) => noms.map((nom) => enUneForme(`${code} ${nom}`))));
 
 /** `valeur` est-elle une de ces localités, avec son code, et rien d'autre ? */
 export const estLocaliteEnAnnee = (valeur: string): boolean => CONNUES.has(enUneForme(valeur.trim().replace(/^CH-/i, "")));
+
+/** Toutes les écritures d'une de ces localités (« Saint- », « St- », avec un blanc, avec ou sans « CH- »), la sienne d'abord ; rien pour une autre valeur. */
+export function ecrituresDeLocalite(valeur: string): string[] {
+  if (!estLocaliteEnAnnee(valeur)) return [];
+  const nue = valeur.trim().replace(/^CH-/i, "");
+  const saint = /(?:saint|st)[ -]/i;
+  return [...new Set([valeur, nue, ...(saint.test(nue) ? ["Saint-", "St-", "Saint ", "St "].map((x) => nue.replace(saint, x)) : [])])];
+}

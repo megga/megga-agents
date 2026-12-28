@@ -22,7 +22,7 @@ import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAI
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
-import { estLocaliteEnAnnee } from "./localites-annees";
+import { ecrituresDeLocalite } from "./localites-annees";
 import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
@@ -432,20 +432,25 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const { sortie, sures } = jugement;
         // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que la tâche a
         // retenues (une liste fermée et courte, localites-annees.ts) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
-        const localites = Object.entries(fil.table.jetons).filter(([, v]) => estLocaliteEnAnnee(v));
-        const nouveaux = [...jugement.nouveaux, ...localites];
-        // Un nom composé (« 2000 Neuchâtel-Serrières ») ne se coupe pas : les localités ne sont pas posées dans ce texte.
-        const compose = (x: string) => [...x.matchAll(/(\[ADRESSE_\d+\])[-\u2010-\u2015]\s*[\p{L}\p{N}]/gu)].some(([, j]) => localites.some(([l]) => l === j));
+        const localites = Object.entries(fil.table.jetons).flatMap(([j, v]) => ecrituresDeLocalite(v).map((e): [string, string] => [j, e]));
+        // Un nom composé (« 2000 Neuchâtel-Serrières », « 2000 Neuchâtel/Serrières ») ne se coupe pas : les localités ne sont pas
+        // posées dans ce texte. Un tiret entre deux blancs, ou un tiret cadratin, sépare deux choses.
+        const compose = (x: string) => [...x.matchAll(/(\[ADRESSE_\d+\])(?:[-\u00ad\u2010-\u2013\u2212/]\s*|[^\S\n]+[-\u00ad\u2010-\u2013\u2212/])[\p{L}\p{N}]/gu)].some(([, j]) => localites.some(([l]) => l === j));
+        // Les textes où une localité est posée, tels qu'ils étaient juste avant : le contrôle de sortie y cherche les autres valeurs.
+        const avantPose: string[] = [];
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
         // fois dans `masques` : ces valeurs n'y étaient pas masquées.
-        if (nouveaux.length) {
+        if (jugement.nouveaux.length || localites.length) {
           const m = (x: string) => {
-            let r = masquerValeursLues(x, nouveaux);
-            if (compose(r.texte)) r = masquerValeursLues(x, jugement.nouveaux);
-            masques += r.masques;
-            return r.texte;
+            const avant = masquerValeursLues(x, jugement.nouveaux);
+            const apres = localites.length ? masquerValeursLues(avant.texte, localites) : avant;
+            masques += avant.masques;
+            if (apres === avant || !apres.masques || compose(apres.texte)) return avant.texte;
+            avantPose.push(avant.texte);
+            masques += apres.masques;
+            return apres.texte;
           };
           const mJson = (x: string) => {
             try {
@@ -454,7 +459,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
               return m(x);
             }
           };
+          const partsAvant = parts;
           parts = parts.map((x) => (x.fixe ? x : { ...x, texte: m(x.texte) }));
+          // Les consignes se lisent aussi d'un seul tenant, comme le contrôle les lit plus bas.
+          if (avantPose.length) avantPose.push(partsAvant.map((x) => (x.fixe ? "\n" : masquerValeursLues(x.texte, jugement.nouveaux).texte)).join(""));
           if (variableSortant) variableSortant = m(variableSortant);
           ajouts = ajouts.map(
             (a): Anthropic.Beta.Messages.BetaMessageParam => ({
@@ -507,7 +515,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             return lus;
           }),
         );
-        const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
+        // Avant la pose, toute autre valeur qu'une localité retient la tâche. Une valeur tenue dans une localité (« Sion » dans
+        // « 1950 Sion ») n'y compte pas : ailleurs dans le texte, le contrôle d'après la pose la voit.
+        const dansUneLocalite = (v: string) => localites.some(([, l]) => l.toLowerCase().includes(v.toLowerCase()));
+        const autres = { ...fil.table, jetons: Object.fromEntries(Object.entries(fil.table.jetons).filter(([, v]) => !dansUneLocalite(v))) };
+        const fuiteAvantPose = avantPose.length ? fuite(JSON.stringify(avantPose), autres, connus, avantPose) : null;
+        const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus) ?? fuiteAvantPose;
         if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe(sortantA) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;

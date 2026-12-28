@@ -8,7 +8,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Message, RequeteModele } from "../commun/modele";
 import { contientA } from "../passerelle/src/classes";
-import { estLocaliteEnAnnee } from "../passerelle/src/localites-annees";
+import { ecrituresDeLocalite, estLocaliteEnAnnee } from "../passerelle/src/localites-annees";
 import { fuite, jetonsDeValeurs, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { filtre } from "../src/titulaire/tiers";
@@ -1387,8 +1387,10 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
 });
 
 it("la liste des localités en forme d'année ne tient que des villes entières, avec leur code", () => {
-  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise", "2072 Saint-Blaise", "1946 Bourg-Saint-Pierre", "1994 Aproz"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
-  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin", "1926 Fully", "1978 Lens", "1976 Erde", "1984 La Tour"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
+  for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise", "2072 Saint-Blaise", "2072 St Blaise", "1946 Bourg-Saint-Pierre", "1994 Aproz"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
+  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin", "1926 Fully", "1978 Lens", "1976 Erde", "1984 La Tour", "2019 Rochefort"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
+  expect(ecrituresDeLocalite("CH-2072 St-Blaise")).toEqual(["CH-2072 St-Blaise", "2072 St-Blaise", "2072 Saint-Blaise", "2072 Saint Blaise", "2072 St Blaise"]);
+  expect(ecrituresDeLocalite("2000 Francs")).toEqual([]);
 });
 
 describe("à la passerelle", () => {
@@ -1448,11 +1450,49 @@ describe("à la passerelle", () => {
       ["Rue du Lac 3, 1950 Personnes", "Prévois 1950 personnes."],
       ["Rue du Lac 3, 1926 Fully", "Since 1926 fully owned."],
       ["Rue du Lac 3, 2000 Neuchâtel", "Le titulaire vit à 2000 Neuchâtel-Serrières."],
-      ["Rue du Lac 3, 2000 Neuchâtel", "Le titulaire vit à 2000 Neuchâtel\u2011Serrières."],
+      ...["\u2011", "\u2013", "\u2212", "/", " -", "- "].map((tiret) => ["Rue du Lac 3, 2000 Neuchâtel", `Le titulaire vit à 2000 Neuchâtel${tiret}Serrières.`]),
     ]) {
       const { route, corps } = await parti({ ...requete(texte), systeme });
       if (route === "exterieur") expect(corps, texte).toContain(systeme);
       else expect(corps, texte).toBe("");
+    }
+  });
+
+  it("toutes les écritures d'une même localité se masquent, et un tiret qui sépare deux choses n'y change rien", async () => {
+    for (const [texte, systeme, attendu] of [
+      ["Rue du Lac 3, 2072 Saint-Blaise", "Entre 2072 St-Blaise et 2072 SAINT-BLAISE.", "Entre [ADRESSE_2] et [ADRESSE_2]."],
+      ["Rue du Lac 3\tCH-2000 Neuchâtel", "Il vit à 2000 Neuchâtel.", "Il vit à [ADRESSE_2]."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Il vit à 2000 Neuchâtel - Suisse.", "Il vit à [ADRESSE_2] - Suisse."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Il vit à 2000 Neuchâtel\u2014Suisse.", "Il vit à [ADRESSE_2]\u2014Suisse."],
+    ]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme });
+      expect(route, systeme).toBe("exterieur");
+      expect(corps, systeme).toContain(attendu);
+    }
+  });
+
+  it("une autre valeur connue garde la tâche sur les modèles maison, même contre une localité", async () => {
+    const ville = "Rue du Lac 3, 1950 Sion.";
+    const cas = [
+      [`${ville} N° client : 4512-1950.`, "Ouvre le 4512-1950 sion."],
+      [`${ville} Monsieur Sion Tavernoux.`, "Ouvre le dossier 1950 sion tavernoux."],
+      // La même valeur que la ville, seule, loin d'elle.
+      [`${ville} Monsieur Sion Tavernoux.`, "À 1950 Sion, demande sion tavernoux."],
+    ];
+    for (const [texte, phrase] of cas)
+      for (const r of [
+        { ...requete(texte), systeme: phrase },
+        { ...requete(texte), variable: phrase },
+        { ...requete(texte), nouveaux: [{ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: phrase }, { type: "texte" as const, texte }] }] },
+      ]) {
+        const { route, corps } = await parti(r);
+        expect(route, phrase).toBe("maison");
+        expect(corps, phrase).toBe("");
+      }
+    // Une valeur connue de l'instance est masquée avant : la localité ne la découvre pas.
+    for (const genre of ["personne", "organisation"] as const) {
+      const { corps } = await parti({ ...requete(ville), systeme: "Demande 1950 sion tavernoux, puis sion.", connus: [{ valeur: "Sion Tavernoux", genre }] });
+      expect(corps, genre).not.toMatch(/tavernoux/i);
     }
   });
 
