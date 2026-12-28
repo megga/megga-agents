@@ -14,6 +14,7 @@ import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { issueDe, noterGeste } from "./journal.js";
 import { signatureValide } from "./meta.js";
+import { Pont } from "./pont.js";
 import { CHEMIN_BASE, CLES_DE_LA_MIGRATION, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { SOMMEIL_DOUX, leverEndormi, releverAtelierSiDu, releverSiDu, signalerSommeil } from "./releves.js";
 
@@ -589,10 +590,7 @@ export class Conteneur extends DurableObject {
     // trace : justement le coût que le sommeil vient supprimer (enVolVivantes).
     // Élaguée ici, et pas seulement à la passe du sommeil : l'atelier remplit la même carte par cette méthode et n'a pas
     // d'endormir, donc rien n'y retirerait jamais une entrée perdue, qui s'y accumulerait pour la vie de l'instance.
-    this.enVolVivantes();
-    const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
-    (this.enVol ??= new Map()).set(enVol, Date.now());
-    try {
+    return this.pendantUnAppel(async () => {
       await this.pret();
       url.protocol = "http:";
       url.host = "container";
@@ -601,8 +599,18 @@ export class Conteneur extends DurableObject {
       const reponse = await this.ctx.container.getTcpPort(this.constructor.port).fetch(transmise);
       await this.apres(url.pathname, reponse.status);
       return reponse;
+    }, async (e) => this.noterAlerte("transmission", e));
+  }
+
+  /** Un appel au conteneur, noté en vol jusqu'à sa réponse. `echec` : ce qui se note avant de lever l'erreur. */
+  async pendantUnAppel(appel, echec = async () => {}) {
+    this.enVolVivantes();
+    const enVol = (this.enVolSuivant = (this.enVolSuivant ?? 0) + 1);
+    (this.enVol ??= new Map()).set(enVol, Date.now());
+    try {
+      return await appel();
     } catch (e) {
-      await this.noterAlerte("transmission", e);
+      await echec(e);
       throw e;
     } finally {
       this.enVol.delete(enVol);
@@ -1108,8 +1116,11 @@ class AgentClient extends Conteneur {
    */
   async effacerPersonne(personne, qui = null) {
     if (!PERSONNE_A_EFFACER.test(String(personne ?? ""))) throw new Error("personne : un numéro au format +41… ou un identifiant d'API");
-    const { nouvelle } = await this.registre().inscrire(personne);
+    const { empreinte: e, nouvelle } = await this.registre().inscrire(personne);
     this.cacheSuivi?.clear(); // le suivi gardé en mémoire ne montre plus sa conversation
+    // Ses questions passées au clone d'un gestionnaire y sont effacées aussi (src/pont.js) : même la cellule gelée, et plus
+    // tard si le clone ne répond pas. Une panne ici ne retient pas l'effacement de la base.
+    await this.pont().oublier(e).catch((x) => console.error("pont, effacement d'un visiteur :", String(x?.name ?? "erreur").slice(0, 60)));
     // Ses messages gardés (cellule gelée ou endormie) ne doivent pas revenir après l'effacement, au rejeu des webhooks.
     const gardes = await this.oublierWebhooksDe(personne);
     const n = await this.registre().nombre();
@@ -1129,6 +1140,16 @@ class AgentClient extends Conteneur {
       { qui, ...(r.ok || r.status === 503 ? {} : { resultat: "refuse", raison: `refusé par le conteneur (${r.status})` }), detail: { statut: r.status, lignes: tables, recopie_confirmee: Boolean(d.confirme), webhooks_retires: gardes } });
     if (!r.ok && r.status !== 503) throw new Error(`effacement refusé par le conteneur (${r.status})`);
     return { inscrite: true, nouvelle, faite: r.ok || r.status === 503, lignes: tables, confirme: Boolean(d.confirme), rejeu: optionB, webhooks_retires: gardes };
+  }
+
+  /** Le pont avec le clone des gestionnaires (src/pont.js), et son passage au déclencheur. */
+  pont() {
+    this.lePont ??= new Pont(this);
+    return this.lePont;
+  }
+
+  async passerLePont(aFaire) {
+    return this.pont().passer(aFaire);
   }
 
   /**

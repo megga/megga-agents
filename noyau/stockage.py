@@ -1685,6 +1685,7 @@ class Questions:
             Column("reponse", Text, nullable=True),
             Column("prise", Float, nullable=True),  # le gestionnaire s'en charge lui-même
             Column("prevenu", Float, nullable=True),
+            Column("en_route", Float, nullable=True),  # sa réponse part : l'heure où, sans confirmation, l'envoi est perdu
         )
 
     def poser(self, visiteur: str, gestionnaire: str, question: str, sujet: str, langue: str, prevenir: float | None,
@@ -1718,12 +1719,55 @@ class Questions:
             q = c.execute(select(t.c.id, t.c.reponse).where(t.c.id == str(ident).upper()).with_for_update()).first()
             if q is None:
                 return
-            valeurs: dict = {"prevenir": None}
+            valeurs: dict = {"prevenir": None, "en_route": None}
             if prise:
                 valeurs["prise"] = time.time()
             if reponse:
                 valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
             c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
+
+    def repondre_si_ouverte(self, ident: str, reponse: str, en_route: float) -> bool:
+        """Une réponse prend la question avant de partir (WhatsApp, le panneau, le clone du gestionnaire,
+        docs/pont-agent-clone.md) : seulement si elle est encore ouverte, sans réponse ni prise en charge. Une seule écriture,
+        qui porte sa condition : de deux réponses au même instant, une seule passe. Rend vrai si celle-ci a pris la question.
+        `en_route` : l'heure où, sans confirmation (confirmer), l'envoi est tenu pour perdu. Le suivi des six heures reste posé."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse.is_(None), t.c.prise.is_(None))
+                          .values(reponse=reponse, en_route=en_route))
+            return r.rowcount == 1
+
+    def confirmer(self, ident: str, reponse: str) -> bool:
+        """La réponse prise par repondre_si_ouverte est partie : plus de suivi. Rouverte pendant un envoi trop lent, la question
+        reprend cette réponse. Rend vrai si la question attendait cette confirmation."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(),
+                                          or_(and_(t.c.reponse == reponse, t.c.en_route.is_not(None)), t.c.reponse.is_(None)))
+                          .values(reponse=reponse, prevenir=None, en_route=None))
+            return r.rowcount == 1
+
+    def rendre(self, ident: str, reponse: str) -> None:
+        """Défaire repondre_si_ouverte quand le message n'a pas pu partir : la question se rouvre avec son suivi, si sa réponse
+        est encore celle-là et n'est pas confirmée (un complément du gestionnaire, arrivé depuis, la garde)."""
+        t = self._t
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse, t.c.en_route.is_not(None))
+                      .values(reponse=None, en_route=None))
+
+    def rouvrir_perdues(self, maintenant: float, ident: str = "") -> int:
+        """Les réponses en route que rien n'a confirmées à l'heure dite (le serveur s'est arrêté au milieu) : leurs questions
+        se rouvrent, avec leur suivi. `ident` : cette question seulement. Rend leur nombre."""
+        t = self._t
+        with ecriture(self._e) as c:
+            q = update(t).where(t.c.en_route <= maintenant)
+            return c.execute((q.where(t.c.id == str(ident).upper()) if ident else q).values(reponse=None, en_route=None)).rowcount
+
+    def depuis(self, quand: float) -> list[dict]:
+        """Toutes les questions posées depuis `quand`, de tous les gestionnaires, dans l'ordre."""
+        t = self._t
+        with self._e.connect() as c:
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.cree >= quand).order_by(t.c.cree))]
 
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
         t = self._t
@@ -1738,7 +1782,7 @@ class Questions:
     def a_prevenir(self, maintenant: float) -> list[dict]:
         t = self._t
         with self._e.connect() as c:
-            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.prevenir.is_not(None), t.c.prevenir <= maintenant))]
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.prevenir.is_not(None), t.c.prevenir <= maintenant, t.c.en_route.is_(None)))]
 
     def prevenu(self, ident: str, quand: float | None) -> None:
         """Le suivi est fait (`quand`), ou abandonné (None) : il ne se refait pas."""
@@ -1748,7 +1792,9 @@ class Questions:
     def prochain(self) -> float | None:
         t = self._t
         with self._e.connect() as c:
-            return c.execute(select(func.min(t.c.prevenir)).where(t.c.prevenir.is_not(None))).scalar()
+            heures = [c.execute(select(func.min(t.c.prevenir)).where(t.c.prevenir.is_not(None), t.c.en_route.is_(None))).scalar(),
+                      c.execute(select(func.min(t.c.en_route)).where(t.c.en_route.is_not(None))).scalar()]
+        return min((h for h in heures if h is not None), default=None)
 
 
 class Differes:
