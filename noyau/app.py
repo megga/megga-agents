@@ -190,8 +190,8 @@ from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
-from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_accuses, lire_echecs,
-                       lire_entrants, signature_valide)
+from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, depart_incertain, entrant_de_json, entrant_en_json,
+                       lire_accuses, lire_echecs, lire_entrants, signature_valide)
 
 log = logging.getLogger("megga")
 # L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours. Un seul
@@ -2030,7 +2030,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             # L'envoi a échoué et la question est rouverte : la porte rapporte la réponse à son passage suivant. Le
             # journal ne garde que la classe de l'erreur, jamais son texte (il peut porter celui de Meta).
             log.error("réponse du pont non remise : %s", type(e).__name__)
-            return erreur(503, "envoi impossible, à rapporter de nouveau")
+            # `incertain` : le visiteur l'a peut-être reçue. La porte attend alors une heure, le temps qu'une panne de Meta passe.
+            return erreur(503, "envoi impossible, à rapporter de nouveau", incertain=depart_incertain(e))
 
     @app.get("/interne/rappels/{personne}")
     async def interne_rappels_de(personne: str, requete: Request):

@@ -247,7 +247,9 @@ export class Pont {
     }
     // L'envoi a échoué (503), ou le noyau n'a pas répondu : plus tard, de plus en plus tard.
     const n = (attente?.n ?? 0) + 1;
-    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + attenteMs(n), quand: attente?.quand ?? Date.now() });
+    // Peut-être arrivée : son seul autre essai attend une heure, qu'une courte panne de WhatsApp ne prenne pas les deux.
+    const delai = corps?.incertain === true ? 60 * MINUTE - 30_000 : attenteMs(n);
+    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand: attente?.quand ?? Date.now() });
     return false;
   }
 

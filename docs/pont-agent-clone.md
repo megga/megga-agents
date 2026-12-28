@@ -162,10 +162,10 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 | `remise` | la réponse est partie au visiteur | accuse réception au clone |
 | `gardee` | le visiteur n'a pas écrit depuis 24 heures, ou il est venu par un logiciel : la réponse l'attend | accuse réception |
 | `deja` | la question avait déjà sa réponse, le gestionnaire s'en charge, ou le visiteur est bloqué : rien n'est parti | accuse réception |
-| `incertaine` | deux envois sans confirmation de WhatsApp : le visiteur a peut-être la réponse, elle ne part plus, la question reste ouverte | accuse réception, et le signale |
+| `incertaine` | deux envois sans confirmation de WhatsApp : le visiteur a peut-être la réponse, elle ne part plus, la question reste ouverte et le gestionnaire l'apprend sur WhatsApp | accuse réception, et le signale |
 | `inconnue` | aucune question sous ce `ref`, ou une question de plus de cinq jours | accuse réception |
 | `400`, `404` | une réponse vide ou de plus de 1 500 signes, un `ref` mal formé : elle ne partira jamais | accuse réception, et le signale |
-| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures ; ou une autre réponse est en route | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures |
+| `503` | l'envoi a échoué, la question est rouverte avec son suivi des six heures ; ou une autre réponse est en route | n'accuse pas, rapporte la réponse plus tard : après 5, 10, 20 et 40 minutes, puis toutes les heures ; avec `incertain`, le visiteur l'a peut-être reçue : une heure d'attente |
 
 ### Les règles de ce côté
 
@@ -177,7 +177,7 @@ Deux routes internes du noyau, que seule la porte de l'entreprise appelle, avec 
 
 ### Ce que ce côté laisse ouvert
 
-- **Un envoi que WhatsApp ne confirme pas** (la connexion coupée après le départ, le serveur arrêté au milieu) rouvre la question et compte un doute (`doutes`). La réponse repart une fois : le visiteur peut donc la recevoir deux fois. Au second doute elle ne part plus, et la porte le signale à MEGGA. Un envoi dont le départ est sûr, suivi d'une panne, ne repart pas. Sur WhatsApp, l'agent dit au gestionnaire que le message est peut-être arrivé.
+- **Un envoi que WhatsApp ne confirme pas** (la connexion coupée après le départ, le serveur arrêté au milieu) rouvre la question. S'il venait du pont, il compte un doute (`doutes`) : la réponse repart une fois, une heure plus tard, et le visiteur peut donc la recevoir deux fois. Au second doute elle ne part plus. Le gestionnaire l'apprend sur WhatsApp, avec le texte, et la porte le signale à MEGGA. Un envoi dont le départ est sûr, suivi d'une panne, ne repart pas. Sur WhatsApp, l'agent dit au gestionnaire que le message est peut-être arrivé.
 - **Le Contexte de l'agent du visiteur cite la réponse telle quelle**, retours à la ligne compris, comme il le fait déjà pour une réponse dictée sur WhatsApp. Celui qui écrit la réponse est le gestionnaire dans les deux cas.
 - **Le gestionnaire n'est pas prévenu sur WhatsApp** que la réponse de son clone est partie. Son agent le sait : la question passe dans ses « déjà répondues ».
 

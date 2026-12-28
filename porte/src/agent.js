@@ -55,7 +55,7 @@ const suiteDeRefus = (juge) => juge.suite >= REFUS_SUITE_MAX;
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
-  "recopie_effacements", "recopie_confirmations", "recopie_restauration", "base_effacements", "base_purge", "hors_option_b"]);
+  "recopie_effacements", "recopie_confirmations", "recopie_restauration", "base_effacements", "base_purge", "hors_option_b", "pont"]);
 // Une cellule hors de l'option B qui reçoit une requête ou une alarme : elle n'a aucune base où tourner (Neon est retiré).
 // Une alerte à acquitter, jamais le silence : ses webhooks gardés se perdent après GARDE_MS.
 export const HORS_OPTION_B = "hors_option_b";
@@ -523,7 +523,7 @@ export class Conteneur extends DurableObject {
     // À la borne de ALERTES_EN_COURS_MAX, il ne reste que des alertes à acquitter et des genres seuls qui se lèvent seuls :
     // d'abord le plus ancien doublon d'un genre à acquitter (le genre reste dans la liste) ; puis la plus ancienne alerte
     // d'un genre qui se lève seul, sauf « injoignable » (sa mesure, une base_*, la reposera) ; en dernier recours la plus
-    // ancienne, un filet qu'aucun ensemble de genres d'aujourd'hui n'atteint (14 genres à acquitter, une dizaine qui se
+    // ancienne, un filet qu'aucun ensemble de genres d'aujourd'hui n'atteint (15 genres à acquitter, une dizaine qui se
     // lèvent seuls). Troisième relecture de la PR 284 : une alerte à acquitter partait avant les alertes de la base.
     while (garder.length > ALERTES_EN_COURS_MAX) {
       let i = garder.findIndex((a, k, l) => ALERTES_A_ACQUITTER.has(a.quoi) && encore(a, k, l));

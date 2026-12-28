@@ -157,6 +157,13 @@ def test_la_prise_est_une_seule_ecriture(tmp_path, genre):
     assert q.repondre_si_ouverte(perdue, "Neuf", 500.0) and q.repondre_si_ouverte(autre, "Dix", 500.0) and q.prochain() <= 500.0
     assert q.rouvrir_perdues(499.0, perdue) == 0 and q.rouvrir_perdues(500.0, perdue) == 1
     assert q.lire(perdue)["reponse"] is None and q.lire(autre)["reponse"] == "Dix"
+    # Le doute d'un envoi du pont : compté à la prise, retiré par un échec sûr seulement.
+    assert q.lire(perdue)["doutes"] is None and q.repondre_si_ouverte(perdue, "Onze", 500.0, True) and q.lire(perdue)["doutes"] == 1
+    q.rendre(perdue, "Onze", True)
+    assert q.lire(perdue)["doutes"] == 0 and q.repondre_si_ouverte(perdue, "Onze", 500.0, True)
+    q.rendre(perdue, "Onze")
+    q.douter(perdue)
+    assert q.lire(perdue)["doutes"] == 2
     # Prise en charge par le gestionnaire : fermée à l'autre canal.
     close = q.poser(VISITEUR, GREG, "Close ?", "", "fr", None)
     q.repondre(close, None, True)
@@ -449,9 +456,9 @@ def test_un_message_whatsapp_pendant_un_envoi_qui_echoue_ne_perd_pas_la_reponse_
         pont(monde).ecrire = vrai
         assert ident not in [q["id"] for q in (await pont(monde).questions_du_contexte(GREG))[1]]
         if canal == "prepare":
-            for x in ({"message": "Et le garage aussi."}, {"clore": True}):
+            for x in ({"question": ident, "message": "Et le garage aussi."}, {"question": ident, "clore": True}, {"message": "Et le garage aussi."}):
                 with pytest.raises(ValueError, match="en train de partir"):
-                    await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, **x)
+                    await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur=nom, **x)
         else:  # retenu jusqu'au « oui », donné pendant l'envoi
             envoi = {"question": ident, "vers": VISITEUR, "nom": nom, "message": "Et le garage aussi.", "langue": "", "ouverte": False}
             dits.append(await monde.s.executants["répondre à un visiteur"](GREG, "greg@agence.ch", {"envoi": envoi}))
@@ -489,11 +496,15 @@ def test_une_confirmation_perdue_ne_renvoie_la_reponse_qu_une_fois(monde):
         with pytest.raises(httpx.ReadTimeout):
             run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
     assert monde.s.questions.lire(ident)["doutes"] == 2
+    monde.exp.texte = texte
+    au_courtier = len(monde.exp.pour(GREG, "texte"))
     for _ in range(3):
         assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "incertaine"
+    # Le gestionnaire l'apprend, une seule fois, avec le texte à renvoyer s'il le veut.
+    dits = [e[2] for e in monde.exp.pour(GREG, "texte")][au_courtier:]
+    assert len(dits) == 1 and REPONSE in dits[0] and VISITEUR in dits[0] and "peut-être reçue" in dits[0]
     assert recus(monde) == [*avant, REPONSE, REPONSE] and monde.s.questions.lire(ident)["reponse"] is None
     # La question reste ouverte pour le gestionnaire ; répondue sur WhatsApp, elle est réglée.
-    monde.exp.texte = texte
     nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
     assert run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui.")).startswith("Transmis")
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
@@ -536,10 +547,53 @@ def test_partie_puis_une_panne_apres_l_envoi_elle_ne_repart_pas(monde, canal, er
         with pytest.raises(asyncio.CancelledError):
             run(envoyer())
     else:
-        assert run(envoyer()).startswith(("remise", "Transmis"))
+        assert run(envoyer()).startswith("remise" if canal == "pont" else "Ton message à")
     q = monde.s.questions.lire(ident)
     assert q["reponse"] == REPONSE and q["en_route"] is None and recus(monde) == [*avant, REPONSE]
     assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
+
+
+@pytest.mark.parametrize("canal", ["pont", "whatsapp"])
+@pytest.mark.parametrize("pannes", [2, 99])
+def test_partie_puis_la_base_en_panne_elle_ne_repart_pas(monde, monkeypatch, canal, pannes):
+    """L'envoi réussit, puis la base refuse la confirmation : réessayée ; abandonnée, le message est quand même dit parti."""
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    avant, confirmer, essais = recus(monde), monde.s.questions.confirmer, []
+
+    def en_panne(*a):
+        essais.append(a)
+        if len(essais) <= pannes:
+            raise RuntimeError("base verrouillée")
+        return confirmer(*a)
+
+    async def sans_attendre(_):
+        return None
+
+    monkeypatch.setattr(monde.s.questions, "confirmer", en_panne)
+    monkeypatch.setattr(pack.asyncio, "sleep", sans_attendre)
+    if canal == "pont":
+        assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    else:
+        assert run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message=REPONSE)).startswith("Transmis")
+    assert recus(monde) == [*avant, REPONSE] and len(essais) == 3
+    assert (monde.s.questions.lire(ident)["en_route"] is None) is (pannes == 2)
+
+
+def test_les_doutes_ne_comptent_que_les_envois_du_pont(monde):
+    # Deux réponses dictées sur WhatsApp, perdues dans un arrêt du serveur : celle du clone n'est jamais partie, elle part.
+    ident = poser(monde)
+    for texte in ("Un.", "Deux."):
+        assert run(pont(monde)._prendre_la_question(ident, texte))
+        perdre(monde, ident)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    # Le pont, lui, garde son doute quand le serveur s'arrête au milieu, sans que rien l'écrive après coup.
+    ident2 = poser(monde, "Et en avril ?", "avril", "v2")
+    for n in (1, 2):
+        assert monde.s.questions.repondre_si_ouverte(ident2, REPONSE, time.time() - 1, True)
+        monde.s.questions.rouvrir_perdues(time.time(), ident2)
+        assert monde.s.questions.lire(ident2)["doutes"] == n
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident2), REPONSE)) == "incertaine"
 
 
 def test_sur_whatsapp_un_depart_incertain_est_dit(monde):
@@ -651,7 +705,14 @@ def test_les_routes_internes(tmp_path):
 
         pont(monde).ecrire = panne
         r = t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne)
-        assert r.status_code == 503 and "Meta" not in r.text and monde.s.questions.lire(ident)["reponse"] is None
+        assert r.status_code == 503 and r.json()["incertain"] is False and "Meta" not in r.text and monde.s.questions.lire(ident)["reponse"] is None
+
+        async def coupe(*a, **k):
+            raise httpx.ReadTimeout("coupé")
+
+        pont(monde).ecrire = coupe
+        r = t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne)
+        assert r.status_code == 503 and r.json()["incertain"] is True
         pont(monde).ecrire = vrai
         assert t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne).json() == {"etat": "remise"}
         assert t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne).json() == {"etat": "deja"}
