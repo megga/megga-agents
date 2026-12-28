@@ -65,6 +65,18 @@ export function suitesCarte(brut: string): string[] {
 
 /** Ce qui sépare deux lignes, ou deux cellules d'un tableau. */
 const ENTRE_CELLULES = /[\t\n\v\f\r\u2028\u2029]+/;
+/** Combien de signes se lisent de part et d'autre d'un passage pour dire s'il est seul (seulDans). */
+const AUTOUR = 200;
+/**
+ * Ce qui entoure un passage, coupé à chaque guillemet, du plus proche au plus loin. Un signe échappé d'un JSON (« \\u00e9 », même coupé par
+ * la fin) devient des blancs : ses chiffres n'en sont pas.
+ */
+function autour(t: string, debut: number, fin: number): [avant: string[], apres: string[]] {
+  const lire = (x: string) => x.replace(/\\+u[0-9a-f]{0,4}/gi, (e) => " ".repeat(e.length));
+  // Quelques signes de plus devant : un signe échappé que la coupe entame s'y reconnaît encore.
+  const avant = lire(t.slice(Math.max(0, debut - AUTOUR - 8), debut)).slice(-AUTOUR);
+  return [avant.split('"').reverse(), lire(t.slice(fin, fin + AUTOUR)).split('"')];
+}
 /** Les groupes de chiffres au bout d'une cellule, ou à son début : trente signes suffisent à une carte. */
 const groupesA = (bout: string, place: 0 | -1) => bout.split(/[^0-9 .]/).at(place)!.split(/[ .]+/).filter(Boolean);
 /**
@@ -74,13 +86,17 @@ const groupesA = (bout: string, place: 0 | -1) => bout.split(/[^0-9 .]/).at(plac
  * ses premiers chiffres.
  */
 function carteEnCellules(t: string): boolean {
-  let [avant, fins] = ["", ""];
+  let [avant, fins, place] = ["", "", 0];
   for (const brute of t.split(ENTRE_CELLULES)) {
+    const debut = t.indexOf(brute, place);
+    place = debut + brute.length;
     if (!brute.trim()) continue;
+    // Des chiffres dans une autre cellule du même texte, ou de la même chaîne d'un JSON : c'est un tableau.
+    const tableau = () => autour(t, debut, debut + brute.length).some(([proche]) => /\p{Nd}/u.test(proche));
     const lues = /\p{Nd}/u.test(brute) ? lire(brute) : { toutes: [""], cellules: [""] };
     // Les deux lectures reçoivent les mêmes premiers chiffres, sans blancs répétés, et chacune perd ses propres blancs de tête.
     const premiers = premiersChiffres(fins).replace(BLANCS, genreDeBlanc);
-    const avec = (l: string, signes?: string) => carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart(), true);
+    const avec = (l: string, signes?: string) => carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart(), tableau);
     if (lues === null || dansLues(avec, lues.toutes, lues.cellules)) return true;
     const cellule = lues.toutes.at(-1)!.trim();
     const [a, b] = [groupesA(avant.slice(-30), -1), groupesA(cellule.slice(0, 30), 0)];
@@ -1339,16 +1355,12 @@ function motsEntiers(t: string, debut: number, fin: number): string {
   return t.slice(debut, fin);
 }
 /**
- * Un passage est-il le seul nombre de son texte, ou de la chaîne qui le porte dans un JSON, à deux cents signes de part et d'autre ? Une
- * chaîne d'une liste (« "12", "34" ») ne compte pas : c'est une ligne ou une cellule d'un tableau.
+ * Un passage est-il le seul nombre de son texte, ou de la chaîne qui le porte dans un JSON, à `AUTOUR` signes de part et d'autre ? Dans une
+ * liste (« "12", "34" »), les chaînes voisines n'ont pas de chiffre non plus : sinon, c'est une ligne ou une cellule d'un tableau.
  */
 function seulDans(t: string, debut: number, fin: number): boolean {
-  const [a, b] = [Math.max(0, debut - 200), fin + 200];
-  const avant = t.slice(a, debut).split('"').reverse();
-  const apres = t.slice(fin, b).split('"');
-  if ((avant.length === 1 && a > 0) || (apres.length === 1 && b < t.length) || /\d/.test(avant[0] + apres[0])) return false;
-  const [devant, derriere] = [avant, apres].map((x) => (x[1] ?? "").replace(/[\s\\]/g, ""));
-  return devant === ":" || (devant !== "," && derriere !== ",");
+  const voisine = ([, signe = "", chaine = ""]: string[]) => (signe.replace(/[\s\\]/g, "") === "," ? chaine : "");
+  return autour(t, debut, fin).every((l) => !/\d/.test(l[0] + voisine(l)));
 }
 /** Les derniers chiffres d'un texte, six au plus, par groupes entiers : une carte a pu être coupée juste après, même par un « \\n » écrit en JSON. */
 const PREMIERS_CHIFFRES = /(?<!\d)0*(?:\d(?:[\s./·-]|\\[nrt])*){1,6}$/;
@@ -1358,9 +1370,9 @@ const premiersChiffres = (avant: string) => PREMIERS_CHIFFRES.exec(avant)?.[0] ?
  * voisins d'un tableau ont la clé une fois sur dix : il lui faut le début et la longueur d'une vraie carte, et dans d'autres groupes, ni
  * date, ni nombre à décimales. Un passage qui a une clé juste se lit aussi avec les chiffres écrits avant lui : c'est parfois le reste
  * d'une carte coupée. `signes` : la lecture signe à signe dont `t` est la dernière lecture ; chaque séparateur y est encore, à la même place.
- * `cellule` : `t` n'est qu'une cellule d'un texte, et ce qui l'entoure est inconnu.
+ * `tableau` : `t` n'est qu'une cellule d'un texte ; d'autres cellules ont-elles des chiffres ?
  */
-function carteSeule(t: string, signes?: string, cellule = false): boolean {
+function carteSeule(t: string, signes?: string, tableau = () => false): boolean {
   let ecrit = signes === undefined ? t : undefined;
   for (const { 0: brut, index } of t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) {
     const groupes = [...brut.matchAll(/\d+/g)];
@@ -1382,7 +1394,7 @@ function carteSeule(t: string, signes?: string, cellule = false): boolean {
         for (const { index: k } of `${premiers}0`.matchAll(/\d+/g)) {
           const depuis = debut - premiers.length + k;
           const bords = [depuis + t.slice(depuis, fin).search(/[1-9]/), fin] as const;
-          if (deReseau(premiers.slice(k).replace(/\D/g, "") + suite) && !valeursVoisines(ecrit.slice(...bords), motsEntiers(ecrit, ...bords), !cellule && seulDans(ecrit, ...bords))) return true;
+          if (deReseau(premiers.slice(k).replace(/\D/g, "") + suite) && !valeursVoisines(ecrit.slice(...bords), motsEntiers(ecrit, ...bords), seulDans(ecrit, ...bords) && !tableau())) return true;
         }
       }
   }
@@ -1392,9 +1404,9 @@ function carteSeule(t: string, signes?: string, cellule = false): boolean {
  * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID. Une suite de
  * chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie carte, dans n'importe quels groupes.
  */
-function carteDans(t: string, signes?: string, cellule = false): boolean {
+function carteDans(t: string, signes?: string, tableau?: () => boolean): boolean {
   const sans = sansUuid(t, UUID);
-  if (carteSeule(sans, signes, cellule)) return true;
+  if (carteSeule(sans, signes, tableau)) return true;
   // `UUID` trouve aussi les UUID entiers : s'il n'a rien trouvé, il n'y en a pas.
   const entier = sans === t ? t : sansUuid(t);
   if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;

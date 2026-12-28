@@ -363,15 +363,20 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
       for (const zeros of ["0.00", "00"])
         for (const [avant, apres] of [["", ""], ["Solde ", " 2102"], ["12\n", "\n3087.14"], ["", "_98 39 68"]]) {
           const t = `${avant}${zeros}${v.replace(/\B(?=(?:\d{3})+$)/g, " ")}.33${apres}`;
-          for (const x of [t, t.replace(/ /g, "  "), enJson(t)]) expect(lue(x), x).toBe(true);
+          for (const x of [t, t.replace(/ /g, "  "), t.replace(/ /g, "   "), t.replace(".33", ",33"), enJson(t)]) expect(lue(x), x).toBe(true);
         }
     // Sans le début d'une carte, ou sans sa clé, c'est un nombre.
     const inconnu = carte("838812345678901").replace(/\B(?=(?:\d{3})+$)/g, " ");
     for (const t of [`0.00${inconnu}.33 2102`, "0.004 111 111 111 111 112.33 2102"]) expect(classement(t), t).toEqual(B);
+    // Des zéros qui finissent un autre nombre, ou trois décimales.
+    for (const t of ["50.005 325 346 943 040 828.49", "005 152 984 415 565 415.669 12"]) expect(classement(t), t).toEqual(B);
   });
 
   it("en groupes, avec un point parmi d'autres signes, sans autre nombre dans son texte ou dans sa chaîne", () => {
-    const seule = (x: string) => [x, `Voici ma carte ${x} merci`, enJson(x), enJson(enJson(x)), JSON.stringify({ a: "12", corps: `Carte ${x}`, b: "34" }), JSON.stringify([x])];
+    const seule = (x: string) => [x, `Voici ma carte ${x} merci`, enJson(x), enJson(enJson(x)), JSON.stringify({ a: "12", corps: `Carte ${x}`, b: "34" }), JSON.stringify([x]),
+      // Sous une autre ligne, dans une cellule, au bout d'un long texte, dans une liste.
+      `Carte\n${x}`, enJson(`Carte\n${x}`), enJson(`Carte\n${x}\nmerci`), enJson(enJson(`Carte\n${x}`)), enJson(`Carte\t${x}\tvisa`), JSON.stringify({ a: 12, corps: `Carte\n${x}`, b: "34" }),
+      `${"a ".repeat(300)}${x}${" a".repeat(300)}`, enJson(`${"a ".repeat(300)}${x}`), JSON.stringify(["Paul", x, "visa"]), JSON.stringify([x, "visa"]), `"Paul","${x}","visa"`];
     for (const v of vraies().filter((x) => x.length === 16 && !x.startsWith("7"))) {
       const [a, b, c, d] = groupes(v, [4]);
       for (const t of [`${a} ${b} ${c} ${d.slice(0, 2)}.${d.slice(2)}`, `${v.slice(0, 2)} ${v.slice(2, 4)}.${v.slice(4, 6)} ${v.slice(6, 13)} ${v.slice(13)}`, `${a}-${b} ${c}${d.slice(0, 2)}.${d.slice(2)}`])
@@ -383,14 +388,25 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
     }
   });
 
-  it("des quantités et un prix dans un tableau, deux nombres à décimales ou un montant en milliers restent des nombres", () => {
+  it("à côté de lettres accentuées, échappées dans un JSON que personne n'a encore lu", () => {
+    // Un document importé se juge tel quel, sans la lecture que la passerelle fait du JSON.
+    const e = "\\u00e9";
+    for (const t of [`{"corps":"Ma carte priv${e}e : 4111 1111 1111 11.11, r${e}serv${e}e"}`, `["Ren${e}","4111 1111 1111 11.11"]`]) expect(classer([t], true).raisons, t).toContain("carte");
+    // Où que tombe la fin de ce qui se lit autour d'elle.
+    for (let n = 185; n <= 205; n++) {
+      const mots = "a".repeat(n);
+      for (const t of [`${e}${mots} 4111 1111 1111 11.11`, `4111 1111 1111 11.11 ${mots}${e}`]) expect(classer([t], true).raisons, `${n} ${t}`).toContain("carte");
+    }
+  });
+
+  it("un tableau de quantités et de prix, deux nombres à décimales ou un montant en milliers restent des nombres", () => {
     const [ligne, autre] = ["2350 1200 5600 18.01", "1300 2400 5700 68.20"];
-    expect(lue(ligne)).toBe(true);
-    for (const t of [JSON.stringify([ligne, autre]), JSON.stringify([autre, ligne]), JSON.stringify([autre, ligne, autre]), enJson(JSON.stringify([ligne, autre])), `${ligne}\n${autre}`, `${autre}\n${ligne}`, enJson(`${ligne}\n${autre}`), enJson(`Prix\n${ligne}\n${autre}`), `12 articles, ${ligne}`, `${ligne}, 12 articles`, "48 923 980 640.36", "5918 180.2 1586 8.1"])
-      expect(classement(t), t).toEqual(B);
-    // Au bout d'un long texte aussi.
-    expect(classement(`${"a ".repeat(150)}${ligne}`)).toEqual(B);
-    expect(classement(`${ligne}${" a".repeat(150)}`)).toEqual(B);
+    for (const l of [[ligne, autre], [autre, ligne], [autre, ligne, autre]])
+      for (const t of [l.join("\n"), enJson(l.join("\n")), enJson(`Prix\n${l.join("\n")}`), JSON.stringify(l), JSON.stringify(l, null, 2), enJson(JSON.stringify(l)), l.map((x) => `"${x}"`).join(",")]) expect(classement(t), t).toEqual(B);
+    for (const t of [`${ligne} ${"article ".repeat(18)}\n${autre}`, `12 articles\nPrix\n${ligne}`, `Prix\n${ligne}\n12 articles`]) for (const x of [t, enJson(t)]) expect(classement(x), x).toEqual(B);
+    for (const t of ["48 923 980 640.36", "5918 180.2 1586 8.1", "62 289.89  565 180"]) expect(classement(t), t).toEqual(B);
+    // Un montant en milliers est un nombre entier à lui seul, sans signe collé.
+    for (const t of ["5-6 460.46 825258", "3.8 988 065.07-00087"]) expect(lue(t), t).toBe(true);
   });
 
   it("dont les blancs répétés tombent entre les groupes d'une autre cellule", () => {
