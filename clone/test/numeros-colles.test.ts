@@ -149,7 +149,7 @@ describe("un IBAN collé à un mot est de classe A", () => {
   });
 
   it("après un « % » du texte, que rien n'encode", () => {
-    for (const t of ["remise 100%BE68539007547034_x", "100%DE89370400440532013000_x"]) expect(classement(t).raisons, t).toContain("iban");
+    for (const t of ["remise 100%BE68539007547034_x", "100%DE89370400440532013000_x", "remise 100%BE68 539 0075470 34_x"]) expect(classement(t).raisons, t).toContain("iban");
   });
 
   it("à côté d'un UUID, et dans toutes les lectures du texte", () => {

@@ -1154,7 +1154,8 @@ const IBAN_NATIONAL = new RegExp(`\\b(?=((?:${NATIONAUX})\\b))`, "gi");
 const IBAN_NATIONAL_COLLE = new RegExp(`(?=(${NATIONAUX}))`, "gi");
 /**
  * Le même, collé à un mot ou à un nombre, dans une seule casse. Deux signes au moins séparent ses groupes : une référence en a rarement
- * deux à ces places, et un UUID jamais, ses tirets sont à quatre ou huit signes l'un de l'autre.
+ * deux à ces places, et un UUID jamais : de ces pays, seule la Belgique a un code qui s'écrit en hexadécimal, et ses groupes ne tombent
+ * pas sur les tirets d'un UUID. À revoir si un pays s'ajoute à la table.
  */
 function ibanNationalColle(t: string): boolean {
   for (const [, trouve] of t.matchAll(IBAN_NATIONAL_COLLE)) {
