@@ -485,7 +485,7 @@ function avecLeursValeurs(texte: string, uuids: Plage[], table: Table): Plage[] 
 /**
  * Un UUID ne sort jamais coupé : l'outil qui l'a rendu ne le reconnaîtrait plus. Celui dont une règle n'a pris qu'une part (une valeur
  * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui, et avec toute
- * valeur de la table à cheval sur lui. Il compte pour un masque, à la place de ceux qu'il remplace.
+ * valeur à cheval sur lui que la table tient déjà. Il compte pour un masque, à la place de ceux qu'il remplace.
  */
 function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string, n: number) => string, lus = lesUuid(l.texte)): Morceau[] {
   const uuids = avecLeursValeurs(l.texte, lus, table);

@@ -560,6 +560,22 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
           for (const morceau of [reste, "42292677", "dc4910ee64fd"]) expect(corps, JSON.stringify(r)).not.toContain(morceau);
         }
       }
+    // De même derrière un échappement écrit en toutes lettres.
+    const echappe = { nouveaux: [dit(`Voir :\\n4512-${x} ici`), dit(`Dossier ${x}. N° client : 4512-42292677.`)] };
+    expect(await parti(echappe)).toMatchObject({ route: "maison", corps: "" });
+    // Une valeur connue compte comme une valeur de la table, dans un message et dans la description d'un outil.
+    const outil = (description: string, valeurs: string[]) => [{ nom: "t_fiches__ouvrir", description, schema: { type: "object", properties: { fiche: { type: "string", enum: valeurs } } } }];
+    const connue = "047443754163/2537";
+    const lie = `Voir 3340-10540b06-786f-44e3-9120-${connue}`;
+    for (const r of [{ nouveaux: [dit(lie)] }, { outils: outil(lie, ["ouvert", "actif"]), nouveaux: [dit("Bonjour.")] }])
+      expect(await parti({ ...r, connus: [{ valeur: connue, genre: "identifiant" }] }), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+    // Un numéro retenu dans le tour est masqué en entier dans la description et dans la liste de valeurs d'un outil.
+    const { fil: ouvert } = await parti({ nouveaux: [dit(`Dossier ${x}.`)] });
+    const outille = await parti({ outils: outil(`Lit la fiche 4512-${x} du dossier.`, [`4512-${x}`, "actif"]), nouveaux: [dit("N° client : 4512-42292677.")], fil: ouvert });
+    expect(outille.route).toBe("exterieur");
+    expect(outille.corps).toContain("Lit la fiche [VALEUR_1] du dossier.");
+    expect(outille.corps).toContain('"enum":["[VALEUR_1]","actif"]');
+    for (const morceau of ["4512", "42292677", "dc4910ee64fd"]) expect(outille.corps).not.toContain(morceau);
     // L'UUID seul garde son jeton, ou reste entier.
     const { route, corps } = await parti({ nouveaux: [rendu(`Voir ${x}.`), dit("N° client : 4512-3381.")] });
     expect(route).toBe("exterieur");
