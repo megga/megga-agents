@@ -1532,7 +1532,7 @@ describe("à la passerelle", () => {
     }
   });
 
-  it("une valeur connue collée à un UUID et à une localité garde la tâche sur les modèles maison", async () => {
+  it("une valeur qu'une localité coupe garde la tâche sur les modèles maison, à côté d'un UUID aussi", async () => {
     const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
     const texte = "Rue du Lac 3, 1950 Sion. N° client : 4512-1950.";
     for (const phrase of [`Ouvre ${id} 4512-1950 sion.`, `Ouvre le 4512-1950 sion ${id}.`]) {

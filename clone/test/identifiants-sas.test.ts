@@ -510,6 +510,70 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
   });
 
+  it("un numéro annoncé, écrit de nouveau contre un UUID, reste masqué en entier ou garde la tâche en maison", async () => {
+    const x = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const parti = async (r: Partial<RequeteModele>) => {
+      await viderJournaux();
+      const { route, fil } = await env.PASSERELLE.generer({
+        titulaire: "t_essai_identifiants_sas",
+        tache: `tache-${crypto.randomUUID()}`,
+        gamme: "standard",
+        niveau: "standard",
+        systeme: "You are the user's personal AI clone.",
+        outils: [],
+        nouveaux: [],
+        connus: [],
+        langue: "fr",
+        ...r,
+      });
+      return { route, fil, corps: (await journal()).filter((y) => y.chemin === "/v1/messages").map((y) => y.corps).join("\n") };
+    };
+    const dit = (texte: string) => ({ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] });
+    const rendu = (texte: string) => ({ role: "titulaire" as const, blocs: [{ type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ note: texte }) }] });
+    for (const [numero, ecrit, reste] of [
+      ["4512-42292677", `4512-${x}`, "4512"],
+      ["dc4910ee64fd/7788", `${x}/7788`, "7788"],
+    ])
+      for (const ville of ["", "Rue du Lac 3, 2000 Neuchâtel. "]) {
+        const annonce = `${ville}Dossier ${x}. N° client : ${numero}.`;
+        const ailleurs = `Voir ${ecrit}${ville && ", 2000 neuchâtel"}.`;
+        // Dans un texte lu avant que le numéro soit retenu : aux consignes, au dossier du tour, dans un message, dans un résultat.
+        for (const r of [
+          { systeme: ailleurs, nouveaux: [dit(annonce)] },
+          { variable: ailleurs, nouveaux: [dit(annonce)] },
+          { nouveaux: [dit(ailleurs), dit(annonce)] },
+          { nouveaux: [rendu(ailleurs), dit(annonce)] },
+        ])
+          expect(await parti(r), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+        // De même quand l'UUID a son jeton depuis un tour d'avant.
+        const { fil: avant } = await parti({ nouveaux: [dit(`Dossier ${x}.`)] });
+        for (const r of [{ systeme: ailleurs, nouveaux: [dit(annonce)] }, { variable: ailleurs, nouveaux: [rendu(annonce)] }, { nouveaux: [rendu(ailleurs), dit(annonce)] }])
+          expect(await parti({ ...r, fil: avant }), JSON.stringify(r)).toMatchObject({ route: "maison", corps: "" });
+        // Dans le même texte, puis au tour suivant : un seul jeton, et la tâche part.
+        let fil: string | undefined;
+        for (const r of [{ nouveaux: [dit(`${annonce} Voir ${ecrit}.`)] }, { systeme: ailleurs, nouveaux: [rendu(ailleurs)] }, { variable: ailleurs, nouveaux: [dit(ailleurs)] }]) {
+          const tour = await parti({ ...r, fil });
+          const { route, corps } = tour;
+          fil = tour.fil;
+          expect(route, JSON.stringify(r)).toBe("exterieur");
+          expect(corps.match(/Voir [^"]*/g)?.join("|")).toMatch(/Voir \[NUMERO_\d+\][.,]/);
+          for (const morceau of [reste, "42292677", "dc4910ee64fd"]) expect(corps, JSON.stringify(r)).not.toContain(morceau);
+        }
+      }
+    // L'UUID seul garde son jeton, ou reste entier.
+    const { route, corps } = await parti({ nouveaux: [rendu(`Voir ${x}.`), dit("N° client : 4512-3381.")] });
+    expect(route).toBe("exterieur");
+    expect(corps).toContain(`Voir ${x}.`);
+  });
+
+  it("une valeur à cheval sur un UUID n'a qu'un jeton avec lui, et revient telle quelle", () => {
+    const x = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    for (const [numero, ecrit] of [["4512-42292677", `4512-${x}`], ["dc4910ee64fd/7788", `${x}/7788`]]) {
+      const { texte } = sas(`N° client : ${numero}. Ticket ${x}. Voir ${ecrit} merci, puis ${x}.`);
+      expect(texte).toMatch(/^N° client : (\[NUMERO_\d+\])\. Ticket (\[NUMERO_\d+\])\. Voir (\[NUMERO_\d+\]) merci, puis \2\.$/);
+    }
+  });
+
   it("un UUID a son jeton aussi derrière un échappement écrit avec une lettre", () => {
     const table = nouvelleTable();
     const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";

@@ -24,7 +24,7 @@ import { CONSIGNE_JETONS } from "./consigne-jetons";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { ecrituresDeLocalite } from "./localites-annees";
 import { suitesDeMetier } from "./metiers";
-import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, reidentifierCle, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
+import { aChevalSurUuid, fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, poserUuid, pseudonymiser, pseudonymiserLu, reidentifier, reidentifierCle, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
 
 type Env = EnvExterieur &
   EnvGoogle &
@@ -538,12 +538,14 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             return lus;
           }),
         );
-        // Avant la pose, toute autre valeur qu'une localité retient la tâche. Une valeur tenue dans une localité (« Sion » dans
+        // Avant la pose d'une localité, toute autre valeur retient la tâche. Une valeur tenue dans une localité (« Sion » dans
         // « 1950 Sion ») n'y compte pas : ailleurs dans le texte, le contrôle d'après la pose la voit.
         const dansUneLocalite = (v: string) => localites.some(([, l]) => l.toLowerCase().includes(v.toLowerCase()));
         const autres = { ...fil.table, jetons: Object.fromEntries(Object.entries(fil.table.jetons).filter(([, v]) => !dansUneLocalite(v))) };
         const fuiteAvantPose = avantPose.length ? fuite(JSON.stringify(avantPose), autres, connus, avantPose) : null;
-        const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus) ?? fuiteAvantPose;
+        const sortants = [systemeControle, variableSortant, ...partants];
+        const fuiteTrouvee =
+          fuite(sortant, fil.table, connus, sortants) ?? fuite(sortantOutils, fil.table, connus) ?? fuiteAvantPose ?? aChevalSurUuid([...sortants, ...outilsSortants.flatMap(descriptionsOutil), ...sortantes.flat().map(String)], fil.table, connus);
         if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe(sortantA) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
