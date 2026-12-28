@@ -831,8 +831,16 @@ class Visiteurs:
             log.error("réponse partie, mal notée : %s", type(e).__name__)
 
     async def _insister(self, ecrire, *a):
-        """Une écriture qui suit un message déjà parti : essayée trois fois, puis abandonnée (None), sans jamais lever. L'échec
-        dit, le message repartirait."""
+        """Une écriture qui suit un message déjà parti : essayée trois fois, puis abandonnée (None), sans lever son échec :
+        dit, le message repartirait. Le tour annulé au milieu, l'écriture va quand même à sa fin."""
+        tache = asyncio.ensure_future(self._essayer(ecrire, *a))
+        try:
+            return await asyncio.shield(tache)
+        except asyncio.CancelledError:
+            await tache
+            raise
+
+    async def _essayer(self, ecrire, *a):
         for attente in (0.2, 1, None):
             try:
                 return await asyncio.to_thread(ecrire, *a)
@@ -2038,16 +2046,20 @@ class Visiteurs:
 
     async def _dire_le_doute(self, q: dict, message: str) -> None:
         """La réponse validée dans le clone ne repart plus : le gestionnaire l'apprend sur WhatsApp, avec le texte, et décide.
-        Une panne ici ne retient rien : la porte prévient MEGGA de son côté."""
+        Compté ensuite (douter) : il ne l'apprend qu'une fois. Un échec sûr lève : la porte rapporte plus tard, l'avis avec."""
+        qui, partis = avec_numero(appele(q), q["visiteur"]), []
+        # Son agent ne garde que le début de cet avis (_retenir_envoi) : pour renvoyer, le gestionnaire redonne le texte.
+        texte = (f"*Réponse à vérifier*\n\nWhatsApp n'a pas confirmé ta réponse à {qui}, après deux essais. Cette personne l'a peut-être "
+                 f"reçue ; je ne la renvoie plus.\n\nSa question : « {q['question']} »\n\nTa réponse : « {message} »\n\n"
+                 "Pour la renvoyer, copie-moi son texte ici.")
         try:
-            await asyncio.to_thread(self.s.questions.douter, q["id"])
-            qui = avec_numero(appele(q), q["visiteur"])
-            await self.ecrire(q["gestionnaire"], f"*Réponse à vérifier*\n\nWhatsApp n'a pas confirmé ta réponse à {qui}, après deux essais. "
-                              f"Cette personne l'a peut-être reçue ; je ne la renvoie plus.\n\nSa question : « {q['question']} »\n\n"
-                              f"Ta réponse : « {message} »\n\nDis-moi si je dois la renvoyer.",
-                              "demande", [f"réponse à vérifier « {court(message, 120)} »", appele(q)])
+            await self.ecrire(q["gestionnaire"], texte, "demande", [f"réponse à vérifier « {court(message, 120)} »", appele(q),
+                                                                    f"{q['visiteur']} par WhatsApp"], partis=partis)
         except Exception as e:  # noqa: BLE001
-            log.error("doute non dit au gestionnaire : %s", type(e).__name__)
+            if not partis and not depart_incertain(e):
+                raise
+            log.error("avis au gestionnaire, départ incertain : %s", type(e).__name__)
+        await self._insister(self.s.questions.douter, q["id"])
 
     async def demande_du_site(self, corps) -> int:
         """Une demande d'information laissée sur une fiche du site : au courtier du bien (sinon à tous les courtiers qui

@@ -580,6 +580,58 @@ def test_partie_puis_la_base_en_panne_elle_ne_repart_pas(monde, monkeypatch, can
     assert (monde.s.questions.lire(ident)["en_route"] is None) is (pannes == 2)
 
 
+def test_annule_pendant_la_confirmation_elle_ne_repart_pas(monde, monkeypatch):
+    ident = poser(monde)
+    avant, confirmer = recus(monde), monde.s.questions.confirmer
+
+    async def annuler():
+        boucle, commencee = asyncio.get_running_loop(), asyncio.Event()
+
+        def lente(*a):
+            boucle.call_soon_threadsafe(commencee.set)
+            time.sleep(0.2)
+            if len(essais := lente.essais) < 1:
+                essais.append(1)
+                raise RuntimeError("base verrouillée")
+            return confirmer(*a)
+
+        lente.essais = []
+        monkeypatch.setattr(monde.s.questions, "confirmer", lente)
+        tache = asyncio.ensure_future(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+        await commencee.wait()
+        tache.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tache
+
+    run(annuler())
+    q = monde.s.questions.lire(ident)
+    assert q["reponse"] == REPONSE and q["en_route"] is None and recus(monde) == [*avant, REPONSE]
+
+
+def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde):
+    ident = poser(monde)
+    for _ in range(2):
+        monde.s.questions.douter(ident)
+    vrai, envois = pont(monde).ecrire, []
+
+    async def refus(*a, **k):
+        raise RuntimeError("Meta 400")
+
+    async def suivre(*a, **k):
+        envois.append(a)
+        return await vrai(*a, **k)
+
+    pont(monde).ecrire = refus
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    pont(monde).ecrire = suivre
+    for _ in range(2):
+        assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "incertaine"
+    # Une seule fois, au gestionnaire ; trois variables, comme les autres messages de cet usage (le modèle de Meta les compte).
+    assert len(envois) == 1 and envois[0][0] == GREG and envois[0][2] == "demande" and len(envois[0][3]) == 3
+
+
 def test_les_doutes_ne_comptent_que_les_envois_du_pont(monde):
     # Deux réponses dictées sur WhatsApp, perdues dans un arrêt du serveur : celle du clone n'est jamais partie, elle part.
     ident = poser(monde)
