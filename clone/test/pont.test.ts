@@ -804,12 +804,12 @@ describe("le texte d'un visiteur ne reste pas", () => {
     await fermer("q2");
     expect((await relever()).map((x) => x.ref)).toEqual(["q2"]);
     // Une question jamais préparée (l'instance arrêtée pendant sa rédaction) rend ses crédits avant d'être close, une fois.
-    await deposer(g.courriel, "q3");
+    // Rangée ici, sans dépôt : aucune échéance ne la prépare entre-temps.
     const avant = await credits(g.titulaire);
     await dans(g.titulaire, async (m) => {
       m.sql("UPDATE reglages SET valeur = CAST(valeur AS INTEGER) + 2 WHERE cle = 'credits_utilises'");
       m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES ('t-q3', 'contenu', 'standard', 'en_cours', 2, ?)", Date.now());
-      m.sql("UPDATE pont_questions SET tache = 't-q3', recu_le = ? WHERE ref = 'q3'", Date.now() - GARDE.pont_textes - 1000);
+      m.sql("INSERT INTO pont_questions (client, ref, question_c, recu_le, etat, tache) VALUES (?, 'q3', 'x', ?, 'recue', 't-q3')", CLIENT, Date.now() - GARDE.pont_textes - 1000);
     });
     expect(await credits(g.titulaire)).toBe(avant + 2);
     for (let nuit = 0; nuit < 2; nuit++) {
