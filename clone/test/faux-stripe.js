@@ -119,7 +119,16 @@ export default {
     };
     if (h && !h.apres) await attendre();
     const i = chemin.startsWith("/v1/") ? etat.pannes.findIndex((x) => x.methode === r.method && chemin.endsWith(x.fin)) : -1;
-    const reponse = i >= 0 ? (etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true }), erreur(etat.pannes.splice(i, 1)[0].statut, "panne")) : await this.repondre(r);
+    const panne = i >= 0 ? etat.pannes.splice(i, 1)[0] : null;
+    let reponse;
+    if (panne && !panne.apres) {
+      etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true });
+      reponse = erreur(panne.statut, "panne");
+    } else {
+      reponse = await this.repondre(r);
+      // « apres » : l'opération est faite, seule sa réponse se perd.
+      if (panne) reponse = erreur(panne.statut, "panne");
+    }
     // `apres` : Stripe a déjà répondu, la réponse est en route.
     if (h?.apres) {
       const texteRendu = await reponse.text();

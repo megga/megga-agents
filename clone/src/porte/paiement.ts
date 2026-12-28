@@ -15,7 +15,7 @@ import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUE
 import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
-import type { Precisions, Resultat } from "../titulaire/abonnement";
+import type { AchatPaye, LigneSolde, Precisions, Resultat } from "../titulaire/abonnement";
 import { hmac } from "../titulaire/chiffrement";
 import { instanceDe } from "./instances";
 import * as parrainage from "./parrainage";
@@ -663,10 +663,91 @@ export function valeursSansLe(statut: string, mode: string | null, instant: numb
   return [statut, statut, mode, instant, instant];
 }
 
+type FactureCredits = { id: string; amount_paid: number; post_payment_credit_notes_amount?: number; metadata?: Record<string, string> };
+
+/**
+ * Le solde des crédits achetés, rendu quand le titulaire supprime son compte (conditions § 10), au prix payé, par un avoir de
+ * Stripe par facture. L'instance fait le plan et retire les crédits d'abord (abonnement.planifierSolde) ; ici, chaque avoir du
+ * plan passe une seule fois : on cherche d'abord s'il existe (Stripe ne garde une clé d'idempotence que 24 h). L'usage à la
+ * tranche ne se rend pas.
+ *
+ * Un avoir que Stripe refuse pour de bon (un litige, un paiement déjà rendu ailleurs) n'empêche pas l'effacement, qui est un
+ * droit : le journal nomme la facture, à vérifier à la main avant de rendre quoi que ce soit. Une panne (réseau, clé, débit)
+ * l'arrête, comme pour l'annuel : le journal nomme ce qui reste dû, et le plan attend le nouvel essai. Ce que l'équipe a rendu
+ * de la facture entre-temps se déduit. À l'effacement à douze mois (`neuf` faux), seul un plan déjà écrit s'exécute.
+ */
+async function rembourserAchetes(env: Env, f: Fiche, client: string, neuf: boolean): Promise<void> {
+  const achats: AchatPaye[] = [];
+  let apres: string | undefined;
+  for (;;) {
+    const l = await ouAbsent(() => stripe<{ data: FactureCredits[]; has_more?: boolean }>(env, "GET", "/v1/invoices", { customer: client, status: "paid", limit: 100, starting_after: apres }));
+    if (!l) {
+      console.log(JSON.stringify({ porte: "solde-sans-factures", titulaire: f.id }));
+      break;
+    }
+    for (const x of l.data) {
+      const credits = Number(x.metadata?.credits);
+      if (x.metadata?.usage !== "clone-credits" || x.metadata.genre !== "achat" || !Number.isInteger(credits) || credits <= 0) continue;
+      achats.push({ facture: x.id, credits, paye: x.amount_paid, rendu: x.post_payment_credit_notes_amount ?? 0 });
+    }
+    apres = l.data.at(-1)?.id;
+    if (!l.has_more || !apres) break;
+  }
+  const moi = await instanceDe(env, f.id, f.zone);
+  const plan = await moi.planifierSolde(neuf ? achats : []);
+  /** Rendu de cette facture depuis le plan, par l'équipe ou par notre avoir dont la réponse s'est perdue. */
+  const renduDepuis = (l: LigneSolde) => Math.max(0, (achats.find((a) => a.facture === l.facture)?.rendu ?? l.rendu) - l.rendu);
+  for (const [i, l] of plan.entries()) {
+    const { facture, cle } = l;
+    const depuis = renduDepuis(l);
+    const montant = Math.max(0, l.montant - depuis);
+    const aVerifier = (statut: number | null, code: string | null) => console.log(JSON.stringify({ porte: "solde-a-verifier", facture, montant, statut, code }));
+    try {
+      const avoirs = await stripe<{ data: { status?: string; metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: facture, limit: 100 });
+      // Le nôtre, passé alors que sa réponse s'est perdue : lui aussi compte dans ce qui a été rendu depuis.
+      if (!avoirs.data.some((a) => a.status !== "void" && a.metadata?.usage === "clone-solde" && a.metadata.cle === cle)) {
+        // Rendu entre-temps par l'équipe, ou un paquet réglé sans argent (le solde du client chez Stripe) : rien à rendre ici.
+        if (montant <= 0) aVerifier(null, null);
+        else {
+          await stripe(
+            env,
+            "POST",
+            "/v1/credit_notes",
+            {
+              invoice: facture,
+              "lines[0][type]": "custom_line_item",
+              "lines[0][description]": "Crédits non utilisés",
+              "lines[0][quantity]": 1,
+              "lines[0][unit_amount]": montant,
+              refund_amount: montant,
+              "metadata[usage]": "clone-solde",
+              "metadata[cle]": cle,
+            },
+            `clone-${cle}-${facture}-${l.essai}-${montant}`,
+          );
+          // Passé, en moins : ce que l'équipe avait rendu entre-temps en est déduit. Rien à faire à la main.
+          if (depuis > 0) console.log(JSON.stringify({ porte: "solde-reduit", facture, montant, deduit: depuis }));
+        }
+      }
+    } catch (e) {
+      const statut = e instanceof PanneStripe ? e.statut : 0;
+      const code = e instanceof PanneStripe ? (e.code ?? null) : null;
+      if (statut < 400 || statut >= 500 || [401, 403, 409, 429].includes(statut)) {
+        for (const r of plan.slice(i)) console.log(JSON.stringify({ porte: "solde-en-attente", facture: r.facture, montant: Math.max(0, r.montant - renduDepuis(r)), statut, code }));
+        // Stripe rejoue un 5xx sous la même clé pendant 24 h : le prochain essai en prend une autre, après avoir cherché l'avoir.
+        if (statut >= 500) await moi.avancerSolde(cle, facture, "panne");
+        throw e;
+      }
+      aVerifier(statut, code);
+    }
+    await moi.avancerSolde(cle, facture, "fini");
+  }
+}
+
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est
- * remboursé des mois non commencés, les pages de paiement encore ouvertes sont fermées, puis le client est effacé chez Stripe
- * (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
+ * remboursé des mois non commencés, le solde des crédits achetés est rendu (quand le titulaire supprime lui-même), les pages de
+ * paiement encore ouvertes sont fermées, puis le client est effacé chez Stripe (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
  * (502) : un abonnement ne doit jamais survivre à son titulaire. Des identifiants d'un autre mode (de test, en réel) ne se
  * touchent pas.
  *
@@ -700,6 +781,7 @@ export async function arreterPourEffacement(env0: Env, titulaire: string, etat: 
     const fin = ms(brut.ended_at);
     if (a && fin && maintenant - fin < 30 * JOUR) await rembourserAnnuel(env, a, brut);
   }
+  await rembourserAchetes(env, f, cus, etat === "actif");
   const ouvertes = (await ouAbsent(() => stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 })))?.data ?? [];
   for (const s of ouvertes) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
   await ouAbsent(() => stripe(env, "DELETE", `/v1/customers/${encodeURIComponent(cus)}`));

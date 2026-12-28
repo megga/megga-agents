@@ -619,6 +619,7 @@ export class Titulaire extends DurableObject<Env> {
     m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
     m.periode();
     if (f.offre) m.poser("offre", f.offre);
+    abonnement.figerRemboursables(m);
     if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
     return (m.reglage("offre") ?? "free") as Offre;
   }
@@ -647,6 +648,7 @@ export class Titulaire extends DurableObject<Env> {
       if (nouveau) {
         m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
         m.periode();
+        abonnement.figerRemboursables(m);
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
@@ -666,16 +668,29 @@ export class Titulaire extends DurableObject<Env> {
       const m = this.m;
       m.titulaire;
       if (!Number.isInteger(total) || total < 0 || total > 100_000) throw new Error("crédits invalides");
-      const cle = `retrait_${facture}`;
-      const deja = Number(m.reglage(cle) ?? 0);
-      if (total > deja) {
-        m.periode();
-        const achetes = Number(m.reglage("credits_achetes") ?? 0);
-        m.poser("credits_achetes", Math.max(0, achetes - (total - deja)));
-        m.poser(cle, total);
-        m.compter("credits_retires_remboursement", Math.min(achetes, total - deja));
-      }
+      const retires = abonnement.retirer(m, facture, total);
+      if (retires) m.compter("credits_retires_remboursement", retires);
       return m.jauge();
+    });
+  }
+
+  /** Le plan du remboursement des crédits achetés, à la suppression du compte ; vide pour une instance déjà effacée. */
+  async planifierSolde(achats: abonnement.AchatPaye[]): Promise<abonnement.LigneSolde[]> {
+    return this.enSerie(async () => {
+      let titulaire: string | null = null;
+      try {
+        titulaire = this.m.brut("titulaire");
+      } catch {
+        // Plus de tables : un effacement interrompu après l'instance, qu'on finit.
+      }
+      return titulaire ? abonnement.planifierSolde(this.m, achats) : [];
+    });
+  }
+
+  async avancerSolde(cle: string, facture: string, issue: "fini" | "panne"): Promise<void> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      abonnement.avancerSolde(this.m, cle, facture, issue);
     });
   }
 
