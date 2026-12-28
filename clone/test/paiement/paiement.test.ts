@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dateFr, lier } from "../../commun/courriels";
 import { ESSAI, POIDS, RAPPEL_ESSAI_JOURS } from "../../commun/offres";
 import { instanceDe } from "../../src/porte/instances";
+import { arreterPourEffacement } from "../../src/porte/paiement";
 import { hmac } from "../../src/titulaire/chiffrement";
 import type { Magasin } from "../../src/titulaire/magasin";
 import { poserProfil } from "../../src/titulaire/onboarding";
@@ -606,6 +607,255 @@ describe("l'abonnement", () => {
     expect(j.some((x) => x.methode === "DELETE" && x.chemin === `/v1/customers/${sub.customer}`)).toBe(true);
     // Le premier mois commencé à 100, le reste des 990 rendu.
     expect((await etatStripe()).avoirs).toMatchObject([{ refund_amount: "89000", "metadata[usage]": "clone-annuel" }]);
+  });
+
+  describe("la suppression du compte rend le solde des crédits achetés (conditions § 10)", () => {
+    const poser = async (t: string, cle: string, valeur: string) =>
+      runInDurableObject(await instanceDe(env, t, "europe"), async (_i, etat) => {
+        etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, valeur);
+      });
+    /** Un abonné Plus au mois (400 crédits compris) qui a acheté ces paquets, dans cet ordre ; rend leurs factures. */
+    async function acheteur(...paquets: number[]) {
+      const t = await inscrire();
+      const { sub } = await abonner(t);
+      await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+      await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+      // Un fichier d'essais n'a que cinquante essais au mois (PLACES_GRATUITES, vitest.config.ts) : celui-ci rend sa place.
+      await env.ANNUAIRE.prepare("UPDATE essais SET le = 0 WHERE titulaire = ?").bind(t.titulaire).run();
+      for (const credits of paquets) expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(200);
+      const achats = Object.values((await etatStripe()).factures as Record<string, Json>).filter((f) => f.metadata?.genre === "achat" && f.customer === sub.customer);
+      return { t, sub, achats };
+    }
+    /** Un geste fait chez Stripe hors du clone (le tableau de bord), qui doit réussir. */
+    async function chezStripe(chemin: string, corps: Record<string, string>): Promise<Json> {
+      const r = await env.STRIPE_API!.fetch(`https://api.stripe.com${chemin}`, { method: "POST", headers: { authorization: "Bearer rk_live_cle-des-essais" }, body: new URLSearchParams(corps).toString() });
+      expect(r.status).toBe(200);
+      return (await r.json()) as Json;
+    }
+    const supprimer = (t: { jeton: string }) => appel("/compte", { jeton: t.jeton, methode: "DELETE" });
+    const avoirs = async () => ((await etatStripe()).avoirs as Json[]).map((a) => [a.invoice, a.refund_amount, a["metadata[usage]"]]);
+
+    it("rien d'utilisé : tout est rendu, avant l'effacement du client chez Stripe", async () => {
+      const { t, sub, achats } = await acheteur(100);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[0].id, "600", "clone-solde"]]);
+      const j = await journal();
+      expect(j.findIndex((x) => x.chemin === "/v1/credit_notes" && x.methode === "POST")).toBeLessThan(j.findIndex((x) => x.methode === "DELETE" && x.chemin === `/v1/customers/${sub.customer}`));
+    });
+
+    it("les crédits utilisés ne se rendent pas : les plus anciens sont pris d'abord, les compris et les offerts avant eux", async () => {
+      const { t, achats } = await acheteur(100, 500);
+      await poser(t.titulaire, "credits_offerts", "20");
+      // 400 compris, 20 offerts, puis 130 achetés : le premier paquet et 30 du second.
+      await poser(t.titulaire, "credits_utilises", "550");
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[1].id, "2820", "clone-solde"]]);
+    });
+
+    it("sur deux paquets : le dernier en entier, puis ce qui reste du premier", async () => {
+      const { t, achats } = await acheteur(500, 100);
+      await poser(t.titulaire, "credits_utilises", "450");
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[1].id, "600", "clone-solde"], [achats[0].id, "2700", "clone-solde"]]);
+    });
+
+    /** Une tranche de l'usage payée, vue par son événement. */
+    const tranche = (sub: Json, credits: number) => evenement("invoice.paid", { id: `in_${crypto.randomUUID()}`, object: "invoice", customer: sub.customer, amount_paid: credits * 6, metadata: { usage: "clone-credits", credits: String(credits), genre: "usage" } });
+
+    it("tout utilisé, puis une tranche de l'usage : rien n'est rendu, ni son reste reporté à la période suivante", async () => {
+      const { t, sub } = await acheteur(100);
+      await poser(t.titulaire, "credits_utilises", "500");
+      await tranche(sub, 10);
+      await poser(t.titulaire, "credits_utilises", "505");
+      // La période se ferme : les 5 crédits qui restent de la tranche rejoignent les achetés.
+      await poser(t.titulaire, "periode", "ancienne");
+      expect((await paiement(t.jeton)).achetes).toBe(5);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([]);
+    });
+
+    it("une période fermée : ce qu'elle a pris sur les achetés ne se rend pas", async () => {
+      const { t, achats } = await acheteur(100);
+      await poser(t.titulaire, "credits_utilises", "430");
+      await poser(t.titulaire, "periode", "ancienne");
+      expect((await paiement(t.jeton)).achetes).toBe(70);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[0].id, "420", "clone-solde"]]);
+    });
+
+    it("l'usage d'abord, un paquet ensuite : le paquet intact est rendu en entier", async () => {
+      const { t, sub } = await acheteur();
+      await poser(t.titulaire, "credits_utilises", "400");
+      await tranche(sub, 300);
+      await poser(t.titulaire, "credits_utilises", "700");
+      expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(200);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["3000"]);
+    });
+
+    it("tout utilisé, puis une montée d'offre ou des crédits offerts : rien d'utilisé ne redevient remboursable", async () => {
+      const a = await acheteur(100);
+      await poser(a.t.titulaire, "credits_utilises", "500");
+      await changer(a.sub.id, { prix: "price_clone_ultra_mois_chf" });
+      await evenement("customer.subscription.updated", { id: a.sub.id, object: "subscription", customer: a.sub.customer });
+      expect((await moi(a.t.jeton)).credits.inclus).toBe(4500);
+      expect((await supprimer(a.t)).statut).toBe(200);
+      const b = await acheteur(100);
+      await poser(b.t.titulaire, "credits_utilises", "500");
+      expect((await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: b.t.titulaire, credits: 100, cle: `don-${crypto.randomUUID()}` } })).statut).toBe(200);
+      expect((await supprimer(b.t)).statut).toBe(200);
+      const c = await acheteur(100);
+      await poser(c.t.titulaire, "credits_utilises", "500");
+      await runInDurableObject(await instanceDe(env, c.t.titulaire, "europe"), async (o) => void (await o.offrirCredits(`parrainage:${crypto.randomUUID()}:parrain`, 100, "parrain")));
+      expect((await supprimer(c.t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([]);
+    });
+
+    it("un paquet payé que l'instance n'avait pas encore compté est rendu", async () => {
+      const { t, achats } = await acheteur(100);
+      await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
+        etat.storage.sql.exec("DELETE FROM credits_vus WHERE cle = ?", `facture:${achats[0].id}`);
+      });
+      await poser(t.titulaire, "credits_achetes", "0");
+      await poser(t.titulaire, "credits_remboursables", "0");
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[0].id, "600", "clone-solde"]]);
+    });
+
+    it("un avoir fait dans le tableau de bord de Stripe : sa part quitte le solde", async () => {
+      const { t, achats } = await acheteur(500);
+      await poser(t.titulaire, "credits_utilises", "500");
+      // 100 crédits utilisés, 100 rendus au tableau de bord : il en reste 300.
+      await chezStripe("/v1/credit_notes", { invoice: achats[0].id, refund_amount: "600" });
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["600", "1800"]);
+    });
+
+    it("plus de cent factures : l'achat de la seconde page est vu", async () => {
+      const { t, sub, achats } = await acheteur(100);
+      await Promise.all(
+        Array.from({ length: 101 }, async () => {
+          const f = await chezStripe("/v1/invoices", { customer: sub.customer, currency: "chf", "metadata[usage]": "clone-credits", "metadata[genre]": "usage", "metadata[credits]": "10" });
+          await faux(`/__facture/${f.id}`, { status: "paid", amount_paid: 60 });
+        }),
+      );
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[0].id, "600", "clone-solde"]]);
+      expect((await journal()).filter((x) => x.methode === "GET" && x.chemin === "/v1/invoices" && x.corps?.starting_after)).not.toHaveLength(0);
+    });
+
+    it("l'abonnement déjà fini : les crédits compris du mois ne se reprennent pas sur les achetés", async () => {
+      const { t, sub, achats } = await acheteur(100);
+      await poser(t.titulaire, "credits_utilises", "400");
+      await changer(sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+      await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+      expect((await supprimer(t)).statut).toBe(200);
+      expect(await avoirs()).toEqual([[achats[0].id, "600", "clone-solde"]]);
+    });
+
+    it("l'équipe avait déjà rendu une part : seul le reste l'est", async () => {
+      const { t, achats } = await acheteur(100);
+      const r = await appel("/interne/admin/rembourser", { jeton: ADMIN, corps: { titulaire: t.titulaire, facture: achats[0].id, montant: 150, motif: "Rétractation", cle: `remb-${crypto.randomUUID()}` } });
+      expect(r.statut).toBe(200);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["150", "450"]);
+    });
+
+    it("une panne de Stripe arrête l'effacement, et le nouvel essai ne rend rien deux fois", async () => {
+      const { t, achats } = await acheteur(500, 100);
+      // Le premier avoir passe ; l'effacement du client tombe : tout est à refaire, les avoirs non.
+      await faux("/__panne", { methode: "DELETE", fin: `/v1/customers/${achats[0].customer}`, statut: 500 });
+      expect((await supprimer(t)).statut).toBe(502);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["600", "3000"]);
+    });
+
+    it("un avoir en panne : le compte reste, les crédits sont déjà retirés ; le nouvel essai prend une autre clé et rend", async () => {
+      const { t } = await acheteur(100);
+      await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+      expect((await supprimer(t)).statut).toBe(502);
+      expect(await ligne(t.titulaire)).not.toBeNull();
+      expect((await paiement(t.jeton)).achetes).toBe(0);
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["600"]);
+    });
+
+    it("l'avoir passé, sa réponse perdue : le nouvel essai le retrouve et n'en refait pas, même après l'oubli des clés", async () => {
+      const { t } = await acheteur(500);
+      // 100 crédits restent : un second avoir tiendrait encore sur la facture.
+      await poser(t.titulaire, "credits_utilises", "800");
+      await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500, apres: true });
+      expect((await supprimer(t)).statut).toBe(502);
+      await faux("/__oublier", {});
+      const espion = vi.spyOn(console, "log");
+      try {
+        expect((await supprimer(t)).statut).toBe(200);
+        // Retrouvé, et non pris pour un remboursement de l'équipe.
+        expect(espion.mock.calls.flat().join()).not.toContain("solde-a-verifier");
+      } finally {
+        espion.mockRestore();
+      }
+      expect((await avoirs()).map((a) => a[1])).toEqual(["600"]);
+    });
+
+    it("remboursé par l'équipe pendant que le plan attend : ce montant se déduit", async () => {
+      for (const [rendu, attendu] of [[600, ["600"]], [200, ["200", "400"]]] as const) {
+        const { t, achats } = await acheteur(500);
+        await poser(t.titulaire, "credits_utilises", "800");
+        await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+        expect((await supprimer(t)).statut).toBe(502);
+        expect((await appel("/interne/admin/rembourser", { jeton: ADMIN, corps: { titulaire: t.titulaire, facture: achats[0].id, montant: rendu, motif: "Geste", cle: `remb-${crypto.randomUUID()}` } })).statut).toBe(200);
+        expect((await supprimer(t)).statut).toBe(200);
+        expect((await avoirs()).filter((a) => a[0] === achats[0].id).map((a) => a[1])).toEqual(attendu);
+      }
+    });
+
+    it("l'effacement à douze mois passe un plan resté en attente, sans en faire de nouveau", async () => {
+      const a = await acheteur(100);
+      await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+      expect((await supprimer(a.t)).statut).toBe(502);
+      const effacer = async (id: string) => {
+        await env.ANNUAIRE.prepare("UPDATE titulaires SET etat = 'efface', efface_etape = 'decidee' WHERE id = ?").bind(id).run();
+        await arreterPourEffacement(env, id, "efface");
+      };
+      await effacer(a.t.titulaire);
+      expect((await avoirs()).map((x) => x[1])).toEqual(["600"]);
+      const b = await acheteur(100);
+      await effacer(b.t.titulaire);
+      expect(await avoirs()).toHaveLength(1);
+    });
+
+    it("deux suppressions en même temps, une dépense entre elles : un seul avoir par facture", async () => {
+      const { t, achats } = await acheteur(100);
+      const s = await instanceDe(env, t.titulaire, "europe");
+      const lu = [{ facture: achats[0].id, credits: 100, paye: 600, rendu: 0 }];
+      const un = await s.planifierSolde(lu);
+      await poser(t.titulaire, "credits_utilises", "410");
+      expect(await s.planifierSolde(lu)).toEqual(un);
+      expect(un).toMatchObject([{ credits: 100, montant: 600 }]);
+      expect((await Promise.all([supprimer(t), supprimer(t)])).map((x) => x.statut)).toContain(200);
+      const cles = (await journal()).filter((x) => x.chemin === "/v1/credit_notes" && x.methode === "POST").map((x) => x.idempotence);
+      expect(new Set(cles).size).toBe(1);
+      expect(new Set((await avoirs()).map((a) => a[1]))).toEqual(new Set(["600"]));
+    });
+
+    it("un avoir refusé pour de bon par Stripe : le compte s'efface, le journal nomme la facture, un autre paquet n'est pas rendu pour lui", async () => {
+      const { t, achats } = await acheteur(500, 100);
+      // Du premier paquet, 50 crédits rendus par l'équipe et 200 utilisés : il en reste 250, et les 100 du second.
+      expect((await appel("/interne/admin/rembourser", { jeton: ADMIN, corps: { titulaire: t.titulaire, facture: achats[0].id, montant: 300, motif: "Geste", cle: `remb-${crypto.randomUUID()}` } })).statut).toBe(200);
+      await poser(t.titulaire, "credits_utilises", "600");
+      const lignes: string[] = [];
+      const espion = vi.spyOn(console, "log").mockImplementation((x) => void lignes.push(String(x)));
+      try {
+        await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 400 });
+        expect((await supprimer(t)).statut).toBe(200);
+      } finally {
+        espion.mockRestore();
+      }
+      expect(lignes).toContain(JSON.stringify({ porte: "solde-a-verifier", facture: achats[1].id, montant: 600, statut: 400, code: "panne" }));
+      expect((await avoirs()).map((a) => [a[0], a[1]])).toEqual([[achats[0].id, "300"], [achats[0].id, "1500"]]);
+      expect(await ligne(t.titulaire)).toBeNull();
+    });
   });
 
   it("un abonnement en double (deux pages payées) : l'instance garde le premier, le second est arrêté et remboursé", async () => {
