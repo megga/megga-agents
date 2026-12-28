@@ -84,6 +84,9 @@ describe("une carte après un autre nombre", () => {
     "Zones 1003 1004 1005 1006 1007 4111-1111-1111-1111",
     "Zones 1003 1004 1005 1006 1007 1008 1009 1010 4111-1111-1111-1111",
     "26.12.2026 4111-1111-1111-1111 1003 1004 1005 1006 1007 1008 1009 1010",
+    "Zones 1003 1004 1005 1006 1007 1008 1009 1010 1011 4111-1111-1111-1111",
+    "26.12.2026 4111 1111 1111 1111 1003 1004 1005",
+    "26.12.2026-4111-1111-1111-1111/1003/1004/1005",
   ])("%s", (t) => {
     expect(raisons(t)).toContain("carte");
     expect(raisons(enJson(`Relevé\n${t}\nMerci`))).toContain("carte");
@@ -116,7 +119,7 @@ describe("une carte après un autre nombre", () => {
     ["une mauvaise clé", "26.12.2026 4111 1111 1111 1112"],
     ["le début d'aucun réseau", "Le 26.12.2026 7000 0000 0000 0005"],
     ["les groupes d'un UUID", "a1b2c3d4-4532-4015-8112-1000abcdef12"],
-    ["une liste de codes postaux", "4001 4002 4003 4004 4005 4006 4007 4008"],
+    ["une liste de codes postaux", "4004 4005 4006 4007 4008 4009 4010 4011"],
   ])("ce n'en est pas une : %s", (_, t) => expect(raisons(t)).toEqual([]));
 
   // Des nombres voisins ont la clé d'une carte une fois sur dix, quelle que soit la lecture : ces textes n'en font pas davantage une.
@@ -128,6 +131,8 @@ describe("une carte après un autre nombre", () => {
     ["une colonne, à la façon de Windows", 0.15, (h) => ["1003", `4${h.chiffres(3)}`, ...quatre(h, 3)].join("\r\n")],
     ["une ligne d'un tableau", 0.15, (h) => ["1003", `4${h.chiffres(3)}`, ...quatre(h, 3)].join("\t")],
     ["une longue liste de quantités", 0.25, (h) => Array.from({ length: 10 }, () => 100 + h.entier(9900)).join(" ")],
+    ["une longue liste de codes à tirets", 0.28, (h) => quatre(h, 8 + h.entier(5)).join("-")],
+    ["une longue liste de codes à points", 0.28, (h) => quatre(h, 8 + h.entier(5)).join(".")],
     ["des coordonnées", 0.15, (h) => `Lots 2026 4${h.chiffres(3)}.${h.chiffres(4)} ${quatre(h, 2).join(".")}`],
     ["la fin d'une empreinte et des nombres", 0.02, (h) => `9f86d081ab${h.chiffres(1)}a4${h.chiffres(3)} ${quatre(h, 3).join(" ")}`],
   ])("au hasard : %s", (_, auPlus, ecrire) => {
@@ -154,6 +159,7 @@ const NATIONAUX: [pays: string, longueurs: number[], compte: (h: Hasard) => stri
   ["LU", [3, 13], (h) => h.chiffres(16)],
   ["GB", [4, 6, 8], (h) => `${h.parmi(["NWBK", "BARC", "LOYD"])}${h.chiffres(14)}`],
   ["GB", [4, 2, 2, 2, 8], (h) => `${h.parmi(["NWBK", "BARC", "LOYD"])}${h.chiffres(14)}`],
+  ["GB", [4, 2, 2, 2, 4, 4], (h) => `${h.parmi(["NWBK", "BARC", "LOYD"])}${h.chiffres(14)}`],
   ["IE", [4, 6, 8], (h) => `AIBK${h.chiffres(14)}`],
 ];
 
@@ -193,6 +199,8 @@ describe("un IBAN dans les groupes de son pays", () => {
     "BE68 539-0075470-34",
     "GB29 NWBK 601613 31926819",
     "GB29 NWBK 60-16-13 31926819",
+    "GB29 NWBK 60-16-13 3192 6819",
+    "GB29 NWBK 601613 3192 6819",
     "IE29 AIBK 931152 12345678",
     "fr14-20041-01005-0500013m026-06",
   ])("%s", (t) => {

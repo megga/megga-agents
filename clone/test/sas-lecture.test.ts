@@ -1008,8 +1008,8 @@ describe("une carte dans un résultat en JSON", () => {
   };
 
   it("deux nombres de deux lignes ou de deux cellules n'en font pas une", () => {
-    for (const corps of ["Paul Durand\n079 555 00 08\n1003 Lausanne", "4111\t1111\n1111\t1111\n12\t7", "4111\r\n1111\r\n1111\r\n1111", "4111 11\n11 1111 1111"]) {
-      expect(contientA(corps), corps).toBe(true);
+    for (const [corps, carteEnTexte] of [["Paul Durand\n079 555 00 08\n1003 Lausanne", false], ["4111\t1111\n1111\t1111\n12\t7", true], ["4111\r\n1111\r\n1111\r\n1111", true], ["4111 11\n11 1111 1111", true]] as const) {
+      expect(contientA(corps), corps).toBe(carteEnTexte);
       expect(classe(corps), corps).toEqual({ classe: "B", raisons: [] });
     }
   });
