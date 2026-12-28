@@ -5,6 +5,7 @@ import { Refus } from "@/lib/agents";
 import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
+import type { FactureEntreprise } from "./admin/facturation";
 import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
@@ -146,6 +147,8 @@ export const accueil = {
     appel<{ version: number; manques?: string[]; a_brancher?: string[]; mise_en_service?: string }>(client, "/accueil/preparer", "POST", {}),
   // L'abonnement (lot E4.3) : sans revenu, coût ni marge ; le paiement et le portail chez Stripe, pour le client seul.
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
+  /** Ses factures, lues chez Stripe : jamais un brouillon ni une facture à zéro (25.12.2026). */
+  factures: (client: string) => appel<{ client: string; factures: FactureEntreprise[] }>(client, "/factures", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>
     appel<{ url?: unknown }>(client, `/stripe/${quoi}`, "POST", retour ? { retour } : {}),
   // Le parrainage (docs/parrainage.md) : son code et ses nombres, un nouveau code, le code de l'entreprise qui l'a
@@ -173,7 +176,12 @@ export type Abonnement = {
   devise: string;
   enveloppe: number;
   consommees: number | null;
-  stripe: { relie: boolean };
+  /** Les conversations des recharges du mois, déjà comptées dans l'enveloppe ; absent d'un atelier d'avant le 25.12.2026, comme les trois autres. */
+  recharges_conversations?: number;
+  /** encaissement : par carte ou sur facture ; fin_prevue : la fin d'un abonnement résilié pour la fin de sa période (secondes). */
+  stripe: { relie: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null };
+  /** Le premier jour du retard de paiement (secondes). */
+  retard_depuis?: number | null;
   /** Payer par carte : un forfait, aucun abonnement chez Stripe, en essai ou résilié (l'atelier en décide). */
   peut_payer: boolean;
   /** Gérer son paiement chez Stripe : un abonnement chez Stripe, ou résilié après en avoir eu un. */
