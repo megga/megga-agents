@@ -65,6 +65,7 @@
 //   GET  /admin/journal[?depuis=&jusqua=&clients=&perimetre=&membre=&genres=&resultats=&limite=&bornes=]
 //                                  le journal central du moteur (src/journal.js) : gestes sur la base des cellules et envois
 //                                  refusés par Meta, lus dans l'annuaire seul (jeton ADMIN_TOKEN), 90 jours gardés
+//   POST /admin/clients/:id/enveloppe {vide} ses conversations du mois épuisées : l'agent se tait pour les visiteurs
 //   GET  /admin/clients/:id/suivi[/conversations[/:personne]|/alertes]
 //                                  le suivi d'un client, lu dans son conteneur (jeton ADMIN_TOKEN)
 //   POST /admin/clients/:id/oublier          {personne} sa conversation repart à neuf, le fil reste (jeton ADMIN_TOKEN)
@@ -196,6 +197,8 @@ export async function recevoir(requete, env, ctx) {
   }
   const entretien = url.pathname.match(/^\/admin\/clients\/([^/]+)\/(oublier|rappels|rappels\/annuler)$/);
   if (entretien) return entretenir(requete, env, entretien[1], entretien[2], url);
+  const enveloppe = url.pathname.match(/^\/admin\/clients\/([^/]+)\/enveloppe$/);
+  if (enveloppe && requete.method === "POST") return enveloppeVide(requete, env, enveloppe[1]);
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
@@ -659,6 +662,21 @@ async function journal(requete, env, params) {
   } catch (e) {
     if (e instanceof RangeError) return texte(`paramètre mal formé : ${e.message}`, 400);
     throw e;
+  }
+}
+
+/** {vide} : l'agent d'un client cesse de répondre aux visiteurs, ses conversations du mois épuisées, ou reprend (atelier/depassement.py). */
+async function enveloppeVide(requete, env, id) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  const client = await clientParId(env.ANNUAIRE, id);
+  const agent = client && agentDe(env, client);
+  if (!agent) return texte("client inconnu", 404);
+  const corps = await requete.json().catch(() => null);
+  if (typeof corps?.vide !== "boolean") return texte("vide : vrai ou faux", 400);
+  try {
+    return json(await agent.enveloppe(corps.vide));
+  } catch {
+    return json({ erreur: "conteneur injoignable" }, 503);
   }
 }
 

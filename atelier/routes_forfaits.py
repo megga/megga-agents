@@ -33,7 +33,7 @@ JOURS_DU_MOIS = 31
 
 def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            regler_abonnement_paye, verifier_retrait, devises=lambda: {}, figer_devise=lambda ident, devise=None: None,
-           figer_devises_des_payeurs=lambda: None) -> None:
+           figer_devises_des_payeurs=lambda: None, etat_depassement=lambda ident, ligne, client: None) -> None:
     """`devises()` : la devise de chaque client ({client: CHF, EUR ou USD}), celle de sa fiche ou de son pays.
     `figer_devise(ident)` l'écrit dans sa fiche dès qu'il paie ; `figer_devises_des_payeurs()` le fait pour tous les payeurs,
     avant un changement de devise du catalogue. `regler_abonnement_paye` (routes_facturation.regler) : écrit l'abonnement, son
@@ -110,6 +110,9 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                 "recharges_conversations": ligne["recharges"]["conversations"],
                 "stripe": {k: ligne["stripe"][k] for k in ("relie", "encaissement", "fin_prevue")},
                 "retard_depuis": ligne["retard_depuis"],
+                # Son choix une fois ses conversations épuisées, et ce que le mois lui coûte déjà (atelier/depassement.py).
+                "depassement": await bd(etat_depassement, ident, ligne,
+                                        next((c for c in releve.get("clients") or [] if c["id"] == ident), None)),
                 # Payer par carte : pas encore d'abonnement Stripe, en essai ou parti, un forfait connu ; gérer : déjà client de Stripe.
                 "peut_payer": affiche is not None and not s.get("abonnement") and a.statut in ("essai", "parti") and not sur_facture,
                 "peut_gerer": bool(s.get("client")) and (bool(s.get("abonnement")) or a.statut == "parti")}

@@ -1,4 +1,5 @@
 import "server-only";
+import type { ChoixDepassement, Depassement } from "./depassement";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
@@ -147,6 +148,8 @@ export const accueil = {
     appel<{ version: number; manques?: string[]; a_brancher?: string[]; mise_en_service?: string }>(client, "/accueil/preparer", "POST", {}),
   // L'abonnement (lot E4.3) : sans revenu, coût ni marge ; le paiement et le portail chez Stripe, pour le client seul.
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
+  /** Le paiement à l'usage ou l'arrêt, une fois ses conversations épuisées (atelier/depassement.py). */
+  choisirDepassement: (client: string, choix: ChoixDepassement) => appel<{ choix: ChoixDepassement }>(client, "/depassement", "PUT", { choix }),
   /** Ses factures, lues chez Stripe : jamais un brouillon ni une facture à zéro (25.12.2026). */
   factures: (client: string) => appel<{ client: string; factures: FactureEntreprise[] }>(client, "/factures", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>
@@ -182,6 +185,8 @@ export type Abonnement = {
   stripe: { relie: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null };
   /** Le premier jour du retard de paiement (secondes). */
   retard_depuis?: number | null;
+  /** Absent d'un atelier d'avant le 28.12.2026. */
+  depassement?: Depassement | null;
   /** Payer par carte : un forfait, aucun abonnement chez Stripe, en essai ou résilié (l'atelier en décide). */
   peut_payer: boolean;
   /** Gérer son paiement chez Stripe : un abonnement chez Stripe, ou résilié après en avoir eu un. */

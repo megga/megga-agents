@@ -254,6 +254,9 @@ export const TA = {
     "accueil.activer": "Mettre en service, depuis l'espace du client",
     "accueil.regler": "Régler l'agent, depuis l'espace du client",
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
+    "accueil.depassement": "Choisir quoi faire des conversations épuisées, depuis l'espace du client", // nouveau, à valider par Julien
+    "depassement.choisir": "Noter le choix d'un client pour ses conversations épuisées", // nouveau, à valider par Julien
+    "depassement.regler": "Changer la marge et les taux du paiement à l'usage", // nouveau, à valider par Julien
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
     "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
@@ -580,6 +583,7 @@ export const TA = {
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,
   sansTarifCourt: "Sans tarif",
   videTarifs: "Aucun modèle n'a encore de tarif.",
+  depassementInvalide: "Réglage du dépassement invalide.",
   tarifsInvalides: "Tarifs invalides : un objet attendu.",
 
   // Le mode d'essai des versions : les deux sens d'un échange avec l'agent d'essai

@@ -85,7 +85,7 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `GET /clients/{id}/accueil` | tous | ce que l'agent d'accueil a noté (notes, modèle, prénom, dernier brouillon) et la présentation qu'il en tire |
 | `POST /clients/{id}/accueil` | tous | un tour de conversation avec l'agent d'accueil, en AG-UI (`RunAgentInput`) : la réponse au fil de l'eau |
 
-Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage), `PUT /admin/atelier/relais` et `POST /admin/atelier/relais/essai` (le relais des alertes de sa base : `docs/base-cloudflare/phase-5.md`, 5.12). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
+Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `POST /admin/clients/{id}/enveloppe` (`{vide}` : l'agent cesse de répondre aux visiteurs, ou reprend), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage), `PUT /admin/atelier/relais` et `POST /admin/atelier/relais/essai` (le relais des alertes de sa base : `docs/base-cloudflare/phase-5.md`, 5.12). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
 
 ## L'agent d'accueil des entreprises (lot E1)
 
@@ -224,6 +224,26 @@ Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tomb
 | `POST /stripe` (hors `/atelier`) | Stripe | ses événements, signés (`STRIPE_SIGNATURE`), refusés au-delà de 5 minutes |
 
 Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice.paid`), actif ; paiement refusé (`invoice.payment_failed`, `customer.subscription.updated` en `past_due`), en retard ; résilié (`customer.subscription.deleted`), parti. Une recharge est une facture du paquet de recharge du forfait, prélevée sur la carte de l'abonnement ; elle compte quand elle est payée, une seule fois par facture. Un client déjà abonné par Stripe n'a pas de second lien (`409`, il passerait deux fois à la caisse) : le portail change sa carte ou le résilie. La fin du paiement ne le rend actif que si Stripe le dit payé. Une facture de recharge n'est finalisée que par l'atelier, une fois sa ligne posée, et une recharge à zéro ne compte jamais. Garde-fous : rien sans un seuil choisi, une carte enregistrée et un client actif ; une tentative par heure et par client ; 5 tentatives au plus par mois d'abonnement ; chaque appel porte une clé d'idempotence.
+
+**Les conversations du mois épuisées** (28.12.2026, `atelier/depassement.py`, `atelier/routes_depassement.py`) : l'entreprise choisit ce qui se passe, avant de payer par carte, et peut changer d'avis à tout moment dans son espace.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `GET /depassement`, `PUT /depassement` | MEGGA | `{marge, devise_couts, taux}` : la marge en % (vide au départ, saisie par MEGGA) et ce que vaut une unité de la devise des tarifs en CHF, EUR et USD ; un taux ne s'invente pas. La marge ne s'écrit pas dans ce dépôt, qui est public, et aucune réponse ni aucun texte destiné à une entreprise ne la donne |
+| `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix}` : `usage` ou `arret` |
+
+- **`usage`** : l'agent continue. Chaque conversation au-delà de l'enveloppe se paie au coût des modèles de Google (`gemini-*`), plus la marge. Une seule facture part après la fin du mois d'abonnement, prélevée sur la carte ou envoyée si l'entreprise paie sur facture ou a résilié.
+- **`arret`** : rien n'est facturé en plus. L'agent ne répond plus aux visiteurs (WhatsApp, API) jusqu'au mois suivant ; il garde leurs messages et le leur dit une fois par jour. Les gens de l'entreprise lui parlent toujours.
+- **sans choix** : rien ne change pour les entreprises d'avant, recharge automatique comprise. Dès qu'un choix est fait, il remplace cette recharge.
+
+Le choix ne se propose que si le dépassement peut se facturer : un agent en service sur un modèle de Google, un tarif pour ce modèle, une marge réglée, un taux vers la devise de l'entreprise, un forfait qui comprend des conversations.
+
+Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au moins une heure après sa fin (ou le dernier connu après trois jours de silence). Le coût d'un jour se partage à parts égales entre ses conversations. L'atelier retient les rangs des conversations couvertes par le choix : aucune conversation d'avant le choix, d'un essai ou d'avant l'abonnement chez Stripe n'est facturée. Un tarif ou un taux qui manque garde le mois ouvert, et `GET /abonnements` dit lequel (`depassement.attente`). Sous 0,50, rien n'est facturé. La facture porte la clé `usage-{client}-{mois}`, cherchée chez Stripe avant d'être créée.
+
+Limites :
+- seuls les jetons des tours comptés par le relevé sont refacturés. La voix, les frais de Meta et les frais de carte restent à MEGGA ;
+- l'arrêt suit le relevé, pris tous les quarts d'heure : l'agent peut répondre à quelques conversations de trop, qui ne sont pas facturées ;
+- l'atelier, l'image et la porte se déploient ensemble. Avec une porte d'avant, l'arrêt échoue et se redemande à chaque passage.
 
 **La facturation des entreprises** (25.12.2026, `atelier/routes_facturation.py`) : un forfait du catalogue peut aussi se payer sur facture, et le palier Entreprise a son propre contrat.
 

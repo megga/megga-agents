@@ -72,6 +72,8 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/conversations/{personne}  le client seulement : les derniers échanges avec elle
   GET   /clients/{id}/alertes[?jours=7]         échecs, pannes du conteneur, écart avec l'annuaire
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
+  GET   /depassement, PUT /depassement          MEGGA : la marge et les taux du paiement à l'usage (routes_depassement)
+  PUT   /clients/{id}/depassement               MEGGA ou le client : ce qui se passe une fois ses conversations épuisées
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
   GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
   GET|PUT /clients/{id}/contrat, POST …/stripe/facturer, …/resilier, …/reprendre, GET …/factures, POST …/factures/{f}/payee
@@ -131,7 +133,7 @@ from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
 from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_facturation, routes_forfaits, routes_installations, routes_stripe
-from . import routes_parrainage
+from . import routes_depassement, routes_parrainage
 from . import moteur as journal_moteur
 from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
@@ -753,11 +755,15 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     facturation = routes_facturation.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
                                             client_de=client_de, stripe=stripe, devises=devises_des_clients, figer_devise=figer_devise,
                                             fiche_de=lambda ident: {**fiches.lire(ident), "pays": pays.tous(reglages).get(ident)})
+    depassements = routes_depassement.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
+                                             client_de=client_de, rassembler_tout=rassembler_tout, versions=versions,
+                                             lire_tarifs=lire_tarifs, porte=porte, stripe=stripe,
+                                             geste_client=routes_stripe.geste_client, devises=devises_des_clients)
     routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, regler_abonnement_paye=facturation.regler,
                            verifier_retrait=facturation.verifier_retrait,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
                            devises=devises_des_clients, figer_devise=figer_devise,
-                           figer_devises_des_payeurs=figer_devises_des_payeurs)
+                           figer_devises_des_payeurs=figer_devises_des_payeurs, etat_depassement=depassements.etat_client)
     routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")
@@ -858,7 +864,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                                       client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
                                       parrainages=parrainages, porte=porte, devises=devises_des_clients,
-                                      figer_devise=figer_devise)
+                                      figer_devise=figer_devise, depassements=depassements)
     au_demarrage.append(rattrapage.boucle)
     app.state.rattrapage = rattrapage
     app.include_router(r)

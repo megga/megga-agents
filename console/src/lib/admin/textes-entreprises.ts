@@ -230,6 +230,20 @@ export const TE = {
   conversationsN: (n: number) => pluriel(n, "conversation", "conversations"),
   conversationsPour: (n: number, prix: string) => `${pluriel(n, "conversation", "conversations")} pour ${prix}`,
   rechargesDuMois: (n: number, mois: string) => `${pluriel(n, "recharge", "recharges")}, ${mois}`,
+  // Les conversations du mois épuisées (28.12.2026, nouveau, à valider par Julien)
+  epuisees: "Conversations épuisées",
+  depassementChoix: { usage: "Paiement à l'usage", arret: "L'agent s'arrête" },
+  sansChoix: "Pas encore choisi",
+  agentSuspendu: "Agent arrêté : les conversations du mois sont épuisées.",
+  depassementAttente: (raison: string) => `Dépassement du mois dernier pas encore facturé, ${raison}.`,
+  dernierDepassement: "Dernier dépassement",
+  depassementTitres: { usage: "Passer au paiement à l'usage ?", arret: "Arrêter l'agent quand le forfait est épuisé ?" },
+  depassementEffets: {
+    usage: "Les conversations au-delà du forfait seront facturées à l'entreprise après la fin du mois. À faire seulement à sa demande.",
+    arret: "L'agent ne répondra plus aux visiteurs une fois les conversations du mois épuisées, jusqu'au mois suivant.",
+  },
+  depassementBoutons: { usage: "Paiement à l'usage", arret: "Arrêt au forfait" },
+  depassementNote: "Choix enregistré",
   suspendu: (code: string) => `${code}, suspendu`,
   // Identité (toile, kid) et Nouvelle entreprise (ken-nv) : les mêmes champs, les mêmes listes
   identite: "Identité",

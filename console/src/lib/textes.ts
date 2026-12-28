@@ -203,6 +203,17 @@ export const T = {
   reglerFacture: "Régler",
   voirFacture: "Voir",
   pdfFacture: "PDF",
+  // Les conversations du mois épuisées (28.12.2026, nouveau, à valider par Julien)
+  depassementTitre: "Quand vos conversations du mois sont épuisées",
+  depassementAChoisir: "Choisissez avant de payer. Vous pourrez changer d'avis ici à tout moment.",
+  depassementUsage: "Mon agent continue, je paie à l'usage",
+  depassementUsageDetail: "Les conversations en plus se paient selon la consommation de votre agent, au tarif à l'usage de MEGGA. Le montant du mois en cours se lit ici, et vous recevez une seule facture, après la fin du mois.",
+  depassementArret: "Mon agent s'arrête",
+  depassementArretDetail: "Rien n'est facturé en plus. Votre agent garde les messages reçus, mais n'y répond plus jusqu'au mois suivant. Vous êtes prévenu par e-mail avant.",
+  depassementEnCours: (n: string, montant: string | null) =>
+    montant === null ? `Conversations au-delà du forfait ce mois-ci : ${n}.` : `Conversations au-delà du forfait ce mois-ci : ${n}, soit environ ${montant}.`,
+  depassementEnregistrer: "Enregistrer mon choix",
+  agentSuspendu: "Vos conversations du mois sont épuisées : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous choisissez le paiement à l'usage.",
   // Le parrainage du client (docs/parrainage.md, nouveau) : à lui seul ; son code, un message prêt, ses nombres, et le code de
   // l'entreprise qui lui a recommandé MEGGA tant qu'il n'a rien payé.
   menuParrainage: "Parrainage",

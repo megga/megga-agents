@@ -129,6 +129,7 @@ Routes :
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
+  POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
   POST /interne/vider    attend la fin des tours en cours, avant un redémarrage (jeton INTERNE_TOKEN)
   POST /interne/oublier  {personne} sa conversation repart à neuf, le fil reste (jeton INTERNE_TOKEN)
   GET  /interne/rappels/{personne}   ses rappels en attente (jeton INTERNE_TOKEN)
@@ -673,6 +674,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   seconde_passe=getattr(relations, "seconde_passe", None),
                                   differe_parti=getattr(relations, "differe_parti", None),
                                   en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
+    conversations.plafond.suspendu = env.get("ENVELOPPE_VIDE") == "1"
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
     # de chaque tour, posés par-dessus la version en service, sans redémarrer.
@@ -1000,6 +1002,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("personne", conversations.debit_attente(qui, role))
         if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
             attente = conversations.plafond.attente()
             return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
         debit_cles.permis(cle)
@@ -1916,6 +1920,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not interne(requete):
             return Response("refusé", status_code=401)
         return await conversations.envoyer_rappels_echus(time.time())
+
+    @app.post("/interne/enveloppe")
+    async def interne_enveloppe(requete: Request):
+        """{vide} : les conversations du mois sont épuisées, l'agent ne répond plus aux visiteurs ; ou elles ne le sont plus."""
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        vide = (await corps_json(requete)).get("vide")
+        if not isinstance(vide, bool):
+            return erreur(400, "vide : vrai ou faux")
+        conversations.plafond.suspendu = vide
+        return {"vide": vide}
 
     @app.post("/interne/vider")
     async def interne_vider(requete: Request):

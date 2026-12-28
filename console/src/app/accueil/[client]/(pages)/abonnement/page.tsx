@@ -8,6 +8,7 @@ import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { jourDe } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
+import { ChoixDepassementClient } from "./depassement";
 import { FacturesClient } from "./factures";
 import { GesteStripe } from "./stripe";
 
@@ -37,9 +38,12 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
   const conversations = r.consommees === null ? TA.inconnu : T.conversationsSur(TA.nombre(r.consommees), TA.nombre(r.enveloppe));
   const retard = jourDe(r.retard_depuis);
   const fin = jourDe(r.stripe.fin_prevue);
+  const d = r.depassement ?? null;
+  const aChoisir = !!d?.disponible && d.choix === null;
   return (
     <>
       {titre}
+      {d?.suspendu && <Bandeau>{T.agentSuspendu}</Bandeau>}
       {retard && <Bandeau>{T.retardPaiement(retard)}</Bandeau>}
       {fin && <Bandeau etat="warn">{T.finAbonnement(fin)}</Bandeau>}
       <span><Pastille etat={ETAT[r.statut] ?? "faint"} texte={T.statuts[r.statut] ?? r.statut} /></span>
@@ -50,7 +54,8 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
       </div>
       {!!r.recharges_conversations && <p className="m-0 text-[13.5px] text-muted-ink">{T.rechargesDuMois(TA.nombre(r.recharges_conversations))}</p>}
       {r.stripe.encaissement === "facture" && <p className="m-0 text-[14px] text-muted-ink">{T.parFacture}</p>}
-      {r.peut_gerer ? <GesteStripe client={client} quoi="portail" surFacture={r.stripe.encaissement === "facture"} /> : r.peut_payer && <GesteStripe client={client} quoi="lien" />}
+      {d && (d.disponible || d.choix) && <ChoixDepassementClient key={d.choix} client={client} depassement={d} devise={r.devise} />}
+      {r.peut_gerer ? <GesteStripe client={client} quoi="portail" surFacture={r.stripe.encaissement === "facture"} /> : r.peut_payer && !aChoisir && <GesteStripe client={client} quoi="lien" />}
       <section className="flex flex-col gap-3">
         <h2 className="m-0 text-[18px] font-extrabold">{T.facturesTitre}</h2>
         <Suspense fallback={<p className="m-0 text-[14px] text-muted-ink">{T.lectureFactures}</p>}>

@@ -1,9 +1,11 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AbonnementEspace from "@/app/accueil/[client]/(pages)/abonnement/page";
 import { FacturesClient } from "@/app/accueil/[client]/(pages)/abonnement/factures";
 import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
+import { PUT as choisir } from "@/app/api/accueil/[client]/depassement/route";
+import { ChoixDepassementClient } from "@/app/accueil/[client]/(pages)/abonnement/depassement";
 import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
 import type { Base } from "@/lib/donnees/base";
 import { adresseStripe, entreesEspace } from "@/lib/espace";
@@ -26,6 +28,7 @@ vi.mock("@/lib/auth", async (original) => ({
   },
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
   },
@@ -53,6 +56,7 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
     appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
     if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
+    if (chemin === "/depassement") return Response.json({ client: CLIENT, choix: "usage" });
     if (chemin === "/factures") return Response.json({ client: CLIENT, factures: simule.factures });
     if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
     return Response.json(simule.abonnement);
@@ -79,6 +83,9 @@ function geste(n: unknown): ReactElement<{ quoi: string }> | null {
   const el = n as ReactElement<Record<string, unknown>>;
   return el.type === GesteStripe ? (el as ReactElement<{ quoi: string }>) : Object.values(el.props).map(geste).find(Boolean) ?? null;
 }
+
+const ChoixDepassementClientRendu = (depassement: Parameters<typeof ChoixDepassementClient>[0]["depassement"]) =>
+  createElement(ChoixDepassementClient, { client: CLIENT, depassement, devise: "USD" });
 
 describe("l'abonnement de l'espace", () => {
   it("au client seul dans le menu", () => {
@@ -128,6 +135,40 @@ describe("l'abonnement de l'espace", () => {
     expect(appels.at(-1)).toMatchObject({ methode: "GET", chemin: "/factures", entetes: { "x-megga-client": CLIENT } });
     simule.factures = [];
     expect(html(await FacturesClient({ client: CLIENT }))).toContain(T.aucuneFacture);
+  });
+
+  it("les conversations épuisées : choisir avant de payer, sans rien de coché ; puis le choix, le mois en cours et l'arrêt se lisent", async () => {
+    const d = { choix: null, disponible: true, suspendu: false, conversations: null, montant: null };
+    simule.abonnement = { ...ABONNEMENT, depassement: d };
+    const avant = await page();
+    expect(geste(avant)).toBeNull(); // pas de bouton de paiement sans choix
+    const e = (t: string) => t.replaceAll("'", "&#x27;");
+    for (const t of [T.depassementTitre, T.depassementAChoisir, T.depassementUsageDetail, T.depassementArretDetail]) expect(html(avant), t).toContain(e(t));
+    expect(html(avant)).not.toContain("checked");
+    simule.abonnement = { ...ABONNEMENT, depassement: { ...d, choix: "arret", suspendu: true, conversations: 3, montant: 3.24 } };
+    const apres = await page();
+    expect(geste(apres)?.props.quoi).toBe("lien");
+    expect(html(apres).match(/checked/g)).toHaveLength(1);
+    expect(html(apres)).toContain(e(T.agentSuspendu));
+    expect(html(apres)).toContain(e(T.depassementEnCours("3", TA.montantEn(3.24, "USD"))));
+    // Pas proposé et rien de choisi : rien ne s'affiche, et le paiement reste ouvert.
+    simule.abonnement = { ...ABONNEMENT, depassement: { ...d, disponible: false } };
+    const sans = await page();
+    expect(html(sans)).not.toContain(e(T.depassementTitre));
+    expect(geste(sans)?.props.quoi).toBe("lien");
+    // Un tarif manque : le nombre se dit, sans montant inventé.
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", conversations: 3 }))).toContain(e(T.depassementEnCours("3", null)));
+  });
+
+  it("la route du choix : au client seul, deux valeurs, au nom du client", async () => {
+    const put = (qui: string, choix: unknown, origine = "http://localhost") => choisir(new Request(`http://localhost/api/accueil/${CLIENT}/depassement`, {
+      method: "PUT", headers: { origin: origine, "x-essai-qui": qui, "content-type": "application/json" }, body: JSON.stringify({ choix }) }), { params: Promise.resolve({ client: CLIENT }) });
+    expect((await put("chef", "usage")).status).toBe(403);
+    expect((await put("client", "autre")).status).toBe(400);
+    expect((await put("client", "usage", "https://ailleurs.test")).status).toBe(403);
+    expect(appels).toEqual([]);
+    expect((await put("client", "usage")).status).toBe(200);
+    expect(appels).toMatchObject([{ methode: "PUT", chemin: "/depassement", corps: { choix: "usage" }, entetes: { "x-megga-client": CLIENT } }]);
   });
 
   it("sans abonnement, une phrase ; à l'équipe de MEGGA, la page n'existe pas", async () => {

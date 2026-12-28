@@ -123,6 +123,8 @@ class Debit:
 
 
 TROP_JOUR = "J'ai beaucoup échangé aujourd'hui et je dois m'arrêter là. Je reprends demain."
+# Les conversations du mois sont épuisées et l'entreprise n'a pas pris le paiement à l'usage (atelier/depassement.py).
+SUSPENDU = "Je ne peux pas vous répondre pour le moment. Votre message est bien enregistré."
 PAR_PERSONNE_JOUR = 100  # tours par jour pour un visiteur, un partenaire, une personne venue par API
 CLIENT_JOUR = 2000  # tours par jour pour tous ceux-là ensemble
 SANS_PLAFOND = ("gestionnaire",)  # les gens du client ne sont jamais arrêtés
@@ -144,6 +146,8 @@ class Plafond:
         self._total = 0
         self._prevenus: set[str] = set()
         self._signales: set[str] = set()
+        # Posé par la porte : au démarrage du conteneur (ENVELOPPE_VIDE), puis à chaque changement (/interne/enveloppe).
+        self.suspendu = False
 
     def _aujourdhui(self, maintenant: float | None) -> None:
         jour = time.strftime("%Y-%m-%d", time.gmtime(time.time() if maintenant is None else maintenant))
@@ -151,7 +155,11 @@ class Plafond:
             self._jour, self._personnes, self._total, self._prevenus, self._signales = jour, {}, 0, set(), set()
 
     def libre(self, personne: str, role: str, maintenant: float | None = None) -> str | None:
-        """None si un tour est permis ; sinon « personne » ou « client », le plafond atteint. Ne compte rien."""
+        """None si un tour est permis ; sinon « personne » ou « client », le plafond atteint, ou « enveloppe », l'agent
+        suspendu faute de conversations (jamais pour les gens du client). Ne compte rien."""
+        if self.suspendu and role not in SANS_PLAFOND:
+            self._aujourdhui(maintenant)  # la personne est prévenue une fois par jour, comme pour un plafond
+            return "enveloppe"
         if role in SANS_PLAFOND and role not in self.par_role:
             return None
         self._aujourdhui(maintenant)

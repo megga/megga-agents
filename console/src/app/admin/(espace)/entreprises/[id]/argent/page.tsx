@@ -19,6 +19,7 @@ import { vueAdmin, vueAtelier } from "@/lib/parrainage";
 import { LienPaiement } from "../../../argent/paiement";
 import { BoutonRecharge } from "../../../argent/recharge";
 import { ChangerCode } from "./code";
+import { ChoisirDepassement } from "./depassement";
 import { AppliquerPrix, GesteContrat, PayerSurFacture, Reprendre, Resilier } from "./facturation";
 import { Factures } from "./factures";
 
@@ -106,6 +107,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   const recharge = ligne && l?.recharge && !l.stripeRelie && !l.rechargeEnCours ? l.recharge : null;
   const s = ligne?.stripe ?? null;
   const contrat = ligne?.contrat ?? null;
+  const dep = ligne?.depassement ?? null;
   const devise = ligne?.devise ?? (c instanceof RefusChamps ? null : c.devise) ?? v.devise;
   const encaissement = l?.stripeRelie ? (s?.encaissement ?? "carte") : null;
   const retard = jourDe(ligne?.retard_depuis);
@@ -199,11 +201,15 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
                 ] : []),
                 [TE.statut, TA.statutsAbonnement[l.statut]],
                 [TE.debut, dateCourte(ligne?.abonnement.debut) ?? TA.inconnu],
+                ...(dep ? [[TE.epuisees, dep.choix ? TE.depassementChoix[dep.choix] : TE.sansChoix] as [string, string]] : []),
+                ...(dep?.facture ? [[TE.dernierDepassement, TE.conversationsPour(dep.facture.conversations, TA.montantEn(dep.facture.montant, dep.facture.devise))] as [string, string]] : []),
                 [TE.rechargeSous, ligne?.abonnement.seuil_recharge == null ? TE.jamais : TE.conversationsN(ligne.abonnement.seuil_recharge)],
               ]}
             />
             {contrat && contrat.mise_en_service > 0 && l.stripeRelie && !s?.mise_en_service_facturee && <p className="ken-vide">{TE.miseEnServiceAFacturer}</p>}
-            {geste && <div className="ken-bas">{geste}</div>}
+            {dep?.suspendu && <p className="ken-vide">{TE.agentSuspendu}</p>}
+            {dep?.attente && <p className="ken-vide">{TE.depassementAttente(dep.attente)}</p>}
+            {geste && <div className="ken-bas">{geste}{dep && l.statut !== "parti" && <ChoisirDepassement id={id} choix={dep.choix} />}</div>}
           </section>
         </>
       ) : (

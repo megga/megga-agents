@@ -238,6 +238,11 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
         noter_facture(abonnements, client, o, "abonnement", "payee" if genre == "invoice.paid" else "refusee", quand)
         a_voir()
         return "mise en service payée" if genre == "invoice.paid" else "mise en service refusée"
+    if meta.get("type") == "usage" and genre in ("invoice.paid", "invoice.payment_failed"):
+        # Les conversations au-delà du forfait (atelier/depassement.py) : une rentrée, jamais le statut ni l'enveloppe.
+        noter_facture(abonnements, client, o, "usage", "payee" if genre == "invoice.paid" else "refusee", quand)
+        a_voir()
+        return "dépassement payé" if genre == "invoice.paid" else "dépassement refusé"
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
@@ -441,7 +446,7 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
 
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            stripe: Stripe | None, secret: str | None, registre: Evenements, parrainages: Parrainages | None = None,
-           porte=None, devises=lambda: {}, figer_devise=lambda ident, devise=None: None) -> SimpleNamespace:
+           porte=None, devises=lambda: {}, figer_devise=lambda ident, devise=None: None, depassements=None) -> SimpleNamespace:
     """Les routes de Stripe ; rend le rattrapage (boucle, à lancer au démarrage du serveur, et son état, pour /sante).
     `devises()` : la devise de chaque client ({client: CHF, EUR ou USD})."""
     verrou = asyncio.Lock()
@@ -498,6 +503,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return SimpleNamespace(forfait=f, annuel=a.rythme == "annuel", devise=devise, prix=vendu["prix"], mise=mise, retour=retour, achat=achat)
 
         v = await vente()
+        if qui.role == "client" and depassements is not None:
+            await bd(depassements.exiger_choix, ident)
         async with sessions[ident]:  # deux clics, deux onglets : une seule session de paiement ouverte à la fois
             def reutilisable(etat: dict) -> str | None:
                 o = etat.get("session") or {}
@@ -593,7 +600,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             if not await suivre_tous(stripe, abonnements, bd, vus):
                 return {"branche": True, "recharges": [], "attente": "stripe"}
             reprises = await reprendre_les_recharges()
-            return {"branche": True, "recharges": [*reprises, *await recharger_sous_le_seuil()]}
+            usages = await depassements.passage() if depassements is not None else []
+            return {"branche": True, "recharges": [*reprises, *await recharger_sous_le_seuil()], **({"depassements": usages} if usages else {})}
 
     async def reprendre_les_recharges() -> list[dict]:
         """Les recharges décidées dont Stripe n'a pas dit la fin (une coupure, l'atelier arrêté) : finies avant d'en décider d'autres."""
@@ -674,6 +682,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             if (a.statut != "actif" or a.seuil_recharge is None or f is None or f.recharge is None or not s.get("abonnement")
                     or ligne["reste"] > a.seuil_recharge or prix_en(f.recharge, devise) is None):
                 continue  # sans prix de la recharge dans la devise du client : jamais un prix converti
+            if (s.get("usage") or {}).get("choix"):
+                continue  # l'entreprise a choisi : le paiement à l'usage remplace la recharge, et l'arrêt n'en veut pas
             prix_recharge = prix_en(f.recharge, devise)
             en_cours = s.get("recharge_en_cours") or {}
             if en_cours and maintenant - en_cours.get("quand", 0) < EN_COURS_S:

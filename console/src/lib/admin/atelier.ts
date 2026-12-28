@@ -1,4 +1,5 @@
 import "server-only";
+import type { ChoixDepassement, ReglageDepassement } from "@/lib/depassement";
 import { Refus } from "@/lib/agents";
 import { estChamp, type ChampErreur } from "./champs";
 import type { Devise, FactureAtelier } from "./argent-devises";
@@ -97,6 +98,13 @@ export type LignePayant = {
   contrat?: Contrat | null;
   /** Le premier jour du retard de paiement (secondes). */
   retard_depuis?: number | null;
+  /** Le choix de l'entreprise pour ses conversations épuisées ; attente : ce qui manque pour facturer un mois fini. Absent avant le 28.12.2026. */
+  depassement?: {
+    choix: ChoixDepassement | null;
+    suspendu: boolean;
+    attente: string | null;
+    facture: { mois: string; montant: number; devise: string; conversations: number } | null;
+  };
   mois: { debut: string };
   enveloppe: number;
   consommees: number;
@@ -509,6 +517,9 @@ export const atelier = {
   releves: (jours: Jours | 2 | 14 | 31 | 60) => lire<Releves>(`/releves?jours=${jours}`),
   tarifs: () => lire<Tarifs>("/tarifs"),
   reglerTarifs: (corps: Corps) => ecrire<Tarifs>("/tarifs", "PUT", corps),
+  depassement: () => lire<ReglageDepassement>("/depassement"),
+  reglerDepassement: (corps: Corps) => ecrire<ReglageDepassement>("/depassement", "PUT", corps),
+  choisirDepassement: (id: string, choix: ChoixDepassement) => ecrire<{ client: string; choix: ChoixDepassement }>(`${c(id)}/depassement`, "PUT", { choix }),
   alertesEnvoyees: () => lire<AlertesEnvoyees>("/alertes"),
   reglerAlertes: (regles: unknown[]) => ecrire<{ regles: RegleAlerte[] }>("/alertes/regles", "PUT", regles),
   ajouterDestination: (corps: Corps) => ecrire<Destination & { secret?: string }>("/alertes/destinations", "POST", corps),
