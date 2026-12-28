@@ -151,7 +151,7 @@ def avancer(u: dict, a: Abonnement, s: dict, conversations: int | None, client: 
     elif paye(a, s) and (u.get("essai") or u.get("parti")):
         # Un premier paiement, ou un retour : les conversations achetées commencent là. Un retour ne remet pas à zéro ce que
         # ce mois doit déjà à l'usage.
-        if u.get("essai") or not tranches_de(u):
+        if u.get("essai") or not tranches_de(u) or rang <= comprises(u):
             u["offertes"] = rang
         u = {k: v for k, v in u.items() if k not in ("essai", "parti")}
     if u.get("choix") == "usage" and paye(a, s):

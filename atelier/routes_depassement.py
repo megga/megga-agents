@@ -30,6 +30,7 @@ from .suivi_stripe import envoyer_ou_retenir
 
 log = logging.getLogger("megga.atelier")
 JOURS_DU_MOIS = 31
+TROP_ANCIEN = "relevé trop ancien, à facturer à la main"
 ECHEANCE_J = 30  # l'échéance d'une facture envoyée quand le contrat n'en dit pas
 
 
@@ -99,12 +100,12 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         deja = (await bd(abonnements.stripe, ident)).get("usage") or {}
         if not (choix == "arret" and deja.get("choix")) and (raison := await bd(indisponible, ident)):
             raise Refus(409, f"choix indisponible : {raison}" if qui.role == "megga" else "ce choix n'est pas proposé pour votre agent")
-        quand, en_essai = int(time.time()), getattr((await bd(abonnements.tous)).get(ident), "statut", None) == "essai"
+        quand, statut = int(time.time()), getattr((await bd(abonnements.tous)).get(ident), "statut", None)
 
         def change(actuel: dict) -> dict:
             u = {**(actuel.get("usage") or {}), "choix": choix, "quand": quand, "par": qui.role}
-            if en_essai:  # noté ici : l'entreprise paie souvent aussitôt, avant le premier passage
-                u["essai"] = True
+            if statut in ("essai", "parti"):  # noté ici : l'entreprise paie souvent aussitôt, avant le premier passage
+                u[statut] = True
             u["historique"] = [*(u.get("historique") or []), {"choix": choix, "quand": quand, "par": qui.role}][-20:]
             if choix == "usage" and actuel.get("suspendu") and u.get("mois") and u.get("depuis") is None:
                 # Un agent suspendu reprend à l'instant : ce qui suit se paie dès maintenant, sans attendre le passage.
@@ -122,10 +123,10 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         """MEGGA a facturé elle-même un mois que l'atelier ne peut plus clore (relevé trop ancien) : il quitte les mois à clore."""
         megga(qui)
         client_de(qui, ident)
-        est_la = lambda actuel: any(m["mois"] == mois for m in (actuel.get("usage") or {}).get("a_clore") or [])  # noqa: E731
+        est_la = lambda actuel: any(m["mois"] == mois and m.get("attente") == TROP_ANCIEN for m in (actuel.get("usage") or {}).get("a_clore") or [])  # noqa: E731
         if abonnements.fusionner_stripe(ident, lambda actuel: {"usage": {**actuel["usage"], "a_clore": [
                 m for m in actuel["usage"]["a_clore"] if m["mois"] != mois]}}, est_la) is None:
-            raise Refus(404, "aucun mois à clore à cette date")
+            raise Refus(404, "aucun mois à facturer à la main à cette date")
         return {"client": ident, "mois": mois, "regle": True}
 
     serrure = asyncio.Lock()
@@ -182,7 +183,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         taux = d.taux_vers(x, tarifs.devise, devise)
         autres = [y for y in u["a_clore"] if y["mois"] != m["mois"]]
         meme = lambda actuel: actuel.get("usage") == u and not actuel.get("usage_a_facturer")  # noqa: E731
-        attente = ("relevé trop ancien, à facturer à la main" if (aujourdhui - date.fromisoformat(m["mois"])).days >= JOURS_LUS_MAX else
+        attente = (TROP_ANCIEN if (aujourdhui - date.fromisoformat(m["mois"])).days >= JOURS_LUS_MAX else
                    None if not nombre else
                    f"tarif manquant : {', '.join(sans_tarif)}" if sans_tarif else
                    f"taux manquant : {tarifs.devise} vers {devise}" if taux is None else

@@ -133,6 +133,25 @@ def test_un_retour_dans_le_meme_mois_ouvre_un_forfait_neuf():
     c = relevé({"2026-11-01": jour(400)})
     u = d.avancer(d.avancer(u, parti, {}, 200, c, j), a, {"abonnement": "s2"}, 200, c, j)
     assert d.comprises(u) == 200 and u["tranches"] == [[0, 400]]
+    # Rien n'était dû : le second forfait s'ajoute au premier.
+    c = relevé({"2026-11-01": jour(150)})
+    u = d.avancer({"choix": "usage"}, a, s, 200, relevé({}), j)
+    u = d.avancer(d.avancer(u, parti, {}, 200, c, j), a, {"abonnement": "s2"}, 200, c, j)
+    assert d.comprises(u) == 350
+
+
+def test_les_bords_du_calcul():
+    a, s, j = Abonnement(forfait="essentiel", statut="actif", debut="2026-11-01"), {"abonnement": "s"}, date(2026, 11, 20)
+    c = relevé({"2026-11-01": jour(5)}, releve_le=1000)
+    # Résiliée juste après être revenue à l'arrêt : la tranche se ferme sans attendre un relevé de plus.
+    assert d.avancer({"choix": "arret", "quand": 2000, "mois": "2026-11-01", "fin": "2026-12-01", "depuis": 2},
+                     a.model_copy(update={"statut": "parti"}), {}, 200, c, j)["tranches"] == [[2, 5]]
+    # Même avec un relevé à l'heure, un mois ne se clôt pas avant une heure ; sans tranche ouverte, le suivant n'en ouvre pas.
+    fin = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
+    assert not d.pret_a_clore({"fin": "2026-12-01"}, {"releve_le": fin + 3600}, fin + 3599)
+    assert d.rouvrir({"mois": "2026-11-01", "fin": "2026-12-01", "depuis": None}, a)["depuis"] is None
+    assert not d.doit_se_taire("arret", 0, 0) and d.doit_se_taire("arret", 10, 0) and not d.doit_se_taire("usage", 10, 0)
+    assert s
 
 
 def test_les_paliers_du_paiement_a_l_usage():
@@ -387,7 +406,9 @@ def test_l_essai_ne_s_arrete_pas_et_n_entame_pas_le_mois_paye(t):
     assert (vu["enveloppe"], vu["consommees"], vu["reste"]) == (450, 250, 200) and t.porte.enveloppes == []
 
 
-def test_payer_juste_apres_avoir_choisi(t):
+@pytest.mark.parametrize("statut", ["essai", "parti"])
+def test_payer_juste_apres_avoir_choisi(t, statut):
+    t.db.statut("exemple", statut)
     t.porte.client = relevé({JOUR.isoformat(): jour(250, 1)})
     choisir(t, "arret")
     payer(t)  # aucun passage entre les deux
@@ -482,6 +503,18 @@ def test_resiliee_entre_la_cloture_et_la_facture_la_carte_n_est_pas_prelevee(t, 
     assert t.db.stripe("exemple")["usage_impayes"][0]["des"] > time.time() + 29 * 86_400
 
 
+def test_payee_sur_facture_l_usage_s_envoie_et_seules_ses_recharges_comptent(t):
+    payer(t)
+    mois = mois_fini(t, [jour(300, 300_000_000)])
+    t.db.fusionner_stripe("exemple", {"encaissement": "facture", "echeance_jours": 45})
+    quand = datetime.combine(mois + timedelta(days=2), datetime.min.time(), timezone.utc).timestamp()
+    t.db.recharger("exemple", 40, 1, "manuel", quand)
+    t.db.recharger("autre", 60, 1, "manuel", quand)
+    passer(t)
+    f = factures(t)[-1]
+    assert f["collection_method"] == "send_invoice" and f["days_until_due"] == "45" and f["metadata[conversations]"] == "60"
+
+
 def test_un_mois_en_attente_ne_fait_pas_payer_apres_une_resiliation(t):
     """Un tarif manque : le mois reste à clore, et le suivant continue de suivre le choix et la résiliation."""
     payer(t)
@@ -526,6 +559,7 @@ def test_un_petit_montant_ne_se_facture_pas_et_un_tarif_absent_attend(t):
     mois = mois_fini(t, [jour(300, 300_000_000, modele="gemini-inconnu")])
     assert "depassements" not in passer(t) and usage(t)["a_clore"][0]["mois"] == mois.isoformat() and "gemini-inconnu" in usage(t)["a_clore"][0]["attente"]
     assert "gemini-inconnu" in t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["depassement"]["attente"]
+    assert t.delete(f"/atelier/clients/exemple/depassement/{mois.isoformat()}", headers=MEGGA).status_code == 404  # il attend un tarif : la dette reste
     t.put("/atelier/tarifs", headers=MEGGA, json={**TARIFS, "modeles": {**TARIFS["modeles"], "gemini-inconnu": {"entree": 1, "sortie": 1}}})
     assert passer(t)["depassements"][0]["resultat"] == "paid" and usage(t)["a_clore"] == []
 
