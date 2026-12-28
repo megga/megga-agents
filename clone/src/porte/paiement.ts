@@ -88,6 +88,55 @@ async function essaiPossible(env: Env, f: Fiche, essaiPris: boolean, mode: "test
 }
 
 /**
+ * L'essai d'un abonnement est-il accordé ? Rejouable : un essai accordé le reste, sauf si sa carte devient celle d'un autre.
+ * - « plein » : le mois est plein depuis l'ouverture de la page. Rien n'est noté dans `essais` : la personne garde son droit à un
+ *   essai.
+ * - « pris » : la carte a servi à l'essai d'un autre, ou ce titulaire a déjà présenté un autre essai.
+ *
+ * La carte est lue d'abord : une panne de Stripe ne laisse rien de noté. La place du mois, l'adresse et la carte s'écrivent
+ * ensuite dans une seule transaction (`batch`), qui compte aussi les places : des pages payées au même instant ne dépassent pas
+ * le plafond, et celui qui arrive trop tard ne perd rien. La place se prend une fois par titulaire et jamais avec la carte d'un
+ * autre, sinon une seule carte derrière beaucoup d'adresses fermerait l'essai à tous.
+ */
+async function accorderEssai(env: Env, f: Fiche, a: Abonnement, mode: "test" | "reel"): Promise<"accorde" | "plein" | "pris"> {
+  const moi = await instanceDe(env, f.id, f.zone);
+  // Lu avant d'écrire : un abonnement déjà payé n'est pas un essai, et un second essai ne prend pas de place ni ne note sa carte.
+  const connu = await moi.essaiPresente(a.id, false);
+  if (connu === "paye") return "accorde";
+  if (connu === "autre") return "pris";
+  let carte: string | null = null;
+  if (a.moyen) {
+    const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
+    if (pm.card?.fingerprint) carte = await hmac(env.CLE_ANNUAIRE, `carte:${pm.card.fingerprint}`);
+  }
+  const maintenant = Date.now();
+  const place = `place:${f.id}`;
+  // ?1 le mode, ?2 le titulaire, ?3 sa place, ?4 la carte (NULL sans empreinte : jamais celle d'un autre).
+  const A_SA_PLACE = "EXISTS (SELECT 1 FROM essais WHERE empreinte = ?3 AND mode = ?1)";
+  const CARTE_D_UN_AUTRE = "EXISTS (SELECT 1 FROM essais WHERE empreinte = ?4 AND mode = ?1 AND titulaire != ?2)";
+  const base = [mode, f.id, place, carte] as const;
+  const noter = (empreinte: string, genre: "courriel" | "carte") =>
+    env.ANNUAIRE.prepare(`INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) SELECT ?5, ?6, ?2, ?1, ?7 WHERE ${A_SA_PLACE} OR ${CARTE_D_UN_AUTRE}`).bind(...base, empreinte, genre, maintenant);
+  const r = await env.ANNUAIRE.batch<{ place: number; autre: number }>([
+    env.ANNUAIRE.prepare(
+      "INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) SELECT ?3, 'place', ?2, ?1, ?5 " +
+        `WHERE NOT ${CARTE_D_UN_AUTRE} AND (SELECT COUNT(*) FROM essais WHERE mode = ?1 AND genre = 'place' AND le >= ?6) < ?7`,
+    ).bind(...base, maintenant, debutDuMois(), Number(env.PLACES_GRATUITES)),
+    noter(f.empreinte_courriel, "courriel"),
+    ...(carte ? [noter(carte, "carte")] : []),
+    env.ANNUAIRE.prepare(`SELECT ${A_SA_PLACE} AS place, ${CARTE_D_UN_AUTRE} AS autre`).bind(...base),
+  ]);
+  const vu = r[r.length - 1].results[0];
+  // Un essai que l'instance tient déjà ne dépend plus des places du mois.
+  if (!vu.place && !vu.autre && connu !== "tenu") return "plein";
+  // Accordé ou refusé pour sa carte, cet abonnement compte comme l'essai du titulaire : le suivant n'en est plus un.
+  const presente = await moi.essaiPresente(a.id, true);
+  // Payé pendant la lecture de la carte (« Commencer maintenant ») : gardé.
+  if (presente === "paye") return "accorde";
+  return presente !== "autre" && !vu.autre ? "accorde" : "pris";
+}
+
+/**
  * Ce que la console montre : l'état, les prix dans la devise du titulaire, l'essai encore possible. Un abonnement dont la
  * période est finie sans nouvelles de Stripe (un événement perdu) est relu au passage.
  */
@@ -276,33 +325,21 @@ async function rembourserTout(env: Env, abonnement: string, motif: string): Prom
 
 /**
  * L'abonnement relu chez Stripe, appliqué à l'instance puis recopié dans l'annuaire (offre, statut, client, abonnement, mode).
- * L'essai est noté (l'adresse et la carte) ; une carte qui a déjà servi à l'essai d'un autre titulaire arrête cet essai (rien
- * n'a été prélevé) : le titulaire revient sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
+ * Un essai n'est gardé que s'il est accordé (accorderEssai) ; sinon il est arrêté (rien n'a été prélevé) : le titulaire revient
+ * sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
  * vivant, que l'instance ne prend pas, est arrêté et remboursé.
  */
 async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnement, evenement: string, facture?: Precisions["facture"]): Promise<Resultat | null> {
   const mode = modePaiement(env, f.id);
   if (mode === "coupe" || a.mode !== mode) return null;
   const p: Precisions = facture ? { facture } : {};
-  const maintenant = Date.now();
   if (a.etat === "essai") {
-    await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'courriel', ?, ?, ?)").bind(f.empreinte_courriel, f.id, mode, maintenant).run();
-    if (a.moyen) {
-      const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
-      const empreinte = pm.card?.fingerprint ? await hmac(env.CLE_ANNUAIRE, `carte:${pm.card.fingerprint}`) : null;
-      if (empreinte) {
-        await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'carte', ?, ?, ?)").bind(empreinte, f.id, mode, maintenant).run();
-        const deja = await env.ANNUAIRE.prepare("SELECT titulaire FROM essais WHERE empreinte = ? AND mode = ?").bind(empreinte, mode).first<{ titulaire: string }>();
-        if (deja && deja.titulaire !== f.id) {
-          const arrete = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
-          a = lireAbonnement(arrete) ?? a;
-          p.essaiPris = true;
-        }
-      }
+    const reponse = await accorderEssai(env, f, a, mode);
+    if (reponse !== "accorde") {
+      const arrete = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
+      a = lireAbonnement(arrete) ?? a;
+      if (reponse === "pris") p.essaiPris = true;
     }
-    // La place du mois, prise une fois par titulaire et seulement quand l'essai est accordé : un essai refusé pour sa carte n'en
-    // prend pas, sinon une seule carte derrière beaucoup d'adresses fermerait l'essai à tous.
-    if (!p.essaiPris) await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'place', ?, ?, ?)").bind(`place:${f.id}`, f.id, mode, maintenant).run();
   }
   // Un impayé : le montant et la date de la facture refusée, pour les e-mails, quel que soit l'événement qui l'apprend.
   if (a.etat === "impaye" && !p.facture) {
