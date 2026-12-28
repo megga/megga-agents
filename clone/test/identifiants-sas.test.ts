@@ -248,13 +248,11 @@ describe("un téléphone ou un numéro d'assuré qui touche un UUID, ou s'y trou
     cache("756.92 17076985-4abc-4abc-8abc-abcdefabcdef", "756", "17076985");
   });
 
-  it("un numéro qui n'est dans un UUID qu'en apparence se lit comme avant", () => {
+  it("ce qui n'est pas un UUID se lit comme tout texte", () => {
     for (const t of [
-      // Que des chiffres ; ni la version ni la variante de la norme.
       "48291730-1234-4123-8123-123456789012",
       "48291730-ab12-0c3d-8e5f-0a1b2c3d4e5f",
       "48291730-ab12-4c3d-7e5f-0a1b2c3d4e5f",
-      // Un groupe trop court ou trop long, un signe qui n'est pas hexadécimal, d'autres séparateurs.
       "48291730-ab1-4c3d-8e5f-0a1b2c3d4e5f",
       "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5",
       "48291730-ab12-4c3d-8e5f-0a1b2c3d4e5f0",

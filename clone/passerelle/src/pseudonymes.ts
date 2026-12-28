@@ -1129,7 +1129,7 @@ function enCellules(x: string): [debut: number, fin: number][] {
   }
   return trouves;
 }
-/** Un UUID de la norme (RFC 9562) : sa version, sa variante, et une lettre au moins. Trente-deux chiffres sont un numéro. */
+/** Un UUID tel que l'écrit la norme (RFC 9562). */
 const DE_LA_NORME = /^(?=.*[a-f]).{8}-.{4}-[1-8].{3}-[89ab]/i;
 /** Le seul où se lit un téléphone : son premier groupe est en chiffres, ou douze chiffres s'y suivent, d'un « 0 ». */
 const A_CHIFFRES = /^\d{8}-|-0\d{3}-\d{4}-\d{4}-|-0\d{11}$/;
@@ -1166,7 +1166,7 @@ function porteTelephone(texte: string, debut: number, fin: number): boolean {
 }
 /**
  * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
- * n'en prolongent pas un. Celui qui porte un téléphone, ou n'est pas de la norme, y reste lisible.
+ * n'en prolongent pas un.
  */
 const sansUuid = (texte: string, uuids: Plage[]): string =>
   voiler(
