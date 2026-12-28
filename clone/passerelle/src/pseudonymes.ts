@@ -1104,8 +1104,13 @@ const FIN_DE_CHAMP = `(?:\\s{0,8}$|\\s{0,8}[,;)\\]}|"“”«»<>\\u00b7•\\\\]
 const VILLE = `${pasUneVille(VOIES_SURES)}${MOT_DE_VILLE}(?:(?:[ -]{1,8}${LA_RUE_D_APRES}(?!${UN_NOM_ENTIER})|(?:-\\p{Ll}{1,12}){1,4}-(?!${UNE_ANNONCE}|${TITRE}${FIN_DE_TITRE})|-\\p{Ll}['’]|(?:-(?!${UNE_ANNONCE}|(?:à|a|de|avec|pour|chez) )\\p{Ll}{1,30}){1,4} {1,8}${LA_RUE_D_APRES}(?!${MOT_PROPRE}${BLANC}{1,8}${MOT_PROPRE}))${MOT_DE_VILLE})*(?:(?:-(?!${UNE_ANNONCE}|(?:à|a|de|avec|pour|chez) )\\p{Ll}{1,30}){1,4}(?![${LETTRE}-]))?`;
 /** Un code postal et sa ville. `an` : ce qui se lit aussi comme une année (« 2000 Neuchâtel », « 1950 Sion »). */
 const CODE_ET_VILLE = (an = "(?!(?:19|20)\\d\\d\\b)") => `(?:(?:CH|F|D|B|L)-)?${an}\\d{4,5}[ \\t]+${VILLE}`;
+/** Un long nombre écrit par groupes (une carte, un numéro d'assuré) : son premier groupe n'est ni un numéro de maison ni celui d'une case postale. */
+const ENTRE_CHIFFRES = "(?:[^\\S\\n\\r\\u2028\\u2029]|[.-]){1,2}";
+const NOMBRE_PAR_GROUPES = `(?:\\d{4}${ENTRE_CHIFFRES}(?:\\d{4}${ENTRE_CHIFFRES}\\d{4}${ENTRE_CHIFFRES}\\d{1,4}|\\d{6}${ENTRE_CHIFFRES}\\d{4,5})|\\d{3}-\\d\\d-\\d{4})(?!\\d)`;
+/** Ce qui précède le dernier groupe d'un tel nombre. Derrière un nombre complet, un code postal en est un. */
+const DEBUT_PAR_GROUPES = `(?:(?<!\\d${ENTRE_CHIFFRES})(?:\\d{4}${ENTRE_CHIFFRES}){3}|\\d{4}${ENTRE_CHIFFRES}\\d{6}${ENTRE_CHIFFRES}|\\d{3}-\\d\\d-)`;
 /** Un numéro et sa lettre (« 18 », « 18b », « 18 bis », « 18 B » au bout du champ). « 14h » est une heure, « 12m » une longueur, « 12 bis 14. Mai » deux jours. */
-const UN_NUMERO = `[1-9]\\d{0,3}(?!\\d)(?:${SUR_LA_LIGNE}?${deuxCasses("ter|quater")}|${deuxCasses("bis")}|${SUR_LA_LIGNE}${deuxCasses("bis")}(?!${SUR_LA_LIGNE}\\d{1,2}(?:\\.${SUR_LA_LIGNE}|[./]\\d{1,2}(?!\\d)))|${deuxCasses("[a-gi-ln-z]")}|${SUR_LA_LIGNE}${deuxCasses("[a-gi-ln-z]")}(?!\\.[mM]\\.)(?=${FIN_DE_CHAMP}))?(?![${LETTRE}])`;
+const UN_NUMERO = `(?!${NOMBRE_PAR_GROUPES})[1-9]\\d{0,3}(?!\\d)(?:${SUR_LA_LIGNE}?${deuxCasses("ter|quater")}|${deuxCasses("bis")}|${SUR_LA_LIGNE}${deuxCasses("bis")}(?!${SUR_LA_LIGNE}\\d{1,2}(?:\\.${SUR_LA_LIGNE}|[./]\\d{1,2}(?!\\d)))|${deuxCasses("[a-gi-ln-z]")}|${SUR_LA_LIGNE}${deuxCasses("[a-gi-ln-z]")}(?!\\.[mM]\\.)(?=${FIN_DE_CHAMP}))?(?![${LETTRE}])`;
 const PAS_UNE_ANNEE = "(?!(?:19|20)\\d\\d(?!\\d))";
 /** Derrière une rue sans numéro, ce qui fait du nombre une durée ou une heure, des gens, un logement, une mesure ou un prix, dans les quatre langues. */
 const QUANTITE = [
@@ -1165,7 +1170,7 @@ const DEBUT_DE_RUE =
   `|(?<lieu>${LIEU}${SUR_LA_LIGNE}{1,3}\\p{Lu}[\\p{L}\\p{M}-]{1,30}))` +
   `(?:(?!${SUR_LA_LIGNE}{1,8}\\d{4}${SUR_LA_LIGNE}{1,8}${deuxCasses(QUANTITE_LONGUE)}(?![${LETTRE}]))(?=(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}(?:,\\s{0,8}|[\\n\\r]{1,2}))${CODE_ET_VILLE()})|(?:${SUR_LA_LIGNE}{0,2}(?<virgule>,)${SUR_LA_LIGNE}{0,8}|${SUR_LA_LIGNE}{1,8}|(?<=\\.))${NUMERO_DE_RUE})` +
   // Une case postale.
-  `|(?<case>${deuxCasses(`case${SUR_LA_LIGNE}postale|bo[îi]te${SUR_LA_LIGNE}postale|casella${SUR_LA_LIGNE}postale|postfach|[cb]\\.?p\\.?|p\\.?${SUR_LA_LIGNE}?o\\.?${SUR_LA_LIGNE}?box`)}${SUR_LA_LIGNE}{1,8}(?:n[°o]\\.?${SUR_LA_LIGNE}{0,2})?[1-9]\\d{0,5}(?![${LETTRE}]|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d))))`;
+  `|(?<case>${deuxCasses(`case${SUR_LA_LIGNE}postale|bo[îi]te${SUR_LA_LIGNE}postale|casella${SUR_LA_LIGNE}postale|postfach|[cb]\\.?p\\.?|p\\.?${SUR_LA_LIGNE}?o\\.?${SUR_LA_LIGNE}?box`)}${SUR_LA_LIGNE}{1,8}(?:n[°o]\\.?${SUR_LA_LIGNE}{0,2})?(?!${NOMBRE_PAR_GROUPES})[1-9]\\d{0,5}(?![${LETTRE}]|${SUR_LA_LIGNE}{1,2}(?:\\d{3}(?!\\d)|\\d{4}${SUR_LA_LIGNE}\\d))))`;
 const RUE_ICI = new RegExp(DEBUT_DE_RUE, "uy");
 /** Le numéro devant la rue, ou derrière elle. Bâtie une fois : elle est trop longue pour l'être à chaque texte. */
 const LES_ADRESSES = new RegExp(`(?<![${LETTRE}])(?:${deuxCasses(VOIE)}(?:[^\\n\\r\\u2028\\u2029,.;"_]|_(?=[${LETTRE}])|"(?!\\s{0,8}(?:[,:}\\]]|$))){2,60}|${DEBUT_DE_RUE})`, "gu");
@@ -1432,14 +1437,15 @@ interface RuePosee {
 /**
  * Un mot à majuscule resté seul juste avant une rue qui commence par une majuscule, ou juste après la ville posée avec elle : la règle
  * des noms l'aurait pris avec ce mot-là (« Durand Rue », « Durand-rue Neuve »). Il entre dans l'adresse : seul, il serait masqué partout
- * ailleurs. Le code postal qui le précède le suit (« 69003 Lyon-chemin du Lac 17 »). Un mot qui annonce une référence reste dehors.
+ * ailleurs. Le code postal qui le précède le suit (« 69003 Lyon-chemin du Lac 17 »), sauf au bout d'un plus long nombre,
+ * écrit par groupes. Un mot qui annonce une référence reste dehors.
  * `dAvant` : où commencent les villes des rues masquées à la lecture d'avant. `jeton` : celui de cette part de la lecture.
  */
 function contreUneRue(t: Morceau[], rues: RuePosee[], dAvant: Set<number>, entre: string, jeton: (debut: number, fin: number) => string): Morceau[] {
   if (!rues.length && !dAvant.size) return t;
   const debuts = new Map(rues.map((r) => [r.debut, r]));
   const villes = new Set([...rues.map((r) => r.ville), ...dAvant]);
-  const avant = new RegExp(`(?<![${LETTRE}])(?:(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]{1,8})?(?!${UNE_ANNONCE})(${MOT_PROPRE})(?=(?:${entre}|-|(?<=\\p{L}{3}['’]))$)`, "u");
+  const avant = new RegExp(`(?<![${LETTRE}])(?:(?<!${DEBUT_PAR_GROUPES})(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]{1,8})?(?!${UNE_ANNONCE})(${MOT_PROPRE})(?=(?:${entre}|-|(?<=\\p{L}{3}['’]))$)`, "u");
   const apres = new RegExp(`^(?:['’-](?!${UNE_ANNONCE})\\p{Ll}{1,30}){0,4}${entre}(?!${TITRE}${FIN_DE_TITRE}|${UNE_ANNONCE})(${FORME_JURIDIQUE}|${MOT_PROPRE})`, "u");
   const sortie: Morceau[] = [];
   for (const x of t) {
