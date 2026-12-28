@@ -185,7 +185,7 @@ test("éteinte ou gelée, l'entreprise ne dépose rien", async () => {
 test("le tableau du contrat : l'accusé part pour ce qui est arrivé à sa fin, pas pour un envoi en échec", async () => {
   const cas = [
     [() => Response.json({ etat: "remise" }), true], [() => Response.json({ etat: "gardee" }), true],
-    [() => Response.json({ etat: "deja" }), true], [() => Response.json({ etat: "inconnue" }), true],
+    [() => Response.json({ etat: "deja" }), true], [() => Response.json({ etat: "inconnue" }), true, true],
     [() => Response.json({ etat: "incertaine" }), true, true],
     [() => Response.json({ erreur: "trop long" }, { status: 400 }), true, true],
     [() => Response.json({ erreur: "introuvable" }, { status: 404 }), true, true],

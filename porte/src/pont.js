@@ -33,7 +33,7 @@ const DE_FRONT = 5;
 const CLIENT = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$/;
 /** Ce que le noyau dit d'une réponse remise : arrivée à sa fin, l'accusé peut partir (le tableau du contrat). */
-const FINIES = new Set(["remise", "gardee", "deja", "inconnue"]);
+const FINIES = new Set(["remise", "gardee", "deja"]);
 
 const QUESTION = "pont_question:";
 const EFFACER = "pont_effacer:";
@@ -237,6 +237,11 @@ export class Pont {
     // Deux envois que WhatsApp n'a pas confirmés : le visiteur l'a peut-être reçue. Un troisième pourrait être une copie de plus.
     if (statut === 200 && corps?.etat === "incertaine") {
       await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est peut-être arrivée : deux envois sans confirmation, elle ne repart plus");
+      return true;
+    }
+    // Trop vieille (cinq jours d'envois en échec), ou sa question n'existe plus sous ce `ref` : validée, elle ne partira plus.
+    if (statut === 200 && corps?.etat === "inconnue") {
+      await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est abandonnée : sa question a plus de cinq jours, ou n'existe plus");
       return true;
     }
     // Elle ne partira jamais : l'accusé part, et quelqu'un doit le savoir. Un 404 sans le message du noyau n'en est pas un :

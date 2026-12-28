@@ -790,7 +790,7 @@ describe("le texte d'un visiteur ne reste pas", () => {
     expect(await index()).toEqual([]);
   });
 
-  it("jamais relevée, une question perd ses textes après neuf jours ; sa ligne reste", async () => {
+  it("jamais relevée, une question perd ses textes après neuf jours ; sa ligne reste, et ne se relève plus", async () => {
     const g = await preparee("pont-neuf-jours@exemple.fr", "q1");
     await deposer(g.courriel, "q2");
     await dans(g.titulaire, async (m) => void m.sql("UPDATE pont_questions SET recu_le = ? WHERE ref = 'q1'", Date.now() - GARDE.pont_textes - 1000));
@@ -799,5 +799,8 @@ describe("le texte d'un visiteur ne reste pas", () => {
     const [q1, q2] = await textes(g.titulaire);
     expect(q1).toMatchObject(VIDE);
     expect(q2.question_c).not.toBe("");
+    // Finie depuis longtemps, elle ne revient pas à chaque relevé ; une question d'aujourd'hui, si.
+    await fermer("q2");
+    expect(await relever()).toEqual([{ ref: "q2", etat: "fermee" }]);
   });
 });

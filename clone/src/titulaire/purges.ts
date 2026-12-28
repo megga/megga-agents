@@ -292,7 +292,9 @@ const activite: Nuit = (m, maintenant, n) => {
 const pont: Nuit = (m, maintenant, n) => {
   // Les textes d'une question que l'entreprise n'a pas relevée : partis après neuf jours, avant que sa ligne quitte l'index
   // de l'annuaire (porte/pont.ts, dix jours) et que l'effacement d'un visiteur ne sache plus la retrouver.
-  n.pont_textes = m.sql("UPDATE pont_questions SET question_c = '', nom_c = NULL, sujet_c = NULL, reponse_c = NULL WHERE question_c <> '' AND recu_le < ? RETURNING id", maintenant - GARDE.pont_textes).length;
+  // Close du même coup (remis_le) : hors de l'index, l'entreprise ne pourrait plus en accuser réception, et le relevé la
+  // rendrait à chaque passage, devant les questions nouvelles.
+  n.pont_textes = m.sql("UPDATE pont_questions SET question_c = '', nom_c = NULL, sujet_c = NULL, reponse_c = NULL, remis_le = COALESCE(remis_le, ?) WHERE question_c <> '' AND recu_le < ? RETURNING id", maintenant, maintenant - GARDE.pont_textes).length;
   // Les questions d'une entreprise (pont.ts) de plus de 90 jours, comme les propositions closes : aucune n'attend plus (une
   // proposition échoit à 48 heures), et l'entreprise a relevé leur état depuis longtemps.
   n.pont_questions = m.sql("DELETE FROM pont_questions WHERE id IN (SELECT id FROM pont_questions WHERE recu_le < ? ORDER BY id LIMIT ?) RETURNING id", maintenant - GARDE.a_valider, LOT_PURGE).length;

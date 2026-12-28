@@ -2003,8 +2003,11 @@ class Visiteurs:
         ref = str(ref)
         q = await asyncio.to_thread(s.questions.lire, ref.partition(".")[0]) if REF_DU_PONT.fullmatch(ref) else None
         adresse = self.adresse_du_pont(q["gestionnaire"]) if q else ""
-        if not adresse or ref_du_pont(q, adresse).upper() != ref.upper() or q["cree"] < time.time() - CLOSES_DU_PONT:
+        if not adresse or ref_du_pont(q, adresse).upper() != ref.upper():
             return "inconnue"
+        if q["cree"] < time.time() - CLOSES_DU_PONT:
+            # Réglée entre-temps, rien n'est perdu : la porte ne lève pas d'alerte. Une réponse encore en route ne règle rien.
+            return "deja" if q["prise"] or (q["reponse"] and not q["en_route"]) else "inconnue"
         # Jamais coupée : c'est le texte que le gestionnaire a validé. Le clone le borne à la même longueur.
         message = texte_du_pont(message)
         if not message or len(message) > REPONSE_MAX:
