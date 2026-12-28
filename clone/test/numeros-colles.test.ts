@@ -88,6 +88,13 @@ const IBANS = `
   .trim()
   .split(/\s+/);
 
+/** Les groupes du compte après les quatre premiers signes, là où il s'écrit aussi comme avant l'IBAN. */
+const GROUPES: Record<string, number[]> = { FR: [5, 5, 11, 2], MC: [5, 5, 11, 2], IT: [1, 5, 5, 12], SM: [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], CH: [5, 12], LI: [5, 12], AT: [5, 11], LU: [3, 13], GB: [4, 6, 8], IE: [4, 2, 2, 2, 8] };
+function enGroupes(v: string, signe: string) {
+  let fin = 4;
+  return [v.slice(0, 4), ...GROUPES[v.slice(0, 2)].map((n) => v.slice(fin, (fin += n)))].join(signe);
+}
+
 describe("un IBAN collé à un mot est de classe A", () => {
   for (const [nom, devant, derriere] of COLLAGES)
     it(nom, () => {
@@ -108,8 +115,41 @@ describe("un IBAN collé à un mot est de classe A", () => {
     for (const t of ["compte=BE68%205390%200754%207034", "https://a.exemple.test/?q=refBE68%205390%200754%207034%20merci", "q=BE68%C2%A05390%C2%A00754%C2%A07034", "compte%0D%0ABE68%E2%80%AF5390%E2%80%AF0754%E2%80%AF7034"]) expect(classement(t).raisons, t).toContain("iban");
   });
 
+  it("dans les groupes de son pays", () => {
+    const nationaux = IBANS.filter((v) => v.slice(0, 2) in GROUPES);
+    expect(nationaux).toHaveLength(13);
+    for (const v of nationaux)
+      for (const [, devant, derriere] of COLLAGES)
+        for (const signe of [" ", "-", "."]) {
+          const e = enGroupes(v, signe);
+          for (const x of [e, e.toLowerCase()]) expect(classement(`Voir ${devant}${x}${derriere} dès demain`).raisons, devant + x + derriere).toContain("iban");
+        }
+    // Ses espaces ou ses tirets encodés, ou un nombre qui touche sa fin.
+    for (const v of nationaux) for (const t of [enGroupes(v, "%20"), enGroupes(v, "%252D"), `${enGroupes(v, " ")}17`, `ref_${enGroupes(v, "-")}2026`]) expect(classement(t).raisons, t).toContain("iban");
+    const t = `ref_${enGroupes("BE68539007547034", " ")}`;
+    expect([contientA(t), contientFormatA(t), classement(`279ff18e-fe32-4b44-80af-4ac5331ce062_${t}`).raisons]).toEqual([true, true, ["iban"]]);
+  });
+
+  it("dans les groupes de son pays, seulement avec sa clé, son format, une seule casse et deux signes au moins", () => {
+    for (const t of [
+      "ref_BE68 539 0075470 35", // la clé est fausse
+      "ref_BE72 A39 0075470 34", // une lettre à la place d'un chiffre, la clé juste
+      "ref_Be68 539 0075470 34",
+      "OrderLU11202-6032003461234", // la référence d'une commande, faite d'une date et d'une heure
+      "OrderFR26-10282-2952",
+    ])
+      expect(classement(t), t).toEqual(B);
+  });
+
+  it("suivi de n'importe quels chiffres, quand le mot « iban » le nomme", () => {
+    for (const v of ["LU973965625432210032", "BE68539007547034"])
+      for (const devant of ["IBAN ", "iban=", "Iban : ", '"iban":"', "client_iban_", "iban%3D", "IBAN"]) for (const suite of ["17", "2", "20263"]) expect(classement(devant + v + suite).raisons, devant + v + suite).toContain("iban");
+    // Sans ce mot juste devant, la référence d'une commande garde sa lecture.
+    for (const t of ["Kliban NO20260320034612", "iban, lot NO20260320034612", "iban NO20260320034622"]) expect(classement(t), t).toEqual(B);
+  });
+
   it("après un « % » du texte, que rien n'encode", () => {
-    for (const t of ["remise 100%BE68539007547034_x", "100%DE89370400440532013000_x"]) expect(classement(t).raisons, t).toContain("iban");
+    for (const t of ["remise 100%BE68539007547034_x", "100%DE89370400440532013000_x", "remise 100%BE68 539 0075470 34_x"]) expect(classement(t).raisons, t).toContain("iban");
   });
 
   it("à côté d'un UUID, et dans toutes les lectures du texte", () => {
@@ -264,6 +304,11 @@ describe("une carte collée à un mot est de classe A", () => {
         const t = `123456${signe}${carte}`;
         expect([classement(t).raisons, contientA(t)], t).toEqual([["carte"], true]);
       }
+  });
+
+  it("après une date, un signe sans largeur dans la carte ou juste après elle", () => {
+    // Le premier texte se lit sans son signe invisible, le second avec : sans lui, les deux nombres se touchent.
+    for (const t of ["26.12.2026 4111 11\u200b11 1111 1111", "26.12.2026 4111 1111 1111 1111\u200b45"]) expect([classement(t).raisons, contientA(t)], t).toEqual([["carte"], true]);
   });
 
   it("seulement avec sa clé, son début, sa longueur et ses groupes", () => {

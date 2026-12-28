@@ -358,6 +358,71 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
     for (const t of ["5194\n9557\n9332\n7487 8719.369 1601.883", "892 8171\n9025\n1601\n9901 5836 8552.97"]) expect(lue(enJson(t)), t).toBe(true);
   });
 
+  it("avec des centimes, un montant nul ou deux zéros collés devant elle", () => {
+    for (const v of vraies().filter((x) => x.length > 13))
+      for (const zeros of ["0.00", "00"])
+        for (const [avant, apres] of [["", ""], ["Solde ", " 2102"], ["12\n", "\n3087.14"], ["", "_98 39 68"]]) {
+          const t = `${avant}${zeros}${v.replace(/\B(?=(?:\d{3})+$)/g, " ")}.33${apres}`;
+          for (const x of [t, t.replace(/ /g, "  "), t.replace(/ /g, "   "), t.replace(".33", ",33"), enJson(t)]) expect(lue(x), x).toBe(true);
+        }
+    // Sans le début d'une carte, ou sans sa clé, c'est un nombre.
+    const inconnu = carte("838812345678901").replace(/\B(?=(?:\d{3})+$)/g, " ");
+    for (const t of [`0.00${inconnu}.33 2102`, "0.004 111 111 111 111 112.33 2102"]) expect(classement(t), t).toEqual(B);
+    // Des zéros qui finissent un autre nombre, ou trois décimales.
+    for (const t of ["50.005 325 346 943 040 828.49", "005 152 984 415 565 415.669 12"]) expect(classement(t), t).toEqual(B);
+  });
+
+  it("en groupes, avec un point parmi d'autres signes, sans autre nombre dans son texte ou dans sa chaîne", () => {
+    const seule = (x: string) => [x, `Voici ma carte ${x} merci`, enJson(x), enJson(enJson(x)), JSON.stringify({ a: "12", corps: `Carte ${x}`, b: "34" }), JSON.stringify([x]),
+      // Sous une autre ligne, dans une cellule, au bout d'un long texte, dans une liste.
+      `Carte\n${x}`, enJson(`Carte\n${x}`), enJson(`Carte\n${x}\nmerci`), enJson(enJson(`Carte\n${x}`)), enJson(`Carte\t${x}\tvisa`), JSON.stringify({ a: 12, corps: `Carte\n${x}`, b: "34" }),
+      `${"a ".repeat(300)}${x}${" a".repeat(300)}`, enJson(`${"a ".repeat(300)}${x}`), JSON.stringify(["Paul", x, "visa"]), JSON.stringify([x, "visa"]), `"Paul","${x}","visa"`,
+      // Dans un objet dont les champs sont numérotés.
+      ...[x, `Carte\n${x}`, `${"a ".repeat(120)}${x}`].flatMap((v) => [JSON.stringify({ ligne1: v, ligne2: "Paul" }), JSON.stringify({ ligne1: v, ligne2: "Paul" }, null, 2), enJson(JSON.stringify({ ligne1: v, ligne2: "Paul" })), `{"ligne1" : ${JSON.stringify(v)} , "ligne2" : "Paul"}`]),
+      // Des guillemets et un chiffre dans la même chaîne qu'elle, et des guillemets que rien ne suit.
+      JSON.stringify({ note: `${x}","5` }), JSON.stringify({ note: `${x}","` }),
+      // Un autre nombre, mais loin d'elle, ou dans une autre case d'un CSV à points-virgules.
+      `12 ${"mot ".repeat(60)}${x}`, enJson(`Tome 3\n${"mot ".repeat(60)}\n${x}`), enJson(`12 ${x} m\n${"mot ".repeat(60)}\n${x}\n${"mot ".repeat(60)}`), `"12";"${x}";"visa"`, `"visa";"${x}";"12"`];
+    for (const v of vraies().filter((x) => x.length === 16 && !x.startsWith("7"))) {
+      const [a, b, c, d] = groupes(v, [4]);
+      for (const t of [`${a} ${b} ${c} ${d.slice(0, 2)}.${d.slice(2)}`, `${v.slice(0, 2)} ${v.slice(2, 4)}.${v.slice(4, 6)} ${v.slice(6, 13)} ${v.slice(13)}`, `${a}-${b} ${c}${d.slice(0, 2)}.${d.slice(2)}`])
+        for (const x of seule(t)) expect(lue(x), x).toBe(true);
+      // Son dernier chiffre changé, il n'y a plus de clé juste (une Visa : ses quatorze premiers chiffres n'ont pas la longueur d'une carte).
+      if (!v.startsWith("4")) continue;
+      const faux = `${a} ${b} ${c} ${d.slice(0, 2)}.${d[2]}${(Number(d[3]) + 1) % 10}`;
+      for (const x of seule(faux)) expect(lue(x), x).toBe(false);
+    }
+  });
+
+  it("à côté de lettres accentuées, échappées dans un JSON que personne n'a encore lu", () => {
+    // Un document importé se juge tel quel, sans la lecture que la passerelle fait du JSON.
+    for (const e of ["\\u00e9", "\\u00C9"]) for (const t of [`{"corps":"Ma carte priv${e}e : 4111 1111 1111 11.11, r${e}serv${e}e"}`, `["Ren${e}","4111 1111 1111 11.11"]`]) expect(classer([t], true).raisons, t).toContain("carte");
+    // Où que tombe la fin de ce qui se lit autour d'elle.
+    const e = "\\u00e9";
+    for (let n = 185; n <= 205; n++) {
+      const mots = "a".repeat(n);
+      for (const t of [`${e}${mots} 4111 1111 1111 11.11`, `4111 1111 1111 11.11 ${mots}${e}`]) expect(classer([t], true).raisons, `${n} ${t}`).toContain("carte");
+    }
+  });
+
+  it("un tableau de quantités et de prix, deux nombres à décimales ou un montant en milliers restent des nombres", () => {
+    const [ligne, autre] = ["2350 1200 5600 18.01", "1300 2400 5700 68.20"];
+    for (const l of [[ligne, autre], [autre, ligne], [autre, ligne, autre]])
+      for (const t of [l.join("\n"), enJson(l.join("\n")), enJson(`Prix\n${l.join("\n")}`), JSON.stringify(l), JSON.stringify(l, null, 2), enJson(JSON.stringify(l)), JSON.stringify({ lignes: l }), l.map((x) => `"${x}"`).join(",")]) expect(classement(t), t).toEqual(B);
+    for (const t of [`${ligne} ${"article ".repeat(18)}\n${autre}`, `12 articles\nPrix\n${ligne}`, `Prix\n${ligne}\n12 articles`, `12 articles ${"mot ".repeat(30)}${ligne}`]) for (const x of [t, enJson(t)]) expect(classement(x), x).toEqual(B);
+    expect(classement(enJson(`١٢ articles\nPrix\n${ligne}`))).toEqual(B);
+    // Une date garde ses tirets, même loin sous un autre nombre.
+    expect(classement(enJson(`Tome 3\n${"mot ".repeat(60)}\n6281 6784 2026-04-16`))).toEqual(B);
+    for (const t of ["48 923 980 640.36", "5918 180.2 1586 8.1", "62 289.89  565 180"]) expect(classement(t), t).toEqual(B);
+    // Un montant en milliers est un nombre entier à lui seul, sans signe collé.
+    for (const t of ["5-6 460.46 825258", "3.8 988 065.07-00087"]) expect(lue(t), t).toBe(true);
+  });
+
+  it("dont les blancs répétés tombent entre les groupes d'une autre cellule", () => {
+    expect(lue("Total  252880\n501887  8491.791\t\t183")).toBe(true);
+    expect(lue(enJson("Total\n21976  55545103\n94257551\t63"))).toBe(true);
+  });
+
   it("en groupes inégaux, avec plusieurs signes entre eux et des nombres autour", () => {
     for (const t of ["2084 7508   795542   60373   109", "079 555 65 90 45883 - 68024 - 394\n  6341"]) for (const x of [t, enJson(t)]) expect(lue(x), x).toBe(true);
   });
