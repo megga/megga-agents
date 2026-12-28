@@ -250,6 +250,7 @@ def test_l_entreprise_choisit_avant_de_payer(t):
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()["depassement"]
     assert vu == {"choix": None, "disponible": True, "suspendu": False, "impaye": False, "conversations": None, "montant": None}
     assert choisir(t, "autre").status_code == 422
+    assert t.put("/atelier/clients/voisin/depassement", headers=client, json={"choix": "usage"}).status_code == 404  # jamais pour une autre
     assert choisir(t, "usage", jeton_client(t)).status_code == 403  # un jeton confié à un logiciel ne choisit pas
     assert choisir(t, "usage").json() == {"client": "exemple", "choix": "usage"}
     assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["depassement"]["choix"] == "usage"
@@ -298,7 +299,7 @@ def test_un_mois_se_facture_une_fois_au_cout_plus_la_marge(t):
     assert cles and all(i.startswith(f"usage-exemple-{mois.isoformat()}") for i in cles)
     s = t.db.stripe("exemple")
     assert s["usage_a_facturer"] is None and s["usage_facture"]["montant"] == 55 and s["usage"]["mois"] == (JOUR - timedelta(days=1)).isoformat()
-    assert "depassements" not in passer(t) and len(factures(t)) == 1
+    assert "depassements" not in passer(t) and len(factures(t)) == 1 and not s.get("usage_impayes")
     # Son paiement est une rentrée : ni l'enveloppe ni le statut ne bougent.
     evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "currency": "usd", "amount_paid": 5500,
                                   "metadata": {"type": "usage", "client": "exemple", "conversations": "50"}})
@@ -423,6 +424,19 @@ def test_le_client_ne_lit_pas_ses_jetons_par_modele(t):
     assert "modeles" in t.get("/atelier/clients/exemple/suivi?jours=7", headers=MEGGA).json()["activite"]
     vu = t.get("/atelier/clients/exemple/suivi?jours=7", headers=jeton_client(t))
     assert vu.status_code == 200 and vu.json()["activite"] == {"personnes": 3}
+
+
+def test_partie_ou_sans_adresse(t):
+    payer(t)
+    choisir(t, "arret")
+    t.db.fusionner_stripe("exemple", {"courriel": None})
+    t.porte.client = relevé({JOUR.isoformat(): jour(200, 1)})
+    assert passer(t)["depassements"] == [{"client": "exemple", "resultat": "agent suspendu"}] and t.porte.courriels == []
+    assert not usage(t).get("usage_prevenus") and not t.db.stripe("exemple").get("usage_prevenus")
+    # Résiliée, elle garde l'état de son agent : partir ne le fait pas reparler gratuitement.
+    t.db.fusionner_stripe("exemple", {"abonnement": None})
+    t.db.statut("exemple", "parti")
+    assert "depassements" not in passer(t) and t.porte.enveloppes == [("exemple", True)]
 
 
 def test_l_abonnement_retire_fait_reprendre_l_agent(t):
