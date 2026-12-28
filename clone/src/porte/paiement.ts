@@ -76,13 +76,14 @@ const debutDuMois = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUT
 const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : null);
 
 /**
- * L'essai encore possible pour cette personne : jamais pris sur cette instance, ni par cette adresse ailleurs (dans ce mode) ;
- * et les essais du mois sous PLACES_GRATUITES (décision D). Au-delà, l'offre reste possible, sans essai.
+ * L'essai encore possible pour cette personne : jamais pris sur cette instance, ni demandé avec cette adresse (dans ce mode) ;
+ * et les essais accordés du mois (genre « place », une ligne par titulaire) sous PLACES_GRATUITES (décision D). Au-delà, l'offre
+ * reste possible, sans essai.
  */
 async function essaiPossible(env: Env, f: Fiche, essaiPris: boolean, mode: "test" | "reel"): Promise<boolean> {
   if (essaiPris) return false;
-  if (await env.ANNUAIRE.prepare("SELECT 1 FROM essais WHERE empreinte = ? AND mode = ? AND titulaire != ?").bind(f.empreinte_courriel, mode, f.id).first()) return false;
-  const n = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = ? AND genre = 'courriel' AND le >= ?").bind(mode, debutDuMois()).first<{ n: number }>();
+  if (await env.ANNUAIRE.prepare("SELECT 1 FROM essais WHERE empreinte = ? AND mode = ?").bind(f.empreinte_courriel, mode).first()) return false;
+  const n = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = ? AND genre = 'place' AND le >= ?").bind(mode, debutDuMois()).first<{ n: number }>();
   return (n?.n ?? 0) < Number(env.PLACES_GRATUITES);
 }
 
@@ -217,15 +218,17 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   if (!f) throw new RefusPaiement("titulaire introuvable", 404);
   const ab = await moi.abonnement();
   if (ab.etat !== "sans") throw new RefusPaiement("abonnement déjà en cours", 409);
+  // Avant tout refus : une page payée dont l'application a échoué se reprend ici, même si son adresse est déjà notée.
+  const connu = idsDe(env, f).client;
+  const vivant = connu ? (await abonnementsDu(env, connu)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s)) : undefined;
+  if (vivant) {
+    await appliquer(env, f, lireAbonnement(vivant)!, vivant, `relu:${crypto.randomUUID()}`);
+    throw new RefusPaiement("abonnement déjà en cours", 409);
+  }
   const essai = await essaiPossible(env, f, ab.essaiPris, mode);
   const renonciation = c.tout_de_suite === true;
   if (!essai && f.pays.toUpperCase() !== "CH" && !renonciation) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
   const cus = await client(env, f, moi, mode);
-  const vivant = (await abonnementsDu(env, cus)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s));
-  if (vivant) {
-    await appliquer(env, (await fiche(env, f.id)) ?? f, lireAbonnement(vivant)!, vivant, `relu:${crypto.randomUUID()}`);
-    throw new RefusPaiement("abonnement déjà en cours", 409);
-  }
   const ouvertes = await stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 });
   for (const s of ouvertes.data) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
   const depuis = c.depuis === "forfait" ? "/clone/reglages/forfait" : "/clone/essai";
@@ -297,6 +300,9 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
         }
       }
     }
+    // La place du mois, prise une fois par titulaire et seulement quand l'essai est accordé : un essai refusé pour sa carte n'en
+    // prend pas, sinon une seule carte derrière beaucoup d'adresses fermerait l'essai à tous.
+    if (!p.essaiPris) await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'place', ?, ?, ?)").bind(`place:${f.id}`, f.id, mode, maintenant).run();
   }
   // Un impayé : le montant et la date de la facture refusée, pour les e-mails, quel que soit l'événement qui l'apprend.
   if (a.etat === "impaye" && !p.facture) {

@@ -28,7 +28,7 @@ Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`,
 
 ## Ce que fait la porte (paiement ouvert)
 
-- **La naissance** (paiement réel) : sans abonnement (`offre` « aucune », `statut` « sans ») ; `PLACES_GRATUITES` borne les essais commencés du mois (décision D) : au-delà, l'offre reste possible, sans essai ; à 0, les inscriptions ferment. Les comptes nés en gratuit avant l'ouverture sont « sans » : ils passent par « Votre essai ».
+- **La naissance** (paiement réel) : sans abonnement (`offre` « aucune », `statut` « sans ») ; `PLACES_GRATUITES` borne les essais accordés du mois (décision D), un par titulaire, comptés seulement quand l'essai est accordé (table `essais`, genre « place » ; un essai refusé pour sa carte n'en prend pas) : au-delà, l'offre reste possible, sans essai ; à 0, les inscriptions ferment. Les comptes nés en gratuit avant l'ouverture sont « sans » : ils passent par « Votre essai ».
 - **Un seul abonnement** : la page de paiement n'en ouvre pas un second (un abonnement déjà vivant chez Stripe est repris, les pages encore ouvertes sont fermées) ; si deux naissent malgré tout, l'instance garde le premier et la porte arrête et rembourse le second ; un ancien qui finit n'efface pas celui qui vit.
 - **Le clone qui attend** : sans abonnement, en pause pour un impayé de plus de 14 jours, ou sans crédits (de l'essai ou du mois), il ne fait ni tâche, ni tri, ni point du jour, ni envoi ; rien n'est perdu, les échéances reprennent au paiement. `GET /moi` dit `abonnement` et `attente` (`abonnement`, `pause`, `essai`, `credits` ou null).
 - **La période des crédits** suit la facture : le début de l'essai, puis celui de chaque période payée.
