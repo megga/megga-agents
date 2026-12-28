@@ -1385,16 +1385,19 @@ export async function filtre(m: Magasin, texte: string, choix?: { reste: string;
 }
 
 /** Un UUID, avec ou sans ses tirets. Avec eux, il se reconnaît même collé à d'autres chiffres (« …bc12.03.1985 »). */
-const UN_UUID = new RegExp(`[0-9A-Fa-f]{8}(?:[-\\u2010\\u2011][0-9A-Fa-f]{4}){3}[-\\u2010\\u2011][0-9A-Fa-f]{12}|${formeUuid("[-\\u2010\\u2011]?")}`, "u");
-/** Cette valeur porte-t-elle un UUID et autre chose ? Elle n'est alors plus le seul identifiant d'un outil. */
-const plusQuUnUuid = (v: string) => v.replace(UN_UUID, "") !== v && v.replace(UN_UUID, "") !== "";
+const UN_UUID = new RegExp(`[0-9A-Fa-f]{8}(?:[-\\u2010\\u2011][0-9A-Fa-f]{4}){3}[-\\u2010\\u2011][0-9A-Fa-f]{12}|${formeUuid("[-\\u2010\\u2011]?")}`, "gu");
+/** Cette valeur porte-t-elle un UUID et d'autres lettres ou chiffres ? Deux UUID à la suite ne sont que des identifiants d'outil. */
+const uuidEtAutreChose = (v: string) => {
+  const reste = v.replace(UN_UUID, "");
+  return reste !== v && /[\p{L}\p{N}]/u.test(reste);
+};
 /** Au-delà, juger chaque valeur serait lent : l'appel attend l'accord. */
 const RENDUS_MAX = 200;
 
 /**
  * Une des valeurs que la passerelle a remises dans cet appel (Bloc.rendus) est-elle personnelle ? Chacune est jugée seule, comme
  * filtre la jugerait si elle était tout l'argument : ce que le modèle a écrit autour n'y change rien. L'UUID d'un outil, seul,
- * n'est pas personnel ; une valeur qui porte un UUID et autre chose l'est. Une localité dont le code ressemble à une année (« 1950 Sion ») l'est, comme toute autre. `choix` : les
+ * n'est pas personnel ; une valeur qui porte un UUID et autre chose l'est. Une localité connue dont le code ressemble à une année (« 1950 Sion ») l'est aussi. `choix` : les
  * valeurs de liste de l'appel (G1, choixDe), que filtre a déjà jugées. Ne rend jamais « refus » : seul le texte qui part en décide
  * (filtre).
  */
@@ -1403,7 +1406,7 @@ export async function rendusPersonnels(m: Magasin, rendus: readonly string[] | u
   if (!aJuger.length) return false;
   if (aJuger.length > RENDUS_MAX) return true;
   const connus = await m.connus();
-  return aJuger.some((v) => plusQuUnUuid(v) || estLocaliteEnAnnee(v) || lus(v).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0));
+  return aJuger.some((v) => uuidEtAutreChose(v) || estLocaliteEnAnnee(v) || lus(v).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0));
 }
 
 /**

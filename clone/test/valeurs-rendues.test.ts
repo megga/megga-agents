@@ -113,7 +113,7 @@ describe("dans le sas des outils tiers", () => {
     }
     // Une valeur écrite avec ses échappements JSON se lit aussi sans eux.
     expect(await juger(["note\\nJulie Martin"])).toBe(true);
-    for (const l of [undefined, [], [UUID], [UUID, "42292677-ed92-40ca-8d6b-dc4910ee64fd"], ["pain"], ["4512"], ["2000 Francs"], [UUID.toUpperCase()], [UUID.replaceAll("-", "")]]) expect(await juger(l), String(l)).toBe(false);
+    for (const l of [undefined, [], [UUID], [UUID, "42292677-ed92-40ca-8d6b-dc4910ee64fd"], ["pain"], ["4512"], ["2000 Francs"], [UUID.toUpperCase()], [`${UUID}/42292677-ed92-40ca-8d6b-dc4910ee64fd`], [UUID.replaceAll("-", "")]]) expect(await juger(l), String(l)).toBe(false);
     // Deux cents valeurs sont jugées ; au-delà, l'appel attend l'accord.
     const mots = Array.from({ length: 201 }, (_, i) => `mot${"abcdefghij"[i % 10]}${"abcdefghij"[Math.floor(i / 10) % 10]}${i < 100 ? "a" : i < 200 ? "b" : "c"}`);
     expect(await juger(mots.slice(0, 200))).toBe(false);
@@ -131,6 +131,7 @@ describe("dans le sas des outils tiers", () => {
       ["Paul Durand", ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "Paul Durandx", "xPaul Durandx", "paul_durand"]],
       ["Jean-Pierre Rey", ["Rey, Jean-Pierre", "rey jean-pierre", "xRey, Jean-Pierrex"]],
       ["Anne Marie Rochat Blanc", ["Rochat Blanc, Anne Marie"]],
+      ["Anne Marie Rochat", ["Rochat Marie Anne"]],
       ["079 555 01 23", ["079;555;01;23", "23 01 555 079", "x0795550123", "\uff10\uff17\uff19 555 01 23", "555;01;23"]],
       ["+41 79 555 01 23", ["79;555;01;23"]],
       ["48291730", ["x48291730", "4829 1730"]],
@@ -198,9 +199,9 @@ describe("dans le sas des outils tiers", () => {
     const noms = new Set(Array.from({ length: 600 }, (_, i) => `${"paul ".repeat(9 + (i % 9))}durand${"abcdefghij"[i % 10]}${"abcdefghij"[Math.floor(i / 10) % 10]}${"abcdefghij"[Math.floor(i / 100)]}`));
     const debut = performance.now();
     expect(portees("paul ".repeat(9600), noms)).toEqual([]);
-    // Quelques centièmes de seconde sur une machine libre.
-    expect(performance.now() - debut).toBeLessThan(2500);
-  });
+    // Moins de deux secondes sur une machine chargée ; près de trente avec une recherche mot à mot.
+    expect(performance.now() - debut).toBeLessThan(10_000);
+  }, 60_000);
 
   it("de bout en bout : la valeur remise attend l'accord du titulaire, même quand sa demande porte tous les mots de l'appel", async () => {
     // La demande porte le mot tel que le modèle l'écrit, et la valeur seule, que le sas masque.
@@ -222,7 +223,7 @@ describe("dans le sas des outils tiers", () => {
       // Le titulaire voit la valeur entière, et l'appel ne passe pas par « Tout valider ».
       expect((await appel("/a-valider", jeton)).corps, ecrit).toMatchObject([{ motif: "tiers", lot: false, apercu: { arguments: { texte: parti } } }]);
     }
-  });
+  }, 60_000);
 
   it("de bout en bout : une valeur remise plus tôt dans la tâche est jugée aussi quand le modèle la récrit sans son jeton", async () => {
     const { jeton } = await avecNotes("rendues-tot@exemple.fr");
@@ -255,7 +256,7 @@ describe("dans le sas des outils tiers", () => {
       expect(await recus()).toEqual([]);
       expect((await appel("/a-valider", jeton)).corps, String(i)).toMatchObject([{ motif: "tiers", apercu: { arguments: { texte: "079;555;01;23" } } }]);
     }
-  });
+  }, 60_000);
 
   it("de bout en bout : chez un modèle maison, qui lit la demande sans jetons, les valeurs que le sas y masquerait sont jugées de même", async () => {
     // « ordonnance » (la santé) garde la tâche sur les modèles maison. L'UUID d'un outil part seul, comme ailleurs.
