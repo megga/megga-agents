@@ -184,6 +184,9 @@ describe("l'abonnement de l'espace", () => {
     expect(vu).toContain('value="410"');
     expect(vu).not.toContain(e(T.agentSuspendu));
     expect(vu).not.toContain(T.depassementEnregistrer); // rien n'a changé
+    expect(html(ChoixDepassementClientRendu({ ...d, plafond: 5 }))).not.toContain("vous payez au plus"); // sans prix, aucun total
+    simule.abonnement = { ...ABONNEMENT, prix_du_mois: 490, devise: "CHF", depassement: { ...d, plafond: 5 } };
+    expect(html(await page())).toContain(e(T.plafondTotalEnsuite(TA.montantEn(495, "CHF")))); // 410 déjà dépensés ce mois-ci
     simule.abonnement = { ...ABONNEMENT, rythme: "annuel", depassement: d };
     expect(html(await page())).not.toContain("vous payez au plus"); // payé à l'année : aucun total par mois
     expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret" }))).not.toContain(e(T.plafondAide));

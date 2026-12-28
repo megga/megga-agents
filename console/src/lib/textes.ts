@@ -213,6 +213,7 @@ export const T = {
   plafondVide: "Sans plafond",
   plafondAide: "Facultatif. Une fois ce montant atteint, votre agent ne répond plus aux visiteurs jusqu'au mois suivant, et rien de plus n'est facturé. Vous êtes prévenu par e-mail à 80 %.",
   plafondTotal: (total: string) => `Avec votre abonnement, vous payez au plus ${total} par mois.`,
+  plafondTotalEnsuite: (total: string) => `Avec votre abonnement, vous payez au plus ${total} par mois, à partir du mois prochain.`,
   plafondBaisse: "Ce qui est déjà dépensé ce mois-ci reste dû.",
   plafondInvalide: "Le plafond est un montant d'au moins 1, avec deux décimales au plus.",
   plafondAtteint: "Vos conversations en plus ont atteint votre plafond : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous relevez le plafond.",

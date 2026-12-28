@@ -19,6 +19,8 @@ import httpx
 from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
+from noyau.config import Modeles
+
 from . import depassement as d
 from . import regles
 from .forfaits import PAYANTS, Abonnements, _epoch, forfait_du_client, lire_catalogue, vue
@@ -78,8 +80,10 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         modele, tarifs = str((conf.get("modeles") or {}).get("principal") or ""), lire_tarifs()
         if not modele.startswith(d.GOOGLE):
             return "l'agent ne tourne pas sur un modèle de Google"
-        if modele not in tarifs.modeles:
-            return "le modèle de l'agent n'a pas de tarif"
+        # Tous ses modèles de Google, le petit et le secours compris : un seul sans tarif, et la dépense ne se connaît plus.
+        m = Modeles(**{k: v for k, v in conf["modeles"].items() if k in ("principal", "secours", "oral", "fil")})
+        if sans := sorted({x for x in (modele, m.secours, m.petit(), m.du_fil(), m.juge()) if x and x.startswith(d.GOOGLE)} - set(tarifs.modeles)):
+            return f"des modèles de l'agent n'ont pas de tarif : {', '.join(sans)}"
         devise = devises().get(ident) or lire_catalogue(reglages).devise
         x = d.lire_reglage(reglages)
         if x.marge is None:
@@ -103,18 +107,39 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise Refus(409, f"choix indisponible : {raison}" if qui.role == "megga" else "ce choix n'est pas proposé pour votre agent")
         quand, statut = int(time.time()), getattr((await bd(abonnements.tous)).get(ident), "statut", None)
 
+        a = (await bd(abonnements.tous)).get(ident)
+        f = a and forfait_du_client(await bd(lire_catalogue, reglages), a, await bd(abonnements.contrat, ident))
+        demande = None if x.plafond is None else round(x.plafond, 2)
+        change_plafond = choix == "usage" and "plafond" in x.model_fields_set
+
+        def au_present(u: dict) -> dict:
+            """Un mois fini que le passage n'a pas encore tourné : ce choix vaut pour le suivant, jamais pour lui."""
+            while a and u.get("mois") and datetime.now(timezone.utc).date().isoformat() >= u["fin"]:
+                u = d.rouvrir(u, a) | ({"conversations": f.conversations} if f else {})
+            return u
+
+        def nouveau(actuel: dict) -> bool:
+            u = actuel.get("usage") or {}
+            return choix != u.get("choix") or change_plafond and demande != u.get("plafond")
+
         def change(actuel: dict) -> dict:
-            u = {**(actuel.get("usage") or {}), "choix": choix, "quand": quand, "par": qui.role}
+            u = au_present(actuel.get("usage") or {})
+            if change_plafond and demande is not None and d.plafond_atteint(u) and u["plafond"] < demande <= u["depense"]:
+                raise Refus(409, f"{d.en_clair(u['depense'], devise)} sont déjà dépensés ce mois-ci : choisissez un plafond plus haut")
+            u = {**u, "choix": choix, "quand": quand, "par": qui.role}
             if statut in ("essai", "parti"):  # noté ici : l'entreprise paie souvent aussitôt, avant le premier passage
                 u[statut] = True
-            if choix == "usage" and "plafond" in x.model_fields_set:
-                u = d.regler_plafond(u, None if x.plafond is None else round(x.plafond, 2))
+            if change_plafond:
+                u = d.regler_plafond(u, demande)
             u["historique"] = [*(u.get("historique") or []), {"choix": choix, "quand": quand, "par": qui.role,
                                                               **({"plafond": u["plafond"]} if u.get("plafond") is not None else {})}][-20:]
             if choix == "usage" and actuel.get("suspendu") and u.get("mois") and u.get("depuis") is None:
                 # Un agent suspendu reprend à l'instant : ce qui suit se paie dès maintenant, sans attendre le passage.
                 u |= {"depuis": u.get("rang") or 0, "abonnement": actuel.get("abonnement")}
             return {"usage": u}
+        if not nouveau(await bd(abonnements.stripe, ident)):
+            return {"client": ident, "choix": choix, "plafond": deja.get("plafond")}  # le même choix : rien à noter, aucun passage dérangé
+        devise = (await bd(devises)).get(ident) or (await bd(lire_catalogue, reglages)).devise
         ecrit = await bd(abonnements.fusionner_stripe, ident, change)
         if ecrit is None:
             raise Refus(404, "aucun abonnement")
@@ -135,16 +160,16 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
 
     serrure = asyncio.Lock()
 
-    async def taire(ident: str, oui: bool, vu: dict | None = None) -> bool:
+    async def taire(ident: str, oui: bool, vu: dict | None = None) -> bool | None:
         """L'agent cesse de répondre aux visiteurs, ou reprend. La porte garde l'ordre même quand le conteneur ne répond pas :
         « doute » s'écrit avant l'appel, et ne devient vrai ou faux qu'avec sa réponse. Tant qu'il reste, le passage redemande.
         Un ordre à la fois, et pour un arrêt, le choix relu (`vu` : celui de ce passage) : l'entreprise a pu reprendre l'usage,
-        ou relever son plafond, entre-temps."""
+        ou relever son plafond, entre-temps ; None : c'est le cas, et rien n'est demandé."""
         async with serrure:
             if oui:
                 actuel = (await bd(abonnements.stripe, ident)).get("usage") or {}
                 if any(actuel.get(k) != (vu or {}).get(k) for k in ("choix", "plafond", "quand")):
-                    return False
+                    return None
             await bd(abonnements.fusionner_stripe, ident, {"suspendu": "doute"})
             try:
                 await porte.enveloppe(ident, oui)
@@ -173,7 +198,9 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if client is not None and u.get("mois") == ligne["mois"]["debut"] and ligne["enveloppe"] > 0:
             nombre, cout, sans_tarif = d.cout_des_rangs(client, u["mois"], u["fin"], d.comprises(u) + ligne["recharges"]["conversations"],
                                                         d.tranches_de(u), tarifs)
-            montant = d.au_plus(d.montant_du(cout, taux, x.marge), u) if taux is not None and x.marge is not None and not sans_tarif else None
+            if taux is not None and x.marge is not None and not sans_tarif:
+                achats = ligne["recharges"]["conversations"]
+                montant = d.au_plus(d.montant_du(cout, taux, x.marge), u, lambda r: d.depense(u, client, achats, tarifs, taux, x.marge, r))
         return {"choix": u.get("choix"), "disponible": indisponible(ident) is None, "suspendu": s.get("suspendu") is True,
                 "impaye": d.impaye(s, time.time()), "plafond": u.get("plafond"), "plafond_atteint": d.plafond_atteint(u),
                 "conversations": nombre, "montant": montant}
@@ -202,7 +229,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                          {"usage": {**u, "a_clore": [{**y, "attente": attente} if y["mois"] == m["mois"] else y for y in u["a_clore"]]}}, meme)
             return None
         entier = d.montant_du(cout, taux, x.marge) if nombre else 0
-        du = d.au_plus(entier, m)
+        du = d.au_plus(entier, m, lambda r: d.depense(m, client, achats, tarifs, taux, x.marge, r)) if nombre else 0
         facture = None
         if du >= d.MINIMUM:
             facture = {"cle": f"usage-{ident}-{m['mois']}", "mois": m["mois"], "fin": m["fin"], "montant": du, "devise": devise,
@@ -336,22 +363,31 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             if a is None or client is None or ligne is None:
                 continue
             try:
-                await suivre(ident, s, a, client, ligne, forfait_du_client(catalogue, a, contrats.get(ident)), aujourdhui, maintenant, faites, avec_stripe, recharges, prix)
+                for _ in range(3):  # un choix redit en boucle ne retient pas l'agent en marche
+                    if not await suivre(ident, s, a, client, ligne, forfait_du_client(catalogue, a, contrats.get(ident)), aujourdhui,
+                                        maintenant, faites, avec_stripe, recharges, prix):
+                        break
+                    s = await bd(abonnements.stripe, ident)
+                    if not s.get("usage"):
+                        break
             except Exception as e:  # noqa: BLE001 (une entreprise illisible n'arrête pas les autres)
                 log.error("dépassement de %s en échec : %s", ident, type(e).__name__)
         return faites
 
-    async def suivre(ident, s, a, client, ligne, f, aujourdhui, maintenant, faites, avec_stripe, recharges, prix) -> None:
+    async def suivre(ident, s, a, client, ligne, f, aujourdhui, maintenant, faites, avec_stripe, recharges, prix) -> bool | None:
+        """Un passage pour une entreprise ; vrai : son choix a changé entre-temps, à refaire tout de suite."""
         u = d.avancer(s["usage"], a, s, f.conversations if f else None, client, aujourdhui)
         if u.get("plafond") is not None:
             debut, fin, (x, tarifs) = _epoch(date.fromisoformat(u["mois"])), _epoch(date.fromisoformat(u["fin"])), prix
             achats = sum(q["conversations"] for q in recharges if q["client"] == ident and debut <= q["quand"] < fin)
-            u = d.noter_depense(u, d.depense(u, client, achats, tarifs, d.taux_vers(x, tarifs.devise, ligne["devise"]), x.marge),
-                                client.get("releve_le") or 0)
+            taux, suivi = d.taux_vers(x, tarifs.devise, ligne["devise"]), u
+            u = d.noter_depense(u, client.get("releve_le") or 0, lambda r: d.depense(suivi, client, achats, tarifs, taux, x.marge, r))
+            if u.get("depense_inconnue") and not s["usage"].get("depense_inconnue"):
+                log.warning("plafond de %s impossible à suivre : un tarif, un taux ou la marge manque", ident)
         if u != s["usage"]:
             ecrit = await bd(abonnements.fusionner_stripe, ident, {"usage": u}, lambda actuel: actuel.get("usage") == s["usage"])
             if ecrit is None:
-                return  # le choix vient de changer : au passage suivant
+                return True  # le choix vient de changer : à refaire
             s = ecrit
         for m in u.get("a_clore") or []:
             if s.get("usage_a_facturer"):
@@ -373,8 +409,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         enveloppe, reste = ligne["enveloppe"] + garde, ligne["reste"] + garde
         voulu = f is not None and d.paye(a, s) and (d.doit_se_taire("arret" if du and choix else choix, enveloppe, reste) or d.plafond_atteint(u))
         if voulu != (s.get("suspendu") or False):
-            if not await taire(ident, voulu, u):
-                return
+            if not (fait := await taire(ident, voulu, u)):
+                return fait is None
             faites.append({"client": ident, "resultat": "agent suspendu" if voulu else "agent repris"})
         if choix and d.paye(a, s):
             await prevenir(ident, s, choix, enveloppe, reste, u["mois"], du and choix == "usage", ligne["devise"])

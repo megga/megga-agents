@@ -105,6 +105,8 @@ export type LignePayant = {
     impaye?: boolean;
     plafond?: number | null;
     plafond_atteint?: boolean;
+    /** Un tarif, un taux ou la marge manque : la dépense ne se connaît pas, l'agent ne s'arrêtera pas à son plafond. */
+    plafond_aveugle?: boolean;
     attente: string | null;
     facture: { mois: string; montant: number; devise: string; conversations: number } | null;
   };

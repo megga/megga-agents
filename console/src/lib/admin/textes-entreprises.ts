@@ -237,6 +237,7 @@ export const TE = {
   plafondChamp: (devise: string) => `Plafond par mois, en plus de l'abonnement (${devise}). Vide : sans plafond.`,
   plafondInvalide: "Le plafond est un montant d'au moins 1, avec deux décimales au plus.",
   plafondAtteint: "Agent arrêté : le plafond du paiement à l'usage est atteint.",
+  plafondAveugle: "Plafond impossible à suivre : il manque un tarif, un taux de change ou la marge. L'agent ne s'arrêtera pas.",
   changerPlafond: "Changer le plafond",
   changerPlafondTitre: "Changer le plafond du paiement à l'usage ?",
   changerPlafondEffet: "Une fois ce montant atteint, l'agent ne répond plus aux visiteurs jusqu'au mois suivant. Ce qui est déjà dépensé ce mois-ci reste dû.",

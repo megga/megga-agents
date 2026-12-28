@@ -17,7 +17,8 @@ partage entre ses conversations à parts égales.
 
 L'état vit dans la colonne « stripe » de l'abonnement, qu'une image d'avant relit sans la comprendre et sans l'effacer :
   usage             le choix, le mois suivi et les mois finis à clore (« a_clore ») ; « plafond » arrête l'agent, « garanti »
-                    borne la facture du mois, « depense » est le montant du mois au dernier passage ;
+                    borne la facture du mois, « depense » est le montant du mois au dernier passage (« depense_inconnue » : un
+                    tarif manque) ; « plafond_a_revoir » puis « plafond_rang » suivent un plafond abaissé ;
   usage_a_facturer  la facture décidée, tant que Stripe n'a pas dit qu'elle existe ;
   usage_impayes     les factures d'usage pas encore réglées, et dès quand elles arrêtent le paiement à l'usage ;
   suspendu          vrai, faux, ou « doute » : demandé à la porte, sans réponse.
@@ -26,6 +27,7 @@ L'état vit dans la colonne « stripe » de l'abonnement, qu'une image d'avant r
 from __future__ import annotations
 
 import calendar
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Annotated, Literal
 
@@ -127,36 +129,53 @@ def garde(u: dict, mois: str, conversations: int) -> int:
 
 def regler_plafond(u: dict, plafond: float | None) -> dict:
     """Le plafond choisi. Relevé, ou posé avant toute dépense, il borne aussitôt la facture du mois. Abaissé, il arrête l'agent
-    aussitôt, mais ce qui est déjà dépensé reste dû : l'ancien borne la facture jusqu'au premier relevé d'après ce choix."""
-    u = {k: v for k, v in u.items() if k != "plafond_a_revoir"} | {"plafond": plafond}
+    aussitôt, mais ce qui est déjà dépensé reste dû : le premier relevé d'après ce choix dit à quel rang (« plafond_rang »),
+    et d'ici là l'ancien plafond (« garanti ») borne la facture."""
     ancien = u.get("garanti")
     if plafond is not None and tranches_de(u) and (ancien is None or plafond < ancien):
-        return {**u, "plafond_a_revoir": True}
-    return {**u, "garanti": plafond}
+        # Un rang déjà noté et pas encore chiffré reste le bon : ce qui l'a suivi était déjà sous un plafond.
+        return {**u, "plafond": plafond, **({} if u.get("plafond_rang") is not None else {"plafond_a_revoir": True})}
+    return {k: v for k, v in u.items() if k not in ("plafond_a_revoir", "plafond_rang")} | {"plafond": plafond, "garanti": plafond}
 
 
-def noter_depense(u: dict, montant: float | None, releve_le: float) -> dict:
-    """Ce que le mois coûte à ce passage, seulement s'il a un plafond ; None (un tarif manque) : rien ne se sait, rien ne bouge."""
-    if montant is None or u.get("plafond") is None:
-        return u
-    u = {**u, "depense": montant}
-    if u.get("plafond_a_revoir") and releve_le >= (u.get("quand") or 0):
-        deja = montant if u.get("garanti") is None else min(montant, u["garanti"])
-        u = {k: v for k, v in u.items() if k != "plafond_a_revoir"} | {"garanti": max(u["plafond"], deja)}
-    return u
-
-
-def au_plus(montant: float, m: dict) -> float:
-    """Ce qu'un mois se fait payer : jamais plus que son plafond."""
-    return montant if m.get("garanti") is None else min(montant, m["garanti"])
-
-
-def depense(u: dict, client: dict, achats: int, tarifs: Tarifs, taux: float | None, marge: float | None) -> float | None:
-    """Ce que le mois suivi coûte déjà, sans son plafond ; None : un tarif, le taux ou la marge manque."""
+def depense(u: dict, client: dict, achats: int, tarifs: Tarifs, taux: float | None, marge: float | None,
+            rang: int | None = None) -> float | None:
+    """Ce qu'un mois coûte, sans son plafond, jusqu'à ce rang ; None : un tarif, le taux ou la marge manque."""
     if not u.get("conversations"):
         return 0.0
-    _, cout, sans_tarif = cout_des_rangs(client, u["mois"], u["fin"], comprises(u) + achats, tranches_de(u), tarifs)
+    tranches = [[a, b if rang is None else rang if b is None else min(b, rang)] for a, b in tranches_de(u)]
+    _, cout, sans_tarif = cout_des_rangs(client, u["mois"], u["fin"], comprises(u) + achats, tranches, tarifs)
     return None if sans_tarif or taux is None or marge is None else montant_du(cout, taux, marge)
+
+
+def au_plus(montant: float, m: dict, au_rang: Callable[[int], float | None]) -> float:
+    """Ce qu'un mois se fait payer : jamais plus que son plafond ; s'il a été abaissé, que ce qui était déjà dépensé alors
+    (`au_rang` : la dépense jusqu'à un rang)."""
+    if m.get("garanti") is not None:
+        montant = min(montant, m["garanti"])
+    if m.get("plafond_rang") is not None:
+        montant = min(montant, max(m["plafond"], au_rang(m["plafond_rang"]) or 0))
+    return montant
+
+
+def noter_depense(u: dict, releve_le: float, au_rang: Callable[[int | None], float | None]) -> dict:
+    """À chaque passage, pour un mois qui a un plafond : le rang où un plafond abaissé a pris effet, puis ce que le mois coûte
+    et ce que sa facture ne dépassera pas. Un tarif qui manque laisse la dépense inconnue, mais le rang est noté."""
+    if u.get("plafond") is None:
+        return u
+    u = dict(u)
+    if u.get("plafond_a_revoir") and releve_le >= (u.get("quand") or 0):
+        del u["plafond_a_revoir"]
+        u["plafond_rang"] = u.get("rang") or 0
+    montant = au_rang(None)
+    if montant is None:
+        return {**u, "depense_inconnue": True}
+    u.pop("depense_inconnue", None)
+    u["depense"] = montant
+    if not u.get("plafond_a_revoir"):
+        u["garanti"] = max(u["plafond"], au_plus(montant, u, au_rang))
+        u.pop("plafond_rang", None)
+    return u
 
 
 def rouvrir(u: dict, a: Abonnement) -> dict:
@@ -169,8 +188,11 @@ def rouvrir(u: dict, a: Abonnement) -> dict:
     a_clore = list(u.get("a_clore") or [])
     if tranches := tranches_de(u):
         a_clore.append({k: u.get(k) for k in ("mois", "fin", "conversations", "offertes", "abonnement")} | {"tranches": tranches}
-                       | ({"garanti": u["garanti"]} if u.get("garanti") is not None else {}))
-    u = {k: v for k, v in u.items() if k not in ("depense", "plafond_a_revoir")}
+                       | ({"garanti": u["garanti"]} if u.get("garanti") is not None else {})
+                       # Abaissé sans relevé depuis : le dernier rang connu fait foi, au bénéfice de l'entreprise.
+                       | ({"plafond": u["plafond"], "plafond_rang": u.get("rang") or 0 if u.get("plafond_rang") is None else u["plafond_rang"]}
+                          if u.get("plafond_a_revoir") or u.get("plafond_rang") is not None else {}))
+    u = {k: v for k, v in u.items() if k not in ("depense", "depense_inconnue", "plafond_a_revoir", "plafond_rang")}
     if "plafond" in u:
         u["garanti"] = u["plafond"]
     return {**u, "mois": debut.isoformat(), "fin": fin.isoformat(), "tranches": [], "offertes": 0, "rang": 0,
@@ -240,14 +262,15 @@ def en_clair(montant: float, devise: str) -> str:
 def message_plafond(u: dict, devise: str) -> tuple[str, str, str] | None:
     """L'e-mail du plafond, une fois par mois et par montant choisi : à 80 %, puis quand il est atteint."""
     p, dep = u.get("plafond"), u.get("depense") or 0
-    if u.get("choix") != "usage" or p is None or dep < p * PLAFOND_PROCHE:
+    if u.get("choix") != "usage" or p is None or dep < p * PLAFOND_PROCHE or u.get("plafond_a_revoir"):
         return None
     montant = en_clair(p, devise)
     if plafond_atteint(u):
         return (f"plafond-{p:.2f}", "Votre plafond est atteint, votre agent ne répond plus aux visiteurs",
                 f"Vos conversations en plus ont atteint le plafond de {montant} que vous avez choisi pour ce mois. Votre agent garde "
-                "les messages reçus, mais n'y répond plus jusqu'au mois suivant. Rien de plus ne vous sera facturé pour ce mois.\n\n"
-                "Pour qu'il reprenne avant, relevez le plafond dans votre espace MEGGA, page Abonnement.")
+                "les messages reçus, mais n'y répond plus jusqu'au mois suivant. "
+                f"Pour ce mois, ces conversations vous seront facturées {en_clair(min(dep, u.get('garanti') or dep), devise)}.\n\n"
+                f"Pour qu'il reprenne avant, choisissez un plafond de plus de {en_clair(dep, devise)} dans votre espace MEGGA, page Abonnement.")
     return (f"plafond-proche-{p:.2f}", "Votre plafond est bientôt atteint",
             f"Vos conversations en plus coûtent {en_clair(dep, devise)} ce mois-ci, pour un plafond de {montant}. Une fois le plafond "
             "atteint, votre agent ne répondra plus aux visiteurs jusqu'au mois suivant.\n\n"

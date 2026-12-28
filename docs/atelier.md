@@ -234,11 +234,11 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 | `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix, plafond}` : `usage` ou `arret` ; avec `usage`, un plafond par mois, facultatif (`null` : sans plafond ; absent : inchangé) |
 
 - **`usage`** : l'agent continue. Chaque conversation au-delà de l'enveloppe se paie au coût des modèles de Google (`gemini-*`), plus la marge. Une seule facture part après la fin du mois d'abonnement, prélevée sur la carte ou envoyée si l'entreprise paie sur facture ou a résilié.
-- **`usage` avec un plafond** : le plus qu'un mois d'abonnement peut coûter en plus de l'abonnement, dans la devise de l'entreprise. Atteint, l'agent s'arrête comme avec `arret`, jusqu'au mois suivant ou jusqu'à un plafond relevé. La facture ne dépasse jamais le plafond. L'entreprise est prévenue par e-mail à 80 %, puis quand il est atteint. Un plafond abaissé arrête l'agent tout de suite s'il est déjà passé, mais ce qui est dépensé reste dû.
+- **`usage` avec un plafond** : le plus qu'un mois d'abonnement peut coûter en plus de l'abonnement, dans la devise de l'entreprise. Atteint, l'agent s'arrête comme avec `arret`, jusqu'au mois suivant ou jusqu'à un plafond relevé. La facture ne dépasse jamais le plafond. L'entreprise est prévenue par e-mail à 80 %, puis quand il est atteint. Un plafond abaissé arrête l'agent tout de suite s'il est déjà passé, mais ce qui est dépensé reste dû. Un changement ne vaut jamais pour un mois déjà fini. Une fois le plafond atteint, il ne se relève qu'au-dessus de ce qui est dépensé. Une entreprise qui résilie puis revient dans le même mois garde la dépense de ce mois, et son agent reste arrêté tant que le plafond l'est.
 - **`arret`** : rien n'est facturé en plus. L'agent ne répond plus aux visiteurs (WhatsApp, API) jusqu'au mois suivant ; il garde leurs messages et le leur dit une fois par jour. Les gens de l'entreprise lui parlent toujours.
 - **sans choix** : rien ne change pour les entreprises d'avant, recharge automatique comprise. Dès qu'un choix est fait, il remplace cette recharge.
 
-Le choix ne se propose que si le dépassement peut se facturer : un agent en service sur un modèle de Google, un tarif pour ce modèle, une marge réglée, un taux vers la devise de l'entreprise, un forfait qui comprend des conversations.
+Le choix ne se propose que si le dépassement peut se facturer : un agent en service sur un modèle de Google, un tarif pour chacun de ses modèles de Google (le petit et le secours compris), une marge réglée, un taux vers la devise de l'entreprise, un forfait qui comprend des conversations.
 
 Un essai ne se facture ni ne s'arrête : le choix vaut dès le premier paiement, et les conversations de l'essai n'entament pas le premier mois payé. Un forfait baissé en cours de mois garde son enveloppe jusqu'à la fin du mois. Revenir à l'arrêt est toujours possible. L'entreprise reçoit un e-mail à l'épuisement, puis à 2, 3, 5 et 10 fois son forfait.
 
@@ -249,7 +249,7 @@ Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au m
 Limites :
 - seuls les jetons des tours comptés par le relevé sont refacturés. La voix, les frais de Meta et les frais de carte restent à MEGGA ;
 - l'arrêt suit le relevé, pris tous les quarts d'heure : l'agent peut répondre à quelques conversations de trop, qui ne sont pas facturées ;
-- le plafond suit le même relevé : ce que l'agent dit après l'avoir atteint reste à la charge de MEGGA. Un tarif ou un taux qui manque empêche de le voir atteint ; la facture le respecte quand même ;
+- le plafond suit le même relevé : ce que l'agent dit après l'avoir atteint reste à la charge de MEGGA. Un tarif ou un taux qui manque empêche de le voir atteint (`plafond_aveugle`, dit sur la page de l'entreprise) ; la facture le respecte quand même ;
 - revenir à une version d'avant de l'atelier, qui ignore les plafonds et facturerait sans eux : faire d'abord reprendre chaque agent suspendu (`POST /admin/clients/{id}/enveloppe`, `{"vide": false}`), retirer les seuils de recharge des entreprises qui ont choisi, et finir les factures d'usage ouvertes. L'ancien code ne sait faire ni l'un ni l'autre, et lirait une facture d'usage payée comme un mois d'abonnement ;
 - l'atelier, l'image et la porte se déploient ensemble. Avec une porte d'avant, l'arrêt échoue et se redemande à chaque passage.
 

@@ -66,7 +66,7 @@ export function ChoixDepassementClient({ client, depassement, devise, prix = nul
           <Input id="plafond" inputMode="decimal" autoComplete="off" value={saisie} placeholder={T.plafondVide} disabled={occupe}
             aria-describedby="plafond-aide" aria-invalid={plafond === undefined} onChange={(e) => setSaisie(e.target.value)} className="max-w-[240px]" />
           <p id="plafond-aide" className="m-0 text-[13.5px] text-muted-ink">{T.plafondAide}</p>
-          {typeof plafond === "number" && prix !== null && <p className="m-0 text-[13.5px] font-semibold">{T.plafondTotal(TA.montantEn(prix + plafond, devise))}</p>}
+          {typeof plafond === "number" && prix !== null && <p className="m-0 text-[13.5px] font-semibold">{(plafond < (depassement.montant ?? 0) ? T.plafondTotalEnsuite : T.plafondTotal)(TA.montantEn(prix + plafond, devise))}</p>}
           {!!depassement.conversations && change && typeof plafond === "number" && (avant === null || plafond < avant) && (
             <p className="m-0 text-[13.5px] text-muted-ink">{T.plafondBaisse}</p>
           )}
