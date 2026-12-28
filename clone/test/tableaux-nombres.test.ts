@@ -378,7 +378,7 @@ describe("une vraie carte de chaque réseau reste de classe A", () => {
       `Carte\n${x}`, enJson(`Carte\n${x}`), enJson(`Carte\n${x}\nmerci`), enJson(enJson(`Carte\n${x}`)), enJson(`Carte\t${x}\tvisa`), JSON.stringify({ a: 12, corps: `Carte\n${x}`, b: "34" }),
       `${"a ".repeat(300)}${x}${" a".repeat(300)}`, enJson(`${"a ".repeat(300)}${x}`), JSON.stringify(["Paul", x, "visa"]), JSON.stringify([x, "visa"]), `"Paul","${x}","visa"`,
       // Dans un objet dont les champs sont numérotés.
-      ...[x, `Carte\n${x}`, `${"a ".repeat(120)}${x}`].flatMap((v) => [JSON.stringify({ ligne1: v, ligne2: "Paul" }), JSON.stringify({ ligne1: v, ligne2: "Paul" }, null, 2), enJson(JSON.stringify({ ligne1: v, ligne2: "Paul" })), `{"ligne1" : "${v.replace("\n", "\\n")}" , "ligne2" : "Paul"}`]),
+      ...[x, `Carte\n${x}`, `${"a ".repeat(120)}${x}`].flatMap((v) => [JSON.stringify({ ligne1: v, ligne2: "Paul" }), JSON.stringify({ ligne1: v, ligne2: "Paul" }, null, 2), enJson(JSON.stringify({ ligne1: v, ligne2: "Paul" })), `{"ligne1" : ${JSON.stringify(v)} , "ligne2" : "Paul"}`]),
       // Des guillemets et un chiffre dans la même chaîne qu'elle, et des guillemets que rien ne suit.
       JSON.stringify({ note: `${x}","5` }), JSON.stringify({ note: `${x}","` }),
       // Un autre nombre, mais loin d'elle, ou dans une autre case d'un CSV à points-virgules.
