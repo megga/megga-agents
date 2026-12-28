@@ -86,6 +86,11 @@ function page(l, corps) {
   return { data: l.slice(i, i + n), has_more: l.length > i + n };
 }
 
+/** L'abonnement rendu par l'API : la dernière facture entière si `expand` la demande, son identifiant sinon. */
+function rendre(s, corps, chemin = "latest_invoice") {
+  return corps["expand[0]"] === chemin ? { ...s, latest_invoice: etat.factures[s.latest_invoice] ?? null } : s;
+}
+
 async function lireCorps(r) {
   const t = await r.text();
   return Object.fromEntries(new URLSearchParams(t));
@@ -157,6 +162,13 @@ export default {
         if (c.refuser) s.status = "past_due";
         else s.status = "active";
         return json({ abonnement: s, facture: f });
+      }
+      // La fin naturelle d'un essai : actif tout de suite, la facture en brouillon, le prélèvement tenté environ une heure après.
+      if (c.finEssai) {
+        s.status = "active";
+        s.trial_end = maintenant();
+        periode(s, s.trial_end);
+        return json({ abonnement: s, facture: facturer(s, s.items.data[0].price.unit_amount, "draft") });
       }
       if (c.prix) s.items.data[0].price = etat.prix[c.prix];
       for (const k of ["status", "cancel_at_period_end", "cancel_at", "ended_at", "trial_end"]) if (k in c) s[k] = c[k];
@@ -236,7 +248,7 @@ export default {
       s.status = "expired";
       return json({ id: s.id, status: s.status });
     }
-    if (r.method === "GET" && chemin === "/v1/subscriptions") return json({ data: Object.values(etat.abonnements).filter((s) => s.customer === corps.customer && (corps.status === "all" || s.status === (corps.status ?? "active"))) });
+    if (r.method === "GET" && chemin === "/v1/subscriptions") return json({ data: Object.values(etat.abonnements).filter((s) => s.customer === corps.customer && (corps.status === "all" || s.status === (corps.status ?? "active"))).map((s) => rendre(s, corps, "data.latest_invoice")) });
     if (r.method === "GET" && morceaux[1] === "checkout" && morceaux[3]) {
       const s = etat.sessions[morceaux[3]];
       return s ? json({ id: s.id, client_reference_id: s.client_reference_id, subscription: s.subscription ?? null, status: s.status ?? "open" }) : erreur(404, "resource_missing");
@@ -244,7 +256,7 @@ export default {
     if (morceaux[1] === "subscriptions" && morceaux[2]) {
       const s = etat.abonnements[morceaux[2]];
       if (!s) return erreur(404, "resource_missing");
-      if (r.method === "GET") return json(s);
+      if (r.method === "GET") return json(rendre(s, corps));
       if (r.method === "DELETE") {
         s.status = "canceled";
         s.ended_at = maintenant();

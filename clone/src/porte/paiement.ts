@@ -308,6 +308,12 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   return { url: s.url, essai };
 }
 
+/** Une facture de cet abonnement a déjà été payée, quelle qu'elle soit (la dernière peut être celle d'un refus). */
+async function dejaPaye(env: Env, abonnement: string): Promise<boolean> {
+  const l = await stripe<{ data: { amount_paid: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
+  return l.data.some((f) => f.amount_paid > 0);
+}
+
 /** Rembourser en entier les factures payées d'un abonnement (un doublon, un essai payé pendant son arrêt), une fois par facture. */
 async function rembourserTout(env: Env, abonnement: string, motif: string): Promise<void> {
   const l = await stripe<{ data: { id: string; amount_paid: number; post_payment_credit_notes_amount?: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
@@ -377,6 +383,8 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
     const x = id ? await ouAbsent(() => stripe<{ amount_due: number; currency: string; created: number }>(env, "GET", `/v1/invoices/${encodeURIComponent(id)}`)) : null;
     if (x) p.facture = { montant: x.amount_due, devise: x.currency === "chf" ? "chf" : "eur", le: x.created * 1000 };
   }
+  // Un paiement dont l'événement s'est perdu : un abonné qui a payé garde ses 14 jours.
+  if (a.etat === "impaye" && !a.paye) a = { ...a, paye: await dejaPaye(env, a.id) };
   const moi = await instanceDe(env, f.id, f.zone);
   const r = await moi.synchroniserAbonnement(evenement, a, p);
   if (!r.accepte && a.etat !== "sans" && r.id && r.id !== a.id) {
