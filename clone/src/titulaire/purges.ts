@@ -13,7 +13,7 @@
 
 import { dureeConversations } from "./garde";
 import type { Magasin } from "./magasin";
-import { abandonner } from "./pont";
+import { abandonner } from "./rendus";
 
 export const LOT_PURGE = 500;
 const JOUR = 86_400_000;
