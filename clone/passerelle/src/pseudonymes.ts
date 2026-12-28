@@ -436,6 +436,8 @@ const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l
 
 /** Ce qui a la forme d'un UUID (classes.ts), avec ou sans ses tirets. */
 const UN_UUID = new RegExp(formeUuid("[-\\u2010\\u2011]?"), "gu");
+/** Le même dans un texte tel qu'il s'écrit : la lettre d'un échappement (« \\f », « \\b ») n'en est pas le premier signe. */
+const UN_UUID_ECRIT = new RegExp(`${UN_UUID.source}|${formeUuid("[-\\u2010\\u2011]?", "(?<=\\\\[bf])")}`, "gu");
 const lesUuid = (texte: string): Plage[] => [...texte.matchAll(UN_UUID)].map((m) => [m.index, m.index + m[0].length]);
 /**
  * Un UUID ne sort jamais coupé : l'outil qui l'a rendu ne le reconnaîtrait plus. Celui dont une règle n'a pris qu'une part (une valeur
@@ -667,7 +669,7 @@ export function poserUuid(table: Table): (texte: string) => Resultat {
   };
   return (texte) => {
     let masques = 0;
-    const pose = texte.replace(UN_UUID, (u) => {
+    const pose = texte.replace(UN_UUID_ECRIT, (u) => {
       const j = valeurs.get(sansCasse(u)) ?? (touche(u) ? jetonDe(table, u, "NUMERO") : undefined);
       if (j) masques++;
       return j ?? u;
@@ -1148,7 +1150,7 @@ function voiler(texte: string, plages: Plage[]): string {
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
   const vu = texte.slice(de, fin);
-  // Un tiret insécable se juge des deux façons : tel quel, comme dans la vraie lecture, et comme un tiret.
+  // Les tirets d'Unicode comptent ici comme des tirets.
   const porte = (x: string) => {
     const dedans = ([a, b]: Plage) => {
       PAS_UN_PREFIXE.lastIndex = a;
@@ -1802,6 +1804,11 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const surSaLigne = (m: string, la: number) => surUneLigne(lecture, la, la + m.length, telle(m, la));
   const uuids = lesUuid(lecture.texte);
   const chiffres = sansUuid(lecture.texte, uuids);
+  /** `remplacer`, où le motif lit chaque morceau sans ses UUID : leurs chiffres ne sont pas la suite du numéro d'avant. */
+  const surVoile: typeof remplacer = (l, motif, par) => {
+    const lire = (x: Morceau, texte: string) => (x.jeton ? x : { ...x, texte: texte.slice(x.ou, x.ou + x.texte.length) });
+    return remplacer(l.map((x) => lire(x, chiffres)), motif, par).map((x) => lire(x, lecture.texte));
+  };
   /** Les jetons de ces plages, prises en `ou` dans un morceau, en `la` dans la lecture. Un UUID que l'une coupe est pris entier avec elle, et `motif` reprend après lui. */
   const prendre = (dans: string, ou: number, la: number, plages: [debut: number, fin: number, genre: string][], motif?: RegExp): Pose[] => {
     const l: { debut: number; fin: number; genre: string }[] = [];
@@ -1944,9 +1951,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   };
   let prise = 0;
   const caches = uuids.flatMap(([a]) => (chiffres[a] === VOILE ? [a] : []));
-  t = remplacer(t, LES_ADRESSES, (m, ou, dans, la) => {
+  t = surVoile(t, LES_ADRESSES, (m, ou, dans, la) => {
     const lire = (debut: number): Rue | null => {
-      // Un UUID ferme ce qui le précède : ses chiffres ne sont pas la suite du numéro de la rue.
+      // Un UUID ferme ce qui le précède.
       const uuid = premier(caches, la - ou + debut);
       const rue = lireRue(uuid === undefined ? dans : dans.slice(0, uuid - la + ou), debut);
       return rue && !assureEntre(la + rue.numero - ou, la + (rue.ville?.[1] ?? rue.fin) - ou) ? rue : null;
@@ -1976,7 +1983,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     adresses.add(la + debut - ou);
     fins.add(la + fin - ou);
     if (ville) poserSaVille(la + ville[0] - ou, la + ville[1] - ou);
-    return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(dans.slice(a, b), la + a - ou), "ADRESSE")), a - ou, b - ou]);
+    return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(lecture.texte.slice(la + a - ou, la + b - ou), la + a - ou), "ADRESSE")), a - ou, b - ou]);
   });
 
   // La ville d'une rue masquée à la première lecture se lit derrière elle, comme si la rue venait d'être lue.
@@ -2058,6 +2065,8 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
   const annonces = new RegExp(REFERENCE_ANNONCEE, "giu");
   t = remplacer(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
+  // Un UUID n'est pas le début du mot qui le touche, et qui annonce peut-être un numéro.
+  if (uuids.length) t = surVoile(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
   t = possibles(t);
   const seuls = /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu;
   t = remplacer(t, seuls, (m, ou, dans, la) => (chiffres[la] === VOILE || /^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : prendre(dans, ou, la, [[0, m.length, "NUMERO"]], seuls)));

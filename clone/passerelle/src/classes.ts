@@ -1172,7 +1172,7 @@ function ibanSeul(t: string): boolean {
  * Un UUID, l'identifiant que rendent la plupart des outils tiers, `joint` entre ses groupes. Aucun autre chiffre hexadécimal ne le
  * touche. Ses huit premiers se cherchent avant ce qui les précède : sur un long texte, c'est bien plus rapide.
  */
-export const formeUuid = (joint: string) => "(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + `[0-9A-Fa-f]{8}(?:${joint}[0-9A-Fa-f]{4}){3}${joint}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`;
+export const formeUuid = (joint: string, devant = avant("[0-9A-Fa-f]")) => "(?=[0-9A-Fa-f]{8})" + devant + `[0-9A-Fa-f]{8}(?:${joint}[0-9A-Fa-f]{4}){3}${joint}[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`;
 /** Avec ou sans ses tirets. Dans la dernière lecture, une espace y remplace un tiret entre deux chiffres. */
 const UUID = new RegExp(formeUuid("[ -]?"), "g");
 /** Le même, avec ses quatre tirets ou sans aucun : un numéro collé et une date peuvent en imiter un, leurs tirets posés à moitié. */

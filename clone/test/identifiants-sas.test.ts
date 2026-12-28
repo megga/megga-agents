@@ -289,6 +289,21 @@ describe("une adresse postale contre un UUID", () => {
         }
   });
 
+  it("les chiffres d'un UUID ne sont pas la suite du numéro de la rue, quel que soit ce qui les sépare", () => {
+    for (const masquer of [pseudonymiser, pseudonymiserLu])
+      for (const x of ["54486559-e810-42a8-bba5-44dfb18a0921", "5448655a-e810-42a8-bba5-44dfb18a0921", "123a5678-e810-42a8-bba5-44dfb18a0921"])
+        for (const entre of [" ", " - ", " : ", ":", " / ", ", "])
+          for (const suite of ["", "\\nmerci"]) {
+            const s = sas(`Livraison place du Marché 27${entre}${x}${suite}`, [], masquer);
+            expect(s.texte, entre + x).toBe(`Livraison [ADRESSE_1]${entre}${x}${suite}`);
+          }
+  });
+
+  it("un mot collé à un UUID annonce encore un numéro", () => {
+    const x = "A682A4A9-8FB8-42A6-893B-0B2468BF36AD";
+    expect(sas(`${x}réf. 415-555-5704 suite`).texte).toBe(`${x}réf. [NUMERO_1] suite`);
+  });
+
   it("deux rues à la suite d'un UUID ont chacune leur jeton", () => {
     expect(sas(`${u}\nRue du Marché 3\nRue du Lac 5 1204 Genève`).texte).toBe(`${u}\n[ADRESSE_1]\n[ADRESSE_2]`);
   });
@@ -492,6 +507,13 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       expect(await env.PASSERELLE.generer(tour(tache, [resultat(1, contenu)]))).toMatchObject({ route: "exterieur" });
   });
 
+  it("un UUID a son jeton aussi derrière un échappement écrit avec une lettre", () => {
+    const table = nouvelleTable();
+    const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
+    pseudonymiser(`ticket ${x}`, table, []);
+    for (const e of ["\\f", "\\b", "\\n"]) expect(poserUuid(table)(`{"a":"${e}${x}"}`).texte, e).toBe(`{"a":"${e}[NUMERO_1]"}`);
+  });
+
   it("un UUID masqué dans une clé d'objet revient tel quel à l'outil", async () => {
     const id = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
     const r = await env.PASSERELLE.generer({
@@ -501,13 +523,14 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
       niveau: "standard",
       systeme: "You are the user's personal AI clone.",
       outils: [{ nom: "maj_fiche", description: "Update a record.", schema: { type: "object", properties: { proprietes: { type: "object" } } } }],
-      nouveaux: [`SUITE ${JSON.stringify([["maj_fiche", { proprietes: { [id]: "ok", [`fiche_${id}`]: id } }]])}`, `Ticket ${id} ouvert`].map((texte) => ({ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] })),
-      connus: [],
+      nouveaux: [`SUITE ${JSON.stringify([["maj_fiche", { proprietes: { [id]: "ok", [`fiche_${id}`]: id, "Claire Bernard": "ok" } }]])}`, `Ticket ${id} ouvert`].map((texte) => ({ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] })),
+      connus: [{ valeur: "Claire Bernard", genre: "personne" }],
       langue: "fr",
     });
     expect(r).toMatchObject({ route: "exterieur" });
     expect((await journal()).filter((x) => x.chemin === "/v1/messages").map((x) => x.corps).join("\n")).not.toContain(id);
-    expect(r.blocs).toContainEqual(expect.objectContaining({ entree: { proprietes: { [id]: "ok", [`fiche_${id}`]: id } } }));
+    // Seul l'UUID revient dans une clé : le nom y garde son jeton.
+    expect(r.blocs).toContainEqual(expect.objectContaining({ entree: { proprietes: { [id]: "ok", [`fiche_${id}`]: id, "[PERSONNE_1]": "ok" } } }));
   });
 
   it("un UUID dont une liste d'outil porte un groupe a un jeton neuf, et ne revient pas sous un autre numéro", async () => {
