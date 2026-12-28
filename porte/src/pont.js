@@ -234,6 +234,11 @@ export class Pont {
       console.error("pont, réponse à rapporter de nouveau :", classe(e));
     }
     if (statut === 200 && FINIES.has(corps?.etat)) return true;
+    // Deux envois que WhatsApp n'a pas confirmés : le visiteur l'a peut-être reçue. Un troisième pourrait être une copie de plus.
+    if (statut === 200 && corps?.etat === "incertaine") {
+      await this.objet.noterAlerte("pont", "une réponse validée par un gestionnaire est peut-être arrivée : deux envois sans confirmation, elle ne repart plus");
+      return true;
+    }
     // Elle ne partira jamais : l'accusé part, et quelqu'un doit le savoir. Un 404 sans le message du noyau n'en est pas un :
     // une image d'avant le pont, qui n'a pas la route, ne fait pas perdre une réponse validée.
     if (statut === 400 || (statut === 404 && typeof corps?.erreur === "string")) {
@@ -242,7 +247,9 @@ export class Pont {
     }
     // L'envoi a échoué (503), ou le noyau n'a pas répondu : plus tard, de plus en plus tard.
     const n = (attente?.n ?? 0) + 1;
-    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + attenteMs(n), quand: attente?.quand ?? Date.now() });
+    // Peut-être arrivée : son seul autre essai attend une heure, qu'une courte panne de WhatsApp ne prenne pas les deux.
+    const delai = corps?.incertain === true ? 60 * MINUTE - 30_000 : attenteMs(n);
+    await this.stock.put(ATTENTE + ref, { n, jusqua: Date.now() + delai, quand: attente?.quand ?? Date.now() });
     return false;
   }
 

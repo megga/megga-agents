@@ -186,6 +186,7 @@ test("le tableau du contrat : l'accusé part pour ce qui est arrivé à sa fin, 
   const cas = [
     [() => Response.json({ etat: "remise" }), true], [() => Response.json({ etat: "gardee" }), true],
     [() => Response.json({ etat: "deja" }), true], [() => Response.json({ etat: "inconnue" }), true],
+    [() => Response.json({ etat: "incertaine" }), true, true],
     [() => Response.json({ erreur: "trop long" }, { status: 400 }), true, true],
     [() => Response.json({ erreur: "introuvable" }, { status: 404 }), true, true],
     // Une image d'avant le pont n'a pas la route : ce 404-là ne fait pas perdre une réponse validée.
@@ -203,6 +204,9 @@ test("le tableau du contrat : l'accusé part pour ce qui est arrivé à sa fin, 
     assert.deepEqual(clone.de(ACCUSES), accuse ? [{ client: "essai", refs: [REF] }] : [], `cas ${i}`);
     const alertes = (o.stock.get("alertes") ?? []).filter((x) => x.quoi === "pont");
     assert.equal(alertes.length, alerte ? 1 : 0, `cas ${i}`);
+    // Le conteneur qui répond de nouveau ne la lève pas : quelqu'un doit la lire.
+    await o.a.resoudreAlertes();
+    assert.ok((o.stock.get("alertes") ?? []).every((x) => x.quoi !== "pont" || !x.resolue), `cas ${i}`);
     assert.ok(!JSON.stringify(alertes).includes("libre"));
   }
 });
@@ -242,6 +246,17 @@ test("un envoi en échec se rapporte de plus en plus tard, puis l'attente s'oubl
   await o.passe();
   assert.ok(clone.de(ACCUSES).at(-1).refs.includes(REF));
   assert.equal(o.stock.has(cle), false);
+});
+
+test("un envoi peut-être arrivé attend une heure avant son seul autre essai", async () => {
+  const o = objet();
+  o.noyau.reponse = () => Response.json({ erreur: "envoi impossible", incertain: true }, { status: 503 });
+  clone.reponses = [{ ref: REF, etat: "repondue", reponse: "Oui." }];
+  await o.passe();
+  const { n, jusqua } = o.stock.get(`pont_attente:${REF}`);
+  assert.equal(n, 1);
+  assert.ok(jusqua > Date.now() + 59 * MINUTE && jusqua <= Date.now() + 60 * MINUTE);
+  assert.deepEqual(clone.de(ACCUSES), []);
 });
 
 test("l'accusé perdu : la réponse est rapportée de nouveau, et le noyau dit « deja »", async () => {

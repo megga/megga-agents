@@ -7,6 +7,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OFFRES, POIDS } from "../commun/offres";
+import { etatDuLien, lier as lierDirect } from "../src/porte/pont";
 import { abandonner, BORNES_PONT } from "../src/titulaire/pont";
 import { GARDE, purgerNuit } from "../src/titulaire/purges";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
@@ -563,6 +564,17 @@ describe("une clé propre au pont", () => {
     expect((await appel("/a-valider", PONT)).statut).toBe(401);
     expect((await appel("/portrait", PONT)).statut).toBe(401);
     expect((await appel("/pont/inconnue", PONT, {})).statut).toBe(404);
+    // Sans clé valable, l'interrupteur ne s'allume pas et ne se montre pas ; un lien resté allumé se dit, et s'éteint.
+    const lien = { titulaire: g.titulaire, client: CLIENT, gestionnaire: g.courriel, actif: true };
+    for (const CLE_PONT of [undefined, "", "trop-courte", CONSOLE]) {
+      const ferme = { ...env, CLE_PONT } as typeof env;
+      expect((await etatDuLien(ferme, { titulaire: g.titulaire })).corps).toEqual({ actif: true });
+      expect((await lierDirect(ferme, { titulaire: g.titulaire, actif: false })).corps).toEqual({ actif: false });
+      expect((await etatDuLien(ferme, { titulaire: g.titulaire })).statut).toBe(503);
+      expect((await lierDirect(ferme, lien)).statut).toBe(503);
+      expect((await etatDuLien(env, { titulaire: g.titulaire })).corps).toEqual({ actif: false }); // rien n'a été rangé
+      expect((await lierDirect(env, lien)).statut).toBe(200);
+    }
   });
 
   it("le relevé d'une entreprise ne rend jamais les questions d'une autre", async () => {

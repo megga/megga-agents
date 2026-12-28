@@ -56,6 +56,9 @@ QUESTIONS_PAR_JOUR = 4
 ENVOIS_PAR_JOUR = 10  # envois à un contact, par gestionnaire
 VALIDITE_ENVOI = 15 * 60  # un envoi préparé se confirme dans ce délai, sinon il est à refaire (au panneau : encore_rendu)
 EN_COURS_MAX = DUREE_ENVOI + 60  # encore en route après ce délai : le processus qui l'envoyait s'est arrêté
+EN_TRAIN_DE_PARTIR = ("une réponse à cette question est en train de partir, et son envoi peut encore échouer : ton message n'est pas "
+                      "parti. Dis-le au courtier, et propose-lui de réessayer dans quelques minutes")
+DOUTES_MAX = 2  # une réponse du pont peut-être arrivée se renvoie une fois ; au second doute, plus jamais
 GARDE_ISSUE = 7 * JOUR  # la dernière issue d'un envoi, comptés du moment où elle est connue
 DELAI_SUIVI = 6 * 3600
 # Le pont avec le clone d'un gestionnaire (docs/pont-agent-clone.md) : une question se dépose pendant 48 heures. La carte
@@ -818,15 +821,43 @@ class Visiteurs:
 
     async def _noter_reponse(self, question: str, vers: str, message: str, etat: str, prise: dict | None = None) -> None:
         # Prise avant l'envoi (ou par un essai arrêté en route), la question porte déjà la réponse ; sinon c'est un complément.
-        if question and not await asyncio.to_thread(self.s.questions.confirmer, question, message) and not prise:
-            await asyncio.to_thread(self.s.questions.repondre, question, message)
-        await self.noter_message(vers, message, remis=etat != "aucune")
+        if question and not await self._insister(self.s.questions.confirmer, question, message) and not prise:
+            await self._insister(self.s.questions.repondre, question, message)
+        try:
+            await self.noter_message(vers, message, remis=etat != "aucune")
+        except Exception as e:  # noqa: BLE001
+            if etat == "aucune":  # venu par un logiciel : cette note est la remise elle-même
+                raise
+            log.error("réponse partie, mal notée : %s", type(e).__name__)
+
+    async def _insister(self, ecrire, *a):
+        """Une écriture qui suit un message déjà parti : essayée trois fois, puis abandonnée (None), sans lever son échec :
+        dit, le message repartirait. Le tour annulé au milieu, l'écriture va quand même à sa fin."""
+        tache = asyncio.ensure_future(self._essayer(ecrire, *a))
+        try:
+            return await asyncio.shield(tache)
+        except asyncio.CancelledError:
+            await asyncio.wait({tache})  # une seconde annulation n'arrête que cette attente, jamais l'écriture
+            raise
+
+    async def _essayer(self, ecrire, *a):
+        for attente in (0.2, 1, None):
+            try:
+                return await asyncio.to_thread(ecrire, *a)
+            except Exception as e:  # noqa: BLE001
+                log.error("réponse partie, écriture à refaire : %s", type(e).__name__)
+            if attente:
+                await asyncio.sleep(attente)
+        return None
 
     def _dire_reponse(self, vers: str, nom: str, etat: str) -> str:
         # Le nom et le numéro : un nom de profil se choisit, le numéro dit à qui c'est vraiment parti.
         qui = avec_numero(nom, vers)
         if etat == "libre":
             return f"Transmis à {qui}. Dis-le en une phrase."
+        if etat == "partie":
+            return (f"Ton message à {qui} est parti ; si cette personne n'a pas écrit depuis 24 heures, elle le reçoit à son prochain "
+                    "message. Dis-le en une phrase, et ne le renvoie pas.")
         if etat == "aucune":
             return f"{nom[:1].upper() + nom[1:]} est venu par un logiciel : il aura ton message à son prochain passage. Dis-le en une phrase."
         return f"{qui} n'a pas écrit depuis 24 heures : ton message part dès son prochain message. Dis-le en une phrase."
@@ -1373,6 +1404,7 @@ class Visiteurs:
             if question:
                 if not (visiteur or "").strip():
                     raise ValueError("visiteur : avec l'identifiant, le nom ou le numéro de la personne, tels que dans le Contexte")
+                await asyncio.to_thread(s.questions.rouvrir_perdues, time.time(), court(question, 8))
                 q = await asyncio.to_thread(s.questions.lire, court(question, 8))
                 # La question d'un autre gestionnaire n'existe pas pour lui : le même message, rien n'en est dit.
                 if q is None or q["gestionnaire"] != moi:
@@ -1380,6 +1412,8 @@ class Visiteurs:
                 if not est_la_personne(q, visiteur):
                     raise ValueError(f"cette question n'est pas celle de « {court(visiteur, 80)} » : rien n'est parti. Reprends dans "
                                      "le Contexte l'identifiant de la question de cette personne")
+                if q["en_route"]:
+                    raise ValueError(EN_TRAIN_DE_PARTIR)  # un complément la confirmerait : son envoi échoué, plus rien ne la renverrait
                 if q["reponse"] or q["prise"]:
                     # Un complément : seulement à une question que le Contexte donne comme répondue ; jamais une clôture.
                     if clore or not q["reponse"] or q["id"] not in {x["id"] for x in (await self.questions_du_contexte(moi))[1]}:
@@ -1396,8 +1430,11 @@ class Visiteurs:
                 vers, nom = await self.designer_visiteur(moi, visiteur)
                 # La personne nommée : sa question ouverte de ces sept derniers jours, s'il n'y en a qu'une, est celle à
                 # laquelle tu réponds (plus de suivi de six heures) ; plusieurs, le courtier dit laquelle, par son sujet.
-                ouvertes = [x for x in await asyncio.to_thread(s.questions.du_visiteur, vers, time.time() - RECENTS)
-                            if x["gestionnaire"] == moi and not x["reponse"] and not x["prise"]]
+                await asyncio.to_thread(s.questions.rouvrir_perdues, time.time())
+                siennes = [x for x in await asyncio.to_thread(s.questions.du_visiteur, vers, time.time() - RECENTS) if x["gestionnaire"] == moi]
+                if any(x["en_route"] for x in siennes):
+                    raise ValueError(EN_TRAIN_DE_PARTIR)
+                ouvertes = [x for x in siennes if not x["reponse"] and not x["prise"]]
                 if len(ouvertes) > 1:
                     sujets = " ; ".join(f"« {donnee(x['sujet'] or x['question'], 120)} »" for x in ouvertes)
                     raise ValueError(f"{nom} a {len(ouvertes)} questions ouvertes : {sujets}. Demande au courtier à laquelle il répond, "
@@ -1432,14 +1469,33 @@ class Visiteurs:
             `ouverte` : la question attendait sa réponse quand celle-ci a été écrite. Réglée depuis (sa réponse validée dans
             le clone, par exemple), rien ne part : ce n'est pas un complément que le gestionnaire a voulu."""
             prise = await self._prendre_la_question(question, message)
+            actuelle = await asyncio.to_thread(s.questions.lire, question) if question and not prise else None
+            if actuelle and actuelle["en_route"]:
+                return (f"Une autre réponse à la question {de(avec_numero(nom, vers))} est en train de partir : ce message n'est pas parti. "
+                        "Dis-le, et propose de réessayer dans quelques minutes.")
             if ouverte and not prise:
                 return (f"La question {de(avec_numero(nom, vers))} a été réglée entre-temps : ce message n'est pas parti. Dis-le. "
                         "Pour lui écrire quand même, repondre_visiteur avec son nom seul, sans identifiant.")
+            partis: list[str] = []
             try:
                 async with asyncio.timeout(DUREE_ENVOI):  # moins qu'EN_COURS_MAX : perdu, il ne peut plus partir
-                    etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue)
+                    etat = await self.ecrire(vers, message, "reponse_visiteur", [court(message, 200)], langue, partis=partis)
+            except Exception as e:  # noqa: BLE001
+                if partis:  # partie (ou gardée) : la dire en échec la ferait renvoyer
+                    log.error("réponse partie, mal notée : %s", type(e).__name__)
+                    etat = "partie"
+                else:
+                    await self._rendre_la_question(prise, message)
+                    if not depart_incertain(e):
+                        raise
+                    log.error("réponse à un visiteur, départ incertain : %s", type(e).__name__)
+                    return (f"WhatsApp n'a pas confirmé l'envoi à {avec_numero(nom, vers)} : le message est peut-être arrivé, peut-être pas. "
+                            "Dis-le, et ne le renvoie que si le courtier te le demande.")
             except BaseException:
-                await self._rendre_la_question(prise, message)
+                if partis:
+                    await self._noter_reponse(question, vers, message, "partie", prise)
+                else:
+                    await self._rendre_la_question(prise, message)
                 raise
             await self._noter_reponse(question, vers, message, etat, prise)
             return self._dire_reponse(vers, nom, etat)
@@ -1845,7 +1901,9 @@ class Visiteurs:
         """Les questions que le Contexte du gestionnaire montre : (ouvertes, les trois dernières répondues), de ces trois
         derniers jours. Un complément ne part que sur une de ces répondues."""
         questions = await asyncio.to_thread(self.s.questions.du_gestionnaire, gestionnaire, time.time() - 3 * JOUR)
-        return [q for q in questions if not q["reponse"] and not q["prise"]], [q for q in questions if q["reponse"]][-3:]
+        # Une réponse encore en route n'en est pas une : si son envoi échoue, la question se rouvre.
+        return ([q for q in questions if not q["reponse"] and not q["prise"]],
+                [q for q in questions if q["reponse"] and not q["en_route"]][-3:])
 
     async def contexte_gestionnaire(self, personne: str) -> str:
         s = self.s
@@ -1937,6 +1995,8 @@ class Visiteurs:
         sans modèle. La question est prise d'abord, en une écriture : si elle a déjà sa réponse (il a répondu sur
         WhatsApp entre-temps) ou s'il s'en charge lui-même, rien ne part (« deja »). Rend « remise » (partie),
         « gardee » (elle part au prochain message du visiteur, ou à son prochain passage par un logiciel), « deja »,
+        « incertaine » : deux envois sans confirmation, il l'a peut-être reçue ; elle ne part plus, la question reste ouverte
+        et le gestionnaire est prévenu sur WhatsApp, une fois,
         ou « inconnue » : aucune question sous ce `ref`, une question de plus de cinq jours, ou un `ref` qui n'est pas
         celui du gestionnaire d'aujourd'hui (son identifiant court repris par une autre question, son compte changé)."""
         s = self.s
@@ -1953,24 +2013,54 @@ class Visiteurs:
             return "deja"  # bloqué depuis sa question : rien ne lui part
         # Une réponse perdue en route (le serveur arrêté au milieu) ne ferme pas la question : celle-ci la prend.
         await asyncio.to_thread(s.questions.rouvrir_perdues, time.time(), q["id"])
-        if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message, time.time() + EN_COURS_MAX):
+        q = await asyncio.to_thread(s.questions.lire, q["id"]) or q
+        if not q["reponse"] and not q["prise"] and (q["doutes"] or 0) >= DOUTES_MAX:
+            if q["doutes"] == DOUTES_MAX:
+                await self._dire_le_doute(q, message)
+            return "incertaine"
+        if not await asyncio.to_thread(s.questions.repondre_si_ouverte, q["id"], message, time.time() + EN_COURS_MAX, True):
             actuelle = await asyncio.to_thread(s.questions.lire, q["id"])
             if actuelle and actuelle["en_route"]:
                 # Une autre part en ce moment, son issue est inconnue : la porte garde celle-ci et la rapporte plus tard.
                 raise RuntimeError("une réponse est déjà en route")
             return "deja"
+        partis: list[str] = []
         try:
             async with asyncio.timeout(DUREE_ENVOI):  # moins qu'EN_COURS_MAX : perdu, il ne peut plus partir
                 etat = await self.ecrire(q["visiteur"], message, "reponse_visiteur", [court(message, 200)],
-                                         "" if langue_du_pont(q["langue"]) == "fr" else "en")
-        except BaseException:
-            # Rien n'est parti (un échec, ou le tour annulé) : la question se rouvre avec son suivi, le gestionnaire
-            # peut encore répondre sur WhatsApp, la porte rapporter la réponse de nouveau.
-            await asyncio.to_thread(s.questions.rendre, q["id"], message)
-            raise
-        await asyncio.to_thread(s.questions.confirmer, q["id"], message)
-        await self.noter_message(q["visiteur"], message, remis=etat != "aucune")
-        return "remise" if etat == "libre" else "gardee"
+                                         "" if langue_du_pont(q["langue"]) == "fr" else "en", partis=partis)
+        except BaseException as e:
+            coupe = not isinstance(e, Exception)  # le tour annulé : la requête était peut-être déjà chez Meta
+            if not partis:
+                # La question se rouvre avec son suivi : le gestionnaire peut encore répondre sur WhatsApp, la porte
+                # rapporter la réponse de nouveau, une seule fois si celle-ci est peut-être arrivée (DOUTES_MAX).
+                await asyncio.to_thread(s.questions.rendre, q["id"], message, not (coupe or depart_incertain(e)))
+                raise
+            if coupe:
+                await self._insister(s.questions.confirmer, q["id"], message)
+                raise
+            log.error("réponse du pont partie, mal notée : %s", type(e).__name__)
+            etat = "partie"
+        await self._noter_reponse(q["id"], q["visiteur"], message, etat, q)
+        return "remise" if etat in ("libre", "partie") else "gardee"
+
+    async def _dire_le_doute(self, q: dict, message: str) -> None:
+        """La réponse validée dans le clone ne repart plus : le gestionnaire l'apprend sur WhatsApp, avec le texte, et décide.
+        Compté ensuite (douter) : il ne l'apprend qu'une fois. Un échec, même incertain, lève : la porte rapporte plus tard,
+        l'avis avec. Reçu deux fois, il ne gêne pas ; perdu, la réponse validée le serait aussi."""
+        qui, partis = avec_numero(appele(q), q["visiteur"]), []
+        # Son agent ne garde que le début de cet avis (_retenir_envoi) : pour renvoyer, le gestionnaire redonne le texte.
+        texte = (f"*Réponse à vérifier*\n\nWhatsApp n'a pas confirmé ta réponse à {qui}, après deux essais. Cette personne l'a peut-être "
+                 f"reçue ; je ne la renvoie plus.\n\nSa question : « {q['question']} »\n\nTa réponse : « {message} »\n\n"
+                 "Pour la renvoyer, copie-moi son texte ici.")
+        try:
+            await self.ecrire(q["gestionnaire"], texte, "demande", [f"réponse à vérifier « {court(message, 120)} »", appele(q),
+                                                                    f"{q['visiteur']} par WhatsApp"], partis=partis)
+        except Exception as e:  # noqa: BLE001
+            if not partis:
+                raise
+            log.error("avis au gestionnaire parti, mal noté : %s", type(e).__name__)
+        await self._insister(self.s.questions.douter, q["id"])
 
     async def demande_du_site(self, corps) -> int:
         """Une demande d'information laissée sur une fiche du site : au courtier du bien (sinon à tous les courtiers qui

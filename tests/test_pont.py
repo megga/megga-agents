@@ -13,6 +13,7 @@ import json
 import os
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -156,6 +157,13 @@ def test_la_prise_est_une_seule_ecriture(tmp_path, genre):
     assert q.repondre_si_ouverte(perdue, "Neuf", 500.0) and q.repondre_si_ouverte(autre, "Dix", 500.0) and q.prochain() <= 500.0
     assert q.rouvrir_perdues(499.0, perdue) == 0 and q.rouvrir_perdues(500.0, perdue) == 1
     assert q.lire(perdue)["reponse"] is None and q.lire(autre)["reponse"] == "Dix"
+    # Le doute d'un envoi du pont : compté à la prise, retiré par un échec sûr seulement.
+    assert q.lire(perdue)["doutes"] is None and q.repondre_si_ouverte(perdue, "Onze", 500.0, True) and q.lire(perdue)["doutes"] == 1
+    q.rendre(perdue, "Onze", True)
+    assert q.lire(perdue)["doutes"] == 0 and q.repondre_si_ouverte(perdue, "Onze", 500.0, True)
+    q.rendre(perdue, "Onze")
+    q.douter(perdue)
+    assert q.lire(perdue)["doutes"] == 2
     # Prise en charge par le gestionnaire : fermée à l'autre canal.
     close = q.poser(VISITEUR, GREG, "Close ?", "", "fr", None)
     q.repondre(close, None, True)
@@ -349,8 +357,8 @@ def test_un_envoi_trop_long_est_coupe_avant_d_etre_dit_perdu(monde, monkeypatch)
         run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
     assert monde.s.questions.lire(ident)["reponse"] is None
     nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
-    with pytest.raises(TimeoutError):
-        run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui."))
+    r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui."))
+    assert "peut-être arrivé" in r
     assert monde.s.questions.lire(ident)["reponse"] is None and recus(monde) == avant
 
 
@@ -434,6 +442,227 @@ def test_pendant_un_envoi_sur_whatsapp_la_reponse_du_clone_ne_part_pas(monde):
     r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui, samedi à 10 h."))
     assert r.startswith("Transmis") and run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
     assert recus(monde) == [*avant, "Oui, samedi à 10 h."] and monde.s.questions.lire(ident)["reponse"] == "Oui, samedi à 10 h."
+
+
+@pytest.mark.parametrize("canal", ["prepare", "retenu"])
+def test_un_message_whatsapp_pendant_un_envoi_qui_echoue_ne_perd_pas_la_reponse_validee(monde, canal):
+    """La réponse du clone est en route ; le gestionnaire écrit sur WhatsApp ; l'envoi du clone échoue. Son message n'est pas
+    pris pour un complément, et la réponse validée repart au passage suivant de la porte."""
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    avant, vrai, dits = recus(monde), pont(monde).ecrire, []
+
+    async def echoue(*a, **k):
+        pont(monde).ecrire = vrai
+        assert ident not in [q["id"] for q in (await pont(monde).questions_du_contexte(GREG))[1]]
+        if canal == "prepare":
+            for x in ({"question": ident, "message": "Et le garage aussi."}, {"question": ident, "clore": True}, {"message": "Et le garage aussi."}):
+                with pytest.raises(ValueError, match="en train de partir"):
+                    await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur=nom, **x)
+        else:  # retenu jusqu'au « oui », donné pendant l'envoi
+            envoi = {"question": ident, "vers": VISITEUR, "nom": nom, "message": "Et le garage aussi.", "langue": "", "ouverte": False}
+            dits.append(await monde.s.executants["répondre à un visiteur"](GREG, "greg@agence.ch", {"envoi": envoi}))
+        raise RuntimeError("Meta 400")
+
+    pont(monde).ecrire = echoue
+    with pytest.raises(RuntimeError, match="Meta 400"):
+        run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    assert canal == "prepare" or "pas parti" in dits[0]
+    assert recus(monde) == avant and monde.s.questions.lire(ident)["reponse"] is None
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise" and recus(monde) == [*avant, REPONSE]
+
+
+def test_une_reponse_perdue_en_route_se_reprend_sur_whatsapp(monde):
+    # Le serveur s'est arrêté au milieu, l'heure est passée : le message du gestionnaire répond, il n'est pas refusé.
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    assert run(pont(monde)._prendre_la_question(ident, REPONSE))
+    perdre(monde, ident)
+    assert run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui.")).startswith("Transmis")
+    assert monde.s.questions.lire(ident)["reponse"] == "Oui."
+
+
+def test_une_confirmation_perdue_ne_renvoie_la_reponse_qu_une_fois(monde):
+    """Meta prend le message, puis la connexion se coupe : un second essai, jamais un troisième."""
+    ident = poser(monde)
+    avant, texte = recus(monde), monde.exp.texte
+
+    async def sans_confirmation(*a, **k):
+        await texte(*a, **k)
+        raise httpx.ReadTimeout("coupé")
+
+    monde.exp.texte = sans_confirmation
+    for _ in range(2):
+        with pytest.raises(httpx.ReadTimeout):
+            run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    assert monde.s.questions.lire(ident)["doutes"] == 2
+    monde.exp.texte = texte
+    au_courtier = len(monde.exp.pour(GREG, "texte"))
+    for _ in range(3):
+        assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "incertaine"
+    # Le gestionnaire l'apprend, une seule fois, avec le texte à renvoyer s'il le veut.
+    dits = [e[2] for e in monde.exp.pour(GREG, "texte")][au_courtier:]
+    assert len(dits) == 1 and REPONSE in dits[0] and VISITEUR in dits[0] and "peut-être reçue" in dits[0]
+    assert recus(monde) == [*avant, REPONSE, REPONSE] and monde.s.questions.lire(ident)["reponse"] is None
+    # La question reste ouverte pour le gestionnaire ; répondue sur WhatsApp, elle est réglée.
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    assert run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui.")).startswith("Transmis")
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
+
+
+def test_un_refus_de_meta_n_est_pas_un_doute(monde):
+    ident = poser(monde)
+    avant, texte = recus(monde), monde.exp.texte
+
+    async def refus(*a, **k):
+        raise RuntimeError("Meta 400")
+
+    monde.exp.texte = refus
+    for _ in range(4):
+        with pytest.raises(RuntimeError):
+            run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    monde.exp.texte = texte
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise" and recus(monde) == [*avant, REPONSE]
+
+
+@pytest.mark.parametrize("canal", ["pont", "whatsapp"])
+@pytest.mark.parametrize("erreur", [RuntimeError("base"), asyncio.CancelledError()])
+def test_partie_puis_une_panne_apres_l_envoi_elle_ne_repart_pas(monde, canal, erreur):
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    avant, vrai = recus(monde), pont(monde).ecrire
+
+    async def puis_panne(*a, **k):
+        await vrai(*a, **k)
+        raise erreur
+
+    pont(monde).ecrire = puis_panne
+
+    async def envoyer():
+        if canal == "pont":
+            return await pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)
+        return await monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message=REPONSE)
+
+    if isinstance(erreur, asyncio.CancelledError):
+        with pytest.raises(asyncio.CancelledError):
+            run(envoyer())
+    else:
+        assert run(envoyer()).startswith("remise" if canal == "pont" else "Ton message à")
+    q = monde.s.questions.lire(ident)
+    assert q["reponse"] == REPONSE and q["en_route"] is None and recus(monde) == [*avant, REPONSE]
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "deja"
+
+
+@pytest.mark.parametrize("canal", ["pont", "whatsapp"])
+@pytest.mark.parametrize("pannes", [2, 99])
+def test_partie_puis_la_base_en_panne_elle_ne_repart_pas(monde, monkeypatch, canal, pannes):
+    """L'envoi réussit, puis la base refuse la confirmation : réessayée ; abandonnée, le message est quand même dit parti."""
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+    avant, confirmer, essais = recus(monde), monde.s.questions.confirmer, []
+
+    def en_panne(*a):
+        essais.append(a)
+        if len(essais) <= pannes:
+            raise RuntimeError("base verrouillée")
+        return confirmer(*a)
+
+    async def sans_attendre(_):
+        return None
+
+    monkeypatch.setattr(monde.s.questions, "confirmer", en_panne)
+    monkeypatch.setattr(pack.asyncio, "sleep", sans_attendre)
+    if canal == "pont":
+        assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    else:
+        assert run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message=REPONSE)).startswith("Transmis")
+    assert recus(monde) == [*avant, REPONSE] and len(essais) == 3
+    assert (monde.s.questions.lire(ident)["en_route"] is None) is (pannes == 2)
+
+
+@pytest.mark.parametrize("annulations", [1, 2])
+def test_annule_pendant_la_confirmation_elle_ne_repart_pas(monde, monkeypatch, annulations):
+    ident = poser(monde)
+    avant, confirmer = recus(monde), monde.s.questions.confirmer
+
+    async def annuler():
+        boucle, commencee = asyncio.get_running_loop(), asyncio.Event()
+
+        def lente(*a):
+            boucle.call_soon_threadsafe(commencee.set)
+            time.sleep(0.2)
+            if len(essais := lente.essais) < 1:
+                essais.append(1)
+                raise RuntimeError("base verrouillée")
+            return confirmer(*a)
+
+        lente.essais = []
+        monkeypatch.setattr(monde.s.questions, "confirmer", lente)
+        tache = asyncio.ensure_future(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+        await commencee.wait()
+        for _ in range(annulations):
+            tache.cancel()
+            await asyncio.sleep(0.02)
+        with pytest.raises(asyncio.CancelledError):
+            await tache
+        await asyncio.sleep(1)  # l'écriture finit seule
+
+    run(annuler())
+    q = monde.s.questions.lire(ident)
+    assert q["reponse"] == REPONSE and q["en_route"] is None and recus(monde) == [*avant, REPONSE]
+
+
+@pytest.mark.parametrize("panne", [RuntimeError("Meta 400"), httpx.ReadTimeout("coupé")])
+def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde, panne):
+    ident = poser(monde)
+    for _ in range(2):
+        monde.s.questions.douter(ident)
+    vrai, envois = pont(monde).ecrire, []
+
+    async def refus(*a, **k):
+        raise panne
+
+    async def suivre(*a, **k):
+        envois.append(a)
+        return await vrai(*a, **k)
+
+    pont(monde).ecrire = refus
+    for _ in range(2):
+        with pytest.raises(type(panne)):
+            run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
+    pont(monde).ecrire = suivre
+    for _ in range(2):
+        assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "incertaine"
+    # Une seule fois, au gestionnaire ; trois variables, comme les autres messages de cet usage (le modèle de Meta les compte).
+    assert len(envois) == 1 and envois[0][0] == GREG and envois[0][2] == "demande" and len(envois[0][3]) == 3
+
+
+def test_les_doutes_ne_comptent_que_les_envois_du_pont(monde):
+    # Deux réponses dictées sur WhatsApp, perdues dans un arrêt du serveur : celle du clone n'est jamais partie, elle part.
+    ident = poser(monde)
+    for texte in ("Un.", "Deux."):
+        assert run(pont(monde)._prendre_la_question(ident, texte))
+        perdre(monde, ident)
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "remise"
+    # Le pont, lui, garde son doute quand le serveur s'arrête au milieu, sans que rien l'écrive après coup.
+    ident2 = poser(monde, "Et en avril ?", "avril", "v2")
+    for n in (1, 2):
+        assert monde.s.questions.repondre_si_ouverte(ident2, REPONSE, time.time() - 1, True)
+        monde.s.questions.rouvrir_perdues(time.time(), ident2)
+        assert monde.s.questions.lire(ident2)["doutes"] == n
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident2), REPONSE)) == "incertaine"
+
+
+def test_sur_whatsapp_un_depart_incertain_est_dit(monde):
+    ident = poser(monde)
+    nom = monde.s.questions.lire(ident)["nom"] or VISITEUR
+
+    async def coupe(*a, **k):
+        raise httpx.ReadTimeout("coupé")
+
+    monde.exp.texte = coupe
+    r = run(monde.o["repondre_visiteur"](Tour(GREG, "g1"), question=ident, visiteur=nom, message="Oui."))
+    assert "peut-être arrivé" in r and "ne le renvoie que si" in r and monde.s.questions.lire(ident)["reponse"] is None
 
 
 def test_sur_whatsapp_un_envoi_en_echec_laisse_la_question_ouverte(monde):
@@ -533,7 +762,14 @@ def test_les_routes_internes(tmp_path):
 
         pont(monde).ecrire = panne
         r = t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne)
-        assert r.status_code == 503 and "Meta" not in r.text and monde.s.questions.lire(ident)["reponse"] is None
+        assert r.status_code == 503 and r.json()["incertain"] is False and "Meta" not in r.text and monde.s.questions.lire(ident)["reponse"] is None
+
+        async def coupe(*a, **k):
+            raise httpx.ReadTimeout("coupé")
+
+        pont(monde).ecrire = coupe
+        r = t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne)
+        assert r.status_code == 503 and r.json()["incertain"] is True
         pont(monde).ecrire = vrai
         assert t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne).json() == {"etat": "remise"}
         assert t.post("/interne/pont/reponse", json={"ref": le_ref, "reponse": REPONSE}, headers=interne).json() == {"etat": "deja"}
