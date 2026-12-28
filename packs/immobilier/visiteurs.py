@@ -837,7 +837,7 @@ class Visiteurs:
         try:
             return await asyncio.shield(tache)
         except asyncio.CancelledError:
-            await tache
+            await asyncio.wait({tache})  # une seconde annulation n'arrête que cette attente, jamais l'écriture
             raise
 
     async def _essayer(self, ecrire, *a):
@@ -2046,7 +2046,8 @@ class Visiteurs:
 
     async def _dire_le_doute(self, q: dict, message: str) -> None:
         """La réponse validée dans le clone ne repart plus : le gestionnaire l'apprend sur WhatsApp, avec le texte, et décide.
-        Compté ensuite (douter) : il ne l'apprend qu'une fois. Un échec sûr lève : la porte rapporte plus tard, l'avis avec."""
+        Compté ensuite (douter) : il ne l'apprend qu'une fois. Un échec, même incertain, lève : la porte rapporte plus tard,
+        l'avis avec. Reçu deux fois, il ne gêne pas ; perdu, la réponse validée le serait aussi."""
         qui, partis = avec_numero(appele(q), q["visiteur"]), []
         # Son agent ne garde que le début de cet avis (_retenir_envoi) : pour renvoyer, le gestionnaire redonne le texte.
         texte = (f"*Réponse à vérifier*\n\nWhatsApp n'a pas confirmé ta réponse à {qui}, après deux essais. Cette personne l'a peut-être "
@@ -2056,9 +2057,9 @@ class Visiteurs:
             await self.ecrire(q["gestionnaire"], texte, "demande", [f"réponse à vérifier « {court(message, 120)} »", appele(q),
                                                                     f"{q['visiteur']} par WhatsApp"], partis=partis)
         except Exception as e:  # noqa: BLE001
-            if not partis and not depart_incertain(e):
+            if not partis:
                 raise
-            log.error("avis au gestionnaire, départ incertain : %s", type(e).__name__)
+            log.error("avis au gestionnaire parti, mal noté : %s", type(e).__name__)
         await self._insister(self.s.questions.douter, q["id"])
 
     async def demande_du_site(self, corps) -> int:

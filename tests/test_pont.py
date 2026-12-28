@@ -580,7 +580,8 @@ def test_partie_puis_la_base_en_panne_elle_ne_repart_pas(monde, monkeypatch, can
     assert (monde.s.questions.lire(ident)["en_route"] is None) is (pannes == 2)
 
 
-def test_annule_pendant_la_confirmation_elle_ne_repart_pas(monde, monkeypatch):
+@pytest.mark.parametrize("annulations", [1, 2])
+def test_annule_pendant_la_confirmation_elle_ne_repart_pas(monde, monkeypatch, annulations):
     ident = poser(monde)
     avant, confirmer = recus(monde), monde.s.questions.confirmer
 
@@ -599,23 +600,27 @@ def test_annule_pendant_la_confirmation_elle_ne_repart_pas(monde, monkeypatch):
         monkeypatch.setattr(monde.s.questions, "confirmer", lente)
         tache = asyncio.ensure_future(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
         await commencee.wait()
-        tache.cancel()
+        for _ in range(annulations):
+            tache.cancel()
+            await asyncio.sleep(0.02)
         with pytest.raises(asyncio.CancelledError):
             await tache
+        await asyncio.sleep(1)  # l'écriture finit seule
 
     run(annuler())
     q = monde.s.questions.lire(ident)
     assert q["reponse"] == REPONSE and q["en_route"] is None and recus(monde) == [*avant, REPONSE]
 
 
-def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde):
+@pytest.mark.parametrize("panne", [RuntimeError("Meta 400"), httpx.ReadTimeout("coupé")])
+def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde, panne):
     ident = poser(monde)
     for _ in range(2):
         monde.s.questions.douter(ident)
     vrai, envois = pont(monde).ecrire, []
 
     async def refus(*a, **k):
-        raise RuntimeError("Meta 400")
+        raise panne
 
     async def suivre(*a, **k):
         envois.append(a)
@@ -623,7 +628,7 @@ def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde):
 
     pont(monde).ecrire = refus
     for _ in range(2):
-        with pytest.raises(RuntimeError):
+        with pytest.raises(type(panne)):
             run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE))
     pont(monde).ecrire = suivre
     for _ in range(2):
