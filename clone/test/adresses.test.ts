@@ -10,7 +10,9 @@ import type { Message, RequeteModele } from "../commun/modele";
 import { contientA } from "../passerelle/src/classes";
 import { estLocaliteEnAnnee } from "../passerelle/src/localites-annees";
 import { fuite, jetonsDeValeurs, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier } from "../passerelle/src/pseudonymes";
-import { journal, viderJournaux } from "./c3-outils";
+import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { filtre } from "../src/titulaire/tiers";
+import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 /** Le texte masqué, contrôlé : rien ne fuit, et le retour le rend tel qu'il est écrit (`blancs` : à ses retours à la ligne près). */
 function masque(brut: string, passer: typeof pseudonymiser | typeof pseudonymiserLu = pseudonymiser, blancs = false): { texte: string; valeurs: string[] } {
@@ -1472,11 +1474,20 @@ describe("à la passerelle", () => {
       ["Case postale 1450\t2025\t2026\t12", "[ADRESSE_1]\t2025\t2026\t12"],
       ["Rue du Lac 3\t1450\t120000", "[ADRESSE_1]\t1450\t120000"],
       ["12\t1204 Genève\tBahnhofstrasse 12", "12\t[ADRESSE_2]"],
+      ["1450 1300 1200 8001 Zürich Rue du Lac 3", "1450 1300 1200 [ADRESSE_2]"],
     ]) {
       const { route, corps } = await parti(requete(texte));
       expect(route, texte).toBe("exterieur");
       expect(corps, texte).toContain(JSON.stringify(attendu).slice(1, -1));
     }
+  });
+
+  it("un argument d'outil tiers qui porte une adresse compte comme personnel, quels que soient les nombres voisins", async () => {
+    const { titulaire } = await inscrire("adresses-voisines@exemple.fr");
+    const juger = (lieu: string) => dans(titulaire, (m) => filtre(m as unknown as VraiMagasin, JSON.stringify({ lieu })));
+    for (const lieu of ["Case postale 1204 5555-5555-5555-4444", "rue du Zorbelin 12-3056 930902 5904", "Rue du Lac 7569\t2170\t7698\t5", "Case postale 1450\t2025\t2026\t12"])
+      expect(await juger(lieu), lieu).not.toBe("libre");
+    expect(await juger("1450 2025 2026 12")).toBe("libre");
   });
 
   it("le détecteur en panne, rien ne part", async () => {
