@@ -209,6 +209,13 @@ export const T = {
   depassementAChoisir: "Choisissez avant de payer. Vous pourrez changer d'avis ici à tout moment.",
   depassementUsage: "Mon agent continue, je paie à l'usage",
   depassementUsageDetail: "Les conversations en plus se paient selon la consommation de votre agent, au tarif à l'usage de MEGGA. Le montant du mois en cours se lit ici, et vous recevez une seule facture, après la fin du mois.",
+  plafond: (devise: string) => `Plafond par mois, en plus de l'abonnement (${devise})`,
+  plafondVide: "Sans plafond",
+  plafondAide: "Facultatif. Une fois ce montant atteint, votre agent ne répond plus aux visiteurs jusqu'au mois suivant, et rien de plus n'est facturé. Vous êtes prévenu par e-mail à 80 %.",
+  plafondTotal: (total: string) => `Avec votre abonnement, vous payez au plus ${total} par mois.`,
+  plafondBaisse: "Ce qui est déjà dépensé ce mois-ci reste dû.",
+  plafondInvalide: "Le plafond est un montant d'au moins 1, avec deux décimales au plus.",
+  plafondAtteint: "Vos conversations en plus ont atteint votre plafond : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous relevez le plafond.",
   depassementArret: "Mon agent s'arrête",
   depassementArretDetail: "Rien n'est facturé en plus. Votre agent garde les messages reçus, mais n'y répond plus jusqu'au mois suivant. Vous êtes prévenu par e-mail avant.",
   depassementEnCours: (n: string, montant: string | null) =>

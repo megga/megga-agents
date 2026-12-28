@@ -201,16 +201,16 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
                 ] : []),
                 [TE.statut, TA.statutsAbonnement[l.statut]],
                 [TE.debut, dateCourte(ligne?.abonnement.debut) ?? TA.inconnu],
-                ...(dep ? [[TE.epuisees, dep.choix ? TE.depassementChoix[dep.choix] : TE.sansChoix] as [string, string]] : []),
+                ...(dep ? [[TE.epuisees, dep.choix === "usage" && dep.plafond != null ? TE.plafondDe(TA.montantEn(dep.plafond, devise)) : dep.choix ? TE.depassementChoix[dep.choix] : TE.sansChoix] as [string, string]] : []),
                 ...(dep?.facture ? [[TE.dernierDepassement, TE.conversationsPour(dep.facture.conversations, TA.montantEn(dep.facture.montant, dep.facture.devise))] as [string, string]] : []),
                 [TE.rechargeSous, ligne?.abonnement.seuil_recharge == null ? TE.jamais : TE.conversationsN(ligne.abonnement.seuil_recharge)],
               ]}
             />
             {contrat && contrat.mise_en_service > 0 && l.stripeRelie && !s?.mise_en_service_facturee && <p className="ken-vide">{TE.miseEnServiceAFacturer}</p>}
-            {dep?.suspendu && <p className="ken-vide">{TE.agentSuspendu}</p>}
+            {dep?.suspendu && <p className="ken-vide">{dep.plafond_atteint ? TE.plafondAtteint : TE.agentSuspendu}</p>}
             {dep?.impaye && <p className="ken-vide">{TE.depassementImpaye}</p>}
             {dep?.attente && <p className="ken-vide">{TE.depassementAttente(dep.attente)}</p>}
-            {geste && <div className="ken-bas">{geste}{dep && l.statut !== "parti" && <ChoisirDepassement id={id} choix={dep.choix} />}</div>}
+            {geste && <div className="ken-bas">{geste}{dep && l.statut !== "parti" && <ChoisirDepassement id={id} choix={dep.choix} plafond={dep.plafond ?? null} devise={devise} />}</div>}
           </section>
         </>
       ) : (

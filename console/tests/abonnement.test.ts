@@ -7,6 +7,7 @@ import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
 import { PUT as choisir } from "@/app/api/accueil/[client]/depassement/route";
 import { ChoixDepassementClient } from "@/app/accueil/[client]/(pages)/abonnement/depassement";
 import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
+import { choixRecu, plafondSaisi } from "@/lib/depassement";
 import type { Base } from "@/lib/donnees/base";
 import { adresseStripe, entreesEspace } from "@/lib/espace";
 import { TA } from "@/lib/admin/textes";
@@ -172,6 +173,34 @@ describe("l'abonnement de l'espace", () => {
     expect(appels).toEqual([]);
     expect((await put("client", "usage")).status).toBe(200);
     expect(appels).toMatchObject([{ methode: "PUT", chemin: "/depassement", corps: { choix: "usage" }, entetes: { "x-megga-client": CLIENT } }]);
+  });
+
+  it("le plafond : son champ avec le paiement à l'usage, le total avec l'abonnement, et l'arrêt une fois atteint", async () => {
+    const e = (t: string) => t.replaceAll("'", "&#x27;");
+    const d = { choix: "usage" as const, disponible: true, suspendu: true, conversations: 3, montant: 410, plafond: 410, plafond_atteint: true };
+    simule.abonnement = { ...ABONNEMENT, prix_du_mois: 490, devise: "CHF", depassement: d };
+    const vu = html(await page());
+    for (const t of [T.plafond("CHF"), T.plafondAide, T.plafondAtteint, T.plafondTotal(TA.montantEn(900, "CHF"))]) expect(vu, t).toContain(e(t));
+    expect(vu).toContain('value="410"');
+    expect(vu).not.toContain(e(T.agentSuspendu));
+    expect(vu).not.toContain(T.depassementEnregistrer); // rien n'a changé
+    simule.abonnement = { ...ABONNEMENT, rythme: "annuel", depassement: d };
+    expect(html(await page())).not.toContain("vous payez au plus"); // payé à l'année : aucun total par mois
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret" }))).not.toContain(e(T.plafondAide));
+  });
+
+  it("un plafond se lit comme on l'écrit, et la route ne laisse passer qu'un montant", async () => {
+    expect(["", "  ", "410", "1 200,50", "1'200.5", "1\u202f200"].map(plafondSaisi)).toEqual([null, null, 410, 1200.5, 1200.5, 1200]);
+    for (const s of ["0", "0,99", "-5", "abc", "1,234", "1e5", "1000001", "Infinity"]) expect(plafondSaisi(s), s).toBeUndefined();
+    expect(choixRecu({ choix: "usage" })).toEqual({ choix: "usage" });
+    expect(choixRecu({ choix: "usage", plafond: null })).toEqual({ choix: "usage", plafond: null });
+    expect(choixRecu({ choix: "arret", plafond: 5 })).toEqual({ choix: "arret" });
+    for (const plafond of ["410", 0, -1, NaN, true, 1_000_001]) expect(choixRecu({ choix: "usage", plafond })).toBeNull();
+    const put = (corps: unknown) => choisir(new Request(`http://localhost/api/accueil/${CLIENT}/depassement`, {
+      method: "PUT", headers: { origin: "http://localhost", "x-essai-qui": "client", "content-type": "application/json" }, body: JSON.stringify(corps) }), { params: Promise.resolve({ client: CLIENT }) });
+    expect((await put({ choix: "usage", plafond: "410" })).status).toBe(400);
+    expect((await put({ choix: "usage", plafond: 410 })).status).toBe(200);
+    expect(appels.map((a) => a.corps)).toEqual([{ choix: "usage", plafond: 410 }]);
   });
 
   it("sans abonnement, une phrase ; à l'équipe de MEGGA, la page n'existe pas", async () => {

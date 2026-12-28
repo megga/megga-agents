@@ -149,7 +149,7 @@ export const accueil = {
   // L'abonnement (lot E4.3) : sans revenu, coût ni marge ; le paiement et le portail chez Stripe, pour le client seul.
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
   /** Le paiement à l'usage ou l'arrêt, une fois ses conversations épuisées (atelier/depassement.py). */
-  choisirDepassement: (client: string, choix: ChoixDepassement) => appel<{ choix: ChoixDepassement }>(client, "/depassement", "PUT", { choix }),
+  choisirDepassement: (client: string, corps: { choix: ChoixDepassement; plafond?: number | null }) => appel<{ choix: ChoixDepassement }>(client, "/depassement", "PUT", corps),
   /** Ses factures, lues chez Stripe : jamais un brouillon ni une facture à zéro (25.12.2026). */
   factures: (client: string) => appel<{ client: string; factures: FactureEntreprise[] }>(client, "/factures", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>

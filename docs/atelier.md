@@ -231,9 +231,10 @@ Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice
 |---|---|---|
 | `GET /depassement`, `PUT /depassement` | MEGGA | `{marge, devise_couts, taux}` : la marge en % (vide au départ, saisie par MEGGA) et ce que vaut une unité de la devise des tarifs en CHF, EUR et USD ; un taux ne s'invente pas. La marge ne s'écrit pas dans ce dépôt, qui est public, et aucune réponse ni aucun texte destiné à une entreprise ne la donne |
 | `DELETE /clients/{id}/depassement/{mois}` | MEGGA | un mois au relevé trop ancien, facturé à la main, quitte les mois à clore |
-| `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix}` : `usage` ou `arret` |
+| `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix, plafond}` : `usage` ou `arret` ; avec `usage`, un plafond par mois, facultatif (`null` : sans plafond ; absent : inchangé) |
 
 - **`usage`** : l'agent continue. Chaque conversation au-delà de l'enveloppe se paie au coût des modèles de Google (`gemini-*`), plus la marge. Une seule facture part après la fin du mois d'abonnement, prélevée sur la carte ou envoyée si l'entreprise paie sur facture ou a résilié.
+- **`usage` avec un plafond** : le plus qu'un mois d'abonnement peut coûter en plus de l'abonnement, dans la devise de l'entreprise. Atteint, l'agent s'arrête comme avec `arret`, jusqu'au mois suivant ou jusqu'à un plafond relevé. La facture ne dépasse jamais le plafond. L'entreprise est prévenue par e-mail à 80 %, puis quand il est atteint. Un plafond abaissé arrête l'agent tout de suite s'il est déjà passé, mais ce qui est dépensé reste dû.
 - **`arret`** : rien n'est facturé en plus. L'agent ne répond plus aux visiteurs (WhatsApp, API) jusqu'au mois suivant ; il garde leurs messages et le leur dit une fois par jour. Les gens de l'entreprise lui parlent toujours.
 - **sans choix** : rien ne change pour les entreprises d'avant, recharge automatique comprise. Dès qu'un choix est fait, il remplace cette recharge.
 
@@ -248,8 +249,8 @@ Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au m
 Limites :
 - seuls les jetons des tours comptés par le relevé sont refacturés. La voix, les frais de Meta et les frais de carte restent à MEGGA ;
 - l'arrêt suit le relevé, pris tous les quarts d'heure : l'agent peut répondre à quelques conversations de trop, qui ne sont pas facturées ;
-- aucun plafond de dépense ne se règle encore : seuls les e-mails préviennent ;
-- revenir à une version d'avant de l'atelier : faire d'abord reprendre chaque agent suspendu (`POST /admin/clients/{id}/enveloppe`, `{"vide": false}`), retirer les seuils de recharge des entreprises qui ont choisi, et finir les factures d'usage ouvertes. L'ancien code ne sait faire ni l'un ni l'autre, et lirait une facture d'usage payée comme un mois d'abonnement ;
+- le plafond suit le même relevé : ce que l'agent dit après l'avoir atteint reste à la charge de MEGGA. Un tarif ou un taux qui manque empêche de le voir atteint ; la facture le respecte quand même ;
+- revenir à une version d'avant de l'atelier, qui ignore les plafonds et facturerait sans eux : faire d'abord reprendre chaque agent suspendu (`POST /admin/clients/{id}/enveloppe`, `{"vide": false}`), retirer les seuils de recharge des entreprises qui ont choisi, et finir les factures d'usage ouvertes. L'ancien code ne sait faire ni l'un ni l'autre, et lirait une facture d'usage payée comme un mois d'abonnement ;
 - l'atelier, l'image et la porte se déploient ensemble. Avec une porte d'avant, l'arrêt échoue et se redemande à chaque passage.
 
 **La facturation des entreprises** (25.12.2026, `atelier/routes_facturation.py`) : un forfait du catalogue peut aussi se payer sur facture, et le palier Entreprise a son propre contrat.

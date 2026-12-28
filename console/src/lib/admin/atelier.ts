@@ -103,6 +103,8 @@ export type LignePayant = {
     choix: ChoixDepassement | null;
     suspendu: boolean;
     impaye?: boolean;
+    plafond?: number | null;
+    plafond_atteint?: boolean;
     attente: string | null;
     facture: { mois: string; montant: number; devise: string; conversations: number } | null;
   };
@@ -520,7 +522,7 @@ export const atelier = {
   reglerTarifs: (corps: Corps) => ecrire<Tarifs>("/tarifs", "PUT", corps),
   depassement: () => lire<ReglageDepassement>("/depassement"),
   reglerDepassement: (corps: Corps) => ecrire<ReglageDepassement>("/depassement", "PUT", corps),
-  choisirDepassement: (id: string, choix: ChoixDepassement) => ecrire<{ client: string; choix: ChoixDepassement }>(`${c(id)}/depassement`, "PUT", { choix }),
+  choisirDepassement: (id: string, corps: { choix: ChoixDepassement; plafond?: number | null }) => ecrire<{ client: string; choix: ChoixDepassement }>(`${c(id)}/depassement`, "PUT", corps),
   alertesEnvoyees: () => lire<AlertesEnvoyees>("/alertes"),
   reglerAlertes: (regles: unknown[]) => ecrire<{ regles: RegleAlerte[] }>("/alertes/regles", "PUT", regles),
   ajouterDestination: (corps: Corps) => ecrire<Destination & { secret?: string }>("/alertes/destinations", "POST", corps),

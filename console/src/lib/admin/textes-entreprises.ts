@@ -233,6 +233,13 @@ export const TE = {
   // Les conversations du mois épuisées (28.12.2026, nouveau, à valider par Julien)
   epuisees: "Conversations épuisées",
   depassementChoix: { usage: "Paiement à l'usage", arret: "L'agent s'arrête" },
+  plafondDe: (montant: string) => `Paiement à l'usage, plafond de ${montant} par mois`,
+  plafondChamp: (devise: string) => `Plafond par mois, en plus de l'abonnement (${devise}). Vide : sans plafond.`,
+  plafondInvalide: "Le plafond est un montant d'au moins 1, avec deux décimales au plus.",
+  plafondAtteint: "Agent arrêté : le plafond du paiement à l'usage est atteint.",
+  changerPlafond: "Changer le plafond",
+  changerPlafondTitre: "Changer le plafond du paiement à l'usage ?",
+  changerPlafondEffet: "Une fois ce montant atteint, l'agent ne répond plus aux visiteurs jusqu'au mois suivant. Ce qui est déjà dépensé ce mois-ci reste dû.",
   sansChoix: "Pas encore choisi",
   agentSuspendu: "Agent arrêté : les conversations du mois sont épuisées.",
   depassementAttente: (raison: string) => `Dépassement du mois dernier pas encore facturé, ${raison}.`,
