@@ -690,10 +690,91 @@ def test_un_changement_de_prix_en_panne_abouti_apres_un_autre_se_voit(atelier, e
     assert ligne(t)["stripe"]["ecart_prix"] == 790
 
 
-def test_un_prix_en_doute_se_relit_un_jour():
-    relie = {"abonnement": "sub_1", "encaissement": "carte", "preleve": {"prix": 790.0}}
-    assert suivi_stripe.a_suivre({**relie, "prix_en_doute": time.time() - 3600})
-    assert not suivi_stripe.a_suivre({**relie, "prix_en_doute": time.time() - suivi_stripe.PANNE_S - 1}) and not suivi_stripe.a_suivre(relie)
+@pytest.mark.parametrize("reste", [3600, -1])
+def test_un_prix_en_doute_se_relit_un_jour_puis_une_derniere_fois(atelier, reste):
+    """Un changement abouti après la dernière relecture de la journée se voit encore ; ensuite, plus rien ne se relit."""
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"encaissement": "carte", "prix_en_doute": time.time() - suivi_stripe.PANNE_S + reste})
+    t.stripe.abonnements["sub_1"]["items"]["data"][0]["price"]["unit_amount"] = 79000  # Stripe finit après coup
+    assert suivi_stripe.a_suivre(t.base.stripe("exemple"))
+    relire(t)
+    s = t.base.stripe("exemple")
+    assert s["preleve"]["prix"] == 790 and suivi_stripe.a_suivre(s) is (reste > 0) and bool(s["prix_en_doute"]) is (reste > 0)
+
+
+def test_un_prix_relu_en_doute_ne_retire_pas_un_doute_plus_recent(atelier):
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"prix_en_doute": 1.0})
+    vrai, neuf = t.stripe.repondre, time.time()
+
+    def repondre(r, c, p):
+        if p == "/subscriptions/sub_1":  # un autre changement commence pendant la lecture
+            t.base.fusionner_stripe("exemple", {"prix_en_doute": neuf})
+        return vrai(r, c, p)
+    t.stripe.repondre = repondre
+    relire(t)
+    assert t.base.stripe("exemple")["prix_en_doute"] == neuf
+
+
+def test_un_arret_avant_que_stripe_finisse_laisse_le_doute(atelier):
+    """L'atelier s'arrête pendant l'appel, un passage relit encore l'ancien prix, puis Stripe finit : l'écart se voit."""
+    t = atelier
+    sous_contrat(t, {"mise_en_service": 0})
+    facturer(t)
+    vrai, retenu = t.stripe.repondre, []
+
+    def arret(r, c, p):
+        if r.method == "POST" and p == "/subscriptions/sub_1":
+            retenu.append(c)
+            raise RuntimeError("l'atelier s'arrête")
+        return vrai(r, c, p)
+    t.stripe.repondre = arret
+    with pytest.raises(RuntimeError):
+        changer_contrat(t, {"mise_en_service": 0, "prix_mensuel": 4000}, prix=4000)
+    t.stripe.repondre = vrai
+    relire(t)
+    assert t.base.stripe("exemple")["preleve"]["prix"] == 3500
+    vrai(httpx.Request("POST", "https://api.stripe.com"), retenu[0], "/subscriptions/sub_1")
+    relire(t)
+    assert ligne(t)["stripe"]["ecart_prix"] == 4000
+
+
+@pytest.mark.parametrize("avant", [None, 5000.0])
+def test_une_reponse_de_stripe_rend_le_doute_d_avant(atelier, avant):
+    """Un changement répondu, accepté ou refusé, ne laisse pas de doute à lui, et ne retire pas celui d'un changement d'avant."""
+    t = atelier
+    avant = avant and time.time() - avant
+    sous_contrat(t, {"mise_en_service": 0})
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"prix_en_doute": avant})
+    assert changer_contrat(t, {"mise_en_service": 0, "prix_mensuel": 4000}, prix=4000).status_code == 200
+    assert t.base.stripe("exemple")["prix_en_doute"] == avant
+    t.stripe.en_panne = {"/products": 400}
+    assert changer_contrat(t, {"mise_en_service": 0, "prix_mensuel": 5000}, prix=5000).status_code == 502
+    s = t.base.stripe("exemple")
+    assert s["prix_en_doute"] == avant and s["preleve"]["prix"] == 4000
+
+
+def test_dans_le_doute_le_meme_prix_se_redemande_a_stripe(atelier):
+    """A échoue, B passe, A aboutit après coup : redemander B avant toute relecture le remet chez Stripe."""
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.stripe.panne_envoi = "/subscriptions/sub_1"
+    assert abonner(t, "pro", prix=790, statut="actif").status_code == 502
+    t.stripe.panne_envoi = None
+    premier = t.stripe.corps("POST", "/subscriptions/sub_1")[0]
+    b = {"prix": 3350.4, "statut": "actif", "rythme": "annuel"}
+    assert abonner(t, "essentiel", **b).status_code == 200
+    t.stripe.repondre(httpx.Request("POST", "https://api.stripe.com"), premier, "/subscriptions/sub_1")
+    appels = len(t.stripe.corps("POST", "/subscriptions/sub_1"))
+    assert abonner(t, "essentiel", **b).status_code == 200
+    assert len(t.stripe.corps("POST", "/subscriptions/sub_1")) == appels + 1
+    assert t.stripe.abonnements["sub_1"]["items"]["data"][0]["price"]["unit_amount"] == 335040
 
 
 def test_un_prix_change_pendant_la_relecture_reste(atelier):

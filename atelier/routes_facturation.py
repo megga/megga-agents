@@ -48,7 +48,7 @@ from .regles import Refus
 from .routes_stripe import (PANNE_S, RESERVEE_S, delier, dire, fermer_session, geste_client, mise_en_service_retrouvee, montant,
                             ouverture_en_panne, payee_en_trop_notee)
 from .stripe import MISE_EN_SERVICE, Stripe, StripeErreur, periode_fin
-from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_lu, suivre
+from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_en_doute, prix_lu, suivre
 
 log = logging.getLogger("megga.atelier")
 
@@ -175,7 +175,9 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         ancien_f = forfait_du_client(catalogue, avant, await bd(abonnements.contrat, ident))
         if prix_vu is None and ancien_f and voulu == achat_de(ancien_f, avant, devise):
             return None  # le seuil, la date : rien qui change ce que Stripe encaisse
-        if voulu == (s.get("preleve") or await lire_le_prix(ident, s["abonnement"], avant.forfait)):
+        # Dans le doute, le prix gardé peut dater : un changement resté sans réponse a pu aboutir depuis. Il se relit avant de conclure.
+        connu = None if prix_en_doute(s) else s.get("preleve")
+        if voulu == (connu or await lire_le_prix(ident, s["abonnement"], avant.forfait)):
             return None
         if prix_vu is None:
             raise Refus(409, "Stripe encaisse cet abonnement : confirmez son nouveau prix")
@@ -185,7 +187,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         return SimpleNamespace(abonnement=s["abonnement"], forfait=f, voulu=voulu)
 
     async def lire_le_prix(ident: str, sub: str, forfait: str) -> dict | None:
-        """Un abonnement relié avant que son prix soit gardé : celui que Stripe encaisse, lu une fois."""
+        """Le prix que Stripe encaisse, lu chez lui : celui d'un abonnement relié avant qu'on le garde, ou un prix en doute."""
         lu = prix_lu(await chez_stripe(branche().lire_abonnement(sub)), forfait)
         if lu:
             await bd(abonnements.fusionner_stripe, ident, {"preleve": lu}, lambda actuel: actuel.get("abonnement") == sub)
@@ -200,11 +202,13 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         changeant de rythme), émise sans attendre. Restée en brouillon, elle se reprend au passage suivant (suivi_stripe).
 
         Pendant l'appel, le prix encaissé n'est plus connu : sans réponse de Stripe, il se relit chez lui, et l'écart avec le
-        contrat se voit. Un refus de Stripe rend l'ancien."""
+        contrat se voit. Un refus de Stripe rend l'ancien. Le doute se pose avant l'appel : un atelier arrêté en route le garde. Une
+        réponse le retire, mais jamais celui d'un changement d'avant."""
         annuel, sub = p.voulu["rythme"] == "annuel", p.abonnement
         le_meme = lambda actuel: actuel.get("abonnement") == sub  # noqa: E731
         s = await bd(abonnements.stripe, ident)
-        await bd(abonnements.fusionner_stripe, ident, {"preleve": None, "factures_a_voir": True}, le_meme)
+        await bd(abonnements.fusionner_stripe, ident, {"preleve": None, "prix_en_doute": time.time(), "factures_a_voir": True}, le_meme)
+        doute = {"prix_en_doute": s.get("prix_en_doute")}
 
         async def changer() -> dict:
             try:
@@ -213,13 +217,13 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             except (StripeErreur, httpx.HTTPError) as e:
                 refuse = isinstance(e, StripeErreur) and e.statut < 500
                 # Sans réponse : à relire, même si un passage a relu l'ancien prix pendant l'appel.
-                await bd(abonnements.fusionner_stripe, ident, {"preleve": s.get("preleve")} if refuse else
+                await bd(abonnements.fusionner_stripe, ident, {"preleve": s.get("preleve"), **doute} if refuse else
                          {"preleve": None, "prix_en_doute": time.time()}, le_meme)
                 raise
         change = await creer(ident, changer())
         derniere, fin = change.get("latest_invoice"), periode_fin(change)
         await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
-            "preleve": p.voulu, **({"periode_fin": fin} if fin else {}),
+            "preleve": p.voulu, **doute, **({"periode_fin": fin} if fin else {}),
             **({"a_emettre": [*[x for x in actuel.get("a_emettre") or [] if x != derniere], derniere], "factures_a_voir": True}
                if isinstance(derniere, str) else {})}, le_meme)
         if isinstance(derniere, str):
