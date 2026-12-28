@@ -96,7 +96,9 @@ function carteEnCellules(t: string): boolean {
     const lues = /\p{Nd}/u.test(brute) ? lire(brute) : { toutes: [""], cellules: [""] };
     // Les deux lectures reçoivent les mêmes premiers chiffres, sans blancs répétés, et chacune perd ses propres blancs de tête.
     const premiers = premiersChiffres(fins).replace(BLANCS, genreDeBlanc);
-    const avec = (l: string, signes?: string) => carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart(), tableau);
+    // Seule dans son texte, une cellule se lit aussi sans eux : ils viennent de trop loin.
+    const avec = (l: string, signes?: string) =>
+      carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart(), tableau) || (premiers !== "" && !tableau() && carteDans(l.trimStart(), signes?.trimStart()));
     if (lues === null || dansLues(avec, lues.toutes, lues.cellules)) return true;
     const cellule = lues.toutes.at(-1)!.trim();
     const [a, b] = [groupesA(avant.slice(-30), -1), groupesA(cellule.slice(0, 30), 0)];
@@ -1356,11 +1358,14 @@ function motsEntiers(t: string, debut: number, fin: number): string {
 }
 /**
  * Un passage est-il le seul nombre de son texte, ou de la chaîne qui le porte dans un JSON, à `AUTOUR` signes de part et d'autre ? Dans une
- * liste (« "12", "34" »), les chaînes voisines n'ont pas de chiffre non plus : sinon, c'est une ligne ou une cellule d'un tableau.
+ * liste (« "12", "34" »), les chaînes voisines n'ont pas de chiffre non plus : sinon, c'est une ligne ou une cellule d'un tableau. Le nom du
+ * champ suivant d'un objet (« "ligne2": ») n'est pas une voisine.
  */
 function seulDans(t: string, debut: number, fin: number): boolean {
-  const voisine = ([, signe = "", chaine = ""]: string[]) => (signe.replace(/[\s\\]/g, "") === "," ? chaine : "");
-  return autour(t, debut, fin).every((l) => !/\d/.test(l[0] + voisine(l)));
+  const lus = autour(t, debut, fin);
+  const [devant, derriere] = lus.map(([, signe = ""]) => signe.replace(/[\s\\]/g, ""));
+  const voisines = devant === ":" ? "" : (devant === "," ? lus[0][2] ?? "" : "") + (derriere === "," && !/^\s*:/.test(lus[1][3] ?? "") ? lus[1][2] ?? "" : "");
+  return !/\d/.test(lus[0][0] + lus[1][0] + voisines);
 }
 /** Les derniers chiffres d'un texte, six au plus, par groupes entiers : une carte a pu être coupée juste après, même par un « \\n » écrit en JSON. */
 const PREMIERS_CHIFFRES = /(?<!\d)0*(?:\d(?:[\s./·-]|\\[nrt])*){1,6}$/;
