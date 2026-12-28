@@ -43,7 +43,7 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
   return (
     <>
       {titre}
-      {d?.suspendu && <Bandeau>{T.agentSuspendu}</Bandeau>}
+      {d?.suspendu && <Bandeau>{d.plafond_atteint ? T.plafondAtteint : T.agentSuspendu}</Bandeau>}
       {retard && <Bandeau>{T.retardPaiement(retard)}</Bandeau>}
       {fin && <Bandeau etat="warn">{T.finAbonnement(fin)}</Bandeau>}
       <span><Pastille etat={ETAT[r.statut] ?? "faint"} texte={T.statuts[r.statut] ?? r.statut} /></span>
@@ -54,7 +54,7 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
       </div>
       {!!r.recharges_conversations && <p className="m-0 text-[13.5px] text-muted-ink">{T.rechargesDuMois(TA.nombre(r.recharges_conversations))}</p>}
       {r.stripe.encaissement === "facture" && <p className="m-0 text-[14px] text-muted-ink">{T.parFacture}</p>}
-      {d && (d.disponible || d.choix) && <ChoixDepassementClient key={d.choix} client={client} depassement={d} devise={r.devise} />}
+      {d && (d.disponible || d.choix) && <ChoixDepassementClient key={`${d.choix} ${d.plafond}`} client={client} depassement={d} devise={r.devise} prix={r.rythme === "mensuel" ? r.prix_du_mois : null} />}
       {r.peut_gerer ? <GesteStripe client={client} quoi="portail" surFacture={r.stripe.encaissement === "facture"} /> : r.peut_payer && !aChoisir && <GesteStripe client={client} quoi="lien" />}
       <section className="flex flex-col gap-3">
         <h2 className="m-0 text-[18px] font-extrabold">{T.facturesTitre}</h2>

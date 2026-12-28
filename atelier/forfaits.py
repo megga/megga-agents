@@ -49,6 +49,11 @@ REESSAI_REGLEMENT_S = 86_400
 SUR_CONTRAT = "sur-contrat"
 
 
+def plafond_atteint(u: dict) -> bool:
+    """Le paiement à l'usage de ce mois a atteint le plafond choisi par l'entreprise (atelier/depassement.py)."""
+    return u.get("choix") == "usage" and u.get("plafond") is not None and (u.get("depense") or 0) >= u["plafond"]
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -608,6 +613,8 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
             # Ce que l'entreprise a choisi pour ses conversations épuisées (atelier/depassement.py) ; « attente » : ce qui manque
             # pour facturer un mois clos.
             "depassement": {"choix": (s.get("usage") or {}).get("choix"), "suspendu": s.get("suspendu") is True,
+                            "plafond": (s.get("usage") or {}).get("plafond"), "plafond_atteint": plafond_atteint(s.get("usage") or {}),
+                            "plafond_aveugle": bool((s.get("usage") or {}).get("depense_inconnue")),
                             "attente": next((m["attente"] for m in (s.get("usage") or {}).get("a_clore") or [] if m.get("attente")), None)
                             or (s.get("usage_a_facturer") or {}).get("erreur"),
                             "impaye": any(x["des"] <= time.time() for x in s.get("usage_impayes") or []), "facture": s.get("usage_facture"),

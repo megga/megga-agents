@@ -2,25 +2,32 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Input } from "@/components/ui/input";
 import { TA } from "@/lib/admin/textes";
-import type { ChoixDepassement, Depassement } from "@/lib/depassement";
+import { plafondSaisi, type ChoixDepassement, type Depassement } from "@/lib/depassement";
 import { T } from "@/lib/textes";
 
 // Ce qui se passe quand les conversations du mois sont épuisées : le paiement à l'usage, ou l'arrêt de l'agent. Le choix
 // se fait avant de payer (l'atelier refuse le lien de paiement sans lui) et se change ici à tout moment. Rien n'est coché
-// d'avance : l'entreprise choisit.
-export function ChoixDepassementClient({ client, depassement, devise }: { client: string; depassement: Depassement; devise: string }) {
+// d'avance : l'entreprise choisit. Avec le paiement à l'usage, elle peut fixer un plafond ; `prix` : celui de son abonnement au
+// mois, pour dire le total.
+export function ChoixDepassementClient({ client, depassement, devise, prix = null }: { client: string; depassement: Depassement; devise: string; prix?: number | null }) {
   const router = useRouter();
   const [choix, setChoix] = useState<ChoixDepassement | null>(depassement.choix);
+  const avant = depassement.plafond ?? null;
+  const [saisie, setSaisie] = useState(avant === null ? "" : String(avant).replace(".", ","));
+  const plafond = plafondSaisi(saisie);
+  const change = choix !== depassement.choix || (choix === "usage" && plafond !== avant);
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   async function enregistrer() {
     if (occupe || !choix) return;
+    if (choix === "usage" && plafond === undefined) return setSouci(T.plafondInvalide);
     setOccupe(true);
     setSouci(null);
     try {
       const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/depassement`, {
-        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ choix }),
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(choix === "usage" ? { choix, plafond } : { choix }),
       });
       if (r.ok) router.refresh();
       else {
@@ -53,13 +60,25 @@ export function ChoixDepassementClient({ client, depassement, devise }: { client
           </label>
         ))}
       </fieldset>
+      {choix === "usage" && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="plafond" className="text-[14.5px] font-bold">{T.plafond(devise)}</label>
+          <Input id="plafond" inputMode="decimal" autoComplete="off" value={saisie} placeholder={T.plafondVide} disabled={occupe}
+            aria-describedby="plafond-aide" aria-invalid={plafond === undefined} onChange={(e) => setSaisie(e.target.value)} className="max-w-[240px]" />
+          <p id="plafond-aide" className="m-0 text-[13.5px] text-muted-ink">{T.plafondAide}</p>
+          {typeof plafond === "number" && prix !== null && <p className="m-0 text-[13.5px] font-semibold">{(plafond < (depassement.montant ?? 0) ? T.plafondTotalEnsuite : T.plafondTotal)(TA.montantEn(prix + plafond, devise))}</p>}
+          {!!depassement.conversations && change && typeof plafond === "number" && (avant === null || plafond < avant) && (
+            <p className="m-0 text-[13.5px] text-muted-ink">{T.plafondBaisse}</p>
+          )}
+        </div>
+      )}
       {depassement.impaye && <p role="alert" className="m-0 text-[13.5px] font-semibold text-marque">{T.depassementImpaye}</p>}
       {!!depassement.conversations && (
         <p className="m-0 text-[13.5px] text-muted-ink">
           {T.depassementEnCours(TA.nombre(depassement.conversations), depassement.montant === null ? null : TA.montantEn(depassement.montant, devise))}
         </p>
       )}
-      {choix !== depassement.choix && (
+      {change && (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={enregistrer} disabled={occupe}
             className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:bg-eteint-fond disabled:text-eteint-texte">
