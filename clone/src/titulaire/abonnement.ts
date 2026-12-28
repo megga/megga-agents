@@ -372,6 +372,8 @@ export function planifierSolde(m: Magasin, achats: AchatPaye[]): LigneSolde[] {
   }
   m.periode();
   figerRemboursables(m);
+  // Le compte s'en va, ses crédits aussi : l'usage à la tranche ne doit plus prélever la carte si un avoir reste en panne.
+  m.poser("usage_actif", 0);
   for (const a of neufs) {
     const deja = nombre(m, `retrait_${a.facture}`);
     const n = Math.min(nombre(m, "credits_remboursables"), a.credits - deja);

@@ -15,7 +15,7 @@ import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUE
 import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
-import type { AchatPaye, Precisions, Resultat } from "../titulaire/abonnement";
+import type { AchatPaye, LigneSolde, Precisions, Resultat } from "../titulaire/abonnement";
 import { hmac } from "../titulaire/chiffrement";
 import { instanceDe } from "./instances";
 import * as parrainage from "./parrainage";
@@ -695,9 +695,11 @@ async function rembourserAchetes(env: Env, f: Fiche, client: string, neuf: boole
   }
   const moi = await instanceDe(env, f.id, f.zone);
   const plan = await moi.planifierSolde(neuf ? achats : []);
+  /** Rendu de cette facture depuis le plan, par l'équipe ou par notre avoir dont la réponse s'est perdue. */
+  const renduDepuis = (l: LigneSolde) => Math.max(0, (achats.find((a) => a.facture === l.facture)?.rendu ?? l.rendu) - l.rendu);
   for (const [i, l] of plan.entries()) {
     const { facture, cle } = l;
-    const depuis = Math.max(0, (achats.find((a) => a.facture === facture)?.rendu ?? l.rendu) - l.rendu);
+    const depuis = renduDepuis(l);
     const montant = Math.max(0, l.montant - depuis);
     const aVerifier = (statut: number | null, code: string | null) => console.log(JSON.stringify({ porte: "solde-a-verifier", facture, montant, statut, code }));
     try {
@@ -705,8 +707,8 @@ async function rembourserAchetes(env: Env, f: Fiche, client: string, neuf: boole
       // Le nôtre, passé alors que sa réponse s'est perdue : lui aussi compte dans ce qui a été rendu depuis.
       if (!avoirs.data.some((a) => a.status !== "void" && a.metadata?.usage === "clone-solde" && a.metadata.cle === cle)) {
         // Rendu entre-temps par l'équipe, ou un paquet réglé sans argent (le solde du client chez Stripe) : rien à rendre ici.
-        if (depuis > 0 || montant <= 0) aVerifier(null, null);
-        if (montant > 0)
+        if (montant <= 0) aVerifier(null, null);
+        else {
           await stripe(
             env,
             "POST",
@@ -723,12 +725,15 @@ async function rembourserAchetes(env: Env, f: Fiche, client: string, neuf: boole
             },
             `clone-${cle}-${facture}-${l.essai}-${montant}`,
           );
+          // Passé, en moins : ce que l'équipe avait rendu entre-temps en est déduit. Rien à faire à la main.
+          if (depuis > 0) console.log(JSON.stringify({ porte: "solde-reduit", facture, montant, deduit: depuis }));
+        }
       }
     } catch (e) {
       const statut = e instanceof PanneStripe ? e.statut : 0;
       const code = e instanceof PanneStripe ? (e.code ?? null) : null;
       if (statut < 400 || statut >= 500 || [401, 403, 409, 429].includes(statut)) {
-        for (const r of plan.slice(i)) console.log(JSON.stringify({ porte: "solde-en-attente", facture: r.facture, montant: r.montant, statut, code }));
+        for (const r of plan.slice(i)) console.log(JSON.stringify({ porte: "solde-en-attente", facture: r.facture, montant: Math.max(0, r.montant - renduDepuis(r)), statut, code }));
         // Stripe rejoue un 5xx sous la même clé pendant 24 h : le prochain essai en prend une autre, après avoir cherché l'avoir.
         if (statut >= 500) await moi.avancerSolde(cle, facture, "panne");
         throw e;

@@ -1185,6 +1185,17 @@ describe("l'abonnement", () => {
       expect((await avoirs()).map((a) => a[1])).toEqual(["600"]);
     });
 
+    it("un avoir en panne : l'usage à la tranche s'éteint, la carte n'est plus prélevée", async () => {
+      const { t } = await acheteur(100);
+      expect((await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true } })).corps.usage).toMatchObject({ actif: true });
+      await poser(t.titulaire, "credits_utilises", "400");
+      await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+      expect((await supprimer(t)).statut).toBe(502);
+      expect((await paiement(t.jeton)).usage).toMatchObject({ actif: false });
+      expect((await supprimer(t)).statut).toBe(200);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["600"]);
+    });
+
     it("l'avoir passé, sa réponse perdue : le nouvel essai le retrouve et n'en refait pas, même après l'oubli des clés", async () => {
       const { t } = await acheteur(500);
       // 100 crédits restent : un second avoir tiendrait encore sur la facture.
@@ -1213,6 +1224,24 @@ describe("l'abonnement", () => {
         expect((await supprimer(t)).statut).toBe(200);
         expect((await avoirs()).filter((a) => a[0] === achats[0].id).map((a) => a[1])).toEqual(attendu);
       }
+    });
+
+    it("le journal dit ce qui reste dû, déduction faite, et ne donne pas à vérifier un avoir passé", async () => {
+      const { t, achats } = await acheteur(500);
+      const lignes: Json[] = [];
+      const espion = vi.spyOn(console, "log").mockImplementation((x) => void (String(x).includes('"solde-') && lignes.push(JSON.parse(String(x)))));
+      try {
+        await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+        expect((await supprimer(t)).statut).toBe(502);
+        await chezStripe("/v1/credit_notes", { invoice: achats[0].id, refund_amount: "1000" });
+        await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 500 });
+        expect((await supprimer(t)).statut).toBe(502);
+        expect((await supprimer(t)).statut).toBe(200);
+      } finally {
+        espion.mockRestore();
+      }
+      expect(lignes.map((l) => [l.porte, l.montant])).toEqual([["solde-en-attente", 3000], ["solde-en-attente", 2000], ["solde-reduit", 2000]]);
+      expect((await avoirs()).map((a) => a[1])).toEqual(["1000", "2000"]);
     });
 
     it("l'effacement à douze mois passe un plan resté en attente, sans en faire de nouveau", async () => {
