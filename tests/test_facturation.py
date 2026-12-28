@@ -704,6 +704,33 @@ def test_un_prix_en_doute_se_relit_un_jour_puis_une_derniere_fois(atelier, reste
     assert s["preleve"]["prix"] == 790 and suivi_stripe.a_suivre(s) is (reste > 0) and bool(s["prix_en_doute"]) is (reste > 0)
 
 
+@pytest.mark.parametrize("cas", ["illisible", "inconnu"])
+def test_une_derniere_lecture_sans_prix_termine_le_doute_et_le_dit(atelier, caplog, cas):
+    """Le reste du client se relit quand même, et rien ne se relit sans fin."""
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"prix_en_doute": 1.0})
+    if cas == "illisible":
+        t.stripe.abonnements["sub_1"]["items"]["data"] *= 2
+    else:
+        t.stripe.en_panne = {"/subscriptions/sub_1": 404}
+    avant = len(t.stripe.corps("GET", "/invoices"))
+    relire(t)
+    assert t.base.stripe("exemple")["prix_en_doute"] is None and "illisible chez Stripe" in caplog.text
+    assert len(t.stripe.corps("GET", "/invoices")) > avant
+
+
+def test_un_abonnement_delie_ne_laisse_pas_de_doute(atelier):
+    t = atelier
+    abonner(t)
+    facturer(t)
+    t.base.fusionner_stripe("exemple", {"prix_en_doute": time.time()})
+    assert t.post(f"{B}/stripe/resilier", headers=MEGGA, json={"quand": "maintenant"}).status_code == 200
+    s = t.base.stripe("exemple")
+    assert s["abonnement"] is None and s["prix_en_doute"] is None
+
+
 def test_un_prix_relu_en_doute_ne_retire_pas_un_doute_plus_recent(atelier):
     t = atelier
     abonner(t)
@@ -759,8 +786,10 @@ def test_une_reponse_de_stripe_rend_le_doute_d_avant(atelier, avant):
     assert s["prix_en_doute"] == avant and s["preleve"]["prix"] == 4000
 
 
-def test_dans_le_doute_le_meme_prix_se_redemande_a_stripe(atelier):
-    """A échoue, B passe, A aboutit après coup : redemander B avant toute relecture le remet chez Stripe."""
+@pytest.mark.parametrize("age", [0, suivi_stripe.PANNE_S + 60])
+def test_dans_le_doute_le_meme_prix_se_redemande_a_stripe(atelier, age):
+    """A échoue, B passe, A aboutit après coup : redemander B avant toute relecture le remet chez Stripe, même après un jour si
+    la dernière lecture n'est pas passée."""
     t = atelier
     abonner(t)
     facturer(t)
@@ -771,6 +800,7 @@ def test_dans_le_doute_le_meme_prix_se_redemande_a_stripe(atelier):
     b = {"prix": 3350.4, "statut": "actif", "rythme": "annuel"}
     assert abonner(t, "essentiel", **b).status_code == 200
     t.stripe.repondre(httpx.Request("POST", "https://api.stripe.com"), premier, "/subscriptions/sub_1")
+    t.base.fusionner_stripe("exemple", lambda s: {"prix_en_doute": s["prix_en_doute"] - age})
     appels = len(t.stripe.corps("POST", "/subscriptions/sub_1"))
     assert abonner(t, "essentiel", **b).status_code == 200
     assert len(t.stripe.corps("POST", "/subscriptions/sub_1")) == appels + 1

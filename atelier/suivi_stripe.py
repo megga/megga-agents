@@ -138,7 +138,15 @@ async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> No
     sub = s.get("abonnement")
     if sub and (not s.get("preleve") or s.get("prix_en_doute")):
         fini = s.get("prix_en_doute") and not prix_en_doute(s)  # jugé avant de lire : cette lecture-ci vient après le jour entier
-        if lu := prix_lu(await stripe.lire_abonnement(sub), a.forfait):
+        try:
+            lu = prix_lu(await stripe.lire_abonnement(sub), a.forfait)
+        except StripeErreur as e:
+            if e.statut != 404:
+                raise
+            lu = None  # inconnu de Stripe : ses factures se relisent quand même
+        if lu is None:
+            log.warning("prix de l'abonnement %s de %s illisible chez Stripe : à regarder là-bas", sub, ident)
+        else:
             await bd(abonnements.fusionner_stripe, ident, {"preleve": lu},
                      lambda actuel: actuel.get("abonnement") == sub and actuel.get("preleve") == s.get("preleve"))
         if fini:

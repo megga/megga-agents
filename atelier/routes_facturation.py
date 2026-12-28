@@ -48,7 +48,7 @@ from .regles import Refus
 from .routes_stripe import (PANNE_S, RESERVEE_S, delier, dire, fermer_session, geste_client, mise_en_service_retrouvee, montant,
                             ouverture_en_panne, payee_en_trop_notee)
 from .stripe import MISE_EN_SERVICE, Stripe, StripeErreur, periode_fin
-from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_en_doute, prix_lu, suivre
+from .suivi_stripe import VIVANTS, envoyer_ou_retenir, facture_en_trop, payees_en_trop, prix_lu, suivre
 
 log = logging.getLogger("megga.atelier")
 
@@ -176,7 +176,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if prix_vu is None and ancien_f and voulu == achat_de(ancien_f, avant, devise):
             return None  # le seuil, la date : rien qui change ce que Stripe encaisse
         # Dans le doute, le prix gardé peut dater : un changement resté sans réponse a pu aboutir depuis. Il se relit avant de conclure.
-        connu = None if prix_en_doute(s) else s.get("preleve")
+        connu = None if s.get("prix_en_doute") else s.get("preleve")
         if voulu == (connu or await lire_le_prix(ident, s["abonnement"], avant.forfait)):
             return None
         if prix_vu is None:
