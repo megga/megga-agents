@@ -147,7 +147,7 @@ export interface Abonnement {
   finEssai: number | null;
   /** La date où l'abonnement s'arrêtera, s'il est résilié. */
   arret: number | null;
-  /** L'heure de la relecture chez Stripe, pour ne jamais revenir en arrière. */
+  /** L'heure où la relecture chez Stripe est partie, pour ne jamais revenir en arrière. */
   vu: number;
   /** Le moyen de paiement par défaut (pm_…), pour l'empreinte de la carte d'un essai. */
   moyen: string | null;
@@ -201,10 +201,14 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
   };
 }
 
-/** L'abonnement chez Stripe, relu à chaque événement : l'ordre d'arrivée des événements ne compte plus. */
+/**
+ * L'abonnement chez Stripe, relu à chaque événement : l'ordre d'arrivée des événements ne compte plus. La lecture est datée au
+ * départ de la demande : une réponse lente, partie avant un paiement, ne passe pas pour plus récente que lui.
+ */
 export async function relireAbonnement(env: Env, id: string): Promise<{ a: Abonnement | null; brut: ObjetAbonnement }> {
+  const vu = Date.now();
   const brut = await stripe<ObjetAbonnement>(env, "GET", `/v1/subscriptions/${encodeURIComponent(id)}`);
-  return { a: lireAbonnement(brut, Date.now()), brut };
+  return { a: lireAbonnement(brut, vu), brut };
 }
 
 /** Un abonnement vivant chez Stripe : en essai, payé, ou en retard de paiement. */

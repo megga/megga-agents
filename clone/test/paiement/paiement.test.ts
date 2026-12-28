@@ -706,6 +706,91 @@ describe("les places d'essai du mois", () => {
     expect(await arretes(sub)).toBe(0);
   });
 
+  /** Un essai en cours dont la carte est devenue celle d'un autre : sa prochaine relecture l'arrête. */
+  const essaiAArreter = async (rythme: "mois" | "an" = "mois") => {
+    const carte = `carte-${crypto.randomUUID()}`;
+    const a = await inscrire();
+    await relire((await abonner(a, "plus", "mois", { carte })).sub, a);
+    const b = await inscrire();
+    const { sub } = await abonner(b, "plus", rythme);
+    await relire(sub, b);
+    const moyen = (await etatStripe()).abonnements[sub.id].default_payment_method as string;
+    await faux(`/__moyen/${moyen}`, { card: { fingerprint: carte } });
+    return { b, sub, moyen };
+  };
+  const retenue = () => vi.waitFor(async () => expect(((await (await faux("/__retenues")).json()) as Json).prises).toBe(1), { timeout: 10_000, interval: 20 });
+  const rendu = async (sub: Json) => ((await etatStripe()).avoirs as Json[]).filter((x) => x.invoice === sub.latest_invoice);
+  const maintenantPaye = async (t: { jeton: string }) => expect((await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} })).statut).toBe(200);
+
+  it("un essai à arrêter, payé chez Stripe sans que l'instance le sache encore : relu avant l'arrêt, il est gardé", async () => {
+    const { b, sub, moyen } = await essaiAArreter();
+    await faux("/__retenir", { methode: "GET", fin: `/v1/payment_methods/${moyen}` });
+    const relecture = relire(sub, b, "updated");
+    await retenue();
+    await changer(sub.id, { status: "active", trial_end: null });
+    await faux("/__lacher", {});
+    expect((await relecture).statut).toBe(200);
+    expect((await moi(b.jeton)).abonnement).toBe("actif");
+    expect(await arretes(sub)).toBe(0);
+  });
+
+  it.each(["mois", "an"] as const)("un essai payé juste pendant son arrêt (%s) : arrêté, et remboursé en entier, une fois", async (rythme) => {
+    const { b, sub } = await essaiAArreter(rythme);
+    await faux("/__retenir", { methode: "DELETE", fin: `/v1/subscriptions/${sub.id}` });
+    const relecture = relire(sub, b, "updated");
+    await retenue();
+    await maintenantPaye(b);
+    await faux("/__lacher", {});
+    await relecture;
+    expect((await moi(b.jeton)).abonnement).toBe("sans");
+    await relire(sub, b, "deleted");
+    const s = (await etatStripe()).abonnements[sub.id];
+    const f = (await etatStripe()).factures[s.latest_invoice];
+    expect(f.amount_paid).toBeGreaterThan(0);
+    expect(f.post_payment_credit_notes_amount).toBe(f.amount_paid);
+    expect(await rendu(s)).toHaveLength(1);
+  });
+
+  it("un essai arrêté sans avoir été payé : aucun avoir, et un remboursement impossible ne bloque pas l'arrêt", async () => {
+    const { b, sub } = await essaiAArreter();
+    await faux("/__panne", { methode: "GET", fin: "/v1/invoices", statut: 500 });
+    expect((await relire(sub, b, "updated")).statut).toBe(200);
+    expect((await moi(b.jeton)).abonnement).toBe("sans");
+    expect(await arretes(sub)).toBe(1);
+    expect((await etatStripe()).avoirs).toHaveLength(0);
+  });
+
+  it("un arrêt ou un remboursement en panne : dit au journal, avec l'abonnement", async () => {
+    const dit = vi.spyOn(console, "log");
+    try {
+      const lignes = (sub: Json) => dit.mock.calls.filter(([x]) => typeof x === "string" && x.includes("essai-arrete-remboursement-a-verifier") && x.includes(sub.id)).length;
+      const un = await essaiAArreter();
+      await faux("/__panne", { methode: "DELETE", fin: `/v1/subscriptions/${un.sub.id}`, statut: 500 });
+      expect((await relire(un.sub, un.b, "updated")).statut).toBe(503);
+      expect(lignes(un.sub)).toBe(1);
+      const deux = await essaiAArreter();
+      await faux("/__panne", { methode: "GET", fin: "/v1/invoices", statut: 500 });
+      expect((await relire(deux.sub, deux.b, "updated")).statut).toBe(200);
+      expect(lignes(deux.sub)).toBe(1);
+    } finally {
+      dit.mockRestore();
+    }
+  });
+
+  it("une réponse de Stripe partie avant le paiement et arrivée après ne ramène pas l'abonné à l'essai", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t);
+    await relire(sub, t);
+    await faux("/__retenir", { methode: "GET", fin: `/v1/subscriptions/${sub.id}`, apres: true });
+    const relecture = relire(sub, t, "updated");
+    await retenue();
+    await maintenantPaye(t);
+    await faux("/__lacher", {});
+    await relecture;
+    expect((await moi(t.jeton)).abonnement).toBe("actif");
+    expect(await ligne(t.titulaire)).toMatchObject({ statut: "actif", abonnement: sub.id });
+  });
+
   it("à la dernière place, le même abonnement lu plusieurs fois à la fois garde son essai", async () => {
     await laisser(1);
     const t = await inscrire();
