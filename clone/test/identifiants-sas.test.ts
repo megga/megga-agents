@@ -297,6 +297,11 @@ describe("une adresse postale contre un UUID", () => {
           }
   });
 
+  it("une référence annoncée qui se poursuit par un UUID n'a qu'un jeton", () => {
+    const x = "3f2504e0-4f89-41d3-9a0c-0305e82c33ab";
+    for (const mot of ["réf.", "ticket"]) expect(sas(`${mot} 48291-${x} merci`).texte, mot).toBe(`${mot} [NUMERO_1] merci`);
+  });
+
   it("un mot collé à un UUID annonce encore un numéro", () => {
     const x = "A682A4A9-8FB8-42A6-893B-0B2468BF36AD";
     expect(sas(`${x}réf. 415-555-5704 suite`).texte).toBe(`${x}réf. [NUMERO_1] suite`);
@@ -510,6 +515,19 @@ describe("à la passerelle et dans le sas des outils tiers", () => {
     const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
     pseudonymiser(`ticket ${x}`, table, []);
     for (const e of ["\\f", "\\b", "\\n"]) expect(poserUuid(table)(`{"a":"${e}${x}"}`).texte, e).toBe(`{"a":"${e}[NUMERO_1]"}`);
+    // De même entre des tirets d'Unicode.
+    for (const tiret of ["\u2010", "\u2011"]) {
+      const [y, t] = [x.replaceAll("-", tiret), nouvelleTable()];
+      pseudonymiser(`ticket ${y}`, t, []);
+      for (const e of ["\\f", "\\b"]) expect(poserUuid(t)(`{"a":"${e}${y}"}`).texte, e).toBe(`{"a":"${e}[NUMERO_1]"}`);
+    }
+  });
+
+  it("un UUID ne commence pas au milieu d'une suite plus longue de chiffres hexadécimaux", () => {
+    const table = nouvelleTable();
+    const x = "b8829f5c-6d01-4fea-a7d2-239126bd6abc";
+    pseudonymiser(`ticket ${x}`, table, []);
+    for (const devant of ["b", "xb", "xf", "0", "a1"]) expect(poserUuid(table)(`{"a":"${devant}${x}"}`), devant).toEqual({ texte: `{"a":"${devant}${x}"}`, masques: 0 });
   });
 
   it("un UUID masqué dans une clé d'objet revient tel quel à l'outil", async () => {

@@ -1150,7 +1150,7 @@ function voiler(texte: string, plages: Plage[]): string {
 function porteTelephone(texte: string, debut: number, fin: number): boolean {
   const de = Math.max(debut - 48, 0);
   const vu = texte.slice(de, fin);
-  // Les tirets d'Unicode comptent ici comme des tirets.
+  // Le texte se lit tel quel, puis avec des tirets simples.
   const porte = (x: string) => {
     const dedans = ([a, b]: Plage) => {
       PAS_UN_PREFIXE.lastIndex = a;
@@ -1165,7 +1165,7 @@ function porteTelephone(texte: string, debut: number, fin: number): boolean {
   return [...new Set([vu, vu.replace(/[\u2010\u2011]/g, "-")])].some(porte) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
 }
 /**
- * Le texte où se cherchent les numéros, sans ses UUID : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
+ * Le texte où se cherchent les numéros : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
  * n'en prolongent pas un.
  */
 const sansUuid = (texte: string, uuids: Plage[]): string =>
@@ -1804,7 +1804,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const surSaLigne = (m: string, la: number) => surUneLigne(lecture, la, la + m.length, telle(m, la));
   const uuids = lesUuid(lecture.texte);
   const chiffres = sansUuid(lecture.texte, uuids);
-  /** `remplacer`, où le motif lit chaque morceau sans ses UUID : leurs chiffres ne sont pas la suite du numéro d'avant. */
+  /** `remplacer`, où le motif lit chaque morceau dans `chiffres`. */
   const surVoile: typeof remplacer = (l, motif, par) => {
     const lire = (x: Morceau, texte: string) => (x.jeton ? x : { ...x, texte: texte.slice(x.ou, x.ou + x.texte.length) });
     return remplacer(l.map((x) => lire(x, chiffres)), motif, par).map((x) => lire(x, lecture.texte));
@@ -2065,7 +2065,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   // Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
   const annonces = new RegExp(REFERENCE_ANNONCEE, "giu");
   t = remplacer(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
-  // Un UUID n'est pas le début du mot qui le touche, et qui annonce peut-être un numéro.
+  // Puis dans `chiffres` : un mot qui touche un UUID annonce peut-être un numéro.
   if (uuids.length) t = surVoile(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
   t = possibles(t);
   const seuls = /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu;
