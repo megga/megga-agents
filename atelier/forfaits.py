@@ -605,6 +605,13 @@ def vue(catalogue: Catalogue, abonnements: dict[str, Abonnement], recharges: lis
                        "ecart_prix": preleve if preleve is not None and affiche is not None and (
                            preleve != round(affiche, 2) or s["preleve"].get("rythme") != a.rythme) else None},
             "retard_depuis": s.get("retard_depuis") if a.statut == "retard" else None,
+            # Ce que l'entreprise a choisi pour ses conversations épuisées (atelier/depassement.py) ; « attente » : ce qui manque
+            # pour facturer un mois clos.
+            "depassement": {"choix": (s.get("usage") or {}).get("choix"), "suspendu": s.get("suspendu") is True,
+                            "attente": next((m["attente"] for m in (s.get("usage") or {}).get("a_clore") or [] if m.get("attente")), None)
+                            or (s.get("usage_a_facturer") or {}).get("erreur"),
+                            "impaye": any(x["des"] <= time.time() for x in s.get("usage_impayes") or []), "facture": s.get("usage_facture"),
+                            "a_facturer": bool(s.get("usage_a_facturer"))},
         })
     compte = {s: sum(1 for l in lignes if l["abonnement"]["statut"] == s) for s in STATUTS}
     par_devise: dict[str, float] = {}

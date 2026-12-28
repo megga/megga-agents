@@ -35,7 +35,7 @@ from .api import DELAI_TOUR
 from .autour import Autour, _borner
 from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
-from .garde import MASQUE, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
+from .garde import MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
 from .typographie import Remplaceur, nettoyer
 from .voix import a_copier, a_ecrire, se_prete
 from .whatsapp import PIECES, Entrant, decrire_media
@@ -391,7 +391,7 @@ class Conversations(Envois, Autour):
                 self._noter_fil(personne, "recu", "vocal" if m.vocal else (m.media.genre if m.media else "texte"), m.texte)
             self.noter_plafond(atteint)
             if self.plafond.prevenir(personne):
-                await self._ecrire(personne, TROP_JOUR)
+                await self._ecrire(personne, SUSPENDU if atteint == "enveloppe" else TROP_JOUR)
             return
         self.plafond.compter(personne, role)
         etat = {"pose": False, "humeur": False, "fini": False, "id": dernier.id}
@@ -676,7 +676,10 @@ class Conversations(Envois, Autour):
             return ""
 
     def noter_plafond(self, atteint: str) -> None:
-        """Le plafond du jour atteint (« personne » ou « client ») : au journal, une fois par jour, sans numéro."""
+        """Le plafond du jour atteint (« personne » ou « client ») : au journal, une fois par jour, sans numéro. L'enveloppe
+        vide n'en est pas un : l'atelier l'a décidée, et l'alerte « Plafond du jour atteint » ne doit pas partir."""
+        if atteint == "enveloppe":
+            return
         if self.plafond.signaler(atteint):
             log.warning("plafond du jour atteint (%s, %s)", atteint, self.conf.id)
             self.noter_journal("plafond", detail=atteint)

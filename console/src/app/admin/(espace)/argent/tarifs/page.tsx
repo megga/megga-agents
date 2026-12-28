@@ -7,6 +7,7 @@ import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 import { EcranArgent } from "../cadre";
 import { entreeArgent } from "../commun";
+import { ReglerDepassement } from "./depassement";
 import { EcranTarifs } from "./edition";
 
 // Les tarifs des entreprises (toile Console MEGGA, Argent.dc.html ; couts.voir pour les lire, tarifs.regler pour les
@@ -16,7 +17,7 @@ import { EcranTarifs } from "./edition";
 
 export default async function PageTarifs({ searchParams }: PageProps<"/admin/argent/tarifs">) {
   const { a, qui, vues, bascule, devise } = await entreeArgent("tarifs", searchParams);
-  const [t, lu, rs] = await Promise.all([ouRefus(atelier.tarifs()), ouRefus(lireSuivis(a, 30, atelier)), ouRefus(lireRaisonnent(a, atelier))]);
+  const [t, lu, rs, dep] = await Promise.all([ouRefus(atelier.tarifs()), ouRefus(lireSuivis(a, 30, atelier)), ouRefus(lireRaisonnent(a, atelier)), ouRefus(atelier.depassement())]);
   if (t instanceof RefusChamps) {
     return <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues} devise={devise}><Bandeau>{t.message}</Bandeau></EcranArgent>;
   }
@@ -31,6 +32,7 @@ export default async function PageTarifs({ searchParams }: PageProps<"/admin/arg
     <EcranArgent key={qui} qui={qui} vue="tarifs" bascule={bascule} vues={vues} devise={devise}>
       {sansTarifPostes.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarifPostes.join(", "))}</Bandeau>}
       <EcranTarifs tarifs={t} proposes={sansTarif} postes={postes} regler={peutReglerTarifs(a) && !(rs instanceof RefusChamps)} />
+      {!(dep instanceof RefusChamps) && <ReglerDepassement reglage={dep} regler={peutReglerTarifs(a)} />}
     </EcranArgent>
   );
 }

@@ -1734,6 +1734,28 @@ class AgentClient extends Conteneur {
     return { statut: r.status, donnees };
   }
 
+  /**
+   * Les conversations du mois épuisées (atelier/depassement.py) : l'agent ne répond plus aux visiteurs, ou reprend. Gardé
+   * d'abord dans l'objet, donné au conteneur à chaque démarrage (environnement) ; un conteneur qui tourne le reçoit tout de
+   * suite, un conteneur endormi n'est pas réveillé. Un refus du conteneur est levé : l'atelier redemande au passage suivant.
+   */
+  async enveloppe(vide) {
+    if (vide) await this.ctx.storage.put("enveloppe_vide", true);
+    else await this.ctx.storage.delete("enveloppe_vide");
+    // Un démarrage en cours a pu lire l'ancien état : il va au bout, puis le conteneur reçoit le nouveau.
+    if (this.demarrage) await this.demarrage.catch(() => {});
+    if (!this.ctx.container?.running) return { vide, conteneur: false };
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/enveloppe", {
+      method: "POST",
+      headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
+      body: JSON.stringify({ vide }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    await r.body?.cancel();
+    if (!r.ok) throw new Error(`enveloppe ${r.status}`);
+    return { vide, conteneur: true };
+  }
+
   /** Les clés des logiciels (entrée par API), gardées en empreinte par le conteneur : lister, ajouter, retirer. */
   async cles(methode, chemin = "", corps = null) {
     if (!/^(\/[0-9a-f]{12})?$/.test(chemin)) throw new Error("chemin de clé");
@@ -1928,6 +1950,8 @@ class AgentClient extends Conteneur {
     const env = { ...variablesDeConfiguration(client.config), ...secrets, INTERNE_TOKEN: await this.jeton() };
     for (const k of ADRESSES_DE_BASE) delete env[k];
     for (const k of SECRETS_MEGGA) if (this.env[k]) env[k] = this.env[k];
+    delete env.ENVELOPPE_VIDE;
+    if (await this.ctx.storage.get("enveloppe_vide")) env.ENVELOPPE_VIDE = "1";
     // Internet : Meta, les modèles. Le resserrer hôte par hôte viendra avec les outils.
     return env;
   }
