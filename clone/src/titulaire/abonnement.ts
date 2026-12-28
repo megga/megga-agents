@@ -452,6 +452,25 @@ async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
   return a?.moyen ?? null;
 }
 
+/**
+ * Ce que l'instance sait d'un abonnement en essai, pour la porte qui l'accorde :
+ * - « paye » : elle le tient et il a déjà été payé. Des jours offerts chez Stripe le remettent en essai : ce n'en est pas un.
+ * - « tenu » : elle le tient, son essai est déjà accordé.
+ * - « premier » : le premier que ce titulaire présente dans ce mode, accordé ou refusé pour sa carte.
+ * - « autre » : un second essai (une autre page de paiement ouverte en même temps, par exemple). Un seul par titulaire.
+ * Un essai arrêté parce que le mois est plein n'est jamais noté ici. Un essai noté avant cette règle est celui que l'instance
+ * tient ou a tenu. `noter` faux : lu seulement.
+ */
+export type EssaiPresente = "paye" | "tenu" | "premier" | "autre";
+export function essaiPresente(m: Magasin, id: string, noter: boolean): EssaiPresente {
+  const md = mode(m), cle = `abo_premier_essai_${md}`;
+  const courant = m.reglage("abo_mode") === md ? m.reglage("abo_id") : null;
+  const premier = m.reglage(cle) || (m.reglage("abo_essai_pris") === md ? courant : null) || id;
+  if (noter) m.poser(cle, premier);
+  if (courant === id && m.reglage("abo_etat") !== "sans") return m.reglage("abo_paye") === "1" ? "paye" : "tenu";
+  return premier === id ? "premier" : "autre";
+}
+
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
 export interface Precisions {
   facture?: { montant: number; devise: Devise; le: number };
@@ -509,7 +528,8 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   m.poser("abo_arret", a.arret ?? 0);
   m.poser("abo_moyen", a.moyen ?? "");
   if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", md);
-  if (a.etat === "actif") m.poser("abo_paye", 1);
+  // Payé une fois, il le reste (une facture suivante en attente ne l'efface pas) ; « actif » seul n'en est pas la preuve.
+  if (a.paye) m.poser("abo_paye", 1);
 
   // Un paiement refusé : daté au refus ; 14 jours plus tard, la pause. Jamais payé : la pause tout de suite.
   if (a.etat === "impaye") {

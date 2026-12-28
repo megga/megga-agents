@@ -395,6 +395,13 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.courriel();
   }
 
+  /** Ce que l'instance sait de cet abonnement en essai (abonnement.ts, essaiPresente). */
+  async essaiPresente(id: string, noter: boolean): Promise<abonnement.EssaiPresente> {
+    const m = this.m;
+    m.titulaire;
+    return abonnement.essaiPresente(m, id, noter);
+  }
+
   /**
    * L'abonnement relu chez Stripe par la porte, appliqué. Un même événement n'est appliqué qu'une fois ; l'objet relu étant
    * toujours le plus récent, l'ordre d'arrivée des événements ne compte pas.
