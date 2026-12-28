@@ -3,12 +3,13 @@
 // consigne ; sa liste d'outils est figée au branchement (l'épinglage), et un changement le met en pause jusqu'à un nouvel
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
-import { contientA } from "../../passerelle/src/classes";
+import { contientA, formeUuid } from "../../passerelle/src/classes";
 import { grilleDe, lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
 import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/coupes";
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, extractionsDe, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { ADRESSES_ECRITES, ADRESSES_GOOGLE, identifiantGoogle } from "../../commun/adresses-google";
+import { estLocaliteEnAnnee } from "../../passerelle/src/localites-annees";
 import { lisible, nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
@@ -1383,17 +1384,26 @@ export async function filtre(m: Magasin, texte: string, choix?: { reste: string;
   return "libre";
 }
 
+/** Un UUID, avec ou sans ses tirets. Avec eux, il se reconnaît même collé à d'autres chiffres (« …bc12.03.1985 »). */
+const UN_UUID = new RegExp(`[0-9A-Fa-f]{8}(?:[-\\u2010\\u2011][0-9A-Fa-f]{4}){3}[-\\u2010\\u2011][0-9A-Fa-f]{12}|${formeUuid("[-\\u2010\\u2011]?")}`, "u");
+/** Cette valeur porte-t-elle un UUID et autre chose ? Elle n'est alors plus le seul identifiant d'un outil. */
+const plusQuUnUuid = (v: string) => v.replace(UN_UUID, "") !== v && v.replace(UN_UUID, "") !== "";
+/** Au-delà, juger chaque valeur serait lent : l'appel attend l'accord. */
+const RENDUS_MAX = 200;
+
 /**
  * Une des valeurs que la passerelle a remises dans cet appel (Bloc.rendus) est-elle personnelle ? Chacune est jugée seule, comme
  * filtre la jugerait si elle était tout l'argument : ce que le modèle a écrit autour n'y change rien. L'UUID d'un outil, seul,
- * n'est pas personnel. `choix` : les valeurs de liste de l'appel (G1, choixDe), que filtre a déjà jugées. Ne rend jamais
- * « refus » : seul le texte qui part en décide (filtre).
+ * n'est pas personnel ; une valeur qui porte un UUID et autre chose l'est. Une localité dont le code ressemble à une année (« 1950 Sion ») l'est, comme toute autre. `choix` : les
+ * valeurs de liste de l'appel (G1, choixDe), que filtre a déjà jugées. Ne rend jamais « refus » : seul le texte qui part en décide
+ * (filtre).
  */
 export async function rendusPersonnels(m: Magasin, rendus: readonly string[] | undefined, choix: readonly string[] = []): Promise<boolean> {
   const aJuger = rendus?.filter((v) => !choix.includes(v)) ?? [];
   if (!aJuger.length) return false;
+  if (aJuger.length > RENDUS_MAX) return true;
   const connus = await m.connus();
-  return aJuger.some((v) => lus(v).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0));
+  return aJuger.some((v) => plusQuUnUuid(v) || estLocaliteEnAnnee(v) || lus(v).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0));
 }
 
 /**
@@ -1458,12 +1468,12 @@ const COMPACTE = new RegExp(`^${AN}(?=\\d{4}$)${MOIS}${JOUR}$`);
  *   ordre. Un identifiant qui mêle des lettres et sept chiffres ou plus : entier.
  * - Une adresse mail : tous les mots d'avant l'arobase s'il y en a plusieurs ; sinon plus de la moitié de l'adresse, avec un mot au
  *   moins de chaque côté.
- * - Un nom, une adresse : ses mots à la suite, dans un sens ou dans l'autre.
+ * - Un nom, une adresse : ses mots à la suite, dans un sens ou dans l'autre, ou les derniers passés devant (« Rey, Jean-Pierre »).
  * - Un mot seul (« Rose ») : entier, avec ses accents ; ni « roseraie », ni « rosé ».
  */
 export function portees(texte: string, valeurs: ReadonlySet<string>): string[] {
   if (!valeurs.size) return [];
-  const l = mots(texte), vus = new Set(l), colles = l.join("");
+  const l = mots(texte), vus = new Set(l), colles = l.join(""), separes = l.join(" ");
   const entiers = (t: string) => enForme(t, "NFKC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
   const accentues = new Set(entiers(texte));
   const vu = (w: string) => vus.has(w), colle = (x: string[]) => colles.includes(x.join(""));
@@ -1487,7 +1497,7 @@ export function portees(texte: string, valeurs: ReadonlySet<string>): string[] {
     if (n === 0) return accentues.has(entiers(v)[0] ?? "");
     if (n >= 20) return colle(x);
     // Une lettre collée devant le premier mot ou derrière le dernier ne les cache pas.
-    return [x, [...x].reverse()].some((o) => l.some((_, i) => o.every((w, k) => (k === 0 ? l[i].endsWith(w) : k === n ? !!l[i + k]?.startsWith(w) : l[i + k] === w))));
+    return [[...x].reverse(), ...x.map((_, d) => [...x.slice(d), ...x.slice(0, d)])].some((o) => separes.includes(o.join(" ")));
   });
 }
 

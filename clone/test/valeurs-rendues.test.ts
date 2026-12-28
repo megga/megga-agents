@@ -107,13 +107,17 @@ describe("dans le sas des outils tiers", () => {
   it("chaque valeur est jugée seule : une donnée du titulaire ou d'une personne, un format, un nom ; pas un UUID ordinaire ni un mot", async () => {
     const { titulaire } = await inscrire("rendues-verdicts@exemple.fr");
     const juger = (rendus?: string[], choix?: string[]) => dans(titulaire, (m) => rendusPersonnels(vrai(m), rendus, choix));
-    for (const v of ["0795550123", "079 555 01 23", "+41 79 555 01 23", "48291730", "Julie Martin", "Camille", "rendues-verdicts@exemple.fr", "https://exemple.ch/dossier"]) {
+    for (const v of ["0795550123", "079 555 01 23", "+41 79 555 01 23", "48291730", "Julie Martin", "Camille", "rendues-verdicts@exemple.fr", "https://exemple.ch/dossier", "8001 Zürich", "1950 Sion", "2000 Neuchâtel", `${UUID}/48291730`, `${UUID}12.03.1985`, `AB-1234 ${UUID}`]) {
       expect(await juger([v]), v).toBe(true);
       expect(await juger([UUID, v]), v).toBe(true);
     }
     // Une valeur écrite avec ses échappements JSON se lit aussi sans eux.
     expect(await juger(["note\\nJulie Martin"])).toBe(true);
-    for (const l of [undefined, [], [UUID], [UUID, "42292677-ed92-40ca-8d6b-dc4910ee64fd"], ["pain"], ["4512"]]) expect(await juger(l), String(l)).toBe(false);
+    for (const l of [undefined, [], [UUID], [UUID, "42292677-ed92-40ca-8d6b-dc4910ee64fd"], ["pain"], ["4512"], ["2000 Francs"], [UUID.toUpperCase()], [UUID.replaceAll("-", "")]]) expect(await juger(l), String(l)).toBe(false);
+    // Deux cents valeurs sont jugées ; au-delà, l'appel attend l'accord.
+    const mots = Array.from({ length: 201 }, (_, i) => `mot${"abcdefghij"[i % 10]}${"abcdefghij"[Math.floor(i / 10) % 10]}${i < 100 ? "a" : i < 200 ? "b" : "c"}`);
+    expect(await juger(mots.slice(0, 200))).toBe(false);
+    expect(await juger(mots)).toBe(true);
     // Une valeur de liste de l'appel (« Last Month ») est jugée par le filtre, à sa place ; une autre valeur, toujours ici.
     expect(await juger(["Last Month"])).toBe(true);
     expect(await juger(["Last Month"], ["Last Month"])).toBe(false);
@@ -124,7 +128,9 @@ describe("dans le sas des outils tiers", () => {
     const LONG = `https://exemple.ch/${"a/".repeat(300)}fin`, SUIVI = `https://exemple.ch/suivi?client=48291730${"&p=v".repeat(15)}`;
     const vu = (texte: string, ...valeurs: string[]) => portees(texte, new Set(valeurs));
     for (const [v, textes] of [
-      ["Paul Durand", ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "Paul Durandx", "paul_durand"]],
+      ["Paul Durand", ["Paul Durand", "paul durand", "DURAND, Paul", "xPaul Durand", "Paul Durandx", "xPaul Durandx", "paul_durand"]],
+      ["Jean-Pierre Rey", ["Rey, Jean-Pierre", "rey jean-pierre", "xRey, Jean-Pierrex"]],
+      ["Anne Marie Rochat Blanc", ["Rochat Blanc, Anne Marie"]],
       ["079 555 01 23", ["079;555;01;23", "23 01 555 079", "x0795550123", "\uff10\uff17\uff19 555 01 23", "555;01;23"]],
       ["+41 79 555 01 23", ["79;555;01;23"]],
       ["48291730", ["x48291730", "4829 1730"]],
@@ -159,6 +165,7 @@ describe("dans le sas des outils tiers", () => {
       ["Rose", "vin rosé"],
       ["Marc Han", "marchandises"],
       ["Réunion Équipe", "équipe en réunion"],
+      ["Jean-Pierre Rey", "Pierre, Jean et Rey"],
       ["Nom Client", "nom\npain\nclient\n42"],
       ["8001 Zürich", "hôtel Zürich"],
       ["8001 Zürich", "ticket 8001"],
@@ -187,6 +194,14 @@ describe("dans le sas des outils tiers", () => {
       expect(vu(t, v), `${v} dans ${t}`).toEqual([]);
   });
 
+  it("beaucoup de noms aux mots répétés se cherchent vite dans un long texte", () => {
+    const noms = new Set(Array.from({ length: 600 }, (_, i) => `${"paul ".repeat(9 + (i % 9))}durand${"abcdefghij"[i % 10]}${"abcdefghij"[Math.floor(i / 10) % 10]}${"abcdefghij"[Math.floor(i / 100)]}`));
+    const debut = performance.now();
+    expect(portees("paul ".repeat(9600), noms)).toEqual([]);
+    // Quelques centièmes de seconde sur une machine libre.
+    expect(performance.now() - debut).toBeLessThan(2500);
+  });
+
   it("de bout en bout : la valeur remise attend l'accord du titulaire, même quand sa demande porte tous les mots de l'appel", async () => {
     // La demande porte le mot tel que le modèle l'écrit, et la valeur seule, que le sas masque.
     for (const [i, [demande, ecrit, parti]] of (
@@ -197,6 +212,8 @@ describe("dans le sas des outils tiers", () => {
         ["xPaul Durand et Paul Durand", "x(PERSONNE_1)", "xPaul Durand"],
         ["48291730", "-(NUMERO_1)", "-48291730"],
         ["Des restaurants à 8001 Zürich", "restaurants (ADRESSE_1)", "restaurants 8001 Zürich"],
+        [`Dossier ${UUID}/48291730`, "(NUMERO_1)", `${UUID}/48291730`],
+        ["Rendez-vous rue du Lac 4, 1950 Sion, restaurants", "restaurants (ADRESSE_2)", "restaurants 1950 Sion"],
       ] as const
     ).entries()) {
       const { jeton } = await avecNotes(`rendues-chaine-${i}@exemple.fr`);
@@ -219,14 +236,25 @@ describe("dans le sas des outils tiers", () => {
   });
 
   it("de bout en bout : après une question au titulaire, la tâche reprise connaît encore les valeurs remises", async () => {
-    const { jeton, titulaire } = await avecNotes("rendues-reprise@exemple.fr");
-    const suite = [["retenir", { fait: "Appeler le 079 555 01 23" }], ["demander_choix", { question: "Quelle note ?", options: ["La une", "La deux"] }], ["t_essai__creer_note", { texte: "079;555;01;23" }]];
-    expect((await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify(suite)}` })).statut).toBe(200);
-    const [{ tache }] = (await dans(titulaire, async (m) => m.sql("SELECT tache FROM reprises WHERE etat = 'attend'"))) as Json[];
-    expect((await appel("/taches/choisir", jeton, { tache, option: 1, rang: 0 })).statut).toBe(200);
-    await jouer(titulaire, "reprise");
-    expect(await recus()).toEqual([]);
-    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ motif: "tiers", apercu: { arguments: { texte: "079;555;01;23" } } }]);
+    const note = ["t_essai__creer_note", { texte: "079;555;01;23" }], retenir = ["retenir", { fait: "Appeler le 079 555 01 23" }];
+    const demander = (question: string, ...options: string[]) => ["demander_choix", { question, options }];
+    for (const [i, avant] of [
+      [retenir, demander("Quelle note ?", "La une", "La deux")],
+      // Dans la question même, dans un choix, ou dans un appel du même tour, qui n'est pas fait.
+      [demander("Appeler le 079 555 01 23 ?", "Oui", "Non")],
+      [demander("Quel numéro ?", "079 555 01 23", "Aucun")],
+      [{ ensemble: [retenir, demander("Quelle note ?", "La une", "La deux")] }],
+    ].entries()) {
+      await viderJournaux();
+      const { jeton, titulaire } = await avecNotes(`rendues-reprise-${i}@exemple.fr`);
+      const suite = [...avant, note];
+      expect((await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify(suite)}` })).statut).toBe(200);
+      const [{ tache }] = (await dans(titulaire, async (m) => m.sql("SELECT tache FROM reprises WHERE etat = 'attend'"))) as Json[];
+      expect((await appel("/taches/choisir", jeton, { tache, option: 1, rang: 0 })).statut).toBe(200);
+      await jouer(titulaire, "reprise");
+      expect(await recus()).toEqual([]);
+      expect((await appel("/a-valider", jeton)).corps, String(i)).toMatchObject([{ motif: "tiers", apercu: { arguments: { texte: "079;555;01;23" } } }]);
+    }
   });
 
   it("de bout en bout : chez un modèle maison, qui lit la demande sans jetons, les valeurs que le sas y masquerait sont jugées de même", async () => {
@@ -234,6 +262,7 @@ describe("dans le sas des outils tiers", () => {
     for (const [i, [demande, texte, decision]] of (
       [
         ["ordonnance 48291730", "-48291730", "proposer"],
+        ["ordonnance pour Jean-Pierre Rey", "Rey, Jean-Pierre", "proposer"],
         [`ordonnance ${UUID}`, UUID, "agir"],
       ] as const
     ).entries()) {
@@ -244,6 +273,18 @@ describe("dans le sas des outils tiers", () => {
       expect(r.actions, texte).toMatchObject([{ outil: "t_essai__creer_note", decision }]);
       expect(await recus(), texte).toEqual(decision === "agir" ? [{ texte }] : []);
     }
+  });
+
+  it("de bout en bout : chez un modèle maison aussi, la tâche reprise connaît encore les valeurs de la demande", async () => {
+    const { jeton, titulaire } = await avecNotes("rendues-maison-reprise@exemple.fr");
+    const suite = '[["demander_choix",{"question":"Quelle note ?","options":["La une","La deux"]}],["t_essai__creer_note",{"texte":"ordonnance 48291730","texte":"-48291730"}]]';
+    expect((await appel("/messages", jeton, { texte: `SUITE ${suite}` })).statut).toBe(200);
+    const [{ tache }] = (await dans(titulaire, async (m) => m.sql("SELECT tache FROM reprises WHERE etat = 'attend'"))) as Json[];
+    expect((await appel("/taches/choisir", jeton, { tache, option: 1, rang: 0 })).statut).toBe(200);
+    await jouer(titulaire, "reprise");
+    expect(await auModele()).toBe("");
+    expect(await recus()).toEqual([]);
+    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ motif: "tiers", apercu: { arguments: { texte: "-48291730" } } }]);
   });
 
   it("de bout en bout : l'UUID d'un outil, masqué dans la demande, repart entier sans rien demander", async () => {

@@ -601,6 +601,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
     // Une question à choix valide (lot G) : la tâche s'arrête dessus, aucun autre appel du tour n'est fait, aucun tour ne suit.
     const q = choix?.permis ? appels.find((a) => a.nom === DEMANDER_CHOIX && !("erreur" in validerChoix(a.entree))) : undefined;
     if (q) {
+      // Les valeurs remises dans les appels de ce tour, faits ou non : la tâche reprise les suit aussi.
+      for (const a of appels) for (const v of a.rendus ?? []) remis.add(v);
       question = { appel: q.id, autres: appels.filter((a) => a !== q).map((a) => a.id), ...(validerChoix(q.entree) as Question) };
       noter({ genre: "question", nom: DEMANDER_CHOIX });
       m.compter("questions");
