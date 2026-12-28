@@ -771,6 +771,7 @@ export const TA = {
     conteneur_demarrage: "Panne au démarrage du conteneur",
     conteneur_transmission: "Panne de transmission au conteneur",
     conteneur_rappels: "Panne des rappels du conteneur",
+    conteneur_pont: "Réponse d'un gestionnaire à vérifier",
     ordre_refuse: "Ordre refusé par l'installation",
     ordre_echec: "Ordre en échec",
     ordre_expire: "Ordre expiré",

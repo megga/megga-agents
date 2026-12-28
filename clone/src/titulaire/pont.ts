@@ -14,15 +14,16 @@
 
 import { POIDS } from "../../commun/offres";
 import { arrete, attente, inclusDeLaPeriode, periode } from "./abonnement";
-import { rendre } from "./delegation";
 import { dossier } from "./lectures";
 import type { Domaine } from "./autonomie";
 import type { Magasin } from "./magasin";
 import { executerOutil, executerTache, texteDe } from "./moteur";
 import type { DefOutil } from "./outils";
+import { rendreSansCarte } from "./rendus";
 import { contientSecret } from "./secrets";
 import { clore } from "./validation";
 
+export { abandonner } from "./rendus";
 export const REPONDRE_QUESTION = "repondre_question";
 /** L'échéance qui prépare une question rangée (instance.ts, alarm). */
 export const ECHEANCE_PONT = "pont";
@@ -143,26 +144,6 @@ function fixer(m: Magasin, q: Ligne): EtatPont {
   if (e !== q.etat) m.sql("UPDATE pont_questions SET etat = ? WHERE id = ? AND etat = ?", e, q.id, q.etat);
   if (e === "indisponible" && q.etat === "recue") rendreSansCarte(m, q.id);
   return e;
-}
-
-/**
- * Les crédits d'une rédaction dont aucune carte n'est sortie reviennent au titulaire (comme une routine sans effet). Ce que la
- * tâche a encore compté fait foi : appelée deux fois, elle ne rend qu'une fois.
- */
-function rendreSansCarte(m: Magasin, id: number): void {
-  const t = m.sql<{ id: string; credits: number }>(
-    `SELECT t.id, t.credits FROM pont_questions q JOIN taches t ON t.id = q.tache
-     WHERE q.id = ? AND t.credits > 0 AND NOT EXISTS (SELECT 1 FROM a_valider v WHERE v.tache = t.id AND v.etat = 'en_attente')`,
-    id,
-  )[0];
-  if (t) rendre(m, t.id, t.credits);
-}
-
-/** Une panne pendant la préparation : la question est « indisponible », rien n'est retenté, et ses crédits sont rendus. */
-export function abandonner(m: Magasin, id: number): void {
-  m.sql("UPDATE pont_questions SET etat = 'indisponible' WHERE id = ? AND etat = 'recue'", id);
-  // Fermée pendant la rédaction : rendus aussi.
-  if (m.compte("SELECT COUNT(*) AS n FROM pont_questions WHERE id = ? AND etat IN ('indisponible', 'fermee')", id)) rendreSansCarte(m, id);
 }
 
 /**

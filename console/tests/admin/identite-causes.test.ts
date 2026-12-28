@@ -54,6 +54,7 @@ describe("la gravité des soucis", () => {
   it("un envoi refusé est une alerte ; un genre inconnu, un avertissement", () => {
     expect(graviteDe("envoi_refuse")).toBe("alerte");
     expect(graviteDe("conteneur_injoignable")).toBe("alerte");
+    expect(graviteDe("conteneur_pont")).toBe("alerte");
     expect(graviteDe("genre_inconnu")).toBe("avert");
   });
 

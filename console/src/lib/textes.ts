@@ -141,6 +141,7 @@ export const T = {
     conteneur_demarrage: "Panne au démarrage de l'agent",
     conteneur_transmission: "Message non transmis à l'agent",
     conteneur_rappels: "Rappels en panne",
+    conteneur_pont: "Réponse d'un gestionnaire à vérifier",
     ordre_refuse: "Mise à jour refusée par l'installation",
     ordre_echec: "Mise à jour échouée",
     ordre_expire: "Mise à jour expirée",
