@@ -1388,7 +1388,7 @@ describe("la ville et la rue s'arrêtent là où commence autre chose", () => {
 
 it("la liste des localités en forme d'année ne tient que des villes entières, avec leur code", () => {
   for (const oui of ["2000 Neuchâtel", "CH-2000 Neuchâtel", "2000  NEUCHÂTEL", "1950 Sion", "2072 St-Blaise"]) expect(estLocaliteEnAnnee(oui), oui).toBe(true);
-  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
+  for (const non of ["2000 Francs", "2000 Sion", "Neuchâtel", "2000", "2000 Neuchâtel Durand", "Rue du Lac 3, 2000 Neuchâtel", "1204 Genève", "1927 Chemin", "1926 Fully", "1978 Lens", "1976 Erde", "1984 La Tour"]) expect(estLocaliteEnAnnee(non), non).toBe(false);
 });
 
 describe("à la passerelle", () => {
@@ -1446,6 +1446,9 @@ describe("à la passerelle", () => {
       ["Rue du Lac 3, 5000 Francs", "Ne dépasse jamais 5000 francs sans accord."],
       ["Rue du Lac 3, 2000 Francs", "Ne dépasse jamais 2000 francs sans accord."],
       ["Rue du Lac 3, 1950 Personnes", "Prévois 1950 personnes."],
+      ["Rue du Lac 3, 1926 Fully", "Since 1926 fully owned."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Le titulaire vit à 2000 Neuchâtel-Serrières."],
+      ["Rue du Lac 3, 2000 Neuchâtel", "Le titulaire vit à 2000 Neuchâtel\u2011Serrières."],
     ]) {
       const { route, corps } = await parti({ ...requete(texte), systeme });
       if (route === "exterieur") expect(corps, texte).toContain(systeme);

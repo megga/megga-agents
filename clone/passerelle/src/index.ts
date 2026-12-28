@@ -432,14 +432,18 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const { sortie, sures } = jugement;
         // « 2000 Neuchâtel » se lit derrière une rue ; seul, ce peut être une année. Les localités de ce genre que la tâche a
         // retenues (une liste fermée, localites-annees.ts : au plus une centaine) sont posées de même. Aucune autre valeur : les consignes gardent leurs mots.
-        const nouveaux = [...jugement.nouveaux, ...Object.entries(fil.table.jetons).filter(([, v]) => estLocaliteEnAnnee(v))];
+        const localites = Object.entries(fil.table.jetons).filter(([, v]) => estLocaliteEnAnnee(v));
+        const nouveaux = [...jugement.nouveaux, ...localites];
+        // Un nom composé (« 2000 Neuchâtel-Serrières ») ne se coupe pas : les localités ne sont pas posées dans ce texte.
+        const compose = (x: string) => [...x.matchAll(/(\[ADRESSE_\d+\])[-\u2010-\u2015]\s*[\p{L}\p{N}]/gu)].some(([, j]) => localites.some(([l]) => l === j));
         // Une valeur masquée seule par une règle qui dépend du contexte (« 8001 Zürich », un code postal en début de texte) ne
         // l'est pas au milieu d'un message : les jetons neufs des listes sont posés aussi dans les consignes, le dossier du tour
         // et les messages déjà passés par le sas, sinon le contrôle de sortie y verrait une fuite à chaque tour. Comptés une
         // fois dans `masques` : ces valeurs n'y étaient pas masquées.
         if (nouveaux.length) {
           const m = (x: string) => {
-            const r = masquerValeursLues(x, nouveaux);
+            let r = masquerValeursLues(x, nouveaux);
+            if (compose(r.texte)) r = masquerValeursLues(x, jugement.nouveaux);
             masques += r.masques;
             return r.texte;
           };
@@ -476,11 +480,17 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
         const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: ajouts });
         const sortantOutils = JSON.stringify(outilsSortants.map((o, i) => (listes[i].length ? [...descriptionsOutil(o), ...sortantes[i].map(String)] : descriptionsOutil(o))));
+        // Un nombre dont une adresse a pris un groupe se lit une fois l'adresse remise : les formats se jugent aussi ainsi.
+        const adresses = Object.fromEntries(Object.entries(fil.table.jetons).filter(([j]) => j.startsWith("[ADRESSE_")));
+        const nombreCoupe = (texte: string) => {
+          const remis = reidentifier(texte, { jetons: adresses, compteurs: {} });
+          return remis !== texte && (contientFormatA(remis) || contientFormatA(lisible(remis), true));
+        };
         // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
         const outilsA = outilsSortants.some(
           (o, i) =>
             classeA(o)(JSON.stringify(descriptionsOutil(sansOuverture(o)))) ||
-            (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
+            (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || nombreCoupe(JSON.stringify(descriptionsOutil(o))) || listeA(sortantes[i], sures, estA))),
         );
         // Chaque texte comme le sas l'a lu : un résultat en JSON, valeur par valeur.
         const partants = ajouts.flatMap((a) =>
@@ -498,11 +508,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
           }),
         );
         const fuiteTrouvee = fuite(sortant, fil.table, connus, [systemeControle, variableSortant, ...partants]) ?? fuite(sortantOutils, fil.table, connus);
-        // Un nombre dont une adresse a pris un groupe se lit une fois l'adresse remise : les formats se jugent aussi ainsi.
-        const adresses = Object.fromEntries(Object.entries(fil.table.jetons).filter(([j]) => j.startsWith("[ADRESSE_")));
-        const remis = reidentifier(sortantA, { jetons: adresses, compteurs: {} });
-        const nombreCoupe = remis !== sortantA && (contientFormatA(remis) || contientFormatA(lisible(remis), true));
-        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe || outilsA) {
+        if (fuiteTrouvee || contientA(sortantA) || contientA(lisible(sortantA), true) || nombreCoupe(sortantA) || outilsA) {
           route = "maison";
           motif = `fuite-evitee:${fuiteTrouvee ?? "classe-A"}`;
         }
