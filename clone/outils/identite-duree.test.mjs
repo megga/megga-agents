@@ -6,26 +6,30 @@ import { test } from "node:test";
 import { seNomme } from "../passerelle/src/identite.ts";
 import { PARTS, verifierLineaire } from "./lineaire.mjs";
 
+// Chaque suite est lue à sa longueur, puis PARTS fois plus longue : moins de 500 ms de processeur pour la plus longue, et pas
+// plus que PARTS lectures de la première (lineaire.mjs).
 test("aucun motif de l'identité ne s'emballe", () => {
   seNomme("Je suis Gemini.");
-  for (const t of [
-    `Référence gemini ${"1".repeat(40)}é et la suite.`,
-    `Référence gemini ${"1".repeat(5000)}é`,
-    `gemini${"-1".repeat(3000)}é`,
-    `gemini${" pro".repeat(3000)}é`,
-    `Référence claude ${"1".repeat(5000)}é`,
-    `claude ${"1 ".repeat(3000)}é`,
-    `je suis ${"ai ".repeat(3000)}x`,
-    `I'm ${"an ".repeat(3000)}x`,
-    `i'm${" ,".repeat(3000)}x`,
-    "je suis un modèle de ".repeat(2000),
-    `${"i'm an ai model ".repeat(2000)}of x`,
-    `google hat mich ${"a".repeat(5000)}`,
+  for (const [avant, motif, fois, apres] of [
+    ["Référence gemini ", "1", 40, "é et la suite."],
+    ["Référence gemini ", "1", 5000, "é"],
+    ["gemini", "-1", 3000, "é"],
+    ["gemini", " pro", 3000, "é"],
+    ["Référence claude ", "1", 5000, "é"],
+    ["claude ", "1 ", 3000, "é"],
+    ["je suis ", "ai ", 3000, "x"],
+    ["I'm ", "an ", 3000, "x"],
+    ["i'm", " ,", 3000, "x"],
+    ["", "je suis un modèle de ", 2000, ""],
+    ["", "i'm an ai model ", 2000, "of x"],
+    ["google hat mich ", "a", 5000, ""],
   ]) {
-    const debut = performance.now();
-    seNomme(t);
-    const ms = performance.now() - debut;
-    assert.ok(ms < 250, `${t.slice(0, 30)}… : ${Math.round(ms)} ms`);
+    const nom = `${avant}${motif} (${fois} fois)`;
+    const texte = (n) => `${avant}${motif.repeat(n)}${apres}`;
+    const court = texte(fois);
+    const long = texte(PARTS * fois);
+    const lire = (t) => assert.equal(seNomme(t), false, nom);
+    verifierLineaire(nom, { morceau: () => lire(court), entier: () => lire(long), limite: 500 });
   }
 });
 

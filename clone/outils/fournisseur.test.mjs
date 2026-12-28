@@ -29,11 +29,20 @@ test("1 Mo masqué en temps linéaire, quel qu'il soit", () => {
   }
 });
 
+// Le texte court dépasse déjà la borne : 40 000 caractères ne doivent pas coûter plus que ses 1 000.
 test("borné, il ne coûte que ce qu'il garde", () => {
-  const t = "a".repeat(40_000);
-  const debut = performance.now();
-  for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
-  assert.ok(performance.now() - debut < 250);
+  const borner = (t) => {
+    for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
+  };
+  const court = "a".repeat(1000);
+  const long = "a".repeat(40_000);
+  verifierLineaire("borné", {
+    morceau: () => borner(court),
+    entier: () => {
+      for (let k = 0; k < PARTS; k++) borner(long);
+    },
+    limite: 250,
+  });
 });
 
 test("des invisibles devant le nom ne le coupent pas à la marge", () => {
