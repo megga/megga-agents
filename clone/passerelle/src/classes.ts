@@ -1127,13 +1127,15 @@ function decoder(t: string, encodes = ENCODE, signe?: string): string {
 /** Un montant à deux décimales, une année ou la plupart des dates en chiffres, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
 const MONTANT_OU_DATE =
   /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:0[1-9]|[12][0-9]|3[01])([/-])(?:0[1-9]|1[0-2])\1(?:19|20)[0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
+/** Le mot qui nomme un IBAN, juste devant lui (« IBAN : », « client_iban= »). */
+const NOMME_IBAN = /(?<![A-Z])iban[^A-Z0-9]{0,8}$/i;
 /** Un IBAN en groupes de quatre, comme il s'imprime. */
 const PAR_QUATRE = /^(?:[A-Z0-9]{4}[ .-])+[A-Z0-9]{1,4}$/i;
 /**
  * Un IBAN collé à un mot (« ref_BE68… », « ref%2FBE68… », « refBE68… ») : aucune limite de mot n'en marque le début ni la fin. Il
  * compte au format exact de son pays, longueur comprise, et tout en majuscules ou tout en minuscules : un jeton tiré au hasard mêle
  * les deux. Un chiffre qui le suit en fait un nombre plus long (une date et son heure auraient la clé une fois sur cent), sauf si l'IBAN
- * est en groupes, ou si `MONTANT_OU_DATE` admet la suite.
+ * est en groupes, si `MONTANT_OU_DATE` admet la suite, ou si le mot « iban » est juste devant.
  */
 function ibanColle(t: string): boolean {
   for (const m of t.matchAll(/(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?))/gi)) {
@@ -1142,7 +1144,7 @@ function ibanColle(t: string): boolean {
       if (!(s.startsWith(v) || s.startsWith(v.toLowerCase())) || !ibanValide(v)) continue;
       let fin = m.index;
       for (let n = 0; n < v.length; fin++) if (/[A-Z0-9]/i.test(t[fin])) n++;
-      if (!/[0-9]/.test(t.charAt(fin)) || PAR_QUATRE.test(t.slice(m.index, fin)) || MONTANT_OU_DATE.test(t.slice(fin, fin + 40))) return true;
+      if (!/[0-9]/.test(t.charAt(fin)) || PAR_QUATRE.test(t.slice(m.index, fin)) || MONTANT_OU_DATE.test(t.slice(fin, fin + 40)) || NOMME_IBAN.test(t.slice(Math.max(m.index - 16, 0), m.index))) return true;
     }
   }
   return false;
@@ -1154,10 +1156,22 @@ function ibanColle(t: string): boolean {
  * (« 31926819 », « 3192 6819 »). Les huit et dix chiffres de l'Allemagne se lisent déjà par quatre.
  */
 const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 4, 4] };
-const IBAN_NATIONAL = new RegExp(
-  `\\b(?=((?:${Object.entries(GROUPES_NATIONAUX).map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`).join("|")})\\b))`,
-  "gi",
-);
+const NATIONAUX = Object.entries(GROUPES_NATIONAUX)
+  .map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`)
+  .join("|");
+const IBAN_NATIONAL = new RegExp(`\\b(?=((?:${NATIONAUX})\\b))`, "gi");
+const IBAN_NATIONAL_COLLE = new RegExp(`(?=(${NATIONAUX}))`, "gi");
+/**
+ * Le même, collé à un mot ou à un nombre, dans une seule casse. Deux signes au moins séparent ses groupes : une référence en a rarement
+ * deux à ces places, et un UUID jamais, ses tirets sont à quatre ou huit signes l'un de l'autre.
+ */
+function ibanNationalColle(t: string): boolean {
+  for (const [, trouve] of t.matchAll(IBAN_NATIONAL_COLLE)) {
+    const s = sansEspaces(trouve);
+    if (trouve.length >= s.length + 2 && (s === s.toUpperCase() || s === s.toLowerCase()) && ibanValide(s)) return true;
+  }
+  return false;
+}
 /**
  * Un IBAN en majuscules ou non, groupé par des espaces, des points ou des tirets. Chaque début possible est essayé : un groupe qui
  * précède l'IBAN (« ab12 », la fin d'un identifiant) n'en avale pas les premiers chiffres.
@@ -1183,7 +1197,7 @@ const sansUuid = (t: string, uuid = UUID_ENTIER) => t.replace(uuid, (u) => "|".r
 function ibanDans(t: string): boolean {
   if (ibanSeul(t)) return true;
   // Les UUID ne se retirent que si un premier passage trouve un IBAN : le cas est rare.
-  const colle = (lu: string) => ibanColle(lu) && ibanColle(sansUuid(lu));
+  const colle = (lu: string) => ibanNationalColle(lu) || (ibanColle(lu) && ibanColle(sansUuid(lu)));
   const lu = decoder(t);
   return colle(lu) || (lu !== t && colle(t));
 }
