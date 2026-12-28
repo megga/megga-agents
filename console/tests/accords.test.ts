@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,8 +94,15 @@ describe("les accords d'un compte", () => {
 });
 
 describe("les liens légaux mènent au site, jamais au logiciel", () => {
-  it("l'adresse provisoire du site, en https, une page par texte", () => {
-    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga-ai.api-963.workers.dev/conditions/", confidentialite: "https://megga-ai.api-963.workers.dev/confidentialite/" });
+  it("le clone et le portail Stripe mènent aux mêmes textes", () => {
+    const lire = (f: string) => readFileSync(join(__dirname, "../../clone", f), "utf8");
+    expect(lire("wrangler.jsonc")).toMatch(/"SECURITE_POLITIQUE": "https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille"/);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[privacy_policy_url]": "${LIENS_LEGAUX.confidentialite}"`);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[terms_of_service_url]": "${LIENS_LEGAUX.conditions}"`);
+  });
+
+  it("megga.ai, en https, une page par texte", () => {
+    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga.ai/conditions/", confidentialite: "https://megga.ai/confidentialite/" });
   });
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
@@ -146,7 +154,7 @@ describe("le contact", () => {
       expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
       const t = await r.text();
       expect(t).toMatch(/^Contact: mailto:support@megga\.ai$/m);
-      expect(t).toMatch(/^Policy: https:\/\/megga-ai\.api-963\.workers\.dev\/mentions-legales\/#4-signaler-une-faille$/m);
+      expect(t).toMatch(/^Policy: https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille$/m);
       expect(t).toContain(`Canonical: https://${hote}/.well-known/security.txt`);
       const expire = Date.parse(t.match(/^Expires: (.+)$/m)![1]);
       expect(expire).toBeGreaterThan(Date.now() + 170 * 86_400_000);
