@@ -270,15 +270,15 @@ describe("rapport-table et echeances-table par Google Sheets", () => {
     expect(["en_pause", "finie"]).toContain(await etat(titulaire, r.id));
   });
 
-  it("un identifiant qui porte une carte ou un IBAN entre deux tirets : le sas juge l'adresse et la refuse, rien ne part ; collés aux lettres, ils passent", async () => {
+  it("un identifiant qui porte une carte ou un IBAN entre deux tirets ou entre des lettres : le sas juge l'adresse et la refuse, rien ne part ; sans la clé d'une carte, il passe", async () => {
     const { titulaire } = await titulaireAvec("g-carte@exemple.fr", "googlesheets");
-    for (const id of ["1Ab-4111111111111111-xYzAbCdEfGhIjKlMnOp", "1Ab-CH9300762011623852957-xYzAbCdEfGhIj"]) {
+    for (const id of ["1Ab-4111111111111111-xYzAbCdEfGhIjKlMnOp", "1Ab-CH9300762011623852957-xYzAbCdEfGhIj", "1Ab4111111111111111xYzAbCdEfGhIjKlMnOp"]) {
       const r = await lancer(titulaire, ID, { ...ENTREE, base: `https://docs.google.com/spreadsheets/d/${id}/edit` });
       expect(await etat(titulaire, r.id), id).toBe("echec");
     }
-    expect(await compteur(titulaire, "tiers_refus")).toBe(2);
+    expect(await compteur(titulaire, "tiers_refus")).toBe(3);
     expect(await executions()).toEqual([]);
-    const id = "1Ab4111111111111111xYzAbCdEfGhIjKlMnOp";
+    const id = "1Ab4111111111111112xYzAbCdEfGhIjKlMnOp";
     const r = await lancer(titulaire, ID, { ...ENTREE, base: `https://docs.google.com/spreadsheets/d/${id}/edit` });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.args.spreadsheet_id)).toEqual([id]);
