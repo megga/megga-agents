@@ -212,9 +212,9 @@ export const T = {
   depassementArret: "Mon agent s'arrête",
   depassementArretDetail: "Rien n'est facturé en plus. Votre agent garde les messages reçus, mais n'y répond plus jusqu'au mois suivant. Vous êtes prévenu par e-mail avant.",
   depassementEnCours: (n: string, montant: string | null) =>
-    montant === null ? `Conversations au-delà du forfait ce mois-ci : ${n}.` : `Conversations au-delà du forfait ce mois-ci : ${n}, soit environ ${montant}.`,
+    montant === null ? `Conversations au-delà du forfait ce mois-ci : ${n}.` : `Conversations au-delà du forfait ce mois-ci : ${n}, soit environ ${montant}.`,
   depassementEnregistrer: "Enregistrer mon choix",
-  agentSuspendu: "Vos conversations du mois sont épuisées : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous choisissez le paiement à l'usage.",
+  agentSuspendu: "Vos conversations du mois sont épuisées : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous choisissez le paiement à l'usage.",
   depassementImpaye: "Une facture de conversations en plus reste à payer. Tant qu'elle l'est, votre agent s'arrête à la fin de votre forfait. Réglez-la avec le lien reçu de Stripe par e-mail.",
   // Le parrainage du client (docs/parrainage.md, nouveau) : à lui seul ; son code, un message prêt, ses nombres, et le code de
   // l'entreprise qui lui a recommandé MEGGA tant qu'il n'a rien payé.
