@@ -200,7 +200,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         """La facture d'un mois clos, émise puis réglée ou envoyée. Elle reste « à facturer » tant que Stripe n'a pas dit qu'elle
         existe ; cherchée par sa clé avant d'être créée, elle ne naît jamais deux fois."""
         s = await bd(abonnements.stripe, ident)
-        meme = lambda actuel: (actuel.get("usage_a_facturer") or {}).get("cle") == f["cle"]  # noqa: E731
+        meme = lambda actuel, cle=f["cle"]: (actuel.get("usage_a_facturer") or {}).get("cle") == cle  # noqa: E731
         facture, resultat = None, None
         try:
             facture = next(iter(await stripe.factures_a_part(s["client"], cle=f["cle"])), None)
@@ -210,6 +210,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                      "remplace": facture and facture["id"]}  # notée avant d'être annulée : une panne ici ne perd pas la dette
                 if await bd(abonnements.fusionner_stripe, ident, {"usage_a_facturer": f}, meme) is None:
                     return "à finir"
+                meme = lambda actuel, cle=f["cle"]: (actuel.get("usage_a_facturer") or {}).get("cle") == cle  # noqa: E731
                 facture = None
             if f.get("remplace") and facture is None:
                 avant = await stripe.lire_facture(f["remplace"])

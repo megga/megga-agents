@@ -121,8 +121,8 @@ def rouvrir(u: dict, a: Abonnement) -> dict:
     """Le mois qui suit : il commence où l'autre finit, sans trou ni jour compté deux fois, et ne dure jamais plus d'un mois,
     même si la date de début a changé entre-temps. Celui qui finit rejoint les mois à clore s'il a de quoi se payer."""
     debut = date.fromisoformat(u["fin"])
-    fin = min(mois_suivant(debut, debut), mois_suivant(date.fromisoformat(a.debut), debut))
-    if fin <= debut:
+    fin = mois_suivant(date.fromisoformat(a.debut), debut)
+    if not debut < fin <= debut + timedelta(days=31):
         fin = mois_suivant(debut, debut)
     a_clore = list(u.get("a_clore") or [])
     if tranches := tranches_de(u):
