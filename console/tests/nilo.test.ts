@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Bras, type Esprit, type Etat, type Jeu, Nilo, type Pose } from "@/components/nilo/moteur.js";
 import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sceneDe, tenir } from "@/components/nilo/scenes";
 
@@ -105,5 +105,44 @@ describe("le cadre de Nilo", () => {
       const aCote = c.cx - 0.3 * c.haut > 594 && c.bas - c.haut > 0;
       expect(sous || aCote).toBe(true);
     }
+  });
+});
+
+describe("la carte graphique", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Ce que Nilo fait d'une carte de ce nom : ses programmes lancés, la carte rendue. */
+  async function essayer(nom: string, cache: boolean) {
+    const vu = { programmes: 0, rendue: 0 };
+    const carte: Record<string, unknown> = {
+      RENDERER: 1,
+      getParameter: (p: number) => (p === 1 && cache ? "WebKit WebGL" : nom),
+      getExtension: (e: string) => (e === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 2 } : e === "WEBGL_lose_context" ? { loseContext: () => vu.rendue++ } : null),
+      createProgram: () => ++vu.programmes,
+      isContextLost: () => true,
+    };
+    const g = new Proxy(carte, { get: (o, k) => (k in o ? o[k as string] : () => null) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => g }) });
+    vi.stubGlobal("Image", class { src = ""; decode = async () => {}; });
+    await Nilo.charger("atlas");
+    await Nilo.preparer();
+    return vu;
+  }
+
+  it.each([
+    ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)", true],
+    ["ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)", true],
+    ["llvmpipe (LLVM 15.0.7, 256 bits)", false],
+  ])("imitée par le processeur, elle est rendue sans rien compiler : l'image fixe (%s)", async (nom, cache) => {
+    expect(await essayer(nom, cache)).toEqual({ programmes: 0, rendue: 1 });
+  });
+
+  it.each([
+    ["ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)", true],
+    ["ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)", true],
+    ["Apple GPU", true],
+    ["Mali-G78, or similar", false],
+  ])("vraie, elle dessine Nilo (%s)", async (nom, cache) => {
+    expect((await essayer(nom, cache)).programmes).toBe(2);
   });
 });

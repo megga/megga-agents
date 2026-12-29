@@ -66,8 +66,10 @@ let elan = 0;
 /** Un appareil trop lent (moins de 24 images par seconde) dessine moins fin, jamais moins fluide. */
 let finesse = 1;
 let lent = 0;
+/** Encore trop lent au moins fin, ou très lent d'emblée : une image par écran, comme avec moins de mouvement demandé. */
+let lourd = false;
 
-const moins = () => window.matchMedia(MOINS).matches;
+const moins = () => lourd || window.matchMedia(MOINS).matches;
 const enScene = () => (scene && cadre ? sceneDe(scene, cadre.cote) : null);
 
 /** La toile à la taille de sa place dans le panneau ; elle est vide si elle a changé de taille. */
@@ -128,11 +130,14 @@ function battre(n: number) {
   image = requestAnimationFrame(battre);
   const ecart = n - (dernier || n);
   dernier = n;
-  lent = ecart > 42 && ecart < 400 ? lent + 1 : Math.max(0, lent - 0.25);
-  if (lent > 12 && finesse > 0.5) {
-    finesse *= 0.7;
+  // Une image compte selon son retard, 4 au plus : un retour sur l'onglet, un seul grand écart, ne change rien.
+  lent = ecart > 42 ? lent + Math.min(4, Math.ceil(ecart / 100)) : Math.max(0, lent - 0.25);
+  if (lent > 12) {
     lent = 0;
+    lourd = finesse < 0.5 || ecart > 400;
+    finesse = lourd ? 1 : finesse * 0.7;
     mesurer();
+    if (lourd) return reposer();
   }
   avancer(Math.min(0.05, ecart / 1000));
   peindre();
@@ -143,7 +148,7 @@ function arreter() {
   image = 0;
 }
 function tourner() {
-  if (image || !toile || !esprit || fixe) return;
+  if (image || !toile || !esprit || fixe || moins()) return;
   dernier = 0;
   if (allure === 0) allure = 0.01;
   image = requestAnimationFrame(battre);

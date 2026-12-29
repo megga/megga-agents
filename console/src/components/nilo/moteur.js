@@ -268,8 +268,10 @@ ${PARLER}
   let moteur, image, secours, chantier;
   function lancer() {
     const toile = document.createElement("canvas"); toile.width = toile.height = 1;
-    // une carte graphique imitée par le processeur rendrait la page lente : l'image fixe la remplace
+    // une carte graphique imitée par le processeur rendrait la page lente : l'image fixe la remplace. Certains navigateurs ne la signalent pas, son nom si
     const g = toile.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true }); if (!g) return null;
+    const nom = g.getParameter(g.RENDERER), vrai = /^WebKit/.test(nom) && g.getExtension("WEBGL_debug_renderer_info");
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(vrai ? g.getParameter(vrai.UNMASKED_RENDERER_WEBGL) : nom)) { g.getExtension("WEBGL_lose_context")?.loseContext(); return null; }
     const lier = fragment => { const P = g.createProgram();
       for (const [t, s] of [[g.VERTEX_SHADER, SOMMET], [g.FRAGMENT_SHADER, fragment]]) { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); g.attachShader(P, o); }
       g.bindAttribLocation(P, 0, "a"); g.linkProgram(P); return P; };
