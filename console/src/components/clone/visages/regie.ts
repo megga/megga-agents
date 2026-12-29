@@ -20,6 +20,8 @@ type Pose = {
   readonly nom: Mascotte;
   readonly place: Place;
   humeur: Humeur;
+  /** On vient de le voir les yeux ouverts : s'il dort, il les ferme, au lieu d'arriver endormi. */
+  eveille: boolean;
   /** Combien de fois l'écran l'a posé : le retrait d'une pose ne défait pas la suivante. */
   fois: number;
   /** Retiré, son image encore à l'écran : il finit de revenir au repos. */
@@ -71,13 +73,15 @@ const poses = new Map<HTMLImageElement, Pose>();
 let page: Page | null = null;
 let fermeture: ReturnType<typeof setTimeout> | undefined;
 let theme: string | null = null;
+/** Les points d'écran par point de la page. */
+let densite = 0;
 
 let moteur: Moteur | null = null;
 let vivantes: typeof VIVANTES | null = null;
 let chargement: Promise<void> | null = null;
 /** Le chargement a échoué : le prochain visage posé retente. */
 let panne = false;
-/** Les mascottes dont l'image ou le programme a échoué : leur prochain visage retente. */
+/** Les mascottes dont l'image ou le programme a échoué : leur prochain visage retente, sauf sans carte graphique. */
 const ratees = new Set<Mascotte>();
 
 /** L'image demandée au navigateur ; 0 : aucune. */
@@ -97,6 +101,8 @@ let bonjour: { v: Pose; des: number; fin: number } | null = null;
 const salues = new Set<string>();
 /** La bulle qui écrivait, retirée à l'instant. */
 let ecrivait: Pose | null = null;
+/** Les images déjà posées : une réponse arrive toujours dans une bulle neuve. */
+const connues = new WeakSet<HTMLImageElement>();
 /** De quoi mesurer un texte. */
 let regle: CanvasRenderingContext2D | null = null;
 
@@ -106,15 +112,19 @@ let regle: CanvasRenderingContext2D | null = null;
  * Cette image vit, jusqu'à l'appel de la fonction rendue. Reposée dans l'instant de son retrait (un effet React dont l'humeur
  * change), elle continue son mouvement ; sous un autre nom, l'ancien dessin part tout de suite.
  */
-export function poser(img: HTMLImageElement, { nom, place, humeur }: { nom: Mascotte; place: Place; humeur?: HumeurPosee }): () => void {
+export function poser(img: HTMLImageElement, { nom, place, humeur, eveille = false }: { nom: Mascotte; place: Place; humeur?: HumeurPosee; eveille?: boolean }): () => void {
   page ??= ouvrirPage();
   panne = false;
+  const neuve = !connues.has(img);
+  connues.add(img);
   if (ratees.delete(nom)) confier(nom);
   const avant = poses.get(img);
   if (avant && (avant.nom !== nom || avant.place !== place)) oter(avant);
   const v = poses.get(img) ?? ajouter(img, nom, place, page);
-  // La bulle qui écrivait s'en va dans le même rendu : celle-ci est sa réponse.
-  const relais = place === "bulle" && !humeur && ecrivait?.nom === nom && (ecrivait === v || !ecrivait.img.isConnected) ? ecrivait : null;
+  v.eveille = eveille;
+  // La bulle qui écrivait s'en va dans le même rendu, et celle-ci arrive : c'est sa réponse. Un envoi refusé, lui, rend sa place à
+  // la bulle d'avant.
+  const relais = place === "bulle" && !humeur && ecrivait?.nom === nom && (ecrivait === v || (neuve && !ecrivait.img.isConnected)) ? ecrivait : null;
   const voulue = humeur ?? "neutre";
   if (v.retire || v.humeur !== voulue) {
     v.retire = false;
@@ -131,7 +141,7 @@ export function poser(img: HTMLImageElement, { nom, place, humeur }: { nom: Masc
 function ajouter(img: HTMLImageElement, nom: Mascotte, place: Place, { taille, vue }: Page): Pose {
   clearTimeout(fermeture);
   const v: Pose = {
-    img, nom, place, humeur: "neutre", fois: 0, retire: false, largeur: 0, vu: false, survole: false,
+    img, nom, place, humeur: "neutre", eveille: false, fois: 0, retire: false, largeur: 0, vu: false, survole: false,
     tenu: 0, regarde: 0, lit: 0, sale: true, esprit: null, dessin: null, fin: new AbortController(),
   };
   poses.set(img, v);
@@ -200,12 +210,12 @@ const present = (v: Pose) => v.vu && v.largeur >= LARGEUR_MIN && !document.hidde
 /** Une fenêtre est ouverte par-dessus : le reste de la page est inerte. L'image porte elle-même aria-hidden : on regarde autour. */
 const couvert = (v: Pose) => !!v.img.parentElement?.closest('[inert],[aria-hidden="true"]');
 
-/** Celui qui vit : le survolé, puis celui qui écrit, répond ou lit, puis la fiche, puis le milieu de l'écran. */
+/** Celui qui vit : celui qui lit, puis le survolé, puis celui qui écrit ou répond, puis la fiche, puis le milieu de l'écran. */
 function choisir(n: number): Pose | null {
   let elu: Pose | null = null;
   let rang = 0;
   for (const v of poses.values()) {
-    const sien = v.survole ? 5 : v.tenu > n ? 4 : (VIT_SEUL[v.place] ?? 0);
+    const sien = v.lit > n ? 6 : v.survole ? 5 : v.tenu > n ? 4 : (VIT_SEUL[v.place] ?? 0);
     if (sien <= rang || v.retire || v.humeur === "dort" || !present(v) || couvert(v)) continue;
     elu = v;
     rang = sien;
@@ -215,7 +225,11 @@ function choisir(n: number): Pose | null {
 
 /** Son esprit, créé au premier besoin : un petit visage regarde un peu plus loin, pour que son regard se lise. */
 function espritDe(m: Moteur, v: Pose): Esprit {
-  v.esprit ??= m.esprit({ portee: v.largeur < 60 ? 1.2 : 1, clin: m.mesures(v.nom)?.clin });
+  if (!v.esprit) {
+    v.esprit = m.esprit({ portee: v.largeur < 60 ? 1.2 : 1, clin: m.mesures(v.nom)?.clin });
+    // Endormi dès sa création, il a les yeux fermés ; un instant plus tard, il les ferme.
+    if (v.eveille) v.esprit.saute(0.001);
+  }
   accorder(v);
   return v.esprit;
 }
@@ -334,16 +348,19 @@ function dessiner(m: Moteur, v: Pose, etat: Etat) {
   const dessin = v.dessin ?? nouveauDessin();
   if (!dessin) return;
   const { toile, ctx } = dessin;
-  const bord = m.bord(v.largeur);
-  const cadre = v.largeur + 2 * bord;
-  const cote = Math.round(cadre * Math.min(window.devicePixelRatio || 1, 3));
+  // L'image et son débord en points d'écran entiers : sinon, à 125 %, le navigateur retaille le dessin et le floute.
+  const points = Math.min(window.devicePixelRatio || 1, 3);
+  const image = Math.round(v.largeur * points);
+  const debord = Math.round(m.bord(v.largeur) * points);
+  const cote = image + 2 * debord;
+  const cadre = cote / points;
   if (dessin.cadre !== cadre || dessin.cote !== cote) {
     dessin.cadre = cadre;
     dessin.cote = cote;
     toile.width = toile.height = cote;
-    toile.style.cssText = `position:absolute;left:${-bord}px;top:${-bord}px;width:${cadre}px;height:${cadre}px;max-width:none;pointer-events:none`;
+    toile.style.cssText = `position:absolute;left:${-debord / points}px;top:${-debord / points}px;width:${cadre}px;height:${cadre}px;max-width:none;pointer-events:none`;
   }
-  if (!m.dessiner(ctx, v.nom, etat, cote, bord / v.largeur)) return effacer(v);
+  if (!m.dessiner(ctx, v.nom, etat, cote, debord / image)) return effacer(v);
   if (v.dessin) return;
   v.dessin = dessin;
   v.img.style.visibility = "hidden";
@@ -414,7 +431,7 @@ function ouvrirPage(): Page {
   const { signal } = fin;
   window.addEventListener("pointermove", suivre, { passive: true, signal });
   window.addEventListener("pointerdown", suivre, { passive: true, signal });
-  window.addEventListener("resize", refaire, { signal });
+  window.addEventListener("resize", redimensionner, { signal });
   racine.addEventListener("pointerleave", partir, { signal });
   document.addEventListener("input", lire, { signal });
   document.addEventListener("visibilitychange", changerDOnglet, { signal });
@@ -431,6 +448,7 @@ function ouvrirPage(): Page {
   const marques = new MutationObserver(relireLaPage);
   marques.observe(racine, { subtree: true, attributes: true, attributeFilter: [THEME, "inert", "aria-hidden"] });
   theme = racine.getAttribute(THEME);
+  densite = window.devicePixelRatio;
   activite = performance.now();
   return { taille, vue, marques, reduit, fin };
 }
@@ -462,7 +480,14 @@ function voir(v: Pose | undefined, vu: boolean) {
   if (!vu && v.retire) oter(v);
 }
 
-/** La fenêtre a changé de taille ou d'écran, ou le réglage du mouvement a changé. */
+/** Seuls un zoom ou un autre écran font tout redessiner : la taille de chaque visage est suivie à part. */
+function redimensionner() {
+  if (window.devicePixelRatio === densite) return;
+  densite = window.devicePixelRatio;
+  refaire();
+}
+
+/** La densité de l'écran, ou le réglage du mouvement, a changé. */
 function refaire() {
   for (const v of [...poses.values()]) {
     v.sale = true;
@@ -514,8 +539,9 @@ function suivre(e: PointerEvent) {
   viser(v, e.clientX, e.clientY, e.pointerType === "touch" ? 1300 : 2400, VIT_SEUL[v.place] && e.type === "pointermove" ? 3.5 : 0);
 }
 
-/** Le pointeur quitte la page : les regards se détournent bientôt. */
-function partir() {
+/** La souris quitte la page : les regards se détournent bientôt. Un doigt la quitte dès qu'il se lève : le regard reste le temps prévu. */
+function partir(e: PointerEvent) {
+  if (e.pointerType === "touch") return;
   for (const v of poses.values()) detourner(v, 350);
   reprendre();
 }
@@ -552,7 +578,7 @@ function brancher(v: Pose) {
 /** On le touche : ce qui se dresse sur sa tête, un œil, ou ailleurs. */
 function toucher(v: Pose, e: PointerEvent) {
   const mesures = moteur?.mesures(v.nom);
-  if (!mesures || !v.esprit || !v.dessin) return;
+  if (e.button || !mesures || !v.esprit || !v.dessin) return;
   const { carre, centres, touche } = mesures;
   const r = v.img.getBoundingClientRect();
   const x = carre[0] + ((e.clientX - r.left) / r.width) * carre[2];
@@ -565,13 +591,13 @@ function toucher(v: Pose, e: PointerEvent) {
   else v.esprit.toucher();
 }
 
-/** On écrit : celui qui vit regarde le curseur ; à défaut, ou s'il n'est que survolé dans la barre, la dernière bulle. */
+/** On écrit : celui qui vit regarde le curseur ; à défaut, ou s'il n'est que survolé dans la barre, celui de la conversation. */
 function lire(e: Event) {
   const champ = e.target as HTMLTextAreaElement;
   if (champ.tagName !== "TEXTAREA") return;
   const n = performance.now();
   let v = choisir(n);
-  if (!v || (v.survole && !VIT_SEUL[v.place])) v = [...poses.values()].filter((b) => b.place === "bulle" && !b.retire).pop() ?? v;
+  if (!v || (v.survole && !VIT_SEUL[v.place])) v = [...poses.values()].filter((b) => (b.place === "bulle" || b.place === "milieu") && !b.retire).pop() ?? v;
   if (!v?.esprit || v.humeur !== "neutre" || !present(v) || couvert(v)) return;
   v.lit = n + 1600;
   if (!VIT_SEUL[v.place]) v.tenu = Math.max(v.tenu, n + 1700);

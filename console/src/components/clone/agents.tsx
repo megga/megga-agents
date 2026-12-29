@@ -95,6 +95,16 @@ async function envoyer(chemin: string, methode: "POST" | "PUT" | "DELETE", corps
 }
 const echec = (c: Record<string, unknown>): Issue => ({ ok: false, erreur: typeof c.erreur === "string" ? c.erreur : TC.erreurGenerale, ...(typeof c.champ === "string" ? { champ: c.champ } : {}) });
 
+/** L'adresse de la photo d'un agent ; `version` : combien de fois elle a changé depuis l'ouverture de la page. */
+const photoDe = (id: number, version: number) => `/api/clone/agents/${id}/image${version ? `?v=${version}` : ""}`;
+
+/** Attend que cette photo soit prête à s'afficher, trois secondes au plus. */
+async function photoPrete(src: string): Promise<void> {
+  const photo = new Image();
+  photo.src = src;
+  await Promise.race([photo.decode().catch(() => {}), new Promise((f) => setTimeout(f, 3000))]);
+}
+
 export function FournirAgents({ children, avantFiche }: { children: React.ReactNode; /** Téléphone : la liste se referme pour montrer la fiche. */ avantFiche: () => void }) {
   const [agents, setAgents] = useState<AgentVu[] | null>(null);
   const [etatClone, setEtatClone] = useState<EtatPause | null>(null);
@@ -163,6 +173,12 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     appliquee.current = ++demandee.current;
     setAgents((l) => (l ? (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a].sort((x, y) => x.id - y.id)) : [a]));
   }, []);
+  // Son image seule : pendant qu'on l'attendait, il a pu être renommé ou supprimé.
+  const poserImage = useCallback(({ id, image }: AgentVu) => {
+    appliquee.current = ++demandee.current;
+    setAgents((l) => l?.map((x) => (x.id === id ? { ...x, image } : x)) ?? l);
+    setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
+  }, []);
 
   const valeur = useMemo<Contexte>(
     () => ({
@@ -217,8 +233,11 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
           return echec(r.corps);
         }
         const a = r.corps as unknown as AgentVu;
-        poser(a);
-        if (corps && typeof corps === "object" && "image" in corps) setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
+        if (corps && typeof corps === "object" && "image" in corps) {
+          // Le visage d'avant reste jusqu'à ce que la photo soit là : sinon, un rond vide le temps qu'elle arrive.
+          if (a.image && "importee" in a.image) await photoPrete(photoDe(id, (versions[id] ?? 0) + 1));
+          poserImage(a);
+        } else poser(a);
         return { ok: true, agent: a };
       },
       supprimes,
@@ -240,7 +259,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true };
       },
     }),
-    [agents, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
+    [agents, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, poserImage, avantFiche],
   );
   return (
     <AgentsContexte.Provider value={valeur}>
@@ -256,7 +275,7 @@ export function VisageAgent({ agent, className = "size-10", version = 0, humeur,
     return (
       // eslint-disable-next-line @next/next/no-img-element -- l'image du titulaire, servie par la console depuis la porte
       <img
-        src={`/api/clone/agents/${agent.id}/image${version ? `?v=${version}` : ""}`}
+        src={photoDe(agent.id, version)}
         alt=""
         aria-hidden
         draggable={false}

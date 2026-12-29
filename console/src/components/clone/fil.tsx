@@ -37,7 +37,7 @@ export const Interlocuteur = createContext<AgentVu | null>(null);
 
 /**
  * Le clone, ou l'agent de la conversation, parle : son visage, puis sa bulle (ou ses cartes, en dessous). `visage` : il vit dans la
- * dernière bulle, il pense dans celle qui s'écrit ; ailleurs, l'image fixe.
+ * dernière bulle, il pense dans celle qui s'écrit ; ailleurs, l'image fixe, ou les yeux fermés quand il est en pause.
  */
 export function MessageClone({ children, cartes, cible, menu, visage }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string; menu?: MenuBulle; visage?: "vit" | "pense" }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon) ; celle de l'agent dans sa conversation.

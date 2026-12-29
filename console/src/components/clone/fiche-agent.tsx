@@ -169,7 +169,10 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
             <path d="M6.29,5.052,4.511,3.274,6.289,1.5A.875.875,0,0,0,5.052.258L3.273,2.036,1.494.256A.875.875,0,1,0,.256,1.494l1.78,1.78L.26,5.049A.875.875,0,0,0,1.5,6.287L3.273,4.511,5.053,6.29A.875.875,0,0,0,6.29,5.052" transform="translate(8.726 8.719)" />
           </svg>
         </button>
-        <VisageAgent agent={agent} place="fiche" className="ag-tete size-32" version={versions[agent.id]} />
+        {/* Une boîte qui reste : la tête qui remplace une photo ne rejoue pas l'entrée de la fiche. */}
+        <div className="ag-tete size-32 flex-none">
+          <VisageAgent agent={agent} place="fiche" className="size-full" version={versions[agent.id]} />
+        </div>
         {/* Ce que chacun a appris (docs/clones-et-agents.md) : le clone, de vous ; un autre agent, un métier, et il vous connaît par le clone. */}
         <p className="ag-fait">{agent.premier ? TC.cloneFait : A.sait}</p>
         <div className="ag-act">

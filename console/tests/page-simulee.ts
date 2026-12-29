@@ -29,6 +29,9 @@ const EST: Record<string, (e: Noeud) => boolean> = {
 export class Noeud extends Cible {
   readonly tagName: string;
   largeur: number;
+  /** Son coin en haut à gauche, dans l'écran. */
+  gauche = 0;
+  haut = 0;
   /** Dans la partie de l'écran qu'on voit. */
   visible = true;
   width = 0;
@@ -73,7 +76,7 @@ export class Noeud extends Cible {
     if (this.isConnected) page.marquer(nom);
   }
   getBoundingClientRect() {
-    return { left: 0, top: 0, width: this.largeur, height: this.largeur };
+    return { left: this.gauche, top: this.haut, width: this.largeur, height: this.largeur };
   }
   /** Chaque lettre a dix points de large. */
   getContext() {
@@ -99,15 +102,28 @@ class Page {
   readonly demandes = new Map<number, (n: number) => void>();
   /** Combien d'images ont été demandées en tout. */
   demandees = 0;
+  /** Combien d'éléments ont été posés. */
+  poses = 0;
 
   constructor() {
     this.racine.append(this.corps);
   }
-  /** Un élément de la page. */
+  /** Un élément de la page, à une place qui n'est qu'à lui : ce qui se mesure depuis le coin de l'écran tombe à côté. */
   poser(tagName: string, largeur = 0, dans: Noeud = this.corps): Noeud {
     const e = new Noeud(tagName, largeur);
+    this.poses++;
+    e.gauche = 70 * this.poses;
+    e.haut = 45 * this.poses;
     dans.append(e);
     return e;
+  }
+  /** L'image d'un visage dans sa boîte, comme visage.tsx les rend : au même endroit, et l'image porte elle-même aria-hidden. */
+  image(largeur: number, dans?: Noeud): Noeud {
+    const boite = this.poser("SPAN", largeur, dans);
+    const img = this.poser("IMG", largeur, boite);
+    Object.assign(img, { gauche: boite.gauche, haut: boite.haut });
+    img.attributs.set("aria-hidden", "true");
+    return img;
   }
   marquer(nom: string): void {
     for (const { f, noms } of this.marques.values()) if (noms.includes(nom)) queueMicrotask(f);

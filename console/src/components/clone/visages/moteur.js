@@ -178,7 +178,7 @@ ${biais ? `    const mat2 MG = ${m2(D.oeilG.mat)}, RG = ${m2(D.oeilG.inv)}, MD =
       toile, g, programmes: V,
       // lance la fabrication du programme d'une mascotte ; vrai quand il est prêt à dessiner. attendre : tout de suite, même si la page doit patienter
       preparer(nom, attendre = true) {
-        let v = V.get(nom); const m = M.get(nom); if (v?.U) return v; if (!m?.image || g.isContextLost()) return null;
+        if (g.isContextLost()) return null; let v = V.get(nom); const m = M.get(nom); if (v?.U) return v; if (!m?.image) return null;
         if (!v) { const P = g.createProgram(), s = nuanceur(g.FRAGMENT_SHADER, fragment(m.D)); g.attachShader(P, sommet ??= nuanceur(g.VERTEX_SHADER, SOMMET)); g.attachShader(P, s); g.bindAttribLocation(P, 0, "a"); g.linkProgram(P); V.set(nom, v = { P, s, D: m.D }); }
         if (!attendre && vite && !g.getProgramParameter(v.P, vite.COMPLETION_STATUS_KHR)) return null;
         if (!g.getProgramParameter(v.P, g.LINK_STATUS)) { if (g.isContextLost()) return null; throw Error(nom + " : " + (g.getShaderInfoLog(v.s) || g.getProgramInfoLog(v.P))); }
@@ -207,7 +207,8 @@ ${biais ? `    const mat2 MG = ${m2(D.oeilG.mat)}, RG = ${m2(D.oeilG.inv)}, MD =
 
   // ---- Les mascottes : leurs mesures tout de suite, leur image et leur programme quand un visage en a besoin
   const ajouter = (nom, D, src) => { M.set(nom, { D, src }); };
-  const image = m => m.attente ??= (() => { const i = new Image(); i.src = m.src; return i.decode().then(() => { m.image = i; }, () => { m.echec = true; }); })();
+  // une image qui n'est pas là en dix secondes compte pour un échec : les mascottes suivantes ne l'attendent pas
+  const image = m => m.attente ??= (() => { const i = new Image(); i.src = m.src; return Promise.race([i.decode(), new Promise((_, non) => setTimeout(non, 1e4))]).then(() => { m.image = i; }, () => { m.echec = true; }); })();
   // prête à dessiner maintenant ? sinon on lance ce qui manque (sauf lancer = false), sans faire attendre la page
   function prete(nom, lancer = true) { const m = M.get(nom), o = m && ouvert(); if (!o) return false; if (o.programmes.get(nom)?.U) return true; if (!lancer) return false; if (!m.image) { image(m); return false; }
     try { return !!o.preparer(nom, false); } catch (e) { m.echec = true; console.error(e); return false; } }
