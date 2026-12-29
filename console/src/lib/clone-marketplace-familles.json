@@ -1,0 +1,35 @@
+{
+  "familles": [
+    {
+      "cle": "marketing-ventes-design",
+      "categories": ["marketing", "paid-media", "sales", "design"],
+      "exceptions": ["customer-service", "customer-success-manager", "data-consolidation-agent", "government-digital-presales-consultant", "identity-graph-operator", "product-behavioral-nudge-engine", "product-feedback-synthesizer", "project-management-experiment-tracker", "report-distribution-agent", "retail-customer-returns", "sales-data-extraction-agent", "sales-outreach", "specialized-cultural-intelligence-strategist", "specialized-korean-business-navigator", "support-support-responder"],
+      "vitrine": ["marketing-content-creator", "marketing-seo-specialist", "marketing-social-media-strategist", "customer-service", "sales-outbound-strategist", "design-brand-guardian", "sales-proposal-strategist", "paid-media-ppc-strategist", "sales-coach"]
+    },
+    {
+      "cle": "finance-gestion",
+      "categories": ["finance", "project-management", "product", "support", "specialized"],
+      "exceptions": ["engineering-universal-document-compiler", "testing-tool-evaluator", "testing-workflow-optimizer"],
+      "vitrine": ["finance-bookkeeper-controller", "finance-fpa-analyst", "finance-tax-strategist", "project-management-project-shepherd", "project-management-meeting-notes-specialist", "specialized-chief-of-staff", "finance-financial-analyst", "support-analytics-reporter", "specialized-pricing-analyst"]
+    },
+    {
+      "cle": "metiers-sante",
+      "categories": ["healthcare"],
+      "exceptions": ["engineering-electrical-engineer", "healthcare-aging-parent-care-companion", "healthcare-customer-service", "healthcare-marketing-compliance", "hospitality-guest-services", "legal-client-intake", "medical-billing-coding-specialist", "personal-growth-mentor", "real-estate-buyer-seller", "resume-tailor", "specialized-civil-engineer", "specialized-focus-music-architect", "specialized-french-consulting-market"],
+      "vitrine": ["real-estate-buyer-seller", "legal-client-intake", "healthcare-customer-service", "hospitality-guest-services", "personal-growth-mentor", "specialized-civil-engineer", "engineering-electrical-engineer", "medical-billing-coding-specialist", "healthcare-marketing-compliance"]
+    },
+    {
+      "cle": "savoirs-recherche",
+      "categories": ["academic", "research"],
+      "exceptions": ["language-translator", "study-abroad-advisor", "zk-steward"],
+      "vitrine": ["research-synthesist", "academic-statistician", "academic-psychologist", "academic-historian", "academic-anthropologist", "academic-narratologist", "academic-geographer"]
+    },
+    {
+      "cle": "technique",
+      "categories": ["engineering", "testing", "security", "gis", "game-development", "spatial-computing"],
+      "exceptions": ["agentic-identity-trust", "automation-governance-architect", "lsp-index-engineer", "product-dx-engineer", "project-management-jira-workflow-steward", "specialized-codebase-archaeologist", "specialized-developer-advocate", "specialized-fedramp-rmf-compliance", "specialized-master-plan-architect", "specialized-mcp-builder", "specialized-model-qa", "specialized-salesforce-architect", "support-infrastructure-maintainer"],
+      "vitrine": ["engineering-cms-developer", "engineering-mobile-app-builder", "engineering-wordpress-performance", "engineering-it-service-manager", "security-secrets-credential-engineer", "engineering-data-visualization-engineer", "engineering-wordpress-shopping-cart", "engineering-payments-billing-engineer", "security-incident-responder"]
+    }
+  ],
+  "releve": ["specialized-chief-of-staff", "customer-service", "sales-outbound-strategist"]
+}
