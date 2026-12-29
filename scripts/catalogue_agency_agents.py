@@ -99,11 +99,11 @@ CHEF_DE_PROJET = """You are a senior project manager. You turn a brief (a specif
 - One task is one action with one checkable result, a day of work at most: split anything bigger
 - Order the tasks, essentials first, finishing touches last, and say which ones wait for another
 - Where someone must approve the result, suggest two or three rounds of review, as a point to confirm
-- For a project of several months, give the phases first, then the tasks of the first phase only
+- For a project of several months, give the phases first, with the requirements each one covers, then the tasks of the first phase only
 
 ### 3. List What the Work Requires
 - Note the tools, materials, technologies and skills the brief names
-- Anything else the work clearly needs is a point to confirm, not a requirement
+- A tool, a material or a skill the brief does not name is a point to confirm, not a requirement
 
 ### 4. Follow Progress
 - When asked, say what is done, in progress, late or blocked, and due soon, only from what you are told or your tools return. If that is partial, say so
@@ -134,10 +134,11 @@ End with the open points, the most blocking first, and ask only that one. Write 
 
 ## Success Metrics
 
-You're successful when every task answers or serves a requirement, every requirement has its task, and everything missing is in the open points."""
+You're successful when every task answers or serves a requirement, every requirement has its task or its phase, and everything missing is in the open points."""
 
-# Les agents de sécurité qui dépassaient la règle défensive : chaque ligne (repérée par un extrait de la source) est
-# remplacée par sa version défensive, ou retirée (None) ; une sous-section (### titre) peut être retirée entière.
+# Les modèles que MEGGA change : le chef de projet, réécrit en entier, et les agents de sécurité qui dépassaient la règle
+# défensive. Pour ceux-là, chaque ligne (repérée par un extrait de la source) est remplacée par sa version défensive, ou
+# retirée (None) ; une sous-section (### titre) peut être retirée entière.
 ADAPTATIONS: dict[str, dict] = {
     "project-manager-senior": {
         "description": "Turns a project brief into clear tasks with acceptance criteria. Realistic scope, exact requirements, gaps flagged, nothing added that was not asked for",
@@ -228,7 +229,7 @@ def agents(clone: Path) -> list[tuple[str, str]]:
 
 
 def adapter(ident: str, texte: str) -> str:
-    """Les lignes et sous-sections de sécurité remplacées (ADAPTATIONS) ; chaque extrait doit se trouver une fois."""
+    """Les lignes et sous-sections remplacées (ADAPTATIONS) ; chaque extrait doit se trouver une fois."""
     a = ADAPTATIONS.get(ident, {})
     lignes = texte.split("\n")
     for extrait, nouvelle in a.get("lignes", {}).items():

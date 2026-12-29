@@ -77,7 +77,7 @@ CATEGORIES = ("academic", "design", "engineering", "finance", "game-development"
               "specialized", "support", "testing")
 GARDE_FOUS = ("securite", "sante", "juridique")
 CHAMPS = ("titre", "description", "metier", "categorie", "ton", "garde_fous", "source")
-FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source, pour la règle de sécurité
+FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source (règle de sécurité, réécriture)
 CHAMPS_SOURCE = ("depot", "chemins", "commit", "licence")
 
 
@@ -178,7 +178,8 @@ CATALOGUE: dict[str, dict[str, Any]] = charger_catalogue(pris=GABARITS)
 MODELES: dict[str, dict[str, Any]] = {**GABARITS, **CATALOGUE}
 CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g in MODELES.values())
 # Les consignes d'un modèle réécrit depuis : un client créé avant les garde dans sa configuration, et ce ne sont pas des
-# consignes sur mesure. L'empreinte SHA-256 du texte entier (socle, garde-fous, rôle) ; à compléter à chaque réécriture.
+# consignes sur mesure. L'empreinte SHA-256 du texte entier : à compléter dès que le rôle, le socle ou un
+# garde-fou change (tests/test_lot11.py le vérifie).
 ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
 })
