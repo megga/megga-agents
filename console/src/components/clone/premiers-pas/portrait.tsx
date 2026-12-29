@@ -3,6 +3,7 @@
 import "./portrait.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { reagir } from "@/components/nilo/vivant";
 import { BORNES_PORTRAIT, type ChoixPortrait, type ClePortrait, LIMITES, lirePortrait, type Portrait as Calcul } from "@/lib/clone-premiers-pas";
 import { CATEGORIES, plat, SPECIALISTES, specialiste } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
@@ -36,6 +37,8 @@ async function lire(r: Response | null): Promise<Lu> {
 const enAttente = (e: string) => e === "attente" || e === "en_cours";
 /** L'état d'une étape ; un métier vide n'a pas d'étapes (l'équipe vient des outils) : elle est faite. */
 const etapeDe = (c: Calcul, k: ClePortrait) => c.etapes.find((e) => e.cle === k)?.etat ?? "fait";
+/** L'équipe et les tâches sont arrivées, et il y a de quoi choisir. */
+const aChoisir = (c: Calcul) => etapeDe(c, "analyse") !== "echec" && etapeDe(c, "equipe") === "fait" && c.equipe.length + c.taches.length > 0;
 /** Le calcul fini : plus rien en cours, ni étape ni livrable. */
 const fini = (c: Calcul) => !c.etapes.some((e) => enAttente(e.etat)) && !enAttente(c.livrable.etat);
 
@@ -91,6 +94,8 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
   }
 
   const vivant = useRef(true);
+  // Nilo a déjà ouvert les mains devant les propositions : une fois par arrivée sur l'écran.
+  const donne = useRef(false);
   const tic = useRef<ReturnType<typeof setTimeout>>(undefined);
   const debut = useRef(0);
   const champAutre = useRef<HTMLInputElement>(null);
@@ -107,6 +112,10 @@ export function Portrait({ utilisateur, travail, outils, vide, corrigerTravail, 
       if ("panne" in lu) return setPanne(true);
       setPanne(false);
       setCalcul(lu.calcul);
+      if (!donne.current && aChoisir(lu.calcul)) {
+        donne.current = true;
+        reagir("donnez");
+      }
       if (fini(lu.calcul)) return;
       if (Date.now() - debut.current > DUREE_MAX_MS) return setTropLong(true);
       tic.current = setTimeout(() => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { IconeClone } from "@/components/clone/icones";
+import { reagir } from "@/components/nilo/vivant";
 import { AVATAR, avatarValide, LIMITES, LIMITES_SURES, MASCOTTES, type Mascotte, prenomDuClone, type Regle } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Bouton, Ecran, Fa, LienDiscret, Pied } from "../onboarding/coquille";
@@ -77,6 +78,11 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
   const groupe = useRef<HTMLDivElement>(null);
   const prenom = prenomDuClone(nom);
   const pret = prenom !== false && (!!choisi || (avatar && prenom !== null));
+  /** Un autre visage choisi, à la souris ou aux flèches : Nilo s'en réjouit, quel qu'il soit. */
+  function prendre(m: Mascotte) {
+    if (m !== choisi) reagir("joie");
+    choisir(m);
+  }
   // Un groupe de boutons radio : les flèches passent d'un visage à l'autre et le choisissent ; Tab n'entre que sur le choisi.
   function clavier(e: React.KeyboardEvent) {
     // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas un autre visage.
@@ -90,7 +96,7 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
     const ici = (e.target as HTMLElement).closest<HTMLElement>("[data-mascotte]")?.dataset.mascotte;
     const i = Math.max(0, MASCOTTES.indexOf((ici ?? choisi ?? MASCOTTES[0]) as Mascotte));
     const m = MASCOTTES[(i + pas + MASCOTTES.length) % MASCOTTES.length];
-    choisir(m);
+    prendre(m);
     groupe.current?.querySelector<HTMLButtonElement>(`[data-mascotte="${m}"]`)?.focus();
   }
   return (
@@ -108,7 +114,7 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
         {MASCOTTES.map((m, i) => {
           const coche = m === choisi;
           return (
-            <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={() => choisir(m)}>
+            <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={() => prendre(m)}>
               <span className="ob-place">
                 {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
                 <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} />
@@ -204,6 +210,8 @@ export function Avatar({ image: imageInitiale, nom, ecrireNom, continuer }: {
     if (!d) return setRefus((n) => n + 1);
     setRefus(0);
     setImage(d);
+    // L'écran quitté pendant la lecture de l'image : rien.
+    if (champ.current) reagir("surpris");
     // « Choisir une image » s'en va : la main passe au prénom.
     requestAnimationFrame(() => champ.current?.focus());
   }
@@ -301,7 +309,12 @@ export function Travail({ utilisateur, texte, ecrire, passer, continuer }: {
   /** Le texte complet, la phrase en cours comprise quand « Continuer » arrive pendant l'écoute. */
   continuer: (travail: string) => void;
 }) {
-  const { etat, cliquer, saisir, clore, barre } = useDictee({ utilisateur, texte, ecrire });
+  // Nilo lit ce qui s'écrit, au clavier ou à la voix.
+  const noter = (v: string) => {
+    reagir("lit");
+    ecrire(v);
+  };
+  const { etat, cliquer, saisir, clore, barre } = useDictee({ utilisateur, texte, ecrire: noter });
   const enEcoute = ecoute(etat.phase);
   const horsService = eteint(etat.phase);
   const ligne = LIGNE_DU_REFUS[etat.phase];
@@ -447,6 +460,11 @@ export function Regles({ proposees, choisies, basculer, autre, ecrireAutre, pass
 }) {
   const [ouvert, setOuvert] = useState(autre !== "");
   const champ = useRef<HTMLInputElement>(null);
+  /** Une limite cochée : Nilo acquiesce ; décochée, rien. */
+  function cocher(r: Regle) {
+    if (!choisies.includes(r)) reagir("oui");
+    basculer(r);
+  }
   return (
     <Ecran
       titre={P.reglesTitre}
@@ -460,7 +478,7 @@ export function Regles({ proposees, choisies, basculer, autre, ecrireAutre, pass
         {proposees.map((r) => {
           const fixe = LIMITES_SURES.includes(r);
           return (
-            <Case key={r} coche={fixe || choisies.includes(r)} fixe={fixe} basculer={() => basculer(r)}>
+            <Case key={r} coche={fixe || choisies.includes(r)} fixe={fixe} basculer={() => cocher(r)}>
               {P.regles[r]}
             </Case>
           );

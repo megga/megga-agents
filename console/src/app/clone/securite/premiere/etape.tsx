@@ -8,6 +8,7 @@ import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Coquille, LienDiscret } from "@/components/clone/onboarding/coquille";
 import { useSuppression } from "@/components/clone/suppression";
+import { reagir } from "@/components/nilo/vivant";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import type { Manque } from "@/lib/clone-facteur";
@@ -184,8 +185,13 @@ export function EtapeSecurite({ utilisateur, obligatoire, manque, facteurs, motD
     setEnvoi(null);
     if (error?.code === PREUVE_ATTENDUE) return demanderPreuve(ajouterCle);
     if (error) return setRefus({ texte: error.status === 401 ? TC.sessionExpiree : TS.erreurCle, champ: false });
-    if (!obligatoire) return allerAuClone();
+    if (!obligatoire) {
+      reagir("oui");
+      return allerAuClone();
+    }
     avancerAvec("codes", () => setAttend("codes"));
+    // Après l'écran, dont l'arrivée le couperait.
+    reagir("oui");
     await creerCodes();
   }
 
@@ -217,11 +223,18 @@ export function EtapeSecurite({ utilisateur, obligatoire, manque, facteurs, motD
     const { error } = await demander(() => authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") }));
     setEnvoi(null);
     if (error) {
-      setRefus(refusDe(error, "INVALID_CODE", TC.erreurCode));
+      const r = refusDe(error, "INVALID_CODE", TC.erreurCode);
+      // Un mauvais code seulement : ni une panne, ni une session finie.
+      if (r.champ) reagir("desole");
+      setRefus(r);
       return void reprendreChamp("code");
     }
-    setCodes(appli.codes);
-    setAppli(null);
+    // L'écran des codes d'abord : son arrivée couperait le oui.
+    flushSync(() => {
+      setCodes(appli.codes);
+      setAppli(null);
+    });
+    reagir("oui");
   }
 
   /** « Annuler » : l'étape, sans rien garder de la suppression commencée. */
@@ -342,8 +355,10 @@ export function EtapeSecurite({ utilisateur, obligatoire, manque, facteurs, motD
       />
     );
 
+  // Devant les codes de secours, Nilo se détourne ; sans la liste des étapes, il n'est pas là.
+  const scene = onglet ? undefined : vue === "codes" ? "secret" : "securite";
   return (
-    <Coquille liste={onglet ? undefined : TC.onboarding.listeK} ici={1} onglet={onglet} panneau={eau ? "eau" : "rose"}>
+    <Coquille liste={onglet ? undefined : TC.onboarding.listeK} ici={1} onglet={onglet} scene={scene} panneau={eau ? "eau" : "rose"}>
       {ecran}
     </Coquille>
   );
