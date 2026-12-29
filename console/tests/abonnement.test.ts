@@ -171,13 +171,21 @@ describe("l'abonnement de l'espace", () => {
 
   it("changer de forfait : le catalogue dans sa devise, le sien et celui demandé ; rien sans catalogue ni avec un atelier d'avant", async () => {
     const e = (t: string) => t.replaceAll("'", "&#x27;");
-    const pro = { id: "pro", nom: "Pro", conversations: 800, prix: { mensuel: 790, annuel: 658.33 }, recharge: { conversations: 100, prix: 115 } };
-    const essentiel = { ...pro, id: "essentiel", nom: "Essentiel", recharge: null };
+    const pro = { id: "pro", nom: "Pro", conversations: 800, prix: { mensuel: 790, annuel: 658.33 } };
+    const essentiel = { ...pro, id: "essentiel", nom: "Essentiel" };
     expect(html(await page())).not.toContain(T.offresTitre);
-    simule.offres = { devise: "USD", actuel: { forfait: "essentiel", rythme: "mensuel" }, demande: { forfait: "pro", rythme: "mensuel", quand: Date.UTC(2026, 11, 29, 12) / 1000 }, forfaits: [essentiel, pro], multiplicateur: 3 };
+    simule.offres = { devise: "USD", actuel: { forfait: "essentiel", rythme: "mensuel" }, demande: { forfait: "pro", nom: "Pro", rythme: "mensuel", quand: Date.UTC(2026, 11, 29, 12) / 1000 }, forfaits: [essentiel, pro], multiplicateur: 3 };
     const h = html(await page());
-    for (const t of [T.offresTitre, T.offresDetail, T.offreActuelle, T.offreDemandee, T.demandeEnvoyee("Pro", "mensuel", "29.12.2026"), T.offreRecharge("100", TA.montantEn(115, "USD")), TA.montantEn(790, "USD")]) expect(h, t).toContain(e(t));
+    for (const t of [T.offresTitre, T.offresDetail, T.offreActuelle, T.offreDemandee, T.demandeEnvoyee("Pro", "mensuel", "29.12.2026"), TA.montantEn(790, "USD")]) expect(h, t).toContain(e(t));
     expect(h).not.toContain(T.demanderForfait("Pro")); // déjà demandé
+    // Le sien au prix qu'elle paie, même si le catalogue en affiche un autre depuis.
+    const carte = (id: string) => h.slice(h.indexOf(`data-testid="offre-${id}"`)).split("</li>")[0];
+    expect([carte("essentiel").includes(e(TA.montantEn(ABONNEMENT.prix_du_mois, "USD"))), carte("essentiel").includes(e(TA.montantEn(790, "USD")))]).toEqual([true, false]);
+    // Un forfait qui n'est plus proposé : la demande reste, et se retire.
+    simule.offres = { devise: "USD", actuel: null, demande: { forfait: "ancien", nom: "Ancien", rythme: "mensuel", quand: Date.UTC(2026, 11, 29, 12) / 1000 }, forfaits: [] };
+    const reste = html(await page());
+    for (const t of [T.demandeEnvoyee("Ancien", "mensuel", "29.12.2026"), T.retirerDemande]) expect(reste, t).toContain(e(t));
+    expect(reste).not.toContain(T.offresRythmes.annuel.replaceAll("'", "&#x27;"));
     // Sans abonnement, il peut déjà demander.
     simule.statut = 404;
     simule.offres = { devise: "USD", actuel: null, demande: null, forfaits: [pro] };

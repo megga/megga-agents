@@ -79,7 +79,14 @@ export type Forfait = {
   remise_annuelle: number;
   recharge: { conversations: number; prix: number; prix_devises?: PrixDevises | null } | null;
 };
-export type CatalogueForfaits = { devise: string; multiplicateur: number; forfaits: Forfait[]; retour_paiement?: string };
+export type CatalogueForfaits = {
+  devise: string;
+  multiplicateur: number;
+  forfaits: Forfait[];
+  retour_paiement?: string;
+  /** Les forfaits que les entreprises voient dans leur espace ; absent d'un atelier d'avant le 29.12.2026. */
+  proposes?: string[];
+};
 export type StatutAbonnement = "essai" | "actif" | "retard" | "parti";
 export type Abonnement = { forfait: string; rythme: "mensuel" | "annuel"; statut: StatutAbonnement; debut: string; seuil_recharge: number | null };
 /** Le contrat d'une entreprise au palier Entreprise (atelier/forfaits.py, 25.12.2026) : des chiffres négociés, hors du catalogue. */

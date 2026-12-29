@@ -364,8 +364,10 @@ def test_une_demande_de_forfait_previent_megga_sans_attendre_l_agent(atelier):
     t.put("/atelier/alertes/regles", headers=MEGGA, json=[
         {"id": "demande", "nom": "Forfait demandé", "mesure": "demande_forfait", "alerte": 1, "destinations": ["slack"]},
         {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["slack"]}])
-    t.put("/atelier/forfaits", headers=MEGGA, json={"devise": "USD", "forfaits": [{"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 800}]})
+    t.put("/atelier/forfaits", headers=MEGGA, json={"devise": "USD", "forfaits": [{"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 800}],
+                                                       "proposes": ["pro"]})
     actif = PorteAlertes.releves
+    demande = lambda: [e["etat"] for e in t.get("/atelier/alertes", headers=MEGGA).json()["etats"] if e["regle"] == "demande"]  # noqa: E731
 
     async def absent(self, jours):
         return {**await actif(self, jours), "clients": []}
@@ -378,8 +380,16 @@ def test_une_demande_de_forfait_previent_megga_sans_attendre_l_agent(atelier):
         t.post("/atelier/alertes/evaluer", headers=MEGGA)
         t.post("/atelier/alertes/evaluer", headers=MEGGA)
         assert len(t.envoyes) == 1 and "Forfait demandé" in json.dumps(t.envoyes[0][1], ensure_ascii=False)
+        assert demande() == ["alerte"]
         t.delete("/atelier/clients/exemple/demande-forfait", headers=MEGGA)
         t.post("/atelier/alertes/evaluer", headers=MEGGA)
-        assert len(t.envoyes) == 1
+        assert demande() == [] and len(t.envoyes) == 1
     finally:
         PorteAlertes.releves = actif
+    # Agent en service : elle alerte aussi, puis se dit rétablie.
+    t.put("/atelier/clients/exemple/demande-forfait", headers=MEGGA, json={"forfait": "pro", "rythme": "mensuel"})
+    t.post("/atelier/alertes/evaluer", headers=MEGGA)
+    assert demande() == ["alerte"] and len(t.envoyes) == 2
+    t.delete("/atelier/clients/exemple/demande-forfait", headers=MEGGA)
+    t.post("/atelier/alertes/evaluer", headers=MEGGA)
+    assert demande() == ["ok"] and len(t.envoyes) == 3

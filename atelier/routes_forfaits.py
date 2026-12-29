@@ -1,13 +1,13 @@
 """Les routes des forfaits et des clients payants (MEGGA seulement), montées par atelier/app.py.
 
-  GET    /forfaits                         le catalogue : devise, multiplicateur visé, forfaits
-  PUT    /forfaits                         remplace le catalogue ; un forfait encore pris par un client ne se retire pas
+  GET    /forfaits                         le catalogue : devise, multiplicateur visé, forfaits ; `proposes`, ceux que les entreprises voient
+  PUT    /forfaits                         remplace le catalogue (et `proposes`, s'il est donné) ; un forfait encore pris par un client ne se retire pas
   GET    /abonnements                      les clients payants et leur mois en cours, d'après le relevé chiffré
   PUT    /clients/{id}/abonnement          l'abonnement du client (forfait, rythme, statut, début, seuil de recharge) ; un prix
                                            que Stripe encaisse déjà ne change que confirmé (?prix=, le montant vu), chez Stripe d'abord
   DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti ») ; jamais
                                            un abonnement que Stripe encaisse
-  GET    /clients/{id}/offres              les forfaits du catalogue dans la devise du client, et sa demande ; MEGGA ou le client
+  GET    /clients/{id}/offres              les forfaits proposés, dans la devise du client, et sa demande ; MEGGA ou le client
   PUT    /clients/{id}/demande-forfait     {forfait, rythme} le forfait qu'il demande ; rien d'autre ne change
   DELETE /clients/{id}/demande-forfait     il retire sa demande, ou MEGGA l'écarte
   POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe, dans la devise du client
@@ -25,7 +25,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .forfaits import (CLE, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, prix_du_mois, prix_en,
+from .forfaits import (CLE, CLE_PROPOSES, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, lire_proposes, prix_du_mois, prix_en,
                        prix_preleve, vue)
 from .regles import Refus
 from . import depassement as d
@@ -50,11 +50,14 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
     @r.get("/forfaits")
     def forfaits(qui=Depends(identite)):
         megga(qui)
-        return lire_catalogue(reglages).model_dump()
+        return {**lire_catalogue(reglages).model_dump(), "proposes": lire_proposes(reglages)}
 
     @r.put("/forfaits")
     def regler_forfaits(qui=Depends(identite), corps: dict = Body(...)):
         megga(qui)
+        proposes = corps.pop("proposes", None)  # absent (une console d'avant) : ce choix ne change pas
+        if proposes is not None and not (isinstance(proposes, list) and all(isinstance(x, str) for x in proposes)):
+            raise Refus(422, "proposes : une liste d'identifiants de forfaits")
         try:
             c = Catalogue.model_validate(corps)
         except ValidationError as e:
@@ -69,7 +72,10 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         if c.devise != lire_catalogue(reglages).devise:
             figer_devises_des_payeurs()
         reglages.ecrire(CLE, c.model_dump())
-        return c.model_dump()
+        # Un forfait retiré du catalogue sort aussi de cette liste : son identifiant repris plus tard ne se montrerait pas tout seul.
+        voulus = lire_proposes(reglages) if proposes is None else proposes
+        reglages.ecrire(CLE_PROPOSES, [f.id for f in c.forfaits if f.id in voulus])
+        return {**c.model_dump(), "proposes": lire_proposes(reglages)}
 
     @r.get("/abonnements")
     async def payants(qui=Depends(identite)):
@@ -84,21 +90,21 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
                      await bd(devises), await bd(abonnements.contrats))
         # Les forfaits demandés, de la plus ancienne demande à la plus récente, abonnés ou non.
         demandes = sorted(({"client": c, **x} for c, x in (await bd(abonnements.demandes)).items()), key=lambda x: x["quand"])
+        sortie["catalogue"] = {**sortie["catalogue"], "proposes": await bd(lire_proposes, reglages)}
         return {**sortie, "releve_lisible": lisible, "demandes": demandes}
 
     def offres_de(ident: str) -> dict:
         catalogue, a = lire_catalogue(reglages), abonnements.tous().get(ident)
         devise = devises().get(ident) or catalogue.devise
         # Sous contrat, ses prix sont les siens : le catalogue ne s'applique pas.
-        forfaits = [] if a and a.forfait == SUR_CONTRAT else [f for f in catalogue.forfaits if prix_en(f, devise) is not None]
+        proposes = [] if a and a.forfait == SUR_CONTRAT else lire_proposes(reglages)
+        forfaits = [f for f in catalogue.forfaits if f.id in proposes and prix_en(f, devise) is not None]
         demande = abonnements.demandes().get(ident)
-        if demande and demande["forfait"] not in {f.id for f in forfaits}:
-            demande = None  # retiré du catalogue depuis
+        if demande:  # même si ce forfait n'est plus proposé : sa demande attend toujours, et il doit pouvoir la retirer
+            demande["nom"] = next((f.nom for f in catalogue.forfaits if f.id == demande["forfait"]), demande["forfait"])
         return {"devise": devise, "actuel": {"forfait": a.forfait, "rythme": a.rythme} if a and a.statut != "parti" else None, "demande": demande,
                 "forfaits": [{"id": f.id, "nom": f.nom, "conversations": f.conversations,
-                              "prix": {"mensuel": prix_du_mois(f, "mensuel", devise), "annuel": prix_du_mois(f, "annuel", devise)},
-                              "recharge": {"conversations": f.recharge.conversations, "prix": prix_en(f.recharge, devise)}
-                              if f.recharge and prix_en(f.recharge, devise) is not None else None} for f in forfaits]}
+                              "prix": {"mensuel": prix_du_mois(f, "mensuel", devise), "annuel": prix_du_mois(f, "annuel", devise)}} for f in forfaits]}
 
     @r.get("/clients/{ident}/offres")
     async def offres(ident: str, qui=Depends(identite)):
@@ -113,9 +119,8 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         forfait, rythme = corps.get("forfait"), corps.get("rythme")
         if set(corps) != {"forfait", "rythme"} or rythme not in ("mensuel", "annuel") or not any(f["id"] == forfait for f in o["forfaits"]):
             raise Refus(422, "forfait ou rythme inconnu")
-        if o["actuel"] == {"forfait": forfait, "rythme": rythme}:
-            raise Refus(409, "c'est déjà votre forfait")
-        await bd(abonnements.demander, ident, forfait, rythme)
+        if not await bd(abonnements.demander, ident, forfait, rythme):
+            raise Refus(409, "c'est déjà votre forfait, ou votre contrat")
         return await bd(offres_de, ident)
 
     @r.delete("/clients/{ident}/demande-forfait")

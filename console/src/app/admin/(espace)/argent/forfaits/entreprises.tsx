@@ -25,13 +25,15 @@ import { TAG } from "@/lib/admin/textes-argent";
 type Ligne = {
   id: string; nom: string; conversations: string; remise_annuelle: string; recharge_conversations: string;
   prix: Record<Devise, string>; recharge: Record<Devise, string>;
+  /** Montré dans l'espace des entreprises ; décoché par défaut. */
+  propose: boolean;
 };
 type Cle = "id" | "nom" | "conversations" | "remise_annuelle" | "recharge_conversations" | `prix_${Devise}` | `recharge_${Devise}`;
 
 const texte = (n: number | null | undefined) => (n == null ? "" : String(n));
 const nombre = (s: string) => (s.trim() === "" ? undefined : Number(s));
 const parDevise = (f: (d: Devise) => string) => Object.fromEntries(DEVISES.map((d) => [d, f(d)])) as Record<Devise, string>;
-const VIDE: Ligne = { id: "", nom: "", conversations: "", remise_annuelle: "", recharge_conversations: "", prix: parDevise(() => ""), recharge: parDevise(() => "") };
+const VIDE: Ligne = { id: "", nom: "", conversations: "", remise_annuelle: "", recharge_conversations: "", prix: parDevise(() => ""), recharge: parDevise(() => ""), propose: false };
 
 const lire = (l: Ligne, c: Cle): string => {
   if (c.startsWith("prix_")) return l.prix[c.slice(5) as Devise];
@@ -44,12 +46,12 @@ const poser = (l: Ligne, c: Cle, v: string): Ligne => {
   return { ...l, [c]: v };
 };
 
-const ligneDe = (f: Forfait, devise: string): Ligne => {
+const ligneDe = (f: Forfait, devise: string, propose: boolean): Ligne => {
   const prix = prixDe(f, f.prix_mensuel, devise);
   const recharge = prixDe(f.recharge, f.recharge?.prix, devise);
   return {
     id: f.id, nom: f.nom, conversations: texte(f.conversations), remise_annuelle: texte(f.remise_annuelle),
-    recharge_conversations: texte(f.recharge?.conversations), prix: parDevise((d) => texte(prix[d])), recharge: parDevise((d) => texte(recharge[d])),
+    recharge_conversations: texte(f.recharge?.conversations), prix: parDevise((d) => texte(prix[d])), recharge: parDevise((d) => texte(recharge[d])), propose,
   };
 };
 
@@ -95,7 +97,7 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
   const ouvrir = () => {
     setMultiplicateur(texte(catalogue.multiplicateur));
     setRetour(catalogue.retour_paiement ?? "");
-    setLignes([...catalogue.forfaits.map((f) => ligneDe(f, catalogue.devise)), { ...VIDE }]);
+    setLignes([...catalogue.forfaits.map((f) => ligneDe(f, catalogue.devise, !!catalogue.proposes?.includes(f.id))), { ...VIDE }]);
     setRefus(null);
     setEdition(true);
   };
@@ -112,6 +114,8 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
       await envoyer<CatalogueForfaits>("/api/admin/forfaits", "PUT", {
         devise: catalogue.devise,
         multiplicateur: nombre(multiplicateur),
+        // Un atelier d'avant refuserait ce champ.
+        ...(catalogue.proposes ? { proposes: pleines.filter((l) => l.propose).map((l) => l.id.trim()) } : {}),
         ...(retour.trim() ? { retour_paiement: retour.trim() } : {}),
         forfaits: pleines.map((l) => {
           const prix = prixSaisis(l.prix);
@@ -190,6 +194,12 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
                       </span>
                     ))}
                     <span className="d">
+                      {catalogue.proposes && (
+                        <label className="mr-4 inline-flex cursor-pointer items-center gap-2 whitespace-nowrap">
+                          <input type="checkbox" className="coche" checked={l.propose} onChange={(e) => setLignes((x) => x.map((y, j) => (j === i ? { ...y, propose: e.target.checked } : y)))} />
+                          {TA.forfaitPropose}
+                        </label>
+                      )}
                       <button type="button" className="ko-lien" onClick={() => setLignes((x) => x.filter((_, j) => j !== i))}>{TA.supprimer}</button>
                     </span>
                   </div>
@@ -207,7 +217,7 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
               <span className="t d">{TA.clients}</span>
               {catalogue.forfaits.map((f) => (
                 <div key={f.id} className="contents">
-                  <b>{f.nom}</b>
+                  <b>{f.nom}{catalogue.proposes?.includes(f.id) && <small className="block text-[12px] font-normal opacity-70">{TA.forfaitPropose}</small>}</b>
                   {DEVISES.map((d) => {
                     const p = prixDe(f, f.prix_mensuel, catalogue.devise)[d];
                     return <span key={d} className="d">{p === undefined ? TA.inconnu : ecrire(p, Number.isInteger(p) ? 0 : 2)}</span>;

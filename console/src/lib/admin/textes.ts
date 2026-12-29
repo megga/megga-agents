@@ -422,6 +422,7 @@ export const TA = {
   multiplicateur: "Multiple visé",
   nomForfait: "Nom",
   remiseAnnuelle: "Remise à l'année, en %",
+  forfaitPropose: "Visible des entreprises", // 29.12.2026, nouveau, à valider par Julien
   rechargeConversations: "Recharge, conversations",
   rechargePrix: "Recharge, prix",
   ajouterForfait: "Ajouter un forfait",

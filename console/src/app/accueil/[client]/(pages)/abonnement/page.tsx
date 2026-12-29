@@ -30,7 +30,8 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
   const [r, lues] = await Promise.all([ouRefus(accueil.abonnement(client)), ouRefus(accueil.offres(client))]);
   // Sans catalogue, sous contrat ou avec un atelier d'avant : la partie n'y est pas.
   const offres = lues instanceof RefusChamps ? null : offresLues(lues);
-  const choix = offres?.forfaits.length ? <OffresClient key={`${offres.demande?.forfait} ${offres.demande?.rythme}`} client={client} offres={offres} /> : null;
+  const prix = r instanceof RefusChamps ? null : r.prix_du_mois;
+  const choix = offres && (offres.forfaits.length || offres.demande) ? <OffresClient client={client} offres={offres} prixActuel={prix} /> : null;
   if (r instanceof RefusChamps) {
     return (
       <>

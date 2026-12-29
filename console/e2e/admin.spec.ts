@@ -441,6 +441,7 @@ test("l'entreprise demande un forfait depuis son espace ; MEGGA le voit et y ré
   await externe.screenshot({ path: "captures/espace-offres.png", fullPage: true });
   await demander.click();
   await expect(offres.getByRole("status")).toContainText(`Vous avez demandé le forfait ${nom}, annuel, le `);
+  await expect(offres.getByRole("status")).toBeFocused(); // le bouton cliqué a disparu
   await externe.setViewportSize({ width: 390, height: 844 });
   expect(await deborde(externe)).toBe(false);
   await externe.screenshot({ path: "captures/espace-offres-390.png", fullPage: true });
@@ -449,6 +450,11 @@ test("l'entreprise demande un forfait depuis son espace ; MEGGA le voit et y ré
   await page.goto("/admin/argent/forfaits");
   await expect(page.getByTestId("demandes-forfait")).toContainText(`${GARAGE.entreprise}, ${nom}, `);
   await page.screenshot({ path: "captures/admin-demandes.png", fullPage: true });
+  // Le catalogue dit lesquels les entreprises voient, et se règle là.
+  await page.getByRole("button", { name: TA.ajouterForfait, exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: TA.forfaitPropose }).first()).toBeChecked();
+  await page.screenshot({ path: "captures/admin-catalogue.png", fullPage: true });
+  await page.getByRole("button", { name: TA.annuler, exact: true }).first().click();
   await page.getByTestId("demandes-forfait").getByRole("link", { name: GARAGE.entreprise }).click();
   const demande = page.getByTestId("demande-forfait");
   await expect(demande).toContainText(nom);
@@ -457,7 +463,7 @@ test("l'entreprise demande un forfait depuis son espace ; MEGGA le voit et y ré
   await page.getByRole("dialog").getByRole("button", { name: TE.ecarterDemande, exact: true }).click();
   await expect(demande).toHaveCount(0);
   await externe.reload();
-  await expect(offres.getByRole("status")).toHaveCount(0);
+  await expect(offres.getByRole("status")).toBeEmpty();
   await contexte.close();
   await chef.close();
 });
