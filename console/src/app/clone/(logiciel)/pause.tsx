@@ -120,13 +120,12 @@ export function LignePause({ initial }: { initial: EtatPause | null }) {
  */
 export function AvisPause({ etat }: { etat: Exclude<EtatPause, "marche"> }) {
   const router = useRouter();
-  const { relire, direEtatClone } = useAgents();
+  const { relire, etatClone, direEtatClone } = useAgents();
   const [occupe, setOccupe] = useState(false);
   const [repris, setRepris] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
-  // Quittée, la conversation garde ses états (cacheComponents) : une pause remise ailleurs doit retrouver son bandeau au retour.
-  useEffect(() => () => setRepris(false), []);
-  if (repris) return <AvisHorsLigne />;
+  // Remis en pause depuis les Réglages, ouverts par-dessus la conversation : l'état redit rend son bandeau.
+  if (repris && etatClone !== "pause") return <AvisHorsLigne />;
 
   async function reprendre() {
     if (occupe) return;

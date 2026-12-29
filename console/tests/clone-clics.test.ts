@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CarteQuestion } from "@/app/clone/(logiciel)/choix";
 import { AvisPause, LignePause } from "@/app/clone/(logiciel)/pause";
 import { FenetreRegle, SuiteRegle } from "@/app/clone/(logiciel)/regles";
-import { FournirAgents } from "@/components/clone/agents";
+import { AgentsContexte, FournirAgents } from "@/components/clone/agents";
 import type { Portrait } from "@/lib/clone-accueil";
 import type { CarteChoix } from "@/lib/clone-choix";
 import { enPauseDansLaBarre, type EtatPause } from "@/lib/clone-pause";
@@ -102,6 +102,23 @@ describe("la pause", () => {
     await attendre();
     const REPRISE = { chemin: "/api/clone/agents/1/etat", methode: "PUT", corps: { pause: false } };
     expect(postes).toEqual([REPRISE, REPRISE]);
+  });
+
+  it("repris, le bandeau s'en va ; remis en pause depuis les Réglages ouverts par-dessus, il revient", async () => {
+    const contexte = AgentsContexte as unknown as { _currentValue: { etatClone: EtatPause | null; direEtatClone: (e: EtatPause) => void } };
+    const avant = contexte._currentValue;
+    const dit = { ...avant, etatClone: "pause" as EtatPause, direEtatClone: (e: EtatPause) => void (dit.etatClone = e) };
+    contexte._currentValue = dit;
+    try {
+      const vue = () => rendre(AvisPause, { etat: "pause" as const });
+      bouton(vue(), "Reprendre").cliquer();
+      await attendre();
+      expect(boutons(vue())).toEqual([]);
+      dit.direEtatClone("pause");
+      expect(boutons(vue()).map((b) => b.texte)).toEqual(["Reprendre"]);
+    } finally {
+      contexte._currentValue = avant;
+    }
   });
 });
 
