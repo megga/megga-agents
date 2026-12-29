@@ -15,7 +15,7 @@ import { TC } from "@/lib/textes-clone";
 const U = TC.utilisation;
 /** Un contexte d'agents sans gestes, pour rendre l'écran avec sa liste. */
 const rien = async () => ({ ok: false as const, erreur: "" });
-const AGENTS_VIDE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
+const AGENTS_VIDE = { agents: null, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 
 /** Une utilisation telle que la porte la rend, avec des champs en trop et des valeurs à écarter. */
 const PORTE = {

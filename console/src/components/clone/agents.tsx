@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-agents";
+import { type EtatPause, estEtatPause } from "@/lib/clone-pause";
 import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { enteteCompte, useCompteOnglet } from "./compte-onglet";
@@ -20,6 +21,12 @@ type Contexte = {
   /** null tant qu'elle n'est pas lue (ou en panne) : la barre ne montre alors que le clone. */
   agents: AgentVu[] | null;
   relire: () => Promise<void>;
+  /**
+   * L'état du clone, celui du bandeau : lu avec la liste, et redit par chaque écran qui le lit. La liste, elle, ne porte que sa
+   * pause, pas une coupure générale. null : pas lu.
+   */
+  etatClone: EtatPause | null;
+  direEtatClone: (e: EtatPause) => void;
   /** Le numéro de l'image de chaque agent : une image importée changée se relit. */
   versions: Record<number, number>;
   /**
@@ -51,6 +58,8 @@ const rien = async () => ({ ok: false as const, erreur: TC.erreurGenerale });
 export const AgentsContexte = createContext<Contexte>({
   agents: null,
   relire: async () => {},
+  etatClone: null,
+  direEtatClone: () => {},
   versions: {},
   fiche: null,
   ouvrirFiche: () => {},
@@ -87,6 +96,7 @@ const echec = (c: Record<string, unknown>): Issue => ({ ok: false, erreur: typeo
 
 export function FournirAgents({ children, avantFiche }: { children: React.ReactNode; /** Téléphone : la liste se referme pour montrer la fiche. */ avantFiche: () => void }) {
   const [agents, setAgents] = useState<AgentVu[] | null>(null);
+  const [etatClone, setEtatClone] = useState<EtatPause | null>(null);
   const [versions, setVersions] = useState<Record<number, number>>({});
   const [fiche, setFiche] = useState<Contexte["fiche"]>(null);
   const [creation, setCreation] = useState(false);
@@ -110,7 +120,20 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     },
     [compte],
   );
+  // L'état du clone, dit par un écran ou lu ici : une lecture partie avant le dernier mot ne le reprend pas.
+  const motEtat = useRef(0);
+  const direEtatClone = useCallback((e: EtatPause) => {
+    motEtat.current++;
+    setEtatClone(e);
+  }, []);
+  const lireEtatClone = useCallback(async () => {
+    const n = ++motEtat.current;
+    const r = await fetch("/api/clone/pause", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+    const c = r?.ok ? ((await r.json().catch(() => null)) as { etat?: unknown } | null) : null;
+    if (n === motEtat.current && estEtatPause(c?.etat)) setEtatClone(c.etat);
+  }, []);
   const relire = useCallback(async () => {
+    void lireEtatClone();
     const n = ++demandee.current;
     const r = await fetch("/api/clone/agents", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
     const l = r?.ok ? ((await r.json().catch(() => null)) as AgentVu[] | null) : null;
@@ -121,7 +144,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
       // pas dans l'onglet.
       oublierPartis(l.map((a) => a.id));
     }
-  }, [oublierPartis]);
+  }, [oublierPartis, lireEtatClone]);
   useEffect(() => {
     // La première lecture, au montage de la coquille.
     void relire();
@@ -144,6 +167,8 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     () => ({
       agents,
       relire,
+      etatClone,
+      direEtatClone,
       versions,
       fiche,
       ouvrirFiche: (id, depart, renommer) => {
@@ -214,7 +239,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true };
       },
     }),
-    [agents, relire, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
+    [agents, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
   );
   return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
 }
