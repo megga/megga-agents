@@ -47,6 +47,11 @@ const RACCOURCIS: Raccourci[] = [
 const ListeContexte = createContext<() => void>(() => {});
 export const useOuvrirListe = () => useContext(ListeContexte);
 
+/** À valider : l'écran donne à la barre la file qu'il vient de relire ; elle la compte, sans seconde lecture. */
+type CompterFile = (file: { expire?: string }[]) => void;
+const FileContexte = createContext<CompterFile>(() => {});
+export const useCompterFile = () => useContext(FileContexte);
+
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
 /** La recherche, chargée à sa première ouverture (le catalogue de la Marketplace et ses icônes avec elle). */
@@ -136,22 +141,32 @@ function rabattreBarre(r: boolean) {
   ABONNES.forEach((f) => f());
 }
 
-/** Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes), relu à chaque écran : rien tant qu'il est inconnu. */
-function useAValider(chemin: string): number | null {
+/**
+ * Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes) : relu à chaque écran, et recompté sur la file
+ * que l'écran À valider relit après une décision. Rien tant qu'il est inconnu.
+ */
+function useAValider(chemin: string): [number | null, CompterFile] {
   const [n, setN] = useState<number | null>(null);
+  const comptees = useRef(0);
+  const compter = useCallback<CompterFile>((file) => {
+    comptees.current += 1;
+    setN(file.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+  }, []);
   useEffect(() => {
     let vivant = true;
+    const avant = comptees.current;
     void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
       .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
       .catch(() => null)
       .then((l) => {
-        if (vivant && Array.isArray(l)) setN(l.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+        // Sauf si l'écran a relu la file depuis : cette lecture a pu partir avant la décision, et ramènerait le nombre d'avant.
+        if (vivant && comptees.current === avant && Array.isArray(l)) compter(l);
       });
     return () => {
       vivant = false;
     };
-  }, [chemin]);
-  return n;
+  }, [chemin, compter]);
+  return [n, compter];
 }
 
 export function Coquille({
@@ -215,7 +230,7 @@ export function Coquille({
   // Celle d'un agent (segment « agents ») porte le sien de même.
   const conversationAffichee = segment === null || segment === "agents";
   const router = useRouter();
-  const nombre = useAValider(chemin);
+  const [nombre, compterFile] = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
   const [liste, setListe] = useState(false);
   // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
@@ -244,6 +259,7 @@ export function Coquille({
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
+      <FileContexte.Provider value={compterFile}>
       <FournirAgents avantFiche={fermerListe}>
         <div className={`logiciel-clone ${police} @container relative h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
           <ActiverLogiciel classes={police} />
@@ -380,6 +396,7 @@ export function Coquille({
           )}
         </div>
       </FournirAgents>
+      </FileContexte.Provider>
       </ListeContexte.Provider>
     </FournirHabitsCompte>
     </FournirProfil>

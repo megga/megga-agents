@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCompterFile } from "@/components/clone/coquille";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useAgents } from "@/components/clone/agents";
@@ -160,7 +161,14 @@ export function EcranAValider({
   // leur réponse : une relecture venue entre-temps peut ôter la carte de la liste sans que son geste soit fini.
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
   const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
-  const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
+  // La barre compte la file relue dès la réponse, jamais par un effet sur la liste : Next garde l'écran caché et rejouerait
+  // l'effet au retour, avec la file d'avant.
+  const compterFile = useCompterFile();
+  const recevoir = useCallback((file: Carte[]) => {
+    setListe(file);
+    compterFile(file);
+  }, [compterFile]);
+  const relire = useRelecture<Carte[]>("/api/clone/a-valider", recevoir);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
     setEnRoute((s) => basculer(s, id, oui));
