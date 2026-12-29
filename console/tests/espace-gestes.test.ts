@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreerCle, InviterEntreprise } from "@/app/admin/(espace)/entreprises/[id]/acces/acces";
+import { AjouterDestination } from "@/app/admin/(espace)/reglages/destinations";
 import { AjouterProposition, LignesVoix } from "@/app/admin/(espace)/reglages/propositions";
 import { EcranCles } from "@/app/accueil/[client]/(pages)/cles/cles";
 import { Confirmation } from "@/components/admin/confirmation";
@@ -176,19 +177,21 @@ describe("ce que l'équipe crée pour une entreprise, montré une seule fois", (
     };
     const secret = () => elements(ecran(), SecretUnique)[0].props as { valeur: string | null; onFermer: () => void };
     await (elements(ecran(), "form")[0].props as { onSubmit: (e: unknown) => Promise<void> }).onSubmit({ preventDefault: () => {} });
+    await new Promise((f) => setTimeout(f, 0));
     return secret;
   };
 
-  it("une clé, puis le lien d'une invitation : rien ne se relit tant que la fenêtre est ouverte", async () => {
+  it("une clé, le lien d'une invitation, la clé de signature d'une destination : rien ne se relit tant que la fenêtre est ouverte", async () => {
     vi.stubGlobal("window", { location: { origin: "https://console.test" } });
     for (const [rendre, corps, montre] of [
       [() => CreerCle({ id: "agence-essai" }), { cle: "mga_x" }, "mga_x"],
       [() => InviterEntreprise({ id: "agence-essai", nom: "Agence", role: "exploitation", jours: 7 }), { lien: "/admin/invitation/x" }, "https://console.test/admin/invitation/x"],
+      [() => AjouterDestination({ pris: [] }), { secret: "sig_x" }, "sig_x"],
     ] as const) {
       Object.assign(react, { etats: [], rang: 0 });
       relire.mockReset();
       repondre.mockImplementation(() => Promise.resolve(Response.json(corps, { status: 201 })));
-      if ("lien" in corps) {
+      if (!("cle" in corps)) {
         rendre();
         react.etats[react.etats.indexOf("")] = "camille@agence.test"; // l'adresse saisie
       }
