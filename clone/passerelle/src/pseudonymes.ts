@@ -13,6 +13,7 @@
 import { enForme } from "../../commun/formes-unicode";
 import type { Connu } from "../../commun/modele";
 import { type NumeroAssure, numerosAssures } from "./assures";
+import { formeUuid } from "./classes";
 
 export interface Table {
   jetons: Record<string, string>;
@@ -388,7 +389,8 @@ type Pose = [jeton: string, debut: number, fin: number];
 
 /**
  * Remplace dans les morceaux, hors des jetons déjà posés, ce que prend `motif` : `par` rend son jeton, ceux de ses parts, ou null
- * (rien n'est masqué). `dans` : le morceau, `ou` : la place dans le morceau, `place` : celle dans la lecture.
+ * (rien n'est masqué). `dans` : le morceau, `ou` : la place dans le morceau, `place` : celle dans la lecture. Un jeton peut déborder ce
+ * que le motif a pris, sans sortir du morceau : `par` avance alors `motif` jusqu'à sa fin.
  */
 function remplacer(l: Morceau[], motif: RegExp, par: (m: string, ou: number, dans: string, place: number) => string | Pose[] | null): Morceau[] {
   let sortie: Morceau[] | undefined;
@@ -418,8 +420,119 @@ function morceaux(l: Lecture): Morceau[] {
   const m = remplacer([{ texte: l.texte, ou: 0 }], new RegExp(JETON.source, "g"), (j) => j);
   return l.texte ? m : [];
 }
+/** Ce que dit `dite` à ces places de la lecture `l` : une valeur telle que le texte l'écrit. */
+const ecrite = (dite: Lecture, l: Lecture, debut: number, fin: number) => dite.texte.slice(rang(dite, place(l, debut)), rang(dite, place(l, fin)));
+/**
+ * Une valeur lue à travers une tabulation ou une fin de ligne échappées, avec une espace à leur place : telles quelles, elles casseraient
+ * le JSON qui la porte. Un texte qui en a une vraie à cet endroit n'est pas du JSON : la valeur y garde les siennes.
+ */
+const surUneLigne = (l: Lecture, debut: number, fin: number, v: string): string => {
+  if (!/[\t\n\r]/.test(v)) return v;
+  const ecrit = l.brut.slice(place(l, debut), place(l, fin));
+  return /\\(?:[tnr]|u000[9ad])/i.test(ecrit) && !/[\t\n\r]/.test(ecrit) ? v.replace(/[\t\n\r]+/g, " ") : v;
+};
 /** Les morceaux d'une lecture, écrits : ses jetons, et le texte qui reste signe pour signe. */
 const ecrire = (l: Lecture, m: Morceau[]) => m.map((x) => (x.jeton ? x.texte : l.brut.slice(place(l, x.ou), place(l, x.ou + x.texte.length)))).join("");
+
+/** Ce qui a la forme d'un UUID (classes.ts), avec ou sans ses tirets. */
+const UN_UUID = new RegExp(formeUuid("[-\\u2010\\u2011]?"), "gu");
+/** Le même dans un texte tel qu'il s'écrit : la lettre d'un échappement (« \\f », « \\b ») n'en est pas le premier signe. */
+const UN_UUID_ECRIT = new RegExp(`${UN_UUID.source}|${formeUuid("[-\\u2010\\u2011]?", "(?<=\\\\[bf])")}`, "gu");
+const lesUuid = (texte: string): Plage[] => [...texte.matchAll(UN_UUID)].map((m) => [m.index, m.index + m[0].length]);
+/** Un UUID, ou l'un de ses groupes du bout : entre deux signes qui ne sont pas d'un mot, il ne déborde pas d'un autre. */
+const SANS_DEBORD = new RegExp(`^(?:${UN_UUID.source}|[\\da-f]{8}|[\\da-f]{12})$`, "iu");
+/**
+ * Celles de ces valeurs qui peuvent être à cheval sur un bord de ces UUID, ou en porter un et davantage : elles portent les huit premiers
+ * signes de l'un, ou ses douze derniers.
+ */
+function debordantes(uuids: string[], valeurs: string[]): string[] {
+  if (!uuids.length) return [];
+  const debuts = new Set(uuids.map((u) => sansCasse(u.slice(0, 8))));
+  const fins = new Set(uuids.map((u) => sansCasse(u.slice(-12))));
+  return [...new Set(valeurs)].filter((valeur) => {
+    const v = sansCasse(valeur);
+    if (SANS_DEBORD.test(v)) return false;
+    for (let i = 0; i + 8 <= v.length; i++) if (debuts.has(v.slice(i, i + 8)) || fins.has(v.slice(i, i + 12))) return true;
+    return false;
+  });
+}
+/** Les places de ces valeurs à cheval sur un bord de ces UUID, ou qui en portent un et davantage. */
+function aCheval(texte: string, uuids: Plage[], valeurs: string[]): Plage[] {
+  const mots = valeurs.length ? motsDe([texte]) : new Set<string>();
+  return valeurs.flatMap((v) => {
+    if (absente(v, mots)) return [];
+    let n = 0;
+    return [...texte.matchAll(motifDe(v))]
+      .map((m): Plage => [m.index, m.index + m[0].length])
+      .filter(([a, b]) => {
+        while (n < uuids.length && uuids[n][1] <= a) n++;
+        return n < uuids.length && uuids[n][0] < b && (a < uuids[n][0] || b > uuids[n][1]);
+      });
+  });
+}
+/** Ces UUID, chacun avec les valeurs de la table à cheval sur lui. */
+function avecLeursValeurs(texte: string, uuids: Plage[], table: Table): Plage[] {
+  const plages = aCheval(texte, uuids, debordantes(uuids.map(([a, b]) => texte.slice(a, b)), Object.values(table.jetons)));
+  if (!plages.length) return uuids;
+  const larges: Plage[] = [];
+  for (const [a, b] of [...uuids, ...plages].sort((x, y) => x[0] - y[0])) {
+    const d = larges.at(-1);
+    if (d && a < d[1]) d[1] = Math.max(d[1], b);
+    else larges.push([a, b]);
+  }
+  return larges;
+}
+/**
+ * Un UUID ne sort jamais coupé : l'outil qui l'a rendu ne le reconnaîtrait plus. Celui dont une règle n'a pris qu'une part (une valeur
+ * connue, la fin d'une adresse postale, un numéro douteux) a un seul jeton, avec ce que la règle a pris autour de lui, et avec toute
+ * valeur à cheval sur lui que la table tient déjà. Il compte pour un masque, à la place de ceux qu'il remplace.
+ */
+function uuidEntiers(l: Lecture, dite: Lecture, t: Morceau[], table: Table, compter: (j: string, n: number) => string, lus = lesUuid(l.texte)): Morceau[] {
+  const uuids = avecLeursValeurs(l.texte, lus, table);
+  const bout = (n: number) => t[n + 1]?.ou ?? l.texte.length;
+  const plages: { debut: number; fin: number; genre: string; jetons: number }[] = [];
+  let i = 0;
+  for (const [a, b] of uuids) {
+    while (i < t.length && bout(i) <= a) i++;
+    // Un seul morceau : l'UUID est tout entier dans le texte qui reste, ou dans un jeton.
+    if (i >= t.length || bout(i) >= b) continue;
+    const x = { debut: a, fin: b, genre: "NUMERO", jetons: 0 };
+    for (let n = i; n < t.length && t[n].ou < b; n++) {
+      if (!t[n].jeton) continue;
+      x.jetons++;
+      x.genre = /^\[(ADRESSE|TELEPHONE)_/.exec(t[n].texte)?.[1] ?? x.genre;
+      x.debut = Math.min(x.debut, t[n].ou);
+      x.fin = Math.max(x.fin, bout(n));
+    }
+    // Un même jeton peut finir un UUID et commencer le suivant.
+    const d = plages.at(-1);
+    if (d && x.debut < d.fin) {
+      d.fin = x.fin;
+      d.jetons += x.jetons - 1;
+    } else plages.push(x);
+  }
+  if (!plages.length) return t;
+  const sortie: Morceau[] = [];
+  let p = 0;
+  t.forEach((x, n) => {
+    let debut = x.ou;
+    const reste = (fin: number) => {
+      if (fin > debut) sortie.push(x.jeton ? x : { texte: x.texte.slice(debut - x.ou, fin - x.ou), ou: debut });
+    };
+    for (; p < plages.length && plages[p].debut < bout(n); p++) {
+      const y = plages[p];
+      if (y.debut >= debut) {
+        reste(y.debut);
+        const v = ecrite(dite, l, y.debut, y.fin);
+        sortie.push({ texte: compter(jetonDe(table, y.genre === "ADRESSE" ? surUneLigne(l, y.debut, y.fin, v) : v, y.genre), 1 - y.jetons), ou: y.debut, jeton: true });
+      }
+      debut = Math.min(y.fin, bout(n));
+      if (y.fin > bout(n)) break;
+    }
+    reste(bout(n));
+  });
+  return sortie;
+}
 
 /** Au-delà, une valeur (une liste de mille noms, une ligne chacun) ne tient pas dans un motif : elle se reconnaît à son début. */
 const VALEUR_LONGUE = 4000;
@@ -517,7 +630,7 @@ function masquerValeurs(l: Morceau[], entrees: [string, string][], compter: (j: 
  * puis derrière une barre (« {"a":"CORP\\nathan », coupé). `masquer` : dans ces morceaux, à ces places, les valeurs à prendre ; `seule` :
  * les places où la valeur n'ouvre pas une adresse e-mail (« \\nclaire@… ») ; `dit` : le texte de la lecture.
  */
-function dansLeDoute(texte: string, valeurs: string[], masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici, dit: string) => Morceau[], message = false): string {
+function dansLeDoute(texte: string, valeurs: string[], table: Table, compter: (j: string, n?: number) => string, masquer: (m: Morceau[], prise: (v: string) => boolean, seule: Ici, ici: Ici, dit: string) => Morceau[], message = false): string {
   const passer = (lue: Lecture, ici: (l: Lecture) => Ici, prise: (v: string) => boolean) => {
     const l = aChercher(lue, message);
     const la = ici(l);
@@ -525,7 +638,7 @@ function dansLeDoute(texte: string, valeurs: string[], masquer: (m: Morceau[], p
       SUITE_ADRESSE.lastIndex = debut + longueur;
       return la(debut, longueur) && !SUITE_ADRESSE.test(l.texte);
     };
-    texte = ecrire(l, masquer(morceaux(l), prise, seule, la, l.texte));
+    texte = ecrire(l, uuidEntiers(l, lue, masquer(morceaux(l), prise, seule, la, l.texte), table, compter));
   };
   const barre = (v: string) => v.includes("\\");
   if (valeurs.some(barre)) for (let n = 0, l = niveaux(texte)[0]; l?.texte.includes("\\"); l = niveaux(texte)[++n]) passer(l, () => () => true, barre);
@@ -567,17 +680,46 @@ function jsonValideDedans(l: Lecture): Plage[] {
 
 /**
  * Chaque valeur de `entrees` devient son jeton dans un texte déjà passé par le sas, qui peut porter du JSON. Pour des jetons
- * posés après coup (les listes, jugées après les messages) : le contrôle de sortie les cherche ensuite partout.
+ * posés après coup (les listes, jugées après les messages) : le contrôle de sortie les cherche ensuite partout. `table` : celle de la
+ * tâche, pour un UUID dont une valeur est un groupe.
  */
-export function masquerValeursLues(texte: string, entrees: [string, string][]): Resultat {
+export function masquerValeursLues(texte: string, entrees: [string, string][], table: Table): Resultat {
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
-  texte = dansLeDoute(texte, entrees.map(([, v]) => v), (m, prise, seule) => masquerValeurs(m, entrees.filter(([, v]) => prise(v)), compter, seule));
-  const l = aChercher(lire(texte, "sure"));
-  return { texte: ecrire(l, masquerValeurs(morceaux(l), entrees, compter)), masques };
+  texte = dansLeDoute(texte, entrees.map(([, v]) => v), table, compter, (m, prise, seule) => masquerValeurs(m, entrees.filter(([, v]) => prise(v)), compter, seule));
+  const lue = lire(texte, "sure");
+  const l = aChercher(lue);
+  return { texte: ecrire(l, uuidEntiers(l, lue, masquerValeurs(morceaux(l), entrees, compter), table, compter)), masques };
+}
+
+/**
+ * Pose le jeton d'un UUID partout où un texte déjà passé par le sas le montre encore : un texte du tour l'annonce (« ticket … »), un
+ * autre le donne seul. Le modèle doit y voir le même, et le contrôle de sortie y verrait une fuite. De même quand une valeur masquée
+ * plus loin est l'un de ses groupes (« {"id":"42292677-…","code":"42292677"} »), ou quand un numéro masqué finit dans l'UUID : il en
+ * porte les derniers chiffres. Un UUID ne porte pas d'échappement : le texte peut être du JSON. Les valeurs des listes ont leur propre
+ * passage (masquerValeursLues).
+ */
+export function poserUuid(table: Table): (texte: string) => Resultat {
+  const valeurs = new Map(Object.entries(table.jetons).flatMap(([j, v]) => (estJetonValeur(j) || v.length > 36 ? [] : [[sansCasse(v), j]])));
+  const finsDeNumero = new Set(Object.entries(table.jetons).flatMap(([j, v]) => (/^\[(?:TELEPHONE|NUMERO)_/.test(j) && v.length > 36 ? (v.match(UN_UUID) ?? []).map(sansCasse) : [])));
+  /** Porte-t-il la fin d'un numéro masqué ? Ou une valeur masquée est-elle un de ses groupes, ou plusieurs à la suite ? */
+  const touche = (u: string) => {
+    if (finsDeNumero.has(sansCasse(u))) return true;
+    const signes = [...u.matchAll(/[^\da-z]/gi)].map((m) => m.index);
+    return [-1, ...signes].some((a) => [...signes, u.length].some((b) => b > a && valeurs.has(sansCasse(u.slice(a + 1, b)))));
+  };
+  return (texte) => {
+    let masques = 0;
+    const pose = texte.replace(UN_UUID_ECRIT, (u) => {
+      const j = valeurs.get(sansCasse(u)) ?? (touche(u) ? jetonDe(table, u, "NUMERO") : undefined);
+      if (j) masques++;
+      return j ?? u;
+    });
+    return { texte: pose, masques };
+  };
 }
 
 const GENRE_CONNU: Record<Connu["genre"], string> = {
@@ -973,6 +1115,19 @@ const lireTelephones = (brut: string): Lecture => ECRITURES.reduce<Lecture>((l, 
  * au bout d'une cellule, n'en ouvrent pas un. Construit une seule fois : le motif est long.
  */
 const LES_TELEPHONES = new RegExp(`(?<![^\\W_]|\\+)(?!(?<=\\d[.,:])\\d\\d${COUPURE})(?:${RECONNU}|${TELEPHONE})`, "gu");
+/** Les téléphones d'un texte, à leurs places. Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »). */
+function telephonesDe(x: string): Plage[] {
+  const l = lireTelephones(x);
+  const telephones: Plage[] = [];
+  LES_TELEPHONES.lastIndex = 0;
+  for (let m = LES_TELEPHONES.exec(l.texte); m; m = LES_TELEPHONES.exec(l.texte)) {
+    const d = m[0].match(DATE);
+    // La date reste ; la recherche reprend juste après elle.
+    if (d) LES_TELEPHONES.lastIndex = m.index + d[0].length;
+    else telephones.push([place(l, m.index), place(l, m.index + m[0].length)]);
+  }
+  return telephones;
+}
 /** Où finit le téléphone qui commence en `i` ? -1 si rien n'en commence un ; « 0. » n'en ouvre pas un (une carte en ligne a de telles coordonnées), une date non plus. */
 function finDuTelephone(texte: string, i: number): number {
   const l = lireTelephones(texte.slice(i, i + 48));
@@ -1018,6 +1173,53 @@ function enCellules(x: string): [debut: number, fin: number][] {
   }
   return trouves;
 }
+/** Un UUID tel que l'écrit la norme (RFC 9562). */
+const DE_LA_NORME = /^(?=.*[a-f]).{8}-.{4}-[1-8].{3}-[89ab]/i;
+/** Le seul où se lit un téléphone : son premier groupe est en chiffres, ou douze chiffres s'y suivent, d'un « 0 ». */
+const A_CHIFFRES = /^\d{8}-|-0\d{3}-\d{4}-\d{4}-|-0\d{11}$/;
+/** Devant un UUID, ce qui n'ouvre pas un téléphone : un « 0 » seul, ou la fin d'une heure, d'un montant ou d'une date (« 05:54:03 », « 135.07 »). */
+const PAS_UN_PREFIXE = /0(?:(?<=(?:\d[:.,]|\d\d[./-]\d\d[./-])0)\d)?[\s.-]+/y;
+/** Ce texte, un signe qu'Unicode ne donne à aucun texte à la place de ces plages. Le reste garde sa place. */
+const VOILE = "\uFDD2";
+function voiler(texte: string, plages: Plage[]): string {
+  let t = "";
+  let i = 0;
+  for (const [a, b] of plages) {
+    t += texte.slice(i, a) + VOILE.repeat(b - a);
+    i = b;
+  }
+  return t + texte.slice(i);
+}
+/** Un téléphone est-il écrit dans cet UUID, ou à cheval dessus ? Lu comme partout ailleurs avec ce qui le précède, puis seul : ce qui le précède peut le cacher. */
+function porteTelephone(texte: string, debut: number, fin: number): boolean {
+  const de = Math.max(debut - 48, 0);
+  const vu = texte.slice(de, fin);
+  // Le texte se lit tel quel, puis avec des tirets simples.
+  const porte = (x: string) => {
+    const dedans = ([a, b]: Plage) => {
+      PAS_UN_PREFIXE.lastIndex = a;
+      return b > debut - de && !(PAS_UN_PREFIXE.test(x) && PAS_UN_PREFIXE.lastIndex === debut - de);
+    };
+    const telephones = telephonesDe(x);
+    if (telephones.some(dedans)) return true;
+    // Comme dans la vraie lecture : ce que les téléphones et les numéros d'assuré ont pris ne cache pas l'indicatif qui les suit.
+    const pris = avecAssures(telephones, [...numerosAssures(x)]).map(([a, b]): Plage => [a, b]);
+    return enCellules(voiler(x, pris)).some(dedans);
+  };
+  return [...new Set([vu, vu.replace(/[\u2010\u2011]/g, "-")])].some(porte) || (debut > de && porteTelephone(texte.slice(debut, fin), 0, fin - debut));
+}
+/**
+ * Le texte où se cherchent les numéros : huit chiffres au début d'un identifiant tiré au hasard ne sont pas un numéro, et
+ * n'en prolongent pas un.
+ */
+const sansUuid = (texte: string, uuids: Plage[]): string =>
+  voiler(
+    texte,
+    uuids.filter(([a, b]) => {
+      const u = texte.slice(a, b).replace(/[\u2010\u2011]/g, "-");
+      return DE_LA_NORME.test(u) && !(A_CHIFFRES.test(u) && porteTelephone(texte, a, b));
+    }),
+  );
 /**
  * Les téléphones d'un morceau et ses numéros d'assuré, dans l'ordre, ceux qui se chevauchent réunis. Un numéro dont la clé est
  * fausse ou absente laisse la place au téléphone qui le déborde : deux téléphones qui se suivent ont parfois cette forme. Un numéro
@@ -1215,16 +1417,19 @@ const FIN_NETTE = new RegExp(`${FIN_DE_CHAMP}|${SUR_LA_LIGNE}{1,8}(?:[(-]|${deux
 const FIN_ICI = new RegExp(FIN_DE_CHAMP, "uy");
 const SUITE_ICI = new RegExp(SUITE_A_PART, "uy");
 const VILLE_PLUS_LOIN = new RegExp(`(?:${SUR_LA_LIGNE}{1,8}|${SUR_LA_LIGNE}{0,8}[,\\n\\r\\u2028]\\s{0,8})${CODE_ET_VILLE("")}`, "uy");
-/** Le plus grand nombre de cette liste ordonnée qui ne dépasse pas `x`, ou -1. */
-const dernier = (liste: number[], x: number): number => {
+/** Combien de nombres de cette liste ordonnée ne dépassent pas `x`. */
+const combien = (liste: number[], x: number): number => {
   let [a, b] = [0, liste.length];
   while (a < b) {
     const m = (a + b) >> 1;
     if (liste[m] <= x) a = m + 1;
     else b = m;
   }
-  return liste[a - 1] ?? -1;
+  return a;
 };
+/** Le plus grand d'entre eux, ou -1 ; et le premier à partir de `x`. */
+const dernier = (liste: number[], x: number): number => liste[combien(liste, x) - 1] ?? -1;
+const premier = (liste: number[], x: number): number | undefined => liste[combien(liste, x - 1)];
 const suit = (motif: RegExp, texte: string, i: number): boolean => {
   motif.lastIndex = i;
   return motif.test(texte);
@@ -1531,14 +1736,16 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[], cons
  */
 export function pseudonymiserLu(texte: string, table: Table, connus: Connu[], consignes = false, fixes?: ReadonlySet<string>, message = false): Resultat {
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
   const valeurs = [...connus.map((c) => c.valeur ?? ""), ...Object.values(table.jetons)];
   let t = dansLeDoute(
     neutraliserLu(texte),
     valeurs,
+    table,
+    compter,
     (m, prise, seule, ici, dit) => {
       const pris = connus.filter((c) => prise(c.valeur ?? ""));
       const poses = Object.entries(table.jetons).filter(([, v]) => prise(v));
@@ -1566,7 +1773,7 @@ export function pseudonymiserLu(texte: string, table: Table, connus: Connu[], co
   sas("sure", true);
   sas("echappements");
   if (Object.keys(table.jetons).length === avant) return { texte: t, masques };
-  const r = masquerValeursLues(t, Object.entries(table.jetons));
+  const r = masquerValeursLues(t, Object.entries(table.jetons), table);
   return { texte: r.texte, masques: masques + r.masques };
 }
 
@@ -1627,8 +1834,8 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   REPERES.delete(table);
   const lecture = aChercher(lue, message);
   let masques = 0;
-  const compter = (j: string) => {
-    masques++;
+  const compter = (j: string, n = 1) => {
+    masques += n;
     return j;
   };
   // Ce que la règle des mots à majuscule prendrait : une valeur fixe entière, ou des valeurs fixes une par ligne. Jamais un
@@ -1636,14 +1843,36 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   const fixe = (m: string) => !!fixes?.size && m.split("\n").every((l) => fixes.has(l) && ramasser(l) === l);
   let t: Morceau[] = morceaux(lecture);
   // Une valeur prise dans le texte garde ses blancs, que la recherche a serrés ou remplacés, et ses barres (« 12 rue des Lilas\\travaux »).
-  const ecrite = (la: number, fin: number) => dite.texte.slice(rang(dite, place(lecture, la)), rang(dite, place(lecture, fin)));
-  const telle = (m: string, la: number) => (/\s{8}|[^\S ]|[\b]/.test(m) ? ecrite(la, la + m.length) : m);
-  // Une adresse, ou un nom derrière un titre, lus à travers une tabulation ou une fin de ligne échappées reviennent avec une espace :
-  // telles quelles, elles casseraient le JSON qui les porte.
-  const surSaLigne = (m: string, la: number) => {
-    const v = telle(m, la);
-    if (!/[\t\n\r]/.test(v) || !/\\(?:[tnr]|u000[9ad])/i.test(lecture.brut.slice(place(lecture, la), place(lecture, la + m.length)))) return v;
-    return v.replace(/[\t\n\r]+/g, " ");
+  const telle = (m: string, la: number) => (/\s{8}|[^\S ]|[\b]/.test(m) ? ecrite(dite, lecture, la, la + m.length) : m);
+  // Une adresse, ou un nom derrière un titre, lus à travers une tabulation ou une fin de ligne échappées reviennent sur une ligne.
+  const surSaLigne = (m: string, la: number) => surUneLigne(lecture, la, la + m.length, telle(m, la));
+  const uuids = lesUuid(lecture.texte);
+  const chiffres = sansUuid(lecture.texte, uuids);
+  /** `remplacer`, où le motif lit chaque morceau dans `chiffres`. */
+  const surVoile: typeof remplacer = (l, motif, par) => {
+    const lire = (x: Morceau, texte: string) => (x.jeton ? x : { ...x, texte: texte.slice(x.ou, x.ou + x.texte.length) });
+    return remplacer(l.map((x) => lire(x, chiffres)), motif, par).map((x) => lire(x, lecture.texte));
+  };
+  /** Les jetons de ces plages, prises en `ou` dans un morceau, en `la` dans la lecture. Un UUID que l'une coupe est pris entier avec elle, et `motif` reprend après lui. */
+  const prendre = (dans: string, ou: number, la: number, plages: [debut: number, fin: number, genre: string][], motif?: RegExp): Pose[] => {
+    const l: { debut: number; fin: number; genre: string }[] = [];
+    for (const [d, f, g] of plages) {
+      let [debut, fin, genre] = [la + d, la + f, g];
+      let [a, b] = [0, uuids.length];
+      while (a < b) {
+        const m = (a + b) >> 1;
+        if (uuids[m][1] <= debut) a = m + 1;
+        else b = m;
+      }
+      if (uuids[a]?.[0] <= debut && uuids[a][1] >= fin) genre = "NUMERO";
+      for (; uuids[a]?.[0] < fin; a++) [debut, fin] = [Math.min(debut, uuids[a][0]), Math.max(fin, uuids[a][1])];
+      [debut, fin] = [Math.max(debut - la, -ou), Math.min(fin - la, dans.length - ou)];
+      const avant = l.at(-1);
+      if (avant && debut < avant.fin) avant.fin = Math.max(avant.fin, fin);
+      else l.push({ debut, fin, genre });
+    }
+    if (motif && l.length) motif.lastIndex = Math.max(motif.lastIndex, ou + l.at(-1)!.fin);
+    return l.map(({ debut, fin, genre }) => [compter(jetonDe(table, telle(dans.slice(ou + debut, ou + fin), la + debut), genre)), debut, fin]);
   };
 
   // 1. Les liens d'abord : leur chemin dit souvent qui (un profil, un dossier partagé), et une adresse e-mail ou un téléphone qu'il
@@ -1709,7 +1938,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
       }
       return liens.reverse().map(([debut, arret]): Pose => {
         const fin = arret - (m.slice(debut, arret).match(dans[ou - 1] === "_" ? /[.,;:!?_|·•]+$/ : /[.,;:!?|·•]+$/)?.[0].length ?? 0);
-        return [compter(jetonDe(table, ecrite(la + debut, la + fin), "LIEN")), debut, fin];
+        return [compter(jetonDe(table, ecrite(dite, lecture, la + debut, la + fin), "LIEN")), debut, fin];
       });
     });
   }
@@ -1717,10 +1946,10 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   //    (« julie.martin@… »).
   t = referencesConnues(t, connus, table, compter);
   t = masquerCourriels(t, table, compter);
-  // Les téléphones. Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
-  // Avec eux, les numéros d'assuré (assures.ts) : l'un peut n'être qu'une part de l'autre, et ce qui se chevauche n'a qu'un jeton,
-  // sans rien laisser au bord. Ils sont lus une fois, dans tout le texte : ce qui les annonce peut être derrière un jeton.
-  const assures = [...numerosAssures(lecture.texte)].sort((a, b) => a.debut - b.debut);
+  // Les téléphones, et avec eux les numéros d'assuré (assures.ts) : l'un peut n'être qu'une part de l'autre, et ce qui se chevauche n'a
+  // qu'un jeton, sans rien laisser au bord. Ceux-ci sont lus dans tout le texte : ce qui les annonce peut être derrière un jeton. Ils sont
+  // lus aussi avec ses UUID : la phrase en a besoin, et une clé juste fait reconnaître un numéro jusque dans l'un d'eux.
+  const assures = [...numerosAssures(chiffres), ...(chiffres === lecture.texte ? [] : [...numerosAssures(lecture.texte)].filter((n) => n.niveau === "sur" || !chiffres.slice(n.debut, n.fin).includes(VOILE)))].sort((a, b) => a.debut - b.debut);
   /** Le premier qui commence en `la` ou après. */
   const rangAssure = (la: number): number => {
     let [a, b] = [0, assures.length];
@@ -1739,18 +1968,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     for (; a < assures.length && assures[a].debut < la + longueur; a++) if (assures[a].fin <= la + longueur) l.push({ ...assures[a], debut: assures[a].debut - la, fin: assures[a].fin - la });
     return l;
   };
-  t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) => {
-    const l = lireTelephones(x);
-    const telephones: Plage[] = [];
-    LES_TELEPHONES.lastIndex = 0;
-    for (let m = LES_TELEPHONES.exec(l.texte); m; m = LES_TELEPHONES.exec(l.texte)) {
-      const d = m[0].match(DATE);
-      // La date reste ; la recherche reprend juste après elle.
-      if (d) LES_TELEPHONES.lastIndex = m.index + d[0].length;
-      else telephones.push([place(l, m.index), place(l, m.index + m[0].length)]);
-    }
-    return avecAssures(telephones, assuresDe(la, x.length)).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]);
-  });
+  t = remplacer(t, /[\s\S]+/g, (x, ou, _dans, la) => prendre(x, ou, la, avecAssures(telephonesDe(chiffres.slice(la, la + x.length)), assuresDe(la, x.length))));
 
   // 2. Les autres valeurs connues de l'instance.
   t = autresConnues(t, connus, table, compter);
@@ -1776,9 +1994,12 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     villes.push({ debut, fin, rue: true, seul: false });
   };
   let prise = 0;
-  t = remplacer(t, LES_ADRESSES, (m, ou, dans, la) => {
+  const caches = uuids.flatMap(([a]) => (chiffres[a] === VOILE ? [a] : []));
+  t = surVoile(t, LES_ADRESSES, (m, ou, dans, la) => {
     const lire = (debut: number): Rue | null => {
-      const rue = lireRue(dans, debut);
+      // Un UUID ferme ce qui le précède.
+      const uuid = premier(caches, la - ou + debut);
+      const rue = lireRue(uuid === undefined ? dans : dans.slice(0, uuid - la + ou), debut);
       return rue && !assureEntre(la + rue.numero - ou, la + (rue.ville?.[1] ?? rue.fin) - ou) ? rue : null;
     };
     const devant = /^\d/.test(m);
@@ -1806,7 +2027,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     adresses.add(la + debut - ou);
     fins.add(la + fin - ou);
     if (ville) poserSaVille(la + ville[0] - ou, la + ville[1] - ou);
-    return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(dans.slice(a, b), la + a - ou), "ADRESSE")), a - ou, b - ou]);
+    return [[debut, fin] as Plage, ...(ville ? [ville] : [])].map(([a, b]): Pose => [compter(jetonDe(table, surSaLigne(lecture.texte.slice(la + a - ou, la + b - ou), la + a - ou), "ADRESSE")), a - ou, b - ou]);
   });
 
   // La ville d'une rue masquée à la première lecture se lit derrière elle, comme si la rue venait d'être lue.
@@ -1875,31 +2096,24 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   );
 
   // Le reste des téléphones répartis dans des cellules, quand l'adresse qui les suit a son jeton.
-  t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) =>
-    enCellules(x).map(([debut, fin]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), "TELEPHONE")), debut, fin]),
-  );
+  t = remplacer(t, /[\s\S]+/g, (x, ou, _dans, la) => prendre(x, ou, la, enCellules(chiffres.slice(la, la + x.length)).map(([debut, fin]) => [debut, fin, "TELEPHONE"])));
   // Les numéros d'assuré seulement possibles (assures.ts) : ceux qui portent un blanc, dont la règle suivante ne prendrait que le premier
   // groupe, puis, après elle, ce qu'elle laisse (« dossier 1850578990094/2026 » est une référence).
   const possibles = (t: Morceau[], choix: (n: string) => boolean = () => true) =>
-    remplacer(t, /[\s\S]+/g, (x, _, _dans, la) =>
-      avecAssures([], assuresDe(la, x.length).filter((n) => choix(x.slice(n.debut, n.fin))), true).map(([debut, fin, genre]): Pose => [compter(jetonDe(table, telle(x.slice(debut, fin), la + debut), genre)), debut, fin]),
-    );
+    remplacer(t, /[\s\S]+/g, (x, ou, _dans, la) => prendre(x, ou, la, avecAssures([], assuresDe(la, x.length).filter((n) => choix(x.slice(n.debut, n.fin))), true)));
   t = possibles(t, (n) => /\s/.test(n));
   // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
   // un montant (« facture 1250.00 € »), ni une date (« facture 24.12.2026 »), ni une quantité (« commande 150 pièces »). L'unité est
   // sur la même ligne, en minuscule si elle n'a qu'une lettre : « M. Durand » à la suite n'est pas des mètres. Puis toute suite d'au
-  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage. Les blancs qu'un motif relit en
-  // arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
-  t = remplacer(
-    t,
-    new RegExp(
-      REFERENCE_ANNONCEE,
-      "giu",
-    ),
-    (m) => compter(jetonDe(table, m, "NUMERO")),
-  );
+  // moins sept chiffres qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage, ni le début d'un UUID que rien n'annonce.
+  // Les blancs qu'un motif relit en arrière sont bornés : depuis chaque signe d'une longue suite de lignes vides, il la relirait toute.
+  const annonces = new RegExp(REFERENCE_ANNONCEE, "giu");
+  t = remplacer(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
+  // Puis dans `chiffres` : un mot qui touche un UUID annonce peut-être un numéro.
+  if (uuids.length) t = surVoile(t, annonces, (m, ou, dans, la) => prendre(dans, ou, la, [[0, m.length, "NUMERO"]], annonces));
   t = possibles(t);
-  t = remplacer(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m) => (/^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : compter(jetonDe(table, m, "NUMERO"))));
+  const seuls = /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu;
+  t = remplacer(t, seuls, (m, ou, dans, la) => (chiffres[la] === VOILE || /^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? null : prendre(dans, ou, la, [[0, m.length, "NUMERO"]], seuls)));
   /** Où finit chaque adresse masquée, et chaque ligne, dans l'ordre : la dernière avant une place se trouve sans relire le texte. */
   const villesSeules = new Set(villes.filter((v) => v.seul).map((v) => v.fin));
   const bouts = [...fins, ...villesSeules].sort((a, b) => a - b);
@@ -2035,14 +2249,22 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
 
   // 4. Une valeur masquée une fois l'est partout, quelle que soit sa casse ou sa coupure de ligne (« Process Automation »
   //    dans un titre, « process automation » plus bas) : le contrôle de sortie (fuite) cherche les mêmes valeurs de la même façon.
-  //    Quand une autre lecture suit, c'est elle qui le fait : un bout de nom masqué ici partout lui cacherait le nom entier.
-  return { texte: ecrire(lecture, relu ? t : masquerValeurs(t, Object.entries(table.jetons), compter)), masques };
+  //    Quand une autre lecture suit, c'est elle qui le fait : un bout de nom masqué ici partout lui cacherait le nom entier. Un UUID
+  //    entamé, lui, se prend entier dès celle-ci : la suivante n'en verrait plus que le reste.
+  t = uuidEntiers(lecture, dite, relu ? t : masquerValeurs(t, Object.entries(table.jetons), compter), table, compter, uuids);
+  return { texte: ecrire(lecture, t), masques };
 }
 
 /** Rend les vraies valeurs. */
 export function reidentifier(texte: string, table: Table): string {
   return texte.replace(JETON, (j) => table.jetons[j] ?? j);
 }
+/** Dans une clé d'objet, les UUID seuls : tout autre jeton, qu'un JSON cité dans un message peut aussi y avoir, reste tel quel. */
+export const reidentifierCle = (cle: string, table: Table): string =>
+  cle.replace(JETON, (j) => {
+    const v = table.jetons[j];
+    return v !== undefined && v.length <= 36 && v.replace(UN_UUID, "") === "" ? v : j;
+  });
 
 /**
  * Pseudonymise, ou ré-identifie, toutes les chaînes d'un objet (les entrées d'un outil). `cle` traite ses clés : pour un
@@ -2054,6 +2276,28 @@ export function transformer(v: unknown, f: (s: string) => string, cle?: (k: stri
   if (Array.isArray(v)) return v.map((x) => transformer(x, f, cle));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cle ? cle(k) : k, transformer(x, f, cle)]));
   return v;
+}
+
+/**
+ * Une valeur de la table, ou connue, est-elle à cheval sur un UUID masqué de ces textes qui partent ? Rend son genre, ou null. Elle s'y lit
+ * une fois l'UUID remis : la table a pu la retenir après lui.
+ */
+export function aChevalSurUuid(textes: string[], table: Table, connus: Connu[]): string | null {
+  const uuids = new Map(Object.entries(table.jetons).filter(([, v]) => v.replace(UN_UUID, "") === ""));
+  const genres = new Map([...connus.map((c): [string, string] => [composer(c.valeur ?? ""), c.genre]), ...Object.entries(table.jetons).map(([j, v]): [string, string] => [v, j])]);
+  const valeurs = debordantes([...uuids.values()], [...genres.keys()]);
+  if (!valeurs.length) return null;
+  for (const t of new Set(textes)) {
+    const remis = t.replace(JETON, (j) => uuids.get(j) ?? j);
+    if (remis === t) continue;
+    for (const sens of ["sure", "echappements", "barres"] as const) {
+      if (sens !== "sure" && !t.includes("\\")) continue;
+      const lu = aChercher(lire(remis, sens)).texte;
+      const places = lesUuid(lu);
+      if (aCheval(lu, places, valeurs).length) return genres.get(valeurs.find((v) => aCheval(lu, places, [v]).length) ?? "") ?? null;
+    }
+  }
+  return null;
 }
 
 /**

@@ -1496,6 +1496,52 @@ describe("à la passerelle", () => {
     }
   });
 
+  it("une localité et un UUID qui se touchent : l'un masqué, l'autre entier, et la tâche part", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    for (const signe of [" ", ", ", "\n", "\t", " : ", " / ", " - "])
+      for (const phrase of [`Fiche 2000 Neuchâtel${signe}${id}.`, `Voir ${id}${signe}2000 Neuchâtel.`]) {
+        const attendu = phrase.replace("2000 Neuchâtel", "[ADRESSE_2]");
+        const ville = requete("Rue du Lac 3, 2000 Neuchâtel");
+        const resultat = { type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ note: phrase }) };
+        for (const r of [{ ...ville, variable: phrase }, { ...ville, nouveaux: [{ role: "titulaire" as const, blocs: [resultat] }, ...ville.nouveaux] }]) {
+          const { route, corps } = await parti(r);
+          // Un nom composé (« 2000 Neuchâtel / … ») garde la tâche en maison, UUID compris.
+          if (/Neuchâtel (?:\/|-) /.test(phrase) && route === "maison") expect(corps, phrase).toBe("");
+          else {
+            expect(route, phrase).toBe("exterieur");
+            expect(corps, phrase).not.toContain("Neuchâtel");
+            expect(corps, phrase).toContain(id);
+            if (!/[\n\t]/.test(signe)) expect(corps, phrase).toContain(attendu);
+          }
+        }
+      }
+  });
+
+  it("un UUID que la liste d'un outil fait masquer l'est aussi dans un texte où une localité est posée", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const outils = [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: ["42292677", "ouvert"] } } } }];
+    const phrase = `Fiche ${id}, 2000 Neuchâtel.`;
+    const ville = { ...requete("Rue du Lac 3, 2000 Neuchâtel"), outils };
+    // Une clé d'objet, que seule la pose des UUID lit : un second texte la porte.
+    const cle = { type: "resultat" as const, id: "toolu_1", contenu: JSON.stringify({ [id]: phrase }) };
+    for (const r of [{ ...ville, systeme: phrase }, { ...ville, variable: phrase }, { ...ville, nouveaux: [{ role: "titulaire" as const, blocs: [cle] }, ...ville.nouveaux] }]) {
+      const { route, corps } = await parti(r);
+      expect(route).toBe("exterieur");
+      expect(corps).toMatch(/Fiche \[NUMERO_\d+\], \[ADRESSE_\d+\]\./);
+      expect(corps).not.toMatch(/42292677|dc4910ee64fd|Neuchâtel/);
+    }
+  });
+
+  it("une valeur qu'une localité coupe garde la tâche sur les modèles maison, à côté d'un UUID aussi", async () => {
+    const id = "42292677-ed92-40ca-8d6b-dc4910ee64fd";
+    const texte = "Rue du Lac 3, 1950 Sion. N° client : 4512-1950.";
+    for (const phrase of [`Ouvre ${id} 4512-1950 sion.`, `Ouvre le 4512-1950 sion ${id}.`]) {
+      const { route, corps } = await parti({ ...requete(texte), systeme: phrase });
+      expect(route, phrase).toBe("maison");
+      expect(corps, phrase).toBe("");
+    }
+  });
+
   it("un long nombre à côté d'une adresse garde la tâche sur les modèles maison", async () => {
     // Des numéros d'essai publiés par les réseaux de cartes.
     for (const texte of [
@@ -1504,6 +1550,8 @@ describe("à la passerelle", () => {
       "rue du Lac 3782 822463 10005",
       "5555 5555 5555 4444 Durand Rue du Lac 3",
       "079 555 12 34-5555-5555-5555-4444\true du Lac 3",
+      // Celui-ci ne se lit qu'une fois l'adresse remise : l'entrée ne le classe pas.
+      "55555-5555 55.54\n444 rue du Lac, 1204 Genève",
     ])
       for (const r of [requete(texte), { ...requete("Range ce dossier."), systeme: texte }, { ...requete("Range ce dossier."), variable: texte }]) {
         const { route, corps } = await parti(r);

@@ -60,6 +60,8 @@ Avant tout appel à un modèle extérieur, le sas (dans la passerelle, dans la z
 
 **Quand la tâche a besoin de la vraie valeur** (remplir un formulaire avec une adresse, écrire à une personne par son prénom) : le modèle extérieur raisonne sur le jeton (« mettre [ADRESSE_1] dans le champ Adresse », « Bonjour [PERSONNE_1], ») ; ce sont nos outils, dans la zone, qui posent la vraie valeur. C'est le même principe que le coffre pour les mots de passe (05).
 
+**Les UUID des outils tiers** (« 3f2504e0-4f89-41d3-9a0c-0305e82c3301 ») doivent rester entiers : l'outil ne reconnaîtrait plus un identifiant dont une part est devenue un jeton. Un UUID part donc entier, ou un seul jeton le remplace en entier. Ce qui est écrit avant et après lui se lit comme tout texte. Un UUID qui a son propre jeton l'a dans tous les textes du tour où il s'écrit de la même façon, à la casse près, clés JSON comprises. Il en reçoit un aussi quand un de ses groupes est masqué seul dans un autre texte, ou quand un numéro masqué finit en lui. Au retour, l'outil retrouve l'UUID, à la casse près.
+
 **Ce que le modèle extérieur sait des jetons** : une consigne fixe de MEGGA, au bout des consignes stables (`clone/passerelle/src/consigne-jetons.ts`), lui dit que chaque jeton tient la place d'une vraie valeur, à recopier tel quel et à ne jamais redemander au titulaire, et qu'il ne doit pas en inventer. Les modèles maison, qui lisent les vraies valeurs, ne la reçoivent pas.
 
 **Le style du titulaire** : ses exemples d'écriture passent aussi par le sas. Ce qui fait le style (longueur, formules, ponctuation, ton) survit à la pseudonymisation ; ce qui identifie, non.
