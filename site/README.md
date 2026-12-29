@@ -1,34 +1,34 @@
 # Le site public, megga.ai
 
-Le site répond à `https://megga.ai`. Du 02.12.2026 à la bascule, il répondait à une adresse provisoire,
-`https://megga-ai.api-963.workers.dev`. Elle reste ouverte et renvoie vers megga.ai. Elle sert encore elle-même les images et
-les polices des e-mails déjà envoyés, et les textes légaux : rien ne casse pendant la bascule.
+Jusqu'à l'ouverture du site, `https://megga.ai` montre la page coming soon : le Worker `megga-ai-coming-soon` (branche
+`site/coming-soon`) tient les routes `megga.ai/*` et `www.megga.ai/*`. Le site n'y sert que ce que le logiciel, les e-mails et
+Microsoft y prennent, par des routes plus précises (`wrangler.jsonc`), qui passent avant : les quatre pages légales,
+`/courriels/`, `/polices/` et `/.well-known/`. Posées le 29.12.2026 : la veille, la page coming soon répondait à leur place.
 
-L'ordre de la bascule, une seule fois. Avant elle, un autre Worker, `megga-ai-coming-soon`, sert une page d'attente sur
-megga.ai et www.megga.ai, par deux routes identiques aux nôtres :
+L'ancienne adresse, `https://megga-ai.api-963.workers.dev`, reste ouverte et renvoie vers megga.ai. Elle sert encore elle-même
+les images et les polices des e-mails déjà envoyés, et les textes légaux.
 
-1. Déployer le site (« déployer le site »). Le code part d'abord ; la pose des routes peut être refusée, parce que l'autre
-   Worker les tient.
-2. Dans ce cas, attribuer aussitôt les routes `megga.ai/*` et `www.megga.ai/*` au Worker `megga-ai` (zone megga.ai,
-   Workers Routes), puis relancer « déployer le site ». Pas avant l'étape 1 : l'ancien code renverrait megga.ai vers l'adresse
-   provisoire, et les navigateurs garderaient ce renvoi. Ne pas toucher aux enregistrements DNS.
-3. Vérifier le contenu, pas seulement le code 200 : la page d'attente répond 200 à toute adresse.
-   `https://megga.ai/conditions/` montre les Conditions, sans en-tête `x-robots-tag` ;
-   `https://megga.ai/courriels/logo-bandeau.png` est une image (`content-type: image/png`) ; `https://www.megga.ai/` renvoie
-   (301) vers megga.ai.
-4. Déployer le clone, la console et la porte : leurs e-mails et leurs liens légaux mènent alors à megga.ai. Pour la porte
-   (« déployer »), garder l'image suffit, sauf si elle a changé sur `main` depuis son dernier déploiement.
-5. Remettre les adresses légales du portail Stripe (`clone/outils/catalogue-stripe.mjs`).
+## Ouvrir
 
-Pour revenir en arrière :
+Une seule fois, sur l'accord de Julien :
 
-1. Défaire avec `git revert` la fusion de la bascule : le code et ses essais reviennent ensemble. Changer les adresses à la
-   main ne suffit pas, les essais arrêteraient les déploiements.
-2. Déployer le clone, la console et la porte, puis remettre les adresses légales du portail Stripe.
-3. Rendre les deux routes à `megga-ai-coming-soon` à la main dans Cloudflare : une liste `routes` vide n'en retire aucune.
-4. Déployer le site.
-5. Dans la zone, envoyer `/courriels/`, `/polices/` et les quatre textes légaux de megga.ai vers l'adresse provisoire, où des
-   e-mails déjà partis les cherchent : la page d'attente répondrait à leur place.
+1. Dans `wrangler.jsonc`, mettre `megga.ai/*` et `www.megga.ai/*` à la place des routes précises, et changer l'essai
+   « en ligne » avec elles.
+2. Déployer le site (« déployer le site »). Si la pose des routes est refusée parce que la page coming soon les tient, les
+   attribuer au Worker `megga-ai` (zone megga.ai, Workers Routes), puis relancer. Ne pas toucher aux enregistrements DNS.
+3. Vérifier le contenu, pas seulement le code 200 : la page coming soon répond 200 à toute adresse.
+   `https://megga.ai/prix/` montre les prix, sans en-tête `x-robots-tag` ; `https://www.megga.ai/` renvoie (301) vers
+   megga.ai.
+4. Vérifier que le portail Stripe a les adresses légales de megga.ai (`clone/outils/catalogue-stripe.mjs`).
+
+Pour revenir à la page coming soon :
+
+1. Défaire l'ouverture avec `git revert` : les routes et leur essai reviennent ensemble.
+2. Rendre `megga.ai/*` et `www.megga.ai/*` à `megga-ai-coming-soon` à la main dans Cloudflare, puis déployer le site.
+3. Vérifier que `https://megga.ai/conditions/` montre les Conditions, et que `https://megga.ai/courriels/logo-bandeau.png` est
+   une image (`content-type: image/png`).
+
+## Ce que sert le site
 
 Lot 1 de l'audit du logiciel (01.12.2026) : les pages légales et la page Contact vivent sur le site, jamais dans le logiciel
 ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y ajoutent le 27.12.2026.
@@ -106,7 +106,7 @@ variantes courantes).
 Le flux « déployer le site » (`.github/workflows/deployer-site.yml`), à la main, depuis `main`, en écrivant
 « Fusionne et déploie » : les essais, puis `wrangler deploy`. Jamais sans l'accord de Julien.
 
-Le Worker répond par des routes (`megga.ai/*`, `www.megga.ai/*`), sans toucher aux enregistrements DNS. Une règle de la
+Le Worker répond par des routes (`wrangler.jsonc`), sans toucher aux enregistrements DNS. Une règle de la
 zone megga.ai qui renvoie le domaine vers un autre site passe avant le Worker : elle doit être retirée pour que megga.ai
 serve ces pages.
 

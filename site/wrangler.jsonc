@@ -12,10 +12,17 @@
   "workers_dev": true,
   "preview_urls": false,
   // Des routes et non des domaines personnalisés : les enregistrements DNS de megga.ai et www.megga.ai restent tels quels.
-  // Une route n'appartient qu'à un Worker : le README dit comment les reprendre à la page d'attente.
+  // Jusqu'à l'ouverture, megga.ai montre la page coming soon : le Worker megga-ai-coming-soon tient `megga.ai/*` et
+  // `www.megga.ai/*`. Celui-ci n'y sert que ce que le logiciel, les e-mails et Microsoft y prennent ; une route précise passe
+  // avant une route générale. Remettre ici `megga.ai/*` reprend tout le domaine au prochain déploiement : README.md, « Ouvrir ».
   "routes": [
-    { "pattern": "megga.ai/*", "zone_name": "megga.ai" },
-    { "pattern": "www.megga.ai/*", "zone_name": "megga.ai" }
+    { "pattern": "megga.ai/conditions*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/confidentialite*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/cookies*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/mentions-legales*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/courriels/*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/polices/*", "zone_name": "megga.ai" },
+    { "pattern": "megga.ai/.well-known/*", "zone_name": "megga.ai" }
   ],
   // Le Worker passe d'abord (en-têtes, renvois, formulaire), puis sert les fichiers de public/.
   "assets": {
