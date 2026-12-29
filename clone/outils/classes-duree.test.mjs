@@ -6,8 +6,12 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 // Réuni par esbuild, comme à la mise en ligne : la console lit aussi ce module, dont les imports n'ont pas d'extension.
-const { outputFiles } = await build({ entryPoints: [new URL("../passerelle/src/classes.ts", import.meta.url).pathname], bundle: true, format: "esm", write: false, logLevel: "error" });
-const { contientA } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+const charger = async (fichier) => {
+  const { outputFiles } = await build({ entryPoints: [new URL(`../passerelle/src/${fichier}`, import.meta.url).pathname], bundle: true, format: "esm", write: false, logLevel: "error" });
+  return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+};
+const { contientA } = await charger("classes.ts");
+const { nouvelleTable, pseudonymiser } = await charger("pseudonymes.ts");
 
 const COURT = 5_000;
 const FOIS = 8;
@@ -20,11 +24,11 @@ const NEGLIGEABLE_MS = 60;
 const calcul = () => process.cpuUsage().user / 1000;
 
 /** La plus courte de plusieurs mesures ; une seule suffit sous `assez`. */
-function duree(texte, assez = 0) {
+function duree(texte, assez = 0, lire = contientA) {
   let ms = Infinity;
   for (let i = 0; i < 4 && ms >= assez; i++) {
     const debut = calcul();
-    contientA(texte);
+    lire(texte);
     ms = Math.min(ms, calcul() - debut);
   }
   return ms;
@@ -48,4 +52,38 @@ test("un texte huit fois plus long se lit en environ huit fois plus de temps", (
     const court = Math.max(duree(texte(COURT)), 1);
     assert.ok(long < court * RAPPORT, `« ${m} » répété : ${Math.round(court)} ms pour ${COURT} signes, ${Math.round(long)} ms pour ${COURT * FOIS}`);
   }
+});
+
+// Les numéros d'assuré (passerelle/src/assures.ts) : chaque début possible, avec chaque séparateur, sans jamais en faire un.
+const CHIFFRES = ["7 ", "8 ", "1.", "7-", "756 ", "756\n", "80 250 ", "80\n", "1\n", "7'569'", "7,569,", "2A ", "1   ", "a 756 92 17 07 69 84 ", "  ", `2A${" ".repeat(200)}`, "1800512345678 ", "NIR 1850578990094,", "80 100 125 160 200 "];
+
+test("une longue suite de chiffres se lit et se masque dans un temps proportionnel à sa longueur", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  for (const [nom, lire] of [["classe", contientA], ["sas", masquer]])
+    for (const m of CHIFFRES) {
+      const texte = (n) => m.repeat(Math.ceil(n / m.length));
+      const long = duree(texte(COURT * FOIS), NEGLIGEABLE_MS, lire);
+      if (long < NEGLIGEABLE_MS) continue;
+      const court = Math.max(duree(texte(COURT), 0, lire), 1);
+      assert.ok(long < court * RAPPORT, `${nom}, ${JSON.stringify(m)} répété : ${Math.round(court)} ms pour ${COURT} signes, ${Math.round(long)} ms pour ${COURT * FOIS}`);
+    }
+});
+
+// Des horodatages tous différents, comme les rend un outil : chaque valeur masquée se compare aux précédentes, et le temps monterait au carré.
+const HORODATAGES = {
+  "un JSON": (l) => JSON.stringify(l.map((x, id) => ({ id, date_updated: x }))),
+  "un CSV": (l) => l.map((x, i) => `${i};${x};payé`).join("\n"),
+  "un journal": (l) => l.map((x) => `2027-01-20 10:12:44 service en route ${x}`).join("\n"),
+};
+
+test("des horodatages tous différents, dans une donnée, se lisent et se masquent dans un temps proportionnel à leur nombre", () => {
+  const masquer = (t) => pseudonymiser(t, nouvelleTable(), []);
+  for (const [nom, lire] of [["classe", contientA], ["sas", masquer]])
+    for (const [forme, ecrire] of Object.entries(HORODATAGES)) {
+      const texte = (n) => ecrire(Array.from({ length: n }, (_, i) => 1_800_500_500_000 + i * 137_001));
+      const long = duree(texte(1000 * FOIS), NEGLIGEABLE_MS, lire);
+      if (long < NEGLIGEABLE_MS) continue;
+      const court = Math.max(duree(texte(1000), 0, lire), 1);
+      assert.ok(long < court * RAPPORT, `${nom}, ${forme} : ${Math.round(court)} ms pour 1000 valeurs, ${Math.round(long)} ms pour ${1000 * FOIS}`);
+    }
 });
