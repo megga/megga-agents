@@ -59,7 +59,7 @@ export function ConfieeEnCours({ confiee, agent, occupe, arreter, rendreFocus }:
           aria-label={TC.arreter}
           aria-disabled={occupe}
           onClick={() => !occupe && arreter()}
-          className="relative grid size-9 flex-none place-items-center rounded-full border-0 bg-c-champ text-c-texte transition-[background-color,scale] duration-150 ease-out after:absolute after:-inset-1 hover:bg-c-champ-survol active:scale-[0.97] aria-disabled:scale-100 aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte motion-reduce:transition-none"
+          className="relative grid size-9 flex-none place-items-center rounded-full border-0 bg-c-creux text-c-texte transition-[background-color,scale] duration-150 ease-out after:absolute after:-inset-1 hover:bg-c-survol active:scale-[0.97] aria-disabled:scale-100 aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte motion-reduce:transition-none"
         >
           <IconeClone nom="arreter" className="size-3.5" />
         </button>
@@ -110,7 +110,7 @@ export function LigneConfiee({ carte, basculee, ouverteAuDepart = false }: { car
           setOuverte((o) => !o);
           basculee?.();
         }}
-        className={`${LIGNE} pr-3.5 transition-colors duration-150 hover:bg-c-eleve hover:text-c-texte motion-reduce:transition-none ${ouverte ? "bg-c-eleve" : "bg-c-carte"}`}
+        className={`${LIGNE} pr-3.5 transition-colors duration-150 hover:bg-c-survol hover:text-c-texte motion-reduce:transition-none ${ouverte ? "bg-c-survol" : "bg-c-carte"}`}
       >
         {contenu}
         <IconeClone nom="chevronDroite" className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${ouverte ? "rotate-90" : ""}`} />

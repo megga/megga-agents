@@ -52,7 +52,7 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+          <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-bulle-base))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
             {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
             {cartes}
           </div>
@@ -65,7 +65,7 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
 export function MessageMoi({ children, pieces, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
   return (
-    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
       {pieces ? (
         <>
           {children ? <p className="m-0">{children}</p> : null}
@@ -218,7 +218,7 @@ export function EnTeteConversation() {
         type="button"
         aria-label={TC.toutesConversations}
         onClick={ouvrirListe}
-        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-eleve hover:text-c-texte @max-[700px]:grid"
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
@@ -232,7 +232,7 @@ export function EnTeteConversation() {
           ouvrirFiche(PREMIER, departDePastille(e.currentTarget));
         }}
         data-pastille-clone=""
-        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-survol"
       >
         <VisageClone className="size-9" />
         <span className="min-w-0">
@@ -260,7 +260,7 @@ export function EnTeteAgent({ agent }: { agent: AgentVu }) {
         type="button"
         aria-label={TC.toutesConversations}
         onClick={ouvrirListe}
-        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-eleve hover:text-c-texte @max-[700px]:grid"
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
@@ -273,7 +273,7 @@ export function EnTeteAgent({ agent }: { agent: AgentVu }) {
           ouvrirFiche(agent.id, departDePastille(e.currentTarget));
         }}
         data-pastille-agent=""
-        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-survol"
       >
         <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
         <span className="min-w-0">

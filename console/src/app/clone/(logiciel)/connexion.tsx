@@ -5,7 +5,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN } from "@/components/clone/fenetre";
 import { IconeClone } from "@/components/clone/icones";
 import { VisageClone } from "@/components/clone/mascotte";
-import { PASTILLE } from "@/components/clone/styles";
+import { PASTILLE, R_PETIT } from "@/components/clone/styles";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CarteConnexion } from "@/lib/clone-outils";
 import type { AvisCle } from "@/lib/clone-cle";
@@ -131,7 +131,7 @@ export function CarteApp({
         {(connectee || aRevoir || !plusPropose) && (
           <span className="ml-auto flex items-center gap-0.5 @max-[700px]:ml-[52px] @max-[700px]:basis-full">
             {(connectee || aRevoir) && (
-              <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
+              <Link href="/clone/reglages/applications" className={R_PETIT}>
                 {TC.gerer}
               </Link>
             )}
@@ -220,7 +220,7 @@ export function FenetreConnexion({
           <Tuile carte={carte} grande />
         </div>
         <DialogTitle className="m-0 text-center text-[22px] leading-7 font-medium tracking-[-0.6px] [text-wrap:balance] text-c-texte">{TC.seConnecterA(carte.nom)}</DialogTitle>
-        <div className="flex flex-col gap-0.5 rounded-[18px] bg-c-champ p-1.5">
+        <div className="flex flex-col gap-0.5 rounded-[18px] bg-c-creux p-1.5">
           {TC.droitsConnexion(carte.nom, !!carte.chezApplication).map((d) => (
             <div key={d.k} className="flex justify-between gap-3 px-3 py-[9px] text-[14.5px] leading-[21px] whitespace-nowrap max-sm:px-2.5">
               <span>{d.k}</span>
@@ -231,7 +231,7 @@ export function FenetreConnexion({
         {accord && (
           <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
             <input type="checkbox" checked={coche} disabled={attente} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-            <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ text-transparent peer-checked:bg-c-accent peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte">
+            <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-carte shadow-[inset_0_0_0_var(--fin)_var(--c-case)] text-transparent peer-checked:bg-c-coche peer-checked:text-c-sur-coche peer-checked:shadow-none peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte">
               <IconeClone nom="coche" className="size-3" />
             </span>
             <span>{accord}</span>

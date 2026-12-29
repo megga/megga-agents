@@ -18,7 +18,7 @@ import { BOUTON } from "./styles";
 
 /** Le squelette d'un écran qui se prépare : la conversation (des bulles), ou un écran (son titre et ses cartes). */
 export function Squelette({ conversation = false }: { conversation?: boolean }) {
-  const bloc = "block rounded-[18px] bg-c-champ motion-safe:animate-[sq-b_1.4s_ease-in-out_infinite]";
+  const bloc = "block rounded-[18px] bg-c-eteint motion-safe:animate-[sq-b_1.4s_ease-in-out_infinite]";
   return (
     <div aria-busy="true" aria-label={TC.chargement} role="status" className="flex min-h-0 flex-1 flex-col">
       {conversation ? (

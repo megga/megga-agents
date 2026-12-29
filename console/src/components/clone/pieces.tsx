@@ -42,7 +42,7 @@ export function BoutonJoindre({ choisir }: { choisir: (fichiers: File[]) => void
         aria-label={TC.pieces.joindre}
         title={TC.pieces.joindre}
         onClick={() => champ.current?.click()}
-        className="joindre grid size-10 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-2 hover:bg-c-champ hover:text-c-texte"
+        className="joindre grid size-10 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-2 hover:bg-c-creux hover:text-c-texte"
       >
         <IconeClone nom="trombone" className="size-5" />
       </button>
@@ -137,12 +137,12 @@ export function ApercuPiece({ piece, ouvert, fermer }: { piece: PieceVue | null;
                 type="button"
                 aria-label={TC.pieces.fermerApercu}
                 onClick={fermer}
-                className="grid size-9 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-3 outline-none hover:bg-c-champ hover:text-c-texte focus-visible:shadow-[0_0_0_1px_var(--c-texte)]"
+                className="grid size-9 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-3 outline-none hover:bg-c-creux hover:text-c-texte focus-visible:shadow-[0_0_0_1px_var(--c-texte)]"
               >
                 <IconeClone nom="retirer" className="size-5" />
               </button>
             </div>
-            <div className="flex max-h-[min(62vh,520px)] items-center justify-center overflow-hidden rounded-2xl bg-c-champ p-5">
+            <div className="flex max-h-[min(62vh,520px)] items-center justify-center overflow-hidden rounded-2xl bg-c-creux p-5">
               <div className={photo ? "flex aspect-[4/3] w-full overflow-hidden rounded-[10px] bg-[var(--c-blanc)]" : "flex aspect-[1/1.3] w-[min(100%,360px)] overflow-hidden rounded-[6px] bg-[var(--c-blanc)]"}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- une page dessinée en SVG, ou l'image relayée par la console */}
                 <img src={vignette(piece)} alt="" onError={sinonDessin(piece.nom)} className={photo ? "block size-full object-cover" : "block size-full object-contain"} />

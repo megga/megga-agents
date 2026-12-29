@@ -34,13 +34,13 @@ const TYPES: readonly Type[] = ["une", "jour", "semaine", "mois"];
 const JOUR_MS = 86_400_000;
 const DATES = 14;
 
-/** Une puce (la toile, .rt-puce) : 36 px, ronde ; avec la tête de l'agent, 6 px à gauche ; choisie, le bleu. */
+/** Une puce (la toile, .rt-puce) : 36 px ; avec la tête de l'agent, 6 px à gauche ; choisie, le fond d'un choix. */
 export const PUCE =
-  "inline-flex h-9 flex-none cursor-pointer items-center gap-2 rounded-[40px] border-0 px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-200";
+  "inline-flex h-9 flex-none cursor-pointer items-center gap-2 rounded-[10px] border-0 px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-200";
 /** Le libellé d'un champ (la toile, .rt-champ > .lib). */
 const LIB = "text-[13px] leading-[18px] font-medium text-c-texte-2";
-/** Une puce dans la fenêtre (la toile, .fen .rt-puce) : le gris de la fenêtre, plus marqué au survol ; choisie, le bleu. */
-const puce = (on: boolean) => `${PUCE} ${on ? "bg-c-accent text-white" : "bg-c-champ-5 text-c-texte-2 hover:bg-c-trait hover:text-c-texte"}`;
+/** Une puce dans la fenêtre (la toile, .fr-puce) : creuse. */
+const puce = (on: boolean) => `${PUCE} ${on ? "bg-c-choisi text-c-texte" : "bg-c-creux text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`;
 
 export type Brouillon = { agent: number; consigne: string; type: Type; jours: number[]; jourMois: number; dans: number; heure: string };
 
@@ -223,7 +223,7 @@ export function FenetreRoutine({
           value={b.consigne}
           maxLength={CONSIGNE_MAX}
           onChange={(e) => maj({ consigne: e.target.value.slice(0, CONSIGNE_MAX) })}
-          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-champ-5 px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-creux px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
         />
       </label>
 
@@ -278,7 +278,7 @@ export function FenetreRoutine({
               id={`${idFen}-${o.cle}`}
               aria-label={`${o.lib} : ${o.valeur}`}
               onClick={() => setListe(ouverte ? "" : o.cle)}
-              className="inline-flex h-9 cursor-pointer items-center justify-between gap-2 self-start rounded-[40px] border-0 bg-c-champ-5 pr-2.5 pl-3.5 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait aria-expanded:bg-c-trait"
+              className="inline-flex h-9 cursor-pointer items-center justify-between gap-2 self-start rounded-[10px] border-0 bg-c-creux pr-2.5 pl-3.5 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-survol aria-expanded:bg-c-survol"
             >
               {o.valeur}
               <svg width="14" height="14" viewBox="-160 -64 640 640" aria-hidden="true" className="text-c-texte-3">
@@ -297,7 +297,7 @@ export function FenetreRoutine({
                   const c = m?.querySelector<HTMLElement>('[aria-selected="true"]');
                   if (m && c) m.scrollTop += c.getBoundingClientRect().top - m.getBoundingClientRect().top - m.clientHeight / 2 + c.offsetHeight / 2;
                 }}
-                className="max-h-[196px] overflow-y-auto rounded-[16px] bg-c-champ-5 p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
+                className="max-h-[196px] overflow-y-auto rounded-[16px] bg-c-creux p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
               >
                 {o.choix.map((c) => {
                   const on = c.k === o.actuel;
@@ -313,7 +313,7 @@ export function FenetreRoutine({
                         // Le focus revient au choix, que la liste fermée emporterait sinon.
                         requestAnimationFrame(() => document.getElementById(`${idFen}-${o.cle}`)?.focus());
                       }}
-                      className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-trait ${on ? "font-medium" : "font-normal"}`}
+                      className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-survol ${on ? "font-medium" : "font-normal"}`}
                     >
                       {c.nom}
                       <svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true" className={`flex-none ${on ? "visible" : "invisible"}`}>

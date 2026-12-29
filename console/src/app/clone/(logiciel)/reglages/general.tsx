@@ -16,7 +16,7 @@ import { poster } from "../gestes";
 /** Un interrupteur (la toile, .r-inter) : il s'applique dès le geste. */
 export function Inter({ libelle, coche, basculer }: { libelle: string; coche: boolean; basculer: () => void }) {
   return (
-    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] motion-reduce:transition-none ${coche ? "bg-c-accent" : "bg-c-trait"}`}>
+    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] motion-reduce:transition-none ${coche ? "bg-c-accent" : "bg-c-piste"}`}>
       <i className={`absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${coche ? "translate-x-[18px]" : ""}`} />
     </button>
   );
@@ -71,7 +71,7 @@ export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom
         <h3 id="g-compte" className={GROUPE_TITRE}>{TC.groupeCompte}</h3>
         <div className={R_CARTE}>
           <div className={`${R_LIGNE} gap-x-3.5`}>
-            <span aria-hidden className="grid size-12 flex-none place-items-center rounded-full bg-c-champ text-[16px] font-medium tracking-[0.3px] text-c-texte">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
+            <span aria-hidden className="grid size-12 flex-none place-items-center rounded-full bg-c-creux text-[16px] font-medium tracking-[0.3px] text-c-texte">{(prenom.trim()[0] ?? "").toUpperCase()}</span>
             <span className={`${R_TXT} @max-[700px]:basis-[calc(100%-62px)]`}>
               {prenom}
               <span className={`${R_VAL} flex items-center gap-1.5`}>
@@ -80,7 +80,7 @@ export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom
                   type="button"
                   aria-label={copie ? TC.adresseCopiee : TC.copierAdresse}
                   onClick={() => void navigator.clipboard.writeText(courriel).then(() => setCopie(true), () => undefined)}
-                  className="grid size-[26px] flex-none place-items-center rounded-lg text-c-texte-3 hover:bg-c-champ hover:text-c-texte"
+                  className="grid size-[26px] flex-none place-items-center rounded-lg text-c-texte-3 hover:bg-c-creux hover:text-c-texte"
                 >
                   <IconeClone nom={copie ? "coche" : "copier"} className="size-4" />
                 </button>
@@ -121,7 +121,7 @@ export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom
                   title={TC.couleursBulles[nom]}
                   onClick={() => changerBulles(nom)}
                   style={couleur ? { background: couleur } : undefined}
-                  className={`grid size-7 place-items-center rounded-full text-white transition-transform hover:scale-110 motion-reduce:transition-none ${couleur ? "" : "bg-c-champ text-c-texte shadow-[inset_0_0_0_var(--fin)_var(--c-trait)]"}`}
+                  className={`grid size-7 place-items-center rounded-full transition-transform hover:scale-110 motion-reduce:transition-none ${couleur ? "text-white" : "bg-[var(--c-bulle-moi)] text-c-texte shadow-[inset_0_0_0_var(--fin)_var(--c-trait)]"}`}
                 >
                   <IconeClone nom="coche" className={`size-4 transition-opacity ${nom === bulle ? "opacity-100" : "opacity-0"}`} />
                 </button>
