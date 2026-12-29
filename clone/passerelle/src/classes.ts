@@ -925,13 +925,22 @@ const nomsA = (t: string): boolean => {
 /** Le vocabulaire entier, noms compris. Ceux-ci dans la dernière lecture seulement : sans marques ni blancs répétés, elle leur suffit. */
 const toutVocabulaire = (ls: readonly string[]): boolean => vocabulaireA(ls) || nomsA(ls[ls.length - 1]);
 
+/** Une fin de ligne, puis les blancs, les signes sans largeur et le « > » d'un mail cité qui la suivent. */
+const FIN_LIGNE = String.raw`[\n\r\f\v\x85\u2028\u2029][\s\x85\u200B-\u200F\u2060>]*`;
+/**
+ * Une ligne qui n'est qu'un numéro de page, tombée entre les deux moitiés d'un mot coupé d'une page à l'autre (règle de Julien
+ * du 29.12.2026) : « 12 », « - 12 - », « 12/40 », « Page 12 sur 40 », dans les quatre langues. Rien d'autre sur la ligne : un
+ * pied de page avec un titre reste. Ses blancs sont bornés, donc chaque essai s'arrête vite.
+ */
+const NUMERO_PAGE = String.raw`(?:[-–—|][ \xA0]{0,2})?(?:(?:page|seite|pagina|pag\.?|[ps]\.)[ \xA0]{0,2})?\d{1,4}(?:[ \xA0]{0,2}(?:[/|]|sur|of|von|di)[ \xA0]{0,2}\d{1,4})?(?:[ \xA0]{0,2}[-–—|])?[ \xA0]{0,2}`;
 /**
  * Une coupure en fin de ligne : une lettre, un trait d'union, une fin de ligne, puis une lettre. Le trait est « - », l'un de ses
  * jumeaux, la césure U+00AD, « ¬ » ou les signes que rend la copie d'un PDF (U+0002, U+FFFE) ; jamais le demi-cadratin d'une
  * incise. Deux espaces au plus le précèdent (un PDF le pose parfois à part) ; des blancs, des signes sans largeur et le « > »
  * d'un mail cité peuvent le suivre. Aucun trait n'est de ceux-là, donc chaque suite se lit une fois : le temps reste linéaire.
+ * Un numéro de page seul sur sa ligne (NUMERO_PAGE) peut séparer les deux moitiés.
  */
-const COUPURE = /(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE][ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*[\n\r\f\v\x85\u2028\u2029][\s\x85\u200B-\u200F\u2060>]*(?=\p{L})/gu;
+const COUPURE = new RegExp(String.raw`(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE][ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*${FIN_LIGNE}(?:${NUMERO_PAGE}${FIN_LIGNE})?(?=\p{L})`, "giu");
 /**
  * Le même texte, ses coupures en fin de ligne ôtées. `trait` prend leur place : aucun pour un mot coupé (« schizo-\nphrénie »),
  * « - » pour un mot composé, coupé au trait qu'il a déjà (« sage-\nfemme », « IV-\nRente »).

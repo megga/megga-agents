@@ -115,6 +115,42 @@ describe("un mot sensible coupé en fin de ligne", () => {
   });
 });
 
+/** Ce qu'une page écrit de son numéro, seul sur sa ligne. */
+const NUMEROS = ["12", "- 12 -", "– 12 –", "— 12 —", "| 12 |", "12/40", "12 / 40", "Page 12", "PAGE 12", "page 12/40", "Page 12 sur 40", "Page 12 of 40", "Seite 12 von 40", "Pagina 12 di 40", "Pag. 12", "p. 12", "S. 12", "Page\u00A012"];
+
+describe("un mot sensible coupé entre deux pages, le numéro de page entre ses deux moitiés", () => {
+  it("est lu, dans chaque langue et où qu'il soit coupé", () => {
+    for (const cas of Object.values(SENSIBLES))
+      for (const [phrase, mot] of cas)
+        for (const c of coupes(mot, "-\n12\n")) expect(classe(phrase.replace(mot, c))).toEqual(A(phrase.replace(mot, c)));
+  });
+
+  it("est lu quelle que soit l'écriture du numéro et des lignes autour", () => {
+    for (const n of NUMEROS)
+      for (const [avant, apres] of [["\n", "\n"], ["\r\n", "\r\n"], ["\n\n  ", " \n\n"], ["\f", "\f"]]) {
+        const t = `Elle souffre de schizo-${avant}${n}${apres}phrénie.`;
+        expect(classe(t)).toEqual(A(t));
+      }
+    const compose = "Er bezieht eine IV-\n12\nRente.";
+    expect(classe(compose)).toEqual(A(compose));
+  });
+
+  it("laisse un texte ordinaire hors de la classe A, chaque mot coupé à chaque endroit", () => {
+    for (const phrase of Object.values(ORDINAIRES).flat())
+      for (const m of phrase.matchAll(/\p{L}{4,}/gu))
+        for (const c of coupes(m[0], "-\nPage 12 sur 40\n")) {
+          const t = phrase.slice(0, m.index) + c + phrase.slice(m.index + m[0].length);
+          expect(classe(t)).toEqual(B(t));
+        }
+  });
+
+  it("ne saute qu'une ligne qui n'est qu'un numéro de page", () => {
+    for (const n of NUMEROS) expect([n, motsRecolles(`schizo-\n${n}\nphrénie`)]).toEqual([n, "schizophrénie"]);
+    for (const n of ["12 chaises", "12345", "le 12", "1.2", "12-10", "2026-12-29", "Page", "12 40", "12\n13"]) expect([n, motsRecolles(`a-\n${n}\nb`).endsWith("\nb")]).toEqual([n, true]);
+    for (const t of ["a-\n12", "a-\n12\n", "a-\n12\n13", "a-12\nb", "a\n12\nb"]) expect(motsRecolles(t)).toBe(t);
+  });
+});
+
 describe("un texte ordinaire coupé en fin de ligne reste hors de la classe A", () => {
   for (const [langue, phrases] of Object.entries(ORDINAIRES))
     it(`chaque mot coupé à chaque endroit (${langue})`, () => {
@@ -186,6 +222,10 @@ describe("la lecture des mots recollés", () => {
     const plein = (motif: string) => motif.repeat(Math.floor(LECTURE_MAX / motif.length));
     for (const [t, fin] of [
       [plein("a-\n"), "B"],
+      [plein("a-\n12\n"), "B"],
+      [plein("a-\nPage 1 sur 2 -\n"), "B"],
+      ["a-\n12\n".padEnd(LECTURE_MAX, " "), "B"],
+      ["a-".padEnd(LECTURE_MAX / 2, "\n") + "12".padEnd(LECTURE_MAX / 2, "\n"), "B"],
       [plein("-"), "B"],
       [plein("a "), "B"],
       ["a-".padEnd(LECTURE_MAX, "\n"), "B"],
@@ -224,6 +264,9 @@ describe("un document déposé", () => {
       expect(t).toMatch(/schizo[-\u00AD]\nphr/);
       expect(classe(t)).toEqual(A(t));
     }
+    const numerotees = await lu(pdfPages([["She was treated for schizo-", "Page 1 of 2"], ["phrenia in 2019.", "Page 2 of 2"]]), PDF);
+    expect(numerotees).toContain("schizo-\nPage 1 of 2\nphrenia");
+    expect(classe(numerotees)).toEqual(A(numerotees));
     const ordinaire = await lu(pdf(["The follow-", "up meeting is sche-", "duled for Thursday."]), PDF);
     expect(ordinaire).toContain("sche-\nduled");
     expect(classe(ordinaire)).toEqual(B(ordinaire));
