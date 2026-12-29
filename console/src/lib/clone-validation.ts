@@ -30,7 +30,7 @@ export type ApercuTiers = { outil: string; serveur: string; nom: string; argumen
 export type ApercuQuestion = { outil: "repondre_question"; question: string; de: string | null; sujet: string | null; corps: string };
 export type Apercu = ApercuQuestion | ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string } | { genre: "regle" } | { genre: "entreprise" } | null;
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string; relais?: number } | { genre: "regle" } | { genre: "entreprise" } | null;
 
 export type Carte = {
   id: number;
@@ -176,11 +176,12 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   return qui(c.de) ? TC.causes.mail(qui(c.de), c.sujet ?? "") : TC.causes.mailRecu;
 }
 
-/** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, et rien d'autre ; les autres causes, telles quelles. */
+/** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, l'agent d'un relais, et rien d'autre ; les autres causes, telles quelles. */
 function causeLue(c: Cause): Cause {
   if (!c || c.genre !== "routine") return c;
   const titre = typeof c.titre === "string" ? c.titre.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  return titre ? { genre: "routine", titre } : { genre: "routine" };
+  const relais = Number.isSafeInteger(c.relais) && (c.relais as number) > 0 ? { relais: c.relais } : {};
+  return { genre: "routine", ...(titre ? { titre } : {}), ...relais };
 }
 
 /** Combien de pièces l'action demande, moins celles que l'aperçu montre encore. */

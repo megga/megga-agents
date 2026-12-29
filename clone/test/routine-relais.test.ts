@@ -19,9 +19,9 @@ const utilises = async (titulaire: string) => Number((await lignes(titulaire, "S
 const remet = (texte: string, outils: unknown[] = []) => `SUITE ${JSON.stringify([{ dit: outils.length ? `${texte} CLONE ${JSON.stringify(outils)}` : texte }])}`;
 const MAIL = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour Julie, où en est la facture ?" }];
 
-async function avecAgent(courriel: string) {
+async function avecAgent(courriel: string, catalogue = COMPTABLE) {
   const t = await inscrire(courriel);
-  expect((await appel("/agents", t.jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+  expect((await appel("/agents", t.jeton, { prenom: "Margaux", specialite: { catalogue }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
   return t;
 }
 async function creer(jeton: string, consigne: string, relais = true): Promise<number> {
@@ -63,7 +63,7 @@ describe("le relais d'un agent au clone", () => {
     // Chiffrée au repos, comme la réponse de l'agent.
     expect(JSON.stringify(await lignes(titulaire, "SELECT relais_reponse_c FROM routines"))).not.toContain("Fini");
     // « À valider » dit la routine ; jamais en lot.
-    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ outil: "envoyer_mail", lot: false, cause: { genre: "routine" } }]);
+    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ outil: "envoyer_mail", agent: 1, lot: false, cause: { genre: "routine", relais: 2 } }]);
   });
 
   it("curseur sur « agir », action déjà faite, contact connu et nommé : proposée quand même", async () => {
@@ -102,7 +102,7 @@ describe("le relais d'un agent au clone", () => {
     await echoir(titulaire, await creer(jeton, remet("Prêt.")));
     const agent = (await journal()).filter((x) => x.corps.includes("Your answer goes to the user's clone")).map((x) => outilsDe(JSON.parse(x.corps)));
     expect(agent.length).toBeGreaterThan(0);
-    for (const noms of agent) expect(noms).not.toContain("envoyer_mail");
+    for (const noms of agent) for (const x of ["envoyer_mail", "creer_evenement", "repondre_invitation"]) expect(noms).not.toContain(x);
     expect(outilsDe((await appelsDuRelais())[0])).toContain("envoyer_mail");
     await viderJournaux();
     const id = await creer(jeton, remet("Sans relais."), false);
@@ -112,12 +112,21 @@ describe("le relais d'un agent au clone", () => {
     expect(await lue(jeton, id)).toMatchObject({ dernier_etat: "faite", relais: false, relais_etat: null, relais_tache: null, relais_reponse: null });
   });
 
-  it("une remise avec une donnée sensible reste sur les modèles maison", async () => {
+  it("l'agent a lu une donnée sensible et n'en dit rien : sa remise reste quand même sur les modèles maison", async () => {
     const { jeton, titulaire } = await avecAgent("relais-sensible@exemple.fr");
-    await echoir(titulaire, await creer(jeton, remet("Le patient a son ordonnance de diabète.")));
-    const l = await lignes(titulaire, "SELECT exterieur FROM taches ORDER BY rowid");
-    expect(l).toHaveLength(2);
-    expect(l[1]).toEqual({ exterieur: 0 });
+    await dans(titulaire, async (m: any) =>
+      m.sql(
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le) VALUES ('recu', ?, ?, ?, ?, ?)",
+        await m.c("paul@ailleurs.fr", "mails:de"), await m.c("relais-sensible@exemple.fr", "mails:a"), await m.c("Zanzibar", "mails:sujet"), await m.c("Zanzibar : mon ordonnance pour le diabète.", "mails:corps"), Date.now(),
+      ),
+    );
+    // Ni la consigne ni la remise ne portent la donnée : seule la route de l'agent la retient.
+    await echoir(titulaire, await creer(jeton, `SUITE ${JSON.stringify([["chercher_mails", { requete: "Zanzibar" }], { dit: "Prêt." }])}`));
+    expect(await lignes(titulaire, "SELECT agent, route FROM taches ORDER BY rowid")).toEqual([{ agent: 2, route: "maison" }, { agent: null, route: "maison" }]);
+    // La même routine sans mail à lire sort de MEGGA : la donnée lue fait la différence.
+    await dans(titulaire, async (m) => m.sql("DELETE FROM mails"));
+    await echoir(titulaire, await creer(jeton, remet("Prêt.")));
+    expect(await lignes(titulaire, "SELECT agent, route FROM taches ORDER BY rowid DESC LIMIT 2")).toEqual([{ agent: null, route: "exterieur" }, { agent: 2, route: "exterieur" }]);
   });
 
   it("le clone mis en pause pendant que l'agent travaille : le relais est sauté et noté, sans crédit ; la remise reste lisible", async () => {
@@ -133,6 +142,41 @@ describe("le relais d'un agent au clone", () => {
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider")).toEqual([{ n: 0 }]);
   });
 
+  it("un travail coupé avant sa fin, vide, ou qui porte un secret n'est pas remis : dit, et rien de plus à payer", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-incomplet@exemple.fr");
+    const cle = ["ghp", "R7tY9wZ3aBcD5eF6gH8jK1mN2pQ4sT6uV8xY"].join("_");
+    const pleineChasse = [...cle].map((c) => (/[!-~]/.test(c) ? String.fromCharCode(c.charCodeAt(0) + 0xfee0) : c)).join("");
+    for (const consigne of ['BOUCLE chercher_mails {"requete":"facture"}', remet("   "), `CLE ${pleineChasse}`]) {
+      const id = await creer(jeton, consigne.startsWith("CLE ") ? "Bonjour." : consigne);
+      if (consigne.startsWith("CLE "))
+        await dans(titulaire, async (m: any) => m.sql("UPDATE routines SET consigne_c = ? WHERE id = ?", await m.c(remet(`La clé est ${pleineChasse}`), "routines:consigne"), id));
+      await echoir(titulaire, id);
+      expect(await lue(jeton, id), consigne).toMatchObject({ dernier_etat: "faite", relais_etat: "sans_remise", relais_tache: null, relais_reponse: null });
+    }
+    expect(await appelsDuRelais()).toEqual([]);
+    expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE agent IS NULL")).toEqual([{ n: 0 }]);
+  });
+
+  it("une remise trop longue est raccourcie et le clone le sait ; ses invisibles sont retirés", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-longue@exemple.fr");
+    const id = await creer(jeton, "Bonjour.");
+    await dans(titulaire, async (m: any) => m.sql("UPDATE routines SET consigne_c = ? WHERE id = ?", await m.c(remet(`De\u{E0041}but. ${"Une ligne. ".repeat(500)}`), "routines:consigne"), id));
+    await echoir(titulaire, id);
+    const t = JSON.stringify((await appelsDuRelais())[0].messages);
+    expect(t).toContain("cut at its length limit");
+    expect(t.slice(t.indexOf("<handed_over_by_agent>"))).toContain("Debut.");
+  });
+
+  it("le relais suivant sait ce que le clone a dit la fois d'avant", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-suite@exemple.fr");
+    const id = await creer(jeton, remet("Prêt."));
+    await echoir(titulaire, id);
+    await dans(titulaire, async (m: any) => m.sql("UPDATE routines SET relais_reponse_c = ? WHERE id = ?", await m.c("Relance de la facture douze déjà préparée.", "routines:relais"), id));
+    await viderJournaux();
+    await echoir(titulaire, id);
+    expect(JSON.stringify((await appelsDuRelais())[0].messages)).toContain("facture douze déjà préparée");
+  });
+
   it("arrêté pendant que le clone travaille : rien n'est proposé, le travail de l'agent reste noté", async () => {
     const { jeton, titulaire } = await avecAgent("relais-arret@exemple.fr");
     const id = await creer(jeton, remet("Prêt.", [MAIL]));
@@ -141,9 +185,11 @@ describe("le relais d'un agent au clone", () => {
     const p = echoir(titulaire, id);
     try {
       for (let i = 0; i < 500 && !(await retenue()).retenues; i++) await new Promise((r) => setTimeout(r, 10));
-      const e = (await appel("/taches/en-cours", jeton)).corps;
-      expect(e).toMatchObject({ agent: 1, genre: "routine" });
-      expect((await appel("/taches/arreter", jeton, { tache: e.tache })).corps.etat).toBe("arretee");
+      expect(await appel("/taches/en-cours", jeton)).toMatchObject({ corps: { agent: 1, genre: "routine" } });
+      const enCours = await lue(jeton, id);
+      expect(enCours).toMatchObject({ dernier_etat: "faite", relais_etat: "en_cours" });
+      // L'écran montrait encore la tâche de l'agent, déjà finie : l'arrêter arrête sa suite.
+      expect((await appel("/taches/arreter", jeton, { tache: enCours.derniere_tache })).corps.etat).toBe("arretee");
     } finally {
       await retenue({ mot: null });
     }
@@ -161,6 +207,9 @@ describe("le relais d'un agent au clone", () => {
     const r = await lue(jeton, id);
     expect(r).toMatchObject({ dernier_etat: "faite", relais_etat: "panne", relais_reponse: null });
     expect(r.derniere_reponse).toContain("Prêt.");
+    // Un relais que l'instance ne mène plus (elle a redémarré pendant qu'il tournait) ne reste pas « en cours ».
+    await dans(titulaire, async (m) => m.sql("UPDATE routines SET relais_etat = 'en_cours' WHERE id = ?", id));
+    expect(await lue(jeton, id)).toMatchObject({ relais_etat: "panne" });
     expect(r.prochaine).toBeGreaterThan(Date.now());
     expect(await appelsDuRelais()).toEqual([]);
   });
@@ -190,6 +239,17 @@ describe("la vie d'une routine à relais", () => {
     expect((await appel(`/routines/${b}`, jeton, undefined, "DELETE")).statut).toBe(200);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'")).toEqual([{ n: 0 }]);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE cause_c IS NULL")).toEqual([{ n: 2 }]);
+  });
+
+  it("couper le relais, ou changer d'agent, ferme ce que le clone proposait", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-coupe@exemple.fr");
+    for (const c of [{ relais: false }, { agent: 1 }]) {
+      const id = await creer(jeton, remet("Prêt.", [MAIL]));
+      await echoir(titulaire, id);
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'")).toEqual([{ n: 1 }]);
+      expect((await appel(`/routines/${id}`, jeton, c, "PUT")).corps).toMatchObject({ relais: false, relais_etat: null });
+      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'")).toEqual([{ n: 0 }]);
+    }
   });
 
   it("l'occurrence suivante, sautée, ne montre plus le relais d'avant", async () => {

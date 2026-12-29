@@ -86,6 +86,9 @@ test("un agent prépare, le clone propose, la personne valide", async ({ page })
   await expect(page).toHaveURL(`${APP}/clone/a-valider`);
   const carte = page.locator('[data-testid^="carte-"]:visible');
   await expect(carte).toContainText("Relance");
+  // La personne sait d'où vient l'action, et ce qu'elle doit vérifier.
+  await expect(carte.getByTestId("par")).toHaveText("Préparé par Nilo, d'après le travail de\u00A0Margaux");
+  await expect(carte).toContainText("Vérifiez le destinataire");
   await page.waitForTimeout(800);
   await image("a-valider");
 

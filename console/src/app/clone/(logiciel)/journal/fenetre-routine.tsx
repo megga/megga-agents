@@ -237,9 +237,9 @@ export function FenetreRoutine({
         <div className="flex items-center justify-between gap-4">
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="text-[15px] leading-[22px] font-medium text-c-texte">{TC.prevu.passerLeRelais(nomClone)}</span>
-            <span className="text-[13px] leading-[18px] text-c-texte-2">{TC.prevu.relaisSous(preparateur, nomClone)}</span>
+            <span id="relais-sous" className="text-[13px] leading-[18px] text-c-texte-2">{TC.prevu.relaisSous(preparateur, nomClone)}</span>
           </span>
-          <Inter libelle={TC.prevu.passerLeRelais(nomClone)} coche={b.relais} basculer={() => maj({ relais: !b.relais })} />
+          <Inter libelle={TC.prevu.passerLeRelais(nomClone)} coche={b.relais} decritPar="relais-sous" basculer={() => maj({ relais: !b.relais })} />
         </div>
       )}
 

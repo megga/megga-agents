@@ -649,7 +649,7 @@ export async function tacheDe(
   id: number,
   demande: string,
   cartes = false,
-  options: { sansLeTitulaire?: boolean } = {},
+  options: { sansLeTitulaire?: boolean; sansEnvoi?: boolean } = {},
 ): Promise<{ systeme: string; variable: string; exemptes?: Exemptes; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
@@ -660,7 +660,9 @@ export async function tacheDe(
   // Un agent à spécialité libre n'a aucune famille, donc aucune application.
   const applications = "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [];
   // Ses services branchés à ouvrir, ses applications à connecter : la consigne ne lui dit qu'il a des applications que s'il en a.
-  const outils = outilsDe(outilsGardes(l.outils));
+  // Une routine à relais (`sansEnvoi`, routines.ts) : ni mail, ni invitation, ni un workflow qui en envoie ; c'est le clone qui les
+  // propose. `creer_evenement` peut inviter : son genre dépend de l'appel.
+  const outils = outilsDe(outilsGardes(l.outils)).filter((o) => !options.sansEnvoi || (o.genre !== "envoyer" && typeof o.genre !== "function"));
   const lien = applications.length ? lienDe(m, applications, cartes, outils.every((o) => o.genre === "lire")) : null;
   if ("catalogue" in s) {
     const connu = specialiste(definition(), s.catalogue);

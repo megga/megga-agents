@@ -105,9 +105,11 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 **5. La routine à relais.** Une routine d'agent dont le résultat part chez le clone : le lundi, l'agent prépare, le clone propose l'envoi, la personne valide d'un geste. Dans le Journal, une routine confiée à un agent porte l'option « Passer le relais » ; son détail dit ce que le clone a fait de la remise. Les règles (`clone/src/titulaire/routines.ts`, `relayer`) :
 
 - Le moteur traite ce que l'agent remet comme un contenu lu, jamais comme une demande de la personne. Un mail piégé que l'agent résume ne peut donc rien faire partir : toute action du clone attend dans « À valider », même quand son curseur est sur « agir ». La remise n'écrit rien en mémoire et ne se délègue pas.
-- L'agent n'a pas ses outils d'envoi dans ces routines, pour que le même mail ne soit pas proposé deux fois.
+- La carte « À valider » dit de quel agent vient le travail et ce qu'il faut vérifier : le destinataire, les liens, les montants.
+- Dans ces routines, l'agent n'envoie ni mail ni invitation, et ne lance aucune suite d'actions qui en envoie, pour que le même envoi ne soit pas proposé deux fois. Ses applications lui restent : ce qu'il y propose attend aussi un « oui ».
+- Un travail coupé avant sa fin, vide ou qui porte un secret n'est pas remis. Le Journal le dit, et la deuxième tâche n'est pas comptée.
 - Une remise restée sur les modèles de MEGGA (une donnée sensible) y reste pendant le relais.
-- Le relais est une tâche de plus, à son prix, et l'écran le dit. Il passe les mêmes gardes que la routine (pause, plafond, attente) et ne repart pas seul après une panne. L'état de l'agent et celui du clone sont gardés à part.
+- Le relais est une tâche de plus, à son prix, et l'écran le dit. Il passe les mêmes gardes que la routine (pause, plafond, attente), s'arrête avec elle et ne repart pas seul après une panne. L'état de l'agent et celui du clone sont gardés à part.
 
 Le clone ne se passe pas le relais à lui-même, et une routine proposée en conversation naît sans relais. Choix faits sur délégation de Thomas le 29.12.2026, à relire par Julien.
 

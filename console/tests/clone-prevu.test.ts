@@ -97,6 +97,8 @@ describe("une routine relue", () => {
 
   it("le relais au clone : son drapeau, son état connu, sa réponse ; rien d'une porte d'avant", () => {
     expect(routineDe({ ...brute, agent: 2, relais: true, relais_etat: "a_valider", relais_reponse: "Un mail prêt." })).toMatchObject({ relais: true, relaisEtat: "a_valider", relaisReponse: "Un mail prêt." });
+    for (const e of ["en_cours", "sans_remise"]) expect(routineDe({ ...brute, relais: true, relais_etat: e })?.relaisEtat).toBe(e);
+    expect(routineDe({ ...brute, dernier_etat: "en_cours" })?.etat).toBeNull();
     expect(routineDe({ ...brute, relais: 1, relais_etat: "inconnu", relais_reponse: 4 })).toMatchObject({ relais: false, relaisEtat: null, relaisReponse: null });
   });
 

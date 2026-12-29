@@ -292,6 +292,9 @@ export function idProposition(v: unknown): number | null {
 /** Ce qui est arrivé à la dernière occurrence d'une routine (le moteur : Etat). */
 export type EtatDerniere = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "plafond" | "en_retard" | "panne" | "indisponible" | "arretee";
 export const ETATS_DERNIERE: readonly EtatDerniere[] = ["faite", "a_valider", "pause", "coupee", "attente", "plafond", "en_retard", "panne", "indisponible", "arretee"];
+/** Ce qui est arrivé au relais : en plus, le clone travaille encore, ou l'agent n'a rien remis de complet. */
+export type EtatRelais = EtatDerniere | "en_cours" | "sans_remise";
+const ETATS_RELAIS: readonly EtatRelais[] = [...ETATS_DERNIERE, "en_cours", "sans_remise"];
 /** Les routines d'un titulaire au plus (le moteur : ROUTINES_MAX). */
 export const ROUTINES_MAX = 20;
 /** La consigne d'une routine, en caractères, au plus (le moteur : CONSIGNE_MAX). */
@@ -321,7 +324,7 @@ export type Routine = {
   /** La routine à relais : ce que l'agent rend passe au clone, qui propose ce qui doit partir. Jamais pour une routine du clone. */
   relais: boolean;
   /** Ce que le clone a fait de la dernière remise, et ce qu'il en dit ; null s'il n'a rien reçu. */
-  relaisEtat: EtatDerniere | null;
+  relaisEtat: EtatRelais | null;
   relaisReponse: string | null;
 };
 
@@ -365,7 +368,7 @@ export function routineDe(v: unknown): Routine | null {
     tache: tacheDe(r.derniere_tache),
     lancee: r.lancee === true,
     relais: r.relais === true,
-    relaisEtat: ETATS_DERNIERE.find((e) => e === r.relais_etat) ?? null,
+    relaisEtat: ETATS_RELAIS.find((e) => e === r.relais_etat) ?? null,
     relaisReponse: texteDe(r.relais_reponse, REPONSE_MAX) || null,
   };
 }

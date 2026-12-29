@@ -99,7 +99,7 @@ export function EcranPrevu() {
   const liste = etat.genre === "pret" ? etat.routines : [];
   // Les routines que le clone dit lancées : la liste est relue tant qu'il y en a une, le compteur repartant à chaque lancement.
   const lancees = liste
-    .filter((r) => r.lancee)
+    .filter((r) => r.lancee || r.relaisEtat === "en_cours")
     .map((r) => r.id)
     .join(",");
   const [relance, setRelance] = useState(0);
@@ -377,6 +377,8 @@ function etatDeLaLigne(r: Routine, nomClone: string): { texte: string; rouge: bo
   if (!r.active) return { texte: TC.prevu.enPause, rouge: false };
   if (r.etat && r.etat !== "faite") return { texte: texteEtat(r.etat, nomClone), rouge: r.etat === "panne" };
   // L'agent a fini : ce que le clone a fait de sa remise.
+  if (r.relaisEtat === "en_cours") return { texte: TC.prevu.enCours, rouge: false };
+  if (r.relaisEtat === "sans_remise") return { texte: TC.prevu.relaisIncomplet, rouge: false };
   if (r.relaisEtat && r.relaisEtat !== "faite") return { texte: texteEtat(r.relaisEtat, nomClone), rouge: r.relaisEtat === "panne" };
   return null;
 }
@@ -386,10 +388,11 @@ function texteEtat(e: NonNullable<Routine["etat"]>, nomClone: string): string {
   return typeof t === "function" ? t(nomClone) : t;
 }
 
-/** Le relais dans le détail : le clone seul quand il a fini ou n'a encore rien reçu, sinon ce qui lui est arrivé. */
+/** Le relais dans le détail : le clone seul tant qu'il n'a rien reçu, sinon ce qui lui est arrivé. */
 function relaisEnMots(e: Routine["relaisEtat"], nomClone: string): string {
-  if (!e || e === "faite") return nomClone;
-  const t = e === "pause" ? TC.prevu.enPause : texteEtat(e, nomClone);
+  if (!e) return nomClone;
+  if (e === "sans_remise") return TC.prevu.relaisEtat(nomClone, TC.prevu.relaisSansRemise);
+  const t = e === "en_cours" ? TC.prevu.enCours : e === "pause" ? TC.prevu.enPause : texteEtat(e, nomClone);
   return TC.prevu.relaisEtat(nomClone, t.charAt(0).toLowerCase() + t.slice(1));
 }
 

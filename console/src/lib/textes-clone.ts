@@ -442,6 +442,9 @@ export const TC = {
   aValider: "À valider",
   /** Sous l'origine d'une action à valider : qui l'a préparée, le clone ou un agent (proposé le 22.12.2026, à relire par Julien). */
   preparePar: (prenom: string) => `Préparé par ${prenom}`,
+  /** Une routine à relais : le clone écrit d'après ce qu'un agent lui a remis, et cet agent a pu lire des contenus d'autres. */
+  prepareDApres: (clone: string, agent: string | null) => `Préparé par ${clone}, d'après le travail ${agent ? `de\u00A0${agent}` : "d'un de vos agents"}`,
+  relaisPrudence: "Ce travail a pu s'appuyer sur des messages reçus. Vérifiez le destinataire, les liens et les montants.",
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).
   marketplace: {
@@ -558,6 +561,8 @@ export const TC = {
     passerLeRelais: (clone: string) => `Passer le relais à\u00A0${clone}`,
     relaisSous: (agent: string, clone: string) => `${agent} prépare, ${clone} écrit les messages et vous les propose dans À\u00A0valider. Une tâche de plus à chaque fois.`,
     relaisEtat: (clone: string, etat: string) => `${clone}, ${etat}`,
+    relaisSansRemise: "rien reçu, le travail n'est pas allé au bout",
+    relaisIncomplet: "Relais non passé",
     voir: "Voir",
     mettreEnPause: "Mettre en pause",
     reprendre: "Reprendre",
