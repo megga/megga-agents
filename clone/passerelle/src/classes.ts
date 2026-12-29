@@ -1155,21 +1155,82 @@ export function trouveCle(t: string, borne?: number): boolean {
 }
 
 /**
+ * Un signe encodé dans une adresse (« %2F »), même deux fois (« %252F »). Une suite de signes hors de l'ASCII visible (une fin de
+ * ligne, une espace insécable, « ° », « é ») se lit comme une espace.
+ */
+const encode = (sauf = "") => new RegExp(`(?:%${sauf}(?:25)*[0189A-F][0-9A-F])+|%${sauf}(?:25)*([2-7][0-9A-F])`, "gi");
+const ENCODE = encode();
+/** « % » entre un nombre et quatre chiffres peut être un signe du texte (« 100%4111… »). « %20 » et « %25 » restent des signes encodés. */
+const POUR_CENT = "(?<=[0-9] ?%)(?!2[05])[0-9]{4}";
+const AVEC_POUR_CENT = new RegExp(`%${POUR_CENT}`);
+const ENCODE_SAUF_POUR_CENT = encode(`(?!${POUR_CENT})`);
+/**
+ * Le texte décodé ; `signe` remplace chaque signe décodé. Signe par signe, et non par `replace`, qui garde toutes les occurrences en
+ * mémoire avant de commencer.
+ */
+function decoder(t: string, encodes = ENCODE, signe?: string): string {
+  let lu = "";
+  let fin = 0;
+  for (const m of t.matchAll(encodes)) {
+    lu += t.slice(fin, m.index) + (signe ?? (m[1] ? String.fromCharCode(parseInt(m[1], 16)) : " "));
+    fin = m.index + m[0].length;
+  }
+  return fin ? lu + t.slice(fin) : t;
+}
+/** Un montant à deux décimales, une année ou la plupart des dates en chiffres, au début d'un texte : ce qui peut toucher la fin d'un IBAN dans un relevé. */
+const MONTANT_OU_DATE =
+  /^(?:[0-9]{1,7}(?:['’ .,][0-9]{3})*[.,][0-9]{2}|(?:0[1-9]|[12][0-9]|3[01])([/-])(?:0[1-9]|1[0-2])\1(?:19|20)[0-9]{2}|(?:19|20)[0-9]{2}(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))?)(?![0-9])/;
+/** Le mot qui nomme un IBAN, juste devant lui (« IBAN : », « client_iban= »). */
+const NOMME_IBAN = /(?<![A-Z])iban[^A-Z0-9]{0,8}$/i;
+/** Un IBAN en groupes de quatre, comme il s'imprime. */
+const PAR_QUATRE = /^(?:[A-Z0-9]{4}[ .-])+[A-Z0-9]{1,4}$/i;
+/**
+ * Un IBAN collé à un mot (« ref_BE68… », « ref%2FBE68… », « refBE68… ») : aucune limite de mot n'en marque le début ni la fin. Il
+ * compte au format exact de son pays, longueur comprise, et tout en majuscules ou tout en minuscules : un jeton tiré au hasard mêle
+ * les deux. Un chiffre qui le suit en fait un nombre plus long (une date et son heure auraient la clé une fois sur cent), sauf si l'IBAN
+ * est en groupes, si `MONTANT_OU_DATE` admet la suite, ou si le mot « iban » est juste devant.
+ */
+function ibanColle(t: string): boolean {
+  for (const m of t.matchAll(/(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?))/gi)) {
+    const s = sansEspaces(m[1]);
+    for (const v of auFormat(s.toUpperCase())) {
+      if (!(s.startsWith(v) || s.startsWith(v.toLowerCase())) || !ibanValide(v)) continue;
+      let fin = m.index;
+      for (let n = 0; n < v.length; fin++) if (/[A-Z0-9]/i.test(t[fin])) n++;
+      if (!/[0-9]/.test(t.charAt(fin)) || PAR_QUATRE.test(t.slice(m.index, fin)) || MONTANT_OU_DATE.test(t.slice(fin, fin + 40)) || NOMME_IBAN.test(t.slice(Math.max(m.index - 16, 0), m.index))) return true;
+    }
+  }
+  return false;
+}
+/**
  * Les groupes du compte dans les pays où il s'écrit aussi comme avant l'IBAN : la banque, le guichet, le compte et sa clé, dans l'ordre
  * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les six
  * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »). Les huit et dix chiffres de
  * l'Allemagne se lisent déjà par quatre.
  */
 const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 8] };
-const IBAN_NATIONAL = new RegExp(
-  `\\b(?=((?:${Object.entries(GROUPES_NATIONAUX).map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`).join("|")})\\b))`,
-  "gi",
-);
+const NATIONAUX = Object.entries(GROUPES_NATIONAUX)
+  .map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`)
+  .join("|");
+const IBAN_NATIONAL = new RegExp(`\\b(?=((?:${NATIONAUX})\\b))`, "gi");
+const IBAN_NATIONAL_COLLE = new RegExp(`(?=(${NATIONAUX}))`, "gi");
+/**
+ * Le même, collé à un mot ou à un nombre, dans une seule casse. Deux signes au moins séparent ses groupes : une référence en a rarement
+ * deux à ces places, et un UUID jamais : de ces pays, seule la Belgique a un code qui s'écrit en hexadécimal, et ses groupes ne tombent
+ * pas sur les tirets d'un UUID. À revoir si un pays s'ajoute à la table.
+ */
+function ibanNationalColle(t: string): boolean {
+  for (const [, trouve] of t.matchAll(IBAN_NATIONAL_COLLE)) {
+    const s = sansEspaces(trouve);
+    if (trouve.length >= s.length + 2 && (s === s.toUpperCase() || s === s.toLowerCase()) && ibanValide(s)) return true;
+  }
+  return false;
+}
 /**
  * Un IBAN en majuscules ou non, groupé par des espaces, des points ou des tirets. Chaque début possible est essayé : un groupe qui
  * précède l'IBAN (« ab12 », la fin d'un identifiant) n'en avale pas les premiers chiffres.
  */
-function ibanDans(t: string): boolean {
+function ibanSeul(t: string): boolean {
   for (const m of t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)) if (debuts(m[1]).some(([s]) => ibanValide(s))) return true;
   for (const m of t.matchAll(IBAN_NATIONAL)) if (ibanValide(m[1])) return true;
   return false;
@@ -1177,9 +1238,24 @@ function ibanDans(t: string): boolean {
 
 /**
  * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
- * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche.
+ * remplace un tiret entre deux chiffres. Aucun autre chiffre hexadécimal ne le touche. Ses huit premiers se cherchent avant ce qui les
+ * précède : sur un long texte, c'est bien plus rapide.
  */
-const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+const UUID = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?[0-9A-Fa-f]{4}){3}[ -]?[0-9A-Fa-f]{12}(?![0-9A-Fa-f])`, "g");
+/** Le même, avec ses quatre tirets ou sans aucun : un numéro collé et une date peuvent en imiter un, leurs tirets posés à moitié. */
+const UUID_ENTIER = new RegExp("(?=[0-9A-Fa-f]{8})" + avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[0-9A-Fa-f]{24}|(?:[ -][0-9A-Fa-f]{4}){3}[ -][0-9A-Fa-f]{12})(?![0-9A-Fa-f])`, "g");
+/** Un texte sans ses UUID, chacun à sa place pour que rien ne se rejoigne. */
+const sansUuid = (t: string, uuid = UUID_ENTIER) => t.replace(uuid, (u) => "|".repeat(u.length));
+
+/** Un IBAN, seul ou collé à un mot, dans le texte décodé puis tel quel (« 100%DE89… »). Le second se cherche hors des UUID. */
+function ibanDans(t: string): boolean {
+  if (ibanSeul(t)) return true;
+  // Les UUID ne se retirent que si un premier passage trouve un IBAN : le cas est rare.
+  const colle = (lu: string) => ibanNationalColle(lu) || (ibanColle(lu) && ibanColle(sansUuid(lu)));
+  const lu = decoder(t);
+  return colle(lu) || (lu !== t && colle(t));
+}
+
 /**
  * Les débuts et les longueurs des cartes de paiement : UATP, GPN, JCB, Mastercard et Mir, Diners Club, China T-Union, American
  * Express, Visa, tout ce qui commence par 5 ou par 6 (Mastercard, Maestro, Discover, UnionPay, RuPay, Verve), RuPay en 81 et 82,
@@ -1188,18 +1264,90 @@ const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?
 const RESEAUX =
   /^(?:1\d{14}|1946\d{12,15}|2131\d{11}|2[2-7]\d{14,17}|3[0689]\d{12,17}|31\d{17}|3[47]\d{13}|35\d{14,17}|4(?:\d{12}|\d{15}|\d{17,18})|[56]\d{12,18}|8(?:[12]\d\d|600)\d{12,15}|9\d{15,18})$/;
 
+/** Une date à la milliseconde (« 20261226184512123 »), ou des millisecondes écrites en microsecondes : un horodatage, pas un identifiant. */
+const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
+/**
+ * Un identifiant que son préfixe nomme, à sa longueur : compte publicitaire, produit de Google Shopping, SIRET, code-barres,
+ * colis, contact Google, brouillon Gmail.
+ */
+const NOMME = /(?<![A-Z0-9])(?:act_[0-9]{9,17}|shopify_[A-Z]{2}_(?:[0-9]{13,14}_)?[0-9]{13,14}|siret[_=:]?[0-9]{14}|(?:ean|gtin)(?:1[34])?[_=:]?[0-9]{13,14}|1Z[0-9]{16}|people.c[0-9]{17,19}|r[0-9]{17,19})$/i;
+/** Un téléphone de treize chiffres après son « + » (Allemagne, Autriche, ou Royaume-Uni avec son zéro). */
+const TELEPHONE = /(?<![A-Z0-9])\+4(?:[39][0-9]|40)[0-9]{10}$/i;
+/** L'image, la vidéo ou l'animation que Messenger enregistre (« received_1234567890123456.jpeg »), jusqu'au bout de ses chiffres. */
+const RECU = /(?<![A-Z0-9_])received_[0-9]{15,17}$/i;
+/** La fin de son nom, avec ce qu'y ajoute une copie ou une vignette (« (1) », « -300x225 »). */
+const FIN_IMAGE = /^(?: ?\([0-9]{1,3}\)|[ _-][0-9]{1,4}(?:x[0-9]{1,4})?|-scaled)?\.(?:jpe?g|png|gif|webp|mp4)(?![A-Z0-9])/i;
+/**
+ * Des débuts que `RESEAUX` admet et qui, contre un mot, sont ceux d'identifiants : 1000 (un compte de réseau social ; aucune carte UATP
+ * ne commence ainsi), treize à quinze chiffres qui commencent par 5 ou 6 (un code-barres, un SIRET, une commande), plus de seize avec le
+ * début d'une Mastercard, qui en a toujours seize (une campagne publicitaire), dix-huit qui commencent par 63 ou 64 (un horodatage .NET,
+ * dans chaque lien d'un mail protégé par Outlook), et par 9 ce qui n'est ni Troy ni NAPAS (un suivi de colis).
+ */
+const DEBUT_IDENTIFIANT = /^(?:1000|[56].{12,14}$|2(?!20[0-4]).{16}|5[1-5].{15}|6[34].{16}$|9(?!704|792))/;
+/** Le mot qui nomme une carte, juste devant elle (« card_number= ») : ses chiffres ne sont alors ni un SIRET, ni un code-barres, ni un téléphone. */
+const NOMMEE_CARTE = /(?<![A-Z])(?:carte|card|pan)(?:[^A-Z0-9]*(?:number|numero|num|no|nr))?[^A-Z0-9]*$/i;
+/** Treize chiffres à la clé d'un code-barres (une photo de produit). */
+const codeBarres = (s: string) => s.length === 13 && [...s].reduce((somme, c, i) => somme + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0;
+/** Quatorze chiffres dont les neuf premiers, le SIREN, ont aussi leur clé : un SIRET (une facture). Des zéros devant ne la changent pas. */
+const siret = (s: string) => s.length === 14 && luhn("0000" + s.slice(0, 9));
+/** Seize chiffres, ou une American Express : deux cartes liées par « _ » ne comptent que dans ces longueurs, les plus courantes. */
+const COURANTE = /^(?:[0-9]{16}|3[47][0-9]{13})$/;
+/** Une suite de lettres et de chiffres, si elle est tout entière en hexadécimal. */
+const hexa = (s: string) => (/^[0-9A-F]*$/i.test(s) ? s : "");
+/**
+ * Une carte collée à un mot (« ref_4111… », « ref%2F4111… », « 4111…CHF »), dans l'un de ses groupes usuels, tous séparés par le même
+ * signe, avec le début et la longueur d'une vraie carte. Beaucoup d'identifiants s'écrivent ainsi et gardent leur lecture : ceux que leur
+ * début, leur clé ou leur préfixe désigne, une empreinte (au moins huit signes hexadécimaux autour), un nombre à virgule (dix-sept
+ * chiffres au plus en tout, sans le zéro de devant), deux longs identifiants liés par « _ » (quinze chiffres ou plus, sauf un horodatage
+ * ou une autre carte).
+ */
+function carteCollee(brut: string, encodes: RegExp): boolean {
+  const lu = decoder(brut, encodes);
+  // Le décodage peut découvrir un UUID (« %252F279ff18e-… »).
+  const t = lu === brut ? lu : sansUuid(lu);
+  // Le même texte, un signe nul à la place de chaque signe encodé : là où les deux diffèrent, un signe l'était.
+  let codes: string | undefined;
+  for (const m of t.matchAll(/(?<![0-9])(?=([0-9]{4,19}(?![0-9])(?:([ .-])[0-9]{1,6}(?![0-9])(?:\2[0-9]{1,6}(?![0-9])){0,3})?))/g)) {
+    const groupes = m[1].split(/[ .-]/);
+    for (let n = 1, fin = m.index - 1; n <= groupes.length; n++) {
+      fin += groupes[n - 1].length + 1;
+      const g = groupes.slice(0, n);
+      const s = g.join("");
+      if (!(formeCarte(g) || g.map((x) => x.length).join() === "4,6,4") || !RESEAUX.test(s) || DEBUT_IDENTIFIANT.test(s) || !luhn(s)) continue;
+      const devant = t.slice(Math.max(m.index - 64, 0), m.index);
+      const derriere = t.slice(fin, fin + 64);
+      if (!/[A-Z_]$/i.test(devant) && !/^[A-Z_]/i.test(derriere)) {
+        const autour = [Math.max(m.index - 1, 0), fin];
+        codes ??= decoder(brut, encodes, "\0");
+        if (codes.slice(...autour) === t.slice(...autour)) continue;
+      }
+      if (n === 1 && (((codeBarres(s) || siret(s) || TELEPHONE.test(devant + s)) && !NOMMEE_CARTE.test(devant)) || NOMME.test(devant + s) || (RECU.test(devant + s) && FIN_IMAGE.test(derriere)))) continue;
+      const empreinte = hexa(/[A-Z0-9]*$/i.exec(devant)![0]) + hexa(/^[A-Z0-9]*/i.exec(derriere)![0]);
+      if (empreinte.length >= 8) continue;
+      const entier = /(?<![0-9.])([0-9]+)\.$/.exec(devant)?.[1];
+      if (entier && entier.replace(/^0+/, "").length + s.length <= 17) continue;
+      const liee = /(?<![0-9])([0-9]{15,19})_$/.exec(devant)?.[1] ?? /^_([0-9]{15,19})(?![0-9])/.exec(derriere)?.[1];
+      if (!liee || HORODATAGE.test(liee) || (COURANTE.test(s) && COURANTE.test(liee) && RESEAUX.test(liee) && luhn(liee))) return true;
+    }
+  }
+  return false;
+}
+
 function carteSeule(t: string): boolean {
   for (const m of t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) if (suitesCarte(m[0]).some(luhn)) return true;
   return false;
 }
 /**
- * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID, chacun à sa
- * place pour que rien ne se rejoigne. Une suite de chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie
- * carte, dans n'importe quels groupes. Un texte sans UUID se lit comme avant.
+ * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID. Une suite de
+ * chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie carte, dans n'importe quels groupes. Un texte sans
+ * UUID, où aucun nombre ne touche une lettre, « _ » ou un signe encodé, se lit comme avant.
  */
 function carteDans(t: string): boolean {
-  const sans = t.replace(UUID, (u) => "|".repeat(u.length));
+  const sans = sansUuid(t, UUID);
   if (carteSeule(sans)) return true;
+  // `UUID` trouve aussi les UUID entiers : s'il n'a rien trouvé, il n'y en a pas.
+  const entier = sans === t ? t : sansUuid(t);
+  if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;
   const touche = (debut: number, fin: number) => sans.slice(debut, fin) !== t.slice(debut, fin);
   if (sans === t) return false;
   for (const m of t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g))
