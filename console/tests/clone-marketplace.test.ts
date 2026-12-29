@@ -253,25 +253,39 @@ describe("la recherche", () => {
 
 describe("l'ajout", () => {
   it("pose la question de la planche, le nom en minuscule au début", () => {
-    expect(questionAjout("Gardien de marque")).toEqual(["Ajouter gardien de marque", "à vos agents\u00A0?"]);
-    expect(questionAjout("LinkedIn")[0]).toBe("Ajouter LinkedIn");
-    expect(questionAjout("CV sur mesure")[0]).toBe("Ajouter CV sur mesure");
-    expect(questionAjout("Instagram")[0]).toBe("Ajouter Instagram");
-    expect(questionAjout("Apple Vision Pro")[0]).toBe("Ajouter Apple Vision Pro");
+    expect(questionAjout("Gardien de marque")).toEqual(["Ajouter", "gardien de marque", "à vos agents\u00A0?"]);
+    for (const nom of ["LinkedIn", "CV sur mesure", "Instagram", "Apple Vision Pro"]) expect(questionAjout(nom)[1]).toBe(nom);
   });
 
   it("coupe les lignes d'une fiche entre deux groupes de mots, sans changer un mot", () => {
-    const groupes = (t: string) => auSens(t).split(" ").map((x) => x.replaceAll("\u00A0", " "));
+    const nu = (t: string) => t.replaceAll("\u00A0", " ").replaceAll("\u2060", "");
+    const groupes = (t: string, ou?: "fiche" | "carte" | "nom") => auSens(t, ou).split(" ").map(nu);
     expect(groupes("Organise vos achats et vos stocks")).toEqual(["Organise", "vos achats", "et vos stocks"]);
-    expect(groupes("Soigne votre compte Instagram")).toEqual(["Soigne", "votre compte Instagram"]);
+    expect(groupes("Soigne votre compte Instagram", "carte")).toEqual(["Soigne", "votre compte Instagram"]);
     expect(groupes("Rend l’émotion et l’histoire d’une scène")).toEqual(["Rend", "l’émotion", "et l’histoire", "d’une scène"]);
-    // Un signe double et un guillemet restent avec leur mot.
-    expect(groupes("Rend un verdict net : prêt ou à reprendre")).toEqual(["Rend", "un verdict", "net :", "prêt", "ou à reprendre"]);
-    for (const f of FICHES) for (const t of [f.phrase, ...f.fait.map((x) => x.texte), ...f.quand]) expect(auSens(t)).not.toMatch(/ [:;?!»]|« /);
-    // Trop long pour une carte étroite, le dernier mot reste libre.
-    expect(groupes("Relève les leviers de persuasion présents ou absents").at(-1)).toBe("ou absents");
-    expect(groupes("Décrit une architecture professionnelle")).toEqual(["Décrit", "une architecture", "professionnelle"]);
-    for (const f of FICHES) for (const t of [f.phrase, ...f.fait.map((x) => x.texte), ...f.quand]) expect(auSens(t).replaceAll("\u00A0", " ")).toBe(t.replaceAll("\u00A0", " "));
+    // Un nom garde son adjectif.
+    expect(groupes("Vise les encadrés et résultats enrichis de Google")).toEqual(["Vise", "les encadrés", "et résultats enrichis", "de Google"]);
+    expect(groupes("Explique en amont l’effet fiscal de vos décisions")).toEqual(["Explique", "en amont", "l’effet fiscal", "de vos décisions"]);
+    // Un signe double et un guillemet restent avec leur mot, un mot composé avec sa fin.
+    expect(groupes("Rend un verdict net : prêt ou à reprendre")).toEqual(["Rend", "un verdict net :", "prêt", "ou à reprendre"]);
+    expect(auSens("Vos rendez-vous")).toBe("Vos\u00A0rendez-\u2060vous");
+    // Une suite trop longue pour la place se coupe.
+    expect(groupes("Décrit une architecture professionnelle")).toEqual(["Décrit", "une architecture professionnelle"]);
+    expect(groupes("Décrit une architecture professionnelle", "carte")).toEqual(["Décrit", "une architecture", "professionnelle"]);
+    expect(groupes("Propositions commerciales", "nom")).toEqual(["Propositions", "commerciales"]);
+    // Tout le catalogue : aucun mot changé, aucun signe en tête de ligne, et aucun groupe plus long que sa place (il casserait un mot).
+    const cartes = new Set([...repartition.professions.flatMap((x) => x.specialistes), ...repartition.familles.flatMap((x) => x.vitrine)]);
+    const long = (t: string, ou: "fiche" | "carte" | "nom") => Math.max(...groupes(t, ou).map((g) => g.length));
+    for (const f of FICHES) {
+      const lignes = [...f.fait.map((x) => x.texte), ...f.quand];
+      for (const t of [f.nom, f.phrase, ...lignes]) {
+        expect(nu(auSens(t))).toBe(nu(t));
+        expect(auSens(t)).not.toMatch(/ [:;?!»]|« /);
+      }
+      for (const t of lignes) expect(long(t, "fiche")).toBeLessThanOrEqual(32);
+      expect(long(f.nom, "nom")).toBeLessThanOrEqual(18);
+      if (cartes.has(f.id)) expect(long(f.phrase, "carte")).toBeLessThanOrEqual(22);
+    }
   });
 
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {

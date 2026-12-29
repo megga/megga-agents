@@ -75,12 +75,12 @@ function Rayon({ titre, famille, toutVoir, children }: { titre: string; famille?
   );
 }
 
-/** La question de l'ajout : chaque morceau garde sa ligne entière tant qu'il y tient. */
+/** La question de l'ajout : le nom du métier reste entier tant qu'une ligne lui suffit. */
 function Question({ nom }: { nom: string }) {
-  const [geste, suite] = questionAjout(nom);
+  const [geste, metier, suite] = questionAjout(nom);
   return (
     <>
-      <span className="inline-block">{geste}</span> <span className="inline-block">{suite}</span>
+      {geste} <span className="inline-block">{auSens(metier, "nom")}</span> <span className="inline-block">{suite}</span>
     </>
   );
 }

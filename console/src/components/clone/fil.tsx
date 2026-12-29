@@ -53,7 +53,7 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
         */}
         {(children || cartes) && (
           <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-bulle-base))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
-            {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
+            {children && <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>}
             {cartes}
           </div>
         )}
@@ -65,10 +65,10 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
 export function MessageMoi({ children, pieces, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
   return (
-    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${pieces ? "" : "[overflow-wrap:anywhere]"} ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
       {pieces ? (
         <>
-          {children ? <p className="m-0">{children}</p> : null}
+          {children ? <p className="m-0 [overflow-wrap:anywhere]">{children}</p> : null}
           {pieces}
         </>
       ) : (

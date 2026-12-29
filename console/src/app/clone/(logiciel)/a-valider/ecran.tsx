@@ -376,7 +376,7 @@ export function EcranAValider({
       ref={racine}
       className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[340px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 p-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4"
     >
-      <div className={`flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
+      <div className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
         {enLot.map(([g, l]) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
@@ -438,7 +438,7 @@ export function EcranAValider({
                   if (!ligne.getClientRects().length) racine.current?.querySelector<HTMLElement>("[data-carte]")?.focus();
                 });
               }}
-              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none focus-visible:-outline-offset-2 @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-choisi" : "bg-transparent hover:bg-c-carte"}`}
+              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-choisi" : "bg-transparent hover:bg-c-carte"}`}
             >
               <LogoOutil service={service} />
               <span className="min-w-0">

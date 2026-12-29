@@ -104,20 +104,33 @@ export const metiersMontres = (famille: string | null, q: string): readonly Fich
 /** Les petits mots vont avec celui qui les suit : une ligne ne finit pas sur eux. */
 const PETITS_MOTS = new Set(
   (
-    "à après au aux avant avec ce ces cette chaque chez comme d'un d'une dans de des du en entre est et il la le les leur leurs mais " +
-    "ne nos notre ou où par pour puis qu'il quand que qui sa sans se selon ses si son sont sous sur un une vers vos votre vous"
+    "à après au aux avant avec ce ces cette chaque chez comme comment d'un d'une dans de depuis des deux dont du dès en entre est et " +
+    "hors il jusqu'à jusqu'au jusqu'aux la le les leur leurs mais malgré ne ni nos notre ou où par plusieurs pour puis qu'il quand " +
+    "que quel quelle quelles quelques quels qui quoi sa sans se selon ses si son sont sous sur tous tout toute toutes trois un une " +
+    "vers via vos votre vous"
   ).split(" "),
 );
+const petit = (mot: string): boolean => PETITS_MOTS.has(mot.toLowerCase().replace("’", "'"));
+/** Un groupe qui s'ouvre sur un petit mot, une élision (« l’effet ») ou une parenthèse : la ligne peut se couper avant lui. */
+const souvre = (groupe: string): boolean => petit(groupe.split("\u00A0", 1)[0]!) || /^(?:qu|[cdjlmnst])['’]|^[(«]/i.test(groupe);
+
+/** Ce qu'une ligne garde d'un seul tenant, en caractères, sur l'écran le plus étroit : une ligne de la fiche, la phrase d'une carte, un nom. */
+const SUITES = { fiche: 32, carte: 22, nom: 18 };
 
 /**
- * Le même texte, dont les lignes se coupent entre deux groupes de mots : « Organise vos achats / et vos stocks ». Un signe double
- * (« : », « ? ») et un guillemet restent avec leur mot. Le dernier mot reste avec le groupe d'avant (« votre compte Instagram »)
- * tant que l'ensemble tient dans une carte étroite, 22 caractères.
+ * Le même texte, dont les lignes se coupent entre deux groupes de mots : « Vise les encadrés / et résultats enrichis de Google ».
+ * Restent ensemble un signe double (« : », « ? ») ou un guillemet et son mot, les deux moitiés d'un mot composé, un petit mot et
+ * celui qui le suit, puis les mots pleins qui se suivent (un nom et son adjectif), tant que leur suite tient à cet endroit.
  */
-export function auSens(texte: string): string {
-  const signes = texte.replace(/ (?=[:;?!»])/g, "\u00A0").replace(/« /g, "«\u00A0");
-  const colle = signes.replace(/(\S+) /g, (_, mot: string) => mot + (PETITS_MOTS.has(mot.toLowerCase().replace("’", "'")) ? "\u00A0" : " "));
-  return colle.replace(/([^ ]+) (\S+)$/, (fin, groupe: string, mot: string) => (fin.length <= 22 ? `${groupe}\u00A0${mot}` : fin));
+export function auSens(texte: string, ou: keyof typeof SUITES = "fiche"): string {
+  const signes = texte.replace(/ (?=[:;?!»])/g, "\u00A0").replace(/« /g, "«\u00A0").replace(/-(?=\p{L})/gu, "-\u2060");
+  const unites = signes.replace(/(\S+) /g, (_, mot: string) => mot + (petit(mot) ? "\u00A0" : " ")).split(" ");
+  // De droite à gauche : l'adjectif rejoint son nom avant que le nom rejoigne son verbe.
+  return unites.reduceRight((suite, unite) => {
+    const groupe = suite.split(" ", 1)[0]!;
+    const libre = souvre(groupe) || /[,;:.!?…)]$/.test(unite) || `${unite} ${groupe}`.replaceAll("\u2060", "").length > SUITES[ou];
+    return `${unite}${libre ? " " : "\u00A0"}${suite}`;
+  });
 }
 
 /** Les premiers mots du catalogue qui sont des noms propres : la question garde leur majuscule. */
@@ -126,12 +139,12 @@ const NOMS_PROPRES = new Set(["Apple", "Instagram", "Reddit", "X", "Xiaohongshu"
 /**
  * La question de la confirmation (la planche) : « Ajouter gardien de marque à vos agents ? » (la planche écrit « à votre équipe » ; un seul mot, « agent », docs/clones-et-agents.md, règle 2). La planche met la première
  * lettre en minuscule ; un nom propre (« Instagram ») ou un premier mot qui porte une autre majuscule (« LinkedIn », « CV »)
- * garde la sienne. En deux morceaux : trop longue pour une ligne, elle se coupe entre les deux, jamais dans le nom.
+ * garde la sienne. En trois morceaux : trop longue pour une ligne, elle se coupe avant ou après le nom.
  */
-export function questionAjout(nom: string): [geste: string, suite: string] {
+export function questionAjout(nom: string): [geste: string, metier: string, suite: string] {
   const premier = nom.split(/\s/)[0] ?? "";
   const garder = NOMS_PROPRES.has(premier) || /\p{Lu}/u.test(premier.slice(1));
-  return [`Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)}`, "à vos agents\u00A0?"];
+  return ["Ajouter", garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1), "à vos agents\u00A0?"];
 }
 
 /**

@@ -104,7 +104,7 @@ export function Ligne({ f, choisi, voir, equipe }: Props) {
 /**
  * L'icône et le bouton tiennent la première rangée, le texte la seconde : les boutons des trois cartes sont à la même hauteur,
  * quelle que soit la longueur du texte. Au téléphone, tout tient sur une rangée, sauf sur un écran trop étroit pour un groupe de
- * mots (320 px).
+ * mots (moins de 360 px).
  */
 export function Carte({ f, choisi, voir, equipe }: Props) {
   return (
@@ -114,9 +114,9 @@ export function Carte({ f, choisi, voir, equipe }: Props) {
     >
       <Voir f={f} voir={voir} />
       <Icone id={f.id} className="col-start-1 row-start-1 size-12" />
-      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 text-balance @max-[340px]/liste:col-span-full @max-[340px]/liste:row-start-2 @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
-        <b className={`line-clamp-2 ${NOM}`}>{f.nom}</b>
-        <span className={`line-clamp-3 [overflow-wrap:anywhere] ${PHRASE}`}>{auSens(f.phrase)}</span>
+      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 text-balance @max-[350px]/liste:col-span-full @max-[350px]/liste:row-start-2 @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
+        <b className={`line-clamp-2 ${NOM}`}>{auSens(f.nom, "nom")}</b>
+        <span className={`line-clamp-3 [overflow-wrap:anywhere] ${PHRASE}`}>{auSens(f.phrase, "carte")}</span>
       </span>
       <Geste f={f} equipe={equipe} className="col-start-3 row-start-1" />
     </li>

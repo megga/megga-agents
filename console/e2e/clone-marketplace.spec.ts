@@ -15,6 +15,7 @@ const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-marketplace";
 const TRAVAIL = "Je tiens un restaurant à Lyon.";
 const M = `${APP}/clone/marketplace`;
 const FISCALISTE = "finance-tax-strategist";
+const PROPOSITIONS = "sales-proposal-strategist";
 
 /** Le dernier code reçu par e-mail, dans la boîte du faux courriel. */
 async function codeRecu(): Promise<string> {
@@ -208,6 +209,14 @@ test("la Marketplace : « Pour vous », les familles et les fiches dans l'histor
     await expect(fiche).toHaveCount(0);
     await page.goBack();
     await expect(fiche.getByRole("heading", { name: "Bras droit" })).toBeVisible();
+  });
+
+  await test.step("au téléphone, un long nom tient sur une ligne, dans la fiche et dans la question", async () => {
+    await page.goto(`${M}?fiche=${PROPOSITIONS}`);
+    await expect(fiche.getByRole("heading", { name: "Propositions commerciales" })).toHaveCSS("height", "26px");
+    await fiche.getByRole("button", { name: "Ajouter Propositions commerciales" }).click();
+    const question = page.getByRole("dialog", { name: "Ajouter propositions commerciales à vos agents\u00A0?" });
+    await expect(question.getByText("propositions commerciales", { exact: true })).toHaveCSS("height", "28px");
   });
 
   expect(erreurs).toEqual([]);

@@ -79,14 +79,15 @@ export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
           >
             {montree && (
               <>
-                {/* La croix sur la rangée du bouton : à la même hauteur, même quand le nom prend deux lignes. */}
-                <div className="flex flex-none items-center gap-4 pt-6 pr-4 pl-6 max-[700px]:gap-3 max-[700px]:px-4 max-[700px]:pt-5 max-[700px]:pr-3">
+                {/* La croix sur la rangée du bouton : à la même hauteur, même quand le nom prend deux lignes. Un écran étroit n'a pas la
+                    place d'un long nom (« Approvisionnement ») entre l'icône et le bouton : il passe dessous, comme dans une carte. */}
+                <div className="flex flex-none items-center gap-4 pt-6 pr-4 pl-6 max-[700px]:gap-3 max-[700px]:px-4 max-[700px]:pt-5 max-[700px]:pr-3 max-[480px]:flex-wrap">
                   <Icone id={montree.id} className="size-14 max-[700px]:size-12" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <DialogPrimitive.Title className="m-0 text-[20px] leading-[26px] font-medium tracking-[-0.4px] text-c-texte [overflow-wrap:anywhere]">{montree.nom}</DialogPrimitive.Title>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 max-[480px]:order-last max-[480px]:basis-full">
+                    <DialogPrimitive.Title className="m-0 text-[20px] leading-[26px] font-medium tracking-[-0.4px] text-balance text-c-texte [overflow-wrap:anywhere]">{auSens(montree.nom, "nom")}</DialogPrimitive.Title>
                     <DialogPrimitive.Description className="m-0 text-[13px] leading-[18px] text-c-texte-2">{auSens(nomFamille(montree.id))}</DialogPrimitive.Description>
                   </div>
-                  <Geste f={montree} equipe={equipe} />
+                  <Geste f={montree} equipe={equipe} className="max-[480px]:ml-auto" />
                   <DialogClose
                     aria-label={T.fermer}
                     className="-ml-2 grid size-10 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-2 hover:bg-c-creux hover:text-c-texte max-[700px]:-ml-1"
