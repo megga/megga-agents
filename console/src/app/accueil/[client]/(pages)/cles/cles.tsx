@@ -18,7 +18,8 @@ import { T } from "@/lib/textes";
 // L'écran Clés d'API : ce que le développeur appelle, une clé neuve pour un logiciel (montrée une seule fois), et les clés en
 // service, chacune à retirer. Chaque geste se confirme ; un refus de l'atelier (cinq clés au plus) dit sa raison. Un agent
 // endormi se réveille d'abord : l'écran le dit pendant l'attente. La liste se relit après chaque geste, même refusé : une réponse
-// perdue a pu suivre un geste fait.
+// perdue a pu suivre un geste fait. Une clé créée, elle ne se relit qu'à la fermeture de sa fenêtre : une relecture en panne
+// remplace l'écran, et ferait perdre une clé qu'on ne reverra plus.
 
 /** Une clé telle que l'écran la montre : jamais la clé elle-même, que l'atelier ne garde pas. */
 export type CleVue = { id: string; logiciel: string; creeLe: string | null };
@@ -39,12 +40,13 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
     try {
       const r = await envoyer<{ cle: string }>(url, "POST", { logiciel });
       setLogiciel("");
-      setSecret(r?.cle ?? null);
+      if (r?.cle) setSecret(r.cle);
+      else router.refresh();
     } catch (e) {
       setErreur(refusNet(e) ? refusDe(e).erreur : T.cleIncertaine);
+      router.refresh();
     } finally {
       setEnvoi(false);
-      router.refresh();
     }
   }
 
@@ -99,7 +101,7 @@ export function EcranCles({ client, adresse, cles }: { client: string; adresse: 
       ) : (
         <p className="m-0 text-[14.5px] text-muted-ink">{TA.videCles}</p>
       )}
-      <SecretUnique phrase={T.cleUneFois} valeur={secret} onFermer={() => setSecret(null)} />
+      <SecretUnique phrase={T.cleUneFois} valeur={secret} onFermer={() => (setSecret(null), router.refresh())} />
       {fenetre}
     </>
   );

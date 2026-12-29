@@ -1,11 +1,13 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CreerCle, InviterEntreprise } from "@/app/admin/(espace)/entreprises/[id]/acces/acces";
 import { AjouterProposition, LignesVoix } from "@/app/admin/(espace)/reglages/propositions";
 import { EcranCles } from "@/app/accueil/[client]/(pages)/cles/cles";
 import { Confirmation } from "@/components/admin/confirmation";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { useBranchements } from "@/components/console/accueil-offre";
+import { SecretUnique } from "@/components/admin/secret";
 import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 
@@ -78,7 +80,16 @@ describe("les clés d'API", () => {
     finir(new Response(null, { status: 204 }));
     await retrait;
     expect(effet()).toBe(T.retirerCleEffet);
-    expect(relire).toHaveBeenCalledTimes(2);
+    expect(relire).toHaveBeenCalledTimes(1);
+  });
+
+  it("une clé créée reste montrée sans que rien se relise ; la liste se relit à la fermeture de sa fenêtre", async () => {
+    repondre.mockImplementation(() => Promise.resolve(Response.json({ cle: "mga_x" }, { status: 201 })));
+    await creer();
+    const secret = () => elements(ecran(), SecretUnique)[0].props as { valeur: string | null; onFermer: () => void };
+    expect([secret().valeur, relire.mock.calls.length]).toEqual(["mga_x", 0]);
+    secret().onFermer();
+    expect([secret().valeur, relire.mock.calls.length]).toEqual([null, 1]);
   });
 
   it("une création sans réponse à temps : la liste se relit, et la phrase dit quoi faire d'une clé restée là", async () => {
@@ -154,5 +165,43 @@ describe("les voix proposées", () => {
     await vi.waitFor(() => expect(relire).toHaveBeenCalledTimes(1));
     expect(envois[0].corps).toEqual({ voix: [voix[0]], outils: [], empreinte: "abc" });
     expect(elements(lignes(), "p").map((x) => x.props.children)).toEqual([TA.propositionsChangees]);
+  });
+});
+
+describe("ce que l'équipe crée pour une entreprise, montré une seule fois", () => {
+  const jouer = async (rendre: () => unknown) => {
+    const ecran = () => {
+      react.rang = 0;
+      return rendre();
+    };
+    const secret = () => elements(ecran(), SecretUnique)[0].props as { valeur: string | null; onFermer: () => void };
+    await (elements(ecran(), "form")[0].props as { onSubmit: (e: unknown) => Promise<void> }).onSubmit({ preventDefault: () => {} });
+    return secret;
+  };
+
+  it("une clé, puis le lien d'une invitation : rien ne se relit tant que la fenêtre est ouverte", async () => {
+    vi.stubGlobal("window", { location: { origin: "https://console.test" } });
+    for (const [rendre, corps, montre] of [
+      [() => CreerCle({ id: "agence-essai" }), { cle: "mga_x" }, "mga_x"],
+      [() => InviterEntreprise({ id: "agence-essai", nom: "Agence", role: "exploitation", jours: 7 }), { lien: "/admin/invitation/x" }, "https://console.test/admin/invitation/x"],
+    ] as const) {
+      Object.assign(react, { etats: [], rang: 0 });
+      relire.mockReset();
+      repondre.mockImplementation(() => Promise.resolve(Response.json(corps, { status: 201 })));
+      if ("lien" in corps) {
+        rendre();
+        react.etats[react.etats.indexOf("")] = "camille@agence.test"; // l'adresse saisie
+      }
+      const secret = await jouer(rendre);
+      expect([secret().valeur, relire.mock.calls.length]).toEqual([montre, 0]);
+      secret().onFermer();
+      expect([secret().valeur, relire.mock.calls.length]).toEqual([null, 1]);
+    }
+  });
+
+  it("une clé dont la réponse s'est perdue : la liste se relit tout de suite", async () => {
+    repondre.mockImplementation(refus(504, "trop lent"));
+    const secret = await jouer(() => CreerCle({ id: "agence-essai" }));
+    expect([secret().valeur, relire.mock.calls.length]).toEqual([null, 1]);
   });
 });

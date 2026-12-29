@@ -64,8 +64,9 @@ export function InviterEntreprise({ id, nom, role, jours }: { id: string; nom: s
       const r = await envoyer<{ lien: string }>("/api/admin/equipe/invitations", "POST", { courriel: courriel.trim(), role, externe: true, perimetre: [id], finAcces: null });
       setOuvert(false);
       // Le lien d'un client est déjà complet (l'adresse de l'espace client) ; sans elle, en local, il est relatif.
-      setLien(r ? new URL(r.lien, window.location.origin).href : null);
-      router.refresh();
+      // Relu à la fermeture de la fenêtre du lien : une relecture en panne remplacerait l'écran, et le lien serait perdu.
+      if (r) setLien(new URL(r.lien, window.location.origin).href);
+      else router.refresh();
     } catch (x) {
       setErreur(refusDe(x).erreur);
     } finally {
@@ -98,7 +99,7 @@ export function InviterEntreprise({ id, nom, role, jours }: { id: string; nom: s
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.inviter} pret={pret} envoi={envoi} />
         </form>
       </Fenetre>
-      <SecretUnique valeur={lien} onFermer={() => setLien(null)} />
+      <SecretUnique valeur={lien} onFermer={() => (setLien(null), router.refresh())} />
     </>
   );
 }
@@ -192,12 +193,14 @@ export function CreerCle({ id }: { id: string }) {
       const debit = parMinute.trim() === "" ? {} : { par_minute: Number(parMinute) };
       const r = await envoyer<{ cle: string }>(`${client(id)}/cles`, "POST", { logiciel: logiciel.trim(), ...debit });
       setOuvert(false);
-      setSecret(r?.cle ?? null);
+      // Relu à la fermeture de la fenêtre de la clé : une relecture en panne remplacerait l'écran, et la clé serait perdue.
+      if (r?.cle) setSecret(r.cle);
+      else router.refresh();
     } catch (x) {
       setErreur(refusDe(x).erreur);
+      router.refresh(); // même après un échec : une réponse perdue a pu suivre une clé créée
     } finally {
       setEnvoi(false);
-      router.refresh(); // même après un échec : une réponse perdue a pu suivre une clé créée
     }
   }
 
@@ -229,7 +232,7 @@ export function CreerCle({ id }: { id: string }) {
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.creer} pret={!!logiciel.trim()} envoi={envoi} />
         </form>
       </Fenetre>
-      <SecretUnique valeur={secret} onFermer={() => setSecret(null)} />
+      <SecretUnique valeur={secret} onFermer={() => (setSecret(null), router.refresh())} />
     </>
   );
 }
