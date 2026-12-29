@@ -116,7 +116,7 @@ function CarteSource({ source: s, lien, occupe, demander }: { source: Source; li
       </div>
       {choisie && (
         <div className="flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-c-jauge-fond" role="progressbar" aria-label={nom} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)} aria-valuetext={TC.lus(lus, sur)}>
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-c-piste" role="progressbar" aria-label={nom} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)} aria-valuetext={TC.lus(lus, sur)}>
             <div className="h-full rounded-full bg-c-jauge transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ width: `${Math.round(part * 100)}%` }} />
           </div>
           <span className="flex-none text-[13px] tabular-nums text-muted-ink">{TC.lus(lus, sur)}</span>

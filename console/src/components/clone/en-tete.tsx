@@ -18,7 +18,7 @@ export function EnTeteEcran({ titre, retour, large = false, children }: {
     <header className="flex-none px-8 pt-8 @max-[700px]:px-4 @max-[700px]:pt-3">
       <div className={`${COLONNE(large)} flex flex-col items-start gap-1.5`}>
         {retour && (
-          <Link href={retour.href} className="-ml-2 flex h-9 items-center gap-1.5 rounded-[20px] pr-2.5 pl-1.5 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-carte hover:text-c-texte">
+          <Link href={retour.href} className="-ml-2 flex h-9 items-center gap-1.5 rounded-[10px] pr-2.5 pl-1.5 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-carte hover:text-c-texte">
             <IconeClone nom="chevronGauche" className="size-[18px]" />
             {retour.nom}
           </Link>

@@ -694,7 +694,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
       >
         <div className={COLONNE}>
           {plusAnciens && (
-            <button type="button" onClick={() => void remonter()} className="self-center rounded-full px-3 py-1 text-[12.5px] font-medium text-c-texte-3 hover:bg-c-carte hover:text-c-texte">
+            <button type="button" onClick={() => void remonter()} className="self-center rounded-[10px] px-3 py-1 text-[12.5px] font-medium text-c-texte-3 hover:bg-c-carte hover:text-c-texte">
               {TC.plusAnciens}
             </button>
           )}

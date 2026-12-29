@@ -442,13 +442,20 @@ export const TC = {
     domaines: "Domaines",
     tous: "Tous",
     pourVous: "Pour vous",
-    tousAgents: "Tous les agents",
+    // Les cinq familles, par leur clé dans l'adresse (clone-marketplace-familles.json).
+    familles: {
+      "marketing-ventes-design": "Marketing, ventes et design",
+      "finance-gestion": "Finance et gestion",
+      "metiers-sante": "Métiers et santé",
+      "savoirs-recherche": "Savoirs et recherche",
+      technique: "Technique",
+    } as Record<string, string>,
+    toutVoir: "Tout voir",
     vide: "Aucun métier trouvé",
     ajouter: "Ajouter",
     ouvrir: "Ouvrir",
     annuler: "Annuler",
     fait: "Ce qu’il fait pour vous",
-    methode: "Sa méthode",
     quand: "Quand l’appeler",
     fermer: "Fermer",
     // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
