@@ -13,7 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { litUneApplication, workflowDe } from "../../commun/workflows";
+import { litUneApplication, nomDuWorkflow, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -1498,6 +1498,12 @@ export class Titulaire extends DurableObject<Env> {
     return agents.lister(this.m);
   }
 
+  /** Ce que cet agent sait faire, et ce que cela coûte en crédits ; null s'il n'existe pas. */
+  async savoirFaire(id: number): Promise<workflows.SavoirFaire[] | null> {
+    this.m.titulaire;
+    return agents.savoirFaireDe(this.m, id);
+  }
+
   async creerAgent(corps: Record<string, unknown>): Promise<agents.Ecriture> {
     return this.enSerie(async () => {
       this.m.titulaire;
@@ -2547,12 +2553,32 @@ export class Titulaire extends DurableObject<Env> {
     // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
     const exige = this.env.PLANCHER_PREUVE === "1";
     // Un outil tiers sort par son service et son genre, dans la carte comme dans son aperçu (V2) : le plancher se lit avant.
+    const groupes = await this.lancementsEnGroupe();
     return (await validation.attente(m)).map((v) => ({
       ...v,
       outil: tiers.outilVuDehors(v.outil, v.genre),
       apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
       plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, v.entree),
+      lancement: groupes.get(v.id) ?? null,
     }));
+  }
+
+  /**
+   * Les propositions que « Tout valider pour ce workflow » laisserait partir (validerWorkflow), par leur numéro, avec leur
+   * lancement : l'écran n'offre le bouton que sur elles. Rien n'y est décidé : au clic, chacune est revue avec les mêmes gardes.
+   */
+  private async lancementsEnGroupe(): Promise<Map<number, { id: string; nom: string }>> {
+    const m = this.m;
+    const l = new Map<number, { id: string; nom: string }>();
+    for (const v of m.sql<{ id: number; tache: string; workflow: string; genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }>(
+      "SELECT v.id, v.tache, w.workflow, v.genre, v.motif, v.outil, v.entree_c, v.raison FROM a_valider v JOIN workflows w ON w.id = v.tache WHERE v.etat = 'en_attente' AND v.expire_le > ? ORDER BY v.id",
+      Date.now(),
+    )) {
+      const g = workflowDe(v.workflow);
+      if (!g || litUneApplication(g) || agents.repos(m, agents.agentDeLaTache(m, v.tache)) || this.workflowArrete(v.tache)) continue;
+      if (await this.workflowEnGroupe(v)) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
+    }
+    return l;
   }
 
   /**

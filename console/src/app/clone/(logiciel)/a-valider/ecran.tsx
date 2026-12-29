@@ -248,14 +248,24 @@ export function EcranAValider({
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
-  const validerLot = async (g: string, l: Carte[]) => {
+  // Les cartes d'un même lancement, deux au moins ; pas quand elles sont toutes dans un lot déjà offert au-dessus.
+  const lancements = new Map<string, { titre: string; l: Carte[] }>();
+  for (const c of liste) if (c.lancement) lancements.set(c.lancement.id, { titre: c.lancement.titre, l: [...(lancements.get(c.lancement.id)?.l ?? []), c] });
+  const groupes: { cle: string; titre: string; l: Carte[]; corps: Record<string, unknown> }[] = [
+    ...enLot.map(([g, l]) => ({ cle: g, titre: TC.genresAction[g], l, corps: { geste: "lot", domaine: g.split(":")[0], genre: g.split(":")[1] } })),
+    ...[...lancements]
+      .filter(([, { l }]) => l.length > 1 && !enLot.some(([, x]) => l.every((c) => x.includes(c))))
+      .map(([id, { titre, l }]) => ({ cle: id, titre, l, corps: { geste: "lancement", lancement: id } })),
+  ];
+  /** La carte part-elle avec le groupe en route ? Ses gestes attendent alors. */
+  const dansLeLot = (c: Carte) => lotEnRoute !== null && ((!!c.lot && groupe(c) === lotEnRoute) || c.lancement?.id === lotEnRoute);
+  const validerLot = async (g: string, l: Carte[], corps: Record<string, unknown>) => {
     if (cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
     setNote(null);
     setLotEnRoute(g);
     try {
-      const [domaine, genre] = g.split(":");
       const ids = l.map((c) => c.id);
-      const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids });
+      const r = await poster("/api/clone/a-valider", { ...corps, ids });
       // Le clone attend désormais : la page se relit, « Tout valider » s'éteint ; le refus se dit en attendant.
       if (r.corps.attente === true) {
         setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
@@ -387,16 +397,16 @@ export function EcranAValider({
     >
       <div className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
-        {enLot.map(([g, l]) => (
+        {groupes.map(({ cle: g, titre, l, corps }) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
-            <b className="min-w-0 truncate text-[14px] font-medium">{TC.genresAction[g]}</b>
+            <b className="min-w-0 text-[14px] leading-5 font-medium">{titre}</b>
             <button
               type="button"
               className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
               disabled={l.some((c) => corrigees.has(c.id) || !montrees.has(c.id))}
               aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
-              aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
-              onClick={() => void validerLot(g, l)}
+              aria-label={`${TC.toutValider(l.length)}\u00a0: ${titre}`}
+              onClick={() => void validerLot(g, l, corps)}
             >
               {TC.toutValider(l.length)}
             </button>
@@ -420,7 +430,7 @@ export function EcranAValider({
             const montreeIci = aLEcran(c.id);
             const lignes = lignesDeCarte(
               { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
-              { attend: figee || enRoute.has(c.id) || (lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute), eteinte: cloneAttend },
+              { attend: figee || enRoute.has(c.id) || dansLeLot(c), eteinte: cloneAttend },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
               { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
             );
@@ -472,7 +482,7 @@ export function EcranAValider({
           }}
           partie={partie}
           stable={stable}
-          bloquee={lotEnRoute !== null && !!courant.lot && groupe(courant) === lotEnRoute}
+          bloquee={dansLeLot(courant)}
           eteinte={cloneAttend}
           occuper={occuper}
           facteurs={facteurs}

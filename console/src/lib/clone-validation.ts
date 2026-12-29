@@ -2,6 +2,7 @@
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
 import { applicationDe } from "./clone-cle";
+import { motsDe } from "./clone-savoir-faire";
 import { logoAdmis } from "./clone-outils";
 import { LOGOS } from "./clone-utilisation";
 import { TC } from "./textes-clone";
@@ -47,11 +48,22 @@ export type Carte = {
   plancher?: boolean;
   cree: string;
   expire: string;
+  /** Le lancement d'où vient la carte, quand ses cartes peuvent se valider ensemble : son numéro et son titre. */
+  lancement?: { id: string; titre: string };
   /** Les pièces jointes de ce mail qui n'existent plus : le moteur ne les met pas dans l'aperçu, et refuse l'envoi. */
   piecesDisparues?: number;
 };
 /** La carte telle que la porte la rend : `entree`, l'action brute, ne va jamais au navigateur. */
-export type CarteLue = Carte & { entree?: unknown };
+export type CarteLue = Omit<Carte, "lancement"> & { entree?: unknown; lancement?: unknown };
+
+/** Le numéro d'un lancement, tel que la porte l'accepte. */
+export const estLancement = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
+
+function lancementLu(v: unknown): Carte["lancement"] {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  const mots = typeof o?.nom === "string" ? motsDe(o.nom) : null;
+  return mots && estLancement(o?.id) ? { id: o.id, titre: mots.titre } : undefined;
+}
 
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
 export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
@@ -197,7 +209,8 @@ function piecesDisparues(x: CarteLue): number {
 export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
   const disparues = piecesDisparues(x);
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(disparues ? { piecesDisparues: disparues } : {}) };
+  const lancement = lancementLu(x.lancement);
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(disparues ? { piecesDisparues: disparues } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */
