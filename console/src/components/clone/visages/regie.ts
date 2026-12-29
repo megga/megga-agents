@@ -279,7 +279,8 @@ function avancer(n: number) {
   const secondes = Math.min(0.05, (n - derniere) / 1000);
   derniere = n;
   for (const v of [...poses.values()]) if (v.dessin && ratee(v.nom)) fixer(v);
-  const suivis = [...poses.values()].filter((v) => present(v) && (v.dessin || !couvert(v)));
+  // Sous une fenêtre ouverte, aucun visage de plus ne se dessine, sauf ceux qui s'endorment : la pause se demande dans les Réglages.
+  const suivis = [...poses.values()].filter((v) => present(v) && (v.dessin || v.humeur === "dort" || !couvert(v)));
   if (!moteur) {
     if (suivis.length) charger();
     return endormir();

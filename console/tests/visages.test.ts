@@ -667,6 +667,20 @@ describe("la régie", () => {
     expect(Math.max(...suite.slice(1).map((o, i) => suite[i] - o))).toBeLessThan(0.2);
   });
 
+  it("mis en pause depuis les Réglages, ouverts par-dessus la conversation, il ferme les yeux sans attendre leur fermeture", async () => {
+    const ecran = page.poser("MAIN");
+    const derniere = montrer("bulle", "Tilo", { largeur: 32, dans: ecran });
+    await pret();
+    ecran.setAttribute("inert", "");
+    derniere.reposer("dort");
+    const davant = montrer("bulle", "Tilo", { largeur: 32, humeur: "dort", eveille: true, dans: ecran });
+    await page.passer(1500);
+    for (const { toile } of [derniere, davant]) expect(toile && dernierDe(toile)).toMatchObject({ ouvG: 0, ouvD: 0 });
+    davant.retirer();
+    await page.passer(1500);
+    expect(etatDe(davant)).toEqual(FIXE);
+  });
+
   it("au repos, aucune image n'est demandée ; sans personne qui vit, un visage cligne de temps en temps", async () => {
     for (const nom of ["Nilo", "Mimo", "Lumo"] as const) montrer("barre", nom);
     const tete = montrer("fiche-tete", "Brio");
