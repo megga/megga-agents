@@ -98,6 +98,30 @@ describe("les tirets d'Unicode", () => {
       ]) expect(sas(avec(t, tiret), (t.match(/martin durand/i) ?? []).map((valeur) => ({ genre: "personne", valeur }))).sorti, avec(t, tiret)).toBe(avec(sorti, tiret));
   });
 
+  it("deux valeurs collées par « - » se masquent chacune aussi", () => {
+    for (const [t, sorti] of [
+      ["julie.martin@exemple.fr-paul.durand@client.ch", "[COURRIEL_1]-[COURRIEL_2]"],
+      ["paul@exemple.ch-julie.martin@exemple.ch-marc.dupont@exemple.ch", "[COURRIEL_1]-[COURRIEL_2]-[COURRIEL_3]"],
+      ["a@mail.mon-domaine.ch\u2014paul.durand@exemple.ch", "[COURRIEL_1]\u2014[COURRIEL_2]"],
+      ["02 555 01 23-julie@exemple.fr", "[TELEPHONE_1]-[COURRIEL_1]"],
+      ["(415) 555-0134-julie@exemple.fr", "[TELEPHONE_1]-[COURRIEL_1]"],
+      ["+41 79 555-01-23-julie@exemple.fr", "[TELEPHONE_1]-[COURRIEL_1]"],
+      ["079/555 01 23-julie@exemple.fr", "[TELEPHONE_1]-[COURRIEL_1]"],
+      ["Paul Durand-paul.durand@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]"],
+      ["Hélène Müller-Roy-helene@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]"],
+      ["paul@exemple.ch-Dr.Martin Durand", "[COURRIEL_1]-Dr.[PERSONNE_1]"],
+      ["paul@exemple.ch-réf.AB12345", "[COURRIEL_1]-réf.[NUMERO_1]"],
+    ]) expect(sas(t).sorti, t).toBe(sorti);
+  });
+
+  it("une adresse à « - » reste entière", () => {
+    for (const a of ["Jean-pierre@exemple.ch", "Jean-Pierre.Dupont@exemple.ch", "2024-paul@exemple.ch", "a@mail.mon-domaine.ch", "Paul@Mail.Mon-Domaine.CH", "a@mail.mon-client.ch", "paul@exemple.ch-claire.bernard", "paul@exemple.ch-Claire.Bernard"])
+      for (const devant of ["", "Contact ", "Lot 12 "]) expect(sas(devant + a), devant + a).toEqual({ sorti: `${devant}[COURRIEL_1]`, jetons: { "[COURRIEL_1]": a } });
+    // Une description d'outil ne masque pas les noms : le nom reste à l'adresse.
+    const table = nouvelleTable();
+    expect(pseudonymiser("Paul Durand-paul.durand@exemple.fr", table, [], false, undefined, false).texte).toBe("Paul [COURRIEL_1]");
+  });
+
   it("un mot devant une incise n'est pas à l'adresse, même connue", () => {
     for (const tiret of INCISES)
       for (const connus of [[], [{ genre: "courriel", valeur: "paul@exemple.ch" }]] as Connu[][])
@@ -116,6 +140,8 @@ describe("les tirets d'Unicode", () => {
         ["079 555 01 23_14:30", "[TELEPHONE_1]_14:30"],
         ["415-555-0134_2026 12 rue du Lac", "[TELEPHONE_1]_2026 [ADRESSE_1]"],
         ["dossier FR-2026-00123_02 555 01 23", "dossier [NUMERO_1]_[TELEPHONE_1]"],
+        ["dossier FR-2026-00987_1003 Lausanne", "dossier [NUMERO_1]_1003 Lausanne"],
+        ["1 250.00_1 250.00\\n12 rue du Moulin", "1 250.00_1 250.00\\n[ADRESSE_1]"],
         ["01.02_079 555 01 23", "01.02_[TELEPHONE_1]"],
         ["+41 44 123 45_67_89", "[TELEPHONE_1]"],
         ["https://carte.exemple.ch/a,0.143212345 _ voir", "[LIEN_1] _ voir"],

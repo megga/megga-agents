@@ -942,6 +942,8 @@ const PLAGE = BOUTS.map(([a, b = a]) => `(?<=(?<![\\d+(][.,:/-]?|(?<![.:h]\\d)\\
 const TIRET_LU = new RegExp(`(?!${PLAGE})${AUTRE_TIRET.source}`, "gu");
 /** Ce qu'un tiret colle à un téléphone sans en être : une heure, une date ou une année. */
 const APRES_LUI = new RegExp(`^${SUR_LA_LIGNE}?[${TIRET}]${SUR_LA_LIGNE}?(?:\\d\\d?[:h]\\d\\d|${DATE_ENTIERE}|(?:19|20)\\d\\d(?!\\d))`, "u");
+/** Le « 00 » d'une référence ou d'un montant, qu'un tiret colle au nombre suivant (« FR-2026-00987–1003 Lausanne », « 1 250.00–1 250.00 »). */
+const FIN_DE_NOMBRE = new RegExp(`^\\d[.,${TIRET}]00(?:\\d{3}|(?!\\d))`, "u");
 /**
  * Ce que `trouver` prend dans un texte tel qu'il est écrit, et avec ses tirets lus « - » (« 079‑555‑01‑23 ») : lu ainsi, un tiret qui
  * précède un numéro (« 14h–079/555 01 23 ») le cacherait. Ce qui se chevauche ne fait qu'un, sauf ce qui n'est pas au téléphone déjà
@@ -952,12 +954,13 @@ function selonTirets(brut: string, trouver: (l: Lecture) => Plage[]): Plage[] {
   const ecrites = trouver(tel);
   if (brut.search(AUTRE_TIRET) < 0) return ecrites;
   let i = 0;
-  const lues = trouver(relire(tel, TIRET_LU, () => "-")).map(([debut, fin]): Plage => {
+  const lues = trouver(relire(tel, TIRET_LU, () => "-")).flatMap(([debut, fin]): Plage[] => {
     while (i < ecrites.length && ecrites[i][1] <= debut) i++;
     const e = ecrites[i];
-    if (!e || e[0] >= fin) return [debut, fin];
+    if (FIN_DE_NOMBRE.test(brut.slice(Math.max(0, debut - 2), debut + 6))) return [];
+    if (!e || e[0] >= fin) return [[debut, fin]];
     const devant = debut < e[0] && /[+0]/.test(brut[e[0]]) && brut[debut] !== "+";
-    return [devant ? e[0] : debut, fin > e[1] && APRES_LUI.test(brut.slice(e[1], e[1] + 16)) ? e[1] : fin];
+    return [[devant ? e[0] : debut, fin > e[1] && APRES_LUI.test(brut.slice(e[1], e[1] + 16)) ? e[1] : fin]];
   });
   const plages: Plage[] = [];
   for (const [debut, fin] of [...ecrites, ...lues].sort((a, b) => a[0] - b[0])) {
@@ -1168,12 +1171,30 @@ function referencesConnues(t: Morceau[], connus: Connu[], table: Table, compter:
   return t;
 }
 /**
+ * Ce qu'un « - » colle devant une adresse sans en être, tiret compris : la fin d'un téléphone (« 02 555 01 23-julie@… »), ou celle d'un nom que
+ * l'adresse répète (« Paul Durand-paul.durand@… »). Un autre mot reste à elle (« Contact Jean-pierre@… »), sinon elle serait celle d'un tiers.
+ */
+function colleDevant(m: string, ou: number, dans: string, noms: boolean): number {
+  const chiffres = m.match(/^(?:\d[\d-]{0,40})?\d(?=-\p{L})/u)?.[0];
+  if (chiffres) {
+    const x = dans.slice(Math.max(0, ou - 48), ou + chiffres.length);
+    return selonTirets(x, telephonesLus).at(-1)?.[1] === x.length ? chiffres.length + 1 : 0;
+  }
+  const nom = noms && m.match(/^\p{Lu}[\p{Ll}'’]{1,40}(?:-\p{Lu}[\p{Ll}'’]{1,40}){0,3}(?=-\p{L})/u)?.[0];
+  const prenom = nom && dans.slice(Math.max(0, ou - 48), ou).match(PRENOM_DEVANT)?.[1];
+  if (!prenom) return 0;
+  const plier = (x: string) => x.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const reste = plier(m.slice(nom.length, m.indexOf("@")));
+  return [prenom, nom].some((x) => reste.includes(plier(x))) ? nom.length + 1 : 0;
+}
+const PRENOM_DEVANT = new RegExp(`(?<![${LETTRE}])(\\p{Lu}[\\p{Ll}'’]{2,40})${SUR_LA_LIGNE}$`, "u");
+/**
  * Les adresses e-mail, connues ou non. Sans « @ », aucune : le motif n'est pas lancé (il relit chaque mot depuis chacune de ses lettres,
  * sur mille signes au plus). Le tiret ou le point qui la précède (« -paul@… ») est au texte. Des mots à majuscule collés après une
  * adresse en minuscules (« …@exemple.fr.Merci ») sont ceux de la phrase suivante ; un mot tout en capitales est la fin de l'adresse
  * (« …@exemple.com.BR »). Une seconde adresse collée à la première (« …@exemple.fr.julie@… ») commence après son dernier point.
  */
-function masquerCourriels(t: Morceau[], table: Table, compter: (j: string) => string, prise: (adresse: string, la: number) => boolean = () => true): Morceau[] {
+function masquerCourriels(t: Morceau[], table: Table, compter: (j: string) => string, prise: (adresse: string, la: number) => boolean = () => true, noms = true): Morceau[] {
   if (!t.some((x) => !x.jeton && x.texte.includes("@"))) return t;
   // Un autre tiret que « - » n'est à l'adresse, avant son « @ », que derrière un mot en minuscules (« jean–pierre@… »), ou à majuscule si
   // aucun mot ne le précède (« Jean‑Pierre@… ») : ailleurs, il sépare un nom ou un numéro d'elle.
@@ -1184,13 +1205,26 @@ function masquerCourriels(t: Morceau[], table: Table, compter: (j: string) => st
   // Derrière un domaine complet, il ouvre autre chose (« …@exemple.fr—paul.durand@… »), sauf un trait d'union dans un sous-domaine
   // (« …@mail.mon‑domaine.ch ») : ni seconde adresse, ni majuscule, ni chiffre collé, ni titre derrière lui.
   const complete = new RegExp(`^[^@]+@[^]*?\\.\\p{L}{2,}(?=\\.?(?!-)[${TIRET}])`, "u");
+  // « - » est bien plus souvent à un domaine : seuls une seconde adresse, un titre et son nom, ou une référence en ouvrent une autre.
+  const titre = new RegExp(`^-${TITRE_POINT}\\p{Lu}`, "u");
+  const reference = new RegExp(`^-(?i:${ANNONCE})`, "u");
   const sousDomaine = new RegExp(`^[${TRAIT}](?!${TITRE_POINT})[^\\p{Lu}]*\\.\\p{L}{2,}(?=\\.\\p{Lu}|$)`, "u");
   const seule = new RegExp(`^[^@]+@[\\p{Ll}\\p{N}.${TIRET}]+\\.\\p{Ll}{2,}(?:${FIN_DE_DOMAINE})?(?=(?:\\.\\p{Lu}(?:\\p{Ll}[\\p{L}\\p{N}-]*)?)*$)`, "u");
   return remplacer(t, adresse, (m, ou, dans, la) => {
     if (!prise(m, la)) return null;
-    const finie = m.match(complete)?.[0];
+    const avant = colleDevant(m, ou, dans, noms);
+    if (avant) {
+      adresse.lastIndex = ou + avant;
+      return null;
+    }
     SUITE_ADRESSE.lastIndex = ou + m.length;
-    if (finie && (!sousDomaine.test(m.slice(finie.length)) || /[\p{N}]/u.test(dans[ou + m.length] ?? "") || SUITE_ADRESSE.test(dans))) {
+    const seconde = SUITE_ADRESSE.test(dans);
+    const chiffre = /\p{N}/u.test(dans[ou + m.length] ?? "");
+    const autreValeur = (x: string) => seconde || chiffre || !sousDomaine.test(x);
+    const autreApresTrait = (x: string) => seconde || (noms && titre.test(x)) || (chiffre && reference.test(x));
+    for (const [domaine, ouvre] of [[complete, autreValeur], [/^[^@]+@[^]*?\.\p{L}{2,}(?=\.?-)/u, autreApresTrait]] as const) {
+      const finie = m.match(domaine)?.[0];
+      if (!finie || !ouvre(m.slice(finie.length))) continue;
       adresse.lastIndex = ou + finie.length + 1;
       return [[compter(jetonDe(table, finie, "COURRIEL")), 0, finie.length]];
     }
@@ -1303,7 +1337,7 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   //    Puis les courriels et les téléphones, connus ou non : un prénom ne doit pas être remplacé au milieu d'une adresse
   //    (« julie.martin@… »).
   t = referencesConnues(t, connus, table, compter);
-  t = masquerCourriels(t, table, compter);
+  t = masquerCourriels(t, table, compter, undefined, noms);
   // Les téléphones. Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
   t = remplacer(t, /[\s\S]+/g, (x, _, _dans, la) => {
     const l = lireTelephones(x);
