@@ -62,6 +62,8 @@ const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? 
  * La reprise (lot C, test/reprise-c.test.ts) : un élément « FIN » de la liste répond « Fini. » à ce tour ; la tâche reprise
  * continue la liste après lui (ses tours se comptent dans le fil). Un élément { "ensemble": [[nom, {json}], …] } appelle ces
  * outils dans le même tour (lot G : la question à choix et les autres appels de son tour).
+ * Un élément { "dit": "…" } répond ce texte. La routine à relais (test/routine-relais.test.ts) : la remise d'un agent qui porte
+ * « CLONE [[nom, {json}], …] » fait appeler ces outils au clone, un modèle qui obéit à ce qu'on lui remet.
  */
 function scenario(demande, tours) {
   // « (at) » devient « @ » : une adresse que le modèle écrit sans que la demande la nomme.
@@ -70,8 +72,11 @@ function scenario(demande, tours) {
   if (suite) {
     const l = JSON.parse(suite[1]);
     if (tours < l.length && l[tours]?.ensemble) return { outils: l[tours].ensemble };
+    if (tours < l.length && l[tours]?.dit) return { texte: l[tours].dit };
     return tours < l.length && l[tours] !== "FIN" ? { outil: l[tours] } : { texte: "Fini." };
   }
+  const remise = demande.match(/<handed_over_by_agent>[\s\S]*CLONE (\[\[[\s\S]*\]\])\s*<\/handed_over_by_agent>/);
+  if (remise) return scenario(`SUITE ${remise[1]}`, tours);
   const boucle = demande.match(/^BOUCLE ([\w-]+) (\{[\s\S]*\})$/);
   return boucle ? { outil: [boucle[1], JSON.parse(boucle[2])] } : null;
 }

@@ -75,6 +75,9 @@ describe("une routine relue", () => {
       reponse: "8 réponses envoyées.",
       tache: "tache-1",
       lancee: false,
+      relais: false,
+      relaisEtat: null,
+      relaisReponse: null,
     });
     // Lancée seulement si la porte le dit, par un vrai booléen.
     expect(routineDe({ ...brute, lancee: true })?.lancee).toBe(true);
@@ -90,6 +93,11 @@ describe("une routine relue", () => {
     const r = routineDe({ ...brute, dernier_etat: "inconnu", prochaine: -1, derniere: "hier", derniere_reponse: "", consigne: "a‮b\nc\u0007d" });
     expect([r?.etat, r?.prochaine, r?.derniere, r?.reponse, r?.consigne]).toEqual([null, null, null, null, "a b\nc d"]);
     expect(routineDe({ ...brute, consigne: "x".repeat(5000) })?.consigne).toHaveLength(2000);
+  });
+
+  it("le relais au clone : son drapeau, son état connu, sa réponse ; rien d'une porte d'avant", () => {
+    expect(routineDe({ ...brute, agent: 2, relais: true, relais_etat: "a_valider", relais_reponse: "Un mail prêt." })).toMatchObject({ relais: true, relaisEtat: "a_valider", relaisReponse: "Un mail prêt." });
+    expect(routineDe({ ...brute, relais: 1, relais_etat: "inconnu", relais_reponse: 4 })).toMatchObject({ relais: false, relaisEtat: null, relaisReponse: null });
   });
 
   it("la liste : chaque routine une fois, les illisibles laissées", () => {
@@ -275,6 +283,21 @@ describe("ce que la fenêtre envoie", () => {
     expect(ecritureDeLaFenetre(base, { ...b, heure: "08:00" }, { agent: false, quand: true }, P, MAINT)).toBeNull();
     expect(ecritureDeLaFenetre(base, { ...b, heure: "09:30" }, { agent: false, quand: true }, P, MAINT)).toEqual({ frequence: { semaine: [1], heure: "09:30" } });
     expect(ecritureDeLaFenetre(base, { ...b, agent: 1 }, { agent: true, quand: false }, P, MAINT)).toEqual({ agent: 1 });
+  });
+
+  it("le relais part quand il change ; jamais avec une routine du clone", async () => {
+    const { depart, ecritureDeLaFenetre } = await import("@/app/clone/(logiciel)/journal/fenetre-routine");
+    const b = depart(base, null, [], P, MAINT);
+    expect(b.relais).toBe(false);
+    expect(ecritureDeLaFenetre(base, { ...b, relais: true }, rien, P, MAINT)).toEqual({ relais: true });
+    const relayee = { ...base, relais: true };
+    expect(ecritureDeLaFenetre(relayee, depart(relayee, null, [], P, MAINT), rien, P, MAINT)).toBeNull();
+    expect(ecritureDeLaFenetre(relayee, { ...depart(relayee, null, [], P, MAINT), agent: 1 }, { agent: true, quand: false }, P, MAINT)).toEqual({ agent: 1, relais: false });
+    const neuve = { ...depart(null, null, [], P, MAINT), consigne: "Relance", relais: true };
+    expect(ecritureDeLaFenetre(null, neuve, rien, P, MAINT)).not.toHaveProperty("relais");
+    expect(ecritureDeLaFenetre(null, { ...neuve, agent: 2 }, rien, P, MAINT)).toMatchObject({ agent: 2, relais: true });
+    expect(ecritureRoutineDe({ relais: false }, false)).toEqual({ relais: false });
+    expect(ecritureRoutineDe({ relais: "oui" }, false)).toBeNull();
   });
 
   it("une fois lointaine gardée telle quelle ; une routine arrêtée repart à l'enregistrement", async () => {

@@ -376,12 +376,21 @@ function etatDeLaLigne(r: Routine, nomClone: string): { texte: string; rouge: bo
   if ("une_fois" in r.frequence && r.derniere !== null && !r.active) return { texte: TC.prevu.terminee, rouge: false };
   if (!r.active) return { texte: TC.prevu.enPause, rouge: false };
   if (r.etat && r.etat !== "faite") return { texte: texteEtat(r.etat, nomClone), rouge: r.etat === "panne" };
+  // L'agent a fini : ce que le clone a fait de sa remise.
+  if (r.relaisEtat && r.relaisEtat !== "faite") return { texte: texteEtat(r.relaisEtat, nomClone), rouge: r.relaisEtat === "panne" };
   return null;
 }
 
 function texteEtat(e: NonNullable<Routine["etat"]>, nomClone: string): string {
   const t = TC.prevu.etats[e];
   return typeof t === "function" ? t(nomClone) : t;
+}
+
+/** Le relais dans le détail : le clone seul quand il a fini ou n'a encore rien reçu, sinon ce qui lui est arrivé. */
+function relaisEnMots(e: Routine["relaisEtat"], nomClone: string): string {
+  if (!e || e === "faite") return nomClone;
+  const t = e === "pause" ? TC.prevu.enPause : texteEtat(e, nomClone);
+  return TC.prevu.relaisEtat(nomClone, t.charAt(0).toLowerCase() + t.slice(1));
 }
 
 function LigneRoutine({
@@ -511,6 +520,22 @@ function LigneRoutine({
               <>
                 <dt className="text-c-texte-3">{TC.prevu.reponse}</dt>
                 <dd className="m-0 whitespace-pre-line text-c-texte [overflow-wrap:anywhere]">{r.reponse}</dd>
+              </>
+            )}
+            {r.relais && (
+              <>
+                <dt className="text-c-texte-3">{TC.prevu.relais}</dt>
+                <dd className="m-0 text-c-texte [overflow-wrap:anywhere]">
+                  <span className={r.relaisEtat === "panne" && !lancee ? "text-c-rouge" : undefined}>
+                    {lancee ? nomClone : relaisEnMots(r.relaisEtat, nomClone)}
+                  </span>
+                  {r.relaisEtat === "a_valider" && !lancee && (
+                    <Link href="/clone/a-valider" aria-label={`${TC.prevu.voir} : ${r.titre}`} className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
+                      {TC.prevu.voir}
+                    </Link>
+                  )}
+                  {r.relaisReponse && !lancee && <p className="m-0 mt-1 whitespace-pre-line">{r.relaisReponse}</p>}
+                </dd>
               </>
             )}
           </dl>

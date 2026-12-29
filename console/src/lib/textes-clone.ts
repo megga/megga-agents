@@ -553,6 +553,11 @@ export const TC = {
     prochaine: "Prochaine",
     derniere: "Dernière",
     reponse: "Réponse",
+    // La routine à relais (docs/clones-et-agents.md, levier 5) : l'agent prépare, le clone propose, la personne valide.
+    relais: "Relais",
+    passerLeRelais: (clone: string) => `Passer le relais à\u00A0${clone}`,
+    relaisSous: (agent: string, clone: string) => `${agent} prépare, ${clone} écrit les messages et vous les propose dans À\u00A0valider. Une tâche de plus à chaque fois.`,
+    relaisEtat: (clone: string, etat: string) => `${clone}, ${etat}`,
     voir: "Voir",
     mettreEnPause: "Mettre en pause",
     reprendre: "Reprendre",
