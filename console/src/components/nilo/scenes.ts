@@ -1,11 +1,12 @@
 import type { Jeu, Pose } from "./moteur.js";
 
-// Ce que Nilo joue dans l'onboarding (Julien, 29.12.2026) : une courte scène par écran, à l'arrivée, puis des gestes qui
-// répondent à la personne. Chaque écran a le sien. L'arrivée tient en 5 secondes, retour au calme compris ; ensuite il ne
-// bouge plus (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien.
+// Ce que Nilo joue dans l'onboarding (Julien, 29.12.2026) : à l'arrivée sur un écran, une courte scène ou une simple pose, puis
+// des gestes qui répondent à la personne. L'arrivée tient en 5 secondes, retour au calme compris ; ensuite il ne bouge plus
+// (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien ; devant les
+// propositions du Portrait, il laisse lire.
 
 export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
-export type NomGeste = "oui" | "lit" | "donnez" | "trouve" | "desole";
+export type NomGeste = "oui" | "lit" | "trouve" | "desole";
 
 /** Où est la carte, vue de Nilo : à droite sur un ordinateur, au-dessous sur un téléphone. */
 export type Cote = "droite" | "dessous";
@@ -84,7 +85,7 @@ export function sceneDe(nom: NomScene, cote: Cote): Scene {
     }
     // Il se redresse : lequel ?
     case "clone":
-      return { jeu: [[0, { ...NOUS, etend: 0.01, grand: 0.3, sourire: 0.7, roulis: 0.05, tigeG: -0.16, tigeD: -0.16 }]], duree: 1.5, repos: { ...attentif, sourire: 0.6 }, pas: 0.014 };
+      return { jeu: [[0, { ...NOUS, etend: 0.01, grand: 0.3, sourire: 0.7, roulis: 0.05, tigeG: -0.16, tigeD: -0.16 }]], duree: 1.5, repos: { ...attentif, sourire: 0.6 } };
     // Il se hausse pour voir l'image.
     case "avatar":
       return { jeu: [[0, { ...vers, ...DROIT, grand: 0.35, sourire: 0.4 }]], duree: 1.7, repos: attentif };
@@ -99,7 +100,7 @@ export function sceneDe(nom: NomScene, cote: Cote): Scene {
       };
     }
     case "portrait":
-      return { jeu: [], duree: 0, repos: { ...attentif, grand: 0.15 }, pas: -0.003 };
+      return { jeu: [], duree: 0, repos: { ...attentif, grand: 0.15 } };
     // Il réfléchit, un regard d'un côté puis de l'autre, et garde la main au menton jusqu'à la fin.
     case "construction":
       return {
@@ -123,9 +124,6 @@ export function gesteDe(nom: NomGeste, cote: Cote): Gestes {
       const ligne = (de: number, y: number): Pose => (cote === "droite" ? { lacet: 0.12 + 0.05 * de, rx: 0.35 + 0.6 * de, ry: y - 0.05 } : { ...vers, rx: -0.55 + 0.6 * de, ry: 0.7 + y });
       return { jeu: [[0, { ...ligne(0, 0), roulis: 0.05, sourire: 0.4 }], [0.6, { ...ligne(1, 0), roulis: 0.06, sourire: 0.4 }], [1.3, { ...ligne(0, 0.15), roulis: 0.06, sourire: 0.45 }], [1.9, { ...ligne(1, 0.15), roulis: 0.04, sourire: 0.5 }]], duree: 2.7 };
     }
-    // Les mains ouvertes : donnez.
-    case "donnez":
-      return { jeu: [[0, { G: ["paumes", 4, -3], D: ["paumes", -2, 2], tangage: 0.04, grand: 0.25, sourire: 0.5, roulis: 0.05 }], [1.5, { ...NOUS, G: ["paumes", 1, -5], D: ["paumes", -4, -1], oui: 0.7, sourire: 0.75, roulis: 0.02 }]], duree: 2.6 };
     case "trouve":
       return { jeu: [[0, { ...NOUS, tangage: -0.05, grand: 0.8, sourire: 0.9, tigeG: -0.26, tigeD: -0.26, etend: 0.01 }]], duree: 1.4, repos: { ...vers, sourire: 0.7, roulis: 0.03 } };
     case "desole":

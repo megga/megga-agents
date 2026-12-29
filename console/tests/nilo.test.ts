@@ -6,7 +6,7 @@ import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sce
 // demandent à chaque bras que ce qui est dessiné pour lui.
 
 const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
-const GESTES: NomGeste[] = ["oui", "lit", "donnez", "trouve", "desole"];
+const GESTES: NomGeste[] = ["oui", "lit", "trouve", "desole"];
 const COTES: Cote[] = ["droite", "dessous"];
 
 const esprit = (hasard = 0.5): Esprit => {
