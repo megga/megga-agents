@@ -235,7 +235,7 @@ function suivre() {
   const loin = champ === null ? 1 : Math.abs(h - champ);
   if (loin < 0.08) return;
   champ = h;
-  if (!suite && cadre.cote === "droite" && !fixe && !moins()) reposer(loin > 0.4);
+  if (!suite && cadre.cote === "droite" && !fixe && !moins()) reposer(loin > 0.5);
 }
 function auFocus() {
   regard ||= requestAnimationFrame(suivre);

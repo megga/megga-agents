@@ -78,9 +78,9 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
   const groupe = useRef<HTMLDivElement>(null);
   const prenom = prenomDuClone(nom);
   const pret = prenom !== false && (!!choisi || (avatar && prenom !== null));
-  /** Un autre visage choisi, à la souris ou aux flèches : Nilo s'en réjouit, quel qu'il soit. */
-  function prendre(m: Mascotte) {
-    if (m !== choisi) reagir("joie");
+  /** Le visage cliqué prend la main, que Safari ne donne pas à un bouton : les flèches partent de lui, et Nilo le regarde. */
+  function cliquer(e: React.MouseEvent<HTMLButtonElement>, m: Mascotte) {
+    e.currentTarget.focus({ preventScroll: true });
     choisir(m);
   }
   // Un groupe de boutons radio : les flèches passent d'un visage à l'autre et le choisissent ; Tab n'entre que sur le choisi.
@@ -96,7 +96,7 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
     const ici = (e.target as HTMLElement).closest<HTMLElement>("[data-mascotte]")?.dataset.mascotte;
     const i = Math.max(0, MASCOTTES.indexOf((ici ?? choisi ?? MASCOTTES[0]) as Mascotte));
     const m = MASCOTTES[(i + pas + MASCOTTES.length) % MASCOTTES.length];
-    prendre(m);
+    choisir(m);
     groupe.current?.querySelector<HTMLButtonElement>(`[data-mascotte="${m}"]`)?.focus();
   }
   return (
@@ -114,7 +114,7 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
         {MASCOTTES.map((m, i) => {
           const coche = m === choisi;
           return (
-            <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={() => prendre(m)}>
+            <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={(e) => cliquer(e, m)}>
               <span className="ob-place">
                 {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
                 <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} />
@@ -210,8 +210,6 @@ export function Avatar({ image: imageInitiale, nom, ecrireNom, continuer }: {
     if (!d) return setRefus((n) => n + 1);
     setRefus(0);
     setImage(d);
-    // L'écran quitté pendant la lecture de l'image : rien.
-    if (champ.current) reagir("surpris");
     // « Choisir une image » s'en va : la main passe au prénom.
     requestAnimationFrame(() => champ.current?.focus());
   }

@@ -202,7 +202,9 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Mimo" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Mimo" })).toBeFocused();
-  await page.getByRole("radio", { name: "Zephi" }).click();
+  // Le clic donne la main au visage choisi, même là où le navigateur ne la donne pas à un bouton (Safari).
+  await page.getByRole("radio", { name: "Zephi" }).dispatchEvent("click");
+  await expect(page.getByRole("radio", { name: "Zephi" })).toBeFocused();
   // Son prénom, facultatif pour une mascotte : un prénom refusé se dit sous le champ et éteint « Continuer ».
   await page.getByLabel("Son prénom").fill("R2D2");
   await expect(page.locator("main").getByRole("alert")).toBeVisible();

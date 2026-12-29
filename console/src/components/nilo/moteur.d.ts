@@ -1,7 +1,7 @@
 // Le contrat de moteur.js : ce que la console en utilise.
 
 /** Les bras dessinés ; « presente » et « menton » : le bras à droite de l'écran seulement, « coucou » : celui de gauche. */
-export type NomBras = "ventre" | "long" | "leves" | "paumes" | "coucou" | "presente" | "menton";
+export type NomBras = "ventre" | "long" | "paumes" | "coucou" | "presente" | "menton";
 /** Une pose de bras, seule ou décalée de quelques degrés (épaule, coude, main, doigts). */
 export type Bras = NomBras | readonly [NomBras, ...number[]];
 
@@ -23,7 +23,6 @@ export type Pose = {
   readonly coin?: number;
   readonly moue?: number;
   readonly grand?: number;
-  readonly joie?: number;
   readonly basG?: number;
   readonly basD?: number;
   readonly ouvG?: number;
@@ -31,7 +30,6 @@ export type Pose = {
   readonly tigeG?: number;
   readonly tigeD?: number;
   readonly etend?: number;
-  readonly e?: "contente" | "surprise";
   /** Un clignement, un hochement (sa force), au début du temps. */
   readonly cligne?: 1;
   readonly oui?: number;

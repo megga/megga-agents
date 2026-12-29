@@ -2,10 +2,10 @@ import type { Jeu, Pose } from "./moteur.js";
 
 // Ce que Nilo joue dans l'onboarding (Julien, 29.12.2026) : une courte scène par écran, à l'arrivée, puis des gestes qui
 // répondent à la personne. Chaque écran a le sien. L'arrivée tient en 5 secondes, retour au calme compris ; ensuite il ne
-// bouge plus (WCAG 2.2.2). Devant le prix et les conditions, il n'approuve rien.
+// bouge plus (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien.
 
 export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
-export type NomGeste = "oui" | "joie" | "lit" | "surpris" | "donnez" | "trouve" | "desole";
+export type NomGeste = "oui" | "lit" | "donnez" | "trouve" | "desole";
 
 /** Où est la carte, vue de Nilo : à droite sur un ordinateur, au-dessous sur un téléphone. */
 export type Cote = "droite" | "dessous";
@@ -118,23 +118,11 @@ export function gesteDe(nom: NomGeste, cote: Cote): Gestes {
   switch (nom) {
     case "oui":
       return { jeu: [[0, { ...NOUS, oui: 1, sourire: 0.8, roulis: 0.03 }]], duree: 1.2 };
-    // Le clone est choisi : la seule grande joie du parcours.
-    case "joie":
-      return {
-        jeu: [
-          [0, { G: ["leves", 4], D: ["leves", -2, -3], e: "contente", joie: 0.95, etend: 0.012, tangage: -0.05, tigeG: -0.12, tigeD: -0.12 }],
-          [1.3, { G: DESCEND, D: DESCEND, e: "contente", joie: 0.4 }],
-          [1.6, { ...NOUS, sourire: 0.8, roulis: 0.05, grand: 0.2 }],
-        ],
-        duree: 2.4,
-      };
     // D'un bout de la ligne à l'autre, deux fois.
     case "lit": {
       const ligne = (de: number, y: number): Pose => (cote === "droite" ? { lacet: 0.12 + 0.05 * de, rx: 0.35 + 0.6 * de, ry: y - 0.05 } : { ...vers, rx: -0.55 + 0.6 * de, ry: 0.7 + y });
       return { jeu: [[0, { ...ligne(0, 0), roulis: 0.05, sourire: 0.4 }], [0.6, { ...ligne(1, 0), roulis: 0.06, sourire: 0.4 }], [1.3, { ...ligne(0, 0.15), roulis: 0.06, sourire: 0.45 }], [1.9, { ...ligne(1, 0.15), roulis: 0.04, sourire: 0.5 }]], duree: 2.7 };
     }
-    case "surpris":
-      return { jeu: [[0, { e: "surprise", tangage: -0.06, tigeG: -0.2, tigeD: -0.2, G: "paumes", D: "paumes", etend: 0.008 }], [0.9, { ...NOUS, G: "paumes", D: "paumes", sourire: 0.85, roulis: 0.05, tigeG: 0.06, tigeD: 0.06 }]], duree: 1.9 };
     // Les mains ouvertes : donnez.
     case "donnez":
       return { jeu: [[0, { G: ["paumes", 4, -3], D: ["paumes", -2, 2], tangage: 0.04, grand: 0.25, sourire: 0.5, roulis: 0.05 }], [1.5, { ...NOUS, G: ["paumes", 1, -5], D: ["paumes", -4, -1], oui: 0.7, sourire: 0.75, roulis: 0.02 }]], duree: 2.6 };
