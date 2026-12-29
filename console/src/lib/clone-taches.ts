@@ -1,4 +1,5 @@
 import { PREMIER } from "@/lib/clone-agents";
+import { estTache } from "@/lib/clone-choix";
 import { type Confiee, confieeDe } from "@/lib/clone-confiee";
 import { titreDe } from "@/lib/clone-routines";
 
@@ -12,8 +13,7 @@ import { titreDe } from "@/lib/clone-routines";
 
 export type TacheEnCours = { tache: string; agent: number; quoi: string };
 
-/** L'identifiant d'une tâche, à la forme que le clone accepte (POST /taches/arreter, GET /trace). */
-export const estTache = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
+export { estTache };
 
 /** La tâche en cours rendue par le clone, ou null si elle n'est pas lisible ou n'a rien à dire. */
 export function tacheEnCoursDe(v: unknown): TacheEnCours | null {

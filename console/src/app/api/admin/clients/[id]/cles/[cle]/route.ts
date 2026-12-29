@@ -4,7 +4,7 @@ import { garde } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 
 // Retirer une clé d'un logiciel, tout de suite, par son identifiant (12 caractères hexadécimaux, celui que la liste montre,
-// jamais la clé elle-même) ; la réponse de l'atelier telle quelle.
+// jamais la clé elle-même) ; la réponse de l'atelier telle quelle, ou 404 si aucune clé en service ne le porte.
 type P = { id: string; cle: string };
 const IDENTIFIANT = /^[0-9a-f]{12}$/;
 
@@ -17,6 +17,8 @@ export const DELETE = garde(
   },
   async ({ params }) => {
     if (!IDENTIFIANT.test(params.cle)) throw new Refus(400, TA.cleInvalide);
-    return atelier.retirerCle(params.id, params.cle);
+    const r = await atelier.retirerCle(params.id, params.cle);
+    if (r.retiree === false) throw new Refus(404, TA.cleHorsService);
+    return r;
   },
 );

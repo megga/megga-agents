@@ -216,7 +216,8 @@ describe("la garde de mémoire de la lecture : classe A d'office, sans lire au-d
     const juste = "Été ".repeat(LECTURE_MAX / 4);
     debut = Date.now();
     expect(classer([juste], true)).toEqual({ classe: "B", raisons: [] });
-    expect(Date.now() - debut).toBeLessThan(2000);
+    // Un temps qui s'emballe avec la longueur passe de loin cette limite. Une machine lente de la CI, elle, a pris 2,4 s.
+    expect(Date.now() - debut).toBeLessThan(4000);
   }, 30_000);
 });
 

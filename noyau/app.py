@@ -130,10 +130,15 @@ Routes :
   POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
+  POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
   POST /interne/vider    attend la fin des tours en cours, avant un redémarrage (jeton INTERNE_TOKEN)
   POST /interne/oublier  {personne} sa conversation repart à neuf, le fil reste (jeton INTERNE_TOKEN)
   GET  /interne/rappels/{personne}   ses rappels en attente (jeton INTERNE_TOKEN)
   POST /interne/rappels/annuler      {personne, id} annule l'un d'eux (jeton INTERNE_TOKEN)
+  GET  /interne/pont/questions       les questions à déposer et à fermer chez les clones des gestionnaires
+                                     (docs/pont-agent-clone.md) (jeton INTERNE_TOKEN)
+  POST /interne/pont/reponse         {ref, reponse} la réponse validée dans un clone, rendue au visiteur sans modèle :
+                                     {etat: remise, gardee, deja, incertaine ou inconnue} (jeton INTERNE_TOKEN)
   GET  /interne/suivi[?depuis=]                 volumes, modèles, échecs (jeton INTERNE_TOKEN)
   GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro, et les envois refusés
                                                 (code et titre de Meta) (jeton INTERNE_TOKEN)
@@ -187,8 +192,8 @@ from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
 from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
-from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, entrant_de_json, entrant_en_json, lire_accuses, lire_echecs,
-                       lire_entrants, signature_valide)
+from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, depart_incertain, entrant_de_json, entrant_en_json,
+                       lire_accuses, lire_echecs, lire_entrants, signature_valide)
 
 log = logging.getLogger("megga")
 # L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours. Un seul
@@ -670,6 +675,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   seconde_passe=getattr(relations, "seconde_passe", None),
                                   differe_parti=getattr(relations, "differe_parti", None),
                                   en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
+    conversations.plafond.suspendu = env.get("ENVELOPPE_VIDE") == "1"
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
     # de chaque tour, posés par-dessus la version en service, sans redémarrer.
@@ -997,6 +1003,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("personne", conversations.debit_attente(qui, role))
         if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
             attente = conversations.plafond.attente()
             return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
         debit_cles.permis(cle)
@@ -1935,6 +1943,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return Response("refusé", status_code=401)
         return await conversations.envoyer_rappels_echus(time.time())
 
+    @app.post("/interne/enveloppe")
+    async def interne_enveloppe(requete: Request):
+        """{vide} : les conversations du mois sont épuisées, l'agent ne répond plus aux visiteurs ; ou elles ne le sont plus."""
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        vide = (await corps_json(requete)).get("vide")
+        if not isinstance(vide, bool):
+            return erreur(400, "vide : vrai ou faux")
+        conversations.plafond.suspendu = vide
+        return {"vide": vide}
+
     @app.post("/interne/vider")
     async def interne_vider(requete: Request):
         if not interne(requete):
@@ -2019,6 +2038,37 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41…")
         await conversations.oublier(personne)
         return {"oubliee": True}
+
+    # Le pont avec le clone d'un gestionnaire (docs/pont-agent-clone.md), par la porte (jeton interne) : elle lit les
+    # questions à déposer et à fermer chez les clones, et rapporte la réponse validée, rendue au visiteur sans modèle.
+    @app.get("/interne/pont/questions")
+    async def interne_pont_questions(requete: Request):
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        if relations is None:
+            return {"ouvertes": [], "closes": []}
+        return await relations.visiteurs.questions_du_pont(time.time())
+
+    @app.post("/interne/pont/reponse")
+    async def interne_pont_reponse(requete: Request):
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        d = await corps_json(requete)
+        ref, reponse = str(d.get("ref") or "").strip(), d.get("reponse")
+        if relations is None or not re.fullmatch(r"[A-Za-z0-9]{1,8}\.\d{1,12}\.[0-9A-Fa-f]{8}", ref):
+            return erreur(404, "introuvable")
+        if not isinstance(reponse, str):
+            return erreur(400, "reponse : un texte, 1 500 caractères au plus")
+        try:
+            return {"etat": await relations.visiteurs.repondre_par_le_pont(ref, reponse)}
+        except ValueError:  # vide, ou trop longue une fois nettoyée : elle ne partira pas, la porte ne la rapporte plus
+            return erreur(400, "reponse : un texte, 1 500 caractères au plus")
+        except Exception as e:
+            # L'envoi a échoué et la question est rouverte : la porte rapporte la réponse à son passage suivant. Le
+            # journal ne garde que la classe de l'erreur, jamais son texte (il peut porter celui de Meta).
+            log.error("réponse du pont non remise : %s", type(e).__name__)
+            # `incertain` : le visiteur l'a peut-être reçue. La porte attend alors une heure, le temps qu'une panne de Meta passe.
+            return erreur(503, "envoi impossible, à rapporter de nouveau", incertain=depart_incertain(e))
 
     @app.get("/interne/rappels/{personne}")
     async def interne_rappels_de(personne: str, requete: Request):

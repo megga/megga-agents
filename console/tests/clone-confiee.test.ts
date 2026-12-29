@@ -131,7 +131,7 @@ describe("les phrases", () => {
 
 describe("la ligne", () => {
   const rien = async () => ({ ok: false as const, erreur: "" });
-  const contexte = (agents: AgentVu[] | null) => ({ agents, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() });
+  const contexte = (agents: AgentVu[] | null) => ({ agents, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() });
   const rendre = (carte: Partial<CarteConfiee>, ouverteAuDepart = false, agents: AgentVu[] | null = AGENTS) =>
     renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: contexte(agents) }, createElement(LigneConfiee, { carte: { ...(FINIE as CarteConfiee), ...carte }, ouverteAuDepart })));
 

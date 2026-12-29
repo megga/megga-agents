@@ -1,11 +1,13 @@
 import "server-only";
+import type { ChoixDepassement, Depassement } from "./depassement";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
-import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import type { FactureEntreprise } from "./admin/facturation";
+import { ATTENTE_ACTIVER_MS, ATTENTE_CLES_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
@@ -52,7 +54,7 @@ export function urlAccueil(client: string): string {
  * Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. Une panne
  * (atelier injoignable ou muet) est dite simplement au client ; le journal du serveur garde la vraie cause.
  */
-async function appel<T>(client: string, chemin: string, methode: "GET" | "POST" | "PUT", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
+async function appel<T>(client: string, chemin: string, methode: "GET" | "POST" | "PUT" | "DELETE", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), attente);
   try {
@@ -121,7 +123,7 @@ async function extrait(client: string, voix: string): Promise<ArrayBuffer> {
 }
 
 export const accueil = {
-  client: (client: string) => appel<ClientAtelier & { config: Corps | null }>(client, "", "GET"),
+  client: (client: string, attente?: number) => appel<ClientAtelier & { config: Corps | null }>(client, "", "GET", undefined, attente),
   etat: (client: string) => appel<EtatAccueil>(client, "/accueil", "GET"),
   essai: (client: string, version: number, message: string, conversation: string) =>
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
@@ -146,6 +148,10 @@ export const accueil = {
     appel<{ version: number; manques?: string[]; a_brancher?: string[]; mise_en_service?: string }>(client, "/accueil/preparer", "POST", {}),
   // L'abonnement (lot E4.3) : sans revenu, coût ni marge ; le paiement et le portail chez Stripe, pour le client seul.
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
+  /** Le paiement à l'usage ou l'arrêt, une fois ses conversations épuisées (atelier/depassement.py). */
+  choisirDepassement: (client: string, corps: { choix: ChoixDepassement; plafond?: number | null }) => appel<{ choix: ChoixDepassement }>(client, "/depassement", "PUT", corps),
+  /** Ses factures, lues chez Stripe : jamais un brouillon ni une facture à zéro (25.12.2026). */
+  factures: (client: string) => appel<{ client: string; factures: FactureEntreprise[] }>(client, "/factures", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>
     appel<{ url?: unknown }>(client, `/stripe/${quoi}`, "POST", retour ? { retour } : {}),
   // Le parrainage (docs/parrainage.md) : son code et ses nombres, un nouveau code, le code de l'entreprise qui l'a
@@ -153,6 +159,12 @@ export const accueil = {
   parrainage: (client: string) => appel<unknown>(client, "/parrainage", "GET"),
   nouveauCodeParrainage: (client: string) => appel<unknown>(client, "/parrainage/code", "POST", {}),
   saisirParrain: (client: string, code: string) => appel<unknown>(client, "/parrain", "PUT", { code }),
+  // Les clés d'API de ses logiciels (atelier/routes_cles.py) : au nom du client, l'atelier en borne le nombre et le débit.
+  // Chacune réveille l'agent s'il dormait (ATTENTE_CLES_MS).
+  cles: (client: string) => appel<{ cles?: unknown }>(client, "/cles", "GET", undefined, ATTENTE_CLES_MS),
+  creerCle: (client: string, logiciel: string) => appel<{ cle: string }>(client, "/cles", "POST", { logiciel }, ATTENTE_CLES_MS),
+  retirerCle: (client: string, cle: string) =>
+    appel<{ retiree?: unknown }>(client, `/cles/${encodeURIComponent(cle)}`, "DELETE", undefined, ATTENTE_CLES_MS),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),
@@ -173,7 +185,14 @@ export type Abonnement = {
   devise: string;
   enveloppe: number;
   consommees: number | null;
-  stripe: { relie: boolean };
+  /** Les conversations des recharges du mois, déjà comptées dans l'enveloppe ; absent d'un atelier d'avant le 25.12.2026, comme les trois autres. */
+  recharges_conversations?: number;
+  /** encaissement : par carte ou sur facture ; fin_prevue : la fin d'un abonnement résilié pour la fin de sa période (secondes). */
+  stripe: { relie: boolean; encaissement?: "carte" | "facture" | null; fin_prevue?: number | null };
+  /** Le premier jour du retard de paiement (secondes). */
+  retard_depuis?: number | null;
+  /** Absent d'un atelier d'avant le 28.12.2026. */
+  depassement?: Depassement | null;
   /** Payer par carte : un forfait, aucun abonnement chez Stripe, en essai ou résilié (l'atelier en décide). */
   peut_payer: boolean;
   /** Gérer son paiement chez Stripe : un abonnement chez Stripe, ou résilié après en avoir eu un. */
@@ -200,7 +219,13 @@ export function exigerEspace(a: Acces): void {
   exiger(a, "clients.voir");
 }
 
-export { espaceDArrivee } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin
+/** Un geste au client seul, jamais à l'équipe de MEGGA : la règle de l'espace, et un compte du client. */
+export function exigerClientSeul(a: Acces): void {
+  exigerEspace(a);
+  if (!a.externe) throw new Refus(403, TA.sansDroit);
+}
+
+export { arriveeDuClient, espaceDArrivee, espacesDuClient } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin
 
 /** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 export async function gardeEspace(client: string): Promise<Acces> {

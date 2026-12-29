@@ -107,7 +107,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
                 aria-checked={raison === id}
                 tabIndex={id === (raison ?? RAISONS[0][0]) ? 0 : -1}
                 onClick={() => setRaison(id)}
-                className={`flex min-h-[42px] flex-none items-center justify-between gap-3 rounded-xl px-3.5 text-left text-[14.5px] text-c-texte hover:bg-c-champ ${raison === id ? "bg-c-champ font-medium" : ""}`}
+                className={`flex min-h-[42px] flex-none items-center justify-between gap-3 rounded-xl px-3.5 text-left text-[14.5px] text-c-texte ${raison === id ? "bg-c-choisi font-medium" : "hover:bg-c-survol"}`}
               >
                 {texte}
                 <IconeClone nom="coche" className={`size-[18px] transition-opacity ${raison === id ? "opacity-100" : "opacity-0"}`} />
@@ -121,7 +121,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
               value={precisions}
               maxLength={2000}
               onChange={(e) => setPrecisions(e.target.value)}
-              className="max-h-40 min-h-[88px] resize-none rounded-xl border-0 bg-c-champ px-3.5 py-3 text-[14px] leading-[21px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              className="max-h-40 min-h-[88px] resize-none rounded-xl border-0 bg-c-creux px-3.5 py-3 text-[14px] leading-[21px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)]"
             />
           </div>
           <ActionsFenetre>

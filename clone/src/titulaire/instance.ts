@@ -39,6 +39,7 @@ import { consolider, repondre } from "./consolidation";
 import * as ecart from "./ecart";
 import * as jeu from "./jeu";
 import * as premier from "./premier";
+import * as pont from "./pont";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { citerDesigne, effacerMails } from "./entetes";
@@ -311,6 +312,45 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
+   * Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts). Le lien, allumé ou éteint par le titulaire
+   * depuis la console ; puis ce que la porte de l'entreprise fait par la porte du clone (src/porte/pont.ts), avec sa propre
+   * clé : déposer une question, la fermer, relever les réponses validées, en accuser réception, effacer celles d'un visiteur.
+   */
+  async poserPont(client: string, actif: boolean): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.poserLien(this.m, client, actif));
+  }
+  /** Tous ses liens, éteints d'un coup : rend la main au titulaire même s'il n'a plus l'espace de l'entreprise. */
+  async eteindrePonts(): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.eteindre(this.m));
+  }
+  async pontActif(client: string): Promise<boolean> {
+    this.m.titulaire;
+    return pont.lienActif(this.m, client);
+  }
+  async deposerPont(d: pont.Depot): Promise<Awaited<ReturnType<typeof pont.deposer>>> {
+    this.m.titulaire;
+    return pont.deposer(this.m, d);
+  }
+  async fermerPont(client: string, ref: string): Promise<void> {
+    this.m.titulaire;
+    await this.enSerie(async () => pont.fermer(this.m, client, ref));
+  }
+  async releverPont(client: string): Promise<Awaited<ReturnType<typeof pont.relever>>> {
+    this.m.titulaire;
+    return pont.relever(this.m, client);
+  }
+  async acquitterPont(client: string, refs: string[]): Promise<string[]> {
+    this.m.titulaire;
+    return pont.acquitter(this.m, client, refs);
+  }
+  async effacerPont(client: string, refs: string[]): Promise<string[]> {
+    this.m.titulaire;
+    return pont.effacer(this.m, client, refs);
+  }
+
+  /**
    * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
    * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés, treize mois au plus (purges.ts). Un événement rejoué (même
    * heure, même genre) ne compte qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
@@ -353,6 +393,13 @@ export class Titulaire extends DurableObject<Env> {
   async adressePaiement(): Promise<string> {
     this.m.titulaire;
     return this.m.courriel();
+  }
+
+  /** Ce que l'instance sait de cet abonnement en essai (abonnement.ts, essaiPresente). */
+  async essaiPresente(id: string, noter: boolean): Promise<abonnement.EssaiPresente> {
+    const m = this.m;
+    m.titulaire;
+    return abonnement.essaiPresente(m, id, noter);
   }
 
   /**
@@ -572,6 +619,7 @@ export class Titulaire extends DurableObject<Env> {
     m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
     m.periode();
     if (f.offre) m.poser("offre", f.offre);
+    abonnement.figerRemboursables(m);
     if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
     return (m.reglage("offre") ?? "free") as Offre;
   }
@@ -600,6 +648,7 @@ export class Titulaire extends DurableObject<Env> {
       if (nouveau) {
         m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
         m.periode();
+        abonnement.figerRemboursables(m);
         m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
         m.compter("credits_offerts_equipe", credits);
         if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
@@ -619,16 +668,29 @@ export class Titulaire extends DurableObject<Env> {
       const m = this.m;
       m.titulaire;
       if (!Number.isInteger(total) || total < 0 || total > 100_000) throw new Error("crédits invalides");
-      const cle = `retrait_${facture}`;
-      const deja = Number(m.reglage(cle) ?? 0);
-      if (total > deja) {
-        m.periode();
-        const achetes = Number(m.reglage("credits_achetes") ?? 0);
-        m.poser("credits_achetes", Math.max(0, achetes - (total - deja)));
-        m.poser(cle, total);
-        m.compter("credits_retires_remboursement", Math.min(achetes, total - deja));
-      }
+      const retires = abonnement.retirer(m, facture, total);
+      if (retires) m.compter("credits_retires_remboursement", retires);
       return m.jauge();
+    });
+  }
+
+  /** Le plan du remboursement des crédits achetés, à la suppression du compte ; vide pour une instance déjà effacée. */
+  async planifierSolde(achats: abonnement.AchatPaye[]): Promise<abonnement.LigneSolde[]> {
+    return this.enSerie(async () => {
+      let titulaire: string | null = null;
+      try {
+        titulaire = this.m.brut("titulaire");
+      } catch {
+        // Plus de tables : un effacement interrompu après l'instance, qu'on finit.
+      }
+      return titulaire ? abonnement.planifierSolde(this.m, achats) : [];
+    });
+  }
+
+  async avancerSolde(cle: string, facture: string, issue: "fini" | "panne"): Promise<void> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      abonnement.avancerSolde(this.m, cle, facture, issue);
     });
   }
 
@@ -2741,13 +2803,16 @@ export class Titulaire extends DurableObject<Env> {
       return { etat: "refuse" };
     }
     let dist = 0;
-    const avant = typeof entree.corps === "string" ? entree.corps : undefined;
+    // La réponse à la question d'une entreprise (pont.ts) nomme parfois un visiteur, que l'entreprise peut devoir effacer : son
+    // texte n'est gardé qu'avec sa question. Ni exemple de style, ni leçon avec ses textes, ni journal ne le portent.
+    const auPont = v.outil === pont.REPONDRE_QUESTION;
+    const avant = !auPont && typeof entree.corps === "string" ? entree.corps : undefined;
     let exemple: string | undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
-      exemple = await m.c(corps, "exemples:texte");
+      if (!auPont) exemple = await m.c(corps, "exemples:texte");
     }
     // Relus sans attente jusqu'à l'action (faire) : un arrêt, une coupure, une pause ou une archive tombés pendant les contrôles
     // refusent le « oui » de même (arreterTache, couperParMegga, regler et etatAgent écrivent hors de la file). Commencée, l'action
@@ -2811,7 +2876,7 @@ export class Titulaire extends DurableObject<Env> {
       v.tache,
       v.domaine,
       v.genre,
-      await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
+      await m.c(`${v.outil} ${JSON.stringify(auPont ? validation.sansTexte(entree) : entree)}`, "episodes:resume"),
       resultat,
       dist,
       Date.now(),
@@ -3021,7 +3086,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -3031,7 +3096,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des
@@ -3040,7 +3105,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier', 'pont')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -3091,6 +3156,10 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // La question d'une entreprise à préparer (docs/pont-agent-clone.md) : une panne ne la rejoue pas, elle devient
+      // « indisponible » (WhatsApp reste le canal), jamais une seconde dépense à l'insu du titulaire.
+      else if (e.genre === pont.ECHEANCE_PONT)
+        await this.enSerie(() => pont.preparer(m, Number(donnees.id))).catch(() => pont.abandonner(m, Number(donnees.id)));
       // Une page d'accord échue (26.8) : son état et la clé de WooCommerce qui attendait la confirmation, effacés.
       else if (e.genre === "accord") await this.enSerie(async () => tiers.purgerAccords(m));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));

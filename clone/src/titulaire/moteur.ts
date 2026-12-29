@@ -19,6 +19,8 @@ import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { adressesDestinataires } from "../../commun/expediteur";
+import { enForme } from "../../commun/formes-unicode";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { type IssueGeste, MESSAGES_HORS_FORME } from "../../commun/mesures";
@@ -274,20 +276,37 @@ export function textesPourRegles(v: unknown, tiers: boolean): string {
   return lire(v, 0);
 }
 
-/** Les adresses de courriel d'un texte, en minuscules. */
+/** Aucun signe qui ne se voit pas, ni la variante d'un autre (NFKC : le signe kelvin, une lettre pleine chasse) : l'adresse se lit telle qu'elle est écrite. */
+const telleQuEcrite = (a: string) => enForme(a, "NFKC") === a && !/\p{DI}/u.test(a);
+
+/**
+ * Les adresses de courriel d'un texte, en minuscules : seulement celles qu'entourent un blanc, un bord du texte ou un signe qui
+ * sépare. Collée à tout autre signe (un autre tiret que « - », l'apostrophe de « o'brien@ », un accent décomposé, les points
+ * d'une adresse abrégée), ou après un mot coupé en fin de ligne, « pierre@ » serait un morceau de « jean‑pierre@ » : l'adresse
+ * d'un autre, qui deviendrait connue.
+ */
 export function adresses(t: string): string[] {
-  return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
+  return [
+    ...t.matchAll(
+      /(?<=^|[^\S\uFEFF]|[<>([{"«»“”„‹›,;:]|(?<![\p{L}\p{N}\p{M}])['‘’])(?=[\p{L}\p{N}._%+-])(?<![\p{L}\p{N}][\p{Pd}\u00AD\u2212][^\S\n\r\u2028\u2029]*[\n\r\u2028\u2029]\s*)[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}(?=\.?(?:$|[^\S\uFEFF]|[<>()[\]{}"'«»“”„‹›‘’,;:!?*|/\\`]))/gu,
+    ),
+  ]
+    .map((x) => x[0])
+    .filter(telleQuEcrite)
+    .map((a) => a.toLowerCase());
 }
 
 /**
  * L'adresse d'un destinataire, si le champ n'est que cela : « marc@exemple.fr » ou « Marc <marc@exemple.fr> ». Tout le
  * reste (deux adresses, une adresse entre guillemets suivie d'une autre, « …fr@pirate.example ») vaut null : un champ
- * dont on ne lirait qu'une partie laisserait partir le reste sans contrôle.
+ * dont on ne lirait qu'une partie laisserait partir le reste sans contrôle. Une adresse qui ne se lit pas telle qu'elle est
+ * écrite (telleQuEcrite) aussi : la carte en montrerait une autre que celle qui part.
  */
 export function adresseSeule(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const m = v.trim().match(/^(?:[^<>"@,;:\p{Cc}]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
-  return m ? (m[1] ?? m[2]).toLowerCase() : null;
+  const a = m?.[1] ?? m?.[2];
+  return a && telleQuEcrite(a) ? a.toLowerCase() : null;
 }
 
 /**
@@ -877,6 +896,11 @@ export async function executerOutil(
   if (!tiers) for (const k of Object.keys(proprietes)) if (e[k] === null) delete e[k];
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Un trait d'union typographique dans un destinataire (jamais un tiret plus long, qui sépare) devient « - » avant tout
+  // contrôle : l'adresse vérifiée, celle que montre la carte et celle qui part sont la même.
+  const traitSimple = (x: unknown) => (typeof x === "string" ? x.replace(/[\u2010\u2011\uFE63\uFF0D]/g, "-") : x);
+  if (a.nom === "envoyer_mail") e.a = traitSimple(e.a);
+  if (a.nom === "creer_evenement" && Array.isArray(e.avec)) e.avec = e.avec.map(traitSimple);
   // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
   if (
     (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
@@ -1334,8 +1358,9 @@ export async function destinatairesInconnus(m: Magasin, outil: string, e: Record
   // Connus : le titulaire, les personnes qu'il a confirmées et ceux à qui il a écrit.
   const connus = await adressesConfirmees(m);
   for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
-    // Une adresse à qui le titulaire a écrit est connue.
-    if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);
+    // Une adresse à qui le titulaire a écrit est connue : celle de chaque destinataire, jamais une adresse écrite dans un nom,
+    // ni la dernière d'un champ coupé.
+    if (x.sens === "envoye") for (const a of adressesDestinataires(await m.d(x.a_c, "mails:a"))) connus.add(a);
   }
   const nommes = demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? adresses(b.texte) : [])));
   // Une cible qui n'est pas exactement une adresse est inconnue (« pirate@[203.0.113.5] »).

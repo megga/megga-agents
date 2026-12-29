@@ -31,11 +31,13 @@ const TOILE = {
  * onFermer : fermée, la fenêtre l'oublie, et rien ne la remontre. Elle ne se ferme que par « Fermer » : ni un clic au-dehors
  * ni Échap ne font perdre un secret qu'on ne reverra plus.
  */
-export function SecretUnique({ valeur, onFermer, etiquette }: {
+export function SecretUnique({ valeur, onFermer, etiquette, phrase = TA.secretUneFois }: {
   valeur: string | null;
   onFermer: () => void;
   /** Le nom du secret, au-dessus de lui (la clé de signature d'une destination, R-Dest-Secret) : la fenêtre de la toile, sans phrase. */
   etiquette?: string;
+  /** Ce que dit la fenêtre, quand le secret a son propre nom (une clé). */
+  phrase?: string;
 }) {
   const [copie, setCopie] = useState(false);
   const s = useStyleDossiers() ? TOILE : ANCIEN;
@@ -61,7 +63,7 @@ export function SecretUnique({ valeur, onFermer, etiquette }: {
           </div>
         ) : (
           <>
-            <DialogDescription className={s.sous}>{TA.secretUneFois}</DialogDescription>
+            <DialogDescription className={s.sous}>{phrase}</DialogDescription>
             <p className={s.valeur}>{valeur}</p>
           </>
         )}

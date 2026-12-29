@@ -6,6 +6,7 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useL
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
 import { TC } from "@/lib/textes-clone";
@@ -46,6 +47,11 @@ const RACCOURCIS: Raccourci[] = [
 /** Téléphone : montrer la liste (la conversation l'ouvre depuis son en-tête, comme la toile). */
 const ListeContexte = createContext<() => void>(() => {});
 export const useOuvrirListe = () => useContext(ListeContexte);
+
+/** À valider : l'écran donne à la barre la file qu'il vient de relire ; elle la compte, sans seconde lecture. */
+type CompterFile = (file: { expire?: string }[]) => void;
+const FileContexte = createContext<CompterFile>(() => {});
+export const useCompterFile = () => useContext(FileContexte);
 
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
@@ -136,22 +142,32 @@ function rabattreBarre(r: boolean) {
   ABONNES.forEach((f) => f());
 }
 
-/** Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes), relu à chaque écran : rien tant qu'il est inconnu. */
-function useAValider(chemin: string): number | null {
+/**
+ * Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes) : relu à chaque écran, et recompté sur la file
+ * que l'écran À valider relit après une décision. Rien tant qu'il est inconnu.
+ */
+function useAValider(chemin: string): [number | null, CompterFile] {
   const [n, setN] = useState<number | null>(null);
+  const comptees = useRef(0);
+  const compter = useCallback<CompterFile>((file) => {
+    comptees.current += 1;
+    setN(file.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+  }, []);
   useEffect(() => {
     let vivant = true;
+    const avant = comptees.current;
     void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
       .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
       .catch(() => null)
       .then((l) => {
-        if (vivant && Array.isArray(l)) setN(l.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+        // Sauf si l'écran a relu la file depuis : cette lecture a pu partir avant la décision, et ramènerait le nombre d'avant.
+        if (vivant && comptees.current === avant && Array.isArray(l)) compter(l);
       });
     return () => {
       vivant = false;
     };
-  }, [chemin]);
-  return n;
+  }, [chemin, compter]);
+  return [n, compter];
 }
 
 export function Coquille({
@@ -215,7 +231,7 @@ export function Coquille({
   // Celle d'un agent (segment « agents ») porte le sien de même.
   const conversationAffichee = segment === null || segment === "agents";
   const router = useRouter();
-  const nombre = useAValider(chemin);
+  const [nombre, compterFile] = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
   const [liste, setListe] = useState(false);
   // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
@@ -244,6 +260,7 @@ export function Coquille({
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
+      <FileContexte.Provider value={compterFile}>
       <FournirAgents avantFiche={fermerListe}>
         <div className={`logiciel-clone ${police} @container relative h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
           <ActiverLogiciel classes={police} />
@@ -285,7 +302,7 @@ export function Coquille({
                       key={r.href}
                       href={r.href}
                       aria-current={actif ? "page" : undefined}
-                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                     >
                       <IconeClone nom={r.icone} />
                       {r.nom}
@@ -298,7 +315,7 @@ export function Coquille({
                 <Link
                   href="/clone/marketplace"
                   aria-current={surMarketplace ? "page" : undefined}
-                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                 >
                   <IconeClone nom="marketplace" />
                   {TC.marketplace.titre}
@@ -325,7 +342,7 @@ export function Coquille({
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
                   className={`${MOI} ${
                     chemin.startsWith("/clone/reglages")
-                      ? "bg-c-champ"
+                      ? "bg-c-choisi"
                       : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
                   }`}
                 >
@@ -380,6 +397,7 @@ export function Coquille({
           )}
         </div>
       </FournirAgents>
+      </FileContexte.Provider>
       </ListeContexte.Provider>
     </FournirHabitsCompte>
     </FournirProfil>
@@ -469,7 +487,9 @@ function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation
  * c'est la sienne.
  */
 function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
-  const { fiche } = useAgents();
+  const { fiche, agents, etatClone } = useAgents();
+  // En pause, par vous ou par MEGGA : la ligne le dit sur tous les écrans ; le bandeau de la conversation dit lequel.
+  const enPause = enPauseDansLaBarre(etatClone, agents);
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
   const marque = conversation && !(fiche && fiche.id !== PREMIER);
@@ -480,12 +500,12 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       onClick={fermerListe}
       onContextMenu={menu.onContextMenu}
       onPointerDown={menu.onPointerDown}
-      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-choisi" : "hover:bg-c-eleve"}`}
     >
       <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{enPause ? TC.prevu.enPause : TC.votreClone}</span>
       </span>
     </Link>
   );
@@ -498,7 +518,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
- * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau bleu et le fond au
  * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
  * diffèrent, et c'est le second écart ci-dessous.
  *
@@ -524,7 +544,7 @@ function BoutonTheme() {
 }
 
 /** Un outil en tête de la barre (la toile, Rail, .b-outil) : la loupe et le « + ». */
-const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]";
+const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-c-btn2-survol";
 
 /** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
 function BoutonNouvelAgent() {
@@ -567,7 +587,7 @@ function ListeAgents({ autres, menuDe, chemin, fermerListe }: { autres: AgentVu[
                 {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
                 aria-current={ici ? "page" : undefined}
-                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-choisi @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">

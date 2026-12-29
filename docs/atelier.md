@@ -79,13 +79,13 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `DELETE /clients/{id}/jetons` | MEGGA | retire ses jetons |
 | `GET /clients/{id}/cles` | tous | les clés des logiciels du client (entrée par API), sans empreinte |
 | `POST /clients/{id}/cles` | tous | `{logiciel, par_minute?}` : une clé, montrée une fois ; le client : 5 clés en service et 30 par minute au plus, MEGGA jusqu'à 600 ; une fois l'agent en service |
-| `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite |
+| `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite ; `retiree: false` si aucune clé en service ne porte cet identifiant |
 | `GET /clients/{id}/composio/comptes` | tous | les comptes que le client a connectés dans Composio (boîte d'outils, état), sans jeton (`docs/composio.md`) |
 | `POST /clients/{id}/composio/lien` | MEGGA | `{auth_config, retour?}` : le lien de Composio où le client connecte lui-même un de ses comptes |
 | `GET /clients/{id}/accueil` | tous | ce que l'agent d'accueil a noté (notes, modèle, prénom, dernier brouillon) et la présentation qu'il en tire |
 | `POST /clients/{id}/accueil` | tous | un tour de conversation avec l'agent d'accueil, en AG-UI (`RunAgentInput`) : la réponse au fil de l'eau |
 
-Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage), `PUT /admin/atelier/relais` et `POST /admin/atelier/relais/essai` (le relais des alertes de sa base : `docs/base-cloudflare/phase-5.md`, 5.12). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
+Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `POST /admin/clients/{id}/enveloppe` (`{vide}` : l'agent cesse de répondre aux visiteurs, ou reprend), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage), `PUT /admin/atelier/relais` et `POST /admin/atelier/relais/essai` (le relais des alertes de sa base : `docs/base-cloudflare/phase-5.md`, 5.12). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
 
 ## L'agent d'accueil des entreprises (lot E1)
 
@@ -102,7 +102,7 @@ De la console, seul le texte du dernier message passe (4000 caractères au plus)
 
 ## Les voix et les outils que l'accueil propose (lot E3)
 
-MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais.
+MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais. `GET /propositions` rend aussi à MEGGA l'empreinte des deux listes : renvoyée avec le réglage (`empreinte`), elle le fait refuser (`409`) si les listes ont changé depuis cette lecture. Sans elle, le réglage remplace les deux listes.
 
 - **Les voix** : des voix d'ElevenLabs du compte de MEGGA, avec un nom et une description (Elise seule par défaut). Le client écoute un extrait de chacune (`POST /clients/{id}/voix/{voix}/extrait`, audio/mpeg) : une phrase dite avec son prénom et son entreprise, dans sa langue, jamais un texte venu de la requête. 40 extraits par jour et par client ; gardés en mémoire.
 - **Les outils** : un service où le client branche lui-même son compte (une configuration d'authentification de Composio de MEGGA, `ac_...`, et sa boîte d'outils), et les outils de Composio que son agent reçoit alors. Aucun par défaut. Le lien de branchement (`POST /clients/{id}/outils/{outil}/lien`) ne vaut que pour un outil de la liste ; `GET /clients/{id}/outils` dit lesquels sont déjà branchés. Sans approbations (lot 9.1), MEGGA n'y met que des outils qu'on peut laisser faire à l'agent sans relecture.
@@ -119,7 +119,7 @@ Le lien de branchement ramène seulement sur une page de MEGGA (`https://…megg
 
 Un logiciel du client parle à son agent sans WhatsApp, à l'adresse `https://api.megga.ai/api/<client>/messages` (`docs/api.md`, pour le développeur). Les clés se créent ici pour un client servi par la porte : l'atelier tire la clé, la rend une seule fois, et n'en envoie que l'empreinte (SHA-256) au conteneur du client, par la porte. L'empreinte est gardée dans la base du client (`megga_cles_api`), jamais dans l'atelier : une clé se vérifie là où elle sert, se retire sans redémarrage, et suit le client s'il déménage. Hors Cloudflare, l'atelier refuse (`409`) : les clés se créent sur l'installation (`python -m noyau.cles`), rien n'entrant chez le client.
 
-Le débit d'une clé protège la facture des modèles : un client crée lui-même jusqu'à 5 clés en service, à 30 messages par minute au plus ; au-delà, MEGGA les règle (jusqu'à 600). Une clé se crée une fois une version de l'agent en service, sa base existant alors.
+Le débit d'une clé protège la facture des modèles : un client crée lui-même jusqu'à 5 clés en service, à 30 messages par minute au plus ; au-delà, MEGGA les règle (jusqu'à 600). Une clé se crée une fois une version de l'agent en service, sa base existant alors. Lister, créer ou retirer une clé réveille le conteneur du client : l'atelier attend jusqu'à 90 secondes, et la console 100 (10 pour la liste vue par l'équipe : si l'agent dormait, recharger la page). Les créations d'un même client se font une à la fois.
 
 Un client peut n'avoir que cette entrée : sa configuration n'a alors pas de `whatsapp`, et l'annuaire pas de numéro. Les rappels WhatsApp qui attendaient encore sont alors annulés (notés `rappel_echec`, « sans WhatsApp ») ; un rappel en échec pour une autre raison est retenté 5 minutes plus tard, plus en boucle. Hors Cloudflare, une telle version n'est pas envoyée à une installation dont l'agent sert une image d'avant ce lot (nos tables en version 1, d'après son dernier relevé) : elle exigerait un numéro.
 
@@ -208,7 +208,7 @@ Ce que porte la configuration (entreprise, zone, `whatsapp.numero_id`, langue, f
 | `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, `prix_devises` : un prix saisi pour chaque devise, jamais converti, conversations par mois, remise annuelle en %, paquet de recharge et son `prix_devises`) ; un forfait encore pris ne se retire pas (`409`) |
 | `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), sa devise, son revenu (dans sa devise, et `revenu_par_devise`), ses recharges (`prix` dans sa devise, `prix_par_devise`), `prix_manquant` sans prix dans sa devise, coût, marge ; puis les totaux, le revenu par devise |
 | `PUT /clients/{id}/abonnement` | forfait, rythme (`mensuel`, `annuel`), statut (`essai`, `actif`, `retard`, `parti`), début (`AAAA-MM-JJ`), seuil de recharge |
-| `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur |
+| `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur ; `409` dès que Stripe a facturé l'entreprise |
 | `POST /clients/{id}/recharges` | `{conversations, prix}` une recharge achetée hors Stripe |
 
 Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
@@ -224,6 +224,81 @@ Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tomb
 | `POST /stripe` (hors `/atelier`) | Stripe | ses événements, signés (`STRIPE_SIGNATURE`), refusés au-delà de 5 minutes |
 
 Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice.paid`), actif ; paiement refusé (`invoice.payment_failed`, `customer.subscription.updated` en `past_due`), en retard ; résilié (`customer.subscription.deleted`), parti. Une recharge est une facture du paquet de recharge du forfait, prélevée sur la carte de l'abonnement ; elle compte quand elle est payée, une seule fois par facture. Un client déjà abonné par Stripe n'a pas de second lien (`409`, il passerait deux fois à la caisse) : le portail change sa carte ou le résilie. La fin du paiement ne le rend actif que si Stripe le dit payé. Une facture de recharge n'est finalisée que par l'atelier, une fois sa ligne posée, et une recharge à zéro ne compte jamais. Garde-fous : rien sans un seuil choisi, une carte enregistrée et un client actif ; une tentative par heure et par client ; 5 tentatives au plus par mois d'abonnement ; chaque appel porte une clé d'idempotence.
+
+**Les conversations du mois épuisées** (28.12.2026, `atelier/depassement.py`, `atelier/routes_depassement.py`) : l'entreprise choisit ce qui se passe, avant de payer par carte, et peut changer d'avis à tout moment dans son espace.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `GET /depassement`, `PUT /depassement` | MEGGA | `{marge, devise_couts, taux}` : la marge en % (vide au départ, saisie par MEGGA) et ce que vaut une unité de la devise des tarifs en CHF, EUR et USD ; un taux ne s'invente pas. La marge ne s'écrit pas dans ce dépôt, qui est public, et aucune réponse ni aucun texte destiné à une entreprise ne la donne |
+| `DELETE /clients/{id}/depassement/{mois}` | MEGGA | un mois au relevé trop ancien, facturé à la main, quitte les mois à clore |
+| `PUT /clients/{id}/depassement` | MEGGA ou le client | `{choix, plafond}` : `usage` ou `arret` ; avec `usage`, un plafond par mois, facultatif (`null` : sans plafond ; absent : inchangé) |
+
+- **`usage`** : l'agent continue. Chaque conversation au-delà de l'enveloppe se paie au coût des modèles de Google (`gemini-*`), plus la marge. Une seule facture part après la fin du mois d'abonnement, prélevée sur la carte ou envoyée si l'entreprise paie sur facture ou a résilié.
+- **`usage` avec un plafond** : le plus qu'un mois d'abonnement peut coûter en plus de l'abonnement, dans la devise de l'entreprise. Atteint, l'agent s'arrête comme avec `arret`, jusqu'au mois suivant ou jusqu'à un plafond relevé. La facture ne dépasse jamais le plafond. L'entreprise est prévenue par e-mail à 80 %, puis quand il est atteint. Un plafond abaissé arrête l'agent tout de suite s'il est déjà passé, mais ce qui est dépensé reste dû. Un changement ne vaut jamais pour un mois déjà fini. Une fois le plafond atteint, il ne se relève qu'au-dessus de ce qui est dépensé. Une entreprise qui résilie puis revient dans le même mois garde la dépense de ce mois, et son agent reste arrêté tant que le plafond l'est.
+- **`arret`** : rien n'est facturé en plus. L'agent ne répond plus aux visiteurs (WhatsApp, API) jusqu'au mois suivant ; il garde leurs messages et le leur dit une fois par jour. Les gens de l'entreprise lui parlent toujours.
+- **sans choix** : rien ne change pour les entreprises d'avant, recharge automatique comprise. Dès qu'un choix est fait, il remplace cette recharge.
+
+Le choix ne se propose que si le dépassement peut se facturer : un agent en service sur un modèle de Google, un tarif pour chacun de ses modèles de Google (le petit et le secours compris), une marge réglée, un taux vers la devise de l'entreprise, un forfait qui comprend des conversations.
+
+Un essai ne se facture ni ne s'arrête : le choix vaut dès le premier paiement, et les conversations de l'essai n'entament pas le premier mois payé. Un forfait baissé en cours de mois garde son enveloppe jusqu'à la fin du mois. Revenir à l'arrêt est toujours possible. L'entreprise reçoit un e-mail à l'épuisement, puis à 2, 3, 5 et 10 fois son forfait.
+
+Une facture d'usage refusée par la carte, ou envoyée et échue, arrête le paiement à l'usage : l'agent garde ses conversations comprises, puis se tait jusqu'au règlement.
+
+Le montant se calcule une fois, à la clôture du mois, sur un relevé pris au moins une heure après sa fin (ou le dernier connu après trois jours de silence). Le coût d'un jour se partage à parts égales entre ses conversations. Un mois en attente n'empêche pas le suivant ; après 92 jours, son relevé n'existe plus et il se facture à la main. L'atelier retient les rangs des conversations couvertes par le choix : aucune conversation d'avant le choix, d'un essai ou d'avant l'abonnement chez Stripe n'est facturée. Un tarif ou un taux qui manque garde le mois à clore, et `GET /abonnements` dit lequel (`depassement.attente`). Sous 0,50, rien n'est facturé. La facture porte la clé `usage-{client}-{mois}`, cherchée chez Stripe avant d'être créée.
+
+Limites :
+- seuls les jetons des tours comptés par le relevé sont refacturés. La voix, les frais de Meta et les frais de carte restent à MEGGA ;
+- l'arrêt suit le relevé, pris tous les quarts d'heure : l'agent peut répondre à quelques conversations de trop, qui ne sont pas facturées ;
+- le plafond suit le même relevé : ce que l'agent dit après l'avoir atteint reste à la charge de MEGGA. Un tarif ou un taux qui manque empêche de le voir atteint (`plafond_aveugle`, dit sur la page de l'entreprise) ; la facture le respecte quand même ;
+- revenir à une version d'avant de l'atelier, qui ignore les plafonds et facturerait sans eux : faire d'abord reprendre chaque agent suspendu (`POST /admin/clients/{id}/enveloppe`, `{"vide": false}`), retirer les seuils de recharge des entreprises qui ont choisi, et finir les factures d'usage ouvertes. L'ancien code ne sait faire ni l'un ni l'autre, et lirait une facture d'usage payée comme un mois d'abonnement ;
+- l'atelier, l'image et la porte se déploient ensemble. Avec une porte d'avant, l'arrêt échoue et se redemande à chaque passage.
+
+**La facturation des entreprises** (25.12.2026, `atelier/routes_facturation.py`) : un forfait du catalogue peut aussi se payer sur facture, et le palier Entreprise a son propre contrat.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `GET /clients/{id}/contrat` | MEGGA | le contrat de l'entreprise, et s'il est en cours |
+| `PUT /clients/{id}/contrat` | MEGGA | `{contrat, abonnement}`, écrits ensemble : le nom, le prix par mois, les conversations, la remise à l'année, la recharge, la mise en service, le moyen de paiement (`facture` ou `carte`), l'échéance (1 à 90 jours), le bon de commande ; la devise est celle de l'entreprise |
+| `GET /clients/{id}/stripe/apercu` | MEGGA | ce que la première facture demandera (la période, la mise en service, le total) et l'adresse où elle part |
+| `POST /clients/{id}/stripe/facturer` | MEGGA | ouvre l'abonnement payé sur facture, sans carte, et émet la première facture ; `{prix, mise_en_service, courriel}` de l'aperçu, `{echeance_jours}` hors contrat |
+| `POST /clients/{id}/stripe/prix` | MEGGA | `{prix}` : applique le prix d'aujourd'hui à un abonnement pris avant un changement du catalogue |
+| `POST /clients/{id}/stripe/resilier` | MEGGA | `{quand}` : `fin` (à la fin de la période payée) ou `maintenant` |
+| `POST /clients/{id}/stripe/reprendre` | MEGGA | annule une résiliation prévue pour la fin de la période |
+| `GET /clients/{id}/factures` | MEGGA ou le client | ses factures, lues chez Stripe : numéro, dates, montant, reste, état, page et PDF ; le client ne voit ni brouillon ni facture à zéro |
+| `POST /clients/{id}/factures/{facture}/payee` | MEGGA | note une facture réglée hors de Stripe, par exemple un virement |
+
+Un client sous contrat porte le forfait `sur-contrat` : l'identifiant est réservé, le catalogue ne peut pas le prendre. La mise en service se facture une seule fois : avec la première facture, ou tout de suite et à part si Stripe encaisse déjà l'entreprise. Annulée chez Stripe, elle redevient à facturer.
+
+Un montant ne part chez Stripe que si MEGGA l'a vu. L'écran renvoie ce qu'il a montré (`?prix=`, `?mise_en_service=`, ou l'aperçu) ; l'atelier répond `409` si le montant manque ou n'est pas celui qu'il calcule. Un prix a deux décimales au plus. Un seul geste passe à la fois par client, résiliation comprise.
+
+Stripe passe toujours en premier :
+- le nouveau prix d'un abonnement encaissé part chez Stripe, puis l'atelier l'écrit. Au mois, la différence va sur la prochaine facture ; à l'année, elle se facture tout de suite ;
+- un prix changé au catalogue ne change pas les abonnements déjà pris. `ecart_prix`, dans `GET /abonnements`, montre ce que Stripe encaisse ;
+- un abonnement encaissé ne passe ni en `essai` ni en `parti` (`409`) : on le résilie d'abord ;
+- une entreprise déjà facturée garde son dossier, même après une résiliation. Il porte ses anciens abonnements et sa mise en service : retiré puis ressaisi, il facturerait deux fois ;
+- l'e-mail du responsable, l'adresse, le pays et le numéro de TVA changés dans la fiche partent aussi chez Stripe si l'entreprise est payée sur facture. La console demande alors le droit `tarifs.regler`.
+
+Un geste coupé en route ne facture pas deux fois. L'atelier regarde ce que Stripe a déjà avant d'émettre :
+- **l'ouverture.** L'abonnement ouvert facture déjà. « Faire payer sur facture » le retrouve ; jusque-là, le lien de paiement et le retrait sont refusés. S'il a été résilié dans Stripe entre-temps, sa première facture reste due : l'atelier la nomme et attend que MEGGA l'annule. Déjà payée, elle est notée avec la mise en service qu'elle comprenait, et le geste refait ouvre un abonnement neuf ;
+- **la mise en service à part.** Le contrat est déjà enregistré. Tant que la mise en service n'est pas confirmée par Stripe, la page Argent de l'entreprise le dit. Enregistrer de nouveau le contrat reprend la facture émise ; à un autre montant, l'atelier nomme celle à annuler. Si l'abonnement est résilié puis rouvert, elle ne se redemande pas. Émise pour une carte, elle n'a pas été prélevée : l'atelier l'annule, et l'abonnement suivant la demande ;
+- **une recharge.** L'atelier garde ce qu'il voulait facturer et le reprend au passage suivant, au même prix. Si l'abonnement a été résilié ou le seuil retiré entre-temps, rien ne s'émet, aucune carte n'est prélevée, et une facture déjà émise pour la carte est annulée ;
+- **un nouveau prix.** L'atelier relit chez Stripe ce qu'il encaisse, et `ecart_prix` montre l'écart avec le contrat. Après un changement sans réponse, ou un atelier arrêté en route, il le relit pendant un jour, puis une dernière fois. Pendant ce temps, un nouveau prix se compare à ce que Stripe encaisse, relu sur le moment.
+
+Stripe garde chaque réponse un jour au moins sous la clé d'idempotence du geste, même une erreur :
+- après un refus net (`4xx`, sauf `409` et `429`), rien n'est né chez Stripe : le geste corrigé prend une autre clé ;
+- après une panne (`5xx`), l'opération a pu aboutir, ou aboutira plus tard. L'atelier garde la même clé, et le geste refait retrouve d'abord ce qui existe. Si l'erreur reste, il faut attendre le lendemain, sans rien changer. Jusque-là, une ouverture à d'autres conditions et le lien de paiement sont refusés.
+
+Le retard d'une entreprise payée sur facture se lit sur ses factures (`atelier/suivi_stripe.py`) : elle est en retard dès qu'une facture ouverte a dépassé son échéance. L'atelier les relit une fois par heure, et au passage suivant après un paiement. Un retard ne coupe rien : `retard_depuis` donne cette échéance, la mesure d'alerte `retard_paiement` prévient MEGGA, et MEGGA décide. L'alerte part même si l'agent de l'entreprise n'est pas encore en service. Résilier l'abonnement n'arrête pas l'agent non plus. Les factures impayées d'une entreprise partie se voient dans son dossier, mais ne comptent plus comme un retard.
+
+À régler avant la première facture :
+- dans Stripe, les droits de la clé restreinte : clients, produits, abonnements, factures et sessions de paiement, en écriture. Il en manque un, et le geste s'arrête en route avec le refus de Stripe ;
+- dans Stripe, l'envoi des factures par e-mail et les rappels d'échéance. Sans ces réglages, une facture est émise et le client ne la reçoit pas ;
+- les rappels de Stripe ne suivent que les factures d'un abonnement en cours. Pour une recharge, une mise en service à part ou une entreprise partie, MEGGA relance elle-même ;
+- dans Stripe, l'IBAN de MEGGA au pied des factures. Stripe ne reçoit pas de virement en francs suisses : le virement reçu se note avec « Paiement reçu » ;
+- la TVA. L'atelier n'en envoie aucune et les factures partent hors taxe. Un réglage du compte Stripe ne suffit pas : il faudra l'envoyer avec chaque abonnement et chaque facture, une fois le régime de MEGGA confirmé par le comptable ;
+- dans les alertes, une destination pour `retard_paiement`. Une liste de règles déjà enregistrée ne reçoit pas cette règle toute seule.
+
+L'atelier se déploie avant la console. Une version de l'atelier d'avant le 25.12.2026 lit `sur-contrat` comme un forfait inconnu : avant de revenir en arrière, regarder si un client est sous contrat.
 
 Pour brancher Stripe, Julien :
 1. crée le compte Stripe, puis une clé secrète restreinte (en test d'abord, `sk_test_…`) ;

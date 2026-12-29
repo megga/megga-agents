@@ -78,7 +78,7 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe
           {champMotDePasse("deuxieme", TA.confirmerMotDePasse, deuxieme, setDeuxieme, "new-password")}
         </div>
         <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
-          <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-bleu" />
+          <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-(--c-coche)" />
           {TC.motDePasseAutres}
         </label>
         <ErreursChamps erreur={erreur} />

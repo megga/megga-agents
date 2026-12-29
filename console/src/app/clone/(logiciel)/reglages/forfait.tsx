@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Erreur } from "@/components/clone/erreur";
 import { ActionsFenetre, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio, Glisse } from "@/components/clone/glisse";
-import { BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
+import { BASCULE, BASCULE_PASTILLE, basculeChoix, BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { centimesDuCredit, OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, prixDuPaquet, type Rythme, usageDe, usageLisible } from "@/lib/clone-paiement";
 import type { VueParrainageClone } from "@/lib/parrainage";
@@ -105,9 +105,9 @@ type Paie = { offre: Offre; an: boolean; toutDeSuite: boolean; envoi: boolean; e
 function CaseToutDeSuite({ coche, basculer }: { coche: boolean; basculer: () => void }) {
   return (
     <button type="button" role="checkbox" aria-checked={coche} onClick={basculer} className="flex items-start gap-2.5 px-0.5 pt-1 text-left text-[14px] leading-5 text-c-texte">
-      <span className={`mt-px grid size-[18px] flex-none place-items-center rounded-[6px] ${coche ? "bg-c-accent" : "bg-c-champ-5"}`}>
+      <span className={`mt-px grid size-[18px] flex-none place-items-center rounded-[6px] ${coche ? "bg-c-coche" : "bg-c-carte shadow-[inset_0_0_0_var(--fin)_var(--c-case)]"}`}>
         {coche && (
-          <svg viewBox="0 0 24 24" aria-hidden className="size-[11px] text-white">
+          <svg viewBox="0 0 24 24" aria-hidden className="size-[11px] text-c-sur-coche">
             <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         )}
@@ -418,11 +418,11 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
         role="radiogroup"
         aria-label={F.paiement}
         onKeyDown={(e) => flechesRadio(e, RYTHMES, an ? 1 : 0, (r) => setAn(r === "an"))}
-        className="relative mb-3 grid auto-cols-fr grid-flow-col self-center rounded-[80px] bg-c-carte p-1"
+        className={`${BASCULE} mb-3 self-center`}
       >
         <span
           aria-hidden
-          className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/2)] rounded-[50px] bg-c-accent transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none"
+          className={`${BASCULE_PASTILLE} w-[calc((100%-6px)/2)]`}
           style={{ transform: an ? "translateX(100%)" : "none" }}
         />
         {RYTHMES.map((r) => {
@@ -435,10 +435,10 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
               aria-checked={choisi}
               tabIndex={choisi ? 0 : -1}
               onClick={() => setAn(r === "an")}
-              className={`relative z-[1] inline-flex h-9 items-center justify-center gap-2 rounded-[50px] px-3 text-[14px] font-medium whitespace-nowrap transition-colors duration-[250ms] ${choisi ? "text-white" : "text-c-texte-2 hover:text-c-texte"}`}
+              className={basculeChoix(choisi)}
             >
               {r === "mois" ? F.mensuel : F.annuel}
-              {r === "an" && <span className="rounded-[20px] bg-[#1F945D] px-[7px] py-0.5 text-[11.5px] leading-4 font-semibold text-white">{TC.essai.deuxMois}</span>}
+              {r === "an" && <span className="rounded-[6px] bg-c-accent px-[7px] py-0.5 text-[11.5px] leading-4 font-medium text-white">{TC.essai.deuxMois}</span>}
             </button>
           );
         })}
@@ -461,13 +461,13 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
               <section
                 key={o}
                 aria-label={NOMS[o]}
-                className={`row-span-7 grid min-w-0 grid-rows-subgrid gap-y-0 rounded-[14px] px-3.5 pt-[18px] pb-3.5 @max-[700px]:flex @max-[700px]:flex-col ${actuelle ? "bg-c-champ" : ""}`}
+                className={`row-span-7 grid min-w-0 grid-rows-subgrid gap-y-0 rounded-[14px] px-3.5 pt-[18px] pb-3.5 @max-[700px]:flex @max-[700px]:flex-col ${actuelle ? "bg-c-creux [--c-separateur:var(--c-trait)] [&_button]:bg-c-carte" : ""}`}
               >
                 <h4 className="m-0 flex items-center gap-2 text-[17px] leading-[22px] font-semibold text-c-texte">
                   <EmojiOffre offre={o} />
                   {NOMS[o]}
                 </h4>
-                <p className="m-0 mt-1.5 mb-3.5 pb-3.5 text-[24px] leading-7 font-semibold tracking-[-0.5px] text-c-texte tabular-nums shadow-[inset_0_calc(var(--fin)*-1)_0_var(--c-champ-5)]">
+                <p className="m-0 mt-1.5 mb-3.5 pb-3.5 text-[24px] leading-7 font-semibold tracking-[-0.5px] text-c-texte tabular-nums shadow-[inset_0_calc(var(--fin)*-1)_0_var(--c-separateur)]">
                   {prix(an ? parMoisDeLAnnee(total.an) : total.mois, p.devise)}
                   <span className="block text-[12px] leading-4 font-normal tracking-normal text-c-texte-3">{an ? TC.essai.parAn(prix(total.an, p.devise)) : TC.essai.parMois}</span>
                 </p>
@@ -596,7 +596,7 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
                     tabIndex={choisi ? 0 : -1}
                     aria-disabled={achat.fige && !choisi}
                     onClick={() => choisirPaquet(achat, k)}
-                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-champ px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-champ-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
+                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-creux px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
                   >
                     <span className="min-w-0 flex-1">{F.paquet(nombre(n))}</span>
                     <b className={`tabular-nums ${choisi ? "font-semibold" : "font-medium"}`}>{prix(prixDuPaquet(n, prixCredit), p.devise)}</b>
@@ -621,9 +621,9 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
       <Fenetre ouvert={!!paie} fermer={() => !paie?.envoi && setPaie(null)} titre={paie ? (paie.an ? F.aLAnnee(NOMS[paie.offre]) : F.auMois(NOMS[paie.offre])) : ""} large>
         {paie && (
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col rounded-[14px] bg-c-champ px-3.5 py-1">
+            <div className="flex flex-col rounded-[14px] bg-c-creux px-3.5 py-1">
               {[F.aujourdhui, paie.an ? F.puisChaqueAnnee : F.puisChaqueMois].map((l, k) => (
-                <div key={l} className={`flex justify-between gap-4 py-[9px] text-[14.5px] leading-[21px] text-c-texte-2 ${k ? "shadow-[inset_0_var(--fin)_0_var(--c-champ-5)]" : ""}`}>
+                <div key={l} className={`flex justify-between gap-4 py-[9px] text-[14.5px] leading-[21px] text-c-texte-2 ${k ? "shadow-[inset_0_var(--fin)_0_var(--c-trait)]" : ""}`}>
                   <span>{l}</span>
                   <b className="text-right font-medium text-c-texte tabular-nums">{prix(p.prix[paie.offre][paie.an ? "an" : "mois"], p.devise)}</b>
                 </div>

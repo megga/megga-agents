@@ -129,7 +129,7 @@ export function BlocParrainage({ vue, origine }: { vue: VueParrainageClone | nul
           {aLaMain ? TC.copierALaMain : copie ? TC.lienCopie : ""}
         </p>
         {aLaMain && lien && (
-          <p className="m-0 rounded-[10px] bg-c-fond px-3.5 py-2.5 text-[14.5px] leading-[21px] break-all text-c-texte select-all">{lien}</p>
+          <p className="m-0 rounded-[10px] bg-c-creux px-3.5 py-2.5 text-[14.5px] leading-[21px] break-all text-c-texte select-all">{lien}</p>
         )}
         {/* Sans l'envoi par e-mail, « Copier le lien » prend la place du geste principal (« Envoyer l’invitation » dans la toile). */}
         <ActionsFenetre>

@@ -254,6 +254,7 @@ describe("les lignes des Réglages", () => {
     // Le texte montré dans les Réglages de la console, ligne par ligne : s'il change, la ligne ne ressortirait plus.
     const page: Record<string, string> = {
       theme: TC.theme,
+      pause: TC.pause.ligne,
       bulles: TC.vosBulles,
       orthographe: TC.orthographe,
       garder: TC.garderConversations,

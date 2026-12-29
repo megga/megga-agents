@@ -25,7 +25,9 @@ from .regles import Refus
 TAILLE_REGLES = 19_000  # un réglage tient en 20 000 caractères (noyau/stockage.py, Reglages)
 
 
-def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None) -> None:
+def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None,
+           retards=lambda: {}) -> None:
+    """`retards()` : depuis quand chaque client est en retard de paiement ({client: secondes}), pour la mesure retard_paiement."""
     verrou = asyncio.Lock()
 
     def destinations() -> list[Destination]:
@@ -111,4 +113,11 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, 
             return {"en_cours": True}
         async with verrou:
             rassemble = await rassembler_tout(FENETRE_MAX)
+            en_retard = await bd(retards)
+            clients = [{**c, "retard_depuis": en_retard.get(c["id"])} for c in rassemble.get("clients") or []]
+            # Une entreprise facturée avant que son agent soit activé n'est pas encore dans l'annuaire de la porte : son retard
+            # se juge quand même (avertir.evaluer).
+            connus = {c["id"] for c in clients}
+            clients += [{"id": i, "retard_depuis": depuis} for i, depuis in en_retard.items() if i not in connus]
+            rassemble = {**rassemble, "clients": clients}
             return await evaluer(await bd(regles), await bd(destinations), rassemble, etats, porte, bd, time.time(), transport)

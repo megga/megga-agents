@@ -150,9 +150,11 @@ describe("le menu de l'espace", () => {
       [T.menuConversations, "/accueil/agence-essai/conversations"],
       [T.menuAlertes, "/accueil/agence-essai/alertes"],
       [T.menuReglages, "/accueil/agence-essai/reglages"],
+      [T.menuApplications, "/accueil/agence-essai/applications"],
       [T.menuVersions, "/accueil/agence-essai/versions"],
       [T.menuAbonnement, "/accueil/agence-essai/abonnement"],
       [T.menuParrainage, "/accueil/agence-essai/parrainage"],
+      [T.menuCles, "/accueil/agence-essai/cles"],
     ]);
     expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "reglages", "versions"]);
     expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
@@ -167,10 +169,11 @@ describe("le menu de l'espace", () => {
     expect(h).toContain("Agence des Essais");
     expect(h).toMatch(/<a href="\/accueil\/agence-essai\/versions"[^>]*aria-current="page"/);
     expect(h).not.toMatch(/<a href="\/accueil\/agence-essai"[^>]*aria-current/);
-    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown }> }).compte.props;
-    expect([compte(rail).lien, compte(rail).monCompte]).toEqual([undefined, `/accueil/${CLIENT}/compte`]); // son compte, dans l'espace
+    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown; aide?: unknown }> }).compte.props;
+    // Son compte et l'aide, dans l'espace.
+    expect([compte(rail).lien, compte(rail).monCompte, compte(rail).aide]).toEqual([undefined, `/accueil/${CLIENT}/compte`, `/accueil/${CLIENT}/aide`]);
     const chef = compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
-    expect([chef.lien, chef.monCompte]).toEqual([{ href: "/admin", texte: TA.administration }, undefined]);
+    expect([chef.lien, chef.monCompte, chef.aide]).toEqual([{ href: "/admin", texte: TA.administration }, undefined, undefined]);
   });
 
   it("la mise en page : 404 hors du périmètre, sans voir le client ou sans pouvoir préparer, sans appel à l'atelier", async () => {
