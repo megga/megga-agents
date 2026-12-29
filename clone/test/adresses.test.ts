@@ -1542,6 +1542,38 @@ describe("à la passerelle", () => {
     }
   });
 
+  it("les consignes se relisent d'un seul tenant, même quand un métier exempté les partage", async () => {
+    const metier = "métier: Conseil à 1950 Sion";
+    const { route, corps } = await parti({
+      ...requete("Rue du Lac 3, 1950 Sion. Monsieur Sion Tavernoux."),
+      systeme: `Faits :\n- ${metier}\ntavernoux est absent.`,
+      exemptes: { metiers: [metier] },
+    });
+    expect(route).toBe("maison");
+    expect(corps).toBe("");
+  });
+
+  /** Un outil tiers dont un champ a cette liste fermée. */
+  const avecListe = (valeurs: string[]) => [{ nom: "t_fiches__ouvrir", description: "Ouvre une fiche.", schema: { type: "object", properties: { code: { type: "string", enum: valeurs } } } }];
+
+  it("une localité ou une valeur de liste posée après coup compte dans les masques", async () => {
+    // La rue et sa ville dans le message, puis la ville des consignes.
+    expect(await env.PASSERELLE.generer({ ...requete("Rue du Lac 3, 2000 Neuchâtel"), systeme: "Il vit à 2000 Neuchâtel." })).toMatchObject({ route: "exterieur", masques: 3 });
+    expect(await env.PASSERELLE.generer({ ...requete("Bonjour, puis 8001 Zürich."), outils: avecListe(["8001 Zürich", "ouvert"]) })).toMatchObject({ route: "exterieur", masques: 1 });
+  });
+
+  it("un résultat en JSON se relit valeur par valeur : une clé ou un nombre qu'on ne peut pas masquer garde la tâche en maison", async () => {
+    const lu = (contenu: unknown, texte: string): Message[] => [{ role: "titulaire", blocs: [{ type: "resultat", id: "toolu_1", contenu: JSON.stringify(contenu) }, { type: "texte", texte }] }];
+    for (const r of [
+      { ...requete(""), nouveaux: lu({ "2000 Neuchâtel": "a" }, "Rue du Lac 3, 2000 Neuchâtel") },
+      { ...requete(""), nouveaux: lu({ id: 42292677 }, "Bonjour"), outils: avecListe(["42292677", "ouvert"]) },
+    ]) {
+      const { route, corps } = await parti(r);
+      expect(route).toBe("maison");
+      expect(corps).toBe("");
+    }
+  });
+
   it("un long nombre à côté d'une adresse garde la tâche sur les modèles maison", async () => {
     // Des numéros d'essai publiés par les réseaux de cartes.
     for (const texte of [

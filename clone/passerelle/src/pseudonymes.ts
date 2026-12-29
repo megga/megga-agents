@@ -2255,15 +2255,19 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
   return { texte: ecrire(lecture, t), masques };
 }
 
-/** Rend les vraies valeurs. */
-export function reidentifier(texte: string, table: Table): string {
-  return texte.replace(JETON, (j) => table.jetons[j] ?? j);
+/** Rend les vraies valeurs. `rendus` reçoit chacune de celles qui sont remises. */
+export function reidentifier(texte: string, table: Table, rendus?: Set<string>): string {
+  return texte.replace(JETON, (j) => {
+    const v = table.jetons[j];
+    if (v !== undefined) rendus?.add(v);
+    return v ?? j;
+  });
 }
 /** Dans une clé d'objet, les UUID seuls : tout autre jeton, qu'un JSON cité dans un message peut aussi y avoir, reste tel quel. */
-export const reidentifierCle = (cle: string, table: Table): string =>
+export const reidentifierCle = (cle: string, table: Table, rendus?: Set<string>): string =>
   cle.replace(JETON, (j) => {
     const v = table.jetons[j];
-    return v !== undefined && v.length <= 36 && v.replace(UN_UUID, "") === "" ? v : j;
+    return v !== undefined && v.length <= 36 && v.replace(UN_UUID, "") === "" ? reidentifier(j, table, rendus) : j;
   });
 
 /**
