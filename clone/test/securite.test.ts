@@ -5,6 +5,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { instanceDe } from "../src/porte/instances";
 import { Magasin } from "../src/titulaire/magasin";
+import { adresses, adresseSeule, destinatairesInconnus } from "../src/titulaire/moteur";
 import { describe, expect, it } from "vitest";
 import { classer } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
@@ -270,5 +271,87 @@ describe("un message en JSON très imbriqué (contientSecret)", () => {
     }
     // Sous la profondeur lue, rien ne change : un JSON sans secret reste lu tel quel.
     expect(contientSecret(`${"[".repeat(10)}"bonjour"${"]".repeat(10)}`)).toBe(false);
+  });
+});
+
+describe("une adresse écrite avec un autre tiret que « - »", () => {
+  const LUES: [string, string[]][] = [
+    // Le trait d'union et sa forme insécable : jamais « pierre@exemple.ch », l'adresse d'un autre.
+    ["Écris à jean\u2010pierre@exemple.ch", []],
+    ["Écris à jean\u2011pierre@exemple.ch", []],
+    // Un autre tiret, un accent décomposé, un signe invisible, une apostrophe, un signe permis dans une adresse.
+    ["jean\u2013pierre@exemple.ch", []],
+    ["jean\u2212pierre@exemple.ch", []],
+    ["re\u0301mi@exemple.ch", []],
+    ["jean\u00ADpierre@exemple.ch", []],
+    ["o'brien@exemple.ch, O\u2019Brien@exemple.ch", []],
+    ["paul&anne@exemple.ch", []],
+    // À droite aussi : le domaine d'un autre.
+    ["anne@mail.exemple\u2011pro.ch", []],
+    ["anne@exemple.ch\u2011pro.com", []],
+    // Entières, elles se lisent comme avant.
+    ["Écris à Jean-Pierre@exemple.ch, puis à <anne@exemple-pro.ch>.", ["jean-pierre@exemple.ch", "anne@exemple-pro.ch"]],
+    ["(rémi+devis@mail.exemple.co.uk) ; 'paul@exemple.ch' ; mailto:lea@exemple.ch?", ["rémi+devis@mail.exemple.co.uk", "paul@exemple.ch", "lea@exemple.ch"]],
+  ];
+  it.each(LUES)("%j : entière, ou pas lue", (texte, lues) => {
+    expect(adresses(texte)).toEqual(lues);
+  });
+
+  it("le champ d'un destinataire n'en rend jamais un morceau", () => {
+    for (const a of ["jean\u2010pierre@exemple.ch", "jean\u2011pierre@exemple.ch", "Jean <jean\u2011pierre@exemple.ch>"]) expect(adresseSeule(a)).toBeNull();
+    expect(adresseSeule("Jean\u2011Pierre <jean-pierre@exemple.ch>")).toBe("jean-pierre@exemple.ch");
+  });
+
+  it("une adresse tronquée, dans la demande ou dans un mail envoyé, ne rend personne connu", async () => {
+    const { titulaire } = await inscrire("tirets-connus@exemple.fr");
+    const inconnus = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      const demande = (texte: string) => [{ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte }] }];
+      const vers = (a: string, texte: string) => destinatairesInconnus(m, "envoyer_mail", { a }, demande(texte));
+      m.sql(
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
+        await m.c("tirets-connus@exemple.fr", "mails:de"),
+        await m.c("marie\u2011laure@exemple.ch, luc@exemple.ch", "mails:a"),
+        await m.c("x", "mails:sujet"),
+        await m.c("y", "mails:corps"),
+        Date.now(),
+      );
+      return {
+        demande: await vers("pierre@exemple.ch", "Écris à jean\u2011pierre@exemple.ch"),
+        envoye: await vers("laure@exemple.ch", "Écris-lui"),
+        nommee: await vers("jean-pierre@exemple.ch", "Écris à jean-pierre@exemple.ch"),
+        connue: await vers("luc@exemple.ch", "Écris-lui"),
+      };
+    });
+    expect(inconnus).toEqual({ demande: ["pierre@exemple.ch"], envoye: ["laure@exemple.ch"], nommee: [], connue: [] });
+  });
+
+  it.each(["\u2010", "\u2011"])("un envoi (%j) est proposé, et l'adresse montrée est celle qui part", async (tiret) => {
+    const { jeton, titulaire } = await inscrire(`tirets-envoi-${tiret.codePointAt(0)}@exemple.fr`);
+    const a = await outil(jeton, "envoyer_mail", { a: `jean${tiret}pierre@exemple.ch`, sujet: "x", corps: "y" });
+    expect(a.decision).toBe("proposer");
+    const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(carte.apercu.a.adresse).toBe("jean-pierre@exemple.ch");
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    const partis = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      return Promise.all(m.sql<{ a_c: string }>("SELECT a_c FROM mails WHERE sens = 'envoye'").map((x) => m.d(x.a_c, "mails:a")));
+    });
+    expect(partis).toEqual(["jean-pierre@exemple.ch"]);
+  });
+
+  it("les invités d'un événement, de même", async () => {
+    const { jeton, titulaire } = await inscrire("tirets-invites@exemple.fr");
+    const a = await outil(jeton, "creer_evenement", { titre: "Point", debut: "2027-01-05T10:00:00Z", fin: "2027-01-05T11:00:00Z", avec: ["jean\u2011pierre@exemple.ch", "anne@exemple.ch"] });
+    expect(a.decision).toBe("proposer");
+    const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
+    const montres = carte.apercu.avec.map((x: Json) => x.adresse);
+    expect(montres).toEqual(["jean-pierre@exemple.ch", "anne@exemple.ch"]);
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    const partis = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      return JSON.parse(await m.d(m.sql<{ avec_c: string }>("SELECT avec_c FROM evenements WHERE avec_c IS NOT NULL")[0].avec_c, "evenements:avec"));
+    });
+    expect(partis).toEqual(montres);
   });
 });

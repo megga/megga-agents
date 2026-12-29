@@ -274,9 +274,17 @@ export function textesPourRegles(v: unknown, tiers: boolean): string {
   return lire(v, 0);
 }
 
-/** Les adresses de courriel d'un texte, en minuscules. */
+/**
+ * Les adresses de courriel d'un texte, en minuscules. Chacune entière, ou pas lue : collée à un signe qui peut la continuer (un
+ * autre tiret que « - », un accent décomposé, un signe invisible, l'apostrophe de « o'brien@ », un signe permis dans une
+ * adresse), un morceau (« pierre@ » dans « jean‑pierre@ ») serait l'adresse d'un autre, et la rendrait connue.
+ */
 export function adresses(t: string): string[] {
-  return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
+  return [
+    ...t.matchAll(
+      /(?<![\p{L}\p{N}\p{M}\p{Pd}\p{Cf}\u2212._%+!#$&*/=?^`{|}~]|[\p{L}\p{N}\p{M}]['’])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}(?![\p{L}\p{N}\p{M}\p{Pd}\p{Cf}\u2212]|\.[\p{L}\p{N}])/gu,
+    ),
+  ].map((x) => x[0].toLowerCase());
 }
 
 /**
@@ -877,6 +885,11 @@ export async function executerOutil(
   if (!tiers) for (const k of Object.keys(proprietes)) if (e[k] === null) delete e[k];
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Un trait d'union typographique dans un destinataire (les quatre que le sas lit comme « - ») devient « - » avant tout
+  // contrôle : l'adresse vérifiée, celle que montre la carte et celle qui part sont la même.
+  const traitSimple = (x: unknown) => (typeof x === "string" ? x.replace(/[\u2010\u2011\uFE63\uFF0D]/g, "-") : x);
+  if (a.nom === "envoyer_mail") e.a = traitSimple(e.a);
+  if (a.nom === "creer_evenement" && Array.isArray(e.avec)) e.avec = e.avec.map(traitSimple);
   // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
   if (
     (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
