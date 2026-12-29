@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { deviseDuPays, OFFRES } from "../commun/offres";
 import { ADRESSE_JETON } from "../src/porte/dictee";
 import { SOURCES } from "../src/titulaire/echeances";
+import { GARDE } from "../src/titulaire/purges";
 
 const brut = (x: unknown) => Object.values(x as Record<string, string>)[0];
 const CONDITIONS = brut(import.meta.glob("../../site/public/conditions/index.html", { eager: true, query: "?raw", import: "default" })).replaceAll("\u00a0", " ");
@@ -53,6 +54,12 @@ describe("les pages légales disent ce que fait le code", () => {
     const [, jour, mois] = /les exports (\d+) jours ou (\d+) jours après leur écriture/.exec(DEROULES) ?? [];
     expect([jour, mois]).toEqual(["36", "366"]);
     expect(POLITIQUE).toContain(`effacées au bout de ${jour} jours pour les quotidiennes et de ${mois} jours pour les mensuelles`);
+  });
+
+  it("les questions de l'agent d'une entreprise : la garde de leurs textes et de leur trace", () => {
+    const JOUR = 86_400_000;
+    expect(POLITIQUE).toContain(`dès que l'agent de l'entreprise a confirmé la réception, au plus tard la nuit qui suit le ${GARDE.pont_textes / JOUR}e jour</td>`);
+    expect(POLITIQUE).toContain(`<td>Trace de cette question, sans son texte (entreprise, date, état)</td><td>${GARDE.a_valider / JOUR} jours</td>`);
   });
 
   it("le bandeau que le site ajoute à chaque page est dans les pages Cookies et Confidentialité", () => {
