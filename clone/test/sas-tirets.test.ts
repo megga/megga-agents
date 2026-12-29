@@ -136,19 +136,89 @@ describe("les tirets d'Unicode", () => {
     for (const [t, sorti, adresse] of [
       ["Paul Durand-paul.durand@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]", "paul.durand@exemple.fr"],
       ["Paul Durand-pdurand@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]", "pdurand@exemple.fr"],
-      ["Hélène Müller-Roy-helene@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]", "helene@exemple.fr"],
+      ["Hélène Müller-Roy-helene.mueller.muller-roy@exemple.fr", "[PERSONNE_1]-[COURRIEL_1]", "helene.mueller.muller-roy@exemple.fr"],
       ["paul@exemple.ch-Dr.Martin Durand", "[COURRIEL_1]-Dr.[PERSONNE_1]", "paul@exemple.ch"],
       ["paul@exemple.ch-réf.AB12345", "[COURRIEL_1]-réf.[NUMERO_1]", "paul@exemple.ch"],
+      ["paul@exemple.ch-réf.AB1234", "[COURRIEL_1]1234", "paul@exemple.ch-réf.AB"],
     ]) expect([sas(t).sorti, sas(t).jetons["[COURRIEL_1]"]], t).toEqual([sorti, adresse]);
     // Si une autre personne connue a ce prénom, le nom partirait en clair, seul entre deux jetons.
     expect(sas("Paul Durand-paul.durand@exemple.fr", [{ genre: "personne", valeur: "Paul Roy" }]).sorti).toBe("[PRENOM_1] [COURRIEL_1]");
     expect(sas("Paul Durand-paul.durand@exemple.fr", [{ genre: "personne", valeur: "Paul Durand" }]).sorti).toBe("[PERSONNE_1]-[COURRIEL_1]");
     // Derrière un autre nom, « Paul » serait pris avec lui, et « Durand » resterait seul.
-    for (const devant of ["Mme Claire Bernard ", "1003 Lausanne-"]) expect(sas(`${devant}Paul Durand-paul.durand@exemple.fr`).sorti).not.toContain("Durand");
+    for (const devant of ["Mme Claire Bernard ", "Mme Claire Bernard - ", "1003 Lausanne-"]) expect(sas(`${devant}Paul Durand-paul.durand@exemple.fr`).sorti).not.toContain("Durand");
     expect(sas("Mme Claire Bernard Paul Durand-paul.durand@exemple.fr").jetons["[COURRIEL_1]"]).toBe("Durand-paul.durand@exemple.fr");
     // Une description d'outil ne masque pas les noms : le nom reste à l'adresse.
     const table = nouvelleTable();
     expect(pseudonymiser("Paul Durand-paul.durand@exemple.fr", table, [], false, undefined, false).texte).toBe("Paul [COURRIEL_1]");
+  });
+
+  it("une adresse n'est séparée du nom qui la précède que si elle répète le prénom et le nom", () => {
+    for (const [nom, a] of [["Dupont", "Jean-Pierre.Dupont@exemple.ch"], ["Écrire à Dupont", "Jean-Pierre.Dupont@exemple.ch"], ["Roy", "Marie-Claire.Roy@exemple.ch"], ["Claire", "Marie-claire@exemple.ch"], ["Pierre", "Jean-Pierre.Dupont@exemple.ch"], ["Hélène", "Müller-Roy-helene@exemple.fr"]])
+      expect(sas(`${nom} ${a}`).jetons["[COURRIEL_1]"], nom + a).toBe(a);
+  });
+
+  it("une adresse reste masquée devant une note, une heure ou une date collée, même connue", () => {
+    for (const tiret of ["-", ...COURANTS])
+      for (const note of ["1", "\u00b9", ".14h30", ".24.12.2026", ".B", ".1"])
+        for (const connus of [[], [{ genre: "courriel", valeur: "julie.martin@exemple.fr" }]] as Connu[][]) {
+          const t = `Voir julie.martin@exemple.fr${note}${tiret}paul.durand@client.ch`;
+          const { sorti, jetons } = sas(t, connus);
+          expect(sorti, t).not.toMatch(/julie|martin|paul|durand|client/);
+          expect(Object.values(jetons), t).toContain("julie.martin@exemple.fr");
+        }
+  });
+
+  it("une adresse en capitales se coupe et se garde comme les autres", () => {
+    for (const tiret of COURANTS) {
+      expect(sas(`MARIE.ROY@EXEMPLE.CH${tiret}Dr.Martin Vial`).sorti).toBe(`[COURRIEL_1]${tiret}Dr.[PERSONNE_1]`);
+      expect(lus(`MARIE.ROY@EXEMPLE.CH${tiret}JULIE.VIAL@CLIENT.CH`)[1]).toEqual(["MARIE.ROY@EXEMPLE.CH", "JULIE.VIAL@CLIENT.CH"]);
+    }
+    for (const tiret of ["-", ...TRAITS]) expect(lus(`MARIE@MAIL.MON${tiret}DOMAINE.CH`)[1]).toEqual([`MARIE@MAIL.MON${tiret}DOMAINE.CH`]);
+    for (const tiret of ["-", ...COURANTS])
+      for (const note of ["1", "\u00b9", ".1", ".14h30", ".B"]) expect(sas(`info@exemple.ch${note}${tiret}Dr.Martin Vial`).sorti, note + tiret).toBe(`[COURRIEL_1]${note}${tiret}Dr.[PERSONNE_1]`);
+  });
+
+  it("un « \\t » écrit entre une rue et une adresse revient tel quel", () => {
+    for (const tiret of COURANTS) expect(sas(`12 rue du Moulin ${tiret} \\t${tiret}info@exemple.ch`).jetons["[COURRIEL_1]"]).toBe("info@exemple.ch");
+  });
+
+  it("un numéro collé à une adresse par « - » reste masqué", () => {
+    for (const t of ["paul@exemple.ch-client.ABC4829173", "paul@exemple.ch-dossier.FR20260012", "paul@exemple.ch-police.AB1234.ch"]) expect(sas(t).sorti, t).not.toMatch(/\d{4}/);
+  });
+
+  it("un numéro court s'arrête aussi à ce qu'un tiret long lui colle", () => {
+    for (const tiret of COURANTS)
+      for (const [t, sorti] of [
+        ["02 555 01 23_14:30", "[TELEPHONE_1]_14:30"],
+        ["02 555 01 23_24.12.2026", "[TELEPHONE_1]_24.12.2026"],
+        ["02 555 01 23_2026", "[TELEPHONE_1]_2026"],
+        ["02 555 01 23_100.50 CHF", "[TELEPHONE_1]_100.50 CHF"],
+        ["02 555 01 23_12 rue du Lac", "[TELEPHONE_1]_[ADRESSE_1]"],
+        ["+352 26 12 34_079\t555 01 23", "[TELEPHONE_1]_[TELEPHONE_2]"],
+        ["+352 26 12 34_1003 Lausanne\n1003 Lausanne", "[TELEPHONE_1]_[ADRESSE_1]\n[ADRESSE_1]"],
+        ["+423 235 01 23_9490 Vaduz", "[TELEPHONE_1]_9490 Vaduz"],
+        ["02 555 01 23_079\t555 01 23", "[TELEPHONE_1]_[TELEPHONE_2]"],
+        ["02 555 01 23_079\\t555 01 23", "[TELEPHONE_1]_[TELEPHONE_2]"],
+        ["voir\\n+41 79\t555 01 23_24.12.2026", "voir\\n[TELEPHONE_1]_24.12.2026"],
+        ["voir\\n079\t555 01 23_1250.00", "voir\\n[TELEPHONE_1]_1250.00"],
+        ["8_0041_79_555_01_23", "8_[TELEPHONE_1]"],
+      ]) expect(sas(colle(t, tiret)).sorti, colle(t, tiret)).toBe(colle(sorti, tiret));
+    for (const tiret of ["\u2013", "\u2014", "\u2212"])
+      for (const apres of ["12.01.2027", "1250.00 CHF"]) expect(sas(`Facture FR-2026-0042${tiret}${apres}`).sorti).toBe(`Facture [NUMERO_1]${tiret}${apres}`);
+  });
+
+  it("les chiffres d'une adresse ne sont pas la fin d'un numéro complet qui la précède", () => {
+    for (const [t, a] of [["+352 26 12 34 2024-paul@exemple.ch", "2024-paul@exemple.ch"], ["02 555 01 23 24-paul@exemple.ch", "24-paul@exemple.ch"], ["+41 79 555 01\n24-paul@exemple.ch", "24-paul@exemple.ch"], ["+41 79 555 01 23 24-paul@exemple.ch", "24-paul@exemple.ch"]])
+      expect(sas(t).jetons["[COURRIEL_1]"], t).toBe(a);
+  });
+
+  it("un trait d'union insécable derrière une société, un serveur ou un domaine en deux parties", () => {
+    for (const tiret of TRAITS) {
+      expect(sas(`Boulangerie SA${tiret}INFO@EXEMPLE.CH`).sorti).toBe(`[ORGANISATION_1]${tiret}[COURRIEL_1]`);
+      expect(sas(`paul@serveur${tiret}paul.durand@exemple.ch`).jetons).toEqual({ "[COURRIEL_1]": "paul.durand@exemple.ch" });
+      const connue: Connu[] = [{ genre: "courriel", valeur: "paul@exemple.co" }];
+      expect(lus(`paul@exemple.co.uk${tiret}julie@exemple.ch`, connue)[1]).toEqual(["paul@exemple.co.uk", "julie@exemple.ch"]);
+    }
   });
 
   it("une adresse à « - » reste entière", () => {
@@ -216,9 +286,9 @@ describe("les tirets d'Unicode", () => {
   });
 
   it("un long texte se lit en un temps court", () => {
-    for (const x of [" 111", " 08.00", " 1 250"]) {
+    for (const x of [" 111", " 08.00", " 1 250", ".hh1"]) {
       const t0 = Date.now();
-      sas(`111${x.repeat(100_000 / x.length)} \u2013 x`);
+      sas(`${x[0] === "." ? "a@x" : "111"}${x.repeat(100_000 / x.length)} \u2013 x`);
       expect(Date.now() - t0, x).toBeLessThan(2_000);
     }
     for (const x of ["-", "0-", "00-41-79-", "415-555-013", "079-555-01-23 ", "+41-", "a-", "a-b@c-", "a@b-", "a@b.cc-", "a.bb-", "Aa-", "05-01\n", "2019-2026 "])
