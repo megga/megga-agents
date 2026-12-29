@@ -13,17 +13,15 @@ import { TC } from "@/lib/textes-clone";
 // La Marketplace (planche Marketplace) : les fiches recopiées de la planche, rattachées au catalogue, leurs cinq familles, « Pour
 // vous », la recherche, la question de l'ajout, et l'écran rendu avec les agents de la coquille.
 
-const T = TC.marketplace;
 const rien = async () => ({ ok: false as const, erreur: "" });
 const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
-/** L'écran, avec ces agents ; `famille` est ce que dit l'adresse. */
-const rendre = (agents: AgentVu[] | null, famille?: string) =>
+const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
+
+const T = TC.marketplace;
+/** L'écran quand l'adresse nomme une famille. */
+const rendreFamille = (agents: AgentVu[] | null, famille: string) =>
   renderToStaticMarkup(
-    createElement(
-      SearchParamsContext.Provider,
-      { value: famille === undefined ? null : new URLSearchParams({ famille }) },
-      createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)),
-    ),
+    createElement(SearchParamsContext.Provider, { value: new URLSearchParams({ famille }) }, createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace))),
   );
 const combien = (h: string, morceau: string) => h.split(morceau).length - 1;
 const noms = (l: readonly { nom: string }[]) => l.map((f) => f.nom);
@@ -243,7 +241,7 @@ describe("l'écran, sur « Tous »", () => {
 
 describe("l'écran, une famille ouverte par son adresse", () => {
   it("montre les puces, la sienne choisie, et tous ses métiers", () => {
-    const h = rendre([], "finance-gestion");
+    const h = rendreFamille([], "finance-gestion");
     expect([...h.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([^<]*)</g)].map((m) => [m[2], m[1]])).toEqual([
       [T.tous, "false"],
       ...FAMILLES.map((x) => [T.familles[x.cle], String(x.cle === "finance-gestion")]),
@@ -255,6 +253,6 @@ describe("l'écran, une famille ouverte par son adresse", () => {
   });
 
   it("garde « Tous » pour une clé inconnue", () => {
-    expect(rendre([], "inconnue")).toBe(rendre([]));
+    expect(rendreFamille([], "inconnue")).toBe(rendre([]));
   });
 });
