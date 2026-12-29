@@ -1,8 +1,10 @@
 "use client";
 
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
+import { SITE_PUBLIC } from "@/lib/liens-legaux";
 import { T } from "@/lib/textes";
 import {
   DropdownMenu,
@@ -15,8 +17,8 @@ import { Avatar } from "./avatar";
 import { HautBas } from "./icones";
 import { sortir } from "./sortir";
 
-// Le menu du compte, en bas du rail : la photo ou l'initiale, le thème, un lien facultatif (l'admin depuis la console, la
-// console depuis l'admin), Mon compte (dans l'admin seulement), se déconnecter. Il sert aux deux rails.
+// Le menu du compte, en bas du rail de l'espace d'une entreprise : la photo ou l'initiale, le thème, un lien facultatif
+// (l'admin, ou le clone du compte), le retour au site public (dans un nouvel onglet), Mon compte, se déconnecter.
 
 const entree = "rounded-[10px] px-2.5 py-2 text-[14px]";
 
@@ -90,7 +92,15 @@ export function Compte({ entreprise, lien, choix: choisir, image, monCompte, aid
               {T.changerEntreprise}
             </DropdownMenuItem>
           )}
-          {/* « Retour au site » (T.retourSite) revient avec la vitrine : megga.ai ne se voit pas d'ici là (02.12.2026). */}
+          <MenuPrimitive.LinkItem
+            href={SITE_PUBLIC}
+            closeOnClick
+            target="_blank"
+            rel="noopener noreferrer"
+            className={"flex cursor-default items-center text-ink outline-hidden select-none focus:bg-hover " + entree}
+          >
+            {T.retourSite}
+          </MenuPrimitive.LinkItem>
           {monCompte && (
             <DropdownMenuItem onClick={() => router.push(monCompte)} className={entree}>
               {T.monCompte}

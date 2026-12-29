@@ -198,7 +198,7 @@ export function EcranPrevu() {
     return (
       <div role="status" className="flex flex-col gap-2.5" aria-busy="true" aria-label={TC.chargement}>
         {[0, 1, 2, 3].map((k) => (
-          <span key={k} className="block h-[60px] animate-[rt-sq_1.4s_ease-in-out_infinite] rounded-[14px] bg-c-carte motion-reduce:animate-none" />
+          <span key={k} className="block h-[60px] animate-[rt-sq_1.4s_ease-in-out_infinite] rounded-[14px] bg-c-eteint motion-reduce:animate-none" />
         ))}
       </div>
     );
@@ -250,7 +250,7 @@ export function EcranPrevu() {
                     setFiltre(v);
                     setOuvert(null);
                   }}
-                  className={`${PUCE} ${v === "tous" ? "" : "pl-1.5"} ${on ? "bg-c-accent text-white" : "bg-c-carte text-c-texte-2 hover:bg-c-champ hover:text-c-texte"}`}
+                  className={`${PUCE} ${v === "tous" ? "" : "pl-1.5"} ${on ? "bg-c-choisi text-c-texte" : "bg-c-carte text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`}
                 >
                   {v !== "tous" && (v === PREMIER ? <VisageClone className="size-6" /> : a ? <VisageAgent agent={a} className="size-6" /> : null)}
                   {v === "tous" ? TC.prevu.tous : nomDe(v) || TC.prevu.filtres}
@@ -268,7 +268,7 @@ export function EcranPrevu() {
             setNote(null);
             setFenetre({ routine: null });
           }}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-survol aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
         >
           <svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true">
             <path

@@ -105,9 +105,10 @@ test("ranger puis lire : un rang par jour, l'état, et les clients sans relevé"
   assert.equal(essai.etat.rappels_en_attente, 2);
   assert.deepEqual([muet.id, muet.etat, muet.releve_le, muet.jours], ["muet", null, null, {}]);
   // L'état rangé ne garde que le genre et l'heure des pannes : pas leur message.
-  await ranger(db, "essai", nettoyer(RELEVE), { demarre: true, alertes: [{ quand: maintenant, quoi: "releve", message: "secret", resolue: null }] }, maintenant + 3);
+  await ranger(db, "essai", nettoyer(RELEVE), { demarre: true, alertes: [{ quand: maintenant, quoi: "releve", message: "secret", resolue: null }, { quand: maintenant, quoi: "pont", message: "peut-être arrivée", resolue: null }] }, maintenant + 3);
   const etat = (await lireReleves(db, 7, "", maintenant)).clients[0].etat;
-  assert.deepEqual(etat.pannes_en_cours, [{ quoi: "releve", quand: maintenant }]);
+  assert.deepEqual(etat.pannes_en_cours, [{ quoi: "releve", quand: maintenant }]); // « pont » n'est pas une panne du conteneur
+  assert.equal(etat.pannes_24h, 1);
   assert.ok(!JSON.stringify(etat).includes("secret"));
 });
 

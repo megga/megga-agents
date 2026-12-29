@@ -44,14 +44,17 @@ export const adresseExpediteur = (champ: string): string | null => (champ.length
 /** Les longueurs où un champ de destinataires a été coupé : à la garde d'un mail retrouvé (entetes.ts, mains.ts), et au relais. */
 const DESTINATAIRES_COUPES = [300, 1000];
 
-/** Où se ferme la parenthèse ouverte en `i` ; `i` si rien ne la ferme : « Paul :( » est un nom. */
-function fermeture(signes: string[], i: number): number {
+/**
+ * Où se ferme la parenthèse ouverte en `i`. Si rien ne la ferme, `i` : « Paul :( » est un nom ; ou la fin d'un champ coupé, qui a
+ * pu perdre sa fermeture : ses virgules ne séparent alors rien.
+ */
+function fermeture(signes: string[], i: number, coupe: boolean): number {
   let ouvertes = 0;
   for (let j = i; j < signes.length; j++) {
     if (signes[j] === "(") ouvertes++;
     else if (signes[j] === ")" && --ouvertes === 0) return j;
   }
-  return i;
+  return coupe ? signes.length - 1 : i;
 }
 
 /**
@@ -59,6 +62,7 @@ function fermeture(signes: string[], i: number): number {
  * coupé, le dernier est ôté.
  */
 export function champsDestinataires(champ: string): string[] {
+  const coupe = DESTINATAIRES_COUPES.includes(champ.length);
   const signes = champ.match(/"(?:[^"\\]|\\[^]?)*(?:"|$)|\\[^]|[^]/g) ?? [];
   const champs = [""];
   for (let i = 0; i < signes.length; i++) {
@@ -66,11 +70,11 @@ export function champsDestinataires(champ: string): string[] {
       champs.push("");
       continue;
     }
-    const fin = signes[i] === "(" ? fermeture(signes, i) : i;
+    const fin = signes[i] === "(" ? fermeture(signes, i, coupe) : i;
     champs[champs.length - 1] += signes.slice(i, fin + 1).join("");
     i = fin;
   }
-  if (DESTINATAIRES_COUPES.includes(champ.length)) champs.pop();
+  if (coupe) champs.pop();
   return champs;
 }
 

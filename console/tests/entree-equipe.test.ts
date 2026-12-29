@@ -43,7 +43,6 @@ const sur = (hote: string) => new Headers({ "x-forwarded-host": hote, host: "con
 beforeEach(() => {
   vi.stubEnv("BETTER_AUTH_URL", `https://${CONSOLE}`);
   vi.stubEnv("APP_URL", `https://${APP}`);
-  vi.stubEnv("AGENTS_URL", "");
   etat.session = null;
   etat.entetes = sur(CONSOLE);
 });
@@ -61,19 +60,19 @@ describe("le mot de passe oublié", () => {
     await expect(PageOubli()).rejects.toThrow("redirect:/connexion");
     etat.entetes = sur(APP);
     etat.session = { user: { id: "u1" } };
-    await expect(PageOubli()).rejects.toThrow("redirect:/");
+    await expect(PageOubli()).rejects.toThrow(/^redirect:\/$/);
+    // Depuis une alerte de sécurité, une session encore ouverte arrive à Sécurité.
+    await expect(PageOubli(avec({ alerte: "1" }))).rejects.toThrow("redirect:/clone/securite");
   });
 });
 
 describe("l'adresse de l'équipe", () => {
   const env = { BETTER_AUTH_URL: `https://${CONSOLE}`, APP_URL: `https://${APP}` };
 
-  it("est l'admin en ligne : deux adresses, hors de l'espace client, sans console des agents", () => {
+  it("est l'admin en ligne : deux adresses, hors de l'espace client", () => {
     expect(adresseDeLEquipe(sur(CONSOLE), env)).toBe(true);
     expect(adresseDeLEquipe(sur(APP), env)).toBe(false);
     expect(adresseDeLEquipe(sur(CONSOLE), { BETTER_AUTH_URL: env.BETTER_AUTH_URL })).toBe(false); // une seule adresse
-    expect(adresseDeLEquipe(sur(CONSOLE), { ...env, AGENTS_URL: "http://127.0.0.1:8199" })).toBe(false); // la console des agents
-    expect(adresseDeLEquipe(sur(CONSOLE), { ...env, AGENTS_URL: "/" })).toBe(true); // comme serveurAgents : rien de posé
   });
 });
 
@@ -93,12 +92,21 @@ describe("la connexion des clients (/connexion)", () => {
     await expect(PageConnexion(avec({ error: ["x", "y"] }))).rejects.toThrow(/^redirect:\/admin\/connexion$/);
   });
 
-  it("reste la page des clients sur l'espace client, et partout avec la console des agents", async () => {
+  it("reste la page des clients sur l'espace client, et partout avec une seule adresse ; après elle, la racine", async () => {
+    const page = async (p: Record<string, string> = {}) => {
+      const el = (await PageConnexion(avec(p))) as Element;
+      expect(el.type).toBe(Connexion);
+      return el.props.retour;
+    };
     etat.entetes = sur(APP);
-    expect(((await PageConnexion(avec())) as Element).type).toBe(Connexion);
+    expect(await page()).toBe("/");
+    vi.stubEnv("APP_URL", "");
     etat.entetes = sur(CONSOLE);
-    vi.stubEnv("AGENTS_URL", "http://127.0.0.1:8199");
-    expect(((await PageConnexion(avec())) as Element).type).toBe(Connexion);
+    expect(await page()).toBe("/");
+    expect(await page({ retour: "/admin/invitation" })).toBe("/admin/invitation");
+    // Une session déjà ouverte va au même endroit.
+    etat.session = { user: { id: "u" } };
+    await expect(PageConnexion(avec())).rejects.toThrow(/^redirect:\/$/);
   });
 });
 

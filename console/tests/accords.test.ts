@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,12 +80,29 @@ describe("les accords d'un compte", () => {
 
   it("chaque version est une date, celle du texte sur le site", () => {
     for (const v of Object.values(VERSIONS)) expect(v).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    const dateDe = (page: string) => {
+      const m = /Dernière mise à jour\s*:\s*(\d{1,2})(?:er)? (\S+) (\d{4})/.exec(readFileSync(new URL(`../../site/public/${page}/index.html`, import.meta.url), "utf8"))!;
+      return `${m[3]}-${String(MOIS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    };
+    expect({ conditions: VERSIONS.conditions, confidentialite: VERSIONS.confidentialite, boite: VERSIONS.boite }).toEqual({
+      conditions: dateDe("conditions"),
+      confidentialite: dateDe("confidentialite"),
+      boite: dateDe("confidentialite"),
+    });
   });
 });
 
 describe("les liens légaux mènent au site, jamais au logiciel", () => {
-  it("l'adresse provisoire du site, en https, une page par texte", () => {
-    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga-ai.api-963.workers.dev/conditions/", confidentialite: "https://megga-ai.api-963.workers.dev/confidentialite/" });
+  it("le clone et le portail Stripe mènent aux mêmes textes", () => {
+    const lire = (f: string) => readFileSync(join(__dirname, "../../clone", f), "utf8");
+    expect(lire("wrangler.jsonc")).toMatch(/"SECURITE_POLITIQUE": "https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille"/);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[privacy_policy_url]": "${LIENS_LEGAUX.confidentialite}"`);
+    expect(lire("outils/catalogue-stripe.mjs")).toContain(`"business_profile[terms_of_service_url]": "${LIENS_LEGAUX.conditions}"`);
+  });
+
+  it("megga.ai, en https, une page par texte", () => {
+    expect(LIENS_LEGAUX).toEqual({ conditions: "https://megga.ai/conditions/", confidentialite: "https://megga.ai/confidentialite/" });
   });
 
   it("« Presque fini » : deux cases, chacune avec son lien, et le bouton éteint tant qu'elles ne sont pas cochées", () => {
@@ -94,7 +113,9 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
     expect(html).toContain(TC.accordConditions.lien.replaceAll("'", "&#x27;"));
     expect(html).toContain(TC.accordConfidentialite.lien);
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2);
-    expect(html).not.toMatch(/18 ans|traitement de mes données|Union européenne/);
+    // L'âge, dit dans la case des conditions ; jamais une date de naissance.
+    expect(html).toContain("J&#x27;ai 18 ans ou plus et j&#x27;accepte les ");
+    expect(html).not.toMatch(/naissance|type="date"|traitement de mes données|Union européenne/);
     // Éteint, et non désactivé (toile) : atteignable au clavier, il ne fait rien tant que le pays et les deux cases manquent.
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*aria-disabled="true"/);
     expect(html).not.toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""/);
@@ -133,7 +154,7 @@ describe("le contact", () => {
       expect(r.headers.get("content-type")).toMatch(/^text\/plain/);
       const t = await r.text();
       expect(t).toMatch(/^Contact: mailto:support@megga\.ai$/m);
-      expect(t).toMatch(/^Policy: https:\/\/megga-ai\.api-963\.workers\.dev\/mentions-legales\/#4-signaler-une-faille$/m);
+      expect(t).toMatch(/^Policy: https:\/\/megga\.ai\/mentions-legales\/#4-signaler-une-faille$/m);
       expect(t).toContain(`Canonical: https://${hote}/.well-known/security.txt`);
       const expire = Date.parse(t.match(/^Expires: (.+)$/m)![1]);
       expect(expire).toBeGreaterThan(Date.now() + 170 * 86_400_000);

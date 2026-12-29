@@ -91,8 +91,8 @@ export function Confirmer({
       {accord && (
         <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
           <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
-            <CheckIcon className="size-3 text-white" strokeWidth={3} aria-hidden />
+          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-carte shadow-[inset_0_0_0_var(--fin)_var(--c-case)] peer-checked:bg-c-coche peer-checked:shadow-none peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-accent [&>svg]:hidden peer-checked:[&>svg]:block">
+            <CheckIcon className="size-3 text-c-sur-coche" strokeWidth={3} aria-hidden />
           </span>
           <span>{accord}</span>
         </label>
@@ -283,7 +283,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
     <div className={cadre} data-testid="portrait">
       {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
       {sections.map((s) => (
-        <div key={s.titre} className="flex flex-col gap-1">
+        <div key={s.titre} className="flex flex-col gap-1 [--c-eleve:var(--c-survol)]">
           <span className="ml-2 text-[13px] leading-[18px] font-medium text-c-texte-3">{s.titre}</span>
           {s.l.map((l) =>
             edition?.ligne.id === l.id && edition.ligne.genre === l.genre ? (
@@ -303,7 +303,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
-                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-creux px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)]"
                 />
                 <button
                   type="button"

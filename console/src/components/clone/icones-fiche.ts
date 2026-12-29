@@ -1,5 +1,5 @@
 // Les icônes des lignes « Ce qu'il fait pour vous » de la Marketplace, par le nom que leur donne la planche (Font Awesome 6
-// Solid, recopiées de la planche Marketplace ; MENTIONS.md). Blanches dans une tuile à la couleur du domaine.
+// Solid, recopiées de la planche Marketplace ; MENTIONS.md). Sans tuile, dans la couleur du texte second.
 
 export type IconeFiche = { vb: string; d: string };
 

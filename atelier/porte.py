@@ -91,6 +91,11 @@ class Porte:
         d = await self._appel("GET", "/admin/clients", params=params)
         return {e["id"]: e for e in d.get("clients", [])}
 
+    async def enveloppe(self, ident: str, vide: bool) -> dict:
+        """Les conversations du mois sont épuisées (l'agent ne répond plus aux visiteurs), ou ne le sont plus
+        (atelier/depassement.py). Un conteneur endormi ne se réveille pas : il le lira en démarrant."""
+        return await self._appel("POST", f"/admin/clients/{ident}/enveloppe", json={"vide": vide})
+
     async def cles(self, ident: str, methode: str = "GET", chemin: str = "", corps: dict | None = None) -> dict:
         """Les clés des logiciels d'un client, gardées dans sa base : lister, ajouter (une empreinte), retirer.
         Son conteneur se réveille s'il dormait : ces appels attendent plus que les autres."""

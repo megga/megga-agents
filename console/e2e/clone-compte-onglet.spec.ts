@@ -5,11 +5,12 @@ import { passerPremiersPas } from "./premiers-pas";
 
 // Le compte de l'onglet sur les routes du compte (components/clone/compte-onglet.ts ; lib/clone-session.ts, sessionDuCompte ;
 // chez Better Auth, lib/auth.ts, CHEMINS_DU_COMPTE), avec la vraie porte (CLONE_DIR). Un navigateur n'a qu'un cookie pour tous
-// ses onglets : deux onglets sont ouverts sur Ondine, Camille se connecte dans un troisième, et le cookie devient le sien ; sa
-// session vient d'être prouvée par un code reçu par e-mail. Depuis les onglets restés sur Ondine, « Supprimer le compte » et
-// « Ajouter une clé d'accès » ne touchent jamais au compte de Camille : refusés comme sans session, l'onglet dit « Session
-// expirée », aucune fenêtre de preuve ne s'ouvre, aucun code ne part à l'adresse de Camille, et son compte reste tel quel. Les
-// routes une à une : tests/compte-onglet.test.ts.
+// ses onglets : trois onglets sont ouverts sur Ondine, Camille se connecte dans un quatrième, et le cookie devient le sien ; sa
+// session vient d'être prouvée par un code reçu par e-mail. Depuis les onglets restés sur Ondine, « Supprimer le compte »,
+// « Ajouter une clé d'accès » et la clé d'accès de l'étape de sécurité (hors du logiciel) ne touchent jamais au compte de
+// Camille : refusés comme sans session, l'onglet le dit, aucune preuve n'est demandée, aucun code ne part à l'adresse de
+// Camille, et son compte reste tel quel. Les routes une à une : tests/compte-onglet.test.ts ; les écrans :
+// tests/compte-onglet-ecrans.test.ts.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 // Sa propre adresse : ses trois codes par e-mail ne prennent rien à la limite d'envois des autres parcours.
@@ -83,7 +84,7 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   await page.context().clearCookies({ name: /session/ });
   await inscrire(page, ONDINE, "Ondine");
 
-  // Deux onglets sur Ondine : Réglages, Confidentialité ; et Sécurité, ses clés d'accès.
+  // Trois onglets sur Ondine : Réglages, Confidentialité ; Sécurité, ses clés d'accès ; et l'étape de sécurité.
   await page.goto(`${APP}/clone/reglages/confidentialite`);
   await expect(page.getByText("Supprimer le compte", { exact: true })).toBeVisible();
   const cles = await page.context().newPage();
@@ -92,7 +93,13 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   await cles.goto(`${APP}/clone/securite`);
   await expect(cles.getByTestId("cles-acces").getByRole("button", { name: "Ajouter une clé d'accès" })).toBeVisible();
 
-  // Camille se connecte dans un troisième onglet : le cookie devient le sien, pour tous les onglets. Puis elle prouve son
+  const premiere = await page.context().newPage();
+  premiere.on("pageerror", (e) => erreurs.push(e.message));
+  await cleVirtuelle(premiere);
+  await premiere.goto(`${APP}/clone/securite/premiere`);
+  await expect(premiere.getByRole("button", { name: /^Clé d'accès/ })).toBeVisible();
+
+  // Camille se connecte dans un quatrième onglet : le cookie devient le sien, pour tous les onglets. Puis elle prouve son
   // identité par un code reçu par e-mail : sans la garde, rien ne retiendrait plus un geste sur son compte.
   await page.context().clearCookies({ name: /session/ });
   const autre = await page.context().newPage();
@@ -126,6 +133,16 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   ]);
   expect(options.status()).toBe(401);
   await refuse(cles);
+
+  // Dans le troisième : la clé d'accès de l'étape de sécurité. Hors du logiciel, l'écran dit lui-même la session expirée.
+  await premiere.bringToFront();
+  const [optionsPremiere] = await Promise.all([
+    premiere.waitForResponse((x) => new URL(x.url()).pathname === "/api/auth/passkey/generate-register-options"),
+    premiere.getByRole("button", { name: /^Clé d'accès/ }).click(),
+  ]);
+  expect(optionsPremiere.status()).toBe(401);
+  await expect(premiere.getByText("Session expirée", { exact: true })).toBeVisible();
+  await expect(premiere).toHaveURL(`${APP}/clone/securite/premiere`);
 
   // Le compte de Camille reste tel quel : son logiciel s'ouvre, sans clé d'accès, et aucun code ne lui est reparti.
   await autre.goto(`${APP}/clone/securite`);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BOUTON2_FEN } from "@/components/clone/styles";
+import { BOUTON2_FEN, CREUX } from "@/components/clone/styles";
 import type { Question } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
@@ -34,7 +34,7 @@ export function QuestionsClone({ initial, className = "" }: { initial: Question[
         {TC.questions}
       </h2>
       {liste.map((q) => (
-        <div key={q.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl bg-c-fond py-2.5 pr-2.5 pl-3.5" data-testid={`question-${q.id}`}>
+        <div key={q.id} className={`${CREUX} flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl py-2.5 pr-2.5 pl-3.5`} data-testid={`question-${q.id}`}>
           <span className="min-w-0 flex-1 basis-[240px] text-[14.5px] leading-[21px]">{q.texte}</span>
           <div className="ml-auto flex flex-none items-center gap-2.5">
             <button type="button" aria-disabled={enRoute !== null} className={`${BOUTON2_FEN} ${OCCUPE}`} onClick={() => void repondre(q, false)}>
