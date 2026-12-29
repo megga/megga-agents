@@ -583,6 +583,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         setSuite(false);
         const retrouves = retrouver(l);
         setEchanges((e) => fusionnerBulles(e, l, retrouves));
+        incertain.current = false; // tout est relu : un échec suivant peut de nouveau se lire à la porte
         setAnnonce(neuves.flatMap((x) => [x.texte, ...annonceDesChoix(x.choix ?? [])]).filter(Boolean).join("\n"));
         if (neuves.some((x) => x.cartes?.length)) void relireEtats();
         signalerReponse();

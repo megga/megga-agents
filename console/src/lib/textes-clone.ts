@@ -307,7 +307,7 @@ export const TC = {
   // Réglages, Général, sous « Votre entreprise » : le pont avec l'agent de l'entreprise (docs/pont-agent-clone.md). Les nombres
   // sont ceux du clone (BORNES_PONT.parJour et partDuMois, et le prix d'une réponse préparée).
   questionsEntreprise: "Recevoir les questions de l'agent de mon entreprise",
-  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question. Au plus 10 questions par jour, et un quart des crédits compris dans votre forfait. Ce quart dépensé, les questions restent sur WhatsApp jusqu'au retour de vos crédits.",
+  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question. Au plus 10 questions par jour, et un quart des crédits compris dans votre forfait. Ce quart dépensé, les questions restent sur WhatsApp jusqu'au retour de vos crédits. Celles qui arrivent pendant une pause y restent aussi.",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
   garderConversations: "Garder vos conversations",
@@ -733,6 +733,8 @@ export const TC = {
     choisir: "Choisir des mots à bloquer",
     rienBloquer: "Ne rien bloquer",
     motsRefuses: "Deux lettres au moins par mot, 200 signes en tout, sans parenthèses ni signes de recherche.",
+    /** Le moteur refuse une règle qui porte une donnée sensible, la santé ou un enfant par exemple (contientA, instance.ts). */
+    tropPersonnelle: "Cette règle contient un détail trop personnel. Redites-la avec un mot plus général.",
     pasPrete: "Votre clone cherche encore les mots.",
     introuvable: "Cette règle n'existe plus.",
     dejaConfirmee: "Cette règle est déjà confirmée.",

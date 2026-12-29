@@ -20,13 +20,14 @@ const CODE = ts.transpileModule(SOURCE.slice(DEBUT, FIN), { compilerOptions: { t
 
 /** La conversation après un message dont la réponse pose une question ; `porte` : ce que la porte rend à chaque relecture. */
 function banc(vues: Bulle[], enAttente: [string, { t: string; n: number; connu: number; pieces: string[] }][], porte: { page: Bulle[] | null; reponse?: unknown }) {
-  const e = { vues, suite: false, erreur: null as string | null, annonces: [] as string[], rendues: [] as string[], attente: new Map(enAttente), signalees: 0 };
+  const e = { vues, suite: false, erreur: null as string | null, annonces: [] as string[], rendues: [] as string[], attente: new Map(enAttente), signalees: 0, incertain: { current: enAttente.length > 0 } };
   const dependances: Record<string, unknown> = {
     RELIRE_SUITE_MS, TC, annonceDesChoix, memeQuestion, suiteDuChoix, envoisRetrouves, fusionnerBulles,
     agent: null,
     echanges: vues,
     suiteDe: { current: null },
     envois: { current: 1 },
+    incertain: e.incertain,
     enAttente: { current: e.attente },
     fichiers: { current: new Map() },
     rendre: (l: string[]) => e.rendues.push(...l),
@@ -87,6 +88,8 @@ describe("la suite d'un choix, dans la conversation", () => {
     await vi.advanceTimersByTimeAsync(130_000);
     expect(lues(e.vues)).toEqual(["10 Avant", "11 Envoie", "12 [choisie]", "13 C'est parti."]);
     expect([e.suite, e.erreur, e.signalees]).toEqual([false, null, 1]);
+    // Tout est relu : l'échec d'un message suivant se vérifiera de nouveau à la porte.
+    expect(e.incertain.current).toBe(false);
     // L'envoi retrouvé n'est plus en attente, et ses pièces sont rendues.
     expect([e.attente.size, e.rendues]).toEqual([0, ["image"]]);
   });

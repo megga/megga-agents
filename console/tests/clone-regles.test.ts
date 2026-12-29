@@ -158,6 +158,7 @@ describe("api/clone/regles", () => {
   it("dit les refus de la porte avec nos mots", async () => {
     for (const [statut, erreur, attendu, texte] of [
       [400, "règle invalide : un secret n'est jamais retenu", 400, TC.erreurSecret],
+      [400, "règle invalide : à redire sans le détail personnel", 400, TC.regles.tropPersonnelle],
       [400, "motif invalide : des mots séparés par |, 200 signes au plus", 400, TC.regles.motsRefuses],
       [400, "traduction attendue : la règle n'est pas encore traduite ; donnez vos termes", 409, TC.regles.pasPrete],
       [400, "règle introuvable", 404, TC.regles.introuvable],

@@ -124,6 +124,8 @@ export function AvisPause({ etat }: { etat: Exclude<EtatPause, "marche"> }) {
   const [occupe, setOccupe] = useState(false);
   const [repris, setRepris] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
+  // Quittée, la conversation garde ses états (cacheComponents) : une pause remise ailleurs doit retrouver son bandeau au retour.
+  useEffect(() => () => setRepris(false), []);
   if (repris) return <AvisHorsLigne />;
 
   async function reprendre() {

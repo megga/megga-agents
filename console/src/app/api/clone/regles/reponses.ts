@@ -13,6 +13,7 @@ export function refusDeLaPorte(e: unknown): Response {
   const m = e.message;
   if (e.statut === 400) {
     if (/secret/.test(m)) return refus(400, TC.erreurSecret);
+    if (/détail personnel/.test(m)) return refus(400, TC.regles.tropPersonnelle);
     if (m.startsWith("motif invalide")) return refus(400, TC.regles.motsRefuses);
     if (m.startsWith("traduction attendue")) return refus(409, TC.regles.pasPrete);
     if (m === "règle introuvable") return refus(404, TC.regles.introuvable);

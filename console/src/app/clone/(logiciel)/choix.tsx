@@ -13,7 +13,7 @@ import { TC } from "@/lib/textes-clone";
 // question courte garde une carte courte.
 
 const OPTION = "flex min-h-11 w-full items-center gap-2.5 rounded-[10px] border-0 px-3 py-2 text-left text-[14px] leading-5 text-c-texte [overflow-wrap:anywhere]";
-const FOND = "bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-pastille-pleine))]";
+const FOND = "bg-c-creux";
 
 /**
  * choisir : envoie l'option (dès 1) et rend le souci à dire, ou null quand la carte a changé (répondue, ou fermée). occupe : un
@@ -69,7 +69,7 @@ export function CarteQuestion({ carte, choisir, occupe, rendreFocus }: { carte: 
                 type="button"
                 aria-disabled={occupe || envoi !== null}
                 onClick={() => void prendre(n)}
-                className={`${OPTION} ${FOND} cursor-pointer transition-colors duration-200 hover:bg-c-trait aria-disabled:cursor-default ${envoi !== null && envoi !== n ? "opacity-50" : ""} motion-reduce:transition-none`}
+                className={`${OPTION} ${FOND} cursor-pointer transition-colors duration-200 hover:bg-c-survol aria-disabled:cursor-default ${envoi !== null && envoi !== n ? "opacity-50" : ""} motion-reduce:transition-none`}
               >
                 <span className="min-w-0 flex-1">{o}</span>
               </button>

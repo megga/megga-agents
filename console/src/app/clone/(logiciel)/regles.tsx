@@ -19,7 +19,7 @@ const SOUCI = "text-[14px] leading-5 text-c-texte-2";
 const LIB = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 const AIDE = "text-[13px] leading-[18px] text-c-texte-2";
 const CHAMP =
-  "box-border w-full rounded-[14px] border-0 bg-c-champ-5 px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none placeholder:text-c-texte-3 [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]";
+  "box-border w-full rounded-[14px] border-0 bg-c-creux px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none placeholder:text-c-texte-3 [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]";
 const LIEUX: readonly (DomaineRegle | null)[] = [null, ...DOMAINES_REGLE];
 const RELIRE_MS = 3_000;
 const RELIRE_FOIS = 20;
@@ -164,7 +164,7 @@ export function FenetreRegle({ regle, fermer, relire }: { regle: Regle | null; f
                 aria-checked={l === lieu}
                 tabIndex={l === lieu ? 0 : -1}
                 onClick={() => !occupe && setLieu(l)}
-                className={`${PUCE} ${l === lieu ? "bg-c-accent text-white" : "bg-c-champ-5 text-c-texte-2 hover:bg-c-trait hover:text-c-texte"}`}
+                className={`${PUCE} ${l === lieu ? "bg-c-choisi text-c-texte" : "bg-c-creux text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`}
               >
                 {l ? TC.domaines[l] : R.partout}
               </button>
