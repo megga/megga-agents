@@ -119,6 +119,11 @@ export const T = {
   applicationsUsage: "Connectez votre compte, puis demandez dans l'accueil que votre agent utilise l'application, ou cesse de l'utiliser.",
   ouvrirAccueil: "Ouvrir l'accueil",
   aucuneApplicationProposee: "Aucune application n'est proposée pour le moment.",
+  // Déconnecter une application (29.12.2026, nouveau, à valider par Julien)
+  debrancher: "Déconnecter",
+  debrancherNommee: (nom: string) => `Déconnecter ${nom}`,
+  debrancherTitre: (nom: string) => `Déconnecter ${nom}\u00a0?`,
+  debrancherEffet: "Votre agent ne pourra plus s'en servir dès maintenant. Vous pourrez la reconnecter. L'autorisation donnée à MEGGA se retire aussi dans les réglages de votre compte, chez ce service.",
   brancherNommee: (nom: string) => `Connecter ${nom}`,
   // Les clés d'API du client (à relire par Julien)
   menuCles: "Clés d'API",

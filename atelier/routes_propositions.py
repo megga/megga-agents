@@ -9,6 +9,7 @@
                                                 client, dans sa langue ; jamais un texte venu de la requête
   GET   /clients/{id}/outils                    les outils proposés et, pour ce client, ceux qu'il a déjà branchés
   POST  /clients/{id}/outils/{outil}/lien       {retour?} le lien de Composio où le client branche lui-même son compte
+  DELETE /clients/{id}/outils/{outil}/compte    son compte débranché : l'agent ne peut plus s'en servir dès maintenant
 
 Le client lui-même ou MEGGA. Les extraits coûtent des caractères d'ElevenLabs : bornés par client et par jour.
 """
@@ -126,3 +127,18 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, 
             log.warning("Composio injoignable : %s", e)
             raise Refus(502, "Composio injoignable") from e
         return {"client": ident, "outil": o.id, "lien": lu["lien"], "expire": lu.get("expire")}
+
+    @r.delete("/clients/{ident}/outils/{outil}/compte")
+    async def debrancher(ident: str, outil: str, qui=Depends(identite)):
+        """Débrancher le compte de cet outil. La configuration de l'agent ne change pas : l'outil répond qu'aucun compte n'est
+        connecté, jusqu'à ce que le client le reconnecte ou prépare une version sans lui."""
+        await bd(client_de, qui, ident)
+        o = (await bd(propositions.lire, reglages)).un_outil(outil)
+        if o is None:
+            raise Refus(404, "outil inconnu : choisir un outil proposé")
+        try:
+            n = await composio.debrancher(composio_cle(), ident, o.boite, transport=transport_composio)
+        except (composio.ComposioErreur, httpx.HTTPError) as e:
+            log.warning("Composio, débranchement en échec : %s", e)
+            raise Refus(502, "le compte n'est peut-être pas débranché : relisez, puis recommencez") from e
+        return {"client": ident, "outil": o.id, "comptes": n}

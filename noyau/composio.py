@@ -20,6 +20,7 @@ import json
 import logging
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,6 +31,7 @@ API = "https://backend.composio.dev/api/v3.1"
 SLUG = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")  # 64 caractères au plus : la limite d'un nom d'outil chez les modèles
 AUTH_CONFIG = re.compile(r"^ac_[A-Za-z0-9_-]{4,60}$")
 DELAI = 30.0  # secondes, pour un outil
+PAGES_COMPTES = 5  # lectures au plus de la liste des comptes à supprimer, qui se relit jusqu'à être vide
 DELAI_LISTE = 10.0  # secondes, pour la liste lue au démarrage : un Composio lent ne retarde pas l'agent
 RESULTAT_MAX = 20000  # caractères rendus au modèle ; au-delà, tronqué
 # Ce que l'agent lit quand il a des connecteurs : ils agissent dans les vrais comptes de l'entreprise.
@@ -170,3 +172,25 @@ async def comptes(cle: str, utilisateur: str, transport: Any = None) -> list[dic
         lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params={"user_ids": utilisateur}))
     return [{"id": a.get("id"), "boite": (a.get("toolkit") or {}).get("slug"), "etat": a.get("status"),
              "cree": a.get("created_at")} for a in lu.get("items") or []]
+
+
+async def debrancher(cle: str, utilisateur: str, boite: str, transport: Any = None) -> int:
+    """Supprime chez Composio tous les comptes de ce client dans cette boîte d'outils, quel que soit leur état : l'agent ne
+    peut plus s'en servir dès maintenant. Rend leur nombre. L'accès donné chez le service n'y est pas révoqué : chez Google, le
+    révoquer couperait aussi les autres applications que le client a connectées par le même éditeur."""
+    supprimes: set[str] = set()
+    async with httpx.AsyncClient(transport=transport, timeout=DELAI) as c:
+        for _ in range(PAGES_COMPTES):
+            lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle),
+                                      params={"user_ids": utilisateur, "toolkit_slugs": boite}))
+            # La boîte est relue ici : un filtre ignoré par Composio ne ferait jamais supprimer un autre compte.
+            restants = [str(a["id"]) for a in lu.get("items") or []
+                        if a.get("id") and (a.get("toolkit") or {}).get("slug") == boite and str(a["id"]) not in supprimes]
+            if not restants:
+                return len(supprimes)
+            for ident in restants:
+                r = await c.delete(f"{API}/connected_accounts/{quote(ident, safe='')}", headers=_entetes(cle))
+                if r.status_code != 404:  # 404 : déjà supprimé
+                    _reponse(r)
+                supprimes.add(ident)
+    raise ComposioErreur(None, "des comptes restent connectés")

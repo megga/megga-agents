@@ -260,6 +260,7 @@ export const TA = {
     "accueil.activer": "Mettre en service, depuis l'espace du client",
     "accueil.regler": "Régler l'agent, depuis l'espace du client",
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
+    "accueil.debrancher": "Déconnecter un outil, depuis l'espace du client", // nouveau, à valider par Julien
     "accueil.cle_creee": "Créer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
     "accueil.cle_retiree": "Retirer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
     "accueil.depassement": "Choisir quoi faire des conversations épuisées, depuis l'espace du client", // nouveau, à valider par Julien

@@ -97,6 +97,13 @@ export function CarteVoix({ voix, client, prenom, active, onDire }: {
   );
 }
 
+/** Ce qui est connecté, relu ; null : pas de réponse. */
+async function lireBranches(client: string): Promise<Record<string, boolean> | null> {
+  const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils`).catch(() => null);
+  const lu = r?.ok ? await r.json().catch(() => null) : null;
+  return lu && Array.isArray(lu.outils) ? Object.fromEntries(lu.outils.map((o: { id: string; branche: boolean }) => [o.id, o.branche === true])) : null;
+}
+
 /**
  * Brancher un compte sur la page du service (un lien du catalogue de connexions, ouvert à côté) : l'état de chaque outil, relu
  * quand le client revient sur la console, et le geste. ecran : l'écran Applications, qui vient de lire cet état lui-même (rien à
@@ -109,14 +116,11 @@ export function useBranchements({ outils, client, active, ecran }: { outils: Pic
 
   useEffect(() => {
     if (!active) return;
-    async function relire() {
-      const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils`).catch(() => null);
-      const lu = r?.ok ? await r.json().catch(() => null) : null;
-      if (lu && Array.isArray(lu.outils)) {
-        setBranches((b) => ({ ...b, ...Object.fromEntries(lu.outils.map((o: { id: string; branche: boolean }) => [o.id, o.branche === true])) }));
-      }
-    }
     // À l'ouverture (un retour de la page du service recharge la console) et quand l'onglet revient au premier plan.
+    async function relire() {
+      const lus = await lireBranches(client);
+      if (lus) setBranches((b) => ({ ...b, ...lus }));
+    }
     if (!ecran) void relire();
     const surRetour = () => void relire();
     addEventListener("focus", surRetour);
@@ -151,7 +155,19 @@ export function useBranchements({ outils, client, active, ecran }: { outils: Pic
     }
   }
 
-  return { branches, occupe, souci, brancher };
+  /** Débrancher le compte ; un refus lève sa phrase, pour la fenêtre de confirmation. */
+  async function debrancher(id: string) {
+    setSouci(null);
+    const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    // Relu dans tous les cas : la réponse a pu se perdre, et une autre application du même service a pu partir avec elle.
+    const lus = await lireBranches(client);
+    setBranches((b) => ({ ...b, ...(r?.ok ? { [id]: false } : {}), ...lus }));
+    if (r?.ok) return;
+    const lu = await r?.json().catch(() => null);
+    throw new Error(typeof lu?.erreur === "string" ? lu.erreur : T.serviceIndisponible);
+  }
+
+  return { branches, occupe, souci, brancher, debrancher };
 }
 
 /** Les outils proposés dans la conversation : le client branche son compte, puis demande l'outil à l'agent d'accueil. */

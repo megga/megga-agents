@@ -149,6 +149,27 @@ def test_le_client_branche_lui_meme_un_outil_de_l_offre(atelier):
         assert t.post(f"/atelier/clients/{IDENTITE['id']}/outils/agenda/lien", headers=t.client, json={"retour": retour}).status_code == 400
 
 
+def test_le_client_debranche_son_compte(atelier):
+    t = atelier
+    base = f"/atelier/clients/{IDENTITE['id']}/outils"
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    # Un compte d'une autre boîte n'est jamais supprimé, même si Composio ignore le filtre (le faux l'ignore).
+    r = t.delete(f"{base}/agenda/compte", headers=t.client)
+    assert r.status_code == 200 and r.json()["comptes"] == 0 and t.composio.supprimes == set()
+    r = t.delete(f"{base}/courriel/compte", headers=t.client)
+    assert r.json() == {"client": IDENTITE["id"], "outil": "courriel", "comptes": 1} and t.composio.supprimes == {"ca_1"}
+    lectures = [a[2] for a in t.composio.appels if a[0] == "GET" and a[1].endswith("/connected_accounts") and "toolkit_slugs" in a[2]]
+    assert lectures and all(x["user_ids"] == IDENTITE["id"] for x in lectures)
+    assert not any(o["branche"] for o in t.get(base, headers=t.client).json()["outils"])
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).json()["comptes"] == 0  # refait : rien de plus
+    # Hors de l'offre, chez un autre client, sans jeton, Composio en panne : refusé.
+    assert t.delete(f"{base}/inconnu/compte", headers=t.client).status_code == 404
+    assert t.delete("/atelier/clients/voisin/outils/courriel/compte", headers=t.client).status_code == 404
+    assert t.delete(f"{base}/courriel/compte").status_code == 401
+    t.composio.echec = True
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502
+
+
 def test_l_accueil_fait_choisir_la_voix_et_les_outils(atelier):
     t = atelier
     t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)

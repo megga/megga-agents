@@ -24,6 +24,7 @@ class FauxComposio:
 
     def __init__(self, echec: bool = False):
         self.appels, self.echec = [], echec
+        self.supprimes: set[str] = set()
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
@@ -45,6 +46,14 @@ class FauxComposio:
         if chemin == "/connected_accounts/link":
             return httpx.Response(201, json={"redirect_url": "https://connect.composio.dev/l/abc", "expires_at": "2026-11-22T10:00:00Z",
                                              "connected_account_id": "ca_1", "link_token": "t"})
+        if requete.method == "DELETE" and chemin.startswith("/connected_accounts/"):
+            ident = chemin.rsplit("/", 1)[1]
+            if ident in self.supprimes:
+                return httpx.Response(404, json={"error": {"message": "introuvable"}})
+            self.supprimes.add(ident)
+            return httpx.Response(200, json={"success": True})
+        if chemin == "/connected_accounts" and self.supprimes:
+            return httpx.Response(200, json={"items": [], "next_cursor": None})
         if chemin == "/connected_accounts":
             return httpx.Response(200, json={"items": [{"id": "ca_1", "status": "ACTIVE", "created_at": "2026-11-21",
                                                         "toolkit": {"slug": "gmail"}, "data": {"access_token": "secret"}}]})
@@ -147,3 +156,18 @@ def test_agno_appelle_l_outil_comme_pendant_un_tour():
     assert outil.to_dict() == {"name": "gmail_send_email", "description": "Outil GMAIL_SEND_EMAIL", "parameters": SCHEMA}
     r = asyncio.run(FunctionCall(function=outil, arguments={"to": "anne@exemple.ch"}).aexecute())
     assert r.status == "success" and json.loads(r.result) == {"id": "m1", "envoye": True}
+
+
+def test_debrancher_lit_toutes_les_pages_et_ne_dit_jamais_oui_a_tort():
+    comptes = [{"id": f"ca_{i}", "status": "EXPIRED" if i else "ACTIVE", "toolkit": {"slug": "gmail"}} for i in range(3)]
+
+    def repondre(r: httpx.Request) -> httpx.Response:
+        if r.method == "DELETE":
+            comptes[:] = [c for c in comptes if c["id"] != r.url.path.rsplit("/", 1)[1]]
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(200, json={"items": comptes[:1]})  # une page d'un seul compte
+
+    assert asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(repondre))) == 3 and comptes == []
+    comptes[:] = [{"id": f"ca_{i}", "status": "ACTIVE", "toolkit": {"slug": "gmail"}} for i in range(9)]
+    with pytest.raises(composio.ComposioErreur):
+        asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(repondre)))

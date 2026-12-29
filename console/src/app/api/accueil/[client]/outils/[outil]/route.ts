@@ -10,6 +10,8 @@ import { TA } from "@/lib/admin/textes";
 // voit le serveur derrière la porte (http://0.0.0.0:3000) ; en https seulement.
 type P = { client: string; outil: string };
 
+const OUTIL = /^[a-z0-9][a-z0-9-]{1,30}$/;
+
 function adresseDeRetour(client: string, env: Record<string, string | undefined> = process.env): string | null {
   try {
     const origine = new URL(env.BETTER_AUTH_URL ?? "").origin;
@@ -23,9 +25,21 @@ export const POST = garde(
   { droit: DROIT_ACCUEIL, client: (p: P) => p.client, action: "accueil.brancher", detail: (_c, p: P) => ({ outil: p.outil }) },
   async ({ acces, params, corps }) => {
     exigerEspace(acces);
-    if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(params.outil)) throw new Refus(404, TA.introuvable);
+    if (!OUTIL.test(params.outil)) throw new Refus(404, TA.introuvable);
     const accueilDuClient = adresseDeRetour(params.client);
     const retour = accueilDuClient && estObjet(corps) && corps.ecran === "applications" ? `${accueilDuClient}/applications` : accueilDuClient;
     return accueil.lienOutil(params.client, params.outil, retour);
+  },
+);
+
+// Débrancher son compte : au client seul, comme l'écran Applications.
+export const DELETE = garde(
+  { droit: DROIT_ACCUEIL, client: (p: P) => p.client, action: "accueil.debrancher", detail: (_c, p: P) => ({ outil: p.outil }) },
+  async ({ acces, params }) => {
+    exigerEspace(acces);
+    if (!acces.externe) throw new Refus(403, TA.sansDroit);
+    if (!OUTIL.test(params.outil)) throw new Refus(404, TA.introuvable);
+    await accueil.debrancherOutil(params.client, params.outil);
+    return { branche: false };
   },
 );
