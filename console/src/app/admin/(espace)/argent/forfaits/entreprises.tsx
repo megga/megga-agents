@@ -178,7 +178,7 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
           </>
         )}
       </section>
-      <section className="ag-carte ag-remplit" aria-label={TA.forfaits}>
+      <section className="ag-carte ag-remplit" style={edition ? { minHeight: 340 } : undefined} aria-label={TA.forfaits}>
         {edition ? (
           <>
             <div className="ag-defile">
@@ -188,18 +188,18 @@ export function ForfaitsEntreprises({ catalogue, abonnes, resume, regler }: {
                 {lignes.map((l, i) => (
                   <div key={i} className="contents">
                     {COLONNES.map((c) => (
-                      <span key={c.cle} className={c.nombre ? "d" : undefined}>
+                      <span key={c.cle} className={c.nombre ? "d" : c.cle === "nom" && catalogue.proposes ? "ag-nom" : undefined}>
                         <input aria-label={c.titre} inputMode={c.nombre ? "decimal" : undefined} autoComplete="off" value={lire(l, c.cle)}
                           className={c.nombre ? undefined : "gauche"} onChange={(e) => changer(i, c.cle, e.target.value)} />
+                        {c.cle === "nom" && catalogue.proposes && (
+                          <label className="flex cursor-pointer items-center gap-2 text-[12px] leading-4">
+                            <input type="checkbox" checked={l.propose} onChange={(e) => setLignes((x) => x.map((y, j) => (j === i ? { ...y, propose: e.target.checked } : y)))} />
+                            {TA.forfaitPropose}
+                          </label>
+                        )}
                       </span>
                     ))}
                     <span className="d">
-                      {catalogue.proposes && (
-                        <label className="mr-4 inline-flex cursor-pointer items-center gap-2 whitespace-nowrap">
-                          <input type="checkbox" className="coche" checked={l.propose} onChange={(e) => setLignes((x) => x.map((y, j) => (j === i ? { ...y, propose: e.target.checked } : y)))} />
-                          {TA.forfaitPropose}
-                        </label>
-                      )}
                       <button type="button" className="ko-lien" onClick={() => setLignes((x) => x.filter((_, j) => j !== i))}>{TA.supprimer}</button>
                     </span>
                   </div>
