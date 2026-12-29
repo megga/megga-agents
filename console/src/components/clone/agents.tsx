@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-agents";
-import { type EtatPause, estEtatPause } from "@/lib/clone-pause";
+import { enPauseDansLaBarre, type EtatPause, estEtatPause } from "@/lib/clone-pause";
 import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { enteteCompte, useCompteOnglet } from "./compte-onglet";
 import { cleSaisie, cleTransmis, oublierBrouillonsPartis } from "./etats";
-import { VisageClone, visageMascotte } from "./mascotte";
+import { FournirSommeil, VisageClone, VisageMascotte } from "./mascotte";
+import type { Vie } from "./visages/visage";
 
 // Les agents du titulaire dans le logiciel (lot A du multi-agents) : la liste lue à la porte par la console
 // (/api/clone/agents), la fiche ouverte et la fenêtre « Nouvel agent ». La coquille les tient ; la barre, la fiche, la fenêtre
@@ -241,12 +242,16 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     }),
     [agents, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
   );
-  return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
+  return (
+    <AgentsContexte.Provider value={valeur}>
+      <FournirSommeil value={enPauseDansLaBarre(etatClone, agents)}>{children}</FournirSommeil>
+    </AgentsContexte.Provider>
+  );
 }
 
-/** Le visage d'un agent : le clone comme partout, une mascotte, ou son image importée dans un rond. */
-export function VisageAgent({ agent, className = "size-10", version = 0 }: { agent: AgentVu; className?: string; version?: number }) {
-  if (agent.premier) return <VisageClone className={className} />;
+/** Le visage d'un agent : le clone comme partout, une mascotte, ou son image importée dans un rond. En pause, il a les yeux fermés. */
+export function VisageAgent({ agent, className = "size-10", version = 0, humeur, ...vie }: Partial<Vie> & { agent: AgentVu; className?: string; version?: number }) {
+  if (agent.premier) return <VisageClone className={className} humeur={humeur} {...vie} />;
   if (agent.image && "importee" in agent.image)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- l'image du titulaire, servie par la console depuis la porte
@@ -258,9 +263,6 @@ export function VisageAgent({ agent, className = "size-10", version = 0 }: { age
         className={`block flex-none rounded-full bg-c-champ object-cover select-none ${className}`}
       />
     );
-  const v = visageMascotte((agent.image && "mascotte" in agent.image ? agent.image.mascotte : "Zephi") as Mascotte);
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille
-    <img src={v.src} alt="" aria-hidden width={v.width} height={v.height} draggable={false} className={`block flex-none object-contain select-none ${className}`} />
-  );
+  const nom = (agent.image && "mascotte" in agent.image ? agent.image.mascotte : "Zephi") as Mascotte;
+  return <VisageMascotte nom={nom} className={className} humeur={humeur ?? (agent.pause ? "dort" : undefined)} {...vie} />;
 }

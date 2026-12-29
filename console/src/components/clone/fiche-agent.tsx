@@ -155,7 +155,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
         {!(agent.premier && pastilleEnTete) && (
           <div className="ag-qui">
             <span>
-              <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+              <VisageAgent agent={agent} place="fiche-tete" className="size-9" version={versions[agent.id]} />
               <span className="min-w-0">
                 <b>{agent.prenom}</b>
                 {sous && <span className="r">{sous}</span>}
@@ -169,7 +169,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
             <path d="M6.29,5.052,4.511,3.274,6.289,1.5A.875.875,0,0,0,5.052.258L3.273,2.036,1.494.256A.875.875,0,1,0,.256,1.494l1.78,1.78L.26,5.049A.875.875,0,0,0,1.5,6.287L3.273,4.511,5.053,6.29A.875.875,0,0,0,6.29,5.052" transform="translate(8.726 8.719)" />
           </svg>
         </button>
-        <VisageAgent agent={agent} className="ag-tete size-32" version={versions[agent.id]} />
+        <VisageAgent agent={agent} place="fiche" className="ag-tete size-32" version={versions[agent.id]} />
         {/* Ce que chacun a appris (docs/clones-et-agents.md) : le clone, de vous ; un autre agent, un métier, et il vous connaît par le clone. */}
         <p className="ag-fait">{agent.premier ? TC.cloneFait : A.sait}</p>
         <div className="ag-act">

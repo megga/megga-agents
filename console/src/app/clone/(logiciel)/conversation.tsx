@@ -799,7 +799,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               }}
             />
           ) : (
-            charge && !echanges.length && (agent ? <VisageAgent agent={agent} className="flotte mx-auto mt-[12vh] size-[120px]" version={versions[agent.id]} /> : <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />)
+            charge && !echanges.length && (agent ? <VisageAgent agent={agent} place="milieu" className="flotte mx-auto mt-[12vh] size-[120px]" version={versions[agent.id]} /> : <VisageClone place="milieu" className="flotte mx-auto mt-[12vh] size-[120px]" />)
           )}
           {echanges.map((m, i) => (
             <Fragment key={m.cle ?? m.id}>
@@ -848,6 +848,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
                 {(m.texte.trim() || m.cartes?.length || m.routines?.length || m.choix?.length || !m.confiees?.length) && (
                   <MessageClone
+                    visage={i === echanges.length - 1 ? "vit" : undefined}
                     cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
                     menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
                     cartes={

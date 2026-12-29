@@ -282,7 +282,7 @@ export function EcranPrevu() {
       {!liste.length ? (
         // .rt-vide : la tête du clone et « Aucune routine », au milieu de ce qui reste de la colonne.
         <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-16">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <p className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.prevu.aucune}</p>
         </div>
       ) : !vues.length ? (

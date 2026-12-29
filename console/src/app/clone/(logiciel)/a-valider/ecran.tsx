@@ -366,7 +366,7 @@ export function EcranAValider({
     return (
       <div ref={racine} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <h1 className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.rienAValider}</h1>
         </div>
         <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
