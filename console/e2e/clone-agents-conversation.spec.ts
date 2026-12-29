@@ -80,7 +80,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   const adresseAgent = page.url();
 
   // Sa pastille : son prénom et son métier ; la conversation est vide, celle du clone n'y est pas.
-  const pastille = page.locator("header button[data-pastille-agent]");
+  const pastille = page.locator("header button[data-pastille-agent]").filter({ visible: true });
   await expect(pastille).toContainText("Lea");
   await expect(pastille).toContainText("Comptable");
   await expect(page.getByText("ceci est pour mon clone")).toBeHidden();
@@ -104,18 +104,20 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
 
   // Un message commencé pour l'agent reste le sien : il ne passe pas dans la saisie du clone, et l'attend à son retour.
   const saisieVue = () => page.getByRole("textbox", { name: "Votre message" }).filter({ visible: true });
+  // Rechargée, la page a un instant deux pastilles : celle que React dessine, et la copie du serveur, cachée, qui attend son tour.
+  const pastilleClone = page.locator("header button[data-pastille-clone]").filter({ visible: true });
   await saisieVue().fill("Brouillon pour Lea");
   // D'abord sans recharger : Next garde l'écran quitté, caché, et le remontre tel quel.
   await barre.getByRole("link", { name: /Votre clone/ }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleClone).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await barre.getByRole("link", { name: "Lea" }).click();
   await expect(page).toHaveURL(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
   // Puis rechargé : le brouillon est gardé dans l'onglet, sous la clé de cette conversation.
   await page.goto(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleClone).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await page.goto(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
@@ -231,7 +233,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect(page).toHaveURL(`${APP}/clone`);
   await expect(page.getByText("ceci est pour mon clone")).toBeVisible();
   await expect(page.getByText("ceci est pour ma comptable")).toBeHidden();
-  await page.locator("header button[data-pastille-clone]").click();
+  await pastilleClone.click();
   await expect(page.locator(".ag-fiche")).toContainText("Il a appris de vous.");
   await page.waitForTimeout(900);
   await image("5-fiche-clone");
@@ -246,7 +248,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
 
   // Supprimé depuis sa propre conversation : retour à celle du clone, la barre ne le montre plus.
   await page.goto(adresseAgent);
-  await page.locator("header button[data-pastille-agent]").click();
+  await pastille.click();
   await page.locator(".ag-fiche").getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
