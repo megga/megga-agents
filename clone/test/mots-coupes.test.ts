@@ -228,4 +228,40 @@ describe("un document déposé", () => {
     expect(ordinaire).toContain("sche-\nduled");
     expect(classe(ordinaire)).toEqual(B(ordinaire));
   });
+
+  const run = (milieu: string, avant = "Elle souffre de schizo-", apres = "phrénie.") => docx(`<w:p><w:r><w:t>${avant}</w:t>${milieu}<w:t>${apres}</w:t></w:r></w:p>`);
+
+  it("garde chaque saut d'un docx, quels que soient ses attributs et son écriture", async () => {
+    for (const saut of [
+      "<w:br/>", "<w:br />", "<w:br\n/>", "<w:br></w:br>", '<w:br w:type="page"/>', '<w:br w:type="column" />', '<w:br w:type="textWrapping"/>', '<w:br w:type="textWrapping" w:clear="all"/>',
+      "<w:cr/>", "<w:cr />", "<w:cr></w:cr>",
+    ]) {
+      const t = await lu(await run(saut), DOCX);
+      expect([saut, t]).toEqual([saut, "Elle souffre de schizo-\nphrénie."]);
+      expect(classe(t)).toEqual(A(t));
+    }
+  });
+
+  it("garde le trait insécable d'un docx", async () => {
+    for (const trait of ["<w:noBreakHyphen/>", "<w:noBreakHyphen />", "<w:noBreakHyphen></w:noBreakHyphen>"]) {
+      const t = await lu(await run(trait, "Er bezieht eine IV", "Rente."), DOCX);
+      expect([trait, t]).toEqual([trait, "Er bezieht eine IV-Rente."]);
+      expect(classe(t)).toEqual(A(t));
+    }
+    // Le trait insécable, puis un saut : une coupure comme une autre.
+    const t = await lu(await run('<w:noBreakHyphen/><w:br w:type="page"/>', "Elle souffre de schizo"), DOCX);
+    expect(classe(t)).toEqual(A(t));
+  });
+
+  it("garde la tabulation d'un docx, sans prendre un taquet pour elle", async () => {
+    for (const tab of ["<w:tab/>", "<w:tab />"]) expect([tab, await extraire((await run(tab, "Cancer", "2019")) as Uint8Array<ArrayBuffer>, DOCX)]).toEqual([tab, "Cancer\t2019\n"]);
+    const taquets = await docx('<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Bonjour</w:t></w:r></w:p>');
+    expect(await extraire(taquets as Uint8Array<ArrayBuffer>, DOCX)).toBe("Bonjour\n");
+  });
+
+  it("ne prend pas une balise au nom voisin pour un saut ou un trait", async () => {
+    const t = await lu(await run("<w:brX/><w:crX/><w:noBreakHyphenX/><w:softHyphen/><w:lastRenderedPageBreak/>", "Elle souffre de schizo"), DOCX);
+    expect(t).toBe("Elle souffre de schizophrénie.");
+    expect(classe(t)).toEqual(A(t));
+  });
 });

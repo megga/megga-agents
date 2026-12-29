@@ -138,10 +138,11 @@ const lireEntites = (t: string) =>
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
   });
 
-const [INF, SUP, BLANCS] = [0x3c, 0x3e, new Set([0x20, 0x09, 0x0a, 0x0d])];
+const [INF, SUP, OBLIQUE, BLANCS] = [0x3c, 0x3e, 0x2f, new Set([0x20, 0x09, 0x0a, 0x0d])];
 
 /**
- * Le XML d'un docx, lu sur ses octets : le texte de ses paragraphes, ses tabulations et ses retours à la ligne. Un seul
+ * Le XML d'un docx, lu sur ses octets : le texte de ses paragraphes, ses tabulations, ses sauts (de ligne, de colonne, de
+ * page, avec ou sans attributs : une fin de ligne chacun) et ses traits d'union insécables (« - »). Un seul
  * passage, chaque recherche reprend où la précédente s'est arrêtée (aucune balise sans fin ne fait relire la suite) ; seul le
  * texte entre `<w:t>` et `</w:t>` est décodé (un caractère UTF-8 n'a jamais l'octet de « < »). La lecture s'arrête à
  * BORNES_DOCUMENTS.texte caractères.
@@ -152,14 +153,22 @@ function texteXml(x: Uint8Array): string {
     for (let k = 0; k < motif.length; k++) if (x[i + k] !== motif.charCodeAt(k)) return false;
     return true;
   };
+  /** La balise ouvrante `motif` (« <w:br »), son nom entier, quels que soient ses attributs. */
+  const balise = (i: number, motif: string) => {
+    if (!est(i, motif)) return false;
+    const suite = x[i + motif.length];
+    return suite === OBLIQUE || suite === SUP || BLANCS.has(suite);
+  };
   let sortie = "";
   let i = 0;
   while (sortie.length < BORNES_DOCUMENTS.texte) {
     const debut = x.indexOf(INF, i);
     if (debut < 0) break;
     if (est(debut, "</w:p>")) [sortie, i] = [sortie + "\n", debut + 6];
-    else if (est(debut, "<w:tab/>")) [sortie, i] = [sortie + "\t", debut + 8];
-    else if (est(debut, "<w:br/>") || est(debut, "<w:cr/>")) [sortie, i] = [sortie + "\n", debut + 7];
+    // Sans attribut : avec, c'est un taquet (<w:tabs>), pas une tabulation du texte.
+    else if (est(debut, "<w:tab/>") || est(debut, "<w:tab />")) [sortie, i] = [sortie + "\t", debut + 8];
+    else if (balise(debut, "<w:br") || balise(debut, "<w:cr")) [sortie, i] = [sortie + "\n", debut + 5];
+    else if (balise(debut, "<w:noBreakHyphen")) [sortie, i] = [sortie + "-", debut + 16];
     else if (est(debut, "<w:t") && (x[debut + 4] === SUP || BLANCS.has(x[debut + 4]))) {
       const ouvre = x.indexOf(SUP, debut + 4);
       if (ouvre < 0) break;
