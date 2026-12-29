@@ -116,7 +116,7 @@ describe("un mot sensible coupé en fin de ligne", () => {
 });
 
 /** Ce qu'une page écrit de son numéro, seul sur sa ligne. */
-const NUMEROS = ["12", "- 12 -", "– 12 –", "— 12 —", "| 12 |", "12/40", "12 / 40", "Page 12", "PAGE 12", "page 12/40", "Page 12 sur 40", "Page 12 of 40", "Seite 12 von 40", "Pagina 12 di 40", "Pag. 12", "p. 12", "S. 12", "Page\u00A012"];
+const NUMEROS = ["12", "- 12 -", "– 12 –", "— 12 —", "| 12 |", "12/40", "12 / 40", "Page 12", "PAGE 12", "page 12/40", "Page 12 sur 40", "Page 12 of 40", "Seite 12 von 40", "Pagina 12 di 40", "Pag. 12", "p. 12", "S. 12", "Page\u00A012", "Page: 12", "Page | 1", "1 | Page", "(12)", "[12]", "12.", "12\t", "12   ", "Page 1\nPage 2", "12\n13"];
 
 describe("un mot sensible coupé entre deux pages, le numéro de page entre ses deux moitiés", () => {
   it("est lu, dans chaque langue et où qu'il soit coupé", () => {
@@ -145,9 +145,31 @@ describe("un mot sensible coupé entre deux pages, le numéro de page entre ses 
   });
 
   it("ne saute qu'une ligne qui n'est qu'un numéro de page", () => {
-    for (const n of NUMEROS) expect([n, motsRecolles(`schizo-\n${n}\nphrénie`)]).toEqual([n, "schizophrénie"]);
-    for (const n of ["12 chaises", "12345", "le 12", "1.2", "12-10", "2026-12-29", "Page", "12 40", "12\n13"]) expect([n, motsRecolles(`a-\n${n}\nb`).endsWith("\nb")]).toEqual([n, true]);
-    for (const t of ["a-\n12", "a-\n12\n", "a-\n12\n13", "a-12\nb", "a\n12\nb"]) expect(motsRecolles(t)).toBe(t);
+    for (const n of NUMEROS) expect([n, motsRecolles(`schizo-\n${n}\nphrénie`, "", true)]).toEqual([n, "schizophrénie"]);
+    for (const n of ["12 chaises", "12345", "le 12", "1.2", "12-10", "2026-12-29", "Page", "12 40", "12\n13\n14"]) expect([n, motsRecolles(`a-\n${n}\nb`, "", true).endsWith("\nb")]).toEqual([n, true]);
+    for (const t of ["a-\n12", "a-\n12\n", "a-\n12\n13", "a-12\nb", "a\n12\nb"]) expect(motsRecolles(t, "", true)).toBe(t);
+    // Sans l'option, la lecture d'avant : le numéro reste.
+    expect(motsRecolles("schizo-\n12\nphrénie")).toBe("schizo-\n12\nphrénie");
+  });
+
+  it("garde la lecture sans saut du numéro : ce qu'elle trouvait reste trouvé", () => {
+    for (const t of ["Confidentiel -\nPage 12 sur 40\nschizo-\nphrénie depuis 2019.", "Confidentiel -\n12\nanti-\ndépresseurs", "He had hepatiti-\ns. 12\nand more"]) expect(classe(t)).toEqual(A(t));
+  });
+});
+
+describe("un mot sensible écrit avec un trait d'union qu'il n'a pas", () => {
+  it("est lu aussi sans son trait", () => {
+    for (const t of ["Elle prend des anti-dépresseurs", "Il est séro-positif", "Il est bi-polaire", "ELLE PREND DES ANTI-DÉPRESSEURS", "Elle souffre de schizo\u2011phrénie", "Sie hat Brust-krebs", "Elle prend des anti-dépres-\nseurs"]) expect(classe(t)).toEqual(A(t));
+  });
+
+  it("laisse un mot composé ordinaire, et chaque mot ordinaire écrit avec un trait, hors de la classe A", () => {
+    for (const t of ["Velo-Klinik Bern", "A dermatologist-tested cream.", "Notre porte-parole et le vice-président arrivent.", "Der Online-Katalog, die Nord-Süd-Achse", "State-of-the-art follow-up"]) expect(classe(t)).toEqual(B(t));
+    for (const phrase of Object.values(ORDINAIRES).flat())
+      for (const m of phrase.matchAll(/\p{L}{4,}/gu))
+        for (const c of coupes(m[0], "-")) {
+          const t = phrase.slice(0, m.index) + c + phrase.slice(m.index + m[0].length);
+          expect(classe(t)).toEqual(B(t));
+        }
   });
 });
 
@@ -291,13 +313,19 @@ describe("un document déposé", () => {
       expect([trait, t]).toEqual([trait, "Er bezieht eine IV-Rente."]);
       expect(classe(t)).toEqual(A(t));
     }
+    // Un mot que le vocabulaire connaît sans trait reste lu.
+    for (const [avant, apres] of [["Elle prend des anti", "dépresseurs"], ["Il est séro", "positif"], ["Sie hat Brust", "krebs"]]) {
+      const t = await lu(await run("<w:noBreakHyphen/>", avant, apres), DOCX);
+      expect(t).toBe(`${avant}-${apres}`);
+      expect(classe(t)).toEqual(A(t));
+    }
     // Le trait insécable, puis un saut : une coupure comme une autre.
     const t = await lu(await run('<w:noBreakHyphen/><w:br w:type="page"/>', "Elle souffre de schizo"), DOCX);
     expect(classe(t)).toEqual(A(t));
   });
 
   it("garde la tabulation d'un docx, sans prendre un taquet pour elle", async () => {
-    for (const tab of ["<w:tab/>", "<w:tab />"]) expect([tab, await extraire((await run(tab, "Cancer", "2019")) as Uint8Array<ArrayBuffer>, DOCX)]).toEqual([tab, "Cancer\t2019\n"]);
+    for (const tab of ["<w:tab/>", "<w:tab />", "<w:tab></w:tab>"]) expect([tab, await extraire((await run(tab, "Cancer", "2019")) as Uint8Array<ArrayBuffer>, DOCX)]).toEqual([tab, "Cancer\t2019\n"]);
     const taquets = await docx('<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Bonjour</w:t></w:r></w:p>');
     expect(await extraire(taquets as Uint8Array<ArrayBuffer>, DOCX)).toBe("Bonjour\n");
   });

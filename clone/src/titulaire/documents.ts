@@ -166,7 +166,7 @@ function texteXml(x: Uint8Array): string {
     if (debut < 0) break;
     if (est(debut, "</w:p>")) [sortie, i] = [sortie + "\n", debut + 6];
     // Sans attribut : avec, c'est un taquet (<w:tabs>), pas une tabulation du texte.
-    else if (est(debut, "<w:tab/>") || est(debut, "<w:tab />")) [sortie, i] = [sortie + "\t", debut + 8];
+    else if (est(debut, "<w:tab/>") || est(debut, "<w:tab />") || est(debut, "<w:tab>")) [sortie, i] = [sortie + "\t", debut + 8];
     else if (balise(debut, "<w:br") || balise(debut, "<w:cr")) [sortie, i] = [sortie + "\n", debut + 5];
     else if (balise(debut, "<w:noBreakHyphen")) [sortie, i] = [sortie + "-", debut + 16];
     else if (est(debut, "<w:t") && (x[debut + 4] === SUP || BLANCS.has(x[debut + 4]))) {
