@@ -180,6 +180,9 @@ export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).m
 /** Les routes de Better Auth sur les comptes des fournisseurs qui ne s'ouvrent pas (lib/fournisseurs.ts). */
 export const CHEMINS_JETONS_FERMES = ["/refresh-token", "/get-access-token", "/account-info", "/unlink-account"];
 
+/** La vérification seule du mot de passe de la session : aucun écran ne s'en sert, la console a la sienne (api/clone/mot-de-passe). */
+export const CHEMINS_MOT_DE_PASSE_FERMES = ["/verify-password"];
+
 /** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
 const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions"];
 
@@ -480,10 +483,11 @@ const CHEMINS_SANS_CODE_MAIL = [...CHEMINS_PREUVE_CLONE, "/update-user", "/chang
  * Ce qui lit ou change le compte de la session : ses clés d'accès, sa double authentification et ses codes, son mot de passe,
  * ses sessions, ses fournisseurs. Un onglet resté sur un autre compte (l'en-tête du compte de l'onglet,
  * components/clone/compte-onglet.ts) n'y touche jamais, comme aux routes du compte de la console (lib/clone-session.ts,
- * sessionDuCompte). Jamais la connexion, la déconnexion ni la lecture de la session : elles ouvrent, ferment ou disent la
- * session de ce navigateur.
+ * sessionDuCompte). Jamais la déconnexion ni la lecture de la session : elles ferment ou disent la session de ce navigateur.
+ * La clé d'accès (CHEMINS_CLE) est la preuve sous une session, et la connexion sans session : elle seule passe sans session.
  */
-const CHEMINS_DU_COMPTE = [...CHEMINS_SANS_CODE_MAIL, ...CHEMINS_CODE, "/passkey/list-user-passkeys", "/list-sessions", "/list-accounts", "/delete-user"];
+const CHEMINS_CLE = ["/passkey/generate-authenticate-options", CONNEXION_CLE];
+const CHEMINS_DU_COMPTE = [...CHEMINS_SANS_CODE_MAIL, ...CHEMINS_CODE, ...CHEMINS_CLE, "/passkey/list-user-passkeys", "/list-sessions", "/list-accounts", "/delete-user"];
 
 /** Comment une connexion s'est faite, selon la route qui l'a finie. */
 const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
@@ -782,10 +786,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           if (typeof courriel === "string") await verifierInvitation(b, courriel, ctx, env);
         }
         // Un onglet resté sur un autre compte ne touche jamais au compte de la session (CHEMINS_DU_COMPTE) : refusé comme sans
-        // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts).
+        // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts). Sans session lisible,
+        // l'en-tête suffit à refuser : un code ne sert alors jamais la connexion en cours d'un autre compte. Seule la clé
+        // d'accès passe, qui connecte.
         if (CHEMINS_DU_COMPTE.includes(ctx.path) && ctx.headers?.has(ENTETE_COMPTE)) {
           const s = await getSessionFromCtx(ctx).catch(() => null);
-          if (s && autreCompte(ctx.headers, s.user.id)) throw new APIError("UNAUTHORIZED", { code: AUTRE_COMPTE, message: TC.erreurGenerale });
+          if (s ? autreCompte(ctx.headers, s.user.id) : !CHEMINS_CLE.includes(ctx.path)) throw new APIError("UNAUTHORIZED", { code: AUTRE_COMPTE, message: TC.erreurGenerale });
         }
         // Une session qui attend le code reçu par e-mail ne touche pas au compte (CHEMINS_SANS_CODE_MAIL).
         if (CHEMINS_SANS_CODE_MAIL.includes(ctx.path)) {
@@ -904,7 +910,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     },
     // Fermés aussi : les jetons des fournisseurs (aucun n'est gardé pour être lu ou rafraîchi) et la déliaison directe (elle
     // passe par la console, preuve à l'appui, avec la révocation chez Apple : api/clone/comptes-lies).
-    disabledPaths: [...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES],
+    disabledPaths: [...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES, ...CHEMINS_MOT_DE_PASSE_FERMES],
     // La double authentification (code à 6 chiffres d'une application) : proposée à un clone après l'inscription, facultative
     // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Les entreprises la posent depuis Mon compte.
     // Les clés d'accès (WebAuthn) : la connexion préférée, sans mot de passe ni code ; elles se posent depuis Sécurité (clone)

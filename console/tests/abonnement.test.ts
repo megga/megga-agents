@@ -1,11 +1,16 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AbonnementEspace from "@/app/accueil/[client]/(pages)/abonnement/page";
+import { FacturesClient } from "@/app/accueil/[client]/(pages)/abonnement/factures";
 import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
+import { PUT as choisir } from "@/app/api/accueil/[client]/depassement/route";
+import { ChoixDepassementClient } from "@/app/accueil/[client]/(pages)/abonnement/depassement";
 import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
+import { choixRecu, plafondSaisi } from "@/lib/depassement";
 import type { Base } from "@/lib/donnees/base";
 import { adresseStripe, entreesEspace } from "@/lib/espace";
+import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
 import { baseEssai, membre } from "./admin/aides";
 
@@ -24,6 +29,7 @@ vi.mock("@/lib/auth", async (original) => ({
   },
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
   },
@@ -36,12 +42,13 @@ const CLIENT = "agence-essai";
 const ABONNEMENT = { client: CLIENT, forfait: "Essentiel", rythme: "mensuel", statut: "actif", prix_du_mois: 290, devise: "USD",
   mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false },
   peut_payer: true, peut_gerer: false };
-const simule = { abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
+const simule = { factures: [] as unknown[], abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
 const appels: { methode: string; chemin: string; entetes: Record<string, string>; corps: unknown }[] = [];
 
 beforeEach(async () => {
   appels.length = 0;
   simule.abonnement = ABONNEMENT;
+  simule.factures = [];
   simule.url = "https://checkout.stripe.com/c/pay/cs_essai";
   simule.statut = 200;
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
@@ -50,6 +57,8 @@ beforeEach(async () => {
     const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
     appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
     if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
+    if (chemin === "/depassement") return Response.json({ client: CLIENT, choix: "usage" });
+    if (chemin === "/factures") return Response.json({ client: CLIENT, factures: simule.factures });
     if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
     return Response.json(simule.abonnement);
   }));
@@ -76,6 +85,9 @@ function geste(n: unknown): ReactElement<{ quoi: string }> | null {
   return el.type === GesteStripe ? (el as ReactElement<{ quoi: string }>) : Object.values(el.props).map(geste).find(Boolean) ?? null;
 }
 
+const ChoixDepassementClientRendu = (depassement: Parameters<typeof ChoixDepassementClient>[0]["depassement"]) =>
+  createElement(ChoixDepassementClient, { client: CLIENT, depassement, devise: "USD" });
+
 describe("l'abonnement de l'espace", () => {
   it("au client seul dans le menu", () => {
     expect(entreesEspace(CLIENT).map((e) => e.ecran)).toContain("abonnement");
@@ -95,6 +107,103 @@ describe("l'abonnement de l'espace", () => {
     expect(geste(sans)).toBeNull();
     expect(html(sans)).toContain(T.prixParMoisAnnuel.replaceAll("'", "&#x27;"));
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
+  });
+
+  it("payé sur facture : il le dit, sans bouton de carte ; un retard et une fin prévue se lisent en tête", async () => {
+    const le = (j: string) => Date.parse(`${j}T12:00:00Z`) / 1000;
+    simule.abonnement = { ...ABONNEMENT, statut: "retard", stripe: { relie: true, encaissement: "facture", fin_prevue: le("2027-02-07") }, retard_depuis: le("2027-01-20"),
+      recharges_conversations: 1000, peut_payer: false, peut_gerer: true };
+    const h = html(await page());
+    expect(h).toContain(T.gererPaiementFacture);
+    expect(h).not.toContain(T.gererPaiementDetail);
+    for (const t of [T.parFacture, T.retardPaiement("20.01.2027"), T.finAbonnement("07.02.2027"), T.statuts.retard]) expect(h, t).toContain(t.replaceAll("'", "&#x27;"));
+    expect(h).toContain(T.rechargesDuMois(TA.nombre(1000)).replaceAll("'", "&#x27;"));
+    // Un atelier d'avant le 25.12.2026 n'en dit rien : ni retard, ni fin, ni recharge.
+    simule.abonnement = ABONNEMENT;
+    const avant = html(await page());
+    for (const t of ["en retard depuis", "s&#x27;arrête le", "recharges du mois", T.parFacture]) expect(avant, t).not.toContain(t);
+  });
+
+  it("ses factures, lues en son nom : à régler chez Stripe, le PDF ; une adresse d'ailleurs n'est pas un lien", async () => {
+    const f = { id: "in_1", numero: "MEGGA-0001", quand: Date.UTC(2027, 0, 7) / 1000, echeance: Date.UTC(2027, 1, 6) / 1000, statut: "a_payer", montant: 349, reste: 349, devise: "CHF",
+      lien: "https://invoice.stripe.com/i/1", pdf: "https://pay.stripe.com/invoice/1/pdf" };
+    simule.factures = [{ ...f, reste: 149 }, { ...f, id: "in_2", numero: "MEGGA-0002", statut: "payee", reste: 0, lien: "https://pieges.test/i", pdf: null }];
+    const h = html(await FacturesClient({ client: CLIENT }));
+    for (const t of [`MEGGA-0001, ${TA.montantEn(349, "CHF")}`, `Du 07.01.2027, à payer avant le 06.02.2027, reste ${TA.montantEn(149, "CHF")}`, T.statutsFacture.a_payer, T.statutsFacture.payee, 'href="https://invoice.stripe.com/i/1"',
+      'href="https://pay.stripe.com/invoice/1/pdf"', T.reglerFacture]) expect(h, t).toContain(t);
+    expect(h).not.toContain("pieges.test");
+    expect(h.match(/à payer avant/g)).toHaveLength(1);
+    expect(appels.at(-1)).toMatchObject({ methode: "GET", chemin: "/factures", entetes: { "x-megga-client": CLIENT } });
+    simule.factures = [];
+    expect(html(await FacturesClient({ client: CLIENT }))).toContain(T.aucuneFacture);
+  });
+
+  it("les conversations épuisées : choisir avant de payer, sans rien de coché ; puis le choix, le mois en cours et l'arrêt se lisent", async () => {
+    const d = { choix: null, disponible: true, suspendu: false, conversations: null, montant: null };
+    simule.abonnement = { ...ABONNEMENT, depassement: d };
+    const avant = await page();
+    expect(geste(avant)).toBeNull(); // pas de bouton de paiement sans choix
+    const e = (t: string) => t.replaceAll("'", "&#x27;");
+    for (const t of [T.depassementTitre, T.depassementAChoisir, T.depassementUsageDetail, T.depassementArretDetail]) expect(html(avant), t).toContain(e(t));
+    expect(html(avant)).not.toContain("checked");
+    simule.abonnement = { ...ABONNEMENT, depassement: { ...d, choix: "arret", suspendu: true, conversations: 3, montant: 3.24 } };
+    const apres = await page();
+    expect(geste(apres)?.props.quoi).toBe("lien");
+    expect(html(apres).match(/checked/g)).toHaveLength(1);
+    expect(html(apres)).toContain(e(T.agentSuspendu));
+    expect(html(apres)).toContain(e(T.depassementEnCours("3", TA.montantEn(3.24, "USD"))));
+    // Pas proposé et rien de choisi : rien ne s'affiche, et le paiement reste ouvert.
+    simule.abonnement = { ...ABONNEMENT, depassement: { ...d, disponible: false } };
+    const sans = await page();
+    expect(html(sans)).not.toContain(e(T.depassementTitre));
+    expect(geste(sans)?.props.quoi).toBe("lien");
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", impaye: true }))).toContain(e(T.depassementImpaye));
+    // Plus proposé : l'arrêt reste possible, l'usage non.
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret", disponible: false })).match(/disabled=""/g)).toHaveLength(1);
+    // Un tarif manque : le nombre se dit, sans montant inventé.
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", conversations: 3 }))).toContain(e(T.depassementEnCours("3", null)));
+  });
+
+  it("la route du choix : au client seul, deux valeurs, au nom du client", async () => {
+    const put = (qui: string, choix: unknown, origine = "http://localhost") => choisir(new Request(`http://localhost/api/accueil/${CLIENT}/depassement`, {
+      method: "PUT", headers: { origin: origine, "x-essai-qui": qui, "content-type": "application/json" }, body: JSON.stringify({ choix }) }), { params: Promise.resolve({ client: CLIENT }) });
+    expect((await put("chef", "usage")).status).toBe(403);
+    expect((await put("client", "autre")).status).toBe(400);
+    expect((await put("client", "usage", "https://ailleurs.test")).status).toBe(403);
+    expect(appels).toEqual([]);
+    expect((await put("client", "usage")).status).toBe(200);
+    expect(appels).toMatchObject([{ methode: "PUT", chemin: "/depassement", corps: { choix: "usage" }, entetes: { "x-megga-client": CLIENT } }]);
+  });
+
+  it("le plafond : son champ avec le paiement à l'usage, le total avec l'abonnement, et l'arrêt une fois atteint", async () => {
+    const e = (t: string) => t.replaceAll("'", "&#x27;");
+    const d = { choix: "usage" as const, disponible: true, suspendu: true, conversations: 3, montant: 410, plafond: 410, plafond_atteint: true };
+    simule.abonnement = { ...ABONNEMENT, prix_du_mois: 490, devise: "CHF", depassement: d };
+    const vu = html(await page());
+    for (const t of [T.plafond("CHF"), T.plafondAide, T.plafondAtteint, T.plafondTotal(TA.montantEn(900, "CHF"))]) expect(vu, t).toContain(e(t));
+    expect(vu).toContain('value="410"');
+    expect(vu).not.toContain(e(T.agentSuspendu));
+    expect(vu).not.toContain(T.depassementEnregistrer); // rien n'a changé
+    expect(html(ChoixDepassementClientRendu({ ...d, plafond: 5 }))).not.toContain("vous payez au plus"); // sans prix, aucun total
+    simule.abonnement = { ...ABONNEMENT, prix_du_mois: 490, devise: "CHF", depassement: { ...d, plafond: 5 } };
+    expect(html(await page())).toContain(e(T.plafondTotalEnsuite(TA.montantEn(495, "CHF")))); // 410 déjà dépensés ce mois-ci
+    simule.abonnement = { ...ABONNEMENT, rythme: "annuel", depassement: d };
+    expect(html(await page())).not.toContain("vous payez au plus"); // payé à l'année : aucun total par mois
+    expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret" }))).not.toContain(e(T.plafondAide));
+  });
+
+  it("un plafond se lit comme on l'écrit, et la route ne laisse passer qu'un montant", async () => {
+    expect(["", "  ", "410", "1 200,50", "1'200.5", "1\u202f200"].map(plafondSaisi)).toEqual([null, null, 410, 1200.5, 1200.5, 1200]);
+    for (const s of ["0", "0,99", "-5", "abc", "1,234", "1e5", "1000001", "Infinity"]) expect(plafondSaisi(s), s).toBeUndefined();
+    expect(choixRecu({ choix: "usage" })).toEqual({ choix: "usage" });
+    expect(choixRecu({ choix: "usage", plafond: null })).toEqual({ choix: "usage", plafond: null });
+    expect(choixRecu({ choix: "arret", plafond: 5 })).toEqual({ choix: "arret" });
+    for (const plafond of ["410", 0, -1, NaN, true, 1_000_001]) expect(choixRecu({ choix: "usage", plafond })).toBeNull();
+    const put = (corps: unknown) => choisir(new Request(`http://localhost/api/accueil/${CLIENT}/depassement`, {
+      method: "PUT", headers: { origin: "http://localhost", "x-essai-qui": "client", "content-type": "application/json" }, body: JSON.stringify(corps) }), { params: Promise.resolve({ client: CLIENT }) });
+    expect((await put({ choix: "usage", plafond: "410" })).status).toBe(400);
+    expect((await put({ choix: "usage", plafond: 410 })).status).toBe(200);
+    expect(appels.map((a) => a.corps)).toEqual([{ choix: "usage", plafond: 410 }]);
   });
 
   it("sans abonnement, une phrase ; à l'équipe de MEGGA, la page n'existe pas", async () => {

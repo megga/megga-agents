@@ -68,7 +68,7 @@ Le courtier demande « avec qui as-tu parlé aujourd'hui ? » : l'outil `activit
 
 ## Le mot du matin (16.11.2026)
 
-`packs/immobilier/bonjour.py` : si la configuration a `bonjour: "HH:MM"`, chaque jour à cette heure (heure du client), chaque gestionnaire reçoit un mot d'encouragement plein de bonne humeur, écrit par Claude et différent chaque jour (les dix derniers lui sont rappelés), ou une phrase de secours. L'outil `mot_du_matin` (groupe travail) l'arrête, le reprend ou change l'heure. Réveillé plus de trois heures trop tard, il saute le jour. Hors des 24 heures, il ne part que par un modèle Meta `bonjour` s'il est réglé ; il n'est jamais gardé pour plus tard.
+`packs/immobilier/bonjour.py` : si la configuration a `bonjour: "HH:MM"`, chaque jour à cette heure (heure du client), chaque gestionnaire reçoit un mot d'encouragement plein de bonne humeur, écrit par Claude et différent chaque jour (les dix derniers lui sont rappelés), ou une phrase de secours. L'outil `mot_du_matin` (groupe travail) l'arrête, le reprend ou change l'heure. Réveillé plus de trois heures trop tard, il saute le jour. Hors des 24 heures, il ne part que par un modèle Meta `bonjour` s'il est réglé ; il n'est jamais gardé pour plus tard. Alix n'a plus ce modèle depuis le 27.12.2026 : Meta bloquait `fsp_agent_bonjour`, classé marketing (code 131049), et ces matins-là sont sautés.
 
 ## 7.4 Les partenaires et les visiteurs
 

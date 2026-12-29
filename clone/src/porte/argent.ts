@@ -20,7 +20,7 @@ import { configurationPortail, modePaiement, ouAbsent, PanneStripe, stripe } fro
 export const CREDITS_OFFERTS = [50, 100, 500] as const;
 
 /** Les avoirs que fait le clone : leur libellé est le sien. */
-const AVOIRS_DU_CLONE = new Set(["clone-annuel", "clone-doublon", "clone-remboursement"]);
+const AVOIRS_DU_CLONE = new Set(["clone-annuel", "clone-doublon", "clone-remboursement", "clone-solde"]);
 
 /** Les motifs de la toile qui peuvent se lire sur l'avoir du titulaire ; un autre motif reste à MEGGA. */
 const MOTIFS_LISIBLES = new Set(["Double prélèvement", "Erreur de notre part", "Rétractation"]);

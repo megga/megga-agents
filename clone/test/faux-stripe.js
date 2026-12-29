@@ -12,9 +12,13 @@ const erreur = (statut, code) => json({ error: { code, message: "faux" } }, stat
 const maintenant = () => Math.floor(Date.now() / 1000);
 
 let etat;
+/** Les requêtes retenues (/__retenir) : en mémoire seulement. */
+const retenues = [];
 /** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
 let enReel = false;
 function remettre() {
+  // Un essai qui a échoué avant de lâcher ne laisse rien retenu aux suivants.
+  for (const x of retenues.splice(0)) x.lachee = true;
   etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [], rejouables: {}, pannes: [] };
   for (const o of Object.keys(PRIX))
     for (const r of ["mois", "an"])
@@ -82,6 +86,11 @@ function page(l, corps) {
   return { data: l.slice(i, i + n), has_more: l.length > i + n };
 }
 
+/** L'abonnement rendu par l'API : la dernière facture entière si `expand` la demande, son identifiant sinon. */
+function rendre(s, corps, chemin = "latest_invoice") {
+  return corps["expand[0]"] === chemin ? { ...s, latest_invoice: etat.factures[s.latest_invoice] ?? null } : s;
+}
+
 async function lireCorps(r) {
   const t = await r.text();
   return Object.fromEntries(new URLSearchParams(t));
@@ -103,8 +112,29 @@ export default {
       if (c.texte !== texte) return erreur(400, "idempotency_error");
       return new Response(c.corps, { status: c.statut, headers: { "content-type": "application/json" } });
     }
+    const h = chemin.startsWith("/v1/") ? retenues.find((x) => !x.prise && x.methode === r.method && chemin.endsWith(x.fin)) : null;
+    const attendre = async () => {
+      h.prise = true;
+      while (!h.lachee) await new Promise((f) => setTimeout(f, 10));
+    };
+    if (h && !h.apres) await attendre();
     const i = chemin.startsWith("/v1/") ? etat.pannes.findIndex((x) => x.methode === r.method && chemin.endsWith(x.fin)) : -1;
-    const reponse = i >= 0 ? (etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true }), erreur(etat.pannes.splice(i, 1)[0].statut, "panne")) : await this.repondre(r);
+    const panne = i >= 0 ? etat.pannes.splice(i, 1)[0] : null;
+    let reponse;
+    if (panne && !panne.apres) {
+      etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true });
+      reponse = erreur(panne.statut, "panne");
+    } else {
+      reponse = await this.repondre(r);
+      // « apres » : l'opération est faite, seule sa réponse se perd.
+      if (panne) reponse = erreur(panne.statut, "panne");
+    }
+    // `apres` : Stripe a déjà répondu, la réponse est en route.
+    if (h?.apres) {
+      const texteRendu = await reponse.text();
+      await attendre();
+      return new Response(texteRendu, { status: reponse.status, headers: { "content-type": "application/json" } });
+    }
     if (!cle) return reponse;
     const corps = await reponse.text();
     etat.rejouables[cle] = { statut: reponse.status, corps, texte };
@@ -142,10 +172,27 @@ export default {
         else s.status = "active";
         return json({ abonnement: s, facture: f });
       }
+      // La fin naturelle d'un essai : actif tout de suite, la facture en brouillon, le prélèvement tenté environ une heure après.
+      if (c.finEssai) {
+        s.status = "active";
+        s.trial_end = maintenant();
+        periode(s, s.trial_end);
+        return json({ abonnement: s, facture: facturer(s, s.items.data[0].price.unit_amount, "draft") });
+      }
       if (c.prix) s.items.data[0].price = etat.prix[c.prix];
       for (const k of ["status", "cancel_at_period_end", "cancel_at", "ended_at", "trial_end"]) if (k in c) s[k] = c[k];
       if (c.debut) periode(s, c.debut);
       return json(s);
+    }
+    // Retenir la prochaine requête dont le chemin finit ainsi, jusqu'à /__lacher (`apres` : sa réponse) : pour croiser deux traitements dans un ordre sûr.
+    if (chemin === "/__retenir") {
+      retenues.push({ ...(await r.json()), prise: false, lachee: false });
+      return json({ ok: true });
+    }
+    if (chemin === "/__retenues") return json({ prises: retenues.filter((x) => x.prise).length });
+    if (chemin === "/__lacher") {
+      for (const x of retenues.splice(0)) x.lachee = true;
+      return json({ ok: true });
     }
     // Une panne de Stripe, une fois, sur la prochaine requête dont le chemin finit ainsi (« /pay », « /v1/invoices »).
     if (chemin === "/__panne") {
@@ -210,7 +257,7 @@ export default {
       s.status = "expired";
       return json({ id: s.id, status: s.status });
     }
-    if (r.method === "GET" && chemin === "/v1/subscriptions") return json({ data: Object.values(etat.abonnements).filter((s) => s.customer === corps.customer && (corps.status === "all" || s.status === (corps.status ?? "active"))) });
+    if (r.method === "GET" && chemin === "/v1/subscriptions") return json({ data: Object.values(etat.abonnements).filter((s) => s.customer === corps.customer && (corps.status === "all" || s.status === (corps.status ?? "active"))).map((s) => rendre(s, corps, "data.latest_invoice")) });
     if (r.method === "GET" && morceaux[1] === "checkout" && morceaux[3]) {
       const s = etat.sessions[morceaux[3]];
       return s ? json({ id: s.id, client_reference_id: s.client_reference_id, subscription: s.subscription ?? null, status: s.status ?? "open" }) : erreur(404, "resource_missing");
@@ -218,7 +265,7 @@ export default {
     if (morceaux[1] === "subscriptions" && morceaux[2]) {
       const s = etat.abonnements[morceaux[2]];
       if (!s) return erreur(404, "resource_missing");
-      if (r.method === "GET") return json(s);
+      if (r.method === "GET") return json(rendre(s, corps));
       if (r.method === "DELETE") {
         s.status = "canceled";
         s.ended_at = maintenant();

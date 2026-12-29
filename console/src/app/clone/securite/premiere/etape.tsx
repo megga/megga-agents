@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ceQuiSArrete } from "@/app/clone/(logiciel)/reglages/confidentialite";
 import { useAttentePreuve } from "@/components/clone/avec-preuve";
+import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Coquille, LienDiscret } from "@/components/clone/onboarding/coquille";
 import { useSuppression } from "@/components/clone/suppression";
@@ -55,7 +56,9 @@ const avancerAvec = (v: Vue, poser: () => void) =>
   });
 const reprendreChamp = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
-export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espace, supprimer, adresse = null }: {
+export function EtapeSecurite({ utilisateur, obligatoire, manque, facteurs, motDePasse, espace, supprimer, adresse = null }: {
+  /** Le compte que l'écran montre. */
+  utilisateur: string;
   obligatoire: boolean;
   manque: Manque;
   facteurs: Facteurs;
@@ -67,6 +70,9 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
   /** L'adresse demandée au serveur, sa recherche comprise, pour le premier rendu. */
   adresse?: string | null;
 }) {
+  // Hors du logiciel, l'écran dit lui-même le compte de l'onglet : la clé, l'application, les codes, la preuve et la
+  // suppression n'agissent que sur lui (components/clone/compte-onglet.ts).
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // L'adresse perd sa requête au temps suivant : lue une fois.
   const requete = useRecherche(adresse);
   const [ignore] = useState(() => requete.get("parrainage") === "ignore");
@@ -177,7 +183,7 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
     const { error } = await demander(async () => authClient.passkey.addPasskey({ name: navigateurDe(navigator.userAgent) }));
     setEnvoi(null);
     if (error?.code === PREUVE_ATTENDUE) return demanderPreuve(ajouterCle);
-    if (error) return setRefus({ texte: TS.erreurCle, champ: false });
+    if (error) return setRefus({ texte: error.status === 401 ? TC.sessionExpiree : TS.erreurCle, champ: false });
     if (!obligatoire) return allerAuClone();
     avancerAvec("codes", () => setAttend("codes"));
     await creerCodes();

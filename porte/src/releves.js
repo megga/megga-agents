@@ -104,9 +104,12 @@ export function nettoyer(brut) {
   };
 }
 
-/** Les pannes rangées avec l'état : celles en cours (genre et heure, sans message) et le compte des dernières 24 heures. */
+/**
+ * Les pannes rangées avec l'état : celles en cours (genre et heure, sans message) et le compte des dernières 24 heures. Une
+ * réponse du pont restée sans confirmation (« pont ») n'en est pas une : le conteneur va bien, et une vraie panne doit se voir.
+ */
 function pannesRangees(etat, maintenant) {
-  const alertes = Array.isArray(etat?.alertes) ? etat.alertes : [];
+  const alertes = (Array.isArray(etat?.alertes) ? etat.alertes : []).filter((a) => a.quoi !== "pont");
   return {
     pannes_en_cours: alertes.filter((a) => !a.resolue).map((a) => ({ quoi: String(a.quoi).slice(0, 20), quand: nombre(a.quand) })),
     pannes_24h: alertes.filter((a) => nombre(a.quand) > maintenant - 24 * 3600 * 1000).length,

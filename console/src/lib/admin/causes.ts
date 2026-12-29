@@ -23,6 +23,7 @@ const ALERTES: readonly string[] = [
   "conteneur_demarrage",
   "conteneur_transmission",
   "conteneur_rappels",
+  "conteneur_pont",
   "installation_silencieuse",
   "installation_revoquee",
   "installation_absente",

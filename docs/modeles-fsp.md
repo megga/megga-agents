@@ -31,7 +31,7 @@ Un modèle Meta est le seul message permis hors des 24 heures. Ceux-ci remplacen
 | `ouverture_en` | `fsp_agent_ouverture` (en) | un contact | Hello {{1}}, Four Seasons Properties would like to send you {{2}}. Tap the button to receive it. | Receive |
 | `bien` | `fsp_agent_bien` (marketing ; soumis à Meta le 24.12.2026, à poser une fois approuvé) | un client | Bonjour {{1}}, un bien correspond à la recherche que vous avez confiée à Four Seasons Properties : {{2}}. Touchez le bouton pour recevoir la fiche. | Recevoir la fiche ; Pas pour moi |
 | `bien_en` | `fsp_agent_bien` (en, à soumettre après relecture de Julien) | un client | Hello {{1}}, a property matches the search you entrusted to Four Seasons Properties: {{2}}. Tap the button to receive the brochure. | Receive the brochure ; Not for me |
-| `bonjour` | `fsp_agent_bonjour` (marketing) | le gestionnaire | Bonjour, voici votre mot du matin, comme vous l'avez demandé : {{1}}. Belle journée à vous. | |
+| `bonjour` (retiré de la configuration d'Alix le 27.12.2026 : Meta le bloquait, code 131049) | `fsp_agent_bonjour` (marketing) | le gestionnaire | Bonjour, voici votre mot du matin, comme vous l'avez demandé : {{1}}. Belle journée à vous. | |
 
 Ce que valent les variables, par exemple :
 - `message` : le nom de l'agent, « Alix » ;

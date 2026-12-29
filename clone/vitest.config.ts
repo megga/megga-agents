@@ -48,10 +48,11 @@ export default defineConfig(async () => ({
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
           PLANCHER_PREUVE: "1",
-          // La production pose le contact et la politique du signalement (wrangler.jsonc) ; les essais partent sans, et les
-          // posent eux-mêmes.
+          // La production pose le contact et la politique du signalement, et l'adresse des alertes (wrangler.jsonc) ; les
+          // essais partent sans, et les posent eux-mêmes.
           SECURITE_CONTACT: "",
           SECURITE_POLITIQUE: "",
+          ALERTES_A: "",
           CLE_ANNUAIRE: "cle-annuaire-essai",
           // 32 octets en base64url.
           CLE_ZONE_EUROPE: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
@@ -59,6 +60,7 @@ export default defineConfig(async () => ({
           STRIPE_SIGNATURE: "whsec_essai",
           CLE_ADMIN: "admin-essai",
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
+          CLE_PONT: "cle-du-pont-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
           ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
           // L'expéditeur des courriels du parrainage ; la liaison COURRIEL est le faux envoi (test/faux-modeles.js, FauxCourriel).

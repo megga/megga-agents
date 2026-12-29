@@ -13,8 +13,9 @@ export const TC = {
   // La recherche du choix du pays (pré-production de l'onboarding K) ; sans résultat, « Aucun résultat » de la recherche (recherche.aucun).
   rechercherPays: "Rechercher un pays",
   rechercher: "Rechercher",
-  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site.
-  accordConditions: { avant: "J'accepte les ", lien: "conditions d'utilisation" },
+  // « Presque fini » (toile v252, lot 1 de l'audit) : deux cases, chacune avec le lien vers son texte, sur le site. La première
+  // dit aussi l'âge : si sa phrase change, la version de l'accord « majeur » change avec elle (lib/accords.ts).
+  accordConditions: { avant: "J'ai 18 ans ou plus et j'accepte les ", lien: "conditions d'utilisation" },
   accordConfidentialite: { avant: "J'ai lu la ", lien: "politique de confidentialité" },
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
@@ -39,9 +40,9 @@ export const TC = {
     mot_de_passe: "Mot de passe changé",
     mot_de_passe_oublie: "Mot de passe réinitialisé par e-mail",
     double_authentification: "Double authentification activée",
-    double_authentification_retiree: "Double authentification retirée",
+    double_authentification_retiree: "Double authentification désactivée",
     cle_ajoutee: "Clé d'accès ajoutée",
-    cle_retiree: "Clé d'accès retirée",
+    cle_retiree: "Clé d'accès supprimée",
     cle_renommee: "Clé d'accès renommée",
     codes_secours: "Nouveaux codes de secours",
     codes_secours_vus: "Codes de secours affichés",
@@ -294,6 +295,10 @@ export const TC = {
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
+  // Réglages, Général, sous « Votre entreprise » : le pont avec l'agent de l'entreprise (docs/pont-agent-clone.md). Les nombres
+  // sont ceux du clone (BORNES_PONT.parJour et partDuMois, et le prix d'une réponse préparée).
+  questionsEntreprise: "Recevoir les questions de l'agent de mon entreprise",
+  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question. Au plus 10 questions par jour, et un quart des crédits compris dans votre forfait. Ce quart dépensé, les questions restent sur WhatsApp jusqu'au retour de vos crédits.",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
   garderConversations: "Garder vos conversations",
@@ -568,6 +573,8 @@ export const TC = {
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,
+    // Sans nom : la question d'un visiteur, passée par l'agent de l'entreprise (docs/pont-agent-clone.md).
+    repondreVisiteur: "Répondre à un visiteur",
     archiverDe: (x: string) => `Archiver le mail de ${x}`,
     archiver: "Archiver un mail",
     creer: (titre: string) => `Créer « ${titre} »`,
@@ -594,6 +601,7 @@ export const TC = {
     // Une action proposée par une routine qui a un titre (la toile, À valider, 03.12.2026).
     routineTitre: (titre: string) => `Routine « ${titre} »`,
     regle: "Une de vos règles",
+    entreprise: "Question reçue par l'agent de votre entreprise",
   },
   // La routine dite (toile « Logiciel du clone », Main : roCarte et horaire) : la carte de la conversation, et sa phrase de « Quand ».
   routine: {
@@ -648,6 +656,8 @@ export const TC = {
   },
   a: "À",
   objet: "Objet",
+  question: "Question",
+  sujet: "Sujet",
   quand: "Quand",
   invites: "Invités",
   plage: (debut: string, fin: string) => `${debut} à ${fin}`,
@@ -663,6 +673,8 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
+  // La réponse à un visiteur (docs/pont-agent-clone.md) : 1 500 signes, comme sur WhatsApp.
+  reponseLongue: "Réponse trop longue : 1 500 signes au plus.",
   // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
   // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
@@ -742,6 +754,8 @@ export const TC = {
   inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
+  erreurTropDInscriptions: "Trop d'inscriptions en même temps. Réessayez dans une minute.",
+  erreurPageAncienne: "Cette page a changé. Rechargez-la pour continuer.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   // Les outils tiers (lots C4.6a et C4.6b du clone)
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),

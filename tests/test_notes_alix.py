@@ -613,6 +613,8 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
         avant = list(monde.exp.pour(VISITEUR))
         slug = slug_de(retenue)
         assert slug.startswith("envoi-visiteur-")
+        # Au oui, la question réglée entre-temps ne prend pas un second message (test_pont.py)
+        assert monde.s.etats.lire(GREG, "a_confirmer")["envoi"]["ouverte"] is True
         # Un second envoi retenu, à quelqu'un d'autre, dans le même tour : refusé, il ne remplace pas le premier sans bruit
         with pytest.raises(ValueError, match="une autre action attend déjà son oui"):
             await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur="paul", message="Bonjour.")

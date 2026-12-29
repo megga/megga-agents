@@ -78,19 +78,49 @@ def lance_du_panneau() -> bool:
     return isinstance(TOUR.get(), dict)
 
 
+def textes_separes(contenu: str, textes: list[str]) -> str:
+    """Les textes qu'Agno a collés dans `contenu`, séparés par une ligne vide, sans celui dont un autre reprend déjà les lignes
+    (redit, il reste à sa dernière place). `textes` : ceux des messages de l'assistant, l'historique compris ; ceux du tour
+    sont les derniers, qui mis bout à bout refont `contenu`. S'ils ne le refont pas, `contenu` est rendu tel quel."""
+    du_tour, reste = [], contenu
+    for texte in reversed(textes):
+        if not reste:
+            break
+        if not reste.endswith(texte):
+            return contenu
+        reste = reste[:len(reste) - len(texte)]
+        if texte.strip():
+            du_tour.insert(0, texte.strip())
+    if reste or len(du_tour) < 2:
+        return contenu
+    lignes = ["\n" + "\n".join(" ".join(ligne.split()) for ligne in texte.splitlines()) + "\n" for texte in du_tour]
+    return "\n\n".join(texte for i, texte in enumerate(du_tour)
+                       if not any(lignes[i] in autre and (lignes[i] != autre or k > i) for k, autre in enumerate(lignes) if k != i))
+
+
 def crochet_du_panneau(run_output) -> None:
-    """Crochet de sortie d'Agno, dans le seul tour du panneau : Agno colle sans séparateur le texte que le modèle écrit
-    avant chaque appel d'outil (« Lequel ?Lequel ? »). La réponse est le texte du dernier message de l'assistant, celui
-    qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en dernier), elle reste telle quelle. Hors du
-    tour du panneau (WhatsApp, /api/messages), rien ne change."""
-    if not ouvert() or not isinstance(getattr(run_output, "content", None), str):
+    """Crochet de sortie d'Agno, qui colle sans séparateur le texte que le modèle écrit avant chaque appel d'outil
+    (« Lequel ?Lequel ? »). Dans le tour du panneau, où la consigne interdit d'écrire avant un outil, la réponse est le texte
+    du dernier message de l'assistant, celui qui suit le dernier appel d'outil ; sans lui (vide, ou un appel d'outil en
+    dernier), elle reste telle quelle. Hors du panneau (WhatsApp, /api/messages), rien ne l'interdit : une réponse, ou un texte
+    à confirmer, peut précéder l'outil. Tous les textes restent, séparés (textes_separes)."""
+    if not isinstance(getattr(run_output, "content", None), str):
         return
     assistants = [m for m in getattr(run_output, "messages", None) or [] if getattr(m, "role", None) == "assistant"]
+    if not ouvert():
+        run_output.content = textes_separes(run_output.content, [_texte(m) for m in assistants])
+        return
     if not assistants or getattr(assistants[-1], "tool_calls", None):
         return
-    dernier = assistants[-1].get_content_string() if hasattr(assistants[-1], "get_content_string") else assistants[-1].content
-    if isinstance(dernier, str) and dernier.strip():
+    dernier = _texte(assistants[-1])
+    if dernier.strip():
         run_output.content = dernier
+
+
+def _texte(message) -> str:
+    """Le texte d'un message d'Agno, tel qu'il l'ajoute à la réponse ; « » sans texte."""
+    texte = message.get_content_string() if hasattr(message, "get_content_string") else message.content
+    return texte if isinstance(texte, str) else ""
 
 
 def noter_liste(slugs: list[str]) -> None:

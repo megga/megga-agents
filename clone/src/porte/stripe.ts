@@ -147,10 +147,15 @@ export interface Abonnement {
   finEssai: number | null;
   /** La date où l'abonnement s'arrêtera, s'il est résilié. */
   arret: number | null;
-  /** L'heure de la relecture chez Stripe, pour ne jamais revenir en arrière. */
+  /** L'heure où la relecture chez Stripe est partie, pour ne jamais revenir en arrière. */
   vu: number;
   /** Le moyen de paiement par défaut (pm_…), pour l'empreinte de la carte d'un essai. */
   moyen: string | null;
+  /**
+   * Sa dernière facture a vraiment été payée (ni un essai, ni une facture à zéro). « active » ne le prouve pas : à la fin d'un
+   * essai, Stripe ne tente le prélèvement qu'environ une heure après avoir créé la facture.
+   */
+  paye: boolean;
   /** Le mode de Stripe de cet abonnement : un abonnement de test ne vaut jamais en réel. */
   mode: "test" | "reel";
 }
@@ -167,7 +172,8 @@ export type ObjetAbonnement = {
   current_period_end?: number;
   metadata?: Record<string, string>;
   default_payment_method?: string | { id: string } | null;
-  latest_invoice?: string | { id: string } | null;
+  /** L'objet entier quand il est demandé (`expand`) : relireAbonnement et abonnementsDu le demandent. */
+  latest_invoice?: string | { id: string; status?: string | null; amount_paid?: number } | null;
   livemode?: boolean;
   items?: { data?: { id: string; current_period_start?: number; current_period_end?: number; price?: { id: string; lookup_key?: string | null; unit_amount?: number } }[] };
 };
@@ -186,6 +192,7 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
   const fin = ms(ligne?.current_period_end ?? s.current_period_end) ?? 0;
   const etat: EtatAbonnement =
     s.status === "trialing" ? "essai" : s.status === "active" ? "actif" : ["past_due", "unpaid"].includes(s.status) ? "impaye" : "sans";
+  const facture = typeof s.latest_invoice === "object" ? s.latest_invoice : null;
   return {
     id: s.id,
     client: s.customer,
@@ -197,14 +204,19 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
     arret: etat === "sans" ? null : (ms(s.cancel_at) ?? (s.cancel_at_period_end ? fin : null)),
     vu,
     moyen: typeof s.default_payment_method === "string" ? s.default_payment_method : (s.default_payment_method?.id ?? null),
+    paye: facture?.status === "paid" && (facture.amount_paid ?? 0) > 0,
     mode: s.livemode === true ? "reel" : "test",
   };
 }
 
-/** L'abonnement chez Stripe, relu à chaque événement : l'ordre d'arrivée des événements ne compte plus. */
+/**
+ * L'abonnement chez Stripe, relu à chaque événement : l'ordre d'arrivée des événements ne compte plus. La lecture est datée au
+ * départ de la demande : une réponse lente, partie avant un paiement, ne passe pas pour plus récente que lui.
+ */
 export async function relireAbonnement(env: Env, id: string): Promise<{ a: Abonnement | null; brut: ObjetAbonnement }> {
-  const brut = await stripe<ObjetAbonnement>(env, "GET", `/v1/subscriptions/${encodeURIComponent(id)}`);
-  return { a: lireAbonnement(brut, Date.now()), brut };
+  const vu = Date.now();
+  const brut = await stripe<ObjetAbonnement>(env, "GET", `/v1/subscriptions/${encodeURIComponent(id)}`, { "expand[0]": "latest_invoice" });
+  return { a: lireAbonnement(brut, vu), brut };
 }
 
 /** Un abonnement vivant chez Stripe : en essai, payé, ou en retard de paiement. */
@@ -212,7 +224,7 @@ export const VIVANTS = new Set(["trialing", "active", "past_due", "unpaid"]);
 
 /** Les abonnements d'un client chez Stripe, tous états compris (les cent derniers). */
 export async function abonnementsDu(env: Env, client: string): Promise<ObjetAbonnement[]> {
-  return (await stripe<{ data: ObjetAbonnement[] }>(env, "GET", "/v1/subscriptions", { customer: client, status: "all", limit: 100 })).data;
+  return (await stripe<{ data: ObjetAbonnement[] }>(env, "GET", "/v1/subscriptions", { customer: client, status: "all", limit: 100, "expand[0]": "data.latest_invoice" })).data;
 }
 
 /** Un objet que Stripe ne connaît pas (un identifiant d'un autre mode, un objet effacé) : null plutôt qu'une panne. */
