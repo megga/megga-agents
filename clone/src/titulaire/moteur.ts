@@ -281,13 +281,14 @@ const telleQuEcrite = (a: string) => enForme(a, "NFKC") === a && !/\p{DI}/u.test
 
 /**
  * Les adresses de courriel d'un texte, en minuscules : seulement celles qu'entourent un blanc, un bord du texte ou un signe qui
- * sépare. Collée à tout autre signe (un autre tiret que « - », l'apostrophe de « o'brien@ », un accent décomposé), ou après un
- * mot coupé en fin de ligne, « pierre@ » serait un morceau de « jean‑pierre@ » : l'adresse d'un autre, qui deviendrait connue.
+ * sépare. Collée à tout autre signe (un autre tiret que « - », l'apostrophe de « o'brien@ », un accent décomposé, les points
+ * d'une adresse abrégée), ou après un mot coupé en fin de ligne, « pierre@ » serait un morceau de « jean‑pierre@ » : l'adresse
+ * d'un autre, qui deviendrait connue.
  */
 export function adresses(t: string): string[] {
   return [
     ...t.matchAll(
-      /(?<=^|[^\S\uFEFF]|[<>([{"«»“”„‹›,;:]|(?<![\p{L}\p{N}\p{M}])['‘’])(?=[\p{L}\p{N}._%+-])(?<![\p{L}\p{N}][\p{Pd}\u00AD\u2212]\s+)[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}(?=\.*(?:$|[^\S\uFEFF]|[<>()[\]{}"'«»“”„‹›‘’,;:!?…*|/\\`]))/gu,
+      /(?<=^|[^\S\uFEFF]|[<>([{"«»“”„‹›,;:]|(?<![\p{L}\p{N}\p{M}])['‘’])(?=[\p{L}\p{N}._%+-])(?<![\p{L}\p{N}][\p{Pd}\u00AD\u2212][^\S\n\r\u2028\u2029]*[\n\r\u2028\u2029]\s*)[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}(?=\.?(?:$|[^\S\uFEFF]|[<>()[\]{}"'«»“”„‹›‘’,;:!?*|/\\`]))/gu,
     ),
   ]
     .map((x) => x[0])

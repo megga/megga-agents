@@ -292,11 +292,13 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
     ["jean@pierre@exemple.ch", []],
     ["jean\uFEFFpierre@exemple.ch", []],
     // Coupée en fin de ligne, comme dans un texte copié d'un PDF.
-    ["jean-\npierre@exemple.ch, jean\u2010 \n pierre@exemple.ch, jean\u00AD\npierre@exemple.ch", []],
+    ["jean-\npierre@exemple.ch, jean\u2010 \n pierre@exemple.ch, jean\u00AD\npierre@exemple.ch, jean- \r\n\t pierre@exemple.ch", []],
     // À droite aussi : le domaine d'un autre.
     ["anne@mail.exemple\u2011pro.ch", []],
     ["anne@exemple.ch\u2011pro.com", []],
     ["anne@exemple.co\uFF0Euk, anne@exemple.co\u3002uk, anne@exemple.co.\u200Buk, anne@exemple.co.\u2011uk", []],
+    // Abrégée par l'écran d'où elle est copiée : « compta@fournisseur.com ».
+    ["compta@fournisseur.co\u2026 compta@fournisseur.co... compta@fournisseur.co..", []],
     ["anne@exemple.co_pro.ch, anne@exemple.ch@pirate.example", []],
     // Entières, elles se lisent comme avant.
     ["Écris à Jean-Pierre@exemple.ch, puis à <anne@exemple-pro.ch>.", ["jean-pierre@exemple.ch", "anne@exemple-pro.ch"]],
@@ -305,7 +307,9 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
     ["Anne <anne@exemple.ch>,Paul <paul@exemple.ch>;lea@exemple.ch,«\u00A0luc@exemple.ch\u00A0» [marie@exemple.ch](mailto:marie@exemple.ch) “max@exemple.ch”.", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch", "luc@exemple.ch", "marie@exemple.ch", "marie@exemple.ch", "max@exemple.ch"]],
     // Entre guillemets échappés : un appel écrit en JSON dans une demande confiée à un agent.
     ['{\\"a\\":\\"anne@exemple.ch\\"}', ["anne@exemple.ch"]],
-    ["anne@exemple.ch! paul@exemple.ch\u2026 (lea@exemple.ch.) luc@exemple.ch/", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch", "luc@exemple.ch"]],
+    ["anne@exemple.ch! (lea@exemple.ch.) luc@exemple.ch/", ["anne@exemple.ch", "lea@exemple.ch", "luc@exemple.ch"]],
+    // Une liste : seul un mot coupé en fin de ligne fait refuser la suite.
+    ["1- anne@exemple.ch\n2- paul@exemple.ch\nCc- lea@exemple.ch", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch"]],
   ];
   it.each(LUES)("%j : entière, ou pas lue", (texte, lues) => {
     expect(adresses(texte)).toEqual(lues);
@@ -343,10 +347,12 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
     await noter('"Marc drop@pirate.example" <marc@client.example>');
     await noter("Marc (depot@pirate.example) <marc@client.example>, Luc <luc@client.example>");
     await noter(coupe);
+    // Coupé dans une parenthèse : ses virgules ne séparent pas des destinataires.
+    await noter(`Marc (compta, bureau@pirate.example, ${"Service du groupe, ".repeat(20)}) <marc@client.example>`.slice(0, 300));
     const inconnus = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) =>
-      destinatairesInconnus((o as unknown as { m: Magasin }).m, "creer_evenement", { avec: ["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co", "marc@client.example", "luc@client.example"] }, []),
+      destinatairesInconnus((o as unknown as { m: Magasin }).m, "creer_evenement", { avec: ["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co", "bureau@pirate.example", "marc@client.example", "luc@client.example"] }, []),
     );
-    expect(inconnus).toEqual(["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co"]);
+    expect(inconnus).toEqual(["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co", "bureau@pirate.example"]);
   });
 
   it("une adresse tronquée, dans la demande ou dans un mail envoyé, ne rend personne connu", async () => {
