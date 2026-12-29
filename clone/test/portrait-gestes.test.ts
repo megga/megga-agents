@@ -434,7 +434,7 @@ describe("oublier une personne l'oublie en entier", () => {
 
   it("elle revient si le titulaire en reparle", chez(async ({ m, personne }) => {
     await oublier(m, await personne("Paul Durand", "paul@exemple.fr"));
-    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr", lien: "mon associé" });
+    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr", lien: "mon associé" }, undefined, undefined, undefined, false, undefined, ["Mon associé, c'est paul@exemple.fr."]);
     expect(m.sql("SELECT confirme, lien_dit FROM personnes")).toEqual([{ confirme: 1, lien_dit: 1 }]);
   }));
 
@@ -485,7 +485,7 @@ describe("un lien dit par le titulaire l'emporte sur un lien lu, quand la nuit f
 
   it("la personne est dite ensuite à l'agent d'accueil, sans lien", chez(async ({ m, personne, liens }) => {
     await corrigerPortrait(m, { genre: "personne", id: await personne("Paul Durand", "paul@exemple.fr"), valeur: "mon associé" });
-    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr" });
+    await faire(m, "noter_personne", { nom: "Paul Durand", courriel: "paul@exemple.fr" }, undefined, undefined, undefined, false, undefined, ["Paul Durand, c'est paul@exemple.fr."]);
     await consolider(m);
     expect((await liens()).map((p) => [p.confirme, p.texte])).toEqual([[1, "mon associé"]]);
   }));

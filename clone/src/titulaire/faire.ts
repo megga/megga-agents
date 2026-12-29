@@ -12,7 +12,7 @@ import { cleFait, cleLien, clePersonne, cleSansAdresse, court, enVigueur, lienLu
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import { contientA } from "../../passerelle/src/classes";
-import { adresseSeule } from "./moteur";
+import { adresses, adresseSeule } from "./moteur";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import { fichiersPieces, numerosPieces, verifierPieces } from "./documents";
@@ -277,6 +277,9 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       // Une seule adresse, ou rien : une personne confirmée rend son adresse sûre (adressesConfirmees).
       const courriel = e.courriel ? adresseSeule(s("courriel")) : null;
       if (e.courriel && !courriel) throw new Error("invalid email address: give exactly one valid address, or leave it out");
+      // Celle que le titulaire a écrite en entier dans cette demande, jamais une autre rendue par le modèle, ni un morceau de la sienne.
+      if (courriel && !sesMots?.some((t) => adresses(t).includes(courriel)))
+        throw new Error("the user has to write this person's full email address in their own message. Ask them for it, or record this person without an email address");
       // Oubliée avant, ses refus se lèvent, une fois sa fiche écrite.
       const oubliee = await reparler(m, s("nom"), courriel, sesMots);
       await ecrirePersonne(m, { nom: s("nom"), courriel, lien: s("lien").slice(0, 80) || null, tutoiement: !!e.tutoiement });

@@ -304,7 +304,8 @@ function anthropic(corps) {
     if (!resultats.length) {
       const t = textes(dernier.content);
       const p = jeton(t, "PERSONNE");
-      if (p) outils.push(["noter_personne", { nom: p, lien: /associ/.test(t) ? "associé" : "proche", tutoiement: /tutoie/.test(t) }]);
+      const courriel = jeton(t, "COURRIEL");
+      if (p) outils.push(["noter_personne", { nom: p, ...(courriel ? { courriel } : {}), lien: /associ/.test(t) ? "associé" : "proche", tutoiement: /tutoie/.test(t) }]);
       if (/graphiste/.test(t)) outils.push(["noter_fait", { attribut: "métier", valeur: "graphiste indépendante" }]);
       const corvee = t.match(/déteste ([^.]+)/);
       if (corvee) outils.push(["noter_corvee", { description: corvee[1], domaine: /factur/.test(corvee[1]) ? "administratif" : "mails" }]);

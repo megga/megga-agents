@@ -5,6 +5,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
+import type { Magasin } from "../src/titulaire/magasin";
+import { adressesConfirmees } from "../src/titulaire/moteur";
 import { VERSION_SCHEMA } from "../src/titulaire/schema";
 import { autonomieDeDepart, decider, niveauxDuCurseur } from "../src/titulaire/autonomie";
 import { contientSecret, RETIRE, sansSecret } from "../src/titulaire/secrets";
@@ -102,6 +104,17 @@ describe("l'accueil", () => {
     expect(compteurs.accueil_portrait_s).toBeGreaterThanOrEqual(0);
     expect(compteurs.accueil_compte_s).toBeGreaterThanOrEqual(0);
     expect((await appel("/accueil", jeton, { message: "Encore un mot." })).statut).toBe(400);
+  });
+
+  it("l'adresse d'une personne : celle que le titulaire a écrite, jamais un morceau rendu par le modèle", async () => {
+    const adressesDe = async (t: string, message: string) => {
+      const { jeton, titulaire } = await inscrire(`${t}@exemple.fr`);
+      await dire(jeton, message);
+      return runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => [...(await adressesConfirmees((o as unknown as { m: Magasin }).m))].filter((a) => !a.endsWith("@exemple.fr")));
+    };
+    expect(await adressesDe("accueil-adresse1", "Mon associé s'appelle Marc Dupont, son adresse est marc@exemple.ch.")).toEqual(["marc@exemple.ch"]);
+    expect(await adressesDe("accueil-adresse2", "Mon associé s'appelle Marc Dupont, son adresse est jean\u2011pierre@exemple.ch.")).toEqual([]);
+    expect(await adressesDe("accueil-adresse3", "Mon associé s'appelle Marc Dupont, son adresse est o'brien@exemple.ch.")).toEqual([]);
   });
 
   it("ne retient aucun mot de passe, code ni numéro de carte, nulle part", async () => {

@@ -280,13 +280,30 @@ describe("les sources de l'ingestion", () => {
         (x: Error) => x.message,
       );
       const apres = m.sql("SELECT COUNT(*) AS n FROM personnes")[0].n;
-      await faire(m as never, "noter_personne", { nom: "Marc", courriel: "Marc <Marc@Exemple.fr>" });
+      await faire(m as never, "noter_personne", { nom: "Marc", courriel: "Marc <Marc@Exemple.fr>" }, undefined, undefined, undefined, false, undefined, ["Marc, c'est marc@exemple.fr."]);
       const l = m.sql("SELECT courriel_c FROM personnes");
       return { refus, apres, courriels: await Promise.all(l.map((x) => m.d(x.courriel_c, "personnes:courriel"))) };
     });
     expect(r.refus).toMatch(/invalid email address/);
     expect(r.apres).toBe(0);
     expect(r.courriels).toEqual(["marc@exemple.fr"]);
+  });
+
+  it.each([
+    ["un morceau de celle qu'il a écrite", ["Pierre, c'est jean\u2011pierre@exemple.ch."]],
+    ["une autre que celle qu'il a écrite", ["Pierre, c'est pierre@exemple.com."]],
+    ["aucune adresse dans ses mots", ["Pierre est mon associé."]],
+    ["ses mots inconnus : le tour n'est pas de lui, ou un contenu a été lu", undefined],
+  ])("noter_personne ne garde pas une adresse que le titulaire n'a pas écrite, sans rien noter : %s", async (_cas, sesMots) => {
+    const { titulaire } = await inscrire(`sources-${crypto.randomUUID().slice(0, 8)}@exemple.fr`);
+    await dans(titulaire, async (m) => {
+      const noter = (courriel?: string) => faire(m as never, "noter_personne", { nom: "Pierre", ...(courriel ? { courriel } : {}) }, undefined, undefined, undefined, false, undefined, sesMots);
+      await expect(noter("pierre@exemple.ch")).rejects.toThrow("write this person's full email address");
+      expect(m.sql("SELECT COUNT(*) AS n FROM personnes")[0].n).toBe(0);
+      // Sans adresse, la personne se note toujours.
+      expect(await noter()).toBe("Noted.");
+      expect(m.sql("SELECT courriel_c FROM personnes")).toEqual([{ courriel_c: null }]);
+    });
   });
 
   it("lit les mails reçus, en tire qui écrit, les services et ce qui attend, puis efface leur corps ; l'agenda sur une période bornée", async () => {

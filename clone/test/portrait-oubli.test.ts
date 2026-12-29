@@ -994,7 +994,7 @@ describe("une personne oubliée dont le titulaire reparle", () => {
 
   it("à l'accueil, sa fiche s'écrit comme avant ; ses refus se lèvent si son nom est dans ses mots", chez(async ({ m, personne }) => {
     const entree = { nom: "Paul Durand", courriel: PAUL, lien: "mon associé" };
-    for (const [demande, leves] of [["Mon associé.", false], ["Paul Durand est mon associé.", true]] as const) {
+    for (const [demande, leves] of [[`Mon associé, ${PAUL}.`, false], [`Paul Durand est mon associé, ${PAUL}.`, true]] as const) {
       await oublier(m, await personne("Paul Durand", PAUL));
       const avant = await refuses(m);
       expect(await dire(m, demande, entree, "noter_personne")).toBe("Noted.");
