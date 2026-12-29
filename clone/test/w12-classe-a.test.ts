@@ -106,7 +106,7 @@ describe("les détecteurs de classe A lisent le texte sans invisibles et en NFKC
     const t = "Été 👩‍💻 ".repeat(100_000);
     const debut = Date.now();
     expect(contientA(t)).toBe(false);
-    expect(Date.now() - debut).toBeLessThan(2000);
+    expect(Date.now() - debut).toBeLessThan(1000);
   }, 30_000);
 });
 
