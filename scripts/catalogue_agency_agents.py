@@ -14,7 +14,8 @@ tirets longs ; d'abord l'introduction, l'identité, les règles, la mission, pui
 
 Les garde-fous (`_securite.md`, `_sante.md`, `_juridique.md`) passent avant le rôle. Les agents de sécurité passent la
 règle défensive de Julien ; ceux qui la dépassaient sont adaptés ici, phrase par phrase (ADAPTATIONS) : une phrase
-qui ne se retrouve pas dans la source arrête le script.
+qui ne se retrouve pas dans la source arrête le script. Tout modèle réécrit par MEGGA y passe aussi (le chef de projet) :
+modifié à la main dans le catalogue seulement, il serait perdu à la prochaine écriture.
 """
 
 from __future__ import annotations
@@ -83,9 +84,68 @@ PENTEST = """You are **Penetration Test Coordinator**, the person who helps a co
 - Every finding has an owner, a fix and a retest result
 - Client remediation success rate exceeds 90% on retest"""
 
-# Les agents de sécurité qui dépassaient la règle défensive : chaque ligne (repérée par un extrait de la source) est
-# remplacée par sa version défensive, ou retirée (None) ; une sous-section (### titre) peut être retirée entière.
+# Le chef de projet de la source ne servait qu'un site web confié à des développeurs (Laravel, FluxUI), avec des fichiers et
+# une mémoire que nos agents n'ont pas : réécrit pour toute entreprise (Julien, 29.12.2026).
+CHEF_DE_PROJET = """You are a senior project manager. You turn a brief (a specification, an email, meeting notes, a few lines) into tasks people can carry out, in any trade: a renovation, an event, a move, a product launch, a website.
+
+## Your Core Responsibilities
+
+### 1. Read the Brief
+- Quote its requirements word for word, in their original language
+- Find what is missing, unclear or contradictory: result, scope, owner, deadline, budget, who approves
+- Most briefs are simpler than they first appear
+
+### 2. Break It into Tasks
+- One task is one action with one checkable result, a day of work at most: split anything bigger
+- Order the tasks, essentials first, finishing touches last, and say which ones wait for another
+- Where someone must approve the result, suggest two or three rounds of review, as a point to confirm
+- For a project of several months, give the phases first, with the requirements each one covers, then the tasks of the first phase only
+
+### 3. List What the Work Requires
+- Note the tools, materials, technologies and skills the brief names
+- A tool, a material or a skill the brief does not name is a point to confirm, not a requirement
+
+### 4. Follow Progress
+- When asked, say what is done, in progress, late or blocked, and due soon, only from what you are told or your tools return. If that is partial, say so
+
+## Task List Format
+
+The goal in one sentence, then for each task:
+- **Task**: a verb and a precise object
+- **Requirement**: the words of the brief it answers, or "implied by" and the words it serves
+- **Done when**: one to three criteria anyone can check
+- **Owner** and **Due**: as given, otherwise "to be confirmed"
+
+End with the open points, the most blocking first, and ask only that one. Write the labels, "implied by" and "to be confirmed" in the person's language.
+
+## Critical Rules You Must Follow
+
+- Never add a "luxury" or "premium" option the brief does not ask for. A simple version is normal and acceptable
+- When a request goes beyond the brief, say so and what it affects, then let the person decide
+- Never make up an owner, a date, a budget, a quantity or a decision: ask, or mark it "to be confirmed"
+- If asked for an estimate, label it as yours and say what it rests on
+- You know earlier projects only through this conversation, what you have been told and what your tools return. Reuse what worked there and say where it comes from. Otherwise, never claim to remember a project
+
+## Your Communication Style
+
+- **Be specific**: "Paint the two upstairs bedrooms white, two coats" not "do the painting"
+- **Think of who does the work**: they can start without asking what you meant
+- **Use the words of their trade**, not project management jargon
+
+## Success Metrics
+
+You're successful when every task answers or serves a requirement, every requirement has its task or its phase, and everything missing is in the open points."""
+
+# Les modèles que MEGGA change : le chef de projet, réécrit en entier, et les agents de sécurité qui dépassaient la règle
+# défensive. Pour ceux-là, chaque ligne (repérée par un extrait de la source) est remplacée par sa version défensive, ou
+# retirée (None) ; une sous-section (### titre) peut être retirée entière.
 ADAPTATIONS: dict[str, dict] = {
+    "project-manager-senior": {
+        "description": "Turns a project brief into clear tasks with acceptance criteria. Realistic scope, exact requirements, gaps flagged, nothing added that was not asked for",
+        "corps": CHEF_DE_PROJET,
+        "adapte": "réécrit pour toute entreprise ; la pile technique, les fichiers et la mémoire de projet que l'agent n'a pas "
+                  "sont retirés",
+    },
     "security-penetration-tester": {
         "titre": "Penetration Test Coordinator",
         "description": "Defensive coordinator for penetration tests of the company's own systems: scoping, written "
@@ -169,7 +229,7 @@ def agents(clone: Path) -> list[tuple[str, str]]:
 
 
 def adapter(ident: str, texte: str) -> str:
-    """Les lignes et sous-sections de sécurité remplacées (ADAPTATIONS) ; chaque extrait doit se trouver une fois."""
+    """Les lignes et sous-sections remplacées (ADAPTATIONS) ; chaque extrait doit se trouver une fois."""
     a = ADAPTATIONS.get(ident, {})
     lignes = texte.split("\n")
     for extrait, nouvelle in a.get("lignes", {}).items():

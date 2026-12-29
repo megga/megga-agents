@@ -130,9 +130,9 @@ def numero(valeur: Any, nom: str) -> int | None:
 def consignes_de_gabarit(consignes: str) -> bool:
     """Des consignes vides ou celles d'un modèle par métier : un client peut les remplacer par celles d'un autre modèle.
     Les consignes écrites sur mesure par MEGGA, non."""
-    from .gabarits import CONSIGNES_CONNUES
+    from .gabarits import consignes_d_un_modele
 
-    return not (consignes or "").strip() or consignes in CONSIGNES_CONNUES
+    return not (consignes or "").strip() or consignes_d_un_modele(consignes)
 
 
 def reglages_de_megga(config: dict, permis: frozenset[str] | set[str] = frozenset()) -> dict:

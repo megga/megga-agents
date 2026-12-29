@@ -33,6 +33,14 @@ Les 283 agents du commit `8ae6164602c95ca78828b148b9052460ee426885`, un fichier 
 - **Les routes** : les mêmes que pour les autres modèles (`POST /clients`, `POST /clients/{id}/gabarit`) ; `GET /gabarits` rend les deux modèles écrits dans le code puis le catalogue, avec `categorie`, `garde_fous` et `source`. Les consignes d'un modèle du catalogue sont reconnues comme celles d'un modèle (`regles.consignes_de_gabarit`) : un client peut passer de l'un à l'autre.
 - **Le chargement** vérifie tout à l'import : un fichier mal formé, une source qui n'est pas MIT, un agent de `security` sans le garde-fou sécurité ou des consignes trop longues arrêtent l'import, donc la CI et le démarrage de l'atelier.
 
+## Changer un modèle
+
+Un modèle ne se change pas à la main dans le catalogue : la prochaine exécution du script effacerait le changement. Il s'inscrit dans `ADAPTATIONS` (`scripts/catalogue_agency_agents.py`), avec `adapte`, qui dit ce qui a changé.
+
+Un client créé auparavant garde l'ancien texte dans sa configuration. L'empreinte SHA-256 de ses anciennes consignes entre donc dans `ANCIENNES_CONSIGNES` (`atelier/gabarits/__init__.py`), sinon l'atelier les prend pour du sur-mesure et ce client garde les consignes de son ancien modèle quand il en choisit un autre. C'est vrai aussi du socle, qui entre dans les 283 consignes, et des garde-fous. `tests/donnees/empreintes-consignes.json` tient la liste des consignes livrées, et `tests/test_lot11.py` échoue s'il en manque une.
+
+`project-manager-senior` a été réécrit le 29.12.2026 : la source ne servait qu'un site web confié à des développeurs, le modèle sert maintenant toute entreprise.
+
 ## Les garde-fous
 
 **Sécurité** (`_securite.md`, les 12 agents de `security`) : la règle strictement défensive. Protéger, surveiller, détecter, auditer ce que l'entreprise possède ; jamais d'attaque d'un tiers, de logiciel malveillant ni de contournement ; une preuve d'exploitation devient la description de la faille, sa correction et un test sur le code de l'entreprise ; un test d'intrusion se commande à un prestataire. Cinq passent tels quels avec la règle. Sept sont adaptés, phrase par phrase dans le script (une phrase introuvable dans la source l'arrête) :
