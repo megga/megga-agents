@@ -4,7 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useEffect, useRef, useState } from "react";
 import { ICONES_FICHE } from "@/components/clone/icones-fiche";
 import { Dialog, DialogClose, DialogOverlay, DialogPortal } from "@/components/ui/dialog";
-import { type FicheMarketplace, nomFamille } from "@/lib/clone-marketplace";
+import { auSens, type FicheMarketplace, nomFamille } from "@/lib/clone-marketplace";
 import { TC } from "@/lib/textes-clone";
 import { type Equipe, Geste, Icone } from "./metier";
 
@@ -82,7 +82,7 @@ export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
                   <Icone id={montree.id} className="size-14 max-[700px]:size-12" />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <DialogPrimitive.Title className="m-0 text-[20px] leading-[26px] font-medium tracking-[-0.4px] text-c-texte [overflow-wrap:anywhere]">{montree.nom}</DialogPrimitive.Title>
-                    <DialogPrimitive.Description className="m-0 text-[13px] leading-[18px] text-c-texte-2">{nomFamille(montree.id)}</DialogPrimitive.Description>
+                    <DialogPrimitive.Description className="m-0 text-[13px] leading-[18px] text-c-texte-2">{auSens(nomFamille(montree.id))}</DialogPrimitive.Description>
                   </div>
                   <Geste f={montree} equipe={equipe} />
                   <DialogClose
@@ -110,7 +110,7 @@ export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
                                 <path fill="currentColor" d={ico.d} />
                               </svg>
                             )}
-                            <span>{a.texte}</span>
+                            <span>{auSens(a.texte)}</span>
                           </li>
                         );
                       })}
@@ -121,7 +121,7 @@ export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
                     <ul className="m-0 list-none overflow-hidden rounded-[16px] bg-c-creux p-0">
                       {montree.quand.map((t) => (
                         <li key={t} className="px-4 py-3 text-[14px] leading-5 text-c-texte not-first:shadow-[inset_0_var(--fin)_0_var(--c-trait)]">
-                          {t}
+                          {auSens(t)}
                         </li>
                       ))}
                     </ul>

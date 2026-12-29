@@ -99,6 +99,23 @@ function chercherMetiers(q: string): FicheMarketplace[] {
 /** Ce que montre la liste : une recherche porte toujours sur les 283, même depuis une famille ; null : « Tous » et ses rayons. */
 export const metiersMontres = (famille: string | null, q: string): readonly FicheMarketplace[] | null => (q.trim() ? chercherMetiers(q) : famille ? metiersDe(famille) : null);
 
+/** Les petits mots vont avec celui qui les suit : une ligne ne finit pas sur eux. */
+const PETITS_MOTS = new Set(
+  (
+    "à après au aux avant avec ce ces cette chaque chez comme d'un d'une dans de des du en entre est et il la le les leur leurs mais " +
+    "ne nos notre ou où par pour puis qu'il quand que qui sa sans se selon ses si son sont sous sur un une vers vos votre vous"
+  ).split(" "),
+);
+
+/**
+ * Le même texte, dont les lignes se coupent entre deux groupes de mots : « Organise vos achats / et vos stocks ». Le dernier mot
+ * reste avec le groupe d'avant (« votre compte Instagram ») tant que l'ensemble tient dans une carte étroite, 22 caractères.
+ */
+export function auSens(texte: string): string {
+  const colle = texte.replace(/(\S+) /g, (_, mot: string) => mot + (PETITS_MOTS.has(mot.toLowerCase().replace("’", "'")) ? "\u00A0" : " "));
+  return colle.replace(/([^ ]+) (\S+)$/, (fin, groupe: string, mot: string) => (fin.length <= 22 ? `${groupe}\u00A0${mot}` : fin));
+}
+
 /** Les premiers mots du catalogue qui sont des noms propres : la question garde leur majuscule. */
 const NOMS_PROPRES = new Set(["Apple", "Instagram", "Reddit", "X", "Xiaohongshu"]);
 

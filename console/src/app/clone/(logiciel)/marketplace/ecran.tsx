@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgents } from "@/components/clone/agents";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
-import { FAMILLES, type FicheMarketplace, familleConnue, ficheDe, metiersMontres, nomCommePrenom, pourVous, questionAjout, rayonDe } from "@/lib/clone-marketplace";
+import { auSens, FAMILLES, type FicheMarketplace, familleConnue, ficheDe, metiersMontres, nomCommePrenom, pourVous, questionAjout, rayonDe } from "@/lib/clone-marketplace";
 import { TC } from "@/lib/textes-clone";
 import { Fiche, useDerniere } from "./fiche";
 import { Carte, type Equipe, Icone, icone, Ligne } from "./metier";
@@ -367,7 +367,7 @@ export function EcranMarketplace({ profession }: { /** Ce que fait le titulaire,
               </Rayon>
             )}
             {FAMILLES.map(({ cle }) => (
-              <Rayon key={cle} titre={T.familles[cle]} famille={cle} toutVoir={() => ouvrirFamille(cle)}>
+              <Rayon key={cle} titre={auSens(T.familles[cle] ?? "")} famille={cle} toutVoir={() => ouvrirFamille(cle)}>
                 {lignes(rayonDe(cle, une))}
               </Rayon>
             ))}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ICONES_SPECIALISTES } from "@/components/clone/icones-specialistes";
 import { BOUTON, BOUTON2 } from "@/components/clone/styles";
-import type { FicheMarketplace } from "@/lib/clone-marketplace";
+import { auSens, type FicheMarketplace } from "@/lib/clone-marketplace";
 import { specialiste } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
 
@@ -103,20 +103,20 @@ export function Ligne({ f, choisi, voir, equipe }: Props) {
 
 /**
  * L'icône et le bouton tiennent la première rangée, le texte la seconde : les boutons des trois cartes sont à la même hauteur,
- * quelle que soit la longueur du texte. Une liste étroite met tout sur une rangée ; une phrase qui va à la ligne n'y laisse pas
- * un mot seul.
+ * quelle que soit la longueur du texte. Au téléphone, tout tient sur une rangée, sauf sur un écran trop étroit pour un groupe de
+ * mots (320 px).
  */
 export function Carte({ f, choisi, voir, equipe }: Props) {
   return (
     <li
       data-on={choisi ? "" : undefined}
-      className="group/metier relative grid min-w-0 grid-cols-[48px_minmax(0,1fr)_auto] content-start items-center gap-x-3 gap-y-2.5 rounded-[18px] bg-c-carte p-4 transition-colors duration-150 focus-within:bg-c-survol hover:bg-c-survol data-on:bg-c-choisi motion-reduce:transition-none"
+      className="group/metier relative grid min-w-0 grid-cols-[48px_minmax(0,1fr)_auto] content-start items-center gap-x-3 gap-y-2.5 rounded-[18px] bg-c-carte p-4 @max-[380px]/liste:gap-x-2 @max-[380px]/liste:px-3 transition-colors duration-150 focus-within:bg-c-survol hover:bg-c-survol data-on:bg-c-choisi motion-reduce:transition-none"
     >
       <Voir f={f} voir={voir} />
       <Icone id={f.id} className="col-start-1 row-start-1 size-12" />
-      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 text-balance @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
+      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 text-balance @max-[340px]/liste:col-span-full @max-[340px]/liste:row-start-2 @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
         <b className={`line-clamp-2 ${NOM}`}>{f.nom}</b>
-        <span className={`line-clamp-2 ${PHRASE}`}>{f.phrase}</span>
+        <span className={`line-clamp-3 [overflow-wrap:anywhere] ${PHRASE}`}>{auSens(f.phrase)}</span>
       </span>
       <Geste f={f} equipe={equipe} className="col-start-3 row-start-1" />
     </li>

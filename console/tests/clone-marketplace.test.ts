@@ -8,7 +8,7 @@ import { AgentsContexte } from "@/components/clone/agents";
 import { ICONES_FICHE } from "@/components/clone/icones-fiche";
 import type { Portrait } from "@/lib/clone-accueil";
 import type { AgentVu } from "@/lib/clone-agents";
-import { domaineDe, FAMILLES, familleConnue, familleDe, FICHES, metiersDe, metiersMontres, nomCommePrenom, pourVous, professionDe, questionAjout, rayonDe } from "@/lib/clone-marketplace";
+import { auSens, domaineDe, FAMILLES, familleConnue, familleDe, FICHES, metiersDe, metiersMontres, nomCommePrenom, pourVous, professionDe, questionAjout, rayonDe } from "@/lib/clone-marketplace";
 import repartition from "@/lib/clone-marketplace-familles.json";
 import { CATEGORIES, SPECIALISTES, specialiste } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
@@ -253,6 +253,17 @@ describe("l'ajout", () => {
     expect(questionAjout("Apple Vision Pro")[0]).toBe("Ajouter Apple Vision Pro");
   });
 
+  it("coupe les lignes d'une fiche entre deux groupes de mots, sans changer un mot", () => {
+    const groupes = (t: string) => auSens(t).split(" ").map((x) => x.replaceAll("\u00A0", " "));
+    expect(groupes("Organise vos achats et vos stocks")).toEqual(["Organise", "vos achats", "et vos stocks"]);
+    expect(groupes("Soigne votre compte Instagram")).toEqual(["Soigne", "votre compte Instagram"]);
+    expect(groupes("Rend l’émotion et l’histoire d’une scène")).toEqual(["Rend", "l’émotion", "et l’histoire", "d’une scène"]);
+    // Trop long pour une carte étroite, le dernier mot reste libre.
+    expect(groupes("Relève les leviers de persuasion présents ou absents").at(-1)).toBe("ou absents");
+    expect(groupes("Décrit une architecture professionnelle")).toEqual(["Décrit", "une architecture", "professionnelle"]);
+    for (const f of FICHES) for (const t of [f.phrase, ...f.fait.map((x) => x.texte), ...f.quand]) expect(auSens(t).replaceAll("\u00A0", " ")).toBe(t.replaceAll("\u00A0", " "));
+  });
+
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {
     const refuses = FICHES.filter((f) => !nomCommePrenom(f.nom)).map((f) => f.nom);
     expect(refuses.sort()).toEqual(["3D sur Mac", "Scènes 3D", "X (Twitter)"]);
@@ -272,7 +283,7 @@ describe("l'écran, sur « Tous »", () => {
     const h = rendre([]);
     expect(h).toContain(`>${T.titre}</h1>`);
     expect(h).toContain(`placeholder="${T.chercher}"`);
-    expect([...h.matchAll(/<h2[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([T.pourVous, ...FAMILLES.map((x) => T.familles[x.cle])]);
+    expect([...h.matchAll(/<h2[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([T.pourVous, ...FAMILLES.map((x) => auSens(T.familles[x.cle]!))]);
     expect(combien(h, `>${T.toutVoir}</button>`)).toBe(5);
     const une = pourVous(VIDE, null);
     expect(montres(h)).toEqual([...une, ...FAMILLES.flatMap((x) => rayonDe(x.cle, une))].map((f) => f.id));
@@ -292,7 +303,7 @@ describe("l'écran, sur « Tous »", () => {
     expect(boutons).toHaveLength(5);
     boutons.forEach(([, id, soi, titre], i) => {
       expect(soi).toBe(id);
-      expect(h).toMatch(new RegExp(`<h2 id="${titre}"[^>]*>${T.familles[FAMILLES[i]!.cle]}<`));
+      expect(h).toMatch(new RegExp(`<h2 id="${titre}"[^>]*>${auSens(T.familles[FAMILLES[i]!.cle]!)}<`));
     });
   });
 
