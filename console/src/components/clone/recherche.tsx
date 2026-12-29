@@ -472,7 +472,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
               titre: morceaux(mots, sansExtension(d.nom)),
               sous: brut([genreDe(d.nom), T.vous, ...(quand ? [jourEnMots(quand.getTime(), fuseau, le)] : [])].join(", ")),
               vis: (
-                <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 group-data-[actif]/ligne:bg-c-trait">
+                <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-creux group-data-[actif]/ligne:bg-c-trait">
                   {/* eslint-disable-next-line @next/next/no-img-element -- une image dessinée sur place, petite, déjà à sa taille */}
                   <img src={apercuDocument({ nom: d.nom })} alt="" draggable={false} className="block size-[26px] rounded-[4px] object-cover shadow-[0_1px_3px_rgba(10,30,70,.14)]" />
                 </span>
@@ -561,7 +561,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
             titre: morceaux(mots, l.titre),
             sous: brut(section),
             vis: (
-              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-creux text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
                 <IconeClone nom={iconeSection(l.section)} className="size-[22px]" />
               </span>
             ),
@@ -575,7 +575,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
             titre: morceaux(mots, l.titre),
             sous: brut(T.dans(TC.sectionsReglages.portrait ?? "", l.groupe)),
             vis: (
-              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+              <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-[10px] bg-c-creux text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
                 <IconeClone nom={iconeSection("portrait")} className="size-[22px]" />
               </span>
             ),
@@ -639,7 +639,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
           sous: [],
           recente: r,
           vis: (
-            <span className="mx-0.5 grid size-8 flex-none place-items-center rounded-[9px] bg-c-champ-5 text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
+            <span className="mx-0.5 grid size-8 flex-none place-items-center rounded-[9px] bg-c-creux text-c-texte-2 group-data-[actif]/ligne:bg-c-trait">
               <IconeClone nom="journal" className="size-[18px]" />
             </span>
           ),
@@ -703,8 +703,13 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
         arreter.current = eclater(() => ligneReglages(ligne) ?? (repli ? ligneReglages(repli) : null), 680, focusLigne, 100);
       }
     } else {
-      viser({ ecran: "marketplace", id: x.id });
-      router.push("/clone/marketplace");
+      // La fiche a son adresse. Déjà sur la Marketplace, elle s'ouvre par-dessus la liste, dont la famille reste dans l'adresse,
+      // sans repasser par le serveur (Next suit history.pushState) ; la fermer y revient (`fiche` : marketplace/ecran.tsx).
+      const ici = window.location.pathname === "/clone/marketplace";
+      const p = new URLSearchParams(ici ? window.location.search : "");
+      p.set("fiche", x.id);
+      if (ici) window.history.pushState({ fiche: true }, "", `/clone/marketplace?${p}`);
+      else router.push(`/clone/marketplace?${p}`);
     }
   };
 
@@ -750,7 +755,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
             return champ.current;
           }}
           finalFocus={() => !versResultat.current}
-          className="logiciel-clone fixed top-[max(48px,11vh)] left-1/2 z-[60] flex max-h-[calc(100%-max(48px,11vh)-32px)] w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-[22px] bg-c-fenetre text-[15px] leading-6 text-c-texte-2 antialiased shadow-[0_32px_90px_var(--c-ombre),0_2px_10px_var(--c-ombre-2)] outline-none transition-[opacity,translate,scale] duration-240 ease-[cubic-bezier(.22,1,.36,1)] data-ending-style:-translate-y-1 data-ending-style:scale-[.99] data-ending-style:opacity-0 data-ending-style:duration-160 data-ending-style:ease-[ease] data-starting-style:-translate-y-2 data-starting-style:scale-[.985] data-starting-style:opacity-0 max-[700px]:top-0 max-[700px]:left-0 max-[700px]:h-full max-[700px]:max-h-none max-[700px]:w-full max-[700px]:translate-x-0 max-[700px]:rounded-none max-[700px]:bg-c-fond max-[700px]:shadow-none max-[700px]:data-ending-style:translate-y-1.5 max-[700px]:data-ending-style:scale-100 max-[700px]:data-starting-style:translate-y-2.5 max-[700px]:data-starting-style:scale-100 motion-reduce:transition-none"
+          className="logiciel-clone fixed top-[max(48px,11vh)] left-1/2 z-[60] flex max-h-[calc(100%-max(48px,11vh)-32px)] w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col overflow-hidden rounded-[22px] bg-c-fenetre max-[700px]:bg-c-fond text-[15px] leading-6 text-c-texte-2 antialiased outline-none transition-[opacity,translate,scale] duration-240 ease-[cubic-bezier(.22,1,.36,1)] data-ending-style:-translate-y-1 data-ending-style:scale-[.99] data-ending-style:opacity-0 data-ending-style:duration-160 data-ending-style:ease-[ease] data-starting-style:-translate-y-2 data-starting-style:scale-[.985] data-starting-style:opacity-0 max-[700px]:top-0 max-[700px]:left-0 max-[700px]:h-full max-[700px]:max-h-none max-[700px]:w-full max-[700px]:translate-x-0 max-[700px]:rounded-none max-[700px]:data-ending-style:translate-y-1.5 max-[700px]:data-ending-style:scale-100 max-[700px]:data-starting-style:translate-y-2.5 max-[700px]:data-starting-style:scale-100 motion-reduce:transition-none"
         >
           <div className="flex flex-none items-center gap-2.5 px-3 pt-3 pb-1.5 max-[700px]:pt-3 max-[700px]:pr-3 max-[700px]:pb-2 max-[700px]:pl-4">
             <div className="relative min-w-0 flex-1">
@@ -775,7 +780,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                 value={q}
                 onChange={(e) => ecrire(e.target.value)}
                 onKeyDown={touche}
-                className="h-[52px] w-full appearance-none rounded-[26px] border-0 bg-c-champ-5 px-12 font-[inherit] text-[16px] text-c-texte outline-none placeholder:text-c-texte-3 max-[700px]:h-[46px] max-[700px]:rounded-[23px] max-[700px]:px-11"
+                className="h-[52px] w-full appearance-none rounded-[26px] border-0 bg-c-creux px-12 font-[inherit] text-[16px] text-c-texte outline-none placeholder:text-c-texte-3 max-[700px]:h-[46px] max-[700px]:bg-transparent max-[700px]:px-11"
               />
               {q && (
                 <button
@@ -785,7 +790,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                     ecrire("");
                     reprendre();
                   }}
-                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-trait hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-piste hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                 >
                   <IconeClone nom="retirer" className="size-4" />
                 </button>
@@ -794,7 +799,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
             <button
               type="button"
               onClick={fermer}
-              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid max-[700px]:block"
+              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid max-[700px]:block"
             >
               {T.annuler}
             </button>
@@ -826,7 +831,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                           onPointerMove={() => {
                             if (!on) setActif(l.cle);
                           }}
-                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 [--rc-sous:var(--c-fenetre)] data-actif:bg-c-champ-5 data-actif:[--rc-sous:var(--c-champ-5)] max-[700px]:min-h-[60px] max-[700px]:[--rc-sous:var(--c-fond)] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
+                          className={`group/ligne flex cursor-pointer items-center gap-3 rounded-[14px] px-3 text-c-texte [-webkit-tap-highlight-color:transparent] pr-12 [--rc-sous:var(--c-fenetre)] data-actif:bg-c-survol-menu data-actif:[--rc-sous:var(--c-survol-menu)] max-[700px]:min-h-[60px] max-[700px]:[--rc-sous:var(--c-fond)] max-[700px]:data-actif:bg-c-carte max-[700px]:data-actif:[--rc-sous:var(--c-carte)] ${l.recente ? "min-h-11 py-1.5" : "min-h-14 py-2"}`}
                         >
                           {l.vis}
                           <span className="flex min-w-0 flex-1 flex-col">
@@ -851,7 +856,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                               setActif(null);
                               reprendre();
                             }}
-                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-trait [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-piste [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                           >
                             <IconeClone nom="retirer" className="size-3.5" />
                           </button>
@@ -866,7 +871,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                         setVoir(s.cle);
                         reprendre();
                       }}
-                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[40px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-champ-5 hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[10px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-survol hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                     >
                       {s.voirN === "plus" ? T.voirPlus : T.voirLes(s.voirN)}
                       <IconeClone nom="chevronDroite" className="size-3.5" />

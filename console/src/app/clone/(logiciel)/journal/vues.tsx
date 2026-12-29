@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useId, useMemo, useState } from "react";
+import { BASCULE, BASCULE_PASTILLE, basculeChoix } from "@/components/clone/styles";
 import { useCible } from "@/lib/clone-cible";
 import { TC } from "@/lib/textes-clone";
 import { type CibleJournal, type CibleRoutine, JournalCible } from "./cible";
@@ -54,7 +55,7 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
         <div
           role="tablist"
           aria-label={TC.journalVue}
-          className="relative grid auto-cols-fr grid-flow-col rounded-[80px] bg-c-carte p-1 @min-[701px]:-my-[4.5px]"
+          className={`${BASCULE} @min-[701px]:-my-[0.5px]`}
           onKeyDown={(e) => {
             if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
             e.preventDefault();
@@ -65,7 +66,7 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
         >
           <span
             aria-hidden
-            className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/2)] rounded-[50px] bg-c-accent transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none"
+            className={`${BASCULE_PASTILLE} w-[calc((100%-6px)/2)]`}
             style={{ transform: `translateX(${i * 100}%)` }}
           />
           {VUES.map((v) => (
@@ -78,7 +79,7 @@ export function VuesJournal({ fait }: { fait: React.ReactNode }) {
               aria-controls={v === "fait" || prevuVu ? `${id}-panneau-${v}` : undefined}
               tabIndex={vue === v ? 0 : -1}
               onClick={() => changer(v)}
-              className={`relative z-[1] inline-flex h-9 items-center justify-center rounded-[50px] border-0 bg-transparent px-3 text-[14px] font-medium whitespace-nowrap transition-colors duration-[250ms] ${vue === v ? "text-white" : "text-c-texte-2 hover:text-c-texte"}`}
+              className={basculeChoix(vue === v)}
             >
               {v === "fait" ? TC.fait : TC.prevu.titre}
             </button>

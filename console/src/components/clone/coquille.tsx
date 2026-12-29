@@ -301,7 +301,7 @@ export function Coquille({
                       key={r.href}
                       href={r.href}
                       aria-current={actif ? "page" : undefined}
-                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                     >
                       <IconeClone nom={r.icone} />
                       {r.nom}
@@ -314,7 +314,7 @@ export function Coquille({
                 <Link
                   href="/clone/marketplace"
                   aria-current={surMarketplace ? "page" : undefined}
-                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                 >
                   <IconeClone nom="marketplace" />
                   {TC.marketplace.titre}
@@ -341,7 +341,7 @@ export function Coquille({
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
                   className={`${MOI} ${
                     chemin.startsWith("/clone/reglages")
-                      ? "bg-c-champ"
+                      ? "bg-c-choisi"
                       : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
                   }`}
                 >
@@ -497,7 +497,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       onClick={fermerListe}
       onContextMenu={menu.onContextMenu}
       onPointerDown={menu.onPointerDown}
-      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-choisi" : "hover:bg-c-eleve"}`}
     >
       <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
@@ -515,7 +515,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
- * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau bleu et le fond au
  * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
  * diffèrent, et c'est le second écart ci-dessous.
  *
@@ -541,7 +541,7 @@ function BoutonTheme() {
 }
 
 /** Un outil en tête de la barre (la toile, Rail, .b-outil) : la loupe et le « + ». */
-const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]";
+const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-c-btn2-survol";
 
 /** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
 function BoutonNouvelAgent() {
@@ -584,7 +584,7 @@ function ListeAgents({ autres, menuDe, chemin, fermerListe }: { autres: AgentVu[
                 {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
                 aria-current={ici ? "page" : undefined}
-                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-choisi @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
                 <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">

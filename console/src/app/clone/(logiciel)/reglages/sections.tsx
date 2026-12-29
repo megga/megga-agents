@@ -248,7 +248,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
       <DoubleAuthentification active={facteurs.code} facteurs={facteurs} parCourriel motDePasse={motDePasse} />
       {(facteurs.code || facteurs.secours) && <CodesSecours facteurs={facteurs} />}
       <section className={R_CARTE} data-testid="lien-activite">
-        <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-eleve`}>
+        <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-survol`}>
           <span className={R_TXT}>{TC.activiteTitre}</span>
           <IconeClone nom="chevronDroite" className="size-4 text-c-texte-3" />
         </LienReglages>
@@ -286,7 +286,7 @@ async function sectionActivite(e: Titulaire) {
         ) : (
           <ul className="m-0 flex max-h-[420px] list-none flex-col gap-0.5 overflow-y-auto p-0 [scrollbar-width:thin]">
             {activite.slice(0, 100).map((a, i) => (
-              <li key={`${a.le}-${i}`} className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 hover:bg-c-eleve">
+              <li key={`${a.le}-${i}`} className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 hover:bg-c-survol">
                 <span className="text-[14.5px] leading-[21px] text-c-texte">{TC.activiteGenres[a.genre] ?? TC.activiteAutre}</span>
                 <span className="text-[13px] text-c-texte-2">{[TA.instant(a.le), a.appareil, a.ville ? TC.presDe(a.ville) : null].filter(Boolean).join(", ")}</span>
               </li>

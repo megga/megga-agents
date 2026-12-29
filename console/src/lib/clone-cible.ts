@@ -95,7 +95,7 @@ function fondPlein(el: HTMLElement): string {
     const c = getComputedStyle(n).backgroundColor;
     if (c && !vide(c)) return c;
   }
-  return getComputedStyle(el).getPropertyValue("--c-fond").trim() || "#F7FAFE";
+  return getComputedStyle(el).getPropertyValue("--c-fond").trim() || "#F1F1F1";
 }
 
 /**
@@ -119,7 +119,7 @@ export function eclater(trouver: () => HTMLElement | null | undefined, attente =
     const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", behavior: calme ? "auto" : "smooth" });
     t = setTimeout(() => {
-      const accent = getComputedStyle(el).getPropertyValue("--c-accent").trim() || getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#05379A";
+      const accent = getComputedStyle(el).getPropertyValue("--c-accent").trim() || getComputedStyle(document.documentElement).getPropertyValue("--c-accent").trim() || "#0866FF";
       // Une bulle de la conversation (la planche, `.bulle, .msg-moi`) se soulève un instant dans un halo de l'accent : une
       // teinte de fond s'y verrait à peine, la bulle ayant déjà le sien. Sans mouvement, le halo seul.
       if (el.matches(".bulle, .msg-moi")) {
