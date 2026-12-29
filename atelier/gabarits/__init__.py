@@ -18,6 +18,7 @@ On dit « gabarit » dans le code pour ne pas confondre avec les modèles de lan
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
 from pathlib import Path
 from typing import Any
@@ -176,6 +177,19 @@ CATALOGUE: dict[str, dict[str, Any]] = charger_catalogue(pris=GABARITS)
 # Tous les modèles qu'on peut choisir : ceux écrits ici, puis le catalogue.
 MODELES: dict[str, dict[str, Any]] = {**GABARITS, **CATALOGUE}
 CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g in MODELES.values())
+# Les consignes d'un modèle réécrit depuis : un client créé avant les garde dans sa configuration, et ce ne sont pas des
+# consignes sur mesure. L'empreinte SHA-256 du texte entier (socle, garde-fous, rôle) ; à compléter à chaque réécriture.
+ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
+    "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
+})
+
+
+def consignes_d_un_modele(consignes: str) -> bool:
+    """Vrai pour les consignes d'un modèle, d'aujourd'hui ou d'avant sa réécriture."""
+    return (consignes in CONSIGNES_CONNUES
+            or hashlib.sha256(consignes.encode("utf-8")).hexdigest() in ANCIENNES_CONSIGNES)
+
+
 # Les numéros d'urgence du garde-fou santé (le 144, le 145) sont suisses : pas encore pour la zone États-Unis.
 PAS_AUX_ETATS_UNIS = tuple(k for k, g in CATALOGUE.items() if "sante" in g["garde_fous"])
 

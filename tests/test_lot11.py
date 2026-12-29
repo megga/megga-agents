@@ -192,3 +192,24 @@ def test_le_script_nettoie_raccourcit_et_adapte():
     with pytest.raises(SystemExit, match="trouvé 0 fois"):
         s.adapter("security-architect", "une source qui a changé")
     assert s.INTERDITS_SECURITE.search("run atomic red team tests")
+
+
+def test_le_chef_de_projet_reecrit_survit_au_script(monkeypatch):
+    """La réécriture de MEGGA est dans le script : relancé, il rend le fichier livré, à l'identique, et dit qu'il l'a adapté."""
+    m = script()
+    chemin = "project-management/project-manager-senior.md"
+    source = "---\nname: Senior Project Manager\ndescription: Laravel\n---\n# Agent\n\nUse Laravel and FluxUI.\n"
+    monkeypatch.setattr(m, "git", lambda clone, *a: source)
+    ident, contenu, resume = m.convertir(Path("."), "project-management", chemin)
+    assert contenu == (CATALOGUE / chemin).read_text(encoding="utf-8")
+    assert ident == "project-manager-senior" and resume["adapte"]
+    assert not re.search(r"laravel|fluxui|livewire|memory-bank", contenu, re.I)
+
+
+def test_les_consignes_d_avant_une_reecriture_restent_celles_d_un_modele():
+    """Un client créé avant la réécriture du chef de projet peut encore changer de modèle ; un texte retouché reste sur mesure."""
+    ancien = (Path(__file__).parent / "donnees" / "chef-de-projet-avant.md").read_text(encoding="utf-8").strip()
+    consignes = socle("_catalogue.md") + "\n\n" + ancien
+    assert "Laravel" in consignes and consignes not in gabarits.CONSIGNES_CONNUES
+    assert regles.consignes_de_gabarit(consignes)
+    assert not regles.consignes_de_gabarit(consignes + "\nNever sell on Sundays.")
