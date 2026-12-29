@@ -380,7 +380,7 @@ CREATE TABLE IF NOT EXISTS questions (
 -- raison (lot J2) : la clé de la fin d'une tâche qui n'a pas réussi (la passerelle en panne, la limite du jour, la pause,
 -- l'erreur du modèle, le motif d'un workflow, la panne d'une routine), d'une liste fermée ; aucune donnée du titulaire ; NULL sinon.
 -- fil_c : le fil d'une demande qui peut reprendre, vidé dès que rien ne l'attend plus (reprise.ts). cause_c : pour une demande
--- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à 400 jours (purges.ts).
+-- du titulaire, son texte, vidé avec la conversation (garde.ts). La ligne s'efface à treize mois (purges.ts).
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
@@ -511,7 +511,7 @@ CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, applic
 -- ON CONFLICT DO UPDATE SET n = n + excluded.n, ...). jour : minuit UTC, en ms, comme titulaires.vu_le dans l'annuaire. Des
 -- identifiants du catalogue et des issues ou motifs d'une liste fermée seulement (IDENTIFIANT) ; des nombres entiers (STRICT :
 -- un coût fractionnaire est refusé, il s'arrondit avant). Sans rowid : la clé primaire est la table, une seule écriture par
--- événement. 400 jours, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
+-- événement. Treize mois, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
 -- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
 -- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
 -- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
@@ -586,7 +586,18 @@ CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL)
 CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NULL);
 
 -- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
--- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, 400 jours au plus, lisibles
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, treize mois au plus, lisibles
 -- par le titulaire seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
+
+-- Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts) : les questions que cet agent a passées au
+-- titulaire, son gestionnaire. client : l'entreprise ; ref : la question chez elle (une fois par couple). La question, le nom
+-- du visiteur et le sujet, chiffrés ; etat : recue, preparee, repondue, refusee, expiree, fermee, indisponible. proposition :
+-- la carte d'« À valider » qui porte la réponse ; tache : celle qui l'a rédigée ; reponse_c : la réponse validée, chiffrée ;
+-- remis_le : l'entreprise a relevé son état. id : AUTOINCREMENT, pour qu'un rang ne resserve jamais après une purge (une
+-- proposition gardée plus longtemps ne montrerait pas une autre question). Une table neuve, posée ici sans migration : le
+-- SCHEMA est rejoué à chaque réveil.
+CREATE TABLE IF NOT EXISTS pont_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, ref TEXT NOT NULL, question_c TEXT NOT NULL, nom_c TEXT, sujet_c TEXT, langue TEXT,
+  recu_le INTEGER NOT NULL, etat TEXT NOT NULL, reponse_c TEXT, proposition INTEGER, tache TEXT, remis_le INTEGER, UNIQUE (client, ref));
 `;

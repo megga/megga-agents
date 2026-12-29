@@ -20,7 +20,7 @@ const A = TC.apprendre;
 const CARTE = "flex flex-col gap-3.5 rounded-[18px] bg-c-carte p-5 text-c-texte @max-[700px]:p-[18px]";
 const H2 = "m-0 text-[16px] font-medium leading-[22px]";
 const VAL = "block text-[13px] leading-[18px] text-c-texte-3";
-const PUCE = "rounded-full bg-c-champ px-3 py-1.5 text-[13px] leading-[18px] font-medium tabular-nums";
+const PUCE = "rounded-full bg-c-creux px-3 py-1.5 text-[13px] leading-[18px] font-medium tabular-nums";
 
 /** Un interrupteur : il s'applique dès le geste (règle de Julien du 26.11.2026). */
 export function Interrupteur({ coche, libelle, basculer, occupe = false }: { coche: boolean; libelle: string; basculer: () => void; occupe?: boolean }) {
@@ -32,7 +32,7 @@ export function Interrupteur({ coche, libelle, basculer, occupe = false }: { coc
       aria-label={libelle}
       disabled={occupe}
       onClick={basculer}
-      className={`group/inter relative h-7 w-[46px] flex-none rounded-full transition-colors duration-[250ms] ${coche ? "bg-c-accent" : "bg-c-trait"}`}
+      className={`group/inter relative h-7 w-[46px] flex-none rounded-full transition-colors duration-[250ms] ${coche ? "bg-c-accent" : "bg-c-piste"}`}
     >
       <i
         className={`absolute top-[3px] left-[3px] h-[22px] w-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] group-active/inter:w-[26px] ${coche ? "translate-x-[18px] group-active/inter:translate-x-[14px]" : ""}`}
@@ -145,7 +145,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
           </div>
           <div className="relative m-auto grid size-[220px] place-items-center @max-[700px]:size-[200px]">
             <svg className="absolute inset-0 size-full -rotate-90" viewBox="0 0 220 220" aria-hidden="true">
-              <circle cx="110" cy="110" r="96" fill="none" strokeWidth="14" stroke="var(--c-champ)" />
+              <circle cx="110" cy="110" r="96" fill="none" strokeWidth="14" stroke="var(--c-piste)" />
               <circle
                 className="ap-arc"
                 cx="110"
@@ -221,7 +221,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
                   <span className="text-c-texte-2 tabular-nums">{etat.dimensions[d]} %</span>
                 </div>
                 <span className={VAL}>{A.aides[d]}</span>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-champ">
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-piste">
                   <i className="ap-barre block h-full rounded-full" style={{ width: `${etat.dimensions[d]}%`, background: etat.actif ? "var(--c-accent)" : "var(--c-texte-3)" }} />
                 </div>
               </div>

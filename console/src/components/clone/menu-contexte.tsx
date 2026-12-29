@@ -249,7 +249,7 @@ export function useMenuContexte() {
     >
       {ouvert.lignes.map((l, i) =>
         "sep" in l ? (
-          <hr key={i} role="separator" className="mx-3 my-1 h-px flex-none border-0 bg-c-trait" />
+          <hr key={i} role="separator" className="mx-3 my-1 h-(--fin) flex-none border-0 bg-c-trait" />
         ) : (
           <button
             key={i}
@@ -263,7 +263,7 @@ export function useMenuContexte() {
               if (ligne instanceof HTMLElement && ligne.isConnected) ligne.focus({ preventScroll: true });
               l.faire();
             }}
-            className={`flex h-10 w-full flex-none cursor-pointer items-center gap-3 rounded-[10px] border-0 bg-transparent pr-2.5 pl-3 text-left outline-none [-webkit-tap-highlight-color:transparent] hover:bg-c-champ-5 focus-visible:bg-c-champ-5 focus-visible:outline-none @max-[700px]:h-[46px] @max-[700px]:text-[15px] ${l.rouge ? "text-c-rouge" : "text-c-texte"}`}
+            className={`flex h-10 w-full flex-none cursor-pointer items-center gap-3 rounded-[10px] border-0 bg-transparent pr-2.5 pl-3 text-left outline-none [-webkit-tap-highlight-color:transparent] hover:bg-c-survol-menu focus-visible:bg-c-survol-menu focus-visible:outline-none @max-[700px]:h-[46px] @max-[700px]:text-[15px] ${l.rouge ? "text-c-rouge" : "text-c-texte"}`}
           >
             {l.ico && (
               <span className={l.rouge ? "text-c-rouge" : "text-c-texte-2"}>

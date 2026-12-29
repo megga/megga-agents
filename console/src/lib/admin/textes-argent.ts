@@ -20,6 +20,7 @@ export const TAG = {
   toutVoir: "Tout voir",
   revenuParOffre: "Revenu par offre",
   recharges: "Recharges",
+  contrats: "Contrats", // nouveau, à valider par Julien
   retourArgent: "Retour à Argent",
   rang: "#",
   offre: "Offre",
@@ -39,7 +40,7 @@ export const TAG = {
   montant: "Montant",
   total: "Total",
   pilsRentrees: ["Tout", "Reçus", "Refusés"] as const,
-  genres: { abonnement: "Paiement reçu", recharge: "Recharge", refusee: "Prélèvement refusé" },
+  genres: { abonnement: "Paiement reçu", recharge: "Recharge", usage: "Dépassement", refusee: "Prélèvement refusé" },
   devise: "Devise",
   facture: "Facture",
   forfait: "Forfait",
@@ -73,6 +74,12 @@ export const TAG = {
   cacheLu: "Cache lu",
   cacheEcrit: "Cache écrit",
   modifier: "Modifier",
+  // Le paiement à l'usage (28.12.2026, nouveau, à valider par Julien)
+  depassement: "Paiement à l'usage",
+  depassementAide: "Les conversations au-delà du forfait se facturent au coût des modèles de Google, plus cette marge, que les entreprises ne voient jamais. Sans marge ou sans taux, l'option ne se propose pas.",
+  depassementMarge: "Marge, en %",
+  unDeviseVaut: (de: string, vers: string) => `1 ${de} en ${vers}`,
+  depassementEnregistre: "Réglage enregistré",
   tarifsEnregistres: "Tarifs enregistrés",
   /** hors toile : le modèle vu dans l'activité sans tarif, ajouté au brouillon en mode Modifier. */
   ajouterModele: (modele: string) => `Ajouter ${modele}`,

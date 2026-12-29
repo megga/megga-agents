@@ -254,6 +254,9 @@ export const TA = {
     "accueil.activer": "Mettre en service, depuis l'espace du client",
     "accueil.regler": "Régler l'agent, depuis l'espace du client",
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
+    "accueil.depassement": "Choisir quoi faire des conversations épuisées, depuis l'espace du client", // nouveau, à valider par Julien
+    "depassement.choisir": "Noter le choix d'un client pour ses conversations épuisées", // nouveau, à valider par Julien
+    "depassement.regler": "Changer la marge et les taux du paiement à l'usage", // nouveau, à valider par Julien
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
     "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
@@ -265,6 +268,12 @@ export const TA = {
     "recharge.ajouter": "Recharger un client",
     "stripe.lien": "Créer un lien de paiement",
     "stripe.portail": "Ouvrir le portail de paiement",
+    "contrat.regler": "Régler un contrat d'entreprise", // nouveau, à valider par Julien
+    "stripe.facturer": "Faire payer une entreprise sur facture", // nouveau, à valider par Julien
+    "stripe.prix": "Appliquer un nouveau prix", // nouveau, à valider par Julien
+    "stripe.resilier": "Résilier un abonnement", // nouveau, à valider par Julien
+    "stripe.reprendre": "Annuler une résiliation", // nouveau, à valider par Julien
+    "facture.payee": "Noter le paiement d'une facture", // nouveau, à valider par Julien
     "clients.reprise": "Reprendre ou rendre la main",
     "acces.jeton_cree": "Créer un jeton",
     "acces.jetons_retires": "Retirer les jetons",
@@ -414,6 +423,10 @@ export const TA = {
   seuilRecharge: "Recharge sous",
   abonnementQuestion: "Enregistrer cet abonnement ?",
   abonnementEnregistre: "Abonnement enregistré.",
+  // nouveau, à valider par Julien
+  abonnementPrixQuestion: (prix: string) => `Enregistrer, et faire encaisser ${prix} par Stripe dès maintenant, au prorata ?`,
+  abonnementEncaisse: "Stripe encaisse cet abonnement : il se résilie dans l'onglet Argent de l'entreprise.",
+  abonnementFacture: "Stripe a déjà facturé cette entreprise : son abonnement ne se retire plus.",
   abonnementInvalide: "Cet abonnement ne se lit pas.",
   retirerAbonnementTitre: "Retirer cet abonnement ?",
   abonnementRetire: "Abonnement retiré.",
@@ -570,6 +583,7 @@ export const TA = {
   coutsIllisibles: (clients: string) => `Coûts illisibles, absents du total : ${clients}.`,
   sansTarifCourt: "Sans tarif",
   videTarifs: "Aucun modèle n'a encore de tarif.",
+  depassementInvalide: "Réglage du dépassement invalide.",
   tarifsInvalides: "Tarifs invalides : un objet attendu.",
 
   // Le mode d'essai des versions : les deux sens d'un échange avec l'agent d'essai
@@ -757,6 +771,7 @@ export const TA = {
     conteneur_demarrage: "Panne au démarrage du conteneur",
     conteneur_transmission: "Panne de transmission au conteneur",
     conteneur_rappels: "Panne des rappels du conteneur",
+    conteneur_pont: "Réponse d'un gestionnaire à vérifier",
     ordre_refuse: "Ordre refusé par l'installation",
     ordre_echec: "Ordre en échec",
     ordre_expire: "Ordre expiré",

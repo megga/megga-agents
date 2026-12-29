@@ -30,21 +30,24 @@ type Simule = {
   reponse: unknown;
   /** La réponse d'un GET, quand elle diffère (le client lu avant un changement de devise). */
   lu: unknown;
+  /** Ce que Stripe encaisse pour elle (GET /atelier/abonnements). */
+  encaissement: "carte" | "facture" | null;
   corpsBrut: Uint8Array | null;
   type: string;
   appels: { methode: string; chemin: string; corps: unknown }[];
 };
-const simule: Simule = { statut: 200, reponse: {}, lu: null, corpsBrut: null, type: "", appels: [] };
+const simule: Simule = { statut: 200, reponse: {}, lu: null, encaissement: null, corpsBrut: null, type: "", appels: [] };
 
 beforeEach(async () => {
   oublier();
-  Object.assign(simule, { statut: 200, reponse: {}, lu: null, corpsBrut: null, type: "" });
+  Object.assign(simule, { statut: 200, reponse: {}, lu: null, encaissement: null, corpsBrut: null, type: "" });
   simule.appels.length = 0;
   vi.stubEnv("ATELIER_URL", "http://atelier.test");
   vi.stubEnv("ATELIER_JETON", "jeton-megga");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = new URL(url);
     simule.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (u.pathname === "/atelier/abonnements") return Response.json({ clients: [{ client: "garage-essai", stripe: { relie: !!simule.encaissement, encaissement: simule.encaissement } }] });
     if (simule.lu !== null && (init.method ?? "GET") === "GET") return Response.json(simule.lu);
     if (simule.statut !== 200) return Response.json(simule.reponse, { status: simule.statut });
     if (simule.corpsBrut) return new Response(Buffer.from(simule.corpsBrut), { headers: { "content-type": simule.type } });
@@ -75,7 +78,7 @@ describe("la fiche de l'entreprise", () => {
     simule.reponse = { client: "garage-essai", fiche: { ville: "Sion" } };
     const r = await reglerFiche(requete("PATCH", "exploitant", corps), pour("garage-essai"));
     expect([r.status, await r.json()]).toEqual([200, simule.reponse]);
-    expect(simule.appels).toEqual([{ methode: "PATCH", chemin: "/atelier/clients/garage-essai/fiche", corps }]);
+    expect(simule.appels.filter((a) => a.methode !== "GET")).toEqual([{ methode: "PATCH", chemin: "/atelier/clients/garage-essai/fiche", corps }]);
     const ligne = (await journal()).filter((l) => l[1] === "clients.fiche").at(-1);
     expect(ligne?.[3]).toEqual({ champs: ["responsable_email", "ville"] });
     expect(JSON.stringify(ligne)).not.toContain("anne@exemple.ch");
@@ -90,6 +93,30 @@ describe("la fiche de l'entreprise", () => {
     const liste = await reglerFiche(requete("PATCH", "exploitant", ["ville"]), pour("garage-essai"));
     expect([liste.status, await liste.json()]).toEqual([400, { erreur: TA.corpsObjet }]);
     expect(simule.appels).toEqual([]);
+  });
+});
+
+describe("l'adresse où partent les factures : un geste sur l'argent", () => {
+  const changer = async (qui: string, corps: unknown) => (await reglerFiche(requete("PATCH", qui, corps), pour("garage-essai"))).status;
+  beforeEach(() => {
+    simule.lu = { component_id: "garage-essai", devise: "CHF", fiche: { responsable_email: "compta@garage.test", ville: "Sion", tva: null } };
+    simule.reponse = { client: "garage-essai", fiche: {} };
+  });
+
+  it("facturée par Stripe : la changer demande tarifs.regler, rien ne part sans lui", async () => {
+    simule.encaissement = "facture";
+    for (const corps of [{ responsable_email: "ailleurs@autre.test" }, { ville: null }, { tva: "CHE-1" }]) expect(await changer("exploitant", corps), JSON.stringify(corps)).toBe(403);
+    expect(simule.appels.some((a) => a.methode === "PATCH")).toBe(false);
+    // Les mêmes valeurs renvoyées par le formulaire, ou un autre champ : comme avant.
+    expect(await changer("exploitant", { responsable_email: "compta@garage.test", ville: "Sion", tva: "", site: "https://garage.test" })).toBe(200);
+    expect(await changer("admin", { responsable_email: "ailleurs@autre.test" })).toBe(200);
+  });
+
+  it("payée par carte, ou pas encore : clients.creer suffit", async () => {
+    for (const encaissement of ["carte", null] as const) {
+      simule.encaissement = encaissement;
+      expect(await changer("exploitant", { responsable_email: "autre@garage.test" })).toBe(200);
+    }
   });
 });
 

@@ -8,8 +8,10 @@ import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import * as alerteService from "./porte/alerte-service";
 import * as argent from "./porte/argent";
 import * as restauration from "./porte/restauration";
+import { debitNaissances } from "./porte/naissances";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import * as veille from "./porte/veille";
@@ -18,6 +20,7 @@ import * as effacementDouze from "./porte/effacement-douze";
 import * as dictee from "./porte/dictee";
 import * as portraitPorte from "./porte/portrait";
 import * as quotaPortrait from "./porte/quota-portrait";
+import * as pont from "./porte/pont";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
@@ -367,6 +370,8 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
   }
   // Les reçus et les factures de Stripe suivent la nouvelle adresse (lot 3 de l'audit) ; une panne ne défait rien.
   await paiement.changerAdresse(env, ligne.id, courriel);
+  // Le pont avec une entreprise se fait par l'adresse : il s'éteint avec l'ancienne (src/porte/pont.ts).
+  await pont.eteindreApresChangement(env, ligne.id, ligne.zone).catch(() => console.log(JSON.stringify({ porte: "pont-a-eteindre" })));
   return reponse({ change: true });
 }
 
@@ -464,7 +469,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -696,13 +701,34 @@ async function route(env: Env, r: Request): Promise<Response> {
     if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin === "/interne/theme") return themeDesCourriels(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
-    // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
-    // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
-    if (env.MODE !== "essai" && !(await env.DEBIT_NAISSANCES.limit({ key: "console" })).success) {
-      console.log(JSON.stringify({ porte: "naissances-trop-vite" }));
+    // Les naissances ont leur propre débit, par adresse puis toutes ensemble (porte/naissances.ts). En essai, les parcours font
+    // naître bien plus de titulaires par minute : la limite n'y joue pas.
+    const debit = env.MODE === "essai" ? "passe" : await debitNaissances(env, r);
+    if (debit !== "passe") {
+      console.log(JSON.stringify({ porte: "naissances-trop-vite", borne: debit }));
       return tropVite();
     }
     return naissance(env, await lireCorps(r), false);
+  }
+  // Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, src/porte/pont.ts) : sa propre clé, ses seules routes.
+  // Sans clé posée, ou avec une autre : la réponse de toute route sans session, rien ne dit qu'un pont est là.
+  if (chemin.startsWith("/pont/")) {
+    if (!(await pont.pontAutorise(env, r))) return erreur("session absente ou expirée", 401);
+    const rendre = (i: pont.Issue) => (i.corps === undefined ? new Response(null, { status: i.statut, headers: { "cache-control": "no-store" } }) : reponse(i.corps, i.statut));
+    if (r.method === "POST" && chemin === "/pont/questions") return rendre(await pont.deposer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/fermer") return rendre(await pont.fermer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/effacer") return rendre(await pont.effacer(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/liens") return rendre(await pont.entreprises(env));
+    if (r.method === "POST" && chemin === "/pont/liens") return rendre(await pont.lies(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/reponses") return rendre(await pont.relever(env, url.searchParams.get("client") ?? ""));
+    if (r.method === "POST" && chemin === "/pont/reponses/acquitter") return rendre(await pont.acquitter(env, await lireCorps(r)));
+    return erreur("introuvable", 404);
+  }
+  // Le lien du pont, allumé ou éteint par le titulaire depuis la console ; et son état, pour l'interrupteur.
+  if (r.method === "POST" && (chemin === "/interne/pont" || chemin === "/interne/pont/etat")) {
+    if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    const i = chemin === "/interne/pont" ? await pont.lier(env, await lireCorps(r)) : await pont.etatDuLien(env, await lireCorps(r));
+    return reponse(i.corps, i.statut);
   }
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("introuvable", 404);
@@ -1253,7 +1279,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {
@@ -1298,7 +1324,7 @@ export default {
   /**
    * Les crons de wrangler.jsonc, une fois par jour chacun : l'effacement à douze mois (fermé par défaut, EFFACEMENT), l'avis
    * des onze mois (fermé par défaut, AVIS_EFFACEMENT), la veille (fermée par défaut, VEILLE). Trois passages à part : chacun
-   * garde ses lectures chez Stripe.
+   * garde ses lectures chez Stripe. Et, toutes les cinq minutes, l'alerte de service à MEGGA (src/porte/alerte-service.ts).
    */
   async scheduled(c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (c.cron === effacementDouze.CRON_EFFACEMENT) {
@@ -1314,6 +1340,15 @@ export default {
         effacement
           .passageDuJour(env)
           .catch((e) => console.log(JSON.stringify({ porte: "avis-effacement-en-panne", genre: e instanceof Error ? e.name : "inconnue" }))),
+      );
+      return;
+    }
+    if (c.cron === alerteService.CRON_ALERTES) {
+      ctx.waitUntil(
+        alerteService.passage(env).then(
+          () => undefined,
+          (e) => console.log(JSON.stringify({ porte: "alerte-service-en-panne", genre: e instanceof Error ? e.name : "inconnue" })),
+        ),
       );
       return;
     }

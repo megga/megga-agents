@@ -38,7 +38,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (c?.geste === "lot") {
       const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
       const nom = (v: unknown) => typeof v === "string" && /^[a-z_]{1,40}$/.test(v);
-      if (!nom(c.domaine) || !nom(c.genre) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
+      // La réponse à un visiteur (docs/pont-agent-clone.md) se lit avant de partir : jamais en lot.
+      if (c.domaine === "entreprise" || !nom(c.domaine) || !nom(c.genre) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
       // Un lot attend derrière la tâche en cours du clone, puis fait chaque action : jusqu'à 80 secondes.
       const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/lot", { domaine: String(c.domaine), genre: String(c.genre), ids }, process.env, 80_000);
       const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
@@ -68,6 +69,9 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /niveau strict/.test(e.message)) return refus(409, TC.outilsStrict);
     if (statut === 400 && e instanceof RefusPorte && /incertain : le serveur d'outils|serveur d'outils (: pas de réponse|injoignable|indisponible)/.test(e.message)) return refus(409, TC.outilSansReponse);
     if (statut === 400 && e instanceof RefusPorte && /outil tiers inconnu/.test(e.message)) return refus(409, TC.outilDisparu);
+    // La réponse à un visiteur : répondue sur WhatsApp entre-temps, ou le lien éteint ; trop longue.
+    if (statut === 400 && e instanceof RefusPorte && /^(question déjà close|pont éteint)/.test(e.message)) return refus(409, TC.dejaTraitee);
+    if (statut === 400 && e instanceof RefusPorte && /^réponse trop longue/.test(e.message)) return refus(409, TC.reponseLongue);
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);

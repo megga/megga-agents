@@ -22,13 +22,16 @@ import {
   estEvenement,
   estMail,
   estModification,
+  estQuestion,
   estReponse,
   estTiers,
   groupe,
   heuresRestantes,
+  longueurMax,
   phrase,
   plage,
   serviceDe,
+  texteCorrigeable,
   valeurArgument,
   verbe,
 } from "@/lib/clone-validation";
@@ -134,7 +137,7 @@ export function EcranAValider({
     });
   }, []);
   const corrigees = new Set(
-    liste.filter((c) => estMail(c.apercu) && editions.has(c.id) && editions.get(c.id) !== c.apercu.corps).map((c) => c.id),
+    liste.filter((c) => texteCorrigeable(c.apercu) !== null && editions.has(c.id) && editions.get(c.id) !== texteCorrigeable(c.apercu)).map((c) => c.id),
   );
   const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
@@ -374,7 +377,7 @@ export function EcranAValider({
       ref={racine}
       className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[340px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 p-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4"
     >
-      <div className={`flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
+      <div className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
         {enLot.map(([g, l]) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
@@ -399,7 +402,7 @@ export function EcranAValider({
           // Ses lignes, lues à l'ouverture, aux conditions de ses boutons : rien pendant un geste en route sur elle, sur son lot
           // ou sur la carte montrée (on n'en change pas avant sa réponse).
           const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
-            const corps = estMail(c.apercu) ? c.apercu.corps : null;
+            const corps = texteCorrigeable(c.apercu);
             const edite = editions.get(c.id);
             const edition = corps !== null && edite !== undefined;
             // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
@@ -436,7 +439,7 @@ export function EcranAValider({
                   if (!ligne.getClientRects().length) racine.current?.querySelector<HTMLElement>("[data-carte]")?.focus();
                 });
               }}
-              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none focus-visible:-outline-offset-2 @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-carte"}`}
+              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-choisi" : "bg-transparent hover:bg-c-carte"}`}
             >
               <LogoOutil service={service} />
               <span className="min-w-0">
@@ -621,6 +624,15 @@ export function ApercuFixe({ apercu: a, disparues = 0, Rangee = Ligne }: { aperc
       </>
     );
   }
+  // La question d'un visiteur, en entier : ses retours à la ligne et ses mots, tels qu'il les a écrits. Le journal n'en a plus le
+  // texte une fois la réponse remise.
+  if (estQuestion(a))
+    return (
+      <>
+        {a.sujet && <Rangee nom={TC.sujet}>{a.sujet}</Rangee>}
+        {a.question && <Rangee nom={TC.question} brut>{a.question}</Rangee>}
+      </>
+    );
   if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;
   if (estEvenement(a))
     return (
@@ -689,7 +701,7 @@ function DetailAValider({
   demandeFaite: () => void;
 }) {
   const router = useRouter();
-  const corps = estMail(c.apercu) ? c.apercu.corps : null;
+  const corps = texteCorrigeable(c.apercu);
   // La lecture, puis « Modifier » qui ouvre l'édition (la toile) ; « Annuler » rend le texte du clone.
   const edition = corps !== null && edite !== undefined;
   const texte = edition ? edite : (corps ?? "");
@@ -851,7 +863,7 @@ function DetailAValider({
       data-testid={`carte-${c.id}`}
       data-carte
       tabIndex={-1}
-      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
+      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
     >
       {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
       <button
@@ -877,7 +889,7 @@ function DetailAValider({
           {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
         </span>
       </div>
-      <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
+      <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
           <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
           {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
@@ -894,9 +906,9 @@ function DetailAValider({
               value={texte}
               readOnly={attend}
               ref={champ}
-              maxLength={20000}
+              maxLength={longueurMax(c.apercu)}
               onChange={(e) => editer(c.id, e.target.value)}
-              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)]"
             />
           </>
         )}
@@ -971,7 +983,7 @@ function DetailAValider({
 /** Le cadenas de la toile (Font Awesome 6 Solid, 18 px, 8 px avant le mot), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
-    <svg viewBox="-96 -64 640 640" className="mr-2 size-[18px] flex-none" aria-hidden="true" focusable="false">
+    <svg viewBox="-96 -64 640 640" className="mr-0.5 size-[18px] flex-none" aria-hidden="true" focusable="false">
       <path
         fill="currentColor"
         d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"

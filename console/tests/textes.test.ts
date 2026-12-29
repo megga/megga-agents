@@ -5,7 +5,6 @@ import { TA } from "@/lib/admin/textes";
 import { TCA } from "@/lib/admin/textes-clones";
 import { TP } from "@/lib/admin/textes-parrainage";
 import { TS } from "@/lib/admin/textes-securite";
-import { METIERS } from "@/lib/metiers";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
@@ -28,9 +27,7 @@ function textesDe(v: unknown): string[] {
 }
 
 function tousLesTextes(): string[] {
-  const t: string[] = [...textesDe(T), ...textesDe(TA), ...textesDe(TP), ...textesDe(TC)];
-  for (const m of METIERS) t.push(m.nom, m.sous, m.qui);
-  return t;
+  return [...textesDe(T), ...textesDe(TA), ...textesDe(TP), ...textesDe(TC)];
 }
 
 function fichiers(dossier: string): string[] {

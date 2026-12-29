@@ -5,6 +5,7 @@ import type { ThemeCourriel } from "./clone-theme";
 import { envoyerCourriel } from "./courriel-modele";
 import type { Base } from "./donnees/base";
 import { confirme } from "./donnees/recopie";
+import { sansMotDePasse } from "./fournisseurs";
 import { TC } from "./textes-clone";
 
 // La preuve d'identité par un code reçu à l'adresse du compte, pour un compte sans clé d'accès ni application : celle d'un
@@ -49,7 +50,7 @@ export async function preuveParCourriel(o: OptionsPreuveCourriel): Promise<Respo
     const code = await nouveauCode(b, cle);
     try {
       // « Confirmer votre identité » (c-preuve).
-      await envoyerCourriel(courriel, { id: "c-preuve", code }, await o.theme());
+      await envoyerCourriel(courriel, { id: "c-preuve", code, sansMotDePasse: await sansMotDePasse(b, s.user.id) }, await o.theme());
     } catch (e) {
       console.error("courriel de la preuve :", e instanceof Error ? e.message : "panne");
       await oublierCode(b, cle, code);

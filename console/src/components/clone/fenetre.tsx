@@ -23,7 +23,7 @@ export function ActionsFenetre({ lien, children }: { lien?: React.ReactNode; chi
 export function Fenetre({ ouvert, fermer, titre, sous, children, large = false, classe = "" }: {
   ouvert: boolean;
   fermer: () => void;
-  titre: string;
+  titre: React.ReactNode;
   /** Une ligne sous le titre (la toile, .c-bento-sous), qui le précise. */
   sous?: string | null;
   children: React.ReactNode;

@@ -28,7 +28,7 @@ export type EtatAccueil = {
 /** Le portrait (GET /portrait de la porte). */
 export type Portrait = {
   prenom: string;
-  faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean; vu?: number }[];
+  faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean; vu?: number; /** Le jour où il a été noté, corrigé ou confirmé. */ le: string }[];
   personnes: { id: number; nom: string; courriel: string; lien: string | null; tutoiement: boolean; source: string; confirme: boolean; vu?: number }[];
   /** motif, dure, traduction : ce que la règle bloque, et ce qui reste à confirmer (lib/clone-regles.ts les relit). */
   regles: { id: number; texte: string; domaine: string | null; active: boolean; motif?: string | null; dure?: boolean; traduction?: unknown }[];

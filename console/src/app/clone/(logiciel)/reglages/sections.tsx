@@ -14,6 +14,7 @@ import { aUnePlaceEnCours, auClone, prenomAPart, RefusPorte } from "@/lib/clone"
 import { pageApplications } from "@/lib/clone-applications";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { estConservation } from "@/lib/clone-conservation";
+import { etatDuPont, interrupteurDe } from "@/lib/clone-entreprise";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
@@ -21,6 +22,7 @@ import { borne, paiementDuClone, pauseDuClone } from "@/lib/clone-profil";
 import { identifiantSupportDe } from "@/lib/clone-support";
 import { utilisationDe } from "@/lib/clone-utilisation";
 import { contactSecurite } from "@/lib/courriel";
+import type { Base } from "@/lib/donnees/base";
 import { aUnMotDePasse, comptesLiesDe, estFournisseur, NOM_FOURNISSEUR } from "@/lib/fournisseurs";
 import { origineEspace } from "@/lib/hotes";
 import { navigateurDe } from "@/lib/navigateur";
@@ -180,10 +182,31 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };
     default: {
-      const [courriel, pause] = await Promise.all([courrielDe(db, e.utilisateur), pauseDuClone(e.lien.titulaire)]);
-      return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={courriel} pause={pause} /> };
+      const [courriel, pause, questions] = await Promise.all([courrielDe(db, e.utilisateur), pauseDuClone(e.lien.titulaire), questionsEntreprise(db)]);
+      return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={courriel} pause={pause} questions={questions} /> };
     }
   }
+}
+
+/**
+ * Le lien avec l'agent de l'entreprise (docs/pont-agent-clone.md), allumé ou non, pour un compte qui a son clone et l'espace
+ * d'une entreprise. Sans cet espace, la ligne ne se montre que si un lien est resté allumé, pour l'éteindre. Null aussi quand la
+ * porte se tait ou date d'avant le pont.
+ */
+async function questionsEntreprise(db: Base): Promise<boolean | null> {
+  const s = await session();
+  const i = s && (await interrupteurDe(db, s.user));
+  if (!i) return null;
+  const actif = await borne(
+    1_500,
+    () =>
+      etatDuPont(i.titulaire, 1_400).catch((x: unknown) => {
+        console.error("pont avec l'entreprise dans Général :", x instanceof RefusPorte ? x.statut : "panne");
+        return null;
+      }),
+    null,
+  );
+  return i.pont || actif ? actif : null;
 }
 
 /**
@@ -225,7 +248,7 @@ async function sectionCompte(e: Titulaire, r: Recherche) {
       <DoubleAuthentification active={facteurs.code} facteurs={facteurs} parCourriel motDePasse={motDePasse} />
       {(facteurs.code || facteurs.secours) && <CodesSecours facteurs={facteurs} />}
       <section className={R_CARTE} data-testid="lien-activite">
-        <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-eleve`}>
+        <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-survol`}>
           <span className={R_TXT}>{TC.activiteTitre}</span>
           <IconeClone nom="chevronDroite" className="size-4 text-c-texte-3" />
         </LienReglages>
@@ -263,7 +286,7 @@ async function sectionActivite(e: Titulaire) {
         ) : (
           <ul className="m-0 flex max-h-[420px] list-none flex-col gap-0.5 overflow-y-auto p-0 [scrollbar-width:thin]">
             {activite.slice(0, 100).map((a, i) => (
-              <li key={`${a.le}-${i}`} className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 hover:bg-c-eleve">
+              <li key={`${a.le}-${i}`} className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 hover:bg-c-survol">
                 <span className="text-[14.5px] leading-[21px] text-c-texte">{TC.activiteGenres[a.genre] ?? TC.activiteAutre}</span>
                 <span className="text-[13px] text-c-texte-2">{[TA.instant(a.le), a.appareil, a.ville ? TC.presDe(a.ville) : null].filter(Boolean).join(", ")}</span>
               </li>

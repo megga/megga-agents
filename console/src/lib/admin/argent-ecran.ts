@@ -1,12 +1,14 @@
 import type { Acces } from "./acces";
 import type { Forfait, VuePayants } from "./atelier";
 import type { LigneArgent } from "./argent";
+import { SUR_CONTRAT } from "./facturation";
 import { TAG } from "./textes-argent";
 
 // L'écran Argent de la console (toile Console MEGGA, Argent.dc.html assemblé dans Console.dc.html) : ce que chaque côté
 // (Entreprises, Clones) ouvre selon les droits du membre, et les calculs de ses blocs, purs, sans serveur. Les pages
 // (app/admin/(espace)/argent) et les essais s'en servent. Le cadre de l'écran, côté navigateur, l'importe aussi : rien
-// d'acces.ts ici sinon son type (acces.ts tire @/lib/agents, réservé au serveur) ; un droit se lit dans a.droits.
+// d'acces.ts ici sinon son type (acces.ts tire @/lib/agents, réservé au serveur) ; un droit se lit dans a.droits, et ceux des
+// clones avec un périmètre complet seulement, comme peut (acces.ts).
 
 /** Le côté de la bascule : les entreprises (l'atelier) ou les clones (la porte). */
 export type Qui = "entreprises" | "clones";
@@ -24,7 +26,7 @@ export const quiDe = (v: string | string[] | undefined): Qui => (v === "clones" 
  */
 export function vuesOuvertes(a: Acces, branches: boolean): Record<Qui, VueArgent[]> {
   const couts = a.droits.has("couts.voir");
-  const clones = a.droits.has("clones.voir");
+  const clones = a.droits.has("clones.voir") && a.perimetre === "tous";
   return {
     entreprises: couts ? [...VUES] : [],
     clones: !branches ? [] : VUES.filter((v) => (v === "mois" ? couts && clones : v === "forfaits" ? couts : v === "parrainage" ? clones : false)),
@@ -109,6 +111,7 @@ export function revenuParOffre(
   lus?: ReadonlyMap<string, { revenu: number | null; recharges: number | null }>,
 ): PartOffre[] {
   const montants = new Map<string, number>();
+  const duCatalogue = new Set(v.catalogue.forfaits.map((f) => f.id));
   let recharges = 0;
   for (const l of v.clients) {
     const x = lus?.get(l.client);
@@ -118,7 +121,9 @@ export function revenuParOffre(
     montants.set(l.abonnement.forfait, (montants.get(l.abonnement.forfait) ?? 0) + Math.max(0, (x ? x.revenu! : l.revenu) - r));
   }
   const noms = new Map(v.catalogue.forfaits.map((f) => [f.id, f.nom]));
-  const ordre = [...v.catalogue.forfaits.map((f) => f.id), ...[...montants.keys()].filter((id) => !noms.has(id)).sort()];
+  // Les contrats ensemble, sous un seul nom : chacun a ses chiffres, et peut porter un autre nom.
+  if (montants.has(SUR_CONTRAT)) noms.set(SUR_CONTRAT, TAG.contrats);
+  const ordre = [...v.catalogue.forfaits.map((f) => f.id), ...[...montants.keys()].filter((id) => !duCatalogue.has(id)).sort()];
   const lignes = ordre.flatMap((id) => ((montants.get(id) ?? 0) > 0 ? [{ cle: id, nom: noms.get(id) ?? id, montant: montants.get(id)! }] : []));
   if (recharges > 0) lignes.push({ cle: "recharges", nom: TAG.recharges, montant: recharges });
   const total = lignes.reduce((n, l) => n + l.montant, 0);

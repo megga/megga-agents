@@ -35,9 +35,9 @@ export function avisRetour(service: string | null, retour: "refuse" | "erreur" |
   return a;
 }
 
-/** Un champ de la fenêtre (la toile, .cx-cle) : le champ du thème, sans liseré ; le trait fin au clavier, rouge s'il est mal formé. */
+/** Un champ de la fenêtre (la toile, .cx-cle) : creux, sans liseré ; le trait fin au clavier, rouge s'il est mal formé. */
 const CHAMP_CLE =
-  "block h-12 w-full rounded-xl border-0 bg-c-champ px-3.5 text-[15px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--c-rouge-texte)]";
+  "block h-12 w-full rounded-xl border-0 bg-c-creux px-3.5 text-[15px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)] aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--c-rouge-texte)]";
 
 export function FenetreCle({
   ouvert,
@@ -208,7 +208,7 @@ export function FenetreCle({
       >
         <div className="mx-auto mt-1.5 flex flex-none items-center gap-3" aria-hidden="true">
           <span
-            className="grid size-16 flex-none place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))]"
+            className="grid size-16 flex-none place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-bulle-base))]"
             style={{ "--b": couleur } as CSSProperties}
           >
             <VisageClone className="size-11" />
@@ -217,7 +217,7 @@ export function FenetreCle({
           {tuile}
         </div>
         <DialogTitle className="m-0 text-center text-[22px] leading-7 font-medium tracking-[-0.5px] text-c-texte">{TC.seConnecterA(nom)}</DialogTitle>
-        <div className="flex flex-none flex-col gap-0.5 rounded-[18px] bg-c-champ p-1.5">
+        <div className="flex flex-none flex-col gap-0.5 rounded-[18px] bg-c-creux p-1.5">
           {TC.droitsConnexion(nom, parAccord).map((d) => (
             <div key={d.k} className="flex justify-between gap-3 px-3 py-[9px] text-[14.5px] leading-[21px] whitespace-nowrap">
               <span>{d.k}</span>

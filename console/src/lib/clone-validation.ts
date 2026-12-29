@@ -22,9 +22,15 @@ export type ApercuReponse = { outil: "repondre_invitation"; evenement: Evenement
  * `outil` le nomme par son service et son genre (« k-stripe:engager »), jamais par son nom brut.
  */
 export type ApercuTiers = { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> };
-export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
+/**
+ * La réponse à la question d'un visiteur, passée par l'agent d'une entreprise (docs/pont-agent-clone.md) : la question en
+ * entier et la réponse préparée, qui se corrige comme un mail. `question` est vide une fois la réponse remise : le clone n'en
+ * garde pas le texte.
+ */
+export type ApercuQuestion = { outil: "repondre_question"; question: string; de: string | null; sujet: string | null; corps: string };
+export type Apercu = ApercuQuestion | ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string } | { genre: "regle" } | null;
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string } | { genre: "regle" } | { genre: "entreprise" } | null;
 
 export type Carte = {
   id: number;
@@ -82,6 +88,11 @@ export function texteParti(a: ApercuMail): string {
 }
 
 export const estMail = (a: Apercu): a is ApercuMail => a.outil === "envoyer_mail";
+export const estQuestion = (a: Apercu): a is ApercuQuestion => a.outil === "repondre_question";
+/** Le texte qui se corrige avant de partir : celui d'un mail ou d'une réponse à un visiteur ; null pour toute autre action. */
+export const texteCorrigeable = (a: Apercu): string | null => (estMail(a) || estQuestion(a) ? a.corps : null);
+/** Le plus long texte corrigé, en signes : la réponse à un visiteur s'arrête où le clone la refuserait (BORNES_PONT.reponse). */
+export const longueurMax = (a: Apercu): number => (estQuestion(a) ? 1500 : 20000);
 export const estArchive = (a: Apercu): a is ApercuArchive => a.outil === "archiver_mail";
 export const estEvenement = (a: Apercu): a is ApercuEvenement => a.outil === "creer_evenement";
 export const estEtiquette = (a: Apercu): a is ApercuEtiquette => a.outil === "etiqueter_mail";
@@ -122,6 +133,7 @@ export function plage(debut: string, fin: string): string {
 /** L'action en mots simples. */
 export function phrase(a: Apercu): string {
   if (estMail(a)) return a.reponseA ? TC.actions.repondre(qui(a.a)) : TC.actions.ecrire(qui(a.a));
+  if (estQuestion(a)) return a.de?.trim() ? TC.actions.repondre(a.de.trim()) : TC.actions.repondreVisiteur;
   if (estArchive(a)) return a.mail && qui(a.mail.de) ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
   if (estEvenement(a)) return TC.actions.creer(a.titre);
   if (estEtiquette(a)) return a.mail && qui(a.mail.de) ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
@@ -136,6 +148,7 @@ export function phrase(a: Apercu): string {
 /** Le geste qui fait partir l'action : Envoyer, Archiver, Inviter, Créer, Étiqueter, Modifier, Envoyer la réponse. */
 export function verbe(a: Apercu): string {
   if (estMail(a)) return TC.envoyer;
+  if (estQuestion(a)) return TC.envoyerReponse;
   if (estArchive(a)) return TC.archiver;
   if (estEvenement(a)) return a.avec.length ? TC.inviter : TC.creerEvenement;
   if (estEtiquette(a)) return TC.etiqueter;
@@ -155,6 +168,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   // Une routine qui a un titre (la routine dite) : « Routine « titre » » ; sans titre, le brouillon.
   if (c.genre === "routine") return typeof c.titre === "string" && c.titre.trim() ? TC.causes.routineTitre(c.titre.trim()) : TC.causes.routine;
   if (c.genre === "regle") return TC.causes.regle;
+  if (c.genre === "entreprise") return TC.causes.entreprise;
   if (!c.de) return TC.causes.mailRecu;
   if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
@@ -176,11 +190,14 @@ function piecesDisparues(x: CarteLue): number {
   return Math.max(0, e.length - (x.apercu.pieces?.length ?? 0));
 }
 
-/** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
+/**
+ * Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). La réponse
+ * à un visiteur ne se valide jamais en lot, quoi que dise la porte : elle se lit avant de partir.
+ */
 export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
   const disparues = piecesDisparues(x);
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(disparues ? { piecesDisparues: disparues } : {}) };
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(disparues ? { piecesDisparues: disparues } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */
@@ -203,6 +220,7 @@ export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonl
     const app = applicationDe(a.serveur);
     return { nom: a.serveur, logo: app ? logoAdmis(`/logos/${app}.svg`) : null };
   }
+  if (estQuestion(a)) return { nom: TC.votreEntreprise, logo: null };
   const l = (Object.hasOwn(FAMILLES, c.domaine) ? FAMILLES[c.domaine] : []).filter((s) => comptes.includes(s));
   if (l.length !== 1) return null;
   return { nom: TC.services[l[0]] ?? l[0], logo: Object.hasOwn(LOGOS, l[0]) ? LOGOS[l[0]] : null };

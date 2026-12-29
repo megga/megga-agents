@@ -38,20 +38,12 @@ export const T = {
   pageIntrouvable: "Page introuvable", // nouveau
   retourAccueil: "Retour à l'accueil", // nouveau
 
-  // Rail (maquette)
-  chercherAgent: "Chercher un agent",
-  nouvelAgent: "Nouvel agent",
-  epingles: "Épinglés",
-  conversations: "Conversations",
-  videEpingles: "Clic droit sur un agent, puis « Épingler en haut ».",
-  epinglerEnHaut: "Épingler en haut",
-  desepingler: "Désépingler",
+  // Le menu du compte (maquette)
   compteEtReglages: "Compte et réglages",
   seDeconnecter: "Se déconnecter",
   confirmerDeconnexion: "Se déconnecter ?",
   monCompte: "Mon compte", // nouveau
   retourSite: "Retour au site", // nouveau
-  chercherPlaceholder: "Chercher un agent ou un groupe",
   aucunResultat: "Aucun agent trouvé", // nouveau
 
   // Thème, dans le menu du compte (nouveau, d'après les réglages d'aperçu de la maquette)
@@ -61,41 +53,17 @@ export const T = {
   themeAppareil: "Comme l'appareil",
 
   // Fil et saisie (maquette)
-  aujourdhui: "Aujourd'hui",
   envoyer: "Envoyer",
-  ecrireA: (prenom: string) => `Écrivez à ${prenom}`,
-  accueil: (prenom: string) =>
-    `Bonjour, je suis ${prenom}. Essayez-moi : écrivez-moi comme le ferait un de vos clients, et dites-moi ce que je dois changer.`,
-  apercuAccueil: (prenom: string, qui: string) => `Bonjour, je suis ${prenom}, ${qui}.`,
   sansReponse: "Pas de réponse pour l'instant. Réessayez dans un instant.", // nouveau
 
-  // Sans agent : la mascotte et ce bouton (nouveau)
-  creerUnAgent: "Créer un agent",
-
-  // Studio (maquette)
+  // Le prénom d'un agent et sa fenêtre (maquette)
   sonPrenom: "Son prénom",
-  prenomAgent: "Prénom de l'agent",
   creer: "Créer",
   fermer: "Fermer",
-  couleur: "Couleur",
-  yeux: "Yeux",
-  metier: "Métier",
-  reglages: "Réglages",
-  apercuAgent: "Aperçu de l'agent",
-
-  // Bulles (maquette, sauf « n'est plus épinglé »)
-  estEpingle: (prenom: string) => `${prenom} est épinglé en haut`,
-  plusEpingle: (prenom: string) => `${prenom} n'est plus épinglé`, // nouveau
-  troisEpingles: "3 agents épinglés au maximum. Désépinglez-en un d'abord.",
 
   // Erreurs renvoyées par la console (nouveau)
-  prenomManquant: "Donnez-lui un prénom.",
-  prenomTropLong: (n: number) => `Le prénom fait ${n} caractères au plus.`,
-  metierManquant: "Choisissez un métier.",
-  agentIntrouvable: "Agent introuvable.",
   connectezVous: "Connectez-vous.",
   serviceIndisponible: "Le service ne répond pas. Réessayez dans un instant.",
-  agentsNonBranches: "L'équipe d'agents n'est pas encore connectée.",
 
   // L'accueil des entreprises (lot E2, nouveau) : la conversation qui prépare l'agent du client
   accueilBonjour: (entreprise: string) => `Bonjour ! Je vais préparer l'agent de ${entreprise}. Parlez-moi de votre entreprise : que faites-vous ?`,
@@ -173,6 +141,7 @@ export const T = {
     conteneur_demarrage: "Panne au démarrage de l'agent",
     conteneur_transmission: "Message non transmis à l'agent",
     conteneur_rappels: "Rappels en panne",
+    conteneur_pont: "Réponse d'un gestionnaire à vérifier",
     ordre_refuse: "Mise à jour refusée par l'installation",
     ordre_echec: "Mise à jour échouée",
     ordre_expire: "Mise à jour expirée",
@@ -219,7 +188,42 @@ export const T = {
   payerCarte: "Payer par carte",
   gererPaiement: "Gérer mon paiement",
   gererPaiementDetail: "Votre carte, vos factures, la résiliation : chez Stripe.",
+  gererPaiementFacture: "Vos factures, la résiliation : chez Stripe.",
   ouvertureStripe: "Ouverture de Stripe",
+  // Les factures et l'état du paiement (25.12.2026, nouveau, à valider par Julien)
+  facturesTitre: "Factures",
+  lectureFactures: "Lecture de vos factures",
+  facturesIndisponibles: "Vos factures ne se lisent pas pour l'instant. Réessayez dans un instant.",
+  aucuneFacture: "Votre première facture apparaîtra ici.",
+  parFacture: "Vous recevez une facture par e-mail à chaque période.",
+  retardPaiement: (depuis: string) => `Un paiement est en retard depuis le ${depuis}. Vos factures à régler sont plus bas.`,
+  finAbonnement: (le: string) => `Votre abonnement s'arrête le ${le}. Écrivez à MEGGA pour le garder.`,
+  rechargesDuMois: (n: string) => `Vos recharges du mois ajoutent ${n} conversations.`,
+  statutsFacture: { a_payer: "À payer", en_retard: "En retard", refusee: "Carte refusée", payee: "Payée", annulee: "Annulée", irrecouvrable: "Impayée" } as Record<string, string>,
+  factureDu: (le: string | null, avant: string | null, reste: string | null = null) => [le && `Du ${le}`, avant && `à payer avant le ${avant}`, reste && `reste ${reste}`].filter(Boolean).join(", "),
+  reglerFacture: "Régler",
+  voirFacture: "Voir",
+  pdfFacture: "PDF",
+  // Les conversations du mois épuisées (28.12.2026, nouveau, à valider par Julien)
+  depassementTitre: "Quand vos conversations du mois sont épuisées",
+  depassementAChoisir: "Choisissez avant de payer. Vous pourrez changer d'avis ici à tout moment.",
+  depassementUsage: "Mon agent continue, je paie à l'usage",
+  depassementUsageDetail: "Les conversations en plus se paient selon la consommation de votre agent, au tarif à l'usage de MEGGA. Le montant du mois en cours se lit ici, et vous recevez une seule facture, après la fin du mois.",
+  plafond: (devise: string) => `Plafond par mois, en plus de l'abonnement (${devise})`,
+  plafondVide: "Sans plafond",
+  plafondAide: "Facultatif. Une fois ce montant atteint, votre agent ne répond plus aux visiteurs jusqu'au mois suivant, et rien de plus n'est facturé. Vous êtes prévenu par e-mail à 80 %.",
+  plafondTotal: (total: string) => `Avec votre abonnement, vous payez au plus ${total} par mois.`,
+  plafondTotalEnsuite: (total: string) => `Avec votre abonnement, vous payez au plus ${total} par mois, à partir du mois prochain.`,
+  plafondBaisse: "Ce qui est déjà dépensé ce mois-ci reste dû.",
+  plafondInvalide: "Le plafond est un montant d'au moins 1, avec deux décimales au plus.",
+  plafondAtteint: "Vos conversations en plus ont atteint votre plafond : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous relevez le plafond.",
+  depassementArret: "Mon agent s'arrête",
+  depassementArretDetail: "Rien n'est facturé en plus. Votre agent garde les messages reçus, mais n'y répond plus jusqu'au mois suivant. Vous êtes prévenu par e-mail avant.",
+  depassementEnCours: (n: string, montant: string | null) =>
+    montant === null ? `Conversations au-delà du forfait ce mois-ci : ${n}.` : `Conversations au-delà du forfait ce mois-ci : ${n}, soit environ ${montant}.`,
+  depassementEnregistrer: "Enregistrer mon choix",
+  agentSuspendu: "Vos conversations du mois sont épuisées : votre agent ne répond plus aux visiteurs. Il reprend le mois prochain, ou dès que vous choisissez le paiement à l'usage.",
+  depassementImpaye: "Une facture de conversations en plus reste à payer. Tant qu'elle l'est, votre agent s'arrête à la fin de votre forfait. Réglez-la depuis vos factures, plus bas sur cette page.",
   // Le parrainage du client (docs/parrainage.md, nouveau) : à lui seul ; son code, un message prêt, ses nombres, et le code de
   // l'entreprise qui lui a recommandé MEGGA tant qu'il n'a rien payé.
   menuParrainage: "Parrainage",

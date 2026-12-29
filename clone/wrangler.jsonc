@@ -9,7 +9,8 @@
   // Les journaux d'invocation sont coupés : ils gardent 7 jours l'adresse et les en-têtes des requêtes, donc les clés de
   // la console et de l'administration. Restent les lignes que le code écrit, sans aucune valeur.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
-  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026). Ni
+  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026), et par la porte
+  // des entreprises pour le pont (docs/pont-agent-clone.md). Ni
   // l'adresse workers.dev ni celles des aperçus ne restent ouvertes.
   "routes": [{ "pattern": "clone.megga.ai", "custom_domain": true }],
   "workers_dev": false,
@@ -24,11 +25,13 @@
     { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "5f77c656-136f-461d-9982-34292643424e", "migrations_dir": "migrations" }
   ],
   // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
-  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite.
+  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite. Les
+  // naissances ont deux bornes (src/porte/naissances.ts) : toutes ensemble, et par adresse du visiteur.
   "ratelimits": [
     { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
-    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 30, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES_ADRESSE", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
   "services": [
@@ -42,12 +45,16 @@
   // l'avis des onze mois (src/porte/effacement.ts, CRON_AVIS), à 3 h 47 UTC : rien tant que AVIS_EFFACEMENT vaut « fermee ».
   // Celui de l'effacement à douze mois (src/porte/effacement-douze.ts, CRON_EFFACEMENT), à 4 h 07 UTC : rien tant que
   // EFFACEMENT vaut « fermee ».
-  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *"] },
+  // Celui de l'alerte de service (src/porte/alerte-service.ts, CRON_ALERTES), toutes les cinq minutes : la dépense du jour lue
+  // dans la passerelle. L'e-mail part à ALERTES_A (« vars ») ; sans elle, le journal seul.
+  "triggers": { "crons": ["17 3 * * *", "47 3 * * *", "7 4 * * *", "*/5 * * * *"] },
   "vars": {
     // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
     "COURRIEL_DE": "parrainage@notifications.megga.ai",
     // Les e-mails de l'abonnement (lot 3 de l'audit, décision G de Julien du 01.12.2026).
     "COURRIEL_COMPTE_DE": "compte@notifications.megga.ai",
+    // Les alertes internes (docs/alertes.md) : l'adresse choisie par Julien le 27.12.2026.
+    "ALERTES_A": "hello@megga.ai",
     // Le paiement du clone (lot 3 de l'audit) : « coupe » tant que Julien n'a pas posé la clé de test de Stripe (STRIPE_CLE,
     // rk_test_…) ; « test » ensuite ; « reel » seulement avec son accord exprès et la clé réelle. Une clé d'un autre mode coupe
     // tout (src/porte/stripe.ts, modePaiement).
@@ -105,10 +112,11 @@
     "SECURITE_CONTACT": "mailto:support@megga.ai",
     // La politique du signalement des failles (docs/clone-agent/22, § 7) : sur le site, mentions légales, § 4 (lot 1 de
     // l'audit). La ligne Policy de security.txt ; à déployer après le site, qui sert la page.
-    "SECURITE_POLITIQUE": "https://megga-ai.api-963.workers.dev/mentions-legales/#4-signaler-une-faille"
+    "SECURITE_POLITIQUE": "https://megga.ai/mentions-legales/#4-signaler-une-faille"
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
-  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
+  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée). Le pont avec les agents d'entreprise (docs/pont-agent-clone.md) :
+  // CLE_PONT, la même valeur que chez leur porte ; sans elle, ses routes n'existent pas. Le paiement (lot 3 de l'audit) : STRIPE_SIGNATURE (le secret du
   // point d'arrivée des événements) et STRIPE_CLE (la clé restreinte du clone), posés par Julien, jamais copiés ailleurs.
   // La dictée de l'onboarding (src/porte/dictee.ts) : DICTEE_CLE, la clé de la transcription en direct, posée par Julien ;
   // absente, la dictée répond 503.
