@@ -1036,11 +1036,11 @@ export const TC = {
     rappel: (date: string) => `Rappel le ${date}`,
     resilier: "Résilier dans Réglages",
     noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
-    /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
+    /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus, ni la réflexion approfondie tant qu'aucune tâche ne la lance). */
     lignes: {
-      plus: [["400 crédits par mois", true], ["Environ 20 h rendues", true], ["1 tâche à la fois", true], ["Réflexion approfondie", false], ["Support par e-mail", true]],
-      pro: [["2\u202F000 crédits par mois", true], ["Environ 100 h rendues", true], ["3 tâches à la fois", true], ["Réflexion approfondie", true], ["Support prioritaire", true]],
-      ultra: [["4\u202F500 crédits par mois", true], ["Environ 225 h rendues", true], ["10 tâches à la fois", true], ["Réflexion approfondie", true], ["Support dédié", true]],
+      plus: [["400 crédits par mois", true], ["Environ 20 h rendues", true], ["1 tâche à la fois", true], ["Support par e-mail", true]],
+      pro: [["2\u202F000 crédits par mois", true], ["Environ 100 h rendues", true], ["3 tâches à la fois", true], ["Support prioritaire", true]],
+      ultra: [["4\u202F500 crédits par mois", true], ["Environ 225 h rendues", true], ["10 tâches à la fois", true], ["Support dédié", true]],
     } as Record<"plus" | "pro" | "ultra", readonly (readonly [string, boolean])[]>,
     /** Pour les lecteurs d'écran, devant une ligne que l'offre n'a pas. */
     sansCela: "Non compris\u00A0: ",
@@ -1095,7 +1095,6 @@ export const TC = {
       pro: ["2\u202F000 crédits par mois", "Environ 100 h rendues", "3 tâches à la fois"],
       ultra: ["4\u202F500 crédits par mois", "Environ 225 h rendues", "10 tâches à la fois"],
     } as Record<"plus" | "pro" | "ultra", readonly string[]>,
-    reflexion: "Réflexion approfondie",
     support: { plus: "Support par e-mail", pro: "Support prioritaire", ultra: "Support dédié" } as Record<"plus" | "pro" | "ultra", string>,
     /** Les crédits épuisés (Q3) : acheter, continuer à l'usage sous un plafond, sinon le clone attend. */
     creditsEpuises: "Crédits épuisés",

@@ -35,9 +35,9 @@ export const REGLES: [string, string[]?][] = [
 export const SURES = 3;
 export const MASC = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"];
 export const OFFRES: [string, [string, number][]][] = [
-  ["Plus", [["400 crédits par mois", 1], ["Environ 20 h rendues", 1], ["1 tâche à la fois", 1], ["Réflexion approfondie", 0], ["Support par e-mail", 1]]],
-  ["Pro", [["2\u202F000 crédits par mois", 1], ["Environ 100 h rendues", 1], ["3 tâches à la fois", 1], ["Réflexion approfondie", 1], ["Support prioritaire", 1]]],
-  ["Ultra", [["4\u202F500 crédits par mois", 1], ["Environ 225 h rendues", 1], ["10 tâches à la fois", 1], ["Réflexion approfondie", 1], ["Support dédié", 1]]],
+  ["Plus", [["400 crédits par mois", 1], ["Environ 20 h rendues", 1], ["1 tâche à la fois", 1], ["Support par e-mail", 1]]],
+  ["Pro", [["2\u202F000 crédits par mois", 1], ["Environ 100 h rendues", 1], ["3 tâches à la fois", 1], ["Support prioritaire", 1]]],
+  ["Ultra", [["4\u202F500 crédits par mois", 1], ["Environ 225 h rendues", 1], ["10 tâches à la fois", 1], ["Support dédié", 1]]],
 ];
 export const PAYS = [
   "Afghanistan", "Afrique du Sud", "Albanie", "Algérie", "Allemagne", "Andorre", "Angola", "Anguilla", "Antarctique",
