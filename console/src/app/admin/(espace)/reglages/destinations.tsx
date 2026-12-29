@@ -112,8 +112,9 @@ export function AjouterDestination({ pris }: { pris: string[] }) {
     try {
       const r = await envoyer<Destination & { secret?: string }>("/api/admin/alertes/destinations", "POST", { id: idLibre(genre, pris), genre, adresse: adresse.trim() });
       setOuvert(false);
-      if (r?.secret) setSecret(r.secret);
-      else dire(TA.destinationAjoutee);
+      // Relu à la fermeture de la fenêtre de la clé : une relecture en panne retirerait l'écran, et la clé serait perdue.
+      if (r?.secret) return setSecret(r.secret);
+      dire(TA.destinationAjoutee);
       router.refresh();
     } catch (e) {
       setRefus(refusDe(e));
@@ -147,7 +148,7 @@ export function AjouterDestination({ pris }: { pris: string[] }) {
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.ajouterDestination} pret={!!adresse.trim()} envoi={envoi} />
         </form>
       </Fenetre>
-      <SecretUnique valeur={secret} etiquette={TA.cleSignatureCourte} onFermer={() => setSecret(null)} />
+      <SecretUnique valeur={secret} etiquette={TA.cleSignatureCourte} onFermer={() => (setSecret(null), router.refresh())} />
     </>
   );
 }

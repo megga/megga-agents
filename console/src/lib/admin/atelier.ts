@@ -5,6 +5,7 @@ import { estChamp, type ChampErreur } from "./champs";
 import type { Devise, FactureAtelier } from "./argent-devises";
 import { montantsVus, type ApercuFacture, type FactureEntreprise } from "./facturation";
 import type { FicheEntreprise, LogoEntreprise } from "./fiche";
+import type { Propositions } from "./propositions";
 import type { Releves } from "./releves";
 import { TA } from "./textes";
 
@@ -29,6 +30,12 @@ export class RefusChamps extends Refus {
 export const ATTENTE_MS = 10_000;
 export const ATTENTE_ESSAI_MS = 120_000;
 export const ATTENTE_ACTIVER_MS = 60_000;
+/**
+ * Les clés d'un client vivent dans son agent, qui se réveille en 20 à 60 s : l'atelier l'attend 90 s (ATTENTE_CLES,
+ * atelier/porte.py), et la console plus que lui, pour ne pas manquer sa réponse. L'hébergeur de la console ne borne pas la durée
+ * d'une requête (ses limites publiées, relues le 25.12.2026) ; l'essai d'une version en attend déjà 120.
+ */
+export const ATTENTE_CLES_MS = 100_000;
 /** Un geste de facturation enchaîne plusieurs appels à Stripe : abandonné trop tôt, il finirait sans que l'écran le sache. */
 export const ATTENTE_STRIPE_MS = 60_000;
 export const GARDE_MS = 20_000; // lectures gardées en mémoire, avant tout filtre de droits
@@ -501,8 +508,8 @@ export const atelier = {
   retirerJetons: (id: string) => ecrire<{ client: string; retires: number }>(`${c(id)}/jetons`, "DELETE"),
   cles: (id: string) => lire<{ client: string; cles: Corps[] }>(`${c(id)}/cles`),
   creerCle: (id: string, corps: Corps) =>
-    ecrire<{ client: string; id: string; logiciel: string; par_minute: number; cle: string }>(`${c(id)}/cles`, "POST", corps),
-  retirerCle: (id: string, cle: string) => ecrire<Corps>(`${c(id)}/cles/${encodeURIComponent(cle)}`, "DELETE"),
+    ecrire<{ client: string; id: string; logiciel: string; par_minute: number; cle: string }>(`${c(id)}/cles`, "POST", corps, ATTENTE_CLES_MS),
+  retirerCle: (id: string, cle: string) => ecrire<Corps>(`${c(id)}/cles/${encodeURIComponent(cle)}`, "DELETE", undefined, ATTENTE_CLES_MS),
   suivi: (id: string, jours: Jours) => lire<Suivi>(`${c(id)}/suivi?jours=${jours}`),
   alertes: (id: string, jours: Jours) => lire<{ periode_jours: number; alertes: Alerte[] }>(`${c(id)}/alertes?jours=${jours}`),
   installations: () => lire<{ installations: (Corps & { client: string })[]; cle_pilotage: boolean }>("/installations"),
@@ -530,6 +537,9 @@ export const atelier = {
   ajouterDestination: (corps: Corps) => ecrire<Destination & { secret?: string }>("/alertes/destinations", "POST", corps),
   retirerDestination: (id: string) => ecrire<{ retiree: string }>(`/alertes/destinations/${encodeURIComponent(id)}`, "DELETE"),
   essayerDestination: (id: string) => ecrire<{ envoye: boolean }>(`/alertes/destinations/${encodeURIComponent(id)}/essai`, "POST"),
+  /** Les voix et les applications proposées à tous les clients (atelier/routes_propositions.py) ; les régler remplace les deux listes. */
+  propositions: () => lire<Propositions>("/propositions"),
+  reglerPropositions: (corps: Corps) => ecrire<Propositions>("/propositions", "PUT", corps),
   forfaits: () => lire<CatalogueForfaits>("/forfaits"),
   reglerForfaits: (corps: Corps) => ecrire<CatalogueForfaits>("/forfaits", "PUT", corps),
   payants: () => lire<VuePayants>("/abonnements"),
