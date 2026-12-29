@@ -8,17 +8,17 @@ Le mot « workflow » reste dans le code et dans ces documents. L'écran dit « 
 
 « Ce qu'il sait faire » donne un titre, une phrase et un prix en crédits. Le clone montre tout ce qu'il peut lancer ; un autre agent, ce que son métier et ses droits permettent. Un agent à la spécialité libre n'a pas cette partie.
 
-Un clic ouvre sa conversation et pose le début de la demande dans la saisie (« Fixer un rendez-vous : »). La personne la complète et l'envoie. Un clic sur la fiche ne lance rien et ne coûte rien.
+Un clic ouvre sa conversation et pose le début de la demande dans la saisie (« Fixer un rendez-vous : »). La personne la complète et l'envoie. Un clic sur la fiche ne lance rien et ne coûte rien. Une demande laissée telle quelle est remplacée par la suivante ; un message en cours reste seul dans la saisie, et l'écran le dit.
 
-La liste vient du moteur, par la même fonction que l'outil qui lance (`offertsA`, `clone/src/titulaire/workflows.ts`) : l'écran ne peut pas montrer un workflow que l'agent refuserait de lancer. Ce qui demande une application à connecter est à part, replié, avec le nom de l'application. Ce qui demande une application fermée par MEGGA, ou interdite par le niveau Strict, n'y est pas : tant que les applications tierces sont fermées en production, il reste les neuf workflows sans application.
+La liste vient du moteur, par la même fonction que l'outil qui lance (`offertsA`, `clone/src/titulaire/workflows.ts`) : l'écran ne peut pas montrer un workflow que l'agent refuserait de lancer. Ce qui demande une application à connecter est à part, replié, avec la sorte d'application à connecter (« votre CRM »). Ce qui demande une application fermée par MEGGA, ou interdite par le niveau Strict, n'y est pas : tant que les applications tierces sont fermées en production, il reste les neuf workflows sans application.
 
 Le prix est celui que le moteur réserve : 1 crédit pour la demande, 2 par rédaction ou extraction. « Jusqu'à » précède le prix quand le workflow parcourt une liste ou choisit une branche : il peut coûter moins.
 
 ## Dans « À valider »
 
-Quand au moins deux cartes viennent d'un même lancement et peuvent partir ensemble, un bandeau porte le titre du lancement et le bouton « Tout valider ». Il ne s'allume qu'une fois chaque carte ouverte, et jamais pendant une correction.
+Quand au moins deux cartes viennent d'un même lancement et peuvent partir ensemble, un bandeau porte le titre du lancement et le bouton « Tout valider » ; deux lancements du même travail sont numérotés. Il ne s'allume qu'une fois chaque carte ouverte, et jamais pendant une correction.
 
-Le moteur décide quelles cartes en font partie (`lancementsEnGroupe`, `instance.ts`), avec les règles du geste (`workflowEnGroupe`, choix de Julien du 07.12.2026). Restent un par un : un engagement, un destinataire inconnu, un mail avec pièces jointes, un lien jamais donné, un doute de cohérence, et tout workflow qui lit une application tierce. Au clic, chaque carte est revue ; celles qui ne passent plus restent dans la file, et l'écran dit combien sont parties.
+Le moteur décide quelles cartes en font partie (`lancementsEnGroupe`, `instance.ts`), avec les règles du geste (`workflowEnGroupe`, choix de Julien du 07.12.2026). Restent un par un : un engagement, un destinataire inconnu, un mail avec pièces jointes, un lien jamais donné, un doute de cohérence, une action d'un domaine passé en observation, et tout workflow qui lit une application tierce. Rien n'est proposé en groupe pendant une pause. Au clic, chaque carte est revue ; celles qui ne passent plus restent dans la file, et l'écran dit combien sont parties.
 
 ## Où
 

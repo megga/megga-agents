@@ -37,6 +37,7 @@ import {
   verbe,
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
+import { TSF } from "@/lib/clone-savoir-faire";
 import { TC } from "@/lib/textes-clone";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
@@ -255,7 +256,12 @@ export function EcranAValider({
     ...enLot.map(([g, l]) => ({ cle: g, titre: TC.genresAction[g], l, corps: { geste: "lot", domaine: g.split(":")[0], genre: g.split(":")[1] } })),
     ...[...lancements]
       .filter(([, { l }]) => l.length > 1 && !enLot.some(([, x]) => l.every((c) => x.includes(c))))
-      .map(([id, { titre, l }]) => ({ cle: id, titre, l, corps: { geste: "lancement", lancement: id } })),
+      .map(([id, { titre, l }], _i, tous) => {
+        // Deux lancements du même travail : numérotés, pour qu'on les distingue.
+        const memes = tous.filter(([, x]) => x.titre === titre);
+        const n = memes.findIndex(([x]) => x === id) + 1;
+        return { cle: id, titre: memes.length > 1 ? TSF.lancement(titre, n) : titre, l, corps: { geste: "lancement", lancement: id } };
+      }),
   ];
   /** La carte part-elle avec le groupe en route ? Ses gestes attendent alors. */
   const dansLeLot = (c: Carte) => lotEnRoute !== null && ((!!c.lot && groupe(c) === lotEnRoute) || c.lancement?.id === lotEnRoute);

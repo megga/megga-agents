@@ -83,8 +83,17 @@ describe("les cartes d'un même lancement (GET /a-valider)", () => {
       return m.dernier();
     });
 
+  /** Un titulaire inscrit, Julie confirmée dans son portrait : sans cela, chaque mail irait à une inconnue. */
+  const avecJulie = async (courriel: string) => {
+    const r = await inscrire(courriel);
+    await dans(r.titulaire, async (m) => {
+      m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'titulaire', 1, ?)", await m.c("Julie", "personnes:nom"), await m.c("julie@exemple.fr", "personnes:courriel"), Date.now());
+    });
+    return r;
+  };
+
   it("le lancement n'est dit que sur les cartes que le geste groupé laisserait partir", async () => {
-    const { jeton, titulaire } = await inscrire("savoir-cartes@exemple.fr");
+    const { jeton, titulaire } = await avecJulie("savoir-cartes@exemple.fr");
     const w = await lancer(titulaire, LIVRE);
     const a = await proposer(titulaire, w);
     const b = await proposer(titulaire, w);
@@ -99,8 +108,29 @@ describe("les cartes d'un même lancement (GET /a-valider)", () => {
     for (const x of [engage, inconnu, pieces, lu, hors]) expect(vues.get(x), String(x)).toBeNull();
   });
 
+  it("jamais pour un destinataire hors du portrait, même sous un autre motif", async () => {
+    const { jeton, titulaire } = await inscrire("savoir-hors-portrait@exemple.fr");
+    const x = await proposer(titulaire, await lancer(titulaire, LIVRE));
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.id === x)!.lancement).toBeNull();
+  });
+
+  it("jamais pour un domaine passé en observation depuis, ni quand le clone est en pause ; le geste les écarte aussi", async () => {
+    const { jeton, titulaire } = await avecJulie("savoir-revu@exemple.fr");
+    const w = await lancer(titulaire, LIVRE);
+    const x = await proposer(titulaire, w);
+    const vue = async () => ((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.id === x)!.lancement;
+    expect(await vue()).not.toBeNull();
+    await appel("/pause", jeton, { pause: true });
+    expect(await vue()).toBeNull();
+    await appel("/pause", jeton, { pause: false });
+    expect(await vue()).not.toBeNull();
+    await appel("/autonomie/domaine", jeton, { domaine: "mails", niveau: "observer" }, "PUT");
+    expect(await vue()).toBeNull();
+    expect((await appel("/a-valider/workflow", jeton, { workflow: w, ids: [x] })).corps).toMatchObject({ valides: [], ecartes: [x] });
+  });
+
   it("jamais pour un agent en pause", async () => {
-    const { jeton, titulaire } = await inscrire("savoir-pause@exemple.fr");
+    const { jeton, titulaire } = await avecJulie("savoir-pause@exemple.fr");
     const agent = (await appel("/agents", jeton, { prenom: "Margaux", specialite: { libre: "Assistante" } })).corps.id as number;
     const x = await proposer(titulaire, await lancer(titulaire, LIVRE, agent));
     const vue = async () => ((await appel("/a-valider", jeton)).corps as Json[]).find((v) => v.id === x)!.lancement;

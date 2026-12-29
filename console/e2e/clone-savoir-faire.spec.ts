@@ -69,7 +69,22 @@ test("ce que le clone sait faire, son prix, et valider un lancement d'un coup", 
   await expect(champ).toBeFocused();
   await expect(page.locator(".ag-fiche")).toHaveCount(0);
   await expect(bulles).toHaveCount(avant);
+  await expect(champ).toBeFocused(); // la fiche refermée ne reprend pas le focus
   await image("saisie");
+  // Une demande laissée telle quelle se remplace ; un message en cours reste, et l'écran le dit.
+  const choisir = async (nom: string) => {
+    await page.locator("header button[aria-expanded]").click();
+    await partie.getByRole("button", { name: "Tout voir" }).click();
+    await expect(partie.locator("li > button").nth(4)).toBeFocused();
+    await partie.getByTestId(`savoir-${nom}`).click();
+    await expect(page.locator(".ag-fiche")).toHaveCount(0);
+  };
+  await choisir("relance-facture");
+  await expect(champ).toHaveValue("Relancer une facture impayée\u00A0: ");
+  await champ.fill("Un message à moi");
+  await choisir("fixer-rendez-vous");
+  await expect(champ).toHaveValue("Un message à moi");
+  await expect(page.getByText("Votre message en cours est resté dans la saisie.", { exact: false }).first()).toBeVisible();
   await champ.fill("");
 
   // Trois mails proposés ; la porte dit que deux viennent d'un même lancement (le moteur : clone/test/savoir-faire.test.ts).

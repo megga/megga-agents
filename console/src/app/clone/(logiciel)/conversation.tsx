@@ -13,7 +13,7 @@ import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/c
 import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { envoisRetrouves, fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
 import { type AgentVu, PREMIER } from "@/lib/clone-agents";
-import { ecranDemande } from "@/lib/clone-savoir-faire";
+import { demandeIntacte, ecranDemande, TSF } from "@/lib/clone-savoir-faire";
 import { annonceDesChoix, type CarteChoix, cartesChoix, memeQuestion, RELIRE_SUITE_MS, suiteDuChoix } from "@/lib/clone-choix";
 import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, peutConfier } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
@@ -371,10 +371,22 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     ajusterSaisie();
   });
   // Le début d'une demande, choisi sur la fiche de cet agent (« Ce qu'il sait faire ») : un titre de MEGGA, jamais un contenu
-  // lu ; il se pose dans une saisie vide, sans rien écraser, et le titulaire le complète.
+  // lu, que le titulaire complète. Il se pose dans une saisie vide ou à la place d'une demande restée telle quelle ; un
+  // message en cours, même encore gardé dans l'onglet, reste seul, et l'écran le dit.
   useCible(ecranDemande(agent?.id ?? PREMIER), (t) => {
-    transmisRecu.current = true;
-    setSaisie((avant) => (avant.texte.trim() ? avant : { ...composer({ texte: t, transmis: [] }, avant, MESSAGE_MAX), vides: [] }));
+    let encours = saisie.texte;
+    if (!encours && !charge && saisieGardee) {
+      try {
+        encours = sessionStorage.getItem(saisieGardee) ?? "";
+      } catch {
+        // le stockage refusé : aucun brouillon gardé
+      }
+    }
+    if (encours.trim() && !demandeIntacte(encours)) setErreur(TSF.brouillon);
+    else {
+      setErreur((e) => (e === TSF.brouillon ? null : e));
+      setSaisie({ ...SAISIE_VIDE, texte: t });
+    }
     ajusterSaisie();
   });
   useCible(agent ? "conversation-agent" : "conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));

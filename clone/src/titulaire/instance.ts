@@ -2576,7 +2576,7 @@ export class Titulaire extends DurableObject<Env> {
     )) {
       const g = workflowDe(v.workflow);
       if (!g || litUneApplication(g) || agents.repos(m, agents.agentDeLaTache(m, v.tache)) || this.workflowArrete(v.tache)) continue;
-      if (await this.workflowEnGroupe(v)) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
+      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
     }
     return l;
   }
@@ -2662,11 +2662,7 @@ export class Titulaire extends DurableObject<Env> {
           ecartes.push(id);
           continue;
         }
-        // Un destinataire retiré du portrait depuis la proposition la fait écarter, comme dans le lot d'un genre.
-        // Une règle dite en mots, pas encore confirmée, qui la toucherait aujourd'hui (même masquée par le motif « routine ») :
-        // un par un aussi.
-        const r = await this.revoirProposition(id).catch(() => null);
-        if (!r || r.inconnus.length || r.provisoire) {
+        if (!(await this.partiraitEnGroupe(id))) {
           ecartes.push(id);
           continue;
         }
@@ -2726,6 +2722,16 @@ export class Titulaire extends DurableObject<Env> {
     const racine = arret.racineDe(this.m, tache) ?? tache;
     const w = this.m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ?", racine)[0];
     return !!w && (w.etat === "echec" || w.etat === "abandonnee" || arret.arretee(this.m, { id: racine }));
+  }
+
+  /**
+   * Une proposition revue aujourd'hui peut-elle partir en groupe ? Son domaine passé en observation, le clone en pause, un
+   * destinataire retiré du portrait, une règle dite en mots et pas encore confirmée qui la toucherait (même masquée par le
+   * motif « routine ») : un par un seulement. La même question à l'écran (lancementsEnGroupe) et au clic (validerWorkflow).
+   */
+  private async partiraitEnGroupe(id: number): Promise<boolean> {
+    const r = await this.revoirProposition(id).catch(() => null);
+    return !!r && (r.decision === "proposer" || r.decision === "agir") && !r.inconnus.length && !r.provisoire;
   }
 
   private async revoirProposition(id: number) {

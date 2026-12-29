@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { viser } from "@/lib/clone-cible";
 import { demandeDe, ecranDemande, type SavoirFaire as Un, TSF } from "@/lib/clone-savoir-faire";
 import { PREMIER } from "@/lib/clone-agents";
@@ -23,6 +23,15 @@ export function SavoirFaire({ agent, toutVoir, partir }: { agent: number; /** Le
   const [essai, setEssai] = useState(0);
   const router = useRouter();
   const titre = useId();
+  const partie = useRef<HTMLElement>(null);
+  // Le bouton qui avait le focus disparaît (« Tout voir », « Réessayer ») : le focus va à ce qui l'a remplacé.
+  const suivre = useRef<number | null>(null);
+  useEffect(() => {
+    if (suivre.current === null || etat === "lit") return;
+    const l = partie.current?.querySelectorAll<HTMLElement>("li > button");
+    (l?.[suivre.current] ?? partie.current)?.focus({ preventScroll: suivre.current === 0 });
+    suivre.current = null;
+  }, [etat, entier]);
   useEffect(() => {
     const arret = new AbortController();
     void (async () => {
@@ -53,18 +62,18 @@ export function SavoirFaire({ agent, toutVoir, partir }: { agent: number; /** Le
     const prix = TSF.credits(x.credits, x.variable);
     return (
       <li key={x.nom}>
-        <button type="button" className={LIGNE} aria-label={TSF.demander(x.titre, prix)} data-testid={`savoir-${x.nom}`} onClick={() => demander(x)}>
+        <button type="button" className={LIGNE} aria-label={TSF.demander(x.titre, prix)} aria-describedby={`${titre}-${x.nom}`} data-testid={`savoir-${x.nom}`} onClick={() => demander(x)}>
           <span className="flex w-full items-baseline justify-between gap-3">
             <b className="min-w-0 text-[14px] leading-5 font-medium text-c-texte">{x.titre}</b>
             <span className="flex-none text-[12.5px] leading-5 text-c-texte-2">{prix}</span>
           </span>
-          <span className="text-[13px] leading-[18px] text-c-texte-2">{x.phrase}</span>
+          <span id={`${titre}-${x.nom}`} className="text-[13px] leading-[18px] text-c-texte-2">{x.phrase}</span>
         </button>
       </li>
     );
   };
   return (
-    <section aria-labelledby={titre} className="mb-3 flex flex-none flex-col" data-testid="savoir-faire">
+    <section ref={partie} tabIndex={-1} aria-labelledby={titre} className="mb-3 flex flex-none flex-col outline-none" data-testid="savoir-faire">
       <h2 id={titre} className="m-0 px-3 pb-1 text-[14px] leading-5 font-medium text-c-texte">
         {TSF.titre}
       </h2>
@@ -72,6 +81,7 @@ export function SavoirFaire({ agent, toutVoir, partir }: { agent: number; /** Le
         <p role="status" className="m-0 flex flex-wrap items-center gap-2 px-3 text-[13px] leading-5 text-c-texte-2">
           {TSF.souci}
           <button type="button" className="border-0 bg-transparent p-0 text-[13px] font-medium text-c-texte hover:underline" onClick={() => {
+            suivre.current = 0;
             setEtat("lit");
             setEssai((n) => n + 1);
           }}>
@@ -82,7 +92,10 @@ export function SavoirFaire({ agent, toutVoir, partir }: { agent: number; /** Le
         <>
           <ul className="m-0 flex list-none flex-col p-0">{montres.map(ligne)}</ul>
           {prets.length > montres.length && (
-            <button type="button" className="self-start border-0 bg-transparent px-3 py-2 text-[13px] font-medium text-c-texte hover:underline" onClick={() => setEntier(true)}>
+            <button type="button" className="self-start border-0 bg-transparent px-3 py-2 text-[13px] font-medium text-c-texte hover:underline" onClick={() => {
+              suivre.current = PREMIERS;
+              setEntier(true);
+            }}>
               {toutVoir}
             </button>
           )}

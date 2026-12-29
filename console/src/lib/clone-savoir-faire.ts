@@ -153,6 +153,8 @@ export const TSF = {
   connecter: (quoi: string) => `À connecter\u00A0: ${quoi}`,
   prix: "Le prix comprend votre demande. Rien ne part sans votre accord, sauf ce que vous avez autorisé.",
   demander: (titre: string, prix: string) => `${titre}, ${prix}. Écrire la demande`,
+  brouillon: "Votre message en cours est resté dans la saisie. Envoyez-le ou effacez-le, puis choisissez de nouveau.",
+  lancement: (titre: string, n: number) => `${titre}, lancement ${n}`,
   chargement: "Chargement",
   souci: "La liste ne s'affiche pas.",
   reessayer: "Réessayer",
@@ -163,6 +165,8 @@ export const familleEnMots = (f: string): string | null => (Object.hasOwn(FAMILL
 
 /** Le début de la demande posée dans la saisie : le titre, que le titulaire complète. */
 export const demandeDe = (titre: string) => `${titre}\u00A0: `;
+/** Une demande posée et laissée telle quelle : une autre peut la remplacer sans rien perdre. */
+export const demandeIntacte = (t: string) => Object.values(MOTS).some(([titre]) => t.trim() === demandeDe(titre).trim());
 /** L'écran que vise une demande (lib/clone-cible.ts) : la conversation de cet agent. */
 export const ecranDemande = (agent: number) => `demande-${agent}`;
 
