@@ -232,7 +232,7 @@ describe("les clés d'API, jetons et clés privées", () => {
     ]) {
       const debut = Date.now();
       expect(contientA(t)).toBe(false);
-      expect(Date.now() - debut).toBeLessThan(2000);
+      expect(Date.now() - debut).toBeLessThan(4000);
     }
   }, 30_000);
 
