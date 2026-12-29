@@ -5,7 +5,8 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
-import { OUTILS_AGENT } from "../src/titulaire/agents";
+import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
+import { lister } from "../src/titulaire/routines";
 import { INDEX, MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { dejaFait } from "./deja-fait";
@@ -241,14 +242,49 @@ describe("la vie d'une routine à relais", () => {
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM taches WHERE cause_c IS NULL")).toEqual([{ n: 2 }]);
   });
 
+  it("sans outil d'envoi pour un relais, l'agent garde le droit d'écrire dans ses applications", async () => {
+    const { titulaire } = await avecAgent("relais-applis@exemple.fr");
+    await dans(titulaire, async (m: any) => {
+      const lien = async (outils: string[]) => {
+        m.sql("UPDATE agents SET outils = ? WHERE id = 2", JSON.stringify(outils));
+        const t = await tacheDe(m, 2, "x", false, { sansLeTitulaire: true, sansEnvoi: true });
+        return { outils: t.outils.map((o) => o.nom), lecture: t.lien?.lecture };
+      };
+      expect(await lien(["chercher_mails", "envoyer_mail"])).toEqual({ outils: ["chercher_mails"], lecture: false });
+      expect(await lien(["chercher_mails"])).toEqual({ outils: ["chercher_mails"], lecture: true });
+    });
+  });
+
+  it("un relais qui finit pendant la lecture de la liste n'est pas dit en échec", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-lecture@exemple.fr");
+    const id = await creer(jeton, remet("Prêt."));
+    await echoir(titulaire, id);
+    await dans(titulaire, async (m: any) => {
+      m.sql("UPDATE routines SET relais_etat = 'en_cours' WHERE id = ?", id);
+      const d = m.d;
+      m.d = (...a: unknown[]) => (m.sql("UPDATE routines SET relais_etat = 'faite' WHERE id = ?", id), d.apply(m, a));
+      try {
+        expect((await lister(m))[0].relais_etat).toBe("faite");
+      } finally {
+        m.d = d;
+      }
+    });
+  });
+
   it("couper le relais, ou changer d'agent, ferme ce que le clone proposait", async () => {
     const { jeton, titulaire } = await avecAgent("relais-coupe@exemple.fr");
     for (const c of [{ relais: false }, { agent: 1 }]) {
       const id = await creer(jeton, remet("Prêt.", [MAIL]));
       await echoir(titulaire, id);
-      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'")).toEqual([{ n: 1 }]);
+      // Une proposition de l'agent lui-même, dans la même routine : elle reste.
+      await dans(titulaire, async (m) =>
+        m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) SELECT derniere_tache, 'mails', 'agir', 'archiver_mail', '', '', ?, ? FROM routines WHERE id = ?", Date.now(), Date.now() + 3600_000, id),
+      );
+      const attend = () => lignes(titulaire, "SELECT outil FROM a_valider WHERE etat = 'en_attente' ORDER BY id");
+      expect(await attend()).toEqual([{ outil: "envoyer_mail" }, { outil: "archiver_mail" }]);
       expect((await appel(`/routines/${id}`, jeton, c, "PUT")).corps).toMatchObject({ relais: false, relais_etat: null });
-      expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'")).toEqual([{ n: 0 }]);
+      expect(await attend()).toEqual([{ outil: "archiver_mail" }]);
+      await dans(titulaire, async (m) => m.sql("DELETE FROM a_valider"));
     }
   });
 

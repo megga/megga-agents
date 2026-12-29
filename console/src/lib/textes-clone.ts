@@ -561,7 +561,7 @@ export const TC = {
     passerLeRelais: (clone: string) => `Passer le relais à\u00A0${clone}`,
     relaisSous: (agent: string, clone: string) => `${agent} prépare, ${clone} écrit les messages et vous les propose dans À\u00A0valider. Une tâche de plus à chaque fois.`,
     relaisEtat: (clone: string, etat: string) => `${clone}, ${etat}`,
-    relaisSansRemise: "rien reçu, le travail n'est pas allé au bout",
+    relaisSansRemise: "rien reçu",
     relaisIncomplet: "Relais non passé",
     voir: "Voir",
     mettreEnPause: "Mettre en pause",

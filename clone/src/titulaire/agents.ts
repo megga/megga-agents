@@ -662,8 +662,11 @@ export async function tacheDe(
   // Ses services branchés à ouvrir, ses applications à connecter : la consigne ne lui dit qu'il a des applications que s'il en a.
   // Une routine à relais (`sansEnvoi`, routines.ts) : ni mail, ni invitation, ni un workflow qui en envoie ; c'est le clone qui les
   // propose. `creer_evenement` peut inviter : son genre dépend de l'appel.
-  const outils = outilsDe(outilsGardes(l.outils)).filter((o) => !options.sansEnvoi || (o.genre !== "envoyer" && typeof o.genre !== "function"));
-  const lien = applications.length ? lienDe(m, applications, cartes, outils.every((o) => o.genre === "lire")) : null;
+  const siens = outilsDe(outilsGardes(l.outils));
+  const outils = siens.filter((o) => !options.sansEnvoi || (o.genre !== "envoyer" && typeof o.genre !== "function"));
+  // Ne fait-il que lire ? Selon la liste choisie par le titulaire : un envoi laissé au clone ne lui retire pas ses applications.
+  const lecture = siens.every((o) => o.genre === "lire");
+  const lien = applications.length ? lienDe(m, applications, cartes, lecture) : null;
   if ("catalogue" in s) {
     const connu = specialiste(definition(), s.catalogue);
     const texte = gabarit(definition(), s.catalogue);
@@ -685,7 +688,7 @@ export async function tacheDe(
   // (`sansLeTitulaire`), seulement ceux qui n'ont pas besoin du titulaire.
   const lance =
     "catalogue" in s
-      ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture: outils.every((x) => x.genre === "lire") }, options)
+      ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture }, options)
       : undefined;
   const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
