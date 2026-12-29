@@ -286,12 +286,26 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
     ["jean\u00ADpierre@exemple.ch", []],
     ["o'brien@exemple.ch, O\u2019Brien@exemple.ch", []],
     ["paul&anne@exemple.ch", []],
+    ["o\u00B4brien@exemple.ch, o\u2018brien@exemple.ch, o\u2032brien@exemple.ch", []],
+    // La variante pleine chasse d'un signe, un point médian, un autre « @ », une espace de largeur nulle.
+    ["jean\uFF0Epierre@exemple.ch, jean\uFF3Fpierre@exemple.ch, jean\u00B7pierre@exemple.ch", []],
+    ["jean@pierre@exemple.ch", []],
+    ["jean\uFEFFpierre@exemple.ch", []],
+    // Coupée en fin de ligne, comme dans un texte copié d'un PDF.
+    ["jean-\npierre@exemple.ch, jean\u2010 \n pierre@exemple.ch, jean\u00AD\npierre@exemple.ch", []],
     // À droite aussi : le domaine d'un autre.
     ["anne@mail.exemple\u2011pro.ch", []],
     ["anne@exemple.ch\u2011pro.com", []],
+    ["anne@exemple.co\uFF0Euk, anne@exemple.co\u3002uk, anne@exemple.co.\u200Buk, anne@exemple.co.\u2011uk", []],
+    ["anne@exemple.co_pro.ch, anne@exemple.ch@pirate.example", []],
     // Entières, elles se lisent comme avant.
     ["Écris à Jean-Pierre@exemple.ch, puis à <anne@exemple-pro.ch>.", ["jean-pierre@exemple.ch", "anne@exemple-pro.ch"]],
     ["(rémi+devis@mail.exemple.co.uk) ; 'paul@exemple.ch' ; mailto:lea@exemple.ch?", ["rémi+devis@mail.exemple.co.uk", "paul@exemple.ch", "lea@exemple.ch"]],
+    ["Contacts :\n- anne@exemple.ch\n\u2013 paul@exemple.ch\nMerci - lea@exemple.ch", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch"]],
+    ["Anne <anne@exemple.ch>,Paul <paul@exemple.ch>;lea@exemple.ch,«\u00A0luc@exemple.ch\u00A0» [marie@exemple.ch](mailto:marie@exemple.ch) “max@exemple.ch”.", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch", "luc@exemple.ch", "marie@exemple.ch", "marie@exemple.ch", "max@exemple.ch"]],
+    // Entre guillemets échappés : un appel écrit en JSON dans une demande confiée à un agent.
+    ['{\\"a\\":\\"anne@exemple.ch\\"}', ["anne@exemple.ch"]],
+    ["anne@exemple.ch! paul@exemple.ch\u2026 (lea@exemple.ch.) luc@exemple.ch/", ["anne@exemple.ch", "paul@exemple.ch", "lea@exemple.ch", "luc@exemple.ch"]],
   ];
   it.each(LUES)("%j : entière, ou pas lue", (texte, lues) => {
     expect(adresses(texte)).toEqual(lues);
@@ -300,6 +314,39 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
   it("le champ d'un destinataire n'en rend jamais un morceau", () => {
     for (const a of ["jean\u2010pierre@exemple.ch", "jean\u2011pierre@exemple.ch", "Jean <jean\u2011pierre@exemple.ch>"]) expect(adresseSeule(a)).toBeNull();
     expect(adresseSeule("Jean\u2011Pierre <jean-pierre@exemple.ch>")).toBe("jean-pierre@exemple.ch");
+  });
+
+  it("un signe qui se lit comme un autre, ou qui ne se voit pas : l'adresse montrée ne serait pas celle qui part", () => {
+    // Le signe kelvin devient « k » en minuscules ; U+3164 est une lettre sans dessin.
+    for (const a of ["mar\u212A@exemple.ch", "Mark <mar\u212A@exemple.ch>", "\uFF4Dark@exemple.ch", "mark\u3164@exemple.ch"]) {
+      expect(adresseSeule(a)).toBeNull();
+      expect(adresses(a)).toEqual([]);
+    }
+    expect(adresseSeule("Mark@Exemple.ch")).toBe("mark@exemple.ch");
+    expect(adresseSeule("rémi@exemple.ch")).toBe("rémi@exemple.ch");
+  });
+
+  it("dans un mail envoyé, seule l'adresse d'un destinataire le rend connu : ni son nom, ni une adresse coupée", async () => {
+    const { titulaire } = await inscrire("tirets-envoyes@exemple.fr");
+    const noter = async (a: string) =>
+      runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+        const m = (o as unknown as { m: Magasin }).m;
+        m.sql(
+          "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion) VALUES ('envoye', ?, ?, ?, ?, ?, 1, 1)",
+          await m.c("tirets-envoyes@exemple.fr", "mails:de"), await m.c(a, "mails:a"), await m.c("x", "mails:sujet"), await m.c("y", "mails:corps"), Date.now(),
+        );
+      });
+    // Un champ gardé à 300 signes, coupé juste avant la dernière lettre de « compta@fournisseur.com ».
+    const fin = ", compta@fournisseur.com";
+    const coupe = `${"a".repeat(300 - fin.length + 1 - "@exemple.org".length)}@exemple.org${fin}`.slice(0, 300);
+    expect(coupe.endsWith("compta@fournisseur.co")).toBe(true);
+    await noter('"Marc drop@pirate.example" <marc@client.example>');
+    await noter("Marc (depot@pirate.example) <marc@client.example>, Luc <luc@client.example>");
+    await noter(coupe);
+    const inconnus = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) =>
+      destinatairesInconnus((o as unknown as { m: Magasin }).m, "creer_evenement", { avec: ["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co", "marc@client.example", "luc@client.example"] }, []),
+    );
+    expect(inconnus).toEqual(["drop@pirate.example", "depot@pirate.example", "compta@fournisseur.co"]);
   });
 
   it("une adresse tronquée, dans la demande ou dans un mail envoyé, ne rend personne connu", async () => {
@@ -326,7 +373,7 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
     expect(inconnus).toEqual({ demande: ["pierre@exemple.ch"], envoye: ["laure@exemple.ch"], nommee: [], connue: [] });
   });
 
-  it.each(["\u2010", "\u2011"])("un envoi (%j) est proposé, et l'adresse montrée est celle qui part", async (tiret) => {
+  it.each(["\u2010", "\u2011", "\uFE63", "\uFF0D"])("un envoi (%j) est proposé, et l'adresse montrée est celle qui part", async (tiret) => {
     const { jeton, titulaire } = await inscrire(`tirets-envoi-${tiret.codePointAt(0)}@exemple.fr`);
     const a = await outil(jeton, "envoyer_mail", { a: `jean${tiret}pierre@exemple.ch`, sujet: "x", corps: "y" });
     expect(a.decision).toBe("proposer");
@@ -338,6 +385,20 @@ describe("une adresse écrite avec un autre tiret que « - »", () => {
       return Promise.all(m.sql<{ a_c: string }>("SELECT a_c FROM mails WHERE sens = 'envoye'").map((x) => m.d(x.a_c, "mails:a")));
     });
     expect(partis).toEqual(["jean-pierre@exemple.ch"]);
+  });
+
+  it("l'envoi permis sans accord : une adresse tronquée l'attend quand même, l'adresse entière part", async () => {
+    const { jeton, titulaire } = await inscrire("tirets-seul@exemple.fr");
+    await appel("/autonomie/domaine", jeton, { domaine: "mails", niveau: "agir" }, "PUT");
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => {
+      const m = (o as unknown as { m: Magasin }).m;
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES ('t', 'mails', 'envoyer', ?, 'fait', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now() - 86_400_000);
+    });
+    // La demande porte l'appel du faux modèle : l'adresse visée y est écrite en \\u0040, donc jamais nommée telle quelle.
+    const viser = async (a: string, sujet: string) =>
+      ((await appel("/messages", jeton, { texte: `OUTIL envoyer_mail {"a":"${a.replace("@", "\\u0040")}","sujet":"${sujet}","corps":"y"}` })).corps as Json).actions.find((x: Json) => x.outil === "envoyer_mail");
+    expect(await viser("pierre@exemple.ch", "Pour jean\u2011pierre@exemple.ch")).toMatchObject({ decision: "proposer", raison: "Un destinataire est nouveau pour moi." });
+    expect(await viser("jean-pierre@exemple.ch", "Pour jean-pierre@exemple.ch")).toMatchObject({ decision: "agir" });
   });
 
   it("les invités d'un événement, de même", async () => {
