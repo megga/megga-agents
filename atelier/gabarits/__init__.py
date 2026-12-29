@@ -182,6 +182,7 @@ CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g i
 # garde-fou change (tests/test_lot11.py le vérifie).
 ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
+    "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
 })
 
 
