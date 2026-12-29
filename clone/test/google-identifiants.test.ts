@@ -18,10 +18,12 @@ import { journal, viderJournaux } from "./c3-outils";
 type Json = Record<string, any>;
 type Tirage = ReturnType<typeof crypto.randomUUID>;
 
-/** Un tirage que le contrôle de la classe A prend pour un numéro, et un autre où il lit un prénom connu. */
+/** Un tirage qui a la clé d'un numéro, et un autre où le contrôle lit un prénom connu. */
 const COMME_UN_NUMERO: Tirage = "07f99ed9-cf26-4b98-93c3-d00936c3e080";
 const COMME_UN_PRENOM: Tirage = "1b9d6bcd-edda-4b2d-9b5d-ab8dfbbd4bed";
 const EDDA: Connu = { genre: "personne", valeur: "Edda Muster" };
+/** Une carte d'essai dans un identifiant : le contrôle la lit toujours, alors qu'un UUID entier n'est plus lu comme un numéro. */
+const UNE_CARTE = "abc-4111-1111-1111-1111";
 
 const REGLAGES = {
   GOOGLE_API_KEY: "cle-google-essai", MODELE_GOOGLE_LEGER: "gemini-3.5-flash-lite", MODELE_GOOGLE_STANDARD: "gemini-4-hydrogen", MODELE_GOOGLE_DIFFICILE: "gemini-4-carbon",
@@ -70,8 +72,8 @@ const TIRAGES = [
 ] as const;
 
 describe("l'identifiant donné par MEGGA", () => {
-  it("les deux tirages, écrits tels quels, seraient pris pour une donnée", () => {
-    expect(contientA(`appel_${COMME_UN_NUMERO}`)).toBe(true);
+  it("un numéro ou un prénom connu, écrits tels quels, seraient pris pour une donnée", () => {
+    expect(contientA(`appel_${UNE_CARTE}`)).toBe(true);
     expect(fuite(`appel_${COMME_UN_PRENOM}`, nouvelleTable(), [EDDA])).toBe("personne");
   });
 
@@ -90,7 +92,6 @@ describe("l'identifiant donné par MEGGA", () => {
       return ((x ^ (x >>> 14)) >>> 0).toString(16).padStart(8, "0");
     };
     const tirages = Array.from({ length: 5_000 }, () => [mot(), mot(), mot(), mot()].join("").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5") as Tirage);
-    expect(tirages.filter((t) => contientA(`appel_${t}`)).length).toBeGreaterThan(0);
     const tirage = vi.spyOn(crypto, "randomUUID");
     for (const t of tirages) {
       tirage.mockReturnValueOnce(t);
@@ -127,7 +128,7 @@ describe("l'identifiant donné par MEGGA", () => {
 
 describe("l'identifiant choisi par Google", () => {
   it.each([
-    ["un numéro", COMME_UN_NUMERO, "fuite-evitee:classe-A"],
+    ["un numéro", UNE_CARTE, "fuite-evitee:classe-A"],
     ["un prénom connu", COMME_UN_PRENOM, "fuite-evitee:personne"],
   ] as const)("reste contrôlé, même à la forme de ceux de MEGGA : lu comme %s, le tour reste sur les modèles maison", async (_, tirage, motif) => {
     const id = `appel_${tirage}`;
