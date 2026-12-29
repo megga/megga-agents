@@ -211,7 +211,7 @@ describe("Stripe relivré et la rotation par l'administration (relecture de C1.7
     const { hmac } = await import("../src/titulaire/chiffrement");
     const { titulaire } = await inscrire("relivre@exemple.fr");
     const stripe = async (evt: unknown) => {
-      const corps = JSON.stringify(evt);
+      const corps = JSON.stringify({ livemode: true, ...(evt as object) });
       const t = Math.floor(Date.now() / 1000);
       return SELF.fetch("https://clone.megga.ai/stripe", { method: "POST", headers: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` }, body: corps });
     };

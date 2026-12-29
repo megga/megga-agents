@@ -80,6 +80,16 @@ describe("la racine", () => {
     expect(await arrivee(CONSOLE, s)).toBe(vers);
   });
 
+  it("un compte marqué (adresse à prouver) va d'abord au code reçu par e-mail, même si sa session ne l'attend pas", async () => {
+    for (const id of ["chef", "titulaire"]) {
+      await db.ecrire("INSERT INTO admin_adresse_a_prouver (utilisateur, depuis) VALUES (?, ?)", id, "2026-12-26T10:00:00.000Z");
+      expect(await arrivee(APP, session(id)), id).toBe(`https://${CONSOLE}/admin/connexion/code-mail`);
+      vi.stubEnv("APP_URL", "");
+      expect(await arrivee(CONSOLE, session(id)), id).toBe("/admin/connexion/code-mail");
+      vi.stubEnv("APP_URL", `https://${APP}`);
+    }
+  });
+
   it("ne lit pas la base sans session, ni avant le code reçu par e-mail", async () => {
     await arrivee(APP, null);
     await arrivee(APP, session("chef", true));

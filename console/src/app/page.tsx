@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { espaceDArrivee } from "@/lib/accueil";
 import { adresseDeLEquipe } from "@/lib/admin/entree";
-import { accesDe } from "@/lib/admin/membres";
+import { accesDe, adresseAProuver } from "@/lib/admin/membres";
 import { codeMailAttendu, PAGE_CODE_MAIL, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
@@ -20,6 +20,8 @@ export default async function Racine() {
   // Un membre entré par son mot de passe seul : le code reçu par e-mail d'abord (sur l'adresse de l'admin).
   if (codeMailAttendu(s)) redirect(versConsole(PAGE_CODE_MAIL, h));
   const b = await pret();
+  // Un membre invité qui n'a pas encore prouvé son adresse : le même code d'abord, d'une session à l'autre.
+  if (await adresseAProuver(b, s.user.id)) redirect(versConsole(PAGE_CODE_MAIL, h));
   // Le titulaire d'un clone : son clone, sur l'espace client.
   if (await cloneDe(b, s.user.id)) redirect(versApp("/clone", h));
   // Un compte né de Google, Microsoft ou Apple, pas encore fini : « Presque fini ».

@@ -14,7 +14,7 @@ import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { prechauffer } from "./prechauffage";
-import { accesDe } from "./membres";
+import { accesDe, adresseAProuver } from "./membres";
 import { TA } from "./textes";
 import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
 import { entetes, surApp, versApp } from "@/lib/hotes";
@@ -176,6 +176,8 @@ function gardeDe<P extends Record<string, string>>(
     // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail.
     if (codeMailAttendu(s)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const db = await pret();
+    // Un membre qui n'a pas prouvé son adresse, même si sa session ne porte pas la marque : la table fait foi.
+    if (await adresseAProuver(db, s.user.id)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const params = await ctx.params;
     const geste = ({ corps, borner }: Lu) => {
       let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
@@ -270,7 +272,7 @@ export async function gardeMembrePage(droit?: Droit, client?: string): Promise<A
   // mène à /admin.
   if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
   // Entré par son mot de passe seul : le code reçu par e-mail d'abord.
-  if (codeMailAttendu(s)) redirect(PAGE_CODE_MAIL);
+  if (codeMailAttendu(s) || (await adresseAProuver(await pret(), s.user.id))) redirect(PAGE_CODE_MAIL);
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;
