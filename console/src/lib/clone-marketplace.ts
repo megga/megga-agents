@@ -9,6 +9,7 @@
 
 import table from "./clone-marketplace.json";
 import repartition from "./clone-marketplace-familles.json";
+import type { Portrait } from "./clone-accueil";
 import { PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
 import { CATEGORIES, plat, specialiste } from "./clone-specialistes";
 import { TC } from "./textes-clone";
@@ -54,10 +55,29 @@ const METIERS = new Map(
 /** Les métiers d'une famille : sa vitrine, puis les autres par ordre alphabétique. */
 export const metiersDe = (cle: string): readonly FicheMarketplace[] => METIERS.get(cle) ?? [];
 
-/** « Pour vous », dans l'ordre : les trois métiers de la planche, la relève, puis les vitrines. */
-const CANDIDATS = fiches([...new Set([...table.pourVous, ...repartition.releve, ...FAMILLES.flatMap((x) => x.vitrine)])]);
-/** Les trois premiers qui ne sont pas encore dans l'équipe. */
-export const pourVous = (pris: { has(id: string): boolean }): FicheMarketplace[] => CANDIDATS.filter((f) => !pris.has(f.id)).slice(0, 3);
+/**
+ * Ce que fait le titulaire (la planche, METIER et MOTS) : sa clé, les mots qui le disent, à plat, et les spécialistes qui lui
+ * vont, dans l'ordre. La première vaut quand rien ne le dit.
+ */
+type Profession = { cle: string; mots: string[]; specialistes: string[] };
+const PROFESSIONS: readonly Profession[] = repartition.professions;
+
+/**
+ * La profession que dit son portrait : le premier mot reconnu dans le travail qu'il a décrit à l'onboarding (« accueil ») ou
+ * dans Apprendre (« seance »), ou qu'il a corrigé ou confirmé depuis (« dit »). Un métier seulement lu dans un mail ne compte pas.
+ */
+export function professionDe({ faits }: Pick<Portrait, "faits">): string | null {
+  const dits = faits.filter((f) => f.attribut === "métier" && ["accueil", "seance", "dit"].includes(f.source));
+  const travail = plat(dits.map((f) => f.valeur).join("\n"));
+  const lues = PROFESSIONS.flatMap((x) => x.mots.map((mot) => ({ cle: x.cle, ou: travail.indexOf(mot) }))).filter((x) => x.ou >= 0);
+  return lues.sort((a, b) => a.ou - b.ou)[0]?.cle ?? null;
+}
+
+/** « Pour vous » : les spécialistes de sa profession, puis les vitrines ; les trois premiers qui ne sont pas encore dans l'équipe. */
+export const pourVous = (pris: { has(id: string): boolean }, profession: string | null): FicheMarketplace[] => {
+  const { specialistes } = PROFESSIONS.find((x) => x.cle === profession) ?? PROFESSIONS[0];
+  return fiches([...new Set([...specialistes, ...FAMILLES.flatMap((x) => x.vitrine)])]).filter((f) => !pris.has(f.id)).slice(0, 3);
+};
 
 /** Un rayon : les six premiers métiers d'une famille, sans ceux que « Pour vous » montre déjà. */
 export const rayonDe = (cle: string, sauf: readonly FicheMarketplace[]): FicheMarketplace[] => metiersDe(cle).filter((f) => !sauf.includes(f)).slice(0, 6);
@@ -85,12 +105,12 @@ const NOMS_PROPRES = new Set(["Apple", "Instagram", "Reddit", "X", "Xiaohongshu"
 /**
  * La question de la confirmation (la planche) : « Ajouter gardien de marque à vos agents ? » (la planche écrit « à votre équipe » ; un seul mot, « agent », docs/clones-et-agents.md, règle 2). La planche met la première
  * lettre en minuscule ; un nom propre (« Instagram ») ou un premier mot qui porte une autre majuscule (« LinkedIn », « CV »)
- * garde la sienne.
+ * garde la sienne. En deux morceaux : trop longue pour une ligne, elle se coupe entre les deux, jamais dans le nom.
  */
-export function questionAjout(nom: string): string {
+export function questionAjout(nom: string): [geste: string, suite: string] {
   const premier = nom.split(/\s/)[0] ?? "";
   const garder = NOMS_PROPRES.has(premier) || /\p{Lu}/u.test(premier.slice(1));
-  return `Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)} à vos agents\u00A0?`;
+  return [`Ajouter ${garder ? nom : nom.charAt(0).toLowerCase() + nom.slice(1)}`, "à vos agents\u00A0?"];
 }
 
 /**

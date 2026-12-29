@@ -31,5 +31,36 @@
       "vitrine": ["engineering-cms-developer", "engineering-mobile-app-builder", "engineering-wordpress-performance", "engineering-it-service-manager", "security-secrets-credential-engineer", "engineering-data-visualization-engineer", "engineering-wordpress-shopping-cart", "engineering-payments-billing-engineer", "security-incident-responder"]
     }
   ],
-  "releve": ["specialized-chief-of-staff", "customer-service", "sales-outbound-strategist"]
+  "professions": [
+    {
+      "cle": "graphiste",
+      "mots": ["graphi", "illustr", "design", "logo"],
+      "specialistes": ["sales-proposal-strategist", "marketing-instagram-curator", "specialized-pricing-analyst", "finance-bookkeeper-controller", "sales-outbound-strategist"]
+    },
+    {
+      "cle": "agent-immobilier",
+      "mots": ["immobili"],
+      "specialistes": ["real-estate-buyer-seller", "sales-outbound-strategist", "sales-pipeline-analyst", "marketing-instagram-curator", "marketing-content-creator"]
+    },
+    {
+      "cle": "comptable",
+      "mots": ["comptab", "fiduciaire"],
+      "specialistes": ["finance-tax-strategist", "legal-billing-time-tracking", "support-analytics-reporter", "finance-bookkeeper-controller", "specialized-document-generator"]
+    },
+    {
+      "cle": "avocat",
+      "mots": ["avocat", "juriste", "juridique", "notaire"],
+      "specialistes": ["legal-client-intake", "legal-document-review", "legal-billing-time-tracking", "project-management-meeting-notes-specialist", "specialized-document-generator"]
+    },
+    {
+      "cle": "medecin",
+      "mots": ["medecin", "medical", "docteur", "therap", "physio", "osteo", "dentist", "infirmi"],
+      "specialistes": ["healthcare-customer-service", "medical-billing-coding-specialist", "healthcare-marketing-compliance", "project-management-meeting-notes-specialist", "customer-service"]
+    },
+    {
+      "cle": "restaurateur",
+      "mots": ["restaura", "cuisin", "traiteur", "bistro", "brasserie", "hotel"],
+      "specialistes": ["hospitality-guest-services", "supply-chain-strategist", "marketing-instagram-curator", "support-finance-tracker", "customer-service"]
+    }
+  ]
 }

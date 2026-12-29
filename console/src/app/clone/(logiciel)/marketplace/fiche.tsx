@@ -26,13 +26,15 @@ const ENTREE =
 const SUR_LA_BARRE = "max-[700px]:bottom-[68px]";
 const TITRE = "m-0 mb-2.5 text-[13px] leading-[18px] font-medium text-c-texte-2";
 
-export function Fiche({ f, equipe, cachee, fermer, retour, children }: {
+export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
   /** Le métier montré ; null : la fiche est fermée. */
   f: FicheMarketplace | null;
   equipe: Equipe;
   /** La question de l'ajout a pris sa place. */
   cachee: boolean;
   fermer: () => void;
+  /** La fermer sans toucher à l'historique : un retour en arrière annulerait la navigation qui part. */
+  partir: () => void;
   /** Ce qui reprend le focus à la fermeture. */
   retour: (id: string) => HTMLElement | null;
   /** La question de l'ajout, imbriquée : elle se pose sur le voile de la fiche. */
@@ -44,11 +46,11 @@ export function Fiche({ f, equipe, cachee, fermer, retour, children }: {
   useEffect(() => {
     if (!f) return;
     const clic = (e: MouseEvent) => {
-      if (e.target instanceof Element && e.target.closest("nav")) fermer();
+      if (e.target instanceof Element && e.target.closest("nav a, nav button")) partir();
     };
     document.addEventListener("click", clic);
     return () => document.removeEventListener("click", clic);
-  }, [f, fermer]);
+  }, [f, partir]);
 
   return (
     <Dialog open={!!f} onOpenChange={(o) => !o && fermer()} modal="trap-focus">
@@ -67,8 +69,9 @@ export function Fiche({ f, equipe, cachee, fermer, retour, children }: {
               // Le focus déjà parti ailleurs y reste : « Tout voir » retrouvé, « Nouvel agent », la barre du bas.
               if (ici && ici !== document.body && !fenetre.current?.contains(ici)) return false;
               const el = montree && retour(montree.id);
-              // Au toucher, le champ ouvrirait le clavier.
-              return el && !(geste === "touch" && el instanceof HTMLInputElement) ? el : false;
+              // Au toucher, le champ ouvrirait le clavier ; le retour du navigateur ne dit pas son geste.
+              const tactile = geste === "touch" || (!geste && matchMedia("(pointer: coarse)").matches);
+              return el && !(tactile && el instanceof HTMLInputElement) ? el : false;
             }}
             className={`relative flex max-h-full w-[540px] max-w-full flex-col overflow-hidden rounded-[24px] outline-none max-[700px]:max-h-[90%] max-[700px]:w-full max-[700px]:rounded-b-none ${ENTREE} ${cachee ? "invisible" : ""}`}
           >
@@ -94,7 +97,7 @@ export function Fiche({ f, equipe, cachee, fermer, retour, children }: {
                     </svg>
                   </DialogClose>
                 </div>
-                <div className="flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain p-6 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] max-[700px]:px-4">
+                <div className="flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain p-6 text-balance [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] max-[700px]:px-4">
                   <section>
                     <h3 className={TITRE}>{T.fait}</h3>
                     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">

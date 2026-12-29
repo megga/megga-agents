@@ -103,7 +103,8 @@ export function Ligne({ f, choisi, voir, equipe }: Props) {
 
 /**
  * L'icône et le bouton tiennent la première rangée, le texte la seconde : les boutons des trois cartes sont à la même hauteur,
- * quelle que soit la longueur du texte. Une liste étroite met tout sur une rangée.
+ * quelle que soit la longueur du texte. Une liste étroite met tout sur une rangée ; une phrase qui va à la ligne n'y laisse pas
+ * un mot seul.
  */
 export function Carte({ f, choisi, voir, equipe }: Props) {
   return (
@@ -113,7 +114,7 @@ export function Carte({ f, choisi, voir, equipe }: Props) {
     >
       <Voir f={f} voir={voir} />
       <Icone id={f.id} className="col-start-1 row-start-1 size-12" />
-      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
+      <span className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 text-balance @min-[720px]/liste:col-span-full @min-[720px]/liste:row-start-2">
         <b className={`line-clamp-2 ${NOM}`}>{f.nom}</b>
         <span className={`line-clamp-2 ${PHRASE}`}>{f.phrase}</span>
       </span>

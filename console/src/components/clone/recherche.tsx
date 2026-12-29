@@ -703,8 +703,11 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
         arreter.current = eclater(() => ligneReglages(ligne) ?? (repli ? ligneReglages(repli) : null), 680, focusLigne, 100);
       }
     } else {
-      viser({ ecran: "marketplace", id: x.id });
-      router.push("/clone/marketplace");
+      // La fiche a son adresse. Déjà sur la Marketplace, elle s'ouvre sans repasser par le serveur (Next suit history.pushState),
+      // et la fermer revient à la liste d'où l'on vient (`fiche` : marketplace/ecran.tsx).
+      const adresse = `/clone/marketplace?fiche=${encodeURIComponent(x.id)}`;
+      if (window.location.pathname === "/clone/marketplace") window.history.pushState({ fiche: true }, "", adresse);
+      else router.push(adresse);
     }
   };
 
@@ -785,7 +788,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                     ecrire("");
                     reprendre();
                   }}
-                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-piste hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                  className="absolute top-1/2 right-2.5 -mt-4 grid size-8 place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 hover:bg-c-piste hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                 >
                   <IconeClone nom="retirer" className="size-4" />
                 </button>
@@ -794,7 +797,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
             <button
               type="button"
               onClick={fermer}
-              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid max-[700px]:block"
+              className="hidden h-11 flex-none border-0 bg-transparent px-1.5 text-[15px] font-medium text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid max-[700px]:block"
             >
               {T.annuler}
             </button>
@@ -851,7 +854,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                               setActif(null);
                               reprendre();
                             }}
-                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-piste [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                            className="absolute top-1/2 right-3 -mt-[15px] grid size-[30px] place-items-center rounded-full border-0 bg-transparent p-0 text-c-texte-3 opacity-0 transition-opacity duration-150 ease-[ease] group-hover/el:opacity-100 hover:bg-c-piste [@media(hover:none)]:opacity-100 hover:text-c-texte focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                           >
                             <IconeClone nom="retirer" className="size-3.5" />
                           </button>
@@ -866,7 +869,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
                         setVoir(s.cle);
                         reprendre();
                       }}
-                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[10px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-survol hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte focus-visible:outline-solid"
+                      className="mb-0.5 ml-1.5 inline-flex h-[34px] items-center gap-0.5 self-start rounded-[10px] border-0 bg-transparent pr-2 pl-2.5 text-[13px] font-medium text-c-texte-2 hover:bg-c-survol hover:text-c-texte focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent focus-visible:outline-solid"
                     >
                       {s.voirN === "plus" ? T.voirPlus : T.voirLes(s.voirN)}
                       <IconeClone nom="chevronDroite" className="size-3.5" />

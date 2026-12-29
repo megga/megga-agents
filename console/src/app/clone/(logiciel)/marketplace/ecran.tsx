@@ -4,25 +4,28 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgents } from "@/components/clone/agents";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
-import { useCible } from "@/lib/clone-cible";
 import { FAMILLES, type FicheMarketplace, familleConnue, ficheDe, metiersMontres, nomCommePrenom, pourVous, questionAjout, rayonDe } from "@/lib/clone-marketplace";
 import { TC } from "@/lib/textes-clone";
 import { Fiche, useDerniere } from "./fiche";
 import { Carte, type Equipe, Icone, icone, Ligne } from "./metier";
 
-// La Marketplace (toile « Logiciel du clone », planche Marketplace allégée, 29.12.2026) : l'en-tête (titre, « Chercher un
-// métier »), « Pour vous », puis un rayon par famille. « Tout voir » ouvre une famille, avec les puces ; une recherche porte sur
-// tout le catalogue. « Ajouter » crée l'agent par la route des agents (POST /api/clone/agents) : son prénom est le nom du
-// métier, sa spécialité le spécialiste du catalogue, son image l'icône du métier, comme la planche. Un spécialiste déjà parmi
-// les agents (un agent qui porte son identifiant de catalogue) montre « Ouvrir » : sa conversation (docs/clones-et-agents.md,
-// lot 2). La liste des agents est celle de la coquille, relue par la route.
+// La Marketplace (toile « Logiciel du clone », planche Marketplace allégée, 20.12.2026) : l'en-tête (titre, « Chercher un
+// métier »), « Pour vous », puis un rayon par famille. « Tout voir » ouvre une famille, avec les puces. L'adresse dit la famille
+// et la fiche ouvertes (?famille=, ?fiche=), chacune avec son pas en arrière. « Ajouter » crée l'agent par la route des agents
+// (POST /api/clone/agents) : son prénom est le nom du métier, sa spécialité le spécialiste du catalogue, son image l'icône du
+// métier, comme la planche. Un spécialiste déjà parmi les agents (un agent qui porte son identifiant de catalogue) montre
+// « Ouvrir » : sa conversation (docs/clones-et-agents.md, lot 2). La liste des agents est celle de la coquille, relue par la
+// route.
 //
-// Écarts voulus. « Ajouter » se voit toujours dans « Pour vous » (la planche le cache jusqu'au survol). La fiche dit la famille,
-// pas la catégorie du catalogue. Un nom de métier qui ne peut pas être un prénom (trois sur 283) ouvre « Nouvel agent », la
-// spécialité déjà choisie. Un refus de la route se dit dans la fenêtre (la planche n'en a pas).
+// Écarts voulus. « Ajouter » se voit toujours sur les trois cartes (la planche le cache jusqu'au survol). La recherche porte sur
+// tout le catalogue et cache les puces (la planche filtre dans la famille ouverte). La fiche dit la famille, pas la catégorie du
+// catalogue. Un nom de métier qui ne peut pas être un prénom (trois sur 283) ouvre « Nouvel agent », la spécialité déjà
+// choisie. Un refus de la route se dit dans la fenêtre (la planche n'en a pas).
 
 const T = TC.marketplace;
 const CHEMIN = "/clone/marketplace";
+/** La fiche que nomme une adresse ; un identifiant inconnu n'en nomme aucune. */
+const ficheNommee = (p: { get(cle: string): string | null } | null) => ficheDe(p?.get("fiche") ?? "") ?? null;
 
 /** L'icône du métier, envoyée comme image importée de l'agent (WebP, quelques Ko). */
 async function imageDuMetier(id: string): Promise<{ type: string; image: string } | null> {
@@ -72,11 +75,21 @@ function Rayon({ titre, famille, toutVoir, children }: { titre: string; famille?
   );
 }
 
+/** La question de l'ajout : chaque morceau garde sa ligne entière tant qu'il y tient. */
+function Question({ nom }: { nom: string }) {
+  const [geste, suite] = questionAjout(nom);
+  return (
+    <>
+      <span className="inline-block">{geste}</span> <span className="inline-block">{suite}</span>
+    </>
+  );
+}
+
 /** Deux colonnes, et les trois cartes de front, seulement si la liste a la place : 720 px. */
 const LIGNES = "m-0 grid list-none grid-cols-1 gap-x-2 gap-y-1 p-0 @min-[720px]/liste:grid-cols-2";
 const CARTES = "m-0 grid list-none grid-cols-1 gap-2 px-3 py-0 @min-[720px]/liste:grid-cols-3 @min-[720px]/liste:gap-3";
 
-export function EcranMarketplace() {
+export function EcranMarketplace({ profession }: { /** Ce que fait le titulaire, pour « Pour vous » : sa clé, ou null. */ profession: string | null }) {
   const { agents, relire, creer, ouvrirCreation } = useAgents();
   const [q, setQ] = useState("");
   const [ouverte, setOuverte] = useState<FicheMarketplace | null>(null);
@@ -104,12 +117,21 @@ export function EcranMarketplace() {
   }, [agents]);
 
   // La famille ouverte est celle de l'adresse. Les Réglages, qui passent devant l'écran, ont la leur : la dernière famille reste.
-  const demandee = familleConnue(useSearchParams()?.get("famille"));
+  const params = useSearchParams();
+  const demandee = familleConnue(params?.get("famille"));
   const ici = usePathname() === CHEMIN;
   const [famille, setFamille] = useState(demandee);
   if (ici && demandee !== famille) {
     setFamille(demandee);
     setQ("");
+  }
+  // La fiche aussi. Un geste l'ouvre ou la ferme tout de suite, et Next suit l'adresse un instant après : seule une adresse qui
+  // change compte alors. Pendant l'envoi d'un ajout, rien ne se ferme.
+  const nommee = ici ? ficheNommee(params) : null;
+  const [suivie, setSuivie] = useState<FicheMarketplace | null>(null);
+  if (nommee !== suivie && !(ici && envoi)) {
+    setSuivie(nommee);
+    setOuverte(nommee);
   }
   // L'écran quitté (Next le garde, caché, avec son état) : ses fenêtres se ferment.
   if (!ici && (ouverte || demande)) {
@@ -119,8 +141,8 @@ export function EcranMarketplace() {
 
   // « Pour vous » : choisis une fois les agents lus, les trois restent les mêmes tant qu'on ne quitte pas l'écran.
   const [trois, setTrois] = useState<readonly FicheMarketplace[] | null>(null);
-  if (ici && lue && !trois) setTrois(pourVous(pris));
-  const une = trois ?? pourVous(pris);
+  if (ici && lue && !trois) setTrois(pourVous(pris, profession));
+  const une = trois ?? pourVous(pris, profession);
 
   // Le spécialiste demandé est entré dans l'équipe (la liste relue après un délai dépassé le montre) : la demande tombe, et la
   // fenêtre ne se rouvre pas si l'agent est supprimé plus tard (un état ajusté pendant le rendu, sans effet).
@@ -173,6 +195,20 @@ export function EcranMarketplace() {
     else window.history.replaceState(null, "", CHEMIN);
   };
 
+  /** L'adresse de la liste, celle que laisse une fiche fermée. */
+  const liste = famille ? `${CHEMIN}?famille=${famille}` : CHEMIN;
+  /** Ouvrir une fiche ajoute un pas en arrière. */
+  const voir = (f: FicheMarketplace) => {
+    setOuverte(f);
+    window.history.pushState({ fiche: true }, "", `${liste}${famille ? "&" : "?"}fiche=${f.id}`);
+  };
+  /** La fermer y revient ; ouverte par son adresse, elle n'a pas la liste derrière elle. */
+  const fermer = () => {
+    setOuverte(null);
+    if (window.history.state?.fiche) window.history.back();
+    else window.history.replaceState(null, "", liste);
+  };
+
   /** La ligne d'un métier, si la liste le montre. */
   const ligneDe = (id: string) => zone.current?.querySelector<HTMLElement>(`[data-voir="${CSS.escape(id)}"]`);
 
@@ -181,7 +217,7 @@ export function EcranMarketplace() {
       if (ouverte) {
         // « Nouvel agent » s'ouvre sous le voile de la fiche, qui se ferme, et rend le focus à ce qui l'avait : la ligne.
         (ligneDe(f.id) ?? champ.current)?.focus({ preventScroll: true });
-        setOuverte(null);
+        fermer();
       }
       ouvrirCreation(f.id);
       return;
@@ -217,31 +253,27 @@ export function EcranMarketplace() {
     if (id && !demande && pris.has(id)) [...document.querySelectorAll<HTMLElement>(`[data-ouvrir="${CSS.escape(id)}"]`)].at(-1)?.focus({ preventScroll: true });
   }, [demande, pris]);
 
-  // Quitter l'écran oublie les trois de « Pour vous » : ils se choisissent de nouveau à son retour.
+  // Quitter l'écran oublie les trois de « Pour vous » et la fiche suivie : à son retour, ils se choisissent de nouveau, et la
+  // fiche est celle de l'adresse.
   useLayoutEffect(
     () => () => {
       arrivee.current = true;
       setTrois(null);
+      setSuivie(null);
     },
     [],
   );
 
-  // Le retour du navigateur ferme la fiche et la question.
+  // Le retour du navigateur montre la fiche de son adresse, ou la ferme, et ferme la question.
   useEffect(() => {
     if (envoi) return;
     const retour = () => {
-      setOuverte(null);
+      setOuverte(ficheNommee(new URLSearchParams(window.location.search)));
       setDemande(null);
     };
     window.addEventListener("popstate", retour);
     return () => window.removeEventListener("popstate", retour);
   }, [envoi]);
-
-  // Un spécialiste choisi dans la recherche : sa fiche s'ouvre (la planche Recherche, versEcran('Marketplace')).
-  useCible("marketplace", (id) => {
-    const f = ficheDe(id);
-    if (f) setOuverte(f);
-  });
 
   const equipe: Equipe = { pris, lue, douteux, ajouter };
   const metiers = metiersMontres(famille, motif);
@@ -249,13 +281,13 @@ export function EcranMarketplace() {
     l.length > 0 && (
       <ul className={LIGNES}>
         {l.map((f) => (
-          <Ligne key={f.id} f={f} choisi={ouverte === f} voir={setOuverte} equipe={equipe} />
+          <Ligne key={f.id} f={f} choisi={ouverte === f} voir={voir} equipe={equipe} />
         ))}
       </ul>
     );
   const posee = useDerniere(demande);
   const question = (
-    <Fenetre ouvert={!!demande} fermer={() => !envoi && setDemande(null)} titre={posee ? questionAjout(posee.nom) : ""}>
+    <Fenetre ouvert={!!demande} fermer={() => !envoi && setDemande(null)} titre={posee && <Question nom={posee.nom} />}>
       {posee && <Icone id={posee.id} className="order-first size-16" />}
       {souci && (
         <p role="status" className="m-0 text-[14px] leading-5 text-[var(--c-rouge-texte)]">
@@ -277,7 +309,7 @@ export function EcranMarketplace() {
     <div className="mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col gap-[18px] px-10 pt-8 @max-[700px]:gap-3 @max-[700px]:px-4 @max-[700px]:pt-1">
       <div className="flex flex-none items-center gap-4 @max-[700px]:flex-wrap @min-[700px]:mb-0.5">
         <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{T.titre}</h1>
-        <label className="ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full [html:not(.souris)_&:has(input:focus-visible)]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]">
+        <label className="ml-auto flex h-11 w-[320px] items-center gap-2.5 rounded-full bg-c-carte px-4 text-c-texte-2 @min-[700px]:-my-[4.5px] @max-[700px]:m-0 @max-[700px]:w-full [html:not(.souris)_&:has(input:focus-visible)]:shadow-[inset_0_0_0_1px_var(--c-accent)]">
           <svg width="18" height="18" viewBox="-64 -64 640 640" aria-hidden="true" className="block flex-none">
             <path
               fill="currentColor"
@@ -329,7 +361,7 @@ export function EcranMarketplace() {
               <Rayon titre={T.pourVous}>
                 <ul className={CARTES}>
                   {une.map((f) => (
-                    <Carte key={f.id} f={f} choisi={ouverte === f} voir={setOuverte} equipe={equipe} />
+                    <Carte key={f.id} f={f} choisi={ouverte === f} voir={voir} equipe={equipe} />
                   ))}
                 </ul>
               </Rayon>
@@ -349,7 +381,7 @@ export function EcranMarketplace() {
       {/* Démontées avec l'écran quitté : une fenêtre ne se referme pas tant qu'il est caché, elle reparaîtrait à son retour. */}
       {ici && (
         <>
-          <Fiche f={ouverte} equipe={equipe} cachee={!!demande} fermer={() => setOuverte(null)} retour={(id) => ligneDe(id) ?? champ.current}>
+          <Fiche f={ouverte} equipe={equipe} cachee={!!demande} fermer={fermer} partir={() => setOuverte(null)} retour={(id) => ligneDe(id) ?? champ.current}>
             {ouverte && question}
           </Fiche>
           {!ouverte && question}

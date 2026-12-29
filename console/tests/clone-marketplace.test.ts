@@ -1,28 +1,36 @@
-import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EcranMarketplace } from "@/app/clone/(logiciel)/marketplace/ecran";
+import PageMarketplace from "@/app/clone/(logiciel)/marketplace/page";
 import { AgentsContexte } from "@/components/clone/agents";
 import { ICONES_FICHE } from "@/components/clone/icones-fiche";
+import type { Portrait } from "@/lib/clone-accueil";
 import type { AgentVu } from "@/lib/clone-agents";
-import { domaineDe, FAMILLES, familleConnue, familleDe, FICHES, metiersDe, metiersMontres, nomCommePrenom, pourVous, questionAjout, rayonDe } from "@/lib/clone-marketplace";
+import { domaineDe, FAMILLES, familleConnue, familleDe, FICHES, metiersDe, metiersMontres, nomCommePrenom, pourVous, professionDe, questionAjout, rayonDe } from "@/lib/clone-marketplace";
+import repartition from "@/lib/clone-marketplace-familles.json";
 import { CATEGORIES, SPECIALISTES, specialiste } from "@/lib/clone-specialistes";
 import { TC } from "@/lib/textes-clone";
 
 // La Marketplace (planche Marketplace) : les fiches recopiées de la planche, rattachées au catalogue, leurs cinq familles, « Pour
 // vous », la recherche, la question de l'ajout, et l'écran rendu avec les agents de la coquille.
 
+// La porte du clone, pour la page : ce que rend GET /portrait.
+const porte = vi.hoisted(() => ({ portrait: async (): Promise<unknown> => null }));
+vi.mock("@/lib/clone-garde", () => ({ gardeClone: async () => ({ lien: { titulaire: "t1", zone: "europe" } }) }));
+vi.mock("@/lib/clone", () => ({ auClone: async (_titulaire: string, chemin: string) => (chemin === "/portrait" ? porte.portrait() : null) }));
+
 const rien = async () => ({ ok: false as const, erreur: "" });
 const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
 
 const T = TC.marketplace;
-/** L'écran quand l'adresse nomme une famille. */
-const rendreFamille = (agents: AgentVu[] | null, famille: string) =>
-  renderToStaticMarkup(
-    createElement(SearchParamsContext.Provider, { value: new URLSearchParams({ famille }) }, createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace))),
-  );
+/** L'écran à une adresse de la Marketplace (ce que porte sa requête), pour une profession. */
+const rendreA = (agents: AgentVu[] | null, requete: Record<string, string>, profession: string | null = null) => {
+  const ecran = createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace, { profession }));
+  return renderToStaticMarkup(createElement(PathnameContext.Provider, { value: "/clone/marketplace" }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(requete) }, ecran)));
+};
 const combien = (h: string, morceau: string) => h.split(morceau).length - 1;
 const noms = (l: readonly { nom: string }[]) => l.map((f) => f.nom);
 /** Les métiers montrés, dans l'ordre de l'écran. */
@@ -103,25 +111,102 @@ describe("les cinq familles", () => {
   });
 });
 
-describe("« Pour vous »", () => {
-  it("montre les trois métiers de la planche", () => {
-    expect(noms(pourVous(VIDE))).toEqual(["Gardien de marque", "Créateur de contenu", "Comptable"]);
+/** Un portrait qui dit un travail ; « accueil » : la réponse de l'onboarding. */
+const portrait = (...faits: [valeur: string, source?: string, attribut?: string][]): Pick<Portrait, "faits"> => ({
+  faits: faits.map(([valeur, source = "accueil", attribut = "métier"], i) => ({ id: i + 1, attribut, valeur, source, certitude: 1, confirme: true, sensible: false })),
+});
+
+describe("la profession du titulaire", () => {
+  it("se reconnaît à un mot de son travail, sans accents ni majuscules", () => {
+    const dits = {
+      graphiste: ["Je suis graphiste indépendante", "ILLUSTRATRICE", "Je crée des logos"],
+      "agent-immobilier": ["Je vends des biens immobiliers à Genève", "Agence immobilière"],
+      comptable: ["Je tiens une fiduciaire", "Expert-comptable"],
+      avocat: ["Avocate en droit du travail", "Juriste d'entreprise", "Notaire"],
+      medecin: ["Je suis médecin généraliste", "Ostéopathe", "Infirmière à domicile", "Cabinet dentaire : je suis dentiste"],
+      restaurateur: ["Je tiens un restaurant à Lyon", "Hôtelière", "Traiteur"],
+    };
+    expect(Object.keys(dits)).toEqual(repartition.professions.map((x) => x.cle));
+    for (const [cle, phrases] of Object.entries(dits)) for (const x of phrases) expect(professionDe(portrait([x])), x).toBe(cle);
+    // Chaque mot de la table, seul, mène à la sienne.
+    for (const x of repartition.professions) for (const mot of x.mots) expect(professionDe(portrait([mot])), mot).toBe(x.cle);
   });
 
-  it("saute un métier déjà dans l'équipe et prend le suivant", () => {
-    expect(noms(pourVous(new Set(["design-brand-guardian"])))).toEqual(["Créateur de contenu", "Comptable", "Bras droit"]);
-    const six = ["design-brand-guardian", "marketing-content-creator", "finance-bookkeeper-controller", ...["specialized-chief-of-staff", "customer-service", "sales-outbound-strategist"]];
-    // La relève épuisée, la vitrine de la première famille.
-    expect(noms(pourVous(new Set(six)))).toEqual(noms(metiersDe("marketing-ventes-design").filter((f) => !six.includes(f.id)).slice(0, 3)));
-    expect(pourVous(new Set(FICHES.map((f) => f.id)))).toEqual([]);
+  it("est celle du premier mot reconnu, dans l'ordre de la phrase", () => {
+    expect(professionDe(portrait(["Je fais des logos pour des restaurants"]))).toBe("graphiste");
+    expect(professionDe(portrait(["Un restaurant, et un peu de design"]))).toBe("restaurateur");
+    expect(professionDe(portrait(["Comptable pour des avocats et des médecins"]))).toBe("comptable");
+  });
+
+  it("reste inconnue quand rien ne la dit", () => {
+    for (const x of ["Je suis fleuriste", ""]) expect(professionDe(portrait([x]))).toBeNull();
+    expect(professionDe(portrait())).toBeNull();
+    expect(professionDe(portrait(["Je cherche un avocat", "accueil", "note"]))).toBeNull();
+  });
+
+  it("vient de ce qu'il a dit, jamais d'un métier lu dans un mail", () => {
+    for (const source of ["accueil", "seance", "dit"]) expect(professionDe(portrait(["Avocate", source])), source).toBe("avocat");
+    for (const source of ["gmail_envoyes", "gmail_recus", "clone", "ecran"]) expect(professionDe(portrait(["Avocate", source])), source).toBeNull();
+    expect(professionDe(portrait(["Comptable", "gmail_recus"], ["Je tiens un hôtel", "seance"]))).toBe("restaurateur");
+  });
+});
+
+describe("la page", () => {
+  it("n'envoie au navigateur que la clé de la profession", async () => {
+    porte.portrait = async () => portrait(["Je tiens un restaurant à Lyon"]);
+    expect((await PageMarketplace()).props).toEqual({ profession: "restaurateur" });
+  });
+
+  it("s'ouvre quand même si la porte échoue, rend autre chose ou tarde plus de deux secondes", async () => {
+    for (const rendu of [async () => Promise.reject(new Error("panne")), async () => null, async () => ({}), async () => ({ faits: "x" })]) {
+      porte.portrait = rendu;
+      expect((await PageMarketplace()).props).toEqual({ profession: null });
+    }
+    vi.useFakeTimers();
+    try {
+      porte.portrait = () => new Promise(() => {});
+      const page = PageMarketplace();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect((await page).props).toEqual({ profession: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("« Pour vous »", () => {
+  it("montre les trois métiers de la planche pour chaque profession, ceux du graphiste quand elle est inconnue", () => {
+    const table = Object.fromEntries(repartition.professions.map((x) => [x.cle, noms(pourVous(VIDE, x.cle))]));
+    expect(table).toEqual({
+      graphiste: ["Propositions commerciales", "Instagram", "Prix"],
+      "agent-immobilier": ["Agent immobilier", "Prospection", "Suivi des ventes"],
+      comptable: ["Fiscaliste", "Temps et honoraires", "Rapports"],
+      avocat: ["Accueil juridique", "Relecture de documents", "Temps et honoraires"],
+      medecin: ["Accueil en santé", "Facturation médicale", "Communication en santé"],
+      restaurateur: ["Accueil des clients", "Approvisionnement", "Instagram"],
+    });
+    for (const autre of [null, "inconnue"]) expect(noms(pourVous(VIDE, autre))).toEqual(table.graphiste);
+    // Les cinq de chacune sont au catalogue.
+    for (const x of repartition.professions) expect(x.specialistes.map((id) => FICHES.some((f) => f.id === id)), x.cle).toEqual(Array(5).fill(true));
+  });
+
+  it("saute un métier déjà dans l'équipe, puis complète avec les vitrines", () => {
+    const cinq = repartition.professions.find((x) => x.cle === "restaurateur")!.specialistes;
+    expect(noms(pourVous(new Set(cinq.slice(0, 1)), "restaurateur"))).toEqual(["Approvisionnement", "Instagram", "Suivi des dépenses"]);
+    // Il n'en reste qu'un : deux de la vitrine de la première famille le suivent.
+    expect(noms(pourVous(new Set(cinq.slice(0, 4)), "restaurateur"))).toEqual(["Service client", "Créateur de contenu", "Expert SEO"]);
+    expect(noms(pourVous(new Set(cinq), "restaurateur"))).toEqual(["Créateur de contenu", "Expert SEO", "Stratège réseaux sociaux"]);
+    expect(pourVous(new Set(FICHES.map((f) => f.id)), "restaurateur")).toEqual([]);
   });
 
   it("ne se répète pas dans les rayons, qui gardent six métiers", () => {
-    const une = pourVous(VIDE);
-    const rayons = FAMILLES.flatMap((x) => rayonDe(x.cle, une));
-    expect(rayons).toHaveLength(30);
-    expect(new Set([...une, ...rayons]).size).toBe(33);
-    expect(noms(rayonDe("marketing-ventes-design", une))).toEqual(["Expert SEO", "Stratège réseaux sociaux", "Service client", "Prospection", "Propositions commerciales", "Pubs Google"]);
+    for (const { cle } of repartition.professions) {
+      const une = pourVous(VIDE, cle);
+      const rayons = FAMILLES.flatMap((x) => rayonDe(x.cle, une));
+      expect(rayons, cle).toHaveLength(30);
+      expect(new Set([...une, ...rayons]).size, cle).toBe(33);
+    }
+    expect(noms(rayonDe("marketing-ventes-design", pourVous(VIDE, null)))).toEqual(["Créateur de contenu", "Expert SEO", "Stratège réseaux sociaux", "Service client", "Prospection", "Gardien de marque"]);
   });
 });
 
@@ -161,11 +246,11 @@ describe("la recherche", () => {
 
 describe("l'ajout", () => {
   it("pose la question de la planche, le nom en minuscule au début", () => {
-    expect(questionAjout("Gardien de marque")).toBe("Ajouter gardien de marque à vos agents\u00A0?");
-    expect(questionAjout("LinkedIn")).toBe("Ajouter LinkedIn à vos agents\u00A0?");
-    expect(questionAjout("CV sur mesure")).toBe("Ajouter CV sur mesure à vos agents\u00A0?");
-    expect(questionAjout("Instagram")).toBe("Ajouter Instagram à vos agents\u00A0?");
-    expect(questionAjout("Apple Vision Pro")).toBe("Ajouter Apple Vision Pro à vos agents\u00A0?");
+    expect(questionAjout("Gardien de marque")).toEqual(["Ajouter gardien de marque", "à vos agents\u00A0?"]);
+    expect(questionAjout("LinkedIn")[0]).toBe("Ajouter LinkedIn");
+    expect(questionAjout("CV sur mesure")[0]).toBe("Ajouter CV sur mesure");
+    expect(questionAjout("Instagram")[0]).toBe("Ajouter Instagram");
+    expect(questionAjout("Apple Vision Pro")[0]).toBe("Ajouter Apple Vision Pro");
   });
 
   it("prend le nom du métier pour prénom, sauf les trois noms que la règle du prénom refuse", () => {
@@ -189,11 +274,16 @@ describe("l'écran, sur « Tous »", () => {
     expect(h).toContain(`placeholder="${T.chercher}"`);
     expect([...h.matchAll(/<h2[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([T.pourVous, ...FAMILLES.map((x) => T.familles[x.cle])]);
     expect(combien(h, `>${T.toutVoir}</button>`)).toBe(5);
-    expect(montres(h)).toEqual([...pourVous(VIDE), ...FAMILLES.flatMap((x) => rayonDe(x.cle, pourVous(VIDE)))].map((f) => f.id));
+    const une = pourVous(VIDE, null);
+    expect(montres(h)).toEqual([...une, ...FAMILLES.flatMap((x) => rayonDe(x.cle, une))].map((f) => f.id));
     expect(h).toContain(`aria-label="Voir la fiche\u00A0: Gardien de marque"`);
     expect(h).not.toContain(T.compte(283));
     expect(h).not.toContain("aria-pressed");
     expect(h).not.toContain(T.vide);
+  });
+
+  it("choisit « Pour vous » d'après la profession du titulaire", () => {
+    expect(montres(rendreA([], {}, "restaurateur")).slice(0, 3)).toEqual(pourVous(VIDE, "restaurateur").map((f) => f.id));
   });
 
   it("nomme chaque « Tout voir » par le titre de son rayon", () => {
@@ -225,7 +315,7 @@ describe("l'écran, sur « Tous »", () => {
 
   it("montre « Ouvrir » pour un spécialiste déjà dans l'équipe, « Ajouter » pour les autres", () => {
     const h = rendre(AGENTS);
-    expect(montres(h).slice(0, 3)).toEqual(pourVous(new Set(["design-brand-guardian"])).map((f) => f.id));
+    expect(montres(h).slice(0, 3)).toEqual(pourVous(new Set(["design-brand-guardian"]), null).map((f) => f.id));
     expect(montres(h)).toContain("design-brand-guardian");
     expect(new Set(montres(h)).size).toBe(33);
     expect(combien(h, `>${T.ouvrir}</a>`)).toBe(1);
@@ -241,7 +331,7 @@ describe("l'écran, sur « Tous »", () => {
 
 describe("l'écran, une famille ouverte par son adresse", () => {
   it("montre les puces, la sienne choisie, et tous ses métiers", () => {
-    const h = rendreFamille([], "finance-gestion");
+    const h = rendreA([], { famille: "finance-gestion" });
     expect([...h.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([^<]*)</g)].map((m) => [m[2], m[1]])).toEqual([
       [T.tous, "false"],
       ...FAMILLES.map((x) => [T.familles[x.cle], String(x.cle === "finance-gestion")]),
@@ -253,6 +343,22 @@ describe("l'écran, une famille ouverte par son adresse", () => {
   });
 
   it("garde « Tous » pour une clé inconnue", () => {
-    expect(rendreFamille([], "inconnue")).toBe(rendre([]));
+    expect(rendreA([], { famille: "inconnue" })).toBe(rendre([]));
+  });
+});
+
+describe("l'écran, une fiche ouverte par son adresse", () => {
+  /** Le métier dont la fiche est ouverte : sa ligne est marquée. */
+  const choisis = (h: string) => [...h.matchAll(/<li data-on=""[^>]*><button[^>]*data-voir="([^"]+)"/g)].map((m) => m[1]);
+
+  it("choisit sa ligne, sur « Tous » ou dans une famille", () => {
+    expect(choisis(rendreA([], { fiche: "finance-tax-strategist" }))).toEqual(["finance-tax-strategist"]);
+    const h = rendreA([], { famille: "finance-gestion", fiche: "finance-tax-strategist" });
+    expect(choisis(h)).toEqual(["finance-tax-strategist"]);
+    expect(montres(h)).toEqual(metiersDe("finance-gestion").map((f) => f.id));
+  });
+
+  it("montre la liste pour un identifiant inconnu", () => {
+    for (const fiche of ["inconnue", "", "constructor"]) expect(rendreA([], { fiche })).toBe(rendre([]));
   });
 });
