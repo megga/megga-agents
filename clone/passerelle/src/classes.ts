@@ -22,6 +22,9 @@ interface Detecteur {
 }
 /** Un détecteur qui juge chaque lecture pour elle-même. */
 const chacune = (f: (t: string) => boolean) => (ls: readonly string[]) => ls.some(f);
+/** Dans l'une des lectures d'un texte ? La dernière va avec `signes`, la lecture signe à signe dont elle vient, où les séparateurs sont encore. */
+const dansLues = (f: (t: string, signes?: string) => boolean, ls: readonly string[], cellules: readonly string[]) =>
+  ls.some((l, i) => f(l, i === ls.length - 1 ? cellules[cellules.length - 1] : undefined));
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
 
@@ -62,27 +65,51 @@ export function suitesCarte(brut: string): string[] {
 
 /** Ce qui sépare deux lignes, ou deux cellules d'un tableau. */
 const ENTRE_CELLULES = /[\t\n\v\f\r\u2028\u2029]+/;
+/** Combien de signes se lisent de part et d'autre d'un passage pour dire s'il est seul (seulDans). */
+const AUTOUR = 200;
+/**
+ * Ce qui entoure un passage, coupé à chaque guillemet, du plus proche au plus loin. Un signe échappé d'un JSON (« \\u00e9 », même coupé par
+ * la fin) devient des blancs : ses chiffres n'en sont pas.
+ */
+function autour(t: string, debut: number, fin: number): [avant: string[], apres: string[]] {
+  const lire = (x: string) => x.replace(/\\+u[0-9a-f]{0,4}/gi, (e) => " ".repeat(e.length));
+  // Quelques signes de plus devant : un signe échappé que la coupe entame s'y reconnaît encore.
+  const avant = lire(t.slice(Math.max(0, debut - AUTOUR - 8), debut)).slice(-AUTOUR);
+  return [avant.split('"').reverse(), lire(t.slice(fin, fin + AUTOUR)).split('"')];
+}
 /** Les groupes de chiffres au bout d'une cellule, ou à son début : trente signes suffisent à une carte. */
 const groupesA = (bout: string, place: 0 | -1) => bout.split(/[^0-9 .]/).at(place)!.split(/[ .]+/).filter(Boolean);
 /**
  * Une carte dans un texte dont le sas a ôté les échappements (`lisible` : le résultat d'un outil, en JSON). Ses lignes et ses
  * cellules se suivent sans faire un seul numéro : un téléphone et le code postal dessous, ou une colonne d'années, passeraient
- * pour une carte une fois sur dix (la clé de Luhn). Une carte s'y lit donc dans une cellule, ou coupée une fois, avec sa forme.
+ * pour une carte une fois sur dix (la clé de Luhn). Une carte s'y lit donc dans une cellule, ou coupée une fois, avec sa forme ou après
+ * ses premiers chiffres.
  */
 function carteEnCellules(t: string): boolean {
-  let avant = "";
+  let [avant, fins, place] = ["", "", 0];
   for (const brute of t.split(ENTRE_CELLULES)) {
+    const debut = t.indexOf(brute, place);
+    place = debut + brute.length;
     if (!brute.trim()) continue;
-    const ls = /\p{Nd}/u.test(brute) ? lectures(brute) : [""];
-    if (ls === null || ls.some(carteDans)) return true;
-    const cellule = ls.at(-1)!.trim();
+    // Des chiffres dans une autre cellule du même texte, ou de la même chaîne d'un JSON : c'est un tableau.
+    const tableau = () => autour(t, debut, debut + brute.length).some(([proche]) => /\p{Nd}/u.test(proche));
+    const lues = /\p{Nd}/u.test(brute) ? lire(brute) : { toutes: [""], cellules: [""] };
+    // Les deux lectures reçoivent les mêmes premiers chiffres, sans blancs répétés, et chacune perd ses propres blancs de tête.
+    const premiers = premiersChiffres(fins).replace(BLANCS, genreDeBlanc);
+    // Seule dans son texte, une cellule se lit aussi sans eux : ils viennent de trop loin.
+    const avec = (l: string, signes?: string) =>
+      carteDans(premiers + l.trimStart(), signes && premiers + signes.trimStart(), tableau) || (premiers !== "" && !tableau() && carteDans(l.trimStart(), signes?.trimStart()));
+    if (lues === null || dansLues(avec, lues.toutes, lues.cellules)) return true;
+    const cellule = lues.toutes.at(-1)!.trim();
     const [a, b] = [groupesA(avant.slice(-30), -1), groupesA(cellule.slice(0, 30), 0)];
     for (let i = 0; i < a.length; i++)
       for (let j = 1; j <= b.length; j++) {
         const s = [...a.slice(i), ...b.slice(0, j)];
-        if (formeCarte(s) && luhn(s.join(""))) return true;
+        if (formeCarte(s) && luhn(s.join("")) && a.slice(0, i + 1).some((_, k) => deReseau([...a.slice(k), ...b.slice(0, j)].join("")))) return true;
       }
     avant = cellule;
+    // Une carte a pu être coupée deux fois dans ses premiers chiffres : le bout des dernières cellules.
+    fins = `${fins}${cellule.slice(-29)}\n`.slice(-30);
   }
   return false;
 }
@@ -1205,10 +1232,10 @@ function ibanColle(t: string): boolean {
 /**
  * Les groupes du compte dans les pays où il s'écrit aussi comme avant l'IBAN : la banque, le guichet, le compte et sa clé, dans l'ordre
  * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les six
- * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »). Les huit et dix chiffres de
- * l'Allemagne se lisent déjà par quatre.
+ * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »), et les huit du compte aussi
+ * (« 31926819 », « 3192 6819 »). Les huit et dix chiffres de l'Allemagne se lisent déjà par quatre.
  */
-const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 8] };
+const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 4, 4] };
 const NATIONAUX = Object.entries(GROUPES_NATIONAUX)
   .map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`)
   .join("|");
@@ -1263,6 +1290,11 @@ function ibanDans(t: string): boolean {
  */
 const RESEAUX =
   /^(?:1\d{14}|1946\d{12,15}|2131\d{11}|2[2-7]\d{14,17}|3[0689]\d{12,17}|31\d{17}|3[47]\d{13}|35\d{14,17}|4(?:\d{12}|\d{15}|\d{17,18})|[56]\d{12,18}|8(?:[12]\d\d|600)\d{12,15}|9\d{15,18})$/;
+
+/** Les cartes de carburant, qui commencent par 7. */
+const CARBURANT = /^7\d{15,18}$/;
+/** Le début et la longueur d'une vraie carte, de paiement ou de carburant. */
+const debutDeCarte = (s: string) => RESEAUX.test(s) || CARBURANT.test(s);
 
 /** Une date à la milliseconde (« 20261226184512123 »), ou des millisecondes écrites en microsecondes : un horodatage, pas un identifiant. */
 const HORODATAGE = /^(?:20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])(?:[0-5][0-9]){2}[0-9]{3}|1[6-9][0-9]{11}000)$/;
@@ -1333,18 +1365,115 @@ function carteCollee(brut: string, encodes: RegExp): boolean {
   return false;
 }
 
-function carteSeule(t: string): boolean {
-  for (const m of t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) if (suitesCarte(m[0]).some(luhn)) return true;
+/** Une carte, sans les zéros devant elle (« 0.00 », ou un numéro complété à gauche) : ils ne changent pas sa clé. */
+function deReseau(s: string): boolean {
+  const n = s.replace(/^0+/, "");
+  return debutDeCarte(n) && luhn(n);
+}
+
+/** Une suite de blancs, comme un seul signe : une fin de ligne, une tabulation ou une espace. */
+const genreDeBlanc = (blancs: string) => (/[\n\v\f\r\u2028\u2029]/.test(blancs) ? "\n" : blancs.includes("\t") ? "\t" : " ");
+const DATE = /^(?:(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d|(?:19|20)\d\d[./-](?:0?[1-9]|1[0-2])[./-](?:0?[1-9]|[12]\d|3[01]))$/;
+const DECIMAL = /^\d+\.\d{1,3}$/;
+/** Un seul nombre de treize chiffres ou plus, en groupes de trois, avec ses centimes : aucun montant n'est si grand. */
+const GRAND_NOMBRE = /^\s*\d{1,3}(?: \d{3}){4,}\.\d\d\s*$/;
+/** Un montant en groupes de trois, avec ses centimes. */
+const EN_MILLIERS = /(?<!\S)\d{1,3}(?: \d{3})+\.\d\d(?!\S)/;
+/** Un nombre en groupes de trois, avec ses centimes, un montant nul ou deux zéros collés devant lui. */
+const APRES_ZEROS = /(?<![\d.])(?:0\.00|00)(\d{1,3}(?: {1,3}\d{3}){4,6})[.,]\d\d(?!\d)/g;
+/** Un tel nombre, s'il a le début, la longueur et la clé d'une vraie carte. */
+function carteApresZeros(t: string): boolean {
+  for (const [, nombre] of t.matchAll(APRES_ZEROS)) {
+    const s = nombre.replace(/ /g, "");
+    if (debutDeCarte(s) && luhn(s)) return true;
+  }
+  return false;
+}
+/** Un téléphone français en tête d'un passage, avec autre chose que des paires après lui : sans son zéro, il a le début d'une carte. */
+const TELEPHONE_FRANCAIS = /^0[1-9](?:[ .]\d\d){4}\s(?!(?:\d\d\s)*\d\d?[./-]*$)/;
+/**
+ * Un mobile en 07 en tête d'un passage, d'un trait ou dans ses groupes usuels (« 079 555 12 34 », « 0721 555 107 », « 07700 900 123 ») :
+ * sans son zéro, il a le début d'une carte de carburant.
+ */
+const MOBILE = /^07(?:\d[ ./-]?\d{3}[ ./-]?\d\d[ ./-]?\d\d|\d\d[ .-]\d{3}[ .-]\d{3}|\d{3} ?\d{3} ?\d{3})\s/;
+/**
+ * Des valeurs qui se suivent, pas un numéro : une date ou un nombre à décimales y est seul entre des blancs. Entre deux ou
+ * trois mots qui n'ont qu'un genre de signe, il faut une date, et deux valeurs s'il n'y a que deux mots : une carte écrite avec des
+ * points et coupée une ou deux fois (« 4111.11 », « 11.1111.1111 ») reste lue. `entier` : le passage, ses bouts de mots complétés.
+ * `seul` : il n'a aucun nombre autour de lui (seulDans). Ce n'est pas une ligne d'un tableau : un nombre à décimales n'y suffit pas, il en
+ * faut deux, ou un montant en groupes de trois.
+ */
+function valeursVoisines(passage: string, entier: string, seul: boolean): boolean {
+  if (GRAND_NOMBRE.test(entier)) return false;
+  if (TELEPHONE_FRANCAIS.test(entier) || MOBILE.test(entier)) return true;
+  const mots = entier.split(/\s+/);
+  const [dates, decimaux] = [DATE, DECIMAL].map((r) => mots.filter((x) => r.test(x)).length);
+  if (mots.length > 3 || new Set(passage.replace(/[\d\s]/g, "")).size > 1) return dates > 0 || decimaux > (seul ? 1 : 0) || (seul && EN_MILLIERS.test(entier));
+  return dates > 0 && (mots.length > 2 || dates + decimaux > 1);
+}
+/** Un passage s'arrête à dix-neuf chiffres, parfois au milieu d'une date : ses bouts de mots, à chaque bord, se lisent entiers. */
+function motsEntiers(t: string, debut: number, fin: number): string {
+  const [a, b] = [Math.max(0, debut - 12), fin + 12];
+  while (debut > a && /[\d./-]/.test(t.charAt(debut - 1))) debut--;
+  while (fin < b && /[\d./-]/.test(t.charAt(fin))) fin++;
+  return t.slice(debut, fin);
+}
+/**
+ * Un passage est-il le seul nombre de son texte, ou de la chaîne qui le porte dans un JSON, à `AUTOUR` signes de part et d'autre ? Dans une
+ * liste (« "12", "34" »), les chaînes voisines n'ont pas de chiffre non plus : sinon, c'est une ligne ou une cellule d'un tableau. Le nom du
+ * champ suivant d'un objet (« "ligne2": ») n'est pas une voisine.
+ */
+function seulDans(t: string, debut: number, fin: number): boolean {
+  const lus = autour(t, debut, fin);
+  const [devant, derriere] = lus.map(([, signe = ""]) => signe.replace(/[\s\\]/g, ""));
+  const voisines = devant === ":" ? "" : (devant === "," ? lus[0][2] ?? "" : "") + (derriere === "," && !/^\s*:/.test(lus[1][3] ?? "") ? lus[1][2] ?? "" : "");
+  return !/\d/.test(lus[0][0] + lus[1][0] + voisines);
+}
+/** Les derniers chiffres d'un texte, six au plus, par groupes entiers : une carte a pu être coupée juste après, même par un « \\n » écrit en JSON. */
+const PREMIERS_CHIFFRES = /(?<!\d)0*(?:\d(?:[\s./·-]|\\[nrt])*){1,6}$/;
+const premiersChiffres = (avant: string) => PREMIERS_CHIFFRES.exec(avant)?.[0] ?? "";
+/**
+ * Une carte hors des UUID. Dans une ligne ou une cellule, sa forme suffit. À cheval sur plusieurs, ou dans d'autres groupes, les nombres
+ * voisins d'un tableau ont la clé une fois sur dix : il lui faut le début et la longueur d'une vraie carte, et dans d'autres groupes, ni
+ * date, ni nombre à décimales. Un passage qui a une clé juste se lit aussi avec les chiffres écrits avant lui : c'est parfois le reste
+ * d'une carte coupée. `signes` : la lecture signe à signe dont `t` est la dernière lecture ; chaque séparateur y est encore, à la même place.
+ * `tableau` : `t` n'est qu'une cellule d'un texte ; d'autres cellules ont-elles des chiffres ?
+ */
+function carteSeule(t: string, signes?: string, tableau = () => false): boolean {
+  let ecrit = signes === undefined ? t : undefined;
+  for (const { 0: brut, index } of t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) {
+    const groupes = [...brut.matchAll(/\d+/g)];
+    const chiffres = groupes.map((g) => g[0]);
+    const cle = luhn(chiffres.join(""));
+    // Des groupes de zéros après un numéro ne changent pas toujours sa clé : il se lit aussi sans eux.
+    const dernier = chiffres.findLastIndex((c) => /[1-9]/.test(c));
+    for (let i = 0; i < groupes.length; i++)
+      for (let j = groupes.length; j > i; j--) {
+        const forme = formeCarte(chiffres.slice(i, j));
+        const suite = forme || (cle && i === 0 && j > dernier) ? chiffres.slice(i, j).join("") : "";
+        if (!suite || !luhn(suite)) continue;
+        if (forme && debutDeCarte(suite)) return true;
+        ecrit ??= signes!.replace(BLANCS, genreDeBlanc);
+        const [debut, fin] = [index + groupes[i].index, index + groupes[j - 1].index + chiffres[j - 1].length];
+        // Sur une seule ligne, sa forme suffit, sauf si elle commence comme un téléphone (0) ou une année (19, 20) : une facture, un horodatage.
+        if (forme && !/^(?:0|19|20)/.test(suite) && !/[\t\n]/.test(ecrit.slice(debut, fin))) return true;
+        const premiers = premiersChiffres(t.slice(Math.max(0, debut - 30), debut));
+        for (const { index: k } of `${premiers}0`.matchAll(/\d+/g)) {
+          const depuis = debut - premiers.length + k;
+          const bords = [depuis + t.slice(depuis, fin).search(/[1-9]/), fin] as const;
+          if (deReseau(premiers.slice(k).replace(/\D/g, "") + suite) && !valeursVoisines(ecrit.slice(...bords), motsEntiers(ecrit, ...bords), seulDans(ecrit, ...bords) && !tableau())) return true;
+        }
+      }
+  }
   return false;
 }
 /**
  * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID. Une suite de
- * chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie carte, dans n'importe quels groupes. Un texte sans
- * UUID, où aucun nombre ne touche une lettre, « _ » ou un signe encodé, se lit comme avant.
+ * chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie carte, dans n'importe quels groupes.
  */
-function carteDans(t: string): boolean {
+function carteDans(t: string, signes?: string, tableau?: () => boolean): boolean {
   const sans = sansUuid(t, UUID);
-  if (carteSeule(sans)) return true;
+  if (carteSeule(sans, signes, tableau)) return true;
   // `UUID` trouve aussi les UUID entiers : s'il n'a rien trouvé, il n'y en a pas.
   const entier = sans === t ? t : sansUuid(t);
   if (carteCollee(entier, ENCODE) || (AVEC_POUR_CENT.test(entier) && carteCollee(entier, ENCODE_SAUF_POUR_CENT))) return true;
@@ -1372,6 +1501,86 @@ function carteApresNombre(t: string): boolean {
   return false;
 }
 
+/** Ce qui sépare deux groupes d'un numéro, et une fin de ligne parmi ces signes ; un saut de ligne ou une tabulation s'écrit « \n » ou « \t » en JSON. */
+const ENTRE_GROUPES = /^(?:[\s./·-]|\\[nrt]){1,4}$/;
+const FIN_DE_LIGNE = /[\n\r]|\\[nr]/;
+/** Des groupes de la même taille, huit chiffres au plus, le dernier parfois plus court. */
+const reguliers = (l: number[]) => l[0] <= 8 && l.slice(0, -1).every((n) => n === l[0]) && l[l.length - 1] <= l[0];
+/** Une date, un nombre à décimales ou un téléphone parmi les mots d'un passage. */
+const valeurDans = (mots: string) => TELEPHONE_FRANCAIS.test(mots) || mots.split(/\s+/).some((x) => DATE.test(x) || DECIMAL.test(x));
+/**
+ * Le numéro d'une carte dont une partie au moins est dans le passage de `debut` à `fin`, ou un IBAN qui commence dans ce passage ou juste
+ * avant. La carte a son début, sa longueur et sa clé, dans des groupes réguliers (une fin de ligne a pu en couper un), ou dans d'autres
+ * groupes sans date, ni montant, ni téléphone parmi eux. Rien ne se lit avant `depuis`.
+ */
+function numeroTouche(t: string, ecrit: string, debut: number, fin: number, depuis: number): boolean {
+  const [a, b] = [Math.max(depuis, debut - 60), fin + 60];
+  const g: { s: string; debut: number; fin: number }[] = [];
+  const nombre = /(?<!\d)\d+/g;
+  nombre.lastIndex = a;
+  for (let m = nombre.exec(t); m && m.index < b; m = nombre.exec(t)) g.push({ s: m[0], debut: m.index, fin: m.index + m[0].length });
+  for (let i = 0; i < g.length && g[i].debut < fin; i++) {
+    let s = "";
+    for (let j = i; j < g.length && s.length + g[j].s.length <= 19; j++) {
+      if (j > i && !ENTRE_GROUPES.test(ecrit.slice(g[j - 1].fin, g[j].debut))) break;
+      s += g[j].s;
+      if (g[j].fin <= debut || s.length < 12 || !debutDeCarte(s) || !luhn(s)) continue;
+      const l = g.slice(i, j + 1).map((x) => x.s.length);
+      if (reguliers(l) || !valeurDans(motsEntiers(ecrit, g[i].debut, g[j].fin))) return true;
+      for (let k = 1; k < l.length; k++)
+        if (FIN_DE_LIGNE.test(ecrit.slice(g[i + k - 1].fin, g[i + k].debut)) && reguliers([...l.slice(0, k - 1), l[k - 1] + l[k], ...l.slice(k + 1)])) return true;
+    }
+  }
+  for (const m of t.slice(a, fin).matchAll(/(?<![A-Za-z\d])[A-Za-z]{2}(?=[\s./-]{0,3}\d)/g)) {
+    const iban = /^[A-Za-z]{2}(?:[\s./-]{0,3}[A-Za-z\d]){13,32}/.exec(t.slice(a + m.index, a + m.index + 100))?.[0] ?? "";
+    if (debuts(iban).some(([s]) => ibanValide(s))) return true;
+  }
+  return false;
+}
+/**
+ * Les passages à cheval sur deux cellules qui ont la forme et la clé d'une carte, du premier groupe au dernier, comme dans
+ * `carteEnCellules`. `cellules` : le texte, un « | » à la place de ce qui sépare deux cellules.
+ */
+function* aCheval(cellules: string, ecrit: string): Generator<[debut: number, fin: number]> {
+  for (const { index } of ecrit.matchAll(/[\t\n](?<=(?<!\d)(?:\d{4}|\d{6})[ .]{0,3}[\t\n])/g)) {
+    const [avant] = /[\d .]*$/.exec(cellules.slice(Math.max(0, index - 30), index))!;
+    const a = [...avant.matchAll(/\d+/g)];
+    const b = [.../^[\d .]*/.exec(cellules.slice(index + 1, index + 31))![0].matchAll(/\d+/g)];
+    // Trois à cinq groupes : au-delà, plus de dix-neuf chiffres.
+    for (let i = Math.max(0, a.length - 4); i < a.length; i++)
+      for (let j = Math.max(0, 2 - a.length + i); j < Math.min(b.length, 5 - a.length + i); j++) {
+        const s = [...a.slice(i), ...b.slice(0, j + 1)].map((g) => g[0]);
+        if (formeCarte(s) && luhn(s.join(""))) yield [index - avant.length + a[i].index, index + 1 + b[j].index + b[j][0].length];
+      }
+  }
+}
+/**
+ * Un passage de 13 à 19 chiffres qui a la clé d'une carte et touche un vrai numéro : une carte, même en groupes de deux ou avec des signes
+ * mêlés, ou un IBAN. Sans ce numéro, un tel passage n'est que des nombres voisins.
+ * `cases` : le passage se cherche dans une ligne ou une cellule, ou à cheval sur deux, comme dans `carteEnCellules`.
+ */
+function numeroVoisin(brut: string, signes?: string, cases = false): boolean {
+  const t = sansUuid(brut, UUID);
+  const enCases = cases && signes !== undefined;
+  let ecrit = signes === undefined ? t : undefined;
+  let passages = t;
+  if (enCases) {
+    let place = 0;
+    ecrit = signes.replace(BLANCS, genreDeBlanc);
+    passages = ecrit.split(/[\t\n]/).map((c) => t.slice(place, (place += c.length + 1) - 1)).join("|");
+  }
+  // Un numéro qui commence avant la fin du passage d'avant a été essayé avec lui.
+  let vu = [0, 0];
+  const touche = (debut: number, fin: number) => {
+    const depuis = debut >= vu[0] ? vu[1] : 0;
+    vu = [debut, fin];
+    return numeroTouche(t, (ecrit ??= signes!.replace(BLANCS, genreDeBlanc)), debut, fin, depuis);
+  };
+  for (const { 0: p, index } of passages.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) if (suitesCarte(p).some(luhn) && touche(index, index + p.length)) return true;
+  if (enCases) for (const [debut, fin] of aCheval(passages, ecrit!)) if (touche(debut, fin)) return true;
+  return false;
+}
+
 /** Les numéros d'assuré d'un genre (assures.ts) ; un numéro seulement possible est masqué par le sas, sans changer la classe. */
 const assure = (genre: GenreAssure): Detecteur => ({
   raison: genre,
@@ -1383,12 +1592,14 @@ const assure = (genre: GenreAssure): Detecteur => ({
 });
 
 /** Une carte dans le texte seul. Sans ses échappements, le texte se lit ligne à ligne et cellule à cellule (carteEnCellules). */
-const CARTE: Detecteur = { raison: "carte", trouve: chacune(carteDans) };
+const CARTE: Detecteur = { raison: "carte", trouve: (ls, cellules) => dansLues((l, signes) => carteDans(l, signes), ls, cellules) };
+const VOISIN: Detecteur = { raison: "carte", trouve: (ls, cellules) => dansLues(numeroVoisin, ls, cellules) };
 
 const DETECTEURS: Detecteur[] = [
   { raison: "iban", trouve: chacune(ibanDans) },
   CARTE,
-  { raison: "carte", trouve: (_, cellules) => cellules.some(carteApresNombre) },
+  { raison: "carte", trouve: (_, cellules) => cellules.some((t) => carteApresNombre(t) || carteApresZeros(t)) },
+  VOISIN,
   assure("avs"),
   assure("secu-fr"),
   assure("carte-assure"),
@@ -1402,7 +1613,11 @@ const DETECTEURS: Detecteur[] = [
 export const RAISON_BORNEE = "lecture-bornee";
 
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean) => (lu && d === CARTE ? carteEnCellules(texte) : d.trouve(toutes, cellules));
+function trouveDans(d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean): boolean {
+  if (lu && d === CARTE) return carteEnCellules(texte);
+  if (lu && d === VOISIN) return dansLues((l, signes) => numeroVoisin(l, signes, true), toutes, cellules);
+  return d.trouve(toutes, cellules);
+}
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {
