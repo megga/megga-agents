@@ -703,11 +703,13 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
         arreter.current = eclater(() => ligneReglages(ligne) ?? (repli ? ligneReglages(repli) : null), 680, focusLigne, 100);
       }
     } else {
-      // La fiche a son adresse. Déjà sur la Marketplace, elle s'ouvre sans repasser par le serveur (Next suit history.pushState),
-      // et la fermer revient à la liste d'où l'on vient (`fiche` : marketplace/ecran.tsx).
-      const adresse = `/clone/marketplace?fiche=${encodeURIComponent(x.id)}`;
-      if (window.location.pathname === "/clone/marketplace") window.history.pushState({ fiche: true }, "", adresse);
-      else router.push(adresse);
+      // La fiche a son adresse. Déjà sur la Marketplace, elle s'ouvre par-dessus la liste, dont la famille reste dans l'adresse,
+      // sans repasser par le serveur (Next suit history.pushState) ; la fermer y revient (`fiche` : marketplace/ecran.tsx).
+      const ici = window.location.pathname === "/clone/marketplace";
+      const p = new URLSearchParams(ici ? window.location.search : "");
+      p.set("fiche", x.id);
+      if (ici) window.history.pushState({ fiche: true }, "", `/clone/marketplace?${p}`);
+      else router.push(`/clone/marketplace?${p}`);
     }
   };
 

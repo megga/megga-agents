@@ -49,17 +49,17 @@
     },
     {
       "cle": "avocat",
-      "mots": ["avocat", "juriste", "juridique", "notaire"],
+      "mots": ["avocat", "juriste", "juridique", "notaire", "docteur en droit", "docteure en droit"],
       "specialistes": ["legal-client-intake", "legal-document-review", "legal-billing-time-tracking", "project-management-meeting-notes-specialist", "specialized-document-generator"]
     },
     {
       "cle": "medecin",
-      "mots": ["medecin", "medical", "docteur", "therap", "physio", "osteo", "dentist", "infirmi"],
+      "mots": ["medecin", "medical", "docteur", "therap", "physio", "osteo", "dentist", "infirmi", "logoped", "echographi", "radiographi", "mammographi"],
       "specialistes": ["healthcare-customer-service", "medical-billing-coding-specialist", "healthcare-marketing-compliance", "project-management-meeting-notes-specialist", "customer-service"]
     },
     {
       "cle": "restaurateur",
-      "mots": ["restaura", "cuisin", "traiteur", "bistro", "brasserie", "hotel"],
+      "mots": ["restaura", "cuisine", "cuisinie", "cuisinon", "traiteur", "bistro", "brasserie", "hotel"],
       "specialistes": ["hospitality-guest-services", "supply-chain-strategist", "marketing-instagram-curator", "support-finance-tracker", "customer-service"]
     }
   ]

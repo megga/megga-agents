@@ -111,9 +111,9 @@ describe("les cinq familles", () => {
   });
 });
 
-/** Un portrait qui dit un travail ; « accueil » : la réponse de l'onboarding. */
-const portrait = (...faits: [valeur: string, source?: string, attribut?: string][]): Pick<Portrait, "faits"> => ({
-  faits: faits.map(([valeur, source = "accueil", attribut = "métier"], i) => ({ id: i + 1, attribut, valeur, source, certitude: 1, confirme: true, sensible: false })),
+/** Un portrait qui dit un travail ; « accueil » : la réponse de l'onboarding ; le jour : celui où le fait a été noté. */
+const portrait = (...faits: [valeur: string, source?: string, attribut?: string, jour?: string][]): Pick<Portrait, "faits"> => ({
+  faits: faits.map(([valeur, source = "accueil", attribut = "métier", jour = "2026-12-01"], i) => ({ id: i + 1, attribut, valeur, source, certitude: 1, confirme: true, sensible: false, le: `${jour}T09:00:00.000Z` })),
 });
 
 describe("la profession du titulaire", () => {
@@ -122,9 +122,9 @@ describe("la profession du titulaire", () => {
       graphiste: ["Je suis graphiste indépendante", "ILLUSTRATRICE", "Je crée des logos"],
       "agent-immobilier": ["Je vends des biens immobiliers à Genève", "Agence immobilière"],
       comptable: ["Je tiens une fiduciaire", "Expert-comptable"],
-      avocat: ["Avocate en droit du travail", "Juriste d'entreprise", "Notaire"],
-      medecin: ["Je suis médecin généraliste", "Ostéopathe", "Infirmière à domicile", "Cabinet dentaire : je suis dentiste"],
-      restaurateur: ["Je tiens un restaurant à Lyon", "Hôtelière", "Traiteur"],
+      avocat: ["Avocate en droit du travail", "Juriste d'entreprise", "Notaire", "Docteure en droit"],
+      medecin: ["Je suis médecin généraliste", "Ostéopathe", "Infirmière à domicile", "Cabinet dentaire : je suis dentiste", "Logopédiste à Genève", "Je fais des échographies en cabinet"],
+      restaurateur: ["Je tiens un restaurant à Lyon", "Hôtelière", "Traiteur", "Cuisinière", "Chef de cuisine", "Nous cuisinons des plats du monde"],
     };
     expect(Object.keys(dits)).toEqual(repartition.professions.map((x) => x.cle));
     for (const [cle, phrases] of Object.entries(dits)) for (const x of phrases) expect(professionDe(portrait([x])), x).toBe(cle);
@@ -139,7 +139,7 @@ describe("la profession du titulaire", () => {
   });
 
   it("reste inconnue quand rien ne la dit", () => {
-    for (const x of ["Je suis fleuriste", ""]) expect(professionDe(portrait([x]))).toBeNull();
+    for (const x of ["Je suis fleuriste", "Cuisiniste à Genève", ""]) expect(professionDe(portrait([x]))).toBeNull();
     expect(professionDe(portrait())).toBeNull();
     expect(professionDe(portrait(["Je cherche un avocat", "accueil", "note"]))).toBeNull();
   });
@@ -148,6 +148,13 @@ describe("la profession du titulaire", () => {
     for (const source of ["accueil", "seance", "dit"]) expect(professionDe(portrait(["Avocate", source])), source).toBe("avocat");
     for (const source of ["gmail_envoyes", "gmail_recus", "clone", "ecran"]) expect(professionDe(portrait(["Avocate", source])), source).toBeNull();
     expect(professionDe(portrait(["Comptable", "gmail_recus"], ["Je tiens un hôtel", "seance"]))).toBe("restaurateur");
+  });
+
+  it("de deux métiers dits, suit le plus récent, même s'il n'est pas reconnu", () => {
+    const graphiste = ["Graphiste", "dit", "métier", "2026-12-20"] as const;
+    expect(professionDe(portrait([...graphiste], ["Avocate", "seance", "métier", "2027-06-20"]))).toBe("avocat");
+    expect(professionDe(portrait([...graphiste], ["Avocate", "seance", "métier", "2026-06-20"]))).toBe("graphiste");
+    expect(professionDe(portrait([...graphiste], ["Fleuriste", "seance", "métier", "2027-06-20"]))).toBeNull();
   });
 });
 
@@ -258,6 +265,9 @@ describe("l'ajout", () => {
     expect(groupes("Organise vos achats et vos stocks")).toEqual(["Organise", "vos achats", "et vos stocks"]);
     expect(groupes("Soigne votre compte Instagram")).toEqual(["Soigne", "votre compte Instagram"]);
     expect(groupes("Rend l’émotion et l’histoire d’une scène")).toEqual(["Rend", "l’émotion", "et l’histoire", "d’une scène"]);
+    // Un signe double et un guillemet restent avec leur mot.
+    expect(groupes("Rend un verdict net : prêt ou à reprendre")).toEqual(["Rend", "un verdict", "net :", "prêt", "ou à reprendre"]);
+    for (const f of FICHES) for (const t of [f.phrase, ...f.fait.map((x) => x.texte), ...f.quand]) expect(auSens(t)).not.toMatch(/ [:;?!»]|« /);
     // Trop long pour une carte étroite, le dernier mot reste libre.
     expect(groupes("Relève les leviers de persuasion présents ou absents").at(-1)).toBe("ou absents");
     expect(groupes("Décrit une architecture professionnelle")).toEqual(["Décrit", "une architecture", "professionnelle"]);

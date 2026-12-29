@@ -179,7 +179,7 @@ export function EcranMarketplace({ profession }: { /** Ce que fait le titulaire,
     // « Tous » revient au rayon de la famille quittée.
     const rayon = famille || arrive ? null : z.querySelector(`[data-rayon="${avant.famille}"]`);
     z.scrollTop = rayon ? z.scrollTop + rayon.getBoundingClientRect().top - z.getBoundingClientRect().top : 0;
-    // Une fiche ouverte depuis la recherche du logiciel, qui ramène à « Tous », garde le focus.
+    // Une fiche ouverte du même pas (un saut dans l'historique) garde le focus.
     if (!arrive && !ouverte) (rayon?.querySelector("button") ?? puce)?.focus({ preventScroll: true });
   }, [famille, motif, ouverte]);
 

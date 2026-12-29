@@ -46,6 +46,8 @@ export function Fiche({ f, equipe, cachee, fermer, partir, retour, children }: {
   useEffect(() => {
     if (!f) return;
     const clic = (e: MouseEvent) => {
+      // Avec ⌘, Ctrl ou Maj, le lien s'ouvre ailleurs : la fiche reste.
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       if (e.target instanceof Element && e.target.closest("nav a, nav button")) partir();
     };
     document.addEventListener("click", clic);

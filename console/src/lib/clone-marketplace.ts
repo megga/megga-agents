@@ -64,13 +64,15 @@ const PROFESSIONS: readonly Profession[] = repartition.professions;
 
 /**
  * La profession que dit son portrait : le premier mot reconnu dans le travail qu'il a décrit à l'onboarding (« accueil ») ou
- * dans Apprendre (« seance »), ou qu'il a corrigé ou confirmé depuis (« dit »). Un métier seulement lu dans un mail ne compte pas.
+ * dans Apprendre (« seance »), ou qu'il a corrigé ou confirmé depuis (« dit »). De deux métiers, le plus récent, comme pour son
+ * clone ; un métier seulement lu dans un mail ne compte pas.
  */
 export function professionDe({ faits }: Pick<Portrait, "faits">): string | null {
   const dits = faits.filter((f) => f.attribut === "métier" && ["accueil", "seance", "dit"].includes(f.source));
-  const travail = plat(dits.map((f) => f.valeur).join("\n"));
-  const lues = PROFESSIONS.flatMap((x) => x.mots.map((mot) => ({ cle: x.cle, ou: travail.indexOf(mot) }))).filter((x) => x.ou >= 0);
-  return lues.sort((a, b) => a.ou - b.ou)[0]?.cle ?? null;
+  const travail = plat(dits.sort((a, b) => b.le.localeCompare(a.le))[0]?.valeur ?? "");
+  const lues = PROFESSIONS.flatMap((x) => x.mots.map((mot) => ({ cle: x.cle, mot, ou: travail.indexOf(mot) }))).filter((x) => x.ou >= 0);
+  // Au même endroit, le mot le plus long : « logopédiste » ne dit pas « logo ».
+  return lues.sort((a, b) => a.ou - b.ou || b.mot.length - a.mot.length)[0]?.cle ?? null;
 }
 
 /** « Pour vous » : les spécialistes de sa profession, puis les vitrines ; les trois premiers qui ne sont pas encore dans l'équipe. */
@@ -108,11 +110,13 @@ const PETITS_MOTS = new Set(
 );
 
 /**
- * Le même texte, dont les lignes se coupent entre deux groupes de mots : « Organise vos achats / et vos stocks ». Le dernier mot
- * reste avec le groupe d'avant (« votre compte Instagram ») tant que l'ensemble tient dans une carte étroite, 22 caractères.
+ * Le même texte, dont les lignes se coupent entre deux groupes de mots : « Organise vos achats / et vos stocks ». Un signe double
+ * (« : », « ? ») et un guillemet restent avec leur mot. Le dernier mot reste avec le groupe d'avant (« votre compte Instagram »)
+ * tant que l'ensemble tient dans une carte étroite, 22 caractères.
  */
 export function auSens(texte: string): string {
-  const colle = texte.replace(/(\S+) /g, (_, mot: string) => mot + (PETITS_MOTS.has(mot.toLowerCase().replace("’", "'")) ? "\u00A0" : " "));
+  const signes = texte.replace(/ (?=[:;?!»])/g, "\u00A0").replace(/« /g, "«\u00A0");
+  const colle = signes.replace(/(\S+) /g, (_, mot: string) => mot + (PETITS_MOTS.has(mot.toLowerCase().replace("’", "'")) ? "\u00A0" : " "));
   return colle.replace(/([^ ]+) (\S+)$/, (fin, groupe: string, mot: string) => (fin.length <= 22 ? `${groupe}\u00A0${mot}` : fin));
 }
 

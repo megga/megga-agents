@@ -121,20 +121,43 @@ test("la Marketplace : « Pour vous », les familles et les fiches dans l'histor
     await expect(pourVous).toBeVisible();
   });
 
-  await test.step("trouvée par la recherche du logiciel, la fiche se ferme sur la famille d'où l'on vient", async () => {
-    await toutVoir("Finance et gestion").click();
-    await expect(page).toHaveURL(`${M}?famille=finance-gestion`);
+  /** La même fiche, par la recherche du logiciel. */
+  const chercherFiscaliste = async () => {
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox").fill("Fiscaliste");
     await page.getByRole("option", { name: "Fiscaliste" }).first().click();
     await expect(fiche.getByRole("heading", { name: "Fiscaliste" })).toBeVisible();
-    await expect(page).toHaveURL(`${M}?fiche=${FISCALISTE}`);
+  };
+
+  await test.step("trouvée par la recherche du logiciel, la fiche se ferme sur la liste où elle en était", async () => {
+    await toutVoir("Finance et gestion").click();
+    await expect(page).toHaveURL(`${M}?famille=finance-gestion`);
+    await ligne("Optimiseur de processus").scrollIntoViewIfNeeded();
+    const ici = await hauteur();
+    expect(ici).toBeGreaterThan(0);
+    await chercherFiscaliste();
+    await expect(page).toHaveURL(`${M}?famille=finance-gestion&fiche=${FISCALISTE}`);
     await fiche.getByRole("button", { name: "Fermer" }).click();
     await expect(fiche).toHaveCount(0);
     await expect(page).toHaveURL(`${M}?famille=finance-gestion`);
     await expect(puces.getByRole("button", { name: "Finance et gestion" })).toHaveAttribute("aria-pressed", "true");
+    expect(await hauteur()).toBe(ici);
     await page.goBack();
     await expect(page).toHaveURL(M);
+  });
+
+  await test.step("depuis un autre écran, elle s'ouvre sur la Marketplace, et Précédent y ramène", async () => {
+    await page.goto(`${APP}/clone/journal`);
+    await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
+    await chercherFiscaliste();
+    await expect(page).toHaveURL(`${M}?fiche=${FISCALISTE}`);
+    await page.keyboard.press("Escape");
+    await expect(fiche).toHaveCount(0);
+    await expect(page).toHaveURL(M);
+    await expect(pourVous).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(`${APP}/clone/journal`);
+    await page.goto(M);
   });
 
   await test.step("ouverte par son adresse, la fiche se ferme sans quitter la Marketplace", async () => {
