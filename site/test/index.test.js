@@ -812,11 +812,20 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
   }
 });
 
-test("en ligne : megga.ai par ses routes, et l'ancienne adresse y renvoie, sans casser les e-mails ni les textes légaux", async () => {
+test("en ligne : les pages légales et les e-mails par leurs routes, le reste à la page coming soon, et l'ancienne adresse y renvoie", async () => {
   const conf = readFileSync(join(PUBLIC, "../wrangler.jsonc"), "utf8");
   assert.doesNotMatch(conf, /"SITE_HOTE"/);
   assert.match(conf, /"workers_dev": true/);
-  for (const hote of ["megga.ai", "www.megga.ai"]) assert.ok(conf.includes(`{ "pattern": "${hote}/*", "zone_name": "megga.ai" }`), hote);
+  // Jusqu'à l'ouverture, la page coming soon garde le domaine : une route générale ici le lui reprendrait au déploiement
+  // (arrivé le 28.12.2026). Le site garde ce que le logiciel, les e-mails et Microsoft prennent sur megga.ai.
+  const routes = [...conf.matchAll(/\{ "pattern": "([^"]+)", "zone_name": "megga\.ai" \}/g)].map((m) => m[1]);
+  assert.equal(routes.length, conf.match(/"pattern"/g).length);
+  const servie = (adresse) => routes.some((r) => (r.endsWith("*") ? adresse.startsWith(r.slice(0, -1)) : adresse === r));
+  for (const adresse of ["megga.ai/", "megga.ai/prix/", "megga.ai/contact/", "www.megga.ai/", "www.megga.ai/conditions/"]) assert.ok(!servie(adresse), adresse);
+  for (const chemin of [
+    ...["conditions", "confidentialite", "cookies", "mentions-legales"].flatMap((p) => [p, `${p}/`]),
+    ...["courriels/logo-bandeau.png", "polices/poppins.css", ".well-known/security.txt", ".well-known/microsoft-identity-association.json"],
+  ]) assert.ok(servie(`megga.ai/${chemin}`), chemin);
   const { env } = environnement();
   for (const chemin of ["/", "/entreprises/?a=1", "/contact/"]) {
     const r = await Worker.fetch(new Request(`https://${PROVISOIRE}${chemin}`), env);
