@@ -355,3 +355,31 @@ def test_mesures_des_temps_et_des_outils():
     assert mesurer(client(), "reponse_p95", 1, MAINTENANT) is None  # un relevé d'avant les centiles : sans données
     r = Regle(id="lent", nom="Réponses lentes", mesure="reponse_p95", comparaison=">", alerte=30)
     assert "40 s" in message(r, "nouveau", "alerte", c, 40.0, "USD")["texte"]
+
+
+def test_une_demande_de_forfait_previent_megga_sans_attendre_l_agent(atelier):
+    """Un forfait demandé alerte dès le premier passage, agent en service ou non ; répondue, la demande se tait."""
+    t = atelier
+    t.post("/atelier/alertes/destinations", headers=MEGGA, json={"id": "slack", "genre": "slack", "adresse": SLACK})
+    t.put("/atelier/alertes/regles", headers=MEGGA, json=[
+        {"id": "demande", "nom": "Forfait demandé", "mesure": "demande_forfait", "alerte": 1, "destinations": ["slack"]},
+        {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["slack"]}])
+    t.put("/atelier/forfaits", headers=MEGGA, json={"devise": "USD", "forfaits": [{"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 800}]})
+    actif = PorteAlertes.releves
+
+    async def absent(self, jours):
+        return {**await actif(self, jours), "clients": []}
+
+    PorteAlertes.releves = absent
+    try:
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert t.envoyes == []
+        assert t.put("/atelier/clients/exemple/demande-forfait", headers=MEGGA, json={"forfait": "pro", "rythme": "mensuel"}).status_code == 200
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert len(t.envoyes) == 1 and "Forfait demandé" in json.dumps(t.envoyes[0][1], ensure_ascii=False)
+        t.delete("/atelier/clients/exemple/demande-forfait", headers=MEGGA)
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert len(t.envoyes) == 1
+    finally:
+        PorteAlertes.releves = actif

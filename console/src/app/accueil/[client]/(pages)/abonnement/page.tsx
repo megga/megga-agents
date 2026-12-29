@@ -8,8 +8,10 @@ import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { jourDe } from "@/lib/admin/facturation";
 import { TA } from "@/lib/admin/textes";
 import { T } from "@/lib/textes";
+import { offresLues } from "@/lib/offres";
 import { ChoixDepassementClient } from "./depassement";
 import { FacturesClient } from "./factures";
+import { OffresClient } from "./offres";
 import { GesteStripe } from "./stripe";
 
 // L'abonnement du client (lot E4.3) : son forfait, son statut, ses conversations du mois et le prix, en tuiles de l'admin ;
@@ -25,12 +27,16 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
   if (!a.externe) notFound();
   if (!atelierBranche()) notFound();
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{T.menuAbonnement}</h1>;
-  const r = await ouRefus(accueil.abonnement(client));
+  const [r, lues] = await Promise.all([ouRefus(accueil.abonnement(client)), ouRefus(accueil.offres(client))]);
+  // Sans catalogue, sous contrat ou avec un atelier d'avant : la partie n'y est pas.
+  const offres = lues instanceof RefusChamps ? null : offresLues(lues);
+  const choix = offres?.forfaits.length ? <OffresClient key={`${offres.demande?.forfait} ${offres.demande?.rythme}`} client={client} offres={offres} /> : null;
   if (r instanceof RefusChamps) {
     return (
       <>
         {titre}
         <Bandeau etat={r.statut === 404 ? "faint" : "accent"}>{r.statut === 404 ? T.sansAbonnement : T.serviceIndisponible}</Bandeau>
+        {r.statut === 404 && choix}
       </>
     );
   }
@@ -56,6 +62,7 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
       {r.stripe.encaissement === "facture" && <p className="m-0 text-[14px] text-muted-ink">{T.parFacture}</p>}
       {d && (d.disponible || d.choix) && <ChoixDepassementClient key={`${d.choix} ${d.plafond}`} client={client} depassement={d} devise={r.devise} prix={r.rythme === "mensuel" ? r.prix_du_mois : null} />}
       {r.peut_gerer ? <GesteStripe client={client} quoi="portail" surFacture={r.stripe.encaissement === "facture"} /> : r.peut_payer && !aChoisir && <GesteStripe client={client} quoi="lien" />}
+      {choix}
       <section className="flex flex-col gap-3">
         <h2 className="m-0 text-[18px] font-extrabold">{T.facturesTitre}</h2>
         <Suspense fallback={<p className="m-0 text-[14px] text-muted-ink">{T.lectureFactures}</p>}>

@@ -420,6 +420,48 @@ test("une entreprise invitée depuis son dossier ouvre son espace, l'aide, les a
   await chef.close();
 });
 
+test("l'entreprise demande un forfait depuis son espace ; MEGGA le voit et y répond", async ({ browser, baseURL }) => {
+  const { contexte: chef, page } = await superadmin(browser, baseURL);
+  const espace = new URL(baseURL!).origin.replace("//localhost", "//app.localhost");
+  const contexte = await navigateur(browser, baseURL);
+  // Sa propre adresse, comme plus bas : trois connexions en dix secondes au plus par adresse.
+  await contexte.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.67" });
+  const externe = await contexte.newPage();
+  await externe.goto(`${espace}/connexion`);
+  await parEmail(externe);
+  await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
+  await externe.getByLabel(T.motDePasse, { exact: true }).fill(EXTERNE_ESSAI.motDePasse);
+  await externe.getByRole("button", { name: TC.continuer, exact: true }).click();
+  await expect(externe).toHaveURL(new RegExp(`^${espace}/accueil/${GARAGE.id}$`));
+  await externe.goto(`${espace}/accueil/${GARAGE.id}/abonnement`);
+  const offres = externe.getByTestId("offres");
+  await offres.getByLabel(T.offresRythmes.annuel).check();
+  const demander = offres.getByRole("button", { name: /^Demander le forfait / }).last();
+  const nom = (await demander.getAttribute("aria-label"))!.replace("Demander le forfait ", "");
+  await externe.screenshot({ path: "captures/espace-offres.png", fullPage: true });
+  await demander.click();
+  await expect(offres.getByRole("status")).toContainText(`Vous avez demandé le forfait ${nom}, annuel, le `);
+  await externe.setViewportSize({ width: 390, height: 844 });
+  expect(await deborde(externe)).toBe(false);
+  await externe.screenshot({ path: "captures/espace-offres-390.png", fullPage: true });
+
+  // MEGGA : dans les forfaits, puis dans le dossier de l'entreprise, où la demande s'écarte.
+  await page.goto("/admin/argent/forfaits");
+  await expect(page.getByTestId("demandes-forfait")).toContainText(`${GARAGE.entreprise}, ${nom}, `);
+  await page.screenshot({ path: "captures/admin-demandes.png", fullPage: true });
+  await page.getByTestId("demandes-forfait").getByRole("link", { name: GARAGE.entreprise }).click();
+  const demande = page.getByTestId("demande-forfait");
+  await expect(demande).toContainText(nom);
+  await page.screenshot({ path: "captures/admin-demande.png", fullPage: true });
+  await demande.getByRole("button", { name: TE.ecarterDemande, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TE.ecarterDemande, exact: true }).click();
+  await expect(demande).toHaveCount(0);
+  await externe.reload();
+  await expect(offres.getByRole("status")).toHaveCount(0);
+  await contexte.close();
+  await chef.close();
+});
+
 test("une entreprise sous contrat, payée sur facture : MEGGA l'ouvre, le client lit sa facture, le virement se note", async ({ browser, baseURL }) => {
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   const ailleurs = requetesAilleurs(page);

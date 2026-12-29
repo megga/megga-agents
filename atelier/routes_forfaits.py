@@ -7,6 +7,9 @@
                                            que Stripe encaisse déjà ne change que confirmé (?prix=, le montant vu), chez Stripe d'abord
   DELETE /clients/{id}/abonnement          retire un abonnement saisi par erreur (un client qui part passe « parti ») ; jamais
                                            un abonnement que Stripe encaisse
+  GET    /clients/{id}/offres              les forfaits du catalogue dans la devise du client, et sa demande ; MEGGA ou le client
+  PUT    /clients/{id}/demande-forfait     {forfait, rythme} le forfait qu'il demande ; rien d'autre ne change
+  DELETE /clients/{id}/demande-forfait     il retire sa demande, ou MEGGA l'écarte
   POST   /clients/{id}/recharges           {conversations, prix} une recharge achetée hors Stripe, dans la devise du client
 
 Chaque client a sa devise (atelier/devises.py) : son forfait, ses recharges et ses factures y restent.
@@ -22,7 +25,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .forfaits import (CLE, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, prix_du_mois,
+from .forfaits import (CLE, SUR_CONTRAT, Abonnement, Abonnements, Catalogue, Recharge, forfait_du_client, lire_catalogue, prix_du_mois, prix_en,
                        prix_preleve, vue)
 from .regles import Refus
 from . import depassement as d
@@ -79,7 +82,47 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             releve, lisible = {}, False
         sortie = vue(catalogue, tous, recharges, releve, datetime.now(timezone.utc).date(), await bd(abonnements.tous_stripe),
                      await bd(devises), await bd(abonnements.contrats))
-        return {**sortie, "releve_lisible": lisible}
+        # Les forfaits demandés, de la plus ancienne demande à la plus récente, abonnés ou non.
+        demandes = sorted(({"client": c, **x} for c, x in (await bd(abonnements.demandes)).items()), key=lambda x: x["quand"])
+        return {**sortie, "releve_lisible": lisible, "demandes": demandes}
+
+    def offres_de(ident: str) -> dict:
+        catalogue, a = lire_catalogue(reglages), abonnements.tous().get(ident)
+        devise = devises().get(ident) or catalogue.devise
+        # Sous contrat, ses prix sont les siens : le catalogue ne s'applique pas.
+        forfaits = [] if a and a.forfait == SUR_CONTRAT else [f for f in catalogue.forfaits if prix_en(f, devise) is not None]
+        demande = abonnements.demandes().get(ident)
+        if demande and demande["forfait"] not in {f.id for f in forfaits}:
+            demande = None  # retiré du catalogue depuis
+        return {"devise": devise, "actuel": {"forfait": a.forfait, "rythme": a.rythme} if a and a.statut != "parti" else None, "demande": demande,
+                "forfaits": [{"id": f.id, "nom": f.nom, "conversations": f.conversations,
+                              "prix": {"mensuel": prix_du_mois(f, "mensuel", devise), "annuel": prix_du_mois(f, "annuel", devise)},
+                              "recharge": {"conversations": f.recharge.conversations, "prix": prix_en(f.recharge, devise)}
+                              if f.recharge and prix_en(f.recharge, devise) is not None else None} for f in forfaits]}
+
+    @r.get("/clients/{ident}/offres")
+    async def offres(ident: str, qui=Depends(identite)):
+        """Ce que le client peut demander : jamais le prix visé, le coût ni la marge de MEGGA."""
+        await bd(client_de, qui, ident)
+        return await bd(offres_de, ident)
+
+    @r.put("/clients/{ident}/demande-forfait")
+    async def demander_forfait(ident: str, qui=Depends(identite), corps: dict = Body(...)):
+        await bd(client_de, qui, ident)
+        o = await bd(offres_de, ident)
+        forfait, rythme = corps.get("forfait"), corps.get("rythme")
+        if set(corps) != {"forfait", "rythme"} or rythme not in ("mensuel", "annuel") or not any(f["id"] == forfait for f in o["forfaits"]):
+            raise Refus(422, "forfait ou rythme inconnu")
+        if o["actuel"] == {"forfait": forfait, "rythme": rythme}:
+            raise Refus(409, "c'est déjà votre forfait")
+        await bd(abonnements.demander, ident, forfait, rythme)
+        return await bd(offres_de, ident)
+
+    @r.delete("/clients/{ident}/demande-forfait")
+    async def oublier_demande(ident: str, qui=Depends(identite)):
+        await bd(client_de, qui, ident)
+        await bd(abonnements.oublier_demande, ident)
+        return await bd(offres_de, ident)
 
     @r.get("/clients/{ident}/abonnement")
     async def mon_abonnement(ident: str, qui=Depends(identite)):

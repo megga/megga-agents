@@ -265,6 +265,9 @@ export const TA = {
     "accueil.depassement": "Choisir quoi faire des conversations épuisées, depuis l'espace du client", // nouveau, à valider par Julien
     "depassement.choisir": "Noter le choix d'un client pour ses conversations épuisées", // nouveau, à valider par Julien
     "depassement.regler": "Changer la marge et les taux du paiement à l'usage", // nouveau, à valider par Julien
+    "accueil.demande_forfait": "Demander un forfait, depuis l'espace du client", // nouveau, à valider par Julien
+    "accueil.demande_retiree": "Retirer sa demande de forfait, depuis l'espace du client", // nouveau, à valider par Julien
+    "demande_forfait.ecarter": "Écarter la demande de forfait d'un client", // nouveau, à valider par Julien
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
     "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
