@@ -909,8 +909,8 @@
 :is(.logiciel-clone, :root.logiciel-actif) .font-semibold { font-weight: 500; }
 /* Le rouge ne reste qu'au texte d'une erreur ou d'un geste qui détruit ; jamais au fond d'un bouton (Julien, 29.11.2026). */
 :is(.logiciel-clone, :root.logiciel-actif) .text-marque { color: var(--c-rouge-texte); }
-/* L'anneau de focus au clavier : l'encre, comme la toile (jamais le bleu, qui se confondrait avec un bouton). */
-:is(.logiciel-clone, :root.logiciel-actif) :focus-visible { outline-color: var(--c-texte); }
+/* L'anneau de focus au clavier : le bleu d'action, un point, comme la toile et le design système (trait/focus). */
+:is(.logiciel-clone, :root.logiciel-actif) :focus-visible { outline-color: var(--c-accent); }
 
 /* Le squelette d'un écran qui se prépare (la toile, .sq-b) : il respire. */
 @keyframes sq-b {
@@ -972,12 +972,14 @@
 @media (prefers-reduced-motion: reduce) {
   :root.logiciel-actif :is([data-reglages-voile], [data-reglages]):is([data-open], [data-closed]) { animation: none; }
 }
-/* Une fenêtre ouverte depuis les Réglages : le voile les couvre, à leur cadre (la toile, Reglages : .c-voile). Base UI n'en pose
-   pas sous une fenêtre imbriquée, et la sienne, blanche, se perdait dans les cartes. */
-:root.logiciel-actif [data-reglages]::after { content: ""; position: absolute; inset: 0; z-index: 6; background: var(--c-voile); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+/* Une fenêtre ouverte depuis les Réglages : le voile les couvre, à leur cadre (la toile, Reglages : .c-voile), et passe une
+   seconde fois sur la page derrière eux ; sans cela, les deux prenaient le même ton et le bord des Réglages disparaissait.
+   Base UI n'en pose pas sous une fenêtre imbriquée, et la sienne, blanche, se perdait dans les cartes. */
+:root.logiciel-actif :is([data-reglages-voile], [data-reglages])::after { content: ""; position: absolute; inset: 0; z-index: 6; background: var(--c-voile); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+:root.logiciel-actif [data-reglages-voile]:has(~ [data-reglages][data-nested-dialog-open])::after,
 :root.logiciel-actif [data-reglages][data-nested-dialog-open]::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
-  :root.logiciel-actif [data-reglages]::after { transition: none; }
+  :root.logiciel-actif :is([data-reglages-voile], [data-reglages])::after { transition: none; }
 }
 
 /* « À bientôt » (la toile, Logiciel : .lg-racine.sortie et .lg-adieu ; Deconnexion : .ab) : le logiciel s'efface 0,42 s, ses
@@ -1101,7 +1103,7 @@
 .logiciel-clone .ag-act .ag-couleurs button svg { color: #ffffff; opacity: 0; }
 .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] svg { opacity: 1; }
 .logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
-.logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
 .logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
 @container (width < 700px) {
   .logiciel-clone .ag-zone { width: calc(100% - 16px); bottom: 84px; }
@@ -1140,7 +1142,7 @@
 .logiciel-clone .nv-av.cadre > img { position: absolute; left: 50%; top: 50%; width: auto; height: auto; max-width: none; object-fit: fill; pointer-events: none; animation: none; }
 .logiciel-clone .nv-champ { width: min(320px, 100%); height: 48px; border: 0; border-radius: 24px; background: var(--c-creux); padding: 0 18px; color: var(--c-texte); font: 500 18px var(--font-poppins), sans-serif; text-align: center; outline: none; -webkit-appearance: none; appearance: none; }
 .logiciel-clone .nv-champ::placeholder { color: var(--c-texte-3); font-weight: 400; }
-.logiciel-clone .nv-champ:focus { box-shadow: inset 0 0 0 var(--fin) var(--c-texte-3); }
+.logiciel-clone .nv-champ:focus { background: var(--c-carte); box-shadow: inset 0 0 0 1px var(--c-accent); }
 .logiciel-clone .nv-spec { position: relative; width: min(320px, 100%); }
 .logiciel-clone .nv-spec .nv-champ { width: 100%; height: 44px; font-size: 15px; }
 .logiciel-clone .nv-choisie { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 6px 0 8px; border-radius: 22px; background: var(--c-creux); color: var(--c-texte); font: 500 15px var(--font-poppins), sans-serif; }
@@ -1186,7 +1188,7 @@
 .logiciel-clone .nv-jauge .blanc span { color: #ffffff; }
 .logiciel-clone .nv-souci { margin: 0; font-size: 14px; line-height: 20px; color: var(--c-rouge-texte); text-align: center; }
 .logiciel-clone .nv-pied { flex: none; display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px 20px; }
-.logiciel-clone .nv-racine :is(button, textarea, [role="slider"]):focus-visible { outline: 1px solid var(--c-texte); outline-offset: 2px; }
+.logiciel-clone .nv-racine :is(button, textarea, [role="slider"]):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
 .logiciel-clone .nv-racine .nv-champ:focus-visible { outline: none; }
 @container (width < 700px) {
   .logiciel-clone .nv-voile { background: var(--c-fenetre); }
@@ -1226,7 +1228,7 @@
 .logiciel-clone .doc-ouvrir { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: none; cursor: zoom-in; }
 .logiciel-clone .doc-ouvrir:focus { outline: none; }
 /* À l'intérieur : la carte coupe ce qui dépasse (overflow: hidden), un anneau extérieur ne se verrait pas. */
-.logiciel-clone .doc-ouvrir:focus-visible { box-shadow: inset 0 0 0 1px var(--c-texte); }
+.logiciel-clone .doc-ouvrir:focus-visible { box-shadow: inset 0 0 0 1px var(--c-accent); }
 .logiciel-clone .doc-vue { display: flex; justify-content: center; align-items: flex-start; height: 164px; padding-top: 16px; overflow: hidden; background: var(--c-eteint); }
 .logiciel-clone .doc-vue img { display: block; width: 172px; height: 172px; border-radius: 6px; background: var(--c-blanc); }
 .logiciel-clone .doc-msg.photo .doc-vue { height: 180px; padding: 0; }

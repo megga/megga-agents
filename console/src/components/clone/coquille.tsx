@@ -498,7 +498,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
- * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau bleu et le fond au
  * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
  * diffèrent, et c'est le second écart ci-dessous.
  *

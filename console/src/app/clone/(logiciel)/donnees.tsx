@@ -121,7 +121,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs, arrete = 
               value={precisions}
               maxLength={2000}
               onChange={(e) => setPrecisions(e.target.value)}
-              className="max-h-40 min-h-[88px] resize-none rounded-xl border-0 bg-c-creux px-3.5 py-3 text-[14px] leading-[21px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              className="max-h-40 min-h-[88px] resize-none rounded-xl border-0 bg-c-creux px-3.5 py-3 text-[14px] leading-[21px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)]"
             />
           </div>
           <ActionsFenetre>

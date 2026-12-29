@@ -844,7 +844,7 @@ function DetailAValider({
       data-testid={`carte-${c.id}`}
       data-carte
       tabIndex={-1}
-      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
+      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
     >
       {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
       <button
@@ -889,7 +889,7 @@ function DetailAValider({
               ref={champ}
               maxLength={longueurMax(c.apercu)}
               onChange={(e) => editer(c.id, e.target.value)}
-              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)]"
             />
           </>
         )}
@@ -964,7 +964,7 @@ function DetailAValider({
 /** Le cadenas de la toile (Font Awesome 6 Solid, 18 px, 8 px avant le mot), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
-    <svg viewBox="-96 -64 640 640" className="mr-2 size-[18px] flex-none" aria-hidden="true" focusable="false">
+    <svg viewBox="-96 -64 640 640" className="mr-0.5 size-[18px] flex-none" aria-hidden="true" focusable="false">
       <path
         fill="currentColor"
         d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"

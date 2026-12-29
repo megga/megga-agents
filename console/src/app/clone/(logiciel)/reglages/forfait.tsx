@@ -596,7 +596,7 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
                     tabIndex={choisi ? 0 : -1}
                     aria-disabled={achat.fige && !choisi}
                     onClick={() => choisirPaquet(achat, k)}
-                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-creux px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-texte motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
+                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-[14px] bg-c-creux px-4 text-left text-[15px] leading-5 text-c-texte transition-colors duration-200 hover:bg-c-survol focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-c-accent motion-reduce:transition-none ${choisi ? "font-semibold" : ""}`}
                   >
                     <span className="min-w-0 flex-1">{F.paquet(nombre(n))}</span>
                     <b className={`tabular-nums ${choisi ? "font-semibold" : "font-medium"}`}>{prix(prixDuPaquet(n, prixCredit), p.devise)}</b>

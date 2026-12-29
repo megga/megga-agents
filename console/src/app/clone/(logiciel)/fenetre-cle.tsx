@@ -37,7 +37,7 @@ export function avisRetour(service: string | null, retour: "refuse" | "erreur" |
 
 /** Un champ de la fenêtre (la toile, .cx-cle) : creux, sans liseré ; le trait fin au clavier, rouge s'il est mal formé. */
 const CHAMP_CLE =
-  "block h-12 w-full rounded-xl border-0 bg-c-creux px-3.5 text-[15px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--c-rouge-texte)]";
+  "block h-12 w-full rounded-xl border-0 bg-c-creux px-3.5 text-[15px] text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)] aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--c-rouge-texte)]";
 
 export function FenetreCle({
   ouvert,

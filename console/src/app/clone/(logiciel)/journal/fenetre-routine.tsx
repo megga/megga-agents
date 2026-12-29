@@ -223,7 +223,7 @@ export function FenetreRoutine({
           value={b.consigne}
           maxLength={CONSIGNE_MAX}
           onChange={(e) => maj({ consigne: e.target.value.slice(0, CONSIGNE_MAX) })}
-          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-creux px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-creux px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte transition-shadow duration-200 ease-[ease] outline-none focus:bg-c-carte focus:shadow-[inset_0_0_0_1px_var(--c-accent)]"
         />
       </label>
 

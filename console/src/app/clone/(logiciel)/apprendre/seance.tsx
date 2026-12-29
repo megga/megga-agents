@@ -20,7 +20,7 @@ const ACTIONS_TEL = "max-[700px]:*:flex-1";
 /** Le corps du bento (la toile, .ap-corps) : il défile dans sa hauteur, sous une barre fine. */
 export const CORPS = "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]";
 /** Le champ d'une réponse (la toile, .ap-champ) ; court : ce qui cloche dans l'autre. */
-export const CHAMP = "w-full flex-none resize-none rounded-xl bg-c-creux px-3.5 py-3 text-[15px] leading-[22px] text-c-texte outline-none";
+export const CHAMP = "w-full flex-none resize-none rounded-xl bg-c-creux px-3.5 py-3 text-[15px] leading-[22px] text-c-texte transition-shadow duration-200 ease-[ease] outline-none focus:bg-c-carte focus:shadow-[inset_0_0_0_1px_var(--c-accent)]";
 /** L'étiquette d'une étape (la toile, .a-tag) : la dimension d'une question, le nom du jeu. */
 export const TAG = "self-start rounded-full bg-c-creux px-2.5 py-1 text-[12px] leading-4 font-medium";
 

@@ -231,7 +231,7 @@ export function FenetreConnexion({
         {accord && (
           <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
             <input type="checkbox" checked={coche} disabled={attente} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-            <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-carte shadow-[inset_0_0_0_var(--fin)_var(--c-case)] text-transparent peer-checked:bg-c-coche peer-checked:text-c-sur-coche peer-checked:shadow-none peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte">
+            <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-carte shadow-[inset_0_0_0_var(--fin)_var(--c-case)] text-transparent peer-checked:bg-c-coche peer-checked:text-c-sur-coche peer-checked:shadow-none peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-accent">
               <IconeClone nom="coche" className="size-3" />
             </span>
             <span>{accord}</span>
