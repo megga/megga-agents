@@ -88,19 +88,39 @@ function carteEnCellules(t: string): boolean {
 }
 
 /**
- * Les pays dont le code s'écrit avec des lettres de A à F, les seuls qu'un identifiant en hexadécimal puisse imiter : huit au registre
- * (ISO 13616), chacun avec sa longueur et la place de ses chiffres. Andorre, Émirats arabes unis, Bosnie-Herzégovine, Belgique,
- * Burkina Faso, Centrafrique, Allemagne, Estonie.
+ * Le format d'un IBAN dans chaque pays, après ses deux lettres et sa clé : n des chiffres, a des lettres, c les deux, et leur nombre.
+ * D'abord le registre (ISO 13616), puis ses anciens formats, que de vieux documents gardent, puis les pays qui emploient la même
+ * écriture sans y être inscrits (le Burkina Faso en a deux).
  */
-const IBAN_HEXA = /^(?:AD\d{10}[A-Z0-9]{12}|AE\d{21}|BA\d{18}|BE\d{14}|BF\d{2}[A-Z0-9]{2}\d{21,22}|CF\d{25}|DE\d{20}|EE\d{18})$/;
+const FORMATS_IBAN = new Map<string, RegExp[]>();
+for (const format of (
+  "AD n8c12,AE n19,AL n8c16,AT n16,AZ a4c20,BA n16,BE n12,BG a4n6c8,BH a4c14,BI n23,BR n23a1c1,BY c4n4c16,CH n5c12,CR n18,CY n8c16," +
+  "CZ n20,DE n18,DJ n23,DK n14,DO c4n20,EE n16,EG n25,ES n20,FI n14,FK a2n12,FO n14,FR n10c11n2,GB a4n14,GE a2n16,GI a4c15,GL n14," +
+  "GR n7c16,GT c24,HN a4n20,HR n17,HU n24,IE a4n14,IL n19,IQ a4n15,IS n22,IT a1n10c12,JO a4n4c18,KW a4c22,KZ n3c13,LB n4c20,LC a4c24," +
+  "LI n5c12,LT n16,LU n3c13,LV a4c13,LY n21,MC n10c11n2,MD c20,ME n18,MK n3c10n2,MN n16,MR n23,MT a4n5c18,MU a4n19a3,NI a4n20,NL a4n10," +
+  "NO n11,OM n3c16,PK a4c16,PL n24,PS a4c21,PT n21,QA a4c21,RO a4c16,RS n18,RU n14c15,SA n2c18,SC a4n20a3,SD n14,SE n20,SI n15,SK n20," +
+  "SM a1n10c12,SO n19,ST n21,SV a4n20,TL n19,TN n20,TR n6c16,UA n6c19,VA n18,VG a4n16,XK n16,YE a4n4c18," +
+  "BI n12,CR n17,EG n23,NI a4n24," +
+  "AO n21,BF c2n22,BF c2n21,BJ c2n22,CF n23,CG n23,CI c2n22,CM n23,CV n21,DZ n22,GA n23,GQ n23,GW c2n19,IR n22,KM n23,MA n24,MG n23," +
+  "ML c2n22,MZ n21,NE c2n22,SN c2n22,TD n23,TG c2n22"
+).split(",")) {
+  const [pays, compte] = format.split(" ");
+  const signes: Record<string, string> = { n: "[0-9]", a: "[A-Z]", c: "[A-Z0-9]" };
+  const corps = compte.replace(/([nac])([0-9]+)/g, (_, genre: string, nombre: string) => `${signes[genre]}{${nombre}}`);
+  FORMATS_IBAN.set(pays, [...(FORMATS_IBAN.get(pays) ?? []), new RegExp(`^${pays}[0-9]{2}${corps}`)]);
+}
+/** Ce qui, au début d'une suite de signes en majuscules, a le format exact d'un IBAN de son pays. */
+const auFormat = (s: string): string[] => (FORMATS_IBAN.get(s.slice(0, 2)) ?? []).flatMap((f) => f.exec(s)?.[0] ?? []);
 
+/** Les pays hors du registre : plusieurs écritures y ont cours, et `ibanValide` leur demande la forme générale, pas leur ligne de la table. */
+const HORS_REGISTRE = /^(?:AO|BJ|CG|CI|CM|CV|DZ|GA|GQ|GW|IR|KM|MA|MG|ML|MZ|NE|SN|TD|TG)/;
 /**
- * IBAN : forme et clé de contrôle (mod 97). Un UUID tiré au hasard en a souvent la forme et la clé : un pays écrit de A à F ne compte
- * que s'il existe, dans son format exact. Les autres pays gardent la forme générale.
+ * IBAN : forme et clé de contrôle (mod 97). Une référence (« FR26-1028-2952 ») ou un UUID en a parfois la forme et la clé : un pays du
+ * registre, ou un code écrit de A à F, ne compte que dans un de ses formats exacts. Les autres gardent la forme générale.
  */
 function ibanValide(brut: string): boolean {
   const s = sansEspaces(brut).toUpperCase();
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || (/^[A-F]{2}/.test(s) && !IBAN_HEXA.test(s))) return false;
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s) || ((/^[A-F]{2}/.test(s) || (FORMATS_IBAN.has(s.slice(0, 2)) && !HORS_REGISTRE.test(s))) && !auFormat(s).includes(s))) return false;
   const tourne = s.slice(4) + s.slice(0, 4);
   let reste = 0;
   for (const c of tourne) {
@@ -1135,10 +1155,25 @@ export function trouveCle(t: string, borne?: number): boolean {
 }
 
 /**
+ * Les groupes du compte dans les pays où il s'écrit aussi comme avant l'IBAN : la banque, le guichet, le compte et sa clé, dans l'ordre
+ * du registre (« FR14 20041 01005 0500013M026 06 », « IT60 X 05428 11101 000000123456 », « ES91 2100 0418 45 0200051332 »). Les six
+ * chiffres de la banque se coupent ou non au Royaume-Uni et en Irlande (« 601613 », « 60-16-13 »). Les huit et dix chiffres de
+ * l'Allemagne se lisent déjà par quatre.
+ */
+const GROUPES_NATIONAUX = { "FR|MC": [5, 5, 11, 2], "IT|SM": [1, 5, 5, 12], ES: [4, 4, 2, 10], PT: [4, 4, 11, 2], BE: [3, 7, 2], "CH|LI": [5, 12], AT: [5, 11], LU: [3, 13], "GB|IE": [4, 2, 2, 2, 8] };
+const IBAN_NATIONAL = new RegExp(
+  `\\b(?=((?:${Object.entries(GROUPES_NATIONAUX).map(([pays, groupes]) => `(?:${pays})\\d{2}${groupes.map((n) => `[ .-]?[A-Z0-9]{${n}}`).join("")}`).join("|")})\\b))`,
+  "gi",
+);
+/**
  * Un IBAN en majuscules ou non, groupé par des espaces, des points ou des tirets. Chaque début possible est essayé : un groupe qui
  * précède l'IBAN (« ab12 », la fin d'un identifiant) n'en avale pas les premiers chiffres.
  */
-const ibanDans = (t: string) => [...t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)].some((m) => debuts(m[1]).some(([s]) => ibanValide(s)));
+function ibanDans(t: string): boolean {
+  for (const m of t.matchAll(/\b(?=([A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b))/gi)) if (debuts(m[1]).some(([s]) => ibanValide(s))) return true;
+  for (const m of t.matchAll(IBAN_NATIONAL)) if (ibanValide(m[1])) return true;
+  return false;
+}
 
 /**
  * Un UUID, l'identifiant que rendent la plupart des outils tiers, avec ou sans ses tirets. Dans la dernière lecture, une espace y
@@ -1153,7 +1188,10 @@ const UUID = new RegExp(avant("[0-9A-Fa-f]") + String.raw`[0-9A-Fa-f]{8}(?:[ -]?
 const RESEAUX =
   /^(?:1\d{14}|1946\d{12,15}|2131\d{11}|2[2-7]\d{14,17}|3[0689]\d{12,17}|31\d{17}|3[47]\d{13}|35\d{14,17}|4(?:\d{12}|\d{15}|\d{17,18})|[56]\d{12,18}|8(?:[12]\d\d|600)\d{12,15}|9\d{15,18})$/;
 
-const carteSeule = (t: string) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn));
+function carteSeule(t: string): boolean {
+  for (const m of t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)) if (suitesCarte(m[0]).some(luhn)) return true;
+  return false;
+}
 /**
  * Une carte. Seize chiffres de suite dans un UUID ont une fois sur dix la clé d'une carte : le texte se lit sans ses UUID, chacun à sa
  * place pour que rien ne se rejoigne. Une suite de chiffres qui touche un UUID compte si elle a le début et la longueur d'une vraie
@@ -1163,7 +1201,27 @@ function carteDans(t: string): boolean {
   const sans = t.replace(UUID, (u) => "|".repeat(u.length));
   if (carteSeule(sans)) return true;
   const touche = (debut: number, fin: number) => sans.slice(debut, fin) !== t.slice(debut, fin);
-  return sans !== t && [...t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g)].some((m) => debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s)));
+  if (sans === t) return false;
+  for (const m of t.matchAll(/\b(?=((?:\d[ .-]?){13,19}\b))/g))
+    if (touche(m.index, m.index + m[1].length) && debuts(m[1]).some(([s, n]) => RESEAUX.test(s) && touche(m.index, m.index + n) && luhn(s))) return true;
+  return false;
+}
+/**
+ * Huit nombres de trois ou quatre chiffres à la suite, ou plus, séparés par le même signe : une liste (des codes postaux, des quantités),
+ * et non une carte. Une liste à espaces n'entame pas un numéro écrit avec un autre signe, juste avant ou juste après elle.
+ */
+const LISTE = /(?<!\d[./-])\b(?:\d{3,4} {1,3}){7,}\d{3,4}\b(?![./-]\d)|\b\d{3,4}([./-])(?:\d{3,4}\1){6,}\d{3,4}\b/g;
+/**
+ * Une carte en groupes après un autre nombre (« 26.12.2026 4111 1111 1111 1111 ») : elle se cherche à chaque début de groupe, en
+ * 4-4-4-4, 4-6-5 ou 4-6-4, le même signe entre les groupes, avec le début et la longueur d'une vraie carte. Celles qui commencent par
+ * 5 ou 6 ont ici seize chiffres ou plus. Dans une ligne ou une cellule seulement (cellules) : une colonne de nombres à quatre chiffres
+ * en aurait souvent la forme.
+ */
+function carteApresNombre(t: string): boolean {
+  const sans = t.replace(LISTE, (l) => "|".repeat(l.length));
+  for (const m of sans.matchAll(/\b(?=(\d{4}( {1,3}|[./-])(?:\d{6}\2\d{4,5}|\d{4}\2\d{4}(?:\2\d{4})?\2\d{1,4})\b))/g))
+    if (debuts(m[1]).some(([s]) => RESEAUX.test(s) && !/^[56]\d{12,14}$/.test(s) && luhn(s))) return true;
+  return false;
 }
 
 /** Les numéros d'assuré d'un genre (assures.ts) ; un numéro seulement possible est masqué par le sas, sans changer la classe. */
@@ -1176,9 +1234,13 @@ const assure = (genre: GenreAssure): Detecteur => ({
     }),
 });
 
+/** Une carte dans le texte seul. Sans ses échappements, le texte se lit ligne à ligne et cellule à cellule (carteEnCellules). */
+const CARTE: Detecteur = { raison: "carte", trouve: chacune(carteDans) };
+
 const DETECTEURS: Detecteur[] = [
   { raison: "iban", trouve: chacune(ibanDans) },
-  { raison: "carte", trouve: chacune(carteDans) },
+  CARTE,
+  { raison: "carte", trouve: (_, cellules) => cellules.some(carteApresNombre) },
   assure("avs"),
   assure("secu-fr"),
   assure("carte-assure"),
@@ -1192,7 +1254,7 @@ const DETECTEURS: Detecteur[] = [
 export const RAISON_BORNEE = "lecture-bornee";
 
 /** Un détecteur trouve-t-il dans l'une des lectures d'un texte ? `lu` : ses échappements sont ôtés (carteEnCellules). */
-const trouveDans = (d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean) => (lu && d.raison === "carte" ? carteEnCellules(texte) : d.trouve(toutes, cellules));
+const trouveDans = (d: Detecteur, texte: string, { toutes, cellules }: Lues, lu: boolean) => (lu && d === CARTE ? carteEnCellules(texte) : d.trouve(toutes, cellules));
 
 /** Les raisons de classe A d'un texte : chaque détecteur juge chacune de ses lectures (`lectures`). */
 function raisonsDe(texte: string, lu = false): string[] {
