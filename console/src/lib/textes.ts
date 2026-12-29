@@ -123,7 +123,8 @@ export const T = {
   debrancher: "Déconnecter",
   debrancherNommee: (nom: string) => `Déconnecter ${nom}`,
   debrancherTitre: (nom: string) => `Déconnecter ${nom}\u00a0?`,
-  debrancherEffet: "Votre agent ne pourra plus s'en servir dès maintenant. Vous pourrez la reconnecter. L'autorisation donnée à MEGGA se retire aussi dans les réglages de votre compte, chez ce service.",
+  debranchee: (nom: string) => `${nom}\u00a0: déconnecté.`,
+  debrancherEffet: "Votre agent ne pourra plus s'en servir dès maintenant. Une autre application du même service peut se déconnecter avec elle. Vous pourrez les reconnecter. L'autorisation donnée à MEGGA se retire aussi dans les réglages de votre compte, chez ce service.",
   brancherNommee: (nom: string) => `Connecter ${nom}`,
   // Les clés d'API du client (à relire par Julien)
   menuCles: "Clés d'API",

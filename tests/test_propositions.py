@@ -159,13 +159,15 @@ def test_le_client_debranche_son_compte(atelier):
     r = t.delete(f"{base}/courriel/compte", headers=t.client)
     assert r.json() == {"client": IDENTITE["id"], "outil": "courriel", "comptes": 1} and t.composio.supprimes == {"ca_1"}
     lectures = [a[2] for a in t.composio.appels if a[0] == "GET" and a[1].endswith("/connected_accounts") and "toolkit_slugs" in a[2]]
-    assert lectures and all(x["user_ids"] == IDENTITE["id"] for x in lectures)
+    assert lectures and all(x["user_ids"] == IDENTITE["id"] or x["user_ids"].startswith("verification-") for x in lectures)
     assert not any(o["branche"] for o in t.get(base, headers=t.client).json()["outils"])
     assert t.delete(f"{base}/courriel/compte", headers=t.client).json()["comptes"] == 0  # refait : rien de plus
     # Hors de l'offre, chez un autre client, sans jeton, Composio en panne : refusé.
     assert t.delete(f"{base}/inconnu/compte", headers=t.client).status_code == 404
     assert t.delete("/atelier/clients/voisin/outils/courriel/compte", headers=t.client).status_code == 404
     assert t.delete(f"{base}/courriel/compte").status_code == 401
+    t.composio.supprimes, t.composio.sans_filtre = set(), True  # Composio ne filtre plus par client : rien n'est supprimé
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502 and t.composio.supprimes == set()
     t.composio.echec = True
     assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502
 

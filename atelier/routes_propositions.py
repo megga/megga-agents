@@ -138,7 +138,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, 
             raise Refus(404, "outil inconnu : choisir un outil proposé")
         try:
             n = await composio.debrancher(composio_cle(), ident, o.boite, transport=transport_composio)
-        except (composio.ComposioErreur, httpx.HTTPError) as e:
+        except (composio.ComposioErreur, httpx.HTTPError, TimeoutError) as e:
             log.warning("Composio, débranchement en échec : %s", e)
             raise Refus(502, "le compte n'est peut-être pas débranché : relisez, puis recommencez") from e
         return {"client": ident, "outil": o.id, "comptes": n}

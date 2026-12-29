@@ -25,6 +25,7 @@ class FauxComposio:
     def __init__(self, echec: bool = False):
         self.appels, self.echec = [], echec
         self.supprimes: set[str] = set()
+        self.sans_filtre = False  # Composio qui ignorerait user_ids
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
@@ -52,7 +53,8 @@ class FauxComposio:
                 return httpx.Response(404, json={"error": {"message": "introuvable"}})
             self.supprimes.add(ident)
             return httpx.Response(200, json={"success": True})
-        if chemin == "/connected_accounts" and self.supprimes:
+        invente = requete.url.params.get("user_ids", "").startswith("verification-") and not self.sans_filtre
+        if chemin == "/connected_accounts" and (self.supprimes or invente):
             return httpx.Response(200, json={"items": [], "next_cursor": None})
         if chemin == "/connected_accounts":
             return httpx.Response(200, json={"items": [{"id": "ca_1", "status": "ACTIVE", "created_at": "2026-11-21",
@@ -158,16 +160,45 @@ def test_agno_appelle_l_outil_comme_pendant_un_tour():
     assert r.status == "success" and json.loads(r.result) == {"id": "m1", "envoye": True}
 
 
-def test_debrancher_lit_toutes_les_pages_et_ne_dit_jamais_oui_a_tort():
-    comptes = [{"id": f"ca_{i}", "status": "EXPIRED" if i else "ACTIVE", "toolkit": {"slug": "gmail"}} for i in range(3)]
+def reseau(comptes: list[dict], page: int = 2, filtre: bool = True, statut: int = 200):
+    """Composio tel que sa documentation le décrit : la liste par pages (next_cursor), filtrée par client, et la suppression."""
+    supprimes: list[str] = []
 
     def repondre(r: httpx.Request) -> httpx.Response:
         if r.method == "DELETE":
-            comptes[:] = [c for c in comptes if c["id"] != r.url.path.rsplit("/", 1)[1]]
-            return httpx.Response(200, json={"success": True})
-        return httpx.Response(200, json={"items": comptes[:1]})  # une page d'un seul compte
+            supprimes.append(r.url.path.rsplit("/", 1)[1])
+            return httpx.Response(statut, json={"success": True})
+        lus = [c for c in comptes if not filtre or c["de"] == r.url.params["user_ids"]]
+        debut = int(r.url.params.get("cursor", 0))
+        return httpx.Response(200, json={"items": [{k: v for k, v in c.items() if k != "de"} for c in lus[debut:debut + page]],
+                                         "next_cursor": str(debut + page) if debut + page < len(lus) else None})
 
-    assert asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(repondre))) == 3 and comptes == []
-    comptes[:] = [{"id": f"ca_{i}", "status": "ACTIVE", "toolkit": {"slug": "gmail"}} for i in range(9)]
+    return supprimes, httpx.MockTransport(repondre)
+
+
+def compte(n: int, de: str = "agence", boite: str = "gmail", **plus) -> dict:
+    return {"id": f"ca_{n}", "status": "EXPIRED" if n else "ACTIVE", "toolkit": {"slug": boite}, "de": de, **plus}
+
+
+def test_debrancher_lit_toutes_les_pages_et_ne_garde_que_cette_boite():
+    comptes = [compte(0, boite="slack"), compte(1, boite="slack"), compte(2), compte(3), compte(4), compte(5, de="voisin")]
+    supprimes, t = reseau(comptes)  # la première page ne porte aucun compte de cette boîte
+    assert asyncio.run(composio.debrancher("cle", "agence", "gmail", t)) == 3 and supprimes == ["ca_2", "ca_3", "ca_4"]
+    supprimes, t = reseau([compte(1)], statut=404)  # supprimé ailleurs entre-temps : fait
+    assert asyncio.run(composio.debrancher("cle", "agence", "gmail", t)) == 1
+
+
+def test_debrancher_ne_supprime_rien_si_les_comptes_ne_sont_pas_surement_les_siens(monkeypatch):
+    # Le filtre par client ignoré, un compte qui se dit d'un autre, plus de pages que lu : rien ne part.
+    monkeypatch.setattr(composio, "PAGES_COMPTES", 2)
+    for comptes, filtre in (([compte(1, de="voisin")], False), ([compte(1), compte(2, user_id="voisin")], True), ([compte(n) for n in range(9)], True)):
+        supprimes, t = reseau(comptes, filtre=filtre)
+        with pytest.raises(composio.ComposioErreur):
+            asyncio.run(composio.debrancher("cle", "agence", "gmail", t))
+        assert supprimes == []
+    for corps in ([], {"items": None}, {"items": ["x"]}):
+        with pytest.raises(composio.ComposioErreur):
+            asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(lambda r, c=corps: httpx.Response(200, json=c))))
+    # Une suppression refusée : jamais un succès.
     with pytest.raises(composio.ComposioErreur):
-        asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(repondre)))
+        asyncio.run(composio.debrancher("cle", "agence", "gmail", reseau([compte(1)], statut=500)[1]))
