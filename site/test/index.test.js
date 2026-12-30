@@ -341,16 +341,27 @@ test("les prix d'entreprise sont les mêmes partout : la page Entreprises, la de
   assert.ok(entreprises.match(/<meta name="description" content="([^"]*)"/)[1].includes(`dès ${mois[0]} CHF par mois`));
 });
 
-test("la page Prix ne vend ni la réflexion approfondie, ni des applications fermées en production", () => {
+test("la vitrine ne promet ni la réflexion approfondie, ni des applications fermées en production", () => {
   const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-  const prix = texte("prix/index.html");
   // Aucune tâche du clone ne lance cette gamme ; à retirer d'ici quand le moteur la lance.
-  assert.doesNotMatch(prix, /réflexion approfondie/i);
-  // Les deux voies des applications tierces, clone/wrangler.jsonc : le jour où l'une s'ouvre, cet essai demande de relire la page.
+  assert.doesNotMatch(texte("prix/index.html"), /réflexion approfondie/i);
+  // Les deux voies des applications tierces, clone/wrangler.jsonc : le jour où l'une s'ouvre, cet essai demande de relire ces pages.
   const clone = readFileSync(join(PUBLIC, "../../clone/wrangler.jsonc"), "utf8");
-  for (const voie of ["COMPOSIO", "APPLICATIONS_CLE"]) assert.match(clone, new RegExp(`"${voie}": "ferme"`), `${voie} est ouverte : la page Prix est à relire`);
-  assert.doesNotMatch(prix, /1\s?800/);
-  assert.match(prix, /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
+  for (const voie of ["COMPOSIO", "APPLICATIONS_CLE"]) assert.match(clone, new RegExp(`"${voie}": "ferme"`), `${voie} est ouverte : l'accueil, les Intégrations et la page Prix sont à relire`);
+  for (const f of ["index.html", "integrations/index.html", "prix/index.html"]) {
+    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, " ");
+    // Le HTML entier : les descriptions et les noms lus à voix haute comptent aussi.
+    assert.doesNotMatch(html, /1\s?800|Notion|HubSpot|Stripe|Dropbox|Trello|Asana|Airtable|QuickBooks|PayPal|Zoom|Calendly|Typeform|Google (Drive|Sheets|Docs|Meet)|WhatsApp|MailChimp|Slack|Odoo|Par sa clé|formulaires/i, f);
+    // Les logos sans nom : seuls Gmail et Google Agenda sont dessinés dans la page, Outlook est une image.
+    const fonds = new Set([...html.matchAll(/class="(?:tuile|lgo|px-c app|k-logo)[^"]*" style="--tc:(#[0-9A-F]{6})/gi)].map((m) => m[1].toUpperCase()));
+    // Google Drive a le même bleu que Google Agenda : un seul dessin sur ce bleu.
+    const bleus = new Set([...html.matchAll(/style="--tc:#4285F4[^"]*"[^>]*>(<svg\b[\s\S]*?<\/svg>)/g)].map((m) => m[1].match(/ d="([^"]+)"/)[1]));
+    assert.ok(bleus.size <= 1, f);
+    assert.deepEqual([...fonds].filter((c) => !["#EA4335", "#4285F4", "#E3EEF9"].includes(c)), [], f);
+  }
+  assert.ok(existsSync(join(PUBLIC, "img/outlook.svg")));
+  assert.match(texte("prix/index.html"), /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
+  assert.match(texte("integrations/index.html"), /Les autres applications ne sont pas encore ouvertes\./);
 });
 
 test("tant que les Conditions disent la bêta gratuite, la page Prix le dit aussi et ne vend pas d'essai", () => {

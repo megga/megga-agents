@@ -32,9 +32,9 @@ const ARTICLES = [
 
 /** Les pages reprises de la maquette : leur titre (sinon celui de la maquette) et leur description pour les moteurs de recherche. */
 export const VITRINE = {
-  "index.html": ["MEGGA, votre clone fait le travail à votre place", "Votre clone connaît votre métier, écrit comme vous et travaille dans vos applications : e-mails, agenda, factures, formulaires."],
+  "index.html": ["MEGGA, votre clone fait le travail à votre place", "Votre clone connaît votre métier, écrit comme vous et travaille dans votre boîte mail et votre agenda, avec votre accord."],
   "specialistes/index.html": ["Spécialistes | MEGGA", "283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît."],
-  "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Notion, Stripe, HubSpot : votre clone lit, range, prépare et relance dans les outils que vous utilisez déjà."],
+  "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Outlook : votre clone lit vos e-mails, prépare vos réponses et tient votre agenda."],
   "prix/index.html": ["Prix | MEGGA", "Les offres du clone, au mois ou à l'année, et l'offre pour les entreprises."],
   "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses factures et son agenda à son clone."],
   "contact/index.html": ["Contact | MEGGA", "Écrivez à MEGGA : votre clone, la facturation, vos données, votre entreprise."],
@@ -124,6 +124,122 @@ const CORRECTIONS = {
  * ne la portent plus : retirée si elle y est, sans compter. À défaire quand le moteur la lance.
  */
 const REFLEXION = /[ \t]*<li class="px-f">(?:(?!<\/li>)[\s\S])*Réflexion(?:\s|&nbsp;)+approfondie\s*<\/span>\s*<\/li>\n?/g;
+
+/**
+ * Les applications fermées en production (COMPOSIO et APPLICATIONS_CLE, clone/wrangler.jsonc) sortent de l'accueil, des
+ * Intégrations et du décor de la page Prix : il reste la boîte mail et l'agenda, chez Google ou Microsoft. À
+ * défaire quand elles ouvrent.
+ */
+const SVG = '<svg\\b[^>]*>(?:(?!</svg>)[\\s\\S])*</svg>';
+const LOGO_OUTLOOK = '<img src="/img/outlook.svg" alt="" style="width:46%;height:46%;object-fit:contain">';
+const FOND_OUTLOOK = "--tc:#E3EEF9";
+/** Dans les décors, ce qui prend la place d'une application fermée ; les autres laissent leur case vide. */
+const REMPLACANTES = { Notion: "Outlook", Dropbox: "Outlook", Asana: "Outlook", Trello: "Gmail", "Google Sheets": "Google Calendar", PayPal: "Google Calendar" };
+
+const VIDES = ["Stripe", "Zoom", "HubSpot", "Google Drive", "QuickBooks", "Calendly", "Typeform", "Google Meet"];
+
+/** Retire de html ce qui va de debut (compris) à fin (non compris), une seule fois, ou s'arrête. */
+function couper(html, debut, fin, ou, apres = "") {
+  const i = html.indexOf(debut);
+  const j = html.indexOf(fin, i + debut.length);
+  if (i < 0 || j < 0 || html.indexOf(debut, i + 1) >= 0) throw new Error(`${ou} : bloc « ${debut.slice(0, 80)} » introuvable ou en double. La maquette a changé.`);
+  return html.slice(0, i) + apres + html.slice(j);
+}
+
+export function sansApplicationsFermees(html, page) {
+  const r = (avant, apres, fois = 1) => (html = remplacer(html, avant, apres, fois, page));
+  const logo = (couleur) => {
+    const m = html.match(new RegExp(`style="--tc:${couleur}[^"]*"[^>]*>(${SVG})`));
+    if (!m) throw new Error(`${page} : logo ${couleur} introuvable. La maquette a changé.`);
+    return m[1];
+  };
+  if (page === "prix/index.html") {
+    // Le décor : Gmail reste, une case devient Outlook, les autres se vident.
+    const fermee = new RegExp(`<div class="px-c app(?: fonce)?" style="--tc:(#[0-9A-Fa-f]{6})">${SVG}</div>`, "g");
+    const cases = [...html.matchAll(fermee)].map((m) => m[1]);
+    if (cases.length !== html.split('class="px-c app').length - 1 || ["#EA4335", "#4285F4", "#0061FF"].some((c) => !cases.includes(c))) throw new Error(`${page} : le décor a changé (${cases.join(", ")}).`);
+    return html.replace(fermee, (tout, c) => (c === "#EA4335" || c === "#4285F4" ? tout : c === "#0061FF" ? `<div class="px-c app" style="${FOND_OUTLOOK}">${LOGO_OUTLOOK}</div>` : '<div class="px-c"></div>'));
+  }
+  if (page === "index.html") {
+    const gmail = logo("#EA4335");
+    const agenda = logo("#4285F4");
+    // Aucun outil du clone ne remplit un formulaire ni ne lit une comptabilité.
+    r('<span class="l">factures, formulaires.</span>', '<span class="l">relances, rappels.</span>');
+    // Les six tuiles du haut de page.
+    let hautes = 0;
+    html = html.replace(new RegExp(`<div class="tuile flux-t(?: fonce)?" style="--tc:#[0-9A-F]{6}">${SVG}</div>`, "g"), () => {
+      const [fond, dessin] = [["--tc:#EA4335", gmail], [FOND_OUTLOOK, LOGO_OUTLOOK], ["--tc:#4285F4", agenda]][hautes++ % 3];
+      return `<div class="tuile flux-t" style="${fond}">${dessin}</div>`;
+    });
+    if (hautes !== 6) throw new Error(`${page} : ${hautes} tuiles en haut de page, attendu 6. La maquette a changé.`);
+    // L'exemple « Workflows » : le clone étiquette un e-mail, il ne range pas de fichier dans Google Drive.
+    const drive = new RegExp(`<span class="k-logo" style="--tc:#4285F4">${SVG}</span><span>Classer les pièces<br>reçues</span>`, "g");
+    if ((html.match(drive) ?? []).length !== 1) throw new Error(`${page} : la carte « Classer les pièces » a changé.`);
+    html = html.replace(drive, () => `<span class="k-logo" style="--tc:#EA4335">${gmail}</span><span>Étiqueter<br>ses e-mails</span>`);
+    // La facture en retard : lue dans la boîte mail, pas dans une comptabilité.
+    const facture = new RegExp(`<span class="lgo" style="--tc:#2CA01C">${SVG}</span>`, "g");
+    if ((html.match(facture) ?? []).length !== 1) throw new Error(`${page} : le logo de la facture a changé.`);
+    html = html.replace(facture, () => `<span class="lgo" style="--tc:#EA4335">${gmail}</span>`);
+    // « Il agit dans vos comptes » : les tuiles des deux rangées, une par une (le défilement boucle sur quinze, multiple de trois).
+    const defile = [["--tc:#EA4335", gmail], ["--tc:#4285F4", agenda], [FOND_OUTLOOK, LOGO_OUTLOOK]];
+    let rangees = 0;
+    html = html.replace(new RegExp(`(<div class="w1-rangee"[^>]*>)((?:<div class="tuile[^>]*>${SVG}</div>)+)`, "g"), (_, tete, tuiles) => {
+      const [combien, decalage] = [tuiles.split('<div class="tuile').length - 1, rangees++];
+      return tete + Array.from({ length: combien }, (_, k) => defile[(k + decalage) % 3]).map(([fond, dessin]) => `<div class="tuile" style="${fond}">${dessin}</div>`).join("");
+    });
+    if (rangees !== 2) throw new Error(`${page} : ${rangees} rangées de tuiles, attendu 2. La maquette a changé.`);
+    // La scène « Les plus utilisées » : Notion et Stripe sortent. Reste Google seul, le clone ne branche qu'un fournisseur à la fois.
+    for (const c of ["#000000", "#635BFF"]) {
+      const petite = new RegExp(`<span class="lgo" style="--tc:${c};width:52px;height:52px;border-radius:14px">${SVG}</span>`, "g");
+      if ((html.match(petite) ?? []).length !== 1) throw new Error(`${page} : « Les plus utilisées » a changé.`);
+      html = html.replace(petite, "");
+    }
+    // « En un clic » : deux rangées de trois comptes, chacune deux fois (le défilement boucle sur trois).
+    // Le fournisseur sous chaque nom, et non « Connecté » : Google et Microsoft ne se branchent pas ensemble.
+    const paire = ([nom, fond, dessin, fournisseur]) => `<div class="a1-paire"><span class="lgo" style="${fond}">${dessin}</span><div class="a1-pilule"><span><span class="a1-nom">${nom}</span><span class="a1-etat">${fournisseur}</span></span></div></div>`;
+    const comptes = [["Gmail", "--tc:#EA4335", gmail, "Google"], ["Google Agenda", "--tc:#4285F4", agenda, "Google"], ["Outlook", FOND_OUTLOOK, LOGO_OUTLOOK, "Microsoft"], ["Calendrier Outlook", FOND_OUTLOOK, LOGO_OUTLOOK, "Microsoft"]];
+    const rangee = (haut, ordre) => `<div class="a1-rangee" style="top:${haut}">${[...ordre, ...ordre].map((i) => paire(comptes[i])).join("")}</div>`;
+    html = couper(html, '<div class="a1-rangee" style="top:96.5px">', '<div class="a1-rangee" style="top:204px">', page, `${rangee("96.5px", [0, 1, 2])}\n        `);
+    html = couper(html, '<div class="a1-rangee" style="top:204px">', "\n      </div></div>\n    </article>", page, rangee("204px", [3, 0, 1]));
+    // « Par sa clé » et « Lecture seule » (Stripe) : une seule carte reste.
+    r('id="pile-apps" style="--n:3"', 'id="pile-apps" style="--n:1"');
+    const i = html.indexOf('id="pile-apps"');
+    const fin = "</article>";
+    const premiere = html.indexOf(fin, i) + fin.length;
+    const derniere = html.lastIndexOf(fin, html.indexOf("</section>", i)) + fin.length;
+    const retire = html.slice(premiere, derniere);
+    if (i < 0 || retire.split(fin).length !== 3 || !retire.includes("Par sa clé") || !retire.includes("Lecture seule")) throw new Error(`${page} : les cartes des applications ont changé.`);
+    html = html.slice(0, premiere) + html.slice(derniere);
+    // Le bandeau et sa liste.
+    r('<span class="persp-in">1 800+ applications</span>', '<span class="persp-in">Google ou&nbsp;Microsoft</span>');
+    const tuile = ([nom, fond, dessin], double) => `<div class="tuile" style="${fond}" ${double ? 'aria-hidden="true" data-double="1"' : `role="img" aria-label="${nom}"`}>${dessin}</div>`;
+    // Douze tuiles, puis les mêmes en double, comme la maquette ; les répétitions ne sont pas lues à voix haute.
+    const bande = (sens, ordre, lues) => `<div class="rangee" data-sens="${sens}">${Array.from({ length: 24 }, (_, k) => tuile(comptes[ordre[k % 4]], !(lues && k < 4)).replace(k < 12 ? ' data-double="1"' : "\0", "")).join("")}</div>`;
+    html = couper(html, '<div class="rangee" data-sens="-1">', '\n  </div>\n  <ul class="atouts"', page, `${bande(-1, [0, 2, 1, 3], true)}\n    ${bande(1, [3, 1, 2, 0], false)}`);
+    html = couper(html, '<ul class="atouts" data-io="atouts">', "</ul>", page, '<ul class="atouts" data-io="atouts">\n    <li style="--delay:0s"><i class="fa-solid fa-envelope"></i>Votre boîte mail,</li>\n    <li style="--delay:.05s"><i class="fa-solid fa-calendar-days"></i>votre agenda.</li>\n  ');
+    return html;
+  }
+  if (page !== "integrations/index.html") return html;
+  const dessins = { Gmail: ["#EA4335", logo("#EA4335")], "Google Calendar": ["#4285F4", logo("#4285F4")] };
+  const tuile = (nom) => (nom === "Outlook" ? `<div class="tuile" style="${FOND_OUTLOOK}" role="img" aria-label="Outlook">${LOGO_OUTLOOK}</div>` : `<div class="tuile" style="--tc:${dessins[nom][0]}" role="img" aria-label="${nom}">${dessins[nom][1]}</div>`);
+  // Les familles « Documents et projets » et « Clients et argent », leurs listes, et les trois raccourcis du haut.
+  html = couper(html, '<section class="ig-fam" id="documents"', '<section class="ig-appel">', page);
+  html = couper(html, '<section class="ig-familles"', '<section class="ig-fam" id="messagerie"', page);
+  r("Toutes vos applications, un&nbsp;seul&nbsp;clone", "Votre boîte mail et&nbsp;votre&nbsp;agenda, un&nbsp;seul&nbsp;clone");
+  r("Votre clone lit, range, prépare et relance dans les outils que vous utilisez déjà.", "Votre clone lit vos e-mails, prépare vos réponses et tient votre&nbsp;agenda.");
+  // Le clone ne crée pas de lien de visio.
+  r("<h4>La visio</h4><p>Le lien de la réunion part avec l'invitation.</p>", "<h4>Google ou Microsoft</h4><p>Vous branchez votre boîte et votre agenda chez l'un ou chez&nbsp;l'autre.</p>");
+  html = couper(html, '<div class="v-apps">', "\n        </div>\n      </div>\n      <div class=\"ig-texte\"><h4>Google ou Microsoft", page, `<div class="v-apps">${tuile("Gmail")}${tuile("Outlook")}</div>`);
+  html = couper(html, '<div class="ig-app"><div class="tuile" style="--tc:#006BFF"', "\n  </div>\n</section>", page, `<div class="ig-app">${tuile("Outlook")}<h4>Outlook</h4><p>Messagerie</p></div>\n    <div class="ig-app">${tuile("Outlook")}<h4>Calendrier Outlook</h4><p>Agenda</p></div>`);
+  r("<p>Une application vous manque&nbsp;?</p>", "<p>Les autres applications ne sont pas encore ouvertes. Laquelle vous&nbsp;manque&nbsp;?</p>");
+  // Le décor du haut : chaque tuile est reconnue, sinon la reprise s'arrête.
+  const connues = ["Outlook", ...Object.keys(dessins), ...Object.keys(REMPLACANTES), ...VIDES];
+  return html.replace(new RegExp(`<div class="tuile[^>]*>(?:${SVG}|<img[^>]*>)</div>`, "g"), (tout) => {
+    const nom = tout.match(/ aria-label="([^"]+)"/)?.[1];
+    if (!connues.includes(nom)) throw new Error(`${page} : application inconnue, « ${nom} ». La maquette a changé.`);
+    return nom === "Outlook" || dessins[nom] ? tout : REMPLACANTES[nom] ? tuile(REMPLACANTES[nom]) : "";
+  });
+}
 
 /** L'envoi du formulaire de contact : dans la maquette, rien ne part. « Envoyé » seulement après une réponse réussie. */
 const ENVOI_MAQUETTE = /var form = \$\("#form"\);\s*if \(form\) form\.addEventListener\("submit", function\(e\) \{[\s\S]*?\n  \}\);/;
@@ -227,6 +343,7 @@ function reprendre(source, page) {
   }
   for (const [avant, apres, fois] of CORRECTIONS[page] ?? []) html = remplacer(html, avant, apres, fois, page);
   if (page === "prix/index.html") html = html.replace(REFLEXION, "");
+  html = sansApplicationsFermees(html, page);
   html = commun(html, page);
   const titre = html.match(/<title>([^<]*)<\/title>/)[1];
   const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].split(/<[^>]+>/).join("").replaceAll("&nbsp;", "\u00a0").trim();
