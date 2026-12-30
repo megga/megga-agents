@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le clone et les autres agents (docs/clones-et-agents.md, lot 2). Le clone est un agent, celui qui a appris du titulaire ; les
@@ -31,6 +31,9 @@ async function codeRecu(): Promise<string> {
   }
   throw new Error("aucun code reçu");
 }
+
+// Au chargement, l'en-tête existe un instant en double, l'un caché : seul celui qui se voit compte.
+const pastilleVue = (page: Page) => page.locator("header button[data-pastille-clone]").filter({ visible: true });
 
 test("un agent a sa conversation et sa fiche, à part de celles du clone", async ({ page }) => {
   test.setTimeout(8 * 60_000);
@@ -108,14 +111,14 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // D'abord sans recharger : Next garde l'écran quitté, caché, et le remontre tel quel.
   await barre.getByRole("link", { name: /Votre clone/ }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleVue(page)).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await barre.getByRole("link", { name: "Lea" }).click();
   await expect(page).toHaveURL(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
   // Puis rechargé : le brouillon est gardé dans l'onglet, sous la clé de cette conversation.
   await page.goto(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleVue(page)).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await page.goto(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
@@ -242,7 +245,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect(page).toHaveURL(`${APP}/clone`);
   await expect(page.getByText("ceci est pour mon clone")).toBeVisible();
   await expect(page.getByText("ceci est pour ma comptable")).toBeHidden();
-  await page.locator("header button[data-pastille-clone]").click();
+  await pastilleVue(page).click();
   await expect(page.locator(".ag-fiche")).toContainText("Il a appris de vous.");
   await page.waitForTimeout(900);
   await image("5-fiche-clone");
