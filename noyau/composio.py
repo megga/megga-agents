@@ -72,6 +72,13 @@ def _entetes(cle: str) -> dict[str, str]:
     return {"x-api-key": cle, "content-type": "application/json"}
 
 
+def _comptes_lus(lu: Any) -> list[dict]:
+    """Les comptes d'une page de la liste ; une page d'une autre forme est refusée, jamais prise pour une liste vide."""
+    if not isinstance(lu, dict) or not isinstance(lu.get("items"), list) or not all(isinstance(a, dict) for a in lu["items"]):
+        raise ComposioErreur(None, "liste des comptes illisible")
+    return lu["items"]
+
+
 def _reponse(r: httpx.Response) -> dict:
     if r.status_code >= 400:
         raise ComposioErreur(r.status_code, r.text)
@@ -174,7 +181,7 @@ async def comptes(cle: str, utilisateur: str, transport: Any = None) -> list[dic
     async with httpx.AsyncClient(transport=transport, timeout=DELAI) as c:
         lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params={"user_ids": utilisateur}))
     return [{"id": a.get("id"), "boite": (a.get("toolkit") or {}).get("slug"), "etat": a.get("status"),
-             "cree": a.get("created_at")} for a in lu.get("items") or []]
+             "cree": a.get("created_at")} for a in _comptes_lus(lu)]
 
 
 async def debrancher(cle: str, utilisateur: str, boite: str, transport: Any = None) -> int:
@@ -189,9 +196,7 @@ async def debrancher(cle: str, utilisateur: str, boite: str, transport: Any = No
             lus, params = [], {"user_ids": qui, "toolkit_slugs": boite}
             for _ in range(PAGES_COMPTES):
                 lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params=params))
-                if not isinstance(lu, dict) or not isinstance(lu.get("items"), list) or not all(isinstance(a, dict) for a in lu["items"]):
-                    raise ComposioErreur(None, "liste des comptes illisible")
-                lus += lu["items"]
+                lus += _comptes_lus(lu)
                 if not lu.get("next_cursor"):
                     return lus
                 params = {**params, "cursor": lu["next_cursor"]}

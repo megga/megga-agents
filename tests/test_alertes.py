@@ -41,6 +41,17 @@ def test_les_proposees_sont_valides():
     assert regles_de([]) == []
 
 
+def test_une_proposee_nouvelle_rejoint_une_liste_deja_enregistree():
+    retard = {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["d1"]}
+    # Enregistrée avant la marque : seule la demande de forfait y est nouvelle, vers les mêmes destinations que le retard.
+    ajoutee = regles_de([retard])
+    assert [r.id for r in ajoutee] == ["retard", "demande"] and ajoutee[1].destinations == ["d1"]
+    assert regles_de([{**retard, "id": "tours", "mesure": "tours"}])[1].destinations == []
+    # Vue puis retirée : elle ne revient pas. Une liste pleine n'en prend pas de plus.
+    assert [r.id for r in regles_de([retard], [p["id"] for p in PROPOSEES])] == ["retard"]
+    assert len(regles_de([{**retard, "id": f"r{i}"} for i in range(20)])) == 20
+
+
 def test_les_seuils_vont_dans_le_bon_sens():
     Regle(id="a1", nom="x", mesure="taux_echec", comparaison=">", alerte=10, avertissement=5)
     Regle(id="a2", nom="x", mesure="tours", comparaison="<", alerte=1, avertissement=5)

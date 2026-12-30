@@ -914,6 +914,11 @@ function DetailAValider({
           )}
           {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
           {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
+          {c.signaux?.map((x) => (
+            <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
+              {TC.signaux[x]}
+            </span>
+          ))}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">

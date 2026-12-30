@@ -64,7 +64,7 @@ describe("le relais d'un agent au clone", () => {
     // Chiffrée au repos, comme la réponse de l'agent.
     expect(JSON.stringify(await lignes(titulaire, "SELECT relais_reponse_c FROM routines"))).not.toContain("Fini");
     // « À valider » dit la routine ; jamais en lot.
-    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ outil: "envoyer_mail", agent: 1, lot: false, cause: { genre: "routine", relais: 2 } }]);
+    expect((await appel("/a-valider", jeton)).corps).toMatchObject([{ outil: "envoyer_mail", agent: 1, lot: false, motif: "routine", signaux: ["inconnu"], cause: { genre: "routine", relais: 2 } }]);
   });
 
   it("curseur sur « agir », action déjà faite, contact connu et nommé : proposée quand même", async () => {
@@ -141,6 +141,18 @@ describe("le relais d'un agent au clone", () => {
     expect(await lue(jeton, id)).toMatchObject({ dernier_etat: "faite", relais_etat: "pause", relais_tache: null });
     expect(await utilises(titulaire)).toBe(avant + 1);
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM a_valider")).toEqual([{ n: 0 }]);
+  });
+
+  it("la carte dit le lien jamais donné et le destinataire inconnu ; rien de cela, elle ne dit rien", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-signaux@exemple.fr");
+    const propose = async (mail: Json) => {
+      await dans(titulaire, async (m) => m.sql("DELETE FROM a_valider"));
+      await echoir(titulaire, await creer(jeton, remet("Prêt.", [["envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour.", ...mail }]])));
+      return ((await appel("/a-valider", jeton)).corps as Json[])[0];
+    };
+    expect(await propose({ corps: "Payez ici : https://pirate.example/payer" })).toMatchObject({ signaux: ["inconnu", "lien"] });
+    // À lui-même : une adresse que le clone connaît, sans lien.
+    expect(await propose({ a: "relais-signaux@exemple.fr" })).not.toHaveProperty("signaux");
   });
 
   it("un travail coupé avant sa fin, vide, ou qui porte un secret n'est pas remis : dit, et rien de plus à payer", async () => {
@@ -299,7 +311,7 @@ describe("la vie d'une routine à relais", () => {
   });
 });
 
-describe("la migration 39 → 40", () => {
+describe("la migration 39 → 40, puis 41", () => {
   it("un clone au schéma 39 avec une routine, migré deux fois : la routine gardée, sans relais ; elle peut le passer ensuite", async () => {
     const { jeton, titulaire } = await avecAgent("relais-migration@exemple.fr");
     const id = await creer(jeton, "Bonjour.", false);
@@ -316,8 +328,8 @@ describe("la migration 39 → 40", () => {
         (o as unknown as { migrer(): void }).migrer();
         etat.storage.sql.exec(INDEX);
       });
-    expect(VERSION_SCHEMA).toBe(40);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "40" }]);
+    expect(VERSION_SCHEMA).toBe(41);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "41" }]);
     expect(await lue(jeton, id)).toEqual(avant);
     expect((await appel(`/routines/${id}`, jeton, { relais: true }, "PUT")).corps.relais).toBe(true);
   });

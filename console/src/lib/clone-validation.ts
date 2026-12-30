@@ -33,6 +33,10 @@ export type Apercu = ApercuQuestion | ApercuMail | ApercuArchive | ApercuEveneme
 
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string; relais?: number } | { genre: "regle" } | { genre: "entreprise" } | null;
 
+/** Un signal inconnu, d'un moteur plus récent, n'est pas montré. */
+const SIGNAUX = ["inconnu", "lien"] as const;
+export type Signal = (typeof SIGNAUX)[number];
+
 export type Carte = {
   id: number;
   /** Qui a préparé l'action : 1, le clone ; sinon l'un des agents (docs/clones-et-agents.md, règle 5). Absent d'un clone d'avant. */
@@ -43,6 +47,8 @@ export type Carte = {
   apercu: Apercu;
   cause: Cause;
   motif: string;
+  /** Ce qu'il faut vérifier : un destinataire que le clone ne connaît pas, un lien que la personne n'a pas donné. */
+  signaux?: Signal[];
   lot: boolean;
   /** Au plancher, la porte exigeant la preuve (PLANCHER_PREUVE) : le cadenas, et la preuve tient lieu de confirmation. */
   plancher?: boolean;
@@ -54,7 +60,7 @@ export type Carte = {
   piecesDisparues?: number;
 };
 /** La carte telle que la porte la rend : `entree`, l'action brute, ne va jamais au navigateur. */
-export type CarteLue = Omit<Carte, "lancement"> & { entree?: unknown; lancement?: unknown };
+export type CarteLue = Omit<Carte, "lancement" | "signaux"> & { entree?: unknown; lancement?: unknown; signaux?: unknown };
 
 /** Le numéro d'un lancement, tel que la porte l'accepte. */
 export const estLancement = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
@@ -210,8 +216,9 @@ function piecesDisparues(x: CarteLue): number {
 export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
   const disparues = piecesDisparues(x);
+  const signaux = SIGNAUX.filter((s) => Array.isArray(x.signaux) && x.signaux.includes(s));
   const lancement = lancementLu(x.lancement);
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(disparues ? { piecesDisparues: disparues } : {}) };
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(signaux.length ? { signaux } : {}), ...(disparues ? { piecesDisparues: disparues } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */

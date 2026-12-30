@@ -105,7 +105,7 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 **5. La routine à relais.** Une routine d'agent dont le résultat part chez le clone : le lundi, l'agent prépare, le clone propose l'envoi, la personne valide d'un geste. Dans le Journal, une routine confiée à un agent porte l'option « Passer le relais » ; son détail dit ce que le clone a fait de la remise. Les règles (`clone/src/titulaire/routines.ts`, `relayer`) :
 
 - Le moteur traite ce que l'agent remet comme un contenu lu, jamais comme une demande de la personne. Un mail piégé que l'agent résume ne peut donc rien faire partir : toute action du clone attend dans « À valider », même quand son curseur est sur « agir ». La remise n'écrit rien en mémoire et ne se délègue pas.
-- La carte « À valider » dit de quel agent vient le travail et ce qu'il faut vérifier : le destinataire, les liens, les montants.
+- La carte « À valider » dit de quel agent vient le travail et ce qu'il faut vérifier : le destinataire, les liens, les montants. Dans une routine ou non, elle signale aussi un destinataire que le clone ne connaît pas et un lien que la personne n'a pas donné.
 - Dans ces routines, l'agent n'envoie ni mail ni invitation, et ne lance aucune suite d'actions qui en envoie, pour que le même envoi ne soit pas proposé deux fois. Ses applications lui restent : ce qu'il y propose attend aussi un « oui ».
 - Un travail coupé avant sa fin, vide ou qui porte un secret n'est pas remis. Le Journal le dit, et la deuxième tâche n'est pas comptée.
 - Une remise restée sur les modèles de MEGGA (une donnée sensible) y reste pendant le relais.
@@ -150,7 +150,7 @@ Ce qui reste, par ordre d'utilité :
 
 1. **La mise en service du pont** (lot 5), dans l'ordre donné par son contrat. Les tâches en plusieurs étapes d'une entreprise passeront par lui, dans le clone relié de son gestionnaire : le moteur de l'agent d'entreprise n'en exécute aucune (décision de Thomas du 27.12.2026).
 2. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-3. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+3. **L'entrée, dans l'inscription.** La connexion nomme maintenant les deux entrées : « Créer votre clone », et « Un agent pour vos clients », qui ouvre la demande du site (une entreprise n'a pas d'inscription libre). Il reste à dire « Votre clone » au-dessus de « Créer mon compte », une fois l'onboarding de la PR #785 fusionné.
 
 Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4 et 6). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 

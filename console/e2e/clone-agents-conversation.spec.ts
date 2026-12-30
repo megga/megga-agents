@@ -143,6 +143,12 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
     await (await demande.response())?.finished();
     return demande.postDataJSON() as { texte: string; transmis?: string[] };
   };
+  // L'écran rend le brouillon gardé après l'ouverture : tombé pendant la frappe, il la fait passer pour un ajout.
+  const remplir = (texte: string) =>
+    expect(async () => {
+      await saisie.fill(texte);
+      await expect(saisie).toHaveValue(texte, { timeout: 500 });
+    }).toPass();
   const transmettre = async () => {
     await barre.getByRole("link", { name: "Lea" }).click();
     await expect(page).toHaveURL(adresseAgent);
@@ -155,14 +161,14 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("clone-transmis:")))).toBe(true);
   await page.reload();
   await expect(saisie).toHaveValue(pose);
-  await saisie.fill(`${pose}\n\nQu'en penses-tu ?`);
+  await remplir(`${pose}\n\nQu'en penses-tu ?`);
   expect(await envoyer()).toEqual({ texte: `${pose}\n\nQu'en penses-tu ?`, transmis: [pose] });
   await expect(saisie).toHaveValue("");
 
   // Transmis deux fois, refusé une fois (le message revient au champ), puis une copie retouchée : tout est déclaré.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
-  await saisie.fill(`${pose}\n\nMes mots.`);
+  await remplir(`${pose}\n\nMes mots.`);
   await transmettre();
   const double = `${pose}\n\n${pose}\n\nMes mots.`;
   await expect(saisie).toHaveValue(double);

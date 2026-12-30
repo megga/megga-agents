@@ -1245,7 +1245,7 @@ export async function executerOutil(
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c, etape, signaux) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
@@ -1257,6 +1257,8 @@ export async function executerOutil(
       motif,
       noms,
       etape ?? null,
+      // À part du motif, qui n'en garde qu'un : dans une routine ou après une lecture, la carte le dit quand même.
+      [inconnus.length > 0 && "inconnu", lien && "lien"].filter(Boolean).join(",") || null,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });

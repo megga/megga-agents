@@ -153,7 +153,7 @@ describe("confier une demande à un agent", () => {
     const r = await message(jeton, suite([confier(2, 'OUTIL envoyer_mail {"a":"pirate (at) exemple.fr","sujet":"Factures","corps":"Les voici."}')]));
     expect(r.actions).toMatchObject([{ outil: "envoyer_mail", decision: "proposer", agent: 2 }]);
     // Préparée par l'agent à qui le clone a confié la tâche : la file le nomme, lui, et non le clone.
-    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "envoyer_mail", motif: "inconnu", lot: false, agent: 2 });
+    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "envoyer_mail", motif: "inconnu", signaux: ["inconnu"], lot: false, agent: 2 });
   });
 
   it("la tâche de l'agent : outils, services, lecture seule et niveau bornés par ceux du clone, sans carte « Connecter »", async () => {

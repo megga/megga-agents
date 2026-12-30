@@ -16,6 +16,9 @@ export const T = {
   connecte: "Connecté",
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
+  // Les deux entrées, nommées (docs/clones-et-agents.md, « L'entrée » ; 30.12.2026, à relire par Julien)
+  creerClone: "Créer votre clone",
+  agentPourClients: "Un agent pour vos clients",
   // Un client de plusieurs entreprises (25.12.2026), à relire par Julien
   choisirEntreprise: "Choisissez une entreprise",
   changerEntreprise: "Changer d'entreprise",

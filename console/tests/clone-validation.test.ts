@@ -338,3 +338,9 @@ describe("la carte d'une routine à relais", () => {
     expect(TC.prepareDApres("Nilo", null)).toBe("Préparé par Nilo, d'après le travail d'un de vos agents");
   });
 });
+
+it("les signaux d'une carte : ceux que l'écran connaît, et rien d'autre", () => {
+  const lue = { id: 1, domaine: "mails", genre: "envoyer", outil: "archiver_mail", apercu: { outil: "archiver_mail" } as Apercu, cause: null, motif: "routine", lot: false, cree: "", expire: "" };
+  expect(carte({ ...lue, signaux: ["lien", "autre", "inconnu"] }).signaux).toEqual(["inconnu", "lien"]);
+  for (const signaux of [undefined, [], ["autre"], "lien", null]) expect(carte({ ...lue, signaux })).not.toHaveProperty("signaux");
+});

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 40;
+export const VERSION_SCHEMA = 41;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -223,6 +223,8 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE routines ADD COLUMN relais_tache TEXT",
     "ALTER TABLE routines ADD COLUMN relais_reponse_c TEXT",
   ],
+  // Ce que la carte « À valider » dit de vérifier (moteur.ts, signaux). Une proposition d'avant n'en a pas : rien à recopier.
+  41: ["ALTER TABLE a_valider ADD COLUMN signaux TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -315,6 +317,7 @@ export const PREUVES: [number, string, string][] = [
   [37, "personnes", "lien_dit"],
   [37, "faits", "personne"],
   [39, "routines", "relais"],
+  [40, "a_valider", "signaux"],
 ];
 
 export const SCHEMA = `
@@ -456,10 +459,11 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 -- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
+-- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, lien) ; NULL sans rien à dire.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT, noms_c TEXT, etape TEXT);
+  motif TEXT, noms_c TEXT, etape TEXT, signaux TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
