@@ -188,7 +188,7 @@ describe("le relais d'un agent au clone", () => {
   });
 
   it("un envoi chez un outil tiers dont le sas ne lit pas à qui il part : la carte le dit ; une note, non", async () => {
-    for (const [nom, oui] of [["SLACK_SEND_MESSAGE", true], ["shareDocument", true], ["inviter-membre", true], ["GITHUB_CREATE_AN_ISSUE_COMMENT", true], ["create_event", true], ["createBlogPost", true], ["GOOGLEDRIVE_CREATE_PERMISSION", true], ["GMAIL_DELETE_MESSAGE", false], ["mark_email_as_read", false], ["forward_and_archive", true], ["NOTION_CREATE_PAGE", false], ["update_row", false]] as const) expect(sAdresse(nom), nom).toBe(oui);
+    for (const [nom, oui] of [["SLACK_SEND_MESSAGE", true], ["shareDocument", true], ["inviter-membre", true], ["GITHUB_CREATE_AN_ISSUE_COMMENT", true], ["create_event", true], ["createBlogPost", true], ["GOOGLEDRIVE_CREATE_PERMISSION", true], ["GMAIL_DELETE_MESSAGE", false], ["mark_email_as_read", false], ["forward_and_archive", true], ["GOOGLECALENDAR_DELETE_EVENT", true], ["REMOVE_MEMBER", true], ["NOTION_CREATE_PAGE", false], ["update_row", false]] as const) expect(sAdresse(nom), nom).toBe(oui);
     const { jeton, titulaire } = await avecAgent("relais-tiers@exemple.fr");
     expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
     await dans(titulaire, async (m) => {

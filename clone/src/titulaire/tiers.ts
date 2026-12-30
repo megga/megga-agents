@@ -176,20 +176,21 @@ const motsDuNom = (nom: string) =>
 /**
  * Une écriture chez un outil tiers qui s'adresse à quelqu'un, d'après son nom : la carte dit que le sas n'a pas lu à qui. Les
  * verbes d'envoi suffisent. Un objet que d'autres voient (un message, un commentaire, un accès, une publication) compte aussi,
- * sauf si l'outil ne fait que le ranger ou l'ôter (« GMAIL_DELETE_MESSAGE »).
+ * sauf un message que l'outil ne fait que ranger ou ôter (« GMAIL_DELETE_MESSAGE ») : supprimer un rendez-vous prévient ses invités.
  */
 const ENVOIS = new Set([
   "SEND", "REPLY", "FORWARD", "INVITE", "SHARE", "SHARING", "NOTIFY", "TWEET", "PUBLISH", "ASSIGN",
   "ENVOYER", "REPONDRE", "INVITER", "PARTAGER", "TRANSFERER", "PUBLIER", "COMMENTER",
 ]);
+const MESSAGES = new Set(["MESSAGE", "MESSAGES", "DM", "EMAIL", "EMAILS", "MAIL", "MAILS", "SMS"]);
 const VUS_PAR_D_AUTRES = new Set([
-  "MESSAGE", "MESSAGES", "DM", "EMAIL", "MAIL", "SMS", "COMMENT", "COMMENTS", "TICKET", "TICKETS", "EVENT", "EVENTS", "BOOKING", "BOOKINGS",
+  "COMMENT", "COMMENTS", "TICKET", "TICKETS", "EVENT", "EVENTS", "BOOKING", "BOOKINGS",
   "MEETING", "MEETINGS", "APPOINTMENT", "ATTENDEE", "ATTENDEES", "MEMBER", "MEMBERS", "PERMISSION", "PERMISSIONS", "POST",
 ]);
 const RANGEMENTS = new Set(["DELETE", "REMOVE", "TRASH", "ARCHIVE", "MARK", "MOVE", "SUPPRIMER", "EFFACER", "RETIRER", "DEPLACER"]);
 export function sAdresse(nom: string): boolean {
   const mots = motsDuNom(nom);
-  return mots.some((x) => ENVOIS.has(x)) || (mots.some((x) => VUS_PAR_D_AUTRES.has(x)) && !mots.some((x) => RANGEMENTS.has(x)));
+  return mots.some((x) => ENVOIS.has(x) || VUS_PAR_D_AUTRES.has(x)) || (mots.some((x) => MESSAGES.has(x)) && !mots.some((x) => RANGEMENTS.has(x)));
 }
 
 /**
