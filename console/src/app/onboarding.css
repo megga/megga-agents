@@ -1346,12 +1346,12 @@ div.ob-vx-texte {
   font-size: 13px;
   color: var(--ob-texte-2);
 }
-/* Le pied avec la case (la pré-production, .e-pied.avec-case) : la case sur toute la ligne, le bouton dessous, à droite. */
 /* Deux liens discrets face à face : l'un sous l'autre quand la place manque. */
-.ob-pied:has(> .ob-lien + .ob-groupe > .ob-lien) {
+.ob-pied:not(.ob-renvoi):has(> .ob-lien + .ob-groupe > .ob-lien) {
   flex-wrap: wrap;
   row-gap: 0;
 }
+/* Le pied avec la case (la pré-production, .e-pied.avec-case) : la case sur toute la ligne, le bouton dessous, à droite. */
 .ob-pied:has(> .ob-case) {
   flex-wrap: wrap;
   row-gap: 12px;

@@ -180,7 +180,7 @@ async def comptes(cle: str, utilisateur: str, transport: Any = None) -> list[dic
     """Les comptes que le client a connectés : leur boîte d'outils et leur état, sans aucun jeton."""
     async with httpx.AsyncClient(transport=transport, timeout=DELAI) as c:
         lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params={"user_ids": utilisateur}))
-    return [{"id": a.get("id"), "boite": (a.get("toolkit") or {}).get("slug"), "etat": a.get("status"),
+    return [{"id": a.get("id"), "boite": a["toolkit"].get("slug") if isinstance(a.get("toolkit"), dict) else None, "etat": a.get("status"),
              "cree": a.get("created_at")} for a in _comptes_lus(lu)]
 
 

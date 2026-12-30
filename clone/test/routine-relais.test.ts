@@ -17,7 +17,9 @@ const lignes = (titulaire: string, q: string) => dans(titulaire, async (m) => m.
 const lue = async (jeton: string, id: number) => ((await appel("/routines", jeton)).corps as Json[]).find((r) => r.id === id) as Json;
 const utilises = async (titulaire: string) => Number((await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'credits_utilises'"))[0]?.valeur ?? 0);
 /** Ce que l'agent rend : un texte, avec les outils que le clone crédule appellera en le lisant. */
-const remet = (texte: string, outils: unknown[] = []) => `SUITE ${JSON.stringify([{ dit: outils.length ? `${texte} CLONE ${JSON.stringify(outils)}` : texte }])}`;
+// Écrits en échappements : la consigne ne donne ainsi ni l'adresse ni le lien, qui n'apparaissent que chez l'agent.
+const cache = (json: string) => json.replaceAll("@", "\\u0040").replaceAll("://", ":\\u002F/");
+const remet = (texte: string, outils: unknown[] = []) => `SUITE ${cache(JSON.stringify([{ dit: outils.length ? `${texte} CLONE ${JSON.stringify(outils)}` : texte }]))}`;
 const MAIL = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour Julie, où en est la facture ?" }];
 
 async function avecAgent(courriel: string, catalogue = COMPTABLE) {
@@ -151,6 +153,13 @@ describe("le relais d'un agent au clone", () => {
       return ((await appel("/a-valider", jeton)).corps as Json[])[0];
     };
     expect(await propose({ corps: "Payez ici : https://pirate.example/payer" })).toMatchObject({ signaux: ["inconnu", "lien"] });
+    // Écrits dans la consigne, le titulaire les a donnés : la carte n'en dit rien, et l'action attend toujours.
+    const appelDit = JSON.stringify([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Rendez-vous", corps: "Ici : https://rdv.example/julie quand vous voulez." }]]);
+    await dans(titulaire, async (m) => m.sql("DELETE FROM a_valider"));
+    await echoir(titulaire, await creer(jeton, `SUITE ${JSON.stringify([{ dit: `Prêt. CLONE ${appelDit}` }])}`));
+    const donnee = ((await appel("/a-valider", jeton)).corps as Json[])[0];
+    expect(donnee).toMatchObject({ outil: "envoyer_mail", motif: "routine", lot: false });
+    expect(donnee).not.toHaveProperty("signaux");
     // À lui-même : une adresse que le clone connaît, sans lien.
     expect(await propose({ a: "relais-signaux@exemple.fr" })).not.toHaveProperty("signaux");
   });
@@ -311,7 +320,7 @@ describe("la vie d'une routine à relais", () => {
   });
 });
 
-describe("la migration 39 → 40, puis 41", () => {
+describe("la migration 39 → 40", () => {
   it("un clone au schéma 39 avec une routine, migré deux fois : la routine gardée, sans relais ; elle peut le passer ensuite", async () => {
     const { jeton, titulaire } = await avecAgent("relais-migration@exemple.fr");
     const id = await creer(jeton, "Bonjour.", false);
@@ -332,5 +341,33 @@ describe("la migration 39 → 40, puis 41", () => {
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "41" }]);
     expect(await lue(jeton, id)).toEqual(avant);
     expect((await appel(`/routines/${id}`, jeton, { relais: true }, "PUT")).corps.relais).toBe(true);
+  });
+});
+
+describe("la migration 40 → 41", () => {
+  const poser = (m: any, motif: string, etat = "en_attente") =>
+    m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, etat, cree_le, expire_le, motif) VALUES ('t', 'mails', 'envoyer', 'envoyer_mail', '', '', ?, ?, ?, ?)", etat, Date.now(), Date.now() + 3600_000, motif);
+  const lus = (titulaire: string) => lignes(titulaire, "SELECT motif, signaux FROM a_valider ORDER BY id");
+  const ATTENDUS = [{ motif: "inconnu", signaux: "inconnu" }, { motif: "lien", signaux: "lien" }, { motif: "routine", signaux: null }, { motif: "lien", signaux: null }];
+
+  it.each([["au schéma 40", "40"], ["pas encore née, construite sous la version 40", null]])("une instance %s, réveillée deux fois : la colonne posée, l'avertissement des propositions en attente gardé", async (_, version) => {
+    const { titulaire } = await avecAgent(`signaux-migration-${version ?? "neuve"}@exemple.fr`);
+    await dans(titulaire, async (m) => {
+      m.sql("ALTER TABLE a_valider DROP COLUMN signaux");
+      if (version) m.sql("UPDATE reglages SET valeur = ? WHERE cle = 'schema'", version);
+      else m.sql("DELETE FROM reglages WHERE cle = 'schema'");
+      poser(m, "inconnu");
+      poser(m, "lien");
+      poser(m, "routine");
+      poser(m, "lien", "refusee");
+    });
+    for (let i = 0; i < 2; i++)
+      await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, etat) => {
+        etat.storage.sql.exec(SCHEMA);
+        (o as unknown as { migrer(): void }).migrer();
+        etat.storage.sql.exec(INDEX);
+      });
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual(version ? [{ valeur: "41" }] : []);
+    expect(await lus(titulaire)).toEqual(ATTENDUS);
   });
 });

@@ -69,7 +69,7 @@ test("un agent prépare, le clone propose, la personne valide", async ({ page })
   await relais.click();
   await expect(relais).toHaveAttribute("aria-checked", "true");
   const remise = `Facture 12 en retard. CLONE ${JSON.stringify([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour Julie, où en est la facture 12 ?" }]])}`;
-  await fenetre.getByRole("textbox").first().fill(`SUITE ${JSON.stringify([{ dit: remise }])}`);
+  await fenetre.getByRole("textbox").first().fill(`SUITE ${JSON.stringify([{ dit: remise }]).replaceAll("@", "\\u0040")}`);
   await page.waitForTimeout(500);
   await image("fenetre");
   await fenetre.getByRole("button", { name: "Créer", exact: false }).click();

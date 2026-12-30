@@ -493,7 +493,7 @@ async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise
   const variable = "\nThis request is a routine the user scheduled earlier: they are not here now, and every action other than reading waits for their approval.";
   const contexte = await derniereReponse(m, r);
   const base = {
-    id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false,
+    id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], consigne, cartes: false,
     toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE, ...(contexte ? { contexte } : {}),
   };
   if (r.agent === PREMIER) {
@@ -537,6 +537,8 @@ async function tacheDuRelais(m: Magasin, r: Ligne, id: string, consigne: string,
   const d = await dossier(m, `${consigne}\n${x.reponse}`);
   return {
     id, origine: "mission", cause: { genre: "routine", relais: r.agent }, gamme: "standard", cout: POIDS.tache, demande: [], cartes: false, tiers: true,
+    // La consigne seule : ce que l'agent a remis n'a pas été donné par le titulaire.
+    consigne,
     systeme: d.stable, variable: `${d.variable}\nThe user is not here now: every action other than reading waits for their approval.`, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils: OUTILS_CLONE,
     nouveaux: [texteDe(`${RECEPTION}\n<routine>\n${neutre(consigne)}\n</routine>\n<handed_over_by_agent>\n${x.reponse}\n</handed_over_by_agent>${x.coupee ? "\nThe text above was cut at its length limit: say in your answer that the end is missing." : ""}`)], ...(contexte ? { contexte } : {}),
     toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE,

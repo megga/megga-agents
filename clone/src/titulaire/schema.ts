@@ -223,8 +223,9 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE routines ADD COLUMN relais_tache TEXT",
     "ALTER TABLE routines ADD COLUMN relais_reponse_c TEXT",
   ],
-  // Ce que la carte « À valider » dit de vérifier (moteur.ts, signaux). Une proposition d'avant n'en a pas : rien à recopier.
-  41: ["ALTER TABLE a_valider ADD COLUMN signaux TEXT"],
+  // Ce que la carte « À valider » dit de vérifier (moteur.ts, signaux). Une proposition qui attend déjà garde ce que son motif
+  // en disait.
+  41: ["ALTER TABLE a_valider ADD COLUMN signaux TEXT", "UPDATE a_valider SET signaux = motif WHERE etat = 'en_attente' AND motif IN ('inconnu', 'lien')"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -459,7 +460,7 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 -- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
--- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, lien) ; NULL sans rien à dire.
+-- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, non_verifie, lien) ; NULL sans rien à dire.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,

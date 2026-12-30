@@ -34,7 +34,7 @@ export type Apercu = ApercuQuestion | ApercuMail | ApercuArchive | ApercuEveneme
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string; relais?: number } | { genre: "regle" } | { genre: "entreprise" } | null;
 
 /** Un signal inconnu, d'un moteur plus récent, n'est pas montré. */
-const SIGNAUX = ["inconnu", "lien"] as const;
+const SIGNAUX = ["inconnu", "non_verifie", "lien"] as const;
 export type Signal = (typeof SIGNAUX)[number];
 
 export type Carte = {
@@ -47,7 +47,7 @@ export type Carte = {
   apercu: Apercu;
   cause: Cause;
   motif: string;
-  /** Ce qu'il faut vérifier : un destinataire que le clone ne connaît pas, un lien que la personne n'a pas donné. */
+  /** Ce qu'il faut vérifier : un destinataire nouveau pour le clone, ou qu'il n'a pas pu lire, un lien nouveau. */
   signaux?: Signal[];
   lot: boolean;
   /** Au plancher, la porte exigeant la preuve (PLANCHER_PREUVE) : le cadenas, et la preuve tient lieu de confirmation. */

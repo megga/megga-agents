@@ -446,8 +446,9 @@ export const TC = {
   prepareDApres: (clone: string, agent: string | null) => `Préparé par ${clone}, d'après le travail ${agent ? `de\u00A0${agent}` : "d'un de vos agents"}`,
   /** Ce qu'il faut vérifier avant de valider (30.12.2026, à relire par Julien). */
   signaux: {
-    inconnu: "Votre clone ne connaît pas encore ce destinataire. Vérifiez son adresse.",
-    lien: "Vous n'avez pas donné ce lien à votre clone. Vérifiez où il mène.",
+    inconnu: "Un destinataire est nouveau pour votre clone. Vérifiez son adresse.",
+    non_verifie: "Votre clone n'a pas pu vérifier à qui cela s'adresse. Vérifiez le destinataire.",
+    lien: "Un lien est nouveau pour votre clone. Vérifiez où il mène.",
   },
   relaisPrudence: "Ce travail a pu s'appuyer sur des messages reçus. Vérifiez le destinataire, les liens et les montants.",
   journal: "Journal",

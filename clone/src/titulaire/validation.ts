@@ -309,7 +309,7 @@ export async function attente(m: Magasin) {
       apercu: apercuLu,
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
-      // Ce que la carte dit de vérifier : un destinataire que le clone ne connaît pas, un lien que le titulaire n'a pas donné.
+      // Ce que la carte dit de vérifier (moteur.ts, signaux).
       ...(v.signaux ? { signaux: v.signaux.split(",") } : {}),
       raison: v.raison,
       // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.

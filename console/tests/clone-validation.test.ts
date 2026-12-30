@@ -341,6 +341,6 @@ describe("la carte d'une routine à relais", () => {
 
 it("les signaux d'une carte : ceux que l'écran connaît, et rien d'autre", () => {
   const lue = { id: 1, domaine: "mails", genre: "envoyer", outil: "archiver_mail", apercu: { outil: "archiver_mail" } as Apercu, cause: null, motif: "routine", lot: false, cree: "", expire: "" };
-  expect(carte({ ...lue, signaux: ["lien", "autre", "inconnu"] }).signaux).toEqual(["inconnu", "lien"]);
+  expect(carte({ ...lue, signaux: ["lien", "autre", "non_verifie", "inconnu"] }).signaux).toEqual(["inconnu", "non_verifie", "lien"]);
   for (const signaux of [undefined, [], ["autre"], "lien", null]) expect(carte({ ...lue, signaux })).not.toHaveProperty("signaux");
 });
