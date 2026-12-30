@@ -118,9 +118,6 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
               <span className="ob-place">
                 {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
                 <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} />
-                <span className="ob-coche" aria-hidden="true">
-                  <Fa nom="coche" />
-                </span>
               </span>
               {m}
             </button>
