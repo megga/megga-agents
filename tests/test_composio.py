@@ -199,6 +199,11 @@ def test_debrancher_ne_supprime_rien_si_les_comptes_ne_sont_pas_surement_les_sie
     for corps in ([], {"items": None}, {"items": ["x"]}):
         with pytest.raises(composio.ComposioErreur):
             asyncio.run(composio.debrancher("cle", "agence", "gmail", httpx.MockTransport(lambda r, c=corps: httpx.Response(200, json=c))))
+        # La liste que lit l'écran : refusée aussi, jamais prise pour « aucun compte ».
+        with pytest.raises(composio.ComposioErreur, match="illisible"):
+            asyncio.run(composio.comptes("cle", "agence", httpx.MockTransport(lambda r, c=corps: httpx.Response(200, json=c))))
+    texte = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": [{"id": "ca_1", "toolkit": "gmail"}]}))
+    assert asyncio.run(composio.comptes("cle", "agence", texte))[0]["boite"] is None
     # Une suppression refusée : jamais un succès.
     with pytest.raises(composio.ComposioErreur):
         asyncio.run(composio.debrancher("cle", "agence", "gmail", reseau([compte(1)], statut=500)[1]))

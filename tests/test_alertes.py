@@ -41,6 +41,23 @@ def test_les_proposees_sont_valides():
     assert regles_de([]) == []
 
 
+def test_une_proposee_nouvelle_rejoint_une_liste_deja_enregistree():
+    retard = {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["d1"]}
+    # Enregistrée avant la marque : ce qui est né après les premières proposées s'ajoute, vers les destinations du retard.
+    ajoutees = regles_de([retard])
+    assert [r.id for r in ajoutees] == ["retard", "fil", "credit", "demande"]
+    assert all(r.destinations == ["d1"] for r in ajoutees)
+    # Une règle de retard d'un seul client, ou en pause, ne prête pas ses destinations.
+    for limite in ({"clients": ["exemple"]}, {"en_pause": True}):
+        assert all(r.destinations == [] for r in regles_de([{**retard, **limite}])[1:])
+    # Une mesure déjà suivie par une règle à soi n'en reçoit pas une deuxième.
+    assert "demande" not in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait"}])]
+    assert "demande" in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait", "clients": ["exemple"]}])]
+    # Vue puis retirée : elle ne revient pas. Une liste pleine n'en prend pas de plus.
+    assert [r.id for r in regles_de([retard], [p["id"] for p in PROPOSEES])] == ["retard"]
+    assert len(regles_de([{**retard, "id": f"r{i}"} for i in range(20)])) == 20
+
+
 def test_les_seuils_vont_dans_le_bon_sens():
     Regle(id="a1", nom="x", mesure="taux_echec", comparaison=">", alerte=10, avertissement=5)
     Regle(id="a2", nom="x", mesure="tours", comparaison="<", alerte=1, avertissement=5)

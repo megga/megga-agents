@@ -143,6 +143,8 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
     await (await demande.response())?.finished();
     return demande.postDataJSON() as { texte: string; transmis?: string[] };
   };
+  // Un texte remis à la saisie, son curseur est posé à la fin à l'image suivante : une sélection faite avant serait défaite.
+  const curseurPose = () => page.evaluate(() => new Promise<void>((fini) => requestAnimationFrame(() => requestAnimationFrame(() => fini()))));
   const transmettre = async () => {
     await barre.getByRole("link", { name: "Lea" }).click();
     await expect(page).toHaveURL(adresseAgent);
@@ -155,6 +157,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("clone-transmis:")))).toBe(true);
   await page.reload();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.fill(`${pose}\n\nQu'en penses-tu ?`);
   expect(await envoyer()).toEqual({ texte: `${pose}\n\nQu'en penses-tu ?`, transmis: [pose] });
   await expect(saisie).toHaveValue("");
@@ -162,13 +165,16 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Transmis deux fois, refusé une fois (le message revient au champ), puis une copie retouchée : tout est déclaré.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.fill(`${pose}\n\nMes mots.`);
   await transmettre();
   const double = `${pose}\n\n${pose}\n\nMes mots.`;
   await expect(saisie).toHaveValue(double);
+  await curseurPose();
   await page.route("**/api/clone/messages", (r) => r.fulfill({ status: 429, json: { erreur: "Refus d'essai" } }), { times: 1 });
   expect((await envoyer()).transmis).toEqual([pose]);
   await expect(saisie).toHaveValue(double);
+  await curseurPose();
   const retouche = double.replace("Mes mots.", "Mes mots à moi.").replace("a répondu", "répond");
   await saisie.fill(retouche);
   expect(await envoyer()).toEqual({ texte: retouche, transmis: [retouche] });
@@ -177,17 +183,20 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Vidé, puis annulé : le texte revient, et sa déclaration avec lui.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("Backspace");
   await expect(saisie).toHaveValue("");
   await saisie.press("ControlOrMeta+z");
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   expect((await envoyer()).transmis).toEqual([pose]);
   await expect(saisie).toHaveValue("");
 
   // Retouché, vidé, puis annulé : tout ce qui revient est déclaré.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("ArrowRight");
   await saisie.pressSequentially(" retouche");
@@ -207,6 +216,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Tout sélectionné, puis ses mots tapés par-dessus : le message part sans rien déclarer.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.pressSequentially("Mes mots par-dessus.");
   expect(await envoyer()).toEqual({ texte: "Mes mots par-dessus." });
@@ -215,6 +225,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Vidé, puis ses propres mots : le message part sans rien déclarer.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("Backspace");
   await saisie.pressSequentially("Mes mots seuls.");

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .alertes import FENETRE_MAX, MESURES, Etats, regles_de, valider_regles
+from .alertes import FENETRE_MAX, MESURES, PROPOSEES, Etats, regles_de, valider_regles
 from .avertir import Destination, envoyer, evaluer, montrer, nouvelle_destination
 from .regles import Refus
 
@@ -35,7 +35,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, 
         return [Destination.model_validate(d) for d in reglages.lire("alertes.destinations") or []]
 
     def regles():
-        return regles_de(reglages.lire("alertes.regles"))
+        return regles_de(reglages.lire("alertes.regles"), reglages.lire("alertes.proposees_vues"))
 
     def refus_validation(e: Exception) -> Refus:
         if isinstance(e, ValidationError):
@@ -70,6 +70,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, 
         if len(json.dumps(donnees, ensure_ascii=False)) > TAILLE_REGLES:
             raise Refus(422, "trop de règles ou de clients nommés")
         reglages.ecrire("alertes.regles", donnees)
+        reglages.ecrire("alertes.proposees_vues", [p["id"] for p in PROPOSEES])
         return {"regles": donnees}
 
     @r.post("/alertes/destinations", status_code=201)

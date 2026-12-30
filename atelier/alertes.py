@@ -99,9 +99,25 @@ PROPOSEES = [
 ]
 
 
-def regles_de(brut) -> list[Regle]:
-    """Les règles enregistrées, ou les proposées tant qu'il n'y en a pas."""
-    return [Regle.model_validate(r) for r in (PROPOSEES if brut is None else brut)]
+# Les proposées du 20.11.2026, que toute liste enregistrée sans la marque « vues » connaissait. Écrites en dur : une règle
+# proposée plus tard n'y entre pas.
+VUES_AVANT = ("silencieux", "pannes", "echecs", "ecart", "plafond", "secrets")
+
+
+def regles_de(brut, vues=None) -> list[Regle]:
+    """Les règles enregistrées, ou les proposées tant qu'il n'y en a pas. `vues` : les proposées qui existaient au dernier
+    enregistrement. Une proposée née depuis s'ajoute, sauf si une règle suit déjà sa mesure chez tous les clients ; une règle retirée après l'avoir
+    vue ne revient pas, et une liste vidée le reste. Elle part vers les destinations du retard de paiement si cette règle vise
+    tous les clients et n'est pas en pause : l'adresse d'un seul client ne reçoit jamais les alertes des autres."""
+    if brut is None:
+        return [Regle.model_validate(r) for r in PROPOSEES]
+    regles = [Regle.model_validate(r) for r in brut]
+    if not regles:
+        return regles
+    ids, suivies = {r.id for r in regles} | set(VUES_AVANT if vues is None else vues), {r.mesure for r in regles if not r.clients}
+    vers = next((r.destinations for r in regles if r.mesure == "retard_paiement" and not r.clients and not r.en_pause), [])
+    nees = [Regle.model_validate({**p, "destinations": vers}) for p in PROPOSEES if p["id"] not in ids and p["mesure"] not in suivies]
+    return regles + nees[:max(0, REGLES_MAX - len(regles))]
 
 
 def valider_regles(brut) -> list[Regle]:

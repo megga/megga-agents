@@ -444,6 +444,12 @@ export const TC = {
   preparePar: (prenom: string) => `Préparé par ${prenom}`,
   /** Une routine à relais : le clone écrit d'après ce qu'un agent lui a remis, et cet agent a pu lire des contenus d'autres. */
   prepareDApres: (clone: string, agent: string | null) => `Préparé par ${clone}, d'après le travail ${agent ? `de\u00A0${agent}` : "d'un de vos agents"}`,
+  /** Ce qu'il faut vérifier avant de valider (30.12.2026, à relire par Julien). */
+  signaux: {
+    inconnu: "Un destinataire est nouveau pour votre clone. Vérifiez son adresse.",
+    non_verifie: "Votre clone n'a pas pu vérifier qui verra cela. Vérifiez avant de valider.",
+    lien: "Un lien est nouveau pour votre clone. Vérifiez où il mène.",
+  },
   relaisPrudence: "Ce travail a pu s'appuyer sur des messages reçus. Vérifiez le destinataire, les liens et les montants.",
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).

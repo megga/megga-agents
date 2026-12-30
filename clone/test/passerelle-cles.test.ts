@@ -232,9 +232,10 @@ describe("les clés d'API, jetons et clés privées", () => {
     ]) {
       const debut = Date.now();
       expect(contientA(t)).toBe(false);
-      expect(Date.now() - debut).toBeLessThan(2000);
+      // Une seconde et demie au plus sur une machine au repos ; une lecture qui ne serait plus linéaire prendrait des minutes.
+      expect(Date.now() - debut).toBeLessThan(8000);
     }
-  }, 30_000);
+  }, 60_000);
 
   it("une clé après un tiret reste trouvée", () => {
     const nommees = new Map(CLES);

@@ -104,9 +104,9 @@ export interface Routine {
 
 type Ligne = {
   id: number; agent: number; consigne_c: string; frequence: string; active: number; prochaine: number | null; derniere: number | null; dernier_etat: string | null; derniere_tache: string | null;
-  derniere_reponse_c: string | null; titre_c: string | null; relais: number; relais_etat: string | null; relais_tache: string | null; relais_reponse_c: string | null;
+  derniere_reponse_c: string | null; titre_c: string | null; relais: number; relais_etat: string | null; relais_tache: string | null; relais_reponse_c: string | null; proposee: number;
 };
-const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c, titre_c, relais, relais_etat, relais_tache, relais_reponse_c";
+const COLONNES = "id, agent, consigne_c, frequence, active, prochaine, derniere, dernier_etat, derniere_tache, derniere_reponse_c, titre_c, relais, relais_etat, relais_tache, relais_reponse_c, proposee";
 const ligne = (m: Magasin, id: number) => m.sql<Ligne>(`SELECT ${COLONNES} FROM routines WHERE id = ?`, id)[0];
 const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -291,7 +291,7 @@ export const travaille = (m: Magasin, agent: number) => agent === PREMIER || peu
 /** Le clone ne se passe pas le relais à lui-même. */
 const relaisDuClone = { statut: 400 as const, erreur: "relais invalide", champ: "relais" };
 
-export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+export async function creer(m: Magasin, corps: Record<string, unknown>, proposee = false): Promise<Ecriture> {
   const e = lireEntree(m, corps, true);
   if (estRefus(e)) return e;
   if (!(await travaille(m, e.agent as number))) return indisponible;
@@ -299,9 +299,9 @@ export async function creer(m: Magasin, corps: Record<string, unknown>): Promise
   if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) return { statut: 409, erreur: "trop de routines", champ: "routines" };
   const maintenant = Date.now();
   m.sql(
-    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le, relais) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le, relais, proposee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     e.agent as number, e.titre ? await m.c(e.titre, "routines:titre") : null, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1,
-    maintenant, maintenant, e.relais ? 1 : 0,
+    maintenant, maintenant, e.relais ? 1 : 0, proposee ? 1 : 0,
   );
   const id = m.dernier();
   await replanifier(m, id);
@@ -325,6 +325,8 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
   if (e.agent !== undefined) poses.push(["agent", e.agent]);
   if (e.titre !== undefined) poses.push(["titre_c", e.titre ? await m.c(e.titre, "routines:titre") : null]);
   if (e.consigne !== undefined) poses.push(["consigne_c", await m.c(e.consigne, "routines:consigne")]);
+  // Réécrite par le titulaire : elle est à lui. Renvoyée telle quelle avec le reste du formulaire, non.
+  if (e.consigne !== undefined && avant.proposee && e.consigne !== (await m.d(avant.consigne_c, "routines:consigne"))) poses.push(["proposee", 0]);
   if (e.frequence !== undefined) poses.push(["frequence", JSON.stringify(e.frequence)]);
   if (e.active !== undefined) poses.push(["active", e.active ? 1 : 0]);
   // Passée au clone, une routine n'a plus de relais à passer.
@@ -488,12 +490,15 @@ async function derniereReponse(m: Magasin, r: Ligne, relais = false): Promise<st
   return texte ? filRecent([{ id: 0, auteur: "clone", canal: "app", texte, le: new Date(r.derniere).toISOString() }], m.config().fuseau) : "";
 }
 
+/** La consigne pour les signaux de la carte (Tache.consigne) : seulement écrite par le titulaire, jamais par le modèle. */
+const consigneDonnee = (r: Ligne, consigne: string) => (r.proposee ? {} : { consigne });
+
 /** La tâche d'une routine : celle de son agent, sans délégation, sans carte, bornée ; sa dernière réponse en contexte. */
 async function tacheDeLaRoutine(m: Magasin, r: Ligne, consigne: string): Promise<Tache> {
   const variable = "\nThis request is a routine the user scheduled earlier: they are not here now, and every action other than reading waits for their approval.";
   const contexte = await derniereReponse(m, r);
   const base = {
-    id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], cartes: false,
+    id: crypto.randomUUID(), origine: "mission" as const, cause: { genre: "routine" as const }, gamme: "standard" as const, cout: POIDS.tache, nouveaux: [texteDe(consigne)], demande: [], ...consigneDonnee(r, consigne), cartes: false,
     toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE, ...(contexte ? { contexte } : {}),
   };
   if (r.agent === PREMIER) {
@@ -537,6 +542,8 @@ async function tacheDuRelais(m: Magasin, r: Ligne, id: string, consigne: string,
   const d = await dossier(m, `${consigne}\n${x.reponse}`);
   return {
     id, origine: "mission", cause: { genre: "routine", relais: r.agent }, gamme: "standard", cout: POIDS.tache, demande: [], cartes: false, tiers: true,
+    // La consigne seule : ce que l'agent a remis n'a pas été donné par le titulaire.
+    ...consigneDonnee(r, consigne),
     systeme: d.stable, variable: `${d.variable}\nThe user is not here now: every action other than reading waits for their approval.`, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils: OUTILS_CLONE,
     nouveaux: [texteDe(`${RECEPTION}\n<routine>\n${neutre(consigne)}\n</routine>\n<handed_over_by_agent>\n${x.reponse}\n</handed_over_by_agent>${x.coupee ? "\nThe text above was cut at its length limit: say in your answer that the end is missing." : ""}`)], ...(contexte ? { contexte } : {}),
     toursMax: BORNES_ROUTINE.tours, budget: BORNES_ROUTINE.budget, proposer: RAISON_ROUTINE,
