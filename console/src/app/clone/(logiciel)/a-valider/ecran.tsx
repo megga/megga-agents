@@ -770,6 +770,8 @@ function DetailAValider({
   const { agents } = useAgents();
   const nomClone = useProfilClone().nom;
   const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
+  // Une routine à relais : l'agent dont le clone a repris le travail.
+  const relais = c.cause?.genre === "routine" ? c.cause.relais : undefined;
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -910,7 +912,8 @@ function DetailAValider({
               {origine}
             </b>
           )}
-          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
+          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
+          {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">

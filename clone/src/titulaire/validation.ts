@@ -51,7 +51,8 @@ export type CauseLisible =
   | { genre: "mail" }
   | { genre: "mission" }
   /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
-  | { genre: "routine"; titre?: string }
+  /** `relais` : l'agent dont le clone a repris le travail (la routine à relais) ; il a pu lire des contenus d'autres. */
+  | { genre: "routine"; titre?: string; relais?: number }
   | { genre: "regle" }
   /** L'agent d'une entreprise a passé la question d'un visiteur au titulaire (docs/pont-agent-clone.md). */
   | { genre: "entreprise" };
@@ -209,7 +210,7 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
   if (c?.genre === "routine") {
     const r = m.sql<{ titre_c: string | null }>("SELECT r.titre_c FROM routines_taches rt JOIN routines r ON r.id = rt.routine WHERE rt.tache = ? LIMIT 1", tache)[0];
     const titre = r?.titre_c ? await m.d(r.titre_c, "routines:titre").catch(() => "") : "";
-    return titre ? { genre: "routine", titre } : { genre: "routine" };
+    return { genre: "routine", ...(titre ? { titre } : {}), ...(Number.isSafeInteger(c.relais) ? { relais: c.relais } : {}) };
   }
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };

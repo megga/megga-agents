@@ -102,7 +102,16 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 
 **4. Le premier service rendu par le bon agent.** Les premiers pas proposent des agents et leur attribuent des missions. Si la mission arrive à l'agent sous la forme d'une routine à accepter, la personne voit un travail fait dès le premier jour. Le moteur écrit l'attribution et ne la relit pas : c'est le premier correctif.
 
-**5. La routine à relais.** Une routine d'agent dont le résultat part chez le clone : le lundi, l'agent prépare, le clone propose l'envoi, la personne valide d'un geste. Sans personne dans la boucle, ce relais demande que le moteur traite ce que l'agent remet comme un contenu lu, jamais comme une demande de la personne : c'est un lot à part, avec sa relecture de sécurité.
+**5. La routine à relais.** Une routine d'agent dont le résultat part chez le clone : le lundi, l'agent prépare, le clone propose l'envoi, la personne valide d'un geste. Dans le Journal, une routine confiée à un agent porte l'option « Passer le relais » ; son détail dit ce que le clone a fait de la remise. Les règles (`clone/src/titulaire/routines.ts`, `relayer`) :
+
+- Le moteur traite ce que l'agent remet comme un contenu lu, jamais comme une demande de la personne. Un mail piégé que l'agent résume ne peut donc rien faire partir : toute action du clone attend dans « À valider », même quand son curseur est sur « agir ». La remise n'écrit rien en mémoire et ne se délègue pas.
+- La carte « À valider » dit de quel agent vient le travail et ce qu'il faut vérifier : le destinataire, les liens, les montants.
+- Dans ces routines, l'agent n'envoie ni mail ni invitation, et ne lance aucune suite d'actions qui en envoie, pour que le même envoi ne soit pas proposé deux fois. Ses applications lui restent : ce qu'il y propose attend aussi un « oui ».
+- Un travail coupé avant sa fin, vide ou qui porte un secret n'est pas remis. Le Journal le dit, et la deuxième tâche n'est pas comptée.
+- Une remise restée sur les modèles de MEGGA (une donnée sensible) y reste pendant le relais.
+- Le relais est une tâche de plus, à son prix, et l'écran le dit. Il passe les mêmes gardes que la routine (pause, plafond, attente), s'arrête avec elle et ne repart pas seul après une panne. L'état de l'agent et celui du clone sont gardés à part.
+
+Le clone ne se passe pas le relais à lui-même, et une routine proposée en conversation naît sans relais. Choix faits sur délégation de Thomas le 29.12.2026, à relire par Julien.
 
 **6. Valider par auteur.** Quand « À valider » dit qui a préparé chaque action, la personne traite d'un coup tout ce qui vient d'un agent en qui elle a confiance. Plus tard, l'autonomie pourra se régler par agent ; aujourd'hui elle est commune, et ce dossier ne la change pas.
 
@@ -135,15 +144,15 @@ Chaque levier dit ce que la personne gagne, ce qui existe et ce qui reste à con
 | 3. Les deux espaces | la bascule entre le clone et l'espace de l'entreprise, dans les deux sens | console | fait ; un client membre d'une seule entreprise ouvre son clone depuis son compte |
 | 4. Le moteur | la mission confiée qui arrive à son agent (levier 4) ; « Transmettre » de l'agent au clone (levier 2) | `clone/`, console | fait |
 | 5. Le pont | le passage à l'humain qui arrive au clone du gestionnaire (levier 8) : son contrat est dans [pont-agent-clone.md](pont-agent-clone.md) | atelier, porte, `clone/`, console | les quatre parties sont faites ; reste la mise en service (le secret `CLE_PONT`, posé par Julien) |
+| 6. La routine à relais | l'agent prépare, le clone propose, la personne valide (levier 5) | `clone/`, console | fait le 29.12.2026 ; le moteur se déploie avant la console |
 
 Ce qui reste, par ordre d'utilité :
 
 1. **La mise en service du pont** (lot 5), dans l'ordre donné par son contrat. Les tâches en plusieurs étapes d'une entreprise passeront par lui, dans le clone relié de son gestionnaire : le moteur de l'agent d'entreprise n'en exécute aucune (décision de Thomas du 27.12.2026).
-2. **La routine à relais** (levier 5).
-3. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
-4. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
+2. **Les textes légaux.** Les conditions du site appellent le clone « un agent d'IA personnel ». C'est juste, et elles ne changent pas ici : leur empreinte est suivie (`site/empreintes.json`), les modifier redemanderait l'accord des titulaires.
+3. **L'entrée.** Le lien « Créer mon compte » de la connexion ouvre l'inscription d'un clone sans le dire, et une entreprise n'a pas d'inscription libre. À décider avec le site.
 
-Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
+Chaque lot passe par la relecture à l'aveugle, et par la relecture de sécurité pour ce qui touche les droits, la session ou les consignes des modèles (lots 2 à 4 et 6). Rien n'est fusionné sans elles, ni déployé sans « Fusionne et déploie » de Julien.
 
 ## Les textes de référence
 

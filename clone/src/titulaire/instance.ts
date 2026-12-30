@@ -1852,6 +1852,8 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     // La demande en cours, même avant que sa ligne n'existe : la boucle ou reprise.figer relira l'arrêt.
     if (m.enCours?.tache === tache) return { etat: "arretee", annules: await this.arreterEnCours(tache) };
+    // L'agent a fini et le clone prend sa suite (la routine à relais) : l'écran montrait encore la tâche de l'agent.
+    if (m.enCours?.relaie === tache) return { etat: "arretee", annules: await this.arreterEnCours(m.enCours.tache) };
     const racine = arret.racineDe(m, tache);
     if (!racine) return null;
     if (m.enCours?.tache === racine) return { etat: "arretee", annules: await this.arreterEnCours(racine) };
