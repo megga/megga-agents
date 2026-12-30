@@ -173,6 +173,14 @@ const motsDuNom = (nom: string) =>
     .split(/[^A-Z0-9]+/)
     .filter(Boolean);
 
+/** Les mots d'un nom d'outil qui s'adressent à quelqu'un : un message, une invitation, un partage. */
+const S_ADRESSE = new Set([
+  "SEND", "REPLY", "FORWARD", "INVITE", "SHARE", "NOTIFY", "MESSAGE", "MESSAGES", "DM", "EMAIL", "MAIL", "SMS",
+  "ENVOYER", "REPONDRE", "INVITER", "PARTAGER", "TRANSFERER",
+]);
+/** Une écriture chez un outil tiers qui s'adresse à quelqu'un, d'après son nom : la carte dit que le sas n'a pas lu à qui. */
+export const sAdresse = (nom: string): boolean => motsDuNom(nom).some((x) => S_ADRESSE.has(x));
+
 /**
  * Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, jamais un moyen de payer (le
  * mot qui suit le dit). Dans le nom, tous ; dans la description, seulement ceux qui ne sont jamais un verbe : « refunds »,

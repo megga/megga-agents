@@ -52,6 +52,7 @@ def test_une_proposee_nouvelle_rejoint_une_liste_deja_enregistree():
         assert all(r.destinations == [] for r in regles_de([{**retard, **limite}])[1:])
     # Une mesure déjà suivie par une règle à soi n'en reçoit pas une deuxième.
     assert "demande" not in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait"}])]
+    assert "demande" in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait", "clients": ["exemple"]}])]
     # Vue puis retirée : elle ne revient pas. Une liste pleine n'en prend pas de plus.
     assert [r.id for r in regles_de([retard], [p["id"] for p in PROPOSEES])] == ["retard"]
     assert len(regles_de([{**retard, "id": f"r{i}"} for i in range(20)])) == 20

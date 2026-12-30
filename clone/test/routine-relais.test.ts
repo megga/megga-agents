@@ -2,6 +2,8 @@
 // propose ce qui doit partir, le titulaire valide. Ce que l'agent remet est un contenu lu, jamais une demande : rien ne part
 // seul, rien n'entre en mémoire, rien ne se délègue, quoi qu'il y soit écrit.
 
+import { executerOutil } from "../src/titulaire/moteur";
+import { sAdresse } from "../src/titulaire/tiers";
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
@@ -162,6 +164,41 @@ describe("le relais d'un agent au clone", () => {
     expect(donnee).not.toHaveProperty("signaux");
     // À lui-même : une adresse que le clone connaît, sans lien.
     expect(await propose({ a: "relais-signaux@exemple.fr" })).not.toHaveProperty("signaux");
+  });
+
+  it("une routine proposée par le clone : ce que sa consigne nomme reste signalé, jusqu'à ce que le titulaire la réécrive", async () => {
+    const { jeton, titulaire } = await avecAgent("relais-proposee@exemple.fr");
+    const envoi = `SUITE ${JSON.stringify([["envoyer_mail", { a: "julie@exemple.fr", sujet: "Point", corps: "Ici : https://rdv.example/julie quand vous voulez." }]])}`;
+    const dit = `SUITE ${JSON.stringify([["proposer_routine", { titre: "Le point", consigne: envoi, frequence: { type: "jour", heure: "07:30" } }]])}`;
+    expect((await appel("/messages", jeton, { texte: dit })).statut).toBe(200);
+    const [{ id }] = await lignes(titulaire, "SELECT id FROM routines_proposees");
+    expect((await appel(`/routines/proposees/${id}`, jeton, { decision: "accepter" })).statut).toBe(201);
+    const [{ id: routine }] = (await appel("/routines", jeton)).corps as Json[];
+    const signaux = async () => {
+      await dans(titulaire, async (m) => m.sql("DELETE FROM a_valider"));
+      await echoir(titulaire, routine);
+      return ((await appel("/a-valider", jeton)).corps as Json[]).map((x) => x.signaux);
+    };
+    expect(await signaux()).toEqual([["inconnu", "lien"]]);
+    // Renvoyée telle quelle avec le formulaire, elle reste celle du modèle ; réécrite, elle est au titulaire.
+    await appel(`/routines/${routine}`, jeton, { consigne: envoi, titre: "Le point du jour" }, "PUT");
+    expect(await signaux()).toEqual([["inconnu", "lien"]]);
+    await appel(`/routines/${routine}`, jeton, { consigne: envoi.replace("Point", "Le point") }, "PUT");
+    expect(await signaux()).toEqual([undefined]);
+  });
+
+  it("un envoi chez un outil tiers dont le sas ne lit pas à qui il part : la carte le dit ; une note, non", async () => {
+    for (const [nom, oui] of [["SLACK_SEND_MESSAGE", true], ["shareDocument", true], ["inviter-membre", true], ["NOTION_CREATE_PAGE", false], ["update_row", false]] as const) expect(sAdresse(nom), nom).toBe(oui);
+    const { jeton, titulaire } = await avecAgent("relais-tiers@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
+    await dans(titulaire, async (m) => {
+      for (const nom of ["t_essai__send_message", "t_essai__creer_note"])
+        await executerOutil(
+          m as never, { type: "outil", id: crypto.randomUUID(), nom, entree: { texte: "Bonjour" } },
+          [{ nom, domaine: "administratif", genre: "engager", description: "", schema: { type: "object", properties: { texte: { type: "string" } } } } as never], "titulaire", "t-tiers", [],
+        );
+    });
+    expect(await lignes(titulaire, "SELECT signaux FROM a_valider ORDER BY id")).toEqual([{ signaux: "non_verifie" }, { signaux: null }]);
   });
 
   it("un travail coupé avant sa fin, vide, ou qui porte un secret n'est pas remis : dit, et rien de plus à payer", async () => {
@@ -353,7 +390,10 @@ describe("la migration 40 → 41", () => {
   it.each([["au schéma 40", "40"], ["pas encore née, construite sous la version 40", null]])("une instance %s, réveillée deux fois : la colonne posée, l'avertissement des propositions en attente gardé", async (_, version) => {
     const { titulaire } = await avecAgent(`signaux-migration-${version ?? "neuve"}@exemple.fr`);
     await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO routines (id, agent, consigne_c, frequence, cree_le, maj_le) VALUES (71, 1, '', '{}', 0, 0), (72, 1, '', '{}', 0, 0)");
+      m.sql("INSERT INTO routines_proposees (conversation, agent, tache, titre_c, consigne_c, frequence, etat, routine, cree_le) VALUES (1, 1, 't', '', '', '{}', 'acceptee', 72, ?)", Date.now());
       m.sql("ALTER TABLE a_valider DROP COLUMN signaux");
+      m.sql("ALTER TABLE routines DROP COLUMN proposee");
       if (version) m.sql("UPDATE reglages SET valeur = ? WHERE cle = 'schema'", version);
       else m.sql("DELETE FROM reglages WHERE cle = 'schema'");
       poser(m, "inconnu");
@@ -369,5 +409,6 @@ describe("la migration 40 → 41", () => {
       });
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual(version ? [{ valeur: "41" }] : []);
     expect(await lus(titulaire)).toEqual(ATTENDUS);
+    expect(await lignes(titulaire, "SELECT id, proposee FROM routines ORDER BY id")).toEqual([{ id: 71, proposee: 0 }, { id: 72, proposee: 1 }]);
   });
 });

@@ -18,7 +18,7 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { adressesDestinataires } from "../../commun/expediteur";
 import { enForme } from "../../commun/formes-unicode";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
@@ -170,7 +170,7 @@ export interface Tache {
   /** Ce qui l'a provoquée ; pour une demande du titulaire, son texte par défaut. */
   cause?: Cause;
   /**
-   * La consigne d'une routine, telle que le titulaire l'a écrite ou acceptée : une adresse ou un lien qu'elle porte n'est pas
+   * La consigne d'une routine, quand le titulaire l'a écrite lui-même : une adresse ou un lien qu'elle porte n'est pas
    * signalé sur la carte « À valider ». Elle ne change rien à la décision, ni au motif.
    */
   consigne?: string;
@@ -1255,7 +1255,7 @@ export async function executerOutil(
     // que la consigne de la routine nomme n'y est pas. Un envoi chez un outil tiers dont le sas ne lit pas les destinataires le
     // dit : sans signal, la carte laisserait croire qu'ils ont été vérifiés.
     const inconnuSignale = inconnus.length > 0 && (!consigne || (await destinatairesInconnus(m, a.nom, e, [texteDe(consigne)])).length > 0);
-    const nonVerifie = tiers && genre === "envoyer" && destinatairesCle(m, a.nom, e) === undefined;
+    const nonVerifie = tiers && genre !== "lire" && sAdresse(nomBrutVu(m, a.nom) ?? a.nom) && destinatairesCle(m, a.nom, e) === undefined;
     const signaux = [inconnuSignale && "inconnu", nonVerifie && "non_verifie", lienSignale && "lien"].filter(Boolean).join(",") || null;
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);

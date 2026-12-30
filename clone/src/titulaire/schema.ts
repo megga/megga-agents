@@ -225,7 +225,13 @@ export const MIGRATIONS: Record<number, string[]> = {
   ],
   // Ce que la carte « À valider » dit de vérifier (moteur.ts, signaux). Une proposition qui attend déjà garde ce que son motif
   // en disait.
-  41: ["ALTER TABLE a_valider ADD COLUMN signaux TEXT", "UPDATE a_valider SET signaux = motif WHERE etat = 'en_attente' AND motif IN ('inconnu', 'lien')"],
+  41: [
+    "ALTER TABLE a_valider ADD COLUMN signaux TEXT",
+    "UPDATE a_valider SET signaux = motif WHERE etat = 'en_attente' AND motif IN ('inconnu', 'lien')",
+    // Une routine née d'une proposition du clone : sa consigne est écrite par le modèle, pas par le titulaire.
+    "ALTER TABLE routines ADD COLUMN proposee INTEGER NOT NULL DEFAULT 0",
+    "UPDATE routines SET proposee = 1 WHERE id IN (SELECT routine FROM routines_proposees WHERE routine IS NOT NULL)",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -319,6 +325,7 @@ export const PREUVES: [number, string, string][] = [
   [37, "faits", "personne"],
   [39, "routines", "relais"],
   [40, "a_valider", "signaux"],
+  [40, "routines", "proposee"],
 ];
 
 export const SCHEMA = `
@@ -501,11 +508,12 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
 -- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27). relais : ce que l'agent rend passe
 -- au clone (jamais 1 pour une routine du clone) ; relais_etat, relais_tache, relais_reponse_c : ce que le clone en a fait la
--- dernière fois, NULL s'il n'a rien reçu.
+-- dernière fois, NULL s'il n'a rien reçu. proposee : 1 quand le clone a écrit la consigne (une routine proposée puis acceptée),
+-- jusqu'à ce que le titulaire la réécrive.
 CREATE TABLE IF NOT EXISTS routines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
   prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL,
-  titre_c TEXT, relais INTEGER NOT NULL DEFAULT 0, relais_etat TEXT, relais_tache TEXT, relais_reponse_c TEXT);
+  titre_c TEXT, relais INTEGER NOT NULL DEFAULT 0, relais_etat TEXT, relais_tache TEXT, relais_reponse_c TEXT, proposee INTEGER NOT NULL DEFAULT 0);
 -- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
 CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
 -- Les routines proposées dans la conversation (la routine dite, routines-proposees.ts) : la carte ne porte que l'identifiant.

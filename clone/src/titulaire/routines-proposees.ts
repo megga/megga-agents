@@ -284,6 +284,8 @@ export async function trancher(m: Magasin, id: number, corps: Record<string, unk
     "UPDATE routines_proposees SET etat = 'acceptee', routine = ?, agent = ?, frequence = ?, consigne_c = '', tranchee_le = ? WHERE id = ?",
     r.routine.id, r.routine.agent, JSON.stringify(r.routine.frequence), maintenant, id,
   );
+  // Sa consigne est du modèle : ce qu'elle nomme n'a pas été donné par le titulaire (routines.ts, consigneDonnee).
+  m.sql("UPDATE routines SET proposee = 1 WHERE id = ?", r.routine.id);
   m.compter("routines_proposees_acceptees");
   return rendre(201);
 }
