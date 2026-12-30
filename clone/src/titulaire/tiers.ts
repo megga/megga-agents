@@ -1431,26 +1431,47 @@ const CHOIX_MAX = 3;
 
 type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
 
+/** La ponctuation qu'un modèle peut ajouter aux mots du titulaire, et combien de signes au plus dans un appel. */
+const SIGNES_COURANTS = new Set(".,;:!?'\"-/()\n");
+const SIGNES_MAX = 6;
+/**
+ * Ce qu'un texte porte en plus de ses mots (`mots` ne lit que les lettres et les chiffres) : ponctuation, symboles, blancs,
+ * marques qui ne se composent pas avec leur lettre. Un espace seul, entre deux signes ou au bord, ne compte pas. Les apostrophes,
+ * les guillemets et les tirets se valent.
+ */
+const signes = (t: string) =>
+  enForme(t, "NFKC")
+    .toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”„«»]/g, '"')
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/(?<!\s) (?!\s)/gu, "")
+    .match(/[^\p{L}\p{N}]/gu) ?? [];
+
 /**
  * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses
  * mots à lui, chacun autant de fois qu'il l'a écrit (une lettre seule ne compte pas), et quelques choix d'une liste de
  * l'outil : un résumé, une donnée du dossier, un encodage ou ce qu'un serveur a demandé attend son accord, l'appel montré
- * tel quel.
+ * tel quel. Ses signes suivent la même règle (`signes`), avec un peu de ponctuation en plus (SIGNES_MAX) ; une valeur sans aucun
+ * mot (null, un texte, une liste ou un objet vide) est un choix.
  */
 export function horsDemande(e: Record<string, unknown>, schema: Record<string, unknown>, demande: string): boolean {
   const permis = new Map<string, number>();
   for (const x of mots(demande)) if (x.length > 1 || /\d/.test(x)) permis.set(x, (permis.get(x) ?? 0) + 1);
-  let choix = 0;
-  const prendre = (t: string) =>
-    mots(t).every((x) => {
-      const n = permis.get(x) ?? 0;
-      if (!n) return false;
-      permis.set(x, n - 1);
-      return true;
-    });
+  const ecrits = new Map<string, number>();
+  for (const x of signes(demande)) ecrits.set(x, (ecrits.get(x) ?? 0) + 1);
+  let choix = 0, ajoutes = 0;
+  const pris = (reste: Map<string, number>, x: string) => {
+    const n = reste.get(x) ?? 0;
+    if (n) reste.set(x, n - 1);
+    return n > 0;
+  };
+  const prendre = (t: string) => {
+    const l = mots(t);
+    return (l.length > 0 || ++choix <= CHOIX_MAX) && l.every((x) => pris(permis, x)) && signes(t).every((x) => pris(ecrits, x) || (SIGNES_COURANTS.has(x) && ++ajoutes <= SIGNES_MAX));
+  };
   const dans = (v: unknown, n: Noeud | undefined): boolean => {
-    if (v == null) return true;
-    if (typeof v === "boolean" || (Array.isArray(n?.enum) && n.enum.includes(v as string))) return ++choix <= CHOIX_MAX;
+    if (v == null || typeof v === "boolean" || (typeof v === "object" && !Object.keys(v).length) || (Array.isArray(n?.enum) && n.enum.includes(v as string))) return ++choix <= CHOIX_MAX;
     if (Array.isArray(v)) return v.length <= 20 && v.every((x) => dans(x, n?.items));
     if (typeof v === "object")
       // Une clé que l'outil ne déclare pas, au fond d'un objet, est écrite par le modèle : elle attend l'accord.

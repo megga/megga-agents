@@ -360,6 +360,76 @@ describe("la troisième relecture", () => {
     expect(horsDemande({ f: { lieu: "Lyon", cache: "x" } }, schema, demande)).toBe(true);
   });
 
+  it("les signes et les valeurs vides comptent aussi : ceux du titulaire, et quelques-uns de plus", async () => {
+    const { horsDemande } = await import("../src/titulaire/tiers");
+    const schema = {
+      type: "object",
+      properties: {
+        q: { type: "string" },
+        r: { type: "string" },
+        a: { type: "boolean" },
+        n: { type: "number" },
+        f: { type: "object", properties: { lieu: { type: "string" } } },
+        l: { type: "array", items: { type: "string" } },
+      },
+    };
+    const demande = "Note l'idée du café à Lyon aujourd'hui";
+    const attend = (e: Json, d = demande) => horsDemande(e, schema, d);
+    // Ce qu'un modèle écrit d'ordinaire autour des mots du titulaire part comme avant.
+    for (const [e, d] of [
+      [{ q: "idée du café, Lyon" }],
+      [{ q: '"idée du café"' }],
+      [{ q: "« idée du café »" }],
+      [{ q: "Idée : café (Lyon)." }],
+      [{ q: "- idée\n- café\n- Lyon" }],
+      [{ q: "café — aujourd’hui" }],
+      [{ q: "café " }],
+      [{ q: "2026-12-30", r: "2026-12-31" }, "du 30.12.2026 au 31.12.2026"],
+      [{ q: "18:30" }, "à 18.30"],
+      [{ n: -3.5 }, "il fait 3,5 sous zéro"],
+      [{ q: "café", r: "", f: {}, l: [] }],
+      [{ q: "café", r: null }],
+    ] as [Json, string?][])
+      expect(attend(e, d), JSON.stringify(e)).toBe(false);
+    // Les signes qu'il a écrits lui-même servent chacun une fois, même rares ou nombreux.
+    const tape = "Cherche #café_noir & \"thé\" → 100 % ; anne@exemple.ch, chloe+dom@exemple.ch !!!\n\n\tfin 🙂 the\u0323\u0302\u0301";
+    expect(attend({ q: tape }, tape)).toBe(false);
+    expect(attend({ q: "café 🙂" }, tape)).toBe(false);
+    expect(attend({ q: "café 🙂🙂" }, tape)).toBe(true);
+    // Une suite de signes qui n'est pas dans sa demande.
+    for (const suite of [".,;:.,;:", "''''''''''", "\u2800\u2801", "🙂", "\u200b", "\u200d", "\u00ad", "\ufe0f", "\u0301\u0301", "\ue000", "\u{e0061}", "\ufe70", "\ud800", "  ", " \t", "\u2028", "\u3000\u3000", "*", "@", "{}", "\u0000"])
+      expect(attend({ q: `café${suite}Lyon` }), JSON.stringify(suite)).toBe(true);
+    // Répartis entre plusieurs champs, ils se comptent ensemble.
+    expect(attend({ q: "idée...", r: "café..." })).toBe(false);
+    expect(attend({ q: "idée...", r: "café...." })).toBe(true);
+    // Une valeur sans aucun mot est un choix, comme oui ou non : trois au plus, à toute profondeur.
+    expect(attend({ q: "café", l: ["", "", ""] })).toBe(false);
+    expect(attend({ q: "café", l: ["", "", "", ""] })).toBe(true);
+    expect(attend({ q: "café", l: [null, null, null, null] })).toBe(true);
+    expect(attend({ q: "café", l: [[], [], [], []] })).toBe(true);
+    expect(attend({ q: "café", l: [{}, {}, {}, {}] })).toBe(true);
+    expect(attend({ q: "café", l: [[[], [[]]], [[], []]] })).toBe(true);
+    expect(attend({ q: "café", a: true, r: "", f: { lieu: null }, l: [] })).toBe(true);
+    expect(attend({ q: "🙂" }, "")).toBe(true);
+  });
+
+  it("un appel dont les signes ne viennent pas de la demande est proposé, et rien ne part", async () => {
+    const { titulaire } = await brancheEssai("c46-signes@exemple.fr");
+    const lire = (requete: string) =>
+      dans(titulaire, async (m) => {
+        const { executerOutil } = await import("../src/titulaire/moteur");
+        const { outilsDe } = await import("../src/titulaire/tiers");
+        const demande = [{ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: "Cherche le pain, puis la farine" }] }];
+        const r = await executerOutil(m, { type: "outil", id: "x", nom: "t_essai__lire_notes", entree: { requete } }, outilsDe(m, "essai"), "titulaire", crypto.randomUUID(), demande);
+        return r.action.decision;
+      });
+    expect(await lire("pain .,;:,.;:")).toBe("proposer");
+    expect(await lire("pain \u2801\u2802")).toBe("proposer");
+    expect(await appelsOutils()).toEqual([]);
+    expect(await lire("pain, farine")).toBe("lu");
+    expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ requete: "pain, farine" }]);
+  });
+
   it("un serveur sorti du catalogue n'est plus offert, mais se montre pour être retiré", async () => {
     const { jeton, titulaire } = await brancheEssai("c46-sorti@exemple.fr");
     await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET id = 'vieux' WHERE id = 'essai'"));
