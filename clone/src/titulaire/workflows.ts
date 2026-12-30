@@ -3372,8 +3372,9 @@ export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { 
       if (parent.origine === "contenu") return refus(wf, "contenu");
       const g = typeof wf === "string" && ids.includes(wf) ? workflowDe(wf) : null;
       if (!g) return refus(wf, "inconnu");
-      // Un document lu compte aussi : seuls les mots du titulaire, sans rien de lu, font un lancement par lui.
-      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments;
+      // Un document lu compte aussi, comme un appel tiers déjà parti : seuls les mots du titulaire, sans rien avant, font un
+      // lancement par lui.
+      const parLeTitulaire = parent.origine === "titulaire" && !lu.aLu && !lu.aLuTiers && !lu.aLuDocuments && !lu.partiTiers;
       // Sans lui, un workflow dont l'entrée remplit une date ou un identifiant échouerait en route, après avoir lu : refusé
       // ici, avant le tour et le compte des lancements, sans rien écrire.
       if (!parLeTitulaire && reserveAuTitulaire(g)) return refus(wf, "titulaire");
