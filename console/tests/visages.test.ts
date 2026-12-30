@@ -315,14 +315,6 @@ describe("la régie", () => {
     const portee = Math.max(70, 2.6 * largeur);
     return [gauche + largeur / 2 + x * portee, haut + 0.52 * largeur + y * 0.85 * portee].map(Math.round);
   };
-  /** Il se détourne de ce qu'il regarde au bout de ce délai, ni avant ni après. */
-  const seDetourne = async ({ esprit }: Vue, delai: number) => {
-    const oublier = vi.mocked(esprit.oublier).mockClear();
-    await page.passer(delai - 50);
-    expect(oublier).not.toHaveBeenCalled();
-    await page.passer(100);
-    expect(oublier).toHaveBeenCalledOnce();
-  };
   /** La densité de l'écran change : un zoom, ou un autre écran. */
   const zoomer = async (devicePixelRatio: number) => {
     Object.assign(page.fenetre, { devicePixelRatio });
@@ -382,9 +374,8 @@ describe("la régie", () => {
     expect(v.toile!.style.cssText).toContain(`width:${40 + 2 * Visage.bord(40)}px;`);
   });
 
-  it("un seul visage vit : celui que la souris survole, puis celui qui écrit, puis la fiche, puis le milieu de l'écran ; un doigt ne survole pas", async () => {
-    const lien = page.poser("A");
-    const barre = montrer("barre", "Nilo", { dans: lien });
+  it("un seul visage vit : celui qui lit, puis celui qui écrit, puis la fiche, puis le milieu de l'écran", async () => {
+    montrer("barre", "Nilo", { dans: page.poser("A") });
     montrer("entete", "Mimo", { dans: page.poser("BUTTON") });
     montrer("milieu", "Lumo", { largeur: 120 });
     await pret();
@@ -393,17 +384,11 @@ describe("la régie", () => {
     montrer("fiche-tete", "Brio");
     await page.passer(100);
     expect(vivants()).toEqual(["fiche"]);
+    ecrire(page.poser("TEXTAREA", 420), "Bonjour");
     const bulle = montrer("bulle", "Kumo", { largeur: 32, humeur: "pense" });
     await page.passer(100);
-    expect(vivants()).toEqual(["bulle"]);
-    lien.emettre("pointerenter", pointeur(barre, 18, 18, "touch"));
-    await page.passer(100);
-    expect(vivants()).toEqual(["bulle"]);
-    lien.emettre("pointerenter", pointeur(barre, 18, 18));
-    await page.passer(100);
-    expect(vivants()).toEqual(["barre"]);
-    lien.emettre("pointerleave");
-    await page.passer(100);
+    expect(vivants()).toEqual(["fiche"]);
+    await page.passer(1700);
     expect(vivants()).toEqual(["bulle"]);
     bulle.partir();
     await page.passer(100);
@@ -414,45 +399,19 @@ describe("la régie", () => {
     expect(vivants()).toEqual(["milieu"]);
   });
 
-  it("il regarde la souris là où elle est, puis se détourne ; plus tôt quand elle quitte la page", async () => {
-    const v = montrer("milieu", "Nilo", { largeur: 120 });
+  it("aucun visage ne suit le pointeur : ni celui qui vit, ni celui qu'il survole, à la souris comme au doigt", async () => {
+    const lien = page.poser("A");
+    const barre = montrer("barre", "Nilo", { dans: lien });
+    const milieu = montrer("milieu", "Lumo", { largeur: 120 });
     await pret();
-    // À trois largeurs et demie de ses yeux, il n'y prête plus que la moitié de son attention.
-    page.fenetre.emettre("pointermove", pointeur(v, 60 + 3.5 * 120, 0.52 * 120));
-    expect(vi.mocked(v.esprit.regarder).mock.lastCall![2]).toBeCloseTo(0.5, 10);
-    // Plusieurs fois de suite : à cet instant, la page dort ou non.
-    for (let i = 0; i < 5; i++) {
-      page.fenetre.emettre("pointermove", pointeur(v, 200, 10));
-      expect(pointRegarde(v)).toEqual([v.img.gauche + 200, v.img.haut + 10]);
-      await seDetourne(v, 2400);
-    }
-    page.fenetre.emettre("pointermove", pointeur(v, 200, 10));
-    page.racine.emettre("pointerleave", pointeur(v, 200, 10));
-    await seDetourne(v, 350);
-  });
-
-  it("au doigt, le regard reste le temps d'un appui, même une fois le doigt levé", async () => {
-    const v = montrer("milieu", "Nilo", { largeur: 120 });
-    await pret();
-    page.fenetre.emettre("pointerdown", pointeur(v, 200, 10, "touch"));
-    // Le doigt levé quitte aussi la page.
-    page.racine.emettre("pointerleave", pointeur(v, 200, 10, "touch"));
-    expect(pointRegarde(v)).toEqual([v.img.gauche + 200, v.img.haut + 10]);
-    // Un appui a toute son attention, si loin qu'il soit.
-    expect(vi.mocked(v.esprit.regarder).mock.lastCall![2]).toBe(1);
-    await seDetourne(v, 1300);
-  });
-
-  it("celui qui écrit, puis répond, ne se laisse pas distraire par la souris", async () => {
-    const ecrit = montrer("bulle", "Mimo", { largeur: 32, humeur: "pense" });
-    await pret();
-    page.fenetre.emettre("pointermove", pointeur(ecrit, 200, 10));
-    ecrit.partir();
-    const reponse = montrer("bulle", "Mimo", { largeur: 32 });
-    await page.passer(100);
-    page.fenetre.emettre("pointermove", pointeur(reponse, 200, 10));
-    // Le même esprit, de la bulle qui écrit à celle qui répond.
-    expect(reponse.esprit.regarder).not.toHaveBeenCalled();
+    for (const type of ["mouse", "touch"])
+      for (const x of [-300, 0, 60, 400]) {
+        lien.emettre("pointerenter", pointeur(barre, 18, 18, type));
+        for (const geste of ["pointermove", "pointerdown"]) page.fenetre.emettre(geste, pointeur(milieu, x, 10, type));
+        await page.passer(100);
+        expect(vivants()).toEqual(["milieu"]);
+      }
+    for (const { esprit } of [barre, milieu]) expect(esprit.regarder).not.toHaveBeenCalled();
   });
 
   it("celui qui vit cligne à son heure, même si la page dort entre deux clignements", async () => {
@@ -724,7 +683,7 @@ describe("la régie", () => {
     await page.passer(UNE_IMAGE);
     expect(etatDe(v)).toEqual(DESSINE);
     expect(dessins.at(-1)!.nom).toBe("Brio");
-    expect(bouton.ecoutes.map((e) => e.type)).toEqual(["pointerenter", "pointerleave"]);
+    expect(bouton.ecoutes).toEqual([]);
   });
 
   it("au retrait, plus rien ne reste ; la carte graphique est rendue quatre secondes plus tard", async () => {
@@ -858,9 +817,8 @@ describe("la régie", () => {
 
   it("le thème : le clair l'éblouit, le sombre lui ouvre grand les yeux ; rien à l'arrivée ni pour celui de l'appareil", async () => {
     page.racine.setAttribute("data-theme-clone", "clair");
-    const v = montrer("entete", "Nilo", { dans: page.poser("BUTTON") });
+    const v = montrer("milieu", "Nilo", { largeur: 120 });
     await pret();
-    v.img.parentElement!.parentElement!.emettre("pointerenter", pointeur(v, 18, 18));
     const jouer = vi.mocked(v.esprit.jouer);
     const clignoter = vi.mocked(v.esprit.clignoter);
     /** Ce qu'il joue quand le thème change, et s'il cligne. */
@@ -898,17 +856,18 @@ describe("la régie", () => {
     expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
     expect(bulle.esprit.regarder).not.toHaveBeenCalled();
     ecrire(page.poser("INPUT", 200), "Ailleurs");
-    // Il lit : le pointeur ne le détourne pas tout de suite.
-    page.fenetre.emettre("pointermove", pointeur(milieu, 0, 0));
     expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
-    await page.passer(1700);
-    page.fenetre.emettre("pointermove", pointeur(milieu, 0, 0));
-    expect(milieu.esprit.regarder).toHaveBeenCalledTimes(2);
+    // Il se détourne une seconde et demie après la dernière lettre, ni avant ni après.
+    const oublier = vi.mocked(milieu.esprit.oublier).mockClear();
+    await page.passer(1550);
+    expect(oublier).not.toHaveBeenCalled();
+    await page.passer(100);
+    expect(oublier).toHaveBeenCalledOnce();
     const pense = montrer("bulle", "Brio", { largeur: 32, humeur: "pense" });
     await page.passer(100);
     ecrire(champ, "Et puis");
     expect(pense.esprit.regarder).not.toHaveBeenCalled();
-    expect(milieu.esprit.regarder).toHaveBeenCalledTimes(2);
+    expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
   });
 
   it("à la reprise, une bulle d'avant rend l'image fixe sans lire ce qu'on écrit : la dernière s'en charge", async () => {
@@ -928,40 +887,6 @@ describe("la régie", () => {
     expect(derniere.esprit.regarder).toHaveBeenCalledOnce();
     await page.passer(1000);
     expect([etatDe(avant), etatDe(derniere)]).toEqual([FIXE, DESSINE]);
-  });
-
-  it("dans la barre, il regarde la souris qui le survole, s'en détourne quand elle quitte le lien, et la saisie ne l'en détourne pas", async () => {
-    const lien = page.poser("A");
-    const barre = montrer("barre", "Nilo", { dans: lien });
-    montrer("bulle", "Mimo", { largeur: 32 });
-    await pret();
-    lien.emettre("pointerenter", pointeur(barre, 30, 12));
-    lien.emettre("pointerleave", pointeur(barre, 30, 40));
-    await seDetourne(barre, 300);
-    lien.emettre("pointerenter", pointeur(barre, 30, 12));
-    ecrire(page.poser("TEXTAREA", 420), "Bonjour");
-    expect(pointRegarde(barre)).toEqual([barre.img.gauche + 30, barre.img.haut + 12]);
-  });
-
-  it.each<[Place, number]>([["milieu", 120], ["bulle", 32]])("la souris laissée sur la barre, celui de la conversation (%s) lit quand même ce qu'on écrit, puis la barre reprend", async (place, largeur) => {
-    const champ = page.poser("TEXTAREA", 420);
-    const lien = page.poser("A");
-    const barre = montrer("barre", "Nilo", { dans: lien });
-    const lecteur = montrer(place, "Nilo", { largeur });
-    await pret();
-    lien.emettre("pointerenter", pointeur(barre, 30, 12));
-    await page.passer(100);
-    expect(vivants()).toEqual(["barre"]);
-    for (const texte of ["B", "Bo", "Bon"]) {
-      ecrire(champ, texte);
-      await page.passer(200);
-      expect(vivants()).toEqual([place]);
-      expect(pointRegarde(lecteur)).toEqual([champ.gauche + 10 + 10 * texte.length, champ.haut + 210]);
-    }
-    expect(lecteur.esprit.oublier).not.toHaveBeenCalled();
-    expect(barre.esprit.regarder).toHaveBeenCalledOnce();
-    await page.passer(1700);
-    expect(vivants()).toEqual(["barre"]);
   });
 
   it("on le touche : ce qui se dresse sur la tête, un œil, ou ailleurs ; seul le bouton principal compte", async () => {
@@ -1015,7 +940,7 @@ describe("la régie", () => {
     const v = montrer("barre", "Nilo", { humeur: "dort" });
     await pret();
     pretes.delete("Nilo");
-    page.racine.emettre("pointerleave");
+    page.racine.setAttribute("data-theme-clone", "systeme");
     dessins = [];
     await page.passer(300);
     expect([dessins.length, etatDe(v)]).toEqual([0, DESSINE]);

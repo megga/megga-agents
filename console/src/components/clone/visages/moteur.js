@@ -288,7 +288,7 @@ ${biais ? `    const mat2 MG = ${m2(D.oeilG.mat)}, RG = ${m2(D.oeilG.inv)}, MD =
         if (ou === "oeil") { jouer(() => [[0, { [c < 0 ? "ouvG" : "ouvD"]: 0, [c < 0 ? "ouvD" : "ouvG"]: .7, lacet: -.07 * c, roulis: -.04 * c, coin: .5, tigeG: .12, tigeD: .12 }], [.7, { grand: .25, lacet: -.03 * c }], [1.1, { sourire: .7 }], [1.8]]); return ou; }
         return this.reagir();
       },
-      regarder(x, y, k = 1) { cible = { x: 1.12 * k * Math.tanh(x), y: 1.08 * k * Math.tanh(y) }; }, // là où l'on est
+      regarder(x, y) { cible = { x: 1.12 * Math.tanh(x), y: 1.08 * Math.tanh(y) }; }, // là où l'on est
       oublier() { cible = null; but = { x: 0, y: 0 }; coup = Math.max(coup, t + .9 + h()); },
       clignoter, regardVers(x, y, duree) { jouer(() => [[0, { rx: x, ry: y }], [duree]], 1, 1); },
       // le temps passé sans rien dessiner

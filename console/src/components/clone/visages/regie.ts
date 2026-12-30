@@ -30,12 +30,9 @@ type Pose = {
   largeur: number;
   /** À l'écran, au moins en partie. */
   vu: boolean;
-  survole: boolean;
   /** Il vit d'office jusque-là : il écrit, il vient de répondre, il lit. */
   tenu: number;
-  /** Il regarde un point jusque-là. */
-  regarde: number;
-  /** Il lit ce qu'on écrit jusque-là : le pointeur ne l'en détourne pas. */
+  /** Il lit ce qu'on écrit jusque-là : il regarde le curseur du champ. */
   lit: number;
   /** À redessiner, même sans mouvement. */
   sale: boolean;
@@ -141,8 +138,8 @@ export function poser(img: HTMLImageElement, { nom, place, humeur, eveille = fal
 function ajouter(img: HTMLImageElement, nom: Mascotte, place: Place, { taille, vue }: Page): Pose {
   clearTimeout(fermeture);
   const v: Pose = {
-    img, nom, place, humeur: "neutre", eveille: false, fois: 0, retire: false, largeur: 0, vu: false, survole: false,
-    tenu: 0, regarde: 0, lit: 0, sale: true, esprit: null, dessin: null, fin: new AbortController(),
+    img, nom, place, humeur: "neutre", eveille: false, fois: 0, retire: false, largeur: 0, vu: false,
+    tenu: 0, lit: 0, sale: true, esprit: null, dessin: null, fin: new AbortController(),
   };
   poses.set(img, v);
   brancher(v);
@@ -176,8 +173,7 @@ function retirer(v: Pose, fois: number) {
 function quitter(v: Pose) {
   if (!v.dessin || !v.vu || !v.img.offsetWidth) return oter(v);
   v.retire = true;
-  v.survole = false;
-  v.tenu = v.lit = 0;
+  v.tenu = 0;
   oublier(v);
   reprendre();
 }
@@ -210,12 +206,12 @@ const present = (v: Pose) => v.vu && v.largeur >= LARGEUR_MIN && !document.hidde
 /** Une fenêtre est ouverte par-dessus : le reste de la page est inerte. L'image porte elle-même aria-hidden : on regarde autour. */
 const couvert = (v: Pose) => !!v.img.parentElement?.closest('[inert],[aria-hidden="true"]');
 
-/** Celui qui vit : celui qui lit, puis le survolé, puis celui qui écrit ou répond, puis la fiche, puis le milieu de l'écran. */
+/** Celui qui vit : celui qui lit, puis celui qui écrit ou répond, puis la fiche, puis le milieu de l'écran. */
 function choisir(n: number): Pose | null {
   let elu: Pose | null = null;
   let rang = 0;
   for (const v of poses.values()) {
-    const sien = v.lit > n ? 6 : v.survole ? 5 : v.tenu > n ? 4 : (VIT_SEUL[v.place] ?? 0);
+    const sien = v.lit > n ? 4 : v.tenu > n ? 3 : (VIT_SEUL[v.place] ?? 0);
     if (sien <= rang || v.retire || v.humeur === "dort" || !present(v) || couvert(v)) continue;
     elu = v;
     rang = sien;
@@ -240,7 +236,7 @@ function accorder(v: Pose) {
 }
 
 function oublier(v: Pose) {
-  v.regarde = 0;
+  v.lit = 0;
   v.esprit?.oublier();
 }
 
@@ -299,13 +295,13 @@ function avancer(n: number) {
       continue;
     }
     const esprit = espritDe(m, v);
-    if (v.regarde && (n > v.regarde || (elu && v !== elu))) oublier(v);
+    if (v.lit && (n > v.lit || (elu && v !== elu))) oublier(v);
     const etat = esprit.avance(secondes, v === elu, lent);
     if (v.sale || !esprit.calme) dessiner(m, v, etat);
     v.sale = !esprit.calme;
     if (!esprit.calme) bouge = true;
     else if (v.retire) oter(v);
-    else reveil = Math.min(reveil, esprit.reveil, dans(v.regarde, n), dans(v.tenu, n));
+    else reveil = Math.min(reveil, esprit.reveil, dans(v.lit, n), dans(v.tenu, n));
   }
   if (!elu && !bouge) {
     const calmes = suivis.filter((v) => v.dessin && !v.retire && v.humeur !== "dort" && v.place !== "fiche-tete" && !couvert(v));
@@ -430,10 +426,9 @@ function ouvrirPage(): Page {
   const racine = document.documentElement;
   const fin = new AbortController();
   const { signal } = fin;
-  window.addEventListener("pointermove", suivre, { passive: true, signal });
-  window.addEventListener("pointerdown", suivre, { passive: true, signal });
+  window.addEventListener("pointermove", remarquer, { passive: true, signal });
+  window.addEventListener("pointerdown", remarquer, { passive: true, signal });
   window.addEventListener("resize", redimensionner, { signal });
-  racine.addEventListener("pointerleave", partir, { signal });
   document.addEventListener("input", lire, { signal });
   document.addEventListener("visibilitychange", changerDOnglet, { signal });
   const reduit = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -518,62 +513,17 @@ function relireLaPage() {
   if (theme === "clair") esprit.clignoter();
 }
 
-/** Regarder un point de l'écran, tant de millisecondes. `loin` : à combien de largeurs du visage l'attention tombe de moitié ; 0 : jamais. */
-function viser(v: Pose, x: number, y: number, duree: number, loin = 0) {
-  if (!v.esprit) return;
-  const r = v.img.getBoundingClientRect();
-  // Plus le visage est petit, plus le point compte vite.
-  const portee = Math.max(70, r.width * 2.6);
-  const dx = x - r.left - r.width / 2;
-  const dy = y - r.top - r.height * 0.52;
-  signaler();
-  v.esprit.regarder(dx / portee, dy / (portee * 0.85), loin ? 1 / (1 + (dx * dx + dy * dy) / (loin * r.width) ** 2) : 1);
-  v.regarde = performance.now() + duree;
-}
-
-/** Celui qui vit suit le pointeur, sauf s'il lit, écrit ou vient de répondre. */
-function suivre(e: PointerEvent) {
+/** Quelqu'un est là : après une absence, les visages reprennent leur rythme. Aucun ne regarde le pointeur (Julien, 30.12.2026). */
+function remarquer() {
   const n = performance.now();
+  const absent = n - activite > ABSENCE;
   activite = n;
-  const v = choisir(n);
-  if (!v || v.lit > n || (v.tenu > n && !v.survole)) return;
-  viser(v, e.clientX, e.clientY, e.pointerType === "touch" ? 1300 : 2400, VIT_SEUL[v.place] && e.type === "pointermove" ? 3.5 : 0);
+  if (absent) reprendre();
 }
 
-/** La souris quitte la page : les regards se détournent bientôt. Un doigt la quitte dès qu'il se lève : le regard reste le temps prévu. */
-function partir(e: PointerEvent) {
-  if (e.pointerType === "touch") return;
-  for (const v of poses.values()) detourner(v, 350);
-  reprendre();
-}
-
-function detourner(v: Pose, delai: number) {
-  if (v.regarde) v.regarde = Math.min(v.regarde, performance.now() + delai);
-}
-
-/** Dans la barre et l'en-tête, survoler le lien ou le bouton le fait vivre ; là où il vit de lui-même, on le touche. */
+/** Là où il vit de lui-même, il réagit quand on le touche. */
 function brancher(v: Pose) {
-  const { signal } = v.fin;
-  const zone = v.place === "barre" || v.place === "entete" ? v.img.closest<HTMLElement>("a,button") : null;
-  zone?.addEventListener(
-    "pointerenter",
-    (e) => {
-      if (e.pointerType !== "mouse") return;
-      v.survole = true;
-      viser(v, e.clientX, e.clientY, 2400);
-    },
-    { signal },
-  );
-  zone?.addEventListener(
-    "pointerleave",
-    () => {
-      v.survole = false;
-      detourner(v, 300);
-      reprendre();
-    },
-    { signal },
-  );
-  if (VIT_SEUL[v.place]) v.img.parentElement?.addEventListener("pointerdown", (e) => toucher(v, e), { signal });
+  if (VIT_SEUL[v.place]) v.img.parentElement?.addEventListener("pointerdown", (e) => toucher(v, e), { signal: v.fin.signal });
 }
 
 /** On le touche : ce qui se dresse sur sa tête, un œil, ou ailleurs. */
@@ -592,17 +542,21 @@ function toucher(v: Pose, e: PointerEvent) {
   else v.esprit.toucher();
 }
 
-/** On écrit : celui qui vit regarde le curseur ; à défaut, ou s'il n'est que survolé dans la barre, celui de la conversation. */
+/** On écrit : celui qui vit regarde le curseur ; à défaut, celui de la conversation. */
 function lire(e: Event) {
   const champ = e.target as HTMLTextAreaElement;
   if (champ.tagName !== "TEXTAREA") return;
   const n = performance.now();
-  let v = choisir(n);
-  if (!v || (v.survole && !VIT_SEUL[v.place])) v = [...poses.values()].filter((b) => (b.place === "bulle" || b.place === "milieu") && !b.retire).pop() ?? v;
+  const v = choisir(n) ?? [...poses.values()].filter((b) => (b.place === "bulle" || b.place === "milieu") && !b.retire).pop();
   if (!v?.esprit || v.humeur !== "neutre" || !present(v) || couvert(v)) return;
-  v.lit = n + 1600;
   if (!VIT_SEUL[v.place]) v.tenu = Math.max(v.tenu, n + 1700);
-  viser(v, ...curseur(champ), 1600);
+  const [x, y] = curseur(champ);
+  const r = v.img.getBoundingClientRect();
+  // Plus le visage est petit, plus le point compte vite.
+  const portee = Math.max(70, r.width * 2.6);
+  signaler();
+  v.esprit.regarder((x - r.left - r.width / 2) / portee, (y - r.top - r.height * 0.52) / (portee * 0.85));
+  v.lit = n + 1600;
 }
 
 /** Où est le curseur à l'écran : au bout de ce qui le précède sur sa ligne, au milieu de la hauteur du champ. */

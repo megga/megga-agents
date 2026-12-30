@@ -59,8 +59,8 @@ export type Esprit = {
   jouer(scene: Scene): void;
   /** On le touche : ce qui se dresse recule, l'œil se ferme, sinon il réagit ; `cote` : -1 à gauche de l'image, 1 à droite. */
   toucher(ou?: "tige" | "oeil", cote?: -1 | 1): void;
-  /** Regarder un point, en parts de la distance où le regard porte ; `force` de 0 à 1. */
-  regarder(x: number, y: number, force?: number): void;
+  /** Regarder un point, en parts de la distance où le regard porte. */
+  regarder(x: number, y: number): void;
   oublier(): void;
   clignoter(): void;
   /** Un regard de quelques instants, en secondes. */
