@@ -360,8 +360,7 @@ describe("la troisième relecture", () => {
     expect(horsDemande({ f: { lieu: "Lyon", cache: "x" } }, schema, demande)).toBe(true);
   });
 
-  it("les signes et les valeurs vides comptent aussi : ceux du titulaire, et quelques-uns de plus", async () => {
-    const { horsDemande } = await import("../src/titulaire/tiers");
+  describe("ce qui part seul est fait de la demande", () => {
     const schema = {
       type: "object",
       properties: {
@@ -374,60 +373,136 @@ describe("la troisième relecture", () => {
       },
     };
     const demande = "Note l'idée du café à Lyon aujourd'hui";
-    const attend = (e: Json, d = demande) => horsDemande(e, schema, d);
-    // Ce qu'un modèle écrit d'ordinaire autour des mots du titulaire part comme avant.
-    for (const [e, d] of [
-      [{ q: "idée du café, Lyon" }],
-      [{ q: '"idée du café"' }],
-      [{ q: "« idée du café »" }],
-      [{ q: "Idée : café (Lyon)." }],
-      [{ q: "- idée\n- café\n- Lyon" }],
-      [{ q: "café — aujourd’hui" }],
-      [{ q: "café " }],
-      [{ q: "2026-12-30", r: "2026-12-31" }, "du 30.12.2026 au 31.12.2026"],
-      [{ q: "18:30" }, "à 18.30"],
-      [{ n: -3.5 }, "il fait 3,5 sous zéro"],
-      [{ q: "café", r: "", f: {}, l: [] }],
-      [{ q: "café", r: null }],
-    ] as [Json, string?][])
-      expect(attend(e, d), JSON.stringify(e)).toBe(false);
-    // Les signes qu'il a écrits lui-même servent chacun une fois, même rares ou nombreux.
-    const tape = "Cherche #café_noir & \"thé\" → 100 % ; anne@exemple.ch, chloe+dom@exemple.ch !!!\n\n\tfin 🙂 the\u0323\u0302\u0301";
-    expect(attend({ q: tape }, tape)).toBe(false);
-    expect(attend({ q: "café 🙂" }, tape)).toBe(false);
-    expect(attend({ q: "café 🙂🙂" }, tape)).toBe(true);
-    // Une suite de signes qui n'est pas dans sa demande.
-    for (const suite of [".,;:.,;:", "''''''''''", "\u2800\u2801", "🙂", "\u200b", "\u200d", "\u00ad", "\ufe0f", "\u0301\u0301", "\ue000", "\u{e0061}", "\ufe70", "\ud800", "  ", " \t", "\u2028", "\u3000\u3000", "*", "@", "{}", "\u0000"])
-      expect(attend({ q: `café${suite}Lyon` }), JSON.stringify(suite)).toBe(true);
-    // Répartis entre plusieurs champs, ils se comptent ensemble.
-    expect(attend({ q: "idée...", r: "café..." })).toBe(false);
-    expect(attend({ q: "idée...", r: "café...." })).toBe(true);
-    // Une valeur sans aucun mot est un choix, comme oui ou non : trois au plus, à toute profondeur.
-    expect(attend({ q: "café", l: ["", "", ""] })).toBe(false);
-    expect(attend({ q: "café", l: ["", "", "", ""] })).toBe(true);
-    expect(attend({ q: "café", l: [null, null, null, null] })).toBe(true);
-    expect(attend({ q: "café", l: [[], [], [], []] })).toBe(true);
-    expect(attend({ q: "café", l: [{}, {}, {}, {}] })).toBe(true);
-    expect(attend({ q: "café", l: [[[], [[]]], [[], []]] })).toBe(true);
-    expect(attend({ q: "café", a: true, r: "", f: { lieu: null }, l: [] })).toBe(true);
-    expect(attend({ q: "🙂" }, "")).toBe(true);
+    const juger = async (cas: [Json, string?][], attendu: boolean) => {
+      const { horsDemande } = await import("../src/titulaire/tiers");
+      for (const [e, d] of cas) expect(horsDemande(e, schema, d ?? demande), `${JSON.stringify(e)} pour ${JSON.stringify(d ?? demande)}`).toBe(attendu);
+    };
+    const tape = "Cherche #café_noir & \"thé\" → 100 % ; anne@exemple.ch, chloe+dom@exemple.ch !!!\n\n\tfin 🙂 the\u0323\u0302\u0301 iPhone ｐａｉｎ m²";
+
+    it("la mise en forme ordinaire d'un modèle part comme avant", async () => {
+      await juger([
+        [{ q: "idée du café, Lyon" }],
+        [{ q: '"idée du café"' }],
+        [{ q: "« idée du café »" }],
+        [{ q: "«\u00a0idée du café\u00a0»" }],
+        [{ q: "Idée : café (Lyon)." }],
+        [{ q: "café — aujourd’hui" }],
+        [{ q: "café " }],
+        [{ q: "**idée** : café" }],
+        [{ q: "• idée\r\n• café" }],
+        [{ q: "#café" }],
+        [{ q: "2026-12-30", r: "2026-12-31" }, "du 30.12.2026 au 31.12.2026"],
+        [{ q: "18:30" }, "à 18.30"],
+        [{ n: -3.5 }, "il fait 3,5 sous zéro"],
+        [{ q: "−3" }, "3 sous zéro"],
+        [{ q: "100 €" }, "100 euros"],
+        // Une liste, quelle que soit sa longueur : le même séparateur ne compte qu'une fois.
+        [{ q: "- pain\n- lait\n- oeufs\n- farine\n- beurre\n- sel\n- sucre" }, "note pain lait oeufs farine beurre sel sucre"],
+        [{ q: "pain, lait, oeufs, farine, beurre, sel, sucre, riz" }, "note pain lait oeufs farine beurre sel sucre riz"],
+        // La ponctuation des autres langues.
+        [{ q: "¿Dónde está el pan?" }, "donde esta el pan"],
+        [{ q: "パン、牛乳。" }, "パン 牛乳"],
+        [{ q: "「パン」" }, "パン"],
+        [{ q: "خبز، حليب" }, "خبز حليب"],
+      ], false);
+    });
+
+    it("les signes du titulaire servent chacun une fois ; les autres sont comptés", async () => {
+      await juger([[{ q: tape }, tape], [{ q: "café 🙂" }, tape], [{ q: "idée...", r: "café..." }], [{ q: "idée...", r: "café!!!" }]], false);
+      await juger([[{ q: "café 🙂🙂" }, tape], [{ q: "idée...", r: "café...." }], [{ q: "🙂" }, ""]], true);
+      await juger(
+        [".,;:.,;:", "''''''''''", "\u2800\u2801", "🙂", "\u200b", "\u200d", "\u00ad", "\ufe0f", "\u0301\u0301", "\ue000", "\u{e0061}", "\ufe70", "\ud800", " ".repeat(7), "\u2028", "\u2003", "\u2009", "\u3000", "@", "{}", "\u0000"].map((x) => [{ q: `café${x}Lyon` }]),
+        true,
+      );
+    });
+
+    it("un mot garde l'écriture du titulaire, à la casse et aux accents d'usage près", async () => {
+      await juger([
+        [{ q: "CAFÉ lyon" }],
+        [{ q: "Cafe Idee" }],
+        [{ q: "cafe\u0301" }],
+        [{ q: "Où est la réunion prévue" }, "ou est la reunion prevue"],
+        [{ q: "İstanbul oteli" }, "istanbul oteli ara"],
+        [{ q: "WhatsApp iPhone" }, "ouvre whatsapp sur iphone"],
+        [{ q: "iPhone ｐａｉｎ m² ；" }, tape],
+        [{ q: "IPHONE pain" }, tape],
+        [{ q: "रोटी नमक" }, "रोटी नमक"],
+        [{ q: "خبز" }, "خَبز"],
+      ], false);
+      await juger([
+        [{ q: "ｃafé" }],
+        [{ q: "𝐜𝐚𝐟𝐞" }],
+        [{ q: "ⓒafé" }],
+        [{ q: "ᶜafé" }],
+        [{ q: "№ café" }, "no café"],
+        [{ q: "m² m²" }, `${tape} m2`],
+        [{ q: "pẩïñ làĩṱé" }, "pain laite"],
+        [{ q: "cHeRcHeR lA rEcEtTe" }, "chercher la recette"],
+        [{ q: "ḉhērčhẽr lä rẻćętţë" }, "chercher la recette"],
+      ], true);
+    });
+
+    it("une valeur sans aucun mot est un choix : trois au plus, à toute profondeur", async () => {
+      await juger([[{ q: "café", r: "", f: {}, l: [] }], [{ q: "café", r: null }], [{ q: "café", l: ["", "", ""] }]], false);
+      await juger([
+        [{ q: "café", l: ["", "", "", ""] }],
+        [{ q: "café", l: [null, null, null, null] }],
+        [{ q: "café", l: [[], [], [], []] }],
+        [{ q: "café", l: [{}, {}, {}, {}] }],
+        [{ q: "café", l: [[[], [[]]], [[], []]] }],
+        [{ q: "café", a: true, r: "", f: { lieu: null }, l: [] }],
+      ], true);
+    });
   });
+
+  /** Un appel tiers mené par le sas, pour une demande donnée. */
+  const mener = (titulaire: string, nom: string, entree: Json, texte: string, schema?: Json) =>
+    dans(titulaire, async (m) => {
+      const { executerOutil } = await import("../src/titulaire/moteur");
+      const { outilsDe } = await import("../src/titulaire/tiers");
+      const offerts = outilsDe(m, "essai").map((o) => (schema && o.nom === nom ? { ...o, schema } : o)) as Parameters<typeof executerOutil>[2];
+      const r = await executerOutil(m, { type: "outil", id: "x", nom, entree }, offerts, "titulaire", crypto.randomUUID(), [{ role: "titulaire", blocs: [{ type: "texte", texte }] }]);
+      return r.action.decision;
+    });
 
   it("un appel dont les signes ne viennent pas de la demande est proposé, et rien ne part", async () => {
     const { titulaire } = await brancheEssai("c46-signes@exemple.fr");
-    const lire = (requete: string) =>
-      dans(titulaire, async (m) => {
-        const { executerOutil } = await import("../src/titulaire/moteur");
-        const { outilsDe } = await import("../src/titulaire/tiers");
-        const demande = [{ role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: "Cherche le pain, puis la farine" }] }];
-        const r = await executerOutil(m, { type: "outil", id: "x", nom: "t_essai__lire_notes", entree: { requete } }, outilsDe(m, "essai"), "titulaire", crypto.randomUUID(), demande);
-        return r.action.decision;
-      });
+    const lire = (requete: string) => mener(titulaire, "t_essai__lire_notes", { requete }, "Cherche le pain, puis la farine");
     expect(await lire("pain .,;:,.;:")).toBe("proposer");
     expect(await lire("pain \u2801\u2802")).toBe("proposer");
+    expect(await lire("𝐩𝐚𝐢𝐧")).toBe("proposer");
     expect(await appelsOutils()).toEqual([]);
     expect(await lire("pain, farine")).toBe("lu");
     expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ requete: "pain, farine" }]);
+  });
+
+  it("les champs facultatifs vides d'une lecture ne comptent pas et ne partent pas ; ceux d'une écriture restent", async () => {
+    const { titulaire } = await brancheEssai("c46-vides@exemple.fr");
+    const texte = { type: "string" };
+    const large = { type: "object", properties: { requete: texte, a: texte, b: texte, c: texte, d: texte }, required: ["requete"] };
+    const vides = { a: null, b: "", c: null, d: "" };
+    // Le schéma gardé ne déclare que « requete » : le compte se fait sur le schéma offert, l'envoi sur le gardé.
+    expect(await mener(titulaire, "t_essai__lire_notes", { requete: "pain", ...vides }, "Cherche le pain", large)).toBe("lu");
+    expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ requete: "pain" }]);
+    const ecrit = { type: "object", properties: { texte, a: texte, b: texte, c: texte, d: texte }, required: ["texte"] };
+    await dejaFait(titulaire);
+    expect(await mener(titulaire, "t_essai__creer_note", { texte: "pain" }, "Note le pain", ecrit)).toBe("agir");
+    expect(await mener(titulaire, "t_essai__creer_note", { texte: "pain", ...vides }, "Note le pain", ecrit)).toBe("proposer");
+  });
+
+  it("un appel parti puis échoué : les appels tiers suivants de la tâche attendent l'accord", async () => {
+    const { jeton } = await brancheEssai("c46-parti@exemple.fr");
+    const deux = async (a: string, b: string) =>
+      ((await appel("/messages", jeton, { texte: `OUTILDEUX t_essai__lire_notes ${JSON.stringify({ requete: a })} ${JSON.stringify({ requete: b })}` })).corps as Json).actions as Json[];
+    for (const echec of ["pain erreur-rpc", "pain panne-502"]) {
+      await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+      expect((await deux(echec, "farine")).map((x) => x.decision), echec).toEqual(["refuser", "proposer"]);
+      expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ requete: echec }]);
+    }
+    // Proposé, donc jamais parti : le suivant est jugé comme le premier.
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await deux("Camille", "farine")).map((x) => x.decision)).toEqual(["proposer", "lu"]);
+    expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ requete: "farine" }]);
   });
 
   it("un serveur sorti du catalogue n'est plus offert, mais se montre pour être retiré", async () => {

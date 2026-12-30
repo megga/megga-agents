@@ -1431,51 +1431,98 @@ const CHOIX_MAX = 3;
 
 type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
 
-/** La ponctuation qu'un modèle peut ajouter aux mots du titulaire, et combien de signes au plus dans un appel. */
-const SIGNES_COURANTS = new Set(".,;:!?'\"-/()\n");
-const SIGNES_MAX = 6;
+/** Les écarts permis en tout, dans un appel, avec ce que le titulaire a écrit : un signe ajouté, un accent ou une capitale. */
+const ECARTS_MAX = 6;
+/** La mise en forme ordinaire d'un modèle : les seuls signes qu'il peut ajouter. */
+const SIGNES_COURANTS = new Set(" \t\n\u00A0\u202F.,;:!?'\"-/()*•#_&%€$");
+/** Les signes qui se valent d'une langue ou d'un clavier à l'autre. */
+const SIGNES_PAREILS: [RegExp, string][] = [
+  [/\r\n?/g, "\n"], [/[‘’‚]/g, "'"], [/[“”„«»「」『』《》]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"],
+  [/。/g, "."], [/[、،]/g, ","], [/؛/g, ";"], [/[؟¿]/g, "?"], [/¡/g, "!"],
+];
 /**
- * Ce qu'un texte porte en plus de ses mots (`mots` ne lit que les lettres et les chiffres) : ponctuation, symboles, blancs,
- * marques qui ne se composent pas avec leur lettre. Un espace seul, entre deux signes ou au bord, ne compte pas. Les apostrophes,
- * les guillemets et les tirets se valent.
+ * Ce qu'un texte porte entre ses mots (`mots` ne lit que les lettres et les chiffres), de son début à sa fin : ponctuation,
+ * symboles, blancs, marques sans lettre. Un espace simple isolé n'est rien ; toute autre sorte d'espace est un signe.
  */
-const signes = (t: string) =>
-  enForme(t, "NFKC")
-    .toLowerCase()
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”„«»]/g, '"')
-    .replace(/[\u2010-\u2015]/g, "-")
-    .replace(/(?<!\s) (?!\s)/gu, "")
-    .match(/[^\p{L}\p{N}]/gu) ?? [];
+const separateurs = (t: string): string[] => {
+  const x = t.split(/(\p{Zs}+)/u).map((y, i) => (i % 2 ? y : enForme(y, "NFKC"))).join("");
+  return SIGNES_PAREILS.reduce((y, [de, a]) => y.replace(de, a), x).split(/[\p{L}\p{N}]+/u).map((y) => y.replace(/(?<!\s) (?!\s)/g, "")).filter(Boolean);
+};
+/** Les mots d'un texte comme ils y sont écrits, casse, accents et formes comprises. */
+const ecritures = (t: string): string[] => enForme(t, "NFC").match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+/** Les lettres et les chiffres d'une forme de compatibilité (pleine chasse, exposants, lettres de mathématiques). */
+const formesRares = (t: string): string[] => (enForme(t, "NFC").match(/[^\0-\x7F]/gu) ?? []).filter((c) => { const k = c.normalize("NFKC"); return k !== c && /[\p{L}\p{N}]/u.test(k); });
+
+/**
+ * De combien d'écarts un mot s'éloigne-t-il de celui du titulaire ? D'aucun s'il est écrit pareil, sans accents, en minuscules,
+ * en capitales ou avec une capitale au début ; sinon, un par accent changé et par capitale au milieu.
+ */
+function ecartsDuMot(mot: string, sien: string): number {
+  const x = [...enForme(mot, "NFKC")], y = [...enForme(sien, "NFKC")];
+  const accent = (c: string | undefined) => c?.normalize("NFD").replace(/\P{M}/gu, "") ?? "";
+  const capitale = (c: string) => c !== c.toLowerCase();
+  let n = 0;
+  if (x.some((c) => accent(c))) {
+    if (x.length !== y.length) return Infinity;
+    n = x.filter((c, i) => accent(c) !== accent(y[i])).length;
+  }
+  const milieu = x.slice(1).filter(capitale).length;
+  const pareil = x.length === y.length && x.every((c, i) => capitale(c) === capitale(y[i]));
+  return pareil || x.every((c) => capitale(c) || c === c.toUpperCase()) ? n : n + milieu;
+}
+
+/** Un compte par valeur : `prendre` en ôte une, et dit s'il en restait. */
+function reserve(l: Iterable<string>): { prendre: (x: string) => boolean } {
+  const n = new Map<string, number>();
+  for (const x of l) n.set(x, (n.get(x) ?? 0) + 1);
+  return { prendre: (x) => { const k = n.get(x) ?? 0; if (k) n.set(x, k - 1); return k > 0; } };
+}
 
 /**
  * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses
  * mots à lui, chacun autant de fois qu'il l'a écrit (une lettre seule ne compte pas), et quelques choix d'une liste de
  * l'outil : un résumé, une donnée du dossier, un encodage ou ce qu'un serveur a demandé attend son accord, l'appel montré
- * tel quel. Ses signes suivent la même règle (`signes`), avec un peu de ponctuation en plus (SIGNES_MAX) ; une valeur sans aucun
- * mot (null, un texte, une liste ou un objet vide) est un choix.
+ * tel quel. Ses mots gardent son écriture et ses signes se comptent de même, à ECARTS_MAX près ; un séparateur déjà employé dans
+ * l'appel se répète librement (une liste). Une valeur sans aucun mot (null, un texte, une liste ou un objet vide) est un choix.
  */
 export function horsDemande(e: Record<string, unknown>, schema: Record<string, unknown>, demande: string): boolean {
-  const permis = new Map<string, number>();
-  for (const x of mots(demande)) if (x.length > 1 || /\d/.test(x)) permis.set(x, (permis.get(x) ?? 0) + 1);
-  const ecrits = new Map<string, number>();
-  for (const x of signes(demande)) ecrits.set(x, (ecrits.get(x) ?? 0) + 1);
-  let choix = 0, ajoutes = 0;
-  const pris = (reste: Map<string, number>, x: string) => {
-    const n = reste.get(x) ?? 0;
-    if (n) reste.set(x, n - 1);
-    return n > 0;
+  const permis = reserve(mots(demande).filter((x) => x.length > 1 || /\d/.test(x)));
+  const sesSignes = reserve(separateurs(demande).flatMap((x) => [...x]));
+  const sesFormes = reserve(formesRares(demande));
+  const siens = new Map<string, Set<string>>();
+  for (const x of ecritures(demande)) {
+    const k = mots(x).join(" ");
+    siens.set(k, (siens.get(k) ?? new Set()).add(x));
+  }
+  const employes = new Set<string>();
+  let choix = 0, ecarts = 0;
+  const signePermis = (x: string) => sesSignes.prendre(x) || (SIGNES_COURANTS.has(x) && ++ecarts <= ECARTS_MAX);
+  const separateurPermis = (x: string) => {
+    if (employes.has(x)) return true;
+    employes.add(x);
+    return [...x].every(signePermis);
+  };
+  const ecriturePermise = (x: string) => {
+    const k = mots(x).join(" ");
+    // Des marques sans lettre : déjà comptées parmi les signes.
+    if (!k) return true;
+    const s = siens.get(k);
+    if (!s) return false;
+    if (!s.has(x)) ecarts += Math.min(...[...s].map((y) => ecartsDuMot(x, y)));
+    return ecarts <= ECARTS_MAX;
   };
   const prendre = (t: string) => {
     const l = mots(t);
-    return (l.length > 0 || ++choix <= CHOIX_MAX) && l.every((x) => pris(permis, x)) && signes(t).every((x) => pris(ecrits, x) || (SIGNES_COURANTS.has(x) && ++ajoutes <= SIGNES_MAX));
+    if (!l.length && ++choix > CHOIX_MAX) return false;
+    return l.every(permis.prendre) && formesRares(t).every(sesFormes.prendre) && ecritures(t).every(ecriturePermise) && separateurs(t).every(separateurPermis);
   };
+  const vide = (v: unknown): boolean => v == null || (typeof v === "object" && !Object.keys(v).length);
   const dans = (v: unknown, n: Noeud | undefined): boolean => {
-    if (v == null || typeof v === "boolean" || (typeof v === "object" && !Object.keys(v).length) || (Array.isArray(n?.enum) && n.enum.includes(v as string))) return ++choix <= CHOIX_MAX;
+    if (vide(v) || typeof v === "boolean" || (Array.isArray(n?.enum) && n.enum.includes(v as string))) return ++choix <= CHOIX_MAX;
     if (Array.isArray(v)) return v.length <= 20 && v.every((x) => dans(x, n?.items));
     if (typeof v === "object")
       // Une clé que l'outil ne déclare pas, au fond d'un objet, est écrite par le modèle : elle attend l'accord.
-      return Object.entries(v).every(([k, w]) => !!n?.properties && k in n.properties && dans(w, n.properties[k]));
+      return Object.entries(v as object).every(([k, w]) => !!n?.properties && k in n.properties && dans(w, n.properties[k]));
     return prendre(String(v));
   };
   const proprietes = (schema.properties as Record<string, Noeud>) ?? {};
@@ -1745,6 +1792,7 @@ export async function appeler(
       throw new ReponseRefusee(HORS_FORME);
     }
     if ((x as Error).message.startsWith("incertain")) m.poser(mois, faits + 1);
+    if (x && typeof x === "object") PARTIS.add(x);
     throw marquerAppel(x);
   }
   m.poser(mois, faits + 1);
@@ -1915,6 +1963,10 @@ export function marquerAppel<T>(x: T): T {
   if (x && typeof x === "object") PANNES.add(x);
   return x;
 }
+
+/** Les erreurs d'un appel parti : le serveur a pu en recevoir les arguments (une erreur d'avant l'appel n'y est pas). */
+const PARTIS = new WeakSet<object>();
+export const estParti = (x: unknown): boolean => x instanceof ReponseRefusee || (!!x && typeof x === "object" && PARTIS.has(x));
 
 /**
  * L'issue d'un appel d'outil tiers qui a échoué, pour la mesure d'un geste (commun/mesures.ts) : la table du relais changée ;
