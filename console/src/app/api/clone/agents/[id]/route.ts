@@ -4,9 +4,9 @@ import { idAgent, modificationDe, PREMIER } from "@/lib/clone-agents";
 import { titulaireDe } from "@/lib/clone-session";
 import { corpsBorne, refus, refusAvant, refusDeLaPorte, rendreAgent } from "../reponses";
 
-// Un agent du titulaire, depuis sa fiche : son prénom, son image ou sa couleur, réglés au clic (PUT /agents/:id) ; le
-// supprimer, après la confirmation de l'écran (DELETE /agents/:id). Du clone (le premier agent), seule la couleur se change,
-// et il ne se supprime pas : la porte le refuse aussi.
+// Un agent du titulaire, depuis sa fiche : son prénom, son image, sa couleur ou sa voix, réglés au clic (PUT /agents/:id) ; le
+// supprimer, après la confirmation de l'écran (DELETE /agents/:id). Du clone (le premier agent), seules la couleur et la voix
+// se changent, et il ne se supprime pas : la porte le refuse aussi.
 
 export async function PUT(requete: Request, { params }: RouteContext<"/api/clone/agents/[id]">): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);

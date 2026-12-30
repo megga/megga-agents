@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { type AgentVu, COULEUR_CLONE, couleurDe, PREMIER } from "@/lib/clone-agents";
+import { type AgentVu, type ChoixVoix, COULEUR_CLONE, couleurDe, type ListeVoix, PREMIER, voixDe } from "@/lib/clone-agents";
 import { type EtatPause, estEtatPause } from "@/lib/clone-pause";
 import type { Mascotte } from "@/lib/clone-premiers-pas";
+import { avecVoixVoulues, remplace } from "@/lib/clone-voix";
 import { TC } from "@/lib/textes-clone";
 import { enteteCompte, useCompteOnglet } from "./compte-onglet";
 import { cleSaisie, cleTransmis, oublierBrouillonsPartis } from "./etats";
@@ -44,6 +45,12 @@ type Contexte = {
   fermerCreation: () => void;
   creer: (corps: unknown) => Promise<Issue>;
   modifier: (id: number, corps: unknown) => Promise<Issue>;
+  /** Les voix à choisir, lues une fois dès qu'un agent a une voix ; null tant qu'elles ne sont pas lues. */
+  listeVoix: ListeVoix | null;
+  /** Lire cette liste si elle manque encore ; false : en panne. */
+  lireVoix: () => Promise<boolean>;
+  /** Régler la voix d'un agent : `agents` la montre dans le geste, puis redevient ce que la porte rend. */
+  reglerVoix: (id: number, choix: ChoixVoix) => Promise<Issue>;
   supprimer: (id: number) => Promise<Issue>;
   /**
    * Les agents que le titulaire a supprimés dans cet onglet (depuis leur fiche) : l'écran de l'un d'eux revient au clone. Un
@@ -70,6 +77,9 @@ export const AgentsContexte = createContext<Contexte>({
   fermerCreation: () => {},
   creer: rien,
   modifier: rien,
+  listeVoix: null,
+  lireVoix: async () => false,
+  reglerVoix: rien,
   supprimer: rien,
   supprimes: new Set(),
 });
@@ -163,9 +173,68 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     setAgents((l) => (l ? (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a].sort((x, y) => x.id - y.id)) : [a]));
   }, []);
 
+  // Les écritures d'un même agent partent l'une après l'autre : l'ordre des gestes est celui de la porte et des réponses, et
+  // une réponse en retard n'écrase pas un choix plus récent.
+  const files = useRef(new Map<number, Promise<unknown>>());
+  const aSonTour = useCallback(<T,>(id: number, faire: () => Promise<T>): Promise<T> => {
+    const avant = files.current.get(id);
+    const p = avant ? avant.then(faire) : faire();
+    files.current.set(id, p);
+    void p.finally(() => {
+      if (files.current.get(id) === p) files.current.delete(id);
+    });
+    return p;
+  }, []);
+
+  const [listeVoix, setListeVoix] = useState<ListeVoix | null>(null);
+  const lectureVoix = useRef<Promise<boolean> | null>(null);
+  const lireVoix = useCallback(() => {
+    lectureVoix.current ??= (async () => {
+      const r = await fetch("/api/clone/voix", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+      const l = r?.ok ? voixDe(await r.json().catch(() => null)) : null;
+      // En panne : relue à la prochaine demande.
+      if (!l) lectureVoix.current = null;
+      else setListeVoix(l);
+      return !!l;
+    })();
+    return lectureVoix.current;
+  }, []);
+  // Lue avant qu'une fiche ne s'ouvre : sa ligne Voix ne saute pas.
+  const uneVoix = !!agents?.some((a) => a.voix);
+  useEffect(() => {
+    if (uneVoix) void lireVoix();
+  }, [uneVoix, lireVoix]);
+
+  // La voix que chaque agent attend de la porte, montrée par-dessus la sienne ; et ce qui n'est pas encore parti.
+  const [voulues, setVoulues] = useState<Readonly<Record<number, ChoixVoix | null>>>({});
+  const aEnvoyer = useRef(new Map<number, ChoixVoix>());
+  const reglerVoix = useCallback(
+    (id: number, choix: ChoixVoix): Promise<Issue> => {
+      aEnvoyer.current.set(id, { ...aEnvoyer.current.get(id), ...choix });
+      setVoulues((v) => ({ ...v, [id]: { ...v[id], ...choix } }));
+      return aSonTour(id, async () => {
+        const voix = aEnvoyer.current.get(id);
+        // Déjà parti avec un choix voisin.
+        if (!voix) return { ok: true };
+        aEnvoyer.current.delete(id);
+        const r = await envoyer(`/api/clone/agents/${id}`, "PUT", { voix });
+        const suite = aEnvoyer.current.get(id) ?? null;
+        setVoulues((v) => ({ ...v, [id]: suite }));
+        if (r.statut === 200 && r.corps.id === id) {
+          poser(r.corps as unknown as AgentVu);
+          return { ok: true };
+        }
+        void relire();
+        return remplace(voix, suite) ? { ok: true } : echec(r.corps);
+      });
+    },
+    [aSonTour, poser, relire],
+  );
+  const montres = useMemo(() => avecVoixVoulues(agents, voulues, listeVoix), [agents, voulues, listeVoix]);
+
   const valeur = useMemo<Contexte>(
     () => ({
-      agents,
+      agents: montres,
       relire,
       etatClone,
       direEtatClone,
@@ -213,7 +282,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true, agent: a };
       },
       modifier: async (id, corps) => {
-        const r = await envoyer(`/api/clone/agents/${id}`, "PUT", corps);
+        const r = await aSonTour(id, () => envoyer(`/api/clone/agents/${id}`, "PUT", corps));
         if (r.statut !== 200 || r.corps.id !== id) {
           void relire();
           return echec(r.corps);
@@ -223,9 +292,12 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (corps && typeof corps === "object" && "image" in corps) setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
         return { ok: true, agent: a };
       },
+      listeVoix,
+      lireVoix,
+      reglerVoix,
       supprimes,
       supprimer: async (id) => {
-        const r = await envoyer(`/api/clone/agents/${id}`, "DELETE");
+        const r = await aSonTour(id, () => envoyer(`/api/clone/agents/${id}`, "DELETE"));
         // Déjà supprimé ailleurs (404) : il n'est plus là, comme voulu.
         if (r.statut !== 200 && r.statut !== 404) return echec(r.corps);
         appliquee.current = ++demandee.current;
@@ -242,7 +314,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true };
       },
     }),
-    [agents, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, supprimes, compte, poser, avantFiche],
+    [agents, montres, relire, etatClone, direEtatClone, versions, fiche, creation, creationSpecialite, listeVoix, lireVoix, reglerVoix, aSonTour, supprimes, compte, poser, avantFiche],
   );
   return <AgentsContexte.Provider value={valeur}>{children}</AgentsContexte.Provider>;
 }

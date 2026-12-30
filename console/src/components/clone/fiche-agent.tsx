@@ -9,15 +9,16 @@ import { useAgents, VisageAgent } from "./agents";
 import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 import { SavoirFaire } from "./savoir-faire";
+import { LigneVoix } from "./voix-agent";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
 // pastille de l'agent, s'élargit puis descend, et repart par le chemin inverse. Son visage, puis Renommer, Image (les
-// mascottes et votre galerie), Couleur (huit teintes) et Supprimer, en rouge, confirmé. Un réglage s'applique au clic. Le clone
-// n'y a que sa couleur : son prénom et son image sont ceux du profil, et il ne se supprime pas. Voix, Groupe, Épingler, la
-// pause, les documents et l'ancrage viendront avec leur moteur.
+// mascottes et votre galerie), Couleur (huit teintes), Voix (voix-agent.tsx) et Supprimer, en rouge, confirmé. Un réglage
+// s'applique au clic. Le clone n'y a que sa couleur et sa voix : son prénom et son image sont ceux du profil, et il ne se
+// supprime pas. Groupe, Épingler, la pause, les documents et l'ancrage viendront avec leur moteur.
 
 const A = TC.agents;
-type Panneau = "" | "nom" | "image" | "couleur";
+type Panneau = "" | "nom" | "image" | "couleur" | "voix";
 
 const CHEVRON = (
   <span className="fl" aria-hidden>
@@ -308,6 +309,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
               })}
             </div>
           )}
+          {agent.voix && <LigneVoix agent={agent.id} voix={agent.voix} ouvert={panneau === "voix"} basculer={() => basculer("voix")} dire={setSouci} chevron={CHEVRON} />}
           {!agent.premier && (
             <button type="button" className="rouge" onClick={() => setConfirmer(true)}>
               {ICONE_REFUSER}

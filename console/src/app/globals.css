@@ -664,6 +664,7 @@
   --c-champ-2: #dcdcdc;
   --c-champ-5: #e1e1e1;
   --c-trait: #dcdcdc;
+  --c-plein-neutre: #c9c9c9;
   --c-separateur: #e6e6e6;
   --c-gris-4: #9d9d9d;
   --c-texte-3: #646363;
@@ -778,6 +779,7 @@
   --c-champ-2: #292b2f;
   --c-champ-5: #2f3135;
   --c-trait: #37393e;
+  --c-plein-neutre: #44474d;
   --c-separateur: #2b2d31;
   --c-gris-4: #5c5f66;
   --c-texte-3: #8c8f97;
@@ -836,6 +838,7 @@
     --c-champ-2: #292b2f;
     --c-champ-5: #2f3135;
     --c-trait: #37393e;
+    --c-plein-neutre: #44474d;
     --c-separateur: #2b2d31;
     --c-gris-4: #5c5f66;
     --c-texte-3: #8c8f97;
@@ -1102,6 +1105,38 @@
 .logiciel-clone .ag-act .ag-couleurs button:hover, .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] { background: var(--t); transform: scale(1.08); }
 .logiciel-clone .ag-act .ag-couleurs button svg { color: #ffffff; opacity: 0; }
 .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] svg { opacity: 1; }
+/* La voix (la toile, .f-voix) : les voix, la vitesse, la langue. Un seul aplat de couleur, la voix choisie ; la jauge et la
+   langue choisie sont en gris plein. La fiche reste le seul défilement. */
+/* La fiche du clone, sous la pastille de l'en-tête : quand les voix la font défiler, ses lignes passent derrière une bande. */
+.logiciel-clone .ag-fiche:has(.ag-voix):not(:has(> .ag-qui))::before {
+  --h: calc(var(--bh, 48px) + 12px);
+  content: ""; position: sticky; z-index: 1; top: calc(-1 * var(--h)); flex: none; height: var(--h); margin: calc(-1 * var(--h)) -12px -2px; background: var(--c-carte);
+}
+.logiciel-clone .ag-voix { gap: 4px; }
+.logiciel-clone .ag-voix > * { flex: none; }
+.logiciel-clone .ag-voix :is(button, .ag-vitesse) { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.logiciel-clone .ag-voix button { border-radius: 10px; touch-action: manipulation; transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.16s cubic-bezier(0.23, 1, 0.32, 1); }
+.logiciel-clone .ag-voix button:active { transform: scale(0.97); }
+.logiciel-clone .ag-voix > button { font-weight: 500; }
+.logiciel-clone .ag-voix-liste { display: flex; flex-direction: column; }
+.logiciel-clone .ag-act .ag-voix-liste button { height: auto; min-height: 42px; padding: 4px 10px; }
+.logiciel-clone .ag-act .ag-voix-liste button[aria-checked="true"] { background: var(--c-choisi); }
+.logiciel-clone .ag-voix-liste .t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 17px; overflow-wrap: anywhere; }
+.logiciel-clone .ag-voix-liste b { font-weight: 500; }
+.logiciel-clone .ag-voix-liste button[aria-checked="true"] b { font-weight: 600; }
+.logiciel-clone .ag-voix-liste .t > span { font-size: 12px; color: var(--c-texte-2); }
+.logiciel-clone .ag-langues { display: flex; flex-direction: column; gap: 2px; }
+.logiciel-clone .ag-act .ag-langues button[aria-checked="true"] { background: var(--c-plein-neutre); font-weight: 500; }
+/* Sa transformation, et celle de son plein, sont écrites par le ressort (voix-agent.tsx). pan-y : la fiche défile sous un doigt
+   qui monte ou descend. */
+.logiciel-clone .ag-vitesse { position: relative; display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 14px; border-radius: 14px; background: var(--c-carte); color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; overflow: hidden; cursor: grab; touch-action: pan-y; }
+.logiciel-clone .ag-vitesse:active { cursor: grabbing; }
+.logiciel-clone .ag-vitesse:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
+.logiciel-clone .ag-vitesse .plein { position: absolute; inset: 0; border-radius: 14px; background: var(--c-plein-neutre); }
+.logiciel-clone .ag-vitesse span { position: relative; pointer-events: none; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .logiciel-clone .ag-act .ag-voix button { min-height: 44px; }
+}
 .logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
 .logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
 .logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
@@ -1203,6 +1238,8 @@
 @media (prefers-reduced-motion: reduce) {
   .logiciel-clone :is(.ag-fiche, .ag-fiche > *, .ag-fiche.sort, .ag-fiche.sort > *, .nv-voile, .nv-fen, .nv-voile.sort, .nv-voile.sort .nv-fen, .nv-av > img, .nv-liste) { animation: none; }
   .logiciel-clone .nv-src::before { transition: none; }
+  .logiciel-clone .ag-voix button { transition: background-color 0.16s ease; }
+  .logiciel-clone .ag-voix button:active { transform: none; }
 }
 
 /*

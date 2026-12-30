@@ -256,6 +256,13 @@ export const TC = {
     sonNom: "Son nom",
     image: "Image",
     couleur: "Couleur",
+    // Sa voix (la toile, Main : .f-voix). Les noms et les caractères des voix viennent de la porte.
+    voix: "Voix",
+    vitesse: "Vitesse",
+    normale: "Normale",
+    langue: "Langue",
+    /** Une langue que la porte propose sans nom ici ne se montre pas. */
+    langues: { auto: "Automatique", fr: "Français", en: "Anglais", de: "Allemand", it: "Italien", es: "Espagnol" } as Record<string, string>,
     supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
     // Les refus de la porte (pas dans la toile : à valider par Julien)
     prenomRefuse: "Prénom refusé.",
