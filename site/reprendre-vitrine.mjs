@@ -36,7 +36,7 @@ export const VITRINE = {
   "specialistes/index.html": ["Spécialistes | MEGGA", "283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît."],
   "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Outlook : votre clone lit vos e-mails, prépare vos réponses et tient votre agenda."],
   "prix/index.html": ["Prix | MEGGA", "Les offres du clone, au mois ou à l'année, et l'offre pour les entreprises."],
-  "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses factures et son agenda à son clone."],
+  "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses relances et son agenda à son clone."],
   "contact/index.html": ["Contact | MEGGA", "Écrivez à MEGGA : votre clone, la facturation, vos données, votre entreprise."],
   ...Object.fromEntries(ARTICLES.map((a) => [`blog/${a}/index.html`, null])),
 };
@@ -127,7 +127,7 @@ const REFLEXION = /[ \t]*<li class="px-f">(?:(?!<\/li>)[\s\S])*Réflexion(?:\s|&
 
 /**
  * Les applications fermées en production (COMPOSIO et APPLICATIONS_CLE, clone/wrangler.jsonc) sortent de l'accueil, des
- * Intégrations et du décor de la page Prix : il reste la boîte mail et l'agenda, chez Google ou Microsoft. À
+ * Intégrations, du blog et du décor de la page Prix : il reste la boîte mail et l'agenda, chez Google ou Microsoft. À
  * défaire quand elles ouvrent.
  */
 const SVG = '<svg\\b[^>]*>(?:(?!</svg>)[\\s\\S])*</svg>';
@@ -146,7 +146,61 @@ function couper(html, debut, fin, ou, apres = "") {
   return html.slice(0, i) + apres + html.slice(j);
 }
 
+/**
+ * L'article sur la relance d'une facture, sans comptabilité connectée : la maquette le faisait passer par QuickBooks, Odoo,
+ * FreeAgent, Zoho Books et Stripe. Les faits viennent du clone : une pièce jointe à un message et l'accord qu'elle impose
+ * (clone/src/titulaire/pieces.ts), et aucun envoi autonome tant que MEGGA ne l'a pas ouvert (moteur.ts, « envois_autonomes »).
+ */
+const RELANCE = "relancer-une-facture-impayee-sans-l-ecrire-soi-meme";
+const ARTICLE_RELANCE = `<div class="ba-texte">
+<p class="ba-chapeau">Joignez la facture à la conversation, ou donnez son numéro et son montant. Votre clone écrit la relance dans votre style et vous la montre avant l'envoi.</p>
+<h2>Ce que vous lui donnez</h2>
+<p>Ouvrez la conversation et demandez la relance avec vos mots. Dites quelle facture est en retard, à quelle adresse écrire, et si vous avez déjà relancé ce client.</p>
+<p>Le plus simple est de joindre la facture en PDF : le clone y cherche le numéro, le montant et l'échéance. S'il n'arrive pas à la lire, par exemple parce qu'elle est scannée, écrivez-les dans votre message. Il peut enfin chercher dans votre boîte mail ce que vous et votre client vous êtes déjà écrit.</p>
+<p>Votre clone ne se branche pas encore à un logiciel de comptabilité. Il ne sait donc pas seul qu'une facture est en retard, ni qu'elle vient d'être payée : c'est vous qui le lui dites.</p>
+<h2>Choisir le ton</h2>
+<p>La relance est écrite en votre nom, dans votre style. Dites-lui s'il s'agit d'un premier rappel aimable, d'un deuxième message plus direct ou d'une demande ferme avec une date de paiement.</p>
+<p>Si vous tenez à une mention, comme des intérêts de retard, demandez-la ou ajoutez-la vous-même en modifiant le texte.</p>
+<h2>Relire avant l'envoi</h2>
+<p>Avec ou sans pièce jointe, la relance ne part pas sans votre accord : elle vous attend dans «&nbsp;À&nbsp;valider&nbsp;».</p>
+<p>La carte montre l'adresse, l'objet et le texte complets. Comparez le montant et l'échéance avec votre facture : une IA peut se tromper en recopiant un chiffre. Vous validez, vous retouchez ou vous écartez. Une fois la relance partie, elle a sa ligne dans le journal, avec son résultat.</p>
+<h2>Penser à la suite</h2>
+<p>Demandez-lui aussi un rappel dans votre agenda, à la date de votre choix, pour vérifier que le paiement est arrivé. S'il manque toujours, revenez dans la conversation et demandez la relance suivante.</p>
+`;
+
+/**
+ * Les autres phrases du blog que le logiciel dément : [page, début, fin (gardée), texte]. L'onboarding est celui de
+ * console/src/lib/clone-premiers-pas.ts ; aucun e-mail ne part sans accord (clone/src/titulaire/moteur.ts, « envois_autonomes »).
+ */
+const PHRASES = [
+  ["blog/creer-son-clone-en-une-conversation/index.html", "<h2>Six questions, une par écran</h2>", "<h2>Le portrait, ligne par ligne</h2>", `<h2>Quelques écrans pour commencer</h2>
+<p>Votre clone vous pose ses questions une par une, et vos réponses ne sont pas remplies d'avance.</p>
+<ol><li>Que faites-vous dans la vie ? Quelques mots, comme vous le diriez à quelqu'un.</li><li>Quels outils utilisez-vous ? Vous cochez ceux de votre quotidien. Votre clone sait ainsi avec quoi vous travaillez, mais il ne se branche pour l'instant qu'à votre boîte mail et à votre agenda, chez Google ou Microsoft.</li><li>Choisissez votre clone : une mascotte, ou un avatar que vous importez, avec son prénom.</li><li>Que ne doit-il jamais faire seul ? Envoyer un message, payer et supprimer attendent toujours votre accord ; vous ajoutez vos propres limites.</li></ol>
+<p>Vos réponses restent dans votre navigateur jusqu'à l'écran suivant. Elles partent alors en une seule fois.</p>
+<h2>Ce que vous lui confiez</h2>
+<p>L'écran « Que voulez-vous confier ? » propose des tâches tirées de votre métier et de vos outils. Vous corrigez ce qui ne va pas et vous ajoutez ce qui manque.</p>
+<p>Le clone se construit ensuite sous vos yeux, étape par étape. Si une étape échoue, « Réessayer » reprend à partir d'elle, sans vous faire répondre une seconde fois.</p>
+`],
+  ["blog/creer-son-clone-en-une-conversation/index.html", "Les six questions donnent", " un point de départ", "Ces premières réponses donnent"],
+  ["blog/vider-sa-boite-mail-sans-y-passer-la-soiree/index.html", ", sauf si vous l'avez laissé faire seul", ".</p>", ""],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", "<p>D'autres actions repassent", " en «", "<p>Envoyer un e-mail attend aussi votre accord pour l'instant, même si le domaine est sur « Agir ».</p>\n<p>D'autres actions repassent"],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", "Si vous validez sans retouche les réponses à un même genre de mail", ", rien ne vous", "Si vous validez sans retouche le classement de vos mails"],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", " Un mail que le clone envoie seul", "</p>", ""],
+  ["blog/relire-avant-l-envoi-avec-la-file-a-valider/index.html", "Si les réponses à un même genre de mail passent toutes sans retouche, vous pouvez laisser ce domaine agir seul.", " Si vous corrigez", "Si vos mails sont toujours bien classés, vous pouvez laisser ce domaine agir seul ; les envois, eux, attendent encore votre accord."],
+  ["blog/le-journal-note-chaque-action-et-son-resultat/index.html", " Un mail que la tâche a envoyé seule", "</p>", ""],
+];
+
 export function sansApplicationsFermees(html, page) {
+  if (page.startsWith("blog/")) {
+    for (const [ou, debut, fin, texte] of PHRASES) if (ou === page) html = couper(html, debut, fin, page, texte);
+    // L'illustration de cet article, partout où elle paraît (sa page, la liste du blog, les articles liés) : une mascotte.
+    const image = new RegExp(`<div class="bg-img-in logos"><div class="tuile" style="--tc:#635BFF" role="img" aria-label="Stripe">${SVG}</div><div class="tuile" style="--tc:#2CA01C" role="img" aria-label="QuickBooks">${SVG}</div></div>`, "g");
+    const fois = (html.match(image) ?? []).length;
+    const attendu = html.split(`href="${page === "blog/index.html" ? "" : "../"}${RELANCE}/"`).length - 1 + (page.includes(RELANCE) ? 1 : 0);
+    if (fois !== attendu) throw new Error(`${page} : l'illustration de la relance, ${fois} fois, attendu ${attendu}. La maquette a changé.`);
+    html = html.replace(image, '<div class="bg-img-in"><img src="/img/c-nilo.webp" alt=""></div>');
+    return page.includes(RELANCE) ? couper(html, '<div class="ba-texte">', "</div>\n</article>", page, ARTICLE_RELANCE) : html;
+  }
   const r = (avant, apres, fois = 1) => (html = remplacer(html, avant, apres, fois, page));
   const logo = (couleur) => {
     const m = html.match(new RegExp(`style="--tc:${couleur}[^"]*"[^>]*>(${SVG})`));
@@ -165,6 +219,8 @@ export function sansApplicationsFermees(html, page) {
     const agenda = logo("#4285F4");
     // Aucun outil du clone ne remplit un formulaire ni ne lit une comptabilité.
     r('<span class="l">factures, formulaires.</span>', '<span class="l">relances, rappels.</span>');
+    // La question « Comment je le crée ? » : l'onboarding ne demande plus les corvées ni l'écriture.
+    r("En répondant à six questions&nbsp;: votre métier, ce que vous aimeriez ne plus faire, vos outils, votre façon d'écrire et ce qu'il ne doit jamais faire seul.", "En quelques écrans&nbsp;: votre métier, vos outils, l'apparence de votre clone et ce qu'il ne doit jamais faire seul. Il vous propose ensuite des tâches à lui confier.");
     // Les six tuiles du haut de page.
     let hautes = 0;
     html = html.replace(new RegExp(`<div class="tuile flux-t(?: fonce)?" style="--tc:#[0-9A-F]{6}">${SVG}</div>`, "g"), () => {

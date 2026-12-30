@@ -359,6 +359,13 @@ test("la vitrine ne promet ni la réflexion approfondie, ni des applications fer
     assert.ok(bleus.size <= 1, f);
     assert.deepEqual([...fonds].filter((c) => !["#EA4335", "#4285F4", "#E3EEF9"].includes(c)), [], f);
   }
+  // Le blog, article par article.
+  for (const f of PAGES.filter((f) => f.startsWith("blog/"))) {
+    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, " ");
+    assert.doesNotMatch(html, /1\s?800|Notion|HubSpot|Stripe|Dropbox|Trello|Airtable|QuickBooks|PayPal|Zoom|Calendly|Typeform|Google (Drive|Sheets|Docs|Meet)|MailChimp|Slack|Odoo|FreeAgent|Zoho|Asana|WhatsApp|Par sa clé|formulaire|comptabilité connectée/i, f);
+    // L'ancien onboarding, et les envois sans accord (clone/src/titulaire/moteur.ts, « envois_autonomes »).
+    assert.doesNotMatch(html, /six questions|laissé faire seul|envoie seul|envoyé seule/i, f);
+  }
   assert.ok(existsSync(join(PUBLIC, "img/outlook.svg")));
   assert.match(texte("prix/index.html"), /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
   assert.match(texte("integrations/index.html"), /Les autres applications ne sont pas encore ouvertes\./);

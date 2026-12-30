@@ -85,7 +85,7 @@ dans `conditions/`, `confidentialite/` et `cookies/`. Une reprise faite sans ce 
 - les images écrites dans la page deviennent des fichiers, et les ressources prises sur des CDN sont servies d'ici ;
 - les textes que la maquette laisse à écrire sont dans `REPONSES`, ceux qui ne sont plus justes dans `CORRECTIONS` ;
 - « Entreprises » entre dans les menus, et « Support » en sort : ses articles n'ont pas encore de texte ;
-- les applications fermées en production sortent de l'accueil, des Intégrations et du décor de la page Prix
+- les applications fermées en production sortent de l'accueil, des Intégrations, du blog et du décor de la page Prix
   (`sansApplicationsFermees`) : il reste Gmail, Google Agenda, Outlook et son calendrier. À défaire quand elles ouvrent.
 
 Les pages Entreprises prennent leur en-tête, leur pied et leurs styles à la page Prix de `public/`. Les prix affichés sont
