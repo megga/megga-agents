@@ -94,6 +94,9 @@ const CORRECTIONS = {
     ['<h2 class="px-liste-titre">Toutes les offres comprennent</h2>', '<p class="px-idesc" style="margin-bottom:max(48px,5vw)">Prix du clone taxes&nbsp;comprises. Hors de Suisse et du Liechtenstein, vous payez les mêmes montants en&nbsp;euros.</p>\n    <h2 class="px-liste-titre">Toutes les offres comprennent</h2>', 1],
     // Cent agents au plus, le clone compris (AGENTS_MAX, clone/src/titulaire/agents.ts).
     ['<h3 class="px-label">Agents sans limite</h3>', '<h3 class="px-label">Jusqu\'à 99 agents</h3>', 1],
+    // En production, la boîte et l'agenda seulement : les deux voies des applications tierces sont fermées
+    // (clone/wrangler.jsonc). À défaire quand elles ouvrent.
+    ['<h3 class="px-label">1 800+ applications</h3><p class="px-idesc">Vos comptes se branchent en&nbsp;un&nbsp;geste, avec votre&nbsp;accord.</p>', '<h3 class="px-label">Boîte mail et agenda</h3><p class="px-idesc">Google ou Microsoft, avec votre&nbsp;accord. Les autres applications ne sont pas encore&nbsp;ouvertes.</p>', 1],
     ['<p class="px-pdesc">[à fournir]</p>', "<p class=\"px-pdesc\">Un agent qui répond à vos&nbsp;clients, au nom de votre&nbsp;entreprise.</p>", 1],
     ['<p class="px-cap">[à fournir]</p>', '<p class="px-cap">Dès 149&nbsp;CHF par mois, hors&nbsp;taxes</p>', 1],
     ['<span class="px-prix texte">Sur mesure</span>', '<span class="px-prix texte">Cinq forfaits</span>', 1],
@@ -115,6 +118,12 @@ const CORRECTIONS = {
     ['<p class="sr-l" id="envoi-ok" role="status"></p>', '<p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n\'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p>', 1],
   ],
 };
+
+/**
+ * La « Réflexion approfondie » des offres Pro et Ultra : aucune tâche du clone ne la lance. Les exports récents de la maquette
+ * ne la portent plus : retirée si elle y est, sans compter. À défaire quand le moteur la lance.
+ */
+const REFLEXION = /[ \t]*<li class="px-f">(?:(?!<\/li>)[\s\S])*Réflexion(?:\s|&nbsp;)+approfondie\s*<\/span>\s*<\/li>\n?/g;
 
 /** L'envoi du formulaire de contact : dans la maquette, rien ne part. « Envoyé » seulement après une réponse réussie. */
 const ENVOI_MAQUETTE = /var form = \$\("#form"\);\s*if \(form\) form\.addEventListener\("submit", function\(e\) \{[\s\S]*?\n  \}\);/;
@@ -217,6 +226,7 @@ function reprendre(source, page) {
     html = html.slice(0, j) + r + html.slice(j + "[à fournir]".length);
   }
   for (const [avant, apres, fois] of CORRECTIONS[page] ?? []) html = remplacer(html, avant, apres, fois, page);
+  if (page === "prix/index.html") html = html.replace(REFLEXION, "");
   html = commun(html, page);
   const titre = html.match(/<title>([^<]*)<\/title>/)[1];
   const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].split(/<[^>]+>/).join("").replaceAll("&nbsp;", "\u00a0").trim();

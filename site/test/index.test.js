@@ -341,6 +341,18 @@ test("les prix d'entreprise sont les mêmes partout : la page Entreprises, la de
   assert.ok(entreprises.match(/<meta name="description" content="([^"]*)"/)[1].includes(`dès ${mois[0]} CHF par mois`));
 });
 
+test("la page Prix ne vend ni la réflexion approfondie, ni des applications fermées en production", () => {
+  const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const prix = texte("prix/index.html");
+  // Aucune tâche du clone ne lance cette gamme ; à retirer d'ici quand le moteur la lance.
+  assert.doesNotMatch(prix, /réflexion approfondie/i);
+  // Les deux voies des applications tierces, clone/wrangler.jsonc : le jour où l'une s'ouvre, cet essai demande de relire la page.
+  const clone = readFileSync(join(PUBLIC, "../../clone/wrangler.jsonc"), "utf8");
+  for (const voie of ["COMPOSIO", "APPLICATIONS_CLE"]) assert.match(clone, new RegExp(`"${voie}": "ferme"`), `${voie} est ouverte : la page Prix est à relire`);
+  assert.doesNotMatch(prix, /1\s?800/);
+  assert.match(prix, /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
+});
+
 test("tant que les Conditions disent la bêta gratuite, la page Prix le dit aussi et ne vend pas d'essai", () => {
   const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
   const prix = texte("prix/index.html");
