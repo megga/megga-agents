@@ -3,6 +3,7 @@
 // lecture s'arrête devant lui. Ces listes ne servent qu'ici ; le masque de la passerelle a les siennes (VALEURS_FIXES).
 // Écrites sans accents et en minuscules (plier) ; aucune n'est un prénom connu (workflow-style.test.ts le vérifie).
 
+import { enForme } from "../../commun/formes-unicode";
 import { ENTRE_TRAITS, prenomClair, prenomConnu, sansAccents } from "./extraction";
 
 const liste = (t: string): ReadonlySet<string> => new Set(t.split(/[,\n]/).map((x) => x.trim()).filter(Boolean));
@@ -128,22 +129,35 @@ export function formules(valeur: string, ouverture: boolean): string {
 /** Un prénom connu y est-il écrit ? Un prénom qui est aussi un mot (« claire »), seulement avec sa majuscule. */
 export const ditUnPrenom = (t: string): boolean => (sansAccents(t).match(/\p{L}+/gu) ?? []).some((x) => (/^\p{Lu}/u.test(x) ? prenomConnu(x) : prenomClair(x)));
 
-/** Des mots à majuscule d'un ton ou d'une longueur qui ne sont pas des noms (« per Du », « kurze Sätze », « Direct »). */
-const MOTS_DU_TON = liste(`
-du, sie, ihr, tu, vous, lei, you, form, ton, satz, satze, satzen, worter, worte, zeile, zeilen, absatz, absatze, emoji, emojis
-tres, plutot, assez, toujours, direct, directe, poli, polie, formel, formelle, informel, informelle, neutre, cordial, cordiale, chaleureux, chaleureuse
-professionnel, professionnelle, simple, amical, amicale, familier, familiere, tutoie, tutoiement, vouvoie, vouvoiement, court, courte, moyen, moyenne, long, longue
-sehr, eher, direkt, hoflich, formell, informell, neutral, herzlich, freundlich, professionell, sachlich, locker, kurz, kurze, mittel, lang, lange
-molto, diretto, diretta, cortese, formale, informale, neutro, cordiale, amichevole, professionale, breve, corto, medio, media, lungo
-very, polite, formal, informal, warm, friendly, professional, casual, short, medium`);
+/** Un texte tel qu'on le juge : sans signe invisible, ses lettres et ses chiffres sous leur forme courante (« Ⓡ », « ４ », « ʼ »). */
+export const aJuger = (t: string): string => enForme(t, "NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/ʼ/g, "'");
+
+/** Des mots à majuscule d'un ton ou d'une longueur qui ne sont pas des noms, où qu'ils soient (« per Du », « kurze Sätze »). */
+const MOTS_DU_TON = liste("du, sie, ihr, tu, vous, lei, you, form, ton, satz, satze, satzen, worter, wortern, worte, zeile, zeilen, absatz, absatze, emoji, emojis");
+/** Ceux qui n'ont une majuscule qu'en tête d'un morceau (« Direct, poli ») ; ailleurs, le même mot peut être un nom. */
+const TETES_DU_TON = liste(`
+tres, plutot, assez, toujours, un, une, semi, mi, direct, directe, poli, polie, formel, formelle, informel, informelle, neutre, cordial, cordiale
+chaleureux, chaleureuse, professionnel, professionnelle, simple, amical, amicale, familier, familiere, sobre, concis, concise, bref, breve, precis, precise
+decontracte, decontractee, courtois, courtoise, respectueux, respectueuse, enjoue, enjouee, detendu, detendue, clair, factuel, factuelle, bienveillant
+bienveillante, tutoie, tutoiement, vouvoie, vouvoiement, sehr, eher, direkt, hoflich, formell, informell, neutral, herzlich, freundlich, professionell, sachlich
+locker, knapp, molto, diretto, diretta, cortese, formale, informale, neutro, amichevole, professionale, very, polite, formal, informal, warm, friendly, professional, casual, concise`);
+/** Les mêmes, pour une longueur. Beaucoup sont aussi des noms de famille (« Lang », « Court ») : jamais dans un ton. */
+const TETES_DE_LONGUEUR = liste(`
+tres, plutot, assez, un, une, deux, trois, quelques, environ, entre, moins, maximum, phrases, lignes, mots, paragraphes, messages, court, courte, courts, courtes, bref, breve
+moyen, moyenne, moyens, moyennes, long, longue, longs, longues, sehr, eher, kurz, kurze, mittel, lang, lange, ein, eine, zwei, drei, unter, hochstens
+corto, corta, breve, medio, media, lungo, lunga, poche, due, tre, very, short, medium, few, two, three`);
 /** Une lettre d'une autre écriture : aucune liste d'ici ne dirait si c'est un nom. */
 export const AUTRE_ECRITURE = /(?!\p{Script=Latin})\p{L}/u;
 /** Un mot à majuscule, où qu'il soit dans la valeur, qui n'est pas un mot du ton : il peut être un nom. */
-const motInconnu = (valeur: string) => [...valeur.matchAll(/(?<!\p{L})\p{Lu}[\p{L}-]*/gu)].some((x) => !plier(x[0]).split("-").every((y) => MOTS_DU_TON.has(y)));
+const motInconnu = (valeur: string, tetes: ReadonlySet<string>) =>
+  [...valeur.matchAll(/(?<!\p{L})\p{Lu}[\p{L}-]*/gu)].some((x) => {
+    const enTete = /(?:^|[,;:/|])\s*$/.test(valeur.slice(0, x.index));
+    return !plier(x[0]).split("-").every((y) => MOTS_DU_TON.has(y) || (enTete && tetes.has(y)));
+  });
 
 /**
  * Une description de style pour un texte qui part chez quelqu'un d'autre, sans aucun nom : une ouverture et une clôture gardent
- * leurs formules connues ; un autre trait (ton, longueur) s'arrête devant le premier morceau qui nomme quelqu'un.
+ * leurs formules connues ; un autre trait (ton, longueur) s'arrête devant le premier morceau qui nomme quelqu'un ou porte une donnée.
  */
 export const styleSansNoms = (description: string, nomme: (texte: string) => boolean): string =>
   description
@@ -157,7 +171,8 @@ export const styleSansNoms = (description: string, nomme: (texte: string) => boo
         return dite ? [`${cle}: ${dite}`] : [];
       }
       const dits = trait.split(/\s*,\s*/);
-      const n = dits.findIndex((t, i) => nomme(t) || AUTRE_ECRITURE.test(t) || motInconnu(i ? t : t.replace(/^\s*\p{L}+\s*:/u, "")));
+      const tetes = /^\s*longueur\s*:/iu.test(trait) ? TETES_DE_LONGUEUR : TETES_DU_TON;
+      const n = dits.map(aJuger).findIndex((t, i) => nomme(t) || AUTRE_ECRITURE.test(t) || motInconnu((i ? t : t.replace(/^\s*\p{L}+\s*:/u, "")).trim(), tetes));
       return n < 0 ? [trait] : n > 0 ? [dits.slice(0, n).join(", ")] : [];
     })
     .join(", ");

@@ -43,9 +43,9 @@ Cinq précautions dans le code :
 - les règles de forme de la demande passent avant le style. Il ne change ni les faits, ni la langue, ni les règles d'envoi ;
 - un style illisible ne perd pas le message : il s'écrit sans lui, et c'est compté.
 
-Une préférence qui porte une adresse, un lien ou un nombre de trois chiffres ou plus n'arrive pas non plus à la rédaction, sauf si ce nombre est une longueur (« 120 mots »).
+Un ton, une longueur ou une préférence qui porte une adresse, un lien ou un nombre de trois chiffres ou plus n'arrive pas non plus à la rédaction, sauf si ce nombre est une longueur courante (« 120 mots », « 100 à 150 mots »).
 
-Quatre limites. Une formule absente de la liste n'arrive pas à la rédaction, même sans nom. Un nom écrit en minuscules que ni le clone ni la passerelle ne reconnaissent peut rester dans une préférence ou un ton. Une préférence part telle que la personne l'a écrite : une information privée qu'elle y met en toutes lettres part avec elle. À l'inverse, une préférence qui nomme un lieu peut être retirée comme si elle nommait une personne.
+Quatre limites. Une formule absente de la liste n'arrive pas à la rédaction, même sans nom. Un nom que ni le clone ni la passerelle ne reconnaissent peut rester dans une préférence ; dans un ton, seulement s'il est écrit en minuscules ou s'il est aussi un mot du ton en tête d'un morceau. Une préférence part telle que la personne l'a écrite : une information privée qu'elle y met en toutes lettres part avec elle. À l'inverse, une préférence qui nomme un lieu peut être retirée comme si elle nommait une personne.
 
 Des workflows écrivent aussi par extraction, sans le style. Cinq en tirent un texte court : `rediger-annonces` (ses titres et descriptions), `brouillon-campagne` (l'objet et l'aperçu), `ticket-depuis-mail` (le titre et la description), `envoyer-a-signer` (l'objet) et `creer-affaire` (le titre). D'autres en tirent une liste, de tâches, de thèmes ou de publications : `tache-depuis-mail`, `taches-compte-rendu`, `echeances-mandats`, `affaires-dormantes`, `retours-vers-backlog` et `calendrier-editorial`.
 

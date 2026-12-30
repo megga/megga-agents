@@ -617,8 +617,9 @@ const PAS_DES_NOMS = new Set(
   ).split(" "),
 );
 /**
- * Un titre seul (« Bonjour Madame ») ne nomme personne ; suivi d'un mot à majuscule, si. Pour la règle des mots à majuscule, qui en passe un, et pour celle du
- * prénom annoncé ; jamais pour la règle des titres : ce qui suit un titre est un nom, même s'il commence par un autre titre.
+ * Un titre seul (« Bonjour Madame ») ne nomme personne ; suivi d'un mot à majuscule, si. Pour la règle des mots à majuscule,
+ * qui en passe un, et pour celle du prénom annoncé ; jamais pour la règle des titres : ce qui suit un titre est un nom, même
+ * s'il commence par un autre titre.
  */
 const TITRES_SEULS = new Set(["Madame", "Monsieur", "Mesdames", "Messieurs", "Madam", "Sir", "Signora", "Signore"]);
 

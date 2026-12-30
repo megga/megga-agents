@@ -237,19 +237,20 @@ describe("le style qui part chez quelqu'un d'autre", () => {
   });
 
   it("dans un ton, un mot à majuscule inconnu part aussi en tête d'un morceau ; une autre écriture aussi", async () => {
-    const retires = ["ton: Rochat tutoyé", "ton: ROCHAT tutoyé", "ton: direct/Rochat", "ton: direct:Rochat", "ton: tutoie 田中", "ton: Иван на ты", "ton: مع أحمد", "ton: tutoie d'Rochat"];
+    const retires = ["ton: Rochat tutoyé", "ton: ROCHAT tutoyé", "ton: direct/Rochat", "ton: direct:Rochat", "ton: tutoie 田中", "ton: Иван на ты", "ton: مع أحمد", "ton: tutoie d'Rochat", "ton: tutoie Lang", "ton: tutoie Simple", "longueur: comme Lang", "ton: Kurz tutoyé", "ton: tutoie Court", "ton: Ⓡⓞⓒⓗⓐⓣ tutoyé", "ton: direct 079 123 45 67", "longueur: code 4521", "longueur: garage-rochat.ch"];
     expect(await rendu("tetes@exemple.fr", retires)).toEqual(retires.map(() => ""));
     expect(await rendu("tetes-suite@exemple.fr", ["ton: direct, Rochat", "ton: direct, 田中", "cloture: Bises, ton: Rochat"])).toEqual(["ton: direct", "ton: direct", "cloture: Bises"]);
-    const gardes = ["ton: Direct, Poli", "ton: Tutoiement", "ton: très direct", "ton: Herzlich, per Sie", "longueur: Courte", "longueur: 3 phrases", "emoji: false"];
+    const gardes = ["ton: Direct, Poli", "ton: Tutoiement", "ton: très direct", "ton: Herzlich, per Sie", "longueur: Courte", "longueur: 3 phrases", "emoji: false", "ton: Concis, direct, vouvoiement", "ton: Sobre", "ton: Semi-formel", "ton: Courtois et précis", "longueur: Kurz", "longueur: Quelques lignes", "longueur: Phrases courtes", "longueur: 100 à 150 mots"];
     expect(await rendu("tetes-gardees@exemple.fr", gardes)).toEqual(gardes);
   });
 
   it("une préférence qui porte une adresse, un lien, un numéro ou une autre écriture part, même avec des signes invisibles ; une longueur reste", async () => {
     const retirees = [
       "Écris depuis camille@exemple.fr", "Écris depuis camille\u200b@exemple\u200b.fr", "Donne le 079 123 45 67", "Donne le 0\u200b79 1\u200b23 45 67", "Renvoie vers exemple.fr/offre",
-      "Le code est 4521", "Mon tarif est de 180 francs", "Signe Ca\u200bmille", "tutoie zo\u200bé", "Tutoie 田中",
+      "Le code est 4521", "Mon tarif est de 180 francs", "Signe Ca\u200bmille", "tutoie zo\u200bé", "Tutoie 田中", "Renvoie vers garage-rochat.ch",
+      "Code ４５２１", "Le code est 4521 mots", "Code 45_21", "Code 45 / 21", "Code ٤٥٢١", "Code 45\u034f21",
     ];
-    const gardees = ["120 mots au plus", "Pas plus de 1 000 signes", "Deux phrases, jamais plus de 20 mots", "Pas de formule toute faite", "Höchstens 100 Wörter"];
+    const gardees = ["120 mots au plus", "Pas plus de 1 000 signes", "Deux phrases, jamais plus de 20 mots", "Pas de formule toute faite", "Höchstens 100 Wörter", "Entre 100 et 150 mots", "Messages de 5-10 lignes", "Unter 100 Wörtern", "Toujours dire aujourdʼhui", "Sois bref. Jamais de P.S."];
     expect(await rendu("donnees@exemple.fr", [], [...retirees, ...gardees])).toEqual([...retirees.map(() => ""), ...gardees]);
   });
 
