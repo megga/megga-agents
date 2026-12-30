@@ -369,6 +369,8 @@ test("la vitrine ne promet ni la réflexion approfondie, ni des applications fer
   assert.ok(existsSync(join(PUBLIC, "img/outlook.svg")));
   assert.match(texte("prix/index.html"), /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
   assert.match(texte("integrations/index.html"), /Les autres applications ne sont pas encore ouvertes\./);
+  // L'accueil et le blog disent la même chose des envois.
+  assert.match(texte("index.html"), /Envoyer un e-mail, payer, signer et supprimer définitivement attendent toujours votre oui\./);
 });
 
 test("tant que les Conditions disent la bêta gratuite, la page Prix le dit aussi et ne vend pas d'essai", () => {

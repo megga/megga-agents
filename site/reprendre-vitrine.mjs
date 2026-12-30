@@ -60,7 +60,8 @@ function remplacer(html, avant, apres, fois, ou) {
 const REPONSES = {
   "index.html": [
     ["Mon clone dit-il qu'il&nbsp;est&nbsp;une&nbsp;IA&nbsp;?", "Oui, dès qu'on le lui demande. Chaque e-mail qu'il envoie se termine aussi par «&nbsp;Rédigé avec mon assistant&nbsp;»."],
-    ["Peut-il agir sans&nbsp;mon&nbsp;accord&nbsp;?", "C'est vous qui le réglez, pour les mails, l'agenda et l'administratif&nbsp;: il observe, il propose ou il agit. Payer, signer et supprimer définitivement attendent toujours votre oui."],
+    // Aucun envoi ne part seul tant que MEGGA ne l'a pas ouvert (« envois_autonomes », clone/src/titulaire/moteur.ts).
+    ["Peut-il agir sans&nbsp;mon&nbsp;accord&nbsp;?", "C'est vous qui le réglez, pour les mails, l'agenda et l'administratif&nbsp;: il observe, il propose ou il agit.<br>Envoyer un&nbsp;<span style=\"white-space:nowrap\">e-mail,</span> payer,&nbsp;signer et&nbsp;supprimer&nbsp;définitivement <span style=\"display:inline-block\">attendent toujours votre oui.</span>"],
     ["Comment je le crée&nbsp;?", "En répondant à six questions&nbsp;: votre métier, ce que vous aimeriez ne plus faire, vos outils, votre façon d'écrire et ce qu'il ne doit jamais faire seul."],
     ["Qui sont les&nbsp;283&nbsp;spécialistes&nbsp;?", "Des agents d'IA qui connaissent chacun un métier, comme la comptabilité ou le recrutement. Vous ajoutez ceux qui vous servent, et votre clone leur confie les tâches."],
     ["Puis-je tout arrêter&nbsp;?", "Oui. «&nbsp;Arrêter&nbsp;» interrompt la tâche en cours, une routine se met en pause, et vous pouvez déconnecter vos comptes ou effacer vos données quand vous le voulez."],
@@ -102,6 +103,10 @@ const CORRECTIONS = {
     ['<span class="px-prix texte">Sur mesure</span>', '<span class="px-prix texte">Cinq forfaits</span>', 1],
     ['href="#">Nous contacter', 'href="../entreprises/">Voir les forfaits', 1],
     ['<h3 class="px-label">Trois zones</h3><p class="px-idesc">Vos données restent en Suisse, en Europe ou&nbsp;en&nbsp;Amérique du&nbsp;Nord.</p>', '<h3 class="px-label">Stockage en Europe</h3><p class="px-idesc">Vos données sont stockées dans l\'Union&nbsp;européenne, chiffrées avec votre propre&nbsp;clé.</p>', 1],
+  ],
+  "integrations/index.html": [
+    // La ligne se coupe après « libres », et jamais dans « rendez-vous ».
+    ['<p>Il propose vos créneaux libres et inscrit le rendez-vous une fois accepté.</p>', '<p>Il propose vos créneaux libres <span style="display:inline-block">et inscrit le <span style="white-space:nowrap">rendez-vous</span> une fois accepté.</span></p>', 1],
   ],
   "blog/ou-restent-vos-donnees/index.html": [
     ["Le code prévoit une seconde zone, aux États-Unis, pour les personnes qui y résident. [à fournir\u00a0: la date d'ouverture de la zone États-Unis.]", "Une seconde zone est prévue aux États-Unis, pour les personnes qui y résident. Elle n'est pas encore ouverte.", 1],
@@ -287,7 +292,7 @@ export function sansApplicationsFermees(html, page) {
   r("<h4>La visio</h4><p>Le lien de la réunion part avec l'invitation.</p>", "<h4>Google ou Microsoft</h4><p>Vous branchez votre boîte et votre agenda chez l'un ou chez&nbsp;l'autre.</p>");
   html = couper(html, '<div class="v-apps">', "\n        </div>\n      </div>\n      <div class=\"ig-texte\"><h4>Google ou Microsoft", page, `<div class="v-apps">${tuile("Gmail")}${tuile("Outlook")}</div>`);
   html = couper(html, '<div class="ig-app"><div class="tuile" style="--tc:#006BFF"', "\n  </div>\n</section>", page, `<div class="ig-app">${tuile("Outlook")}<h4>Outlook</h4><p>Messagerie</p></div>\n    <div class="ig-app">${tuile("Outlook")}<h4>Calendrier Outlook</h4><p>Agenda</p></div>`);
-  r("<p>Une application vous manque&nbsp;?</p>", "<p>Les autres applications ne sont pas encore ouvertes. Laquelle vous&nbsp;manque&nbsp;?</p>");
+  r("<p>Une application vous manque&nbsp;?</p>", "<p>Les autres applications ne sont pas encore ouvertes.<br>Laquelle vous&nbsp;manque&nbsp;?</p>");
   // Le décor du haut : chaque tuile est reconnue, sinon la reprise s'arrête.
   const connues = ["Outlook", ...Object.keys(dessins), ...Object.keys(REMPLACANTES), ...VIDES];
   return html.replace(new RegExp(`<div class="tuile[^>]*>(?:${SVG}|<img[^>]*>)</div>`, "g"), (tout) => {
