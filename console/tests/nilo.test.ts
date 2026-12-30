@@ -5,7 +5,7 @@ import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sce
 // Les scènes de Nilo jouées par le vrai moteur, sans l'écran : elles tiennent dans le temps permis, finissent posées, et ne
 // demandent à chaque bras que ce qui est dessiné pour lui.
 
-const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
+const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "presentation", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
 const GESTES: NomGeste[] = ["oui", "lit", "trouve", "desole"];
 const COTES: Cote[] = ["droite", "dessous"];
 

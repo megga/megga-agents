@@ -5,7 +5,7 @@ import type { Jeu, Pose } from "./moteur.js";
 // (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien ; devant les
 // propositions du Portrait, il laisse lire.
 
-export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
+export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "presentation" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
 export type NomGeste = "oui" | "lit" | "trouve" | "desole";
 
 /** Où est la carte, vue de Nilo : à droite sur un ordinateur, au-dessous sur un téléphone. */
@@ -72,7 +72,8 @@ export function sceneDe(nom: NomScene, cote: Cote): Scene {
     // Il écoute.
     case "metier":
       return { jeu: [[0, { ...NOUS, roulis: 0.08, grand: 0.25, sourire: 0.6, tigeG: -0.1, tigeD: 0.12 }]], duree: 1.5, repos: { ...vers, roulis: 0.05 * sens, sourire: 0.4 } };
-    // Il montre la carte.
+    // Il montre la carte ; la présentation a son nom à elle, pour que « Vos outils » joue encore sa scène ensuite.
+    case "presentation":
     case "outils": {
       const montre: Pose = cote === "droite" ? { D: ["presente", -14, -8] } : { G: ["paumes", 4, -3] };
       return {

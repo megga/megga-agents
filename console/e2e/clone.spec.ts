@@ -70,6 +70,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.getByRole("button", { name: "Passer" }).click();
 
   // L'onboarding, avant le logiciel : son métier, ses outils, puis un avatar et son prénom plutôt qu'une mascotte.
+  await page.getByRole("button", { name: "Commencer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
   await expect(titre(page)).toHaveText(/Que faites-vous dans la vie/);
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
