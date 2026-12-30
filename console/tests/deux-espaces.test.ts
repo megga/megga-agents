@@ -7,7 +7,7 @@ import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre, roleVide } from "./admin/aides";
 
 // Un compte, deux espaces (docs/clones-et-agents.md, règle 7) : la personne qui a son clone et l'agent de son entreprise passe
-// de l'un à l'autre. Le lien n'est montré qu'à qui l'autre espace s'ouvrirait : un client d'une seule entreprise côté clone,
+// de l'un à l'autre. Le lien n'est montré qu'à qui l'autre espace s'ouvrirait : un client d'une entreprise côté clone,
 // un compte qui a son clone côté entreprise. Jamais à l'équipe de MEGGA, ni vers l'entreprise d'un autre.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
@@ -38,6 +38,13 @@ describe("du clone vers l'entreprise", () => {
     expect(await espaceDuCompte()).toBe("/accueil/fleuriste-geneve");
   });
 
+  it("un client de plusieurs entreprises qui a aussi son clone : la page où il choisit", async () => {
+    await membre(etat.db, { utilisateur: "agence", role: "administration", externe: true, perimetre: ["a-un", "a-deux"] });
+    await cloner("agence");
+    etat.qui = "agence";
+    expect(await espaceDuCompte()).toBe("/accueil");
+  });
+
   it("un titulaire sans entreprise, ou sans session : rien", async () => {
     expect(await espaceDuCompte()).toBeNull();
     await cloner("seul");
@@ -45,15 +52,14 @@ describe("du clone vers l'entreprise", () => {
     expect(await espaceDuCompte()).toBeNull();
   });
 
-  it("l'équipe de MEGGA, plusieurs entreprises, un accès fini ou sans la règle de l'espace : rien", async () => {
+  it("l'équipe de MEGGA, un accès fini ou sans la règle de l'espace : rien", async () => {
     const lecteur = await roleVide(etat.db);
     await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = ?", JSON.stringify(["clients.voir"]), lecteur);
     await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
     await membre(etat.db, { utilisateur: "equipe", role: "administration", perimetre: ["c-un"] });
-    await membre(etat.db, { utilisateur: "agence", role: "administration", externe: true, perimetre: ["a-un", "a-deux"] });
     await membre(etat.db, { utilisateur: "lecteur", role: lecteur, externe: true, perimetre: ["b-un"] });
     await membre(etat.db, { utilisateur: "parti", role: "administration", externe: true, perimetre: ["d-un"], finAcces: "2026-01-01T00:00:00.000Z" }).catch(() => undefined);
-    for (const qui of ["chef", "equipe", "agence", "lecteur", "parti"]) {
+    for (const qui of ["chef", "equipe", "lecteur", "parti"]) {
       etat.qui = qui;
       expect(await espaceDuCompte(), qui).toBeNull();
     }

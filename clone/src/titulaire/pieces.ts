@@ -121,7 +121,7 @@ function parts(longueurs: number[]): number[] {
  * ramené à sa forme de compatibilité (NFKC) : un chevron pleine chasse ou petit devient le chevron ordinaire, puis est remplacé ;
  * les crochets d'angle qui lui ressemblent aussi.
  */
-const neutre = (t: string) =>
+export const neutre = (t: string) =>
   neutraliserMegga(
     enForme(t, "NFKC")
       .replace(/[<\u2329\u27E8\u3008]/g, "‹")

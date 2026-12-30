@@ -25,7 +25,10 @@ from .regles import Refus
 TAILLE_REGLES = 19_000  # un réglage tient en 20 000 caractères (noyau/stockage.py, Reglages)
 
 
-def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None) -> None:
+def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, rassembler_tout, transport=None,
+           retards=lambda: {}, demandes=lambda: {}) -> None:
+    """`retards()` : depuis quand chaque client est en retard de paiement ({client: secondes}), pour la mesure retard_paiement ;
+    `demandes()` : depuis quand chacun attend une réponse à sa demande de forfait, pour demande_forfait."""
     verrou = asyncio.Lock()
 
     def destinations() -> list[Destination]:
@@ -111,4 +114,12 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, etats: Etats, porte, 
             return {"en_cours": True}
         async with verrou:
             rassemble = await rassembler_tout(FENETRE_MAX)
+            en_retard, en_attente = await bd(retards), await bd(demandes)
+            dates = lambda i: {"retard_depuis": en_retard.get(i), "demande_depuis": en_attente.get(i)}  # noqa: E731
+            clients = [{**c, **dates(c["id"])} for c in rassemble.get("clients") or []]
+            # Une entreprise facturée avant que son agent soit activé n'est pas encore dans l'annuaire de la porte : son retard
+            # et sa demande de forfait se jugent quand même (avertir.evaluer).
+            connus = {c["id"] for c in clients}
+            clients += [{"id": i, **dates(i)} for i in sorted({*en_retard, *en_attente} - connus)]
+            rassemble = {**rassemble, "clients": clients}
             return await evaluer(await bd(regles), await bd(destinations), rassemble, etats, porte, bd, time.time(), transport)

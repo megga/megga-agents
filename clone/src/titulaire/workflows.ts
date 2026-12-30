@@ -80,7 +80,7 @@ import type { CoupeReponse } from "../../commun/coupes";
 import type { DeclarationFicheLue } from "../../commun/tables-applications";
 import {
   adressesControlees, ARG_AGENDA, ARG_REPONSE_FICHE, calculDeMegga, ARRETS_REDACTION, type ArretRedaction, ARGS_MONTANT, type Boucle, type ChampEntree, choixAuLancement, CLE_PIECES, correspondance, type Condition, type Correspondance, DEVISES, ecritAQuelquUn, type EtapeAgent, type EtapeCalcul,
-  type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
+  type Entree, type EtapeCorps, type EtapeOutil, etapeDuJournal, formatExtrait, type Graphe, nomDuWorkflow, type Operande, type OperandeMontant, PIECES_MAX, type Predicat, redactionsDe, remplir, type SchemaElement, type SchemaExtraction, schemaElements,
   lusDe, publieAuNomDuTitulaire, reserveAuTitulaire, TEXTE_LIBRE, toutesLesEtapes, utiliseLeTitulaire, type Valeur, workflowDe, WORKFLOWS,
 } from "../../commun/workflows";
 import { cheminControle, extractionsDe, requisDe, texteControle } from "../../commun/ecritures";
@@ -91,7 +91,7 @@ import { jourDe } from "./banque";
 import { styleSeul } from "./lectures";
 import type { Magasin } from "./magasin";
 import { annuler, boiteConnue, oublierTexte } from "./mains";
-import { droitsAujourdhui, droitsDeLAgent, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
+import { droitsAujourdhui, droitsDeLAgent, proposeurPermis, repos, servicePermis, specialiteDuCatalogue, TACHES_AU_REPOS, tenir } from "./agents";
 import { court } from "./extraction";
 import { type ActionMenee, adresseSeule, adressesConfirmees, type Delegation, executerOutil, executerTache, EXTRAIT_PROPOSE, LECTURES_EXTERNES, type Lu, RAISON_PIECES, MESSAGE_MAX, type ResultatTache, texteDe, textesDe } from "./moteur";
 import { neutraliserMegga } from "./neutraliser";
@@ -3268,6 +3268,69 @@ function coupeUneAdresse(v: string, suite: string): boolean {
 }
 
 /**
+ * Les workflows offerts à un agent, ou au clone (`specialiste` absent). Le clone voit un workflow partagé une seule fois (la
+ * copie de son premier spécialiste), jamais une fois par spécialiste (W2). Une tâche qui ne vient jamais du titulaire (une
+ * routine) ne voit pas ceux qui ont besoin de lui. Un agent spécialisé ne voit jamais ceux que le titulaire seul lance
+ * (metadata.parLeTitulaire, W6). WORKFLOWS.offerts ne copie que ce qu'il rend (S4).
+ */
+function offertsA(specialiste?: string, droits?: Droits, sansLeTitulaire = false): Graphe[] {
+  return WORKFLOWS.offerts(specialiste).filter(
+    (g) => (specialiste === undefined || !g.metadata.parLeTitulaire) && dansLesDroits(g, droits) && !(sansLeTitulaire && reserveAuTitulaire(g)),
+  );
+}
+
+/**
+ * Ce qu'un agent sait faire, pour l'écran (docs/clone-agent/30-workflows-a-l-ecran.md) : `credits`, ce qu'un lancement coûte au plus, la demande
+ * comprise ; `variable`, vrai quand il peut coûter moins (une boucle ou une branche qui rédige) ; `manque`, les familles
+ * d'applications à connecter avant de s'en servir.
+ */
+export interface SavoirFaire {
+  nom: string;
+  credits: number;
+  variable: boolean;
+  manque: string[];
+}
+
+/**
+ * Les workflows que le lanceur offrirait à cet agent dans une demande du titulaire, avec leur prix : la même liste (offertsA),
+ * jamais une autre. Un workflow dont une famille n'a aucune application branchée ni aucune que ce titulaire puisse connecter
+ * (fermée par MEGGA, niveau Strict) n'y est pas : l'écran ne montre rien d'impossible.
+ */
+export function savoirFaire(m: Magasin, specialiste?: string, droits?: Droits): SavoirFaire[] {
+  // En niveau Strict, rien ne part chez une application tierce (tiers.ts) : même branchée, elle ne sert pas.
+  const strict = m.config().clone.niveau === "strict";
+  // Un même geste sert à plusieurs workflows : son état n'est lu qu'une fois.
+  const etats = new Map<string, "pret" | "a_connecter" | "ferme">();
+  const etatDe = (nom: string, geste: Geste) => {
+    let e = etats.get(nom);
+    if (!e) {
+      const applications = Object.keys(geste.applications).filter((a) => !droits || servicePermis(a, droits.applications));
+      e = strict ? "ferme" : candidatesDe(m, geste, droits).length ? "pret" : proposeurPermis(m, applications) ? "a_connecter" : "ferme";
+      etats.set(nom, e);
+    }
+    return e;
+  };
+  return offertsA(specialiste, droits).flatMap((g) => {
+    const manque = new Set<string>();
+    for (const s of toutesLesEtapes(g)) {
+      const x = s.type === "tool" ? gesteDe(s.toolId) : undefined;
+      if (!x) continue;
+      const e = etatDe(x.nom, x.geste);
+      if (e === "ferme") return [];
+      if (e === "a_connecter") manque.add(familleDuGeste(x.nom));
+    }
+    return [
+      {
+        nom: nomDuWorkflow(g),
+        credits: POIDS.tache + redactionsDe(g) * POIDS.style,
+        variable: g.graph.some((e) => (e.type === "conditional" || e.type === "foreach") && e.steps.some((s) => s.type === "agent")),
+        manque: [...manque],
+      },
+    ];
+  });
+}
+
+/**
  * L'outil qui lance un workflow (W1), branché comme la délégation (moteur.ts) : `specialiste` absent, le clone et tous les
  * workflows livrés (un workflow partagé une fois) ; sinon, ceux de ce spécialiste seulement, et dans les `droits` de l'agent (dansLesDroits), relus à chaque
  * outil du workflow. `sansLeTitulaire` : le lancement ne viendra jamais du titulaire (une routine), seuls ceux qui n'ont pas
@@ -3275,15 +3338,7 @@ function coupeUneAdresse(v: string, suite: string): boolean {
  * le titulaire, dans sa propre demande et avant tout contenu lu.
  */
 export function lanceur(m: Magasin, specialiste?: string, droits?: Droits, o: { sansLeTitulaire?: boolean } = {}): Delegation | undefined {
-  // Le clone voit un workflow partagé une seule fois (la copie de son premier spécialiste), jamais une fois par spécialiste (W2).
-  // Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui. Un agent spécialisé ne voit
-  // jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6). WORKFLOWS.offerts ne copie que ce qu'il rend (S4).
-  const graphes = WORKFLOWS.offerts(specialiste).filter(
-    (g) =>
-      (specialiste === undefined || !g.metadata.parLeTitulaire) &&
-      dansLesDroits(g, droits) &&
-      !(o.sansLeTitulaire && reserveAuTitulaire(g)),
-  );
+  const graphes = offertsA(specialiste, droits, o.sansLeTitulaire);
   if (!graphes.length) return undefined;
   const ids = graphes.map((g) => g.id);
   // Chaque workflow : son identifiant, sa description (un texte de MEGGA) et ses champs d'entrée.

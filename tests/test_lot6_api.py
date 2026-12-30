@@ -6,11 +6,14 @@ import json
 import os
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
+from atelier import routes_cles
 from atelier.app import creer as creer_atelier
+from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, pilotage, stockage, suivi
 from noyau.app import creer
 from noyau.garde import Debit
@@ -370,6 +373,89 @@ def test_le_debit_et_le_nombre_de_cles_du_client_sont_bornes(atelier):
     atelier.delete(f"/atelier/clients/exemple/cles/{ids[0]}", headers=client)
     assert atelier.post("/atelier/clients/exemple/cles", headers=client, json={"logiciel": "site"}).status_code == 201
     assert atelier.post("/atelier/clients/exemple/cles", headers=MEGGA, json={"logiciel": "site", "par_minute": 600}).status_code == 201
+
+
+def ensemble(atelier, *demandes):
+    """Des demandes parties ensemble, dans une même boucle, comme dans le processus de l'atelier : leurs réponses, dans l'ordre."""
+    async def partir():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=atelier.app), base_url="http://atelier") as c:
+            return await asyncio.gather(*(c.post(f"/atelier/clients/{ident}/cles", headers=entetes, json={"logiciel": "site"})
+                                          for ident, entetes in demandes))
+    return asyncio.run(partir())
+
+
+def ralentir(atelier, monkeypatch, delai):
+    """La porte répond après `delai` secondes, comme un conteneur qui se réveille."""
+    cles = atelier.porte.cles
+
+    async def lentes(*a, **k):
+        await asyncio.sleep(delai)
+        return await cles(*a, **k)
+
+    monkeypatch.setattr(atelier.porte, "cles", lentes)
+
+
+def test_des_creations_simultanees_ne_passent_pas_la_borne(atelier, monkeypatch):
+    en_service(atelier)
+    en_service(atelier, "voisin", whatsapp={"numero_id": "100000000000077"})
+    ralentir(atelier, monkeypatch, 0.01)
+    r = ensemble(atelier, *[("exemple", jeton_client(atelier))] * 12, *[("voisin", jeton_client(atelier, "voisin"))] * 2)
+    assert sorted(x.status_code for x in r[:12]) == [201] * api.CLES_CLIENT_MAX + [409] * (12 - api.CLES_CLIENT_MAX)
+    assert len(atelier.porte.gardees["exemple"]) == api.CLES_CLIENT_MAX
+    assert [x.status_code for x in r[12:]] == [201, 201]
+
+
+def test_un_agent_qui_se_reveille_ne_retient_pas_les_autres(atelier, monkeypatch):
+    en_service(atelier)
+    en_service(atelier, "voisin", whatsapp={"numero_id": "100000000000077"})
+    cles = atelier.porte.cles
+
+    async def lentes(ident, *a, **k):
+        await asyncio.sleep(0.3 if ident == "exemple" else 0.01)
+        return await cles(ident, *a, **k)
+
+    monkeypatch.setattr(atelier.porte, "cles", lentes)
+    ensemble(atelier, ("exemple", jeton_client(atelier)), ("voisin", jeton_client(atelier, "voisin")))
+    assert [ident for ident, methode, *_ in atelier.porte.cles_recues if methode == "POST"] == ["voisin", "exemple"]
+
+
+def test_une_creation_ne_se_fait_pas_apres_son_delai(atelier, monkeypatch):
+    """La console cesse d'écouter après l'atelier : une demande restée derrière une autre s'arrête, sans laisser de clé."""
+    en_service(atelier)
+    ralentir(atelier, monkeypatch, 0.4)  # deux appels par création : la seconde finirait en 1,6 s
+    monkeypatch.setattr(routes_cles, "ATTENTE_CLES", 1.2)
+    r = ensemble(atelier, *[("exemple", jeton_client(atelier))] * 2)
+    assert sorted(x.status_code for x in r) == [201, 504]
+    assert len(atelier.porte.gardees["exemple"]) == 1
+
+
+def test_les_cles_attendent_le_reveil_du_conteneur():
+    """Un conteneur endormi répond en 20 à 60 s (porte/src/index.js) ; les autres appels à la porte gardent leur délai."""
+    delais = {}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        delais[requete.url.path] = requete.extensions["timeout"]["read"]
+        return httpx.Response(200, json={"clients": []})
+
+    async def appeler():
+        porte = Porte("https://porte.test", ADMIN, transport=httpx.MockTransport(repondre))
+        await porte.cles("exemple")
+        await porte.etats()
+
+    asyncio.run(appeler())
+    assert ATTENTE_CLES > 60
+    assert delais == {"/admin/clients/exemple/cles": ATTENTE_CLES, "/admin/clients": 30}
+
+
+def test_un_refus_du_conteneur_se_dit_simplement(atelier, monkeypatch):
+    en_service(atelier)
+
+    async def refuser(*a, **k):
+        raise PorteErreur(409, '{"erreur":"clé déjà enregistrée"}')
+
+    monkeypatch.setattr(atelier.porte, "cles", refuser)
+    r = atelier.post("/atelier/clients/exemple/cles", headers=jeton_client(atelier), json={"logiciel": "site"})
+    assert r.status_code == 409 and "écrivez à MEGGA" in r.json()["erreur"] and "conteneur" not in r.json()["erreur"]
 
 
 def test_pas_de_cle_avant_la_mise_en_service(atelier):

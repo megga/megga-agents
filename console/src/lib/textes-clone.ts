@@ -196,6 +196,15 @@ export const TC = {
     meta: (genre: string, taille: string) => `${genre}, ${taille}`,
     /** La taille d'un fichier (la toile, tailleTxt). */
     taille: (o: number) => (o < 1024 ? `${o} o` : o < 1048576 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1).replace(".", ",")} Mo`),
+    // Les pièces d'un mail à valider, et du journal (proposé le 25.12.2026, à relire par Julien)
+    ligne: (nom: string, meta: string) => `${nom} (${meta})`,
+    sansNom: "Pièce au nom illisible",
+    tailleInconnue: "taille inconnue",
+    /** Des pièces qui ne sont plus là, dans l'aperçu et au « oui » ; ou une pièce qui n'a plus le droit de partir. */
+    disparues: (n: number) => (n > 1 ? `${n} pièces jointes de ce mail n'existent plus. Écartez-le, puis redemandez-le.` : "Une pièce jointe de ce mail n'existe plus. Écartez-le, puis redemandez-le."),
+    refusee: "Une pièce jointe de ce mail ne peut pas être envoyée. Écartez-le, puis redemandez-le.",
+    /** Le nom de la rangée : une pièce, ou plusieurs. */
+    duMail: (n: number) => (n > 1 ? "Pièces jointes" : "Pièce jointe"),
     tropLourde: (mo: number) => `Plus de ${mo} Mo`,
     typeRefuse: "Type non pris en charge",
     illisible: "Illisible",
@@ -295,6 +304,10 @@ export const TC = {
   vosBulles: "Vos bulles",
   couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
   orthographe: "Vérifier l'orthographe pendant la saisie",
+  // Réglages, Général, sous « Votre entreprise » : le pont avec l'agent de l'entreprise (docs/pont-agent-clone.md). Les nombres
+  // sont ceux du clone (BORNES_PONT.parJour et partDuMois, et le prix d'une réponse préparée).
+  questionsEntreprise: "Recevoir les questions de l'agent de mon entreprise",
+  questionsEntrepriseSous: "Votre clone prépare la réponse, vous la validez avant l'envoi. 2 crédits par question. Au plus 10 questions par jour, et un quart des crédits compris dans votre forfait. Ce quart dépensé, les questions restent sur WhatsApp jusqu'au retour de vos crédits. Celles qui arrivent pendant une pause y restent aussi.",
   copierAdresse: "Copier l'adresse e-mail",
   adresseCopiee: "Adresse copiée",
   garderConversations: "Garder vos conversations",
@@ -429,6 +442,9 @@ export const TC = {
   aValider: "À valider",
   /** Sous l'origine d'une action à valider : qui l'a préparée, le clone ou un agent (proposé le 22.12.2026, à relire par Julien). */
   preparePar: (prenom: string) => `Préparé par ${prenom}`,
+  /** Une routine à relais : le clone écrit d'après ce qu'un agent lui a remis, et cet agent a pu lire des contenus d'autres. */
+  prepareDApres: (clone: string, agent: string | null) => `Préparé par ${clone}, d'après le travail ${agent ? `de\u00A0${agent}` : "d'un de vos agents"}`,
+  relaisPrudence: "Ce travail a pu s'appuyer sur des messages reçus. Vérifiez le destinataire, les liens et les montants.",
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).
   marketplace: {
@@ -438,13 +454,20 @@ export const TC = {
     domaines: "Domaines",
     tous: "Tous",
     pourVous: "Pour vous",
-    tousAgents: "Tous les agents",
+    // Les cinq familles, par leur clé dans l'adresse (clone-marketplace-familles.json).
+    familles: {
+      "marketing-ventes-design": "Marketing, ventes et design",
+      "finance-gestion": "Finance et gestion",
+      "metiers-sante": "Métiers et santé",
+      "savoirs-recherche": "Savoirs et recherche",
+      technique: "Technique",
+    } as Record<string, string>,
+    toutVoir: "Tout voir",
     vide: "Aucun métier trouvé",
     ajouter: "Ajouter",
     ouvrir: "Ouvrir",
     annuler: "Annuler",
     fait: "Ce qu’il fait pour vous",
-    methode: "Sa méthode",
     quand: "Quand l’appeler",
     fermer: "Fermer",
     // La planche écrit une espace simple avant les deux-points ; la console met l'insécable (textes.test.ts).
@@ -479,6 +502,8 @@ export const TC = {
       bulles: ["Vos bulles", "couleur messages apparence"],
       orthographe: ["Vérifier l’orthographe pendant la saisie", "correcteur fautes"],
       deconnexion: ["Se déconnecter", "déconnexion quitter sortir"],
+      // Pas dans la planche (proposé le 25.12.2026, à relire par Julien).
+      pause: ["Mettre en pause", "arrêter stop suspendre reprendre"],
       portrait: ["Portrait", "ce qu’il sait souvenirs mémoire"],
       autonomie: ["Autonomie", "accord seul demander permission"],
       applications: ["Applications", "connecter intégrations outils comptes"],
@@ -531,6 +556,13 @@ export const TC = {
     prochaine: "Prochaine",
     derniere: "Dernière",
     reponse: "Réponse",
+    // La routine à relais (docs/clones-et-agents.md, levier 5) : l'agent prépare, le clone propose, la personne valide.
+    relais: "Relais",
+    passerLeRelais: (clone: string) => `Passer le relais à\u00A0${clone}`,
+    relaisSous: (agent: string, clone: string) => `${agent} prépare, ${clone} écrit les messages et vous les propose dans À\u00A0valider. Une tâche de plus à chaque fois.`,
+    relaisEtat: (clone: string, etat: string) => `${clone}, ${etat}`,
+    relaisSansRemise: "rien reçu",
+    relaisIncomplet: "Relais non passé",
     voir: "Voir",
     mettreEnPause: "Mettre en pause",
     reprendre: "Reprendre",
@@ -569,6 +601,8 @@ export const TC = {
   actions: {
     repondre: (x: string) => `Répondre à ${x}`,
     ecrire: (x: string) => `Écrire à ${x}`,
+    // Sans nom : la question d'un visiteur, passée par l'agent de l'entreprise (docs/pont-agent-clone.md).
+    repondreVisiteur: "Répondre à un visiteur",
     archiverDe: (x: string) => `Archiver le mail de ${x}`,
     archiver: "Archiver un mail",
     creer: (titre: string) => `Créer « ${titre} »`,
@@ -595,6 +629,7 @@ export const TC = {
     // Une action proposée par une routine qui a un titre (la toile, À valider, 03.12.2026).
     routineTitre: (titre: string) => `Routine « ${titre} »`,
     regle: "Une de vos règles",
+    entreprise: "Question reçue par l'agent de votre entreprise",
   },
   // La routine dite (toile « Logiciel du clone », Main : roCarte et horaire) : la carte de la conversation, et sa phrase de « Quand ».
   routine: {
@@ -647,8 +682,122 @@ export const TC = {
     // Brouillon, texte à écrire par Julien.
     datePassee: "Cette date est passée.",
   },
+  // Les règles du titulaire dans le Portrait (proposé le 25.12.2026, à relire par Julien). Ce que chacune fait suit le moteur
+  // (clone/src/titulaire/regles.ts et autonomie.ts).
+  regles: {
+    ajouter: "Ajouter une règle",
+    ajouterCourt: "Ajouter",
+    texte: "Votre règle",
+    exemple: "Ne jamais écrire à ma banque",
+    mots: "Mots à bloquer",
+    motsFacultatifs: "Mots à bloquer, si vous les connaissez",
+    exempleMots: "banque, conseiller",
+    separer: "Séparez-les par des virgules.",
+    aideMotsFacultatifs: "Séparez-les par des virgules. Sans mots, votre clone en cherche dans votre règle et vous les fait confirmer.",
+    ou: "Où elle s'applique",
+    partout: "Partout",
+    /** Pour le moteur, un e-mail envoyé par une autre application que la messagerie n'est pas un mail : il est « administratif ». */
+    aideOu: "Vos applications connectées, hors boîte mail et agenda, relèvent d'«\u00A0Administratif\u00A0» ou de «\u00A0Partout\u00A0».",
+    titreMots: "Mots à bloquer pour cette règle",
+    attente: "Votre clone cherche les mots à bloquer. D'ici là, il suit cette règle sans rien bloquer.",
+    /**
+     * Ce que ses mots bloquent, selon où elle s'applique : le moteur ne regarde que les actions de ce domaine. sera : à la saisie ;
+     * attend : trouvés, pas encore confirmés ; refuse : confirmés. « autre » : un domaine que l'écran ne propose pas.
+     */
+    lieux: {
+      partout: {
+        sera: "Votre clone refusera toute action qui en contient un.",
+        attend: "Une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.",
+        refuse: (mots: string) => `Votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+      },
+      mails: {
+        sera: "Votre clone refusera tout e-mail qui en contient un.",
+        attend: "Un e-mail qui en contient un attend votre accord. Confirmez, et il sera refusé.",
+        refuse: (mots: string) => `Votre clone refuse tout e-mail qui contient\u00A0: ${mots}. Vos autres applications connectées ne sont pas concernées.`,
+      },
+      agenda: {
+        sera: "Votre clone refusera tout événement qui en contient un.",
+        attend: "Un événement qui en contient un attend votre accord. Confirmez, et il sera refusé.",
+        refuse: (mots: string) => `Votre clone refuse tout événement qui contient\u00A0: ${mots}. Vos autres applications connectées ne sont pas concernées.`,
+      },
+      administratif: {
+        sera: "Dans vos applications connectées, hors boîte mail et agenda, votre clone refusera toute action qui en contient un.",
+        attend: "Dans vos applications connectées, hors boîte mail et agenda, une action qui en contient un attend votre accord. Confirmez, et elle sera refusée.",
+        refuse: (mots: string) => `Dans vos applications connectées, hors boîte mail et agenda, votre clone refuse toute action qui contient\u00A0: ${mots}.`,
+      },
+      autre: {
+        sera: "Votre clone refusera certaines actions qui en contiennent un.",
+        attend: "Certaines actions qui en contiennent un attendent votre accord. Confirmez, et elles seront refusées.",
+        refuse: (mots: string) => `Votre clone refuse certaines actions qui contiennent\u00A0: ${mots}.`,
+      },
+    },
+    trouves: (mots: string) => `Mots trouvés\u00A0: ${mots}.`,
+    /** Sous le texte d'une règle qu'on corrige : ses mots venaient de l'ancien texte. */
+    corriger: {
+      proposee: "Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien.",
+      active: "Si vous changez le texte, votre clone cherche de nouveaux mots. Tant qu'il ne les a pas trouvés, cette règle ne bloque rien, sauf si vous aviez donné ses mots en l'ajoutant.",
+    },
+    consigne: "Votre clone suit cette règle, sans mot qui bloque une action.",
+    confirmer: "Confirmer",
+    changer: "Changer les mots",
+    choisir: "Choisir des mots à bloquer",
+    rienBloquer: "Ne rien bloquer",
+    motsRefuses: "Deux lettres au moins par mot, 200 signes en tout, sans parenthèses ni signes de recherche.",
+    /** Le moteur refuse une règle qui porte une donnée sensible, la santé ou un enfant par exemple (contientA, instance.ts). */
+    tropPersonnelle: "Cette règle contient un détail trop personnel. Redites-la avec un mot plus général.",
+    pasPrete: "Votre clone cherche encore les mots.",
+    introuvable: "Cette règle n'existe plus.",
+    dejaConfirmee: "Cette règle est déjà confirmée.",
+  },
+  // La pause du clone par son titulaire (proposé le 25.12.2026, à relire par Julien). Chaque phrase suit le moteur : la décision
+  // d'une action (clone/src/titulaire/autonomie.ts), les envois (mains.ts), les routines (routines.ts), les accords
+  // (validation.ts), les reprises et les questions à choix (reprise.ts, question.ts), les mails en attente (arret.ts). Un
+  // comportement qui change là-bas se corrige ici.
+  pause: {
+    ligne: "Pause",
+    mettre: "Mettre en pause",
+    reprendre: "Reprendre",
+    etats: {
+      marche: "Votre clone travaille selon votre réglage d'autonomie.",
+      pause: "En pause. Aucune action ne part, il répond encore à vos messages.",
+      megga: "Arrêté par MEGGA, qui seul peut le relancer.",
+    },
+    inconnu: "L'état de votre clone ne s'affiche pas.",
+    // Sous le geste, toujours visible : la pause se pose au clic, sans confirmation (choix de Julien du 29.11.2026).
+    details: [
+      {
+        titre: "Ce qui s'arrête",
+        texte: "Les e-mails, les routines, l'usage de vos applications connectées et toute autre action, de votre clone comme de vos agents. Vous pouvez écarter une action à valider, mais ni la valider, ni répondre à une question à choix.",
+      },
+      {
+        titre: "Ce qui est perdu",
+        texte: "La demande en cours, une demande prête à reprendre, les e-mails qui devaient partir pendant la pause et les routines manquées. Une action à valider expire à sa date, une question à choix au bout de 48 heures.",
+      },
+      {
+        titre: "Ce qui continue",
+        texte: "Votre clone et vos agents répondent à vos messages, avec vos crédits. Vos e-mails et votre agenda sont encore lus, et votre clone apprend de ce que vous lui donnez. Votre abonnement court toujours.",
+      },
+    ],
+    avis: {
+      pause: "Votre clone est en pause\u00A0: aucune action ne part, ni de lui ni de vos agents.",
+      megga: "MEGGA a arrêté votre clone. Il reprendra quand MEGGA le relancera.",
+    },
+  },
+  // La question à choix dans le fil (proposé le 25.12.2026, à relire par Julien) : ses états, et pourquoi une réponse est refusée.
+  choix: {
+    repondu: "Répondu",
+    fermee: "Question fermée",
+    /** Pour les lecteurs d'écran, devant l'option choisie. */
+    votreChoix: "Votre choix\u00A0: ",
+    /** Crédits épuisés, plafond atteint, essai fini ou facture impayée : cette page dit lequel. */
+    cloneAttend: "Votre clone est arrêté. Voyez Forfait et crédits, dans les réglages.",
+    agentEnPause: "Cet agent est en pause.",
+    agentArchive: "Cet agent est archivé.",
+  },
   a: "À",
   objet: "Objet",
+  question: "Question",
+  sujet: "Sujet",
   quand: "Quand",
   invites: "Invités",
   plage: (debut: string, fin: string) => `${debut} à ${fin}`,
@@ -664,6 +813,8 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
+  // La réponse à un visiteur (docs/pont-agent-clone.md) : 1 500 signes, comme sur WhatsApp.
+  reponseLongue: "Réponse trop longue : 1 500 signes au plus.",
   // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
   // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BOUTON } from "@/components/clone/fenetre";
+import { BOUTON, BOUTON2 } from "@/components/clone/fenetre";
 import { IconeClone } from "@/components/clone/icones";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import type { ApplicationVue, PageApplications } from "@/lib/clone-applications";
@@ -83,7 +83,7 @@ function Ligne({ e, ouvrir, agir, deconnecter = false }: { e: Entree; ouvrir: ()
         <span className="truncate text-[13.5px] leading-5 text-c-texte-2">{sousTexte(e)}</span>
       </span>
       {lie ? (
-        <button type="button" onClick={agir} className="relative inline-flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-[40px] border-0 bg-transparent px-1 text-[14px] font-medium text-c-vert hover:text-c-vert-vif">
+        <button type="button" onClick={agir} className="relative inline-flex h-9 flex-none cursor-pointer items-center gap-1.5 rounded-[10px] border-0 bg-transparent px-1 text-[14px] font-medium text-c-vert hover:text-c-vert-vif">
           <IconeClone nom="coche" className="size-3.5" />
           {TC.connectee}
         </button>
@@ -92,7 +92,7 @@ function Ligne({ e, ouvrir, agir, deconnecter = false }: { e: Entree; ouvrir: ()
           <button
             type="button"
             onClick={agir}
-            className={`absolute top-1/2 right-3 inline-flex h-9 -translate-y-1/2 cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap opacity-0 transition-[opacity,background-color] duration-150 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-c-trait pointer-coarse:opacity-100 @max-[700px]:hidden text-c-texte`}
+            className="absolute top-1/2 right-3 inline-flex h-9 -translate-y-1/2 cursor-pointer items-center rounded-[10px] border-0 bg-c-creux px-3 text-[14px] font-medium whitespace-nowrap text-c-texte opacity-0 transition-[opacity,background-color] duration-150 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-c-survol pointer-coarse:bg-c-btn2 pointer-coarse:opacity-100 pointer-coarse:shadow-[inset_0_0_0_var(--fin)_var(--c-btn2-trait)] @max-[700px]:hidden"
           >
             {deconnecter ? TC.deconnecter : e.etat === "a_rebrancher" ? TC.reconnecter : TC.connecter}
           </button>
@@ -405,7 +405,7 @@ export function EcranApplications({
                 type="button"
                 aria-pressed="false"
                 onClick={() => setVue({ ou: "connectees" })}
-                className="inline-flex h-12 flex-none cursor-pointer items-center gap-2.5 rounded-[30px] border-0 bg-transparent pr-3 pl-2.5 text-[14.5px] whitespace-nowrap text-c-texte-2 hover:bg-c-carte hover:text-c-texte @max-[700px]:-ml-2.5 @max-[700px]:h-10"
+                className="inline-flex h-12 flex-none cursor-pointer items-center gap-2.5 rounded-[10px] border-0 bg-transparent pr-3 pl-2.5 text-[14.5px] whitespace-nowrap text-c-texte-2 hover:bg-c-carte hover:text-c-texte @max-[700px]:-ml-2.5 @max-[700px]:h-10"
               >
                 <span className="flex">
                   {connectees.slice(0, 4).map((e, i) => (
@@ -493,7 +493,7 @@ export function EcranApplications({
                 « Autoriser les actions » sur un compte Google ou Microsoft en lecture seule, décision de Julien, PR #613). */}
             <div className="flex flex-none flex-wrap items-start justify-end gap-2.5 @max-[700px]:basis-full">
               {branchee(appli) && (
-                <button type="button" onClick={() => setDemande(appli)} className="inline-flex h-9 flex-none cursor-pointer items-center rounded-[40px] border-0 bg-c-champ px-3 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait">
+                <button type="button" onClick={() => setDemande(appli)} className={BOUTON2}>
                   {TC.deconnecter}
                 </button>
               )}

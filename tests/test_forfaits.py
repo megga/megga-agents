@@ -95,3 +95,79 @@ def test_megga_seulement(atelier):
     assert t.put("/atelier/forfaits", headers=client_, json=CATALOGUE).status_code == 403
     assert t.put("/atelier/clients/exemple/abonnement", headers=client_, json={}).status_code == 403
     assert t.put("/atelier/clients/inconnu/abonnement", headers=MEGGA, json={}).status_code == 404
+
+
+PRO = {"id": "pro", "nom": "Pro", "prix_devises": {"USD": 790, "CHF": 800}, "conversations": 800, "remise_annuelle": 20,
+       "recharge": {"conversations": 100, "prix_devises": {"CHF": 120}}}
+EUROS = {"id": "euros", "nom": "En euros", "prix_devises": {"EUR": 10}, "conversations": 10}
+
+
+def test_les_offres_et_la_demande_du_client(atelier):
+    t, client_ = atelier, jeton_client(atelier)
+    lire = lambda: t.get("/atelier/clients/exemple/offres", headers=client_)  # noqa: E731
+    demander = lambda **c: t.put("/atelier/clients/exemple/demande-forfait", headers=client_, json=c)  # noqa: E731
+    assert lire().json()["forfaits"] == [] and demander(forfait="pro", rythme="mensuel").status_code == 422
+    assert t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "forfaits": [ESSENTIEL, PRO, EUROS]}).status_code == 200
+    # Rien ne se montre avant que MEGGA l'ait voulu ; une console d'avant ne change pas ce choix.
+    assert lire().json()["forfaits"] == [] and demander(forfait="pro", rythme="mensuel").status_code == 422
+    catalogue = {**CATALOGUE, "forfaits": [ESSENTIEL, PRO, EUROS]}
+    r = t.put("/atelier/forfaits", headers=MEGGA, json={**catalogue, "proposes": ["essentiel", "pro", "euros", "inconnu"]})
+    assert r.json()["proposes"] == ["essentiel", "pro", "euros"]
+    assert t.put("/atelier/forfaits", headers=MEGGA, json=catalogue).json()["proposes"] == ["essentiel", "pro", "euros"]
+    assert t.put("/atelier/forfaits", headers=MEGGA, json={**catalogue, "proposes": "pro"}).status_code == 422
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["catalogue"]["proposes"] == ["essentiel", "pro", "euros"]
+    # Sans abonnement : les forfaits qui ont un prix dans sa devise, sans repère de prix ni coût.
+    o = lire().json()
+    assert set(o) == {"devise", "actuel", "demande", "forfaits"} and o["devise"] == "USD" and o["actuel"] is None and o["demande"] is None
+    assert [f["id"] for f in o["forfaits"]] == ["essentiel", "pro"]
+    assert o["forfaits"][1] == {"id": "pro", "nom": "Pro", "conversations": 800, "prix": {"mensuel": 790, "annuel": 632}}
+    for faux in ({"forfait": "euros", "rythme": "mensuel"}, {"forfait": "pro", "rythme": "jamais"}, {"forfait": "pro"},
+                 {"forfait": ["pro"], "rythme": "mensuel"}, {"forfait": "pro", "rythme": "mensuel", "prix": 1}):
+        assert demander(**faux).status_code == 422
+    # Une demande ne change rien d'autre ; refaite, elle garde sa date ; une autre la remplace.
+    d = demander(forfait="pro", rythme="annuel").json()["demande"]
+    assert (d["forfait"], d["rythme"]) == ("pro", "annuel") and demander(forfait="pro", rythme="annuel").json()["demande"] == d
+    v = t.get("/atelier/abonnements", headers=MEGGA).json()
+    assert v["clients"] == [] and v["demandes"] == [{"client": "exemple", **{k: d[k] for k in ("forfait", "rythme", "quand")}}]
+    demander(forfait="pro", rythme="mensuel")
+    # Un autre forfait réglé la laisse ; celui qu'elle demande y répond, et elle ne revient pas ensuite.
+    regler = lambda forfait: t.put("/atelier/clients/exemple/abonnement", headers=MEGGA,  # noqa: E731
+                                   json={"forfait": forfait, "statut": "actif", "debut": AUJOURDHUI}).status_code
+    assert regler("essentiel") == 200 and lire().json()["demande"]["forfait"] == "pro"
+    assert demander(forfait="essentiel", rythme="mensuel").status_code == 409  # déjà le sien
+    assert regler("pro") == 200 and lire().json()["demande"] is None
+    assert regler("essentiel") == 200 and lire().json()["demande"] is None
+    # Il la retire lui-même.
+    demander(forfait="pro", rythme="mensuel")
+    assert t.delete("/atelier/clients/exemple/demande-forfait", headers=client_).json()["demande"] is None
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["demandes"] == []
+    # Un forfait qui n'est plus proposé, ou plus au catalogue : sa demande reste la sienne, avec son nom, et il peut la retirer.
+    demander(forfait="pro", rythme="mensuel")
+    t.put("/atelier/forfaits", headers=MEGGA, json={**catalogue, "proposes": ["essentiel"]})
+    assert [f["id"] for f in lire().json()["forfaits"]] == ["essentiel"] and lire().json()["demande"]["nom"] == "Pro"
+    t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "forfaits": [ESSENTIEL]})
+    assert lire().json()["demande"]["nom"] == "pro"
+    assert t.delete("/atelier/clients/exemple/demande-forfait", headers=client_).json()["demande"] is None
+
+
+def test_la_demande_reste_a_son_entreprise(atelier):
+    t, client_ = atelier, jeton_client(atelier)
+    nouveau_client(t, id="autre", whatsapp={"numero_id": "100000000000009"})
+    t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "forfaits": [ESSENTIEL, PRO], "proposes": ["essentiel", "pro"]})
+    for appel in (t.get("/atelier/clients/autre/offres", headers=client_), t.delete("/atelier/clients/autre/demande-forfait", headers=client_),
+                  t.put("/atelier/clients/autre/demande-forfait", headers=client_, json={"forfait": "pro", "rythme": "mensuel"})):
+        assert appel.status_code == 404
+    assert t.get("/atelier/clients/exemple/offres").status_code == 401
+
+
+def test_sous_contrat_le_catalogue_ne_s_applique_pas(atelier):
+    t, client_ = atelier, jeton_client(atelier)
+    t.put("/atelier/forfaits", headers=MEGGA, json={**CATALOGUE, "forfaits": [ESSENTIEL, PRO], "proposes": ["essentiel", "pro"]})
+    corps = {"forfait": "pro", "rythme": "mensuel"}
+    assert t.put("/atelier/clients/exemple/demande-forfait", headers=client_, json=corps).status_code == 200
+    r = t.put("/atelier/clients/exemple/contrat", headers=MEGGA, json={
+        "contrat": {"prix_mensuel": 3500, "devise": "USD", "conversations": 4000}, "abonnement": {"statut": "actif", "debut": AUJOURDHUI}})
+    assert r.status_code == 200, r.text
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["demandes"] == []  # le contrat y a répondu
+    assert t.get("/atelier/clients/exemple/offres", headers=client_).json()["forfaits"] == []
+    assert t.put("/atelier/clients/exemple/demande-forfait", headers=client_, json=corps).status_code == 422

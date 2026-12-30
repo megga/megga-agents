@@ -20,9 +20,9 @@ const ACTIONS_TEL = "max-[700px]:*:flex-1";
 /** Le corps du bento (la toile, .ap-corps) : il défile dans sa hauteur, sous une barre fine. */
 export const CORPS = "flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]";
 /** Le champ d'une réponse (la toile, .ap-champ) ; court : ce qui cloche dans l'autre. */
-export const CHAMP = "w-full flex-none resize-none rounded-xl bg-c-fond px-3.5 py-3 text-[15px] leading-[22px] text-c-texte outline-none";
+export const CHAMP = "w-full flex-none resize-none rounded-xl bg-c-creux px-3.5 py-3 text-[15px] leading-[22px] text-c-texte transition-shadow duration-200 ease-[ease] outline-none focus:bg-c-carte focus:shadow-[inset_0_0_0_1px_var(--c-accent)]";
 /** L'étiquette d'une étape (la toile, .a-tag) : la dimension d'une question, le nom du jeu. */
-export const TAG = "self-start rounded-full bg-c-champ px-2.5 py-1 text-[12px] leading-4 font-medium";
+export const TAG = "self-start rounded-full bg-c-creux px-2.5 py-1 text-[12px] leading-4 font-medium";
 
 /** Un appel qui rend aussi le statut : 409, la question n'est plus ouverte (répondue ailleurs). */
 async function envoyer(corps: unknown): Promise<{ statut: number; corps: Record<string, unknown> }> {
@@ -38,7 +38,7 @@ async function lireQuestions(): Promise<QuestionSeance[]> {
 
 export function BoutonFermer({ fermer }: { fermer: () => void }) {
   return (
-    <button type="button" aria-label={A.fermer} onClick={fermer} className="-mr-2.5 grid size-10 flex-none place-items-center rounded-xl text-c-texte-3 hover:bg-c-champ hover:text-c-texte">
+    <button type="button" aria-label={A.fermer} onClick={fermer} className="-mr-2.5 grid size-10 flex-none place-items-center rounded-xl text-c-texte-3 hover:bg-c-creux hover:text-c-texte">
       <IconeClone nom="retirer" className="size-5" />
     </button>
   );
@@ -48,7 +48,7 @@ export function Segments({ total, faits }: { total: number; faits: number }) {
   return (
     <div className="flex flex-1 gap-1.5" aria-hidden="true">
       {Array.from({ length: total }, (_, j) => (
-        <i key={j} className="h-1 flex-1 overflow-hidden rounded bg-c-champ">
+        <i key={j} className="h-1 flex-1 overflow-hidden rounded bg-c-piste">
           <b className="block h-full rounded bg-c-accent transition-[width] duration-[550ms] ease-[cubic-bezier(.22,1,.36,1)]" style={{ width: j < faits ? "100%" : "0%" }} />
         </i>
       ))}
@@ -71,7 +71,7 @@ export function Fin({ avant, apres, phrase, suite }: { avant: number; apres: num
         </span>
         <span className="text-[13px] leading-[18px] font-medium text-c-texte-2">{A.libelle}</span>
       </div>
-      {x !== 0 && <span className={`ap-pop rounded-full bg-c-champ px-3 py-1.5 text-[13px] leading-[18px] font-medium tabular-nums [animation-delay:.5s] ${x > 0 ? "text-c-vert-vif" : "text-c-ambre"}`}>{signe(x)}</span>}
+      {x !== 0 && <span className={`ap-pop rounded-full bg-c-creux px-3 py-1.5 text-[13px] leading-[18px] font-medium tabular-nums [animation-delay:.5s] ${x > 0 ? "text-c-vert-vif" : "text-c-ambre"}`}>{signe(x)}</span>}
       <div className={`ap-entre mt-3.5 flex justify-center gap-2.5 [animation-delay:.2s] ${ACTIONS_TEL}`}>{suite}</div>
     </div>
   );
@@ -258,7 +258,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                   }
                 }}
                 className={`${CHAMP} min-h-[120px] ${secousse ? "ap-faux" : ""}`}
-                style={faux ? { boxShadow: "inset 0 0 0 var(--fin) #d2372d" } : undefined}
+                style={faux ? { boxShadow: "inset 0 0 0 var(--fin) var(--c-rouge-texte)" } : undefined}
               />
               {refus && (
                 <span role="alert" className="-mt-1.5 text-[13px] leading-[18px] font-medium text-c-rouge">
@@ -290,7 +290,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                   <span>{A.noms[retour.d]}</span>
                   <span className="text-c-texte-2 tabular-nums">{retour.a} %</span>
                 </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-champ">
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-c-piste">
                   <i className="ap-de block h-full rounded-full bg-c-accent" style={{ "--de": `${retour.de}%`, "--a": `${retour.a}%`, width: `${retour.a}%` } as CSSProperties} />
                 </div>
               </div>

@@ -1,5 +1,5 @@
-"""Les tables propres à l'atelier, que noyau/stockage.py (preparer) ne connaît pas : les abonnements et leurs recharges,
-le parrainage, les états des alertes, le registre des événements de Stripe, la fiche et le logo des entreprises.
+"""Les tables propres à l'atelier, que noyau/stockage.py (preparer) ne connaît pas : les abonnements, leurs recharges et
+les forfaits demandés, le parrainage, les états des alertes, le registre des événements de Stripe, la fiche et le logo des entreprises.
 
 L'import d'un export les crée par ici quand l'export les nomme (stockage.TABLES_D_AILLEURS) : la restauration d'un
 export de l'atelier (phase 5 de la base chez Cloudflare ; plan, 6.4).
@@ -30,4 +30,5 @@ def preparer(url: str) -> list[str]:
 
 # Les noms, pour l'essai qui vérifie que stockage.TABLES_D_AILLEURS n'en oublie aucune.
 NOMS = frozenset({"megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
-                  "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures"})
+                  "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures",
+                  "megga_demandes_forfait"})

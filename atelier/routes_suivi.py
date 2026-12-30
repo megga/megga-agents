@@ -106,6 +106,9 @@ def monter(r: APIRouter, *, identite, bd, client_de, zone_de, porte, versions, r
                 raise Refus(409, f"suivi indisponible : {e}") from e
             sortie = {**resume(c, derniere, None, canal.bref(inst, c.get("current_version"))), "periode_jours": jours,
                       "activite": activite}
+        if qui.role != "megga" and isinstance(activite, dict):
+            # Les jetons par modèle, croisés avec le montant du paiement à l'usage, diraient la marge de MEGGA.
+            sortie["activite"] = {k: v for k, v in activite.items() if k != "modeles"}
         if qui.role == "megga":
             try:
                 sortie["couts"] = couts(activite, await bd(lire_tarifs))

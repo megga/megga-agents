@@ -1,4 +1,4 @@
-// La rédaction d'un workflow écrit comme le titulaire (docs/clone-agent/30-clone-et-workflows.md, lot 1) : un mail à quelqu'un
+// La rédaction d'un workflow écrit comme le titulaire (docs/clone-agent/31-clone-et-workflows.md, lot 1) : un mail à quelqu'un
 // d'autre reçoit ses traits de style et ses préférences, sans aucun nom ; le reste ne reçoit rien du portrait.
 
 import { beforeEach, describe, expect, it } from "vitest";

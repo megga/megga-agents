@@ -4,6 +4,7 @@
 
 import type { DonneesCourriel } from "../../commun/courriels";
 import { PARRAINAGE } from "../../commun/offres";
+import { figerRemboursables } from "./abonnement";
 import { envoyerParrainage, lienConsole } from "./courriels";
 import type { Magasin } from "./magasin";
 
@@ -59,6 +60,7 @@ export async function offrir(m: Magasin, cle: string, credits: number, raison: R
   m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", e, Date.now());
   if (credits) {
     m.periode();
+    figerRemboursables(m);
     m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
     m.compter("credits_offerts_recus", credits);
   }

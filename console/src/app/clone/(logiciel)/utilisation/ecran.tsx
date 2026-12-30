@@ -2,6 +2,7 @@
 
 import { type PointerEvent, useId, useState } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
+import { BASCULE, BASCULE_PASTILLE, basculeChoix } from "@/components/clone/styles";
 import { type AgentVu, couleurDe, specialiteDe } from "@/lib/clone-agents";
 import { type Devise, prix } from "@/lib/clone-paiement";
 import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, type Ligne, minutesRendues, nb, numeroAgent, type Utilisation, vueDe } from "@/lib/clone-utilisation";
@@ -147,7 +148,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
         <div
           role="tablist"
           aria-label={U.repartition}
-          className="relative grid flex-none grid-cols-2 rounded-[80px] bg-c-fond p-1 @max-[700px]:w-full"
+          className={`${BASCULE} flex-none @max-[700px]:w-full`}
           onKeyDown={(e) => {
             if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
             e.preventDefault();
@@ -158,7 +159,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
         >
           <span
             aria-hidden="true"
-            className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-bleu transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)]"
+            className={`${BASCULE_PASTILLE} w-[calc((100%-6px)/2)]`}
             style={{ transform: vue === "applications" ? "translateX(100%)" : "none" }}
           />
           {(["agents", "applications"] as const).map((v) => (
@@ -171,7 +172,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
               aria-controls={`${id}-panneau`}
               tabIndex={vue === v ? 0 : -1}
               onClick={() => changer(v)}
-              className={`relative z-[1] h-8 rounded-full px-3 text-[13.5px] font-semibold whitespace-nowrap transition-colors duration-[250ms] ${vue === v ? "text-white" : "text-c-texte-2 hover:text-c-texte"}`}
+              className={basculeChoix(vue === v)}
             >
               {v === "agents" ? U.agents : U.applications}
             </button>
@@ -180,7 +181,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
       </div>
 
       {total > 0 && (
-        <div role="img" aria-label={U.jauge(nb(u.jauge.utilises), nb(total))} className="mt-3.5 h-2 overflow-hidden rounded-full bg-c-jauge-fond">
+        <div role="img" aria-label={U.jauge(nb(u.jauge.utilises), nb(total))} className="mt-3.5 h-2 overflow-hidden rounded-full bg-c-piste">
           <div
             key={vue}
             className="ut-rempli flex h-full overflow-hidden rounded-full"
@@ -199,7 +200,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
           <div className="relative grid h-[120px] gap-[var(--g)] @max-[700px]:h-[96px]" style={{ gridTemplateColumns: `repeat(${jours.length}, minmax(0, 1fr))` }}>
             {jours.map((j, i) => {
               // Les jours à venir : une piste claire, rien à survoler.
-              if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-[color-mix(in_srgb,var(--c-texte)_2.5%,var(--c-carte))]" />;
+              if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[5px] bg-c-survol" />;
               const morceaux = series.filter((s) => s.parJour[i] > 0).reverse();
               return (
                 <button
@@ -211,7 +212,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
                   onFocus={(e) => auClavier(e.currentTarget) && setJourSurvol(i)}
                   onBlur={() => setJourSurvol(-1)}
                   onClick={() => setJourFixe(jourFixe === i ? -1 : i)}
-                  className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors bg-[var(--ut-jour)] ${i === jour ? "[--ut-jour:color-mix(in_srgb,var(--c-texte)_9%,var(--c-carte))]" : "[--ut-jour:color-mix(in_srgb,var(--c-texte)_4.5%,var(--c-carte))] hover:[--ut-jour:color-mix(in_srgb,var(--c-texte)_9%,var(--c-carte))]"}`}
+                  className={`flex h-full min-w-0 flex-col justify-end rounded-[5px] transition-colors bg-[var(--ut-jour)] ${i === jour ? "[--ut-jour:var(--c-eteint)]" : "[--ut-jour:var(--c-creux)] hover:[--ut-jour:var(--c-eteint)]"}`}
                 >
                   {parJour[i] > 0 && (
                     <span
@@ -252,7 +253,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
         </div>
 
         {lignes.length > 0 && (
-          <div className="min-w-0 pt-2.5 shadow-[inset_0_var(--fin)_0_var(--c-champ-5)]">
+          <div className="min-w-0 pt-2.5 shadow-[inset_0_var(--fin)_0_var(--c-separateur)]">
             <div key={vue} className="-mx-1.5 grid max-h-[162px] grid-cols-2 content-start gap-x-5 gap-y-0.5 overflow-y-auto px-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:max-h-[198px] @max-[700px]:grid-cols-1">
               {lignes.map((l, k) => {
                 const valeur = jour >= 0 ? l.parJour[jour] : l.credits;
@@ -267,7 +268,7 @@ export function EcranUtilisation({ u, essai = false, sansAbonnement = false, arr
                     onPointerLeave={(e) => souris(e) && setSurvol("")}
                     onClick={() => setChoisi(choisi === l.id ? "" : l.id)}
                     className={`ut-ligne flex min-h-[34px] w-full items-center gap-2.5 rounded-[12px] py-[3px] pr-2.5 pl-[3px] text-left transition-[background-color,opacity] duration-[250ms] ${
-                      enAvant === l.id ? "bg-c-eleve [--ut-sous:var(--c-eleve)]" : "[--ut-sous:var(--c-carte)] hover:bg-c-eleve hover:[--ut-sous:var(--c-eleve)]"
+                      enAvant === l.id ? "bg-c-survol [--ut-sous:var(--c-survol)]" : "[--ut-sous:var(--c-carte)] hover:bg-c-survol hover:[--ut-sous:var(--c-survol)]"
                     } ${enAvant && enAvant !== l.id ? "opacity-[.42]" : ""}`}
                     // Les premières lignes arrivent l'une après l'autre ; au-delà de la huitième, toutes ensemble.
                     style={{ animationDelay: `${Math.min(k, 8) * 45}ms` }}

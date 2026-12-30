@@ -1,8 +1,8 @@
-# 30. Le clone dans les workflows
+# 31. Le clone dans les workflows
 
 Cadrage du 25.12.2026, demandé par Thomas. Dans un workflow, le clone tient trois rôles : il le lance à la demande de la personne, il écrit les messages comme elle, et il lui présente ce qui doit partir. Il ne décide jamais seul qu'un message part.
 
-Le deuxième rôle manquait. Un workflow écrivait dans la langue de la personne, sans rien savoir de sa façon d'écrire. Le lot 1, livré avec ce document, le corrige. Les lots 2 à 5 restent à faire, dans cet ordre.
+Le deuxième rôle manquait. Un workflow écrivait dans la langue de la personne, sans rien savoir de sa façon d'écrire. Le lot 1, livré avec ce document, le corrige. Les lots 2 et 4 ont été livrés à part le 29.12.2026. Les lots 3 et 5 restent à faire.
 
 Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 workflows (`29-plan-80-workflows.md`) et les leviers 2 et 5 de `../clones-et-agents.md`.
 
@@ -19,7 +19,7 @@ Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 
 
 Les neuf workflows sans application : `relance-facture`, `fixer-rendez-vous`, `preparer-rendez-vous`, `rappel-rendez-vous`, `compte-rendu`, `accueil-salarie`, `pieces-manquantes`, `decliner-contenu`, `rediger-annonces`. Ils se servent des comptes de la personne (boîte mail, agenda) ou de rien.
 
-Un workflow part quand la personne le demande : le clone ou un agent le choisit et remplit son entrée. Deux partent aussi en routine. Aucun écran ne montre la liste des workflows, ni leur prix.
+Un workflow part quand la personne le demande : le clone ou un agent le choisit et remplit son entrée. Deux partent aussi en routine. La fiche de chaque agent montre ceux qu'il sait mener, avec leur prix (`30-workflows-a-l-ecran.md`).
 
 Chaque rédaction et chaque extraction coûtent 2 crédits, et la demande 1. Un lancement coûte donc 3 crédits pour 73 workflows sur 88. Trois workflows qui parcourent une liste peuvent en coûter 23.
 
@@ -27,7 +27,7 @@ Chaque rédaction et chaque extraction coûtent 2 crédits, et la demande 1. Un 
 
 ### Il lance
 
-C'est en place. Le clone comprend la demande, choisit le workflow, et un agent spécialisé peut le faire à sa place. Il reste à montrer à la personne ce que son clone sait faire et ce que cela coûte (lot 2).
+C'est en place. Le clone comprend la demande, choisit le workflow, et un agent spécialisé peut le faire à sa place. La fiche du clone montre à la personne ce qu'il sait faire et ce que cela coûte (lot 2).
 
 ### Il écrit comme la personne
 
@@ -49,7 +49,7 @@ Des workflows écrivent aussi par extraction, sans le style. Cinq en tirent un t
 
 ### Il présente ce qui doit partir
 
-« À valider » montre chaque action et qui l'a préparée. Quand un workflow prépare dix messages, le moteur sait déjà les valider d'un coup (`POST /a-valider/workflow`), mais aucun bouton ne l'appelle (lot 2).
+« À valider » montre chaque action et qui l'a préparée. Quand un workflow prépare dix messages, le bouton « Tout valider » les envoie ensemble une fois chaque carte ouverte (lot 2, `30-workflows-a-l-ecran.md`).
 
 ## Ce qui ne bouge pas
 
@@ -77,10 +77,10 @@ Thomas a demandé d'avancer en autonomie. Pour chaque point, l'option recommand�
 | Lot | Ce qu'il apporte | Où | État |
 |---|---|---|---|
 | 1. La voix du clone | Un mail à quelqu'un d'autre reçoit le style et les préférences | `clone/src/titulaire/lectures.ts` (`styleSeul`), `formules.ts`, `workflows.ts` (`rediger`), `commun/workflows.ts` (`ecritAQuelquUn`) | fait et relu |
-| 2. Les écrans | La liste des workflows d'un agent avec leur prix, et le bouton qui valide ensemble les messages d'un lancement | console, et une lecture du catalogue | à faire, textes à relire par Julien |
+| 2. Les écrans | La liste des workflows d'un agent avec leur prix, et le bouton qui valide ensemble les messages d'un lancement | `30-workflows-a-l-ecran.md` | fait le 29.12.2026, textes à relire par Julien |
 | 3. L'essai sur un vrai compte | Les neuf workflows joués une fois chacun sur un compte de Thomas, avec le coût mesuré | compte d'essai, voir `29-essais-comptes.md` | à faire avant la beta |
-| 4. Le relais | Le résultat d'un agent arrive au clone, qui prépare l'envoi | `routines.ts`, `delegation.ts` | à faire, avec relecture de sécurité |
-| 5. Les routines à entrée figée | Une relance hebdomadaire vers un destinataire choisi par la personne | `commun/workflows.ts`, `routines.ts` | à faire, après le lot 4 |
+| 4. Le relais | Le résultat d'un agent arrive au clone, qui prépare l'envoi | `routines.ts`, levier 5 de `../clones-et-agents.md` | fait le 29.12.2026 |
+| 5. Les routines à entrée figée | Une relance hebdomadaire vers un destinataire choisi par la personne | `commun/workflows.ts`, `routines.ts` | à faire |
 
 Le lot 3 est le plus important avant le 7 janvier. Aucun workflow n'a encore été joué de bout en bout par une vraie personne : les essais tournent sur des modèles et des boîtes inventés.
 

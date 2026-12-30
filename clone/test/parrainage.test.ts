@@ -99,7 +99,7 @@ describe("la naissance avec un code", () => {
     const [c] = await vers("theme-p@exemple.fr");
     expect(c.html).toContain('name="supported-color-schemes" content="dark only"');
     expect(c.html).toContain("#121416");
-    expect(c.html).toContain("https://megga-ai.api-963.workers.dev/courriels/logo-bandeau.png");
+    expect(c.html).toContain("https://megga.ai/courriels/logo-bandeau.png");
     expect(c.html).not.toContain("-clair.png");
     expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });

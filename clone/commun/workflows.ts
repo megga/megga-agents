@@ -826,7 +826,7 @@ export const FICHIERS: Record<string, unknown> = {
 /**
  * Le texte de cette étape part-il par mail chez quelqu'un d'autre que le titulaire ? Le graphe le dit : une correspondance prend
  * ce texte pour corps, et son adresse n'est pas celle du titulaire. Un rapport qu'il reçoit, un ticket, une page ou un article
- * n'en sont pas : leur forme vient de la demande, jamais de sa façon d'écrire à quelqu'un (docs/clone-agent/30-clone-et-workflows.md).
+ * n'en sont pas : leur forme vient de la demande, jamais de sa façon d'écrire à quelqu'un (docs/clone-agent/31-clone-et-workflows.md).
  */
 export const ecritAQuelquUn = (g: Graphe, etape: string): boolean =>
   toutesLesEtapes(g).some((e) => {

@@ -1,6 +1,7 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
+import { exporter as exporterPont } from "./pont";
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
@@ -215,7 +216,7 @@ const lignesDeStyle = (
 ];
 
 /**
- * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/30-clone-et-workflows.md) : ni fait, ni exemple, ni
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/31-clone-et-workflows.md) : ni fait, ni exemple, ni
  * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
  * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
  * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
@@ -243,7 +244,7 @@ export async function dossier(
   parSens = true,
   exclure: Set<number> = new Set(),
   consignes: (d: Dossier) => string = consignesClone,
-): Promise<{ stable: string; variable: string; exemptes?: Exemptes }> {
+): Promise<{ stable: string; variable: string; /** La première ligne de `variable`, seule : l'heure du titulaire (pont.ts). */ heure: string; exemptes?: Exemptes }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -369,7 +370,7 @@ export async function dossier(
   // L'heure locale ouvre la partie variable ; le dossier tient dans ce qui reste du budget.
   const heure = `Local time now: ${maintenant.heure}.`;
   const tour = dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER - heure.length - 1);
-  return { stable, variable: tour ? `${heure}\n${tour}` : heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
+  return { stable, variable: tour ? `${heure}\n${tour}` : heure, heure, ...(metiers.length ? { exemptes: { metiers } } : {}) };
 }
 
 /**
@@ -625,6 +626,8 @@ export async function exporter(m: Magasin) {
     journal: await journal(m, -1),
     causes,
     a_valider: await aValider(m),
+    // Les questions de l'agent d'une entreprise et les réponses validées (docs/pont-agent-clone.md).
+    pont: await exporterPont(m),
     notifications: await notifications(m, -1),
     // Les conversations de tous les agents (lot F), aussi longtemps que le titulaire les garde (garde.ts) : chaque échange avec
     // son agent.
