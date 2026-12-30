@@ -99,6 +99,8 @@ describe("les applications du client", () => {
     expect(h).toContain(`>${T.branche}<`);
     expect(h).toContain(`aria-label="${T.brancherNommee("Boîte mail")}"`);
     expect(h).not.toContain(`aria-label="${T.brancherNommee("Agenda")}"`);
+    expect(h).toContain(`aria-label="${T.debrancherNommee("Agenda")}"`);
+    expect(h).not.toContain(`aria-label="${T.debrancherNommee("Boîte mail")}"`);
     expect(h).toContain(`href="/accueil/${CLIENT}"`);
     expect(simule.appels).toEqual([{ chemin: `/atelier/clients/${CLIENT}/outils`, client: CLIENT }]);
   });

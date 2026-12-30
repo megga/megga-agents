@@ -130,6 +130,7 @@ export const accueil = {
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
   extrait,
   outils: (client: string) => appel<{ outils: { id: string; titre: string; description: string; branche: boolean }[] }>(client, "/outils", "GET"),
+  debrancherOutil: (client: string, outil: string) => appel<unknown>(client, `/outils/${encodeURIComponent(outil)}/compte`, "DELETE", undefined, ATTENTE_ACTIVER_MS),
   lienOutil: (client: string, outil: string, retour: string | null) =>
     appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
   // pilotage : hors Cloudflare, un ordre signé part à l'installation, qui l'applique à son prochain relevé.
