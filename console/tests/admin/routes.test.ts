@@ -45,6 +45,7 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "clients/[id]/logo/image/route.ts", methodes: ["GET"], droit: "clients.voir", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/abonnement/route.ts", methodes: ["PUT", "DELETE"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/depassement/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
+  { fichier: "clients/[id]/demande-forfait/route.ts", methodes: ["DELETE"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/recharges/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/stripe/lien/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/stripe/portail/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },

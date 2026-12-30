@@ -1,5 +1,6 @@
 import "server-only";
 import type { ChoixDepassement, ReglageDepassement } from "@/lib/depassement";
+import type { DemandeForfait } from "@/lib/offres";
 import { Refus } from "@/lib/agents";
 import { estChamp, type ChampErreur } from "./champs";
 import type { Devise, FactureAtelier } from "./argent-devises";
@@ -78,7 +79,14 @@ export type Forfait = {
   remise_annuelle: number;
   recharge: { conversations: number; prix: number; prix_devises?: PrixDevises | null } | null;
 };
-export type CatalogueForfaits = { devise: string; multiplicateur: number; forfaits: Forfait[]; retour_paiement?: string };
+export type CatalogueForfaits = {
+  devise: string;
+  multiplicateur: number;
+  forfaits: Forfait[];
+  retour_paiement?: string;
+  /** Les forfaits que les entreprises voient dans leur espace ; absent d'un atelier d'avant le 29.12.2026. */
+  proposes?: string[];
+};
 export type StatutAbonnement = "essai" | "actif" | "retard" | "parti";
 export type Abonnement = { forfait: string; rythme: "mensuel" | "annuel"; statut: StatutAbonnement; debut: string; seuil_recharge: number | null };
 /** Le contrat d'une entreprise au palier Entreprise (atelier/forfaits.py, 25.12.2026) : des chiffres négociés, hors du catalogue. */
@@ -163,6 +171,8 @@ export type VuePayants = {
   catalogue: CatalogueForfaits;
   clients: LignePayant[];
   totaux: TotauxPayants;
+  /** Les forfaits demandés sans réponse, les plus anciens d'abord ; absents d'un atelier d'avant le 29.12.2026. */
+  demandes?: ({ client: string } & DemandeForfait)[];
   releve_lisible: boolean;
 };
 export type Alerte = { quand: number | null; genre: string; detail: string; resolue?: number | null }; // quand : inconnu d'une installation sans relevé
@@ -542,6 +552,7 @@ export const atelier = {
   reglerPropositions: (corps: Corps) => ecrire<Propositions>("/propositions", "PUT", corps),
   forfaits: () => lire<CatalogueForfaits>("/forfaits"),
   reglerForfaits: (corps: Corps) => ecrire<CatalogueForfaits>("/forfaits", "PUT", corps),
+  ecarterDemandeForfait: (id: string) => ecrire<unknown>(`${c(id)}/demande-forfait`, "DELETE"),
   payants: () => lire<VuePayants>("/abonnements"),
   factures: (jours = 31) => lire<VueFactures>(`/factures?jours=${jours}`),
   /** vu : les montants que l'écran a montrés, quand le geste change ce que Stripe encaisse ; l'atelier refuse s'il en calcule d'autres. */

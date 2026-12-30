@@ -67,7 +67,8 @@ FORFAITS = {"devise": "USD", "multiplicateur": 3, "forfaits": [
     {"id": "essentiel", "nom": "Essentiel", "prix_mensuel": 290, "conversations": 200, "remise_annuelle": 20,
      "recharge": {"conversations": 100, "prix": 120}},
     {"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 600, "remise_annuelle": 20,
-     "recharge": {"conversations": 250, "prix": 290}}]}
+     "recharge": {"conversations": 250, "prix": 290}}],
+    "proposes": ["essentiel", "pro"]}
 ABONNEMENTS = {
     "boulangerie-essai": {"forfait": "essentiel", "statut": "actif", "seuil_recharge": 60},
     "garage-essai": {"forfait": "pro", "statut": "retard"},
