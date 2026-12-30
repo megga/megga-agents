@@ -92,6 +92,13 @@ describe("le sas : une valeur fixe n'est pas un nom, le reste est masqué comme 
       expect(pseudonymiser(t, nouvelleTable(), [], false, VALEURS_FIXES).texte, t).not.toMatch(/Rochat|Rossi|Paul|Martin|Keller|Anna/);
   });
 
+  it("un nom de famille qui est aussi un mot courant reste masqué après un titre", () => {
+    for (const t of ["Madame Avril", "Monsieur Mars a payé", "Bonjour Madame Belle,", "Gentile Signora Bonne", "Dear Sir Mars", "Contrat de Signore Bien", "Madame Avril Rochat", "Monsieur\nMars"])
+      for (const lu of [t, JSON.stringify({ corps: t, n: 1 })])
+        expect(pseudonymiserLu(lu, nouvelleTable(), [], false, VALEURS_FIXES).texte, lu).not.toMatch(/Avril|Mars|Belle|Bonne|Bien|Rochat/);
+    for (const t of ["Bonjour Madame", "Bonjour Madame, merci", "Cher Monsieur, Voici la facture"]) expect(masques(t, VALEURS_FIXES), t).toBe(0);
+  });
+
   it("deux titres de suite : le nom qui les suit reste masqué, en texte comme en JSON", () => {
     for (const t of ["Bonjour Madame\nMonsieur ROCHAT", "Bonjour Madame\n\nMadame ROCHAT vous a répondu.", "Monsieur Madame ROCHAT Paul", "Madame\nMonsieur Claire ROCHAT", "Bonjour Madame Signore", "Bonjour Mesdames Signore"])
       for (const lu of [t, JSON.stringify({ corps: t, n: 1 })])

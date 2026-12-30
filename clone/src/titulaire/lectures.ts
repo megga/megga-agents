@@ -6,7 +6,9 @@ import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../../passerelle/src/pseudonymes";
-import { ditUnPrenom, styleSansNoms } from "./formules";
+import { AUTRE_ECRITURE, ditUnPrenom, styleSansNoms } from "./formules";
+import { liens } from "./bornes";
+import { enForme } from "../../commun/formes-unicode";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -215,13 +217,24 @@ const lignesDeStyle = (
     .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
 ];
 
+/** Une adresse, un lien, ou un nombre de trois chiffres ou plus qui n'est pas une longueur (« 120 mots ») : un code, un prix, un numéro. */
+const porteUneDonnee = (t: string): boolean => {
+  const lu = enForme(t, "NFKC");
+  return (
+    /@|\b(?:arobase|at-zeichen|chiocciola)\b|www\./i.test(lu) ||
+    liens(lu, true).length > 0 ||
+    /\d(?:[\s.,'’/-]?\d){2,}(?![\s.,'’/-]?\d)(?!\s*(?:mots|signes|caract[eè]res|words|characters|w[öo]rter|worte|zeichen|parole|caratteri)(?!\p{L}))/iu.test(lu)
+  );
+};
+
 /**
  * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/31-clone-et-workflows.md) : ni fait, ni exemple, ni
  * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
  * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
  * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
- * d'un autre trait ou la préférence entière. Une ligne de classe A n'y entre pas non plus : elle ferait passer la rédaction
- * sur les modèles maison.
+ * d'un autre trait ou la préférence entière. Une préférence qui porte une adresse, un lien ou un numéro est retirée
+ * (porteUneDonnee) ; chacune est jugée telle qu'elle partirait, signes invisibles ôtés. Une ligne de classe A n'y entre pas
+ * non plus : elle ferait passer la rédaction sur les modèles maison.
  */
 export async function styleSeul(m: Magasin): Promise<string[]> {
   const connus = await m.connus();
@@ -233,8 +246,8 @@ export async function styleSeul(m: Magasin): Promise<string[]> {
   }
   const regles = [];
   for (const r of m.sql<{ texte_c: string; domaine: string | null; registre: string | null }>("SELECT texte_c, domaine, registre FROM regles WHERE active = 1 AND dure = 0 ORDER BY id"))
-    regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: await m.d(r.texte_c, "regles:texte") });
-  return lignesDeStyle(styles, regles.filter((r) => !nomme(r.texte))).filter((l) => !contientA(l));
+    regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: ligne(await m.d(r.texte_c, "regles:texte")) });
+  return lignesDeStyle(styles, regles.filter((r) => !nomme(r.texte) && !AUTRE_ECRITURE.test(r.texte) && !porteUneDonnee(r.texte))).filter((l) => !contientA(l));
 }
 
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */

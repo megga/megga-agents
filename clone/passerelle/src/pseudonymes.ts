@@ -617,7 +617,7 @@ const PAS_DES_NOMS = new Set(
   ).split(" "),
 );
 /**
- * Un titre seul (« Bonjour Madame ») ne nomme personne. Pour la règle des mots à majuscule, qui en passe un, et pour celle du
+ * Un titre seul (« Bonjour Madame ») ne nomme personne ; suivi d'un mot à majuscule, si. Pour la règle des mots à majuscule, qui en passe un, et pour celle du
  * prénom annoncé ; jamais pour la règle des titres : ce qui suit un titre est un nom, même s'il commence par un autre titre.
  */
 const TITRES_SEULS = new Set(["Madame", "Monsieur", "Mesdames", "Messieurs", "Madam", "Sir", "Signora", "Signore"]);
@@ -1314,8 +1314,9 @@ function masquer(lue: Lecture, dite: Lecture, table: Table, connus: Connu[], con
     t = remplacer(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:${ENTRE}${MOT_PROPRE})+`, "gu"), (m) => {
       const mots = [...m.matchAll(/\S+/g)];
       let i = 0;
+      // Un mot courant juste après un titre est un nom (« Madame Avril ») : la lecture s'arrête au titre, masqué avec lui.
       for (let titres = 0; i < mots.length; i++) {
-        if (TITRES_SEULS.has(mots[i][0]) ? titres++ > 0 : !PAS_DES_NOMS.has(mots[i][0])) break;
+        if (TITRES_SEULS.has(mots[i][0]) ? titres++ > 0 || PAS_DES_NOMS.has(mots[i + 1]?.[0]) : !PAS_DES_NOMS.has(mots[i][0])) break;
       }
       const reste = mots.length - i;
       if (reste === 0 || (reste === 1 && i === 0)) return null;

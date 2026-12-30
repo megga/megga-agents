@@ -128,8 +128,18 @@ export function formules(valeur: string, ouverture: boolean): string {
 /** Un prénom connu y est-il écrit ? Un prénom qui est aussi un mot (« claire »), seulement avec sa majuscule. */
 export const ditUnPrenom = (t: string): boolean => (sansAccents(t).match(/\p{L}+/gu) ?? []).some((x) => (/^\p{Lu}/u.test(x) ? prenomConnu(x) : prenomClair(x)));
 
-/** Des mots à majuscule d'un ton ou d'une longueur qui ne sont pas des noms (« per Du », « kurze Sätze »). */
-const MOTS_DU_TON = liste("du, sie, ihr, tu, vous, lei, you, form, ton, satz, satze, satzen, worter, worte, zeile, zeilen, absatz, absatze, emoji, emojis");
+/** Des mots à majuscule d'un ton ou d'une longueur qui ne sont pas des noms (« per Du », « kurze Sätze », « Direct »). */
+const MOTS_DU_TON = liste(`
+du, sie, ihr, tu, vous, lei, you, form, ton, satz, satze, satzen, worter, worte, zeile, zeilen, absatz, absatze, emoji, emojis
+tres, plutot, assez, toujours, direct, directe, poli, polie, formel, formelle, informel, informelle, neutre, cordial, cordiale, chaleureux, chaleureuse
+professionnel, professionnelle, simple, amical, amicale, familier, familiere, tutoie, tutoiement, vouvoie, vouvoiement, court, courte, moyen, moyenne, long, longue
+sehr, eher, direkt, hoflich, formell, informell, neutral, herzlich, freundlich, professionell, sachlich, locker, kurz, kurze, mittel, lang, lange
+molto, diretto, diretta, cortese, formale, informale, neutro, cordiale, amichevole, professionale, breve, corto, medio, media, lungo
+very, polite, formal, informal, warm, friendly, professional, casual, short, medium`);
+/** Une lettre d'une autre écriture : aucune liste d'ici ne dirait si c'est un nom. */
+export const AUTRE_ECRITURE = /(?!\p{Script=Latin})\p{L}/u;
+/** Un mot à majuscule, où qu'il soit dans la valeur, qui n'est pas un mot du ton : il peut être un nom. */
+const motInconnu = (valeur: string) => [...valeur.matchAll(/(?<!\p{L})\p{Lu}[\p{L}-]*/gu)].some((x) => !plier(x[0]).split("-").every((y) => MOTS_DU_TON.has(y)));
 
 /**
  * Une description de style pour un texte qui part chez quelqu'un d'autre, sans aucun nom : une ouverture et une clôture gardent
@@ -147,7 +157,7 @@ export const styleSansNoms = (description: string, nomme: (texte: string) => boo
         return dite ? [`${cle}: ${dite}`] : [];
       }
       const dits = trait.split(/\s*,\s*/);
-      const n = dits.findIndex((t) => nomme(t) || [...t.replace(/^\s*\p{L}+\s*:/u, "").trim().matchAll(/(?<=\s)[^\p{L}]*(\p{Lu}[\p{L}-]*)/gu)].some((x) => !plier(x[1]).split("-").every((y) => MOTS_DU_TON.has(y))));
+      const n = dits.findIndex((t, i) => nomme(t) || AUTRE_ECRITURE.test(t) || motInconnu(i ? t : t.replace(/^\s*\p{L}+\s*:/u, "")));
       return n < 0 ? [trait] : n > 0 ? [dits.slice(0, n).join(", ")] : [];
     })
     .join(", ");

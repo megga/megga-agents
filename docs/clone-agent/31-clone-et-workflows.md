@@ -19,7 +19,7 @@ Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 
 
 Les neuf workflows sans application : `relance-facture`, `fixer-rendez-vous`, `preparer-rendez-vous`, `rappel-rendez-vous`, `compte-rendu`, `accueil-salarie`, `pieces-manquantes`, `decliner-contenu`, `rediger-annonces`. Ils se servent des comptes de la personne (boîte mail, agenda) ou de rien.
 
-Un workflow part quand la personne le demande : le clone ou un agent le choisit et remplit son entrée. Deux partent aussi en routine. La fiche de chaque agent montre ceux qu'il sait mener, avec leur prix (`30-workflows-a-l-ecran.md`).
+Un workflow part quand la personne le demande : le clone ou un agent le choisit et remplit son entrée. Deux partent aussi en routine. La fiche d'un agent montre ceux qu'il sait mener, avec leur prix (`30-workflows-a-l-ecran.md`) ; un agent à spécialité libre n'en a pas.
 
 Chaque rédaction et chaque extraction coûtent 2 crédits, et la demande 1. Un lancement coûte donc 3 crédits pour 73 workflows sur 88. Trois workflows qui parcourent une liste peuvent en coûter 23.
 
@@ -33,7 +33,7 @@ C'est en place. Le clone comprend la demande, choisit le workflow, et un agent s
 
 Quand un workflow écrit à quelqu'un d'autre un mail qui part de la boîte de la personne, la rédaction reçoit maintenant les traits de style appris des mails envoyés (ouverture, clôture, ton, longueur, par langue et par registre) et les préférences que la personne a dites ou acceptées. Douze workflows sont dans ce cas. Quatre autres écrivent à quelqu'un d'autre par une application, sans ce style : `repondre-ticket` et `relancer-ticket` (un client du support), `envoyer-a-signer` (le message de la demande de signature), `repondre-litige` (la réponse à un litige de paiement). Le reste, ce sont des rapports pour la personne elle-même, des notes, des posts, des campagnes ou des articles : leur forme vient de la demande.
 
-Elle ne reçoit rien d'autre du portrait : ni fait, ni nom de proche, ni exemple de mail, ni décision passée. Deux raisons. Le texte part chez quelqu'un d'autre. Et la rédaction tourne souvent juste après la lecture d'un contenu écrit par un tiers, qui pourrait chercher à faire sortir une information.
+Elle ne reçoit rien d'autre du portrait : aucun fait que le clone a noté, ni nom de proche, ni exemple de mail, ni décision passée. Deux raisons. Le texte part chez quelqu'un d'autre. Et la rédaction tourne souvent juste après la lecture d'un contenu écrit par un tiers, qui pourrait chercher à faire sortir une information.
 
 Cinq précautions dans le code :
 
@@ -43,13 +43,15 @@ Cinq précautions dans le code :
 - les règles de forme de la demande passent avant le style. Il ne change ni les faits, ni la langue, ni les règles d'envoi ;
 - un style illisible ne perd pas le message : il s'écrit sans lui, et c'est compté.
 
-Trois limites. Une formule absente de la liste n'arrive pas à la rédaction, même sans nom. Un nom que ni le clone ni la passerelle ne reconnaissent peut rester dans une préférence. À l'inverse, une préférence qui nomme un lieu peut être retirée comme si elle nommait une personne.
+Une préférence qui porte une adresse, un lien ou un nombre de trois chiffres ou plus n'arrive pas non plus à la rédaction, sauf si ce nombre est une longueur (« 120 mots »).
+
+Quatre limites. Une formule absente de la liste n'arrive pas à la rédaction, même sans nom. Un nom écrit en minuscules que ni le clone ni la passerelle ne reconnaissent peut rester dans une préférence ou un ton. Une préférence part telle que la personne l'a écrite : une information privée qu'elle y met en toutes lettres part avec elle. À l'inverse, une préférence qui nomme un lieu peut être retirée comme si elle nommait une personne.
 
 Des workflows écrivent aussi par extraction, sans le style. Cinq en tirent un texte court : `rediger-annonces` (ses titres et descriptions), `brouillon-campagne` (l'objet et l'aperçu), `ticket-depuis-mail` (le titre et la description), `envoyer-a-signer` (l'objet) et `creer-affaire` (le titre). D'autres en tirent une liste, de tâches, de thèmes ou de publications : `tache-depuis-mail`, `taches-compte-rendu`, `echeances-mandats`, `affaires-dormantes`, `retours-vers-backlog` et `calendrier-editorial`.
 
 ### Il présente ce qui doit partir
 
-« À valider » montre chaque action et qui l'a préparée. Quand un workflow prépare dix messages, le bouton « Tout valider » les envoie ensemble une fois chaque carte ouverte (lot 2, `30-workflows-a-l-ecran.md`).
+« À valider » montre chaque action et qui l'a préparée. Quand un workflow prépare dix messages, le bouton « Tout valider » envoie ensemble, une fois chaque carte ouverte, ceux qui peuvent partir ainsi ; un message avec une pièce jointe ou un lien jamais donné se valide seul (lot 2, `30-workflows-a-l-ecran.md`).
 
 ## Ce qui ne bouge pas
 
@@ -65,7 +67,7 @@ Thomas a demandé d'avancer en autonomie. Pour chaque point, l'option recommand�
 
 | Question | Retenu | Pourquoi |
 |---|---|---|
-| Que sait la rédaction de la personne ? | Son style et ses préférences seulement | Un message reconnaissable, sans qu'un fait privé puisse partir chez un tiers |
+| Que sait la rédaction de la personne ? | Son style et ses préférences seulement | Un message reconnaissable, sans les faits que le clone a notés sur elle |
 | Comment un agent passe-t-il un travail au clone, sans personne entre les deux ? | Une tâche du clone sans demande de la personne, marquée comme ayant lu un contenu : tout ce qui part est proposé, rien n'est envoyé seul | Un agent a pu lire un mail piégé. Son résultat ne vaut jamais un ordre |
 | Quels workflows en routine ? | Les deux d'aujourd'hui. Les autres attendent une entrée figée par la personne à la création de la routine | Une routine tourne sans elle : le destinataire doit venir d'elle, une fois pour toutes |
 | Valider dix messages d'un coup ? | Oui, pour les messages d'un même lancement, après les avoir vus | Le moteur le permet déjà ; il ne valide que ce qui a été affiché |

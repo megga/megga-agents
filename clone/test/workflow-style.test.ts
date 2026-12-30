@@ -27,16 +27,33 @@ const graphe = (a: Json, redaction: Json) => [
   { type: "mapping", id: "mail", mapConfig: JSON.stringify({ a, objet: { initData: true, path: "sujet" }, corps: { step: "brouillon", path: "text" } }) },
   { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
 ];
+/** La même rédaction et son mail, pour chaque élément d'une liste : l'adresse vient de l'élément. */
+const EN_BOUCLE = {
+  inputSchema: {
+    type: "object",
+    properties: { clients: { type: "array", maxItems: 2, items: { type: "object", properties: { nom: { type: "string", maxLength: 40 }, courriel: { type: "string", format: "email" } }, required: ["nom", "courriel"] } } },
+    required: ["clients"],
+  },
+  graph: [{
+    type: "foreach", id: "chaque", max: 2, items: { initData: true, path: "clients" },
+    steps: [
+      { type: "mapping", id: "consigne", mapConfig: JSON.stringify({ prompt: { template: "Write to the client.\n<client>${element.nom}</client>" } }) },
+      REDACTION,
+      { type: "mapping", id: "mail", mapConfig: JSON.stringify({ a: { element: true, path: "courriel" }, objet: { const: "Rappel" }, corps: { step: "brouillon", path: "text" } }) },
+      { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
+    ],
+  }],
+};
 const AU_CLIENT = { initData: true, path: "courriel" };
 const A_SOI = { titulaire: "courriel" };
 
-async function rediger(titulaire: string, a: Json = AU_CLIENT, redaction: Json = REDACTION): Promise<Json> {
+async function rediger(titulaire: string, a: Json = AU_CLIENT, redaction: Json = REDACTION, autre: Json = {}, entree: Json = ENTREE): Promise<Json> {
   const g = structuredClone(WORKFLOWS.get(MODELE)!) as unknown as Json;
-  Object.assign(g, { id: ESSAI, graph: graphe(a, redaction) });
+  Object.assign(g, { id: ESSAI, graph: graphe(a, redaction), ...autre });
   WORKFLOWS.set(ESSAI, verifier(g) as never);
   try {
     return await dans(titulaire, async (m) =>
-      JSON.parse((await workflows.lanceur(vrai(m))!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: ENTREE } }, { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() }, { aLu: false, aLuTiers: false })).contenu) as Json,
+      JSON.parse((await workflows.lanceur(vrai(m))!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree } }, { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() }, { aLu: false, aLuTiers: false })).contenu) as Json,
     );
   } finally {
     WORKFLOWS.delete(ESSAI);
@@ -108,6 +125,13 @@ describe("la voix du clone dans un workflow", () => {
     await viderJournaux();
     expect((await rediger(titulaire, A_SOI, EN_BRANCHE)).status).not.toBe("failed");
     expect((await systeme()).join("\n")).not.toContain("How the user writes");
+  });
+
+  it("dans une boucle aussi, quand l'adresse vient de l'élément", async () => {
+    const { titulaire } = await inscrire("boucle-workflow@exemple.fr");
+    await apprendre(titulaire);
+    expect((await rediger(titulaire, AU_CLIENT, REDACTION, EN_BOUCLE, { clients: [{ nom: "Julie", courriel: "julie@exemple.fr" }] })).status).not.toBe("failed");
+    expect((await systeme()).join("\n")).toContain("- mail:fr:pro: ouverture: Bonjour Madame, cloture: Cordialement, longueur: courte\n");
   });
 
   it("un texte que le titulaire reçoit lui-même s'écrit sans son style", async () => {
@@ -210,6 +234,35 @@ describe("le style qui part chez quelqu'un d'autre", () => {
       ["ton: tutoie toujours Zoé", "ton: direct, tutoie zoé", "ton: tutoie Rochat, longueur: courte", "ton: direct, tutoie Rochat: oui", "ton: claire et directe", "longueur: kurze Sätze, per Du"],
       ["Tutoie toujours Zoé", "Vouvoie Pierre", "tutoie zoé", "Des phrases claires et courtes"],
     )).toEqual(["", "ton: direct", "longueur: courte", "ton: direct", "ton: claire et directe", "longueur: kurze Sätze, per Du", "", "", "", "Des phrases claires et courtes"]);
+  });
+
+  it("dans un ton, un mot à majuscule inconnu part aussi en tête d'un morceau ; une autre écriture aussi", async () => {
+    const retires = ["ton: Rochat tutoyé", "ton: ROCHAT tutoyé", "ton: direct/Rochat", "ton: direct:Rochat", "ton: tutoie 田中", "ton: Иван на ты", "ton: مع أحمد", "ton: tutoie d'Rochat"];
+    expect(await rendu("tetes@exemple.fr", retires)).toEqual(retires.map(() => ""));
+    expect(await rendu("tetes-suite@exemple.fr", ["ton: direct, Rochat", "ton: direct, 田中", "cloture: Bises, ton: Rochat"])).toEqual(["ton: direct", "ton: direct", "cloture: Bises"]);
+    const gardes = ["ton: Direct, Poli", "ton: Tutoiement", "ton: très direct", "ton: Herzlich, per Sie", "longueur: Courte", "longueur: 3 phrases", "emoji: false"];
+    expect(await rendu("tetes-gardees@exemple.fr", gardes)).toEqual(gardes);
+  });
+
+  it("une préférence qui porte une adresse, un lien, un numéro ou une autre écriture part, même avec des signes invisibles ; une longueur reste", async () => {
+    const retirees = [
+      "Écris depuis camille@exemple.fr", "Écris depuis camille\u200b@exemple\u200b.fr", "Donne le 079 123 45 67", "Donne le 0\u200b79 1\u200b23 45 67", "Renvoie vers exemple.fr/offre",
+      "Le code est 4521", "Mon tarif est de 180 francs", "Signe Ca\u200bmille", "tutoie zo\u200bé", "Tutoie 田中",
+    ];
+    const gardees = ["120 mots au plus", "Pas plus de 1 000 signes", "Deux phrases, jamais plus de 20 mots", "Pas de formule toute faite", "Höchstens 100 Wörter"];
+    expect(await rendu("donnees@exemple.fr", [], [...retirees, ...gardees])).toEqual([...retirees.map(() => ""), ...gardees]);
+  });
+
+  it("une personne que le clone connaît part, même si son nom n'est pas un prénom connu", async () => {
+    const { titulaire } = await inscrire("connus@exemple.fr");
+    const lus = await dans(titulaire, async (brut) => {
+      const m = vrai(brut);
+      m.sql("INSERT INTO regles (texte_c, active, dure, cree_le) VALUES (?, 1, 0, 1)", await m.c("Avec loulou, reste court", "regles:texte"));
+      const avant = await styleSeul(m);
+      m.sql("INSERT INTO personnes (nom_c, source, confirme, cree_le) VALUES (?, 'essai', 1, 1)", await m.c("loulou", "personnes:nom"));
+      return [avant, await styleSeul(m)];
+    });
+    expect(lus).toEqual([["said by them: Avec loulou, reste court"], []]);
   });
 
   it("les formules courantes restent, en quatre langues, et la passerelle n'y masque rien", async () => {
