@@ -173,13 +173,24 @@ const motsDuNom = (nom: string) =>
     .split(/[^A-Z0-9]+/)
     .filter(Boolean);
 
-/** Les mots d'un nom d'outil qui s'adressent à quelqu'un : un message, une invitation, un partage. */
-const S_ADRESSE = new Set([
-  "SEND", "REPLY", "FORWARD", "INVITE", "SHARE", "NOTIFY", "MESSAGE", "MESSAGES", "DM", "EMAIL", "MAIL", "SMS",
-  "ENVOYER", "REPONDRE", "INVITER", "PARTAGER", "TRANSFERER",
+/**
+ * Une écriture chez un outil tiers qui s'adresse à quelqu'un, d'après son nom : la carte dit que le sas n'a pas lu à qui. Les
+ * verbes d'envoi suffisent. Un objet que d'autres voient (un message, un commentaire, un accès, une publication) compte aussi,
+ * sauf si l'outil ne fait que le ranger ou l'ôter (« GMAIL_DELETE_MESSAGE »).
+ */
+const ENVOIS = new Set([
+  "SEND", "REPLY", "FORWARD", "INVITE", "SHARE", "SHARING", "NOTIFY", "TWEET", "PUBLISH", "ASSIGN",
+  "ENVOYER", "REPONDRE", "INVITER", "PARTAGER", "TRANSFERER", "PUBLIER", "COMMENTER",
 ]);
-/** Une écriture chez un outil tiers qui s'adresse à quelqu'un, d'après son nom : la carte dit que le sas n'a pas lu à qui. */
-export const sAdresse = (nom: string): boolean => motsDuNom(nom).some((x) => S_ADRESSE.has(x));
+const VUS_PAR_D_AUTRES = new Set([
+  "MESSAGE", "MESSAGES", "DM", "EMAIL", "MAIL", "SMS", "COMMENT", "COMMENTS", "TICKET", "TICKETS", "EVENT", "EVENTS", "BOOKING", "BOOKINGS",
+  "MEETING", "MEETINGS", "APPOINTMENT", "ATTENDEE", "ATTENDEES", "MEMBER", "MEMBERS", "PERMISSION", "PERMISSIONS", "POST",
+]);
+const RANGEMENTS = new Set(["DELETE", "REMOVE", "TRASH", "ARCHIVE", "MARK", "MOVE", "SUPPRIMER", "EFFACER", "RETIRER", "DEPLACER"]);
+export function sAdresse(nom: string): boolean {
+  const mots = motsDuNom(nom);
+  return mots.some((x) => ENVOIS.has(x)) || (mots.some((x) => VUS_PAR_D_AUTRES.has(x)) && !mots.some((x) => RANGEMENTS.has(x)));
+}
 
 /**
  * Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, jamais un moyen de payer (le

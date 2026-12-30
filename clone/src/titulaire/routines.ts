@@ -291,7 +291,7 @@ export const travaille = (m: Magasin, agent: number) => agent === PREMIER || peu
 /** Le clone ne se passe pas le relais à lui-même. */
 const relaisDuClone = { statut: 400 as const, erreur: "relais invalide", champ: "relais" };
 
-export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
+export async function creer(m: Magasin, corps: Record<string, unknown>, proposee = false): Promise<Ecriture> {
   const e = lireEntree(m, corps, true);
   if (estRefus(e)) return e;
   if (!(await travaille(m, e.agent as number))) return indisponible;
@@ -299,9 +299,9 @@ export async function creer(m: Magasin, corps: Record<string, unknown>): Promise
   if (m.compte("SELECT COUNT(*) AS n FROM routines") >= ROUTINES_MAX) return { statut: 409, erreur: "trop de routines", champ: "routines" };
   const maintenant = Date.now();
   m.sql(
-    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le, relais) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO routines (agent, titre_c, consigne_c, frequence, active, cree_le, maj_le, relais, proposee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     e.agent as number, e.titre ? await m.c(e.titre, "routines:titre") : null, await m.c(e.consigne as string, "routines:consigne"), JSON.stringify(e.frequence), e.active === false ? 0 : 1,
-    maintenant, maintenant, e.relais ? 1 : 0,
+    maintenant, maintenant, e.relais ? 1 : 0, proposee ? 1 : 0,
   );
   const id = m.dernier();
   await replanifier(m, id);

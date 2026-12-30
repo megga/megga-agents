@@ -229,6 +229,7 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE a_valider ADD COLUMN signaux TEXT",
     "UPDATE a_valider SET signaux = motif WHERE etat = 'en_attente' AND motif IN ('inconnu', 'lien')",
     // Une routine née d'une proposition du clone : sa consigne est écrite par le modèle, pas par le titulaire.
+    // Une proposition déjà purgée n'a plus de ligne : sa routine reste sans marque.
     "ALTER TABLE routines ADD COLUMN proposee INTEGER NOT NULL DEFAULT 0",
     "UPDATE routines SET proposee = 1 WHERE id IN (SELECT routine FROM routines_proposees WHERE routine IS NOT NULL)",
   ],
