@@ -188,13 +188,16 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     expect((await resultatsDe("lancer_workflow"))[1]).toEqual({ workflow: ESSAI, status: "refused", reason: "at most 1 workflow per routine run" });
   });
 
-  it("après un document lu dans la demande : pas lancé par le titulaire", async () => {
-    const { titulaire } = await preparer("w1l-document@exemple.fr");
+  it.each([
+    ["un document lu", "document", { aLuDocuments: true }],
+    ["un appel tiers parti", "parti", { partiTiers: true }],
+  ])("après %s dans la demande : pas lancé par le titulaire", async (_, nom, lu) => {
+    const { titulaire } = await preparer(`w1l-${nom}@exemple.fr`);
     await injecte(PAUSE, async () => {
       await dans(titulaire, async (m) => {
         const lance = workflows.lanceur(vrai(m))!;
         const tache = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [], workflow: lance, id: "t-doc" };
-        await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: ENTREE } }, tache, { aLu: false, aLuTiers: false, aLuDocuments: true });
+        await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: ENTREE } }, tache, { aLu: false, aLuTiers: false, ...lu });
       });
     });
     const [w] = await lances(titulaire);

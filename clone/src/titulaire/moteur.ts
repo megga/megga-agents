@@ -18,7 +18,7 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estParti, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, PROPOSER, proposeur, RefusTiers, ReponseRefusee, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { adressesDestinataires } from "../../commun/expediteur";
 import { enForme } from "../../commun/formes-unicode";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
@@ -75,6 +75,8 @@ export interface Lu {
    * fil de la tâche reste gardé : le texte retrouvé est déjà gardé, chiffré, dans la conversation.
    */
   aLuPasse?: boolean;
+  /** Un appel parti vers un outil tiers, puis échoué : les appels tiers qui suivent, ceux d'un workflow compris, attendent l'accord. */
+  partiTiers?: boolean;
 }
 
 /**
@@ -482,6 +484,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   let aLu = t.dejaLu?.aLu ?? false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = t.dejaLu?.aLuTiers ?? false;
+  // Un appel tiers parti puis échoué : ses arguments sont sortis, le suivant n'est plus le premier.
+  let partiTiers = t.dejaLu?.partiTiers ?? false;
   // Un document lu (lot D, choix de Julien : il vaut un contenu reçu) : la question à choix n'est plus offerte non plus.
   let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
   // Une pièce jointe au message (lot H) : un contenu reçu dès le premier tour, sans toucher au fil gardé (garderFil).
@@ -651,10 +655,11 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       }
       // Confier à un agent (lot B) : sa tâche tourne sous les mêmes gardes ; ce qu'il a lu passe à celle-ci.
       if (delegation && a.nom === delegation.outil.nom) {
-        const r = await delegation.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers }, route);
+        const r = await delegation.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(partiTiers ? { partiTiers } : {}) }, route);
         actions.push(...r.actions);
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
+        partiTiers ||= !!r.lu.partiTiers;
         aLuDocuments ||= !!r.lu.aLuDocuments;
         // L'agent est passé par les modèles maison : sa réponse et la suite de cette tâche y restent.
         if (r.route === "maison") [route, niveau] = ["maison", "strict"];
@@ -664,7 +669,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       }
       // Lancer un workflow (W1) : il tourne sous ses propres gardes ; ce qu'il lit ne revient pas à cette tâche, seule son issue.
       if (lanceur && a.nom === lanceur.outil.nom) {
-        const r = await lanceur.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}) }, route, tour);
+        const r = await lanceur.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(partiTiers ? { partiTiers } : {}) }, route, tour);
         actions.push(...r.actions);
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
@@ -746,7 +751,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       // s'il a lancé ce tour lui-même, sans rien de lu, comme un workflow lancé par lui (workflows.ts, lanceur) ; sinon, aucun.
       const parLui = t.origine === "titulaire" && !contenuLu() && !aLuTiers && !aLuDocuments;
       const sesMots = parLui ? (t.demande ?? t.nouveaux).flatMap((x) => (x.role === "titulaire" ? x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])) : [])) : undefined;
-      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu(), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots, undefined, undefined, undefined, t.consigne);
+      const r = await executerOutil(m, a, ici, t.origine, id, t.demande ?? t.nouveaux, contenuLu() || (partiTiers && estTiers(a.nom)), aLuTiers, t.proposer, stop, vus, undefined, undefined, undefined, undefined, sesMots, undefined, undefined, undefined, t.consigne);
       actions.push(r.action);
       // Un nom que le modèle invente n'entre pas dans la trace ; un outil tiers, par son service et son genre.
       noter({ genre: "outil", nom: nomEtape(ici.find((o) => o.nom === a.nom), a.entree ?? {}), decision: r.action.decision });
@@ -757,6 +762,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
       const rendu = r.action.decision === "lu" || (estTiers(a.nom) && (r.action.decision === "agir" || r.lu === true));
       if (rendu && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
       if (rendu && estTiers(a.nom)) aLuTiers = true;
+      if (r.parti) partiTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
     if (arret) break;
@@ -805,7 +811,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   }
   const etat: EtatBoucle = { tours: coupure ? tour : tour + 1, depense, ouverts, maison: route === "maison", noms: VERSION_NOMS_TIERS, ...(recherches ? { recherches } : {}), ...(trouves.size ? { trouves: [...trouves] } : {}), ...(vus.size ? { vus: versEtat(vus) } : {}) };
   return {
-    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}) }, etat,
+    reponse, actions, route, credits, lu: { aLu, aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(aLuPieces ? { aLuPieces } : {}), ...(aLuPasse ? { aLuPasse } : {}), ...(partiTiers ? { partiTiers } : {}) }, etat,
     ...(coupure ? { coupure } : {}), ...(echec ? { echec: true as const } : {}), ...(arret ? { arretee: true as const } : {}), ...(question && !arret ? { question } : {}),
   };
 }
@@ -887,7 +893,7 @@ export async function executerOutil(
   etape?: string | null,
   // La consigne d'une routine (Tache.consigne) : pour les signaux de la carte seulement, jamais pour la décision.
   consigne?: string,
-): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
+): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; parti?: true; changees?: true; issue?: IssueGeste; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
     // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
@@ -901,7 +907,11 @@ export async function executerOutil(
   const tiers = estTiers(a.nom);
   // Un champ null d'un outil de MEGGA vaut un champ absent : bien des modèles l'écrivent ainsi.
   if (!tiers) for (const k of Object.keys(proprietes)) if (e[k] === null) delete e[k];
-  const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
+  const obligatoires = (def.schema as { required?: string[] }).required ?? [];
+  // De même un champ facultatif vide d'une lecture tierce : il ne compte pas dans le sas et ne part pas. Dans une écriture, il
+  // peut vouloir dire « effacer » : gardé.
+  if (tiers && genreDe(def, e) === "lire") for (const k of Object.keys(proprietes)) if ((e[k] === null || e[k] === "") && !obligatoires.includes(k)) delete e[k];
+  const requis = obligatoires.filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
   // Un trait d'union typographique dans un destinataire (jamais un tiret plus long, qui sépare) devient « - » avant tout
   // contrôle : l'adresse vérifiée, celle que montre la carte et celle qui part sont la même.
@@ -946,6 +956,7 @@ export async function executerOutil(
               `Failed: ${sansFournisseur((x as Error).message)}. Nothing was done.`,
           erreur: true,
           issue: issueDAppel(x),
+          ...(estParti(x) ? { parti: true as const } : {}),
           // Le relais a refusé la coupe, sa table changée (S2d) : l'interprète d'un workflow en fait l'échec `gestes_changes`.
           ...(x instanceof TablesChangees ? { changees: true as const } : {}),
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
