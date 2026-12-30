@@ -55,10 +55,10 @@ type Page = {
 
 /** Sous cette largeur, l'image fixe reste seule. */
 const LARGEUR_MIN = 30;
-/** Les places où un visage vit de lui-même : la fiche passe avant le milieu de l'écran. */
-const VIT_SEUL: { readonly [P in Place]?: number } = { fiche: 2, milieu: 1 };
+/** Les places où un visage vit de lui-même : la fiche passe avant le haut d'une conversation et le milieu d'une page vide. */
+const VIT_SEUL: { readonly [P in Place]?: number } = { fiche: 2, entete: 1, milieu: 1 };
 /** Le bonjour vient tant de millisecondes après la pose, et plus du tout passé BONJOUR_FIN. */
-const BONJOUR: { readonly [P in Place]?: number } = { milieu: 500, fiche: 420 };
+const BONJOUR: { readonly [P in Place]?: number } = { entete: 500, milieu: 500, fiche: 420 };
 const BONJOUR_FIN = 8000;
 /** Personne n'a bougé depuis tout ce temps : les visages bougent deux fois moins souvent. */
 const ABSENCE = 25_000;
@@ -88,7 +88,7 @@ let endormie = false;
 /** L'instant de la dernière image, et celui du dernier geste. */
 let derniere = 0;
 let activite = 0;
-/** Quand personne ne vit : l'instant du prochain clignement, et à qui le tour. */
+/** Dans la barre : l'instant du prochain clignement, et à qui le tour. */
 let prochain = 0;
 let tour = 0;
 
@@ -206,7 +206,7 @@ const present = (v: Pose) => v.vu && v.largeur >= LARGEUR_MIN && !document.hidde
 /** Une fenêtre est ouverte par-dessus : le reste de la page est inerte. L'image porte elle-même aria-hidden : on regarde autour. */
 const couvert = (v: Pose) => !!v.img.parentElement?.closest('[inert],[aria-hidden="true"]');
 
-/** Celui qui vit : celui qui lit, puis celui qui écrit ou répond, puis la fiche, puis le milieu de l'écran. */
+/** Celui qui vit : celui qui lit, puis celui qui écrit ou répond, puis la fiche, puis le haut ou le milieu de l'écran. */
 function choisir(n: number): Pose | null {
   let elu: Pose | null = null;
   let rang = 0;
@@ -303,8 +303,9 @@ function avancer(n: number) {
     else if (v.retire) oter(v);
     else reveil = Math.min(reveil, esprit.reveil, dans(v.lit, n), dans(v.tenu, n));
   }
-  if (!elu && !bouge) {
-    const calmes = suivis.filter((v) => v.dessin && !v.retire && v.humeur !== "dort" && v.place !== "fiche-tete" && !couvert(v));
+  // Celui du haut d'une conversation vit sans que la barre se fige.
+  if ((!elu || elu.place === "entete") && !bouge) {
+    const calmes = suivis.filter((v) => v !== elu && v.dessin && !v.retire && v.humeur !== "dort" && v.place !== "fiche-tete" && !couvert(v));
     const attente = clignerAuTour(calmes, n, lent);
     if (attente) reveil = Math.min(reveil, attente);
     else bouge = true;
@@ -313,7 +314,7 @@ function avancer(n: number) {
   else endormir(reveil);
 }
 
-/** Personne ne vit : un visage au repos cligne ou jette un regard, chacun son tour. Rend l'attente en secondes, 0 s'il vient de bouger. */
+/** Un visage au repos cligne ou jette un regard, chacun son tour. Rend l'attente en secondes, 0 s'il vient de bouger. */
 function clignerAuTour(calmes: Pose[], n: number, lent: boolean): number {
   if (!calmes.length) return Infinity;
   prochain ||= n + 2500 + Math.random() * 3500;
@@ -542,14 +543,13 @@ function toucher(v: Pose, e: PointerEvent) {
   else v.esprit.toucher();
 }
 
-/** On écrit : celui qui vit regarde le curseur ; à défaut, celui de la conversation. */
+/** On écrit : celui qui vit regarde le curseur. */
 function lire(e: Event) {
   const champ = e.target as HTMLTextAreaElement;
   if (champ.tagName !== "TEXTAREA") return;
   const n = performance.now();
-  const v = choisir(n) ?? [...poses.values()].filter((b) => (b.place === "bulle" || b.place === "milieu") && !b.retire).pop();
-  if (!v?.esprit || v.humeur !== "neutre" || !present(v) || couvert(v)) return;
-  if (!VIT_SEUL[v.place]) v.tenu = Math.max(v.tenu, n + 1700);
+  const v = choisir(n);
+  if (!v?.esprit || v.humeur !== "neutre") return;
   const [x, y] = curseur(champ);
   const r = v.img.getBoundingClientRect();
   // Plus le visage est petit, plus le point compte vite.

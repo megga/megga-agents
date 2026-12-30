@@ -226,7 +226,7 @@ describe("la régie", () => {
           auteurs.set(etat, e);
           return etat;
         };
-        for (const m of ["jouer", "toucher", "regarder", "oublier", "clignoter"] as const) vi.spyOn(e, m);
+        for (const m of ["jouer", "toucher", "regarder", "regardVers", "oublier", "clignoter"] as const) vi.spyOn(e, m);
         return e;
       },
     };
@@ -374,12 +374,11 @@ describe("la régie", () => {
     expect(v.toile!.style.cssText).toContain(`width:${40 + 2 * Visage.bord(40)}px;`);
   });
 
-  it("un seul visage vit : celui qui lit, puis celui qui écrit, puis la fiche, puis le milieu de l'écran", async () => {
+  it("un seul visage vit : celui qui lit, puis celui qui écrit, puis la fiche, puis le haut de la conversation", async () => {
     montrer("barre", "Nilo", { dans: page.poser("A") });
     montrer("entete", "Mimo", { dans: page.poser("BUTTON") });
-    montrer("milieu", "Lumo", { largeur: 120 });
     await pret();
-    expect(vivants()).toEqual(["milieu"]);
+    expect(vivants()).toEqual(["entete"]);
     const fiche = montrer("fiche", "Brio", { largeur: 128 });
     montrer("fiche-tete", "Brio");
     await page.passer(100);
@@ -396,7 +395,7 @@ describe("la régie", () => {
     // Celui qui dort laisse sa place.
     fiche.reposer("dort");
     await page.passer(100);
-    expect(vivants()).toEqual(["milieu"]);
+    expect(vivants()).toEqual(["entete"]);
   });
 
   it("aucun visage ne suit le pointeur : ni celui qui vit, ni celui qu'il survole, à la souris comme au doigt", async () => {
@@ -658,6 +657,16 @@ describe("la régie", () => {
     expect(dessins.filter((d) => d.toile === tete.toile).length).toBe(1);
   });
 
+  it("celui du haut de la conversation vit, et la barre cligne encore, chacun son tour", async () => {
+    const barre = (["Nilo", "Mimo", "Lumo"] as const).map((nom) => montrer("barre", nom));
+    montrer("entete", "Mimo", { largeur: 36, dans: page.poser("BUTTON") });
+    await pret();
+    await page.passer(60_000);
+    expect(vivants()).toEqual(["entete"]);
+    const gestes = barre.map(({ esprit }) => vi.mocked(esprit.clignoter).mock.calls.length + vi.mocked(esprit.regardVers).mock.calls.length);
+    expect(Math.min(...gestes)).toBeGreaterThan(0);
+  });
+
   it("personne depuis vingt-cinq secondes : le visage bouge moins, jusqu'au premier geste", async () => {
     const v = montrer("milieu", "Nilo", { largeur: 120 });
     await pret();
@@ -835,30 +844,24 @@ describe("la régie", () => {
     expect(await jouees("clair")).toEqual(["eblouit", 1]);
   });
 
-  it("la saisie : celui qui vit regarde le curseur là où il est, sinon la dernière bulle ; celui qui écrit n'est pas dérangé", async () => {
+  it("la saisie : celui qui vit regarde le curseur là où il est ; celui qui écrit n'est pas dérangé", async () => {
     const champ = page.poser("TEXTAREA", 420);
-    const precedente = montrer("bulle", "Nilo", { largeur: 32 });
     const bulle = montrer("bulle", "Mimo", { largeur: 32 });
+    const entete = montrer("entete", "Mimo", { largeur: 36, dans: page.poser("BUTTON") });
     await pret();
     ecrire(champ, "Bonjour");
-    await page.passer(100);
-    expect([precedente.esprit.vif, bulle.esprit.vif]).toEqual([false, true]);
     // Dix points de marge et sept lettres, à mi-hauteur du champ.
-    expect(pointRegarde(bulle)).toEqual([champ.gauche + 80, champ.haut + 210]);
+    expect(pointRegarde(entete)).toEqual([champ.gauche + 80, champ.haut + 210]);
     ecrire(champ, "Une ligne\nBonjour", 12);
-    expect(pointRegarde(bulle)).toEqual([champ.gauche + 30, champ.haut + 210]);
-    await page.passer(1800);
-    expect(vivants()).toEqual([]);
-    const milieu = montrer("milieu", "Lumo", { largeur: 120 });
-    await page.passer(100);
-    vi.mocked(bulle.esprit.regarder).mockClear();
-    ecrire(champ, "Encore");
-    expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
+    expect(pointRegarde(entete)).toEqual([champ.gauche + 30, champ.haut + 210]);
     expect(bulle.esprit.regarder).not.toHaveBeenCalled();
+    await page.passer(1800);
+    vi.mocked(entete.esprit.regarder).mockClear();
+    ecrire(champ, "Encore");
     ecrire(page.poser("INPUT", 200), "Ailleurs");
-    expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
+    expect(entete.esprit.regarder).toHaveBeenCalledOnce();
     // Il se détourne une seconde et demie après la dernière lettre, ni avant ni après.
-    const oublier = vi.mocked(milieu.esprit.oublier).mockClear();
+    const oublier = vi.mocked(entete.esprit.oublier).mockClear();
     await page.passer(1550);
     expect(oublier).not.toHaveBeenCalled();
     await page.passer(100);
@@ -867,11 +870,10 @@ describe("la régie", () => {
     await page.passer(100);
     ecrire(champ, "Et puis");
     expect(pense.esprit.regarder).not.toHaveBeenCalled();
-    expect(milieu.esprit.regarder).toHaveBeenCalledOnce();
+    expect(entete.esprit.regarder).toHaveBeenCalledOnce();
   });
 
-  it("à la reprise, une bulle d'avant rend l'image fixe sans lire ce qu'on écrit : la dernière s'en charge", async () => {
-    const champ = page.poser("TEXTAREA", 420);
+  it("à la reprise, une bulle d'avant rend l'image fixe ; la dernière garde son dessin", async () => {
     const derniere = montrer("bulle", "Mimo", { largeur: 32 });
     await pret();
     // En pause, celle d'avant ferme les yeux aussi : elle est posée après la dernière.
@@ -880,11 +882,6 @@ describe("la régie", () => {
     await page.passer(1000);
     derniere.reposer();
     avant.retirer();
-    await page.passer(UNE_IMAGE);
-    const { esprit } = avant;
-    ecrire(champ, "Bonjour");
-    expect(esprit.regarder).not.toHaveBeenCalled();
-    expect(derniere.esprit.regarder).toHaveBeenCalledOnce();
     await page.passer(1000);
     expect([etatDe(avant), etatDe(derniere)]).toEqual([FIXE, DESSINE]);
   });

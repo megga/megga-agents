@@ -105,8 +105,8 @@ test("à chaque place où un visage vit, sa mascotte est dessinée", async ({ pa
   // La conversation vide d'un agent.
   await page.goto(`${APP}/clone/agents/${mimo}`);
   await montre(barre, ["36 dessiné", ...AGENTS.map(() => "40 dessiné")]);
-  await montre(ecran, ["36 dessiné", "120 dessiné"]);
-  await posee();
+  // Une seule tête, celle de la barre du haut : le milieu reste vide.
+  await montre(ecran, ["36 dessiné"]);
 
   // Sa fiche, ouverte depuis l'en-tête. Une photo, puis de nouveau sa mascotte : la tête change sur place, sans disparaître
   // pendant que la photo arrive ni rejouer l'entrée de la fiche.
