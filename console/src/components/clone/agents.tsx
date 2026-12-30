@@ -184,6 +184,9 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         setFiche(null);
         const o = origine.current;
         origine.current = null;
+        // Le focus déjà posé ailleurs (la saisie, où une demande vient d'arriver) y reste.
+        const a = document.activeElement;
+        if (a && a !== document.body && !a.closest(".ag-fiche")) return;
         if (o?.isConnected) o.focus({ preventScroll: true });
       },
       creation,

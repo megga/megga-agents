@@ -42,7 +42,7 @@ import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
-import { type Droits, lanceur, PAUSE_MAX_MS } from "./workflows";
+import { type Droits, lanceur, PAUSE_MAX_MS, savoirFaire, type SavoirFaire } from "./workflows";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -711,6 +711,17 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
   if (!("catalogue" in s) || !specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue)) return null;
   const outils = outilsDe(outilsGardes(l.outils));
   return { outils: outils.map((o) => o.nom), applications: applicationsDe(definition(), s.catalogue), lecture: outils.every((o) => o.genre === "lire") };
+}
+
+/**
+ * Ce que cet agent sait faire (workflows.ts, savoirFaire) : le clone, tous les workflows ; un agent du catalogue, ceux de son
+ * spécialiste dans ses droits ; une spécialité libre ou un spécialiste retiré du catalogue, aucun. null : l'agent n'existe pas.
+ */
+export async function savoirFaireDe(m: Magasin, id: number): Promise<SavoirFaire[] | null> {
+  if (!existe(m, id)) return null;
+  if (id === PREMIER) return savoirFaire(m);
+  const [specialite, droits] = [await specialiteDuCatalogue(m, id), await droitsDeLAgent(m, id)];
+  return specialite && droits ? savoirFaire(m, specialite, droits) : [];
 }
 
 /**

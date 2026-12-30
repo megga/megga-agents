@@ -13,7 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { litUneApplication, workflowDe } from "../../commun/workflows";
+import { litUneApplication, nomDuWorkflow, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -1498,6 +1498,12 @@ export class Titulaire extends DurableObject<Env> {
     return agents.lister(this.m);
   }
 
+  /** Ce que cet agent sait faire, et ce que cela coûte en crédits ; null s'il n'existe pas. */
+  async savoirFaire(id: number): Promise<workflows.SavoirFaire[] | null> {
+    this.m.titulaire;
+    return agents.savoirFaireDe(this.m, id);
+  }
+
   async creerAgent(corps: Record<string, unknown>): Promise<agents.Ecriture> {
     return this.enSerie(async () => {
       this.m.titulaire;
@@ -2547,12 +2553,32 @@ export class Titulaire extends DurableObject<Env> {
     // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
     const exige = this.env.PLANCHER_PREUVE === "1";
     // Un outil tiers sort par son service et son genre, dans la carte comme dans son aperçu (V2) : le plancher se lit avant.
+    const groupes = await this.lancementsEnGroupe();
     return (await validation.attente(m)).map((v) => ({
       ...v,
       outil: tiers.outilVuDehors(v.outil, v.genre),
       apercu: { ...v.apercu, outil: tiers.outilVuDehors(v.apercu.outil, v.genre) },
       plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil, v.entree),
+      lancement: groupes.get(v.id) ?? null,
     }));
+  }
+
+  /**
+   * Les propositions que « Tout valider pour ce workflow » laisserait partir (validerWorkflow), par leur numéro, avec leur
+   * lancement : l'écran n'offre le bouton que sur elles. Rien n'y est décidé : au clic, chacune est revue avec les mêmes gardes.
+   */
+  private async lancementsEnGroupe(): Promise<Map<number, { id: string; nom: string }>> {
+    const m = this.m;
+    const l = new Map<number, { id: string; nom: string }>();
+    for (const v of m.sql<{ id: number; tache: string; workflow: string; genre: string; motif: string | null; outil: string; entree_c: string; raison: string | null }>(
+      "SELECT v.id, v.tache, w.workflow, v.genre, v.motif, v.outil, v.entree_c, v.raison FROM a_valider v JOIN workflows w ON w.id = v.tache WHERE v.etat = 'en_attente' AND v.expire_le > ? ORDER BY v.id",
+      Date.now(),
+    )) {
+      const g = workflowDe(v.workflow);
+      if (!g || litUneApplication(g) || agents.repos(m, agents.agentDeLaTache(m, v.tache)) || this.workflowArrete(v.tache)) continue;
+      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
+    }
+    return l;
   }
 
   /**
@@ -2636,11 +2662,7 @@ export class Titulaire extends DurableObject<Env> {
           ecartes.push(id);
           continue;
         }
-        // Un destinataire retiré du portrait depuis la proposition la fait écarter, comme dans le lot d'un genre.
-        // Une règle dite en mots, pas encore confirmée, qui la toucherait aujourd'hui (même masquée par le motif « routine ») :
-        // un par un aussi.
-        const r = await this.revoirProposition(id).catch(() => null);
-        if (!r || r.inconnus.length || r.provisoire) {
+        if (!(await this.partiraitEnGroupe(id))) {
           ecartes.push(id);
           continue;
         }
@@ -2700,6 +2722,16 @@ export class Titulaire extends DurableObject<Env> {
     const racine = arret.racineDe(this.m, tache) ?? tache;
     const w = this.m.sql<{ etat: string }>("SELECT etat FROM workflows WHERE id = ?", racine)[0];
     return !!w && (w.etat === "echec" || w.etat === "abandonnee" || arret.arretee(this.m, { id: racine }));
+  }
+
+  /**
+   * Une proposition revue aujourd'hui peut-elle partir en groupe ? Son domaine passé en observation, le clone en pause, un
+   * destinataire retiré du portrait, une règle dite en mots et pas encore confirmée qui la toucherait (même masquée par le
+   * motif « routine ») : un par un seulement. La même question à l'écran (lancementsEnGroupe) et au clic (validerWorkflow).
+   */
+  private async partiraitEnGroupe(id: number): Promise<boolean> {
+    const r = await this.revoirProposition(id).catch(() => null);
+    return !!r && (r.decision === "proposer" || r.decision === "agir") && !r.inconnus.length && !r.provisoire;
   }
 
   private async revoirProposition(id: number) {

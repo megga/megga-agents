@@ -8,6 +8,7 @@ import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
 import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
+import { SavoirFaire } from "./savoir-faire";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
 // pastille de l'agent, s'élargit puis descend, et repart par le chemin inverse. Son visage, puis Renommer, Image (les
@@ -172,6 +173,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
         <VisageAgent agent={agent} className="ag-tete size-32" version={versions[agent.id]} />
         {/* Ce que chacun a appris (docs/clones-et-agents.md) : le clone, de vous ; un autre agent, un métier, et il vous connaît par le clone. */}
         <p className="ag-fait">{agent.premier ? TC.cloneFait : A.sait}</p>
+        <SavoirFaire agent={agent.id} toutVoir={TC.marketplace.toutVoir} partir={fermerDoux} />
         <div className="ag-act">
           {!agent.premier && (
             <>
