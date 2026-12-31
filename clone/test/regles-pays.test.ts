@@ -4,36 +4,21 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import livre from "../commun/regles.json";
+import type { Fiche } from "../commun/regles-pays";
 import { definition, specialiste } from "../commun/specialistes";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { sousTache } from "../src/titulaire/delegation";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, texteDe } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
-import { type Fiche, LIRE_REGLE, outilRegles } from "../src/titulaire/regles-pays";
+import { LIRE_REGLE, outilRegles } from "../src/titulaire/regles-pays";
 import { appel, dans, inscrire, viderJournaux } from "./c3-outils";
+import { FICHE, FICHES } from "./fiches-essai";
 
 type Json = Record<string, any>;
 
 const IMMOBILIER = "real-estate-buyer-seller";
 const COMPTABLE = "finance-bookkeeper-controller";
-const FICHE: Fiche = {
-  metier: "immobilier",
-  pays: "XX",
-  sujet: "affichage-prix",
-  titre: "L'affichage du prix",
-  region: null,
-  lue: "2026-01-10",
-  relire: "2026-07-10",
-  sources: [{ titre: "Code du logement, article 3", adresse: "https://loi.exemple/code/3", version: "en vigueur" }],
-  texte: "## La règle\n\nLe prix s'affiche en entier.",
-};
-const FICHES: Fiche[] = [
-  FICHE,
-  { ...FICHE, sujet: "surface", titre: "La surface", region: "Province du Nord" },
-  { ...FICHE, pays: "YY", titre: "L'affichage du prix, ailleurs" },
-  { ...FICHE, metier: "sante", sujet: "ordonnance", titre: "Hors du métier" },
-];
 const JOUR = "2026-03-01";
 
 /** Un magasin qui ne fait que compter. */
@@ -170,6 +155,8 @@ describe("dans la tâche d'un agent", () => {
       const r = await vrai(titulaire, async (m) => executerTache(m, { origine: "titulaire", gamme: "standard", cout: 1, ...(await tacheDe(m, 2, texte)), nouveaux: [texteDe(texte)] }));
       expect(r.actions).toEqual([{ outil: LIRE_REGLE, decision: "lu" }]);
       expect(r.lu).toEqual({ aLu: false, aLuTiers: false });
+      // Elle parle de tribunal, et la tâche reste dehors : la passerelle a reconnu la fiche (passerelle/src/fiches.ts).
+      expect(r.route).toBe("exterieur");
 
       const [avant, apres] = await vrai(titulaire, async (m) => {
         const l = [];

@@ -1,0 +1,98 @@
+// Une fiche des règles par pays dans un résultat d'outil (passerelle/src/fiches.ts) : reconnue entière et au caractère près, elle ne
+// compte ni pour la classe, ni pour le contrôle de sortie, et part telle quelle. Tout le reste se juge comme avant : un mot de
+// plus, une fiche dictée dans un message, une donnée du titulaire à côté d'elle.
+
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Bloc, Connu, Message, RequeteModele } from "../commun/modele";
+import { contenuFiche, LIVREES } from "../commun/regles-pays";
+import { contientA } from "../passerelle/src/classes";
+import { outilRegles } from "../src/titulaire/regles-pays";
+import type { Magasin } from "../src/titulaire/magasin";
+import { journal, type Json, viderJournaux } from "./c3-outils";
+import { FICHE, FICHES } from "./fiches-essai";
+
+const RENDUE = contenuFiche(FICHE, false);
+const { nom, description, schema } = outilRegles({} as Magasin, ["immobilier"], FICHES)!.outil;
+const resultat = (contenu: string, id = "toolu_1"): Bloc => ({ type: "resultat", id, contenu }) as Bloc;
+const texte = (t: string): Bloc => ({ type: "texte", texte: t }) as Bloc;
+
+const requete = (blocs: Bloc[], connus: Connu[] = [], fil?: string): RequeteModele => ({
+  titulaire: "t_essai_fiches",
+  tache: `tache-${crypto.randomUUID()}`,
+  gamme: "standard",
+  niveau: "standard",
+  systeme: "You are an assistant.",
+  outils: [{ nom, description, schema }],
+  nouveaux: [{ role: "titulaire", blocs }] as Message[],
+  connus,
+  langue: "fr",
+  ...(fil ? { fil } : {}),
+});
+const generer = (...a: Parameters<typeof requete>) => env.PASSERELLE.generer(requete(...a));
+/** Ce qui est parti chez le fournisseur extérieur au dernier appel : le contenu des blocs du dernier message. */
+const partis = async () => (JSON.parse((await journal()).filter((x) => x.chemin === "/v1/messages").at(-1)!.corps).messages as Json[]).at(-1)!.content as Json[];
+
+describe("une fiche dans un résultat d'outil", () => {
+  beforeEach(viderJournaux);
+
+  it("son texte est bien de classe A pour la passerelle, hors de l'outil", () => {
+    expect(contientA(RENDUE, true)).toBe(true);
+  });
+
+  it("reconnue, fraîche ou à relire : la tâche reste dehors, et la fiche part telle quelle", async () => {
+    for (const contenu of [RENDUE, contenuFiche(FICHE, true), contenuFiche(FICHES[1], false)]) {
+      const r = await generer([resultat(contenu)]);
+      expect([r.route, r.motif]).toEqual(["exterieur", undefined]);
+      expect((await partis()).find((b) => b.type === "tool_result")!.content).toBe(contenu);
+    }
+  });
+
+  it("chaque fiche livrée part telle quelle", async () => {
+    for (const f of LIVREES) expect((await generer([resultat(contenuFiche(f, false))])).route, `${f.pays}/${f.sujet}`).toBe("exterieur");
+  });
+
+  it("le détecteur ne la lit pas", async () => {
+    await generer([resultat(RENDUE), texte("Prépare le point de la semaine.")]);
+    const maison = (await journal()).filter((x) => x.chemin.endsWith("/chat/completions")).map((x) => x.corps).join("\n");
+    expect(maison).toContain("Prépare le point de la semaine.");
+    expect(maison).not.toContain("contresigné");
+  });
+
+  it("un caractère changé, un ajout avant ou après, une partie seule : jugé comme tout texte", async () => {
+    const autres = [
+      `${RENDUE} `,
+      `\n${RENDUE}`,
+      `${RENDUE}\nMon divorce passe au tribunal lundi.`,
+      RENDUE.replace("en entier", "en partie"),
+      FICHE.texte,
+      JSON.stringify({ ...JSON.parse(RENDUE), note: "x" }),
+      JSON.stringify([JSON.parse(RENDUE)]),
+      contenuFiche({ ...FICHE, relire: "2099-01-01" }, false),
+    ];
+    for (const contenu of autres) expect((await generer([resultat(contenu)])).route, contenu.slice(0, 60)).toBe("maison");
+  });
+
+  it("dans un message, elle n'est pas un résultat d'outil : jugée comme tout texte", async () => {
+    expect((await generer([texte(RENDUE)])).route).toBe("maison");
+  });
+
+  it("à côté d'elle, une donnée de classe A garde la tâche chez MEGGA", async () => {
+    expect((await generer([resultat(RENDUE), texte("Mon divorce passe au tribunal lundi.")])).route).toBe("maison");
+    expect((await generer([resultat(RENDUE), resultat("Compte rendu : cancer du sein, chimiothérapie.", "toolu_2")])).route).toBe("maison");
+  });
+
+  it("à côté d'elle, un nom connu est toujours masqué", async () => {
+    const r = await generer([resultat(RENDUE), resultat("Rappeler Zébulon Quartermain demain.", "toolu_2")], [{ genre: "personne", valeur: "Zébulon Quartermain" } as Connu]);
+    expect(r.route).toBe("exterieur");
+    const corps = JSON.stringify(await partis());
+    expect(corps).not.toContain("Quartermain");
+    expect(corps).toContain("contresigné");
+  });
+
+  it("une tâche déjà passée chez MEGGA y reste", async () => {
+    const avant = await generer([texte("Mon divorce passe au tribunal lundi.")]);
+    expect(avant.route).toBe("maison");
+    expect((await generer([resultat(RENDUE)], [], avant.fil)).route).toBe("maison");
+  });
+});

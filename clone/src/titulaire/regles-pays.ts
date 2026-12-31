@@ -9,29 +9,13 @@
 // texte est de MEGGA : le lire ne fait pas attendre l'accord du titulaire (`lu` et `maison` restent faux).
 
 import type { Bloc } from "../../commun/modele";
-import exporte from "../../commun/regles.json";
+import { contenuFiche, type Fiche, LIVREES } from "../../commun/regles-pays";
 import { jourDe } from "./banque";
 import type { Magasin } from "./magasin";
 import type { ActionMenee, Propre } from "./moteur";
 import type { DefOutil } from "./outils";
 
 export const LIRE_REGLE = "lire_regle";
-
-/** Une fiche, telle que noyau/regles.py l'exporte. `region` : la seule partie du pays où elle vaut ; null, tout le pays. */
-export interface Fiche {
-  metier: string;
-  pays: string;
-  sujet: string;
-  titre: string;
-  region: string | null;
-  /** Le jour où ses sources ont été lues, et celui où les relire (AAAA-MM-JJ). */
-  lue: string;
-  relire: string;
-  sources: { titre: string; adresse: string; version: string }[];
-  texte: string;
-}
-
-const LIVREES: readonly Fiche[] = exporte.fiches;
 
 /** La forme d'un sujet : celle du nom de sa fiche. */
 const SUJET = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -90,19 +74,7 @@ export function outilRegles(m: Magasin, metiers: readonly string[], fiches: read
       m.compter("regles_lues");
       const perimee = f.relire < (jour ?? jourDe(m, Date.now()));
       if (perimee) m.compter("regles_a_relire");
-      return {
-        contenu: JSON.stringify({
-          ...(perimee ? { recheck: `This rule was due for a recheck on ${f.relire} and may have changed since: say so when you quote it.` } : {}),
-          title: f.titre,
-          country: f.pays,
-          ...(f.region ? { only_in_region: f.region } : {}),
-          text: f.texte,
-          sources: f.sources.map((s) => ({ title: s.titre, url: s.adresse, version: s.version })),
-          read_on: f.lue,
-          recheck_on: f.relire,
-        }),
-        action,
-      };
+      return { contenu: contenuFiche(f, perimee), action };
     },
   };
 }
