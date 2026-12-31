@@ -1,4 +1,784 @@
 {
   "version": 1,
-  "fiches": []
+  "fiches": [
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "annonce-location",
+      "titre": "Les mentions obligatoires d'une annonce de location",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 4 en vigueur depuis le 01.04.2022"
+        },
+        {
+          "titre": "Arrêté du 21 avril 2022 (annonces de location des non-professionnels)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000045632395/",
+          "version": "art. 1 en vigueur depuis le 23.04.2022"
+        },
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 2-1 en vigueur depuis le 23.02.2022, art. 25-17 depuis le 25.11.2018"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6-2 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Toute annonce, quel que soit son auteur\n\n- Les mentions d'énergie (classes, dépenses annuelles, logement classé F ou G) sont dans le sujet `dpe-annonce`.\n- Si le bien doit faire l'objet d'un état des risques, l'annonce porte, sur tout support : « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr ». (Code de l'environnement, art. L125-5 et R125-25.)\n\n### L'annonce d'un professionnel\n\nCes règles visent la location non saisonnière. (Arrêté du 10 janvier 2017, art. 4.) L'annonce donne :\n\n- le loyer mensuel, complément de loyer et charges récupérables compris s'il y en a, suivi de « par mois » et, s'il y a lieu, de « charges comprises » ;\n- le montant des charges récupérables inscrit au contrat, s'il y en a, et dans tous les cas la façon dont elles se règlent ;\n- le montant du dépôt de garantie, s'il est exigé ;\n- le caractère meublé de la location, si c'est le cas ;\n- le montant total TTC des honoraires à la charge du locataire, avec la mention « honoraires charge locataire » ;\n- à part, s'il y a lieu, le montant TTC des honoraires du locataire pour l'état des lieux ;\n- la commune et, s'il y a lieu, l'arrondissement (la DGCCRF cite Paris, Lyon et Marseille) ;\n- la surface habitable en mètres carrés.\n\nSi un négociateur non salarié propose l'annonce, elle dit qu'il est agent commercial. (Loi n° 70-9, art. 6-2.)\n\n### L'annonce du propriétaire\n\nElle porte les mêmes mentions, sauf le montant total des honoraires. Elle donne, s'il y a lieu, le montant TTC des honoraires du locataire pour l'état des lieux. (Loi n° 89-462, art. 2-1 ; arrêté du 21 avril 2022, art. 1.)\n\n### Là où les loyers sont encadrés\n\nLes communes sont dans le sujet `encadrement-loyers-communes`. L'annonce ajoute « Zone soumise à encadrement des loyers », puis :\n\n- « loyer de référence majoré (loyer de base à ne pas dépasser) » et son montant ;\n- « loyer de base » et son montant ;\n- s'il y en a un, « complément de loyer » et son montant.\n\nLe loyer mensuel total est écrit en caractères plus grands que ces montants. (Arrêté du 10 janvier 2017, art. 4, I, 3° ; pour le propriétaire, arrêté du 21 avril 2022, art. 1, 3°.)\n\n### La sanction\n\nMauvais affichage des prix : amende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L131-5.)\n\n## Ce que l'agent doit faire\n\n- Établir avant d'écrire : qui publie (professionnel ou propriétaire), vide ou meublé, la commune et l'adresse, le loyer, les charges et leur règlement, le dépôt de garantie, les honoraires du locataire.\n- Vérifier si la commune est encadrée.\n- Demander à l'équipe ce qui manque, puis nommer chaque mention absente avec son article.\n- Reprendre mot pour mot les formules entre guillemets.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une annonce pour un bien sans mandat quand un professionnel la publie.\n- Refuser d'inventer un loyer de référence, un montant de charges, une surface ou des honoraires.\n- Signaler, dans une commune encadrée, une annonce sans le loyer de référence majoré, ou un loyer de base qui le dépasse.\n- Signaler l'absence de la mention Géorisques quand un état des risques est dû.\n\n## Les cas où la règle change\n\n- Bail mobilité : le dépôt de garantie est interdit, l'annonce n'en mentionne pas. (Loi n° 89-462, art. 25-17.)\n- Support physique d'un professionnel : « /mois », « CC » et « HCL » remplacent les mots entiers. En ligne, il écrit les mots en entier. (Arrêté du 10 janvier 2017, art. 4, I, 1° et 6°.)\n- Propriétaire : « /mois » et « CC » sont admis sur tout support. (Arrêté du 21 avril 2022, art. 1, 1°.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "annonce-vente",
+      "titre": "Les mentions obligatoires d'une annonce de vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 3 en vigueur depuis le 01.04.2017"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6-1 et 6-2 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 94 en vigueur depuis le 20.10.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000028778242/",
+          "version": "art. L721-1 en vigueur depuis le 01.01.2022"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de commerce",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000005634379/LEGISCTA000006178891",
+          "version": "art. R123-237 en vigueur depuis le 15.05.2022, art. R123-238 depuis le 27.03.2007"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032220953/",
+          "version": "art. L121-2 et L121-3 en vigueur depuis le 28.05.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221101/",
+          "version": "art. L132-2 en vigueur depuis le 12.05.2024"
+        }
+      ],
+      "texte": "## La règle\n\n### Toute annonce, quel que soit son auteur\n\n- Les mentions d'énergie (classes, dépenses annuelles, logement classé F ou G) sont dans le sujet `dpe-annonce`.\n- Si le bien doit faire l'objet d'un état des risques, l'annonce porte, sur tout support : « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr ». (Code de l'environnement, art. L125-5 et R125-25.)\n\n### L'annonce d'un professionnel\n\n- Elle indique le prix de vente. (Arrêté du 10 janvier 2017, art. 3, 1°.)\n- Si l'acquéreur paie une part des honoraires, le prix comprend cette part. Il est donné honoraires inclus et honoraires exclus, le premier en caractères plus grands. (Même arrêté, art. 3, 1°.)\n- Le prix n'inclut jamais la part des honoraires à la charge du vendeur. (Même arrêté, art. 3, 1°.)\n- Elle dit qui paie les honoraires à l'issue de la vente. (Même arrêté, art. 3, 2°.)\n- Le montant TTC des honoraires à la charge de l'acquéreur est donné en pourcentage de la valeur du bien hors honoraires, précédé de « Honoraires : ». (Même arrêté, art. 3, 3° ; loi n° 70-9, art. 6-1.)\n- Une société y écrit sa dénomination, sa forme et, pour une SARL, une SA ou une SAS, son capital. Ses documents publicitaires et son site portent aussi son numéro d'identification, la mention RCS avec la ville du greffe et le lieu du siège. (Code de commerce, art. R123-237 et R123-238.)\n- Si un négociateur non salarié propose l'annonce, elle dit qu'il est agent commercial. (Loi n° 70-9, art. 6-2.)\n- Un professionnel qui a déclaré ne pas détenir de fonds l'écrit en caractères très apparents dans toute publicité : il ne reçoit ni ne détient d'autres fonds que ses honoraires. (Décret n° 72-678, art. 94.)\n\n### Le lot de copropriété\n\nL'annonce ajoute quatre choses : le bien est soumis au statut de la copropriété ; le nombre de lots ; le montant moyen annuel de la quote-part du vendeur dans le budget prévisionnel, pour les dépenses courantes ; l'existence d'une procédure visant le syndicat des copropriétaires (art. 29-1 A et 29-1 de la loi du 10 juillet 1965, art. L615-6 du code de la construction). (Code de la construction et de l'habitation, art. L721-1.)\n\n### Les sanctions\n\n- Mauvais affichage des prix : amende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L131-5.)\n- Présentation fausse ou de nature à tromper sur l'existence du bien, sa disponibilité, ses caractéristiques ou son prix, ou information importante cachée : pratique commerciale trompeuse, punie de deux ans d'emprisonnement et de 300 000 € d'amende, cinq ans et 750 000 € si elle passe par internet. (Code de la consommation, art. L121-2, L121-3 et L132-2.)\n\n## Ce que l'agent doit faire\n\n- Établir avant d'écrire : qui publie (professionnel ou propriétaire), s'il s'agit d'un lot de copropriété, la commune, qui paie les honoraires et à quel taux d'après le mandat, si un état des risques est dû.\n- Demander à l'équipe ce qui manque, puis nommer chaque mention absente avec son article.\n- Reprendre mot pour mot les formules entre guillemets.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une annonce de professionnel pour un bien sans mandat, « exclusivité » pour un mandat simple, ou un prix différent de celui du mandat.\n- Refuser d'inventer un montant de charges, un nombre de lots, une surface ou un taux d'honoraires.\n- Signaler un prix qui inclut des honoraires à la charge du vendeur, ou un prix hors honoraires plus visible que le prix honoraires inclus.\n- Signaler l'absence de la mention Géorisques quand un état des risques est dû.\n\n## Les cas où la règle change\n\n- Annonce publiée par le propriétaire : les règles de l'annonce d'un professionnel ne le visent pas. Celles de toute annonce et du lot de copropriété restent dues.\n- Honoraires payés par le vendeur seul : l'annonce donne seulement le prix hors honoraires."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-annonce",
+      "titre": "Ce qu'une annonce immobilière affiche sur l'énergie (classes, dépenses, logement F ou G)",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-33 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. R126-15, R126-21, R126-22, R126-24 et R126-25 en vigueur depuis le 01.07.2021, art. R126-23 depuis le 01.01.2022"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000041569856/",
+          "version": "art. L173-2 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Diagnostic immobilier : diagnostic de performance énergétique (DPE) (service-public.fr, F16096)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F16096",
+          "version": "vérifiée le 01.01.2026"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "Arrêté du 11 juin 2026 (diagnostic de performance énergétique)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054673312",
+          "version": "art. 1, art. 6 et annexe 1, applicables le 01.01.2027"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sont ceux du code de la construction et de l'habitation. DPE : diagnostic de performance énergétique.\n\n### Les classes énergie et climat\n\n- Toute annonce de vente ou de location d'un bien soumis au DPE donne ses deux classes, y compris sur une plateforme en ligne, que l'auteur soit un professionnel ou non. (Art. L126-33.)\n- Dans la presse écrite, les lettres sont précédées des mots « classe énergie » et « classe climat », en majuscules et d'une taille au moins égale à celle du texte. (Art. R126-21.)\n- Dans les locaux d'un professionnel et sur internet, les deux classements sont lisibles et en couleur, sur les échelles de référence. (Art. R126-22.)\n\n### Les dépenses d'énergie\n\nL'annonce d'un logement donne le montant des dépenses théoriques annuelles pour l'ensemble des usages, d'une taille au moins égale à celle du texte, avec l'année de référence des prix de l'énergie. Il est précédé de : « Montant estimé des dépenses annuelles d'énergie pour un usage standard : ». (Art. R126-23.)\n\n### Le logement classé F ou G\n\nL'annonce porte la mention « Logement à consommation énergétique excessive : », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; les classes F et G sont nommées par la DGCCRF et service-public.fr, F16096.)\n\n### Les sanctions\n\n- Professionnel : amende administrative de 3 000 € au plus, 15 000 € pour une personne morale. (Art. L126-33, II et III.)\n- Particulier : 3 000 € au plus, après une mise en demeure restée sans effet. (Art. L126-33, II et III.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE et y lire sa date, son numéro Ademe, les deux classes, le montant des dépenses et l'année de référence.\n- Écrire dans l'annonce ce qui est dans le DPE, tel quel. Si le DPE donne une fourchette de dépenses, reprendre la fourchette.\n- Reprendre mot pour mot les formules entre guillemets.\n- Pour un logement chauffé à l'électricité, demander, à partir du 1er janvier 2027, si une attestation de l'Ademe remplace l'étiquette.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une classe ou un montant qui n'est pas lu dans le DPE, de l'arrondir ou de l'améliorer.\n- Signaler une annonce qui donne les classes sans le montant des dépenses, ou un logement F ou G sans sa mention.\n\n## Les cas où la règle change\n\n- Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)\n- Immeuble à construire : l'annonce n'affiche pas le DPE. (Art. R126-25.)\n- À partir du 1er janvier 2027, l'étiquette d'un bâtiment à émissions nulles, déjà classé A ou B, porte la mention « A0 ». (Arrêté du 11 juin 2026.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin, et une attestation téléchargée sur le site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)\n- Au 1er janvier 2028, l'annonce, l'acte de vente et le bail d'un logement F ou G mentionneront que l'obligation de performance n'est pas respectée. (Art. L173-2, III.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-location",
+      "titre": "Louer un logement classé F ou G : décence énergétique, gel du loyer, DPE annexé au bail",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 3-3 en vigueur depuis le 01.01.2023, art. 6 et 20-1 depuis le 01.01.2025, art. 17 et 17-1 depuis le 24.08.2022"
+        },
+        {
+          "titre": "Décret n° 2002-120 du 30 janvier 2002",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000005632175",
+          "version": "art. 3 bis en vigueur depuis le 01.01.2025"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-29 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. D126-19 en vigueur depuis le 01.07.2021"
+        },
+        {
+          "titre": "Location et gel des loyers des passoires énergétiques (ministère chargé de l'environnement)",
+          "adresse": "https://www.ecologie.gouv.fr/politiques-publiques/location-gel-loyers-passoires-energetiques",
+          "version": "mise à jour le 19.12.2025"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nDPE : diagnostic de performance énergétique.\n\n### Le DPE et le bail\n\n- Un logement mis en location a un DPE, tenu à la disposition de tout candidat locataire. (Code de la construction et de l'habitation, art. L126-29.) Il est valable dix ans ; ceux faits entre le 1er janvier 2018 et le 30 juin 2021 ne le sont plus depuis le 31 décembre 2024. (Même code, art. D126-19.)\n- Le bailleur l'annexe au bail, dans le dossier de diagnostic technique, à la signature et au renouvellement. Le dossier se transmet par voie dématérialisée, sauf si une partie s'y oppose. (Loi n° 89-462, art. 3-3.)\n- Ses recommandations de travaux n'ont qu'une valeur indicative : le locataire ne peut pas s'en prévaloir. (Loi n° 89-462, art. 3-3.)\n\n### La décence énergétique\n\n- Un logement loué doit être décent, et la décence comprend un niveau minimal de performance énergétique. (Loi n° 89-462, art. 6.)\n- Depuis le 1er janvier 2025, en métropole, un logement décent est classé entre A et F. Un logement classé G est considéré comme non décent. (Loi n° 89-462, art. 6, 1° ; décret n° 2002-120, art. 3 bis.)\n- Le seuil passe à la classe E le 1er janvier 2028, à la classe D le 1er janvier 2034. (Loi n° 89-462, art. 6, 2° et 3°.)\n- Le locataire d'un logement non décent demande la mise en conformité au propriétaire, sans que le bail en cours soit atteint. Le juge peut ordonner des travaux, réduire le loyer ou en suspendre le paiement. (Loi n° 89-462, art. 20-1.)\n- Le juge ne peut pas ordonner les travaux d'énergie si le copropriétaire prouve que la copropriété l'en a empêché, ou si des contraintes architecturales ou patrimoniales s'y opposent. (Loi n° 89-462, art. 20-1.)\n\n### Le gel du loyer\n\nLe loyer d'un logement classé F ou G n'augmente plus. À la relocation, il ne dépasse pas le dernier loyer du locataire précédent. La révision annuelle et la majoration pour travaux sont exclues. (Loi n° 89-462, art. 17, II, et art. 17-1, III.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE avant toute mise en location et y lire sa date et la classe énergie.\n- Pour un logement classé F ou G, demander le dernier loyer du locataire précédent.\n- Pour un bail en cours sur un logement classé G, transmettre à l'équipe sans conclure.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire qu'un logement est décent ou conforme : l'équipe en décide.\n- Signaler toute mise en location, en métropole, d'un logement classé G.\n- Signaler un loyer en hausse, à la relocation ou en cours de bail, pour un logement classé F ou G.\n- Signaler un bail préparé sans DPE.\n\n## Les cas où la règle change\n\n- Location saisonnière : le DPE n'a pas à être joint au contrat. (Code de la construction et de l'habitation, art. L126-29.) La décence énergétique et le gel du loyer ne s'appliquent pas aux meublés de tourisme. (Ministère chargé de l'environnement.)\n- Guadeloupe, Martinique, Guyane, La Réunion, Mayotte : un logement classé G ne pourra plus être loué à partir du 1er janvier 2028, un logement classé F à partir du 1er janvier 2031. (Loi n° 89-462, art. 6 ; décret n° 2002-120, art. 3 bis, II.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe d'un logement chauffé à l'électricité. (Arrêté du 19 août 2026, art. 1 et 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-vente",
+      "titre": "Le DPE et l'audit énergétique à la vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-26 à L126-29 et L126-28-1 en vigueur depuis le 25.08.2021, art. L126-32 depuis le 02.07.2025"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. D126-19, R126-15 et R126-27 en vigueur depuis le 01.07.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-4 en vigueur depuis le 11.04.2024, art. L271-5 depuis le 01.01.2023, art. L271-6 depuis le 02.07.2025"
+        },
+        {
+          "titre": "Loi n° 2021-1104 du 22 août 2021",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000043956924/",
+          "version": "art. 158 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Décret n° 2022-780 du 4 mai 2022",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000045753329/",
+          "version": "art. 2 en vigueur depuis le 06.05.2022"
+        },
+        {
+          "titre": "Diagnostic immobilier : diagnostic de performance énergétique (DPE) (service-public.fr, F16096)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F16096",
+          "version": "vérifiée le 01.01.2026"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sans autre nom sont ceux du code de la construction et de l'habitation. DPE : diagnostic de performance énergétique.\n\n### Le DPE\n\n- Un logement mis en vente a un DPE, que le propriétaire tient à la disposition de tout candidat acquéreur. (Art. L126-28.) Le propriétaire le fait faire à ses frais. (Service-public.fr, F16096.)\n- Il est établi par une personne compétente, assurée et indépendante du propriétaire et de son mandataire. (Art. L126-26 et L271-6.)\n- Le diagnostiqueur le transmet à l'Ademe et reçoit son numéro. (Art. L126-32 et R126-27.) Ce numéro a treize chiffres ; sans lui, le DPE n'est pas valable. (Service-public.fr, F16096.)\n- Il est valable dix ans. Ceux faits entre le 1er janvier 2018 et le 30 juin 2021 ne le sont plus depuis le 31 décembre 2024. (Art. D126-19.)\n- Il est annexé à la promesse de vente ou, sans promesse, à l'acte authentique. S'il expire entre les deux, un nouveau le remplace. (Art. L271-4 et L271-5.)\n- Ses recommandations de travaux n'ont qu'une valeur indicative : l'acquéreur ne peut pas s'en prévaloir. (Art. L271-4, II.) Le reste est opposable depuis le 1er juillet 2021. (Service-public.fr, F16096.)\n\n### L'audit énergétique\n\n- Il est dû en plus du DPE pour la vente d'une maison, ou d'un immeuble de plusieurs logements hors copropriété, classé E, F ou G. (Art. L126-28-1 ; loi n° 2021-1104, art. 158, VII.)\n- Le vendeur ou son représentant le remet à l'acquéreur potentiel dès la première visite, par tout moyen, y compris électronique. Il est ensuite annexé à la promesse. (Art. L271-4, I.)\n- Il est valable cinq ans. (Décret n° 2022-780, art. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE dès l'entrée du bien, et y lire sa date, son numéro Ademe et la classe énergie.\n- Pour une maison ou un immeuble hors copropriété classé E, F ou G, rappeler à l'équipe que l'audit est dû et qu'il se remet dès la première visite.\n- Vérifier que l'audit est prêt avant de proposer une visite d'un tel bien.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre à un acquéreur un résultat de travaux tiré des recommandations du DPE.\n- Signaler un DPE de plus de dix ans, un DPE fait entre le 1er janvier 2018 et le 30 juin 2021, ou un DPE sans numéro Ademe.\n- Signaler une visite prévue sans audit quand il est dû.\n\n## Les cas où la règle change\n\n- Copropriété : l'audit énergétique ne vise pas les logements d'un immeuble en copropriété. (Art. L126-28-1.)\n- Classe D : l'audit sera dû à partir du 1er janvier 2034. (Loi n° 2021-1104, art. 158, VII.)\n- Guadeloupe, Martinique, Guyane, La Réunion, Mayotte : l'audit vise les classes F et G depuis le 1er juillet 2024, et visera la classe E à partir du 1er janvier 2028. (Loi n° 2021-1104, art. 158, VIII.)\n- Logement neuf : le maître d'ouvrage remet le DPE au propriétaire au plus tard à la réception. (Art. L126-27.)\n- Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin ; une attestation du site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers",
+      "titre": "L'encadrement des loyers : le plafond, le complément de loyer et les recours",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Loi n° 2018-1021 du 23 novembre 2018, art. 140",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000037639478/",
+          "version": "art. 140 en vigueur depuis le 23.11.2026"
+        },
+        {
+          "titre": "Encadrement des loyers à Montpellier (service-public.fr, F36437)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36437",
+          "version": "vérifiée le 24.11.2026"
+        },
+        {
+          "titre": "Encadrement du niveau des loyers : le dispositif est prolongé pour 2 ans (service-public.fr, A19157)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/actualites/A19157",
+          "version": "publiée le 30.11.2026"
+        }
+      ],
+      "texte": "## La règle\n\nDans certaines communes, le loyer d'un bail d'habitation, vide ou meublé, est plafonné. Leur liste est dans le sujet `encadrement-loyers-communes`, les arrêtés et les secteurs dans `encadrement-loyers-arretes`. Le régime court jusqu'au 24 novembre 2028. (Service-public.fr, A19157.) Les chiffres romains renvoient à l'art. 140 de la loi n° 2018-1021 du 23 novembre 2018.\n\n### Les loyers de référence\n\n- Le préfet fixe chaque année, par secteur et par catégorie de logement, un loyer de référence, un majoré (20 % de plus) et un minoré (30 % de moins), en euros par mètre carré de surface habitable. (I et II.)\n- Un logement meublé a ses propres montants. (IV.)\n\n### Le bail\n\n- Le loyer de base ne dépasse pas le loyer de référence majoré en vigueur le jour de la signature. (III, A.)\n- En colocation, la somme des loyers ne dépasse pas le loyer applicable au logement entier. (III, A.)\n- Le bail écrit le loyer de référence et le loyer de référence majoré. S'ils manquent, le locataire a un mois à compter de la prise d'effet du bail pour mettre le bailleur en demeure. (V.)\n\n### Le complément de loyer\n\n- Il s'ajoute seulement à un loyer de base égal au majoré, pour un logement dont l'emplacement ou le confort le justifie face aux logements de la même catégorie dans le même secteur. (III, B.)\n- Le bail donne son montant et ce qui le justifie. (III, B.)\n- Il est interdit si le logement a l'un de ces défauts : sanitaires sur le palier ; signes d'humidité sur certains murs ; classe énergie F ou G ; fenêtres qui laissent anormalement passer l'air ; vis-à-vis à moins de dix mètres ; infiltrations ou inondations venues de l'extérieur ; problèmes d'évacuation d'eau dans les trois derniers mois ; installation électrique dégradée ; mauvaise exposition de la pièce principale. (III, B.)\n\n### Les recours et la sanction\n\n- Loyer de base au-dessus du majoré : le locataire a un an pour agir, à compter du jour où il a connu les faits ou aurait dû les connaître. (III, A.)\n- Complément contesté : le locataire a un an à compter de la signature pour saisir la commission départementale de conciliation, sauf en bail mobilité. Le bailleur doit prouver que le complément est justifié. (III, B.)\n- Le bailleur en faute risque une amende de 5 000 € au plus, 15 000 € pour une personne morale. (Service-public.fr, F36437.)\n\n### Le renouvellement\n\n- Le loyer peut être baissé s'il dépasse le majoré, complément non compris. Il peut être réévalué s'il est sous le minoré, sans dépasser ce minoré. La réévaluation est fermée aux logements classés F ou G. (VI.)\n- Le bailleur propose le nouveau loyer six mois au moins avant la fin du bail, le locataire cinq mois au moins. (VI.)\n\n## Ce que l'agent doit faire\n\n- Vérifier d'abord que la commune est encadrée.\n- Réunir l'adresse exacte, vide ou meublé, appartement ou maison, le nombre de pièces principales, l'époque de construction et la surface habitable.\n- Demander à l'équipe le loyer de référence majoré qui correspond, avec le numéro de l'arrêté.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de donner un loyer de référence ou un plafond en euros que l'équipe n'a pas fourni.\n- Signaler un loyer de base au-dessus du majoré, un complément posé sur un loyer de base inférieur au majoré, un complément sans justification écrite, ou un complément pour un logement qui a l'un des défauts de la liste.\n- Signaler un bail ou une annonce sans le loyer de référence majoré.\n\n## Les cas où la règle change\n\n- Logements exclus par la loi : HLM et logements conventionnés de sociétés d'économie mixte. (I.) Service-public.fr (F36437) ajoute les logements soumis à la loi de 1948, ceux conventionnés avec l'Anah, les meublés de tourisme et les sous-locations.\n- Meublé en résidence avec services : les loyers de référence des meublés ne s'y appliquent pas. (IV.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers-arretes",
+      "titre": "Encadrement des loyers : les arrêtés qui fixent les loyers de référence, et le secteur d'un logement",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-04-01",
+      "sources": [
+        {
+          "titre": "Arrêté IDF-2026-06-12-00003 (Paris)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/encadrement-des-loyers-a-paris-a291.html",
+          "version": "arrêté du 12.06.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté IDF-2026-04-28-00033 (Plaine Commune)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_pco-2.pdf",
+          "version": "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté IDF-2026-04-28-00032 (Est Ensemble)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_ee-2.pdf",
+          "version": "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté du 10 février 2026 (Lille, Hellemmes et Lomme)",
+          "adresse": "https://www.lille.fr/Vivre-a-Lille/Mon-logement/L-encadrement-des-loyers",
+          "version": "arrêté du 10.02.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté DDT-69-2026-10-23-00004 (Lyon et Villeurbanne)",
+          "adresse": "https://www.rhone.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-urbanisme-construction-logement/Logement/Encadrement-des-loyers",
+          "version": "arrêté du 23.10.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté DDTM34-2026-06-17135 (Montpellier)",
+          "adresse": "https://www.montpellier.fr/vie-quotidienne/vivre-ici/se-loger/lencadrement-des-loyers",
+          "version": "arrêté du 09.06.2026"
+        },
+        {
+          "titre": "Encadrement des loyers à Montpellier (service-public.fr, F36437)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36437",
+          "version": "vérifiée le 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 33-2026-07-06-00004 (Bordeaux)",
+          "adresse": "https://www.bordeaux-metropole.fr/a-votre-service/services-aux-particuliers/logement-urbanisme/je-suis-locataire/mes-droits-en-tant",
+          "version": "arrêté du 06.07.2026, prolongé par celui du 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 64-2026-11-24-00008 (Pays basque)",
+          "adresse": "https://www.communaute-paysbasque.fr/logement-et-urbanisme/lencadrement-des-loyers",
+          "version": "arrêté du 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 38-2026-11-24-00026 (Grenoble-Alpes Métropole)",
+          "adresse": "https://www.isere.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-construction-logement-et-associations-de-proprietaires/Construction-logement/Logement/Encadrement-des-loyers/Application-de-l-encadrement-des-loyers-2027",
+          "version": "arrêté du 24.11.2026"
+        }
+      ],
+      "texte": "## La règle\n\nChaque territoire a son arrêté. Il fixe les loyers de référence par secteur, nombre de pièces principales, époque de construction, et vide ou meublé.\n\n| Territoire | Arrêté | Appliqué depuis | Fin écrite |\n|---|---|---|---|\n| Paris | IDF-2026-06-12-00003 | 01.07.2026 | aucune |\n| Plaine Commune | IDF-2026-04-28-00033 | 01.06.2026 | aucune |\n| Est Ensemble | IDF-2026-04-28-00032 | 01.06.2026 | aucune |\n| Lille, Hellemmes et Lomme | arrêté du 10.02.2026 | 01.04.2026 | 31.03.2027 |\n| Lyon et Villeurbanne | DDT-69-2026-10-23-00004 | 01.11.2026 | 31.10.2027 |\n| Montpellier | DDTM34-2026-06-17135 | 01.07.2026 | 23.11.2026 dans l'arrêté, 30.06.2027 sur service-public.fr (F36437) |\n| Bordeaux | 33-2026-07-06-00004 | 15.07.2026 | 14.07.2027 |\n| Pays basque | 64-2026-11-24-00008 | 25.11.2026 | aucune |\n| Grenoble-Alpes Métropole | 38-2026-11-24-00026 | 01.01.2027 | aucune |\n\n### Trouver le secteur\n\n- Paris : quatorze secteurs, par quartier administratif (annexe 1 de l'arrêté).\n- Plaine Commune, par commune : Aubervilliers 314, Épinay-sur-Seine 315, L'Île-Saint-Denis 312, La Courneuve 316, Pierrefitte-sur-Seine 317, Saint-Ouen-sur-Seine 310, Stains 318, Villetaneuse 316. Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté.\n- Est Ensemble, par commune : Bagnolet 308, Bobigny 315, Bondy 318, Le Pré-Saint-Gervais 308, Les Lilas 307, Noisy-le-Sec 311, Pantin 308, Romainville 313. Montreuil est en 307 ou en 308, selon la carte de l'arrêté.\n- Lille : cinq secteurs, simulateur de la ville, https://encadrement-loyers.lille.fr/\n- Lyon et Villeurbanne : cinq zones, carte de l'arrêté.\n- Montpellier : cinq zones, simulateur, https://eservices.montpellier3m.fr/habitat/encadrement-des-loyers/\n- Bordeaux : quatre zones, simulateur, https://simulateur-loyer.bordeaux-metropole.fr/\n- Pays basque, zone 1 : Arcangues, Biarritz, Bidart, Guéthary, Saint-Jean-de-Luz. Zone 2 : Ahetze, Arbonne, Ascain, Bassussarry, Urrugne. Zone 3 : Biriatou, Boucau, Hendaye, Jatxou, Lahonce, Larressore, Mouguerre, Saint-Pierre-d'Irube, Urcuit, Ustaritz, Villefranque. Anglet, Bayonne et Ciboure sont partagées, selon la carte.\n- Grenoble-Alpes Métropole : zones 1 et 2 dans Grenoble, zone A dans les autres communes, carte sur https://www.grenoblealpesmetropole.fr/loyers\n\n## Ce que l'agent doit faire\n\n- Donner le numéro de l'arrêté et le secteur quand le tableau ou la liste le permet.\n- Là où il faut une carte ou un simulateur, donner l'adresse et demander à l'équipe le résultat.\n- Demander à l'équipe le montant du loyer de référence : il n'est pas dans cette règle.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de deviner un secteur ou un montant à partir d'un logement voisin.\n- Signaler un arrêté dont la date de fin est passée : il faut le nouveau.\n- Signaler, pour un bail signé à Montpellier après le 23.11.2026, que l'arrêté de prolongation est à vérifier par l'équipe.\n\n## Les cas où la règle change\n\n- Maison : elle a son propre tableau à Bordeaux, au Pays basque, à Plaine Commune (sauf secteur 310) et à Est Ensemble (sauf secteurs 307 et 308). À Bordeaux, au Pays basque et à Plaine Commune, deux bâtiments mitoyens comptent pour deux immeubles.\n- Époque de construction : avant 1946, 1946-1970, 1971-1990, après 1990. À Lyon et à Montpellier, la dernière tranche est coupée en deux : 1991-2005 et après 2005.\n- Grenoble : un bail signé jusqu'au 31.12.2026 suit l'arrêté précédent, du 06.01.2026."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers-communes",
+      "titre": "Les communes où les loyers sont encadrés",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Logement à louer : que doit indiquer l'annonce immobilière ? (service-public.fr, F35323)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F35323",
+          "version": "vérifiée le 06.06.2025"
+        },
+        {
+          "titre": "Décret n° 2019-315 du 12 avril 2019 (Paris)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000038369825/",
+          "version": "art. 1 en vigueur depuis le 14.04.2019"
+        },
+        {
+          "titre": "Décret n° 2020-41 du 22 janvier 2020 (Lille)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000041460148/",
+          "version": "art. 1 en vigueur depuis le 25.01.2020"
+        },
+        {
+          "titre": "Décret n° 2020-1619 du 17 décembre 2020 (Plaine Commune)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000042700617/",
+          "version": "art. 1 en vigueur depuis le 20.12.2020"
+        },
+        {
+          "titre": "Décret n° 2021-688 du 28 mai 2021 (Est Ensemble)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000043558237/",
+          "version": "art. 1 en vigueur depuis le 31.05.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1143 du 2 septembre 2021 (Lyon)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015017/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1144 du 2 septembre 2021 (Montpellier)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015026/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1145 du 2 septembre 2021 (Bordeaux)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015035/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2023-981 du 23 octobre 2023 (Pays basque)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000048249642/",
+          "version": "art. 1 en vigueur depuis le 26.10.2023"
+        },
+        {
+          "titre": "Décret n° 2023-1046 du 16 novembre 2023 (Grenoble)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000048423340/",
+          "version": "art. 1, 2 et annexe en vigueur depuis le 19.11.2023"
+        }
+      ],
+      "texte": "## La règle\n\nLes loyers sont encadrés dans neuf territoires, chacun fixé par un décret. Une commune absente du tableau n'est visée par aucun de ces décrets.\n\n| Territoire | Communes | Décret |\n|---|---|---|\n| Paris | toute la ville | n° 2019-315 |\n| Lille | Lille, avec Hellemmes et Lomme | n° 2020-41 |\n| Plaine Commune | Aubervilliers, La Courneuve, Épinay-sur-Seine, L'Île-Saint-Denis, Pierrefitte-sur-Seine, Saint-Denis, Saint-Ouen-sur-Seine, Stains, Villetaneuse | n° 2020-1619 |\n| Est Ensemble | Bagnolet, Bobigny, Bondy, Le Pré-Saint-Gervais, Les Lilas, Montreuil, Noisy-le-Sec, Pantin, Romainville | n° 2021-688 |\n| Métropole de Lyon | Lyon et Villeurbanne seulement | n° 2021-1143 |\n| Montpellier | la commune de Montpellier | n° 2021-1144 |\n| Bordeaux | la commune de Bordeaux | n° 2021-1145 |\n| Pays basque | Ahetze, Anglet, Arbonne, Arcangues, Ascain, Bassussarry, Bayonne, Biarritz, Bidart, Biriatou, Boucau, Ciboure, Guéthary, Hendaye, Jatxou, Lahonce, Larressore, Mouguerre, Saint-Jean-de-Luz, Saint-Pierre-d'Irube, Urcuit, Urrugne, Ustaritz, Villefranque | n° 2023-981 |\n| Grenoble-Alpes Métropole, communes entières | Le Fontanil-Cornillon, La Tronche, Meylan, Domène, Murianette, Venon, Gières, Seyssins, Eybens, Poisat, Bresson, Claix, Varces-Allières-et-Risset | n° 2023-1046, art. 1 |\n| Grenoble-Alpes Métropole, une partie de la commune | Saint-Égrève, Sassenage, Fontaine, Grenoble, Saint-Martin-d'Hères, Seyssinet-Pariset, Échirolles, Le Pont-de-Claix | n° 2023-1046, art. 2 et annexe |\n\nLes communes de Plaine Commune et d'Est Ensemble, ainsi que Hellemmes et Lomme, sont nommées par service-public.fr (F35323) ; les décrets visent le territoire entier.\n\n## Ce que l'agent doit faire\n\n- Chercher la commune du bien dans le tableau. Si elle y est, lire le sujet `encadrement-loyers`.\n- Dans les communes encadrées en partie, demander l'adresse exacte et laisser l'équipe vérifier le quartier.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de déduire qu'une commune voisine ou de la même métropole est encadrée quand elle n'est pas dans le tableau.\n- Signaler à l'équipe une annonce de location dans une commune encadrée qui n'en porte pas la mention.\n\n## Les cas où la règle change\n\nUne commune ou son intercommunalité peut demander à sortir du régime avant son terme. Si quelqu'un affirme qu'une commune en est sortie, ne pas le confirmer et transmettre à l'équipe."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-affichage",
+      "titre": "Le barème des honoraires de l'agence : contenu et lieux d'affichage",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 2 en vigueur depuis le 01.04.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032220919/",
+          "version": "art. L112-1 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Vente immobilière : quelles sont les obligations de l'agent immobilier envers ses clients ? (service-public.fr, F2954)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2954",
+          "version": "vérifiée le 12.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Arrêté » : arrêté du 10 janvier 2017. « Le professionnel » : l'agent immobilier.\n\n### Ce que dit le barème\n\n- Le professionnel fixe librement ses honoraires. (Service-public.fr, F2954.) Le locataire, lui, est protégé par des plafonds : sujet `honoraires-location`.\n- Il affiche les prix maximums de chaque prestation, vente, location et gestion comprises, toutes taxes comprises, et dit qui paie. (Arrêté, art. 2, I et II.)\n- Si les prix varient par tranches, le barème donne les tranches et dit en caractères très apparents si elles se cumulent. (Arrêté, art. 2, III.)\n- Si le prix dépend de la valeur du bien ou du loyer, l'affichage donne tout ce qu'il faut pour le calculer. (Arrêté, art. 2, III.)\n- La DGCCRF n'admet pas de fourchette de prix. (Page de 2023.)\n- Le prix affiché est un maximum : le client peut négocier à la baisse. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n\n### Où il s'affiche\n\n- À l'entrée des établissements qui reçoivent la clientèle, de façon visible et lisible. (Arrêté, art. 2, IV, 1°.)\n- En vitrine, visible de l'extérieur, dans le même format et au même emplacement que les annonces. De même sur une vitrine publicitaire hors de l'agence ; si plusieurs professionnels la partagent, une mention qui renvoie au barème sur simple demande suffit. (Arrêté, art. 2, IV, 2° et 3°.)\n- Sur le site du professionnel, où il est aisément accessible. (Arrêté, art. 2, IV.) La DGCCRF l'entend comme deux clics au plus. (Page de 2025.)\n- Depuis toute annonce en ligne de vente ou de location non saisonnière. (Arrêté, art. 2, IV.) Un lien visible dans le corps de l'annonce, par exemple « consulter nos tarifs », suffit. (DGCCRF, page de 2025.)\n- Sur une page tenue ailleurs, comme un réseau social : un renvoi vers le site, d'où l'on atteint le barème, suffit. (DGCCRF, page de 2025.)\n\n### La sanction\n\nAmende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L112-1 et L131-5.)\n\n## Ce que l'agent doit faire\n\n- Mettre dans chaque annonce en ligne le lien vers la page des tarifs de l'agence, et demander cette adresse si elle manque.\n- Quand une personne demande les honoraires, donner le barème de l'agence tel qu'il est écrit, ou son lien.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'annoncer un taux ou un montant qui n'est ni dans le barème ni dans le mandat.\n- Refuser d'accorder ou de promettre une remise : transmettre la demande à l'équipe.\n- Signaler un barème hors taxes, en fourchettes, sans l'indication de qui paie, ou dont les tranches ne disent pas si elles se cumulent.\n\n## Les cas où la règle change\n\nFoires et salons : un panneau visible, au format A3 au moins, peut dire que le barème se consulte tout de suite sur place. (Arrêté, art. 2, V.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-location",
+      "titre": "Les honoraires d'agence à la location : qui paie et les plafonds du locataire",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 4 en vigueur depuis le 21.11.2024, art. 5 depuis le 25.11.2018"
+        },
+        {
+          "titre": "Décret n° 2014-890 du 1er août 2014",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000029337625/",
+          "version": "art. 1 à 3 en vigueur depuis le 15.09.2014"
+        },
+        {
+          "titre": "Arrêté du 17 juillet 2025 portant révision des plafonds",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000051949607/",
+          "version": "art. 1 en vigueur depuis le 21.11.2025"
+        },
+        {
+          "titre": "Arrêté du 13 novembre 2025 modifiant l'arrêté du 17 juillet 2025",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000052611411/",
+          "version": "annexe, montants applicables depuis le 01.01.2026"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221101/",
+          "version": "art. L132-2 en vigueur depuis le 12.05.2024"
+        },
+        {
+          "titre": "Frais d'agence immobilière à la location d'un logement d'habitation (service-public.fr, F375)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F375",
+          "version": "vérifiée le 12.01.2026"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 89-462 du 6 juillet 1989.\n\n### Le partage\n\n- Les honoraires de mise en location sont à la charge du bailleur. Quatre prestations seulement se partagent avec le locataire : la visite, la constitution de son dossier, la rédaction du bail et l'état des lieux. (Loi, art. 5, I.)\n- La part du locataire ne dépasse jamais celle du bailleur. (Loi, art. 5, I.)\n- Les honoraires de gestion locative sont à la charge du propriétaire. (Service-public.fr, F375.)\n\n### Les plafonds du locataire\n\nIls sont en euros TTC par mètre carré de surface habitable, applicables depuis le 1er janvier 2026. (Décret n° 2014-890, art. 2 ; arrêté du 17 juillet 2025, art. 1 et annexe, modifié par l'arrêté du 13 novembre 2025.)\n\n| Prestations | Zone très tendue | Zone tendue | Ailleurs |\n|---|---|---|---|\n| Visite, dossier et bail, ensemble | 12,10 € | 10,09 € | 8,07 € |\n| État des lieux | 3,03 € | 3,03 € | 3,03 € |\n\nLa zone très tendue est la zone A bis du code de la construction et de l'habitation. La zone tendue couvre les autres communes de la liste annexée au décret du 10 mai 2013. (Décret n° 2014-890, art. 1.)\n\nLe ministre chargé du logement peut réviser ces montants chaque 1er janvier. (Décret n° 2014-890, art. 3.) Au 31 décembre 2026, aucun arrêté ne le faisait pour 2027 : ils restent applicables tant qu'un nouvel arrêté ne paraît pas.\n\n### Le moment du paiement\n\n- Visite, dossier et bail : à la signature du bail. État des lieux : une fois qu'il est fait. (Loi, art. 5, I.)\n- Aucune somme n'est exigée ni acceptée d'un candidat avant que la location soit conclue par écrit. (Loi n° 70-9, art. 6, I.) Le chèque de réservation est donc interdit. (DGCCRF.)\n- L'état des lieux de sortie amiable ne coûte rien au locataire ; une clause contraire est réputée non écrite. (Loi, art. 4, k.)\n- Le bail conclu avec l'aide d'un professionnel reproduit ces règles et les plafonds, à peine de nullité. (Loi, art. 5, I.)\n\n### La sanction\n\nDépasser les plafonds peut être une pratique commerciale trompeuse. (DGCCRF.) La peine est de deux ans d'emprisonnement et de 300 000 € d'amende, cinq ans et 750 000 € si la pratique passe par internet. (Code de la consommation, art. L132-2.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe la surface habitable, la zone du logement et la part payée par le bailleur.\n- Donner les plafonds avec la date de lecture de cette règle.\n- Dans l'annonce, écrire le total à la charge du locataire et, à part, l'état des lieux.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de décider seul de la zone d'une commune : l'équipe la confirme.\n- Refuser de demander à un candidat une somme, un chèque ou un acompte pour réserver le logement.\n- Signaler des honoraires de locataire au-dessus du plafond, ou plus élevés que la part du bailleur.\n\n## Les cas où la règle change\n\n- Renouvellement : si l'agence rédige un nouveau bail, son prix se partage entre le propriétaire et le locataire, avec les mêmes plafonds. (Service-public.fr, F375.)\n- État des lieux fait par un commissaire de justice, faute d'accord amiable : ses frais se partagent par moitié. (Service-public.fr, F375.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-vente",
+      "titre": "Les honoraires de l'agence à la vente : qui les doit et quand",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6 en vigueur depuis le 01.10.2016, art. 16 depuis le 02.07.2004"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 72 en vigueur depuis le 01.10.2016, art. 73 et 74 depuis le 20.10.2016, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "Vente immobilière : quelles sont les obligations de l'agent immobilier envers ses clients ? (service-public.fr, F2954)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2954",
+          "version": "vérifiée le 12.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### Ce qui ouvre le droit aux honoraires\n\n- Le professionnel est titulaire de la carte, il détenait un mandat écrit avant de mettre les parties en relation, et il a rempli sa mission. (Décret, art. 72 ; DGCCRF, page de 2023 ; service-public.fr, F2954.)\n- Le mandat fixe les conditions des honoraires et dit qui les paie. La promesse ou le compromis en rappelle le montant et la charge. (Loi, art. 6, I ; décret, art. 73.)\n- Le professionnel ne reçoit que la rémunération prévue au mandat, et seulement de la partie désignée. (Décret, art. 73.)\n- Si plusieurs professionnels ont un mandat simple, seul celui par qui la vente s'est conclue est payé. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n- Un bon de visite n'est pas un mandat et ne donne droit à aucun honoraire. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n\n### Le moment du paiement\n\n- Aucune somme n'est due, exigée ni acceptée avant que la vente soit conclue et constatée dans un seul acte écrit qui engage les parties. Tant qu'une condition suspensive n'est pas réalisée, la vente n'est pas conclue. (Loi, art. 6, I ; décret, art. 74.)\n- Le professionnel est payé une fois l'opération constatée par acte authentique. (Décret, art. 73 et 74.)\n- Exiger ou accepter une somme plus tôt est puni de deux ans d'emprisonnement et de 30 000 € d'amende. (Loi, art. 16, 2°.)\n\n### La note\n\nPour toute prestation de plus de 25 € TTC, le professionnel remet une note. Pour une vente, elle donne le prix de vente et le pourcentage d'honoraires appliqué. (DGCCRF, page de 2025.)\n\n## Ce que l'agent doit faire\n\n- Lire dans le mandat le montant ou le taux des honoraires et qui les paie, et les reprendre tels quels.\n- Vérifier que le mandat, l'annonce et la promesse disent la même chose sur les honoraires.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de demander ou d'annoncer une somme due à l'agence avant la signature de l'acte authentique.\n- Refuser d'écrire qu'un bon de visite oblige à payer des honoraires.\n- Refuser de dire à une personne si elle doit ou non des honoraires : transmettre à l'équipe.\n- Signaler un écart d'honoraires entre le mandat, l'annonce et la promesse.\n\n## Les cas où la règle change\n\n- Mandant qui agit à titre professionnel : une clause peut prévoir un paiement avant. (Loi, art. 6, I.)\n- Clause pénale : le mandat peut prévoir une somme due même si la vente se fait sans le professionnel. (Décret, art. 78.) Voir le sujet `mandat-duree-fin`.\n- Affichage des honoraires dans l'annonce : voir le sujet `annonce-vente`.\n- Location : voir le sujet `honoraires-location`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-contenu",
+      "titre": "Le mandat de l'agent immobilier : quand il est obligatoire et ce qu'il contient",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 1, 6-2 et 7 en vigueur depuis le 27.03.2014, art. 3 depuis le 17.07.2025, art. 4 depuis le 25.11.2018, art. 6 depuis le 01.10.2016"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 9 en vigueur depuis le 01.07.2015, art. 64, 65 et 73 depuis le 20.10.2016, art. 66 depuis le 22.07.1972, art. 72 depuis le 01.10.2016, art. 76 depuis le 01.01.2006, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032037833/",
+          "version": "art. 1375 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### Pas d'entremise sans mandat\n\n- Le professionnel ne négocie et ne s'engage que s'il détient un mandat écrit, délivré avant par l'une des parties. (Décret, art. 72.)\n- Le mandat est donné au titulaire de la carte professionnelle « Transactions sur immeubles et fonds de commerce ». (Loi, art. 3 ; décret, art. 72.) Ses négociateurs agissent avec une attestation qu'il leur délivre. (Loi, art. 4 ; décret, art. 9.)\n- Il inscrit ses mandats par ordre chronologique sur un registre, papier ou électronique, et garde les mandats et le registre dix ans. (Décret, art. 72.)\n\n### Ce que le mandat contient\n\n- Son objet (décret, art. 72), les noms du vendeur et du professionnel, la description du bien, le prix, la durée et la façon de le résilier. (Service-public.fr, F1550.)\n- Les conditions de la rémunération et qui la paie ; en cas de partage, ses modalités. (Loi, art. 6, I ; décret, art. 73.)\n- Les conditions dans lesquelles le professionnel reçoit, verse ou remet des fonds. Sans clause expresse, il n'en reçoit pas. (Loi, art. 6, I ; décret, art. 76.)\n- Les moyens employés pour diffuser les annonces, par lui et par son réseau. (Loi, art. 6, I.)\n- La mention expresse du pouvoir d'engager le vendeur, sans laquelle le professionnel ne le peut pas. (Décret, art. 72.)\n- Le statut d'agent commercial de celui qui y participe, le cas échéant. (Loi, art. 6-2.)\n- Les coordonnées du médiateur de la consommation. (DGCCRF, page de 2025.)\n- Sur l'exemplaire du mandant, le numéro d'inscription au registre. (Décret, art. 72.)\n\nIl est fait en autant d'originaux que de parties, leur nombre écrit sur chacun. Sous forme électronique, chaque partie doit avoir un exemplaire sur support durable ou y avoir accès. (Code civil, art. 1375 ; loi, art. 6, I.)\n\n### Les trois mandats de vente\n\n- Simple : le vendeur peut confier la vente à plusieurs professionnels et vendre lui-même. (Service-public.fr, F1550 ; DGCCRF, page de 2023.)\n- Exclusif : un seul professionnel, et le vendeur ne vend pas lui-même. (Mêmes pages.) La clause est expresse, en caractères très apparents. (Décret, art. 78.) Le mandat dit ce que le professionnel s'engage à faire et à quel rythme il en rend compte. (Loi, art. 6, I.)\n- Semi-exclusif : un seul professionnel, mais le vendeur peut trouver lui-même un acheteur. (Service-public.fr, F1550.)\n\n## Ce que l'agent doit faire\n\n- Avant d'écrire une annonce, de la diffuser ou de présenter un bien, demander à l'équipe le numéro du mandat au registre, son type, sa date, sa durée, le prix, les honoraires et qui les paie.\n- Reprendre le prix et le type du mandat tels quels.\n- Dans un projet de mandat, laisser en blanc ce qui n'a pas été donné. L'équipe relit et signe.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire ou de diffuser une annonce pour un bien sans mandat en cours de validité.\n- Refuser d'écrire « exclusif » pour un mandat simple.\n- Signaler un mandat sans numéro au registre, sans durée, ou qui ne dit pas qui paie les honoraires.\n\n## Les cas où la règle change\n\n- Location : le mandat écrit préalable est dû aussi, avec le bailleur à la place du vendeur. (Loi, art. 1, 1°, art. 6 et 7 ; décret, art. 72 à 78.)\n- Gestion : il faut la carte « Gestion immobilière » et un mandat écrit qui précise l'étendue des pouvoirs et autorise expressément à recevoir des fonds. Le professionnel rend compte au moins une fois par an. (Décret, art. 64 à 66.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-duree-fin",
+      "titre": "Le mandat de l'agent immobilier : durée, reconduction, dénonciation et clause pénale",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 7 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 77 en vigueur depuis le 01.01.2006, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136407/",
+          "version": "art. 2003 en vigueur depuis le 14.05.2009"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221235/",
+          "version": "art. L215-1 en vigueur depuis le 18.08.2022"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### La durée\n\nLe mandat a une durée limitée ; sans limite dans le temps, il est nul. (Loi, art. 7.) La loi ne donne pas de maximum chiffré.\n\n### La dénonciation après trois mois\n\n- Un mandat qui contient une clause d'exclusivité ou une clause pénale, ou qui prévoit des honoraires même si la vente se fait sans le professionnel, peut être dénoncé par chaque partie à tout moment une fois passés trois mois à compter de sa signature. Le préavis est de quinze jours, par lettre recommandée avec avis de réception. (Décret, art. 78.)\n- Si le mandant n'est pas un professionnel, le mandat exclusif reproduit cette règle en caractères très apparents. (Loi, art. 7, 2°.)\n\n### La reconduction tacite\n\n- Un mandat à durée déterminée peut la prévoir. Le professionnel écrit alors au client, par lettre nominative ou courriel dédié, qu'il peut la refuser : au plus tôt trois mois et au plus tard un mois avant la date limite, qui figure dans un encadré apparent. (Code de la consommation, art. L215-1.)\n- Sans cette information, le client met fin au mandat gratuitement, à tout moment après la reconduction. (Même article.)\n- Le mandat signé avec un non-professionnel mentionne ces modalités. (Loi, art. 7, 1°.)\n\n### Les autres fins\n\n- Mandat simple : le vendeur le résilie à la fin de sa durée initiale, ou à tout moment s'il a été reconduit, avec un préavis de quinze jours par lettre recommandée avec avis de réception. (Service-public.fr, F1550.)\n- Le mandat finit aussi par la révocation, par la renonciation du professionnel ou par la mort de l'une des parties. (Code civil, art. 2003.) Il continue si le professionnel exerce en société. (Service-public.fr, F1550.)\n- Une fois l'opération faite, le professionnel en informe son mandant dans les huit jours au plus tard, par lettre recommandée avec avis de réception ou par écrit remis contre récépissé. (Décret, art. 77.)\n\n### La clause pénale\n\nLe mandat peut prévoir que le mandant doit une somme au professionnel même si la vente se fait sans lui. La clause est expresse, en caractères très apparents. La somme ne dépasse pas les honoraires prévus, et la clause ne vaut que si le mandant a reçu un exemplaire du mandat. (Décret, art. 78.)\n\n## Ce que l'agent doit faire\n\n- Suivre les dates écrites au mandat et prévenir l'équipe quand la fin approche.\n- Pour un mandat à reconduction tacite, rappeler à l'équipe le courrier d'information et sa fenêtre, de trois mois à un mois avant la date limite.\n- Demander à l'équipe la date de signature et la date de fin quand elles manquent.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un vendeur si son mandat est fini, reconduit ou dénoncé : transmettre à l'équipe.\n- Refuser de donner une durée maximale légale en mois ou en années.\n- Signaler un mandat sans date de fin.\n- Signaler un mandat exclusif dont le terme est passé, sans le tenir pour reconduit.\n- Signaler toute lettre qui dénonce un mandat, le jour où elle arrive.\n\n## Les cas où la règle change\n\n- Location : la durée limitée et la dénonciation après trois mois valent aussi, avec le bailleur à la place du vendeur. (Loi, art. 7 ; décret, art. 78.)\n- Vente par lots, parts de société immobilière, location par fractions d'un ensemble commercial : la dénonciation après trois mois ne s'applique pas ; le mandat dit dans quels cas il peut être dénoncé. (Décret, art. 78.)\n- Mandat signé hors de l'agence ou à distance : le client peut aussi se rétracter. Voir le sujet `mandat-retractation`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-retractation",
+      "titre": "Le droit de rétractation d'un mandat signé hors de l'agence ou à distance",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221331/",
+          "version": "art. L221-5 en vigueur depuis le 19.06.2026"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221339/",
+          "version": "art. L221-8 et L221-10 en vigueur depuis le 01.07.2016, art. L221-9 depuis le 28.05.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221365/",
+          "version": "art. L221-18 en vigueur depuis le 01.07.2016, art. L221-20, L221-25 et L221-28 depuis le 28.05.2022, art. L221-21 depuis le 19.06.2026"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sont ceux du code de la consommation. « Le professionnel » : l'agent immobilier.\n\n### Le délai\n\n- Un mandat signé à distance, à la suite d'un démarchage téléphonique ou hors de l'agence donne au client quatorze jours pour se rétracter, sans motif. (Art. L221-18.) Hors de l'agence : au domicile du client, sur son lieu de travail, sur une foire ou un salon. (Service-public.fr, F1550.)\n- Le délai court à compter du jour de la conclusion du mandat. (Art. L221-18.) S'il finit un samedi, un dimanche ou un jour férié, il va jusqu'au premier jour ouvrable suivant. (Service-public.fr, F1550.)\n- Si le client n'a pas été informé de ce droit, le délai est prolongé de douze mois. (Art. L221-20.)\n- Le client ne peut pas y renoncer d'avance. (DGCCRF, page de 2023.)\n\n### Ce que le professionnel remet\n\n- Avant la signature, les informations de l'article L221-5, dont le délai, le formulaire type de rétractation et la possibilité de saisir un médiateur de la consommation.\n- Hors de l'agence, un exemplaire daté et signé du mandat, avec le formulaire. (Art. L221-8 et L221-9.)\n\n### Comment le client se rétracte\n\nPar le formulaire ou par toute déclaration sans ambiguïté. Un mandat conclu par une interface en ligne offre une fonction de rétractation en ligne. (Art. L221-21.)\n\n### Commencer avant la fin du délai\n\n- Le client peut demander que la mission commence tout de suite. Le professionnel recueille cette demande expresse, sur papier ou support durable si le mandat est signé hors de l'agence. (Art. L221-25.)\n- Le client garde son droit tant que le service n'est pas pleinement exécuté. (Art. L221-28, 1°.)\n- Quand le mandat est signé hors de l'agence, le professionnel ne reçoit aucun paiement du client avant sept jours. (Art. L221-10.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe où et comment le mandat a été signé : en agence, à domicile, à distance.\n- Pour un mandat hors de l'agence ou à distance, demander si le formulaire a été remis et si le client a demandé par écrit que la mission commence tout de suite.\n- Transmettre à l'équipe, le jour même, tout message par lequel un client veut se rétracter, quelle que soit sa forme.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un client que son délai est passé, ou qu'il doit envoyer une lettre recommandée pour se rétracter.\n- Signaler un mandat signé hors de l'agence ou en ligne sans formulaire de rétractation.\n- Signaler une annonce ou une visite prévue pendant les quatorze jours sans demande expresse du client.\n\n## Les cas où la règle change\n\nMandat signé en agence, sans démarchage téléphonique : ce droit de rétractation ne joue pas. La fin du mandat suit le sujet `mandat-duree-fin`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-contenu",
+      "titre": "La promesse et le compromis de vente d'un logement existant : forme et contenu",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032007247/",
+          "version": "art. 1124 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136377/",
+          "version": "art. 1589 en vigueur depuis le 30.07.1930"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006441326",
+          "version": "art. 1589-2 en vigueur depuis le 01.01.2006"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032007101/",
+          "version": "art. 1112-1 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000020460662/",
+          "version": "art. L290-1 en vigueur depuis le 01.07.2009, art. L290-2 depuis le 24.03.2012"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-1 en vigueur depuis le 25.11.2018, art. L271-4 depuis le 11.04.2024, art. L271-5 depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000019965764/",
+          "version": "art. D271-5 en vigueur depuis le 01.09.2019"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de l'urbanisme",
+          "adresse": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050616970/",
+          "version": "art. L151-14-1 en vigueur depuis le 01.07.2026"
+        },
+        {
+          "titre": "Promesse de vente d'un logement existant : promesse unilatérale ou compromis (service-public.fr, F2965)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2965",
+          "version": "vérifiée le 10.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\n« CCH » : code de la construction et de l'habitation.\n\n### Deux contrats\n\n- Promesse unilatérale : le vendeur donne à une personne le droit de choisir d'acheter ou non, à des conditions déjà fixées. S'il se rétracte pendant le temps laissé pour choisir, la vente peut quand même se former. (Code civil, art. 1124.)\n- Compromis : le vendeur s'engage à vendre et l'acquéreur à acheter. La promesse de vente vaut vente quand les deux sont d'accord sur la chose et sur le prix. (Code civil, art. 1589.)\n\n### La forme\n\n- Les deux se font par acte authentique ou sous signature privée. (Service-public.fr, F2965.)\n- Une promesse unilatérale sous signature privée est enregistrée dans les dix jours à compter de son acceptation, sinon elle est nulle. (Code civil, art. 1589-2.) Elle se signe donc sur papier : signée par voie électronique, elle ne peut pas être enregistrée. (Service-public.fr, F2965.)\n- Un compromis se signe sur papier ou par voie électronique. Une signature scannée n'est pas valable. (Service-public.fr, F2965.)\n- Si le vendeur est une personne physique, toute promesse de vente de plus de dix-huit mois, prolongation comprise, est nulle sans acte authentique. (CCH, art. L290-1.) Une promesse unilatérale de cette durée prévoit aussi une indemnité d'immobilisation d'au moins 5 % du prix, versée ou cautionnée entre les mains du notaire. (CCH, art. L290-2.)\n\n### Le contenu\n\n- Le vendeur, l'acquéreur, l'adresse du bien, ses références cadastrales, sa description, son origine, les hypothèques et les servitudes. (Service-public.fr, F2965.)\n- Le prix et la façon de le payer, la durée de l'acte, la date limite de signature de l'acte de vente, la date de disponibilité du bien. (Service-public.fr, F2965.)\n- Les conditions du droit de rétractation de l'acquéreur non professionnel, lisibles et compréhensibles. L'oubli expose à une amende administrative de 3 000 € au plus, 15 000 € pour une personne morale. (CCH, art. L271-1.)\n- Les honoraires : voir le sujet `honoraires-vente`.\n- La mention expresse, à peine de nullité, d'un secteur réservé à la résidence principale par le plan local d'urbanisme. (Code de l'urbanisme, art. L151-14-1.)\n- Le dossier de diagnostic technique en annexe. (CCH, art. L271-4, I.) À cette date, le constat plomb a moins d'un an, sauf s'il est négatif, les états des termites et des risques moins de six mois, ceux du gaz et de l'électricité moins de trois ans. Un document qui expire avant l'acte authentique est remplacé. (CCH, art. D271-5 et L271-5 ; code de l'environnement, art. R125-25.)\n\nUne partie qui connaît une information déterminante pour l'autre la lui donne, sauf sur la valeur du bien. (Code civil, art. 1112-1.)\n\n## Ce que l'agent doit faire\n\n- Préparer la liste des pièces et des éléments ci-dessus, avec ce qui est reçu et ce qui manque.\n- Relever la date de chaque diagnostic et la montrer à l'équipe.\n- Demander si le contrat prévu est une promesse unilatérale ou un compromis.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de rédiger l'acte ou de le faire signer.\n- Signaler une promesse unilatérale sous signature privée prévue en signature électronique.\n- Signaler une durée de plus de dix-huit mois sans acte authentique.\n- Signaler un diagnostic trop ancien à la date de la promesse, ou absent.\n\n## Les cas où la règle change\n\n- Lot de copropriété : le vendeur remet des documents en plus, qui retardent la rétractation. Voir le sujet `promesse-compromis-retractation`.\n- Achat avec un prêt : voir le sujet `promesse-compromis-pret`.\n- Haut-Rhin, Bas-Rhin et Moselle : un régime propre existe. Ne donner aucun délai et transmettre à l'équipe.\n- Achat sur plan et terrain à bâtir : ces règles ne les couvrent pas."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-pret",
+      "titre": "La condition de prêt dans une promesse ou un compromis de vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/id/LEGISCTA000032225898",
+          "version": "art. L313-40 à L313-42 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032028608/",
+          "version": "art. 1304-3 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Qu'est-ce qu'une condition suspensive d'obtention d'un prêt immobilier dans une promesse de vente ? (service-public.fr, F188)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F188",
+          "version": "vérifiée le 24.08.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### Avec ou sans prêt\n\n- L'acte dit si le prix sera payé avec ou sans prêt. (Code de la consommation, art. L313-40.)\n- Avec un prêt, il est conclu sous la condition suspensive de l'obtenir. (Même code, art. L313-41.)\n- Sans prêt, l'acquéreur écrit de sa main qu'il sait ne pas pouvoir invoquer cette protection s'il emprunte quand même. Si cette mention manque et qu'il demande un prêt, la condition s'applique. (Même code, art. L313-42.)\n\n### La durée de la condition\n\nElle dure au moins un mois à compter de la signature de l'acte. Pour un acte sous signature privée soumis à l'enregistrement, le mois court à compter de l'enregistrement. (Même code, art. L313-41.)\n\n### Quand la condition est remplie\n\n- Il faut une offre de prêt ferme et sans réserve, conforme à ce que l'acte prévoit. Un accord de principe ne suffit pas. (Service-public.fr, F188.)\n- Si l'acquéreur empêche lui-même la condition de se réaliser, elle est tenue pour accomplie. (Code civil, art. 1304-3.)\n\n### Quand le prêt est refusé\n\n- Toute somme versée d'avance est rendue tout de suite et en entier, sans retenue ni indemnité. (Code de la consommation, art. L313-41.)\n- L'acquéreur doit avoir fait ses démarches dans les délais. (Service-public.fr, F188.)\n\n## Ce que l'agent doit faire\n\n- Demander si l'achat est financé par un prêt, et relever ce que l'acte écrit : montant, durée, taux, date limite.\n- Rappeler à l'équipe la date limite écrite dans l'acte quand elle approche.\n- Demander à l'acquéreur, au nom de l'équipe, où en est son dossier et s'il a reçu une offre écrite de la banque.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un acquéreur s'il récupère sa somme ou s'il est libéré : transmettre à l'équipe.\n- Refuser de présenter un accord de principe comme un prêt obtenu.\n- Signaler un achat avec un prêt sans condition suspensive, ou avec un délai de moins d'un mois.\n- Signaler un achat sans prêt dont l'acte n'a pas la mention écrite de la main de l'acquéreur.\n- Signaler le jour même un refus de prêt."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-retractation",
+      "titre": "La rétractation de l'acquéreur d'un logement et les sommes versées à la signature",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-1 en vigueur depuis le 25.11.2018, art. L271-2 depuis le 08.08.2015"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000019965815/",
+          "version": "art. D271-6 en vigueur depuis le 14.05.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000028778242/",
+          "version": "art. L721-2 en vigueur depuis le 01.01.2024, art. L721-3 depuis le 29.08.2015"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136377/",
+          "version": "art. 1589-1 en vigueur depuis le 01.06.2001"
+        },
+        {
+          "titre": "Promesse de vente d'un logement existant : promesse unilatérale ou compromis (service-public.fr, F2965)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2965",
+          "version": "vérifiée le 10.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\n« CCH » : code de la construction et de l'habitation.\n\n### Le délai de dix jours\n\n- L'acquéreur non professionnel d'un logement peut se rétracter pendant dix jours. (CCH, art. L271-1.) Ce sont des jours calendaires. (Service-public.fr, F2965.)\n- Le délai commence le lendemain de la première présentation de la lettre recommandée qui notifie l'acte, ou d'un moyen aux garanties équivalentes. (CCH, art. L271-1.)\n- Un professionnel mandaté pour la vente peut remettre l'acte en main propre : le délai commence le lendemain. (CCH, art. L271-1.) L'acquéreur écrit alors de sa main par qui, où et quand l'acte lui a été remis, et qu'il connaît son délai. (CCH, art. D271-6.)\n- L'acquéreur se rétracte par lettre recommandée avec avis de réception, ou par un moyen aux garanties équivalentes. (CCH, art. L271-1.)\n- Le vendeur n'a pas ce droit, sauf clause de l'acte. (Service-public.fr, F2965.)\n\n### Ce qui retarde le départ du délai\n\n- Copropriété : au plus tard à la signature, le vendeur remet la fiche synthétique, le règlement de copropriété et l'état descriptif de division, les procès-verbaux des assemblées des trois dernières années, les informations financières, le carnet d'entretien et la notice d'information. (CCH, art. L721-2, II.) Tant que les documents sur l'organisation de l'immeuble et les informations financières manquent, le délai ne commence pas ; il part du lendemain de leur communication. (CCH, art. L721-3.)\n- État des risques : quand il est dû, le vendeur le remet dès la première visite. S'il ne l'a pas remis au plus tard à la signature de la promesse, le délai part du lendemain de sa communication. (Code de l'environnement, art. L125-5, I bis.)\n\n### Les sommes versées\n\n- Personne ne reçoit de versement de l'acquéreur non professionnel avant la fin du délai. Une exception existe pour le logement existant : l'acte est conclu par un professionnel mandaté pour la vente, et la somme va à un professionnel qui a une garantie financière affectée au remboursement. (CCH, art. L271-2.)\n- Exiger ou recevoir une somme hors de ce cadre est puni de 30 000 € d'amende. (CCH, art. L271-2.)\n- Si l'acquéreur se rétracte, la somme déposée lui est rendue dans les vingt et un jours. (CCH, art. L271-2.)\n- Un engagement d'acheter signé par le seul acquéreur est nul si on lui demande un versement. (Code civil, art. 1589-1.)\n- La loi n'impose pas de versement à la signature d'une promesse de dix-huit mois au plus. (Service-public.fr, F2965.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe la date et le mode de notification de l'acte, et la date de remise des documents de copropriété et de l'état des risques.\n- Montrer à l'équipe les dates enregistrées, sans en tirer la fin du délai.\n- Transmettre à l'équipe, le jour même, tout message par lequel un acquéreur veut renoncer.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à une personne si son délai court encore, si elle peut se rétracter ou si elle récupère sa somme.\n- Refuser de demander un versement à un acquéreur, y compris avec une offre d'achat.\n- Signaler un document de copropriété ou un état des risques qui manque avant la signature.\n- Signaler une fin de délai qui semble tomber un samedi, un dimanche ou un jour férié : l'équipe tranche.\n\n## Les cas où la règle change\n\n- Vente signée sans promesse : l'acquéreur non professionnel reçoit le projet d'acte et a dix jours de réflexion, pendant lesquels l'acte ne peut pas être signé. (CCH, art. L271-1.) Aucune somme n'est versée pendant ce délai. (CCH, art. L271-2.)\n- Acquéreur professionnel : ce droit de rétractation ne le vise pas.\n- Cave ou parking, ou acquéreur déjà propriétaire dans la copropriété : la liste des documents est allégée. (CCH, art. L721-2, II.)"
+    }
+  ]
 }

@@ -186,6 +186,7 @@ ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
     "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
     "2ffc9edd217d098e4b1544d94970ce1e952a5cf9c23b0a15b2f0ba005315324c",  # real-estate-buyer-seller, avant sa réécriture pour tous les pays
+    "35a6496eff6c6ff3b900f75ce708449890c7b55be9246492c743a219afd2f5dd",  # real-estate-buyer-seller, avant les règles vérifiées par pays
 })
 
 
