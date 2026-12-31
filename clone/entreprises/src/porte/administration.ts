@@ -20,10 +20,11 @@
 import { egal } from "../../../src/titulaire/chiffrement";
 import { ConfigInvalide, lireConfig } from "../entreprise/config";
 import { effacements, effacer } from "../entreprise/effacement";
+import { ORPHELINE_MS } from "../entreprise/instance";
 import { cleDeZone, VERSIONS_MAX } from "../entreprise/magasin";
 import type { Env } from "../env";
 import { debitAdmin, type Motif } from "./debit";
-import { clePresentee, CORPS_ADMIN_MAX, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
+import { clePresentee, CORPS_ADMIN_DELAI_MS, CORPS_ADMIN_MAX, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
 import { accorder, acte, type Acte, empreintesDe, instanceDe, type LigneEntreprise, lireEntreprise, type Portee, PORTEES, requeteEntreprise, sha256, tirerCle, tirerSecret } from "./routage";
 
 const RACINE = "/interne/admin/";
@@ -36,6 +37,8 @@ export const OUVERTURE_MAX_MS = 2 * 3_600_000;
  * Europe. La PR d'E2b passe cette constante à vrai ; un essai la fige.
  */
 export const OUVERTURE_EN_PRODUCTION: boolean = false;
+/** Une émission plus lente ne rend pas sa clé. La moitié d'ORPHELINE_MS (instance.ts) : le reste couvre l'écart entre deux horloges. */
+const EMISSION_MAX_MS = ORPHELINE_MS / 2;
 
 /** L'heure de fin, écrite exactement ainsi : une date que JavaScript arrondirait (le 30 février) est refusée. */
 function ouverte(reglage: string | undefined, maintenant: number): boolean {
@@ -63,6 +66,7 @@ interface Demande {
   entreprise: string;
   operateur: string;
   maintenant: number;
+  horloge: () => number;
 }
 
 const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<Record<string, unknown>> }> = {
@@ -76,8 +80,8 @@ const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<
   empreintes: { champs: [], faire: empreintes },
 };
 
-export async function administrer(env: Env, r: Request, maintenant = Date.now(), compter: (motif: Motif) => void = () => {}): Promise<Response> {
-  if (!ouverte(env.ADMINISTRATION, maintenant)) return introuvable();
+export async function administrer(env: Env, r: Request, horloge: () => number = Date.now, compter: (motif: Motif) => void = () => {}): Promise<Response> {
+  if (!ouverte(env.ADMINISTRATION, horloge())) return introuvable();
   const debit = await debitAdmin(env, r);
   if (debit === "sans-adresse") return erreur("requête refusée");
   if (debit === "trop") {
@@ -91,12 +95,15 @@ export async function administrer(env: Env, r: Request, maintenant = Date.now(),
   }
   const nom = new URL(r.url).pathname.slice(RACINE.length);
   try {
-    if (r.method === "GET" && nom === "effacements") return reponse({ effacements: await effacements(env, maintenant) });
+    if (r.method === "GET" && nom === "effacements") return reponse({ effacements: await effacements(env, horloge()) });
     const geste = r.method === "POST" && Object.hasOwn(GESTES, nom) ? GESTES[nom] : null;
     if (!geste) return introuvable();
-    const corps = await lireObjet(r, ["entreprise", ...geste.champs], CORPS_ADMIN_MAX);
+    const corps = await lireObjet(r, ["entreprise", ...geste.champs], CORPS_ADMIN_MAX, CORPS_ADMIN_DELAI_MS);
+    // L'heure du geste est celle d'après la lecture du corps : retenu, il ne passe pas la fermeture et ne vieillit pas le geste.
+    const maintenant = horloge();
+    if (!ouverte(env.ADMINISTRATION, maintenant)) return introuvable();
     if (typeof corps.entreprise !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(corps.entreprise)) throw new Refus("entreprise : identifiant non valable");
-    return reponse(await geste.faire({ env, corps, entreprise: corps.entreprise, operateur, maintenant }));
+    return reponse(await geste.faire({ env, corps, entreprise: corps.entreprise, operateur, maintenant, horloge }));
   } catch (e) {
     if (e instanceof Refus) return erreur(e.message, e.statut, e.plus);
     if (e instanceof ConfigInvalide) return erreur(e.message);
@@ -122,6 +129,13 @@ async function vivante(d: Demande): Promise<LigneEntreprise> {
   return l;
 }
 
+/** L'instance d'accord avec la base de routage, et l'état relu ; un effacement croisé l'emporte sur le geste. */
+async function accordee(d: Demande, zone: string): Promise<LigneEntreprise> {
+  const l = await accorder(d.env, d.entreprise, zone);
+  if (l.etat === "efface") throw new Refus("entreprise effacée", 409);
+  return l;
+}
+
 const aFinir = () => new Refus("création à finir : rejouer « creer »", 409);
 
 // ---------- Les gestes ----------
@@ -132,21 +146,28 @@ async function creer(d: Demande) {
   if (!cleDeZone(env, zone)) throw new Refus("zone : non servie");
   // Tout ce qui peut être refusé l'est avant la première écriture.
   const config = lireConfig(d.corps.config, zone);
-  const memeZone = (l: LigneEntreprise) => {
+  const i = await instanceDe(env, entreprise, zone);
+  const memeZone = async (l: LigneEntreprise) => {
     if (l.zone !== zone) throw new Refus("entreprise déjà créée dans une autre zone", 409);
-    if (l.etat === "efface") throw new Refus("entreprise effacée : son identifiant ne ressert pas", 409);
+    if (l.etat === "efface") {
+      // Née après son vidage, l'instance n'aurait plus d'étape pour partir. Pendant la garde, la sienne reste à venir.
+      if (l.efface_etape !== "garde") await i.effacer();
+      throw new Refus("entreprise effacée : son identifiant ne ressert pas", 409);
+    }
     return l;
   };
-  const i = await instanceDe(env, entreprise, zone);
   const naissance = async (l: LigneEntreprise) => {
-    const n = await i.creer({ entreprise, zone, epoque: l.epoque, coupee: l.etat === "coupe", config, maintenant: d.maintenant });
+    const n = await i.creer({ entreprise, zone, epoque: l.epoque, config, maintenant: d.maintenant });
     if ("refus" in n) throw new Refus(n.refus === "autre_configuration" ? "entreprise déjà créée avec une autre configuration" : "instance refusée", 409);
   };
 
   const avant = await lireEntreprise(env, entreprise);
   if (avant) {
     // Rejouée : la ligne est là, l'instance finit ou confirme, et l'acte ne s'écrit que si elle accepte.
-    if (memeZone(avant).etat === "coupe" && (await i.etat()).prete) throw new Refus("entreprise coupée", 409);
+    if ((await memeZone(avant)).etat === "coupe" && (await i.etat()).prete) {
+      await i.couper();
+      throw new Refus("entreprise coupée", 409);
+    }
     await naissance(avant);
     await noter(d, "creer").run();
   } else {
@@ -156,17 +177,13 @@ async function creer(d: Demande) {
       requeteEntreprise(env, entreprise),
     ]);
     // Relue dans le lot : une création croisée, dans une autre zone, a pu passer la première.
-    await naissance(memeZone((lue.results as unknown as LigneEntreprise[])[0]));
+    await naissance(await memeZone((lue.results as unknown as LigneEntreprise[])[0]));
   }
-  // Une coupure, ou un effacement, a pu passer pendant que l'instance naissait. La création ne lève aucune coupure.
-  let { etat, efface_etape } = await connue(d);
-  if (etat === "coupe" || etat === "efface") ({ etat, efface_etape } = await accorder(env, entreprise, zone));
-  if (etat === "efface") {
-    // L'instance était déjà vidée : ce qui vient d'y naître n'a plus d'étape pour partir.
-    if (efface_etape !== "garde" && efface_etape !== "instance") await i.effacer();
-    throw new Refus("entreprise effacée", 409);
-  }
-  return { entreprise, zone, etat };
+  // L'instance naît coupée : la marque suit l'état relu, une coupure ou un effacement ayant pu passer entre-temps. Ouverte, l'entreprise
+  // a déjà eu sa marque levée : rejouer la création ne lève pas une coupure à moitié faite.
+  let l = await connue(d);
+  if (l.etat !== "ouvert") l = await memeZone(await accorder(env, entreprise, zone));
+  return { entreprise, zone, etat: l.etat };
 }
 
 async function ouvrir(d: Demande) {
@@ -197,7 +214,7 @@ async function couper(d: Demande) {
     noter(d, "couper"),
   ]);
   // Une relance croisée a pu passer entre les deux écritures, ou après : la réponse dit l'état relu.
-  return { entreprise, etat: (await accorder(env, entreprise, l.zone)).etat };
+  return { entreprise, etat: (await accordee(d, l.zone)).etat };
 }
 
 async function relancer(d: Demande) {
@@ -206,7 +223,7 @@ async function relancer(d: Demande) {
   const i = await instanceDe(env, entreprise, l.zone);
   if (!(await i.etat()).prete) throw aFinir();
   await env.ROUTAGE.batch([env.ROUTAGE.prepare("UPDATE entreprises SET etat = avant, avant = NULL WHERE id = ? AND etat = 'coupe'").bind(entreprise), noter(d, "relancer")]);
-  return { entreprise, etat: (await accorder(env, entreprise, l.zone)).etat };
+  return { entreprise, etat: (await accordee(d, l.zone)).etat };
 }
 
 async function effacerParEtapes(d: Demande) {
@@ -275,13 +292,21 @@ async function emettre(d: Demande) {
     // L'instance tient déjà la limite : la base de routage ne refuse que si les deux ont divergé. La clé n'ouvrirait rien.
     throw new Error("empreinte non écrite");
   }
-  // Une écriture de plus d'une minute : une autre émission a pu prendre ce secret pour orphelin. Sans lui, la clé ne signe rien.
-  if (!(await i.tient(portee, e.version))) {
-    await env.ROUTAGE.prepare("UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL").bind(maintenant, entreprise, portee, e.version).run();
+  // L'empreinte écrite trop tard, une autre émission a pu, ou peut encore, prendre ce secret pour orphelin et l'effacer.
+  if (d.horloge() - maintenant > EMISSION_MAX_MS) {
+    await retirerRecue(d, portee, e.version);
+    await i.retirer({ sens, portee, version: e.version });
     throw new Refus("émission trop lente, version retirée : recommencer", 409);
   }
   return { version: e.version, cle, secret };
 }
+
+/** La porte refuse d'abord la clé ; l'instance efface son secret ensuite. */
+const retirerRecue = (d: Demande, portee: Portee, version: number) =>
+  d.env.ROUTAGE.batch([
+    d.env.ROUTAGE.prepare("UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL").bind(d.maintenant, d.entreprise, portee, version),
+    noter(d, "retirer", portee),
+  ]);
 
 async function retirer(d: Demande) {
   const { env, entreprise } = d;
@@ -298,10 +323,7 @@ async function retirer(d: Demande) {
     await noter(d, "retirer").run();
   } else {
     if (!(await versionsRecues(d, portee)).toutes.includes(version)) throw jamais();
-    await env.ROUTAGE.batch([
-      env.ROUTAGE.prepare("UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL").bind(d.maintenant, entreprise, portee, version),
-      noter(d, "retirer", portee),
-    ]);
+    await retirerRecue(d, portee, version);
   }
   if ("refus" in (await i.retirer({ sens, portee, version }))) throw aFinir();
   return { entreprise, sens, ...(portee ? { portee } : {}), version, retiree: true };

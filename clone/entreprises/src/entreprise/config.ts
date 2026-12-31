@@ -7,6 +7,7 @@
 
 import { definition, specialiste } from "../../../commun/specialistes";
 
+/** Une configuration gardée n'est plus jugée ni complétée à la lecture : un champ ajouté demande une version, et sa conversion. */
 export const VERSION_CONFIG = 1;
 /** Les textes fixes que l'entreprise peut donner. */
 export const TEXTES = ["mention", "alerte", "panne", "sans_texte", "gestes", "repli"] as const;

@@ -4,6 +4,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Magasin } from "../../entreprises/src/entreprise/magasin";
 import { INDEX, SCHEMA, VERSION_SCHEMA } from "../../entreprises/src/entreprise/schema";
+import INSTANCE from "../../entreprises/src/entreprise/instance.ts?raw";
 import type { Env } from "../../entreprises/src/env";
 import { clesDeZone, Coffre } from "../../src/titulaire/chiffrement";
 import { CONFIG, creee, dansInstance, environnement, HEURE, instance, neuf } from "./outils";
@@ -48,6 +49,8 @@ describe("les migrations", () => {
     // Un index peut porter sur une colonne qu'une migration ajoute : aucun ne se pose avant.
     expect(SCHEMA).not.toMatch(/CREATE (UNIQUE )?INDEX/);
     expect(INDEX.match(/INDEX IF NOT EXISTS/g)).toHaveLength(30);
+    const ordre = ["exec(SCHEMA)", "this.#migrer();", "exec(INDEX)"].map((x) => INSTANCE.indexOf(x));
+    expect(ordre.every((x, n) => x > (ordre[n - 1] ?? 0))).toBe(true);
     const e = await environnement();
     const migrations = { 2: ["CREATE TABLE IF NOT EXISTS neuve (a TEXT, b TEXT) STRICT"], 3: ["ALTER TABLE neuve ADD COLUMN b TEXT", "ALTER TABLE config ADD COLUMN c TEXT"] };
     // La table est née complète en version 3 ; « config », de la version 1, reçoit sa colonne ; rejouée, la suite passe.
@@ -115,7 +118,7 @@ describe("les gestes de l'instance", () => {
     const e = await environnement();
     const id = neuf();
     const i = await instance(e, id);
-    const naissance = { entreprise: id, zone: "europe", epoque: 1, coupee: false, config: CONFIG, maintenant: HEURE };
+    const naissance = { entreprise: id, zone: "europe", epoque: 1, config: CONFIG, maintenant: HEURE };
     const r = await Promise.all([i.creer(naissance), i.creer({ ...naissance, config: { ...CONFIG, consignes: "Autre." } }), i.creer(naissance)]);
     expect(r).toEqual([{ prete: true }, { refus: "autre_configuration" }, { prete: true }]);
     expect(await i.creer({ ...naissance, entreprise: "autre" })).toEqual({ refus: "autre_entreprise" });
@@ -139,7 +142,7 @@ describe("les gestes de l'instance", () => {
     expect(emission).toEqual({ refus: "pas_prete" });
     expect(await i.etat()).toEqual({ prete: false, coupee: true });
     expect(await i.couper()).toEqual({ refus: "pas_prete" });
-    expect(await i.creer({ entreprise: id, zone: "europe", epoque: 1, coupee: false, config: CONFIG, maintenant: HEURE })).toEqual({ refus: "effacee" });
+    expect(await i.creer({ entreprise: id, zone: "europe", epoque: 1, config: CONFIG, maintenant: HEURE })).toEqual({ refus: "effacee" });
     expect(await i.effacer()).toEqual({ efface: true });
     // Plus une table, donc plus une ligne.
     expect(await i.essaiSql("SELECT * FROM reglages")).toMatchObject({ erreur: expect.stringMatching(/no such table/) });

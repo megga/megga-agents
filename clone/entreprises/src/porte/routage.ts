@@ -2,7 +2,7 @@
 //
 // La porte charge la base de routage entière, par deux lectures (les canaux, puis les clés actives), et la garde en mémoire une
 // durée de garde au plus. Un canal ou une clé absents de la table sont refusés sans lecture : un flot de clés au hasard ne
-// coûte rien à la base. La durée de garde est aussi le temps qu'une clé retirée ou une coupure met à prendre effet à la porte ;
+// coûte rien à la base tant que la table est fraîche. La durée de garde est aussi le temps qu'une clé retirée ou une coupure met à prendre effet à la porte ;
 // l'effacement d'une entreprise compte dessus (src/entreprise/effacement.ts).
 
 import { ZONES } from "../../../src/porte/zones";
@@ -54,7 +54,8 @@ const fermee = (l: LigneEntreprise) => l.etat === "coupe" || l.etat === "efface"
 /**
  * Mettre la marque de l'instance d'accord avec la base de routage : coupée si l'entreprise l'est, ou s'efface ; levée sinon.
  * Deux gestes d'opérateurs peuvent se croiser entre leurs deux écritures. Chacun relit donc l'état après sa propre marque, et la
- * refait s'il a changé : celui qui finit le dernier laisse les deux magasins d'accord. À défaut, l'instance reste coupée.
+ * refait s'il a changé : celui qui finit le dernier laisse les deux magasins d'accord. Une panne en route recoupe l'instance : à
+ * défaut d'accord, elle est coupée. Seul un Worker arrêté juste après avoir levé la marque la laisse levée ; la porte, elle, refuse.
  */
 export async function accorder(env: Env, id: string, zone: string): Promise<LigneEntreprise> {
   const i = await instanceDe(env, id, zone);
@@ -65,8 +66,14 @@ export async function accorder(env: Env, id: string, zone: string): Promise<Lign
   };
   let l = await lire();
   for (let n = 0; n < 5; n++) {
-    await (fermee(l) ? i.couper() : i.relancer());
-    const relue = await lire();
+    let relue: LigneEntreprise;
+    try {
+      await (fermee(l) ? i.couper() : i.relancer());
+      relue = await lire();
+    } catch (e) {
+      await i.couper();
+      throw e;
+    }
     if (fermee(relue) === fermee(l)) return relue;
     l = relue;
   }

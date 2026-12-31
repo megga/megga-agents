@@ -6,7 +6,7 @@ export interface Env {
   ROUTAGE: D1Database;
   /** Les refus d'avant le routage, par appelant (src/porte/debit.ts). */
   DEBIT_REFUS: RateLimit;
-  /** Les appels admis, par entreprise. */
+  /** Les appels faits avec une clé reconnue, refusés ou non, par entreprise. */
   DEBIT_ENTREPRISE: RateLimit;
   /** Les routes d'administration, par adresse. */
   DEBIT_ADMIN: RateLimit;

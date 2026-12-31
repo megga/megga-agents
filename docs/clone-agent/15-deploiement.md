@@ -113,6 +113,18 @@ La clé va dans le fichier, lisible de lui seul. L'écran montre la ligne `op-1:
 
 Retirer un opérateur : saisir la liste sans sa ligne. La clé des autres ne change pas. `wrangler secret put` met la nouvelle version en ligne aussitôt. Les secrets font partie d'une version du Worker : après un retour à une version d'avant, reposer la liste, sinon un opérateur retiré peut retrouver son accès. Remplacer la clé d'un opérateur : en tirer une neuve, et changer son empreinte dans la liste.
 
+Les clés d'entreprise qu'un opérateur a émises restent valables après son retrait. S'il a pu en garder une copie, ou si sa clé a été volée, les remplacer. Celles du sens reçu, encore actives (mettre son identifiant à la place de `op-1`) :
+
+```bash
+npx wrangler d1 execute megga-entreprises-annuaire --remote -c entreprises/wrangler.jsonc --command "SELECT c.entreprise, c.portee, c.version FROM actes a JOIN cles c ON c.entreprise = a.entreprise AND c.portee = a.portee AND c.cree_le = a.le WHERE a.acte = 'emettre' AND a.operateur = 'op-1' AND c.retiree_le IS NULL"
+```
+
+Pour le sens émis, les actes ne disent pas la version : remplacer toutes celles des entreprises que rend cette requête.
+
+```bash
+npx wrangler d1 execute megga-entreprises-annuaire --remote -c entreprises/wrangler.jsonc --command "SELECT DISTINCT entreprise FROM actes WHERE acte = 'emettre' AND portee IS NULL AND operateur = 'op-1'"
+```
+
 ### Ouvrir l'administration, puis la refermer
 
 Les routes d'administration répondent 404 tant que la variable `ADMINISTRATION` vaut `fermee`. Le temps d'une opération, elle porte l'heure où elles se referment seules, en UTC, à deux heures au plus ; au-delà, elles restent fermées. L'heure, pour une heure d'ouverture, sur un Mac :
@@ -135,7 +147,7 @@ La deuxième ligne ouvre, la troisième referme : sans `--var`, la valeur du fic
 
 ### Les commandes
 
-L'identifiant d'une entreprise est opaque lui aussi : ni nom de personne, ni enseigne. Il ne change pas, et il reste dans la base de routage après un effacement.
+L'identifiant d'une entreprise a la forme lisible de celui de l'atelier. Il ne change pas et reste dans la base de routage après un effacement : ne pas y mettre le nom d'une personne.
 
 `administrer.sh` lit l'adresse et le chemin de la clé dans l'environnement. Sans `ENTREPRISES_CLE_FICHIER`, il demande la clé en saisie masquée.
 
@@ -213,7 +225,7 @@ Elle doit être coupée. `effacer` se rejoue et reprend à l'étape notée, que 
 3. Retirer l'entreprise de la liste de la passerelle et de celle du relais, à la main ; `empreintes` rend encore ses empreintes. Avant E2b, il n'y a rien à retirer.
 4. `effacer <entreprise> --listes-videes` : l'opérateur dit les deux listes vidées, et la réponse porte `"fini":true`.
 
-Il reste l'identifiant de l'entreprise, les actes et les mesures jusqu'à leur purge (400 jours). La base de l'instance garde aussi son historique de restauration, et la documentation de Cloudflare ne dit pas qu'un effacement le vide : une donnée effacée peut y rester jusqu'à la fin de cette durée.
+L'identifiant de l'entreprise ne part jamais. Ses actes et ses mesures sont prévus pour 400 jours, mais rien ne les purge encore : la purge n'est appelée par aucun déclencheur dans ce lot. La base de routage et celle de l'instance gardent aussi 30 jours d'historique de restauration, où une donnée effacée peut rester lisible : la documentation de Cloudflare ne dit pas qu'un effacement le vide.
 
 Rien ne le finit seul : relire `effacements` avant de refermer l'administration.
 

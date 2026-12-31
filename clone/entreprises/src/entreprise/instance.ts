@@ -111,11 +111,6 @@ export class Entreprise extends DurableObject<Env> {
     });
   }
 
-  /** Le secret de cette version est-il encore là ? Une émission trop lente a pu passer pour orpheline. */
-  tient(portee: string, version: number): boolean {
-    return this.#m.prete() && this.#versions("recu", portee).some((l) => l.version === version);
-  }
-
   /** Le secret de la plateforme et la clé d'entrée du Worker de l'entreprise : les deux se gardent, chiffrés. */
   emettreEmis(e: { secret: string; cle: string; maintenant: number }): Promise<{ version: number } | { refus: "limite"; versions: number[] } | typeof PAS_PRETE> {
     return this.#enSerie(async () => {

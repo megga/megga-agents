@@ -61,6 +61,8 @@ export async function effacer(env: Env, e: { entreprise: string; operateur: stri
     return { etape: "listes" };
   }
 
+  // Une création croisée a pu faire naître l'instance après son vidage, puis se casser : elle est revidée à chaque passage.
+  await i.effacer();
   if (ligne.efface_etape === "listes") {
     if (!e.listesVidees) return { etape: "listes" };
     await r.batch([

@@ -100,6 +100,14 @@ test("emettre : un refus n'affiche que le champ « erreur » et ne laisse aucun 
   rienDeSecret(r);
 });
 
+test("emettre : un nom de fichier long, daté, avec une majuscule, est admis", async () => {
+  repondre = json(200, RENDU);
+  const nom = join(dossier, "cles-cabinet-1-site-2026-12-31-Paris.json");
+  const r = await lancer(["emettre", "cabinet-1", "recu", "site", nom]);
+  assert.equal(r.statut, 0, r.sortie);
+  assert.ok(existsSync(nom));
+});
+
 test("emettre : après l'appel, un échec dit que la version est à retirer", async () => {
   // La version est connue, mais la réponse est incomplète.
   repondre = json(200, { version: 7, cle: RENDU.cle });
@@ -217,6 +225,8 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
   const r = await lancer(["ouvrir", "cabinet-1"]);
   assert.equal(r.statut, 1);
   assert.match(r.sortie, /introuvable[\s\S]*fermée/);
+  repondre = (_q, res) => { res.writeHead(404, { "content-type": "text/html" }); res.end("<h1>Not found</h1>"); };
+  assert.match((await lancer(["ouvrir", "cabinet-1"])).sortie, /fermée, ou l'adresse/);
   repondre = json(404, { erreur: "version jamais émise" });
   assert.doesNotMatch((await lancer(["retirer", "cabinet-1", "emis", "9"])).sortie, /fermée/);
 });

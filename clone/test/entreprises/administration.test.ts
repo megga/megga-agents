@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACTES, instanceDe } from "../../entreprises/src/porte/routage";
 import { administrer, OUVERTURE_EN_PRODUCTION } from "../../entreprises/src/porte/administration";
 import { hmac } from "../../src/titulaire/chiffrement";
+import DEPLOIEMENT from "../../../docs/clone-agent/15-deploiement.md?raw";
+import { CORPS_ADMIN_DELAI_MS } from "../../entreprises/src/porte/http";
 import { actesDe, admin, baseAutour, baseCassee, CONFIG, creee, dansInstance, enRoutage, environnement, etatDe, FauxDebit, HEURE, instance, instancesAutour, instancesCassees, MINUTE, neuf, requeteAdmin } from "./outils";
 import { CLES_OPERATEURS, ENTREPRISES_ESSAI } from "./reglages";
 
@@ -14,7 +16,7 @@ describe("fermée, l'administration n'existe pas", () => {
   const ouverte = async (ADMINISTRATION: string | undefined, heure = HEURE) => {
     const debit = new FauxDebit();
     const e = await environnement({ ADMINISTRATION, DEBIT_ADMIN: debit });
-    const r = await administrer(e, requeteAdmin("effacements"), heure);
+    const r = await administrer(e, requeteAdmin("effacements"), () => heure);
     return { statut: r.status, debit: debit.cles.length };
   };
 
@@ -55,7 +57,7 @@ describe("ouverte, elle demande la clé d'un opérateur", () => {
     expect(jeton).toBeTruthy();
     for (const cle of [null, "fausse", "op-1", env.CLE_ADMIN as string, env.CLE_CONSOLE as string, jeton]) expect((await admin(e, "creer", corps, { cle })).statut).toBe(401);
     for (const authorization of [CLES_OPERATEURS["op-1"], `Basic ${CLES_OPERATEURS["op-1"]}`, "Bearer ", `Bearer ${CLES_OPERATEURS["op-1"]} x`])
-      expect((await administrer(e, requeteAdmin("creer", corps, null, { authorization }), HEURE)).status, authorization).toBe(401);
+      expect((await administrer(e, requeteAdmin("creer", corps, null, { authorization }), () => HEURE)).status, authorization).toBe(401);
     expect(await etatDe(id)).toBeUndefined();
   });
 
@@ -82,14 +84,14 @@ describe("ouverte, elle demande la clé d'un opérateur", () => {
     const debit = new FauxDebit();
     const sans = requeteAdmin("effacements");
     sans.headers.delete("cf-connecting-ip");
-    expect((await administrer(await environnement({ MODE: "production", DEBIT_ADMIN: debit }), sans, HEURE)).status).toBe(400);
+    expect((await administrer(await environnement({ MODE: "production", DEBIT_ADMIN: debit }), sans, () => HEURE)).status).toBe(400);
     expect(debit.cles).toEqual([]);
   });
 
   it("un corps trop grand, mal formé ou avec un champ de plus : refusé, et rien n'est écrit", async () => {
     const e = await environnement();
     const id = neuf();
-    const lire = async (corps: string, entetes: Record<string, string> = {}) => (await administrer(e, requeteAdmin("creer", corps, undefined, entetes), HEURE)).status;
+    const lire = async (corps: string, entetes: Record<string, string> = {}) => (await administrer(e, requeteAdmin("creer", corps, undefined, entetes), () => HEURE)).status;
     expect(await lire(JSON.stringify({ entreprise: id, zone: "europe", config: CONFIG, bourre: "x".repeat(512 * 1024) }))).toBe(413);
     for (const corps of ["", "{", "[]", "null", '"a"', JSON.stringify({ entreprise: id, zone: "europe", config: CONFIG, garde_fous: [] })]) expect(await lire(corps), corps).toBe(400);
     for (const entreprise of [undefined, 3, "", "a", "-ab", "Acme", "acme sa", "ab\u0000cd", "a".repeat(64), { id }]) expect((await admin(e, "creer", { entreprise, zone: "europe", config: CONFIG })).statut).toBe(400);
@@ -98,8 +100,32 @@ describe("ouverte, elle demande la clé d'un opérateur", () => {
     let lus = 0;
     const flux = new ReadableStream({ pull: (c) => (lus++ < 1000 ? c.enqueue(new Uint8Array(16 * 1024)) : c.close()) });
     const r = new Request("https://entreprises.exemple/interne/admin/creer", { method: "POST", headers: { authorization: `Bearer ${CLES_OPERATEURS["op-1"]}` }, body: flux });
-    expect((await administrer(e, r, HEURE)).status).toBe(413);
+    expect((await administrer(e, r, () => HEURE)).status).toBe(413);
     expect(lus).toBeLessThan(50);
+  });
+
+  it("un corps retenu : refusé après dix secondes, ou jugé à l'heure où il finit", async () => {
+    const envoyer = (flux: ReadableStream) => new Request("https://entreprises.exemple/interne/admin/creer", { method: "POST", headers: { authorization: `Bearer ${CLES_OPERATEURS["op-1"]}` }, body: flux });
+    const e = await environnement();
+    const id = neuf();
+    const corps = new TextEncoder().encode(JSON.stringify({ entreprise: id, zone: "europe", config: CONFIG }));
+    // Le dernier octet arrive après l'heure de fermeture.
+    let maintenant = HEURE;
+    const tardif = new ReadableStream({ pull: (c) => { maintenant = Date.parse(e.ADMINISTRATION as string); c.enqueue(corps); c.close(); } }, { highWaterMark: 0 });
+    expect((await administrer(e, envoyer(tardif), () => maintenant)).status).toBe(404);
+    expect(await etatDe(id)).toBeUndefined();
+    // Le dernier octet n'arrive jamais.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let lire = () => {};
+      const lu = new Promise<void>((r) => (lire = r));
+      const r = administrer(e, envoyer(new ReadableStream({ pull: () => (lire(), new Promise<void>(() => {})) }, { highWaterMark: 0 })), () => HEURE);
+      await lu;
+      await vi.advanceTimersByTimeAsync(CORPS_ADMIN_DELAI_MS);
+      expect((await r).status).toBe(408);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("une route inconnue, ou la mauvaise méthode : 404", async () => {
@@ -276,6 +302,36 @@ describe("ouvrir, couper, relancer", () => {
     await coupee(c);
   });
 
+  it("une création ou une relance croisée par une coupure, puis cassée, laisse l'instance coupée", async () => {
+    const e = await environnement();
+    // La coupure passe sur une instance pas encore née ; elle naît, et la réponse se perd.
+    const a = neuf();
+    const corps = { entreprise: a, zone: "europe", config: CONFIG };
+    const naissance = instancesAutour("creer", async (f) => { await admin(e, "couper", { entreprise: a }); await f(); throw new Error("perdue"); });
+    expect((await admin({ ...e, ENTREPRISES: naissance }, "creer", corps)).statut).toBe(503);
+    expect(await (await instance(e, a)).etat()).toEqual({ prete: true, coupee: true });
+    expect((await admin(e, "creer", corps)).corps).toEqual({ erreur: "entreprise coupée" });
+    expect((await admin(e, "relancer", { entreprise: a })).corps.etat).toBe("essai");
+    expect((await (await instance(e, a)).etat()).coupee).toBe(false);
+    // La coupure passe en entier, la relance lève la marque, et sa réponse se perd.
+    const b = await creee(e, { ouverte: true });
+    await admin(e, "couper", { entreprise: b });
+    const relance = instancesAutour("relancer", async (f) => { await admin(e, "couper", { entreprise: b }); await f(); throw new Error("perdue"); });
+    expect((await admin({ ...e, ENTREPRISES: relance }, "relancer", { entreprise: b })).statut).toBe(503);
+    expect((await etatDe(b)).etat).toBe("coupe");
+    expect((await (await instance(e, b)).etat()).coupee).toBe(true);
+  });
+
+  it("une création cassée après la naissance se finit en la rejouant", async () => {
+    const e = await environnement();
+    const id = neuf();
+    const corps = { entreprise: id, zone: "europe", config: CONFIG };
+    expect((await admin({ ...e, ENTREPRISES: instancesCassees("creer", "apres") }, "creer", corps)).statut).toBe(503);
+    expect((await (await instance(e, id)).etat()).coupee).toBe(true);
+    expect((await admin(e, "creer", corps)).corps.etat).toBe("essai");
+    expect((await (await instance(e, id)).etat()).coupee).toBe(false);
+  });
+
   it("une relance passée pendant la fin d'une coupure l'emporte : la réponse, la base de routage et l'instance disent la même chose", async () => {
     const e = await environnement();
     const id = await creee(e, { ouverte: true });
@@ -355,17 +411,34 @@ describe("émettre et retirer", () => {
     expect((await admin(e, "retirer", { entreprise: id, ...recu, version: 2 })).statut).toBe(404);
   });
 
-  it("une émission de plus d'une minute, prise pour orpheline par une autre : sa clé n'est ni rendue ni gardée active", async () => {
+  it("une émission trop lente : sa clé n'est ni rendue ni gardée, qu'une autre ait déjà pris son secret pour orphelin ou non", async () => {
+    const e = await environnement();
+    for (const croisee of [true, false]) {
+      const id = await creee(e);
+      let maintenant = HEURE;
+      const lente = baseAutour("INSERT INTO cles", async (f) => {
+        if (croisee) expect((await admin(e, "emettre", { entreprise: id, ...recu }, { heure: HEURE + MINUTE + 1 })).corps.version).toBe(2);
+        maintenant += croisee ? MINUTE + 1 : MINUTE / 2 + 1;
+        return f();
+      });
+      const r = await admin({ ...e, ROUTAGE: lente }, "emettre", { entreprise: id, ...recu }, { heure: () => maintenant });
+      expect(r).toEqual({ statut: 409, corps: { erreur: "émission trop lente, version retirée : recommencer" } });
+      const gardees = croisee ? [2] : [];
+      expect((await enRoutage("SELECT version FROM cles WHERE entreprise = ? AND retiree_le IS NULL", id)).map((x) => x.version)).toEqual(gardees);
+      expect((await dansInstance(e, id, "SELECT version FROM cles_echange")).map((x) => x.version)).toEqual(gardees);
+      expect((await actesDe(id)).slice(-2)).toEqual(["emettre op-1 site", "retirer op-1 site"]);
+    }
+  });
+
+  it("les clés émises par un opérateur retiré se retrouvent par les requêtes de la documentation", async () => {
     const e = await environnement();
     const id = await creee(e);
-    const lente = baseAutour("INSERT INTO cles", async (f) => {
-      expect((await admin(e, "emettre", { entreprise: id, ...recu }, { heure: HEURE + MINUTE + 1 })).corps.version).toBe(2);
-      return f();
-    });
-    const r = await admin({ ...e, ROUTAGE: lente }, "emettre", { entreprise: id, ...recu });
-    expect(r).toEqual({ statut: 409, corps: { erreur: "émission trop lente, version retirée : recommencer" } });
-    expect((await enRoutage("SELECT version FROM cles WHERE entreprise = ? AND retiree_le IS NULL", id)).map((x) => x.version)).toEqual([2]);
-    expect((await dansInstance(e, id, "SELECT version FROM cles_echange")).map((x) => x.version)).toEqual([2]);
+    for (const cle of [CLES_OPERATEURS["op-1"], CLES_OPERATEURS["op-2"]]) await admin(e, "emettre", { entreprise: id, ...recu }, { cle, heure: cle === CLES_OPERATEURS["op-1"] ? HEURE : HEURE + 1 });
+    await admin(e, "emettre", { entreprise: id, sens: "emis" });
+    const requetes = [...DEPLOIEMENT.matchAll(/--command "(SELECT [^"]*operateur = 'op-1'[^"]*)"/g)].map((m) => m[1]);
+    expect(requetes).toHaveLength(2);
+    expect((await enRoutage(requetes[0])).filter((l) => l.entreprise === id)).toEqual([{ entreprise: id, portee: "site", version: 1 }]);
+    expect((await enRoutage(requetes[1])).filter((l) => l.entreprise === id)).toEqual([{ entreprise: id }]);
   });
 
   it("un effacement passé pendant une émission : ni clé, ni acte, dans les deux sens", async () => {

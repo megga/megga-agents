@@ -4,6 +4,8 @@
 export const CORPS_MAX = 64 * 1024;
 /** Une route d'administration, dont « creer », qui porte une configuration entière (entreprise/config.ts, TAILLE_MAX). */
 export const CORPS_ADMIN_MAX = 512 * 1024;
+/** Et le temps de l'envoyer : la clé de l'opérateur est jugée avant, elle ne doit pas valoir longtemps après son retrait. */
+export const CORPS_ADMIN_DELAI_MS = 10_000;
 
 export class Refus extends Error {
   constructor(
@@ -36,22 +38,36 @@ export function tropVite(): Response {
 /** La clé présentée (« Authorization: Bearer … »), ou une chaîne vide. */
 export const clePresentee = (r: Request) => (r.headers.get("authorization") ?? "").match(/^Bearer (\S+)$/)?.[1] ?? "";
 
-/** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
-export async function lireBorne(r: Request, max = CORPS_MAX): Promise<Uint8Array<ArrayBuffer>> {
+/**
+ * Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length), comme au
+ * bout de `delai` millisecondes s'il est donné.
+ */
+export async function lireBorne(r: Request, max = CORPS_MAX, delai?: number): Promise<Uint8Array<ArrayBuffer>> {
   if (Number(r.headers.get("content-length") ?? 0) > max) throw new Refus("requête trop grande", 413);
   if (!r.body) return new Uint8Array(0);
   const lecteur = r.body.getReader();
   const morceaux: Uint8Array[] = [];
   let taille = 0;
-  for (;;) {
-    const { done, value } = await lecteur.read();
-    if (done) break;
-    taille += value.byteLength;
-    if (taille > max) {
-      await lecteur.cancel();
-      throw new Refus("requête trop grande", 413);
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const tard = delai === undefined ? null : new Promise<"tard">((dire) => (minuterie = setTimeout(() => dire("tard"), delai)));
+  try {
+    for (;;) {
+      const lu = await (tard ? Promise.race([lecteur.read(), tard]) : lecteur.read());
+      if (lu === "tard") {
+        // Sans attendre : l'annulation peut dépendre de celui qui tarde.
+        void lecteur.cancel().catch(() => undefined);
+        throw new Refus("requête trop lente", 408);
+      }
+      if (lu.done) break;
+      taille += lu.value.byteLength;
+      if (taille > max) {
+        await lecteur.cancel();
+        throw new Refus("requête trop grande", 413);
+      }
+      morceaux.push(lu.value);
     }
-    morceaux.push(value);
+  } finally {
+    clearTimeout(minuterie);
   }
   const tout = new Uint8Array(taille);
   let i = 0;
@@ -63,8 +79,8 @@ export async function lireBorne(r: Request, max = CORPS_MAX): Promise<Uint8Array
 }
 
 /** Un objet JSON, ses champs pris dans `champs` : un champ de plus est une erreur de l'appelant, pas un détail à taire. */
-export async function lireObjet(r: Request, champs: string[], max: number): Promise<Record<string, unknown>> {
-  const brut = await lireBorne(r, max);
+export async function lireObjet(r: Request, champs: string[], max: number, delai: number): Promise<Record<string, unknown>> {
+  const brut = await lireBorne(r, max, delai);
   let v: unknown;
   try {
     v = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(brut));

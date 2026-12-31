@@ -37,8 +37,8 @@ echouer() { echo "$1" >&2; exit 1; }
 # Une longue suite de lettres et de chiffres d'un seul tenant : une clé, une empreinte, un jeton.
 air_de_secret() {
   [[ "$1" =~ [A-Za-z0-9]{32} ]] && return 0
-  # Les tirets n'y changent rien : une clé en base64url en porte souvent.
-  [[ "$1" =~ [A-Za-z0-9_-]{32} && "$1" =~ [A-Z] && "$1" =~ [a-z] && "$1" =~ [0-9] ]] && return 0
+  # Une clé en base64url porte souvent des tirets, mais jamais moins de 43 signes : un nom de fichier ordinaire en a moins.
+  [[ "$1" =~ [A-Za-z0-9_-]{43} && "$1" =~ [A-Z] && "$1" =~ [a-z] && "$1" =~ [0-9] ]] && return 0
   local reste=$1 suite
   while [[ "$reste" =~ [A-Za-z0-9]{20,} ]]; do
     suite=${BASH_REMATCH[0]}
@@ -137,10 +137,11 @@ appeler() {
 }
 reussi() { [[ "$code" =~ ^2[0-9][0-9]$ ]]; }
 
-# Une route fermée répond comme une route inconnue. Tout autre 404 dit déjà son motif.
+# Une route fermée répond comme une route inconnue, et une autre adresse répond autre chose. Tout autre 404 du Worker dit son motif.
 dire_fermee() {
   [ "$code" = 404 ] || return 0
-  case "$1" in *introuvable* | *"sans champ"*) echo "L'administration est fermée, ou l'adresse n'est pas la bonne." >&2 ;; esac
+  case "$reponse" in *introuvable*) ;; *'"erreur"'*) return 0 ;; esac
+  echo "L'administration est fermée, ou l'adresse n'est pas la bonne." >&2
 }
 
 executer() { # <méthode> <route> [corps] : la réponse s'affiche, erreur comprise
@@ -148,7 +149,7 @@ executer() { # <méthode> <route> [corps] : la réponse s'affiche, erreur compri
   if ! reussi; then
     echo "Refusé ($code)." >&2
     [ -z "$reponse" ] || montrer "$reponse" >&2
-    dire_fermee "$reponse"
+    dire_fermee
     exit 1
   fi
   [ -z "$reponse" ] || montrer "$reponse"
@@ -193,7 +194,7 @@ emettre() { # <corps>
       process.stdout.write(typeof r?.erreur === "string" ? r.erreur.slice(0, 500) : "réponse sans champ « erreur »");')
     echo "Refusé ($code) :" >&2
     montrer "$erreur" >&2
-    dire_fermee "$erreur"
+    dire_fermee
     exit 1
   fi
   version=$(printf '%s' "$reponse" | node -e '

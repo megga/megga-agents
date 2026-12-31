@@ -48,8 +48,9 @@ export const requeteAdmin = (route: string, corps?: unknown, cle: string | null 
   });
 
 /** Un geste de l'administration, à l'heure de l'essai. */
-export async function admin(e: Env, route: string, corps?: unknown, o: { cle?: string | null; heure?: number } = {}) {
-  const r = await administrer(e, requeteAdmin(route, corps, o.cle), o.heure ?? HEURE);
+export async function admin(e: Env, route: string, corps?: unknown, o: { cle?: string | null; heure?: number | (() => number) } = {}) {
+  const heure = o.heure ?? HEURE;
+  const r = await administrer(e, requeteAdmin(route, corps, o.cle), typeof heure === "function" ? heure : () => heure);
   return { statut: r.status, corps: (await r.json()) as Json };
 }
 

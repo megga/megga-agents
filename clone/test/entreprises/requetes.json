@@ -104,8 +104,8 @@
  {
   "base": "routage",
   "usage": "L'émission d'une version, qui compte les clés actives de sa portée",
-  "requete": "INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < 2 ON CONFLICT DO NOTHING",
-  "plan": "SCAN CONSTANT ROW ; SCALAR SUBQUERY 1 ; SEARCH cles USING INDEX cles_version (entreprise=? AND portee=?)"
+  "requete": "INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < 2 AND (SELECT etat FROM entreprises WHERE id = ?2) <> 'efface' ON CONFLICT DO NOTHING",
+  "plan": "SCAN CONSTANT ROW ; SCALAR SUBQUERY 1 ; SEARCH cles USING INDEX cles_version (entreprise=? AND portee=?) ; SCALAR SUBQUERY 2 ; SEARCH entreprises USING PRIMARY KEY (id=?)"
  },
  {
   "base": "routage",

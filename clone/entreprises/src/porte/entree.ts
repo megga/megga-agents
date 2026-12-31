@@ -56,7 +56,7 @@ export async function recevoir(
   }
   const { pathname } = new URL(requete.url);
   try {
-    if (estAdministration(pathname)) return await administrer(env, requete, horloge(), (motif) => memoire.refus.noter(env, ctx, motif, horloge()));
+    if (estAdministration(pathname)) return await administrer(env, requete, horloge, (motif) => memoire.refus.noter(env, ctx, motif, horloge()));
     const route = routes.find((x) => x.chemin === pathname && x.methode === requete.method);
     return route ? await appeler(env, ctx, requete, route, memoire, horloge) : introuvable();
   } catch (e) {
@@ -102,7 +102,8 @@ async function appeler(env: Env, ctx: ExecutionContext, requete: Request, route:
     noter("debit_entreprise");
     return tropVite();
   }
-  // À l'essai ou coupée : la même réponse qu'une entreprise inconnue, quelle que soit la portée de la clé.
+  // À l'essai ou coupée : la réponse d'une clé inconnue, quelle que soit la portée. La limite, elle, diffère : qui tient une vraie
+  // clé peut voir qu'elle est reconnue, et c'est le prix pour ne pas fermer la porte aux voisins de son adresse.
   if (trouvee.entreprise.etat !== "ouvert") {
     noter("entreprise_fermee");
     return inconnue();

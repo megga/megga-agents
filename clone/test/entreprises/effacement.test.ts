@@ -102,18 +102,28 @@ describe("effacer une entreprise", () => {
     const e = await environnement();
     const a = await garnie(e);
     const pendant = baseAutour("SET etat = avant", async (f) => (await admin(e, "effacer", { entreprise: a }), f()));
-    expect((await admin({ ...e, ROUTAGE: pendant }, "relancer", { entreprise: a })).corps.etat).toBe("efface");
+    expect(await admin({ ...e, ROUTAGE: pendant }, "relancer", { entreprise: a })).toEqual({ statut: 409, corps: { erreur: "entreprise effacée" } });
     expect((await (await instance(e, a)).etat()).coupee).toBe(true);
-    // L'instance naît après la coupure et l'effacement : pendant la garde, elle reste coupée ; après, elle repart vide.
-    for (const [id, heures] of [["croisee-garde", [HEURE]], ["croisee-vide", [HEURE, HEURE + DUREE_GARDE_MS]]] as const) {
+    // L'instance naît après la coupure et l'effacement. Pendant la garde, elle reste coupée ; vidée dans une vie d'avant (son
+    // vidage est neutralisé : une instance neuve a les mêmes tables vides), elle repart vide, même si la création se casse.
+    const autreVie = () => ({ ...e, ENTREPRISES: instancesAutour("effacer", async () => ({ efface: true })) });
+    for (const [id, videe, casse] of [["croisee-garde", false, false], ["croisee-vide", true, false], ["croisee-cassee", true, true]] as const) {
+      const corps = { entreprise: id, zone: "europe", config: CONFIG };
       const autour = instancesAutour("creer", async (f) => {
         await admin(e, "couper", { entreprise: id });
-        for (const heure of heures) await admin(e, "effacer", { entreprise: id }, { heure });
-        return f();
+        await admin(e, "effacer", { entreprise: id });
+        if (videe) expect((await admin(autreVie(), "effacer", { entreprise: id }, { heure: HEURE + DUREE_GARDE_MS })).corps.etape).toBe("listes");
+        const r = await f();
+        expect(r).toEqual({ prete: true });
+        if (casse) throw new Error("perdue");
+        return r;
       });
-      expect((await admin({ ...e, ENTREPRISES: autour }, "creer", { entreprise: id, zone: "europe", config: CONFIG })).statut).toBe(409);
-      expect((await (await instance(e, id)).etat()).coupee).toBe(true);
-      if (heures.length > 1) expect((await (await instance(e, id)).etat()).prete).toBe(false);
+      expect((await admin({ ...e, ENTREPRISES: autour }, "creer", corps)).statut).toBe(casse ? 503 : 409);
+      expect(await (await instance(e, id)).etat()).toEqual({ prete: id !== "croisee-vide", coupee: true });
+      if (casse) {
+        expect((await admin(e, "effacer", { entreprise: id, listes_videes: true }, { heure: HEURE + 2 * DUREE_GARDE_MS })).corps.fini).toBe(true);
+        expect((await (await instance(e, id)).etat()).prete).toBe(false);
+      }
     }
   });
 

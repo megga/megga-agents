@@ -26,8 +26,6 @@ export interface Naissance {
   entreprise: string;
   zone: string;
   epoque: number;
-  /** Une création finie sur une entreprise que MEGGA a coupée entre-temps : elle naît coupée. */
-  coupee: boolean;
   config: ConfigEntreprise;
   maintenant: number;
 }
@@ -75,7 +73,10 @@ export class Magasin {
     return e;
   }
 
-  /** Poser l'entreprise d'un bloc : sa clé, ses réglages, sa configuration, et en dernier la marque « prête ». */
+  /**
+   * Poser l'entreprise d'un bloc : sa clé, ses réglages, sa configuration, et en dernier la marque « prête ». Elle naît coupée : la
+   * création lève la marque après avoir relu l'état dans la base de routage (porte/routage.ts, accorder).
+   */
   async naitre(n: Naissance): Promise<void> {
     const zone = cleDeZone(this.env, n.zone);
     if (!zone) throw new Error("clé de zone absente");
@@ -91,7 +92,7 @@ export class Magasin {
       this.poser("cle_version", zone.courante);
       this.poser("cle_empreintes", empreintes);
       this.poser("epoque", n.epoque);
-      this.poser("coupe", n.coupee ? "1" : "0");
+      this.poser("coupe", "1");
       this.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (1, ?, ?)", contenu, n.maintenant);
       this.poser("prete", "1");
     });
