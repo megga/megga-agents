@@ -2,6 +2,7 @@
 // en plus lire et écrire sa base. Un essai ne peut pas entrer dans l'instance d'un Worker joint (runInDurableObject).
 
 import { Entreprise as DeProduction } from "../../entreprises/src/entreprise/instance";
+import { migrer } from "../../entreprises/src/entreprise/schema";
 import { purgerAppelsVus, purgerInstance, type Bilan } from "../../entreprises/src/entreprise/purges";
 
 export class Entreprise extends DeProduction {
@@ -12,6 +13,11 @@ export class Entreprise extends DeProduction {
     } catch (e) {
       return { erreur: String((e as Error).message ?? e) };
     }
+  }
+
+  /** Des migrations d'essai, passées dans la base de l'instance. */
+  async essaiMigrer(depuis: number, jusqua: number, migrations: Record<number, string[]>): Promise<void> {
+    migrer(this.ctx.storage.sql, depuis, jusqua, migrations);
   }
 
   /** La nuit de l'instance, puis ses appels vus, à l'heure dite. */

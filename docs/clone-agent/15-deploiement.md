@@ -11,7 +11,7 @@
 | `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
 | `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
 | `megga-clone-entreprises` | les entreprises (plan 26.E) : la porte et une instance par entreprise ; pas encore déployé, et sans adresse publique | `clone/entreprises` |
-| `megga-entreprises-annuaire` | la base D1 de routage des entreprises : identifiants opaques, état, empreintes des clés, journal de l'administration ; jamais un texte | `clone/entreprises/migrations` |
+| `megga-entreprises-annuaire` | la base D1 de routage des entreprises : identifiant de chaque entreprise, état, empreintes des clés, journal de l'administration ; jamais un texte | `clone/entreprises/migrations` |
 
 La console (`megga-console`, déployée depuis `main`) parle à la porte avec deux clés partagées : `CLONE_JETON` (inscriptions, sessions, effacement) et `CLONE_ADMIN_JETON` (l'écran Clones de l'admin).
 
@@ -86,7 +86,7 @@ Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secre
 
    ```bash
    npx wrangler d1 create megga-entreprises-annuaire --jurisdiction eu --update-config=false
-   npx wrangler d1 info megga-entreprises-annuaire -c entreprises/wrangler.jsonc
+   npx wrangler d1 info megga-entreprises-annuaire
    ```
 
    `--update-config=false` : sans lui, wrangler propose d'écrire la base dans `clone/wrangler.jsonc`, la configuration des titulaires. L'identifiant rendu se met à la main dans `clone/entreprises/wrangler.jsonc` (`database_id` ; ce n'est pas un secret). Tant qu'il vaut zéro, le workflow laisse les entreprises de côté et le dit.
@@ -111,7 +111,7 @@ Chaque opérateur a sa clé, sous un identifiant opaque (`op-1`), jamais un nom 
 
 La clé va dans le fichier, lisible de lui seul. L'écran montre la ligne `op-1:<empreinte>`, qui n'est pas un secret. `./secrets.sh --entreprises` demande ensuite `CLES_ADMIN_ENTREPRISES` : la liste entière, `op-1:<empreinte>,op-2:<empreinte>`, sans espace. Elle remplace celle d'avant et wrangler ne la rend pas : la garder à part, hors du dépôt.
 
-Retirer un opérateur : saisir la liste sans sa ligne. La clé des autres ne change pas. `wrangler secret put` met la nouvelle version en ligne aussitôt. Remplacer la clé d'un opérateur : en tirer une neuve, et changer son empreinte dans la liste.
+Retirer un opérateur : saisir la liste sans sa ligne. La clé des autres ne change pas. `wrangler secret put` met la nouvelle version en ligne aussitôt. Les secrets font partie d'une version du Worker : après un retour à une version d'avant, reposer la liste, sinon un opérateur retiré peut retrouver son accès. Remplacer la clé d'un opérateur : en tirer une neuve, et changer son empreinte dans la liste.
 
 ### Ouvrir l'administration, puis la refermer
 
@@ -123,16 +123,19 @@ date -u -v+1H +%Y-%m-%dT%H:%M:%SZ
 
 wrangler 4.166 n'a pas de commande pour changer une variable seule. Le tableau de bord le fait sans toucher au code : Workers & Pages, `megga-clone-entreprises`, Settings, Variables and Secrets, la valeur d'`ADMINISTRATION`, puis Deploy. Pour refermer avant l'heure, y remettre `fermee`.
 
-Depuis le terminal, il faut redéployer, et wrangler envoie le code du dossier où il est lancé. À ne faire que sur le commit déjà en ligne ; `npx wrangler versions list -c entreprises/wrangler.jsonc` en donne l'étiquette (`Tag`) :
+Depuis le terminal, il faut redéployer, et wrangler envoie le code du dossier où il est lancé. À ne faire que sur le commit déjà en ligne ; `npx wrangler versions list -c entreprises/wrangler.jsonc` en donne l'étiquette (`Tag`). La première commande ne doit rien afficher : un fichier modifié partirait en production sous l'étiquette de ce commit.
 
 ```bash
+git status --porcelain
 npx wrangler deploy -c entreprises/wrangler.jsonc --tag "$(git rev-parse HEAD | cut -c1-12)" --var ADMINISTRATION:<heure>
 npx wrangler deploy -c entreprises/wrangler.jsonc --tag "$(git rev-parse HEAD | cut -c1-12)"
 ```
 
-La première ligne ouvre, la seconde referme : sans `--var`, la valeur du fichier revient, `fermee`. Une mise en ligne par le workflow referme donc aussi.
+La deuxième ligne ouvre, la troisième referme : sans `--var`, la valeur du fichier revient, `fermee`. Une mise en ligne par le workflow referme donc aussi.
 
 ### Les commandes
+
+L'identifiant d'une entreprise est opaque lui aussi : ni nom de personne, ni enseigne. Il ne change pas, et il reste dans la base de routage après un effacement.
 
 `administrer.sh` lit l'adresse et le chemin de la clé dans l'environnement. Sans `ENTREPRISES_CLE_FICHIER`, il demande la clé en saisie masquée.
 
@@ -209,6 +212,8 @@ Elle doit être coupée. `effacer` se rejoue et reprend à l'étape notée, que 
 2. Une minute plus tard (`reste_ms` dit combien il manque), `effacer <entreprise>` de nouveau : l'instance est vidée. Étape `listes`.
 3. Retirer l'entreprise de la liste de la passerelle et de celle du relais, à la main ; `empreintes` rend encore ses empreintes. Avant E2b, il n'y a rien à retirer.
 4. `effacer <entreprise> --listes-videes` : l'opérateur dit les deux listes vidées, et la réponse porte `"fini":true`.
+
+Il reste l'identifiant de l'entreprise, les actes et les mesures jusqu'à leur purge (400 jours). La base de l'instance garde aussi son historique de restauration, et la documentation de Cloudflare ne dit pas qu'un effacement le vide : une donnée effacée peut y rester jusqu'à la fin de cette durée.
 
 Rien ne le finit seul : relire `effacements` avant de refermer l'administration.
 

@@ -1,7 +1,7 @@
 // La porte publique (plan 26.E, section 5) : tout ce qui vient d'Internet, hors administration.
 //
 // Un appel d'une entreprise passe, dans l'ordre : le chemin connu, l'appelant qui n'est pas en dépassement, le corps borné, la
-// forme de la clé (avant tout calcul de son empreinte), le routage, la portée, l'état de l'entreprise, son débit. L'entreprise
+// forme de la clé (avant tout calcul de son empreinte), le routage, le débit de l'entreprise, son état, la portée. L'entreprise
 // vient de la clé, jamais du corps. L'enveloppe signée est vérifiée ensuite, par l'instance.
 
 import type { Env } from "../env";
@@ -56,7 +56,7 @@ export async function recevoir(
   }
   const { pathname } = new URL(requete.url);
   try {
-    if (estAdministration(pathname)) return await administrer(env, requete, horloge());
+    if (estAdministration(pathname)) return await administrer(env, requete, horloge(), (motif) => memoire.refus.noter(env, ctx, motif, horloge()));
     const route = routes.find((x) => x.chemin === pathname && x.methode === requete.method);
     return route ? await appeler(env, ctx, requete, route, memoire, horloge) : introuvable();
   } catch (e) {
@@ -97,15 +97,19 @@ async function appeler(env: Env, ctx: ExecutionContext, requete: Request, route:
   if (!formeCle(cle)) return refuser("cle_forme", inconnue());
   const trouvee = await memoire.routage.trouverCle(env, await sha256(cle), horloge);
   if (!trouvee) return refuser("cle_inconnue", inconnue());
-  if (trouvee.portee !== route.portee) {
-    noter("cle_hors_portee");
-    return erreur("hors de la portée de cette clé", 403);
-  }
-  // À l'essai ou coupée : la même réponse, et le même compte, qu'une entreprise inconnue.
-  if (trouvee.entreprise.etat !== "ouvert") return refuser("entreprise_fermee", inconnue());
+  // La clé est reconnue : tout ce qui suit compte sous son entreprise, jamais sous l'appelant, que d'autres partagent peut-être.
   if (!(await debitEntreprise(env, trouvee.entreprise.id))) {
     noter("debit_entreprise");
     return tropVite();
+  }
+  // À l'essai ou coupée : la même réponse qu'une entreprise inconnue, quelle que soit la portée de la clé.
+  if (trouvee.entreprise.etat !== "ouvert") {
+    noter("entreprise_fermee");
+    return inconnue();
+  }
+  if (trouvee.portee !== route.portee) {
+    noter("cle_hors_portee");
+    return erreur("hors de la portée de cette clé", 403);
   }
   return route.traiter({ env, ctx, requete, corps, entreprise: trouvee.entreprise, portee: route.portee });
 }

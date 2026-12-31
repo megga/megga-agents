@@ -11,7 +11,8 @@
 //   GET  /interne/admin/effacements
 //
 // Fermées par défaut : ADMINISTRATION vaut « fermee », ou l'heure où elles se referment seules. Fermées, elles répondent comme une
-// route inconnue. Ouvertes, elles demandent la clé d'un opérateur. Chaque appel accepté laisse un acte à son nom.
+// route inconnue. Ouvertes, elles demandent la clé d'un opérateur. Chaque geste accepté laisse un acte à son nom ; un effacement,
+// un par étape franchie ; la lecture des effacements, aucun. Une clé refusée se compte dans `refus_porte`, sans adresse.
 //
 // La base de routage et l'instance s'écrivent l'une après l'autre, sans transaction commune : ce qui ouvre s'écrit en dernier, ce
 // qui ferme en premier. Chaque route se rejoue, et finit ce qu'un premier passage a laissé à moitié.
@@ -21,9 +22,9 @@ import { ConfigInvalide, lireConfig } from "../entreprise/config";
 import { effacements, effacer } from "../entreprise/effacement";
 import { cleDeZone, VERSIONS_MAX } from "../entreprise/magasin";
 import type { Env } from "../env";
-import { debitAdmin } from "./debit";
-import { clePresentee, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
-import { acte, type Acte, empreintesDe, instanceDe, type LigneEntreprise, lireEntreprise, type Portee, PORTEES, requeteEntreprise, sha256, tirerCle, tirerSecret } from "./routage";
+import { debitAdmin, type Motif } from "./debit";
+import { clePresentee, CORPS_ADMIN_MAX, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
+import { accorder, acte, type Acte, empreintesDe, instanceDe, type LigneEntreprise, lireEntreprise, type Portee, PORTEES, requeteEntreprise, sha256, tirerCle, tirerSecret } from "./routage";
 
 const RACINE = "/interne/admin/";
 export const estAdministration = (chemin: string) => chemin.startsWith(RACINE);
@@ -75,19 +76,25 @@ const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<
   empreintes: { champs: [], faire: empreintes },
 };
 
-export async function administrer(env: Env, r: Request, maintenant = Date.now()): Promise<Response> {
+export async function administrer(env: Env, r: Request, maintenant = Date.now(), compter: (motif: Motif) => void = () => {}): Promise<Response> {
   if (!ouverte(env.ADMINISTRATION, maintenant)) return introuvable();
   const debit = await debitAdmin(env, r);
   if (debit === "sans-adresse") return erreur("requête refusée");
-  if (debit === "trop") return tropVite();
+  if (debit === "trop") {
+    compter("admin_debit");
+    return tropVite();
+  }
   const operateur = await operateurDe(env, clePresentee(r));
-  if (!operateur) return erreur("non autorisé", 401);
+  if (!operateur) {
+    compter("admin_cle");
+    return erreur("non autorisé", 401);
+  }
   const nom = new URL(r.url).pathname.slice(RACINE.length);
   try {
     if (r.method === "GET" && nom === "effacements") return reponse({ effacements: await effacements(env, maintenant) });
     const geste = r.method === "POST" && Object.hasOwn(GESTES, nom) ? GESTES[nom] : null;
     if (!geste) return introuvable();
-    const corps = await lireObjet(r, ["entreprise", ...geste.champs]);
+    const corps = await lireObjet(r, ["entreprise", ...geste.champs], CORPS_ADMIN_MAX);
     if (typeof corps.entreprise !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(corps.entreprise)) throw new Refus("entreprise : identifiant non valable");
     return reponse(await geste.faire({ env, corps, entreprise: corps.entreprise, operateur, maintenant }));
   } catch (e) {
@@ -116,13 +123,6 @@ async function vivante(d: Demande): Promise<LigneEntreprise> {
 }
 
 const aFinir = () => new Refus("création à finir : rejouer « creer »", 409);
-
-/** Une coupure faite pendant ce geste, par un autre opérateur, a pu être levée par lui : elle est reposée. */
-async function recouper(d: Demande, zone: string): Promise<LigneEntreprise> {
-  const l = await connue(d);
-  if (l.etat === "coupe") await (await instanceDe(d.env, d.entreprise, zone)).couper();
-  return l;
-}
 
 // ---------- Les gestes ----------
 
@@ -158,7 +158,15 @@ async function creer(d: Demande) {
     // Relue dans le lot : une création croisée, dans une autre zone, a pu passer la première.
     await naissance(memeZone((lue.results as unknown as LigneEntreprise[])[0]));
   }
-  return { entreprise, zone, etat: (await recouper(d, zone)).etat };
+  // Une coupure, ou un effacement, a pu passer pendant que l'instance naissait. La création ne lève aucune coupure.
+  let { etat, efface_etape } = await connue(d);
+  if (etat === "coupe" || etat === "efface") ({ etat, efface_etape } = await accorder(env, entreprise, zone));
+  if (etat === "efface") {
+    // L'instance était déjà vidée : ce qui vient d'y naître n'a plus d'étape pour partir.
+    if (efface_etape !== "garde" && efface_etape !== "instance") await i.effacer();
+    throw new Refus("entreprise effacée", 409);
+  }
+  return { entreprise, zone, etat };
 }
 
 async function ouvrir(d: Demande) {
@@ -188,9 +196,8 @@ async function couper(d: Demande) {
     env.ROUTAGE.prepare("UPDATE entreprises SET avant = etat, etat = 'coupe' WHERE id = ? AND etat IN ('essai', 'ouvert')").bind(entreprise),
     noter(d, "couper"),
   ]);
-  // Une relance ou une création croisée a pu lever ou manquer la marque entre les deux écritures : elle se repose après.
-  await i.couper();
-  return { entreprise, etat: "coupe" };
+  // Une relance croisée a pu passer entre les deux écritures, ou après : la réponse dit l'état relu.
+  return { entreprise, etat: (await accorder(env, entreprise, l.zone)).etat };
 }
 
 async function relancer(d: Demande) {
@@ -199,8 +206,7 @@ async function relancer(d: Demande) {
   const i = await instanceDe(env, entreprise, l.zone);
   if (!(await i.etat()).prete) throw aFinir();
   await env.ROUTAGE.batch([env.ROUTAGE.prepare("UPDATE entreprises SET etat = avant, avant = NULL WHERE id = ? AND etat = 'coupe'").bind(entreprise), noter(d, "relancer")]);
-  await i.relancer();
-  return { entreprise, etat: (await recouper(d, l.zone)).etat };
+  return { entreprise, etat: (await accorder(env, entreprise, l.zone)).etat };
 }
 
 async function effacerParEtapes(d: Demande) {
@@ -241,6 +247,7 @@ async function emettre(d: Demande) {
   if (sens === "emis") {
     const e = await i.emettreEmis({ secret, cle, maintenant });
     if ("refus" in e) throw e.refus === "limite" ? complet(e.versions) : aFinir();
+    await vivante(d);
     await noter(d, "emettre").run();
     return { version: e.version, cle, secret };
   }
@@ -253,14 +260,26 @@ async function emettre(d: Demande) {
     // L'instance en tient deux, la base de routage moins : une émission est en route, ou s'est cassée il y a peu.
     throw new Refus("une autre émission est peut-être en route : réessayer dans une minute", 409, { actives });
   }
+  const empreinte = await sha256(cle);
   const [ecrite] = await env.ROUTAGE.batch([
     env.ROUTAGE.prepare(
-      "INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < 2 ON CONFLICT DO NOTHING",
-    ).bind(await sha256(cle), entreprise, portee, e.version, maintenant),
-    noter(d, "emettre", portee),
+      `INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5
+       WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < ${VERSIONS_MAX}
+         AND (SELECT etat FROM entreprises WHERE id = ?2) <> 'efface' ON CONFLICT DO NOTHING`,
+    ).bind(empreinte, entreprise, portee, e.version, maintenant),
+    // L'acte suit la clé : sans elle, il n'y en a pas.
+    env.ROUTAGE.prepare("INSERT INTO actes (entreprise, acte, operateur, portee, le) SELECT entreprise, 'emettre', ?2, portee, ?3 FROM cles WHERE empreinte = ?1").bind(empreinte, d.operateur, maintenant),
   ]);
-  // L'instance tient déjà la limite : la base de routage ne refuse que si les deux ont divergé. La clé n'ouvrirait rien.
-  if (!ecrite.meta.changes) throw new Error("empreinte non écrite");
+  if (!ecrite.meta.changes) {
+    await vivante(d);
+    // L'instance tient déjà la limite : la base de routage ne refuse que si les deux ont divergé. La clé n'ouvrirait rien.
+    throw new Error("empreinte non écrite");
+  }
+  // Une écriture de plus d'une minute : une autre émission a pu prendre ce secret pour orphelin. Sans lui, la clé ne signe rien.
+  if (!(await i.tient(portee, e.version))) {
+    await env.ROUTAGE.prepare("UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL").bind(maintenant, entreprise, portee, e.version).run();
+    throw new Refus("émission trop lente, version retirée : recommencer", 409);
+  }
   return { version: e.version, cle, secret };
 }
 

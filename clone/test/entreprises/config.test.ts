@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import { definition } from "../../commun/specialistes";
-import { ConfigInvalide, lireConfig, TEXTES } from "../../entreprises/src/entreprise/config";
+import { ConfigInvalide, lireConfig, TAILLE_MAX, TEXTES } from "../../entreprises/src/entreprise/config";
+import { CORPS_ADMIN_MAX } from "../../entreprises/src/porte/http";
 import { CONFIG } from "./outils";
 
 const lire = (plus: Record<string, unknown> = {}, zone = "europe") => lireConfig({ ...CONFIG, ...plus }, zone);
@@ -91,6 +92,14 @@ describe("la configuration d'une entreprise", () => {
     expect(refus({ durees: {} })).toBe("durees.conversations_jours : attendu");
     for (const [k, attendu] of [["fermeture_jours", "7, 14, 30, 60, 90"], ["reprise_heures", "1, 4, 12, 24, 48, 72"], ["repli_heures", "un entier de 1 à 168"]])
       for (const n of [0, 5, 100_000, null].filter((x) => k !== "repli_heures" || x !== 5)) expect(refus({ durees: { conversations_jours: 30, [k]: n } })).toBe(`durees.${k} : ${attendu}`);
+  });
+
+  it("une configuration admise tient dans le corps de « creer » ; au-delà de sa taille, elle est refusée", () => {
+    const mots = (n: number, signe: string) => ({ mots: { alerte: [], interdits: Array.from({ length: n }, (_, i) => `${i}`.padEnd(80, signe)) } });
+    const grande = lire(mots(2_000, "x"));
+    expect(JSON.stringify(grande).length).toBeGreaterThan(64 * 1024);
+    expect(TAILLE_MAX).toBeLessThan(CORPS_ADMIN_MAX);
+    expect(refus(mots(2_000, "é"))).toBe("config : trop longue");
   });
 
   it("un message nomme le champ, jamais sa valeur, même rangée à la place d'un nom", () => {

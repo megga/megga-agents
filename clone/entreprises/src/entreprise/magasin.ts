@@ -7,7 +7,7 @@
 
 import { b64, clesDeZone, Coffre, hmac, nouvelleCleEnveloppee, reenvelopper } from "../../../src/titulaire/chiffrement";
 import type { Env } from "../env";
-import { type ConfigEntreprise, lireConfig } from "./config";
+import type { ConfigEntreprise } from "./config";
 
 /** Les versions de clés actives au plus, par sens et par portée, le temps d'une rotation. */
 export const VERSIONS_MAX = 2;
@@ -131,11 +131,14 @@ export class Magasin {
     return hmac(this.#cleEmpreintes, `${canal}:${identifiant}`);
   }
 
-  /** La configuration en service : la plus haute version. */
+  /**
+   * La configuration en service : la plus haute version. Elle a été validée avant d'être posée, et son chiffrement la protège : la
+   * juger encore, avec un catalogue ou des bornes qui ont changé depuis, rendrait muette une entreprise déjà servie.
+   */
   async config(): Promise<ConfigEntreprise> {
     const l = this.sql<{ version: number; contenu_c: string }>("SELECT version, contenu_c FROM config WHERE version = (SELECT MAX(version) FROM config)")[0];
     if (!l) throw new Error("configuration absente");
-    return lireConfig(JSON.parse(await this.d(l.contenu_c, `config:${l.version}`)), this.reglage("zone") ?? "");
+    return JSON.parse(await this.d(l.contenu_c, `config:${l.version}`)) as ConfigEntreprise;
   }
 
   /** Tout effacer : les données et les deux clés, l'alarme avec. Rejouable. */

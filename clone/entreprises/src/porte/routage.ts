@@ -49,6 +49,31 @@ export async function instanceDe(env: Env, entreprise: string, zone: string): Pr
   }
 }
 
+const fermee = (l: LigneEntreprise) => l.etat === "coupe" || l.etat === "efface";
+
+/**
+ * Mettre la marque de l'instance d'accord avec la base de routage : coupée si l'entreprise l'est, ou s'efface ; levée sinon.
+ * Deux gestes d'opérateurs peuvent se croiser entre leurs deux écritures. Chacun relit donc l'état après sa propre marque, et la
+ * refait s'il a changé : celui qui finit le dernier laisse les deux magasins d'accord. À défaut, l'instance reste coupée.
+ */
+export async function accorder(env: Env, id: string, zone: string): Promise<LigneEntreprise> {
+  const i = await instanceDe(env, id, zone);
+  const lire = async () => {
+    const l = await lireEntreprise(env, id);
+    if (!l) throw new Error("entreprise absente");
+    return l;
+  };
+  let l = await lire();
+  for (let n = 0; n < 5; n++) {
+    await (fermee(l) ? i.couper() : i.relancer());
+    const relue = await lire();
+    if (fermee(relue) === fermee(l)) return relue;
+    l = relue;
+  }
+  await i.couper();
+  throw new Error("gestes croisés");
+}
+
 /** Ce que la passerelle et le relais reçoivent à la place de l'identifiant : savoir l'une ne donne ni l'autre, ni l'instance. */
 export async function empreintesDe(env: Env, entreprise: string): Promise<{ passerelle: string; relais: string }> {
   return {

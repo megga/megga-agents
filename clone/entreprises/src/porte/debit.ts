@@ -25,7 +25,7 @@ export const LOT_MS = 10_000;
 const ADRESSE_DES_WORKERS = "2a06:98c0:3600::103";
 
 /** Les motifs d'un refus de la porte. Aucun ne nomme une entreprise. */
-export const MOTIFS = ["appelant_en_depassement", "corps_trop_grand", "cle_forme", "cle_inconnue", "cle_hors_portee", "entreprise_fermee", "debit_entreprise"] as const;
+export const MOTIFS = ["appelant_en_depassement", "corps_trop_grand", "cle_forme", "cle_inconnue", "cle_hors_portee", "entreprise_fermee", "debit_entreprise", "admin_cle", "admin_debit"] as const;
 export type Motif = (typeof MOTIFS)[number];
 
 /**

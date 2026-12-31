@@ -4,7 +4,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../../entreprises/src/env";
 import { DUREE_GARDE_MS } from "../../entreprises/src/porte/routage";
-import { actesDe, admin, baseCassee, CONFIG, creee, enRoutage, environnement, etatDe, HEURE, instance, instancesAutour, instancesCassees } from "./outils";
+import { actesDe, admin, baseAutour, baseCassee, CONFIG, creee, enRoutage, environnement, etatDe, HEURE, instance, instancesAutour, instancesCassees } from "./outils";
 import { CLES_OPERATEURS } from "./reglages";
 
 const canal = (id: string) => env.ROUTAGE_ESSAI.prepare("INSERT INTO canaux (canal, identifiant, entreprise, cree_le) VALUES ('instagram', ?, ?, 0)").bind(id, id).run();
@@ -90,6 +90,31 @@ describe("effacer une entreprise", () => {
     expect((await admin({ ...e, ENTREPRISES: croisees }, "effacer", { entreprise: id })).statut).toBe(409);
     expect((await etatDe(id)).etat).toBe("ouvert");
     expect(await entrees(id)).toEqual([1, 1]);
+    expect((await (await instance(e, id)).etat()).coupee).toBe(false);
+    // La relance passée avant la marque de l'effacement : l'instance ne reste pas coupée d'une entreprise ouverte.
+    const autre = await garnie(e);
+    const avant = instancesAutour("couper", async (f) => (await admin(e, "relancer", { entreprise: autre }), f()));
+    expect((await admin({ ...e, ENTREPRISES: avant }, "effacer", { entreprise: autre })).statut).toBe(409);
+    expect((await (await instance(e, autre)).etat()).coupee).toBe(false);
+  });
+
+  it("une relance ou une création croisée ne laisse jamais active l'instance d'une entreprise effacée", async () => {
+    const e = await environnement();
+    const a = await garnie(e);
+    const pendant = baseAutour("SET etat = avant", async (f) => (await admin(e, "effacer", { entreprise: a }), f()));
+    expect((await admin({ ...e, ROUTAGE: pendant }, "relancer", { entreprise: a })).corps.etat).toBe("efface");
+    expect((await (await instance(e, a)).etat()).coupee).toBe(true);
+    // L'instance naît après la coupure et l'effacement : pendant la garde, elle reste coupée ; après, elle repart vide.
+    for (const [id, heures] of [["croisee-garde", [HEURE]], ["croisee-vide", [HEURE, HEURE + DUREE_GARDE_MS]]] as const) {
+      const autour = instancesAutour("creer", async (f) => {
+        await admin(e, "couper", { entreprise: id });
+        for (const heure of heures) await admin(e, "effacer", { entreprise: id }, { heure });
+        return f();
+      });
+      expect((await admin({ ...e, ENTREPRISES: autour }, "creer", { entreprise: id, zone: "europe", config: CONFIG })).statut).toBe(409);
+      expect((await (await instance(e, id)).etat()).coupee).toBe(true);
+      if (heures.length > 1) expect((await (await instance(e, id)).etat()).prete).toBe(false);
+    }
   });
 
   it("une création jamais finie s'efface aussi, une fois coupée", async () => {

@@ -128,7 +128,9 @@ test("un secret passé en argument, à n'importe quelle place, est refusé sans 
   const config = join(dossier, "config.json");
   writeFileSync(config, "{}");
   const hexa = createHash("sha256").update("essai").digest("hex").slice(0, 40);
-  for (const s of [JETON, hexa]) {
+  // Une clé en base64url dont les tirets coupent toutes les suites : aucune n'a vingt signes.
+  const hachee = "aB3dE_fG7hI-jK9lM_nO2pQ-rS4tU_vW6xY-zA8bC_d";
+  for (const s of [JETON, hexa, hachee]) {
     for (const args of [
       [s], ["creer", s, "europe", config], ["creer", "cabinet-1", s, config], ["creer", "cabinet-1", "europe", s], ["creer", "cabinet-1", "europe", config, s],
       ["couper", s], ["couper", "cabinet-1", s], ["effacer", "cabinet-1", s], ["effacer", "cabinet-1", "--listes-videes", s], ["effacements", s],
@@ -214,7 +216,9 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
   repondre = json(404, { erreur: "introuvable" });
   const r = await lancer(["ouvrir", "cabinet-1"]);
   assert.equal(r.statut, 1);
-  assert.match(r.sortie, /introuvable/);
+  assert.match(r.sortie, /introuvable[\s\S]*fermée/);
+  repondre = json(404, { erreur: "version jamais émise" });
+  assert.doesNotMatch((await lancer(["retirer", "cabinet-1", "emis", "9"])).sortie, /fermée/);
 });
 
 test("cle-operateur : la clé dans un fichier 600, l'empreinte à l'écran, et cette clé ouvre", async () => {

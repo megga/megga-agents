@@ -8,7 +8,7 @@ import { type Appel, Memoire, type Route, ROUTES } from "../../entreprises/src/p
 import { DUREE_GARDE_MS, PORTEES, tirerCle } from "../../entreprises/src/porte/routage";
 import WRANGLER from "../../entreprises/wrangler.jsonc?raw";
 import TITULAIRES from "../../wrangler.jsonc?raw";
-import { admin, appeler, baseCassee, contexte, creee, enRoutage, environnement, FauxDebit, HEURE, instance } from "./outils";
+import { admin, appeler, baseCassee, contexte, creee, enRoutage, environnement, FauxDebit, HEURE, instance, requeteAdmin } from "./outils";
 import { CLES_OPERATEURS } from "./reglages";
 
 afterEach(() => vi.restoreAllMocks());
@@ -61,7 +61,7 @@ describe("la clé d'une entreprise", () => {
     expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toEqual([]);
   });
 
-  it("à l'essai ou coupée, l'entreprise est refusée comme une inconnue : même réponse, même compte ; son canal aussi", async () => {
+  it("à l'essai ou coupée, l'entreprise est refusée comme une inconnue : même réponse ; son canal aussi", async () => {
     const e = await environnement();
     const essai = await creee(e);
     const { cle } = await emettre(e, essai);
@@ -85,7 +85,21 @@ describe("la clé d'une entreprise", () => {
     expect(await ouverte.routage.trouverCanal(e, "instagram", essai, () => HEURE)).toBeNull();
     await admin(e, "couper", { entreprise: essai });
     await refusee();
-    expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toHaveLength(3);
+    // Sa clé est reconnue : le refus compte sous elle, pas sous l'appelant. Une route d'une autre portée n'en dit pas plus.
+    expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toHaveLength(1);
+    expect(await lire(appeler(e, routes, new Memoire(), { cle, chemin: "/essai/export" }))).toEqual(INCONNUE);
+  });
+
+  it("les refus d'une entreprise coupée ne ferment pas la porte à sa voisine de zone, et passent par sa propre limite", async () => {
+    const e = await environnement({ DEBIT_REFUS: new FauxDebit(1), DEBIT_ENTREPRISE: new FauxDebit(3) });
+    const [coupee, voisine] = [await creee(e, { ouverte: true }), await creee(e, { ouverte: true })];
+    const [une, deux] = [await emettre(e, coupee), await emettre(e, voisine)];
+    await admin(e, "couper", { entreprise: coupee });
+    const memoire = new Memoire();
+    const statut = async (cle: string, chemin = "/essai") => (await appeler(e, routes, memoire, { cle, chemin })).status;
+    expect([await statut(une.cle), await statut(une.cle), await statut(une.cle), await statut(une.cle)]).toEqual([401, 401, 401, 429]);
+    // Hors de sa portée aussi, une clé reconnue compte.
+    expect([await statut(deux.cle), await statut(deux.cle, "/essai/export"), await statut(deux.cle), await statut(deux.cle, "/essai/export")]).toEqual([200, 403, 200, 429]);
   });
 
   it("quand la base de routage dit encore « ouvert », l'instance tient la coupure d'elle-même", async () => {
@@ -313,6 +327,21 @@ describe("le compte des refus", () => {
     await refuser("fausse");
     await finir();
     expect(await comptes()).toEqual({ cle_forme: 3, cle_inconnue: 1, cle_hors_portee: 1 });
+  });
+
+  it("une clé refusée par l'administration s'y compte, et son débit dépassé aussi", async () => {
+    const e = await environnement({ DEBIT_ADMIN: new FauxDebit(1) });
+    const { ctx, finir } = contexte();
+    const memoire = new Memoire();
+    const le = Date.parse("2026-12-31T00:00:00Z");
+    const lus = async () => Object.fromEntries((await enRoutage("SELECT motif, n FROM refus_porte WHERE jour = ? AND motif LIKE 'admin_%'", le)).map((l) => [l.motif, l.n]));
+    let maintenant = HEURE;
+    const { recevoir } = await import("../../entreprises/src/porte/entree");
+    const statuts = [];
+    for (let n = 0; n < 2; n++, maintenant += 10_000) statuts.push((await recevoir(e, ctx, requeteAdmin("effacements", undefined, "une-cle-retiree"), routes, memoire, () => maintenant)).status);
+    await finir();
+    expect(statuts).toEqual([401, 429]);
+    expect(await lus()).toEqual({ admin_cle: 1, admin_debit: 1 });
   });
 
   it("chaque motif a la forme que la base admet", () => {

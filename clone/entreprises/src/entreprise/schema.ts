@@ -9,6 +9,17 @@ export const VERSION_SCHEMA = 1;
 /** Les migrations, par version : passées d'un bloc, tout ou rien (instance.ts). Aucune : le schéma naît ici. */
 export const MIGRATIONS: Record<number, string[]> = {};
 
+/** Passer d'une version à une autre. À jouer entre SCHEMA et INDEX : un index peut porter sur une colonne ajoutée ici. */
+export function migrer(sql: SqlStorage, depuis: number, jusqua = VERSION_SCHEMA, migrations = MIGRATIONS): void {
+  for (let n = depuis + 1; n <= jusqua; n++)
+    for (const q of migrations[n] ?? []) {
+      // Une table née après cette version a déjà toutes ses colonnes, par SCHEMA : l'ajout est passé, jamais une instance bloquée.
+      const ajout = q.match(/^ALTER TABLE (\w+) ADD COLUMN (\w+)/);
+      if (ajout && sql.exec("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", ajout[1], ajout[2]).toArray().length) continue;
+      sql.exec(q);
+    }
+}
+
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (
   cle TEXT PRIMARY KEY CHECK (length(cle) BETWEEN 1 AND 40 AND cle NOT GLOB '*[^a-z_]*' AND length(CAST(cle AS BLOB)) = length(cle)),
@@ -94,7 +105,6 @@ CREATE TABLE IF NOT EXISTS personnes (
   vu_le INTEGER,
   CHECK (role IN ('visiteur', 'bloque') OR canal = 'whatsapp')
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS personnes_identifiant ON personnes (canal, identifiant_e);
 
 CREATE TABLE IF NOT EXISTS conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,11 +128,6 @@ CREATE TABLE IF NOT EXISTS conversations (
   CHECK ((etat = 'close') = (close_le IS NOT NULL)),
   CHECK (detectes_c IS NULL OR etat <> 'close')
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS conversations_ouverte ON conversations (personne, compte) WHERE etat <> 'close';
-CREATE INDEX IF NOT EXISTS conversations_personne ON conversations (personne);
-CREATE INDEX IF NOT EXISTS conversations_file ON conversations (etat, dernier_le);
-CREATE INDEX IF NOT EXISTS conversations_reprise ON conversations (reprise_le) WHERE reprise_le IS NOT NULL;
-CREATE INDEX IF NOT EXISTS conversations_closes ON conversations (close_le) WHERE close_le IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS passages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -134,7 +139,6 @@ CREATE TABLE IF NOT EXISTS passages (
   le INTEGER NOT NULL,
   CHECK (de <> vers)
 ) STRICT;
-CREATE INDEX IF NOT EXISTS passages_conversation ON passages (conversation);
 
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,12 +168,6 @@ CREATE TABLE IF NOT EXISTS messages (
   CHECK (marque IS NULL OR (sens = 'entrant' AND tour IS NULL)),
   CHECK ((etat IN ('retenu', 'refuse', 'incertain')) = (motif IS NOT NULL))
 ) STRICT;
-CREATE INDEX IF NOT EXISTS messages_fil ON messages (conversation);
-CREATE UNIQUE INDEX IF NOT EXISTS messages_externe ON messages (canal, externe, personne) WHERE externe IS NOT NULL;
-CREATE INDEX IF NOT EXISTS messages_attente ON messages (conversation) WHERE etat = 'recu' AND tour IS NULL AND marque IS NULL;
-CREATE INDEX IF NOT EXISTS messages_a_envoyer ON messages (conversation) WHERE etat = 'a_envoyer';
-CREATE UNIQUE INDEX IF NOT EXISTS messages_en_cours ON messages (conversation) WHERE etat = 'en_cours';
-CREATE INDEX IF NOT EXISTS messages_supprimes ON messages (conversation, maj_le) WHERE genre = 'supprime';
 
 CREATE TABLE IF NOT EXISTS tours (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -185,8 +183,6 @@ CREATE TABLE IF NOT EXISTS tours (
   reprises INTEGER NOT NULL DEFAULT 0 CHECK (reprises >= 0),
   CHECK ((clos_le IS NULL) = (issue IS NULL))
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS tours_ouvert ON tours (conversation) WHERE clos_le IS NULL;
-CREATE INDEX IF NOT EXISTS tours_personne ON tours (personne, ouvert_le);
 
 CREATE TABLE IF NOT EXISTS appels_gestes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,7 +192,6 @@ CREATE TABLE IF NOT EXISTS appels_gestes (
   duree_ms INTEGER NOT NULL CHECK (duree_ms >= 0),
   issue TEXT NOT NULL CHECK (length(issue) BETWEEN 1 AND 40 AND issue NOT GLOB '*[^a-z_]*' AND length(CAST(issue AS BLOB)) = length(issue))
 ) STRICT;
-CREATE INDEX IF NOT EXISTS appels_gestes_tour ON appels_gestes (tour);
 
 CREATE TABLE IF NOT EXISTS stops (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,7 +203,6 @@ CREATE TABLE IF NOT EXISTS stops (
   leve_par TEXT CHECK (leve_par IS NULL OR (length(leve_par) BETWEEN 1 AND 64 AND leve_par NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(leve_par AS BLOB)) = length(leve_par))),
   CHECK (leve_par IS NULL OR leve_le IS NOT NULL)
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS stops_actif ON stops (canal, identifiant_e) WHERE leve_le IS NULL;
 
 CREATE TABLE IF NOT EXISTS effacements (
   canal TEXT NOT NULL CHECK (length(canal) BETWEEN 1 AND 20 AND canal NOT GLOB '*[^a-z_]*' AND length(CAST(canal AS BLOB)) = length(canal)),
@@ -216,7 +210,6 @@ CREATE TABLE IF NOT EXISTS effacements (
   le INTEGER NOT NULL,
   PRIMARY KEY (canal, identifiant_e)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS effacements_age ON effacements (canal, le);
 
 CREATE TABLE IF NOT EXISTS envois_programmes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -241,12 +234,6 @@ CREATE TABLE IF NOT EXISTS envois_programmes (
   CHECK (etat <> 'en_cours' OR essai_le IS NOT NULL),
   CHECK (etat <> 'refuse' OR motif IS NOT NULL)
 ) STRICT;
-CREATE UNIQUE INDEX IF NOT EXISTS envois_cle ON envois_programmes (cle);
-CREATE INDEX IF NOT EXISTS envois_dus ON envois_programmes (quand) WHERE etat = 'attend';
-CREATE INDEX IF NOT EXISTS envois_en_cours ON envois_programmes (essai_le) WHERE etat = 'en_cours';
-CREATE INDEX IF NOT EXISTS envois_clos ON envois_programmes (clos_le) WHERE clos_le IS NOT NULL;
-CREATE INDEX IF NOT EXISTS envois_personne ON envois_programmes (personne);
-CREATE UNIQUE INDEX IF NOT EXISTS envois_message ON envois_programmes (message) WHERE message IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS signaux (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,16 +255,11 @@ CREATE TABLE IF NOT EXISTS signaux (
   CHECK (message IS NULL OR conversation IS NOT NULL),
   CHECK (alerte_le IS NULL OR genre = 'main_a_prendre')
 ) STRICT;
-CREATE INDEX IF NOT EXISTS signaux_dus ON signaux (prochain_le) WHERE etat = 'a_remettre';
-CREATE UNIQUE INDEX IF NOT EXISTS signaux_attente ON signaux (conversation) WHERE genre = 'message_recu' AND etat = 'a_remettre';
-CREATE INDEX IF NOT EXISTS signaux_clos ON signaux (clos_le) WHERE clos_le IS NOT NULL;
-CREATE INDEX IF NOT EXISTS signaux_personne ON signaux (personne) WHERE personne IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS appels_vus (
   id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 16 AND 64 AND id NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(id AS BLOB)) = length(id)),
   le INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS appels_vus_age ON appels_vus (le);
 
 CREATE TABLE IF NOT EXISTS echeances (
   conversation INTEGER NOT NULL DEFAULT 0 CHECK (conversation >= 0),
@@ -287,7 +269,6 @@ CREATE TABLE IF NOT EXISTS echeances (
   essais INTEGER NOT NULL DEFAULT 0 CHECK (essais >= 0),
   PRIMARY KEY (conversation, genre)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS echeances_dues ON echeances (quand);
 
 CREATE TABLE IF NOT EXISTS compteurs (
   jour INTEGER NOT NULL CHECK (jour >= 0 AND jour % 86400000 = 0),
@@ -296,4 +277,37 @@ CREATE TABLE IF NOT EXISTS compteurs (
   n INTEGER NOT NULL CHECK (n >= 0),
   PRIMARY KEY (jour, issue, canal)
 ) STRICT, WITHOUT ROWID;
+`;
+
+export const INDEX = `
+CREATE UNIQUE INDEX IF NOT EXISTS personnes_identifiant ON personnes (canal, identifiant_e);
+CREATE UNIQUE INDEX IF NOT EXISTS conversations_ouverte ON conversations (personne, compte) WHERE etat <> 'close';
+CREATE INDEX IF NOT EXISTS conversations_personne ON conversations (personne);
+CREATE INDEX IF NOT EXISTS conversations_file ON conversations (etat, dernier_le);
+CREATE INDEX IF NOT EXISTS conversations_reprise ON conversations (reprise_le) WHERE reprise_le IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversations_closes ON conversations (close_le) WHERE close_le IS NOT NULL;
+CREATE INDEX IF NOT EXISTS passages_conversation ON passages (conversation);
+CREATE INDEX IF NOT EXISTS messages_fil ON messages (conversation);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_externe ON messages (canal, externe, personne) WHERE externe IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_attente ON messages (conversation) WHERE etat = 'recu' AND tour IS NULL AND marque IS NULL;
+CREATE INDEX IF NOT EXISTS messages_a_envoyer ON messages (conversation) WHERE etat = 'a_envoyer';
+CREATE UNIQUE INDEX IF NOT EXISTS messages_en_cours ON messages (conversation) WHERE etat = 'en_cours';
+CREATE INDEX IF NOT EXISTS messages_supprimes ON messages (conversation, maj_le) WHERE genre = 'supprime';
+CREATE UNIQUE INDEX IF NOT EXISTS tours_ouvert ON tours (conversation) WHERE clos_le IS NULL;
+CREATE INDEX IF NOT EXISTS tours_personne ON tours (personne, ouvert_le);
+CREATE INDEX IF NOT EXISTS appels_gestes_tour ON appels_gestes (tour);
+CREATE UNIQUE INDEX IF NOT EXISTS stops_actif ON stops (canal, identifiant_e) WHERE leve_le IS NULL;
+CREATE INDEX IF NOT EXISTS effacements_age ON effacements (canal, le);
+CREATE UNIQUE INDEX IF NOT EXISTS envois_cle ON envois_programmes (cle);
+CREATE INDEX IF NOT EXISTS envois_dus ON envois_programmes (quand) WHERE etat = 'attend';
+CREATE INDEX IF NOT EXISTS envois_en_cours ON envois_programmes (essai_le) WHERE etat = 'en_cours';
+CREATE INDEX IF NOT EXISTS envois_clos ON envois_programmes (clos_le) WHERE clos_le IS NOT NULL;
+CREATE INDEX IF NOT EXISTS envois_personne ON envois_programmes (personne);
+CREATE UNIQUE INDEX IF NOT EXISTS envois_message ON envois_programmes (message) WHERE message IS NOT NULL;
+CREATE INDEX IF NOT EXISTS signaux_dus ON signaux (prochain_le) WHERE etat = 'a_remettre';
+CREATE UNIQUE INDEX IF NOT EXISTS signaux_attente ON signaux (conversation) WHERE genre = 'message_recu' AND etat = 'a_remettre';
+CREATE INDEX IF NOT EXISTS signaux_clos ON signaux (clos_le) WHERE clos_le IS NOT NULL;
+CREATE INDEX IF NOT EXISTS signaux_personne ON signaux (personne) WHERE personne IS NOT NULL;
+CREATE INDEX IF NOT EXISTS appels_vus_age ON appels_vus (le);
+CREATE INDEX IF NOT EXISTS echeances_dues ON echeances (quand);
 `;

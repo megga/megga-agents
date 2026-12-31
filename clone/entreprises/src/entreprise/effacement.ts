@@ -9,7 +9,7 @@
 // possible. Rien ne finit seul un effacement : GET /interne/admin/effacements rend ceux qui attendent.
 
 import type { Env } from "../env";
-import { type Acte, DUREE_GARDE_MS, type Etat, instanceDe, lireEntreprise } from "../porte/routage";
+import { accorder, type Acte, DUREE_GARDE_MS, type Etat, instanceDe, lireEntreprise } from "../porte/routage";
 
 export type Issue =
   | { refus: "inconnue" | "pas_coupee" }
@@ -38,12 +38,14 @@ export async function effacer(env: Env, e: { entreprise: string; operateur: stri
       acte("effacer", "coupe", null),
       r.prepare("UPDATE entreprises SET etat = 'efface', avant = NULL, efface_le = ?, efface_etape = 'garde' WHERE id = ? AND etat = 'coupe'").bind(maintenant, id),
     ]);
-    ligne = (await lireEntreprise(env, id)) ?? ligne;
+    // Une relance croisée a pu passer avant le lot, ou lever la marque après : l'instance suit l'état relu.
+    ligne = await accorder(env, id, ligne.zone);
   }
-  // Ni coupée au départ, ni restée coupée jusqu'au lot (une relance croisée) : rien n'a changé.
+  // Ni coupée au départ, ni restée coupée jusqu'au lot : rien n'est parti.
   if (ligne.etat !== "efface") return { refus: "pas_coupee" };
 
   if (ligne.efface_etape === "garde") {
+    await i.couper();
     await r.prepare("UPDATE entreprises SET efface_etape = 'instance' WHERE id = ? AND etat = 'efface' AND efface_etape = 'garde' AND efface_le <= ?").bind(id, maintenant - DUREE_GARDE_MS).run();
     ligne = (await lireEntreprise(env, id)) ?? ligne;
     if (ligne.efface_etape === "garde") return { etape: "garde", reste_ms: reste(ligne.efface_le, maintenant) };

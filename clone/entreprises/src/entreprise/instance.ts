@@ -8,7 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env";
 import type { ConfigEntreprise } from "./config";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
-import { MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "./schema";
+import { INDEX, migrer, SCHEMA, VERSION_SCHEMA } from "./schema";
 
 /** Une version sans empreinte à la porte est orpheline après ce temps ; plus jeune, son émission est peut-être en route. */
 export const ORPHELINE_MS = 60_000;
@@ -35,6 +35,7 @@ export class Entreprise extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(SCHEMA);
       this.#migrer();
+      ctx.storage.sql.exec(INDEX);
     });
   }
 
@@ -45,7 +46,7 @@ export class Entreprise extends DurableObject<Env> {
   #migrer(): void {
     const v = Number(this.#m.reglage("schema") ?? VERSION_SCHEMA);
     this.ctx.storage.transactionSync(() => {
-      for (let n = v + 1; n <= VERSION_SCHEMA; n++) for (const q of MIGRATIONS[n] ?? []) this.ctx.storage.sql.exec(q);
+      migrer(this.ctx.storage.sql, v);
       // Un retour à un code d'avant ne fait pas redescendre la version : ses migrations sont déjà passées.
       this.#m.poser("schema", Math.max(v, VERSION_SCHEMA));
     });
@@ -108,6 +109,11 @@ export class Entreprise extends DurableObject<Env> {
       });
       return { version };
     });
+  }
+
+  /** Le secret de cette version est-il encore là ? Une émission trop lente a pu passer pour orpheline. */
+  tient(portee: string, version: number): boolean {
+    return this.#m.prete() && this.#versions("recu", portee).some((l) => l.version === version);
   }
 
   /** Le secret de la plateforme et la clé d'entrée du Worker de l'entreprise : les deux se gardent, chiffrés. */

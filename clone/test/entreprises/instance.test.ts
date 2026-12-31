@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Magasin } from "../../entreprises/src/entreprise/magasin";
-import { VERSION_SCHEMA } from "../../entreprises/src/entreprise/schema";
+import { INDEX, SCHEMA, VERSION_SCHEMA } from "../../entreprises/src/entreprise/schema";
 import type { Env } from "../../entreprises/src/env";
 import { clesDeZone, Coffre } from "../../src/titulaire/chiffrement";
 import { CONFIG, creee, dansInstance, environnement, HEURE, instance, neuf } from "./outils";
@@ -40,6 +40,22 @@ describe("une instance sans marque « prête »", () => {
     // Le constructeur a posé les tables et leur version, rien de plus.
     expect(await dansInstance(e, id, "SELECT * FROM reglages")).toEqual([{ cle: "schema", valeur: String(VERSION_SCHEMA) }]);
     expect(await dansInstance(e, id, "SELECT * FROM cles_echange")).toEqual([]);
+  });
+});
+
+describe("les migrations", () => {
+  it("les index se posent après elles, et une colonne déjà là est passée", async () => {
+    // Un index peut porter sur une colonne qu'une migration ajoute : aucun ne se pose avant.
+    expect(SCHEMA).not.toMatch(/CREATE (UNIQUE )?INDEX/);
+    expect(INDEX.match(/INDEX IF NOT EXISTS/g)).toHaveLength(30);
+    const e = await environnement();
+    const migrations = { 2: ["CREATE TABLE IF NOT EXISTS neuve (a TEXT, b TEXT) STRICT"], 3: ["ALTER TABLE neuve ADD COLUMN b TEXT", "ALTER TABLE config ADD COLUMN c TEXT"] };
+    // La table est née complète en version 3 ; « config », de la version 1, reçoit sa colonne ; rejouée, la suite passe.
+    const id = neuf("migree");
+    for (let n = 0; n < 2; n++) await (await instance(e, id)).essaiMigrer(1, 3, migrations);
+    const colonnes = async (t: string) => (await dansInstance(e, id, `SELECT name FROM pragma_table_info('${t}')`)).map((l) => l.name);
+    expect(await colonnes("neuve")).toEqual(["a", "b"]);
+    expect(await colonnes("config")).toEqual(["version", "contenu_c", "posee_le", "c"]);
   });
 });
 

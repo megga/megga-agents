@@ -37,6 +37,8 @@ echouer() { echo "$1" >&2; exit 1; }
 # Une longue suite de lettres et de chiffres d'un seul tenant : une clé, une empreinte, un jeton.
 air_de_secret() {
   [[ "$1" =~ [A-Za-z0-9]{32} ]] && return 0
+  # Les tirets n'y changent rien : une clé en base64url en porte souvent.
+  [[ "$1" =~ [A-Za-z0-9_-]{32} && "$1" =~ [A-Z] && "$1" =~ [a-z] && "$1" =~ [0-9] ]] && return 0
   local reste=$1 suite
   while [[ "$reste" =~ [A-Za-z0-9]{20,} ]]; do
     suite=${BASH_REMATCH[0]}
@@ -135,12 +137,18 @@ appeler() {
 }
 reussi() { [[ "$code" =~ ^2[0-9][0-9]$ ]]; }
 
+# Une route fermée répond comme une route inconnue. Tout autre 404 dit déjà son motif.
+dire_fermee() {
+  [ "$code" = 404 ] || return 0
+  case "$1" in *introuvable* | *"sans champ"*) echo "L'administration est fermée, ou l'adresse n'est pas la bonne." >&2 ;; esac
+}
+
 executer() { # <méthode> <route> [corps] : la réponse s'affiche, erreur comprise
   appeler "$@" || echouer "L'appel n'a pas abouti. La même commande se relance sans risque : la route finit ce qui a commencé."
   if ! reussi; then
     echo "Refusé ($code)." >&2
     [ -z "$reponse" ] || montrer "$reponse" >&2
-    [ "$code" != 404 ] || echo "404 sans autre motif : l'administration est fermée, ou l'adresse n'est pas la bonne." >&2
+    dire_fermee "$reponse"
     exit 1
   fi
   [ -z "$reponse" ] || montrer "$reponse"
@@ -185,7 +193,7 @@ emettre() { # <corps>
       process.stdout.write(typeof r?.erreur === "string" ? r.erreur.slice(0, 500) : "réponse sans champ « erreur »");')
     echo "Refusé ($code) :" >&2
     montrer "$erreur" >&2
-    [ "$code" != 404 ] || echo "404 sans autre motif : l'administration est fermée, ou l'adresse n'est pas la bonne." >&2
+    dire_fermee "$erreur"
     exit 1
   fi
   version=$(printf '%s' "$reponse" | node -e '

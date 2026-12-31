@@ -32,6 +32,8 @@ export interface ConfigEntreprise {
 }
 
 const BORNES = { consignes: 20_000, texte: 2_000, nom: 120, mot: 80, adresse: 300, site: 300, roles: 20, gestes: 100, coordonnees: 100, noms: 300, mots: 2_000 };
+/** Une configuration entière, en octets : elle tient dans une ligne de la base et dans le corps d'une route d'administration. */
+export const TAILLE_MAX = 256 * 1024;
 const PLAFONDS = { tours_personne_jour: 10_000, tours_jour: 1_000_000, argent_jour: 10_000_000_000, envois_jour: 1_000_000 };
 /** Le repli d'une main que personne ne prend, en heures : le plus petit, le plus grand. */
 const REPLI_HEURES = [1, 168] as const;
@@ -154,7 +156,7 @@ export function lireConfig(brut: unknown, zone: string): ConfigEntreprise {
   const nommes = (k: string) => liste(`noms.${k}`, noms[k], BORNES.noms, deTexte(BORNES.nom));
   const listeDeMots = (k: string) => liste(`mots.${k}`, mots[k], BORNES.mots, deTexte(BORNES.mot));
   const declarees = (k: string, lire: (nom: string, x: unknown) => string) => liste(`coordonnees.${k}`, coordonnees[k], BORNES.coordonnees, lire);
-  return {
+  const lue: ConfigEntreprise = {
     version: VERSION_CONFIG,
     metier: metier(c.metier, zone),
     consignes: texte("consignes", c.consignes, BORNES.consignes),
@@ -179,4 +181,6 @@ export function lireConfig(brut: unknown, zone: string): ConfigEntreprise {
       repli_heures: entier("durees.repli_heures", duree.repli_heures, ...REPLI_HEURES),
     },
   };
+  if (new TextEncoder().encode(JSON.stringify(lue)).byteLength > TAILLE_MAX) refus("config : trop longue");
+  return lue;
 }

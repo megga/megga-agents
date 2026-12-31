@@ -1,7 +1,9 @@
 // Ce que la porte et l'administration partagent : des réponses en JSON, un corps lu sous une borne.
 
-/** Un corps au-delà n'est pas lu : un appel d'une entreprise, comme une route d'administration, en pèse bien moins. */
+/** Un corps au-delà n'est pas lu : un appel d'une entreprise en pèse bien moins. */
 export const CORPS_MAX = 64 * 1024;
+/** Une route d'administration, dont « creer », qui porte une configuration entière (entreprise/config.ts, TAILLE_MAX). */
+export const CORPS_ADMIN_MAX = 512 * 1024;
 
 export class Refus extends Error {
   constructor(
@@ -61,8 +63,8 @@ export async function lireBorne(r: Request, max = CORPS_MAX): Promise<Uint8Array
 }
 
 /** Un objet JSON, ses champs pris dans `champs` : un champ de plus est une erreur de l'appelant, pas un détail à taire. */
-export async function lireObjet(r: Request, champs: string[]): Promise<Record<string, unknown>> {
-  const brut = await lireBorne(r);
+export async function lireObjet(r: Request, champs: string[], max: number): Promise<Record<string, unknown>> {
+  const brut = await lireBorne(r, max);
   let v: unknown;
   try {
     v = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(brut));
