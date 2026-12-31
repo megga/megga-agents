@@ -108,24 +108,29 @@ def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypa
         with pytest.raises(OSError):
             p.garder(CLIENT, "visiteur")
     p.clore(p.prevenir(CLIENT, "plafond"), True)
+    p.clore(p.prevenir(CLIENT, "enveloppe"), False)
     for personne in (CLIENT, P1):
         etats.ecrire(personne, "tours_jour", {"jour": "2026-01-01", "n": 1})
     with TestClient(app) as t:
-        assert p._perimes == {CLIENT, P1} and p.prevenir(CLIENT, "plafond") is None
+        assert p._perimes == {CLIENT, P1} and p.prevenir(CLIENT, "plafond") is p.prevenir(CLIENT, "enveloppe") is None
         assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
         p.compter(P2, "visiteur")
         p.garder(P2, "visiteur")
     assert etats.lire(CLIENT, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1
-    assert CLIENT not in p._personnes and p._perimes == {P1} and p.prevenir(CLIENT, "plafond") is not None
+    assert CLIENT not in p._personnes and p._perimes == {P1}
+    assert p.prevenir(CLIENT, "plafond") is not None and p.prevenir(CLIENT, "enveloppe") is not None
+    p.compter(CLIENT, "visiteur")  # elle revient : son compte part d'un
+    assert p._personnes[CLIENT] == 1
 
 
-def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
-    """Le tour d'une autre personne emporte dans la base celui de la personne effacée, et finit après l'effacement : le passage
-    suivant ôte son compte de la mémoire."""
+@pytest.mark.parametrize("en_route", ["écriture", "lecture"])
+def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch, en_route):
+    """Le tour d'une autre personne emporte dans la base celui de la personne effacée, et finit après l'effacement ; ou une
+    lecture des comptes, commencée avant l'effacement, finit après : le passage suivant ôte son compte de la mémoire."""
     monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (0.0,))
     app, _, _, url = serveur(tmp_path)
     p, ecrit, suite, fini = app.state.conversations.plafond, threading.Event(), threading.Event(), threading.Event()
-    origine, effacer, effaces = p.etats.ensemble, effacement.effacer, []
+    origine, effacer, effaces, par_prefixe = p.etats.ensemble, effacement.effacer, [], p.etats.par_prefixe
 
     def en_deux_fois(*a):
         effaces.append(a)
@@ -143,15 +148,25 @@ def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
         ecrit.set()
         suite.wait(10)
 
-    monkeypatch.setattr(p.etats, "ensemble", muette)
-    p.compter(CLIENT, "visiteur")
-    with pytest.raises(OSError):
-        p.garder(CLIENT, "visiteur")
-    monkeypatch.setattr(p.etats, "ensemble", en_vol)
+    def lue(prefixe):
+        lignes = par_prefixe(prefixe)
+        ecrit.set()
+        suite.wait(10)
+        return lignes
+
+    if en_route == "écriture":
+        monkeypatch.setattr(p.etats, "ensemble", muette)
+        p.compter(CLIENT, "visiteur")
+        with pytest.raises(OSError):
+            p.garder(CLIENT, "visiteur")
+        monkeypatch.setattr(p.etats, "ensemble", en_vol)
     monkeypatch.setattr(effacement, "effacer", en_deux_fois)
     with TestClient(app) as t, ThreadPoolExecutor(1) as fil:
         p.compter(P2, "visiteur")
-        vol = fil.submit(p.garder, P2, "visiteur")
+        if en_route == "lecture":
+            p.etats.ecrire(CLIENT, "tours_jour", {"jour": p._jour, "n": 1})
+            monkeypatch.setattr(p.etats, "par_prefixe", lue)
+        vol = fil.submit(p.charger) if en_route == "lecture" else fil.submit(p.garder, P2, "visiteur")
         assert ecrit.wait(10)
         assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
         suite.set()

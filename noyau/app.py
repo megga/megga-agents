@@ -155,6 +155,7 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import itertools
 import json
 import logging
 import math
@@ -208,6 +209,8 @@ ECHANTILLON_S = 5.0
 # Les passages d'un effacement après le premier : ce qui s'écrit encore pour la personne hors de son tour, puis ce qu'écrit
 # en finissant un envoi en route pour elle, coupé au plus tard après 300 secondes.
 EFFACEMENT_REPASSE_S = (60.0, 330.0)
+# Avant chaque nouvelle lecture des comptes du jour, quand celle du démarrage a échoué ; le dernier délai se répète.
+RELECTURE_COMPTES_S = (5.0, 15.0, 60.0, 600.0)
 # Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
 # au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
 BROUILLON_FICHE_OCTETS = 256 * 1024
@@ -767,7 +770,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
         # Les comptes du jour d'avant le sommeil, avant le premier tour.
-        await conversations._sans_echec(asyncio.to_thread(conversations.plafond.charger))
+        comptes_lus = await lire_les_comptes()
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -776,6 +779,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         if base_traces is not None and (traces.actives() or traces.tables_presentes(base_traces)):
             mesures.append(asyncio.create_task(purger_les_traces()))
+        if not comptes_lus:
+            mesures.append(asyncio.create_task(relire_les_comptes()))
         yield
         for m in mesures:
             m.cancel()
@@ -792,6 +797,21 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
+
+    async def lire_les_comptes() -> bool:
+        try:
+            await asyncio.to_thread(conversations.plafond.charger)
+            return True
+        except Exception as e:
+            log.warning("comptes du jour non lus : %s", _message(e))
+            return False
+
+    async def relire_les_comptes():
+        """La lecture des comptes du jour, rejouée jusqu'à la réussite."""
+        for delai in itertools.chain(RELECTURE_COMPTES_S, itertools.repeat(RELECTURE_COMPTES_S[-1])):
+            await asyncio.sleep(delai)
+            if await lire_les_comptes():
+                return
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""

@@ -38,7 +38,7 @@ from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPE
 from .garde import API_JOUR, MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
 from .typographie import Remplaceur, nettoyer
 from .voix import a_copier, a_ecrire, se_prete
-from .whatsapp import PIECES, Entrant, decrire_media
+from .whatsapp import PIECES, Entrant, decrire_media, depart_incertain
 
 log = logging.getLogger("megga")
 
@@ -853,7 +853,7 @@ class Conversations(Envois, Autour):
         return masque
 
     async def _ecrire(self, personne: str, texte: str) -> bool:
-        """Rend vrai si le message est parti."""
+        """Rend vrai si le message est parti, ou a pu partir (depart_incertain)."""
         envoye = self.remplaceur.texte(nettoyer(self._masquer(texte)))
         try:
             await self.exp.texte(personne, envoye)
@@ -862,7 +862,7 @@ class Conversations(Envois, Autour):
         except Exception as e:
             log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
-            return False
+            return depart_incertain(e)
 
     def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""

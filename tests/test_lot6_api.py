@@ -16,6 +16,7 @@ from atelier import routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, pilotage, stockage, suivi
+from noyau import app as module_app
 from noyau.app import creer
 from noyau.garde import Debit
 from noyau.rappels import outils as outils_rappels
@@ -297,6 +298,58 @@ def test_l_agent_demarre_sans_ses_comptes(sqlite, monkeypatch):
     monkeypatch.setattr(app.state.conversations.plafond.etats, "par_prefixe", muette)
     with t:
         assert t.post("/api/messages", headers=entete, json={"personne": "p1", "texte": "x"}).status_code == 200
+
+
+@pytest.mark.parametrize("ratees", [0, 4])
+def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatch, ratees):
+    """En arrière-plan, aux délais de RELECTURE_COMPTES_S, le dernier répété ; jamais quand le démarrage l'a réussie."""
+    _, _, _, app = agent_api(sqlite)
+    p, delais, lectures, sleep = app.state.conversations.plafond, [], [], asyncio.sleep
+    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (0.001, 0.002))
+    p.etats.ecrire("+41790000001", "tours_jour", {"jour": time.strftime("%Y-%m-%d", time.gmtime()), "n": 3})
+    par_prefixe = p.etats.par_prefixe
+
+    def lire(prefixe):
+        lectures.append(prefixe)
+        if len(lectures) <= ratees:
+            raise OSError("base muette")
+        return par_prefixe(prefixe)
+
+    async def dormir(delai, *a):
+        if delai in (0.001, 0.002):
+            delais.append(delai)
+        await sleep(delai, *a)
+
+    async def demarrer():
+        async with app.router.lifespan_context(app):
+            while "+41790000001" not in p._personnes:
+                await sleep(0.01)
+            await sleep(0.05)
+
+    monkeypatch.setattr(p.etats, "par_prefixe", lire)
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    asyncio.run(asyncio.wait_for(demarrer(), 20))
+    assert delais == [0.001, 0.002, 0.002, 0.002][:ratees] and lectures == ["tours_jour"] * (ratees + 1) + ["plafond:"]
+
+
+def test_la_relecture_des_comptes_s_arrete_avec_le_noyau(sqlite, monkeypatch):
+    _, _, _, app = agent_api(sqlite)
+    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (3600.0,))
+
+    def muette(*_):
+        raise OSError("base muette")
+
+    def relectures():
+        return [t for t in asyncio.all_tasks() if "relire_les_comptes" in repr(t)]
+
+    async def vivre():
+        async with app.router.lifespan_context(app):
+            en_marche = len(relectures())
+        await asyncio.sleep(0)
+        return en_marche, len(relectures())
+
+    monkeypatch.setattr(app.state.conversations.plafond.etats, "par_prefixe", muette)
+    assert asyncio.run(asyncio.wait_for(vivre(), 20)) == (1, 0)
 
 
 def test_le_debit_libre_et_attente():
