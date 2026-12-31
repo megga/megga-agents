@@ -38,7 +38,7 @@ from .api import DELAI_TOUR
 from .autour import Autour, _borner
 from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
-from .garde import API_JOUR, MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
+from .garde import API_JOUR, JETONS_API_JOUR, MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
 from .typographie import Remplaceur, nettoyer
 from .voix import a_copier, a_ecrire, se_prete
 from .whatsapp import PIECES, Entrant, decrire_media, depart_incertain
@@ -69,6 +69,7 @@ TRACE_RELUE = 500
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
 ATTENTE_FIL = 5.0  # secondes laissées aux réponses en route vers le fil, avant de le relire (_vu)
+ATTENTE_JETONS = 5.0  # secondes laissées à la lecture des jetons du jour, avant de se fier au dernier compte (_mesurer_jetons)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -140,7 +141,7 @@ class Conversations(Envois, Autour):
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
                  juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None, en_essai=None,
-                 calme_photos: float = 15.0, plafond_photos: float = 90.0):
+                 calme_photos: float = 15.0, plafond_photos: float = 90.0, jetons_depuis=None):
         self.conf = conf
         # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent} ; « <rôle>, essai » : celui des
         # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît.
@@ -163,9 +164,13 @@ class Conversations(Envois, Autour):
         self.rappels = rappels
         self.debit = debit or Debit()
         # Les plafonds du jour, par rôle s'il en a un (Role.par_jour, D9).
-        regle = conf.api.par_jour if conf.api is not None else None
+        regle, budget = (conf.api.par_jour, conf.api.jetons_jour) if conf.api is not None else (None, None)
         self.plafond = Plafond(par_role={n: r.par_jour for n, r in conf.les_roles().items() if r.par_jour},
-                               api=regle or (API_JOUR if conf.whatsapp is not None else None), etats=etats)
+                               api=regle or (API_JOUR if conf.whatsapp is not None else None),
+                               jetons_api=(budget or JETONS_API_JOUR) if jetons_depuis is not None else None, etats=etats)
+        # Les jetons neufs des tours de l'API depuis une heure : f(depuis) -> nombre, lu hors de la boucle ; sans elle, pas de budget.
+        self.jetons_depuis = jetons_depuis
+        self._mesure: asyncio.Task | None = None  # la lecture en cours, que les requêtes se partagent (_mesurer_jetons)
         self._purge_le = 0.0
         # Un tour par API ne retient pas la personne plus longtemps que le logiciel n'attend.
         self.delai_api = delai_api
@@ -696,10 +701,24 @@ class Conversations(Envois, Autour):
         if self.plafond.etats is not None:
             self._plus_tard(self.plafond.ecrire)
 
+    async def _mesurer_jetons(self) -> None:
+        """Les jetons du jour de l'API, relus s'il le faut (Plafond.a_mesurer). Une lecture à la fois : les requêtes qui arrivent
+        pendant elle l'attendent, ATTENTE_JETONS au plus. Sans elle, le dernier compte connu vaut ; refusée par la base, la
+        requête suivante la relance."""
+        if not self.plafond.a_mesurer():
+            return
+        if self._mesure is None or self._mesure.done():
+            self._mesure = self._lancer(self.essayer("jetons du jour non lus", self._lire_jetons))
+        await asyncio.wait([self._mesure], timeout=ATTENTE_JETONS)  # n'annule jamais la lecture, que d'autres attendent
+
+    def _lire_jetons(self) -> None:
+        lus = time.time()  # l'heure d'avant la lecture : son jour est celui de la mesure
+        self.plafond.mesurer(self.jetons_depuis(lus // 86400 * 86400), lus)
+
     def noter_plafond(self, atteint: str) -> None:
-        """Le plafond du jour atteint (« personne », « cle », « api » ou « client ») : au journal, une fois par jour, sans
-        numéro. L'enveloppe vide n'en est pas un : l'atelier l'a décidée, et l'alerte « Plafond du jour atteint » ne doit pas
-        partir."""
+        """Le plafond du jour atteint (« personne », « cle », « api », « jetons » ou « client ») : au journal, une fois par jour,
+        sans numéro. L'enveloppe vide n'en est pas un : l'atelier l'a décidée, et l'alerte « Plafond du jour atteint » ne doit
+        pas partir."""
         if atteint == "enveloppe":
             return
         if (avis := self.plafond.signaler(atteint)) is not None:
@@ -757,6 +776,8 @@ class Conversations(Envois, Autour):
             self.taches.add(lance)
         try:
             async with self._a_son_tour(personne):
+                if cle is not None:
+                    await self._mesurer_jetons()
                 if not self.debit_libre(personne, role):
                     self.noter_journal("debit_depasse")
                     return None

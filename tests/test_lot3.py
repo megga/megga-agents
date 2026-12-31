@@ -386,13 +386,16 @@ def test_un_gestionnaire_ne_compte_que_pour_lui(etats):
 
 
 def test_l_ordre_des_plafonds():
-    """Deux plafonds atteints ensemble : l'enveloppe, la personne, la clé, l'API, puis le client."""
+    """Deux plafonds atteints ensemble : l'enveloppe, la personne, la clé, l'API, son budget de jetons, puis le client."""
     cle, libre = {"id": "0123456789ab", "par_jour": 1}, {"id": "0123456789ac", "par_jour": None}
-    p = Plafond(par_personne=1, client=1, api=1)
+    p = Plafond(par_personne=1, client=1, api=1, jetons_api=10)
     p.compter("api:site:a", "visiteur", cle=cle)
+    p.mesurer(10, time.time())
     assert p.libre("api:site:a", "visiteur", cle=cle) == "personne"
     assert p.libre("api:site:b", "visiteur", cle=cle) == "cle"
     assert p.libre("api:site:b", "visiteur", cle=libre) == "api"
+    p.api = 2
+    assert p.libre("api:site:b", "visiteur", cle=libre) == "jetons"
     assert p.libre(MOI, "visiteur") == "client"
     p.suspendu = True
     assert p.libre("api:site:a", "visiteur", cle=cle) == "enveloppe"

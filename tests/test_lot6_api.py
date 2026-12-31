@@ -7,23 +7,28 @@ import json
 import os
 import threading
 import time
+from dataclasses import dataclass
 
 import httpx
 import pytest
+from agno.metrics import MessageMetrics
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
 from atelier import routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
-from noyau import api, cles, config as configuration, pilotage, stockage, suivi
+from noyau import api, cles, config as configuration, garde, pilotage, stockage, suivi
+from noyau import app as module_app
 from noyau import tour as module_tour
+from noyau.agent import construire
 from noyau.app import creer
-from noyau.garde import Debit
+from noyau.garde import Debit, Plafond
 from noyau.rappels import outils as outils_rappels
 from noyau.whatsapp import Entrant
 from test_app import FauxAgent, FauxExpediteur, attendre
 from test_lot5 import ADMIN, MEGGA, FaussePorte, FauxModele, conf_exemple, jeton_client, nouveau_client
+from test_suivi import ModeleCompte
 
 CONF = configuration.lire("clients/exemple.yaml").model_dump(mode="json")
 SANS_WHATSAPP = {k: v for k, v in CONF.items() if k != "whatsapp"}
@@ -278,6 +283,283 @@ def test_des_requetes_ensemble_s_arretent_au_plafond(sqlite, nom, conf, par_jour
         assert r.status_code == 429 and r.json()["erreur"] == "plafond du jour atteint"
         assert r.headers["retry-after"] == str(r.json()["attente"]) and abs(r.json()["attente"] - (86400 - time.time() % 86400)) < 60
     assert plafonds_notes(sqlite) == [nom]
+
+
+# Le budget de jetons du jour
+
+
+BUDGET = {"api": {"jetons_jour": 10_000}}  # deux tours de ModeleGourmand le dépassent
+UNE_CLE = {"id": "0123456789ab", "par_jour": None}
+
+
+@dataclass
+class ModeleGourmand(ModeleCompte):
+    """6 004 jetons neufs par tour : ceux relus du cache n'en sont pas."""
+
+    def _repondre(self, messages):
+        r = super()._repondre(messages)
+        r.response_usage = MessageMetrics(input_tokens=4, cache_write_tokens=5000, cache_read_tokens=90_000, output_tokens=1000)
+        return r
+
+
+class Lecture(stockage.Suivi):
+    """La lecture des tours, qui note ce que chaque mesure demande ; `avant` se joue d'abord (attendre, refuser)."""
+
+    def __init__(self, url, avant=lambda: None):
+        super().__init__(url)
+        self.mesures, self.avant = [], avant
+
+    def tours(self, depuis, debut="", outils=True):
+        self.mesures.append((depuis, debut, outils))
+        self.avant()
+        return super().tours(depuis, debut, outils)
+
+
+def agent_compte(url):
+    """Un vrai agent d'Agno sur la base du client : ses tours y laissent leurs jetons."""
+    return construire(configuration.lire("clients/exemple.yaml"), stockage.base_agno(url),
+                      {"ANTHROPIC_API_KEY": "x", "DEEPSEEK_API_KEY": "y"},
+                      principal=ModeleGourmand(id="claude-sonnet-5-5", provider="Anthropic"))
+
+
+def depenser(url, tours=2):
+    """Avant le réveil du conteneur, les tours d'une personne d'un logiciel : deux dépassent le budget."""
+    agent = agent_compte(url)
+    for _ in range(tours):
+        asyncio.run(agent.arun("x", user_id="api:dossier:avant", session_id="api:dossier:avant"))
+
+
+def minuit():
+    return time.time() // 86400 * 86400
+
+
+def envoyer(t, entete, personne):
+    return t.post("/api/messages", headers=entete, json={"personne": personne, "texte": "x"})
+
+
+def par_whatsapp(t, app):
+    async def recevoir():
+        app.state.conversations.recevoir(Entrant(id="w1", de="+41790000000", texte="Bonjour", envoye=time.time(), genre="text"))
+
+    t.portal.call(recevoir)
+    t.portal.call(attendre(app))
+
+
+def test_le_budget_de_jetons_se_regle(sqlite):
+    """Dix millions par jour, avec ou sans WhatsApp, sauf réglage ; sans base, rien ne se mesure."""
+    regle = {"api": {"jetons_jour": 40_000}}
+    budgets = [agent_api(sqlite, conf=c)[3].state.conversations.plafond.jetons_api
+               for c in (CONF, SANS_WHATSAPP, {**CONF, **regle}, {**SANS_WHATSAPP, **regle}, {**CONF, "api": {"par_jour": 40}})]
+    assert budgets == [10_000_000, 10_000_000, 40_000, 40_000, 10_000_000]
+    sans_base = creer({"CLIENT_CONFIG": json.dumps(CONF), "META_APP_SECRET": "s"}, agent=FauxAgent(), expediteur=FauxExpediteur())
+    assert sans_base.state.conversations.plafond.jetons_api is None and not sans_base.state.conversations.plafond.a_mesurer()
+    for borne in (10_000, 1_000_000_000):
+        assert configuration.lire({**CONF, "api": {"jetons_jour": borne}}).model_dump()["api"] == {"par_jour": None, "jetons_jour": borne}
+    for mauvais in (9_999, 1_000_000_001):
+        with pytest.raises(ValueError, match="jetons_jour"):
+            configuration.lire({**CONF, "api": {"jetons_jour": mauvais}})
+    # Sans réglage, une configuration ne le nomme pas : une image d'avant la lit toujours
+    assert configuration.lire({**CONF, "api": {"par_jour": 40}}).model_dump()["api"] == {"par_jour": 40}
+
+
+def test_le_budget_de_jetons_arrete_l_api(sqlite, monkeypatch):
+    """De bout en bout, sur les jetons qu'Agno a gardés : le refus des autres plafonds, pour tous les logiciels, noté une fois ;
+    WhatsApp répond encore."""
+    monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
+    t, agent, exp, app = agent_api(sqlite, conf={**CONF, **BUDGET}, agent=agent_compte(sqlite))
+    _, entete = nouvelle_cle(sqlite)
+    _, autre = nouvelle_cle(sqlite, "site")
+    with t:
+        reponses = [envoyer(t, h, f"p{i}") for i, h in enumerate((entete, autre, entete, autre))]
+        assert [r.status_code for r in reponses] == [200, 200, 429, 429]
+        for r in reponses[2:]:
+            assert r.json() == {"erreur": "plafond du jour atteint", "attente": int(r.headers["retry-after"])}
+            assert abs(r.json()["attente"] - (86400 - time.time() % 86400)) < 60
+        par_whatsapp(t, app)
+    assert len(exp.envois) == 1 and len(agent.model.vus) == 3
+    assert plafonds_notes(sqlite) == ["jetons"]
+
+
+def test_la_mesure_des_jetons_attend_une_minute(sqlite):
+    p, t0 = Plafond(jetons_api=10_000), minuit()
+    assert p.a_mesurer(t0)
+    p.mesurer(100, t0)
+    assert not p.a_mesurer(t0 + 60) and p.a_mesurer(t0 + 61)
+
+    lecture = Lecture(sqlite)
+    t, _, exp, app = agent_api(sqlite, conf=CONF, lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    c, mesure = app.state.conversations, (minuit(), "api:", False)
+    with t:
+        assert [envoyer(t, entete, f"p{i}").status_code for i in range(3)] == [200] * 3
+        assert lecture.mesures == [mesure]
+        c.plafond._mesuree -= 61
+        par_whatsapp(t, app)  # un tour sans clé ne mesure rien : WhatsApp, puis le panneau de la gestion
+        assert t.portal.call(c.repondre_api, "+41790000000", "x")[1] is False
+        assert len(exp.envois) == 1 and lecture.mesures == [mesure]
+        assert envoyer(t, entete, "p3").status_code == 200 and lecture.mesures == [mesure] * 2
+
+
+def test_le_budget_de_jetons_survit_au_sommeil(sqlite):
+    _, entete = nouvelle_cle(sqlite)
+    statuts = []
+    for i in range(4):  # le conteneur s'endort après chaque requête
+        t, *_ = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, agent=agent_compte(sqlite))
+        with t:
+            statuts.append(envoyer(t, entete, f"p{i}").status_code)
+    assert statuts == [200, 200, 429, 429] and plafonds_notes(sqlite) == ["jetons"]
+
+
+def test_au_reveil_les_requetes_attendent_la_mesure(sqlite):
+    """Arrivées ensemble sur un budget déjà dépassé, aucune ne passe, et une seule lit la base."""
+    depenser(sqlite)
+    lecture = Lecture(sqlite, lambda: time.sleep(0.3))
+    _, agent, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    reponses, suivante = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1", "p2", "p3"), 3), 30))
+    assert [r.status_code for r in (*reponses, suivante)] == [429] * 10
+    assert agent.appels == [] and len(lecture.mesures) == 1 and plafonds_notes(sqlite) == ["jetons"]
+
+
+def test_une_mesure_refusee_ne_casse_pas_le_tour(sqlite, monkeypatch, caplog):
+    """Le dernier compte connu vaut, l'échec est noté, et la requête suivante réessaie."""
+    monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
+    muette = threading.Event()
+
+    def avant():
+        if muette.is_set():
+            time.sleep(0.3)
+            raise OSError("base muette")
+
+    lecture = Lecture(sqlite, avant)
+    t, agent, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, agent=agent_compte(sqlite), lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    p = app.state.conversations.plafond
+    with t:
+        assert envoyer(t, entete, "p0").status_code == 200
+        p.mesurer(5_000, time.time())
+        muette.set()
+        assert envoyer(t, entete, "p1").status_code == 200 and p._jetons == 5_000
+        muette.clear()
+        assert envoyer(t, entete, "p2").status_code == 429 and len(lecture.mesures) == 3
+    assert len(agent.model.vus) == 2
+    assert [r.getMessage() for r in caplog.records if "OSError" in r.getMessage()] == ["jetons du jour non lus : OSError"]
+
+
+def test_une_mesure_refusee_se_partage(sqlite):
+    """Les requêtes arrivées pendant une lecture refusée ne la refont pas l'une après l'autre."""
+    def muette():
+        time.sleep(0.3)
+        raise OSError("base muette")
+
+    lecture = Lecture(sqlite, muette)
+    _, agent, _, app = agent_api(sqlite, lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    reponses, suivante = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1", "p2", "p3"), 1), 30))
+    assert [r.status_code for r in (*reponses, suivante)] == [200] * 4 and len(lecture.mesures) == 2
+
+
+def test_une_lecture_sans_reponse_ne_retient_pas_l_api(sqlite, monkeypatch):
+    """Passé ATTENTE_JETONS, le tour se fait sur le dernier compte connu ; la lecture continue, seule, et compte à sa fin."""
+    monkeypatch.setattr(module_tour, "ATTENTE_JETONS", 0.2, raising=False)
+    depenser(sqlite)
+    rendue = threading.Event()
+    lecture = Lecture(sqlite, lambda: rendue.wait(5))
+    t, agent, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    with t:
+        assert [envoyer(t, entete, f"p{i}").status_code for i in range(2)] == [200, 200]
+        assert len(agent.appels) == 2 and len(lecture.mesures) == 1
+        rendue.set()
+        t.portal.call(asyncio.wait, [app.state.conversations._mesure])
+        assert envoyer(t, entete, "p2").status_code == 429 and len(lecture.mesures) == 1
+
+
+def test_les_jetons_se_mesurent_une_fois_le_tour_venu(sqlite, monkeypatch):
+    """Deux messages d'une personne arrivés ensemble : le second tient compte de ce que le premier a dépensé."""
+    monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
+    depenser(sqlite, tours=1)
+    _, _, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, agent=agent_compte(sqlite))
+    _, entete = nouvelle_cle(sqlite)
+    reponses, _ = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1",), 2), 30))
+    assert sorted(r.status_code for r in reponses) == [200, 429]
+
+
+def test_une_requete_annulee_laisse_la_mesure_aux_autres():
+    lue = threading.Event()
+    c = module_tour.Conversations(configuration.lire(SANS_WHATSAPP), FauxAgent(), FauxExpediteur(),
+                                  jetons_depuis=lambda depuis: 5_000 if lue.wait(10) else 0)
+
+    async def deux_requetes():
+        annulee, autre = (asyncio.create_task(c._mesurer_jetons()) for _ in range(2))
+        await asyncio.sleep(0.01)
+        annulee.cancel()
+        await asyncio.sleep(0.01)
+        lue.set()
+        await autre
+        return annulee.cancelled(), c.plafond._jetons
+
+    assert asyncio.run(deux_requetes()) == (True, 5_000)
+
+
+def test_le_budget_de_jetons_repart_a_minuit(sqlite):
+    p, demain = Plafond(jetons_api=10_000), minuit() + 86400
+
+    def atteint(quand):
+        return p.libre("api:dossier:p1", "public", quand, cle=UNE_CLE)
+
+    p.mesurer(10_000, demain - 100)
+    assert atteint(demain - 5) == "jetons" and not p.a_mesurer(demain - 5)  # atteint, il ne se relit plus ce jour-là
+    p.mesurer(10_000, demain - 10)
+    assert p.a_mesurer(demain + 1) and atteint(demain + 1) is None  # moins d'une minute après, mais un autre jour
+    p.mesurer(10_000, demain - 1)  # lue avant minuit, rendue après
+    assert atteint(demain + 2) is None and p.a_mesurer(demain + 2)
+    p.mesurer(10_000, demain + 3)
+    assert atteint(demain + 4) == "jetons"
+    # Dans la base, les tours d'hier ne comptent pas, ceux d'aujourd'hui dès la première seconde
+    depenser(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    statuts = []
+    for quand in (minuit() - 1, minuit()):
+        with stockage.moteur(sqlite).begin() as c:
+            c.execute(stockage.text("UPDATE agno_runs SET created_at = :quand"), {"quand": int(quand)})
+        t, *_ = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET})
+        statuts.append(envoyer(t, entete, "p1").status_code)
+    assert statuts == [200, 429]
+
+
+def test_une_mesure_vaut_pour_le_jour_ou_elle_commence(monkeypatch):
+    c = module_tour.Conversations(configuration.lire(SANS_WHATSAPP), FauxAgent(), FauxExpediteur(), jetons_depuis=lambda depuis: 10_000_000)
+    demain = minuit() + 86400
+    heures = iter([demain - 1, demain + 1])
+    with monkeypatch.context() as m:
+        m.setattr(time, "time", lambda: next(heures))
+        c._lire_jetons()
+    assert c.plafond.libre("api:dossier:p1", "public", demain - 1, cle=UNE_CLE) == "jetons"
+    assert c.plafond.libre("api:dossier:p1", "public", demain + 1, cle=UNE_CLE) is None
+
+
+def test_le_compte_ne_redescend_pas_pendant_un_effacement(sqlite, monkeypatch):
+    monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", ())
+    t, _, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, "api": {"jetons_jour": 12_009}}, agent=agent_compte(sqlite))
+    _, entete = nouvelle_cle(sqlite)
+    p = app.state.conversations.plafond
+    with t:
+        assert [envoyer(t, entete, "p1").status_code for _ in range(2)] == [200] * 2
+        app.state.conversations._lire_jetons()
+        assert p._jetons == 12_008
+        r = t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": "api:dossier:p1"})
+        assert r.status_code == 200 and Lecture(sqlite).tours(0) == []
+        app.state.conversations._lire_jetons()
+        assert p._jetons == 12_008
+
+
+def test_le_budget_de_jetons_ne_vaut_que_pour_les_cles():
+    p = Plafond(jetons_api=10_000)
+    p.mesurer(10_000, time.time())
+    assert p.libre("api:dossier:p1", "public", cle=UNE_CLE) == "jetons"
+    assert p.libre("+41790000000", "public") is None and p.libre("+41790000000", "gestionnaire") is None
 
 
 def test_l_enveloppe_vide_arrete_les_requetes_en_attente(sqlite):
