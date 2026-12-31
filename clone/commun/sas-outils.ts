@@ -238,18 +238,30 @@ export async function empreinte(outils: OutilGarde[]): Promise<string> {
 // de l'accord ; la liste relue avant chaque appel se compare par les mêmes fonctions que pour un titulaire (couvre, empreinte).
 // Le code d'un titulaire ne nomme rien de ce qui suit (test/sas-profils.test.ts).
 
+/** Un geste nommé, dans une liste seulement : une chaîne se comparerait par morceaux. */
+const nomme = (lectures: readonly string[], nom: string): boolean => Array.isArray(lectures) && lectures.includes(nom);
+/** Deux gestes d'une liste portent-ils le même nom pour le modèle ? */
+const enDouble = (l: readonly OutilGarde[]): boolean => new Set(l.map((o) => o.modele)).size !== l.length;
+/** Ces arguments sont-ils un objet dont chaque champ est dans le schéma gardé ? */
+function connusDuSchema(e: unknown, schema: Record<string, unknown>): boolean {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return false;
+  const champs = schema.properties;
+  return Object.keys(e).every((k) => !!champs && typeof champs === "object" && Object.hasOwn(champs, k));
+}
+
 /**
  * Le genre d'un geste d'entreprise : « lire » seulement pour un geste que MEGGA a nommé (`lectures`, les noms chez le serveur),
- * jugé par la règle d'un titulaire avec ce classement ; tout autre est « engager », quoi que dise le serveur.
+ * jugé par la règle d'un titulaire avec ce classement ; tout autre est « engager », quoi que dise le serveur. Un geste nommé par
+ * erreur, que le serveur ou son nom dit être une écriture, est « engager » aussi.
  */
 export function genreEntreprise(o: OutilTiers, lectures: readonly string[]): Genre {
-  if (!lectures.includes(o.nom)) return "engager";
+  if (!nomme(lectures, o.nom) || o.annotations?.readOnlyHint === false || ecritParLeNom(motsDuNom(o.nom))) return "engager";
   return genreTiers(o, { id: "entreprise", nom: "entreprise", url: "", genres: { [o.nom]: "lire" } });
 }
 
 /** Pourquoi un geste ne part pas, dans l'ordre où les conditions se lisent. */
 export const CLES_GESTE_ENTREPRISE = [
-  "pause", "adresse", "liste_changee", "geste_inconnu", "geste_non_nomme", "pas_une_lecture", "donnee_sensible", "personne",
+  "pause", "adresse", "liste_changee", "geste_inconnu", "geste_non_nomme", "pas_une_lecture", "argument_inconnu", "donnee_sensible", "personne",
 ] as const;
 export type CleGesteEntreprise = (typeof CLES_GESTE_ENTREPRISE)[number];
 
@@ -276,12 +288,12 @@ export function gesteEntreprise(g: GesteEntreprise): SortieEntreprise<CleGesteEn
   const non = (cle: CleGesteEntreprise) => ({ part: false, cle }) as const;
   if (g.pause !== false) return non("pause");
   if (!g.declaree || g.adresse !== g.declaree) return non("adresse");
-  if (!couvre(g.gardee, g.relue)) return non("liste_changee");
-  // Tous ceux de ce nom, dans chaque liste : deux gestes sous un même nom se jugent ensemble, au plus strict.
-  const gardes = g.gardee.filter((o) => o.modele === g.modele);
-  if (!gardes.length) return non("geste_inconnu");
-  if (!gardes.every((o) => g.lectures.includes(o.nom))) return non("geste_non_nomme");
-  if (![...gardes, ...g.relue.filter((o) => o.modele === g.modele)].every((o) => o.genre === "lire")) return non("pas_une_lecture");
+  if (enDouble(g.gardee) || enDouble(g.relue) || !couvre(g.gardee, g.relue)) return non("liste_changee");
+  const garde = g.gardee.find((o) => o.modele === g.modele);
+  if (!garde) return non("geste_inconnu");
+  if (!nomme(g.lectures, garde.nom)) return non("geste_non_nomme");
+  if (![garde, ...g.relue.filter((o) => o.modele === g.modele)].every((o) => o.genre === "lire")) return non("pas_une_lecture");
+  if (!connusDuSchema(g.arguments, garde.schema)) return non("argument_inconnu");
   const verdict = filtreEntreprise(g.arguments, g.connus);
   if (verdict === "refus") return non("donnee_sensible");
   return verdict === "libre" ? { part: true } : non("personne");

@@ -137,10 +137,11 @@ describe("un geste après un contenu reçu", () => {
       { ...geste, modele: "t_accueil__inconnu" },
       { ...geste, lectures: [] },
       { ...geste, gardee: [{ ...horaires, genre: "engager" as const }], relue: [{ ...horaires, genre: "engager" as const }] },
+      { ...geste, arguments: { limite: 3 } },
       { ...geste, arguments: { service: "mot de passe" } },
       { ...geste, arguments: { service: "Camille Exemple" } },
     ].map((g) => sasOutils.gesteEntreprise(g)).map((x) => (x.part ? "part" : x.cle));
-    expect(cles).toEqual(["pause", "adresse", "liste_changee", "geste_inconnu", "geste_non_nomme", "pas_une_lecture", "donnee_sensible", "personne"]);
+    expect(cles).toEqual(["pause", "adresse", "liste_changee", "geste_inconnu", "geste_non_nomme", "pas_une_lecture", "argument_inconnu", "donnee_sensible", "personne"]);
     expect([...sasOutils.CLES_GESTE_ENTREPRISE]).toEqual(cles);
   });
 });

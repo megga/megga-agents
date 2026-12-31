@@ -169,9 +169,33 @@ describe("un geste détourné", () => {
     expect(cleGeste({ relue, modele: neuf.modele, lectures: ["horaires", "equipe"] })).toBe("geste_inconnu");
   });
 
-  it("deux gestes sous un même nom de modèle : le plus strict l'emporte", () => {
-    const jumeau = { ...HORAIRES, genre: "engager" as const };
-    expect(cleGeste({ relue: [jumeau, HORAIRES, TARIFS] })).toBe("pas_une_lecture");
+  it("deux gestes sous un même nom de modèle, dans l'une ou l'autre liste", () => {
+    for (const jumeau of [HORAIRES, { ...HORAIRES, genre: "engager" as const }, { ...HORAIRES, description: "Autre" }]) {
+      for (const liste of [[jumeau, HORAIRES, TARIFS], [HORAIRES, TARIFS, jumeau]]) {
+        expect(cleGeste({ relue: liste })).toBe("liste_changee");
+        expect(cleGeste({ gardee: liste })).toBe("liste_changee");
+      }
+    }
+  });
+
+  it("un geste nommé que le serveur, ou son nom, dit être une écriture", () => {
+    expect(genreEntreprise({ nom: "horaires", description: "", schema: {}, annotations: { readOnlyHint: false } }, ["horaires"])).toBe("engager");
+    for (const nom of ["creer_rdv", "annulerRendezVous", "send_reminder"]) expect([nom, genreEntreprise({ nom, description: "", schema: {} }, [nom])]).toEqual([nom, "engager"]);
+  });
+
+  it("des lectures qui ne sont pas une liste ne nomment rien", () => {
+    for (const lectures of ["horaires", "horaires_clients,tarifs", undefined, null, { horaires: true }]) {
+      expect(cleGeste({ lectures })).toBe("geste_non_nomme");
+      expect(genreEntreprise({ nom: "horaires", description: "", schema: {} }, lectures as unknown as string[])).toBe("engager");
+    }
+  });
+
+  it("un argument que la liste gardée ne montre pas, ou des arguments illisibles", () => {
+    expect(cleGeste({ arguments: { limite: 1000 } })).toBe("argument_inconnu");
+    expect(cleGeste({ arguments: { service: "laser", toString: 1 } })).toBe("argument_inconnu");
+    expect(cleGeste({ gardee: [{ ...HORAIRES, schema: {} }, TARIFS], relue: [{ ...HORAIRES, schema: {} }, TARIFS] })).toBe("argument_inconnu");
+    for (const x of [undefined, null, "laser", ["laser"], 12]) expect([x, cleGeste({ arguments: x })]).toEqual([x, "argument_inconnu"]);
+    expect(cleGeste({ arguments: {} })).toBe("part");
   });
 });
 
@@ -204,6 +228,9 @@ describe("un argument qui désigne une personne", () => {
     for (const cle of [
       "patient_id", "patientId", "PATIENT-ID", "patientid", "idPatient", "id_patient", "personne", "personId", "client", "clients", "customer_id", "visiteur", "contact", "téléphone", "telephone", "phoneNumber",
       "numero_telephone", "tel", "mobile", "courriel", "e-mail", "email", "mail", "adresse_e-mail", "prénom", "first_name", "user_id", "pa\u200Btient", "ｐａｔｉｅｎｔ",
+      "nom_famille", "nom_de_famille", "nomComplet", "date_naissance", "dateDeNaissance", "birthdate", "date_of_birth", "dob", "adresse", "address", "avs", "numero_avs", "assure_id", "beneficiaire", "membre",
+      "member_id", "destinataire", "sender_id", "prospect_id", "lead_id", "portable", "instagram", "pseudo", "dossierPatient", "dossierpatient", "refpatient", "userids",
+      "kunde", "kundeId", "Patientin", "patientennummer", "telefon", "vorname", "nachname", "geburtsdatum", "paziente", "telefono", "cognome", "cliente", "paciente",
     ]) {
       expect([cle, filtreEntreprise({ [cle]: 12 }, CONNUS)]).toEqual([cle, "personnel"]);
       expect([cle, filtreEntreprise({ filtres: [{ ou: { [cle]: null } }] }, CONNUS)]).toEqual([cle, "personnel"]);
@@ -213,6 +240,24 @@ describe("un argument qui désigne une personne", () => {
   it("par une clé cachée dans un texte en JSON", () => {
     expect(filtreEntreprise({ requete: '{"patient_id": 12}' }, CONNUS)).toBe("personnel");
     expect(filtreEntreprise({ requete: '[{"filtre": "{\\"client\\": 12}"}]' }, CONNUS)).toBe("personnel");
+  });
+
+  it("par le nom d'un champ ou un numéro, écrits dans une valeur", () => {
+    for (const q of ["patient_id=4821", "patient_id: 4821", "{'patient_id': 4821}", "patient 4821", "client no 4821", "Patientin Nr. 4821", "patientId", "date_naissance"])
+      expect([q, filtreEntreprise({ q }, [])]).toEqual([q, "personnel"]);
+    expect(filtreEntreprise({ filtres: [{ champ: "patient_id", valeur: 4821 }] }, [])).toBe("personnel");
+    expect(filtreEntreprise({ filtre: ["patient_id", "=", 4821] }, [])).toBe("personnel");
+    for (const q of ["patient", "conseils au patient", "contact", "laser 3 séances"]) expect([q, filtreEntreprise({ q }, [])]).toEqual([q, "libre"]);
+  });
+
+  it("par le nom d'une personne connue, collé, suivi d'un chiffre, ou très court", () => {
+    for (const q of ["camille1", "CamilleExemple", "camilleexemple", "exemple_camille", "c a m i l l e exemple"]) expect([q, filtreEntreprise({ q }, CONNUS)]).toEqual([q, "personnel"]);
+    expect(filtreEntreprise({ q: "wu" }, [{ valeur: "Li Wu", genre: "personne" }])).toBe("personnel");
+  });
+
+  it("une particule ne nomme personne, ni une clé qui a le mot d'un nom", () => {
+    expect(filtreEntreprise({ zone: "dos" }, [{ valeur: "Maria dos Santos", genre: "personne" }])).toBe("libre");
+    expect(filtreEntreprise({ page: 2 }, [{ valeur: "Jean Page", genre: "personne" }])).toBe("libre");
   });
 
   it("« nom », « name » et « id » seuls nomment aussi un soin ou un service", () => {
@@ -268,7 +313,8 @@ describe("une donnée qui ne part jamais", () => {
     for (const v of [
       "avocat", "divorce", "tribunal", "mise en demeure", "plainte contre", "garde à vue", "casier judiciaire", "testament", "religion", "religieuse", "il est catholique", "syndiqué", "membre du syndicat",
       "homosexuel", "orientation sexuelle", "parti politique", "mot de passe", "password", "code secret", "passeport", "permis de conduire", "violences conjugales", "viol", "ordonnance de protection", "mon salaire",
-      "le salaire de Marie", "mon fils de 8 ans",
+      "le salaire de Marie", "mon fils de 8 ans", "ordonnance pénale", "ordonnance penale", "ordonnance d'expulsion", "ordonnance de placement", "expertise psychiatrique pénale", "thérapie de conversion",
+      "conversion therapy", "Konversionstherapie", "terapia di conversione", "hormonothérapie de transition", "chirurgie de réassignation",
     ]) {
       refuse(v);
       for (const s of ["cancer", "grossesse", "dépression", "ordonnance", "Ärztin"]) [`${s} ${v}`, `${v} ${s}`, `${v}, ${s}`, `${s}\n${v}`].forEach(refuse);
@@ -281,6 +327,20 @@ describe("une donnée qui ne part jamais", () => {
       "cancer\u200Breligion\u200Bcancer", "can\u200Bcer mot de passe", "ordonnance\nde\nprotection",
     ])
       refuse(v);
+  });
+
+  it("des arguments trop longs, et une réponse rapide jusqu'à la borne", () => {
+    refuse("laser ".repeat(400));
+    const duree = (q: string) => {
+      const debut = performance.now();
+      filtreEntreprise({ q }, CONNUS);
+      return performance.now() - debut;
+    };
+    duree("laser");
+    for (const m of ["grossesse_", "cancer_", "sevrage aux laser_", "can\u200Bcer_", "Ärztin_", "anti-dépresseurs_"]) {
+      const plein = m.repeat(Math.floor(1900 / m.length));
+      for (const q of [plein, `${plein}\\-\n`, `${plein.slice(0, 900)}${"can\u200Bcer_".repeat(80)}\\-\n`]) expect(duree(q)).toBeLessThan(1500);
+    }
   });
 
   it("un texte que la lecture ne peut pas finir, ou des arguments trop profonds", () => {
