@@ -183,8 +183,8 @@ def empreinte(texte: str) -> str:
     return hashlib.sha256(texte.encode("utf-8")).hexdigest()
 
 
-def _yaml(chemin: Path) -> Any:
-    """Le contenu d'une table de MEGGA."""
+def _yaml(texte: str) -> Any:
+    """Le contenu d'un YAML écrit par MEGGA (une table, l'en-tête d'une règle)."""
     import yaml
 
     class _SansDoublon(yaml.SafeLoader):
@@ -197,7 +197,7 @@ def _yaml(chemin: Path) -> Any:
         return chargeur.construct_mapping(noeud, deep=deep)
 
     _SansDoublon.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _correspondance)
-    return yaml.load(chemin.read_text(encoding="utf-8"), Loader=_SansDoublon)
+    return yaml.load(texte, Loader=_SansDoublon)
 
 
 def table(chemin: Path | None = None) -> dict:
@@ -205,7 +205,7 @@ def table(chemin: Path | None = None) -> dict:
     ni plus ni moins. Leurs formes sont relues avec la définition (lire)."""
     from atelier import gabarits
 
-    t = _objet("table", _yaml(chemin or TABLE), ("familles", "specialistes"))
+    t = _objet("table", _yaml((chemin or TABLE).read_text(encoding="utf-8")), ("familles", "specialistes"))
     par_specialiste = _objet("table.specialistes", t["specialistes"])
     if set(par_specialiste) != set(gabarits.CATALOGUE):
         _refus("table.specialistes : chaque spécialiste du catalogue, et lui seul")
@@ -214,7 +214,7 @@ def table(chemin: Path | None = None) -> dict:
 
 def table_metiers(chemin: Path | None = None) -> dict:
     """La table des métiers. Leurs formes sont relues avec la définition (lire)."""
-    t = _objet("métiers", _yaml(chemin or TABLE_METIERS), ("version", "metiers"))
+    t = _objet("métiers", _yaml((chemin or TABLE_METIERS).read_text(encoding="utf-8")), ("version", "metiers"))
     if type(t["version"]) is not int or t["version"] != VERSION_METIERS:
         _refus(f"métiers.version : {VERSION_METIERS}")
     return t["metiers"]
