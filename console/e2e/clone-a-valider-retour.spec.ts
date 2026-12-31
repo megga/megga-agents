@@ -90,21 +90,27 @@ test("À valider : la liste est à jour au retour sur l'écran", async ({ page }
 
   const barre = page.getByRole("navigation", { name: "Vos agents" });
   const aValider = barre.getByRole("link", { name: "À valider" });
+  const deLaFile = (r: Request) => r.method() === "GET" && new URL(r.url()).pathname === "/api/clone/a-valider";
+  /** Retour à la conversation, sa lecture de la file finie : la suivante est celle de l'écran d'après. */
   const conversation = async () => {
+    const lue = page.waitForResponse((r) => deLaFile(r.request()));
     await barre.getByRole("link", { name: /Votre clone/ }).click();
     await expect(page).toHaveURL(`${APP}/clone`);
+    await lue;
   };
   // Les écrans gardés par Next restent dans la page, cachés : seul ce qui se voit compte.
   const file = page.locator('[data-testid^="ligne-"]').filter({ visible: true });
   const detail = page.locator('[data-testid^="carte-"]').filter({ visible: true });
   const texte = detail.getByRole("textbox", { name: "Le texte" });
-  /** La liste, ligne à ligne, et le nombre de la barre. */
+  /** La liste, ligne à ligne. */
+  const voirListe = (...noms: string[]) => expect(file).toHaveText(noms.map((n) => new RegExp(`^Écrire à ${n}@exemple\\.fr`)));
+  /** La liste, et le nombre de la barre. */
   const voir = async (...noms: string[]) => {
-    await expect(file).toHaveText(noms.map((n) => new RegExp(`^Écrire à ${n}@exemple\\.fr`)));
+    await voirListe(...noms);
     await expect(aValider).toHaveText(`À valider${noms.length}`);
   };
   const lectures: Request[] = [];
-  page.on("request", (r) => r.method() === "GET" && new URL(r.url()).pathname === "/api/clone/a-valider" && lectures.push(r));
+  page.on("request", (r) => deLaFile(r) && lectures.push(r));
 
   // Une première visite, la file vide ; puis une carte préparée : au retour par la barre, elle est dans la liste, choisie.
   await page.goto(`${APP}/clone`);
@@ -177,5 +183,19 @@ test("À valider : la liste est à jour au retour sur l'écran", async ({ page }
   await voir("alice", "denis");
   await decision.lacher();
   await voir("alice", "denis");
+
+  // Une première visite : la lecture de l'écran d'avant, rendue après la page, ne retire pas la carte préparée depuis.
+  const ancienne = await retenir(page);
+  await page.goto(`${APP}/clone`);
+  await ancienne.faite;
+  await preparer(page, "emma");
+  const arrivee = await retenir(page);
+  await aValider.click();
+  await arrivee.faite;
+  await voirListe("alice", "denis", "emma");
+  await ancienne.lacher();
+  await voirListe("alice", "denis", "emma");
+  await arrivee.lacher();
+  await voir("alice", "denis", "emma");
   expect(erreurs).toEqual([]);
 });

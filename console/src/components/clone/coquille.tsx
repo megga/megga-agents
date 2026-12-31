@@ -58,7 +58,7 @@ type FileAValider = { derniere: () => Carte[] | null; suivre: (f: () => void) =>
 const FileContexte = createContext<FileAValider>({ derniere: () => null, suivre: () => () => {}, relire: async () => {} });
 /**
  * La liste de l'écran À valider, et de quoi la relire : la dernière file lue depuis que l'écran existe (Next le garde, caché,
- * d'une visite à l'autre), sinon `initial`, celle de sa page, plus récente qu'une file lue avant lui.
+ * d'une visite à l'autre), sinon `initial`, celle de sa page, en attendant la lecture de l'arrivée.
  */
 export function useFileAValider(initial: Carte[]): [Carte[], () => Promise<void>] {
   const { derniere, suivre, relire } = useContext(FileContexte);
@@ -170,7 +170,14 @@ function useAValider(chemin: string): [number | null, FileAValider] {
     abonnes.current.forEach((f) => f());
   }, []);
   const relire = useRelecture("/api/clone/a-valider", recevoir);
-  useEffect(() => void relire(), [chemin, relire]);
+  useEffect(() => {
+    // La lecture demandée pour un écran ne vaut plus une fois qu'on l'a quitté : la page suivante a pu apporter une file plus récente.
+    let vivant = true;
+    void relire(() => vivant);
+    return () => {
+      vivant = false;
+    };
+  }, [chemin, relire]);
   const file = useMemo<FileAValider>(
     () => ({
       derniere: () => lue.current,
