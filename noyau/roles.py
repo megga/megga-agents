@@ -113,3 +113,7 @@ class Personnes:
             for p in sorted(self._refuses, key=self._refuses.get)[:1000]:
                 del self._refuses[p]
         return texte
+
+    def oublier(self, personne: str) -> None:
+        """Une personne effacée : l'heure de son dernier refus."""
+        self._refuses.pop(personne, None)

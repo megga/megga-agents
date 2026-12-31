@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import contextlib
+import gc
 import json
 import subprocess
 import sys
@@ -12,17 +13,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from agno.agent import Agent
 from agno.run.agent import RunOutput
 from agno.run.base import RunStatus
 from agno.session import AgentSession
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import BindParameter, func, select
 
 from noyau import app as module_app
+from noyau import config as configuration
 from noyau import effacement, stockage
 from noyau.garde import Plafond
+from noyau.whatsapp import Entrant
 from packs.immobilier.reseau import DUREE_ENVOI
 from packs.immobilier.visiteurs import EN_COURS, ISSUE, PREPARE
+from attente import finir
+from test_app import attendre
+from test_lot5 import FauxModele
+from test_lot7_4 import VISITEUR, FauxExp, message, poster
 from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
 from test_site_conversation import CLIENT, serveur
 
@@ -82,7 +90,6 @@ def test_le_compte_du_jour_part_avec_la_personne(nouvelle, genre):
     p = Plafond(par_personne=1, etats=etats)
     for personne in (P1, P2):
         p.compter(personne, "visiteur")
-        p.garder(personne, "visiteur")
         p.clore(p.prevenir(personne, "plafond"), True)
     p.ecrire()
     # Les comptes de tous ne sont à personne
@@ -94,10 +101,17 @@ def test_le_compte_du_jour_part_avec_la_personne(nouvelle, genre):
 
 
 def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypatch):
-    """La base n'a pas pris le tour de la personne : une fois effacée, elle n'y revient pas avec le tour d'une autre. Ni son
-    avis ni sa ligne d'un jour passé ne restent non plus en mémoire."""
+    """La base n'a pas pris le tour de la personne : une fois effacée, elle n'y revient pas avec le tour d'une autre, écrit pendant
+    l'effacement ou après. Ni son avis ni sa ligne d'un jour passé ne restent non plus en mémoire."""
     app, _, _, url = serveur(tmp_path)
-    p, etats = app.state.conversations.plafond, stockage.Etats(url)
+    p, etats, origine = app.state.conversations.plafond, stockage.Etats(url), effacement.effacer
+
+    def effacer_pendant_une_ecriture(*a):
+        rendu = origine(*a)
+        ecriture = threading.Thread(target=p.ecrire)
+        ecriture.start()
+        ecriture.join(0.3)
+        return rendu
 
     def muette(*_, **__):
         raise OSError("base muette")
@@ -106,77 +120,203 @@ def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypa
     with monkeypatch.context() as m:
         m.setattr(p.etats, "ensemble", muette)
         with pytest.raises(OSError):
-            p.garder(CLIENT, "visiteur")
+            p.ecrire()
     p.clore(p.prevenir(CLIENT, "plafond"), True)
     p.clore(p.prevenir(CLIENT, "enveloppe"), False)
     for personne in (CLIENT, P1):
         etats.ecrire(personne, "tours_jour", {"jour": "2026-01-01", "n": 1})
+    monkeypatch.setattr(effacement, "effacer", effacer_pendant_une_ecriture)
     with TestClient(app) as t:
         assert p._perimes == {CLIENT, P1} and p.prevenir(CLIENT, "plafond") is p.prevenir(CLIENT, "enveloppe") is None
         assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
         p.compter(P2, "visiteur")
-        p.garder(P2, "visiteur")
+        p.ecrire()
     assert etats.lire(CLIENT, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1
-    assert CLIENT not in p._personnes and p._perimes == {P1}
+    assert p._compte(CLIENT, "tours_jour") == 0 and p._perimes == {P1}
     assert p.prevenir(CLIENT, "plafond") is not None and p.prevenir(CLIENT, "enveloppe") is not None
     p.compter(CLIENT, "visiteur")  # elle revient : son compte part d'un
-    assert p._personnes[CLIENT] == 1
+    assert p._compte(CLIENT, "tours_jour") == 1
 
 
-@pytest.mark.parametrize("en_route", ["écriture", "lecture"])
-def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch, en_route):
-    """Le tour d'une autre personne emporte dans la base celui de la personne effacée, et finit après l'effacement ; ou une
-    lecture des comptes, commencée avant l'effacement, finit après : le passage suivant ôte son compte de la mémoire."""
-    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (0.0,))
-    app, _, _, url = serveur(tmp_path)
-    p, ecrit, suite, fini = app.state.conversations.plafond, threading.Event(), threading.Event(), threading.Event()
-    origine, effacer, effaces, par_prefixe = p.etats.ensemble, effacement.effacer, [], p.etats.par_prefixe
+PASSAGE = 12345.0
 
-    def en_deux_fois(*a):
-        effaces.append(a)
-        if len(effaces) > 1:  # le passage d'après attend la fin du tour en vol
-            fini.wait(10)
-        return effacer(*a)
 
-    def muette(*_, **__):
-        raise OSError("base muette")
+def a_la_demande(monkeypatch) -> threading.Event:
+    """Un seul passage après le premier, qui part quand l'essai le dit."""
+    partir, sleep = threading.Event(), asyncio.sleep
 
-    @contextlib.contextmanager
-    def en_vol(*a, **k):
-        with origine(*a, **k) as e:
-            yield e
-        ecrit.set()
-        suite.wait(10)
+    async def dormir(delai, *a):
+        while delai == PASSAGE and not partir.is_set():
+            await sleep(0.005)
+        if delai != PASSAGE:
+            await sleep(delai, *a)
 
-    def lue(prefixe):
-        lignes = par_prefixe(prefixe)
-        ecrit.set()
-        suite.wait(10)
-        return lignes
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (PASSAGE,))
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    return partir
 
-    if en_route == "écriture":
-        monkeypatch.setattr(p.etats, "ensemble", muette)
-        p.compter(CLIENT, "visiteur")
-        with pytest.raises(OSError):
-            p.garder(CLIENT, "visiteur")
-        monkeypatch.setattr(p.etats, "ensemble", en_vol)
-    monkeypatch.setattr(effacement, "effacer", en_deux_fois)
-    with TestClient(app) as t, ThreadPoolExecutor(1) as fil:
-        p.compter(P2, "visiteur")
-        if en_route == "lecture":
-            p.etats.ecrire(CLIENT, "tours_jour", {"jour": p._jour, "n": 1})
-            monkeypatch.setattr(p.etats, "par_prefixe", lue)
-        vol = fil.submit(p.charger) if en_route == "lecture" else fil.submit(p.garder, P2, "visiteur")
-        assert ecrit.wait(10)
-        assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
+
+def effacer(t, personne) -> None:
+    assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": personne}).json()
+
+
+def jusqu_a(condition, delai: float = 10.0) -> bool:
+    fin = time.monotonic() + delai
+    while not condition() and time.monotonic() < fin:
+        time.sleep(0.005)
+    return condition()
+
+
+def porteurs(app, *marques) -> set[str]:
+    """Les champs de la mémoire du noyau, hors de sa configuration, où paraît l'une de ces marques."""
+    c = app.state.conversations
+    objets = {"": c, "debit.": c.debit, "plafond.": c.plafond, "personnes.": app.state.personnes}
+    champs = {o + nom: v for o, x in objets.items() for nom, v in vars(x).items() if nom != "gestionnaires"}
+    return {nom for nom, v in champs.items() if isinstance(v, (dict, set, list)) and any(m in repr(v) for m in marques)}
+
+
+def test_rien_de_la_personne_ne_reste_en_memoire(tmp_path, monkeypatch):
+    """Ni son numéro, ni son prénom, ni ses mots, après l'effacement et après le passage suivant, quand elle a réécrit entre les
+    deux ; ce que la mémoire tient d'une autre reste, et un tour du panneau qui tourne encore."""
+    partir = a_la_demande(monkeypatch)
+    app, _, _, _ = serveur(tmp_path)
+    c, tours, debut = app.state.conversations, app.state.tours_du_panneau, set(module_app.EN_FOND)
+    a_la_main = (c._annonces, c._offres, c._depuis_reaction, app.state.personnes._refuses, c.debit._prevenu)
+    du_tour = {"_roles", "_profils", "_entendus", "_sessions", "debit._tours", "plafond._comptes"}
+    with TestClient(app) as t:
+        for i in range(2):
+            poster(t, message(VISITEUR, "Une villa couleur bleuet", f"w{i}"))
+            t.portal.call(attendre(app))
+            for d in a_la_main:
+                d.update({VISITEUR: time.monotonic(), P1: time.monotonic()})
+            for ident, qui, fini in (("fini", VISITEUR, time.monotonic()), ("en cours", VISITEUR, None), ("autre", P1, time.monotonic())):
+                tours[ident] = {"personne": qui, "tache": None, "t": None, "fini": fini, "reponse": None}
+            assert du_tour <= porteurs(app, VISITEUR)
+            assert "_profils" in porteurs(app, "anna keller") and "_entendus" in porteurs(app, "bleuet")
+            if i == 0:
+                effacer(t, VISITEUR)
+            else:
+                partir.set()
+                assert jusqu_a(lambda: module_app.EN_FOND <= debut)
+            assert porteurs(app, VISITEUR, "anna keller", "bleuet") == set() and set(tours) == {"en cours", "autre"}
+            assert all(set(d) == {P1} for d in a_la_main)
+
+
+def test_les_effacements_passent_un_par_un(tmp_path, monkeypatch):
+    """Un fil au plus attend la base, quel que soit leur nombre."""
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", ())
+    app, _, _, _ = serveur(tmp_path)
+    p, en_cours, vus = app.state.conversations.plafond, [], []
+    origine = p.effacer
+
+    def compter_les_fils(*a):
+        en_cours.append(a)
+        vus.append(len(en_cours))
+        time.sleep(0.05)
+        en_cours.remove(a)
+        return origine(*a)
+
+    monkeypatch.setattr(p, "effacer", compter_les_fils)
+    with TestClient(app) as t, ThreadPoolExecutor(4) as fils:
+        list(fils.map(lambda personne: effacer(t, personne), (P1, P2, P1, CLIENT)))
+    assert vus == [1] * 4
+
+
+def test_un_passage_attend_la_fin_du_tour(tmp_path, monkeypatch):
+    partir, en_route, suite, effaces = a_la_demande(monkeypatch), threading.Event(), threading.Event(), []
+    app, agents, _, url = serveur(tmp_path)
+    c, debut, origine, repondre = app.state.conversations, set(module_app.EN_FOND), effacement.effacer, agents["visiteur"].arun
+
+    async def lent(*a, **k):
+        en_route.set()
+        await asyncio.to_thread(suite.wait, 10)
+        return await repondre(*a, **k)
+
+    monkeypatch.setattr(agents["visiteur"], "arun", lent)
+    monkeypatch.setattr(effacement, "effacer", lambda *a: effaces.append(a) or origine(*a))
+    with TestClient(app) as t:
+        effacer(t, VISITEUR)
+        poster(t, message(VISITEUR, "Une villa à Cologny", "w1"))
+        assert en_route.wait(10)
+        partir.set()
+        jusqu_a(lambda: len(effaces) > 1 or c._verrous[VISITEUR][1] > 1)  # le passage est arrivé
+        pendant = len(effaces), VISITEUR in valeurs(url)
         suite.set()
-        vol.result(10)
-        assert CLIENT in p._personnes
-        fini.set()
-        fin = time.monotonic() + 10
-        while CLIENT in p._personnes and time.monotonic() < fin:
-            time.sleep(0.02)
-    assert set(p._personnes) == {P2} and stockage.Etats(url).lire(CLIENT, "tours_jour") is None
+        t.portal.call(attendre(app))
+        assert jusqu_a(lambda: module_app.EN_FOND <= debut)
+    assert pendant == (1, True) and len(effaces) == 2 and porteurs(app, VISITEUR) == set()
+
+
+def test_une_personne_qui_reecrit_pendant_un_passage(tmp_path, monkeypatch):
+    """Son message arrive quand ses lignes viennent de partir : la base et la mémoire comptent le même tour."""
+    partir, effaces, origine = a_la_demande(monkeypatch), [], effacement.effacer
+    app, _, _, url = serveur(tmp_path)
+    p, etats, debut = app.state.conversations.plafond, stockage.Etats(url), set(module_app.EN_FOND)
+
+    def puis_elle_ecrit(*a):
+        rendu = origine(*a)
+        effaces.append(a)
+        if len(effaces) == 2:
+            poster(t, message(VISITEUR, "Une villa à Cologny", "w1"))
+            jusqu_a(lambda: etats.lire(VISITEUR, "tours_jour"), 0.5)
+        return rendu
+
+    monkeypatch.setattr(effacement, "effacer", puis_elle_ecrit)
+    with TestClient(app) as t:
+        effacer(t, VISITEUR)
+        partir.set()
+        assert jusqu_a(lambda: module_app.EN_FOND <= debut)
+        t.portal.call(attendre(app))
+    assert etats.lire(VISITEUR, "tours_jour")["n"] == p._compte(VISITEUR, "tours_jour") == 1
+
+
+def test_ni_agno_ni_les_requetes_preparees_ne_gardent_la_personne(tmp_path):
+    """La base d'Agno garde les tours qu'elle a relus, d'une conversation repartie à neuf aussi ; une requête préparée, les valeurs
+    de son premier emploi."""
+    personne, autre = "+41790007431", "+41790007432"
+    url = f"sqlite:///{tmp_path}/a.db"
+    agent = Agent(id="exemple", model=FauxModele(), db=stockage.base_agno(url), add_history_to_context=True, telemetry=False)
+    conf = {**configuration.lire("clients/exemple.yaml").model_dump(), "historique": {"inactivite": 24}}
+    app = module_app.creer({"CLIENT_CONFIG": json.dumps(conf), "DATABASE_URL": url, "META_APP_SECRET": "s",
+                            "INTERNE_TOKEN": "interne", "TRACES": "non"}, agent=agent, expediteur=FauxExp(), attente=0.01)
+
+    def gardees(numero) -> set[str]:
+        gc.collect()
+        objets = gc.get_objects()
+        return ({"tours relus"} if any(isinstance(o, RunOutput) and o.user_id == numero for o in objets) else set()) | \
+            ({"requêtes"} if any(isinstance(o, BindParameter) and str(o.value).startswith(numero) for o in objets) else set())
+
+    async def ecrire(numero, ident):
+        app.state.conversations.recevoir(Entrant(id=ident, de=numero, texte="Bonjour", envoye=time.time(), genre="text"))
+        await finir(app.state.taches)
+
+    with TestClient(app) as t:
+        for i in range(4):
+            for numero in (personne, autre):
+                t.portal.call(ecrire, numero, f"{numero}-{i}")
+            if i == 1:
+                t.portal.call(app.state.conversations.oublier, personne)
+        assert len([s for s in agent.db._run_object_cache._per_session if s.startswith(personne)]) == 2
+        assert gardees(personne) == {"tours relus", "requêtes"} and "tours relus" in gardees(autre)
+        effacer(t, personne)
+        assert gardees(personne) == set() and "tours relus" in gardees(autre)
+
+
+def test_une_requete_preparee_pendant_l_oubli(tmp_path, monkeypatch):
+    """Un autre fil en ajoute une au moment où elles s'oublient : l'oubli reprend."""
+    url = f"sqlite:///{tmp_path}/a.db"
+    e = stockage.moteur(url)
+    origine, essais = e.clear_compiled_cache, []
+
+    def vider():
+        essais.append(1)
+        if len(essais) == 1:
+            raise RuntimeError("dictionary changed size during iteration")
+        origine()
+
+    monkeypatch.setattr(e, "clear_compiled_cache", vider)
+    stockage.oublier_en_memoire(url, P1)
+    assert len(essais) == 2
 
 
 @pytest.mark.parametrize("genre", MOTEURS)

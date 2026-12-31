@@ -155,7 +155,6 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
-import itertools
 import json
 import logging
 import math
@@ -209,8 +208,6 @@ ECHANTILLON_S = 5.0
 # Les passages d'un effacement après le premier : ce qui s'écrit encore pour la personne hors de son tour, puis ce qu'écrit
 # en finissant un envoi en route pour elle, coupé au plus tard après 300 secondes.
 EFFACEMENT_REPASSE_S = (60.0, 330.0)
-# Avant chaque nouvelle lecture des comptes du jour, quand celle du démarrage a échoué ; le dernier délai se répète.
-RELECTURE_COMPTES_S = (5.0, 15.0, 60.0, 600.0)
 # Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
 # au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
 BROUILLON_FICHE_OCTETS = 256 * 1024
@@ -770,7 +767,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
         # Les comptes du jour d'avant le sommeil, avant le premier tour.
-        comptes_lus = await lire_les_comptes()
+        if not await conversations.essayer("comptes du jour non lus", conversations.plafond.charger):
+            conversations.insister("comptes du jour non lus", relire_les_comptes)
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -779,8 +777,6 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         if base_traces is not None and (traces.actives() or traces.tables_presentes(base_traces)):
             mesures.append(asyncio.create_task(purger_les_traces()))
-        if not comptes_lus:
-            mesures.append(asyncio.create_task(relire_les_comptes()))
         yield
         for m in mesures:
             m.cancel()
@@ -796,22 +792,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
+        for r in conversations.reprises:
+            r.cancel()
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
 
-    async def lire_les_comptes() -> bool:
-        try:
-            await asyncio.to_thread(conversations.plafond.charger)
-            return True
-        except Exception as e:
-            log.warning("comptes du jour non lus : %s", _message(e))
-            return False
-
-    async def relire_les_comptes():
-        """La lecture des comptes du jour, rejouée jusqu'à la réussite."""
-        for delai in itertools.chain(RELECTURE_COMPTES_S, itertools.repeat(RELECTURE_COMPTES_S[-1])):
-            await asyncio.sleep(delai)
-            if await lire_les_comptes():
-                return
+    def relire_les_comptes() -> None:
+        """La lecture des comptes du jour, rejouée, puis la purge des jours passés qu'elle a trouvés."""
+        conversations.plafond.charger()
+        conversations.plafond.purger()
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
@@ -2017,6 +2005,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return {}
         return d if isinstance(d, dict) else {}
 
+    un_effacement = asyncio.Lock()  # un à la fois : un fil au plus attend la base, quel que soit leur nombre
+
     @app.post("/interne/effacer")
     async def interne_effacer(requete: Request):
         """L'effacement d'une personne (plan, 5.9), demandé par la porte, qui l'a déjà inscrite au registre
@@ -2028,21 +2018,30 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
         from . import effacement
 
-        def effacer_apres_vider(personne: str) -> dict:
+        def effacer() -> dict:
             traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
-            return effacement.effacer(url, personne)
+            tables = conversations.plafond.effacer(personne, lambda: effacement.effacer(url, personne))
+            stockage.oublier_en_memoire(url, personne, base_traces)
+            return tables
 
-        # Un tour de cette personne en cours va au bout d'abord : il n'écrit rien après l'effacement.
-        async with conversations._a_son_tour(personne):
-            tables = await asyncio.to_thread(effacer_apres_vider, personne)
-        conversations.oublier_en_memoire(personne)
+        async def passer() -> dict:
+            """Un passage : la base, puis la mémoire. Un tour de cette personne en cours va au bout d'abord ; un tour qui arrive attend."""
+            async with conversations._a_son_tour(personne):
+                async with un_effacement:
+                    tables = await asyncio.to_thread(effacer)
+                conversations.oublier_en_memoire(personne)
+                personnes.oublier(personne)
+                for tour in [t for t, e in tours_du_panneau.items() if e["personne"] == personne and e["fini"] is not None]:
+                    del tours_du_panneau[tour]
+            return tables
+
+        tables = await passer()
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
         # route) : d'autres passages ensuite (relecture de la phase 3).
         async def plus_tard(delai: float):
             await asyncio.sleep(delai)
             with contextlib.suppress(Exception):
-                await asyncio.to_thread(effacer_apres_vider, personne)
-            conversations.plafond.oublier(personne)
+                await passer()
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
         for delai in EFFACEMENT_REPASSE_S:
             t = asyncio.create_task(plus_tard(delai))

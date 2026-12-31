@@ -338,6 +338,21 @@ def base_agno(url: str):
     return PostgresDb(db_engine=e)
 
 
+def oublier_en_memoire(url: str, personne: str, base=None) -> None:
+    """Après l'effacement d'une personne : ce que ce processus garde de ses lignes. Les requêtes déjà préparées portent les valeurs
+    de leur premier emploi ; la base d'Agno (`base`), les tours qu'elle a relus, par session (« <personne> » ou « <personne>:<heure> »)."""
+    if base is not None:
+        relus = base._run_object_cache
+        for session in list(relus._per_session):
+            if session == personne or session.startswith(f"{personne}:"):
+                relus.drop_session(session)
+    while True:
+        try:
+            return moteur(url).clear_compiled_cache()
+        except RuntimeError:  # un autre fil y ajoute une requête
+            continue
+
+
 # Les marques de l'export, pour ce que le JSON n'écrit pas : {"$t": genre, "v": valeur}. Un JSON de la base qui a lui-même
 # cette forme (une colonne JSON d'Agno) sort enveloppé dans la marque « tel », et l'import le rend tel quel : sans elle,
 # il devenait un null, une date ou des octets, ou faisait refuser l'import. Les autres valeurs sortent comme avant.
