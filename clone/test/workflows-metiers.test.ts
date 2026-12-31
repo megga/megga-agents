@@ -177,8 +177,8 @@ const REFUSEES: Record<string, string[]> = {
   "tache-depuis-mail": ["project-management-meeting-notes-specialist"],
   // Une règle de leurs garde-fous contredit la consigne (W14, W15, W16, W18, W19) ; pour les annonces, l'annexe F aussi.
   "pieces-manquantes": ["healthcare-customer-service", "medical-billing-coding-specialist"],
-  "decliner-contenu": ["healthcare-marketing-compliance"],
-  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist"],
+  "decliner-contenu": ["healthcare-marketing-compliance", "real-estate-buyer-seller"],
+  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist", "real-estate-buyer-seller"],
   "completer-page": [
     "legal-document-review", "support-legal-compliance-checker", "healthcare-marketing-compliance", "healthcare-clinical-evidence-agent", "healthcare-innovation-strategist",
     "healthcare-sovereign-health-systems-agent",
@@ -212,7 +212,7 @@ describe("la règle des métiers, calculée sur les workflows livrés", () => {
   it("échoue dès qu'un métier nécessaire manque, au spécialiste comme au workflow", () => {
     const d = structuredClone(definition());
     d.specialistes.find((s) => s.id === "real-estate-buyer-seller")!.metiers = ["vente"];
-    expect(perdues(tous(), d).sort()).toEqual(["compte-rendu-visite", "decliner-contenu", "echeances-mandats", "rediger-annonces"].map((n) => `real-estate-buyer-seller.${n}`));
+    expect(perdues(tous(), d).sort()).toEqual(["compte-rendu-visite", "echeances-mandats"].map((n) => `real-estate-buyer-seller.${n}`));
 
     const ws = tous();
     const w = ws.find((x) => x.nom === "repondre-litige")!;

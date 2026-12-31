@@ -530,10 +530,9 @@
       "marketing-content-creator",
       "paid-media-creative-strategist",
       "marketing-video-optimization-specialist",
-      "real-estate-buyer-seller",
       "marketing-social-media-strategist"
     ],
-    "metiers": ["immobilier", "marketing"],
+    "metiers": ["marketing"],
     "sauf": [
       "design-image-prompt-engineer",
       "design-inclusive-visuals-specialist",
@@ -604,10 +603,9 @@
     "nom": "rediger-annonces",
     "specialistes": [
       "paid-media-creative-strategist",
-      "paid-media-ppc-strategist",
-      "real-estate-buyer-seller"
+      "paid-media-ppc-strategist"
     ],
-    "metiers": ["immobilier", "marketing"],
+    "metiers": ["marketing"],
     "sauf": [
       "paid-media-paid-social-strategist",
       "design-image-prompt-engineer",
