@@ -16,7 +16,9 @@ export const FICHE: Fiche = {
 };
 export const FICHES: Fiche[] = [
   FICHE,
-  { ...FICHE, sujet: "surface", titre: "La surface", region: "Province du Nord" },
+  { ...FICHE, sujet: "surface", titre: "La surface", region: "Province du Nord", texte: `${FICHE.texte} Le guichet est à 8001 Zürich.` },
   { ...FICHE, pays: "YY", titre: "L'affichage du prix, ailleurs" },
+  // Refusée par noyau/regles.py : la passerelle ne la reconnaît pas non plus (passerelle-fiches.test.ts).
+  { ...FICHE, metier: "sante", sujet: "jeton", texte: "Délivrée à [TITULAIRE], [ADRESSE_1]." },
   { ...FICHE, metier: "sante", sujet: "ordonnance", titre: "Hors du métier" },
 ];

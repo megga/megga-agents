@@ -4,7 +4,10 @@
 // tout texte. Qui le recopie n'y gagne rien : il n'a écrit que notre fiche.
 
 import { contenuFiche, LIVREES } from "../../commun/regles-pays";
+import { neutraliserJetons } from "./pseudonymes";
 
-const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuFiche(f, true)]));
+// Une fiche qui porte un jeton (« [ADRESSE_1] ») n'en est jamais : recopié par le modèle, il prendrait la vraie valeur au retour.
+// noyau/regles.py la refuse déjà.
+const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuFiche(f, true)]).filter((c) => neutraliserJetons(c) === c));
 
 export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && CONNUES.has(contenu);
