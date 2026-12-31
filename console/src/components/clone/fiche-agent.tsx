@@ -359,7 +359,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
   return (
     <>
       {/* Le voile (la toile, .c-voile.v-fiche) : un toucher à côté de la fiche la referme, et rien d'autre. Il garde le focus où il
-          est. L'appui long et le clic droit la referment aussi, sans le menu de l'appareil. */}
+          est. Le clic droit et, sur Android, l'appui long la referment aussi, sans menu. */}
       {voile && (
         <button
           type="button"

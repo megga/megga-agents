@@ -582,7 +582,7 @@ test("le retour du navigateur, fiche ouverte : elle reste, et le nouvel écran e
   await page.context().close();
 });
 
-test("la recherche passe par-dessus la fiche ; refermée, rien n'a changé derrière", async ({ browser }) => {
+test("la recherche passe par-dessus la fiche ; refermée, rien n'a changé derrière ; un résultat mène à son écran, sans la fiche", async ({ browser }) => {
   const page = await ouvrirPage(browser, ORDINATEUR);
   await arriver(page, "agent");
   await ouvrir(page, ORDINATEUR, "agent");
@@ -598,6 +598,21 @@ test("la recherche passe par-dessus la fiche ; refermée, rien n'a changé derri
   await page.mouse.click(300, 450);
   await expect(ficheDe(page)).toHaveCount(0);
   expect((await derriere(page)).inertes).toBe(0);
+
+  // Le nom du clone, tel que la barre l'écrit : son résultat mène à sa conversation.
+  const nom = (await barreAgents(page).getByRole("link", { name: /Votre clone/ }).innerText()).split("\n")[0]!.trim();
+  await ouvrir(page, ORDINATEUR, "agent");
+  await page.keyboard.press("ControlOrMeta+k");
+  await champ.fill(nom);
+  await page.getByRole("option", { name: /Votre clone/ }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(ficheDe(page)).toHaveCount(0);
+  await expect(pastilleDe(page, "clone")).toBeVisible();
+  expect((await derriere(page)).inertes).toBe(0);
+  const p = await milieu(saisieDe(page));
+  await page.mouse.click(p.x, p.y);
+  await expect(saisieDe(page)).toBeFocused();
   await page.context().close();
 });
 
