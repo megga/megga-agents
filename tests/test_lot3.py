@@ -1,7 +1,9 @@
 import asyncio
 import json
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +13,7 @@ from noyau import config as configuration
 from noyau import stockage
 from noyau.agent import construire
 from noyau.app import creer
-from noyau.garde import MASQUE, TROP, Debit, masquer_secrets
+from noyau.garde import MASQUE, TROP, Debit, Plafond, masquer_secrets
 from noyau.rappels import lire_quand, outils
 from noyau.tour import Conversations
 from noyau.whatsapp import Entrant
@@ -277,7 +279,7 @@ def test_l_annonce_survit_au_sommeil_du_conteneur(tmp_path):
 def test_le_plafond_du_jour():
     """Relecture du 16.11.2026 (I7) : au-delà de son plafond du jour, un visiteur reçoit une phrase, une fois, et plus de
     tour de modèle ; un gestionnaire n'est jamais arrêté ; le journal le note une fois."""
-    from noyau.garde import TROP_JOUR, Plafond
+    from noyau.garde import TROP_JOUR
 
     p = Plafond(par_personne=2, client=3)
     for _ in range(2):
@@ -303,6 +305,147 @@ def test_le_plafond_du_jour():
     assert agent.appels == ["Bonjour"]
     assert [e[2] for e in exp.journal if e[0] == "texte"].count(TROP_JOUR) == 1
     assert journal.count(("plafond", "personne")) == 1
+
+
+@pytest.fixture(params=["sqlite"] + (["postgres"] if os.environ.get("TEST_POSTGRES_URL") else []))
+def etats(request, tmp_path):
+    e = stockage.Etats(f"sqlite:///{tmp_path}/e.db" if request.param == "sqlite" else os.environ["TEST_POSTGRES_URL"])
+    if request.param == "postgres":  # base partagée : on repart d'une table vide
+        with e._e.begin() as c:
+            c.execute(e._t.delete())
+    return e
+
+
+def un_tour(p, personne, role="visiteur", maintenant=None, **options):
+    p.compter(personne, role, maintenant, **options)
+    p.garder(personne, role, maintenant=maintenant, **options)
+
+
+def test_le_plafond_survit_au_redemarrage(etats):
+    avant = Plafond(par_personne=2, client=3, etats=etats)
+    for personne in (MOI, MOI, AUTRE):
+        un_tour(avant, personne)
+    jour = time.strftime("%Y-%m-%d", time.gmtime())
+    assert etats.lire(MOI, "tours_jour") == {"jour": jour, "n": 2} and etats.lire("", "plafond:client") == {"jour": jour, "n": 3}
+    apres = Plafond(par_personne=2, client=4, etats=etats)
+    apres.charger()
+    assert apres.libre(MOI, "visiteur") == "personne" and apres.libre("+41790000099", "visiteur") is None
+    un_tour(apres, "+41790000099")  # inconnue de la base : son compte part d'un
+    assert etats.lire("+41790000099", "tours_jour")["n"] == 1 and apres.libre(AUTRE, "visiteur") == "client"
+
+
+def test_le_plafond_repart_le_lendemain(etats):
+    """À minuit (UTC), les comptes repartent, l'agent en marche ou relancé ; un compte écrit après minuit reste à son jour."""
+    minuit = 1_800_057_600.0
+    p = Plafond(par_personne=2, client=2, etats=etats)
+    for _ in range(2):
+        p.compter(MOI, "visiteur", minuit - 1)
+    assert p.libre(MOI, "visiteur", minuit - 1) == "personne" and p.libre(MOI, "visiteur", minuit) is None
+    for _ in range(2):
+        p.garder(MOI, "visiteur", maintenant=minuit - 1)
+    assert etats.lire(MOI, "tours_jour") == {"jour": "2027-01-15", "n": 2} and p.libre(MOI, "visiteur", minuit) is None
+    un_tour(p, MOI, maintenant=minuit)
+    p.garder(MOI, "visiteur", maintenant=minuit - 1)
+    assert etats.lire(MOI, "tours_jour") == {"jour": "2027-01-16", "n": 1} == etats.lire("", "plafond:client")
+    un_tour(p, MOI, maintenant=minuit)
+    for maintenant, attendu in ((minuit, "personne"), (minuit + 86400, None)):
+        relance = Plafond(par_personne=2, client=2, etats=etats)
+        relance.charger(maintenant)
+        assert relance.libre(MOI, "visiteur", maintenant) == attendu
+
+
+def test_deux_conteneurs_comptent_ensemble(etats):
+    a, b = (Plafond(par_personne=3, client=100, etats=etats) for _ in range(2))
+    for p in (a, b, a):
+        un_tour(p, MOI)
+    assert etats.lire(MOI, "tours_jour")["n"] == 3 and a.libre(MOI, "visiteur") == "personne"
+
+
+def test_des_tours_comptes_en_meme_temps(etats):
+    a, b = (Plafond(etats=etats) for _ in range(2))
+    ensemble = threading.Barrier(8, timeout=10)
+
+    def tour(p):
+        p.compter(MOI, "visiteur")
+        ensemble.wait()
+        p.garder(MOI, "visiteur")
+
+    with ThreadPoolExecutor(8) as fils:
+        list(fils.map(tour, (a, b) * 4, timeout=30))
+    assert etats.lire(MOI, "tours_jour")["n"] == etats.lire("", "plafond:client")["n"] == 8
+
+
+def test_un_gestionnaire_ne_compte_que_pour_lui(etats):
+    un_tour(Plafond(etats=etats), AUTRE, "gestionnaire")
+    un_tour(Plafond(par_role={"gestionnaire": 3}, etats=etats), MOI, "gestionnaire")
+    assert etats.lire(AUTRE, "tours_jour") is None and etats.lire(MOI, "tours_jour")["n"] == 1
+    assert etats.lire("", "plafond:client") is None
+
+
+def test_l_ordre_des_plafonds():
+    """Deux plafonds atteints ensemble : l'enveloppe, la personne, la clé, l'API, puis le client."""
+    cle, libre = {"id": "0123456789ab", "par_jour": 1}, {"id": "0123456789ac", "par_jour": None}
+    p = Plafond(par_personne=1, client=1, api=1)
+    p.compter("api:site:a", "visiteur", cle=cle)
+    assert p.libre("api:site:a", "visiteur", cle=cle) == "personne"
+    assert p.libre("api:site:b", "visiteur", cle=cle) == "cle"
+    assert p.libre("api:site:b", "visiteur", cle=libre) == "api"
+    assert p.libre(MOI, "visiteur") == "client"
+    p.suspendu = True
+    assert p.libre("api:site:a", "visiteur", cle=cle) == "enveloppe"
+
+
+def test_une_base_muette_ne_retient_ni_le_tour_ni_son_compte(etats, monkeypatch):
+    agent, exp = Agent(), Exp()
+    c = Conversations(conf(), agent, exp, contacts=Contacts(time.time()), etats=etats, attente=0.01)
+    c.plafond.par_personne = 2
+
+    def muette(*_, **__):
+        raise OSError("base muette")
+
+    with monkeypatch.context() as m:
+        m.setattr(etats, "ensemble", muette)
+        asyncio.run(tourner(c, entrant("un", "w1")))
+    assert len(exp.journal) == 1 and etats.lire(MOI, "tours_jour") is None
+    asyncio.run(tourner(c, entrant("deux", "w2")))  # la base répond : elle reçoit les deux tours
+    assert etats.lire(MOI, "tours_jour")["n"] == 2 and c.plafond.libre(MOI, "public") == "personne"
+    asyncio.run(tourner(c, entrant("trois", "w3")))
+    assert agent.appels == ["un", "deux"]
+
+
+def test_la_reponse_n_attend_pas_le_compte(etats, monkeypatch):
+    """La base ne répond qu'une fois la réponse partie."""
+    exp, partie, vues = Exp(), threading.Event(), []
+    c, origine = Conversations(conf(), Agent(), exp, contacts=Contacts(time.time()), etats=etats, attente=0.01), etats.ensemble
+
+    def lente(*a, **k):
+        vues.append(partie.wait(3))
+        return origine(*a, **k)
+
+    async def un():
+        c.recevoir(entrant("un", "w1"))
+        while not exp.journal:
+            await asyncio.sleep(0.01)
+        partie.set()
+        await finir(c.taches)
+
+    monkeypatch.setattr(etats, "ensemble", lente)
+    asyncio.run(asyncio.wait_for(un(), 20))
+    assert vues == [True] and etats.lire(MOI, "tours_jour")["n"] == 1
+
+
+def test_les_comptes_de_la_veille_s_effacent(etats):
+    """Une ligne par personne et par jour : le passage du jour ôte celles d'avant minuit, toutes, et laisse les autres états."""
+    c = Conversations(conf(), Agent(), Exp(), etats=etats)
+    un_tour(c.plafond, MOI, cle={"id": "0123456789ab"})
+    for i in range(250):
+        etats.ecrire(f"+4178{i:07}", "tours_jour", {"jour": "2027-01-15", "n": 1})
+    etats.ecrire(MOI, "brouillon", "x")
+    asyncio.run(c.envoyer_rappels_echus(time.time()))
+    assert len(etats.par_prefixe("tours_jour")) == 251
+    asyncio.run(c.envoyer_rappels_echus(time.time() + 86400))
+    assert etats.par_prefixe("tours_jour") == [] and etats.lire(MOI, "brouillon") == "x"
+    assert {cle for _, cle, _ in etats.par_prefixe("plafond:")} == {"plafond:client", "plafond:api", "plafond:cle:0123456789ab"}
 
 
 def test_une_plaquette_piegee_est_refusee():

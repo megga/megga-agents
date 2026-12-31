@@ -5,7 +5,7 @@
 - Un débit limité par personne : au-delà, une phrase polie au lieu d'un tour de
   modèle (protège la facture d'un client contre une boucle ou un abus).
 - Un plafond par jour pour les personnes qui ne sont pas les gens du client (visiteurs,
-  partenaires, logiciels) : par personne, et pour tout le client.
+  partenaires, logiciels) : par personne, par clé d'API, pour toute l'API, et pour tout le client ; gardé dans la base.
 - Un corps JSON trop imbriqué pour être lu est refusé comme un corps illisible.
 """
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 import time
 from collections import deque
 
@@ -137,36 +138,59 @@ TROP_JOUR = "J'ai beaucoup échangé aujourd'hui et je dois m'arrêter là. Je r
 SUSPENDU = "Je ne peux pas vous répondre pour le moment. Votre message est bien enregistré."
 PAR_PERSONNE_JOUR = 100  # tours par jour pour un visiteur, un partenaire, une personne venue par API
 CLIENT_JOUR = 2000  # tours par jour pour tous ceux-là ensemble
+API_JOUR = 1000  # tours par jour pour les logiciels ensemble, quand l'agent a aussi WhatsApp (Config.api en règle un autre)
 SANS_PLAFOND = ("gestionnaire",)  # les gens du client ne sont jamais arrêtés
+# Les comptes du jour dans la base (stockage.Etats), {jour, n} : une ligne par personne ; sans personne, celles du client, de
+# l'API et de chaque clé (son identifiant à la fin), qui porte aussi l'heure de son dernier tour (vu).
+TOURS_JOUR, TOURS_CLIENT, TOURS_API, TOURS_CLE = "tours_jour", "plafond:client", "plafond:api", "plafond:cle:"
+LOT_PURGE = 200  # lignes effacées par transaction (Plafond.purger)
+
+
+def _jour(maintenant: float | None) -> str:
+    """Le jour (UTC) d'une heure, « 2027-01-15 »."""
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() if maintenant is None else maintenant))
 
 
 class Plafond:
     """Au plus PAR_PERSONNE_JOUR tours par personne et CLIENT_JOUR pour tout le client, par jour (UTC), hors des gens du
     client. Le débit (Debit) arrête une rafale ; le plafond arrête un abus lent, qui ferait sinon 2 880 tours de modèle par
-    jour et par numéro (relecture du 16.11.2026, I7). En mémoire : un conteneur endormi repart à zéro, mais une personne
-    qui écrit sans cesse le garde éveillé."""
+    jour et par numéro (relecture du 16.11.2026, I7). Un tour par API compte aussi pour l'API et pour sa clé, qui ont chacune
+    leur plafond s'il est réglé. Compté en mémoire, et gardé dans la base (`etats`, stockage.Etats) : le compte du jour vaut
+    pour la journée entière, sommeil du conteneur compris."""
 
-    def __init__(self, par_personne: int = PAR_PERSONNE_JOUR, client: int = CLIENT_JOUR, par_role: dict[str, int] | None = None):
+    def __init__(self, par_personne: int = PAR_PERSONNE_JOUR, client: int = CLIENT_JOUR, par_role: dict[str, int] | None = None, *,
+                 api: int | None = None, etats=None):
         """`par_role` : le plafond par personne d'un rôle (Role.par_jour). Un rôle sans plafond (les gestionnaires) qui en
-        reçoit un est compté pour lui seul, jamais dans celui du client."""
-        self.par_personne, self.client = par_personne, client
+        reçoit un est compté pour lui seul, jamais dans celui du client. `api` : celui de tous les logiciels ensemble ; None :
+        celui du client seulement. Sans `etats`, en mémoire seulement."""
+        self.par_personne, self.client, self.api = par_personne, client, api
         self.par_role = dict(par_role or {})
+        self.etats = etats
         self._jour = ""
         self._personnes: dict[str, int] = {}
         self._total = 0
+        self._api = 0
+        self._cles: dict[str, int] = {}
         self._prevenus: set[str] = set()
         self._signales: set[str] = set()
+        # Les tours que la base n'a pas encore : {(jour, personne, clé d'état): (nombre, heure du dernier)}.
+        self._a_garder: dict[tuple[str, str, str], tuple[int, float]] = {}
+        # La boucle compte, un fil d'arrière-plan garde (garder). Jamais tenu pendant un accès à la base.
+        self._verrou = threading.RLock()
         # Posé par la porte : au démarrage du conteneur (ENVELOPPE_VIDE), puis à chaque changement (/interne/enveloppe).
         self.suspendu = False
 
     def _aujourdhui(self, maintenant: float | None) -> None:
-        jour = time.strftime("%Y-%m-%d", time.gmtime(time.time() if maintenant is None else maintenant))
-        if jour != self._jour:
-            self._jour, self._personnes, self._total, self._prevenus, self._signales = jour, {}, 0, set(), set()
+        jour = _jour(maintenant)
+        with self._verrou:
+            if jour != self._jour:
+                self._jour, self._personnes, self._total, self._prevenus, self._signales = jour, {}, 0, set(), set()
+                self._api, self._cles = 0, {}
 
-    def libre(self, personne: str, role: str, maintenant: float | None = None) -> str | None:
-        """None si un tour est permis ; sinon « personne » ou « client », le plafond atteint, ou « enveloppe », l'agent
-        suspendu faute de conversations (jamais pour les gens du client). Ne compte rien."""
+    def libre(self, personne: str, role: str, maintenant: float | None = None, *, cle: dict | None = None) -> str | None:
+        """None si un tour est permis ; sinon « personne », « cle », « api » ou « client », le plafond atteint, ou « enveloppe »,
+        l'agent suspendu faute de conversations (jamais pour les gens du client). `cle` : la clé d'API du logiciel qui parle
+        (stockage.ClesApi). Ne compte rien."""
         if self.suspendu and role not in SANS_PLAFOND:
             self._aujourdhui(maintenant)  # la personne est prévenue une fois par jour, comme pour un plafond
             return "enveloppe"
@@ -175,17 +199,104 @@ class Plafond:
         self._aujourdhui(maintenant)
         if self._personnes.get(personne, 0) >= self.par_role.get(role, self.par_personne):
             return "personne"
+        if cle is not None:
+            if cle.get("par_jour") is not None and self._cles.get(TOURS_CLE + cle["id"], 0) >= cle["par_jour"]:
+                return "cle"
+            if self.api is not None and self._api >= self.api:
+                return "api"
         if role not in SANS_PLAFOND and self._total >= self.client:
             return "client"
         return None
 
-    def compter(self, personne: str, role: str, maintenant: float | None = None) -> None:
-        if role in SANS_PLAFOND and role not in self.par_role:
+    def compter(self, personne: str, role: str, maintenant: float | None = None, *, cle: dict | None = None) -> None:
+        with self._verrou:
+            self._aujourdhui(maintenant)
+            for ligne in self._lignes(personne, role, cle):
+                self._monter(*ligne)
+
+    def _lignes(self, personne: str, role: str, cle: dict | None) -> list[tuple[str, str]]:
+        """Les comptes qu'un tour fait monter : (personne, clé d'état), comme dans la base."""
+        if role in SANS_PLAFOND:
+            return [(personne, TOURS_JOUR)] if role in self.par_role else []
+        par_api = [("", TOURS_API), ("", TOURS_CLE + cle["id"])] if cle is not None else []
+        return [(personne, TOURS_JOUR), ("", TOURS_CLIENT), *par_api]
+
+    def _monter(self, personne: str, ligne: str, base: int | None = None) -> None:
+        """Un compte en mémoire : un tour de plus, ou celui de la base (`base`) quand il est plus haut."""
+        def suite(n: int) -> int:
+            return n + 1 if base is None else max(n, base)
+
+        if ligne == TOURS_JOUR:
+            self._personnes[personne] = suite(self._personnes.get(personne, 0))
+        elif ligne == TOURS_CLIENT:
+            self._total = suite(self._total)
+        elif ligne == TOURS_API:
+            self._api = suite(self._api)
+        else:
+            self._cles[ligne] = suite(self._cles.get(ligne, 0))
+
+    def charger(self, maintenant: float | None = None) -> None:
+        """Au démarrage : les comptes du jour, repris de la base."""
+        if self.etats is None:
             return
-        self._aujourdhui(maintenant)
-        self._personnes[personne] = self._personnes.get(personne, 0) + 1
-        if role not in SANS_PLAFOND:
-            self._total += 1
+        lus = [*self.etats.par_prefixe(TOURS_JOUR), *self.etats.par_prefixe("plafond:")]
+        with self._verrou:
+            self._aujourdhui(maintenant)
+            for personne, ligne, v in lus:
+                if v["jour"] == self._jour:
+                    self._monter(personne, ligne, v["n"])
+
+    def garder(self, personne: str, role: str, *, cle: dict | None = None, maintenant: float | None = None) -> None:
+        """Ajoute un tour compté (compter) aux mêmes comptes dans la base, en une transaction, et remonte en mémoire ceux que la
+        base a plus hauts : deux conteneurs qui se chevauchent comptent ensemble. Lit et écrit la base : hors de la boucle.
+        Un tour que la base n'a pas pris est gardé avec le suivant."""
+        if self.etats is None:
+            return
+        quand = time.time() if maintenant is None else maintenant
+        with self._verrou:
+            for ligne in self._lignes(personne, role, cle):
+                self._attendre((_jour(quand), *ligne), 1, quand)
+            dus, self._a_garder = self._a_garder, {}
+        if not dus:
+            return
+        gardes = []
+        try:
+            with self.etats.ensemble("", verrou="plafond") as e:
+                for (jour, qui, ligne), (n, vu) in dus.items():
+                    etat = e.pour(qui)
+                    avant = etat.lire(ligne) or {"jour": "", "n": 0}
+                    if avant["jour"] > jour:  # un tour d'avant minuit, gardé après un tour du lendemain
+                        continue
+                    n += avant["n"] if avant["jour"] == jour else 0
+                    dernier = {"vu": max(vu, avant.get("vu", 0))} if ligne.startswith(TOURS_CLE) else {}
+                    etat.ecrire(ligne, {"jour": jour, "n": n, **dernier})
+                    gardes.append((jour, qui, ligne, n))
+        except Exception:
+            with self._verrou:
+                for ligne, (n, vu) in dus.items():
+                    self._attendre(ligne, n, vu)
+            raise
+        with self._verrou:
+            for jour, qui, ligne, n in gardes:
+                if jour == self._jour:
+                    self._monter(qui, ligne, n)
+
+    def _attendre(self, ligne: tuple[str, str, str], n: int, vu: float) -> None:
+        avant, vu_avant = self._a_garder.get(ligne, (0, 0.0))
+        self._a_garder[ligne] = (avant + n, max(vu, vu_avant))
+
+    def oublier(self, personne: str) -> None:
+        """Une personne effacée : ni son compte ni un tour à garder ne restent en mémoire."""
+        with self._verrou:
+            self._personnes.pop(personne, None)
+            self._prevenus.discard(personne)
+            self._a_garder = {ligne: v for ligne, v in self._a_garder.items() if ligne[1] != personne}
+
+    def purger(self, maintenant: float | None = None) -> None:
+        """Les comptes par personne des jours passés s'effacent, par lots ; ceux du client, de l'API et des clés se récrivent."""
+        quand = time.time() if maintenant is None else maintenant
+        while self.etats is not None and self.etats.purger(TOURS_JOUR, quand - quand % 86400, LOT_PURGE) == LOT_PURGE:
+            pass
 
     def prevenir(self, personne: str) -> bool:
         """Faut-il le dire à cette personne ? Une fois par jour."""
@@ -195,7 +306,7 @@ class Plafond:
         return True
 
     def signaler(self, quoi: str) -> bool:
-        """Faut-il le noter au journal ? Une fois par jour et par plafond (« client », ou « personne »)."""
+        """Faut-il le noter au journal ? Une fois par jour et par plafond (ce que rend libre)."""
         if quoi in self._signales:
             return False
         self._signales.add(quoi)

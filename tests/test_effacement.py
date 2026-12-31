@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from noyau import effacement, stockage
+from noyau.garde import Plafond
 from packs.immobilier.reseau import DUREE_ENVOI
 from packs.immobilier.visiteurs import EN_COURS, ISSUE, PREPARE
 from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
@@ -69,6 +70,40 @@ def test_une_personne_effacee_de_toutes_les_tables(nouvelle, genre):
     assert all(isinstance(k, str) and isinstance(v, int) for k, v in comptes.items())
     # Effacer une seconde fois ne change rien.
     assert effacement.effacer(url, P1) == {}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_compte_du_jour_part_avec_la_personne(nouvelle, genre):
+    url = nouvelle(genre)
+    etats = stockage.Etats(url)
+    p = Plafond(par_personne=1, etats=etats)
+    for personne in (P1, P2):
+        p.compter(personne, "visiteur")
+        p.garder(personne, "visiteur")
+    # Les comptes de tous ne sont à personne
+    assert effacement.personnes(url) == {P1, P2} and effacement.effacer(url, P1) == {"megga_etats": 1}
+    assert etats.lire(P1, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1 and etats.lire("", "plafond:client")["n"] == 2
+
+
+def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypatch):
+    """La base n'a pas pris le tour de la personne : une fois effacée, elle n'y revient pas avec le tour d'une autre."""
+    app, _, _, url = serveur(tmp_path)
+    p, etats = app.state.conversations.plafond, stockage.Etats(url)
+
+    def muette(*_, **__):
+        raise OSError("base muette")
+
+    p.compter(CLIENT, "visiteur")
+    with monkeypatch.context() as m:
+        m.setattr(p.etats, "ensemble", muette)
+        with pytest.raises(OSError):
+            p.garder(CLIENT, "visiteur")
+    with TestClient(app) as t:
+        assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
+        p.compter(P2, "visiteur")
+        p.garder(P2, "visiteur")
+    assert etats.lire(CLIENT, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1
+    assert CLIENT not in p._personnes
 
 
 @pytest.mark.parametrize("genre", MOTEURS)

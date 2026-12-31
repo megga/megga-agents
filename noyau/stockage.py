@@ -1329,29 +1329,31 @@ class ClesApi:
             Column("par_minute", Integer, nullable=False),
             Column("cree", Float, nullable=False),
             Column("retiree", Float, nullable=True),
+            Column("par_jour", Integer, nullable=True),  # son plafond du jour ; vide : ceux de tous seulement (garde.Plafond)
         )
 
-    def ajouter(self, ident: str, logiciel: str, empreinte: str, par_minute: int, quand: float | None = None) -> bool:
+    def ajouter(self, ident: str, logiciel: str, empreinte: str, par_minute: int, quand: float | None = None, *,
+                par_jour: int | None = None) -> bool:
         """Faux si cet identifiant ou cette empreinte existent déjà."""
         try:
             with ecriture(self._e) as c:
                 c.execute(insert(self._t).values(id=ident, empreinte=empreinte, logiciel=logiciel, par_minute=par_minute,
-                                                 cree=quand or time.time(), retiree=None))
+                                                 cree=quand or time.time(), retiree=None, par_jour=par_jour))
             return True
         except IntegrityError:
             return False
 
     def par_empreinte(self, empreinte: str) -> dict | None:
-        """La clé en service de cette empreinte : {id, logiciel, par_minute}, ou None."""
+        """La clé en service de cette empreinte : {id, logiciel, par_minute, par_jour}, ou None."""
         t = self._t
         with self._e.connect() as c:
-            l = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute).where(t.c.empreinte == empreinte, t.c.retiree.is_(None))).first()
+            l = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.par_jour).where(t.c.empreinte == empreinte, t.c.retiree.is_(None))).first()
         return dict(l._mapping) if l else None
 
     def lister(self) -> list[dict]:
         t = self._t
         with self._e.connect() as c:
-            lignes = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.cree, t.c.retiree).order_by(t.c.cree))
+            lignes = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.par_jour, t.c.cree, t.c.retiree).order_by(t.c.cree))
             return [dict(l._mapping) for l in lignes]
 
     def retirer(self, ident: str, quand: float | None = None) -> bool:

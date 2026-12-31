@@ -415,9 +415,11 @@ class Envois:
         # Les réglages que le client change lui-même (le mot du matin, la voix…) avant ce qui part à l'heure dite.
         if self.avant_le_tour is not None:
             await self._sans_echec(self.avant_le_tour())
-        if self.journal is not None and maintenant >= self._purge_le:  # le journal ne grossit pas sans fin
+        if maintenant >= self._purge_le:  # ni le journal ni les comptes du jour ne grossissent sans fin
             self._purge_le = maintenant + 86400
-            await self._sans_echec(asyncio.to_thread(self.journal.purger, maintenant - GARDE_JOURNAL))
+            if self.journal is not None:
+                await self._sans_echec(asyncio.to_thread(self.journal.purger, maintenant - GARDE_JOURNAL))
+            await self._sans_echec(asyncio.to_thread(self.plafond.purger, maintenant))
         if self.rappels is None:
             return {"prochain": await self._echeances(maintenant), **bilan}
         # Les rappels d'abord : une échéance d'un pack (une recherche sur les portails) peut prendre du temps.

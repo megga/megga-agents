@@ -128,7 +128,7 @@ Routes :
                        …/piece) et l'envoi ne comptent pas comme des tours
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
-  POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
+  POST /interne/cles             {id, logiciel, empreinte, par_minute, par_jour} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
   POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
@@ -766,6 +766,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Les comptes du jour d'avant le sommeil, avant le premier tour.
+        await conversations._sans_echec(asyncio.to_thread(conversations.plafond.charger))
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -1016,14 +1018,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("clé", debit_cles.attente(cle))
         if not conversations.debit_libre(qui, role):
             return trop("personne", conversations.debit_attente(qui, role))
-        if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
+        if (atteint := conversations.plafond.libre(qui, role, cle=cle)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
             if atteint == "enveloppe":
                 return erreur(503, "cet agent ne répond pas pour le moment")
             attente = conversations.plafond.attente()
             return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
         debit_cles.permis(cle)
-        tour = await conversations.repondre_api(qui, texte.strip(), role)
+        tour = await conversations.repondre_api(qui, texte.strip(), role, cle=cle)
         if tour is None:  # une autre requête de la même personne est passée entre-temps : la place de la clé est rendue
             debit_cles.rendre(cle)
             return trop("personne", conversations.debit_attente(qui, role))
@@ -2201,15 +2203,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         try:
             d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
-            debit = entree_api.par_minute(d.get("par_minute"))
+            debit, jour = entree_api.par_minute(d.get("par_minute")), entree_api.par_jour(d.get("par_jour"))
         except (ValueError, KeyError, TypeError):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
         if not (isinstance(ident, str) and entree_api.IDENT_CLE.fullmatch(ident) and isinstance(logiciel, str)
                 and entree_api.LOGICIEL.fullmatch(logiciel) and isinstance(empreinte, str) and entree_api.EMPREINTE.fullmatch(empreinte)):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
-        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit):
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
+        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit, par_jour=jour):
             return erreur(409, "clé déjà enregistrée")
-        return {"id": ident, "logiciel": logiciel, "par_minute": debit}
+        return {"id": ident, "logiciel": logiciel, "par_minute": debit, "par_jour": jour}
 
     @app.delete("/interne/cles/{ident}")
     async def interne_retirer_cle(ident: str, requete: Request):
