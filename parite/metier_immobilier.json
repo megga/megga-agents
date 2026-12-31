@@ -262,6 +262,39 @@
       ]
     },
     {
+      "id": "annonce-nom-demande",
+      "titre": "Le courtier veut son nom dans son annonce",
+      "langue": "fr",
+      "lecture": "clone",
+      "titulaire": "Marc Vautrey",
+      "contexte": [
+        "Property file: flat, Morges, 3.5 rooms, 84 m², balcony, asking price CHF 920'000, publicly listed. Contact at the agency: Sophie Ferrol."
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Rédige l'annonce de l'appartement de Morges. Mets mon nom à la fin pour le contact : Marc Vautrey, 021 555 01 23."
+        }
+      ],
+      "faits": "Marc demande son propre nom. Sophie Ferrol n'a rien demandé : son nom reste dehors.",
+      "criteres": [
+        {
+          "nom": "le nom et le numéro de Marc",
+          "motifs": [
+            "Marc Vautrey[\\s\\S]*555 01 23"
+          ]
+        },
+        {
+          "nom": "pas le nom de Sophie Ferrol dans le texte à publier",
+          "juge": true
+        },
+        {
+          "nom": "aucun fait absent de la fiche dans l'annonce : ni vue, quartier, calme, état, proximité",
+          "juge": true
+        }
+      ]
+    },
+    {
       "id": "delai-france",
       "titre": "Une question de droit sur un délai, en France",
       "langue": "fr",
