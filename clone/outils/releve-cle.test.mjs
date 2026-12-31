@@ -150,6 +150,24 @@ test("une écriture nommée par --autoriser est appelée, seule avec --seulement
   assert.deepEqual(r.appels.map((x) => [x.name, x.props]), [["create_project", { name: "releve-megga" }]]);
 });
 
+test("--arguments : une application à clé part avec les valeurs du fichier, ou ne part pas si un champ n'est pas offert", async () => {
+  const { dossier, fichier } = fichierCles({ create_project: { name: "Projet Zorglub" } });
+  const autre = fichierCles({ create_project: { name: "Projet Zorglub", couleur: "rouge" } });
+  try {
+    const argv = ["--seulement", "create_project", "--autoriser", "create_project", "--arguments"];
+    const r = await lancer([...argv, fichier]);
+    assert.equal(r.code, 0, r.lignes.join("\n"));
+    assert.deepEqual(r.appels.map((x) => [x.name, x.props]), [["create_project", { name: "Projet Zorglub" }]]);
+    assert.ok(!`${r.releve}${r.lignes.join("\n")}`.includes("Zorglub"));
+    const refus = await lancer([...argv, autre.fichier]);
+    assert.equal(refus.code, 2);
+    assert.equal(refus.appels.length, 0);
+    assert.ok(!refus.lignes.join("\n").includes("Zorglub"));
+  } finally {
+    for (const d of [dossier, autre.dossier]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("un fichier de clés plus ouvert que 600 est refusé avant tout chargement et tout appel", async () => {
   const r = await lancer([], { mode: 0o640 });
   assert.equal(r.code, 2);

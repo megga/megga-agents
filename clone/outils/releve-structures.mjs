@@ -9,6 +9,8 @@
 //   node outils/releve-structures.mjs --application hubspot --autoriser A,B   # les lectures, et les outils A et B
 //   --autoriser A,B     des écritures, ou des outils au nom ambigu, que l'opérateur nomme un à un (jamais un outil du plancher)
 //   --seulement A,B     seuls ces outils sont appelés ; une écriture ou un ambigu doit être aussi dans --autoriser
+//   --arguments <fichier>  (avec --seulement) les vrais arguments de ces outils, {"<outil>": {"<champ>": …}}, droits 600, hors du
+//                       dépôt : un identifiant, un nom du compte d'essai. Sans lui, ils sont faits du seul schéma d'entrée
 //   --sortie <dossier>  autre dossier que test/schemas ; --liste <fichier>  (avec --a-blanc) une liste d'outils écrite à la main
 //   --delai <ms>  --plafond <octets>  --pause <ms>  --max-outils <n>
 //   --voie cle|fournisseur   la voie de l'application ; d'office « cle » pour une application déclarée à clé (la section « cle » de
@@ -441,7 +443,7 @@ export async function relever({ application, outils, options = {}, appeler, paus
       non("plafond");
       continue;
     }
-    const args = fabriquerArguments(x.input_parameters, d.genre);
+    const args = options.valeurs ? { arguments: options.valeurs[x.slug], indevinable: false } : fabriquerArguments(x.input_parameters, d.genre);
     if (args.indevinable) {
       non("arguments_indevinables");
       continue;
@@ -622,6 +624,7 @@ function lireArguments(argv) {
     else if (k === "--ecritures") throw new Illisible("--ecritures n'existe plus : nommer chaque écriture dans --autoriser");
     else if (k === "--autoriser") a.autoriser = liste(v());
     else if (k === "--seulement") a.seulement = liste(v());
+    else if (k === "--arguments") a.arguments = v() ?? "";
     else if (k === "--sortie") a.sortie = v();
     else if (k === "--liste") a.liste = v();
     else if (k === "--delai") {
@@ -637,6 +640,7 @@ function lireArguments(argv) {
   for (const n of [...a.autoriser, ...a.seulement]) if (!OUTIL.test(n)) throw new Illisible("nom d'outil invalide dans --autoriser ou --seulement");
   const dans = (x, min, max) => Number.isInteger(x) && x >= min && x <= max;
   if (!dans(a.delai, 1000, 120_000) || !dans(a.plafond, 1024, 4 << 20) || !dans(a.pause, 0, 10_000) || !dans(a.maxOutils, 1, 1000)) throw new Illisible("valeur hors bornes");
+  if (a.arguments !== undefined && !a.seulement.length) throw new Illisible("--arguments demande --seulement");
   if (a.liste !== undefined && !a.aBlanc) throw new Illisible("--liste n'existe qu'avec --a-blanc");
   if (a.voie !== null && a.voie !== "cle" && a.voie !== "fournisseur") throw new Illisible("--voie vaut cle ou fournisseur");
   return a;
@@ -686,6 +690,39 @@ function lireCompte(application, fichier) {
   const sur = (v) => typeof v === "string" && IDENTIFIANT.test(v);
   if (!objet(c) || !sur(c.utilisateur) || !sur(c.compte)) throw new Illisible(`compte d'essai absent ou invalide pour ${application}`);
   return { utilisateur: c.utilisateur, compte: c.compte };
+}
+
+/** Les arguments écrits par l'opérateur (--arguments), par outil. Aucune valeur n'en est dite, même dans une erreur. */
+function lireValeurs(fichier) {
+  let v;
+  try {
+    if (statSync(fichier).mode & 0o077) throw new Illisible(`droits trop larges sur ${fichier} (chmod 600)`);
+    v = JSON.parse(readFileSync(fichier, "utf8"));
+  } catch (e) {
+    if (e instanceof Illisible) throw e;
+    throw new Illisible(`arguments : ${fichier} illisible`);
+  }
+  if (!objet(v)) throw new Illisible(`arguments : ${fichier} illisible`);
+  return v;
+}
+
+/**
+ * Les arguments de l'opérateur contre la liste des outils, avant tout appel : chaque outil de --seulement a les siens, avec ses
+ * champs requis et aucun champ hors de son schéma. Un outil sans arguments n'est jamais appelé avec des valeurs fabriquées.
+ */
+export function verifierValeurs(liste, { seulement, valeurs }) {
+  if (!valeurs) return;
+  for (const nom of seulement) {
+    const outil = liste.find((x) => x.slug === nom);
+    if (!outil) throw new Illisible(`arguments : ${nom} n'est pas dans la liste des outils`);
+    const v = Object.hasOwn(valeurs, nom) ? valeurs[nom] : null;
+    if (!objet(v)) throw new Illisible(`arguments : ${nom} n'a pas les siens`);
+    const s = objet(outil.input_parameters) ? outil.input_parameters : {};
+    const champs = objet(s.properties) ? s.properties : {};
+    if (Object.keys(v).some((k) => !Object.hasOwn(champs, k))) throw new Illisible(`arguments : un champ de ${nom} n'est pas dans son schéma`);
+    const manque = (Array.isArray(s.required) ? s.required : []).filter((k) => nomSur(k) && !Object.hasOwn(v, k));
+    if (manque.length) throw new Illisible(`arguments : ${nom} demande ${manque.join(", ")}`);
+  }
 }
 
 /** Le plan à blanc : outil par outil, ce qui serait appelé, et le compte. Rien n'est appelé. */
@@ -745,7 +782,8 @@ export async function principal(argv, deps = {}) {
   };
   try {
     const a = lireArguments(argv);
-    const options = { autoriser: a.autoriser, seulement: a.seulement };
+    if (a.arguments !== undefined) a.valeurs = lireValeurs(a.arguments);
+    const options = { autoriser: a.autoriser, seulement: a.seulement, valeurs: a.valeurs };
     // L'essai d'anonymisation avant tout : au complet pour un appel réel, l'auto-contrôle seul pour un plan à blanc.
     if (!(a.aBlanc ? autoControle().ok : d.essai())) {
       d.erreur("Relevé impossible : l'essai d'anonymisation (outils/anonymisation.test.mjs) n'est pas vert. Aucun appel n'a été fait.");
@@ -776,6 +814,7 @@ export async function principal(argv, deps = {}) {
     const versions = [...new Set(vivants.map((x) => (typeof x.version === "string" && VERSION.test(x.version) && x.version.toLowerCase() !== "latest" ? x.version : "")))];
     if (versions.length > 1) throw new Illisible("versions mêlées dans la liste des outils");
     version = versions[0] || null;
+    verifierValeurs(vivants, options);
     if (a.aBlanc) {
       montrerPlan(vivants, a.application, options, d.log);
       return 0;
