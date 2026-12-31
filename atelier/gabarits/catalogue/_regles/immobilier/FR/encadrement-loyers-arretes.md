@@ -67,7 +67,7 @@ Chaque territoire a son arrêté. Il fixe les loyers de référence par secteur,
 
 - Donner le numéro de l'arrêté et le secteur quand le tableau ou la liste le permet.
 - Là où il faut une carte ou un simulateur, donner l'adresse et demander à l'équipe le résultat.
-- Demander à l'équipe le montant du loyer de référence : il n'est pas dans cette règle.
+- Lire le montant du loyer de référence avec `loyer_reference` si l'agent a cet outil, le demander à l'équipe sinon : il n'est pas dans cette règle.
 
 ## Ce que l'agent doit refuser ou signaler
 
