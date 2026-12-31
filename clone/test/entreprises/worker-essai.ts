@@ -19,6 +19,18 @@ interface Reglages {
   pendant?: { reste: number; jouer: () => void };
 }
 
+/** Ce qu'un essai glisse entre la lecture et l'écriture d'une instance : joué une fois, quand un texte de ce lien se chiffre. */
+const GLISSES = new WeakMap<DurableObjectState, { ou: string; jouer: () => void }>();
+const chiffrer = Magasin.prototype.c;
+Magasin.prototype.c = async function (texte, ou) {
+  const g = GLISSES.get(this.ctx);
+  if (g?.ou === ou) {
+    GLISSES.delete(this.ctx);
+    g.jouer();
+  }
+  return chiffrer.call(this, texte, ou);
+};
+
 export class Entreprise extends DeProduction {
   readonly #r: Reglages;
   constructor(ctx: DurableObjectState, env: Env) {
@@ -48,6 +60,11 @@ export class Entreprise extends DeProduction {
   /** Des écritures glissées dans l'instance à sa énième lecture de l'heure : ce qu'une autre requête ferait à ce moment. */
   async essaiPendant(reste: number, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
     this.#r.pendant = { reste, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) };
+  }
+
+  /** Des écritures glissées pendant que le texte de ce lien se chiffre : après ce que l'instance a lu, avant ce qu'elle écrit. */
+  async essaiAuChiffrement(ou: string, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
+    GLISSES.set(this.ctx, { ou, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) });
   }
 
   async essaiAlarme(): Promise<number | null> {

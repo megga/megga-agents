@@ -2,7 +2,8 @@
 // sa ligne du journal et ce qu'il entraîne, dans la transaction de celui qui l'appelle.
 //
 // Quand la main quitte l'agent, les messages qui attendaient un tour reçoivent leur marque : ni le retour de la main ni une relance
-// ne font partir de tour sur eux, l'agent répond au message suivant de la personne.
+// ne font partir de tour sur eux, l'agent répond au message suivant de la personne. Tant que personne ne prend une conversation à
+// répondre, un mot d'alerte y fait encore partir le texte de l'entreprise (arrivee.ts).
 //
 // En E2, la prise et la remise n'ont pas de route : l'équipe les joue en E4, avec la reprise par l'alarme et la fermeture.
 
@@ -20,6 +21,11 @@ type Etat = "agent" | "a_repondre" | "humain" | "close";
 const journal = (m: Magasin, conversation: number, de: Etat, vers: Etat, raison: Raison | "remise", par: string | null, le: number) =>
   m.sql("INSERT INTO passages (conversation, de, vers, raison, par, le) VALUES (?, ?, ?, ?, ?, ?)", conversation, de, vers, raison, par, le);
 
+/** Une échéance de la conversation, posée ou reposée de neuf. */
+export function echoir(m: Magasin, conversation: number, genre: "reprise" | "envoi", quand: number, depuis: number): void {
+  m.sql("INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?, ?, ?, ?) ON CONFLICT (conversation, genre) DO UPDATE SET quand = excluded.quand, depuis = excluded.depuis, essais = 0", conversation, genre, quand, depuis);
+}
+
 /** Ce qui attendait un tour n'en aura pas : marqué, et son échéance retirée. */
 export function marquerAttente(m: Magasin, conversation: number, marque: "coupure" | "main"): void {
   m.sql("UPDATE messages SET marque = ? WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL", marque, conversation);
@@ -29,9 +35,17 @@ export function marquerAttente(m: Magasin, conversation: number, marque: "coupur
 /** Ce que porte le signal d'une main à prendre : la personne telle que l'entreprise la connaît, jamais un texte. */
 export const donneesMain = (canal: string, identifiant: string, raison: Raison): string => JSON.stringify({ canal, personne: identifiant, raison });
 
-/** Ce que l'agent avait écrit et qui n'est pas parti ne partira plus. Un texte fixe de l'entreprise part toujours. */
+/** Ce que l'agent avait écrit et qui n'est pas parti ne partira plus. Le texte fixe qui a clos un tour part toujours. */
 export function retenir(m: Magasin, conversation: number, maintenant: number): void {
   m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'agent' AND etat = 'a_envoyer'", maintenant, conversation);
+}
+
+/**
+ * Un humain a la main : le texte d'alerte écrit pendant que la conversation attendait ne part plus, ni sa mention. De tous les textes
+ * fixes, eux seuls n'ont pas de tour.
+ */
+export function retenirAlerte(m: Magasin, conversation: number, maintenant: number): void {
+  m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'regle' AND tour IS NULL AND etat = 'a_envoyer'", maintenant, conversation);
 }
 
 /**
@@ -71,8 +85,8 @@ export function passerARepondre(m: Magasin, p: { conversation: number; personne:
 }
 
 /**
- * Un humain prend la main. Ce que l'agent avait à envoyer est retenu, et son tour en cours est clos tout de suite : la main rendue
- * aussitôt, la réponse qu'il compose ne partirait pas pour autant.
+ * Un humain prend la main. Ce que l'agent avait à envoyer est retenu, comme le texte d'alerte écrit sans lui. Son tour en cours est
+ * clos tout de suite : la main rendue aussitôt, la réponse qu'il compose ne partirait pas pour autant.
  */
 export function prendre(m: Magasin, p: { conversation: number; par: string; reprise_le: number | null; maintenant: number }): boolean {
   return m.ctx.storage.transactionSync(() => {
@@ -85,6 +99,7 @@ export function prendre(m: Magasin, p: { conversation: number; par: string; repr
     journal(m, p.conversation, avant.etat, "humain", "equipe", p.par, p.maintenant);
     marquerAttente(m, p.conversation, "main");
     retenir(m, p.conversation, p.maintenant);
+    retenirAlerte(m, p.conversation, p.maintenant);
     const { canal } = m.sql<{ canal: string }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", avant.personne)[0];
     fermer(m, p.conversation, "main_prise", canal, p.maintenant);
     return true;

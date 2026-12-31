@@ -1060,5 +1060,29 @@
   "usage": "Les tours ouverts, une réserve chacun sous le plafond en argent",
   "requete": "SELECT COUNT(*) FROM tours WHERE clos_le IS NULL",
   "plan": "SCAN tours USING INDEX tours_ouvert"
+ },
+ {
+  "base": "instance",
+  "usage": "Les derniers messages d'une conversation à répondre, à la recherche d'un mot d'alerte",
+  "requete": "SELECT id, sens, regle, texte_c, etat, marque, le FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le texte d'alerte est-il déjà dit depuis le passage de main ; lu seulement quand un mot d'alerte est trouvé",
+  "requete": "SELECT id FROM messages WHERE conversation = ? AND regle = 'alerte' AND etat <> 'retenu' AND le >= ? LIMIT 1",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La prise de main retient le texte d'alerte écrit sans tour, et sa mention",
+  "requete": "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'regle' AND tour IS NULL AND etat = 'a_envoyer'",
+  "plan": "SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La mention qu'une coupure retient reste due",
+  "requete": "UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention')",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
  }
 ]

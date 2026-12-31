@@ -10,14 +10,14 @@
 import { reponseEntreprise } from "../../../commun/autonomie";
 import type { Connu, Message, ReponseModele } from "../../../commun/modele";
 import { empreintesDe, tirerSecret } from "../porte/routage";
-import { ATTENTE_MESSAGES } from "./arrivee";
+import { ATTENTE_MESSAGES, RECUS } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
 import { controler, type MotifControle } from "./controle";
 import { type Contexte, conversationDe, envoyer, type Personne, personneDuTour } from "./envoi";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
-import { donneesMain, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
+import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
 import { compter, depenser, FIL_SIGNES, garderReserve, type Plafond, plafondAtteint, reserveDe, reserveTour, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
@@ -72,16 +72,9 @@ class Perdu extends Error {}
 /** Le tour est déjà clos, ou repris par un autre essai : celui-ci n'écrit que sa dépense. */
 class Tardif extends Error {}
 
-/** Une échéance de la conversation, posée ou reposée de neuf. */
-function echoir(m: Magasin, conversation: number, genre: "reprise" | "envoi", quand: number, depuis: number): void {
-  m.sql("INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?, ?, ?, ?) ON CONFLICT (conversation, genre) DO UPDATE SET quand = excluded.quand, depuis = excluded.depuis, essais = 0", conversation, genre, quand, depuis);
-}
 const oublier = (m: Magasin, conversation: number, genre: string) => m.sql("DELETE FROM echeances WHERE conversation = ? AND genre = ?", conversation, genre);
 
 // ---------- L'ouverture ----------
-
-/** Les états d'un message que la personne a reçu. */
-const RECUS = ["envoye", "remis", "lu"];
 
 interface Entrant {
   id: number;

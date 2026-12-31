@@ -4,7 +4,7 @@
 import type { Env } from "../env";
 import { CANAUX, type Canal } from "./arrivee";
 import { Depasse, type Magasin } from "./magasin";
-import { donneesMain, passerARepondre, retenir } from "./main";
+import { donneesMain, passerARepondre, retenir, retenirAlerte } from "./main";
 
 /** Ce que partagent les étapes d'un tour. */
 export interface Contexte {
@@ -53,23 +53,26 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
   const p = await personneDuTour(m, c.personne);
   if (!Object.hasOwn(CANAUX, p.canal)) throw new Error("canal sans envoi");
   let coupee: boolean;
-  let agent: boolean;
-  const relire = () => ({ coupee: m.coupee(), agent: conversationDe(m, conversation).etat === "agent" });
+  let etat: string;
+  const relire = () => ({ coupee: m.coupee(), etat: conversationDe(m, conversation).etat });
   await m.ecrire(
     () => {
-      ({ coupee, agent } = relire());
-      return coupee && agent ? [{ table: "signaux", texte: donneesMain(p.canal, p.identifiant, "coupure") }] : [];
+      ({ coupee, etat } = relire());
+      return coupee && etat === "agent" ? [{ table: "signaux", texte: donneesMain(p.canal, p.identifiant, "coupure") }] : [];
     },
     ([signal]) => {
       const vu = relire();
-      if (vu.coupee !== coupee || vu.agent !== agent) throw new Depasse();
+      if (vu.coupee !== coupee || vu.etat !== etat) throw new Depasse();
       const maintenant = x.horloge();
-      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, les textes de l'entreprise partent.
-      if (!coupee && !agent) retenir(m, conversation, maintenant);
+      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, le texte fixe qui a clos un tour part.
+      if (!coupee && etat !== "agent") retenir(m, conversation, maintenant);
+      if (!coupee && etat === "humain") retenirAlerte(m, conversation, maintenant);
       const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
       if (coupee && dus.length) {
+        // La personne n'a pas lu la mention : elle reste due.
+        m.sql("UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention')", conversation);
         m.sql("UPDATE messages SET etat = 'retenu', motif = 'coupure', maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer'", maintenant, conversation);
-        if (agent) passerARepondre(m, { conversation, personne: c.personne, raison: "coupure", signal, maintenant });
+        if (etat === "agent") passerARepondre(m, { conversation, personne: c.personne, raison: "coupure", signal, maintenant });
       } else
         for (const { id } of dus) {
           const partie = m.ecrites(
