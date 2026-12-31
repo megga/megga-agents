@@ -159,6 +159,11 @@ describe("get_deal : une affaire et ses champs personnalisés", () => {
     expect((await recues()).filter((x) => /persons|organizations/.test(x))).toEqual([]);
   });
 
+  it("« custom_fields » à null, comme sur un compte sans champ personnalisé (relevé du 31.12.2026) : « champs » vide", async () => {
+    await regler({ pdAffaireChampsNuls: true });
+    expect(await lu("get_deal", { id: 11 })).toEqual({ ...AFFAIRE_11, person: "Ada Essai", organization: "Essai SA", champs: {} });
+  });
+
   it("sans la liste des champs, ou sans les valeurs : une erreur, jamais une affaire aux champs vides", async () => {
     for (const [d, attendu] of [
       [{ pdIllisible: ["/api/v2/dealFields"] }, { texte: "Pipedrive returned a response that is not JSON", erreur: true }],

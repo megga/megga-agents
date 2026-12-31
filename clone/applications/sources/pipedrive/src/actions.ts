@@ -765,7 +765,8 @@ export const actions = [
       // affaire aux champs incomplets.
       if (has_more) throw new Error("This Pipedrive account has more than 500 deal fields; the deal cannot be read with all its fields");
       const a = un(lue, "the deal");
-      const valeurs = a.custom_fields;
+      // null, vu sur un vrai compte sans champ personnalisé (relevé du 31.12.2026) : aucune valeur. Absent, toujours une erreur.
+      const valeurs = a.custom_fields === null ? {} : a.custom_fields;
       if (!valeurs || typeof valeurs !== "object" || Array.isArray(valeurs)) throw INCONNUE("the deal");
       const [tunnel, personne, organisation] = [entier(a.pipeline_id), entier(a.person_id), entier(a.org_id)];
       const nomDe = async (chemin: string, quoi: string) => texte(un(await pipedrive(jeton, "GET", chemin), quoi).name) || undefined;
