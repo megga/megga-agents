@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { enteteCompte, useCompteOnglet } from "@/components/clone/compte-onglet";
 import { cleSaisie, cleTransmis, Panne } from "@/components/clone/etats";
-import { useAgents, VisageAgent } from "@/components/clone/agents";
+import { useAgents } from "@/components/clone/agents";
 import { ConfieeEnCours, LigneConfiee } from "@/components/clone/confiee";
 import { aEnvoyerDe, COLONNE, CloneEcrit, FIL, Interlocuteur, type MenuBulle, MESSAGE_MAX, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { type Ouverture, useMenuContexte } from "@/components/clone/menu-contexte";
-import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
+import { useProfilClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { envoisRetrouves, fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
@@ -174,7 +174,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   const compte = useCompteOnglet();
   const saisieGardee = compte ? cleSaisie(compte, agent?.id) : null;
   const transmisGardes = compte ? cleTransmis(compte, agent?.id) : null;
-  const { agents, versions, relire: relireAgents } = useAgents();
+  const { agents, relire: relireAgents } = useAgents();
   // Un texte remis par un agent est arrivé dans la saisie : le brouillon gardé du clone le suit, au lieu d'être écrasé.
   const transmisRecu = useRef(false);
   /** Une page de cette conversation, ou null ; l'agent disparu, la liste des agents est relue et l'écran le dit. */
@@ -813,7 +813,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
               {TC.plusAnciens}
             </button>
           )}
-          {illisible ? (
+          {illisible && (
             <Panne
               texte={TC.conversationIndisponible}
               reessayer={() => {
@@ -821,8 +821,6 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 charger();
               }}
             />
-          ) : (
-            charge && !echanges.length && (agent ? <VisageAgent agent={agent} className="flotte mx-auto mt-[12vh] size-[120px]" version={versions[agent.id]} /> : <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />)
           )}
           {echanges.map((m, i) => (
             <Fragment key={m.cle ?? m.id}>
@@ -871,6 +869,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 {/* Un échange fait seulement de tâches confiées n'a pas de bulle. */}
                 {(m.texte.trim() || m.cartes?.length || m.routines?.length || m.choix?.length || !m.confiees?.length) && (
                   <MessageClone
+                    visage={i === echanges.length - 1 ? "vit" : undefined}
                     cible={typeof m.id === "number" ? cibleMessage(m.id) : undefined}
                     menu={menuDe(TC.menuMessage.de(agent ? agent.prenom : profil.nom), [m.texte.trim() ? m.texte : "", ...phrasesDesRoutines(m.routines ?? [])].filter(Boolean).join("\n\n"), undefined, true)}
                     cartes={

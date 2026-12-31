@@ -301,7 +301,8 @@
 @keyframes flotte {
   50% { transform: translateY(-8px); }
 }
-.flotte { animation: flotte 3.4s ease-in-out infinite; }
+/* Là où une mascotte vit (components/clone/visages/visage.tsx), elle ne monte ni ne descend. */
+.flotte:not([data-visage]) { animation: flotte 3.4s ease-in-out infinite; }
 /* La fenêtre « Confirmez votre identité » (la toile, .c-etape et .c-meth.attente) : une étape arrive de la droite ; la clé
    attendue bat doucement. */
 @keyframes etape-preuve {

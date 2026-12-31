@@ -502,7 +502,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       onPointerDown={menu.onPointerDown}
       className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-choisi" : "hover:bg-c-eleve"}`}
     >
-      <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
+      <VisageClone place="barre" className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
         <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{enPause ? TC.prevu.enPause : TC.votreClone}</span>
@@ -589,7 +589,7 @@ function ListeAgents({ autres, menuDe, chemin, fermerListe }: { autres: AgentVu[
                 aria-current={ici ? "page" : undefined}
                 className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-choisi @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
-                <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
+                <VisageAgent agent={a} place="barre" className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
                   <b className="truncate text-[14.5px] leading-5 font-[600]">{a.prenom}</b>
                   <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{specialiteDe(a)}</span>

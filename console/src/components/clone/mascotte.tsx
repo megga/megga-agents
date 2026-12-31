@@ -10,6 +10,7 @@ import visageNilo from "./mascottes/visage-nilo.webp";
 import visageOuma from "./mascottes/visage-ouma.webp";
 import visageTilo from "./mascottes/visage-tilo.webp";
 import visageZephi from "./mascottes/visage-zephi.webp";
+import { type Vie, VisageVivant } from "./visages/visage";
 
 // Le clone du titulaire, tel que la toile le montre : sa mascotte, son nom et sa couleur. La mascotte (ou l'avatar et son
 // prénom) est celle choisie à l'onboarding (lot 6), que la porte garde (GET /profil) ; Zephi à défaut, comme la toile. Sa
@@ -41,17 +42,29 @@ export function useProfilClone(): Profil {
   return useContext(ProfilContexte);
 }
 
+const SommeilContexte = createContext(false);
+
+/** Le clone est en pause : tous ses visages ont les yeux fermés, sans que chaque écran ait à le dire (agents.tsx). */
+export const FournirSommeil = SommeilContexte.Provider;
+
+/** Le visage d'une mascotte : une image fixe ; à une place où il vit (visages/regie.ts), la même image, animée. */
+export function VisageMascotte({ nom, place, vit, humeur, className }: Partial<Vie> & { nom: Mascotte; className: string }) {
+  const v = VISAGES[nom];
+  if (place) return <VisageVivant nom={nom} image={v} place={place} vit={vit} humeur={humeur} className={className} />;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille
+    <img src={v.src} alt="" aria-hidden width={v.width} height={v.height} draggable={false} className={`block flex-none object-contain select-none ${className}`} />
+  );
+}
+
 /** Le visage du clone, carré, à la taille donnée par sa classe : sa mascotte, ou son avatar dans un rond. */
-export function VisageClone({ className = "size-8" }: { className?: string }) {
+export function VisageClone({ className = "size-8", humeur, ...vie }: Partial<Vie> & { className?: string }) {
   const p = useProfilClone();
+  const endormi = useContext(SommeilContexte);
   if (p.avatar)
     return (
       // eslint-disable-next-line @next/next/no-img-element -- l'avatar du titulaire, servi par la console depuis la porte
       <img src="/api/clone/avatar" alt="" aria-hidden draggable={false} className={`block flex-none rounded-full bg-c-champ object-cover select-none ${className}`} />
     );
-  const v = VISAGES[p.mascotte ?? "Zephi"];
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- une image fixe, petite, déjà à sa taille
-    <img src={v.src} alt="" aria-hidden width={v.width} height={v.height} draggable={false} className={`block flex-none object-contain select-none ${className}`} />
-  );
+  return <VisageMascotte nom={p.mascotte ?? "Zephi"} className={className} humeur={humeur ?? (endormi ? "dort" : undefined)} {...vie} />;
 }
