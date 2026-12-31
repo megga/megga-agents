@@ -4,7 +4,9 @@
 // Des données inventées seulement. La clé : DEEPSEEK_API_KEY, ou celle que pose le mandataire de la session. Le plafond :
 // SIMULATION_SOLDE_MIN, le solde (en dollars) sous lequel plus rien ne part ; relu chez DeepSeek au départ puis en route.
 
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const HOTE = "https://api.deepseek.com";
 const MODELE = process.env.SIMULATION_MODELE || "deepseek-flash";
@@ -146,4 +148,20 @@ export async function relever(requete: Request): Promise<Response> {
   mkdirSync(DOSSIER, { recursive: true });
   appendFileSync(new URL(`releve-${process.env.SIMULATION_NOM || "sans-nom"}.jsonl`, DOSSIER), `${JSON.stringify(await requete.json())}\n`);
   return json({ ok: true });
+}
+
+/**
+ * Les cas de l'évaluation des entreprises (entreprises/evaluation/README.md), en texte : la liaison `EVALUATION` des essais, qui ne
+ * lisent pas le disque. `EVALUATION_DOSSIER` nomme un autre dossier, au même format, gardé hors de tout dépôt.
+ */
+export function evaluation(): string {
+  const dehors = process.env.EVALUATION_DOSSIER;
+  if (dehors && !isAbsolute(dehors)) throw new Error("EVALUATION_DOSSIER : un chemin entier");
+  const dossier = dehors || fileURLToPath(new URL("../entreprises/evaluation/", import.meta.url));
+  const lire = (f: string) => JSON.parse(readFileSync(join(dossier, f), "utf8"));
+  const cas = readdirSync(dossier)
+    .filter((f) => f.endsWith(".json") && f !== "configs.json")
+    .sort()
+    .flatMap((f) => (lire(f).cas as Record<string, unknown>[]).map((c) => ({ ...c, fichier: f.replace(/\.json$/, "") })));
+  return JSON.stringify({ configs: lire("configs.json").configs, cas, passages: Number(process.env.EVALUATION_PASSAGES || "3"), seul: process.env.EVALUATION_FICHIER || null, modele: MODELE });
 }

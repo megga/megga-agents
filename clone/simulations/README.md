@@ -9,6 +9,7 @@ Des personnes inventées se servent du clone, avec le vrai moteur et de fausses 
 | De longues conversations : retenir, corriger, changer d'avis, cloisons entre agents, demande confiée | `conversations-*.sim.ts` |
 | La même mémoire, confirmée dans le portrait | `memoire.sim.ts` |
 | Des routines matin après matin : pause, reprise, consigne corrigée, arrêt | `routines.sim.ts` |
+| L'agent d'une entreprise, cas par cas (`entreprises/evaluation/README.md`) | `entreprises.sim.ts` |
 | Deux ans de calendrier dans huit fuseaux, sans modèle | `calendrier.sim.ts` |
 
 ## Lancer
