@@ -287,8 +287,8 @@ describe("les workflows de W6 : relus au chargement", () => {
 
   it("une seule lecture d'application par workflow, en premier ; les outils de MEGGA après", () => {
     const attendus: Record<string, string[]> = {
-      // Le lot E du plan 29 (version 2) : le rappel facultatif dans l'agenda, entre la relance rédigée et son mail (test/workflows-e.test.ts).
-      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_creer_evenement", "clone_envoyer_mail"],
+      // Le lot E du plan 29 : le rappel facultatif dans l'agenda, après le mail depuis la version 3 (test/workflows-e.test.ts).
+      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_envoyer_mail", "clone_creer_evenement"],
       "customer-service.relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
       "specialized-chief-of-staff.resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
       "project-management-meeting-notes-specialist.taches-compte-rendu": ["geste_gestion_projet__creer_tache"],
