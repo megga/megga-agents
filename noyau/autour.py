@@ -116,6 +116,7 @@ class Autour:
         """Après l'effacement d'une personne (noyau/effacement.py) : rien d'elle ne reste en mémoire."""
         self._sessions.pop(personne, None)
         getattr(self, "_roles", {}).pop(personne, None)
+        self.plafond.oublier(personne)
 
     async def oublier(self, personne: str) -> None:
         """La conversation de cette personne repart à neuf (une nouvelle session d'Agno) : ses anciens tours ne sont plus

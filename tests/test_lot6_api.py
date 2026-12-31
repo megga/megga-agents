@@ -1,6 +1,7 @@
 """Lot 6.6 : l'entrée par API. Un logiciel parle à l'agent d'un client et reçoit sa réponse, sans WhatsApp."""
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -15,9 +16,11 @@ from atelier import routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, pilotage, stockage, suivi
+from noyau import app as module_app
 from noyau.app import creer
 from noyau.garde import Debit
 from noyau.rappels import outils as outils_rappels
+from noyau.whatsapp import Entrant
 from test_app import FauxAgent, FauxExpediteur, attendre
 from test_lot5 import ADMIN, MEGGA, FaussePorte, FauxModele, conf_exemple, jeton_client, nouveau_client
 
@@ -34,9 +37,9 @@ def agent_api(base_url, conf=None, agent=None, **options):
     return TestClient(app), agent, exp, app
 
 
-def nouvelle_cle(url, logiciel="dossier", par_minute=30):
+def nouvelle_cle(url, logiciel="dossier", par_minute=30, **reglages):
     ident, cle, empreinte = api.nouvelle_cle()
-    assert stockage.ClesApi(url).ajouter(ident, logiciel, empreinte, par_minute)
+    assert stockage.ClesApi(url).ajouter(ident, logiciel, empreinte, par_minute, **reglages)
     return ident, {"authorization": f"Bearer {cle}"}
 
 
@@ -182,6 +185,173 @@ def test_le_debit_par_personne(sqlite):
     assert len(agent.appels) == 3
 
 
+def plafonds_notes(url):
+    """Les plafonds atteints, au journal de l'agent."""
+    return sorted(a["detail"] for a in stockage.Journal(url).alertes(0) if a["genre"] == "plafond")
+
+
+def test_le_plafond_de_l_api_se_regle(sqlite):
+    """Avec WhatsApp, l'API a son plafond du jour ; sans lui, celui du client seulement, sauf réglage."""
+    regle = {"api": {"par_jour": 40}}
+    plafonds = [agent_api(sqlite, conf=c)[3].state.conversations.plafond.api
+                for c in (CONF, SANS_WHATSAPP, {**CONF, **regle}, {**SANS_WHATSAPP, **regle}, {**CONF, "api": {}})]
+    assert plafonds == [1000, None, 40, 40, 1000]
+    for mauvais in (0, 10001):
+        with pytest.raises(ValueError, match="par_jour"):
+            configuration.lire({**CONF, "api": {"par_jour": mauvais}})
+    # Sans réglage, une configuration ne nomme pas la section : une image d'avant la lit toujours
+    assert "api" not in configuration.lire(CONF).model_dump()
+
+
+def test_l_api_ne_prend_pas_la_journee_de_whatsapp(sqlite):
+    t, agent, exp, app = agent_api(sqlite, conf={**CONF, "api": {"par_jour": 2}})
+    _, entete = nouvelle_cle(sqlite)
+    _, autre = nouvelle_cle(sqlite, "site")
+    with t:
+        # Les clés partagent le plafond de l'API, le même refus que celui de la personne
+        reponses = [t.post("/api/messages", headers=h, json={"personne": f"p{i}", "texte": "x"}) for i, h in enumerate((entete, autre, entete, autre))]
+        assert [r.status_code for r in reponses] == [200, 200, 429, 429]
+        assert reponses[2].json()["erreur"] == "plafond du jour atteint" and reponses[2].headers["retry-after"] == str(reponses[2].json()["attente"])
+
+        async def whatsapp():
+            app.state.conversations.recevoir(Entrant(id="w1", de="+41790000000", texte="Bonjour", envoye=time.time(), genre="text"))
+
+        t.portal.call(whatsapp)
+        t.portal.call(attendre(app))
+    assert len(agent.appels) == 3 and len(exp.envois) == 1
+    assert plafonds_notes(sqlite) == ["api"]
+    assert stockage.Etats(sqlite).lire("", "plafond:api")["n"] == 2 and stockage.Etats(sqlite).lire("", "plafond:client")["n"] == 3
+
+
+def test_le_plafond_du_jour_d_une_cle(sqlite):
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite, par_jour=2)
+    _, autre = nouvelle_cle(sqlite, "site")
+    with t:
+        statuts = [t.post("/api/messages", headers=h, json={"personne": f"p{i}", "texte": "x"}).status_code
+                   for i, h in enumerate((entete, entete, entete, autre, autre, autre))]
+    assert statuts == [200, 200, 429, 200, 200, 200]  # une clé sans plafond n'en a pas d'autre que ceux de tous
+    assert plafonds_notes(sqlite) == ["cle"]
+
+
+def test_le_plafond_d_une_cle_survit_au_sommeil(sqlite):
+    ident, entete = nouvelle_cle(sqlite, par_jour=1)
+    debut, statuts = time.time(), []
+    for personne in ("p1", "p2", "p3"):  # le conteneur s'endort après chacune
+        t, *_ = agent_api(sqlite)
+        with t:
+            statuts.append(t.post("/api/messages", headers=entete, json={"personne": personne, "texte": "x"}).status_code)
+    assert statuts == [200, 429, 429] and plafonds_notes(sqlite) == ["cle"]
+    compte = stockage.Etats(sqlite).lire("", f"plafond:cle:{ident}")
+    assert compte["n"] == 1 and debut <= compte["vu"] <= time.time()
+
+
+async def en_attente(app, entete, personnes, fois, avant_les_tours=lambda: None):
+    """`fois` requêtes par personne, toutes arrivées avant le premier tour, puis une de plus ; rend leurs réponses."""
+    verrous = app.state.conversations._verrous
+    async with (app.router.lifespan_context(app),
+                httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent") as t):
+        def envoyer(personne):
+            return t.post("/api/messages", headers=entete, json={"personne": personne, "texte": "x"})
+
+        async with contextlib.AsyncExitStack() as files:
+            for p in personnes:
+                await files.enter_async_context(app.state.conversations._a_son_tour(f"api:dossier:{p}"))
+            envois = [asyncio.create_task(envoyer(p)) for p in personnes for _ in range(fois)]
+            while sum(n for _, n in verrous.values()) < len(personnes) * (fois + 1):
+                await asyncio.sleep(0.01)
+            avant_les_tours()
+        return await asyncio.gather(*envois), await envoyer(personnes[0])
+
+
+@pytest.mark.parametrize("nom, conf, par_jour", [("cle", SANS_WHATSAPP, 2), ("api", {**CONF, "api": {"par_jour": 2}}, None)], ids=["cle", "api"])
+def test_des_requetes_ensemble_s_arretent_au_plafond(sqlite, nom, conf, par_jour):
+    t, agent, _, app = agent_api(sqlite, conf=conf)
+    _, entete = nouvelle_cle(sqlite, par_minute=10, par_jour=par_jour)
+    app.state.conversations.debit.maximum = 5
+    reponses, suivante = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1", "p2"), 5), 30))
+    refus = [r for r in reponses if r.status_code != 200]
+    assert len(refus) == 8 and len(agent.appels) == 2
+    # Dix requêtes ont rempli les débits, huit n'ont pas eu lieu : la suivante trouve de la place, et le plafond
+    for r in (*refus, suivante):
+        assert r.status_code == 429 and r.json()["erreur"] == "plafond du jour atteint"
+        assert r.headers["retry-after"] == str(r.json()["attente"]) and abs(r.json()["attente"] - (86400 - time.time() % 86400)) < 60
+    assert plafonds_notes(sqlite) == [nom]
+
+
+def test_l_enveloppe_vide_arrete_les_requetes_en_attente(sqlite):
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    reponses, _ = asyncio.run(asyncio.wait_for(
+        en_attente(app, entete, ("p1",), 3, lambda: setattr(app.state.conversations.plafond, "suspendu", True)), 30))
+    assert [(r.status_code, r.json()) for r in reponses] == [(503, {"erreur": "cet agent ne répond pas pour le moment"})] * 3
+    assert agent.appels == [] and plafonds_notes(sqlite) == []
+
+
+def test_l_agent_demarre_sans_ses_comptes(sqlite, monkeypatch):
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+
+    def muette(*_):
+        raise OSError("base muette")
+
+    monkeypatch.setattr(app.state.conversations.plafond.etats, "par_prefixe", muette)
+    with t:
+        assert t.post("/api/messages", headers=entete, json={"personne": "p1", "texte": "x"}).status_code == 200
+
+
+@pytest.mark.parametrize("ratees", [0, 4])
+def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatch, ratees):
+    """En arrière-plan, aux délais de RELECTURE_COMPTES_S, le dernier répété ; jamais quand le démarrage l'a réussie."""
+    _, _, _, app = agent_api(sqlite)
+    p, delais, lectures, sleep = app.state.conversations.plafond, [], [], asyncio.sleep
+    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (0.001, 0.002))
+    p.etats.ecrire("+41790000001", "tours_jour", {"jour": time.strftime("%Y-%m-%d", time.gmtime()), "n": 3})
+    par_prefixe = p.etats.par_prefixe
+
+    def lire(prefixe):
+        lectures.append(prefixe)
+        if len(lectures) <= ratees:
+            raise OSError("base muette")
+        return par_prefixe(prefixe)
+
+    async def dormir(delai, *a):
+        if delai in (0.001, 0.002):
+            delais.append(delai)
+        await sleep(delai, *a)
+
+    async def demarrer():
+        async with app.router.lifespan_context(app):
+            while "+41790000001" not in p._personnes:
+                await sleep(0.01)
+            await sleep(0.05)
+
+    monkeypatch.setattr(p.etats, "par_prefixe", lire)
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    asyncio.run(asyncio.wait_for(demarrer(), 20))
+    assert delais == [0.001, 0.002, 0.002, 0.002][:ratees] and lectures == ["tours_jour"] * (ratees + 1) + ["plafond:"]
+
+
+def test_la_relecture_des_comptes_s_arrete_avec_le_noyau(sqlite, monkeypatch):
+    _, _, _, app = agent_api(sqlite)
+    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (3600.0,))
+
+    def muette(*_):
+        raise OSError("base muette")
+
+    def relectures():
+        return [t for t in asyncio.all_tasks() if "relire_les_comptes" in repr(t)]
+
+    async def vivre():
+        async with app.router.lifespan_context(app):
+            en_marche = len(relectures())
+        await asyncio.sleep(0)
+        return en_marche, len(relectures())
+
+    monkeypatch.setattr(app.state.conversations.plafond.etats, "par_prefixe", muette)
+    assert asyncio.run(asyncio.wait_for(vivre(), 20)) == (1, 0)
+
+
 def test_le_debit_libre_et_attente():
     d = Debit(maximum=2, fenetre=60)
     assert d.libre("a", 0) and d.attente("a", 0) == 1
@@ -297,7 +467,7 @@ def test_les_cles_par_les_routes_internes(sqlite):
     corps = {"id": "0123456789ab", "logiciel": "dossier", "empreinte": empreinte, "par_minute": 10}
     assert t.post("/interne/cles", json=corps).status_code == 401
     assert t.post("/interne/cles", headers={"x-megga-interne": "autre"}, json=corps).status_code == 401
-    assert t.post("/interne/cles", headers=interne, json=corps).json() == {"id": "0123456789ab", "logiciel": "dossier", "par_minute": 10}
+    assert t.post("/interne/cles", headers=interne, json=corps).json() == {"id": "0123456789ab", "logiciel": "dossier", "par_minute": 10, "par_jour": None}
     assert t.post("/interne/cles", headers=interne, json=corps).status_code == 409
     for mauvais in ({**corps, "id": "x"}, {**corps, "logiciel": "Dossier Patients"}, {**corps, "empreinte": cle},
                     {**corps, "par_minute": 0}, {**corps, "par_minute": "10"}, {"id": "0123456789ac"}):
@@ -309,6 +479,28 @@ def test_les_cles_par_les_routes_internes(sqlite):
     assert t.delete("/interne/cles/0123456789ab", headers=interne).json() == {"id": "0123456789ab", "retiree": True}
     assert t.delete("/interne/cles/0123456789ab", headers=interne).json()["retiree"] is False
     assert t.post("/api/messages", headers={"authorization": f"Bearer {cle}"}, json={"personne": "p1", "texte": "x"}).status_code == 401
+
+
+def test_les_cles_portent_leur_plafond_du_jour(sqlite):
+    t, *_ = agent_api(sqlite)
+    interne = {"x-megga-interne": "interne"}
+    corps = {"id": "0123456789ab", "logiciel": "dossier", "empreinte": api.nouvelle_cle()[2]}
+    r = t.post("/interne/cles", headers=interne, json={**corps, "par_jour": 200})
+    assert r.json() == {"id": "0123456789ab", "logiciel": "dossier", "par_minute": 30, "par_jour": 200}
+    for mauvais in (0, 10001, "200", True):
+        assert t.post("/interne/cles", headers=interne, json={**corps, "id": "0123456789ac", "par_jour": mauvais}).status_code == 400
+    # Chez le client, par la commande
+    lignes = []
+    assert cles.principal(["creer", "site", "5", "--par-jour", "300"], {"DATABASE_URL": sqlite}, lignes.append) == 0
+    assert cles.principal(["creer", "caisse", "--par-jour", "400"], {"DATABASE_URL": sqlite}, lignes.append) == 0
+    assert cles.principal(["creer", "autre"], {"DATABASE_URL": sqlite}, lignes.append) == 0
+    for mauvais in (["--par-jour"], ["--par-jour", "0"], ["--par-jour", "beaucoup"]):
+        assert cles.principal(["creer", "site", *mauvais], {"DATABASE_URL": sqlite}, lignes.append) == 2, mauvais
+    liste = t.get("/interne/cles", headers=interne).json()["cles"]
+    assert [(c["logiciel"], c["par_minute"], c["par_jour"]) for c in liste] == [("dossier", 30, 200), ("site", 5, 300), ("caisse", 30, 400), ("autre", 30, None)]
+    lignes.clear()
+    assert cles.principal(["lister"], {"DATABASE_URL": sqlite}, lignes.append) == 0
+    assert "5/min  300/jour  créée" in lignes[1] and "jour" not in lignes[3]
 
 
 def test_la_commande_chez_le_client(sqlite):
@@ -622,7 +814,7 @@ def test_les_cles_sous_postgres():
     ident, cle, empreinte = api.nouvelle_cle()
     assert c.ajouter(ident, "dossier", empreinte, 5)
     assert not c.ajouter(ident, "dossier", empreinte, 5)
-    assert c.par_empreinte(api.empreinte(cle)) == {"id": ident, "logiciel": "dossier", "par_minute": 5}
+    assert c.par_empreinte(api.empreinte(cle)) == {"id": ident, "logiciel": "dossier", "par_minute": 5, "par_jour": None}
     assert c.retirer(ident) and c.par_empreinte(empreinte) is None
 
 
@@ -691,7 +883,7 @@ def test_une_place_de_cle_est_rendue_si_le_tour_n_a_pas_lieu(sqlite):
     conv = app.state.conversations
     origine = conv.repondre_api
 
-    async def deja_pris(personne, texte, role="public"):  # une autre requête de la même personne a pris la dernière place
+    async def deja_pris(personne, texte, role="public", **_):  # une autre requête de la même personne a pris la dernière place
         return None
 
     conv.repondre_api = deja_pris
