@@ -6,10 +6,12 @@
   modèle (protège la facture d'un client contre une boucle ou un abus).
 - Un plafond par jour pour les personnes qui ne sont pas les gens du client (visiteurs,
   partenaires, logiciels) : par personne, et pour tout le client.
+- Un corps JSON trop imbriqué pour être lu est refusé comme un corps illisible.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import time
@@ -46,6 +48,14 @@ def crochet_secrets(run_output) -> None:
     """Crochet de sortie d'Agno : masque les secrets de la réponse."""
     if isinstance(getattr(run_output, "content", None), str):
         run_output.content = masquer_secrets(run_output.content)
+
+
+def lire_json(brut) -> object:
+    """Le JSON d'un corps reçu ; ValueError s'il est illisible, ou trop imbriqué pour être lu."""
+    try:
+        return json.loads(brut)
+    except RecursionError as e:
+        raise ValueError("JSON trop imbriqué") from e
 
 
 TROP = "Vous m'écrivez beaucoup en peu de temps. Je reprends dans quelques minutes."

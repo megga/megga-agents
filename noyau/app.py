@@ -39,7 +39,8 @@ Routes :
   GET  /sante     l'état du conteneur, sans rien de privé
   GET  /whatsapp  l'abonnement du webhook de Meta (chez le client ; chez MEGGA, la porte s'en charge)
   POST /whatsapp  un webhook de Meta, transmis tel quel (corps et signature) ; sans numéro configuré, 404
-  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md)
+  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md) ; toujours en JSON
+                      (no-store, nosniff)
   POST /site/bien      le site signale un bien entré en ligne {reference} : rapprochement et réseau (clé SITE_CLE)
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
@@ -174,6 +175,7 @@ from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
 from . import credit
+from . import garde
 from . import licence as licences
 from . import panneau
 from . import phrases
@@ -910,7 +912,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not signature_valide(corps, requete.headers.get("x-hub-signature-256"), secret):
             return Response("signature", status_code=401)
         try:
-            evenement = json.loads(corps)
+            evenement = garde.lire_json(corps)
         except ValueError:
             return Response("corps", status_code=400)
         # Rejoué par la porte (un webhook qu'elle a gardé pendant une panne du conteneur) : lu jusqu'à 24 heures après.
@@ -956,12 +958,22 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Meta veut une réponse rapide : le tour se poursuit après.
         return Response(f"reçu {lus}", media_type="text/plain")
 
+    # Une réponse que personne ne garde, et dont le type ne se devine pas.
+    sans_garde = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
+
     def erreur(statut: int, message: str, entetes: dict | None = None, **autres) -> JSONResponse:
-        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers=entetes)
+        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers={**sans_garde, **(entetes or {})})
 
     @app.post("/api/messages")
     async def api_messages(requete: Request):
         """Un logiciel parle à l'agent : la réponse vient dans la même requête (noyau/api.py, docs/api.md)."""
+        try:
+            return await message_par_api(requete)
+        except Exception as e:  # le logiciel lit du JSON, sans rien de l'erreur
+            log.error("message par API en échec (%s) : %s", conf.id, _message(e))
+            return erreur(500, "l'agent n'a pas pu répondre")
+
+    async def message_par_api(requete: Request) -> JSONResponse:
         if licence_echue():
             return erreur(503, "licence échue")
         if cles_api is None:
@@ -977,7 +989,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > entree_api.CORPS_MAX:
                 return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict) or set(donnees) - {"personne", "texte"}:
@@ -1015,7 +1027,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
-        return {"reponse": reponse}
+        return JSONResponse({"reponse": reponse}, headers=sans_garde)
 
     async def site(requete: Request, relations_requises: bool = True, corps_max: int = entree_api.CORPS_MAX):
         """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus. Sans
@@ -1037,7 +1049,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > corps_max:
                 return None, None, erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return None, None, erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict):
@@ -1801,7 +1813,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             morceaux.append(morceau)
         brut = b"".join(morceaux)
         try:
-            corps = json.loads(brut)
+            corps = garde.lire_json(brut)
         except ValueError:
             corps = None
         if not isinstance(corps, dict):
@@ -1835,7 +1847,6 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
     remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))
-    sans_garde = {"cache-control": "no-store"}
     bornes_jeton = dictees.Bornes(dictees.DEBITS_JETON, rendus=(2,))
     bornes_propre = dictees.Bornes(dictees.DEBITS_PROPRE)
 
@@ -1920,7 +1931,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if len(corps) > entree_api.CORPS_MAX:
             return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(corps)
+            donnees = garde.lire_json(corps)
         except ValueError:
             return erreur(400, "corps : du JSON")
         numero = str((donnees or {}).get("numero") or "").strip() if isinstance(donnees, dict) else ""
@@ -1968,7 +1979,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     async def corps_json(requete: Request) -> dict:
         try:
-            d = json.loads(await requete.body() or b"{}")
+            d = garde.lire_json(await requete.body() or b"{}")
         except ValueError:
             return {}
         return d if isinstance(d, dict) else {}
@@ -2185,7 +2196,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if (refus := cles_lisibles(requete)) is not None:
             return refus
         try:
-            d = await requete.json()
+            d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
             debit = entree_api.par_minute(d.get("par_minute"))
         except (ValueError, KeyError, TypeError):

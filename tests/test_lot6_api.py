@@ -122,6 +122,34 @@ def test_les_refus(sqlite):
     assert t.post("/api/messages", headers=entete, json=bon).status_code == 401
 
 
+def test_un_json_trop_imbrique_est_refuse(sqlite, tmp_path):
+    from test_lot7_4 import CLE_SITE, Monde, serveur
+
+    t, agent, *_ = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    imbrique = b"[" * api.CORPS_MAX  # autant de niveaux que le corps le plus gros accepté
+    with pytest.raises(RecursionError):  # plus que le lecteur de Python n'en descend
+        json.loads(imbrique)
+    r = t.post("/api/messages", headers=entete, content=imbrique)
+    assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
+    assert agent.appels == []
+    app, *_ = serveur(tmp_path, relations=Monde(f"sqlite:///{tmp_path}/fsp.db").relations)
+    r = TestClient(app).post("/site/demande", headers={"authorization": f"Bearer {CLE_SITE}"}, content=imbrique)
+    assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
+
+
+def test_les_reponses_de_l_api_ne_se_gardent_pas(sqlite):
+    t, *_ = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite, par_minute=1)
+    bon = {"personne": "p1", "texte": "Bonjour"}
+    reponses = [t.post("/api/messages", headers=entete, json=bon), t.post("/api/messages", headers=entete, content=b"pas du json"),
+                t.post("/api/messages", json=bon), t.post("/api/messages", headers=entete, json=bon)]
+    entetes = {r.status_code: (r.headers.get("cache-control"), r.headers.get("x-content-type-options")) for r in reponses}
+    assert entetes == {statut: ("no-store", "nosniff") for statut in (200, 400, 401, 429)}
+    # L'attente d'un refus reste dite
+    assert reponses[3].headers["retry-after"] == str(reponses[3].json()["attente"])
+
+
 def test_le_debit_par_cle(sqlite):
     t, agent, *_ = agent_api(sqlite)
     _, entete = nouvelle_cle(sqlite, par_minute=2)
@@ -201,6 +229,27 @@ def test_un_tour_en_echec(sqlite):
     assert r.json() == {"erreur": "l'agent n'a pas pu répondre", "reponse": "Je rencontre un petit souci technique. Je reviens vers vous dès que possible."}
     asyncio.run(attendre(app)())
     assert stockage.Journal(sqlite).totaux(0)["tour_echec"]["nombre"] == 1
+
+
+def test_une_panne_interne_se_dit_en_json(sqlite):
+    class ClesEnPanne:
+        def par_empreinte(self, empreinte):
+            raise OSError("base injoignable")
+
+    async def tour_en_panne(*_, **__):
+        raise RuntimeError("tour interrompu")
+
+    _, entete = nouvelle_cle(sqlite)
+    *_, avant_la_cle = agent_api(sqlite, cles_api=ClesEnPanne())
+    *_, pendant_le_tour = agent_api(sqlite)
+    pendant_le_tour.state.conversations.repondre_api = tour_en_panne
+    for app in (avant_la_cle, pendant_le_tour):
+        # La réponse telle qu'un logiciel la reçoit
+        t = TestClient(app, raise_server_exceptions=False)
+        r = t.post("/api/messages", headers=entete, json={"personne": "p1", "texte": "x"})
+        assert (r.status_code, r.headers["content-type"]) == (500, "application/json")
+        assert r.json() == {"erreur": "l'agent n'a pas pu répondre"}
+        assert (r.headers["cache-control"], r.headers["x-content-type-options"]) == ("no-store", "nosniff")
 
 
 def test_avec_whatsapp_aussi(sqlite):

@@ -124,6 +124,69 @@ test("un conteneur injoignable : 503, sans texte du message dans le journal", as
   assert.ok(!erreurs[0].includes("médical") && !erreurs[0].includes("p1"));
 });
 
+test("chaque réponse de l'API : jamais gardée, jamais devinée", async () => {
+  const e = await env([]);
+  const injoignable = await env([], () => {
+    throw new Error("le conteneur ne répond pas");
+  });
+  const nue = (init) => recevoir(new Request("https://porte/api/cabinet/messages", { headers: { authorization: `Bearer ${CLE}` }, ...init }), e);
+  const avant = console.error;
+  console.error = () => {};
+  let reponses;
+  try {
+    reponses = [
+      await message(e, "cabinet", { personne: "p1", texte: "x" }),
+      await message(e, "cabinet", { texte: "x" }, ""),
+      await message(e, "inconnu", { texte: "x" }),
+      await recevoir(new Request("https://api.megga.ai/admin/clients", { headers: { authorization: "Bearer admin" } }), e),
+      await nue({}),
+      await nue({ method: "POST", body: new ReadableStream({ start: (c) => c.close() }), duplex: "half" }),
+      await message(e, "cabinet", "x".repeat(17 * 1024)),
+      await message(injoignable, "cabinet", { personne: "p1", texte: "x" }),
+    ];
+  } finally {
+    console.error = avant;
+  }
+  const vues = reponses.map((r) => [r.status, r.headers.get("content-type"), r.headers.get("cache-control"), r.headers.get("x-content-type-options")]);
+  assert.deepEqual(vues, [200, 401, 404, 404, 405, 411, 413, 503].map((statut) => [statut, "application/json", "no-store", "nosniff"]));
+});
+
+test("une cellule gelée répond en JSON", async () => {
+  const ctx = {
+    id: { name: "cabinet" },
+    blockConcurrencyWhile: (f) => f(),
+    storage: { get: async (k) => (k === "gel" ? { raison: "bascule" } : undefined), put: async () => {} },
+    container: { running: true, setInactivityTimeout: async () => {} },
+  };
+  const objet = new AgentEurope(ctx, { ADMIN_TOKEN: "admin" });
+  const e = { ...(await env([])), AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => objet }) } };
+  const r = await message(e, "cabinet", { personne: "p1", texte: "x" });
+  assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("retry-after")], [503, "application/json", "60"]);
+  assert.deepEqual([r.headers.get("cache-control"), r.headers.get("x-content-type-options")], ["no-store", "nosniff"]);
+  assert.deepEqual(await r.json(), { erreur: "agent injoignable" });
+});
+
+test("une réponse de l'objet qui n'est pas du JSON : son corps est rendu à la plateforme", async () => {
+  let rendu = false;
+  const corps = new ReadableStream({ cancel: () => { rendu = true; } });
+  const r = await message(await env([], () => new Response(corps, { status: 503, headers: { "content-type": "text/plain" } })), "cabinet", { personne: "p1", texte: "x" });
+  assert.deepEqual([r.status, await r.json(), rendu], [503, { erreur: "agent injoignable" }, true]);
+});
+
+test("un annuaire injoignable répond en JSON", async () => {
+  const annuaire = { prepare: () => { throw new Error("D1 ne répond pas"); } };
+  const avant = console.error;
+  console.error = () => {};
+  let r;
+  try {
+    r = await message({ ...(await env([])), ANNUAIRE: annuaire }, "cabinet", { personne: "p1", texte: "x" });
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual([r.status, r.headers.get("cache-control"), r.headers.get("x-content-type-options")], [503, "no-store", "nosniff"]);
+  assert.deepEqual(await r.json(), { erreur: "agent injoignable" });
+});
+
 test("les clés : jeton d'administration, méthodes et chemins bornés", async () => {
   const journal = [];
   const e = await env(journal);
