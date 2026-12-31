@@ -118,8 +118,11 @@ async function milieu(el: Locator): Promise<Point> {
 }
 const toucher = (page: Page, { doigt }: Ecran, { x, y }: Point) => (doigt ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
 
-/** Le doigt posé, déplacé, relevé. */
-async function glisser(page: Page, de: Point, vers: Point, { tenir = 0 } = {}) {
+/**
+ * Le doigt posé, déplacé, relevé. `arreter` : il s'immobilise avant de se relever, et la page défile sans élan. Sous Linux, un
+ * toucher qui arrête un élan ne fait que l'arrêter : le suivant n'ouvrirait rien.
+ */
+async function glisser(page: Page, de: Point, vers: Point, { tenir = 0, arreter = 0 } = {}) {
   const cdp = await page.context().newCDPSession(page);
   const doigt = (type: "touchStart" | "touchMove" | "touchEnd", p?: Point) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
   await doigt("touchStart", de);
@@ -129,6 +132,7 @@ async function glisser(page: Page, de: Point, vers: Point, { tenir = 0 } = {}) {
       await doigt("touchMove", { x: de.x + ((vers.x - de.x) * i) / 12, y: de.y + ((vers.y - de.y) * i) / 12 });
       await page.waitForTimeout(16);
     }
+  await page.waitForTimeout(arreter);
   await doigt("touchEnd");
   await cdp.detach();
 }
@@ -247,7 +251,7 @@ for (const ecran of [ORDINATEUR, TELEPHONE, PETIT])
         const p = await aCote(page);
         const haut = await hautDe(page);
         const defiler = async () => {
-          if (ecran.doigt) return glisser(page, p, { x: p.x, y: p.y + 160 });
+          if (ecran.doigt) return glisser(page, p, { x: p.x, y: p.y + 160 }, { arreter: 120 });
           await page.mouse.move(p.x, p.y);
           await page.mouse.wheel(0, -160);
         };
