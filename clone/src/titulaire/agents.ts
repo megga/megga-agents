@@ -6,8 +6,10 @@
 // image.
 //
 // Une tâche menée par un agent tourne avec SES consignes et SES outils seulement (le moteur refuse un outil hors de la liste
-// de la tâche). Rien d'autre ne change : chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles,
-// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone.
+// de la tâche). Chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles, la même file « À valider »,
+// à une différence près : une écriture qui partirait seule chez le clone est proposée quand un agent la mène, quel que soit le
+// curseur (moteur.ts, executerOutil) ; la mémoire garde ses propres gardes. Un agent ne fait jamais plus que le clone : ses
+// outils sont pris parmi ceux du clone.
 //
 // Le lien entre spécialiste et application (sous-lot 26.3) : un agent du catalogue ouvre, parmi les services que le clone a
 // branchés, ceux des familles d'applications de son spécialiste (commun/specialistes.ts), et peut proposer de connecter une
@@ -58,11 +60,21 @@ const COULEUR = /^#[0-9a-f]{6}$/;
 
 /** Les outils qu'un agent peut recevoir : ceux du clone, par leur nom. */
 export const OUTILS_AGENT: readonly string[] = OUTILS_CLONE.map((o) => o.nom);
-/** Sans liste donnée, un agent ne fait que lire. */
-const OUTILS_DE_DEPART = OUTILS_CLONE.filter((o) => o.genre === "lire").map((o) => o.nom);
+/** Sans liste donnée, un agent ne fait que lire, sauf ceux des métiers qui proposent. */
+const LECTURES_DE_DEPART: readonly string[] = OUTILS_CLONE.filter((o) => o.genre === "lire").map((o) => o.nom);
+/**
+ * Les métiers (catalogue/_metiers.yaml) dont le spécialiste reçoit au départ les outils du clone (lot A3.1), sauf `retenir`, qui
+ * écrit dans la mémoire sans passer par « À valider » : ses écritures attendent toutes le « oui » du titulaire.
+ */
+const METIERS_QUI_PROPOSENT: readonly string[] = ["immobilier"];
+const PROPOSITIONS_DE_DEPART: readonly string[] = OUTILS_CLONE.filter((o) => o.domaine !== "memoire").map((o) => o.nom);
 
 type SpecialiteGardee = { catalogue: string } | { libre: string };
 type ImageGardee = { mascotte: Mascotte } | { type: string; image: string };
+
+/** Les outils d'un agent créé sans liste, selon sa spécialité ; ceux d'un agent déjà créé ne changent pas. */
+const outilsDeDepart = (s: SpecialiteGardee): readonly string[] =>
+  "catalogue" in s && specialiste(definition(), s.catalogue)?.metiers.some((x) => METIERS_QUI_PROPOSENT.includes(x)) ? PROPOSITIONS_DE_DEPART : LECTURES_DE_DEPART;
 
 /** Un agent, tel que l'app le lit. Une image importée se lit à part (imageDe). */
 export interface Agent {
@@ -347,7 +359,7 @@ export async function preparer(m: Magasin, corps: Record<string, unknown>): Prom
       const maintenant = Date.now();
       m.sql(
         "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le, voix, voix_vitesse, voix_langue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant, e.voix?.cle ?? null, e.voix?.vitesse ?? null, e.voix?.langue ?? null,
+        prenom, specialite, consigne, JSON.stringify(e.outils ?? outilsDeDepart(e.specialite as SpecialiteGardee)), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant, e.voix?.cle ?? null, e.voix?.vitesse ?? null, e.voix?.langue ?? null,
       );
       const id = m.dernier();
       m.compter("agents_crees");
@@ -356,7 +368,7 @@ export async function preparer(m: Magasin, corps: Record<string, unknown>): Prom
   };
 }
 
-/** Un agent neuf. Sans outils donnés, il ne fait que lire. */
+/** Un agent neuf. Sans outils donnés, il a ceux de départ de sa spécialité (outilsDeDepart). */
 export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
   const p = await preparer(m, corps);
   if (!("ecrire" in p)) return p;
@@ -710,7 +722,7 @@ export function consignesAgent(d: Dossier, role: string, regles = false): string
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
 Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Chores they entrusted to you (every action still follows their rules and approvals)", d.missions ?? [])}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
-What you may do on your own: ${d.autonomie}
+Their approval settings: ${d.autonomie}. Even where a setting says agir, any action of yours other than reading waits for ${d.prenom}'s approval first.
 ${role}
 ${SAVOIR}
 ${ECRITURE}

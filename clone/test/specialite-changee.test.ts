@@ -29,7 +29,7 @@ const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELEC
 const envoyes = async (titulaire: string) => (await lignes(titulaire, "SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'"))[0].n as number;
 const evenements = async (titulaire: string) => (await lignes(titulaire, "SELECT COUNT(*) AS n FROM episodes WHERE tache IS NOT NULL AND genre = 'creer'"))[0].n as number;
 
-/** Un rappel proposé (la pause), puis un envoi au titulaire lui-même, qui partirait seul. */
+/** Un rappel proposé (la pause), puis un envoi au titulaire lui-même. */
 const ETAPES = [
   { type: "mapping", id: "rappel-prepare", mapConfig: JSON.stringify({ titre: { initData: true, path: "titre_rappel" }, debut: { template: "2026-12-14T09:00:00Z" }, fin: { template: "2026-12-14T09:15:00Z" } }) },
   { type: "tool", id: "rappel", toolId: "clone_creer_evenement" },
@@ -107,12 +107,19 @@ describe("la spécialité de l'agent changée pendant la pause d'un workflow (dr
       expect(await compteur(titulaire, "workflows_echecs_specialite_changee")).toBe(1);
     }));
 
-  it("la même spécialité gardée, le prénom seul changé : le workflow finit, l'envoi part", () =>
+  it("la même spécialité gardée, le prénom seul changé : le workflow continue ; l'envoi, proposé, part au « oui », il finit", () =>
     injecte(async () => {
       const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-specialite-temoin@exemple.fr");
       expect((await appel("/agents/2", jeton, { prenom: "Paula" }, "PUT")).statut).toBe(200);
       await changerSpecialite(jeton, COMPTABLE);
       expect((await oui(jeton, rappel)).statut).toBe(200);
+      await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
+      // Un agent n'envoie jamais seul (lot A3.1) : l'envoi attend à son tour.
+      expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), id))).toBe("en_pause");
+      expect(await envoyes(titulaire)).toBe(0);
+      const envoi = (await propositions(titulaire, id)).at(-1)!;
+      expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+      expect((await oui(jeton, envoi.id as number)).statut).toBe(200);
       await lignes(titulaire, "DELETE FROM echeances WHERE genre = 'workflow'");
       expect(await dans(titulaire, async (m) => workflows.reprendre(vrai(m), id))).toBe("finie");
       expect(await envoyes(titulaire)).toBe(1);

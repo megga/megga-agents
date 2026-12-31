@@ -230,27 +230,30 @@ describe("le lot E : les graphes relus au chargement", () => {
     expect(consigneDe("taches-compte-rendu", "taches-consigne")).toContain("20 at most (if there are more, keep the first 20)");
   });
 
-  it("offerts comme avant : le post, la campagne et les tâches aux agents de leurs spécialistes, avec les nouveaux champs ; la relance jamais, son spécialiste en ayant d'autres", async () => {
+  it("offerts comme avant : le post, la campagne et les tâches aux agents de leurs spécialistes, avec les nouveaux champs ; la relance, à son spécialiste s'il écrit, jamais en lecture seule", async () => {
     const { titulaire } = await inscrire("e-offerts@exemple.fr");
     const offres: Record<string, { ids: string[]; description: string } | null> = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const pour = (specialiste: string, outils: string[], applications: string[]) => {
-        const d = workflows.lanceur(v, specialiste, { outils, applications, lecture: false });
+      const pour = (specialiste: string, outils: string[], applications: string[], lecture = false) => {
+        const d = workflows.lanceur(v, specialiste, { outils, applications, lecture });
         return d ? { ids: (d.outil.schema as Json).properties.workflow.enum as string[], description: d.outil.description } : null;
       };
       return {
         "rediger-post": pour("marketing-linkedin-content-creator", [], ["linkedin"]),
         "brouillon-campagne": pour("marketing-email-strategist", ["envoyer_mail"], ["mailchimp"]),
         "taches-compte-rendu": pour("project-management-meeting-notes-specialist", [], ["linear"]),
-        // Le spécialiste de la relance, avec ses outils, sa comptabilité et l'agenda : un lanceur existe, sans elle.
+        // Le spécialiste de la relance, avec ses outils, sa comptabilité et l'agenda : elle lui est offerte (lot A3.1). Avec les
+        // mêmes en lecture seule, un lanceur existe, sans elle.
         "relancer-impaye": pour("finance-bookkeeper-controller", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"]),
+        "relancer-en-lecture": pour("finance-bookkeeper-controller", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"], true),
       };
     });
     for (const nom of ["rediger-post", "brouillon-campagne", "taches-compte-rendu"]) expect(offres[nom]?.ids, nom).toContain(nom);
     for (const nom of ["rediger-post", "brouillon-campagne"]) expect(offres[nom]?.description, nom).toMatch(/langue \(string; Only when the user asked for a language other than their own/);
-    expect(offres["relancer-impaye"], "un lanceur pour le spécialiste de la relance").not.toBeNull();
-    expect(offres["relancer-impaye"]!.ids.length).toBeGreaterThan(0);
-    expect(offres["relancer-impaye"]!.ids).not.toContain("relancer-impaye");
+    expect(offres["relancer-impaye"]?.ids).toContain("relancer-impaye");
+    expect(offres["relancer-en-lecture"], "un lanceur pour le spécialiste de la relance").not.toBeNull();
+    expect(offres["relancer-en-lecture"]!.ids.length).toBeGreaterThan(0);
+    expect(offres["relancer-en-lecture"]!.ids).not.toContain("relancer-impaye");
   });
 });
 

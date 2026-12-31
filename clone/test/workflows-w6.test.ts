@@ -13,10 +13,12 @@ import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_
 import { definition, specialiste } from "../commun/specialistes";
 import { litUneApplication, reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
+import { OUTILS_AGENT } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { AVANT, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { dejaFait } from "./deja-fait";
 import { marqueDesLisants, verifierChacun } from "./invariants";
 
 /** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
@@ -347,28 +349,32 @@ describe("les workflows de W6 : relus au chargement", () => {
 describe("les quatre workflows qui lisent une application en premier : lancés par le titulaire seul", () => {
   const SEULS = ["relancer-impaye", "relancer-ticket", "resume-canaux", "fiche-avant-rendez-vous"];
 
-  it("offerts au clone, jamais à un agent spécialisé, même avec toutes les applications et tous les outils, ni à une routine", async () => {
+  it("offerts au clone et à un agent qui écrit, jamais à un agent en lecture seule, même avec toutes les applications et tous les outils, ni à une routine", async () => {
     expect(W6.filter((n) => partage(n).workflow.metadata.parLeTitulaire === true)).toEqual(SEULS);
     const { titulaire } = await inscrire("w6-seuls@exemple.fr");
     const offres = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
       const parAgent: Record<string, string[]> = {};
+      const enLecture: Record<string, string[]> = {};
       for (const n of SEULS)
         for (const s of AVANT[n]) {
           const g = workflowDe(`${s}.${n}`)!;
           const outils = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && !gesteDe(e.toolId) ? [e.toolId.slice("clone_".length)] : []));
           const applications = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? Object.keys(gesteDe(e.toolId)!.geste.applications) : []));
           parAgent[`${s}.${n}`] = enumDe(workflows.lanceur(v, s, { outils, applications, lecture: false }));
+          enLecture[`${s}.${n}`] = enumDe(workflows.lanceur(v, s, { outils, applications, lecture: true }));
         }
-      return { parAgent, clone: enumDe(workflows.lanceur(v)), routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })) };
+      return { parAgent, enLecture, clone: enumDe(workflows.lanceur(v)), routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })) };
     });
-    for (const [id, offerts] of Object.entries(offres.parAgent)) expect(offerts, id).not.toContain(id.split(".")[1]);
+    for (const [id, offerts] of Object.entries(offres.parAgent)) expect(offerts, id).toContain(id.split(".")[1]);
+    for (const [id, offerts] of Object.entries(offres.enLecture)) expect(offerts, id).not.toContain(id.split(".")[1]);
     for (const n of SEULS) {
       expect(reserveAuTitulaire(WORKFLOWS.get(n)!), n).toBe(true);
       expect(offres.clone, n).toContain(n);
       expect(offres.routine, n).not.toContain(n);
     }
+    expect(Object.keys(offres.enLecture)).toEqual(Object.keys(offres.parAgent));
     // Chaque spécialiste des quatre a été essayé.
     expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + AVANT[x].length, 0));
   });
@@ -494,6 +500,30 @@ describe("la relance d'un impayé", () => {
     expect(x.lu).toEqual({ aLu: true, aLuTiers: true });
   });
 
+  it("dans la même demande, après cette raison : un mail attend l'accord comme après un contenu reçu, la mémoire est refusée ; au clone comme à un agent", async () => {
+    await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: false, solde: 0, total: 0, echeance: "1970-01-01", devise: "XXX" })) } });
+    const { jeton, titulaire } = await titulaireAvec("w6-impaye-suite@exemple.fr", "quickbooks");
+    expect((await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT")).statut).toBe(200);
+    await dejaFait(titulaire);
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "finance-bookkeeper-controller" }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    const mail = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Point", corps: "Bonjour Julie, tout est en ordre." }];
+    const note = ["retenir", { fait: "Vit à Lyon." }];
+    const texte = `SUITE ${JSON.stringify([["lancer_workflow", { workflow: ID, entree: ENTREE }], mail, note])}`;
+    // Le témoin : sans le workflow, le clone envoie seul et retient la note.
+    const temoin = (await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify([mail, note])}` })).corps as Json;
+    expect(temoin.actions).toMatchObject([{ outil: "envoyer_mail", decision: "agir" }, { outil: "retenir", decision: "lu" }]);
+    for (const chemin of ["/messages", "/agents/2/messages"]) {
+      const r = (await appel(chemin, jeton, { texte })).corps as Json;
+      expect(r.actions, chemin).toMatchObject([
+        { outil: "lancer_workflow", decision: "agir" },
+        { outil: "envoyer_mail", decision: "proposer" },
+        { outil: "retenir", decision: "refuser" },
+      ]);
+    }
+    const motifs = await dans(titulaire, async (m) => m.sql("SELECT motif FROM a_valider WHERE outil = 'envoyer_mail' ORDER BY id") as Json[]);
+    expect(motifs).toEqual([{ motif: "contenu" }, { motif: "contenu" }]);
+  });
+
   it("l'arrêt d'une rédaction se relit au chargement : de la liste fermée, sur une rédaction seulement", () => {
     const avec = (etape: string, arret: unknown) => {
       const g = structuredClone(WORKFLOWS.get("relancer-impaye")!) as unknown as Json;
@@ -578,13 +608,15 @@ describe("le résumé des canaux", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  it("par un appel direct sans le titulaire, ou par un agent spécialisé, l'application branchée : refusé, rien n'est lu", async () => {
+  it("par un appel direct sans le titulaire, par un agent en lecture seule ou avec des droits sans agent, l'application branchée : refusé, rien n'est lu", async () => {
     const { titulaire } = await titulaireAvec("w6-canaux-direct@exemple.fr", "slack");
     expect(await lancer(titulaire, ID, { sujet: "Le résumé" }, false)).toEqual({ refus: "titulaire" });
-    const parUnAgent = await dans(titulaire, async (m) =>
-      workflows.lancer(m as unknown as VraiMagasin, ID, { sujet: "Le résumé" }, { parLeTitulaire: true, agent: 1, specialiste: "specialized-chief-of-staff", droits: { outils: ["envoyer_mail"], applications: ["slack"], lecture: false } }),
-    );
-    expect(parUnAgent).toEqual({ refus: "titulaire" });
+    for (const [agent, lecture] of [[1, false], [2, true]] as const) {
+      const parUnAgent = await dans(titulaire, async (m) =>
+        workflows.lancer(m as unknown as VraiMagasin, ID, { sujet: "Le résumé" }, { parLeTitulaire: true, agent, specialiste: "specialized-chief-of-staff", droits: { outils: ["envoyer_mail"], applications: ["slack"], lecture } }),
+      );
+      expect(parUnAgent, `agent ${agent}`).toEqual({ refus: "titulaire" });
+    }
     expect(await executions()).toEqual([]);
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });
@@ -819,7 +851,7 @@ describe("la fiche avant un rendez-vous", () => {
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-hubspot__HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA"]);
   });
 
-  it("sans CRM branché, la fiche échoue avant de lire ; préparer un rendez-vous reste offert aux agents, la fiche au clone seul", async () => {
+  it("sans CRM branché, la fiche échoue avant de lire ; préparer un rendez-vous reste offert aux agents, la fiche au clone et à l'agent qui écrit dans son CRM", async () => {
     const { titulaire } = await inscrire("w6-fiche-sans@exemple.fr");
     const s = await lancer(titulaire, FICHE, entree);
     expect(s.etat).toBe("echec");
@@ -832,14 +864,16 @@ describe("la fiche avant un rendez-vous", () => {
       return {
         sansCrm: enumDe(workflows.lanceur(v, "sales-account-strategist", { outils, applications: [], lecture: false })),
         avecCrm: enumDe(workflows.lanceur(v, "sales-account-strategist", { outils, applications: ["hubspot"], lecture: false })),
+        enLecture: enumDe(workflows.lanceur(v, "sales-account-strategist", { outils, applications: ["hubspot"], lecture: true })),
         clone: enumDe(workflows.lanceur(v)),
       };
     });
     expect(offre.sansCrm).toContain("preparer-rendez-vous");
     expect(offre.sansCrm).not.toContain(FICHE);
-    // La fiche lit le CRM en premier : le titulaire seul la lance (metadata.parLeTitulaire), même pour un agent qui a le CRM.
-    expect(offre.avecCrm).toContain("preparer-rendez-vous");
-    expect(offre.avecCrm).not.toContain(FICHE);
+    // La fiche lit le CRM en premier (metadata.parLeTitulaire) : offerte à un agent qui a le CRM, sauf en lecture seule (lot A3.1).
+    expect(offre.avecCrm).toEqual(expect.arrayContaining(["preparer-rendez-vous", FICHE]));
+    expect(offre.enLecture).toContain("preparer-rendez-vous");
+    expect(offre.enLecture).not.toContain(FICHE);
     expect(offre.clone).toContain(FICHE);
   });
 });

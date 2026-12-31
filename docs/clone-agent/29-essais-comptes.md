@@ -432,7 +432,7 @@ Une application à clé se relève par la seconde voie du script (1.2 bis).
 
 ## 3. Les workflows
 
-88 workflows (`_workflows/_partages/`), offerts aux agents par leurs métiers. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+88 workflows (`_workflows/_partages/`), offerts aux agents par leurs métiers. « T » : lancé seulement à la demande du titulaire (`parLeTitulaire`), par son clone ou par un agent qui n'est pas en lecture seule ; « A » : offert à tous les agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|

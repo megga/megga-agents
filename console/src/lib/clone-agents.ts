@@ -198,7 +198,7 @@ function imageEcrite(v: unknown): EcritureImage | null {
 
 /**
  * Un agent à créer : son prénom, sa spécialité (un spécialiste du catalogue, ou ses mots), son image. Jamais d'outils ni de
- * consigne : la porte lui donne la lecture seule. `connu` : l'identifiant est-il au catalogue ?
+ * consigne : la porte lui donne ceux de départ de sa spécialité. `connu` : l'identifiant est-il au catalogue ?
  */
 export function creationDe(v: unknown, connu: (id: string) => boolean): { prenom: string; specialite: { catalogue: string } | { libre: string }; image: EcritureImage } | Refus {
   const c = objet(v);

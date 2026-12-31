@@ -394,12 +394,12 @@ describe("rappel-rendez-vous", () => {
     expect(await envoyes(titulaire)).toBe(1);
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine, refusé sans lui", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine, refusé sans lui", async () => {
     const { titulaire } = await inscrire("w14-rappel-qui@exemple.fr");
     const droits = { outils: ["voir_agenda", "envoyer_mail"], applications: [], lecture: false };
     for (const s of RATTACHES[RAPPEL]) {
-      const o = await offerts(titulaire, s, droits);
-      expect(o.agent.filter((x) => x === RAPPEL), s).toEqual([]);
+      expect((await offerts(titulaire, s, droits)).agent.filter((x) => x === RAPPEL), s).toEqual([ID]);
+      expect((await offerts(titulaire, s, { ...droits, lecture: true })).agent.filter((x) => x === RAPPEL), s).toEqual([]);
     }
     const o = await offerts(titulaire);
     expect(o.titulaire.filter((x) => x === RAPPEL)).toEqual([ID]);
@@ -499,10 +499,13 @@ describe("pieces-manquantes", () => {
     expect(await envoyes(titulaire)).toBe(0);
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine ; lancé par lui, la rédaction se fait sans rôle ni garde-fou", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine ; lancé par lui, la rédaction se fait sans rôle ni garde-fou", async () => {
     const { titulaire } = await preparer("w14-pieces-qui@exemple.fr");
     const droits = { outils: ["chercher_mails", "envoyer_mail"], applications: [], lecture: false };
-    for (const s of RATTACHES[PIECES]) expect((await offerts(titulaire, s, droits)).agent.filter((x) => x === PIECES), s).toEqual([]);
+    for (const s of RATTACHES[PIECES]) {
+      expect((await offerts(titulaire, s, droits)).agent.filter((x) => x === PIECES), s).toEqual([ID]);
+      expect((await offerts(titulaire, s, { ...droits, lecture: true })).agent.filter((x) => x === PIECES), s).toEqual([]);
+    }
     const o = await offerts(titulaire);
     expect(o.titulaire.filter((x) => x === PIECES)).toEqual([ID]);
     expect(o.routine.filter((x) => x === PIECES)).toEqual([]);
@@ -724,7 +727,10 @@ describe("echeances-table", () => {
     const o = await offerts(titulaire, "finance-tax-strategist", { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false });
     expect(o.titulaire.filter((x) => x === ECHEANCES)).toEqual([ID]);
     expect(o.routine.filter((x) => x === ECHEANCES)).toEqual([]);
-    expect(o.agent.filter((x) => x === ECHEANCES)).toEqual([]);
+    // Offert à un agent qui écrit (lot A3.1), jamais à celui qui ne fait que lire.
+    expect(o.agent.filter((x) => x === ECHEANCES)).toEqual([ID]);
+    const lit = await offerts(titulaire, "finance-tax-strategist", { outils: ["envoyer_mail"], applications: ["airtable"], lecture: true });
+    expect(lit.agent.filter((x) => x === ECHEANCES)).toEqual([]);
   });
 });
 

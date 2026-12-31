@@ -339,19 +339,22 @@ describe("le suivi des rendez-vous d'hier, deux CRM branchés (checklist de la s
     expect(await lancerPar(titulaire, { ...ENTREE, application: "zendesk" })).toEqual({ refus: "application" });
   });
 
-  it("une routine ne le lance jamais : il n'est offert ni à une routine ni à un agent, et un lancement sans le titulaire est refusé", async () => {
+  it("une routine ne le lance jamais : il n'est offert ni à une routine ni à un agent en lecture seule, et un lancement sans le titulaire est refusé", async () => {
     const { titulaire } = await deuxCrm("w14b-deux-routine@exemple.fr");
     const offerts = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
       return {
         routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
-        agents: SPECIALISTES.flatMap((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: false }))),
+        agents: SPECIALISTES.map((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: false }))),
+        enLecture: SPECIALISTES.flatMap((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: true }))),
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
     expect(offerts.routine.filter((x) => x === NOM)).toEqual([]);
-    expect(offerts.agents.filter((x) => x === NOM)).toEqual([]);
+    expect(offerts.enLecture.filter((x) => x === NOM)).toEqual([]);
+    // Offert à un agent qui écrit (lot A3.1).
+    for (const l of offerts.agents) expect(l.filter((x) => x === NOM)).toEqual([ID]);
     expect(offerts.titulaire.filter((x) => x === NOM)).toEqual([ID]);
     expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, ID, ENTREE, { parLeTitulaire: false }))).toEqual({ refus: "titulaire" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);

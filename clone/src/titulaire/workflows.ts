@@ -458,8 +458,9 @@ export async function lancer(
   // sans lui malgré tout, son entrée est un contenu reçu, chaque action est proposée, et une valeur de l'entrée qui remplirait un
   // identifiant ou une adresse inconnue fait échouer l'étape (correspondre). Ses essais vérifient cette défense par un appel direct.
   if (!o.parLeTitulaire && publieAuNomDuTitulaire(g)) return { refus: "titulaire" };
-  // Un workflow que le titulaire seul lance (W6) : jamais sans lui, jamais par un agent spécialisé, même hors du lanceur.
-  if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || o.agent !== undefined || o.droits)) return { refus: "titulaire" };
+  // Un workflow que le titulaire seul lance (W6) : jamais sans lui, même hors du lanceur. Par un de ses agents (lot A3.1),
+  // seulement s'il a ses droits et qu'ils ne sont pas en lecture seule.
+  if (g.metadata.parLeTitulaire && (!o.parLeTitulaire || (o.droits ? o.droits.lecture || (o.agent ?? 1) === 1 : o.agent !== undefined))) return { refus: "titulaire" };
   // L'application de chaque famille, retenue au lancement et gardée dans l'état (plan 29, lot S1 ; section 5). Dans cet ordre : le
   // nom que le titulaire a tapé lui-même dans sa demande (P1, jamais une valeur tirée d'un contenu reçu, et branché pour chaque
   // geste de sa famille), puis le défaut de la famille (applications_defaut, defauts.ts : la première branchée qui porte un geste
@@ -1455,8 +1456,9 @@ function calculer(m: Magasin, g: Graphe, e: EtapeCalcul, etat: Etat, el?: Elemen
       // La fiche lue (W16) : seulement pour un workflow que le titulaire a lancé, l'adresse prise de son entrée, la réponse de
       // la recherche relue dans l'état (jamais celle d'une autre application : celle que le pont retient pour son geste).
       // L'adresse : un champ de l'entrée que le titulaire a écrit exactement (Etat.exacts), jamais une valeur que le modèle a
-      // posée. Sans droits d'agent : l'application est alors celle que le pont prend (candidatesDe sans droits).
-      if (!etat.parLeTitulaire || etat.droits) refus("reponse_refusee");
+      // posée. Pour un agent (lot A3.1), jamais en lecture seule ; l'application est cherchée dans les siennes (ses droits au
+      // lancement), et le pont recoupe la fiche avec ses droits du moment avant toute écriture.
+      if (!etat.parLeTitulaire || etat.droits?.lecture) refus("reponse_refusee");
       const adresse = args.courriel as Operande;
       if (!("initData" in adresse) || etat.entreeEffacee || !etat.exacts?.includes(adresse.path)) return refus("reponse_refusee");
       const r = args[ARG_REPONSE_FICHE] as Operande;
@@ -1922,20 +1924,21 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
   const apresLu = etat.lu || (!!g && !!precedent.t);
   // Une lecture d'application sans demande (W3, choix de Julien du 08.12.2026) : un geste « lire », que le sas garde aussi
   // « lire » (genreTiers, plancher compris), dans un workflow lancé par le titulaire lui-même (pas une routine, pas après un
-  // contenu lu, pas un agent), chaque champ parti tiré tel quel de son entrée ou d'un calcul fait seulement de l'horloge et de
+  // contenu lu ; mené par son clone, ou par un agent dont les droits du moment ne sont pas en lecture seule, lot A3.1),
+  // chaque champ parti tiré tel quel de son entrée ou d'un calcul fait seulement de l'horloge et de
   // constantes (W7, correspondre) ; les constantes de la table et les identités du compte connecté sont écrites par MEGGA ou
   // lues par l'interprète. Sinon, la règle commune : proposée. Le filtre des
   // données sensibles s'applique avant, toujours (executerOutil).
   // Les chemins des valeurs de son entrée (`lectureSure`) : une donnée personnelle qu'il a écrite lui-même y part aussi sans
   // demande (choix de Julien du 08.12.2026, option 1) ; toute autre reste proposée.
   const lectureSure =
-    !!g && g.geste.genre === "lire" && tiers && def.genre === "lire" && etat.parLeTitulaire && !precedent.t && !etat.droits && agentDe(m, id) === 1 &&
+    !!g && g.geste.genre === "lire" && tiers && def.genre === "lire" && etat.parLeTitulaire && !precedent.t && (droits ? !droits.lecture : agentDe(m, id) === 1) &&
     (appel.envoyes ?? []).every((k) => precedent.entree?.includes(k))
       ? (appel.chemins ?? [])
       : undefined;
   // Le lien d'une propriété Search Console (W7) ou d'une adresse de fichier Google (bloc G), du pont : donné par le titulaire pour ce seul appel, une lecture sûre d'un
   // workflow qu'il a lancé lui-même (ni une routine, ni un agent), avant toute lecture.
-  const liensDonnes = appel.liensDonnes && lectureSure && !etat.lu ? appel.liensDonnes : undefined;
+  const liensDonnes = appel.liensDonnes && lectureSure && !droits && !etat.lu ? appel.liensDonnes : undefined;
   // Les champs de l'entrée que le titulaire a écrits exactement (Etat.exacts, comme le commentaire de W9) : seule source des
   // liens d'une écriture contrôlée (W11, tiers.ts, ecritureDuSas), sauf un compte ou un dépôt GitHub (champsGithub). Le pont ne
   // convertit rien ; une entrée effacée n'en donne aucun.
@@ -3321,11 +3324,12 @@ function coupeUneAdresse(v: string, suite: string): boolean {
 /**
  * Les workflows offerts à un agent, ou au clone (`specialiste` absent) : ceux de ses métiers (commun/workflows.ts, offerts), dans
  * ses droits. Une tâche qui ne vient jamais du titulaire (une routine) ne voit pas ceux qui ont besoin de lui. Un agent
- * spécialisé ne voit jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6).
+ * en lecture seule, ou sans droits connus, ne voit jamais ceux que le titulaire seul lance (metadata.parLeTitulaire, W6) ; un
+ * autre les voit (lot A3.1), et le lanceur les lui refuse dès que la demande ne vient plus des seuls mots du titulaire.
  */
 function offertsA(specialiste?: string, droits?: Droits, sansLeTitulaire = false): Graphe[] {
   return offerts(specialiste).filter(
-    (g) => (specialiste === undefined || !g.metadata.parLeTitulaire) && dansLesDroits(g, droits) && !(sansLeTitulaire && reserveAuTitulaire(g)),
+    (g) => (specialiste === undefined || !g.metadata.parLeTitulaire || droits?.lecture === false) && dansLesDroits(g, droits) && !(sansLeTitulaire && reserveAuTitulaire(g)),
   );
 }
 
