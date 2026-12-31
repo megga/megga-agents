@@ -121,19 +121,25 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Envoi en cours" })).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
+  // Une ligne par tâche. Validé, le mail fait reprendre sa tâche : sa ligne ne rejoint les deux autres qu'une fois la tâche finie.
   const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
-  await expect(lignes).toHaveCount(3);
+  await expect(lignes).toHaveCount(3, { timeout: 60_000 });
   await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(2);
-  // La fenêtre passée, le journal se relit seul et dit Validé, avec le lien vers le fil chez Gmail.
-  await expect(lignes.filter({ hasText: "Validé" })).toHaveCount(1, { timeout: 60_000 });
-  const parti = lignes.filter({ hasText: "Validé" });
-  await parti.locator("summary").click();
+  // La fenêtre passée, le journal se relit seul : « Annuler l'envoi » quitte la ligne du mail parti, la seule qui ne soit pas
+  // annulée ; ouverte, son étape dit Validé, avec le lien vers le fil chez Gmail.
+  const parti = lignes.filter({ hasNotText: "Annulé" });
+  await expect(parti).toHaveCount(1);
+  await expect(parti.getByRole("button", { name: /^Annuler l'envoi/ })).toHaveCount(0, { timeout: 60_000 });
+  await parti.locator("button[aria-expanded]").click();
+  await expect(parti).toContainText("Validé");
   await expect(parti.getByRole("link", { name: "Ouvrir" })).toHaveAttribute("href", /^https:\/\/mail\.google\.com\/mail\/\?authuser=/);
-  await expect(parti.locator("p")).toContainText("Voici la facture.");
-  await expect(parti.locator("p")).toContainText("Rédigé avec mon assistant");
+  await expect(parti.getByTestId("texte-parti")).toContainText("Voici la facture.");
+  await expect(parti.getByTestId("texte-parti")).toContainText("Rédigé avec mon assistant");
+  // Annulé : la ligne ouverte (sa ligne de confidentialité est là) ne montre jamais le texte.
   const annule = lignes.filter({ hasText: "Annulé" }).first();
-  await annule.locator("summary").click();
-  await expect(annule.locator("p")).toHaveCount(0);
+  await annule.locator("button[aria-expanded]").click();
+  await expect(annule.getByTestId("confidentialite-journal")).toBeVisible();
+  await expect(annule.getByTestId("texte-parti")).toHaveCount(0);
   await capture(page, "c42-5-journal");
   expect(erreurs).toEqual([]);
 });

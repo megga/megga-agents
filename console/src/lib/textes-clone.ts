@@ -575,7 +575,13 @@ export const TC = {
       etiqueter_mail: (de: string, n: number) => (n > 1 ? `${n} mails étiquetés` : de ? `Mail de ${de} étiqueté` : "Mail étiqueté"),
       creer_evenement: (titre: string, n: number) => (n > 1 ? `${n} événements créés` : titre ? `Événement «\u00A0${titre}\u00A0» créé` : "Événement créé"),
       modifier_evenement: (titre: string, n: number) => (n > 1 ? `${n} événements modifiés` : titre ? `Événement «\u00A0${titre}\u00A0» modifié` : "Événement modifié"),
-      repondre_invitation: (titre: string, n: number) => (n > 1 ? `${n} réponses envoyées` : titre ? `Réponse envoyée pour «\u00A0${titre}\u00A0»` : "Réponse envoyée"),
+      // `reponse` : ce qui a été répondu, quand le clone le dit (accepted, declined, tentative).
+      repondre_invitation: (titre: string, n: number, reponse = "") =>
+        n > 1 ? `${n} réponses envoyées`
+        : reponse === "accepted" ? (titre ? `Invitation «\u00A0${titre}\u00A0» acceptée` : "Invitation acceptée")
+        : reponse === "declined" ? (titre ? `Invitation «\u00A0${titre}\u00A0» déclinée` : "Invitation déclinée")
+        : reponse === "tentative" ? (titre ? `Réponse «\u00A0Peut-être\u00A0» envoyée pour «\u00A0${titre}\u00A0»` : "Réponse «\u00A0Peut-être\u00A0» envoyée")
+        : titre ? `Réponse envoyée pour «\u00A0${titre}\u00A0»` : "Réponse envoyée",
       lire_mail: (n: number) => (n > 1 ? `${n} mails lus` : "1 mail lu"),
       confier: (agent: string) => (agent ? `Tâche confiée à ${agent}` : "Tâche confiée"),
       // Une action dans une application dont le geste n'a pas encore son texte.

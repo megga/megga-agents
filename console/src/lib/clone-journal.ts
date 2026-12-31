@@ -1,6 +1,8 @@
 // Le Journal par tâche (lot J3) : ce que rend le clone (GET /journal/taches, le contrat du lot J2), relu champ par champ, et
 // les mots de chaque ligne. Le clone n'écrit aucun texte : des clés (titres, étapes, issues, causes) et des données ; les
-// phrases sont dans textes-clone.ts. Rien d'autre que ce qui est relu ici ne va au navigateur.
+// phrases sont dans textes-clone.ts. Rien d'autre que ce qui est relu ici ne va au navigateur. Le détail d'une action (ce
+// qui l'a provoquée, ce qui partait, le texte d'un mail parti, le lien vers l'objet) vient de GET /journal, une ligne par
+// action, rattachée ici à l'étape de sa tâche.
 
 import { estMascotte } from "./clone-agents";
 import { applicationDe } from "./clone-cle";
@@ -8,7 +10,7 @@ import { ID_OUTIL, logoAdmis } from "./clone-outils";
 import type { Mascotte } from "./clone-premiers-pas";
 import { motsDe } from "./clone-savoir-faire";
 import { LOGOS } from "./clone-utilisation";
-import { lienSur } from "./clone-validation";
+import { type Apercu, type Cause, causeEnMots, estMail, lienSur, type LigneJournal, phrase, texteParti, textePartie } from "./clone-validation";
 import { TC } from "./textes-clone";
 
 export const ETATS_TACHE = ["echec", "verifier", "arretee", "bloque", "refuse", "expire", "annule"] as const;
@@ -202,9 +204,101 @@ export function apresSuite(f: Fil, p: PageJournal): Fil {
   return { ...f, fond: [...f.fond, ...p.lignes.filter((l) => !ids.has(l.id))], suite: p.suite, agents: { ...p.agents, ...f.agents } };
 }
 
-/** La ligne où se trouve une action (la recherche vise une action) : dans une étape seule, ou un mail encore dans sa fenêtre. */
-export function ligneDeLAction(lignes: readonly LigneTache[], action: number): string | null {
-  return lignes.find((l) => l.envois.some((x) => x.episode === action) || l.etapes.some((e) => e.episode === action))?.id ?? null;
+// ---------- Les actions (GET /journal), rattachées aux étapes ----------
+
+/** Les actions telles que GET /journal les rend, les 200 premières qui en ont la forme ; null si ce n'est pas une liste. */
+export function actionsDe(v: unknown): LigneJournal[] | null {
+  if (!Array.isArray(v)) return null;
+  return v.slice(0, 200).flatMap((x) => {
+    const a = objet(x);
+    if (!a || !numero(a.id) || typeof a.resultat !== "string" || typeof a.genre !== "string" || !instant(a.le) || typeof objet(a.apercu)?.outil !== "string") return [];
+    const c = objet(a.cause);
+    // Une cause mal formée se tait ; le reste de l'action est gardé.
+    const cause = c && typeof c.genre === "string" && (c.genre !== "demande" || typeof c.texte === "string") ? (c as Cause) : null;
+    return [{ ...(a as unknown as LigneJournal), cause }];
+  });
+}
+
+/** L'issue d'une action, comme le clone dit celle d'une étape (journal.ts du clone, `issue`) ; null pour un résultat inconnu. */
+export function issueDeLAction(a: LigneJournal): Issue | null {
+  const sortie = a.sortie?.etat;
+  if (sortie === "echec") return "echec";
+  if (sortie === "incertain") return "verifier";
+  if (sortie === "annule" || sortie === "en_attente") return sortie;
+  if (a.resultat === "fait") return a.genre === "lire" ? "lu" : "fait";
+  if (a.resultat === "incertain") return "verifier";
+  if (a.resultat === "observer" || a.resultat === "refuser") return "bloque";
+  return parmi(["valide", "valide_lot", "retouche", "refuse", "expire", "echec", "annule"] as const, a.resultat);
+}
+
+/**
+ * Une action peut-elle être de cette étape : le même outil de MEGGA ; pour un outil tiers (« service:genre »), la même
+ * application et le même genre, ou un geste de cette application. L'étape d'un workflow ne dit pas son outil.
+ */
+function memeGeste(a: LigneJournal, e: EtapeTache): boolean {
+  if (e.cle.startsWith("workflow:")) return true;
+  const outil = a.apercu.outil;
+  const i = outil.indexOf(":");
+  if (i < 0) return outil === e.cle;
+  return outil.slice(0, i) === e.service && (e.cle.startsWith("geste:") || e.cle === `tiers:${outil.slice(i + 1)}`);
+}
+
+/**
+ * Les tâches qu'on sait être d'une ligne : sa racine (un passage de tri n'en a pas), et la tâche de chaque action que la
+ * ligne nomme, dans une étape seule ou un mail encore dans sa fenêtre (une délégation, un workflow).
+ */
+function tachesDe(l: LigneTache, parId: ReadonlyMap<number, LigneJournal>): Set<string> {
+  const taches = new Set<string>(l.id.startsWith("tri:") ? [] : [l.id]);
+  for (const n of [...l.etapes.flatMap((e) => e.episode ?? []), ...l.envois.map((x) => x.episode)]) {
+    const t = parId.get(n)?.tache;
+    if (t) taches.add(t);
+  }
+  return taches;
+}
+
+/**
+ * Les actions de chaque étape d'une ligne, dans l'ordre des étapes. Une étape seule nomme son action (`episode` est le
+ * numéro de l'action). Une étape regroupée n'en nomme aucune : ses actions sont celles des tâches de la ligne qui ont son
+ * geste et son issue, faites entre l'étape d'avant et elle, chacune une seule fois, `n` au plus. Les étapes d'un passage de
+ * tri ne nomment ni action ni tâche : rien ne s'y rattache. Une action plus ancienne que les dernières que GET /journal
+ * rend n'est pas là non plus.
+ */
+export function rattacher(l: LigneTache, actions: readonly LigneJournal[]): LigneJournal[][] {
+  const parId = new Map(actions.map((a) => [a.id, a]));
+  const r = l.etapes.map((e) => {
+    const a = e.episode ? parId.get(e.episode) : undefined;
+    return a ? [a] : [];
+  });
+  if (l.id.startsWith("tri:") || !l.etapes.some((e) => e.n > 1)) return r;
+  const prises = new Set(r.flat().map((a) => a.id));
+  const taches = tachesDe(l, parId);
+  const libres = actions.filter((a) => !prises.has(a.id) && !!a.tache && taches.has(a.tache)).sort((a, b) => a.id - b.id);
+  l.etapes.forEach((e, i) => {
+    if (e.n < 2) return;
+    const debut = i > 0 ? Date.parse(l.etapes[i - 1].le) : Number.NEGATIVE_INFINITY;
+    const fin = Date.parse(e.le);
+    for (const a of libres) {
+      if (r[i].length >= e.n) break;
+      const t = Date.parse(a.le);
+      if (prises.has(a.id) || t < debut || t > fin || issueDeLAction(a) !== e.issue || !memeGeste(a, e)) continue;
+      prises.add(a.id);
+      r[i].push(a);
+    }
+  });
+  return r;
+}
+
+/**
+ * La ligne où se trouve une action (la recherche vise une action) : celle qui la nomme, dans une étape seule ou un mail
+ * encore dans sa fenêtre ; sinon celle de sa tâche (`actions`, GET /journal, dit la tâche de chaque action).
+ */
+export function ligneDeLAction(lignes: readonly LigneTache[], action: number, actions: readonly LigneJournal[] = []): string | null {
+  const nommee = lignes.find((l) => l.envois.some((x) => x.episode === action) || l.etapes.some((e) => e.episode === action));
+  if (nommee) return nommee.id;
+  const tache = actions.find((a) => a.id === action)?.tache;
+  if (!tache) return null;
+  const parId = new Map(actions.map((a) => [a.id, a]));
+  return lignes.find((l) => tachesDe(l, parId).has(tache))?.id ?? null;
 }
 
 // ---------- Les applications ----------
@@ -306,7 +400,7 @@ export function etapeEnMots(e: EtapeTache, ctx: Contexte = {}): string | null {
     case "modifier_evenement":
       return abouti ? P.etapes.modifier_evenement(e.titre ?? "", e.n) : sinon(e.titre ? TC.actions.modifier(e.titre) : TC.actions.modifierUn);
     case "repondre_invitation":
-      if (abouti) return P.etapes.repondre_invitation(e.titre ?? "", e.n);
+      if (abouti) return P.etapes.repondre_invitation(e.titre ?? "", e.n, e.reponse);
       return sinon(e.reponse && Object.hasOwn(TC.actions.repondreInvitation, e.reponse) ? TC.actions.repondreInvitation[e.reponse](e.titre ?? "") : TC.actions.autre);
     case "lire_mail":
       return P.etapes.lire_mail(e.n);
@@ -326,8 +420,14 @@ export function etapeEnMots(e: EtapeTache, ctx: Contexte = {}): string | null {
   return abouti || !mot ? action : P.etapeIssue(action, mot);
 }
 
-/** L'étape qui porte la cause d'une ligne : la dernière dont la raison est la sienne. */
-const etapeEnCause = (l: LigneTache): EtapeTache | undefined => (l.raison ? [...l.etapes].reverse().find((e) => e.raison === l.raison) : undefined);
+/**
+ * Qui a décidé d'une étape aboutie, sous sa phrase : « Validé », « Validé en lot », « Validé avec vos retouches ». Rien pour
+ * une action faite seule (la phrase le dit), ni pour une étape qui n'a pas abouti (son issue est déjà dans sa phrase).
+ */
+export const decisionEnMots = (e: EtapeTache): string | null => (e.issue === "valide" || e.issue === "valide_lot" || e.issue === "retouche" ? TC.resultats[e.issue] : null);
+
+/** L'étape qui porte la cause d'une ligne : la dernière dont la raison est la sienne ; -1 sans cause. */
+const etapeEnCause = (l: LigneTache): number => (l.raison ? l.etapes.findLastIndex((e) => e.raison === l.raison) : -1);
 
 /**
  * La cause d'un « Échec » ou d'un « À vérifier », dite en dernière étape ; null pour un autre état, une cause sans phrase, ou
@@ -335,7 +435,7 @@ const etapeEnCause = (l: LigneTache): EtapeTache | undefined => (l.raison ? [...
  */
 export function causeDeTache(l: LigneTache, noms?: Readonly<Record<string, string>>): string | null {
   if (!l.raison || (l.etat !== "echec" && l.etat !== "verifier")) return null;
-  const service = etapeEnCause(l)?.service;
+  const service = l.etapes[etapeEnCause(l)]?.service;
   const application = (service ? applicationVue(service, noms)?.nom : undefined) ?? "";
   if (l.raison === "sans_reponse" && l.etat === "verifier") return P.causes.sans_reponse_a_verifier(application);
   const c: Readonly<Record<string, string | ((application: string) => string)>> = P.causes;
@@ -344,9 +444,64 @@ export function causeDeTache(l: LigneTache, noms?: Readonly<Record<string, strin
   return typeof t === "function" ? t(application) : t;
 }
 
-/** « Ouvrir » d'un « À vérifier » : l'accueil de l'application de l'étape en cause, quand la console sait y mener. */
-export function ouvrirDeTache(l: LigneTache): string | null {
-  return l.etat === "verifier" ? lienApplication(etapeEnCause(l)?.service) : null;
+/**
+ * « Ouvrir » d'un « À vérifier » : le lien vers l'objet (le fil, l'événement) d'une action de l'étape en cause, quand elle en
+ * a un (`rattachees`, les actions de chaque étape) ; sinon l'accueil de son application, quand la console sait y mener.
+ */
+export function ouvrirDeTache(l: LigneTache, rattachees: readonly (readonly LigneJournal[])[] = []): string | null {
+  if (l.etat !== "verifier") return null;
+  const i = etapeEnCause(l);
+  for (const a of rattachees[i] ?? []) {
+    const lien = lienSur(a.sortie?.lien);
+    if (lien) return lien;
+  }
+  return lienApplication(l.etapes[i]?.service);
+}
+
+// ---------- Le détail d'une action, sous son étape ----------
+
+/**
+ * Ce qu'une action montre sous son étape, comme sa ligne du Journal d'avant : `phrase`, l'action en mots, seulement dans une
+ * étape regroupée (une étape seule la dit déjà) ; `cause`, ce qui l'a provoquée ; `apercu`, ce qui partait ; `texte`, le texte
+ * d'un mail vraiment parti, avec sa signature ; `lien`, le fil ou l'événement chez Google, une fois l'action partie.
+ */
+export type DetailAction = { id: number; phrase: string | null; cause: string | null; apercu: Apercu; texte: string | null; lien: string | null };
+
+/**
+ * Ce qui a provoqué une action, quand le titre de sa ligne ne le dit pas déjà en entier. Un titre que le clone ne montre pas
+ * (une demande ou une routine qui porte un secret) ne revient pas par là.
+ */
+function causeHorsTitre(a: LigneJournal, t: TitreTache): string | null {
+  const c = a.cause;
+  if (!c) return null;
+  if ((c.genre === "demande" || c.genre === "routine") && t.genre === "illisible") return null;
+  if (c.genre === "routine" && t.genre === "routine") return null;
+  if (c.genre === "demande" && t.genre === "demande" && texte(c.texte, 300) === t.texte) return null;
+  const mots = causeEnMots(c, a.apercu);
+  return mots && mots !== titreEnMots(t) ? mots : null;
+}
+
+/**
+ * Le détail des actions de chaque étape d'une ligne (`rattachees`, de `rattacher`). Une cause n'est dite qu'une fois par
+ * ligne, sous la première action qui la porte. Le texte d'un mail n'y est que s'il est vraiment parti : ni écarté, ni annulé,
+ * ni encore dans sa fenêtre.
+ */
+export function detailsDe(l: LigneTache, rattachees: readonly (readonly LigneJournal[])[]): DetailAction[][] {
+  const dites = new Set<string>();
+  return l.etapes.map((e, i) =>
+    (rattachees[i] ?? []).map((a) => {
+      const cause = causeHorsTitre(a, l.titre);
+      const neuve = cause !== null && !dites.has(cause) && !!dites.add(cause);
+      return {
+        id: a.id,
+        phrase: e.n > 1 ? phrase(a.apercu) : null,
+        cause: neuve ? cause : null,
+        apercu: a.apercu,
+        texte: estMail(a.apercu) && a.apercu.corps && textePartie(a) ? texteParti(a.apercu) : null,
+        lien: a.sortie?.etat === "parti" ? lienSur(a.sortie.lien) : null,
+      };
+    }),
+  );
 }
 
 /** La ligne de confidentialité d'une tâche finie (la toile) ; une tâche en cours se tait : sa valeur peut encore monter. */
