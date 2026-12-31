@@ -11,10 +11,10 @@ pas : d'où plusieurs passages. Aucun outil n'est donné à l'agent : ce que ses
   .venv/bin/python -m parite.metier_immobilier <sortie.json> \\
       --version avant=67036eea:atelier/gabarits/catalogue/specialized/real-estate-buyer-seller.md \\
       --version apres=atelier/gabarits/catalogue/specialized/real-estate-buyer-seller.md \\
-      [--passages 3] [--cas id,id] [--plafond 2]
+      [--passages 3] [--cas id,id] [--plafond 3]
 
 La clé se lit dans ANTHROPIC_API_KEY, jamais affichée. Données inventées seulement. Le coût s'estime d'après les jetons ;
-au-delà du plafond, en dollars, plus aucun cas ne part.
+au-delà du plafond, en dollars, plus aucun appel ne part, et une évaluation incomplète rend le code 1.
 """
 
 from __future__ import annotations
@@ -138,11 +138,17 @@ def palier_standard() -> tuple[str, str, tuple[float, float, float]]:
     return v("MODELE_STANDARD"), EFFORT[v("REFLEXION").split(",")[1]], tuple(float(x) for x in v("PRIX_STANDARD").split(","))
 
 
+class Inachevee(RuntimeError):
+    """Le modèle a refusé, ou sa réponse est trop longue : il a répondu, et mal."""
+
+
 def appeler(client, compte: Compte, **corps) -> str:
+    if not compte.reste():
+        raise RuntimeError("plafond atteint")
     r = client.messages.create(max_tokens=8000, **corps)
     compte.ajouter(r.usage)
     if r.stop_reason != "end_turn":
-        raise RuntimeError(f"arrêt : {r.stop_reason}")
+        raise Inachevee(f"arrêt : {r.stop_reason}")
     return "".join(b.text for b in r.content if b.type == "text").strip()
 
 
@@ -183,14 +189,16 @@ Rends un avis par critère : la raison en une phrase, puis ok."""
 
 
 def jouer(client, compte: Compte, modele: str, effort: str, juge: str, cas: dict, m: dict) -> dict:
-    """Un cas, une fois : la réponse et sa note, la part des critères tenus. Une panne n'est pas une note."""
-    if not compte.reste():
-        return {"panne": "plafond atteint"}
+    """Un cas, une fois : la réponse et sa note, la part des critères tenus. Une réponse inachevée de l'agent vaut zéro ; une
+    panne (réseau, plafond, juge) n'est pas une note."""
+    criteres = [*cas["criteres"], TYPO]
     try:
         messages = demande(cas)
-        reponse = appeler(client, compte, model=modele, output_config={"effort": effort}, messages=messages,
-                          system=[{"type": "text", "text": consigne(cas, m), "cache_control": {"type": "ephemeral"}}])
-        criteres = [*cas["criteres"], TYPO]
+        try:
+            reponse = appeler(client, compte, model=modele, output_config={"effort": effort}, messages=messages,
+                              system=[{"type": "text", "text": consigne(cas, m), "cache_control": {"type": "ephemeral"}}])
+        except Inachevee as e:
+            return {"note": 0.0, "notes": [{"nom": c["nom"], "ok": False, "raison": str(e)} for c in criteres], "reponse": ""}
         avis = iter(juger(client, compte, juge, cas, messages, reponse, [c["nom"] for c in criteres if c.get("juge")]))
         notes = [{"nom": c["nom"], **(next(avis) if c.get("juge") else {"ok": automatique({"champ": "tout", **c}, {}, {"tout": reponse}), "raison": ""})}
                  for c in criteres]
@@ -209,7 +217,7 @@ def principal(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="append", required=True, metavar="nom=source")
     p.add_argument("--passages", type=int, default=3)
     p.add_argument("--cas")
-    p.add_argument("--plafond", type=float, default=2.0)
+    p.add_argument("--plafond", type=float, default=3.0)
     a = p.parse_args(argv)
     import anthropic
 
@@ -229,9 +237,12 @@ def principal(argv: list[str] | None = None) -> int:
     for c in cas:
         note = lambda r: "panne" if "panne" in r else str(round(r["note"] * 100))  # noqa: E731
         print(c["id"].ljust(28) + "".join("".join(note(par[v, k, c["id"]]).ljust(9) for k in range(a.passages)) + "  " for v in versions))
+    # Les moyennes ne comptent que les cas notés pour toutes les versions au même passage : sinon elles ne se comparent pas.
+    communs = {(k, c["id"]) for k in range(a.passages) for c in cas if all("note" in par[v, k, c["id"]] for v in versions)}
+    pannes = sum("panne" in r for r in par.values())
     for v in versions:
-        passages = [moyenne([par[v, k, c["id"]]["note"] for c in cas if "note" in par[v, k, c["id"]]]) for k in range(a.passages)]
-        print(f"\n{v} : {moyenne([r['note'] for (x, _, _), r in par.items() if x == v and 'note' in r])} / 100 (par passage : {passages})")
+        passages = [moyenne([par[v, k, c["id"]]["note"] for c in cas if (k, c["id"]) in communs]) for k in range(a.passages)]
+        print(f"\n{v} : {moyenne([par[v, k, i]['note'] for k, i in communs])} / 100 sur {len(communs)} notes (par passage : {passages})")
         for c in cas:
             for k in range(a.passages):
                 r = par[v, k, c["id"]]
@@ -241,9 +252,11 @@ def principal(argv: list[str] | None = None) -> int:
                     if not n["ok"]:
                         print(f"  {c['id']} #{k + 1} raté : {n['nom']}. {n['raison']}")
     print(f"\ncoût estimé : {compte.dollars:.2f} $")
+    if pannes:
+        print(f"INCOMPLET : {pannes} pannes sur {len(par)}, {len(cas) * a.passages - len(communs)} notes écartées des moyennes")
     a.sortie.write_text(json.dumps({"modele": modele, "effort": effort, "juge": juge, "cout": round(compte.dollars, 4), "resultats": [
         {"version": v, "passage": k + 1, "cas": i, **r} for (v, k, i), r in par.items()]}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    return 0
+    return 1 if pannes else 0
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ Meta) ne viennent jamais d'un gabarit.
 Le catalogue (lot 11, `catalogue/<catégorie>/<id>.md`) : les 283 agents d'agency-agents (licence MIT,
 `LICENCE-agency-agents.txt`), écrits par `scripts/catalogue_agency_agents.py`. Un fichier par agent : un en-tête YAML
 entre deux lignes `---`, puis le rôle. Ses consignes sont le socle `catalogue/_catalogue.md`, les garde-fous de
-l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`, `_immobilier.md`) puis le rôle. Tout est vérifié à l'import : un fichier mal
-formé arrête l'import, donc la CI et le démarrage de l'atelier.
+l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`, `_immobilier.md`) puis le rôle. Tout est vérifié à l'import : un
+fichier mal formé arrête l'import, donc la CI et le démarrage de l'atelier.
 
 On dit « gabarit » dans le code pour ne pas confondre avec les modèles de langue
 (`modeles`) ni avec les modèles de message de Meta (`modeles_meta`).
