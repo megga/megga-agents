@@ -3,13 +3,11 @@
 // consigne ; sa liste d'outils est figée au branchement (l'épinglage), et un changement le met en pause jusqu'à un nouvel
 // accord du titulaire. Le relais seul lui parle. Aucun outil tiers en niveau Strict.
 
-import { contientA } from "../../passerelle/src/classes";
-import { grilleDe, lectureDeclaree, nomTiers, recoitDesCellules } from "../../commun/gestes";
+import { grilleDe, nomTiers, recoitDesCellules } from "../../commun/gestes";
 import { coupeReponseCle, coupeReponseDe, empreinteCoupe } from "../../commun/coupes";
 import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, descriptionControlee, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, extractionsDe, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { ADRESSES_ECRITES, ADRESSES_GOOGLE, identifiantGoogle } from "../../commun/adresses-google";
-import { lisible, nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
@@ -17,10 +15,12 @@ import type { DeclarationForme } from "../../commun/formes";
 import { enForme } from "../../commun/formes-unicode";
 import { APPLICATIONS_BOUTON, chercherApplication, demande, texteDeRecherche } from "../../commun/recherche-applications";
 import { auHasard, defiDe, egales } from "./comptes";
-import { GENRES, type Genre } from "./autonomie";
+import type { Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
 import { contientSecret, RETIRE, sansSecret } from "./secrets";
+import { lecturesArguments, motsDuNom, personnelArguments, refusArguments, texteArguments } from "../../commun/sas-arguments";
+import { auPlancher, CLE, COMPOSIO, couvre, empreinte, estCle, estComposio, genreTiers, outilsTiersPermis, type OutilGarde } from "../../commun/sas-outils";
 import { liensNonEcrits } from "./bornes";
 import { logoCopie } from "../../commun/logos";
 import { MARGE, nommeFournisseur, sansFournisseur } from "../../commun/fournisseur";
@@ -28,6 +28,11 @@ import { motsDe } from "./documents";
 import { decoder, encoder } from "./sens";
 import { apresBranchement, apresRetrait, avantRetrait } from "./defauts";
 import { type IssueGeste, issueDuMessage, MESSAGES_HORS_FORME } from "../../commun/mesures";
+
+// Les règles du sas qui ne lisent aucune base vivent dans commun/sas-outils.ts et commun/sas-arguments.ts. Elles se rendent ici
+// sous leur ancien chemin, par une liste nommée : ce qu'un titulaire n'a pas à connaître n'y est pas.
+export { texteArguments } from "../../commun/sas-arguments";
+export { auPlancher, couvre, empreinte, estCle, estComposio, genreTiers, lectureComposio, seulementPlusStricte, type OutilGarde } from "../../commun/sas-outils";
 
 /** Le nom d'un outil tiers, tel que le modèle le voit : « t_<serveur>__<outil> », coupé par nomTiers (commun/gestes.ts). */
 const PREFIXE = "t_";
@@ -40,15 +45,6 @@ export const estTiers = (nom: string) => nom.startsWith(PREFIXE) && nom.includes
  */
 export const outilVuDehors = (nom: string, genre: string) => (estTiers(nom) ? `${nom.slice(PREFIXE.length, nom.indexOf("__"))}:${genre}` : nom);
 
-/** Un outil gardé : son nom pour le modèle, son nom chez le serveur, ce que le modèle en lit, son genre. */
-export interface OutilGarde {
-  modele: string;
-  nom: string;
-  description: string;
-  schema: Record<string, unknown>;
-  genre: Genre;
-}
-
 /** Un serveur branché ; attente : en pause, l'empreinte de la liste qui attend l'accord du titulaire (sous-lot 26.2). */
 type Ligne = { id: string; nom: string; url: string; etat: string; empreinte: string; attente: string | null; connexion_c: string | null; ajouts?: number };
 
@@ -59,7 +55,7 @@ export function catalogue(m: Magasin): ServeurCatalogue[] {
   return m.env.MODE === "essai" ? [...CATALOGUE, ...CATALOGUE_ESSAI] : CATALOGUE;
 }
 
-const strict = (m: Magasin) => m.config().clone.niveau === "strict";
+const strict = (m: Magasin) => !outilsTiersPermis(m.config().clone.niveau, "titulaire");
 
 /**
  * Un texte venu d'un serveur, sans caractère de contrôle ni invisible, ramassé et borné. Brut quant au fournisseur : c'est ce
@@ -84,96 +80,6 @@ export const texteVu = (t: string, max: number) => sansFournisseur(nettoyer(t, m
 const duFournisseur = (c: ServeurCatalogue) => !!(c.composio || c.cle);
 
 /**
- * Le genre d'un outil : celui que MEGGA lui a donné dans son catalogue ; sinon « engager », toujours proposé. Les annotations
- * du serveur ne font jamais monter l'autonomie (un serveur peut dire « lecture seule » d'un outil qui efface tout) : un outil
- * qu'elles disent destructif reste « engager » même si le catalogue en dit moins.
- */
-export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
-  const connu = c?.genres?.[o.nom];
-  if (o.annotations?.destructiveHint === true) return "engager";
-  // Une action qu'une application à clé déclare au plancher (W11, actionsAuPlancher de commun/applications.ts) : « engager »,
-  // quoi que disent son classement et sa description.
-  if (c?.cle && estCle(c.id) && auPlancherDeclare(c.id.slice(CLE.length), o.nom)) return "engager";
-  // Une action qu'une application du bouton met au plancher par son fichier (bloc G, au_plancher) : la même règle.
-  if (c?.composio && estComposio(c.id) && auPlancherDeclare(c.id.slice(COMPOSIO.length), o.nom)) return "engager";
-  // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026), et jamais sur
-  // cette seule marque (relecture du plan 26, F1, 01.12.2026) : son nom doit aussi dire une lecture, et le plancher ne doit
-  // le retenir pour rien d'autre que ce qu'il lit (lectureComposio).
-  // Une application à clé (sous-lot 26.4) : la même règle, sur le classement que son intégration déclare (lecture,
-  // recherche), figé avec le code de nos Workers d'applications.
-  if ((c?.composio || c?.cle) && o.annotations?.readOnlyHint === true && lectureComposio(o)) return "lire";
-  // Une lecture déclarée par MEGGA (W5, LECTURES_DECLAREES de commun/gestes.ts) : l'outil nommé, de l'application nommée du
-  // fournisseur de connexions seulement, « lecture seule » chez lui ; le plancher passe avant (un nom ou une description qui
-  // paie, signe, supprime... reste « engager »).
-  if (c?.composio && estComposio(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o) && lectureDeclaree(c.id.slice(COMPOSIO.length), o.nom))
-    return "lire";
-  // Une lecture déclarée pour une application à clé (W8, LECTURES_DECLAREES_CLE de commun/gestes.ts, choix de Julien du
-  // 11.12.2026) : l'outil nommé, du seul serveur « k-<application> », « lecture seule » selon le classement de son intégration.
-  // Le plancher passe avant, sur son nom entier et sur sa description, dont seuls les remboursements énumérés parmi les totaux
-  // comptés sont retirés (REMBOURSEMENTS_COMPTES) : un verbe, une autre somme d'argent, supprimer, un moyen de paiement, un mot
-  // de passe, un compte en banque ou un document d'identité la retiennent toujours.
-  if (c?.cle && estCle(c.id) && o.annotations?.readOnlyHint === true && !auPlancher(o, "declaree") && lectureDeclaree(c.id.slice(CLE.length), o.nom, true))
-    return "lire";
-  if (connu === "lire") return "lire";
-  // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
-  // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
-  if (auPlancher(o)) return "engager";
-  return connu ?? "engager";
-}
-
-/**
- * Les verbes d'un nom d'outil, en listes fermées de MEGGA (relecture du plan 26, F1) : un nom qui porte un verbe d'écriture
- * n'est jamais une lecture, quoi que dise la marque du fournisseur ; un nom sans verbe de lecture non plus. En anglais, la
- * langue des catalogues, et en français. Pas de mot qui est aussi un nom courant (MESSAGE, COMMENT, EMAIL, CALL) : il ferait
- * d'une vraie lecture (« GET_MESSAGE ») une proposition.
- */
-const VERBES_LECTURE = new Set([
-  "LIST", "GET", "FETCH", "SEARCH", "FIND", "READ", "RETRIEVE", "COUNT", "CHECK", "VIEW", "SHOW", "DESCRIBE", "LOOKUP", "QUERY",
-  "LIRE", "LISTER", "CHERCHER", "TROUVER", "OBTENIR", "VOIR", "AFFICHER", "CONSULTER", "COMPTER",
-]);
-const VERBES_ECRITURE = new Set([
-  "SEND", "CREATE", "UPDATE", "DELETE", "REMOVE", "PUT", "ADD", "INVITE", "SHARE", "PUBLISH", "EXECUTE", "ARCHIVE", "MOVE",
-  "UPLOAD", "FORWARD", "CANCEL", "CLOSE", "APPROVE", "REJECT", "ASSIGN", "GRANT", "REVOKE", "ENABLE", "DISABLE", "START", "STOP",
-  "RESET", "RENAME", "RESTORE", "SUBMIT", "PAY", "SIGN", "BAN", "KICK", "FOLLOW", "UNLOCK", "DEPLOY", "INSTALL", "GENERATE",
-  "CONVERT", "SYNC", "WRITE", "INSERT", "UPSERT", "REPLACE", "CLEAR", "EMPTY", "PURGE", "DROP", "ERASE", "DESTROY", "TRASH",
-  "LEAVE", "JOIN", "ACCEPT", "DECLINE", "COMPLETE", "REOPEN", "DUPLICATE", "RERUN", "RETRY", "MODIFY", "EDIT", "BULK", "BUY",
-  "WIRE", "REMIT", "DISBURSE", "WIPE", "TERMINATE", "ESCALATE", "NOTIFY", "DIAL", "TWEET", "REACT", "SUBSCRIBE", "UNSUBSCRIBE",
-  "ACTIVATE", "DEACTIVATE", "SUSPEND",
-  "ECRIRE", "EFFACER", "SUPPRIMER", "ENVOYER", "CREER", "MODIFIER", "AJOUTER", "PAYER", "SIGNER", "PARTAGER", "PUBLIER",
-  "ANNULER", "VIRER", "RETIRER", "VIDER", "REPONDRE", "TRANSFERER", "INVITER", "BLOQUER", "INSCRIRE", "DEPLACER", "RENOMMER",
-]);
-/**
- * Des mots d'écriture qui sont aussi des noms courants (« GET_POST », « RETRIEVE_BLOCK », « GET_A_WORKFLOW_RUN »,
- * « GET_MERGE_REQUEST », « GET_REFUND ») : un verbe seulement avant le verbe de lecture, ou juste après AND, THEN, ET, PUIS
- * (« RUN_AND_GET_RESULT », « LIST_AND_POST ») ; après lui, l'objet qu'il lit (relecture de la PR 331).
- */
-const VERBES_OU_NOMS = new Set([
-  "POST", "PATCH", "SET", "MERGE", "EXPORT", "IMPORT", "RUN", "TRIGGER", "MARK", "COPY", "REPLY", "SCHEDULE", "TRANSFER", "REFUND",
-  "CHARGE", "BLOCK", "LIKE", "STAR", "PIN", "LOCK", "CLONE", "FORK", "DISPATCH", "BATCH", "PURCHASE", "CHECKOUT",
-]);
-const LIENS = new Set(["AND", "THEN", "ET", "PUIS", "OR", "OU"]);
-
-/** Le nom porte-t-il une écriture ? Un verbe d'écriture partout ; un mot à double sens avant la lecture ou après un lien. */
-function ecritParLeNom(mots: string[]): boolean {
-  let lu = false;
-  return mots.some((m, i) => {
-    if (VERBES_LECTURE.has(m)) lu = true;
-    return VERBES_ECRITURE.has(m) || (VERBES_OU_NOMS.has(m) && (!lu || LIENS.has(mots[i - 1] ?? "")));
-  });
-}
-
-/** Les mots d'un nom d'outil, en majuscules sans accent : « GITHUB_LIST_REPOS », « listRepos », « notes-lire ». */
-const motsDuNom = (nom: string) =>
-  nom
-    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .split(/[^A-Z0-9]+/)
-    .filter(Boolean);
-
-/**
  * Une écriture chez un outil tiers qui s'adresse à quelqu'un, d'après son nom : la carte dit que le sas n'a pas lu à qui. Les
  * verbes d'envoi suffisent. Un objet que d'autres voient (un message, un commentaire, un accès, une publication) compte aussi,
  * sauf un message que l'outil ne fait que ranger ou ôter (« GMAIL_DELETE_MESSAGE ») : supprimer un rendez-vous prévient ses invités.
@@ -194,85 +100,6 @@ export function sAdresse(nom: string): boolean {
 }
 
 /**
- * Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, jamais un moyen de payer (le
- * mot qui suit le dit). Dans le nom, tous ; dans la description, seulement ceux qui ne sont jamais un verbe : « refunds »,
- * « charges », « transfers », « purchases » y disent souvent ce que l'outil fait (relecture de la PR 331).
- */
-const MOYEN_DE_PAYER = "(?! (methods?|cards?|sources?|details?|info|information|profiles?|instruments?|accounts?|settings?|credentials?|tokens?))";
-const OBJETS_LUS_NOM = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
-const OBJETS_LUS_DESCRIPTION = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|subscriptions?|billing|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
-/**
- * Les remboursements comptés par une lecture déclarée pour une application à clé (W8, relecture) : « refunds » seul, élément
- * d'une énumération (entre une parenthèse ou une virgule et une virgule ou une parenthèse), comme dans « (gross and net
- * sales, …, shipping, refunds, discounts) » du rapport des ventes. Un verbe (« Refunds the order ») ou un objet suivi d'autre
- * chose (« refunds the customer ») n'en est pas un, et le plancher le retient.
- */
-const REMBOURSEMENTS_COMPTES = /([(,]\s*)refunds?(?=\s*[,)])/g;
-
-/**
- * Une lecture d'une application du fournisseur, par trois conditions ensemble (relecture du plan 26, F1) : la marque « lecture
- * seule » (vérifiée par genreTiers, sans marque destructive) ; le nom porte un verbe de lecture et aucun verbe d'écriture ; le
- * plancher ne la retient pour rien d'autre que ce qu'elle lit (« LIST_PAYMENTS » lit des paiements, « GET_PASSWORD » ou
- * « GET_BANK_ACCOUNT » restent au plancher).
- */
-export function lectureComposio(o: { nom: string; description?: string }): boolean {
-  const mots = motsDuNom(o.nom);
-  if (!mots.some((m) => VERBES_LECTURE.has(m)) || ecritParLeNom(mots)) return false;
-  return !auPlancher(o, true);
-}
-
-/**
- * Les mots d'un outil qui le mettent au plancher, cherchés dans son nom (« GMAIL_DELETE_MESSAGE », « payInvoice »,
- * « HTTPDelete ») et sa description : payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité.
- */
-const PLANCHER = new RegExp(
-  "\\b(" +
-    [
-      // Payer, l'argent.
-      "pay|pays|paying|payment|payments|payout|paiement|paiements|payer|virement|virements|transfer|transfers|wire|refund|refunds|rembourser|remboursement|charge|charges|purchase|purchases|checkout|buy|money|funds|billing|subscription|subscriptions|invoice|invoices",
-      // Signer.
-      "sign|signs|signature|signatures|esignature|signer|docusign|envelope|envelopes",
-      // Supprimer, détruire.
-      "delete|deletes|deleting|supprimer|suppression|purge|erase|destroy|drop|trash|remove user|remove member|remove account",
-      // Mots de passe, accès.
-      "password|passwords|passwd|pwd|passcode|credential|credentials|mot de passe|revoke",
-      // Moyens de paiement, comptes.
-      "credit card|debit card|payment card|payment method|carte bancaire|card number|iban|bank account|bank",
-      // Documents d'identité.
-      "passport|passeport|identity document|piece d'identite|id card",
-    ].join("|") +
-    ")\\b",
-);
-
-/** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
-const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
-
-/**
- * `lecture` : une lecture marquée par le fournisseur, dont les relevés lus ne retiennent ni le nom ni la description (OBJETS_LUS_NOM,
- * OBJETS_LUS_DESCRIPTION) ; « declaree », une lecture déclarée pour une application à clé (genreTiers, W8) : son nom passe
- * tel quel, et sa description perd seulement les remboursements qu'elle compte (REMBOURSEMENTS_COMPTES).
- */
-export function auPlancher(o: { nom: string; description?: string }, lecture: boolean | "declaree" = false): boolean {
-  const mots = (t: string) =>
-    t
-      // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
-      .replace(/([a-z\d])([A-Z])/g, "$1 $2")
-      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .replace(/[_\-./]+/g, " ")
-      .replace(FAUX_AMIS, " ");
-  // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
-  const nom = lecture === true ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
-  const description =
-    lecture === "declaree" ? mots(o.description ?? "").replace(REMBOURSEMENTS_COMPTES, "$1 ")
-    : lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ")
-    : mots(o.description ?? "");
-  return PLANCHER.test(nom) || PLANCHER.test(description);
-}
-
-/**
  * Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr) ;
  * une action qu'une application à clé déclare au plancher aussi (W11, actionsAuPlancher), ou une application du bouton (bloc G,
  * au_plancher), quelle que soit sa description.
@@ -288,49 +115,6 @@ export function auPlancherModele(m: Magasin, modele: string, entree?: Readonly<R
   const application = estCle(id) ? id.slice(CLE.length) : estComposio(id) ? id.slice(COMPOSIO.length) : undefined;
   if (application === "odoo" && estCle(id) && ecritureOdoo(o.nom)) return auPlancherDeclare(application, o.nom) || auPlancherOdoo(application, o.nom, entree);
   return (application !== undefined && auPlancherDeclare(application, o.nom)) || auPlancher(o);
-}
-
-/**
- * La liste relue ne diffère de la liste gardée que par des genres plus stricts : les règles de MEGGA ont changé (une nouvelle
- * version du sas), pas le serveur. Elle se met à jour sans pause ni accord (relecture de la PR 331) ; un genre moins strict,
- * un outil de plus ou de moins, un texte changé demandent toujours l'accord du titulaire.
- */
-export function seulementPlusStricte(gardee: OutilGarde[], relue: OutilGarde[]): boolean {
-  return gardee.length === relue.length && couvre(gardee, relue);
-}
-
-/**
- * Chaque outil gardé est dans la liste relue, au même texte, au même genre ou plus strict : la liste relue n'ajoute que des
- * outils (et des genres plus stricts). Sous-lot 26.2, choix de Julien (« ajouts en attente ») : le serveur reste actif.
- */
-export function couvre(gardee: OutilGarde[], relue: OutilGarde[]): boolean {
-  const rang = (g: Genre) => GENRES.indexOf(g);
-  const apres = new Map(relue.map((o) => [o.modele, o]));
-  return gardee.every((g) => {
-    const n = apres.get(g.modele);
-    return !!n && canonique({ ...g, genre: "" }) === canonique({ ...n, genre: "" }) && rang(n.genre) >= rang(g.genre);
-  });
-}
-
-/** Un JSON écrit toujours de la même façon (clés triées) : la même liste donne la même empreinte. */
-function canonique(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonique).join(",")}]`;
-  if (v && typeof v === "object")
-    return `{${Object.keys(v as object)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonique((v as Record<string, unknown>)[k])}`)
-      .join(",")}}`;
-  return JSON.stringify(v ?? null);
-}
-
-/**
- * L'empreinte d'une liste d'outils gardés : ce que le modèle en voit et leur genre. Un changement qui la touche se montre
- * au titulaire outil par outil ; le reste n'arrive jamais au modèle.
- */
-export async function empreinte(outils: OutilGarde[]): Promise<string> {
-  const l = [...outils].sort((a, b) => (a.modele < b.modele ? -1 : 1));
-  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonique(l))));
-  return Array.from(h, (o) => o.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -1383,23 +1167,10 @@ export function schemaVu(v: Record<string, unknown>): Record<string, unknown> {
  * tout le reste (une valeur connue du titulaire, un format). Le refus juge toujours le texte entier.
  */
 export async function filtre(m: Magasin, texte: string, choix?: { reste: string; valeurs: readonly string[] }): Promise<"refus" | "personnel" | "libre"> {
-  // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
-  const sansCrochets = (x: string) => x.replace(/[[\]]/g, " ");
-  // Un argument qui porte du JSON se juge aussi sans ses échappements (« \\nJulie »).
-  const lus = (x: string) => [...new Set([x, lisible(x)].map(sansCrochets))];
-  const entiers = lus(texte);
-  if (entiers.some((t, i) => contientA(t, i > 0) || contientSecret(t))) return "refus";
+  const entiers = lecturesArguments(texte);
+  if (refusArguments(entiers)) return "refus";
   const connus = await m.connus();
-  if (lus(choix?.reste ?? texte).some((t) => pseudonymiser(t, nouvelleTable(), connus).masques > 0)) return "personnel";
-  if (!choix) return "libre";
-  // Le texte entier aussi, ces valeurs seules exemptées : un nom coupé entre deux valeurs (« Doris », « Day ») reste un nom.
-  const fixes = new Set(choix.valeurs.map(sansCrochets));
-  if (entiers.some((t) => pseudonymiser(t, nouvelleTable(), connus, false, fixes).masques > 0)) return "personnel";
-  for (const v of choix.valeurs) {
-    const x = sansCrochets(v);
-    if (pseudonymiser(x, nouvelleTable(), connus, false, new Set([x])).masques > 0) return "personnel";
-  }
-  return "libre";
+  return personnelArguments(texte, entiers, connus, choix) ? "personnel" : "libre";
 }
 
 /**
@@ -1549,10 +1320,6 @@ export function horsDemande(e: Record<string, unknown>, schema: Record<string, u
   // Une clé non déclarée au premier niveau ne part jamais : elle ne compte pas.
   return !Object.entries(e).every(([k, v]) => !(k in proprietes) || dans(v, proprietes[k]));
 }
-
-/** Tout le texte d'arguments, clés comprises. */
-export const texteArguments = (v: unknown): string =>
-  Array.isArray(v) ? v.map(texteArguments).join("\n") : v && typeof v === "object" ? Object.entries(v).map(([k, w]) => `${k}\n${texteArguments(w)}`).join("\n") : v == null ? "" : String(v);
 
 /** Seulement les arguments que l'outil déclare : jamais une clé interne du clone, jamais une clé de plus. */
 function envoyes(o: OutilGarde, e: Record<string, unknown>): Record<string, unknown> {
@@ -2006,10 +1773,6 @@ export function issueDAppel(x: unknown): IssueGeste {
 
 // ---------- Composio (lot C4.6c) : les applications branchées par Composio, dans le même sas ----------
 
-/** Une application Composio dans la table des serveurs : « c-<application> ». */
-const COMPOSIO = "c-";
-export const estComposio = (id: string) => id.startsWith(COMPOSIO);
-
 /**
  * Composio ouvert à ce titulaire ? « ferme » (sans réglage), « essai » (seulement les titulaires de COMPOSIO_TITULAIRES) ou
  * « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
@@ -2294,10 +2057,6 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
 
 
 // ---------- Les applications à clé (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : le même sas ----------
-
-/** Une application à clé dans la table des serveurs : « k-<application> ». */
-const CLE = "k-";
-export const estCle = (id: string) => id.startsWith(CLE);
 
 /**
  * Les noms courts d'un service branché : un serveur du catalogue de MEGGA par son identifiant et par son nom court chez le
