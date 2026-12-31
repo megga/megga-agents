@@ -227,13 +227,22 @@ export function EcranJournal({
   const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const { cible, publier } = useContext(JournalCible);
   const racine = useRef<HTMLDivElement>(null);
-  // Les lignes à l'écran, de la plus récente à la plus ancienne : celles des pages lues, et les tâches qui attendent. Une
-  // tâche qui tourne a déjà sa ligne « En cours ».
+  // Les lignes à l'écran, de la plus récente à la plus ancienne : celles des pages lues, les tâches qui attendent, et celles
+  // qui tournent sans être la tâche que le clone mène (une reprise qui attend son tour : un mail validé à l'instant). La tâche
+  // qu'il mène a déjà sa ligne « En cours ». Quand il mène une tâche fille, sa racine est l'une des lignes qui tournent, sans
+  // qu'on sache laquelle : aucune n'est montrée, pour ne pas la dire deux fois.
+  const menee = cours?.tache;
   const lignes = useMemo(() => {
     const vues = new Set<string>();
-    return [...fil.enCours.filter((l) => l.cours === "attend"), ...fil.tete, ...fil.fond]
+    const racineConnue = !menee || fil.enCours.some((l) => l.cours === "marche" && l.id === menee);
+    return [...fil.enCours.filter((l) => l.cours === "attend" || (racineConnue && l.id !== menee)), ...fil.tete, ...fil.fond]
       .filter((l) => !vues.has(l.id) && !!vues.add(l.id))
       .sort((a, b) => Date.parse(b.le) - Date.parse(a.le));
+  }, [fil, menee]);
+  // Tant qu'une tâche tourne, le Journal se relit avec elle : finie, sa ligne rejoint sa journée sans attendre un rechargement.
+  const tourne = useRef(false);
+  useEffect(() => {
+    tourne.current = fil.enCours.some((l) => l.cours === "marche");
   }, [fil]);
   // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si la ligne de la tâche est ici.
   useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.id) ?? []))), [lignes, publier]);
@@ -356,7 +365,8 @@ export function EcranJournal({
       tours += 1;
       const { cours: c, arretee: a } = ligneVue.current;
       // Une ligne « Arrêtée » ne tourne plus : relue au rythme d'une page sans tâche.
-      if ((c && c.tache !== a) || tours % RELECTURE_SANS_TACHE === 0) void verifier();
+      if ((c && c.tache !== a) || tourne.current || tours % RELECTURE_SANS_TACHE === 0) void verifier();
+      if (tourne.current) void relire();
     }, RELIRE_MS);
     const auRetour = () => void verifier();
     document.addEventListener("visibilitychange", auRetour);
@@ -570,7 +580,7 @@ function LigneFaite({
   const titre = titreEnMots(l.titre);
   const application = l.applications.map((s) => applicationVue(s, noms)).find((a) => a !== null) ?? null;
   // Une tâche qui attend une validation le dit par le mot d'À valider ; les autres attentes n'ont pas encore leur mot.
-  const etat = l.cours ? (l.attend === "validation" ? { mot: TC.aValider, ton: "encre" as const } : null) : etatEnMots(l.etat);
+  const etat = l.cours === "marche" ? { mot: TC.prevu.enCours, ton: "gris" as const } : l.cours ? (l.attend === "validation" ? { mot: TC.aValider, ton: "encre" as const } : null) : etatEnMots(l.etat);
   // Un mail encore dans sa fenêtre : Annuler ; les autres lignes gardent le menu du système.
   const lm = l.envois.length ? menuDe(titre, () => lignesDeFait({ annuler: () => annuler(l.envois[0].episode) }, textesMenuJournal(TC))) : undefined;
   // Lus par un lecteur d'écran après le titre, l'état et l'heure : l'application, puis l'agent quand son visage seul le dit
