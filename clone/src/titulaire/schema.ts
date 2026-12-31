@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 42;
+export const VERSION_SCHEMA = 43;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -233,9 +233,12 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE routines ADD COLUMN proposee INTEGER NOT NULL DEFAULT 0",
     "UPDATE routines SET proposee = 1 WHERE id IN (SELECT routine FROM routines_proposees WHERE routine IS NOT NULL)",
   ],
+  // La voix d'un agent (agents.ts) : sa clé, sa vitesse, sa langue, en clair comme la couleur. NULL, pas choisi : la voix de
+  // départ se lit de la mascotte du moment. Rien à recopier.
+  42: ["ALTER TABLE agents ADD COLUMN voix TEXT", "ALTER TABLE agents ADD COLUMN voix_vitesse REAL", "ALTER TABLE agents ADD COLUMN voix_langue TEXT"],
   // Le spécialiste de l'agent qui a lancé un workflow (workflows.ts, specialisteDe) : l'identifiant du workflow ne le porte plus.
   // NULL pour les lignes d'avant, dont l'ancien identifiant le nomme encore : rien à recopier.
-  42: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
+  43: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -330,7 +333,8 @@ export const PREUVES: [number, string, string][] = [
   [39, "routines", "relais"],
   [40, "a_valider", "signaux"],
   [40, "routines", "proposee"],
-  [41, "workflows", "specialiste"],
+  [41, "agents", "voix"],
+  [42, "workflows", "specialiste"],
 ];
 
 export const SCHEMA = `
@@ -438,11 +442,13 @@ CREATE TABLE IF NOT EXISTS etapes (
 -- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
 -- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
 -- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON ; pause, 1 s'il est en pause ; archive_le, l'heure
--- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. Un
+-- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. voix (une
+-- clé de commun/voix.ts), voix_vitesse, voix_langue : ce que le titulaire a choisi, le clone compris (NULL : rien). Un
 -- identifiant ne resert jamais (AUTOINCREMENT) : les tâches d'un agent supprimé ne passent pas à un autre.
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER,
+  voix TEXT, voix_vitesse REAL, voix_langue TEXT);
 -- Les groupes d'agents (lot M2 de la barre, groupes.ts) : nom_c, le nom ; maj_le, l'heure de son dernier nom. Un identifiant ne
 -- resert jamais (AUTOINCREMENT), sauf pour rétablir le même groupe.
 CREATE TABLE IF NOT EXISTS groupes (

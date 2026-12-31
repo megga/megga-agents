@@ -7,7 +7,7 @@
 import { LIMITES, MASCOTTES, type Mascotte, PRENOM_CLONE, prenomNormal } from "./clone-premiers-pas";
 import { ligneEnvoyee, tropLongAComposer } from "./texte-borne";
 
-/** Le premier agent : le clone. Son prénom et son image sont ceux du profil ; seule sa couleur se change. */
+/** Le premier agent : le clone. Son prénom et son image sont ceux du profil ; seules sa couleur et sa voix se changent. */
 export const PREMIER = 1;
 /** Les agents d'un titulaire au plus, le clone compris (la porte, AGENTS_MAX). */
 export const AGENTS_MAX = 100;
@@ -34,6 +34,13 @@ export const COULEUR_CLONE = "#3b82f6";
 
 export type ImageAgent = { mascotte: Mascotte } | { importee: true } | null;
 export type SpecialiteAgent = { catalogue: string; nom: string } | { libre: string } | null;
+/** La voix d'un agent : son nom à l'écran, sa vitesse (1 : normale), sa langue (deux lettres, ou « auto »). */
+export type VoixAgent = { cle: string; nom: string; vitesse: number; langue: string };
+/** Ce qui change de la voix d'un agent : les seuls champs donnés. */
+export type ChoixVoix = { cle?: string; vitesse?: number; langue?: string };
+export type BornesVitesse = { min: number; max: number; normale: number };
+/** Les voix à choisir, leurs langues et les bornes de la vitesse : tout vient de la porte (clone/commun/voix.ts). */
+export type ListeVoix = { voix: { cle: string; nom: string; caractere: string }[]; langues: string[]; vitesse: BornesVitesse };
 /** Un agent tel que l'écran le lit. */
 export type AgentVu = {
   id: number;
@@ -46,6 +53,8 @@ export type AgentVu = {
   pause: boolean;
   /** Archivé : jamais le clone. */
   archive: boolean;
+  /** null : la porte ne la donne pas (fonction fermée), et la fiche n'a pas la ligne. */
+  voix: VoixAgent | null;
 };
 
 export const objet = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -56,6 +65,38 @@ const ligne = (t: string) => t.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Z
 export const longueur = (t: string) => [...t].length;
 export const estMascotte = (v: unknown): v is Mascotte => typeof v === "string" && (MASCOTTES as readonly string[]).includes(v);
 export const estId = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 1e9;
+
+const CLE_VOIX = /^[a-z]+(?:-[a-z]+)*$/;
+const estCleVoix = (v: unknown): v is string => typeof v === "string" && v.length <= 40 && CLE_VOIX.test(v);
+const estLangue = (v: unknown): v is string => typeof v === "string" && /^[a-z]{2}$/.test(v);
+const estFini = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** Le nom ou le caractère d'une voix, sur une ligne ; "" s'il n'est pas lisible. */
+const motVoix = (v: unknown) => {
+  const t = typeof v === "string" ? ligne(v) : "";
+  return longueur(t) <= 60 ? t : "";
+};
+
+/** La voix d'un agent rendue par la porte : null sans clé ni nom ; une vitesse ou une langue illisible revient au départ. */
+function voixDeLAgent(v: unknown): VoixAgent | null {
+  const x = objet(v);
+  const nom = motVoix(x?.nom);
+  if (!x || !estCleVoix(x.cle) || !nom) return null;
+  return { cle: x.cle, nom, vitesse: estFini(x.vitesse) && x.vitesse > 0 ? x.vitesse : 1, langue: estLangue(x.langue) ? x.langue : "auto" };
+}
+
+/** La liste des voix rendue par la porte (GET /voix), une par clé ; null sans voix lisible ou sans bornes de vitesse. */
+export function voixDe(v: unknown): ListeVoix | null {
+  const l = objet(v);
+  const b = objet(l?.vitesse);
+  if (!l || !b || !estFini(b.min) || !estFini(b.max) || !estFini(b.normale) || !(b.min > 0 && b.min < b.max && b.min <= b.normale && b.normale <= b.max)) return null;
+  const voix = new Map<string, ListeVoix["voix"][number]>();
+  for (const x of Array.isArray(l.voix) ? l.voix.slice(0, 100).map(objet) : []) {
+    const nom = motVoix(x?.nom);
+    if (x && estCleVoix(x.cle) && nom && !voix.has(x.cle)) voix.set(x.cle, { cle: x.cle, nom, caractere: motVoix(x.caractere) });
+  }
+  const langues = [...new Set(Array.isArray(l.langues) ? l.langues.slice(0, 100).filter(estLangue) : [])];
+  return voix.size ? { voix: [...voix.values()], langues, vitesse: { min: b.min, max: b.max, normale: b.normale } } : null;
+}
 
 /**
  * Un agent rendu par la porte, champ par champ ; null s'il n'est pas lisible. `nomSpecialiste` : le nom français d'un
@@ -89,6 +130,7 @@ export function agentDe(v: unknown, nomSpecialiste: (id: string) => string | und
     image,
     pause: a.pause === true,
     archive: !premier && a.archive === true,
+    voix: voixDeLAgent(a.voix),
   };
 }
 
@@ -136,7 +178,7 @@ export function prenomAgent(v: unknown): string | null {
 
 export type EcritureImage = { mascotte: Mascotte } | { type: TypeImage; image: string };
 /** Pourquoi une écriture est refusée avant la porte : le champ en cause. */
-export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "pause" | "archive" | "corps" };
+export type Refus = { champ: "prenom" | "specialite" | "image" | "couleur" | "voix" | "pause" | "archive" | "corps" };
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Les octets d'une image en base64, comptés sans la décoder. */
@@ -181,11 +223,31 @@ export function creationDe(v: unknown, connu: (id: string) => boolean): { prenom
   return { prenom, specialite, image };
 }
 
-/** Une modification : seulement le prénom, l'image ou la couleur, et au moins l'un d'eux. */
-export function modificationDe(v: unknown): { prenom?: string; image?: EcritureImage; couleur?: string } | Refus {
+/** Le choix d'une voix : la forme de chaque champ donné, au moins un ; la porte juge si la voix, la vitesse et la langue existent. */
+function choixVoixDe(v: unknown): ChoixVoix | null {
+  const x = objet(v);
+  if (!x) return null;
+  const c: ChoixVoix = {};
+  if (x.cle !== undefined) {
+    if (!estCleVoix(x.cle)) return null;
+    c.cle = x.cle;
+  }
+  if (x.vitesse !== undefined) {
+    if (!estFini(x.vitesse)) return null;
+    c.vitesse = x.vitesse;
+  }
+  if (x.langue !== undefined) {
+    if (x.langue !== "auto" && !estLangue(x.langue)) return null;
+    c.langue = x.langue;
+  }
+  return Object.keys(c).length ? c : null;
+}
+
+/** Une modification : seulement le prénom, l'image, la couleur ou la voix, et au moins l'un d'eux. */
+export function modificationDe(v: unknown): { prenom?: string; image?: EcritureImage; couleur?: string; voix?: ChoixVoix } | Refus {
   const c = objet(v);
   if (!c) return { champ: "corps" };
-  const m: { prenom?: string; image?: EcritureImage; couleur?: string } = {};
+  const m: { prenom?: string; image?: EcritureImage; couleur?: string; voix?: ChoixVoix } = {};
   if (c.prenom !== undefined) {
     const p = prenomAgent(c.prenom);
     if (!p) return { champ: "prenom" };
@@ -199,6 +261,11 @@ export function modificationDe(v: unknown): { prenom?: string; image?: EcritureI
   if (c.couleur !== undefined) {
     if (typeof c.couleur !== "string" || !COULEURS.some(([, x]) => x === String(c.couleur).toLowerCase())) return { champ: "couleur" };
     m.couleur = c.couleur.toLowerCase();
+  }
+  if (c.voix !== undefined) {
+    const x = choixVoixDe(c.voix);
+    if (!x) return { champ: "voix" };
+    m.voix = x;
   }
   return Object.keys(m).length ? m : { champ: "corps" };
 }

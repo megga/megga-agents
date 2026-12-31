@@ -20,7 +20,7 @@ vi.mock("@/lib/clone-session", () => ({ titulaireDe: async () => ({ utilisateur:
 
 const OBJET = "la relance des factures impayées";
 const FINIE = { genre: "confiee", agent: 3, etat: "finie", objet: OBJET, demande: "Liste les factures.", reponse: "Rossi, 1 200 CHF." };
-const agent = (id: number, prenom: string): AgentVu => ({ id, premier: id === 1, prenom, specialite: null, couleur: null, image: { mascotte: "Kumo" }, pause: false, archive: false });
+const agent = (id: number, prenom: string): AgentVu => ({ id, premier: id === 1, prenom, specialite: null, couleur: null, image: { mascotte: "Kumo" }, pause: false, archive: false, voix: null });
 const AGENTS = [agent(1, "Zephi"), agent(3, "Kumo")];
 
 describe("les cartes relues", () => {
@@ -131,7 +131,7 @@ describe("les phrases", () => {
 
 describe("la ligne", () => {
   const rien = async () => ({ ok: false as const, erreur: "" });
-  const contexte = (agents: AgentVu[] | null) => ({ agents, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() });
+  const contexte = (agents: AgentVu[] | null) => ({ agents, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, listeVoix: null, lireVoix: async () => false, reglerVoix: rien, supprimer: rien, supprimes: new Set<number>() });
   const rendre = (carte: Partial<CarteConfiee>, ouverteAuDepart = false, agents: AgentVu[] | null = AGENTS) =>
     renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: contexte(agents) }, createElement(LigneConfiee, { carte: { ...(FINIE as CarteConfiee), ...carte }, ouverteAuDepart })));
 

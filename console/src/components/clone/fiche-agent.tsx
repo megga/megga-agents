@@ -1,23 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Confirmer } from "@/app/clone/(logiciel)/gestes";
 import { type AgentVu, COULEURS, couleurDe, specialiteDe } from "@/lib/clone-agents";
 import { MASCOTTES } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { rebrousser, useGardeFiche } from "./garde-fiche";
 import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 import { SavoirFaire } from "./savoir-faire";
+import { LigneVoix } from "./voix-agent";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
 // pastille de l'agent, s'élargit puis descend, et repart par le chemin inverse. Son visage, puis Renommer, Image (les
-// mascottes et votre galerie), Couleur (huit teintes) et Supprimer, en rouge, confirmé. Un réglage s'applique au clic. Le clone
-// n'y a que sa couleur : son prénom et son image sont ceux du profil, et il ne se supprime pas. Voix, Groupe, Épingler, la
-// pause, les documents et l'ancrage viendront avec leur moteur.
+// mascottes et votre galerie), Couleur (huit teintes), Voix (voix-agent.tsx) et Supprimer, en rouge, confirmé. Un réglage
+// s'applique au clic. Le clone n'y a que sa couleur et sa voix : son prénom et son image sont ceux du profil, et il ne se
+// supprime pas. Groupe, Épingler, la pause, les documents et l'ancrage viendront avec leur moteur.
 
 const A = TC.agents;
-type Panneau = "" | "nom" | "image" | "couleur";
+type Panneau = "" | "nom" | "image" | "couleur" | "voix";
 
 const CHEVRON = (
   <span className="fl" aria-hidden>
@@ -86,12 +88,14 @@ export function FicheAgent() {
 function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean; /** Ouverte sur son nom à changer. */ renommer: boolean }) {
   const { modifier, supprimer, versions } = useAgents();
   const [sort, setSort] = useState(false);
+  const [voile, setVoile] = useState(true);
   const [panneau, setPanneau] = useState<Panneau>(surNom ? "nom" : "");
   const [nom, setNom] = useState(agent.prenom);
   const [souci, setSouci] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [confirmer, setConfirmer] = useState(false);
   const fin = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const enSortie = useRef(false);
   const photo = useRef<HTMLInputElement>(null);
   const fiche = useRef<HTMLElement>(null);
   useEffect(() => () => clearTimeout(fin.current), []);
@@ -99,13 +103,33 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
     // Ouverte sur son nom : le champ a déjà le focus (autoFocus), il le garde.
     if (!fiche.current?.contains(document.activeElement)) fiche.current?.focus({ preventScroll: true });
   }, []);
+  // Le message tient au bas de la fiche (.ag-souci) : ses défilements le comptent, et il ne couvre pas ce qui a le focus.
+  useLayoutEffect(() => {
+    const f = fiche.current;
+    if (!f) return;
+    const message = f.querySelector<HTMLElement>(".ag-souci");
+    f.style.scrollPaddingBottom = message ? `${message.offsetHeight}px` : "";
+    const vise = message && f.querySelector(":focus");
+    if (!vise) return;
+    const [v, m] = [vise.getBoundingClientRect(), message.getBoundingClientRect()];
+    if (v.bottom > m.top && v.top < m.bottom) vise.scrollIntoView({ block: "nearest" });
+  }, [souci]);
 
   // La fiche se referme en sens inverse : elle remonte, se resserre, puis redevient la pastille.
   const fermerDoux = () => {
-    if (sort) return;
-    setSort(true);
-    fin.current = setTimeout(fermer, 430);
+    if (enSortie.current) return;
+    enSortie.current = true;
+    setVoile(false);
+    const retour = rebrousser(fiche.current);
+    if (retour === null) setSort(true);
+    fiche.current?.style.setProperty("--defile", `${fiche.current.scrollTop}px`);
+    // Mouvements réduits : rien ne s'anime (globals.css), donc rien à attendre.
+    const duree = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 430;
+    fin.current = setTimeout(fermer, retour ?? duree);
   };
+  // Le nom du clone est écrit par la pastille de l'en-tête, posée sur sa fiche.
+  const sousEnTete = agent.premier && pastilleEnTete;
+  useGardeFiche(fiche, voile, sousEnTete, enSortie, fermerDoux);
   const basculer = (p: Panneau) => {
     setSouci(null);
     setPanneau((x) => (x === p ? "" : p));
@@ -117,7 +141,8 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
     const r = await modifier(agent.id, corps);
     setEnvoi(false);
     if (!r.ok) setSouci(r.erreur);
-    else if (apres !== undefined) setPanneau(apres);
+    // Un autre panneau, ouvert entre-temps, reste ouvert.
+    else if (apres !== undefined) setPanneau((x) => (x === panneau ? apres : x));
   };
   const renommer = () => {
     const t = nom.trim();
@@ -132,7 +157,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
   // qui n'a pas de spécialité (`specialiteDe` rend "" pour lui) et que la pastille nomme ainsi.
   const sous = agent.premier ? TC.votreClone : specialiteDe(agent);
 
-  return (
+  const carte = (
     <div className="ag-zone" style={{ "--bw": `${depart.bw}px`, "--bh": `${depart.bh}px`, "--by": `${depart.by}px` } as React.CSSProperties}>
       <aside
         ref={fiche}
@@ -153,7 +178,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
           agent, dont la pastille reste sous la fiche (fil.tsx, EnTeteAgent), et pour le clone sur un autre écran, car la
           fiche ne se referme pas quand on change d'écran et qu'aucune pastille ne l'y attend.
         */}
-        {!(agent.premier && pastilleEnTete) && (
+        {!sousEnTete && (
           <div className="ag-qui">
             <span>
               <VisageAgent agent={agent} place="fiche-tete" className="size-9" version={versions[agent.id]} />
@@ -311,6 +336,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
               })}
             </div>
           )}
+          {agent.voix && <LigneVoix agent={agent.id} voix={agent.voix} ouvert={panneau === "voix"} basculer={() => basculer("voix")} dire={setSouci} chevron={CHEVRON} />}
           {!agent.premier && (
             <button type="button" className="rouge" onClick={() => setConfirmer(true)}>
               {ICONE_REFUSER}
@@ -335,5 +361,26 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
         />
       )}
     </div>
+  );
+  return (
+    <>
+      {/* Le voile (la toile, .c-voile.v-fiche) : un toucher à côté de la fiche la referme, et rien d'autre. Il garde le focus où il
+          est. Le clic droit et, sur Android, l'appui long la referment aussi, sans menu. */}
+      {voile && (
+        <button
+          type="button"
+          className="ag-voile"
+          tabIndex={-1}
+          aria-hidden
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={fermerDoux}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            fermerDoux();
+          }}
+        />
+      )}
+      {carte}
+    </>
   );
 }

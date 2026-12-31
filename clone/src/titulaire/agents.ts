@@ -20,6 +20,8 @@
 import { POIDS } from "../../commun/offres";
 import type { Exemptes } from "../../commun/modele";
 import { applicationsDe, definition, gabarit, specialiste } from "../../commun/specialistes";
+import { LANGUES_VOIX, type ReglageVoix, VITESSE, VOIX, voixDe, voixPour, vitesseDe } from "../../commun/voix";
+import type { Env } from "../env";
 import { alerter, attenteAvantTache, TEXTES_ATTENTE } from "./abonnement";
 import { type Dossier, ECRITURE, FAITS_DATES, SAVOIR, SOCLE } from "./identite";
 import { effacerAgent, outilDocuments } from "./documents";
@@ -75,6 +77,8 @@ export interface Agent {
   pause: boolean;
   /** Archivé : jamais le clone. */
   archive: boolean;
+  /** La voix qui vaut maintenant, la vitesse, la langue ou « auto » ; absente tant que VOIX_AGENTS est fermé. */
+  voix?: { cle: string; nom: string; vitesse: number; langue: string };
 }
 
 /** Ce que le titulaire écrit d'un agent, relu ; pour une modification, seulement les champs donnés. */
@@ -85,10 +89,12 @@ export interface EntreeAgent {
   outils?: string[];
   couleur?: string | null;
   image?: ImageGardee | null;
+  /** Les seuls champs donnés ; langue null : « auto ». */
+  voix?: { cle?: string; vitesse?: number; langue?: string | null };
 }
 
-type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null; pause: number; archive_le: number | null };
-const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, pause, archive_le";
+type LigneAgent = { id: number; prenom_c: string | null; specialite_c: string | null; consigne_c: string | null; outils: string | null; couleur: string | null; image: string | null; image_c: string | null; pause: number; archive_le: number | null; voix: string | null; voix_vitesse: number | null; voix_langue: string | null };
+const COLONNES = "id, prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, pause, archive_le, voix, voix_vitesse, voix_langue";
 /** Le genre d'une image, gardé en clair à côté d'elle. */
 const genreImage = (i: ImageGardee | null | undefined) => (i ? ("mascotte" in i ? "mascotte" : "importee") : null);
 
@@ -102,8 +108,14 @@ const estRefus = (v: unknown): v is RefusChamp => estObjet(v) && "champ" in v &&
  */
 export const propre = (t: string) => prenomNormal(t).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim();
 
-/** L'écriture d'un agent relue sans confiance : seulement des valeurs permises, sinon le premier champ refusé. */
-export function lireEntree(c: Record<string, unknown>, creation: boolean): EntreeAgent | RefusChamp {
+/** Le choix de la voix (VOIX_AGENTS, wrangler.jsonc) : ouvert seulement par « ouverte ». */
+export const voixOuverte = (env: Env) => env.VOIX_AGENTS === "ouverte";
+
+/**
+ * L'écriture d'un agent relue sans confiance : seulement des valeurs permises, sinon le premier champ refusé. `ouverte` : la
+ * voix se choisit (voixOuverte) ; sinon elle est refusée.
+ */
+export function lireEntree(c: Record<string, unknown>, creation: boolean, ouverte = false): EntreeAgent | RefusChamp {
   const refus = (champ: string, erreur = `${champ} invalide`): RefusChamp => ({ erreur, champ });
   const libre = (v: unknown, champ: string, max: number): string | RefusChamp => {
     if (typeof v !== "string") return refus(champ);
@@ -167,6 +179,25 @@ export function lireEntree(c: Record<string, unknown>, creation: boolean): Entre
     e.couleur = c.couleur === null ? null : (c.couleur as string).toLowerCase();
   }
 
+  if (c.voix !== undefined) {
+    const v = c.voix;
+    // Au moins un champ, et aucun autre.
+    if (!ouverte || !estObjet(v) || !Object.keys(v).length || Object.keys(v).some((k) => !["cle", "vitesse", "langue"].includes(k))) return refus("voix");
+    e.voix = {};
+    if ("cle" in v) {
+      if (!VOIX.some((x) => x.cle === v.cle)) return refus("voix");
+      e.voix.cle = v.cle as string;
+    }
+    if ("vitesse" in v) {
+      if (typeof v.vitesse !== "number" || !(v.vitesse >= VITESSE.min && v.vitesse <= VITESSE.max)) return refus("voix");
+      e.voix.vitesse = Math.round(v.vitesse * 100) / 100;
+    }
+    if ("langue" in v) {
+      if (v.langue !== "auto" && !(LANGUES_VOIX as readonly unknown[]).includes(v.langue)) return refus("voix");
+      e.voix.langue = v.langue === "auto" ? null : (v.langue as string);
+    }
+  }
+
   if (c.image !== undefined) {
     const i = c.image;
     if (i === null) e.image = null;
@@ -202,16 +233,41 @@ async function specialiteDe(m: Magasin, l: LigneAgent): Promise<SpecialiteGardee
   return JSON.parse(await m.d(l.specialite_c, "agents:specialite")) as SpecialiteGardee;
 }
 
+/** La mascotte d'un agent (celle du clone est au profil) ; null : une image importée, ou aucune. */
+async function mascotteDe(m: Magasin, l: LigneAgent): Promise<Mascotte | null> {
+  if (l.id === PREMIER) return (await lireProfil(m)).mascotte;
+  // Une image importée ne s'ouvre pas ici : son genre, gardé en clair, suffit (imageDe la rend).
+  return l.image === "mascotte" && l.image_c ? (JSON.parse(await m.d(l.image_c, "agents:image")) as { mascotte: Mascotte }).mascotte : null;
+}
+
+/** Ce que le titulaire a choisi de la voix ; null : rien. */
+const choixVoix = (l: LigneAgent): ReglageVoix => ({ cle: l.voix, vitesse: l.voix_vitesse, langue: l.voix_langue });
+
+/** La voix montrée : la choisie, sinon celle de départ de la mascotte du moment. Jamais l'identifiant qui la fait parler. */
+function voixVue(m: Magasin, l: LigneAgent, mascotte: Mascotte | null): Pick<Agent, "voix"> {
+  if (!voixOuverte(m.env)) return {};
+  const { cle, nom } = voixDe(l.voix, mascotte);
+  return { voix: { cle, nom, vitesse: vitesseDe(l.voix_vitesse), langue: LANGUES_VOIX.find((x) => x === l.voix_langue) ?? "auto" } };
+}
+
+/**
+ * Ce qui parle pour un agent : l'identifiant de sa voix, sa vitesse, sa langue ; null s'il n'existe pas, ou tant que VOIX_AGENTS
+ * est fermé. Pour les appels et la lecture à voix haute : personne ne l'appelle encore.
+ */
+export async function voixDeLAgent(m: Magasin, id: number, langueDeLaConversation: string | null | undefined): Promise<ReturnType<typeof voixPour> | null> {
+  const l = voixOuverte(m.env) ? ligne(m, id) : null;
+  return l ? voixPour(choixVoix(l), await mascotteDe(m, l), langueDeLaConversation) : null;
+}
+
 async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
   if (l.id === PREMIER) {
     // Le clone : son nom et son image restent au profil (onboarding.ts), écrits une seule fois.
     const p = await lireProfil(m);
     const importee = p.avatar && m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0;
-    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null, pause: m.reglage("pause") === "1", archive: false };
+    return { id: l.id, premier: true, prenom: p.nom, specialite: null, consigne: null, outils: [...OUTILS_AGENT], couleur: l.couleur, image: p.mascotte ? { mascotte: p.mascotte } : importee ? { importee: true } : null, pause: m.reglage("pause") === "1", archive: false, ...voixVue(m, l, p.mascotte) };
   }
   const s = await specialiteDe(m, l);
-  // Une image importée ne s'ouvre pas ici : son genre, gardé en clair, suffit (imageDe la rend).
-  const mascotte = l.image === "mascotte" && l.image_c ? (JSON.parse(await m.d(l.image_c, "agents:image")) as { mascotte: Mascotte }).mascotte : null;
+  const mascotte = await mascotteDe(m, l);
   return {
     id: l.id,
     premier: false,
@@ -224,6 +280,7 @@ async function vue(m: Magasin, l: LigneAgent): Promise<Agent> {
     image: mascotte ? { mascotte } : l.image === "importee" ? { importee: true } : null,
     pause: l.pause === 1,
     archive: l.archive_le !== null,
+    ...voixVue(m, l, mascotte),
   };
 }
 
@@ -240,10 +297,14 @@ export async function lire(m: Magasin, id: number): Promise<Agent | null> {
   return l ? vue(m, l) : null;
 }
 
-/** Les agents pour l'export du titulaire : avec l'image importée de chacun, en base64, comme l'avatar de l'onboarding. */
-export async function exporter(m: Magasin): Promise<(Agent & { fichier?: { type: string; image: string } })[]> {
+/**
+ * Les agents pour l'export du titulaire : avec l'image importée de chacun, en base64, comme l'avatar de l'onboarding, et ce
+ * qu'il a choisi de la voix, que VOIX_AGENTS soit ouvert ou fermé.
+ */
+export async function exporter(m: Magasin): Promise<(Omit<Agent, "voix"> & { voix: ReglageVoix; fichier?: { type: string; image: string } })[]> {
   const l = [];
-  for (const a of await lister(m)) {
+  for (const x of m.sql<LigneAgent>(`SELECT ${COLONNES} FROM agents ORDER BY id`)) {
+    const a = { ...(await vue(m, x)), voix: choixVoix(x) };
     const fichier = !a.premier && a.image && "importee" in a.image ? await imageDe(m, a.id) : null;
     l.push(fichier ? { ...a, fichier } : a);
   }
@@ -271,7 +332,7 @@ export type Ecriture = { agent: Agent } | ({ statut: 400 | 404 | 409 } & RefusCh
  * que la route ; `ecrire` ne revérifie pas la limite : l'appelant la tient pour tout son bloc.
  */
 export async function preparer(m: Magasin, corps: Record<string, unknown>): Promise<{ ecrire: () => number } | ({ statut: 400 | 409 } & RefusChamp)> {
-  const e = lireEntree(corps, true);
+  const e = lireEntree(corps, true, voixOuverte(m.env));
   if (estRefus(e)) return { statut: 400, ...e };
   if (m.compte("SELECT COUNT(*) AS n FROM agents") >= AGENTS_MAX) return { statut: 409, erreur: "trop d'agents", champ: "agents" };
   // Tout est chiffré d'abord, puis écrit d'un bloc.
@@ -283,8 +344,8 @@ export async function preparer(m: Magasin, corps: Record<string, unknown>): Prom
     ecrire: () => {
       const maintenant = Date.now();
       m.sql(
-        "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant,
+        "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le, voix, voix_vitesse, voix_langue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant, e.voix?.cle ?? null, e.voix?.vitesse ?? null, e.voix?.langue ?? null,
       );
       const id = m.dernier();
       m.compter("agents_crees");
@@ -301,14 +362,32 @@ export async function creer(m: Magasin, corps: Record<string, unknown>): Promise
   return { agent: await vue(m, ligne(m, id)) };
 }
 
+/** Les colonnes à écrire d'un agent, avec leur valeur. */
+type Poses = [string, string | number | null][];
+
+/** Les colonnes de la voix données. À part de l'image : changer l'une n'écrit jamais l'autre. */
+function posesVoix(v: EntreeAgent["voix"]): Poses {
+  const poses: Poses = [];
+  if (v?.cle !== undefined) poses.push(["voix", v.cle]);
+  if (v?.vitesse !== undefined) poses.push(["voix_vitesse", v.vitesse]);
+  if (v?.langue !== undefined) poses.push(["voix_langue", v.langue]);
+  return poses;
+}
+
+/** Écrire ces colonnes, puis relire la ligne : sans attente, rien ne passe entre les deux. */
+function ecrirePoses(m: Magasin, id: number, poses: Poses): LigneAgent {
+  if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
+  return ligne(m, id);
+}
+
 /**
- * Modifier un agent : seulement les champs donnés. Du premier, seule la couleur se change ici : son prénom et son image
- * sont ceux du profil, ses consignes et ses outils ceux du clone.
+ * Modifier un agent : seulement les champs donnés. Du premier, seules la couleur et la voix se changent ici : son prénom et
+ * son image sont ceux du profil, ses consignes et ses outils ceux du clone.
  */
 export async function modifier(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
   const l = ligne(m, id);
   if (!l) return { statut: 404, erreur: "agent introuvable", champ: "id" };
-  const e = lireEntree(corps, false);
+  const e = lireEntree(corps, false, voixOuverte(m.env));
   if (estRefus(e)) return { statut: 400, ...e };
   if (id === PREMIER) {
     const hors = (["prenom", "specialite", "consigne", "outils", "image"] as const).find((k) => e[k] !== undefined);
@@ -322,15 +401,25 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
       if (e.specialite) e.consigne = null;
     }
   }
-  const poses: [string, string | null][] = [];
+  const poses = posesVoix(e.voix);
   if (e.prenom !== undefined) poses.push(["prenom_c", await m.c(e.prenom, "agents:prenom")]);
   if (e.specialite !== undefined) poses.push(["specialite_c", await m.c(JSON.stringify(e.specialite), "agents:specialite")]);
   if (e.consigne !== undefined) poses.push(["consigne_c", e.consigne ? await m.c(e.consigne, "agents:consigne") : null]);
   if (e.outils !== undefined) poses.push(["outils", JSON.stringify(e.outils)]);
   if (e.couleur !== undefined) poses.push(["couleur", e.couleur]);
   if (e.image !== undefined) poses.push(["image", genreImage(e.image)], ["image_c", e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null]);
-  if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
-  return { agent: await vue(m, ligne(m, id)) };
+  return { agent: await vue(m, ecrirePoses(m, id, poses)) };
+}
+
+/**
+ * La voix seule, hors de la file (instance.ts, modifierAgent). Aucune attente avant l'écriture : une suppression ou une
+ * modification du même agent passe avant ou après elle, jamais au milieu.
+ */
+export async function poserVoix(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
+  if (!existe(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  const e = lireEntree(corps, false, voixOuverte(m.env));
+  if (estRefus(e)) return { statut: 400, ...e };
+  return { agent: await vue(m, ecrirePoses(m, id, posesVoix(e.voix))) };
 }
 
 /** L'état demandé d'un agent (lot M1 de la barre) : en pause, archivé, ou les deux ; au moins un. */
@@ -478,7 +567,7 @@ export async function reveillerTenus(m: Magasin): Promise<void> {
 }
 
 /**
- * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image), ses routines,
+ * Supprimer un agent efface ses données : sa ligne (prénom, spécialité, consigne, outils, couleur, image, voix), ses routines,
  * ses documents (leurs fichiers, leurs textes et leurs vecteurs, lot D, documents.ts), sa conversation (lot F), sa place dans
  * un groupe et le contenu de ses tâches (leur fil, ce qui les a provoquées). Plus rien de lui ne part ensuite : ses
  * propositions encore en attente sont closes (leur entrée vidée, comme une proposition échue), et ses mails encore dans

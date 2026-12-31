@@ -82,6 +82,8 @@ export interface Env {
    */
   RESTAURATION?: string;
   RESTAURATION_TITULAIRES?: string;
+  /** Le choix de la voix d'un agent (src/titulaire/agents.ts) : « fermee » (par défaut) ou « ouverte ». */
+  VOIX_AGENTS?: string;
   // Secrets.
   CLE_SESSION: string;
   /**

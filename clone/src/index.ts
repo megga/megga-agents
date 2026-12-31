@@ -26,9 +26,11 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { voixOuverte } from "./titulaire/agents";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { BORNES_TRANSMIS, lireTransmis } from "../commun/transmis";
+import { LANGUES_VOIX, VITESSE, VOIX_MONTREES } from "../commun/voix";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
@@ -1036,6 +1038,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // Les voix qu'un agent peut prendre. VOIX_AGENTS fermé : une route introuvable.
+    case "GET /voix":
+      if (!voixOuverte(env)) break;
+      return reponse({ voix: VOIX_MONTREES, langues: LANGUES_VOIX, vitesse: VITESSE });
     // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
     // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
     case "PUT /agents/:id/etat": {
