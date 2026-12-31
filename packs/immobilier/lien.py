@@ -106,6 +106,7 @@ _SEPARATEURS = re.compile(r"""[\s"'<>()\[\]{},;|`]+""")
 _JETON_IMAGE = re.compile(r"(?:(?:https?:)?//[^/?#]+)?/[^?#]*\.(?:jpe?g|png|webp|avif)(?:\?[^#]*)?", re.I)
 _PAS_PHOTO = re.compile(r"logo|icon|favicon|sprite|avatar|placeholder|staticmap|/maps?/|marker|badge|flag|banner|"
                         r"agent|courtier|broker|team|equipe|staff|portrait", re.I)
+_CLASSE_GALERIE = re.compile(r"gallery|galerie|carousel|slider|swiper|splide|slideshow|lightbox", re.I)
 _VARIANTE = re.compile(r"(?:[-_@](?:\d{2,4}(?:x\d{2,4})?w?|small|medium|large|thumb(?:nail)?|xs|sm|md|lg|xl)){1,4}$", re.I)
 # Bornés, sans quantificateur ouvert devant une alternative : rien ne revient en arrière sur toute une page.
 _NOMBRE = r"\d{1,3}(?:[’'\u00a0\u202f .,]\d{3}){1,4}(?!\d)|\d{4,9}(?!\d)"
@@ -330,6 +331,15 @@ def reencoder(octets: bytes) -> bytes:
 
 # La page
 
+def photos_manquantes(annoncees: int, lues: int) -> bool:
+    """La page annonce plus de photos qu'on n'en a lu. Un compteur de galerie compte parfois un plan ou une vidéo : à partir
+    de 10 photos annoncées, une de moins ne compte pas (22 lues sur 23). Jamais au-delà du plafond d'une fiche."""
+    attendues = min(int(annoncees or 0), PHOTOS_MAX)
+    if attendues >= 10:
+        attendues -= 1
+    return lues < attendues
+
+
 @dataclass
 class Page:
     """Ce qu'une page d'annonce dit du bien, et de qui la publie."""
@@ -354,7 +364,7 @@ class Page:
         qui en annonce 24 et n'en donne que 3 passe au lecteur suivant (15.12.2026, un portail à galerie en JavaScript)."""
         if not self.description or self.sures < PHOTOS_SURES_MIN:
             return False
-        return not self.annoncees or self.sures >= min(self.annoncees, PHOTOS_MAX)
+        return not photos_manquantes(self.annoncees, self.sures)
 
     def completer(self, autre: "Page") -> None:
         """Les champs vides pris à une autre lecture de la même page."""
@@ -578,6 +588,16 @@ def lire_json_ld(racines: list[dict], page: Page) -> int | None:
     return montant
 
 
+def meilleure_source(a: dict) -> str:
+    """L'adresse d'une <img> : la plus grande de son srcset quand il donne des largeurs (« … 800w, … 1500w »), sinon src."""
+    meilleure, largeur = "", -1
+    for morceau in str(a.get("srcset") or a.get("data-srcset") or "")[:4000].split(","):
+        champs = morceau.split()
+        if len(champs) >= 2 and re.fullmatch(r"\d{2,5}w", champs[1]) and int(champs[1][:-1]) > largeur:
+            meilleure, largeur = champs[0], int(champs[1][:-1])
+    return (meilleure or a.get("src") or a.get("data-src") or "")[:JETON_MAX]
+
+
 def images_d_attribut(v: str, base: str) -> list[str]:
     """Les adresses d'images d'un attribut (une galerie en JSON, un srcset…), d'un découpage linéaire."""
     v = v[:ATTRIBUT_MAX]
@@ -612,6 +632,9 @@ class _Blocs(HTMLParser):
         self.blocs: list[tuple[str, int, str]] = []
         self.galeries: list[list[str]] = []
         self.imgs: list[str] = []
+        self.galerie_imgs: list[str] = []  # les <img> du premier bloc « galerie » de la page (un carrousel), dans l'ordre
+        self._gal: list[int] = []  # la profondeur des blocs « galerie » ouverts
+        self._gal_close = False  # le premier bloc a donné ses photos et s'est fermé : les suivants (biens voisins) ne comptent pas
         self.meta: dict[str, str] = {}
         self._pile: list[tuple[str, bool]] = []  # (balise, sautée ou cachée)
         self._saute = 0
@@ -672,10 +695,13 @@ class _Blocs(HTMLParser):
             if len(trouvees) >= 2:
                 self.galeries.append(list(dict.fromkeys(trouvees)))
         if tag == "img" and not self._saute:
-            src = (a.get("src") or a.get("data-src") or "")[:JETON_MAX]
+            src = meilleure_source(a)
             if src and not src.startswith("data:"):
                 try:
-                    self.imgs.append(urljoin(self.base, src))
+                    u = urljoin(self.base, src)
+                    self.imgs.append(u)
+                    if self._gal and not self._gal_close:
+                        self.galerie_imgs.append(u)
                 except ValueError:
                     pass
         if tag in self.VIDES:
@@ -689,6 +715,8 @@ class _Blocs(HTMLParser):
         if len(self._pile) < PROFONDEUR_MAX:
             self._pile.append((tag, cache))
             self._saute += cache
+            if _CLASSE_GALERIE.search(a.get("class", "")[:300]):
+                self._gal.append(len(self._pile))
 
     def handle_endtag(self, tag):
         if tag in self.BLOCS or (self._pile and self._pile[-1][1]):
@@ -701,6 +729,10 @@ class _Blocs(HTMLParser):
                 self._saute -= cache
                 if x == tag:
                     break
+            while self._gal and self._gal[-1] > len(self._pile):
+                self._gal.pop()
+            if not self._gal and self.galerie_imgs:
+                self._gal_close = True
 
     def handle_data(self, data):
         if self._saute:
@@ -919,7 +951,7 @@ def lire_html(html: str, url: str) -> Page:
     # Les photos : la plus longue liste du bien (sa galerie, ou celle des données structurées), puis celles des données
     # structurées qui y manquent ; sans galerie, l'image de partage et les <img> de la page (qui ne comptent pas comme sûres).
     ld = [u for x in ld if (u := _joindre(url, x))]
-    principale = max([ld] + lecteur.galeries, key=lambda l: len(dedoublonner(l)))
+    principale = max([ld] + lecteur.galeries + [lecteur.galerie_imgs], key=lambda l: len(dedoublonner(l)))
     images = principale + [u for u in ld if u not in principale]
     page.sures = len(dedoublonner(images))
     if page.sures < 2:
@@ -957,6 +989,7 @@ def cle_image(u: str) -> str:
     """La même photo sous ses variantes (« -1200.webp », « -480.avif », « .jpg ») : une seule clé."""
     p = urlparse(u)
     chemin = re.sub(r"\.(?:jpe?g|png|webp|avif)$", "", p.path.lower())
+    chemin = re.sub(r"/(?:t_|w_|h_|c_|q_|f_)[a-z0-9_,:.-]{1,60}(?=/)", "", chemin)  # « /f_auto/t_web_dp_small/ » d'un CDN : la taille
     return f"{p.hostname}{_VARIANTE.sub('', chemin)}"
 
 
