@@ -6,9 +6,10 @@
 // une liste y est sous `items`, avec `has_more` : vrai seulement si Pipedrive annonce une page suivante (son curseur), si
 // l'action a elle-même laissé des lignes de côté, ou, pour la recherche d'une personne, si la page est pleine. `has_more`, le
 // nom que lisent les textes des workflows (« hasMore or has_more »). Les champs personnalisés du compte ne sortent que de get_deal, sous leur
-// nom et jamais sous leur clé (un condensé de 40 signes d'après la doc). Aucun appel réel n'a été fait : chaque forme vient de
-// la spécification publique de Pipedrive (developers.pipedrive.com, openapi-v2.yaml et openapi.yaml, lues le 17.12.2026), et
-// une réponse d'une autre forme est une erreur, jamais une liste vide.
+// nom et jamais sous leur clé (un condensé de 40 signes d'après la doc). Chaque forme vient de la
+// spécification publique de Pipedrive (developers.pipedrive.com, openapi-v2.yaml et openapi.yaml, lues le 17.12.2026) ; un
+// relevé sur un compte d'essai (31.12.2026) en a vu une partie, notée dans docs/clone-agent/29-essais-comptes.md. Une réponse
+// d'une autre forme est une erreur, jamais une liste vide.
 
 import { jourEcrit } from "../../../../commun/ecritures";
 import { RienEnvoye } from "../../../src/moteur";
@@ -65,8 +66,8 @@ const bornes = (o: Objet, champs: readonly string[]): Objet => {
 /**
  * La suite d'une réponse v2 : `additional_data.next_cursor`, une chaîne tant qu'il reste une page, null à la fin (« will be
  * null if you have reached the end of the dataset », openapi-v2.yaml, sur chaque liste et chaque recherche). Vrai sur la
- * seule preuve du curseur. Absent ou d'une autre forme : une erreur, jamais « tout est lu » par défaut. Non vérifié sur un
- * compte réel : la spécification ne dit pas si `additional_data` peut manquer.
+ * seule preuve du curseur. Absent ou d'une autre forme : une erreur, jamais « tout est lu » par défaut. Présent sur
+ * chaque liste et chaque recherche lues au relevé du 31.12.2026 ; la spécification ne dit pas si `additional_data` peut manquer.
  */
 function suite(r: unknown, quoi: string): boolean {
   const c = objet(objet(r).additional_data).next_cursor;
@@ -765,8 +766,9 @@ export const actions = [
       // affaire aux champs incomplets.
       if (has_more) throw new Error("This Pipedrive account has more than 500 deal fields; the deal cannot be read with all its fields");
       const a = un(lue, "the deal");
-      // null, vu sur un vrai compte sans champ personnalisé (relevé du 31.12.2026) : aucune valeur. Absent, toujours une erreur.
-      const valeurs = a.custom_fields === null ? {} : a.custom_fields;
+      // null, vu sur un compte sans aucun champ personnalisé (relevé du 31.12.2026) : aucune valeur. Absent, ou null alors que le
+      // compte a des champs : une erreur, jamais une affaire aux champs vides.
+      const valeurs = a.custom_fields === null && champs.size === 0 ? {} : a.custom_fields;
       if (!valeurs || typeof valeurs !== "object" || Array.isArray(valeurs)) throw INCONNUE("the deal");
       const [tunnel, personne, organisation] = [entier(a.pipeline_id), entier(a.person_id), entier(a.org_id)];
       const nomDe = async (chemin: string, quoi: string) => texte(un(await pipedrive(jeton, "GET", chemin), quoi).name) || undefined;

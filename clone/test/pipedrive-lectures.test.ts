@@ -2,7 +2,7 @@
 // champs personnalisés sous leur nom, les notes en texte, les affaires d'une personne, les organisations, la liste des
 // champs, les tâches de l'utilisateur du jeton. Chaque lecture rend un objet ; chacune de celles qui nourrissent un texte a
 // sa coupe, faite par le relais. Face au faux Pipedrive (test/faux-modeles.js, fauxPipedrive), bâti sur la spécification
-// publique de l'éditeur : aucun compte réel, aucun relevé.
+// publique de l'éditeur : aucun compte réel dans ces essais.
 
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -159,8 +159,8 @@ describe("get_deal : une affaire et ses champs personnalisés", () => {
     expect((await recues()).filter((x) => /persons|organizations/.test(x))).toEqual([]);
   });
 
-  it("« custom_fields » à null, comme sur un compte sans champ personnalisé (relevé du 31.12.2026) : « champs » vide", async () => {
-    await regler({ pdAffaireChampsNuls: true });
+  it("un compte sans aucun champ personnalisé, « custom_fields » à null (relevé du 31.12.2026) : « champs » vide", async () => {
+    await regler({ pdAffaireChampsNuls: true, pdSansChampsPerso: true });
     expect(await lu("get_deal", { id: 11 })).toEqual({ ...AFFAIRE_11, person: "Ada Essai", organization: "Essai SA", champs: {} });
   });
 
@@ -169,6 +169,7 @@ describe("get_deal : une affaire et ses champs personnalisés", () => {
       [{ pdIllisible: ["/api/v2/dealFields"] }, { texte: "Pipedrive returned a response that is not JSON", erreur: true }],
       [{ pdChampsForme: true }, inconnue("the fields")],
       [{ pdAffaireSansChamps: true }, inconnue("the deal")],
+      [{ pdAffaireChampsNuls: true }, inconnue("the deal")],
     ] as [Json, Json][]) {
       await regler({ defaut: true });
       await regler(d);
