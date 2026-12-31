@@ -42,7 +42,7 @@ export const VOIX: readonly VoixAgent[] = [
   },
   {
     cle: "neutre", nom: "Neutre", caractere: "Mixte, équilibrée",
-    ids: { fr: "2EuzZ3s05snGYhNj8uRM", en: "l7kNoIfnJKPg7779LI2t", de: "MbbPUteESkJWr4IAaW35", it: "ct77mfOQ3LaEnW2uIMWA", es: "m8dLaNJTf2Faapk51VKn" },
+    ids: { fr: "2EuzZ3s05snGYhNj8uRM", en: "J5iaaqzR5zn6HFG4jV3b", de: "MbbPUteESkJWr4IAaW35", it: "ct77mfOQ3LaEnW2uIMWA", es: "m8dLaNJTf2Faapk51VKn" },
   },
   {
     cle: "claire", nom: "Claire", caractere: "Féminine, nette",
