@@ -190,11 +190,16 @@ def moteur(url: str) -> Engine:
 def message(e: BaseException, longueur: int = 200) -> str:
     """Le texte d'une erreur pour un journal. Une erreur de la base ne dit que son type et sa contrainte : son texte cite
     des valeurs (le DETAIL de Postgres, « Key (personne)=(+41...) already exists »), que hide_parameters ne couvre pas."""
-    if isinstance(e, DBAPIError):
-        orig = getattr(e, "orig", None)
-        contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
-        return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
-    return str(e)[:longueur]
+    return genre(e) if isinstance(e, DBAPIError) else str(e)[:longueur]
+
+
+def genre(e: BaseException) -> str:
+    """Le type d'une erreur, jamais son texte ; celui du pilote et la contrainte pour une erreur de la base."""
+    if not isinstance(e, DBAPIError):
+        return type(e).__name__
+    orig = getattr(e, "orig", None)
+    contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
+    return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
 
 
 # Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.

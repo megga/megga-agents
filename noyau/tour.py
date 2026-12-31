@@ -30,6 +30,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from .stockage import genre as _genre
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import panneau, phrases
@@ -877,7 +878,7 @@ class Conversations(Envois, Autour):
             await (f(*args) if inspect.iscoroutinefunction(f) else asyncio.to_thread(f, *args))
             return True
         except Exception as e:
-            log.warning("%s : %s", echec, type(e).__name__)
+            log.warning("%s : %s", echec, _genre(e))
             return False
 
     def insister(self, echec: str, f, *args) -> None:

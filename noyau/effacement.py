@@ -10,10 +10,12 @@ numéro (porte/src/effacements.js). Après toute restauration (au démarrage d'u
 restauration à un instant donné, depuis un export, après un retour arrière), le registre est rejoué : chaque personne
 de la base dont l'empreinte est au registre est effacée de nouveau (rejouer), mais seulement dans ses lignes d'avant la
 demande (plus une marge de 5 minutes) : une personne effacée qui revient plus tard garde ce qu'elle a écrit depuis
-(relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée.
+(relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée. Une
+session d'Agno continuée après cette heure garde ses tours d'après. Un blocage posé depuis la demande reste, sans marge :
+un gestionnaire l'a décidé après elle.
 
 Une règle apprise « pour une personne » la nomme (packs/immobilier/travail.py) : elle part quand ce nom est l'un de
-ceux que la base lui donne (contact, partenaire), sans tenir compte de la casse ni des espaces.
+ceux que la base lui donnait à la demande (contact, partenaire), sans tenir compte de la casse ni des espaces.
 
 Les identifiants des messages de Meta déjà traités (megga_vus, contre les webhooks renvoyés) ne nomment personne par une
 colonne, mais chacun porte le numéro de son expéditeur. À l'effacement et au rejeu, ceux de la personne sont voilés
@@ -41,7 +43,7 @@ import re
 import sys
 import time
 
-from sqlalchemy import Float, Integer, Numeric, delete, func, insert, or_, select, update
+from sqlalchemy import Float, Integer, Numeric, delete, exists, func, insert, null, or_, select, update
 
 from noyau import stockage
 
@@ -121,13 +123,17 @@ def _nom(x) -> str:
     return " ".join(str(x or "").split()).casefold()
 
 
-def _noms(c, tables: dict, personne: str) -> set[str]:
-    """Les noms que la base donne à la personne (contact, partenaire) : ceux qu'une règle peut employer pour la viser."""
+def _noms(c, tables: dict, personne: str, demande: float | None) -> set[str]:
+    """Les noms que la base donne à la personne (contact, partenaire) : ceux qu'une règle peut employer pour la viser. `demande` :
+    seulement ceux d'avant cette heure ; elle a pu revenir sous le nom d'un autre."""
     noms: set[str] = set()
     for table in ("megga_contacts", "megga_partenaires"):
         t = tables.get(table)
         if t is not None and "nom" in t.c and "personne" in t.c:
-            noms.update(_nom(v) for (v,) in c.execute(select(t.c.nom).where(t.c.personne == personne)))
+            q = select(t.c.nom).where(t.c.personne == personne)
+            if (borne := _avant(t, demande)) is not None:
+                q = q.where(borne)
+            noms.update(_nom(v) for (v,) in c.execute(q))
     return {n for n in noms if len(n) >= 2}
 
 
@@ -186,11 +192,23 @@ def _de_la_personne(t, personne: str) -> list:
     return conditions
 
 
-def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = False) -> dict[str, int]:
+def _continuer(c, sessions, runs, siennes, avant: float) -> int:
+    """Les sessions d'Agno ouvertes avant l'heure et continuées après : elles repartent de leur premier tour gardé, sans ce qu'elles
+    disaient des tours effacés (les effacer emporterait les tours gardés, liés par leur clé étrangère). Rend leur nombre."""
+    de_la_session = runs.c.session_id == sessions.c.session_id
+    q = update(sessions).where(siennes, sessions.c.created_at <= avant, exists().where(de_la_session))
+    depuis = select(func.min(runs.c.created_at)).where(de_la_session).scalar_subquery()
+    return c.execute(q.values(created_at=depuis, summary=null(), session_data=null())).rowcount
+
+
+def effacer(url: str, personne: str, avant: float | None = None, demande: float | None = None, rejeu: bool = False) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées,
     vidées ou voilées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure.
-    `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas purgée)."""
+    `demande` (`avant` moins MARGE_S sans elle) : ce qu'un gestionnaire a posé depuis reste, un blocage, une règle pour un autre dont
+    la personne a pris le nom. `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas purgée)."""
     personne = _valide(personne)
+    if demande is None and avant is not None:
+        demande = avant - MARGE_S
     e = stockage.moteur(url)
     comptes: dict[str, int] = {}
     # Les verrous des états d'A_ELAGUER, ceux que leur auteur prend (Etats.ensemble) : rien ne les réécrit entre-temps.
@@ -206,7 +224,7 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
         # jamais par son numéro : elle part avec la personne quand ce nom est l'un des siens (son nom de contact, son nom de
         # partenaire), lus avant que leurs lignes partent. La comparaison (casse, espaces) se fait ici, pareille sur les deux
         # moteurs (troisième relecture de la phase 3).
-        noms = _noms(c, tables, personne)
+        noms = _noms(c, tables, personne, demande)
         if noms and "megga_regles" in tables:
             r = tables["megga_regles"]
             q = select(r.c.id, r.c.qui).where(r.c.portee == "personne", r.c.qui.is_not(None))
@@ -248,8 +266,10 @@ def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = F
             if t.name.startswith("agno_"):
                 conditions += _de_la_personne(t, personne)
             if conditions:
+                if t.name == "agno_sessions" and avant is not None and "agno_runs" in tables:
+                    compter(t.name, _continuer(c, t, tables["agno_runs"], or_(*conditions), avant))
                 q = delete(t).where(or_(*conditions))
-                if (borne := _avant(t, avant)) is not None:
+                if (borne := _avant(t, demande if t.name == "megga_bloques" else avant)) is not None:
                     q = q.where(borne)
                 compter(t.name, c.execute(q).rowcount)
         for nom, colonnes in A_VIDER.items():
