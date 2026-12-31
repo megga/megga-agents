@@ -10,6 +10,8 @@
 | `megga-clone-relais` | la seule sortie vers les services des titulaires (Google, lot C2.2) : le client OAuth de MEGGA par ses secrets ; sans adresse publique | `clone/relais` |
 | `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
 | `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
+| `megga-clone-entreprises` | les entreprises (plan 26.E) : la porte et une instance par entreprise ; pas encore déployé, et sans adresse publique | `clone/entreprises` |
+| `megga-entreprises-annuaire` | la base D1 de routage des entreprises : identifiants opaques, état, empreintes des clés, journal de l'administration ; jamais un texte | `clone/entreprises/migrations` |
 
 La console (`megga-console`, déployée depuis `main`) parle à la porte avec deux clés partagées : `CLONE_JETON` (inscriptions, sessions, effacement) et `CLONE_ADMIN_JETON` (l'écran Clones de l'admin).
 
@@ -73,6 +75,153 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 4. Un secret client ; l'identifiant de l'application et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Microsoft non disponible » et le reste du clone marche. Le secret expire : à renouveler avant sa date.
 5. La vérification de MEGGA comme éditeur (Microsoft Partner Network) : sans elle, beaucoup d'annuaires d'entreprise refusent l'accord de leurs utilisateurs.
 6. Débrancher Outlook efface les jetons sans rien demander à Microsoft : sa seule révocation déconnecte le titulaire de tous ses appareils. Le titulaire peut retirer l'accès lui-même dans son compte Microsoft.
+
+## Les entreprises (plan 26.E, lot E1)
+
+Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secret n'est partagé avec les titulaires. Toutes les commandes se lancent depuis `clone/`, wrangler connecté au compte de MEGGA Inc.
+
+### Une seule fois, dans cet ordre
+
+1. **La base de routage, dans l'Union.** La juridiction se choisit à la création et ne se change plus.
+
+   ```bash
+   npx wrangler d1 create megga-entreprises-annuaire --jurisdiction eu --update-config=false
+   npx wrangler d1 info megga-entreprises-annuaire -c entreprises/wrangler.jsonc
+   ```
+
+   `--update-config=false` : sans lui, wrangler propose d'écrire la base dans `clone/wrangler.jsonc`, la configuration des titulaires. L'identifiant rendu se met à la main dans `clone/entreprises/wrangler.jsonc` (`database_id` ; ce n'est pas un secret). Tant qu'il vaut zéro, le workflow laisse les entreprises de côté et le dit.
+2. **L'adresse publique.** Elle n'est pas choisie : Julien la nomme. Le Worker naît sans aucune adresse (`workers_dev` et `preview_urls` sont fermés), donc personne ne le joint, pas même `administrer.sh`. Une fois choisie, elle s'écrit dans `clone/entreprises/wrangler.jsonc`, comme celle de la porte des titulaires : `"routes": [{ "pattern": "<adresse>", "custom_domain": true }]`.
+3. **Les débits.** Les `namespace_id` 2001, 2002 et 2003 doivent être libres dans tout le compte. Aucun autre Worker de ce dépôt ne les prend.
+4. **Le premier déploiement**, par le workflow « déployer le clone », une fois l'identifiant de la base fusionné dans `main`. Les migrations de la base, puis le Worker, passent après tout ce qui sert les titulaires.
+5. **Les secrets**, une fois le Worker en ligne : wrangler ne les lit que sur un Worker qui existe.
+
+   ```bash
+   ./secrets.sh --entreprises
+   ```
+
+   `CLE_ANNUAIRE_ENTREPRISES`, `CLE_EMPREINTES_ENTREPRISES` et `CLE_ZONE_ENTREPRISES_EUROPE` sont tirées au hasard quand elles manquent, et gardées sinon. `CLE_ANNUAIRE_ENTREPRISES` ne se remplace jamais : elle nomme les instances. `CLES_ADMIN_ENTREPRISES` se saisit (« Les opérateurs »).
+
+### Les opérateurs
+
+Chaque opérateur a sa clé, sous un identifiant opaque (`op-1`), jamais un nom ni une adresse e-mail. Il la tire sur son poste :
+
+```bash
+./entreprises/administrer.sh cle-operateur op-1 <fichier>
+```
+
+La clé va dans le fichier, lisible de lui seul. L'écran montre la ligne `op-1:<empreinte>`, qui n'est pas un secret. `./secrets.sh --entreprises` demande ensuite `CLES_ADMIN_ENTREPRISES` : la liste entière, `op-1:<empreinte>,op-2:<empreinte>`, sans espace. Elle remplace celle d'avant et wrangler ne la rend pas : la garder à part, hors du dépôt.
+
+Retirer un opérateur : saisir la liste sans sa ligne. La clé des autres ne change pas. `wrangler secret put` met la nouvelle version en ligne aussitôt. Remplacer la clé d'un opérateur : en tirer une neuve, et changer son empreinte dans la liste.
+
+### Ouvrir l'administration, puis la refermer
+
+Les routes d'administration répondent 404 tant que la variable `ADMINISTRATION` vaut `fermee`. Le temps d'une opération, elle porte l'heure où elles se referment seules, en UTC, à deux heures au plus ; au-delà, elles restent fermées. L'heure, pour une heure d'ouverture, sur un Mac :
+
+```bash
+date -u -v+1H +%Y-%m-%dT%H:%M:%SZ
+```
+
+wrangler 4.166 n'a pas de commande pour changer une variable seule. Le tableau de bord le fait sans toucher au code : Workers & Pages, `megga-clone-entreprises`, Settings, Variables and Secrets, la valeur d'`ADMINISTRATION`, puis Deploy. Pour refermer avant l'heure, y remettre `fermee`.
+
+Depuis le terminal, il faut redéployer, et wrangler envoie le code du dossier où il est lancé. À ne faire que sur le commit déjà en ligne ; `npx wrangler versions list -c entreprises/wrangler.jsonc` en donne l'étiquette (`Tag`) :
+
+```bash
+npx wrangler deploy -c entreprises/wrangler.jsonc --tag "$(git rev-parse HEAD | cut -c1-12)" --var ADMINISTRATION:<heure>
+npx wrangler deploy -c entreprises/wrangler.jsonc --tag "$(git rev-parse HEAD | cut -c1-12)"
+```
+
+La première ligne ouvre, la seconde referme : sans `--var`, la valeur du fichier revient, `fermee`. Une mise en ligne par le workflow referme donc aussi.
+
+### Les commandes
+
+`administrer.sh` lit l'adresse et le chemin de la clé dans l'environnement. Sans `ENTREPRISES_CLE_FICHIER`, il demande la clé en saisie masquée.
+
+```bash
+export ENTREPRISES_URL=https://<adresse>
+export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
+```
+
+| Commande, après `./entreprises/administrer.sh` | Ce qu'elle fait |
+|---|---|
+| `creer <entreprise> <zone> <configuration.json>` | crée l'entreprise à l'état `essai` ; zone `europe`, ou `etats-unis` une fois sa clé de zone posée ; les champs de la configuration sont dans `clone/entreprises/src/entreprise/config.ts` |
+| `ouvrir <entreprise>` | laisse entrer ses canaux et son système ; refusé en production jusqu'au lot E2b |
+| `couper <entreprise>` | arrête l'entreprise ; l'identifiant se retape |
+| `relancer <entreprise>` | la remet dans l'état d'avant la coupure |
+| `emettre <entreprise> recu <portée> <fichier>` | une version de clés de l'entreprise vers la plateforme ; portée `site`, `equipe`, `administration` ou `export` |
+| `emettre <entreprise> emis <fichier>` | une version de clés de la plateforme vers l'entreprise |
+| `retirer <entreprise> recu <portée> <version>`, `retirer <entreprise> emis <version>` | retire une version |
+| `empreintes <entreprise>` | rend les deux empreintes, celle de la passerelle et celle du relais |
+| `effacer <entreprise> [--listes-videes]` | commence ou reprend l'effacement ; l'identifiant se retape |
+| `effacements` | les effacements à finir, avec leur étape |
+
+Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre`.
+
+### Remettre des clés à une entreprise
+
+`emettre` écrit la clé d'entrée et le secret de signature dans un fichier neuf, lisible de vous seul, et n'affiche que la version et le chemin. Le fichier se crée hors du dépôt. La personne qui a le droit de déployer le Worker de l'entreprise y pose les deux valeurs, depuis le dossier de ce Worker, sous les noms qu'il leur donne :
+
+```bash
+node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]])' <fichier> cle | npx wrangler secret put <NOM DE LA CLÉ>
+node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]])' <fichier> secret | npx wrangler secret put <NOM DU SECRET>
+rm <fichier>
+```
+
+Aucune valeur ne passe par un e-mail, une messagerie ni un ticket. Un fichier perdu ne se redemande pas : la version se retire, et une autre s'émet.
+
+### Changer les clés d'une entreprise
+
+Deux versions au plus sont actives par portée, et deux dans l'autre sens.
+
+1. Émettre la nouvelle version, et la remettre comme ci-dessus.
+2. Vérifier que l'entreprise l'emploie.
+3. Retirer l'ancienne (`retirer`). L'instance la refuse aussitôt, la porte au plus tard une minute après.
+
+### Une émission interrompue
+
+Quand `emettre` échoue après l'appel, une version a pu naître sans que personne en garde les valeurs. Si la commande donne son numéro, la retirer. Sinon, elle porte le numéro qui suit la dernière version émise dans ce sens et cette portée : le retirer aussi. La réponse « version jamais émise » dit qu'il n'y a rien à retirer. Puis émettre de nouveau.
+
+Pour le sens `recu`, la base de routage donne les versions actives, sans aucune clé :
+
+```bash
+npx wrangler d1 execute megga-entreprises-annuaire --remote -c entreprises/wrangler.jsonc --command "SELECT portee, version, cree_le FROM cles WHERE entreprise = '<entreprise>' AND retiree_le IS NULL"
+```
+
+### Changer CLE_EMPREINTES_ENTREPRISES
+
+Elle tire les deux empreintes de chaque entreprise : la changer les change toutes. Les deux listes fermées de MEGGA, celle de la passerelle (E2b) et celle du relais (E3), portent donc l'ancienne et la nouvelle le temps du changement. Avant E2b, aucune liste n'existe : l'étape 3 suffit.
+
+1. Tirer la nouvelle clé dans un fichier, hors du dépôt, et calculer les nouvelles empreintes de chaque entreprise (le calcul d'`empreintesDe`, `clone/entreprises/src/porte/routage.ts`) :
+
+   ```bash
+   (umask 077; openssl rand -base64 32 | tr -d '\n' > <fichier>)
+   node -e 'const [f, id] = process.argv.slice(1), cle = require("fs").readFileSync(f, "utf8"); for (const usage of ["passerelle", "relais"]) console.log(usage, require("crypto").createHmac("sha256", cle).update(usage + ":" + id).digest("hex"))' <fichier> <entreprise>
+   ```
+
+2. Les ajouter aux deux listes, à côté des anciennes.
+3. Poser la clé : `npx wrangler secret put CLE_EMPREINTES_ENTREPRISES -c entreprises/wrangler.jsonc < <fichier>`, puis détruire le fichier.
+4. Vérifier avec `empreintes <entreprise>` qu'elles sont les mêmes, puis retirer les anciennes des deux listes.
+
+### Effacer une entreprise
+
+Elle doit être coupée. `effacer` se rejoue et reprend à l'étape notée, que `effacements` rend aussi.
+
+1. `couper <entreprise>`, puis `effacer <entreprise>` : ses canaux et ses clés quittent la base de routage. Étape `garde`.
+2. Une minute plus tard (`reste_ms` dit combien il manque), `effacer <entreprise>` de nouveau : l'instance est vidée. Étape `listes`.
+3. Retirer l'entreprise de la liste de la passerelle et de celle du relais, à la main ; `empreintes` rend encore ses empreintes. Avant E2b, il n'y a rien à retirer.
+4. `effacer <entreprise> --listes-videes` : l'opérateur dit les deux listes vidées, et la réponse porte `"fini":true`.
+
+Rien ne le finit seul : relire `effacements` avant de refermer l'administration.
+
+### Après chaque mise en ligne
+
+Relire les liaisons de tous les Workers du compte, ceux déployés hors du dépôt compris : aucun essai ne voit ces derniers. La page Workers & Pages en donne la liste. Pour chacun :
+
+```bash
+npx wrangler deployments status --name <worker>
+npx wrangler versions view <version> --name <worker>
+```
+
+La seconde commande montre ses liaisons, avec l'entrée jointe (`<worker>#<entrée>`). À partir d'E2b et d'E3, seul `megga-clone-entreprises` relie l'entrée des entreprises dans la passerelle et celle du relais.
 
 ## Ce qui reste fermé
 

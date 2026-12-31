@@ -10,12 +10,13 @@ import { test } from "node:test";
 const SCRIPT = new URL("../secrets.sh", import.meta.url).pathname;
 const CLAUDE = "sk-ant-cle-de-claude-des-essais";
 
-// La cible de chaque commande : la porte (-c wrangler.jsonc), la passerelle (-c passerelle/…) ou la console (--name).
+// La cible de chaque commande : la porte (-c wrangler.jsonc), la passerelle (-c passerelle/…), la console (--name) ou les entreprises
+// (-c entreprises/…).
 const FAUX_NPX = `#!/usr/bin/env bash
 [ "$1" = wrangler ] || exit 9
 shift
 echo "$*" >> "$DOSSIER/journal"
-case "$*" in *passerelle*) cible=passerelle ;; *relais*) cible=relais ;; *megga-console*) cible=console ;; *) cible=porte ;; esac
+case "$*" in *passerelle*) cible=passerelle ;; *relais*) cible=relais ;; *megga-console*) cible=console ;; *entreprises/*) cible=entreprises ;; *) cible=porte ;; esac
 case "$1 $2" in
   "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; p="LISTE_EN_PANNE_$cible"; [ -n "\${!p-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
   "secret put") v="ECHEC_PUT_$cible"; [ -n "\${!v-}" ] && { cat > /dev/null; exit 1; }; cat > "$DOSSIER/put-$cible-$3" ;;
@@ -132,3 +133,41 @@ test("la console ne reçoit pas sa clé : arrêt, avec ce qu'il faut faire, sans
   rienAffiche(r);
 });
 
+
+const EMPREINTE = (c) => c.repeat(64);
+
+test("--entreprises : ses clés tirées au hasard, la liste des opérateurs saisie, et aucun autre Worker lu ni touché", () => {
+  const liste2 = `op-1:${EMPREINTE("a")},op-2:${EMPREINTE("b")}`;
+  const r = lancer({ args: ["--entreprises"], env: { ANTHROPIC_API_KEY: CLAUDE }, entree: `${liste2}\n`, trace: true });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.deepEqual(Object.keys(r.poses).sort(), ["CLES_ADMIN_ENTREPRISES", "CLE_ANNUAIRE_ENTREPRISES", "CLE_EMPREINTES_ENTREPRISES", "CLE_ZONE_ENTREPRISES_EUROPE"].map((n) => `entreprises-${n}`));
+  assert.match(r.poses["entreprises-CLE_ZONE_ENTREPRISES_EUROPE"], /^[A-Za-z0-9_-]{43}$/); // 32 octets en base64url
+  assert.notEqual(r.poses["entreprises-CLE_ANNUAIRE_ENTREPRISES"], r.poses["entreprises-CLE_EMPREINTES_ENTREPRISES"]);
+  assert.equal(r.poses["entreprises-CLES_ADMIN_ENTREPRISES"], liste2);
+  for (const ligne of r.journal.trim().split("\n")) assert.match(ligne, /-c entreprises\/wrangler\.jsonc$/);
+  rienAffiche(r);
+});
+
+test("--entreprises : ce qui est posé est gardé ; sans l'option, ce Worker n'est pas lu", () => {
+  let r = lancer({ args: ["--entreprises"], env: { EXISTANTS_entreprises: liste("CLE_ANNUAIRE_ENTREPRISES", "CLE_EMPREINTES_ENTREPRISES", "CLE_ZONE_ENTREPRISES_EUROPE", "CLES_ADMIN_ENTREPRISES") } });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.deepEqual(r.poses, {});
+  assert.match(r.sortie, /CLE_ANNUAIRE_ENTREPRISES déjà posé : gardé/);
+  r = lancer({ args: ["--entreprises"], env: { LISTE_EN_PANNE_entreprises: "1" } });
+  assert.equal(r.statut, 1);
+  assert.deepEqual(r.poses, {});
+  r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE, LISTE_EN_PANNE_entreprises: "1" } });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.ok(!r.journal.includes("entreprises"));
+  assert.equal(lancer({ args: ["--entreprises", "--nouvelles-cles-console"] }).statut, 2);
+});
+
+test("--entreprises : une liste d'opérateurs mal formée n'est ni posée ni répétée", () => {
+  const cle = "une-cle-collee-a-la-place-de-son-empreinte";
+  for (const v of [cle, `op-1:${cle}`, `op-1:${EMPREINTE("A")}`, `op-1:${EMPREINTE("a")}, op-2:${EMPREINTE("b")}`, `op-1:${EMPREINTE("a")},op-1:${EMPREINTE("b")}`, `op-1:${EMPREINTE("a")},op-2:${EMPREINTE("a")}`, `op-1:${EMPREINTE("a")},`]) {
+    const r = lancer({ args: ["--entreprises"], entree: `${v}\n` });
+    assert.equal(r.statut, 1, r.sortie);
+    assert.equal(r.poses["entreprises-CLES_ADMIN_ENTREPRISES"], undefined);
+    assert.ok(!r.sortie.includes(v));
+  }
+});
