@@ -251,11 +251,11 @@ function voixVue(m: Magasin, l: LigneAgent, mascotte: Mascotte | null): Pick<Age
 }
 
 /**
- * Ce qui parle pour un agent : l'identifiant de sa voix, sa vitesse, sa langue ; null s'il n'existe pas. Pour les appels et la
- * lecture à voix haute : personne ne l'appelle encore.
+ * Ce qui parle pour un agent : l'identifiant de sa voix, sa vitesse, sa langue ; null s'il n'existe pas, ou tant que VOIX_AGENTS
+ * est fermé. Pour les appels et la lecture à voix haute : personne ne l'appelle encore.
  */
 export async function voixDeLAgent(m: Magasin, id: number, langueDeLaConversation: string | null | undefined): Promise<ReturnType<typeof voixPour> | null> {
-  const l = ligne(m, id);
+  const l = voixOuverte(m.env) ? ligne(m, id) : null;
   return l ? voixPour(choixVoix(l), await mascotteDe(m, l), langueDeLaConversation) : null;
 }
 
@@ -362,6 +362,24 @@ export async function creer(m: Magasin, corps: Record<string, unknown>): Promise
   return { agent: await vue(m, ligne(m, id)) };
 }
 
+/** Les colonnes à écrire d'un agent, avec leur valeur. */
+type Poses = [string, string | number | null][];
+
+/** Les colonnes de la voix données. À part de l'image : changer l'une n'écrit jamais l'autre. */
+function posesVoix(v: EntreeAgent["voix"]): Poses {
+  const poses: Poses = [];
+  if (v?.cle !== undefined) poses.push(["voix", v.cle]);
+  if (v?.vitesse !== undefined) poses.push(["voix_vitesse", v.vitesse]);
+  if (v?.langue !== undefined) poses.push(["voix_langue", v.langue]);
+  return poses;
+}
+
+/** Écrire ces colonnes, puis relire la ligne : sans attente, rien ne passe entre les deux. */
+function ecrirePoses(m: Magasin, id: number, poses: Poses): LigneAgent {
+  if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
+  return ligne(m, id);
+}
+
 /**
  * Modifier un agent : seulement les champs donnés. Du premier, seules la couleur et la voix se changent ici : son prénom et
  * son image sont ceux du profil, ses consignes et ses outils ceux du clone.
@@ -383,19 +401,25 @@ export async function modifier(m: Magasin, id: number, corps: Record<string, unk
       if (e.specialite) e.consigne = null;
     }
   }
-  const poses: [string, string | number | null][] = [];
+  const poses = posesVoix(e.voix);
   if (e.prenom !== undefined) poses.push(["prenom_c", await m.c(e.prenom, "agents:prenom")]);
   if (e.specialite !== undefined) poses.push(["specialite_c", await m.c(JSON.stringify(e.specialite), "agents:specialite")]);
   if (e.consigne !== undefined) poses.push(["consigne_c", e.consigne ? await m.c(e.consigne, "agents:consigne") : null]);
   if (e.outils !== undefined) poses.push(["outils", JSON.stringify(e.outils)]);
   if (e.couleur !== undefined) poses.push(["couleur", e.couleur]);
-  // La voix à part de l'image : changer l'une n'écrit jamais l'autre.
-  if (e.voix?.cle !== undefined) poses.push(["voix", e.voix.cle]);
-  if (e.voix?.vitesse !== undefined) poses.push(["voix_vitesse", e.voix.vitesse]);
-  if (e.voix?.langue !== undefined) poses.push(["voix_langue", e.voix.langue]);
   if (e.image !== undefined) poses.push(["image", genreImage(e.image)], ["image_c", e.image ? await m.c(JSON.stringify(e.image), "agents:image") : null]);
-  if (poses.length) m.sql(`UPDATE agents SET ${poses.map(([k]) => `${k} = ?`).join(", ")}, maj_le = ? WHERE id = ?`, ...poses.map(([, v]) => v), Date.now(), id);
-  return { agent: await vue(m, ligne(m, id)) };
+  return { agent: await vue(m, ecrirePoses(m, id, poses)) };
+}
+
+/**
+ * La voix seule, hors de la file (instance.ts, modifierAgent). Aucune attente avant l'écriture : une suppression ou une
+ * modification du même agent passe avant ou après elle, jamais au milieu.
+ */
+export async function poserVoix(m: Magasin, id: number, corps: Record<string, unknown>): Promise<Ecriture> {
+  if (!existe(m, id)) return { statut: 404, erreur: "agent introuvable", champ: "id" };
+  const e = lireEntree(corps, false, voixOuverte(m.env));
+  if (estRefus(e)) return { statut: 400, ...e };
+  return { agent: await vue(m, ecrirePoses(m, id, posesVoix(e.voix))) };
 }
 
 /** L'état demandé d'un agent (lot M1 de la barre) : en pause, archivé, ou les deux ; au moins un. */

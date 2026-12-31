@@ -6,7 +6,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LANGUES_VOIX, VITESSE, VOIX, VOIX_DE_DEPART, VOIX_MONTREES, voixDe, voixPour } from "../commun/voix";
 import { instanceDe } from "../src/porte/instances";
-import { creer, modifier, voixDeLAgent } from "../src/titulaire/agents";
+import { creer, modifier, poserVoix, supprimer, voixDeLAgent } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { MASCOTTES, poserProfil } from "../src/titulaire/onboarding";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA } from "../src/titulaire/schema";
@@ -37,9 +37,32 @@ async function avecAgent(courriel: string, plus: Json = {}) {
   return { ...t, agent: r.corps.id as number, cree: r.corps as Json };
 }
 
+/** La retenue du faux fournisseur (test/faux-modeles.js) : les requêtes de modèle qui portent ce mot attendent. */
+const retenue = async (corps?: Json) => (await (await env.FAUX.fetch("https://x/__retenue", corps && { method: "POST", body: JSON.stringify(corps) })).json()) as { retenues: number };
+const relacher = () => retenue({ mot: null });
+/** Une demande à un agent (au clone : 1), lancée sans l'attendre, que le modèle tient jusqu'à relacher. */
+async function demandeTenue(jeton: string, id: number, mot: string) {
+  await retenue({ mot, remettre: true });
+  const d = { finie: false, fin: appel(id === 1 ? "/messages" : `/agents/${id}/messages`, jeton, { texte: `SUITE ${JSON.stringify([["chercher_mails", { requete: mot }]])}` }) };
+  void d.fin.then(() => (d.finie = true));
+  for (let i = 0; i < 1000; i++) {
+    if ((await retenue()).retenues) return d;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("aucune requête retenue");
+}
+/** Une requête lancée sans l'attendre, reçue par l'instance (et dans sa file) avant la suite. */
+async function enFile<T>(p: Promise<T>): Promise<{ fin: Promise<T> }> {
+  await new Promise((r) => setTimeout(r, 50));
+  return { fin: p };
+}
+
 const REGLAGE = env.VOIX_AGENTS;
 beforeEach(() => regler("ouverte"));
-afterEach(() => regler(REGLAGE));
+afterEach(async () => {
+  regler(REGLAGE);
+  await relacher();
+});
 
 describe("VOIX_AGENTS", () => {
   it("fermé dans wrangler.jsonc ; fermé, les agents n'ont pas de voix, GET /voix n'existe pas, l'écrire est refusé", async () => {
@@ -137,7 +160,10 @@ describe("la voix choisie", () => {
     // Dans l'instance : la porte borne les demandes d'une minute.
     await vrai(titulaire, async (m) => {
       for (const voix of refuses) {
-        for (const id of [1, agent]) expect(await modifier(m, id, { couleur: "#112233", voix }), JSON.stringify(voix)).toEqual({ statut: 400, ...REFUS.corps });
+        for (const id of [1, agent]) {
+          expect(await modifier(m, id, { couleur: "#112233", voix }), JSON.stringify(voix)).toEqual({ statut: 400, ...REFUS.corps });
+          expect(await poserVoix(m, id, { voix }), JSON.stringify(voix)).toEqual({ statut: 400, ...REFUS.corps });
+        }
         expect(await creer(m, { prenom: "Zoé", specialite: { libre: "Rédactrice" }, voix }), JSON.stringify(voix)).toEqual({ statut: 400, ...REFUS.corps });
       }
     });
@@ -181,6 +207,74 @@ describe("le clone", () => {
   });
 });
 
+describe("pendant une demande qui dure", () => {
+  const VOIX_A = { voix: A.cle, voix_vitesse: 1.1, voix_langue: null };
+
+  for (const [qui, clone] of [["un agent", false], ["le clone", true]] as const)
+    it(`${qui} : sa voix s'écrit sans attendre la fin de sa demande, qui finit normalement`, async () => {
+      const { jeton, titulaire, agent } = await avecAgent(`voix-pendant-${clone ? "clone" : "agent"}@exemple.fr`);
+      const id = clone ? 1 : agent;
+      const d = await demandeTenue(jeton, id, `zz-voix-${clone ? "clone" : "agent"}`);
+      expect(await poser(jeton, id, { voix: { cle: A.cle, vitesse: 1.1 } })).toMatchObject({ statut: 200, corps: { id, voix: { cle: A.cle, nom: A.nom, vitesse: 1.1, langue: "auto" } } });
+      expect(await gardee(titulaire, id)).toEqual(VOIX_A);
+      expect(d.finie).toBe(false);
+      await relacher();
+      expect(await d.fin).toMatchObject({ statut: 200, corps: { reponse: expect.stringMatching(/./) } });
+      expect(await lignes(titulaire, "SELECT agent, etat FROM taches")).toEqual([{ agent: clone ? null : agent, etat: "finie" }]);
+      expect(await gardee(titulaire, id)).toEqual(VOIX_A);
+    });
+
+  it("les autres champs, seuls ou avec la voix, attendent leur tour ; à la fin, tout est gardé", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("voix-pendant-modif@exemple.fr");
+    const couleur = async () => (await lignes(titulaire, "SELECT couleur FROM agents WHERE id = ?", agent))[0].couleur;
+    const d = await demandeTenue(jeton, agent, "zz-voix-modif");
+    const prenom = await enFile(poser(jeton, agent, { prenom: "Zoé" }));
+    const mixte = await enFile(poser(jeton, agent, { couleur: "#112233", voix: { langue: "it" } }));
+    expect(await poser(jeton, agent, { voix: { cle: A.cle, vitesse: 1.1 } })).toMatchObject({ statut: 200, corps: { prenom: "Margaux", couleur: null, voix: { cle: A.cle, langue: "auto" } } });
+    expect(await gardee(titulaire, agent)).toEqual(VOIX_A);
+    expect(await couleur()).toBeNull();
+    await relacher();
+    expect((await d.fin).statut).toBe(200);
+    // Leurs réponses relisent la ligne : la voix y est.
+    expect(await prenom.fin).toMatchObject({ statut: 200, corps: { prenom: "Zoé", voix: { cle: A.cle, vitesse: 1.1 } } });
+    expect(await mixte.fin).toMatchObject({ statut: 200, corps: { couleur: "#112233", voix: { cle: A.cle, vitesse: 1.1, langue: "it" } } });
+    expect((await agents(jeton))[1]).toMatchObject({ prenom: "Zoé", couleur: "#112233", voix: { cle: A.cle, vitesse: 1.1, langue: "it" } });
+  });
+
+  it("une suppression attend son tour : une voix écrite avant elle ne la gêne pas, après elle l'agent est introuvable", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("voix-pendant-suppression@exemple.fr");
+    const d = await demandeTenue(jeton, 1, "zz-voix-suppression");
+    const suppression = await enFile(appel(`/agents/${agent}`, jeton, undefined, "DELETE"));
+    expect((await poser(jeton, agent, { voix: { cle: A.cle } })).statut).toBe(200);
+    await relacher();
+    expect((await d.fin).statut).toBe(200);
+    expect(await suppression.fin).toEqual({ statut: 200, corps: { ok: true } });
+    expect(await poser(jeton, agent, { voix: { cle: B.cle } })).toEqual({ statut: 404, corps: { erreur: "agent introuvable", champ: "id" } });
+    expect(await lignes(titulaire, "SELECT id FROM agents")).toEqual([{ id: 1 }]);
+  });
+});
+
+describe("la voix écrite au milieu d'une autre écriture du même agent", () => {
+  it("s'écrit avant la première attente ; une modification commencée garde les deux, une suppression commencée emporte tout", async () => {
+    const { titulaire, agent } = await avecAgent("voix-milieu@exemple.fr");
+    await vrai(titulaire, async (m) => {
+      const voix = () => m.sql<{ voix: string | null }>("SELECT voix FROM agents WHERE id = ?", agent);
+      const modification = modifier(m, agent, { prenom: "Zoé" });
+      const pendantElle = poserVoix(m, agent, { voix: { cle: A.cle } });
+      expect(voix()).toEqual([{ voix: A.cle }]);
+      expect(await pendantElle).toMatchObject({ agent: { voix: { cle: A.cle } } });
+      expect(await modification).toMatchObject({ agent: { prenom: "Zoé", voix: { cle: A.cle } } });
+      const suppression = supprimer(m, agent);
+      const derniere = poserVoix(m, agent, { voix: { cle: B.cle } });
+      expect(voix()).toEqual([{ voix: B.cle }]);
+      expect(await derniere).toMatchObject({ agent: { id: agent, voix: { cle: B.cle } } });
+      expect(await suppression).toEqual({ supprime: true });
+      expect(await poserVoix(m, agent, { voix: { cle: A.cle } })).toEqual({ statut: 404, erreur: "agent introuvable", champ: "id" });
+      expect(voix()).toEqual([]);
+    });
+  });
+});
+
 describe("ce qui parle", () => {
   it("voixDeLAgent lit le réglage et la mascotte du moment ; aucun agent, null", async () => {
     const { jeton, titulaire, agent } = await avecAgent("voix-parle@exemple.fr");
@@ -193,6 +287,14 @@ describe("ce qui parle", () => {
     await poser(jeton, agent, { voix: { cle: A.cle, vitesse: 0.8, langue: "es" } });
     expect(await parle(agent, "fr")).toEqual(voixPour({ cle: A.cle, vitesse: 0.8, langue: "es" }, null, "fr"));
     expect(await parle(999, "fr")).toBeNull();
+  });
+
+  it("réglage fermé, voixDeLAgent rend null, même une voix choisie", async () => {
+    const { titulaire, agent } = await avecAgent("voix-muette@exemple.fr", { voix: { cle: A.cle } });
+    for (const v of ["fermee", undefined]) {
+      regler(v);
+      for (const id of [1, agent]) expect(await vrai(titulaire, (m) => voixDeLAgent(m, id, "fr")), String(v)).toBeNull();
+    }
   });
 
   it("aucun identifiant de voix ne sort dans une réponse", async () => {

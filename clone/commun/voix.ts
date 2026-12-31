@@ -68,7 +68,6 @@ export const VOIX: readonly VoixAgent[] = [
     cle: "expressive", nom: "Expressive", caractere: "Féminine, vivante",
     ids: { fr: "F1toM6PcP54s45kOOAyV", en: "g7LVvkPWALzPxOQbF6OE", de: "ssAtxnrElSw3BUSLNszL", it: "uC9VI5XrTxXRNlCzGSKR", es: "FM3ChNOHGKKULNhmx5m2" },
   },
-  // Caractère provisoire : Julien doit le fixer.
   {
     cle: "alix", nom: "Alix", caractere: "Féminine, naturelle",
     ids: { fr: "EST9Ui6982FZPSi7gCHi", en: "EST9Ui6982FZPSi7gCHi", de: "EST9Ui6982FZPSi7gCHi", it: "EST9Ui6982FZPSi7gCHi", es: "EST9Ui6982FZPSi7gCHi" },

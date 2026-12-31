@@ -116,7 +116,8 @@ export function LigneVoix({ agent, voix, ouvert, basculer, dire, chevron }: { ag
             className="ag-voix-liste"
             choisi={voix.cle}
             choix={liste.voix.map((v) => ({ cle: v.cle, nom: v.nom, sous: v.caractere }))}
-            choisir={(cle) => cle !== voix.cle && choisir({ cle })}
+            // Même la voix montrée : celle de départ change avec la mascotte tant qu'aucune n'est choisie.
+            choisir={(cle) => choisir({ cle })}
           />
           <Jauge valeur={voix.vitesse} bornes={liste.vitesse} regler={(vitesse) => choisir({ vitesse })} />
           <button ref={ligneLangue} type="button" aria-expanded={langues} onClick={() => setLangues((x) => !x)}>

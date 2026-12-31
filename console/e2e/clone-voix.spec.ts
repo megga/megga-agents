@@ -3,7 +3,8 @@ import { passerPremiersPas } from "./premiers-pas";
 
 // La voix d'un agent (la toile, Main : .f-voix) : la ligne Voix de sa fiche et de celle du clone, sur la vraie porte. La voix, la
 // vitesse et la langue se règlent au clic et au clavier, se retrouvent après un rechargement et survivent à un changement
-// d'image ; un refus de la porte ramène la voix d'avant. Les voix viennent de la porte : aucun nom n'est écrit ici.
+// d'image ; sans choix, la voix change avec la mascotte ; un refus de la porte ramène la voix d'avant. Les voix viennent de la
+// porte : aucun nom n'est écrit ici.
 //
 // CAPTURES nomme un dossier où garder une image de chaque écran.
 
@@ -54,6 +55,8 @@ async function ouvrirFiche(page: Page, pastille: Locator) {
   };
 }
 const nommee = (voix: Locator, nom: string) => voix.getByRole("radio").filter({ has: voix.page().getByText(nom, { exact: true }) });
+/** Le rang de la voix cochée dans la liste. */
+const rangCoche = (voix: Locator) => voix.getByRole("radio").evaluateAll((l) => l.findIndex((b) => b.getAttribute("aria-checked") === "true"));
 
 test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ page }) => {
   test.setTimeout(8 * 60_000);
@@ -63,11 +66,14 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   };
   // Les voix que la porte propose, et les réglages partis.
   let noms: string[] = [];
+  let cles: string[] = [];
   const partis: unknown[] = [];
   page.on("response", async (r) => {
     if (!r.url().endsWith("/api/clone/voix") || r.status() !== 200) return;
-    const l = (await r.json().catch(() => null)) as { voix: { nom: string }[] } | null;
-    if (l) noms = l.voix.map((v) => v.nom);
+    const l = (await r.json().catch(() => null)) as { voix: { cle: string; nom: string }[] } | null;
+    if (!l) return;
+    noms = l.voix.map((v) => v.nom);
+    cles = l.voix.map((v) => v.cle);
   });
   page.on("request", (r) => {
     if (estReglage(r.method(), r.url())) partis.push(r.postDataJSON());
@@ -100,7 +106,27 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   let f = await ouvrirFiche(page, pastilleAgent);
   await expect.poll(() => noms.length).toBeGreaterThan(2);
 
+  // Sans voix choisie, une autre mascotte change la voix. Un clic sur la voix montrée la garde : sa clé part, et l'image
+  // suivante ne la change plus.
+  const autreImage = async () => {
+    await f.fiche.getByRole("button", { name: "Image", exact: true }).click();
+    await regler(page, () => f.fiche.locator('.ag-images button[aria-pressed="false"]').first().click());
+    await expect(f.fiche.locator(".ag-images")).toHaveCount(0);
+  };
+  const montree = f.ligne.locator(".val");
+  const deDepart = await montree.innerText();
+  await autreImage();
+  await expect(montree).not.toHaveText(deDepart);
+  const gardee = await montree.innerText();
+  await f.ligne.click();
+  partis.length = 0;
+  await regler(page, () => nommee(f.voix, gardee).click());
+  expect(partis).toEqual([{ voix: { cle: cles[noms.indexOf(gardee)] } }]);
+  await autreImage();
+  await expect(montree).toHaveText(gardee);
+
   // La ligne s'ouvre sur les voix, la vitesse et la langue ; rien n'est parti.
+  partis.length = 0;
   await expect(f.ligne).toHaveAttribute("aria-expanded", "false");
   await f.ligne.click();
   await expect(f.ligne).toHaveAttribute("aria-expanded", "true");
@@ -112,7 +138,7 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   await image("1-voix-ouverte");
 
   // Les flèches passent d'une voix à l'autre sans rien envoyer ; Entrée choisit, et la ligne le dit.
-  const depart = await f.voix.getByRole("radio").evaluateAll((l) => l.findIndex((b) => b.getAttribute("aria-checked") === "true"));
+  const depart = await rangCoche(f.voix);
   const choisie = noms[(depart + 2) % noms.length];
   await f.voix.getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("ArrowDown");
@@ -181,9 +207,7 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   await expect(f.langue).toContainText("Italien");
 
   // Une autre image : la voix choisie reste.
-  await f.fiche.getByRole("button", { name: "Image", exact: true }).click();
-  await regler(page, () => f.fiche.locator('.ag-images button[aria-pressed="false"]').first().click());
-  await expect(f.fiche.locator(".ag-images")).toHaveCount(0);
+  await autreImage();
   await expect(f.ligne).toContainText(choisie);
 
   // La vitesse réglée au clavier part même si la fiche se ferme avant la pause.
@@ -231,8 +255,10 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   await f.ligne.click();
   await page.waitForTimeout(500);
   await image("4-voix-du-clone");
-  const duClone = noms[(noms.indexOf(choisie) + 3) % noms.length];
-  if (!(await f.ligne.innerText()).includes(duClone)) await regler(page, () => nommee(f.voix, duClone).click());
+  await expect(f.voix.getByRole("radio", { checked: true })).toHaveCount(1);
+  const cochee = noms[await rangCoche(f.voix)];
+  const duClone = noms.find((n) => n !== cochee && n !== choisie)!;
+  await regler(page, () => nommee(f.voix, duClone).click());
   await page.reload();
   f = await ouvrirFiche(page, pastilleClone);
   await expect(f.ligne).toContainText(duClone);
