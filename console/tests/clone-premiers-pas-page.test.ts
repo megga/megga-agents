@@ -35,6 +35,12 @@ describe("un écran de l'onboarding, au rendu du serveur", () => {
     }
   });
 
+  it("dit « Présentation » à la présentation du clone, qui n'est pas une étape de la liste", async () => {
+    demander("/clone/premiers-pas/presentation");
+    expect((await generateMetadata()).title).toEqual({ absolute: "Présentation | MEGGA" });
+    expect(await premierRendu()).toBe("presentation");
+  });
+
   it("n'en nomme aucun pour l'adresse seule, une adresse inconnue ou sans en-tête", async () => {
     for (const adresse of ["/clone/premiers-pas", "/clone/premiers-pas?offre=pro", "/clone/premiers-pas/autre", "/clone/premiers-pas/%ZZ", ""]) {
       demander(adresse);
