@@ -44,6 +44,8 @@ Un client créé auparavant garde l'ancien texte dans sa configuration. L'emprei
 
 `real-estate-buyer-seller` a été réécrit le 31.12.2026 : la source était écrite pour les États-Unis, le modèle sert maintenant dans tous les pays, sous deux garde-fous.
 
+Trois modèles ont une règle adaptée le 31.12.2026, parce que le rédacteur des workflows écrivait des faits que personne n'avait donnés, ou suivait la règle sans le dire au destinataire. Les seuils de `sales-pipeline-analyst` sont ses repères, jamais une règle de l'entreprise. `marketing-livestream-commerce-coach` ne dit une offre exclusive au direct que si la personne le dit. `recruitment-specialist` dit au candidat à quoi sert une pièce demandée et demande son accord.
+
 ## Les garde-fous
 
 **Sécurité** (`_securite.md`, les 12 agents de `security`) : la règle strictement défensive. Protéger, surveiller, détecter, auditer ce que l'entreprise possède ; jamais d'attaque d'un tiers, de logiciel malveillant ni de contournement ; une preuve d'exploitation devient la description de la faille, sa correction et un test sur le code de l'entreprise ; un test d'intrusion se commande à un prestataire. Cinq passent tels quels avec la règle. Sept sont adaptés, phrase par phrase dans le script (une phrase introuvable dans la source l'arrête) :
