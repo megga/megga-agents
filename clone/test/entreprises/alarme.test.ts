@@ -3,14 +3,13 @@
 
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { REPLI_MS, SECOURS_MS } from "../../entreprises/src/entreprise/alarme";
-import { RESERVE_TOUR } from "../../entreprises/src/entreprise/plafonds";
+import { EN_PARALLELE, REPLI_MS, SECOURS_MS } from "../../entreprises/src/entreprise/alarme";
 import { BORNE_TOUR_MS } from "../../entreprises/src/entreprise/tour";
 import { CRON_FILET, CRON_NUIT, passer, planifie } from "../../entreprises/src/porte/passage";
 // @ts-ignore : le fichier tel qu'il est écrit.
 import WRANGLER from "../../entreprises/wrangler.jsonc?raw";
 import { baseCassee, creee, enRoutage, environnement, instance, instancesCassees, neuf } from "./outils";
-import { CONFIG_TOUR, ouvrirPorte, SECONDE, type Servie, servie, TEXTES } from "./tours";
+import { CONFIG_TOUR, ouvrirPorte, RESERVE, SECONDE, type Servie, servie, TEXTES } from "./tours";
 
 const REPONSE = "Nous sommes ouverts du mardi au samedi.";
 const JOUR = 24 * 3600 * SECONDE;
@@ -35,9 +34,9 @@ describe("un tour interrompu", () => {
     await s.passer(BORNE_TOUR_MS - 10 * SECONDE);
     expect(await s.tours()).toEqual([null]);
     await s.passer(20 * SECONDE);
-    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "repondu", reprises: 1, cout: RESERVE_TOUR + 500 }]);
+    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "repondu", reprises: 1, cout: RESERVE + 500 }]);
     expect(await s.lus(personne)).toEqual([TEXTES.mention, REPONSE]);
-    expect(await s.sql("SELECT n FROM compteurs WHERE issue = 'argent'")).toEqual([{ n: RESERVE_TOUR + 500 }]);
+    expect(await s.sql("SELECT n FROM compteurs WHERE issue = 'argent'")).toEqual([{ n: RESERVE + 500 }]);
     const [a, b] = await s.recues();
     expect(a.tache).toBe(b.tache);
   });
@@ -50,7 +49,7 @@ describe("un tour interrompu", () => {
     await s.tomber();
     await passage;
     await s.passer(BORNE_TOUR_MS + SECONDE);
-    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "interrompu", reprises: 1, cout: 2 * RESERVE_TOUR }]);
+    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "interrompu", reprises: 1, cout: 2 * RESERVE }]);
     expect([await s.lus(personne), (await s.recues()).length]).toEqual([[TEXTES.mention, TEXTES.panne], 2]);
     expect(await s.sql("SELECT etat, main_raison FROM conversations")).toEqual([{ etat: "a_repondre", main_raison: "interrompu" }]);
   });
@@ -148,6 +147,79 @@ describe("les échéances", () => {
     for (let n = 0; n < 9; n++) personnes.push((await s.ecrire("Bonjour")).personne);
     await s.passer(4 * SECONDE);
     expect(await s.tours()).toEqual(Array(9).fill("repondu"));
+  });
+
+  /** L'heure avance sans que l'alarme soit livrée : le passage en cours voit ce qui vient d'échoir. */
+  const avancer = async (s: Servie, ms = 3 * SECONDE) => s.regler({ heure: (s.heure += ms) });
+
+  it("un mot d'alerte n'attend pas la place d'une composition ; un message ordinaire, si, sans tour ouvert ni réserve", async () => {
+    const s = await servie();
+    for (let n = 0; n < EN_PARALLELE; n++) await s.ecrire("Bonjour");
+    await s.prevoir(...Array(EN_PARALLELE).fill({ texte: REPONSE, porte: "places" }));
+    const passage = s.passer();
+    await s.attendre(EN_PARALLELE);
+    const ordinaire = await s.ecrire("Bonjour");
+    const alertee = await s.ecrire("C'est une urgence");
+    await avancer(s);
+    try {
+      await vi.waitFor(async () => expect(await s.lus(alertee.personne)).toEqual([TEXTES.mention, TEXTES.alerte]), { timeout: 4000 });
+      expect([(await s.recues()).length, await s.tours()]).toEqual([EN_PARALLELE, [...Array(EN_PARALLELE).fill(null), "alerte"]]);
+      expect(await s.sql("SELECT essais FROM echeances WHERE genre = 'tour'")).toEqual([{ essais: 0 }]);
+    } finally {
+      await ouvrirPorte("places");
+      await passage;
+    }
+    // Une place libérée, le même passage le sert.
+    expect(await s.lus(ordinaire.personne)).toEqual([TEXTES.mention, REPONSE]);
+  });
+
+  it("un mot d'alerte pendant la composition de sa propre conversation : le tour est clos avec sa réserve, sa réponse ne s'écrit pas", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: "Trop tard.", porte: "la-sienne", cout: RESERVE + 300 });
+    const passage = s.passer();
+    await s.attendre(1);
+    await s.ecrire("urgence", personne);
+    await avancer(s);
+    try {
+      await vi.waitFor(async () => expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]), { timeout: 4000 });
+      expect(await s.sql("SELECT issue, cout FROM tours ORDER BY id")).toEqual([{ issue: "depasse", cout: RESERVE }, { issue: "alerte", cout: 0 }]);
+      expect(await echeances(s)).toEqual([]);
+    } finally {
+      await ouvrirPorte("la-sienne");
+      await passage;
+    }
+    // La réponse arrivée après n'écrit que ce qui dépasse la réserve.
+    expect([await s.lus(personne), await s.tours(), (await s.sql("SELECT n FROM compteurs WHERE issue = 'argent'"))[0].n]).toEqual([[TEXTES.mention, TEXTES.alerte], ["depasse", "alerte"], RESERVE + 300]);
+    expect(await s.sql("SELECT etat, main_raison FROM conversations")).toEqual([{ etat: "a_repondre", main_raison: "alerte" }]);
+  });
+
+  it("un message ordinaire pendant la composition de sa conversation attend sa fin, sans second tour, puis part aussitôt", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: "Trop tard.", porte: "suite" });
+    const passage = s.passer();
+    await s.attendre(1);
+    await s.ecrire("Et le lundi ?", personne);
+    await avancer(s);
+    await new Promise((r) => setTimeout(r, 200));
+    expect([await s.tours(), (await s.recues()).length]).toEqual([[null], 1]);
+    await ouvrirPorte("suite");
+    await passage;
+    expect([await s.tours(), await s.lus(personne)]).toEqual([["depasse", "repondu"], [TEXTES.mention, REPONSE]]);
+  });
+
+  it("jamais plus de compositions que de places, même quand beaucoup attendent", async () => {
+    const s = await servie();
+    for (let n = 0; n < 3 * EN_PARALLELE; n++) await s.ecrire("Bonjour");
+    await s.prevoir(...Array(EN_PARALLELE).fill({ texte: REPONSE, porte: "beaucoup" }));
+    const passage = s.passer(4 * SECONDE);
+    await s.attendre(EN_PARALLELE);
+    await new Promise((r) => setTimeout(r, 200));
+    expect([(await s.recues()).length, (await s.tours()).length]).toEqual([EN_PARALLELE, EN_PARALLELE]);
+    await ouvrirPorte("beaucoup");
+    await passage;
+    expect(await s.tours()).toEqual(Array(3 * EN_PARALLELE).fill("repondu"));
   });
 
   it("un seul tour ouvert par conversation, même si l'alarme est livrée deux fois", async () => {

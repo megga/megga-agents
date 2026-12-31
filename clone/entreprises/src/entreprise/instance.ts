@@ -120,7 +120,7 @@ export class Entreprise extends DurableObject<Env> {
   couper(): Promise<{ coupee: true } | typeof PAS_PRETE> {
     return this.#servir(() => {
       if (!this.#m.prete()) return PAS_PRETE;
-      this.#m.poser("coupe", "1");
+      this.#m.couper();
       return { coupee: true as const };
     });
   }
@@ -135,9 +135,10 @@ export class Entreprise extends DurableObject<Env> {
 
   /**
    * Un message sur le canal d'essai, comme une personne l'écrirait. Sans personne, une nouvelle naît sous un identifiant tiré ici. Une
-   * configuration qui ne peut pas servir un tour se refuse avant toute écriture, ses champs manquants nommés.
+   * configuration qui ne peut pas servir un tour se refuse avant toute écriture, ses champs manquants nommés ; trop de messages en
+   * attente aussi.
    */
-  essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: "personne_inconnue" | "texte" } | typeof PAS_PRETE> {
+  essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: "personne_inconnue" | "trop_de_messages" | "texte" } | typeof PAS_PRETE> {
     return this.#servir(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
       if (typeof e.texte !== "string" || !e.texte.trim() || e.texte.length > MESSAGE_MAX || !e.texte.isWellFormed()) return { refus: "texte" };

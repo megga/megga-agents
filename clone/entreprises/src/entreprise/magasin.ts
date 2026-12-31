@@ -50,6 +50,8 @@ export class Magasin {
   #plume: Promise<unknown> = Promise.resolve();
   #coffre: Coffre | null = null;
   #cleEmpreintes: string | null = null;
+  /** La configuration en service, déchiffrée une fois par version. */
+  #config: { version: number; valeur: ConfigEntreprise } | null = null;
   /** deleteAll() a emporté les tables : plus rien ne se lit ni ne s'écrit dans cette vie de l'instance. */
   #vide = false;
 
@@ -88,6 +90,16 @@ export class Magasin {
   /** Coupée par MEGGA, à relire avant tout tour, envoi, geste ou signal. Une marque absente vaut une coupure. */
   coupee(): boolean {
     return !this.prete() || this.reglage("coupe") !== "0";
+  }
+
+  /** Combien de fois l'entreprise a été coupée. Relevé avant une composition et relu après, il dit une coupure déjà levée. */
+  get coupures(): number {
+    return Number(this.reglage("coupures") ?? 0);
+  }
+
+  couper(): void {
+    this.poser("coupe", "1");
+    this.poser("coupures", this.coupures + 1);
   }
 
   get entreprise(): string {
@@ -156,14 +168,14 @@ export class Magasin {
    * déchiffre plus. Ce rang se lit donc avant de chiffrer, et `poser` vérifie que la ligne l'a bien pris (rang). Les écritures
    * passent l'une après l'autre ; pendant qu'on chiffre, le reste de l'instance continue, et `poser` relit ce dont il dépend.
    *
-   * `preparer` lit et rend les textes, sans attendre ; `poser` écrit, sans attendre, dans la transaction. L'un ou l'autre lève
-   * Depasse quand ce qui a été lu ne tient plus : rien ne reste écrit, et tout recommence.
+   * `preparer` lit et rend les textes ; `poser` écrit, sans attendre, dans la transaction. L'un ou l'autre lève Depasse quand ce qui
+   * a été lu ne tient plus : rien ne reste écrit, et tout recommence.
    */
-  ecrire<T>(preparer: () => Texte[], poser: (scelles: Scelle[]) => T): Promise<T> {
+  ecrire<T>(preparer: () => Texte[] | Promise<Texte[]>, poser: (scelles: Scelle[]) => T): Promise<T> {
     const p = this.#plume.then(async () => {
       for (let n = 1; ; n++)
         try {
-          const textes = preparer();
+          const textes = await preparer();
           const suivant: Record<string, number> = {};
           const rangs = textes.map(({ table }) => (suivant[table] = (suivant[table] ?? this.dernierRang(table)) + 1));
           const scelles = await Promise.all(textes.map(async ({ table, texte }, i) => ({ id: rangs[i], c: await this.c(texte, `${table}:${rangs[i]}:${CHAMP[table]}`) })));
@@ -208,12 +220,18 @@ export class Magasin {
    * juger encore, avec un catalogue ou des bornes qui ont changé depuis, rendrait muette une entreprise déjà servie.
    */
   async config(): Promise<ConfigEntreprise> {
-    return JSON.parse((await this.#configPosee()).texte) as ConfigEntreprise;
+    const version = this.#versionPosee();
+    if (this.#config?.version !== version.version) this.#config = { version: version.version, valeur: JSON.parse((await this.#configPosee(version)).texte) as ConfigEntreprise };
+    return this.#config.valeur;
   }
 
-  async #configPosee(): Promise<{ version: number; texte: string }> {
+  #versionPosee(): { version: number; contenu_c: string } {
     const l = this.sql<{ version: number; contenu_c: string }>("SELECT version, contenu_c FROM config WHERE version = (SELECT MAX(version) FROM config)")[0];
     if (!l) throw new Error("configuration absente");
+    return l;
+  }
+
+  async #configPosee(l = this.#versionPosee()): Promise<{ version: number; texte: string }> {
     return { version: l.version, texte: await this.d(l.contenu_c, `config:${l.version}`) };
   }
 
@@ -233,6 +251,7 @@ export class Magasin {
     this.#vide = true;
     this.#coffre = null;
     this.#cleEmpreintes = null;
+    this.#config = null;
     await this.ctx.storage.deleteAll();
   }
 }

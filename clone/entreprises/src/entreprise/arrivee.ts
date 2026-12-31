@@ -1,12 +1,14 @@
 // L'arrivée d'un message (plan 26.E, « Un tour », point 1) : gardé d'abord, chiffré, avec sa personne et sa conversation. L'agent ne
 // compose jamais ici : l'écriture pose l'échéance du regroupement, et l'alarme ouvre le tour (alarme.ts).
 //
-// Un message reçu pendant une coupure ou sous la main d'un humain est gardé et marqué : aucun tour ne partira sur lui.
+// Un message reçu pendant une coupure ou sous la main d'un humain est gardé et marqué : aucun tour ne partira sur lui. Un « stop » vaut
+// pour les envois programmés (E7), quel que soit l'état de la conversation : il se garde ici, dans l'écriture du message.
 
 import { tirerSecret } from "../porte/routage";
-import { type Magasin, Depasse, type Texte } from "./magasin";
+import { type Magasin, Depasse, type Scelle, type Texte } from "./magasin";
 import { donneesMain, passerARepondre } from "./main";
 import { compter } from "./plafonds";
+import { estStop } from "./regles";
 
 /**
  * Les canaux servis, et leur regroupement : l'attente après le dernier message, et son plafond depuis le premier. Une personne qui
@@ -17,6 +19,18 @@ export type Canal = keyof typeof CANAUX;
 
 /** La plus longue question qu'une personne écrit en un message ; au-delà, la route refuse. */
 export const MESSAGE_MAX = 4_000;
+
+/** Ce qu'une conversation peut avoir en attente d'un tour, en messages et en signes ; au-delà, un message se refuse avant d'être écrit. */
+export const ATTENTE_MESSAGES = 20;
+export const ATTENTE_SIGNES = 20_000;
+
+/** Les textes qui attendent un tour dans cette conversation. */
+async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
+  const ids = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL", conversation).map((l) => l.id);
+  if (!ids.length) return [];
+  const lignes = m.sql<{ id: number; texte_c: string | null }>("SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id > ? ORDER BY id LIMIT ?", conversation, Math.min(...ids) - 1, -1);
+  return Promise.all(lignes.filter((l) => ids.includes(l.id)).map(async (l) => (l.texte_c === null ? "" : m.d(l.texte_c, `messages:${l.id}:texte`))));
+}
 
 /** Un rang : une époque et un numéro de ligne. Après un retour à un instant donné, l'époque change et l'on relit du début. */
 export interface Rang {
@@ -34,23 +48,39 @@ export async function personneDe(m: Magasin, canal: Canal, identifiant: string):
 
 /**
  * Garder un message. Sans personne, une nouvelle naît, sous un identifiant tiré ici : l'appelant n'en choisit pas. Avec, elle doit
- * exister ; sinon rien n'est écrit.
+ * exister, et sa conversation ne pas déborder ; sinon rien n'est écrit.
  */
-export async function arriver(m: Magasin, canal: Canal, a: { texte: string; personne: string | null }, horloge: () => number): Promise<{ personne: string; rang: Rang } | { refus: "personne_inconnue" }> {
+export async function arriver(m: Magasin, canal: Canal, a: { texte: string; personne: string | null }, horloge: () => number): Promise<{ personne: string; rang: Rang } | { refus: "personne_inconnue" | "trop_de_messages" }> {
   const connue = a.personne === null ? null : await personneDe(m, canal, a.personne);
   if (a.personne !== null && !connue) return { refus: "personne_inconnue" };
   const identifiant = a.personne ?? tirerSecret();
   const empreinte = connue?.empreinte ?? (await m.empreinte(canal, identifiant));
   const scelle = connue ? null : await m.c(identifiant, `personnes:${canal}:${empreinte}:identifiant`);
 
+  const demandeStop = estStop(a.texte);
+  // Posé une fois : celui d'après ne dit rien de plus.
+  const stopNeuf = () => demandeStop && !m.sql("SELECT id FROM stops WHERE canal = ? AND identifiant_e = ? AND leve_le IS NULL", canal, empreinte).length;
   let coupee: boolean;
+  let stop: boolean;
+  let trop = false;
   const id = await m.ecrire(
-    (): Texte[] => {
+    async (): Promise<Texte[]> => {
+      // Les arrivées s'écrivent l'une après l'autre : rien ne s'ajoute à l'attente d'ici à l'écriture.
+      const ouverte = connue && m.sql<{ id: number }>("SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'", connue.id, "")[0];
+      const attente = ouverte ? await enAttente(m, ouverte.id) : [];
+      trop = attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + t.length, a.texte.length) > ATTENTE_SIGNES;
+      if (trop) return [];
       coupee = m.coupee();
-      return [{ table: "messages", texte: a.texte }, ...(coupee ? [{ table: "signaux" as const, texte: donneesMain(canal, identifiant, "coupure") }] : [])];
+      stop = stopNeuf();
+      return [
+        { table: "messages", texte: a.texte },
+        ...(stop ? [{ table: "signaux" as const, texte: JSON.stringify({ canal, personne: identifiant }) }] : []),
+        ...(coupee ? [{ table: "signaux" as const, texte: donneesMain(canal, identifiant, "coupure") }] : []),
+      ];
     },
-    ([texte, signal]) => {
-      if (m.coupee() !== coupee) throw new Depasse();
+    ([texte, ...signaux]) => {
+      if (trop) return null;
+      if (m.coupee() !== coupee || stopNeuf() !== stop) throw new Depasse();
       const le = horloge();
       if (scelle) m.sql("INSERT INTO personnes (canal, identifiant_e, identifiant_c, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT (canal, identifiant_e) DO NOTHING", canal, empreinte, scelle, le);
       const { id: personne } = m.sql<{ id: number }>("SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?", canal, empreinte)[0];
@@ -67,9 +97,11 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
         texte,
       );
       m.sql("UPDATE conversations SET entrant_le = ?1, dernier_le = ?1 WHERE id = ?2", le, conversation.id);
+      // Avant tout autre signal : ils prennent leur rang dans l'ordre où leurs textes ont été chiffrés.
+      if (stop) poserStop(m, { canal, empreinte, personne }, signaux.shift()!, le);
       if (conversation.etat !== "agent")
         m.sql("INSERT INTO signaux (genre, personne, conversation, message, prochain_le, cree_le) VALUES ('message_recu', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", personne, conversation.id, rang, le, le);
-      else if (coupee) passerARepondre(m, { conversation: conversation.id, personne, raison: "coupure", signal, maintenant: le });
+      else if (coupee) passerARepondre(m, { conversation: conversation.id, personne, raison: "coupure", signal: signaux[0], maintenant: le });
       else {
         const { attente, plafond } = CANAUX[canal];
         m.sql(
@@ -81,5 +113,11 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
       return rang;
     },
   );
-  return { personne: identifiant, rang: { epoque: epoqueDe(m), numero: id } };
+  return id === null ? { refus: "trop_de_messages" } : { personne: identifiant, rang: { epoque: epoqueDe(m), numero: id } };
+}
+
+/** Le « stop » d'une personne, et son signal pour l'entreprise. */
+function poserStop(m: Magasin, p: { canal: Canal; empreinte: string; personne: number }, signal: Scelle, maintenant: number): void {
+  m.sql("INSERT INTO stops (canal, identifiant_e, source, le) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", p.canal, p.empreinte, "personne", maintenant);
+  m.rang(m.sql<{ id: number }>("INSERT INTO signaux (genre, personne, donnees_c, prochain_le, cree_le) VALUES ('stop_pose', ?1, ?2, ?3, ?3) RETURNING id", p.personne, signal.c, maintenant), signal);
 }

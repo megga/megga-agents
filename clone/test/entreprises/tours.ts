@@ -3,6 +3,7 @@
 import { env } from "cloudflare:test";
 import { expect, vi } from "vitest";
 import type { ConfigEntreprise } from "../../entreprises/src/entreprise/config";
+import { reserveTour } from "../../entreprises/src/entreprise/plafonds";
 import type { Env } from "../../entreprises/src/env";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
 import { admin, CONFIG, creee, dansInstance, environnement, HEURE, instance, type Json } from "./outils";
@@ -20,6 +21,8 @@ export const TEXTES = {
 };
 export const PLAFONDS = { tours_personne_jour: 50, tours_jour: 500, argent_jour: 1_000_000 };
 export const CONFIG_TOUR: ConfigEntreprise = { ...CONFIG, textes: TEXTES, plafonds: PLAFONDS };
+/** Ce que cette configuration réserve par tour. */
+export const RESERVE = reserveTour(CONFIG_TOUR);
 
 const commander = async (chemin: string, corps: unknown) => {
   const r = await env.PASSERELLE_ENTREPRISES.fetch(`https://passerelle.essai${chemin}`, { method: "POST", body: JSON.stringify(corps) });
@@ -45,6 +48,8 @@ export interface Servie {
   attendre(n: number): Promise<void>;
   sql(requete: string, ...p: (string | number | null)[]): Promise<Json[]>;
   tours(): Promise<string[]>;
+  /** Tant que dure la panne, la base refuse qu'un message se mette en route. */
+  panneEnvoi(enPanne: boolean): Promise<unknown>;
   tomber(): Promise<void>;
 }
 
@@ -80,6 +85,7 @@ export async function servie(plus: Partial<ConfigEntreprise> = {}): Promise<Serv
     },
     sql: (requete, ...p) => dansInstance(e, id, requete, ...p),
     tours: async () => (await s.sql("SELECT issue FROM tours ORDER BY id")).map((t) => t.issue),
+    panneEnvoi: (enPanne) => s.sql(enPanne ? "CREATE TRIGGER panne_envoi BEFORE UPDATE OF etat ON messages WHEN NEW.etat = 'en_cours' BEGIN SELECT RAISE(ABORT, 'panne'); END" : "DROP TRIGGER panne_envoi"),
     async tomber() {
       await s.i.essaiTomber().catch(() => undefined);
       s.i = await instance(e, id);

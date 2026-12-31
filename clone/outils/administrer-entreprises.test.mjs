@@ -236,6 +236,16 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
   assert.doesNotMatch((await lancer(["retirer", "cabinet-1", "emis", "9"])).sortie, /fermée/);
 });
 
+test("la réponse s'affiche sans aucun signe de commande, C1 compris, et ses accents restent", async () => {
+  // Écrits tels quels dans la réponse : JSON.stringify n'échappe pas les signes C1.
+  repondre = json(200, { texte: "Été\u009b31m\u0085\u0080\u009f à 9 h : œ, ß, €, « oui »\u001b\u007f" });
+  const r = await lancer(["essai", "cabinet-1", "lire", "a".repeat(43)]);
+  assert.equal(r.statut, 0, r.sortie);
+  assert.doesNotMatch(r.sortie, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  assert.match(r.sortie, /Été31m/);
+  assert.match(r.sortie, /à 9 h : œ, ß, €, « oui »/);
+});
+
 test("essai : un argument de travers n'appelle rien, et n'est pas répété", async () => {
   recues = [];
   for (const args of [["ecrire"], ["ecrire", ""], ["ecrire", "Bonjour", "camille-privee"], ["lire", "camille-privee"], ["lire", "a".repeat(43), "camille-privee"], ["effacer", "camille-privee"], ["lire", "a".repeat(43), "1:2", "camille-privee"]]) {

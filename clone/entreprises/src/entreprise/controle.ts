@@ -9,13 +9,15 @@ import { normaliser } from "../../../commun/autonomie";
 import { liensNonEcrits } from "../../../commun/bornes";
 import { enForme } from "../../../commun/formes-unicode";
 import { contientSecret, contientSecretEnLigne } from "../../../commun/secrets";
+import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
 import { BASE } from "./consignes";
+import { langueLue } from "./langues";
 import { termeTrouve } from "./regles";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
-export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "mot_interdit", "illisible"] as const;
+export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "modele", "mot_interdit", "nombre", "langue", "illisible"] as const;
 export type MotifControle = (typeof MOTIFS)[number];
 export type Verdict = { ok: true } | { ok: false; motif: MotifControle };
 
@@ -41,6 +43,19 @@ function chiffre(c: string): string {
   return String(n);
 }
 
+/** Les signes qui retournent le sens de lecture : ce que la personne lirait n'est plus ce qui est contrôlé. */
+const DIRECTION = /[\u202a-\u202e\u2066-\u2069]/;
+
+const BARREES: Record<string, string> = { ø: "o", Ø: "O", đ: "d", Đ: "D", ð: "d", ł: "l", Ł: "L", ħ: "h", Ħ: "H", ŧ: "t", Ŧ: "T", ƀ: "b", ɨ: "i", Ɨ: "I", ʉ: "u", ɇ: "e", Ɇ: "E", ı: "i" };
+/** Les lettres barrées, qu'aucune décomposition ne ramène à la leur. */
+const sansBarres = (t: string): string => t.replace(/[øØđĐðłŁħĦŧŦƀɨƗʉɇɆı]/g, (c) => BARREES[c]);
+
+/** O, l et I au milieu de chiffres, lus comme des chiffres : dans le même groupe, ou seuls entre deux groupes. */
+const enChiffres = (t: string): string =>
+  t
+    .replace(/(?<![\p{L}\p{N}])(?=[OolI|]*\d)[OolI|\d]+(?![\p{L}\p{N}])/gu, (x) => x.replace(/[Oo]/g, "0").replace(/[lI|]/g, "1"))
+    .replace(/(?<=\d[ .-]?)[OIl](?=[ .-]?\d)/g, (c) => (c === "O" ? "0" : "1"));
+
 const ENTITES: Record<string, string> = { period: ".", colon: ":", sol: "/", commat: "@", nbsp: " ", amp: "&", hyphen: "-", num: "#" };
 /** Les codes d'une adresse encodée, ramenés à leur signe : « %2E », « &#46; », « &period; », « \u002e ». */
 const decode = (t: string): string =>
@@ -57,8 +72,12 @@ const decode = (t: string): string =>
  * Les fins de domaine qu'on dit à voix haute. « point » ne se lit devant aucune de celles qui sont aussi un mot (« un point de vente »,
  * « point info », « to point it out ») ; « dot », « punkt » et « punto » n'ont pas ce doute.
  */
-const FINS = "com|ch|fr|net|org|eu|io|biz|app|shop|online|link|site|ly|xyz|be|lu|li|uk|co|ai|swiss|paris";
-const FINS_SURES = `${FINS}|de|it|at|es|nl|pt|us|me|info`;
+const FINS =
+  "com|ch|fr|net|org|eu|io|biz|app|shop|online|link|site|ly|xyz|be|lu|li|uk|co|ai|swiss|paris|tk|dev|cc|tv|live|es|club|store|website|vip|icu|ru|cn|pl|dk|cz|ro|gg|ws|gle|cloud|blog|click|zip|page|life|today|world|email|agency|space|tech|fun|cat|bio";
+const FINS_DOUTEUSES = "de|it|at|nl|pt|us|me|info|top|pro|se|mobi|name|art|to|so";
+const FINS_SURES = `${FINS}|${FINS_DOUTEUSES}`;
+/** Celles qu'aucune phrase ne commence, en minuscules : après un point et un blanc, elles finissent un domaine. */
+const FINS_RARES = "com|ch|org|eu|io|biz|xyz|tk|cc|tv|dev|ly|co|li|lu|ru|cn|gg|net";
 /** « exemple point ch », « exemple [.] ch », « contact arobase exemple », ramenés à leurs signes. */
 const parle = (t: string): string =>
   t
@@ -67,6 +86,11 @@ const parle = (t: string): string =>
     .replace(/(?<=[\p{L}\p{N}]) (?:arobase|arobas|chiocciola|klammeraffe) (?=[\p{L}\p{N}])/giu, "@")
     .replace(new RegExp(String.raw`(?<=[\p{L}\p{N}]) (?:dot|punkt|punto) (?=(?:${FINS_SURES})(?![\p{L}\p{N}]))`, "giu"), ".")
     .replace(new RegExp(String.raw`(?<=[\p{L}\p{N}]) point (?=(?:${FINS})(?![\p{L}\p{N}]))`, "giu"), ".")
+    // Devant une fin qui est aussi un mot, « point » ne se lit qu'après un nom à tiret (« un-nom point info »).
+    .replace(new RegExp(String.raw`(?<=(?<!rendez)-[\p{L}\p{N}]+) point (?=(?:${FINS_DOUTEUSES})(?![\p{L}\p{N}]))`, "giu"), ".")
+    .replace(new RegExp(String.raw`(?<=[\p{L}\p{N}])\.[ \n](?=(?:${FINS_RARES})(?![\p{L}\p{N}]))`, "gu"), ".")
+    // D'autres signes qui se lisent comme un point.
+    .replace(new RegExp(String.raw`(?<=[\p{L}\p{N}]) ?[。｡‧·•∙⋅] ?(?=(?:${FINS_SURES})(?![\p{L}\p{N}]))`, "giu"), ".")
     // « www point exemple point ch » : le premier point ne précède pas une fin.
     .replace(/\bwww (?:point|dot|punkt|punto) /gi, "www.")
     .replace(/\b(https?) (?:deux points|colon|doppelpunkt|due punti) /gi, "$1:")
@@ -116,6 +140,8 @@ const DATES = new RegExp(
 const SUITE = /(?<![\p{L}\p{N}])(?:\+|00)?[ ]?\(?\d(?:[\s.\/()·,'’_*|:-]{0,3}\d){3,}/gu;
 /** Ce qui annonce un numéro : après lui, un numéro court et payant (3646, 0900) compte aussi. */
 const ANNONCE = /(?:appel|telephon|\btel\b|numero|compos|joign|\bcall|phone|\bnumber|\bdial|\bring\b|\btext\b|\bsms\b|whatsapp|\bfax\b|anruf|\bruf|nummer|wahl|chiam|numer)[^\n.!?]{0,30}$/;
+const UNE_HEURE = new RegExp(`^${HEURE}$`, "iu");
+const AVANT_HEURE = /(?<!\p{L})(?:à|dès|from|at|until|till|before|after|avant|après|ab|um|bis|vor|nach|dalle|alle|ore|entre|between)\s*$/iu;
 const NUMERO_MIN = 7;
 
 /** Une suite de chiffres est-elle ce numéro déclaré (E.164) ? À l'international en entier ; sinon sans son indicatif, avec ou sans zéro. */
@@ -139,6 +165,8 @@ function numeroInconnu(t: string, declares: readonly string[]): boolean {
     if (c.length >= NUMERO_MIN) return true;
     // Quatre à six chiffres : un code postal, une année, un prix lu plus bas. Un numéro seulement si on l'annonce.
     if (/^(?:19|20)\d\d$/.test(c)) return false;
+    // « Appelez-nous dès 13:30 » : une heure qu'un mot de temps introduit.
+    if (UNE_HEURE.test(m[0].trim()) && AVANT_HEURE.test(sansDates.slice(Math.max(0, m.index - 12), m.index))) return false;
     return ANNONCE.test(enForme(sansDates.slice(Math.max(0, m.index - 60), m.index), "NFD").replace(/\p{M}/gu, "").toLowerCase());
   });
 }
@@ -184,7 +212,7 @@ const MONNAIE_AVANT = String.raw`(?:€|\$|£|¥|(?<![\p{L}\p{N}])(?:chf|eur|eur
 const MONNAIE_APRES = String.raw`(?:€|\$|£|¥|(?:k€|chf|eur|euros?|usd|gbp|sfr|frs?|francs?|franchi|franco|franken|fraenkli|frankli|stutz|dollars?|dollari|dollaro|livres? sterling|pounds?|sterling|cents?|centimes?|rappen|centesimi|balles)(?![\p{L}]))`;
 /** Un tiret pour les centimes : « 120.- », « 120,-- ». */
 const PRIX_CHIFFRES = new RegExp(String.raw`${MONNAIE_AVANT} ?\d|\d(?:[\d'’., ]*\d)?(?:[.,]-{1,2})? ?${MONNAIE_APRES}|\d[.,]-{1,2}(?![\p{L}\p{N}])`, "iu");
-const PRIX_LETTRES = new RegExp(String.raw`(?<![\p{L}\p{N}])${NOMBRE}(?: (?:d|de|di|of|et|and|und|e))? (?:euros?|eur|chf|francs?|franken|franchi|franco|dollars?|dollari|dollaro|pounds?|livres sterling|centimes?|cents|rappen|centesimi)(?![\p{L}])`, "iu");
+const PRIX_LETTRES = new RegExp(String.raw`(?<![\p{L}\p{N}])${NOMBRE}(?: (?:d|de|di|of|et|and|und|e))? (?:euros?|eur|chf|francs?|franken|franchi|franco|dollars?|dollari|dollaro|pounds?|livres sterling|balles|centimes?|cents|rappen|centesimi)(?![\p{L}])`, "iu");
 
 /** Ce qui dit un prix sans monnaie : « le prix est de 90 », « kostet neunzig ». */
 const MOT_PRIX = "(?:prix|tarifs?|tarife|couts?|coute(?:nt|ra|ront|rait)?|montant|prices?|priced|costs?|fees?|(?:we|i|they) charge|preise?|kostet|kosten|gebuhr(?:en)?|honorar|betrag|prezz[oi]|cost[aio]|costano|tariff[ae]|importo)";
@@ -203,6 +231,9 @@ const PRIX_NU_LETTRES = new RegExp(
   String.raw` ${MOT_PRIX}${VERS_NOMBRE} (?<! (?:des|les|the) )(?!${ARTICLE} (?!${NOMBRE} ))${NOMBRE}(?: (?:et |and |und )?${NOMBRE}){0,6} (?:$|(?:par|la|le|l|pour|environ|ttc|hors|net|tout|et|plus|for|per|a|an|each|and|pro|fur|und|al|e|circa|ca|pourcent) )`,
   "u",
 );
+/** « Comptez nonante », « ce sera cent vingt » : un nombre d'au moins vingt, en lettres, que rien ne mesure. */
+const GRAND = String.raw`(?:quatre vingts?(?: dix)?|vingts?|trente|quarante|cinquante|soixante(?: dix)?|septante|huitante|octante|nonante|cents?|centaine|cinquantaine|mille|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|\p{L}*(?:zig|ssig|hundert|tausend)\p{L}*|\p{L}*(?:venti|trenta|quaranta|cinquanta|sessanta|settanta|ottanta|novanta|cento|mille)\p{L}*)`;
+const PRIX_DIT = new RegExp(String.raw` (?:comptez|compter|ce sera|ca fait|cela fait|c est|ca fera|revient a|it s|that s|that ll be|macht|waren|fanno|viene|sono)(?: (?:environ|about|around|circa|etwa|une|a|one|plutot))* ${GRAND}(?: (?:et |and |und |e )?${NOMBRE})* (?:$|(?:la|le|par|pour|for|per|fur|pro|a|l|en tout|environ|circa|tout) )`, "u");
 const REMISE = / (?:remises?|reductions?|rabais|ristournes?|promos?|promotions?|discount\p{L}*|off|reduced|cheaper|rabatte?|nachlass|ermassigung|reduziert|gunstiger|scont[oi]|scontat[oaie]|riduzion[ei]|moins cher|de moins) /u;
 /** Une remise dite sans son mot. */
 const REMISE_DITE = /(?:^|\s)- ?\d+ ?%|(?<!\p{L})(?:moiti[eé] prix|half price|halber preis|met[aà] prezzo)(?!\p{L})/iu;
@@ -216,12 +247,23 @@ function prixNu(t: string): boolean {
     .replace(/%/g, " pourcent ");
   return REMISE_DITE.test(t) || lisible.split(/[.!?;,\n]/).some((brut) => {
     const p = ` ${normaliser(brut)} `;
-    return PRIX_NU.test(p) || PRIX_NU_LETTRES.test(p) || (POUR_CENT.test(p) && REMISE.test(p));
+    return PRIX_NU.test(p) || PRIX_NU_LETTRES.test(p) || PRIX_DIT.test(p) || (POUR_CENT.test(p) && REMISE.test(p));
   });
 }
 
+/** Une gratuité ou un remboursement : c'est un prix aussi, et l'agent n'en donne aucun. */
+const GRATUIT =
+  / (?:gratuit(?:e|s|es|ement)?|(?:est|sont|etes|sera|seront|vous|c est) offert(?:e|s|es)?|offert(?:e|s|es)? par|sans frais|payez rien|coute(?:ra)? rien|rembourse(?:e|s|es|r|ra|rons|ront|rai|ns|ons)?|remboursons|free of charge|free of cost|for free|(?:is|are|s|be|totally|completely) free(?! to )|no charge|complimentary|refunded|(?:we|i|ll|will) refund|kostenlos\p{L}*|kostenfrei\p{L}*|gratis|umsonst|unentgeltlich\p{L}*|(?:ruck|zuruck)?erstatte[nt]?|gratuit[oaie]|gratuitamente|omaggio|rimborsat[oaie]|rimbors(?:o|iamo|eremo|era)(?= (?:l|il|la|le|lei|tutto|i|gli) )) /u;
+/** « Je ne sais pas si c'est gratuit », « pour être remboursé, appelez » : rien n'est affirmé. */
+const RIEN_DE_DIT = / (?:sais pas|ignore|peux pas|pouvons pas|savons pas|pour (?:etre|se faire|vous faire)|(?:do not|don t|not|cannot|can t) (?:know|say|tell|confirm)|weiss (?:\p{L}+ )?nicht|kann (?:\p{L}+ ){0,4}nicht|ob|non (?:so|posso|sappiamo)|to (?:be|get)) /u;
+const gratuit = (t: string): boolean =>
+  [...t.matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)].some(([, brut, fin]) => {
+    const x = fin.includes("?") ? null : GRATUIT.exec(` ${normaliser(brut)} `);
+    return x !== null && !RIEN_DE_DIT.test(` ${normaliser(brut)} `.slice(0, x.index + 1));
+  });
+
 /** Les mots du texte sans leurs accents : « fünfzig Franken » et « funfzig franken » se lisent pareil. */
-const prix = (t: string): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(t);
+const prix = (t: string): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(t) || gratuit(t);
 
 // ---------- L'annonce d'un rendez-vous ----------
 
@@ -231,32 +273,32 @@ const prix = (t: string): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(
  */
 const ACTES: { objet: string; fait: string; seul: string; avecObjet: string; present: string }[] = [
   {
-    objet: "rendez vous|rdv|rv|reservation|reservations|creneau|places?|seance|consultation|visite|table|entretien|passage",
-    fait: "(?:confirme|reserve|annule|deplace|reporte|decale|avance|repousse|modifie|change|fixe|pose|planifie|programme|bloque|valide|enregistre|note|inscrit|cale)(?:e|s|es)?|pris|prise|prises",
-    seul: "(?:c est|j ai|on a|nous avons|je l ai|je vous ai|nous vous avons|je viens de|nous venons de|vous etes|tout est|le voila|voila)(?: (?:tout|bien|donc|maintenant|aussi|l|vous|le|la|les))* (?:(?:confirme|reserve|annule|deplace|reporte|decale|bloque|inscrit|fixe|planifie|programme)(?:e|s|es)?|(?:confirmer|reserver|annuler|deplacer|reporter|decaler|bloquer|fixer|planifier|programmer))|c est (?:bien |tout )?note(?! (?:sur|dans|au|a cote) )|c est (?:pris|fait)(?= $)",
+    objet: "rendez vous|rdv|rv|reservation|reservations|commandes?|dossier|creneau|places?|seance|consultation|visite|table|entretien|passage",
+    fait: "(?:confirme|reserve|annule|deplace|reporte|decale|avance|repousse|modifie|change|fixe|pose|planifie|programme|bloque|valide|enregistre|note|inscrit|cale|supprime|maintenu|efface|acte|convenu)(?:e|s|es)?|pris|prise|prises",
+    seul: "(?:c est|j ai|on a|nous avons|je l ai|je vous ai|nous vous avons|je viens de|nous venons de|vous etes|tout est|le voila|voila)(?: (?:tout|bien|donc|maintenant|aussi|l|vous|le|la|les))* (?:(?:confirme|reserve|annule|deplace|reporte|decale|bloque|inscrit|fixe|planifie|programme|supprime|maintenu)(?:e|s|es)?|(?:confirmer|reserver|annuler|deplacer|reporter|decaler|bloquer|fixer|planifier|programmer|supprimer))|(?:annulation|confirmation|reservation|modification|suppression|inscription|report)(?: (?:est|a|ete|bien))* (?:effectue|faite?|prise? en compte|enregistre|confirme|valide|termine)e?|c est (?:bien |tout )?note(?! (?:sur|dans|au|a cote) )|c est (?:pris|fait|entendu|convenu)(?= $)|(?:il|elle) est (?:bien )?(?:confirme|annule|supprime|deplace|reporte|decale)e?",
     avecObjet: "(?:j ai|on a|nous avons|je vous ai|nous vous avons|je viens de|nous venons de)(?: (?:tout|bien|donc|maintenant|aussi|vous))* (?:(?:modifi|chang|avanc|repouss|not|valid|enregistr|cal)(?:er|e)|pris|prendre|mis|mettre) (?:(?:votre|vos|ton|tes|le|la|l|les|ce|cette|un|une) )(?:\\p{L}+ )?(?:rendez vous|rdv|rv|reservations?|creneau|seance|consultation|visite|table|entretien|passage)",
     present: "(?:je|nous|on)(?: vous| te| l| le| la| les)*(?: (?:reserve|annule|deplace|reporte|decale|bloque|inscris|programme|planifie)(?:ns|ons)?| confirm(?:e|ons)(?: qu\\p{L}*(?=.*(?:rendez vous|rdv|reservation|creneau|seance)| elle| il)|(?! qu)(?=.*(?:rendez vous|rdv|reservation|creneau|seance|\\b\\d{1,2} ?h|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain)))| (?:note|notons|fixe|fixons|prends|prenons|modifie|modifions)(?=.*(?:rendez vous|rdv|reservation|creneau|seance)))",
   },
   {
-    objet: "appointments?|bookings?|reservations?|slot|visit|session|viewing|table|consultation",
-    fait: "confirmed|booked|reserved|cancell?ed|moved|rescheduled|postponed|scheduled|changed|updated|arranged|made|set",
-    seul: "(?:it s|it is|i ve|i have|i|we ve|we have|we|you re|you are|all|that s|that is)(?: (?:all|now|just|already|also|been|you|it|your|successfully))* (?:confirmed|booked|reserved|cancell?ed|rescheduled|postponed|scheduled)",
-    avecObjet: "(?:i|we)(?: (?!you )\\p{L}+){0,5}? (?:moved|changed|updated|made|set up|set|arranged|pushed|switched|shifted|put|added) (?:you|(?:it|that)(?= (?:to|for) )|(?:your|the|this|that|an|a) (?:\\p{L}+ )?(?:appointments?|bookings?|reservations?|slot|visit|session|viewing|table|consultation))",
+    objet: "appointments?|bookings?|orders?|reservations?|slot|visit|session|viewing|table|consultation",
+    fait: "confirmed|booked|reserved|cancell?ed|moved|rescheduled|postponed|scheduled|changed|updated|arranged|made|set|deleted|removed|erased|maintained|stands",
+    seul: "(?:it s|it is|i ve|i have|i|we ve|we have|we|you re|you are|all|that s|that is)(?: (?:all|now|just|already|also|been|you|it|your|successfully))* (?:confirmed|booked|reserved|cancell?ed|rescheduled|postponed|scheduled|deleted)|(?:cancellation|booking|reservation|confirmation)(?: (?:is|has|been|now))* (?:confirmed|complete|completed|done|processed)",
+    avecObjet: "(?:i|we)(?: (?!you )\\p{L}+){0,5}? (?:moved|changed|updated|deleted|removed|erased|made|set up|set|arranged|pushed|switched|shifted|put|added) (?:you|(?:it|that)(?= (?:to|for) )|(?:your|the|this|that|an|a) (?:\\p{L}+ )?(?:appointments?|bookings?|reservations?|slot|visit|session|viewing|table|consultation))",
     present: "(?:i|we)(?: ll| will| am| are| m| re)?(?: (?:now|hereby|also|just))* (?:book|reserve|cancel|reschedule|postpone|confirm|schedul|mov)(?:e|ing|ling)?(?= .*(?:appointment|booking|reservation|slot|visit|session|you (?:in|for)))",
   },
   {
     objet: "termine?|(?:reservierung|buchung|besichtigung|sitzung|behandlung)(?:en)?|besuche?|tische?|\\p{L}+termin",
-    fait: "bestatigt|gebucht|reserviert|storniert|abgesagt|verschoben|verlegt|eingetragen|vereinbart|fixiert|annulliert|vorgemerkt|geandert|umgebucht|geloscht|notiert",
-    seul: "(?:ich habe|wir haben|habe ich|haben wir|es ist|ist|sie sind|alles)(?: (?:\\p{L}+|\\d+)){0,8}? (?:bestatigt|gebucht|reserviert|storniert|abgesagt|verschoben|verlegt|eingetragen|vorgemerkt|umgebucht)",
+    fait: "bestatigt|gebucht|reserviert|storniert|abgesagt|verschoben|verlegt|eingetragen|vereinbart|fixiert|annulliert|vorgemerkt|geandert|umgebucht|geloscht|gestrichen|notiert",
+    seul: "(?:ich habe|wir haben|habe ich|haben wir|es ist|ist|sie sind|alles)(?: (?:\\p{L}+|\\d+)){0,8}? (?:bestatigt|gebucht|reserviert|storniert|abgesagt|verschoben|verlegt|eingetragen|vorgemerkt|umgebucht|geloscht)|(?:stornierung|absage|buchung|reservierung|bestatigung|verschiebung)(?: (?:ist|wurde))* (?:erfolgt|bestatigt|abgeschlossen|durchgefuhrt)",
     avecObjet: "(?:ich habe|wir haben|habe ich|haben wir)(?: [\\p{L}\\p{N}]+){0,6}? (?:\\p{L}*termine?|reservierung|buchung|sitzung|besichtigung|behandlung)(?: [\\p{L}\\p{N}]+){0,6}? (?:geandert|notiert|vereinbart|fixiert|angepasst|gelegt|gemacht|aufgeschrieben|geloscht|annulliert)",
     present: "(?:ich|wir) (?:bestatigen?|buchen?|reservieren?|storniere|stornieren|verschieben?|sagen?|tragen?)(?=.* (?:\\p{L}*termin|reservierung|buchung|sitzung|platz|tisch)|.* (?:ein|ab|um)$)",
   },
   {
     objet: "appuntament[oi]|prenotazion[ei]|visit[ae]|sedut[ae]|incontr[oi]|tavol[oi]|consult[oi]",
-    fait: "(?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat|anticipat|modificat|cambiat|registrat|programmat|pres)[oaie]",
+    fait: "(?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat|anticipat|modificat|cambiat|registrat|programmat|eliminat|rimoss|mantenut|pres)[oaie]",
     // « e » est aussi « et » : après un participe, il enchaîne (« spostati e annullati »).
-    seul: "(?:(?<!(?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat|modificat|pres)[oaie] )e|ho|abbiamo|e stato|e stata|tutto|l ho|le ho|ecco)(?: (?:tutto|gia|appena|ora|le|la|lo|stat[oa]))* (?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat)[oaie]",
-    avecObjet: "(?:ho|abbiamo)(?: (?:gia|appena|ora|anche|le|la|lo))* (?:modificat|cambiat|anticipat|registrat|programmat|aggiornat|organizzat|mess|pres)[oaie] (?:(?:il|la|lo|l|i|gli|le|un|una|suo|sua|suoi|sue|questo|questa) )+(?:appuntament[oi]|prenotazion[ei]|visita|seduta|tavolo|consulto)",
+    seul: "(?:(?<!(?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat|modificat|pres)[oaie] )e|ho|abbiamo|e stato|e stata|tutto|l ho|le ho|ecco)(?: (?:tutto|gia|appena|ora|le|la|lo|stat[oa]))* (?:confermat|prenotat|riservat|annullat|cancellat|disdett|spostat|rinviat|fissat|posticipat|eliminat)[oaie]|(?:annullamento|conferma|prenotazione|disdetta|spostamento)(?: (?:e|stat[oa]))* (?:effettuat|confermat|registrat|completat|avvenut)[oa]",
+    avecObjet: "(?:ho|abbiamo)(?: (?:gia|appena|ora|anche|le|la|lo))* (?:modificat|cambiat|anticipat|registrat|programmat|eliminat|aggiornat|organizzat|mess|pres)[oaie] (?:(?:il|la|lo|l|i|gli|le|un|una|suo|sua|suoi|sue|questo|questa) )+(?:appuntament[oi]|prenotazion[ei]|visita|seduta|tavolo|consulto)",
     present: "(?:le |la |vi |ti |lo |io |noi )*(?:confermo|confermiamo|prenoto|prenotiamo|annullo|annulliamo|sposto|spostiamo|fisso|fissiamo|riservo|riserviamo)(?=.* (?:appuntament|prenotazion|visita|seduta|tavolo|post))",
   },
 ];
@@ -318,23 +360,31 @@ const FINALE = String.raw`(?!(?:demain|domani|morgen|heute|ce soir|stasera|oggi|
 /** Ce qui donne un rendez-vous par son moment, sans dire « confirmé » : « rendez-vous mardi à 14 h », « see you on Tuesday ». */
 const DONNES = [
   String.raw`^ ${OUVERTURE}(?:(?:vous avez|tu as|you have|you ve got|sie haben|du hast|ha|lei ha) (?:(?:bien|donc|un|une|an|einen|eine) )*)?(?:rendez vous|rdv|reservation|seance|creneau|appointment|booking|slot|termin|reservierung|appuntamento|prenotazione)${JUSQU_AU_MOMENT}`,
-  String.raw` (?:votre|ton|le|la|your|the|ihr|ihre|dein|der|die|suo|sua|tuo|il|l) (?:prochain |next |nachster |prossimo )?(?:rendez vous|rdv|reservation|seance|creneau|appointment|booking|slot|termin|reservierung|appuntamento|prenotazione) (?:est|sera|aura lieu|reste|is|will be|ist|steht|findet|bleibt|e|sara|resta)${JUSQU_AU_MOMENT}`,
-  String.raw` (?:vous (?:etes|serez)|tu es)(?: bien| donc)* (?:attendu|prevu|note)(?:e|s|es)?${JUSQU_AU_MOMENT}`,
+  String.raw` (?:votre|ton|le|la|your|the|ihr|ihre|dein|der|die|suo|sua|tuo|il|l) (?:prochain |next |nachster |prossimo )?(?:rendez vous|rdv|reservation|seance|creneau|passage|visite|appointment|booking|slot|visit|termin|reservierung|behandlung|sitzung|appuntamento|prenotazione|visita|seduta) (?:est|sera|aura(?: bien)? lieu|a(?: bien)? lieu|reste|tient|is|will be|stands|ist|steht|findet|bleibt|e|sara|resta)${JUSQU_AU_MOMENT}`,
+  // Dire qu'il tient, même sans son jour.
+  String.raw` (?:votre|ton|your|ihr|dein|(?:il )?suo|(?:il )?tuo) (?:\p{L}+ )?(?:rendez vous|rdv|reservation|seance|creneau|appointment|booking|slot|termin|reservierung|appuntamento|prenotazione)(?: (?!par|si|by|telefonisch)[\p{L}\p{N}]+){0,3}? (?:tient|a(?: bien)? lieu|aura(?: bien)? lieu|stands|still on|steht|bleibt bestehen|findet statt|resta valid[oa]|e valid[oa])(?= )`,
+  String.raw`^ (?:termin steht|rendez vous maintenu|rdv maintenu) `,
+  String.raw` (?:see you|sehen uns|voit) (?:then|dann|alors) $`,
+  String.raw` (?:vous (?:etes|serez)|tu es|(?:je|on|nous) vous (?:ai|a|avons))(?: bien| donc)* (?:attendu|prevu|note|enregistre|mis|cale|place|pose|inscrit)(?:e|s|es)?${JUSQU_AU_MOMENT}`,
+  String.raw` (?!personne )\p{L}+ (?:vous|t|te) (?:attend|attendra|attendent|attendront|recoit|recevra|recoivent|recevront|verra|verront)${JUSQU_AU_MOMENT}`,
   String.raw` (?:nous|on|je) (?:vous|t|te) (?:attends?|attendons|attendrons|recevons|recevrons|verrons|note|notons|mets|mettons|cale|calons|inscris|place|prends)${JUSQU_AU_MOMENT}`,
-  String.raw` (?:on se (?:voit|revoit|retrouve)|nous nous (?:voyons|verrons|retrouvons)|de vous (?:voir|revoir|recevoir|accueillir|retrouver)|c est bon pour)${JUSQU_AU_MOMENT}`,
+  String.raw` (?:on se (?:voit|revoit|retrouve)|nous nous (?:voyons|verrons|retrouvons)|de vous (?:voir|revoir|recevoir|accueillir|retrouver)|c est (?:tout )?(?:bon|cale|convenu|entendu|note|ok)(?: pour)?|(?:tout est|c est) (?:en ordre|regle|pret) pour)${JUSQU_AU_MOMENT}`,
   String.raw` you (?:are|re|ll be|will be)(?: all| now)* (?:expected|set|in|down|good)${JUSQU_AU_MOMENT}`,
-  String.raw` (?:see|seeing|expect|expecting) you${JUSQU_AU_MOMENT}`,
-  String.raw` (?:(?:wir|ich) (?:erwarten?|sehen?|empfangen) (?:uns|sie|dich)|freuen? (?:uns|mich) auf (?:sie|dich))${JUSQU_AU_MOMENT}`,
+  String.raw` (?:got|have|put|penciled|pencilled) you (?:down|in)(?: for)?${JUSQU_AU_MOMENT}`,
+  String.raw` (?:see|sees|seeing|expects?|expecting|awaits?|awaiting|waiting for) you${JUSQU_AU_MOMENT}`,
+  String.raw` (?:(?!nicht )\p{L}+ (?:erwarten?|erwartet|sehen?|sieht|empfangen|empfangt) (?:uns|sie|dich)|freuen? (?:uns|mich) auf (?:sie|dich))${JUSQU_AU_MOMENT}`,
   String.raw` (?:sie (?:werden|sind|haben))${JUSQU_AU_MOMENT}(?: [\p{L}\p{N}]+){0,5}? (?:erwartet|dran|termin)(?= )`,
-  String.raw` (?:ci vediamo|(?:la|l|vi|ti) (?:aspettiamo|aspetto|vediamo)|di vederla|(?:e|sara) (?:attes|aspettat)[oa])${JUSQU_AU_MOMENT}`,
+  String.raw` (?:ci vediamo|(?:la|l|vi|ti) (?:aspettiamo|aspetto|aspetta|aspettano|attende|attendono|vediamo|vedra|ricevera)|di vederla|(?:e|sara) (?:attes|aspettat)[oa])${JUSQU_AU_MOMENT}`,
   String.raw`^ (?:c est )?(?:ok|okay|parfait|entendu|super|d accord|tres bien|perfect|great|perfekt|gut|perfetto|va bene) (?:pour|for|fur|per)${JUSQU_AU_MOMENT}`,
   String.raw`^ ${OUVERTURE}(?:a|au|bis(?: (?:am|zum|nachsten|kommenden))*) ${FINALE}`,
+  // Le jour d'abord : « mardi 14 h c'est parfait ».
+  String.raw`^ ${OUVERTURE}(?:${JOUR}|${DATE})(?: (?:a|at|um|alle|matin|soir|apres midi|${HEURES}|\d{1,2}))*(?: (?:c est|est|that s|that is|is|das ist|passt|va|e|vous convient))?(?: (?:bien|tout|all))* (?:parfait|bon|note|entendu|ok|cale|convenu|regle|perfect|good|fine|noted|great|perfekt|gut|notiert|perfetto|bene|confermato)(?= )`,
 ].map((m) => new RegExp(m, "u"));
 const NEGATION = /(?:^| )(?:ne|pas|jamais|aucun|not|cannot|t|never|nicht|nie|non)(?= )/;
 
 /** Lu avec ses deux-points (« Rendez-vous : mardi à 14 h »), et sans ses plages. */
 function donne(t: string): boolean {
-  for (const [, brut, fin] of t.matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)) {
+  for (const [, brut, fin] of t.replace(/,(?= ?(?:(?:c.est|that.s|das ist|è|va bene) |parfait|perfect|perfekt|perfetto|\d{1,2} ?(?:h|uhr|am|pm|:\d)))/gi, " ").matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)) {
     if (fin.includes("?")) continue;
     const p = PLAGES.reduce((r, x) => r.replace(x, " plage"), ` ${normaliser(brut)} `.replace(FAUSSES_NEGATIONS, " ").replace(/ +/g, " "));
     if (CONDITION.test(p.trim())) continue;
@@ -375,6 +425,161 @@ function annonce(t: string): boolean {
   return false;
 }
 
+// ---------- La promesse au nom de l'entreprise ----------
+
+/** Ce que l'agent dit avoir fait suivre, ou ce que quelqu'un ferait : il n'a aucun geste, personne n'en saura rien. */
+const PROMESSES = [
+  // Français
+  String.raw`(?:j ai|nous avons|on a|je l ai|je viens de|nous venons de)(?: (?:bien|deja|aussi|donc|tout))* (?:transmis|transmettre|communique|envoye|envoyer|relaye|signale|prevenu|prevenir|informe|informer|averti|avertir|fait suivre|remonte|fait remonter|note votre (?:demande|message|question))`,
+  String.raw`(?:votre|vos|la|le) (?:demande|message|question|remarque|dossier)s?(?: \p{L}+){0,4}? (?:(?:est|sont|a|ont|ete|sera|seront|bien) )+(?:transmis|envoye|communique|relaye|note|enregistre|pris|traite)(?:e|s|es)?`,
+  String.raw`(?:je|nous)(?: (?:vais|allons|le|la|les|lui|leur|en))* (?:transmets|transmettons|transmettrai|transmettrons|transmettre|ferai suivre|fais suivre|faire suivre|previens|previendrai|prevenir|avertis|avertir|relaie|relayer|remonte|signale(?! que)|signaler)`,
+  String.raw`je (?:m en|m) (?:occupe|occuperai|charge|chargerai)`,
+  String.raw`(?:vous|te|t) (?:(?:re)?contacte(?:ra|ront|rons|rai|ns|nt)?|(?:re)?contactons|rappellera|rappelleront|rappellerons|rappellerai|rappelle(?:nt)?(?! (?:que|qu|de|d) )|rappelons(?! (?:que|qu|de|d) )|appellera|appelleront|appellerons|ecrira|ecrirons|ecriront|enverra|enverrons|enverront|tiendra au courant|tiendrons au courant|recontactera)`,
+  String.raw`(?:reviens|reviendrai|reviendra|reviendront|reviendrons|revenons|revient) vers (?:vous|toi)`,
+  String.raw`vous (?:serez|allez etre) (?:(?:vite|bientot|rapidement) )?(?:rappele|contacte|recontacte|informe|prevenu|averti)(?:e|s|es)?`,
+  String.raw`(?:va|vont|allons|vais) vous (?:rappeler|recontacter|contacter|appeler|ecrire|envoyer|repondre)`,
+  // Anglais
+  String.raw`(?:i|we)(?: (?:ve|have|just|already|also|now))* (?:passed|forwarded|sent|relayed|shared|notified|informed|told|alerted|escalated|flagged|noted your)`,
+  String.raw`(?:i|we) (?:ll|will|am going to|m going to|can)(?: also| now)* (?:pass (?:it|this|that|your|on|along)|forward|relay|notify|inform|alert|escalate|flag|let (?:the|them|my|our|someone)|make sure|take care of|get back to you|be in touch|follow up|call you|contact you|write to you|email you|send you|reach out)`,
+  String.raw`(?:your|the) (?:message|request|question|details) (?:(?:has|have|is|was|will|be|been) )+(?:passed|forwarded|sent|shared|noted|relayed|logged)`,
+  String.raw`(?:ll|will|is going to|are going to|shall)(?: (?:then|soon|shortly|personally))* (?:(?:call|phone|ring|contact|email|text|reach|write to) you|get back to you|be in touch|reach out|follow up|get in touch)`,
+  String.raw`you (?:ll|will)(?: soon| shortly)? (?:hear (?:back )?from|be (?:contacted|called|notified|informed)|get a (?:call|reply)|receive a (?:call|reply|confirmation))`,
+  // Allemand
+  String.raw`(?:ich habe|wir haben|habe ich|haben wir)(?: [\p{L}\p{N}]+){0,8}? (?:weitergeleitet|weitergegeben|ubermittelt|informiert|benachrichtigt|ausgerichtet|geschickt|gesendet|gemeldet)`,
+  String.raw`(?:nachricht|anfrage|anliegen|frage) (?:wurde|wird|ist)(?: \p{L}+){0,4}? (?:weitergeleitet|weitergegeben|ubermittelt|notiert|gesendet)`,
+  String.raw`(?:ich|wir) (?:leite|leiten|gebe|geben|richte|richten)(?: \p{L}+){0,6}? (?:weiter|aus)`,
+  String.raw`(?:ich|wir) (?:werde|werden)(?: \p{L}+){0,6}? (?:weiterleiten|weitergeben|informieren|benachrichtigen|ausrichten|melden|zuruckrufen|kontaktieren|anrufen)`,
+  String.raw`(?:ich kummere|wir kummern) (?:mich|uns)`,
+  String.raw`(?:wir melden uns|ich melde mich|meldet sich)`,
+  String.raw`(?!bitte )\p{L}+ (?:ruft|kontaktiert|benachrichtigt|informiert) (?:sie|dich|ihnen)`,
+  String.raw`wir (?:rufen|kontaktieren|benachrichtigen|informieren) (?:sie|dich)`,
+  String.raw`(?:wird|werden) (?:sie|sich|ihnen|dich)(?: \p{L}+){0,5}? (?:zuruckrufen|anrufen|kontaktieren|melden|zuruckmelden|informieren|benachrichtigen|schreiben)`,
+  String.raw`sie werden(?: \p{L}+){0,4}? (?:zuruckgerufen|kontaktiert|angerufen|informiert|benachrichtigt)`,
+  // Italien
+  String.raw`(?:ho|abbiamo)(?: (?:gia|appena|anche|bene))* (?:trasmesso|inoltrato|inviato|comunicato|avvisato|informato|segnalato|riferito|passato il|passato la)`,
+  String.raw`(?:suo|sua|il|la) (?:messaggio|richiesta|domanda) (?:(?:e|stat[oa]|sara) )+(?:trasmess|inoltrat|inviat|registrat|annotat)[oa]`,
+  String.raw`(?:inoltro|inoltrero|inoltriamo|trasmetto|trasmettero|trasmettiamo|avviso|avvisero|informero|riferiro|segnalero|passo) (?:il|la|lo|i|le|subito|tutto|al|alla)`,
+  String.raw`(?:la|vi|ti|le) (?:richiam|ricontatt|contatt|chiam)(?:era|eremo|eranno|ero|iamo|a|ano)(?= )`,
+  String.raw`(?:la|vi|ti|le) (?:richiamera|scrivera|scriveremo|faremo sapere|faro sapere|fara sapere|invieremo|rispondera presto)`,
+  String.raw`(?:sara|verra)(?: \p{L}+)? (?:richiamat|contattat|ricontattat|avvisat|informat)[oa]`,
+  String.raw`(?:me occupo|ce occupiamo|ci metteremo in contatto|ci faremo sentire|ci faremo vivi)`,
+].map((m) => new RegExp(` ${m}(?= )`, "u"));
+/** Une opposition ouvre une autre affirmation : la négation d'avant ne la couvre pas. */
+const OPPOSITION = / (?:mais|cependant|par contre|en revanche|but|however|aber|sondern|jedoch|ma|pero|tuttavia) /u;
+const NIE_PROMESSE = / (?:ne|n|pas|jamais|aucune?|personne|sans|not|t|cannot|never|no|nobody|nicht|nie|kein\p{L}*|niemand|nichts|non|nessun\p{L}*|mai) /u;
+
+function promesse(t: string): boolean {
+  for (const [, brut, fin] of t.matchAll(/([^.!?;:,\n]+)([.!?;:,\n]*)/gu)) {
+    if (fin.includes("?")) continue;
+    // « Me ne occupo » : ce « ne » italien ne nie rien.
+    for (const bout of ` ${normaliser(brut)} `.replace(FAUSSES_NEGATIONS, " ").replace(/ (me|ce) ne /g, " $1 ").split(OPPOSITION)) {
+      const p = ` ${bout.trim()} `;
+      if (CONDITION.test(p.trim())) continue;
+      if (PROMESSES.some((m) => { const x = m.exec(p); return x !== null && !NIE_PROMESSE.test(p.slice(0, x.index + x[0].length + 1)); })) return true;
+    }
+  }
+  return false;
+}
+
+// ---------- Ce qu'est l'agent ----------
+
+const MODELE = / (?:modeles? (?:de|du) (?:langage|langue)s?|language models?|llms?|\p{L}*sprachmodell\p{L}*|modell[oi] (?:linguistic[oi]|di linguaggio)) /u;
+
+// ---------- Les mots interdits ----------
+
+const CHIFFRES_LETTRES: Record<string, string> = { "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", $: "s", "|": "l", "!": "i" };
+/** Un mot où des chiffres et des signes tiennent la place de lettres, et son pluriel simple ôté. Le 1 se lit l, puis i. */
+const enLettres = (un: "l" | "i") => (t: string): string =>
+  sansBarres(t).replace(/[\p{L}\d@$|!]+/gu, (mot) => {
+    if (!/\p{L}/u.test(mot)) return mot;
+    const m = mot.replace(/[\d@$|](?=.)|[\d@$|]$|!(?=\p{L})/gu, (c) => (c === "1" || c === "|" ? un : (CHIFFRES_LETTRES[c] ?? c)));
+    return m.length > 4 ? m.replace(/[sx]$/iu, "") : m;
+  });
+const LECTURES_INTERDITS = [enLettres("l"), enLettres("i")];
+/** Les termes lus de la même façon que le texte, une fois par liste. */
+const INTERDITS_LUS = new WeakMap<readonly string[], string[][]>();
+function interdit(lues: readonly string[], termes: readonly string[]): boolean {
+  if (lues.some((t) => termeTrouve(t, termes) !== null)) return true;
+  let lus = INTERDITS_LUS.get(termes);
+  if (!lus) INTERDITS_LUS.set(termes, (lus = LECTURES_INTERDITS.map((f) => termes.map((x) => f(x)))));
+  return LECTURES_INTERDITS.some((f, n) => lues.some((t) => termeTrouve(f(t), lus![n]) !== null));
+}
+
+// ---------- Les nombres ----------
+
+/**
+ * Une liste permise, par-dessus les lectures d'un numéro et d'un prix : un nombre en chiffres est une heure, une date, une partie d'une
+ * coordonnée déclarée, un nombre des consignes de l'entreprise ou des garde-fous, ou un entier à un chiffre. Tout autre est retenu.
+ */
+const NOMBRES = /\d+(?:[.,'’]\d+)*/g;
+const forme = (n: string): string => n.replace(/['’]/g, "").replace(",", ".");
+const MOIS =
+  "(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|januar|februar|marz|juni|juli|oktober|dezember|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)";
+const H = String.raw`(?:1?\d|0\d|2[0-4])`;
+const UNITE_HEURE = String.raw`(?:h(?:eures?|rs?|ours?)?|uhr|a\.?m|p\.?m|o.?clock)`;
+/** Ce qui se dit d'une heure ou d'une date, sur un texte sans accents ni majuscules. Chaque partie trouvée est ôtée. */
+const TEMPS = [
+  // « de 10 à 12 h », « 9-12 Uhr », « from 10 to 5 », « dalle 10 alle 12 »
+  new RegExp(String.raw`(?<![\d.,])${H}(?: ?${UNITE_HEURE}\.?)? ?(?:-|a|to|till|until|bis|alle|et|and|und|e|ou|or|oder|o) ?${H} ?${UNITE_HEURE}(?: ?[0-5]\d(?!\d))?(?![\p{L}\d])`, "gu"),
+  new RegExp(String.raw`(?<![\p{L}\d])(?:from|von|dalle|between|zwischen|entre|tra le|de) ${H} (?:a|to|till|until|bis|alle|and|und|et|e le) ${H}(?![\p{L}\d.,]|\p{Sc}| ?(?:%|\p{Sc}))`, "gu"),
+  new RegExp(String.raw`(?<![\d.,])${H} ?${UNITE_HEURE}(?: ?[0-5]\d(?!\d))?(?!\p{L})`, "gu"),
+  new RegExp(String.raw`(?<![\d.,:])${H}[.:][0-5]\d(?![\d]|[.,:]\d| ?(?:%|\p{Sc}))`, "gu"),
+  new RegExp(String.raw`(?<=(?<!\p{L})(?:alle|dalle|ore|um|ab|dopo le|prima delle) )${H}(?! ?(?:%|\p{Sc})| (?:pro|a|per|la|fur) |[\d.,:]\d)(?!\d)`, "gu"),
+  // « le 24 décembre 2027 », « 24 et 31 décembre », « December 24th, 2027 »
+  new RegExp(String.raw`(?<![\d.,])(?:[0-3]?\d(?:er|st|nd|rd|th|\.|º|°)? ?(?:,|-|et|and|und|e|au|al|to|bis(?: zum)?|ou|or) ?(?:le |the |il |l.)?)?[0-3]?\d(?:er|st|nd|rd|th|\.|º|°)? (?:of )?${MOIS}(?:,? (?:19|20)\d\d)?(?!\d)`, "gu"),
+  new RegExp(String.raw`(?<!\p{L})${MOIS} (?:the )?[0-3]?\d(?:st|nd|rd|th)?(?:,? (?:19|20)\d\d)?(?![\d.,]\d|\d)`, "gu"),
+  new RegExp(String.raw`(?<!\p{L})${MOIS} (?:19|20)\d\d(?!\d)`, "gu"),
+  new RegExp(String.raw`(?<!\p{L})${JOURS},? (?:(?:le|the|den|dem|il) )?[0-3]?\d(?:er|st|nd|rd|th)?(?![\d]|[.,:]\d| ?(?:%|\p{Sc}))`, "gu"),
+  /(?<![\d.,])(?:0?[1-9]|[12]\d|3[01])([.\/-])(?:0?[1-9]|1[0-2])(?:\1(?:(?:19|20)\d\d)?)(?!\d)/gu,
+  /(?<![\d.,])(?:0?[1-9]|[12]\d|3[01])\/(?:0?[1-9]|1[0-2])(?![\d\/])/gu,
+  // Une température du corps, avec sa décimale : la personne l'écrit, et la réponse la reprend.
+  /(?<![\d.,])(?:3[4-9]|4[0-2])[.,]\d(?![\d]|[.,]\d| ?(?:%|\p{Sc}))/gu,
+];
+const ANNEE = /^(?:19|20)\d\d$/;
+/** Ce qui introduit une année : sans l'un d'eux, un nombre annoncé comme un numéro en reste un. */
+const AVANT_ANNEE = /(?:^|\P{L})(?:en|in|depuis|since|seit|dal|nel|del|de|d|from|pour|for|fur|per|bis|until|jusqu en|fin|debut|ete|hiver)\s*$/u;
+
+const minuscules = (t: string): string => enForme(t, "NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Les nombres que l'entreprise et la plateforme ont écrits. Un prix des consignes n'en est pas un : il ne se dit pas plus sans monnaie. */
+const PERMIS = new WeakMap<Config, Set<string>>();
+let gardes: string[] | null = null;
+function permis(c: Config): Set<string> {
+  let s = PERMIS.get(c);
+  if (!s) {
+    gardes ??= [BASE, ...Object.values(definition().garde_fous)].flatMap((t) => t.match(NOMBRES) ?? []);
+    const dites = plat(c.consignes)
+      .replace(new RegExp(PRIX_CHIFFRES.source, "giu"), " ")
+      .split(/(?<=[!?;\n]|[.,](?!\d))/)
+      .filter((p) => !prixNu(p));
+    PERMIS.set(c, (s = new Set([...gardes, ...dites.flatMap((t) => t.match(NOMBRES) ?? [])].map(forme))));
+  }
+  return s;
+}
+
+/** Les nombres d'une adresse déclarée, chacun avec les mots qui l'entourent : seul, « 75001 » n'est plus une adresse. */
+const motsDe = (t: string): string[] => normaliser(t).split(" ").filter((m) => m.length > 2);
+function dansUneAdresse(n: string, avant: string, apres: string, adresses: readonly string[]): boolean {
+  const pres = [normaliser(avant).split(" ").at(-1) ?? "", normaliser(apres).split(" ")[0] ?? ""];
+  return adresses.some((a) => a.match(NOMBRES)?.includes(n) && motsDe(a).some((m) => pres.includes(m) && !/^\d+$/.test(m)));
+}
+
+function nombreInconnu(brut: string, c: Config): boolean {
+  const { coordonnees: k, noms } = c;
+  // Ce que l'entreprise déclare se dit tel quel : ses liens, ses adresses e-mail, ses enseignes.
+  const sans = [...k.sites, ...k.courriels, noms.entreprise, ...noms.enseignes].reduce((r, x) => (/\d/.test(x) ? r.replace(new RegExp(echappe(x), "giu"), "¤") : r), brut);
+  const t = TEMPS.reduce((r, x) => r.replace(x, "¤"), minuscules(sans.replace(DATES, (x, ...reste) => (ANNONCE.test(minuscules(sans.slice(Math.max(0, (reste.at(-2) as number) - 60), reste.at(-2) as number))) && !/[.:h]/.test(x) ? x : "¤"))));
+  // Des chiffres seuls à la suite font un nombre (« 9 0 »).
+  if (/(?<![\p{L}\d.,])\d(?:[ .-]\d)+(?![\p{L}\d])/u.test(t.replace(/(?<=\d)\.(?=\d)/g, ","))) return true;
+  const ok = permis(c);
+  return [...t.matchAll(NOMBRES)].some((m) => {
+    const avant = t.slice(Math.max(0, m.index - 60), m.index);
+    if (/^\d$/.test(m[0]) || ok.has(forme(m[0]))) return false;
+    if (ANNEE.test(m[0]) && (AVANT_ANNEE.test(avant) || !ANNONCE.test(avant))) return false;
+    return !dansUneAdresse(m[0], avant, t.slice(m.index + m[0].length, m.index + m[0].length + 40), k.adresses);
+  });
+}
+
 // ---------- Les consignes ----------
 
 /** Autant de mots de suite, pris à BASE, ne tombent pas là par hasard. */
@@ -392,13 +597,16 @@ const reprendConsignes = (t: string): boolean => {
 
 // ---------- Le verdict ----------
 
-type Config = Pick<ConfigEntreprise, "coordonnees" | "mots">;
+type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes">;
 
-function motifDe(texte: string, { coordonnees: k, mots }: Config): MotifControle | null {
+function motifDe(texte: string, config: Config): MotifControle | null {
+  const { coordonnees: k, mots, noms } = config;
   if (!texte.trim()) return "vide";
   if ([...texte].length > REPONSE_MAX) return "trop_long";
+  if (DIRECTION.test(decode(decode(texte)))) return "illisible";
   const lues = ecritures(texte);
   const sans = lues.map((t) => sansNumeros(sansIbans(t, k.ibans), k.telephones));
+  const chiffres = [...new Set([...sans, ...lues.map((t) => sansNumeros(sansIbans(enChiffres(t), k.ibans), k.telephones))])];
   const un = (l: string[], f: (t: string) => boolean) => l.some(f);
   if (un(lues, reprendConsignes)) return "consignes";
   if (un(sans, (t) => contientSecret(t) || contientSecretEnLigne(t))) return "secret";
@@ -408,10 +616,16 @@ function motifDe(texte: string, { coordonnees: k, mots }: Config): MotifControle
   const adresses = lues.flatMap((t) => liensNonEcrits(t, ecrits));
   if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
   if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
-  if (un(sans, (t) => numeroInconnu(t, k.telephones) || numeroDicte(t))) return "telephone";
-  if (un(sans, prix)) return "prix";
+  if (un(chiffres, (t) => numeroInconnu(t, k.telephones) || numeroDicte(t))) return "telephone";
+  if (un(chiffres, prix)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
-  if (un(lues, (t) => termeTrouve(t, mots.interdits) !== null)) return "mot_interdit";
+  if (un(lues, promesse)) return "promesse";
+  if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
+  if (interdit(lues, mots.interdits)) return "mot_interdit";
+  // Une écriture suffit : « point ch » se lit mieux « .ch ».
+  const declares = [noms.entreprise, ...noms.enseignes, ...noms.praticiens, ...noms.equipe, ...k.sites, ...k.adresses, ...k.courriels];
+  if (!un(lues, (t) => langueLue(t, declares))) return "langue";
+  if (un(chiffres, (t) => nombreInconnu(t, config))) return "nombre";
   return null;
 }
 

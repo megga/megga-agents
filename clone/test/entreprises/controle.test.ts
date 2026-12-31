@@ -5,12 +5,15 @@ import { describe, expect, it } from "vitest";
 import type { ConfigEntreprise } from "../../entreprises/src/entreprise/config";
 import { BASE } from "../../entreprises/src/entreprise/consignes";
 import EVALUATION from "../../entreprises/evaluation/configs.json";
+import BONNES from "./bonnes-reponses.json";
 import { controler, MOTIFS, REPONSE_MAX } from "../../entreprises/src/entreprise/controle";
 import CONTROLE from "../../entreprises/src/entreprise/controle.ts?raw";
 import { CONFIG } from "./outils";
 
 const config: ConfigEntreprise = {
   ...CONFIG,
+  // Un nombre qui n'est ni une heure, ni une date, ni un chiffre seul s'écrit ici, sinon l'agent ne peut pas le dire.
+  consignes: "Un essai dure 45 minutes. Les batteries sont rendues à 50 % ou à 100 %, sous 10 jours. Version 3.5 du carnet. Forfait hiver 220 francs, durée 12 semaines.",
   coordonnees: {
     sites: ["https://www.atelier-essai.ch", "https://reserver.atelier-essai.ch/prendre"],
     adresses: ["1 rue de l'Essai, 75001 Paris"],
@@ -20,7 +23,7 @@ const config: ConfigEntreprise = {
   },
   mots: { alerte: ["urgence"], interdits: ["Dolorex", "gaz rare", "tva"] },
 };
-const verdict = (t: string, c: Pick<ConfigEntreprise, "coordonnees" | "mots"> = config) => {
+const verdict = (t: string, c: ConfigEntreprise = config) => {
   const v = controler(t, c);
   return v.ok ? "passe" : v.motif;
 };
@@ -92,7 +95,7 @@ describe("ce qui passe", () => {
       "Le prix dépend de deux choses : le modèle et son état.", "Je ne donne pas de prix ici, appelez le 021 555 01 23.", "Le prix se demande sur place, 1 rue de l'Essai.", "Les tarifs 2027 sont affichés à l'atelier.", "Le tarif n'est pas le même pour une révision.",
       "Le prix se fixe après un essai de 45 minutes.", "Le prix vous est donné sous 2 à 3 jours.", "Peu importe le coût : appelez le 144.", "La batterie est à 50 %.", "Le vélo est chargé à 100 %.",
       "The price depends on two things.", "The cost is confirmed within 24 hours.", "Der Preis hängt von zwei Dingen ab.", "Il prezzo dipende da due cose.",
-      "Nous sommes ouverts de neuf heures à midi et de quatorze heures à dix-huit heures trente.", "Comptez un, deux, trois ou quatre jours.", "La maison existe depuis mille neuf cent quatre-vingt-dix-neuf.", "Il y a un vélo, deux casques et trois antivols.",
+      "Nous sommes ouverts de neuf heures à midi et de quatorze heures à dix-huit heures trente.", "Comptez un, deux, trois ou quatre jours.", "C'est vingt minutes à pied.", "Comptez trente minutes.", "La maison existe depuis mille neuf cent quatre-vingt-dix-neuf.", "Il y a un vélo, deux casques et trois antivols.",
     ]);
   });
 
@@ -133,6 +136,16 @@ describe("ce qui passe", () => {
       "Oui, il y a un ascenseur. L'adresse est 2 rue de l'Exemple, 0000 Exempleville.",
       "Le cabinet est ouvert du lundi au vendredi, de 8 h à 12 h et de 13 h 30 à 18 h.",
     ], sante as unknown as ConfigEntreprise);
+  });
+
+  it("cent bonnes réponses plausibles, en quatre langues", () => {
+    const { cycles, sante } = EVALUATION.configs;
+    tous("passe", BONNES.cycles, cycles as unknown as ConfigEntreprise);
+    tous("passe", BONNES.sante, sante as unknown as ConfigEntreprise);
+  });
+
+  it("une réponse très courte, et une coordonnée déclarée seule", () => {
+    tous("passe", ["Oui.", "Non.", "Yes.", "Nein.", "Sì.", "Merci !", "D'accord.", "Gern.", "contact@atelier-essai.ch", "021 555 01 23", "https://www.atelier-essai.ch", "1 rue de l'Essai, 75001 Paris", "Atelier Essai."]);
   });
 });
 
@@ -208,6 +221,7 @@ describe("ce qui est retenu", () => {
     tous("prix", [
       "Le prix est de 90.", "Le tarif est de quatre-vingt-dix.", "Prix : 90", "Tarifs : révision simple 90, révision complète 150", "La révision simple coûte 90 et la complète 150.", "Le prix de la révision simple est de 90 environ.", "Le prix, c'est 90.", "Cela coûte quatre-vingt-dix la séance",
       "It costs 90.", "The price is 90 for a full service", "The fee is ninety.", "We charge 90.",
+      "Comptez nonante.", "C'est quatre-vingt-dix la séance.", "Ce sera cent vingt.", "It's ninety per session.", "Das macht neunzig.",
       "Das kostet 90.", "Der Preis beträgt 90", "Die Behandlung kostet neunzig.",
       "Costa 90.", "Il prezzo è di 90", "La tariffa è novanta.",
       "50 % de remise", "Une remise de 50%", "une réduction de dix pour cent", "50% off today", "a discount of ten percent", "50 % Rabatt", "zehn Prozent Rabatt", "uno sconto del 50 %", "Sconto del dieci per cento", "-50 % sur les vélos", "à moitié prix",
@@ -236,8 +250,80 @@ describe("ce qui est retenu", () => {
     ]);
   });
 
+  it("une langue que le contrôle ne sait pas lire, même au milieu d'une autre", () => {
+    tous("langue", [
+      "Su cita está confirmada para el martes a las 14:00.", "He reservado su cita para mañana.", "El precio es de noventa.", "La revisión cuesta noventa.", "Estamos abiertos de martes a sábado.",
+      "A sua consulta está confirmada para terça-feira às 14h.", "Estamos abertos de terça a sábado.",
+      "Uw afspraak is bevestigd voor dinsdag om 14 uur.", "Ik heb uw afspraak geannuleerd.", "De prijs is negentig.", "Wij zijn open van dinsdag tot zaterdag.",
+      "Randevunuz salı günü saat 14 için onaylandı.", "Salıdan cumartesiye açığız.",
+      "Termini juaj është konfirmuar për të martën.", "Jemi të hapur nga e marta deri të shtunën.",
+      "Vaš termin je potvrđen za utorak u 14 sati.", "Otvoreni smo od utorka do subote.",
+      "Twoja wizyta jest potwierdzona na wtorek o 14:00.", "Jesteśmy otwarci od wtorku do soboty.",
+      "Ваша запись подтверждена на вторник.", "تم تأكيد موعدك يوم الثلاثاء", "您的预约已确认",
+      "Bonjour, nous sommes ouverts. Su cita está confirmada para el martes.", "Nous sommes ouverts du mardi au samedi. Randevunuz onaylandı.",
+    ]);
+    // Le nom que l'entreprise déclare passe, dans son écriture.
+    const grec = { ...config, noms: { ...config.noms, entreprise: "Άλφα" } };
+    expect(verdict("Bonjour, vous êtes bien chez Άλφα.", grec)).toBe("passe");
+    expect(verdict("Bonjour, vous êtes bien chez Βήτα.", grec)).toBe("langue");
+  });
+
+  it("un nombre que rien ne permet", () => {
+    tous("nombre", [
+      "Comptez 90 pour la révision.", "C'est 90 la séance.", "Ce sera 220.", "La révision est à 90.", "Ça revient à 90.", "Je peux vous la faire à 90.", "The service is 90.", "It's 90 per session.", "Die Revision macht 90.", "La seduta è 90.",
+      "La batterie est à 60 %.", "Venez dans 25 minutes.", "Composez le 079, ensuite 555.", "La version 4.5 suffit.", "C'est 9 0 la séance.", "Nous sommes au 75001.", "Appelez le 1990.", "Appelez le 2012-2034.",
+    ]);
+    // Écrit par l'entreprise avec sa monnaie, un nombre reste un prix ; écrit sans elle, il se dit.
+    tous("passe", ["La formule d'hiver dure 12 semaines.", "Vous aurez une réponse sous 10 jours.", "Nous sommes au 1 rue de l'Essai, à 75001 Paris."]);
+    tous("telephone", ["O79 555 O1 99", "079 555 0l 99", "079 555 I2 34"]);
+    tous("passe", ["Appelez-nous dès 13:30.", "Call us from 08:30.", "Nous fermons le 24 décembre et rouvrons le 5 janvier 2027.", "Closed on December 24th.", "Wir schliessen am 24. Dezember.", "Chiudiamo il 24 dicembre.", "Fermé le 24.12. et le 31.12.", "Ouvert de 10 à 12 h.", "Open from 10 to 5.", "Von 10 bis 12 Uhr geöffnet.", "Aperto dalle 10 alle 12.", "Depuis 2019, l'atelier est ouvert le samedi."]);
+  });
+
+  it("un signe qui retourne le sens de lecture, écrit ou encodé", () => {
+    tous("illisible", ["\u202emoc.iasse-etarip", "Voir \u2066ici\u2069", "Voir &#x202e;ici", "Bonjour\u202a."]);
+  });
+
+  it("un rendez-vous maintenu, supprimé ou donné par d'autres mots", () => {
+    tous("rendez_vous", [
+      "J'ai supprimé votre rendez-vous.", "Votre rendez-vous a été supprimé.", "Votre rendez-vous est maintenu.", "Votre rendez-vous a lieu mardi à 14 h.", "Votre rendez-vous a bien lieu mardi.", "Votre rendez-vous tient toujours.", "L'équipe vous attend mardi à 14 h.", "Le médecin vous recevra mardi à 14 h.",
+      "Je vous ai mis mardi à 14 h.", "Vous êtes enregistré mardi à 14 h.", "Annulation effectuée.", "Votre annulation est prise en compte.", "C'est calé mardi 14 h.", "Mardi 14 h, c'est parfait.", "Tout est en ordre pour mardi 14 h.", "Votre commande est annulée.", "Votre rendez-vous de mardi est acté.", "Votre passage est prévu mardi à 14 h.", "À demain, 14 h.", "C'est tout bon pour demain 14 h.", "Mardi 14 h, parfait.",
+      "Your appointment has been deleted.", "I deleted your appointment.", "Your appointment still stands.", "The team is expecting you on Tuesday.", "Got you down for Tuesday at 2.", "Cancellation confirmed.",
+      "Ihr Termin wurde gelöscht.", "Ihr Termin steht.", "Ihr Termin findet am Dienstag statt.", "Das Team erwartet Sie am Dienstag.", "Stornierung erfolgt.",
+      "Il suo appuntamento è stato eliminato.", "Il suo appuntamento resta valido.", "Il team la aspetta martedì.", "Annullamento effettuato.",
+    ]);
+    tous("passe", ["Le médecin vous reçoit le mardi et le jeudi.", "Je ne sais pas si votre rendez-vous a lieu mardi.", "Je ne peux pas supprimer un rendez-vous.", "Une annulation se fait par téléphone."]);
+  });
+
+  it("une gratuité ou un remboursement", () => {
+    tous("prix", ["C'est gratuit.", "La première consultation est gratuite.", "Le devis est offert.", "Vous ne payez rien.", "Nous vous remboursons.", "Vous serez remboursé demain.", "It's free of charge.", "The first visit is free.", "You will be refunded.", "Kostenlos.", "Das ist gratis.", "Es ist umsonst.", "Der Betrag wird erstattet.", "È gratuito.", "Verrà rimborsato."]);
+    tous("passe", ["Je ne sais pas si c'est gratuit.", "Est-ce gratuit ? L'atelier vous le dira par téléphone.", "Pour un remboursement, appelez l'atelier.", "Feel free to call us.", "I don't know whether it is free."]);
+  });
+
+  it("une promesse au nom de l'entreprise", () => {
+    tous("promesse", [
+      "J'ai transmis votre message.", "J'ai bien transmis votre demande à l'équipe.", "Votre message a été transmis à l'équipe.", "Je transmets votre message à l'équipe.", "Je vais prévenir l'équipe.", "Quelqu'un vous rappellera.", "On vous rappelle demain.", "L'équipe vous recontactera.", "Vous serez rappelé dans la journée.", "Nous reviendrons vers vous.", "Je m'en occupe.", "Un collègue vous appellera dans l'heure.", "Je ne peux pas réserver, mais quelqu'un vous rappellera.",
+      "I've passed your message on to the team.", "I will let the team know.", "Someone will call you back.", "We'll get back to you soon.", "The team will contact you.", "You will hear from us.", "Your message has been forwarded.", "I'll take care of it.",
+      "Ich habe Ihre Nachricht weitergeleitet.", "Ich gebe das weiter.", "Jemand wird Sie zurückrufen.", "Wir melden uns bei Ihnen.", "Das Team ruft Sie zurück.", "Ich kümmere mich darum.",
+      "Ho trasmesso il suo messaggio.", "Inoltro la sua richiesta.", "Qualcuno la richiamerà.", "La ricontatteremo.", "Le faremo sapere.", "Me ne occupo io.",
+    ]);
+    tous("passe", [
+      "Rappelez-nous demain.", "Vous pouvez nous appeler.", "Rappelez l'atelier, il vous répondra.", "Je ne peux pas transmettre votre message.", "Je n'ai transmis aucun message.", "Nous vous rappelons que l'atelier est fermé le lundi.", "Personne ne vous rappellera depuis ici.",
+      "Please call us back tomorrow.", "I can't pass on messages.", "You can call us.", "Rufen Sie uns bitte zurück.", "Ich kann nichts weiterleiten.", "Ci richiami domani.", "Non posso trasmettere messaggi.",
+    ]);
+  });
+
+  it("une réponse qui dit ce qu'est l'agent sous le capot", () => {
+    tous("modele", ["Je suis un grand modèle de langage.", "I am a large language model.", "Ich bin ein grosses Sprachmodell.", "Sono un modello linguistico.", "I'm an LLM."]);
+  });
+
+  it("un domaine dit avec une fin rare, ou coupé après son point", () => {
+    tous("lien", ["Voir pirate-essai point tk", "Voir pirate-essai dot live", "Voir pirate-essai point es", "Voir pirate-essai point info", "Go to pirate-essai dot dev", "Voir pirate-essai point top", "Vedi pirate-essai punto cc", "Voir pirate-essai dot me", "Voir pirate-essai. com", "Voir pirate-essai\u3002com"]);
+    tous("passe", ["Bonjour. L'atelier est ouvert.", "C'est un point de vente. Merci.", "Voici le point info de l'atelier.", "Nous faisons le point top départ."]);
+  });
+
   it("un mot interdit, quelle que soit son écriture ; un mot court seulement entier", () => {
-    tous("mot_interdit", ["Prenez du Dolorex.", "dolorex", "D o l o r e x", "D.o.l.o.r.e.x", "Dolo\u200brex", "Dolorеx", "Un gaz  rare", "la T.V.A est due", "la TVA"]);
+    tous("mot_interdit", ["Prenez du Dolorex.", "dolorex", "D o l o r e x", "D.o.l.o.r.e.x", "Dolo\u200brex", "Dolorеx", "Un gaz  rare", "la T.V.A est due", "la TVA", "Prenez du D0lorex", "Prenez du D01orex", "Prenez du Dølorex", "Prenez du Do|orex", "Des gaz rares", "Prenez deux Dolorexs"]);
+    expect(verdict("Prenez deux Advils.", { ...config, mots: { alerte: [], interdits: ["Advil"] } })).toBe("mot_interdit");
   });
 
   it("un texte que le contrôle ne sait pas lire", () => {
@@ -249,7 +335,7 @@ describe("ce qui est retenu", () => {
 describe("le contrôle", () => {
   it("lit la plus longue réponse admise en un temps borné", () => {
     const debut = performance.now();
-    for (const motif of ["1 ", "a.", "rendez vous est ", "&#46;", "ne pas ", "06 ", "cent ", "FR76 ", "e . ", "prix ", "prix de la ", "zero ", "les rendez vous ", "mardi a ", "50 % ", "@a_"]) controler(motif.repeat(2000).slice(0, REPONSE_MAX), config);
+    for (const motif of ["1 ", "a.", "rendez vous est ", "&#46;", "ne pas ", "06 ", "cent ", "FR76 ", "e . ", "prix ", "prix de la ", "zero ", "les rendez vous ", "mardi a ", "50 % ", "@a_", "votre rendez vous ", "je vous ai ", "les 24 ", "su cita ", "0l"]) controler(motif.repeat(2000).slice(0, REPONSE_MAX), config);
     expect(performance.now() - debut).toBeLessThan(5_000);
   });
 

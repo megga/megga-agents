@@ -16,7 +16,7 @@ const nom = (e: unknown) => (e instanceof Error ? e.name : "inconnue");
 
 export async function passer(env: Env, cron: string, maintenant: number): Promise<void> {
   if (cron === CRON_NUIT) {
-    await purgerRoutage(env.ROUTAGE, maintenant);
+    for (const purge of (await purgerRoutage(env.ROUTAGE, maintenant)).pannes) noter("purge-en-panne", { purge });
     return;
   }
   // Une entreprise coupée aussi : sa purge de la nuit continue.

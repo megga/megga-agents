@@ -1,7 +1,7 @@
 // La route d'essai (plan 26.E, E2) : écrire à l'agent d'une entreprise à l'essai, lire ses réponses depuis un rang.
 
 import { describe, expect, it } from "vitest";
-import { MESSAGE_MAX } from "../../entreprises/src/entreprise/arrivee";
+import { ATTENTE_MESSAGES, ATTENTE_SIGNES, MESSAGE_MAX } from "../../entreprises/src/entreprise/arrivee";
 import { LECTURE_MAX } from "../../entreprises/src/entreprise/lectures";
 import { actesDe, admin, creee, dansInstance, enRoutage, environnement, instancesCassees, type Json } from "./outils";
 import { CONFIG_TOUR, essai, PLAFONDS, servie, TEXTES } from "./tours";
@@ -111,7 +111,27 @@ describe("ce qu'elle refuse", () => {
     expect(await actesDe(s.id)).toEqual(["creer op-1"]);
   });
 
-  it("ouverte pendant la lecture, l'entreprise ne rend rien", async () => {
+  it("trop de messages en attente dans une conversation, en nombre ou en signes : 429, et rien ne s'écrit", async () => {
+    const trop = { statut: 429, corps: { erreur: expect.stringMatching(/attente/) } };
+    const s = await servie();
+    const { personne } = await s.ecrire("a");
+    for (let n = 1; n < ATTENTE_MESSAGES; n++) await s.ecrire("a", personne);
+    const avant = await s.sql("SELECT (SELECT COUNT(*) FROM messages) AS m, (SELECT COUNT(*) FROM signaux) AS s, (SELECT SUM(n) FROM compteurs) AS c, (SELECT quand FROM echeances WHERE genre = 'tour') AS q");
+    for (const texte of ["a", "stop"]) expect(await essai(s, { texte, personne })).toEqual(trop);
+    expect(await s.sql("SELECT (SELECT COUNT(*) FROM messages) AS m, (SELECT COUNT(*) FROM signaux) AS s, (SELECT SUM(n) FROM compteurs) AS c, (SELECT quand FROM echeances WHERE genre = 'tour') AS q")).toEqual(avant);
+    // Aucun acte pour un refus. Une autre personne écrit toujours, et celle-ci de nouveau, son tour passé.
+    expect(await actesDe(s.id)).toEqual(["creer op-1"]);
+    expect((await essai(s, { texte: "a" })).statut).toBe(200);
+    await s.passer(11_000);
+    expect((await essai(s, { texte: "a", personne })).statut).toBe(200);
+
+    const long = await servie();
+    const p = (await long.ecrire("é".repeat(MESSAGE_MAX))).personne;
+    for (let n = MESSAGE_MAX; n < ATTENTE_SIGNES; n += MESSAGE_MAX) await long.ecrire("é".repeat(MESSAGE_MAX), p);
+    expect(await essai(long, { texte: "a", personne: p })).toEqual(trop);
+  });
+
+  it.each([["en écriture", { texte: "Bonjour" }], ["en lecture", {}]])("ouverte pendant l'échange, %s, l'entreprise ne rend rien", async (_, corps) => {
     const s = await servie();
     const { personne } = await s.ecrire("Bonjour");
     await s.passer();
@@ -124,8 +144,9 @@ describe("ce qu'elle refuse", () => {
           ? (q: string) => d.prepare(q.includes("FROM entreprises WHERE id") && ++lectures === 2 ? q.replace(/\betat\b/, "'ouvert' AS etat") : q)
           : typeof (d as any)[cle] === "function" ? (d as any)[cle].bind(d) : (d as any)[cle],
     });
-    expect((await essai({ e: { ...s.e, ROUTAGE }, id: s.id }, { personne })).statut).toBe(404);
+    expect((await essai({ e: { ...s.e, ROUTAGE }, id: s.id }, { ...corps, personne })).statut).toBe(404);
     expect(lectures).toBe(2);
+    expect(await actesDe(s.id)).toEqual(["creer op-1"]);
   });
 
   it("une configuration qui ne peut pas servir : 409 avant toute écriture, chaque champ nommé", async () => {

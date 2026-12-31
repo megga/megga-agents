@@ -78,7 +78,7 @@ sortie_valide() {
 }
 
 # Ce que rend le Worker, sans les caractères qui commandent un terminal.
-montrer() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177'; }
+montrer() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed $'s/\302[\200-\237]//g'; }
 
 lire_adresse() {
   base=${ENTREPRISES_URL-}

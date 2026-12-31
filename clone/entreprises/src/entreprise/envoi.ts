@@ -4,7 +4,7 @@
 import type { Env } from "../env";
 import { CANAUX, type Canal } from "./arrivee";
 import { Depasse, type Magasin } from "./magasin";
-import { donneesMain, passerARepondre } from "./main";
+import { donneesMain, passerARepondre, retenir } from "./main";
 
 /** Ce que partagent les étapes d'un tour. */
 export interface Contexte {
@@ -19,7 +19,6 @@ export interface Personne {
   canal: Canal;
   identifiant: string;
   empreinte: string;
-  nom: string | null;
   langue: string | null;
 }
 interface Conversation extends Record<string, SqlStorageValue> {
@@ -35,13 +34,12 @@ export function conversationDe(m: Magasin, id: number): Conversation {
 }
 
 export async function personneDuTour(m: Magasin, id: number): Promise<Personne> {
-  const p = m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; nom_c: string | null; langue: string | null }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", id)[0];
+  const p = m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; langue: string | null }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", id)[0];
   if (!p) throw new Error("personne absente");
   return {
     canal: p.canal as Canal,
     identifiant: await m.d(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`),
     empreinte: p.identifiant_e,
-    nom: p.nom_c === null ? null : await m.d(p.nom_c, `personnes:${id}:nom`),
     langue: p.langue,
   };
 }
@@ -66,6 +64,8 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
       const vu = relire();
       if (vu.coupee !== coupee || vu.agent !== agent) throw new Depasse();
       const maintenant = x.horloge();
+      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, les textes de l'entreprise partent.
+      if (!coupee && !agent) retenir(m, conversation, maintenant);
       const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
       if (coupee && dus.length) {
         m.sql("UPDATE messages SET etat = 'retenu', motif = 'coupure', maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer'", maintenant, conversation);

@@ -17,7 +17,8 @@
 // un par étape franchie ; la lecture des effacements, aucun. Une clé refusée se compte dans `refus_porte`, sans adresse.
 //
 // La base de routage et l'instance s'écrivent l'une après l'autre, sans transaction commune : ce qui ouvre s'écrit en dernier, ce
-// qui ferme en premier. Chaque route se rejoue, et finit ce qu'un premier passage a laissé à moitié.
+// qui ferme en premier. Chaque route se rejoue, et finit ce qu'un premier passage a laissé à moitié, sauf `emettre` et `essai ecrire` :
+// rejoués, l'un émet une version de plus, l'autre écrit le message une seconde fois.
 
 import { egal } from "../../../src/titulaire/chiffrement";
 import { MESSAGE_MAX, type Rang } from "../entreprise/arrivee";
@@ -390,8 +391,11 @@ async function essai(d: Demande) {
     if ("refus" in e) {
       if (e.refus === "config_incomplete") throw new Refus(`configuration incomplète pour un tour : ${e.champs.join(", ")}`, 409, { champs: e.champs });
       if (e.refus === "texte") throw new Refus(`texte : de 1 à ${MESSAGE_MAX} signes`);
+      if (e.refus === "trop_de_messages") throw new Refus("trop de messages en attente dans cette conversation : lire, puis écrire de nouveau", 429);
       throw e.refus === "pas_prete" ? aFinir() : inconnue();
     }
+    // Ouverte pendant l'écriture, l'entreprise n'a plus cette route.
+    await aLEssai();
     await noter(d, "essai_ecrire").run();
     return { entreprise, personne: e.personne, rang: e.rang };
   }

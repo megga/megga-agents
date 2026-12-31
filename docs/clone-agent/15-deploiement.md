@@ -174,27 +174,31 @@ export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
 
 Aucune commande ne rend la configuration qui sert : garder le fichier, hors du dépôt, et repartir de lui pour la corriger. Les versions d'avant restent dans l'instance, chiffrées, jusqu'à l'effacement de l'entreprise.
 
-Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre`.
+Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre` et `essai ecrire`. Rejoués, l'un émet une version de plus, l'autre écrit le message une seconde fois.
 
 ### Essayer un agent
 
 `essai` appelle le modèle de production : chaque réponse a un coût, sous les plafonds de l'entreprise. Des messages inventés seulement.
 
-1. `essai <entreprise> ecrire "<message>"` rend la personne. Une configuration qui ne suffit pas est refusée (409), avec ses champs manquants : les textes `mention`, `alerte`, `panne`, `main` et `identite`, les plafonds `tours_personne_jour`, `tours_jour` et `argent_jour`.
+1. `essai <entreprise> ecrire "<message>"` rend la personne. Une configuration qui ne suffit pas est refusée (409), avec ses champs manquants : les textes `mention`, `alerte`, `panne`, `main` et `identite`, les plafonds `tours_personne_jour`, `tours_jour` et `argent_jour`. Au-delà de vingt messages ou de 20 000 signes en attente dans une conversation, le suivant est refusé (429).
 2. `essai <entreprise> lire <personne>` rend les réponses et un rang. Tant que `en_cours` est vrai, relire. Présenter le rang (`<époque>:<numéro>`) rend la suite, et note comme lu ce qui le précède.
 
 Un mot d'alerte, une panne, un plafond atteint ou une réponse retenue par le contrôle passe la conversation à l'entreprise : l'agent n'y répond plus. Écrire sans personne en commence une autre. Une fois ouverte, l'entreprise n'a plus cette commande (404) : l'essai se fait dans une seconde entreprise.
 
 ### Le passage planifié et le journal
 
-Toutes les cinq minutes, le Worker vérifie l'alarme de chaque entreprise en service. À 3 h 23 UTC, il purge la base de routage. Le journal ne porte que des issues, des nombres et l'empreinte de l'entreprise (`empreintes` la rend). À surveiller :
+Toutes les cinq minutes, le Worker vérifie l'alarme de chaque entreprise en service. À 3 h 23 UTC, il purge la base de routage. Le journal ne porte que des issues, des nombres et, sur chaque ligne d'une instance, l'empreinte de l'entreprise (`empreintes` la rend). À surveiller :
 
 | Ligne | Ce qu'elle dit |
 |---|---|
 | `route-refusee`, `alerte: 1` | la passerelle a répondu par un autre chemin que les modèles maison ; la réponse est jetée. Couper l'entreprise et chercher pourquoi |
 | `configuration-incomplete` | une configuration changée ne suffit plus à servir ; la conversation attend l'entreprise |
 | `tour-en-panne`, `echeance-en-panne`, `alarme-en-panne` | une erreur, par son seul nom ; l'échéance revient d'elle-même |
-| `filet-en-panne`, `passage-en-panne` | des entreprises que le passage n'a pas pu réveiller, ou une purge de la base de routage qui a échoué |
+| `envoi-en-panne` | une réponse écrite n'est pas partie ; l'alarme y revient |
+| `echeance-non-repoussee` | une échéance en erreur n'a pas pu être remise à plus tard : la base de l'instance n'écrit plus |
+| `alarme-non-posee` | le réveil d'une instance n'a pas pu être vérifié ; la requête ou le passage suivant réessaie |
+| `purge-en-panne` | une purge de la nuit a échoué, nommée par `purge` ; elle repasse la nuit suivante. Sans empreinte, c'est celle de la base de routage |
+| `filet-en-panne`, `passage-en-panne` | des entreprises que le passage n'a pas pu réveiller, ou un passage qui a échoué en entier |
 
 ### Remettre des clés à une entreprise
 

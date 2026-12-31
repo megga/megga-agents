@@ -2,31 +2,41 @@
 // un regroupement fini ouvre un tour, un tour abandonné se reprend, un envoi en retard repart, la nuit purge.
 //
 // Quatre règles. Elle se réarme d'abord : un réveil de secours à l'entrée, celui de la prochaine échéance à la sortie. Chaque
-// échéance est isolée : une erreur la repousse, et rien ne sort d'ici, sans quoi Cloudflare rejouerait tout. Les conversations
-// avancent ensemble, dans une limite ; une conversation n'a qu'une échéance menée à la fois. Rien n'est tenu en mémoire seule.
+// échéance est isolée : une erreur la repousse, et rien ne sort d'ici, sans quoi Cloudflare rejouerait tout. Seul l'appel au modèle
+// prend une place : ouvrir et envoyer n'en demandent pas, et un mot d'alerte ne fait donc la queue derrière aucune composition, pas
+// même celle de sa conversation. Une conversation n'a qu'une de ces étapes à la fois. Rien n'est tenu en mémoire seule.
 
 import { envoyer, type Contexte } from "./envoi";
+import { nomDe, noter } from "./journal";
 import { purgerInstance } from "./purges";
-import { ouvrir, reprendre } from "./tour";
+import { type Attente, ouvrir, reprendre } from "./tour";
 
 const MINUTE = 60_000;
 const JOUR = 24 * 60 * MINUTE;
 /** Si l'instance tombe pendant ce passage, l'alarme repasse au bout de ce temps. */
 export const SECOURS_MS = MINUTE;
-/** Les conversations menées ensemble. Une valeur de départ, à revoir à la mesure. */
+/** Les compositions menées ensemble. Une valeur de départ, à revoir à la mesure. */
 export const EN_PARALLELE = 6;
-/** Passé ce temps, plus rien ne se lance ; ce qui court finit. Le moteur coupe un passage à quinze minutes. */
+/** Les ouvertures et les envois menés ensemble : du chiffrement et la base, jamais un modèle. */
+const ETAPES = 20;
+/** Passé ce temps, plus aucune composition ne se lance ; ce qui court finit. Le moteur coupe un passage à quinze minutes. */
 export const PASSAGE_MS = 5 * MINUTE;
 /** Une échéance en erreur revient après ce délai, doublé à chaque essai, une heure au plus. */
 export const REPLI_MS = 30_000;
 const REPLI_MAX_MS = 60 * MINUTE;
-const LECTURE = 200;
+const TOUTES = -1;
 
 interface Echeance extends Record<string, SqlStorageValue> {
   conversation: number;
   genre: string;
   quand: number;
   essais: number;
+}
+
+/** Une place prise pour composer. Sans `fin`, l'ouverture qui l'a prise n'a pas encore rendu sa composition. */
+interface Composition {
+  conversation: number;
+  fin?: Promise<void>;
 }
 
 export class Alarme {
@@ -52,7 +62,7 @@ export class Alarme {
       const posee = await this.x.m.ctx.storage.getAlarm();
       if (posee === null || posee > quand) await this.#poser(quand);
     } catch (e) {
-      this.#noter("alarme-non-posee", e);
+      await this.#noter("alarme-non-posee", e);
     }
   }
 
@@ -65,9 +75,8 @@ export class Alarme {
     if (this.x.m.prete()) await this.x.m.ctx.storage.setAlarm(quand);
   }
 
-  #noter(quoi: string, e: unknown, plus: Record<string, string | number> = {}): void {
-    // Le nom de l'erreur seul : son message peut citer une ligne de la base.
-    console.log(JSON.stringify({ entreprises: quoi, erreur: e instanceof Error ? e.name : "inconnue", ...plus }));
+  #noter(quoi: string, e: unknown, plus: Record<string, string | number> = {}): Promise<void> {
+    return noter(this.x, quoi, { erreur: nomDe(e), ...plus });
   }
 
   async #passer(): Promise<void> {
@@ -80,53 +89,98 @@ export class Alarme {
       if (quand !== null) await this.#poser(quand);
     } catch (e) {
       // Le réveil de secours est posé : le passage suivant reprend.
-      this.#noter("alarme-en-panne", e);
+      await this.#noter("alarme-en-panne", e);
     }
   }
 
-  /** Lancer ce qui est dû, et relire à chaque conversation finie et à chaque échéance qui arrive à terme. */
+  /** Lancer ce qui est dû, et relire à chaque étape ou composition finie et à chaque échéance qui arrive à terme. */
   async #mener(): Promise<void> {
     const { m, horloge } = this.x;
     const debut = horloge();
-    const enCours = new Map<number, Promise<void>>();
+    const etapes = new Map<number, Promise<unknown>>();
+    const compositions = new Set<Composition>();
+    // Ce qui attend une place ou la fin de son tour, tel qu'il a été jugé : le rejuger avant ne changerait rien.
+    const attentes = new Map<number, { quand: number; quoi: Attente }>();
+    const ouvert = () => horloge() - debut < PASSAGE_MS;
+    const libres = () => (ouvert() ? EN_PARALLELE - compositions.size : 0);
+    const vivante = (conversation: number) => [...compositions].some((c) => c.conversation === conversation);
+
+    const composer = (e: Echeance, c: Composition, faire: () => Promise<void>) => {
+      c.fin = this.#isoler(e, faire).finally(() => compositions.delete(c));
+    };
+    const ouvrirTour = async (e: Echeance): Promise<boolean> => {
+      let place: Composition | undefined;
+      const prendre = () => {
+        if (!place && libres() > 0) compositions.add((place = { conversation: e.conversation }));
+        return place !== undefined;
+      };
+      let suite: Awaited<ReturnType<typeof ouvrir>> = null;
+      try {
+        suite = await ouvrir(this.x, e.conversation, { vivante: () => vivante(e.conversation), prendre });
+      } finally {
+        if (place && typeof suite !== "function") compositions.delete(place);
+      }
+      if (typeof suite === "string") attentes.set(e.conversation, { quand: e.quand, quoi: suite });
+      if (typeof suite === "function") composer(e, place!, suite);
+      return typeof suite === "string";
+    };
+
     for (;;) {
       const sonnee = new Promise<void>((r) => (this.#sonnette = r));
       const maintenant = horloge();
-      if (m.prete() && maintenant - debut < PASSAGE_MS)
-        for (const e of m.sql<Echeance>("SELECT conversation, genre, quand, depuis, essais FROM echeances WHERE quand <= ? ORDER BY quand LIMIT ?", maintenant, LECTURE)) {
-          if (enCours.size >= EN_PARALLELE) break;
-          if (e.genre === "nuit" || enCours.has(e.conversation)) continue;
-          enCours.set(e.conversation, this.#isoler(e).finally(() => enCours.delete(e.conversation)));
+      // Passé le temps des compositions, un mot d'alerte s'ouvre encore tant que l'une d'elles court.
+      if (m.prete() && (ouvert() || compositions.size)) {
+        let places = libres();
+        for (const e of m.sql<Echeance>("SELECT conversation, genre, quand, depuis, essais FROM echeances WHERE quand <= ? ORDER BY quand LIMIT ?", maintenant, TOUTES)) {
+          if (etapes.size >= ETAPES) break;
+          if (e.genre === "nuit" || etapes.has(e.conversation)) continue;
+          if (e.genre === "reprise") {
+            // Un tour encore vivant ici n'est pas perdu.
+            if (places <= 0 || vivante(e.conversation)) continue;
+            places--;
+            const place = { conversation: e.conversation };
+            compositions.add(place);
+            composer(e, place, () => reprendre(this.x, e.conversation));
+            continue;
+          }
+          const attente = attentes.get(e.conversation);
+          if (e.genre === "tour" && attente?.quand === e.quand && (attente.quoi === "tour" ? vivante(e.conversation) : places-- <= 0)) continue;
+          const faire = () => (e.genre === "tour" ? ouvrirTour(e) : this.#envoyer(e));
+          etapes.set(e.conversation, this.#isoler(e, faire).finally(() => etapes.delete(e.conversation)));
         }
+      }
       // Plus rien ne court : ce qui vient plus tard est le travail du prochain réveil.
-      if (!enCours.size) return;
+      if (!etapes.size && !compositions.size) return;
       let minuteur: ReturnType<typeof setTimeout> | undefined;
       const prochaine = m.prete() ? m.sql<Record<"MIN(quand)", number | null>>("SELECT MIN(quand) FROM echeances WHERE quand > ?", maintenant)[0]["MIN(quand)"] : null;
       const terme = new Promise<void>((r) => {
         if (prochaine !== null) minuteur = setTimeout(r, Math.min(prochaine - maintenant, MINUTE));
       });
-      await Promise.race([...enCours.values(), sonnee, terme]);
+      await Promise.race([...etapes.values(), ...[...compositions].flatMap((c) => c.fin ?? []), sonnee, terme]);
       clearTimeout(minuteur);
     }
   }
 
-  async #isoler(e: Echeance): Promise<void> {
+  async #envoyer(e: Echeance): Promise<void> {
+    if (e.genre !== "envoi") throw new Error("genre inconnu");
+    await envoyer(this.x, e.conversation);
+  }
+
+  /** `faire` rend vrai quand l'échéance reste à dessein : elle attend une place, ou la fin de son tour. */
+  async #isoler(e: Echeance, faire: () => Promise<boolean | void>): Promise<void> {
     try {
-      if (e.genre === "tour") await ouvrir(this.x, e.conversation);
-      else if (e.genre === "reprise") await reprendre(this.x, e.conversation);
-      else if (e.genre === "envoi") await envoyer(this.x, e.conversation);
-      else throw new Error("genre inconnu");
+      if (await faire()) return;
       // Menée, et pourtant là, inchangée : la relire aussitôt tournerait à vide.
       const reste = this.x.m.prete() ? this.x.m.sql<{ quand: number }>("SELECT quand FROM echeances WHERE conversation = ? AND genre = ?", e.conversation, e.genre)[0] : undefined;
-      if (reste?.quand === e.quand) this.#repousser(e);
+      if (reste?.quand === e.quand) await this.#repousser(e);
     } catch (erreur) {
-      this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
-      this.#repousser(e);
+      await this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
+      await this.#repousser(e);
     }
   }
 
   /** Repoussée seulement si elle est encore due : un message arrivé depuis a pu la reposer. */
-  #repousser(e: Echeance): void {
+  async #repousser(e: Echeance): Promise<void> {
     try {
       if (!this.x.m.prete()) return;
       const maintenant = this.x.horloge();
@@ -135,7 +189,7 @@ export class Alarme {
         maintenant + Math.min(REPLI_MS * 2 ** Math.min(e.essais, 20), REPLI_MAX_MS), e.conversation, e.genre, maintenant,
       );
     } catch (erreur) {
-      this.#noter("echeance-non-repoussee", erreur, { genre: e.genre });
+      await this.#noter("echeance-non-repoussee", erreur, { genre: e.genre });
     }
   }
 
@@ -152,10 +206,11 @@ export class Alarme {
       m.sql("UPDATE echeances SET quand = ?, essais = 0 WHERE conversation = ? AND genre = ?", maintenant + JOUR, e.conversation, e.genre);
       const bilan = purgerInstance(m.ctx.storage, maintenant, durees.conversations_jours * JOUR);
       const lignes = Object.values(bilan.lignes).reduce((a, b) => a + b, 0);
-      if (lignes || bilan.pannes.length) console.log(JSON.stringify({ entreprises: "nuit", lignes, pannes: bilan.pannes.length }));
+      for (const purge of bilan.pannes) await noter(this.x, "purge-en-panne", { purge });
+      if (lignes || bilan.pannes.length) await noter(this.x, "nuit", { lignes, pannes: bilan.pannes.length });
     } catch (erreur) {
-      this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
-      this.#repousser(e);
+      await this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
+      await this.#repousser(e);
     }
   }
 }

@@ -52,6 +52,49 @@ describe("prendre et rendre la main", () => {
     expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual([{ etat: "retenu", motif: "main_prise" }]);
   });
 
+  /** Une réponse écrite dont le premier envoi est tombé en panne, puis un mot d'alerte. */
+  async function panneePuisAlerte() {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.panneEnvoi(true);
+    await s.passer();
+    expect(await s.sql("SELECT etat FROM messages WHERE sens = 'sortant'")).toEqual([{ etat: "a_envoyer" }, { etat: "a_envoyer" }]);
+    await s.panneEnvoi(false);
+    await s.ecrire("urgence", personne);
+    await s.passer();
+    return { s, personne };
+  }
+  const reponses = [{ etat: "retenu", motif: "main_prise" }];
+
+  it("un premier envoi en panne, puis un mot d'alerte : le texte d'alerte part, la réponse d'avant est retenue", async () => {
+    const { s, personne } = await panneePuisAlerte();
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]);
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
+    expect(await s.sql("SELECT genre FROM echeances")).toEqual([{ genre: "nuit" }]);
+  });
+
+  it("un premier envoi en panne, puis la main passée et rendue : la réponse d'avant ne part plus", async () => {
+    const { s, personne } = await panneePuisAlerte();
+    expect(await s.i.essaiRendre(1)).toBe(true);
+    await s.passer(60_000);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]);
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
+  });
+
+  it("une réponse que la main ne permet plus est retenue à l'envoi, sans arrêter les autres textes", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.panneEnvoi(true);
+    await s.passer();
+    await s.panneEnvoi(false);
+    // La main a changé sans passer par une prise.
+    await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1");
+    await s.passer(60_000);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention]);
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
+    expect(await s.sql("SELECT genre FROM echeances")).toEqual([{ genre: "nuit" }]);
+  });
+
   it("deux fois, ou sur une conversation close, ne change rien", async () => {
     const s = await servie();
     await s.ecrire("Bonjour");

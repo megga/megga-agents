@@ -12,19 +12,30 @@ const COLLE_MIN = 6;
 /** Les mots d'un texte, ceux qu'on a épelés recollés : au moins trois signes seuls à la suite (« s t o p » ; jamais « a b »). */
 const recolle = (mots: string) => mots.replace(/(?<=^| )[\p{L}\p{N}](?: [\p{L}\p{N}]){2,}(?= |$)/gu, (x) => x.replaceAll(" ", ""));
 
+/** Les termes d'une liste, normalisés une fois : elle en compte deux mille au plus, et sert à chaque tour. */
+const LUS = new WeakMap<readonly string[], { terme: string; mots: string; serre: string }[]>();
+function lireTermes(termes: readonly string[]) {
+  let lus = LUS.get(termes);
+  if (!lus) {
+    lus = termes.map((terme) => {
+      const mots = normaliser(terme);
+      return { terme, mots, serre: mots.replaceAll(" ", "") };
+    });
+    LUS.set(termes, lus);
+  }
+  return lus;
+}
+
 /** Le premier terme d'une liste que le texte porte, en mots entiers ; long, d'un trait aussi. Null sans aucun. */
 export function termeTrouve(texte: string, termes: readonly string[]): string | null {
   const mots = normaliser(texte);
   const lectures = [` ${mots} `, ` ${recolle(mots)} `];
   const colle = mots.replaceAll(" ", "");
   return (
-    termes.find((terme) => {
-      const t = normaliser(terme);
+    lireTermes(termes).find(({ terme, mots: t, serre }) =>
       // Un terme sans lettre ni chiffre (un signe seul) n'a pas de mots : il se cherche tel quel.
-      if (!t) return texte.includes(terme);
-      const serre = t.replaceAll(" ", "");
-      return lectures.some((l) => l.includes(` ${t} `)) || (serre.length >= COLLE_MIN && colle.includes(serre));
-    }) ?? null
+      t ? lectures.some((l) => l.includes(` ${t} `)) || (serre.length >= COLLE_MIN && colle.includes(serre)) : texte.includes(terme),
+    )?.terme ?? null
   );
 }
 
