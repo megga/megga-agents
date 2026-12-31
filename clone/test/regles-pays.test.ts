@@ -9,6 +9,7 @@ import { definition, specialiste } from "../commun/specialistes";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { sousTache } from "../src/titulaire/delegation";
 import { SOCLE } from "../src/titulaire/identite";
+import { LOYER_REFERENCE } from "../src/titulaire/loyers";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, texteDe } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
@@ -130,7 +131,7 @@ describe("dans la tâche d'un agent", () => {
     }
   }
 
-  it("l'agent du métier l'a, et le garde quand le clone lui confie une tâche ; un autre métier et un rôle libre, non", async () => {
+  it("l'agent du métier l'a, avec les loyers de référence de l'immobilier, et les garde quand le clone lui confie une tâche ; un autre métier et un rôle libre, non", async () => {
     const { jeton, titulaire } = await inscrire("regles-pays-offre@exemple.fr");
     for (const [prenom, specialite] of [["Margaux", { catalogue: IMMOBILIER }], ["Paul", { catalogue: COMPTABLE }], ["Léonie", { libre: "Vente de maisons" }]] as const)
       expect((await appel("/agents", jeton, { prenom, specialite, outils: [...OUTILS_AGENT] })).statut).toBe(201);
@@ -145,7 +146,7 @@ describe("dans la tâche d'un agent", () => {
         return l;
       }),
     );
-    expect(noms).toEqual([[[LIRE_REGLE], [LIRE_REGLE]], [[], []], [[], []]]);
+    expect(noms).toEqual([[[LIRE_REGLE, LOYER_REFERENCE], [LIRE_REGLE, LOYER_REFERENCE]], [[], []], [[], []]]);
   });
 
   it("son socle finit par ce qui vaut pour une règle lue ; celui des autres agents ne change pas", async () => {

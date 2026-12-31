@@ -50,11 +50,11 @@ Dans certaines communes, le loyer d'un bail d'habitation, vide ou meublé, est p
 
 - Vérifier d'abord que la commune est encadrée.
 - Réunir l'adresse exacte, vide ou meublé, appartement ou maison, le nombre de pièces principales, l'époque de construction et la surface habitable.
-- Demander à l'équipe le loyer de référence majoré qui correspond, avec le numéro de l'arrêté.
+- Lire le loyer de référence majoré qui correspond avec `loyer_reference` si l'agent a cet outil, le demander à l'équipe sinon, et donner le numéro de l'arrêté.
 
 ## Ce que l'agent doit refuser ou signaler
 
-- Refuser de donner un loyer de référence ou un plafond en euros que l'équipe n'a pas fourni.
+- Refuser de donner un loyer de référence ou un plafond en euros qui ne vient ni de `loyer_reference`, ni de l'équipe.
 - Signaler un loyer de base au-dessus du majoré, un complément posé sur un loyer de base inférieur au majoré, un complément sans justification écrite, ou un complément pour un logement qui a l'un des défauts de la liste.
 - Signaler un bail ou une annonce sans le loyer de référence majoré.
 
