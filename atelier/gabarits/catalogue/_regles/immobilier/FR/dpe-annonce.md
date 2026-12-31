@@ -18,9 +18,9 @@ sources:
   - titre: "Professionnels de l'immobilier : les règles à connaître (DGCCRF)"
     adresse: https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre
     version: "écrite le 29.10.2025"
-  - titre: "Logement énergivore et location : est-il possible d'augmenter un loyer ? (ANIL)"
-    adresse: https://www.anil.org/parole-expert-logement-energivore-location-loyer/
-    version: "lue le 31.12.2026"
+  - titre: "Arrêté du 22 décembre 2021 (mention d'un logement classé F ou G)"
+    adresse: https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044593048/
+    version: "art. 1 en vigueur depuis le 30.12.2021"
   - titre: "Arrêté du 11 juin 2026 (diagnostic de performance énergétique)"
     adresse: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054673312
     version: "art. 1, art. 6 et annexe 1, applicables le 01.01.2027"
@@ -45,7 +45,7 @@ L'annonce d'un logement donne le montant des dépenses théoriques annuelles pou
 
 ### Le logement classé F ou G
 
-L'annonce porte la mention « Logement à consommation énergétique excessive : classe F », ou « Logement à consommation énergétique excessive : classe G », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; la formule avec la classe est donnée par l'ANIL.)
+L'annonce porte la mention « Logement à consommation énergétique excessive : classe F », ou « Logement à consommation énergétique excessive : classe G », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; arrêté du 22 décembre 2021, art. 1.)
 
 ### Les sanctions
 
