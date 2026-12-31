@@ -48,6 +48,7 @@ const A_PRECISER = {
   absente: { commune: "the commune where the home is, by its official name, with its own postal code if you have it" },
   plusieurs: { commune: "what was given may name two places: ask which commune the home is in, then pass it alone with its postal code" },
   arrondissements: { commune: "two arrondissements were given, or one that does not exist: ask which one the home is in, then pass the commune with that one only" },
+  arrondissement: { commune: "Paris needs its arrondissement: ask the person for it, then pass the commune with its number. Never work it out from a quarter, whose name is often used beyond its limits" },
   homonyme: { code_postal: "the postal code or the department: several communes have this name" },
   illisible: { code_postal: "the one given cannot be read: ask for its five digits, or for the department" },
   autre: { code_postal: "the one given is not a postal code of this commune: ask for the right one, and check the commune" },
@@ -98,7 +99,7 @@ const AILLEURS = JSON.stringify({
 });
 const A_DEMANDER = "Facts are missing or unreadable. Ask for them: never guess one, never pick a sector yourself, and give no amount until you have them.";
 const PORTEE =
-  "This is the general rule. The homes it leaves out and the rent supplement (complément de loyer) are in the rule encadrement-loyers. You may point out that a base rent is above the majoré, and by how much; never conclude that a rent is legal or not.";
+  "This is the general rule. The homes it leaves out and the rent supplement (complément de loyer) are in the rule encadrement-loyers. You may point out that a base rent is above the majoré, and by how much, with the order number and the date it was read; never conclude that a rent is legal or not.";
 const EN_PARTIE = "Only part of this commune is covered: the official map must place the address in the sector.";
 
 const ROMAINS = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx"];
@@ -158,6 +159,8 @@ function lieuDe(e: Record<string, unknown>): Lieu | string {
   const [arrondissement, ...autres] = new Set([...lu.arrondissements, ...lu.numeros.filter(petit).map(Number), ...lu.codes.map((c) => Number(c.slice(3)))]);
   if (autres.length || (arrondissement !== undefined && !petit(String(arrondissement)))) return "arrondissements";
   if (lieu !== PARIS) return lieu;
+  // « Belleville » se dit aussi d'adresses du 19e : un quartier seul ne suffit pas. Un secteur connu, si.
+  if (!arrondissement && !donne(e.secteur)) return "arrondissement";
   const q = trouver(QUARTIERS, mots(e.quartier).replace(/^quartier (?:(?:des?|du|d) )?/, ""));
   if (q && (!arrondissement || q.arrondissement === arrondissement)) return quartierDe(q);
   return arrondissement ? arrondissementDe(arrondissement) : PARIS;

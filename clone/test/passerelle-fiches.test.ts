@@ -140,7 +140,7 @@ describe("une fiche dans un résultat d'outil", () => {
 describe("un loyer de référence dans un résultat d'outil", () => {
   beforeEach(viderJournaux);
 
-  const PARIS = { commune: "Paris", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
+  const PARIS = { commune: "Paris 7e", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
   const GRENOBLE = { ...PARIS, commune: "38240 Meylan", date_bail: "2027-01-01" };
   const parti = async () => (await partis()).find((b) => b.type === "tool_result")!.content;
 

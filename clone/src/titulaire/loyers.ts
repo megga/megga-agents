@@ -18,11 +18,11 @@ const OUTIL: DefOutil = {
     "Look up the capped rent of a home in France: the reference rent (loyer de référence), its majoré and minoré, in euros per m², and the highest monthly base rent when you give the living area. " +
     "MEGGA read these amounts in the official orders. Never state one from memory. " +
     "Pass only what the person or an official document told you, and leave out the rest: what is missing comes back as a list to ask for, without an amount. " +
-    "Give an amount with its territory, arrondissement when the result has one, sector, row, order number, source and the date it was read, and pass on any caveat or limit. You may point out that a base rent is above the majoré, and by how much; never conclude that a rent is legal or not.",
+    "Give an amount with its territory, arrondissement when the result has one, sector, row, order number, source and the date it was read, and pass on any caveat or limit. You may point out that a base rent is above the majoré, and by how much, with the same references; never conclude that a rent is legal or not.",
   schema: {
     type: "object",
     properties: {
-      commune: { type: "string", description: "Commune where the home is, by its official name, with its postal code if you have it" },
+      commune: { type: "string", description: "Commune where the home is, by its official name, with its postal code if you have it, and in Paris with its arrondissement, only as the person gave it" },
       code_postal: { type: "string", description: "Postal code of the home or its department number, if the commune comes without it" },
       quartier: { type: "string", description: "Administrative quarter, by its official name, when the result asks for it" },
       secteur: { type: "string", description: "Only if the official map or simulator gave it, or the person knows it" },
