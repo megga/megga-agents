@@ -37,7 +37,7 @@ describe("une instance sans marque « prête »", () => {
     const i = await instance(e, id);
     expect(await i.etat()).toEqual({ prete: false, coupee: true });
     const refus = { refus: "pas_prete" };
-    expect([await i.couper(), await i.relancer(), await i.emettreRecu(EMISSION), await i.emettreEmis({ secret: "s", cle: "c", maintenant: HEURE }), await i.emise(1), await i.retirer({ sens: "emis", portee: "", version: 1 })]).toEqual(Array(6).fill(refus));
+    expect([await i.configurer({ config: CONFIG, maintenant: HEURE }), await i.couper(), await i.relancer(), await i.emettreRecu(EMISSION), await i.emettreEmis({ secret: "s", cle: "c", maintenant: HEURE }), await i.emise(1), await i.retirer({ sens: "emis", portee: "", version: 1 })]).toEqual(Array(7).fill(refus));
     // Le constructeur a posé les tables et leur version, rien de plus.
     expect(await dansInstance(e, id, "SELECT * FROM reglages")).toEqual([{ cle: "schema", valeur: String(VERSION_SCHEMA) }]);
     expect(await dansInstance(e, id, "SELECT * FROM cles_echange")).toEqual([]);

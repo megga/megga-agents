@@ -16,6 +16,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage : administrer.sh <commande>
   creer <entreprise> <zone> <configuration.json>
+  configurer <entreprise> <configuration.json>
   ouvrir <entreprise>
   couper <entreprise>
   relancer <entreprise>
@@ -118,6 +119,19 @@ corps_de() {
     const a = process.argv.slice(1), o = {};
     for (let i = 0; i < a.length; i += 2) o[a[i]] = a[i] === "version" ? Number(a[i + 1]) : a[i] === "listes_videes" ? true : a[i + 1];
     process.stdout.write(JSON.stringify(o));' -- "$@"
+}
+
+# Le corps qui porte une configuration entière : <fichier>, puis des paires champ et valeur.
+corps_avec_config() {
+  [ -f "$1" ] && [ -r "$1" ] || refuser "Le fichier de configuration n'existe pas, ou ne se lit pas."
+  corps=$(node -e '
+    try {
+      const [fichier, ...a] = process.argv.slice(1), o = {};
+      for (let i = 0; i < a.length; i += 2) o[a[i]] = a[i + 1];
+      const config = JSON.parse(require("node:fs").readFileSync(fichier, "utf8"));
+      if (config === null || typeof config !== "object" || Array.isArray(config)) process.exit(1);
+      process.stdout.write(JSON.stringify({ ...o, config }));
+    } catch { process.exit(1); }' -- "$@") || refuser "Le fichier de configuration n'est pas un objet JSON."
 }
 
 # appeler <méthode> <route> [corps] : la réponse dans « reponse », son code dans « code ». Sinon le statut de curl.
@@ -223,17 +237,18 @@ case "$commande" in
     nombre 3 "$@"
     entreprise_valide "$1"
     case "$2" in europe | etats-unis) ;; *) refuser "Zone refusée : europe ou etats-unis." ;; esac
-    [ -f "$3" ] && [ -r "$3" ] || refuser "Le fichier de configuration n'existe pas, ou ne se lit pas."
-    corps=$(node -e '
-      try {
-        const [entreprise, zone, fichier] = process.argv.slice(1);
-        const config = JSON.parse(require("node:fs").readFileSync(fichier, "utf8"));
-        if (config === null || typeof config !== "object" || Array.isArray(config)) process.exit(1);
-        process.stdout.write(JSON.stringify({ entreprise, zone, config }));
-      } catch { process.exit(1); }' -- "$1" "$2" "$3") || refuser "Le fichier de configuration n'est pas un objet JSON."
+    corps_avec_config "$3" entreprise "$1" zone "$2"
     lire_adresse
     lire_cle
     executer POST creer "$corps"
+    ;;
+  configurer)
+    nombre 2 "$@"
+    entreprise_valide "$1"
+    corps_avec_config "$2" entreprise "$1"
+    lire_adresse
+    lire_cle
+    executer POST configurer "$corps"
     ;;
   ouvrir | relancer | empreintes | couper)
     nombre 1 "$@"

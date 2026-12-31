@@ -1,6 +1,7 @@
 // Les routes d'administration des entreprises (plan 26.E, E1), pour MEGGA seule :
 //
 //   POST /interne/admin/creer       { entreprise, zone, config }
+//   POST /interne/admin/configurer  { entreprise, config }
 //   POST /interne/admin/ouvrir      { entreprise }
 //   POST /interne/admin/couper      { entreprise }
 //   POST /interne/admin/relancer    { entreprise }
@@ -71,6 +72,7 @@ interface Demande {
 
 const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<Record<string, unknown>> }> = {
   creer: { champs: ["zone", "config"], faire: creer },
+  configurer: { champs: ["config"], faire: configurer },
   ouvrir: { champs: [], faire: ouvrir },
   couper: { champs: [], faire: couper },
   relancer: { champs: [], faire: relancer },
@@ -158,7 +160,7 @@ async function creer(d: Demande) {
   };
   const naissance = async (l: LigneEntreprise) => {
     const n = await i.creer({ entreprise, zone, epoque: l.epoque, config, maintenant: d.maintenant });
-    if ("refus" in n) throw new Refus(n.refus === "autre_configuration" ? "entreprise déjà créée avec une autre configuration" : "instance refusée", 409);
+    if ("refus" in n) throw new Refus(n.refus === "autre_configuration" ? "entreprise déjà créée avec une autre configuration : « configurer » la remplace" : "instance refusée", 409);
   };
 
   const avant = await lireEntreprise(env, entreprise);
@@ -184,6 +186,19 @@ async function creer(d: Demande) {
   let l = await connue(d);
   if (l.etat !== "ouvert") l = await memeZone(await accorder(env, entreprise, zone));
   return { entreprise, zone, etat: l.etat };
+}
+
+/** La configuration entière, à la place de celle qui sert. Jugée comme à la création, pour la zone de l'entreprise, qui ne change pas. */
+async function configurer(d: Demande) {
+  const { env, entreprise } = d;
+  const l = await vivante(d);
+  const config = lireConfig(d.corps.config, l.zone);
+  const c = await (await instanceDe(env, entreprise, l.zone)).configurer({ config, maintenant: d.maintenant });
+  // Un effacement a pu passer pendant ce temps : il l'emporte, et le geste ne laisse pas d'acte.
+  await vivante(d);
+  if ("refus" in c) throw aFinir();
+  await noter(d, "configurer").run();
+  return { entreprise, version: c.version, changee: c.changee };
 }
 
 async function ouvrir(d: Demande) {

@@ -1,4 +1,4 @@
-// La configuration d'une entreprise (plan 26.E, E1), posée par MEGGA à la création : son métier, ses consignes, ses rôles et leurs
+// La configuration d'une entreprise (plan 26.E, E1), posée par MEGGA à la création, puis remplacée en entier : son métier, ses consignes, ses rôles et leurs
 // gestes, ce qu'elle déclare d'elle, ses mots, ses textes, ses plafonds, ses durées.
 //
 // Lue comme la définition des spécialistes (commun/specialistes.ts) : un champ inconnu est refusé, rien n'est converti, tout est
