@@ -81,7 +81,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 describe("la relecture d'un agent", () => {
   it("ne garde que les champs de l'écran, le nom français du spécialiste, la couleur en minuscules", () => {
     const a = agentDe(NILO, (id) => (id === spec.id ? spec.nom : undefined));
-    expect(a).toEqual({ id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: spec.nom }, couleur: "#22c55e", image: { mascotte: "Nilo" }, pause: false, archive: false });
+    expect(a).toEqual({ id: 2, premier: false, prenom: "Nilo", specialite: { catalogue: spec.id, nom: spec.nom }, couleur: "#22c55e", image: { mascotte: "Nilo" }, pause: false, archive: false, voix: null });
     expect(a).not.toHaveProperty("consigne");
     expect(a).not.toHaveProperty("outils");
   });
@@ -90,7 +90,7 @@ describe("la relecture d'un agent", () => {
     for (const v of [null, [], "x", { id: 0, prenom: "A" }, { id: 1.5, prenom: "A" }, { id: "2", prenom: "A" }, { id: 2 }, { id: 2, prenom: "   " }, { id: 2, prenom: "x".repeat(41) }])
       expect(agentDe(v), JSON.stringify(v)).toBeNull();
     const a = agentDe({ id: 3, prenom: " Al\u0000ix\n ", specialite: { libre: "x".repeat(81) }, couleur: "rouge", image: { mascotte: "Inconnu" } });
-    expect(a).toEqual({ id: 3, premier: false, prenom: "Al ix", specialite: null, couleur: null, image: null, pause: false, archive: false });
+    expect(a).toEqual({ id: 3, premier: false, prenom: "Al ix", specialite: null, couleur: null, image: null, pause: false, archive: false, voix: null });
     expect(agentDe({ id: 4, prenom: "A", image: { importee: true, url: "https://ailleurs.test" } })?.image).toEqual({ importee: true });
     // Le clone n'a jamais de spécialité.
     expect(agentDe({ ...CLONE, specialite: { libre: "x" } })?.specialite).toBeNull();
