@@ -7,7 +7,6 @@ import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } f
 import { TC } from "@/lib/textes-clone";
 import { appeler, enSortie } from "./garde";
 import { Bouton, Ecran, LienDiscret, Pied } from "../onboarding/coquille";
-import { CHOIX } from "./scenes";
 
 // Portrait, d'abord : le clone se construit (toile O7-Analyse ; dans la coquille de l'onboarding K, en attendant le lot O3) ;
 // la construction échoue (O7b-Echec) : les étapes que la porte dit, au fil de la construction (Q10 : rien que ce que le clone
@@ -96,7 +95,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
         reagir("trouve");
-        tic.current = setTimeout(() => vivant.current && void finir(), 700);
+        tic.current = setTimeout(() => vivant.current && void finir(), 1500);
         return;
       }
       if (e?.construction?.echec) return;
@@ -218,20 +217,18 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         ) : undefined
       }
     >
-      <div className="flex flex-none items-center gap-3">
-        {/* Le visage du clone : sa mascotte, ou son avatar ; sans image, la vignette et son icône. Décoratif : le titre le nomme. */}
+      {/* Une mascotte est déjà en grand à côté : la vignette ne montre qu'un avatar importé, ou son icône sans image. Décorative :
+          le titre nomme le clone. */}
+      {!mascotte && (
         <span aria-hidden className="grid size-14 flex-none place-items-center overflow-hidden rounded-[14px] bg-(--ob-place) text-(--ob-texte-2)">
-          {mascotte ? (
-            // eslint-disable-next-line @next/next/no-img-element -- une petite image fixe, décorative
-            <img src={CHOIX[mascotte].src} alt="" draggable={false} className="block size-[80%] object-contain" />
-          ) : avatar ? (
+          {avatar ? (
             // eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone
             <img src={avatar} alt="" className="block size-full object-cover" />
           ) : (
             <IconeClone nom="portrait" className="size-7" />
           )}
         </span>
-      </div>
+      )}
       <ul className="m-0 flex flex-none list-none flex-col gap-1 p-0" aria-live="polite">
         {lignes.map((e) => {
           const v = valeur(e);

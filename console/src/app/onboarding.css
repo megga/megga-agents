@@ -211,6 +211,11 @@
 .ob-contenu::-webkit-scrollbar {
   display: none;
 }
+/* Une carte sans pied (la construction, tant que rien n'échoue) : le même espace sous la dernière ligne qu'au-dessus de la
+   première. */
+.ob-contenu:has(+ .ob-pouce:last-child) {
+  padding-bottom: 32px;
+}
 .ob-pied {
   flex: none;
   display: flex;
@@ -1347,6 +1352,9 @@ div.ob-vx-texte {
     flex: 1;
     padding: 24px 16px 12px;
     gap: 16px;
+  }
+  .ob-contenu:has(+ .ob-pouce:last-child) {
+    padding-bottom: 24px;
   }
   .ob-pouce {
     right: 2px;
