@@ -155,10 +155,10 @@ describe("le spécialiste gardé sur la ligne", () => {
       expect(c.ligne).toEqual({ workflow: ESSAI, specialiste: null, etat: "en_pause" });
     }));
 
-  it("un lancement au nom d'un spécialiste à qui le workflow n'est pas offert, ou d'un agent sans spécialiste : inconnu, rien n'est écrit", async () => {
+  it("un lancement au nom d'un spécialiste à qui le workflow n'est pas offert, ou d'un agent dont il manque le spécialiste ou les droits : inconnu, rien n'est écrit", async () => {
     const { titulaire } = await inscrire("bascule-pas-offert@exemple.fr");
     const droits = { outils: ["chercher_mails", "envoyer_mail", "creer_evenement"], applications: [], lecture: false };
-    for (const o of [{ specialiste: SUPPORT, droits }, { specialiste: "specialiste-inconnu", droits }, { droits }])
+    for (const o of [{ specialiste: SUPPORT, droits }, { specialiste: "specialiste-inconnu", droits }, { droits }, { specialiste: COMPTABLE }])
       expect(await dans(titulaire, async (m) => workflows.lancer(vrai(m), MODELE, ENTREE, { parLeTitulaire: true, ...o }))).toEqual({ refus: "inconnu" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });

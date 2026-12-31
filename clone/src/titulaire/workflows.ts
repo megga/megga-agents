@@ -136,8 +136,9 @@ const nomDeLangue = (code: string) => new Intl.DisplayNames(["en"], { type: "lan
 /**
  * La consigne d'une rédaction : elle suit le lanceur. Lancé par un agent du catalogue, le gabarit entier de son spécialiste
  * (gabarit, garde-fous puis rôle), avec ou sans garde-fou ; lancé par le clone (`specialiste` null), aucun rôle. S'y ajoutent dans
- * les deux cas les garde-fous des métiers du workflow (_metiers.yaml) que le gabarit ne porte pas déjà, dans l'ordre du
- * catalogue, avant le rôle : ils valent aussi pour lui. Sans rôle ni garde-fou, la consigne seule. Tout se lit de la ligne du
+ * les deux cas les garde-fous que tous les métiers du workflow portent (_metiers.yaml), sans ceux du gabarit, dans l'ordre du
+ * catalogue, avant le rôle : ils valent aussi pour lui. Un workflow offert aussi à un métier sans ce garde-fou est général : il
+ * ne le reçoit pas. Sans rôle ni garde-fou, la consigne seule. Tout se lit de la ligne du
  * workflow et du catalogue livré, à la reprise comme au lancement ; rien n'en vient du modèle ni d'un contenu lu.
  */
 function consigneRedaction(etat: Etat, lanceur: string | null, langue: string): string {
@@ -147,8 +148,8 @@ function consigneRedaction(etat: Etat, lanceur: string | null, langue: string): 
   // Un workflow ou un spécialiste retiré du catalogue, un agent dont on ne sait plus le spécialiste : la rédaction ne part pas
   // sans ses garde-fous.
   if (!g || (!s && (lanceur !== null || etat.droits))) throw new Echec("spécialiste introuvable", "droits");
-  const dus = new Set(g.metadata.metiers.flatMap((x) => d.metiers[x].garde_fous));
-  const textes = Object.keys(d.garde_fous).filter((x) => dus.has(x) && !s?.garde_fous.includes(x)).map((x) => d.garde_fous[x]);
+  const dus = Object.keys(d.garde_fous).filter((x) => g.metadata.metiers.every((y) => d.metiers[y].garde_fous.includes(x)));
+  const textes = dus.filter((x) => !s?.garde_fous.includes(x)).map((x) => d.garde_fous[x]);
   if (s) textes.push(gabarit(d, s.id) as string);
   const debut = textes.length ? `${CADRE_REDACTION}\n${textes.map((x) => `<role>\n${x}\n</role>\n`).join("")}${FIN_REDACTION}` : CONSIGNE_REDACTION;
   return `${debut} ${langueEtBalises(nomDeLangue(langue))}`;
@@ -443,8 +444,9 @@ export async function lancer(
   o: { parLeTitulaire: boolean; parent?: string; agent?: number; specialiste?: string; droits?: Droits; strict?: boolean; tapes?: string[]; exacts?: string[]; paires?: string[] },
 ): Promise<Lancement> {
   const g = workflowDe(id);
-  // Des droits sans spécialiste : un agent dont on ne sait pas les métiers, rien ne lui est offert.
-  if (!g || g.metadata.retire || (o.specialiste === undefined ? o.droits : !convient(g, o.specialiste)) || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
+  // Des droits sans spécialiste, ou l'inverse : un agent dont on ne sait pas les métiers ou les limites, rien ne lui est offert.
+  if ((o.specialiste === undefined) !== (o.droits === undefined)) return { refus: "inconnu" };
+  if (!g || g.metadata.retire || (o.specialiste !== undefined && !convient(g, o.specialiste)) || !dansLesDroits(g, o.droits)) return { refus: "inconnu" };
   const e = entreeValide(g, entree);
   if (!e) return { refus: "entree" };
   // Sans le titulaire, jamais un workflow qui publie en son nom (relecture de W3), même hors du lanceur. Un workflow qui a
@@ -2004,14 +2006,14 @@ async function simpleSuivi(m: Magasin, id: string, e: EtapeOutil | EtapeAgent, p
 /**
  * Les droits d'un outil du workflow : ceux du lancement, recoupés avec ceux que l'agent a encore (agents.droitsDeLAgent),
  * jamais plus. L'agent supprimé, ou son spécialiste retiré du catalogue : échec, rien ne part ; sa spécialité changée pour une
- * autre à qui le workflow n'est plus offert : échec `specialite_changee` (plan 29, lot S9).
+ * autre, même si elle a aussi ce workflow : échec `specialite_changee` (plan 29, lot S9, specialiteChangee).
  */
 async function droitsActuels(m: Magasin, id: string, gardes?: Droits): Promise<Droits | undefined> {
   if (!gardes) return undefined;
   const actuels = await droitsDeLAgent(m, agentDe(m, id));
   if (!actuels) throw new Echec("agent ou spécialiste introuvable", "droits");
-  // Une autre spécialité du catalogue depuis le lancement, à qui ce workflow n'est plus offert (plan 29, lot S9) : il ne finit
-  // pas sous les règles de l'ancienne. Rien ne part.
+  // Une autre spécialité du catalogue depuis le lancement (plan 29, lot S9) : il ne finit pas sous les règles de l'ancienne.
+  // Rien ne part.
   if (await specialiteChangee(m, id, gardes)) throw new Echec("spécialité de l'agent changée depuis le lancement", "specialite_changee");
   return {
     outils: gardes.outils.filter((o) => actuels.outils.includes(o)),

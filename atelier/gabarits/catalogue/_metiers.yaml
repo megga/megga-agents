@@ -5,7 +5,8 @@
 # qui ont un métier en commun avec lui et une application pour chacun de ses gestes (clone/commun/workflows.ts, convient).
 # Deux genres : `secteur`, ce que fait l'entreprise ; `fonction`, un travail que toute entreprise peut avoir. Chacun avec
 # ses familles d'applications (prises dans _familles.yaml ; vide tant qu'aucune n'est choisie) et ses garde-fous
-# (_<nom>.md), que reçoit toute rédaction d'un de ses workflows.
+# (_<nom>.md). La rédaction d'un workflow reçoit ceux que tous ses métiers portent : un seul métier sans garde-fou, et le
+# workflow est général (clone/src/titulaire/workflows.ts, consigneRedaction).
 #
 # Lue par noyau/specialistes.py (definition), exportée dans clone/commun/specialistes.json. Après un changement :
 #     python -m noyau.specialistes > clone/commun/specialistes.json && node clone/outils/empreintes-catalogue.mjs

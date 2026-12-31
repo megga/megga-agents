@@ -2808,7 +2808,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     // De même quand l'agent qui a lancé le workflow n'a plus les droits de cette proposition (plan 29, lot S9, droitsActuels) :
     // supprimé, passé en spécialité libre, son spécialiste sorti du catalogue, l'outil ou l'application retirés (droits) ; ou
-    // une autre spécialité du catalogue, à qui le workflow n'est plus offert (specialite_changee). Clos en échec, ses autres
+    // une autre spécialité du catalogue que celle du lancement (specialite_changee). Clos en échec, ses autres
     // propositions échues, celle-ci aussi ; rien ne part.
     const refusDroits = decision !== "non" ? await workflows.droitsAuOui(m, v.tache, v.outil, entree, v.genre) : null;
     if (refusDroits) {

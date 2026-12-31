@@ -19,5 +19,8 @@ export const entreeDe = (nom: string): Json => ENTREES.find((x) => x.nom === nom
 export const AVANT: Readonly<Record<string, readonly string[]>> = avant;
 /** Les spécialistes à qui un workflow est offert, dans l'ordre du catalogue. */
 export const offertA = (nom: string): string[] => definition().specialistes.filter((s) => convient(WORKFLOWS.get(nom)!, s.id)).map((s) => s.id);
-/** Les garde-fous des métiers d'un workflow : ceux que sa rédaction porte quand le clone le lance, sans rôle (consigneRedaction). */
-export const gardeFousDesMetiers = (nom: string): string[] => [...new Set(entreeDe(nom).metiers.flatMap((x: string) => definition().metiers[x].garde_fous))] as string[];
+/** Les garde-fous que tous les métiers d'un workflow portent : ceux de sa rédaction quand le clone le lance, sans rôle (consigneRedaction). */
+export const gardeFousDesMetiers = (nom: string): string[] => {
+  const [premier, ...autres] = (entreeDe(nom).metiers as string[]).map((x) => definition().metiers[x].garde_fous);
+  return premier.filter((x) => autres.every((y) => y.includes(x)));
+};

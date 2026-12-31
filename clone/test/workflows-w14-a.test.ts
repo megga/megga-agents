@@ -269,9 +269,8 @@ describe("W14 (a) : les rattachements", () => {
       }
   });
 
-  it("lancés par le clone : aucun garde-fou, sauf le juridique des échéances, par leur métier", () => {
-    for (const nom of [RAPPEL, PIECES, DECLINER, ANNONCES]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
-    expect(gardeFousDesMetiers(ECHEANCES)).toEqual(["juridique"]);
+  it("lancés par le clone : aucun garde-fou de métier", () => {
+    for (const nom of [RAPPEL, PIECES, DECLINER, ANNONCES, ECHEANCES]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 

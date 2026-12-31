@@ -882,7 +882,7 @@ describe("W15 : les rattachements", () => {
     expect(gestes).toBe(37);
   });
 
-  it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; lancés par le clone, le juridique des documents par leur métier", () => {
+  it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; lancés par le clone, aucun", () => {
     const d = definition();
     // La sécurité (défensive) et le droit (consigner sans qualifier) laissent écrire le texte demandé ; la santé, jamais rattachée.
     for (const nom of [RETARD, RETROUVER, COMPLETER])
@@ -892,7 +892,6 @@ describe("W15 : les rattachements", () => {
       expect(RATTACHES[COMPLETER], s).not.toContain(s);
       expect(gardeFousDe(d, s)!.length, s).toBeGreaterThan(0);
     }
-    for (const nom of [CREER, RETARD]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
-    for (const nom of [RETROUVER, COMPLETER]) expect(gardeFousDesMetiers(nom), nom).toEqual(["juridique"]);
+    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
