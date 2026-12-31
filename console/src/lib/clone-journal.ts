@@ -174,6 +174,18 @@ export function pageJournalDe(v: unknown): PageJournal | null {
   return { enCours, lignes, suite: Number.isSafeInteger(p.suite) && (p.suite as number) > 0 ? (p.suite as number) : null, agents };
 }
 
+/**
+ * La page telle que la route de la console la rend (/api/clone/journal/taches) : déjà relue champ par champ par
+ * `pageJournalDe`, elle n'a plus la forme de celle du clone (`lignes` et `enCours`, plus `jours` et `en_cours`). null si la
+ * réponse n'est pas une page.
+ */
+export function pageDeLaRoute(v: unknown): PageJournal | null {
+  const p = objet(v);
+  if (!p || !Array.isArray(p.lignes) || !Array.isArray(p.enCours) || !objet(p.agents)) return null;
+  if (p.suite !== null && !(Number.isSafeInteger(p.suite) && (p.suite as number) > 0)) return null;
+  return p as unknown as PageJournal;
+}
+
 /** `avant` et `agent` d'une lecture : un entier positif, ou rien. Autre chose : la lecture est refusée (false). */
 export function bornePage(v: string | null, max: number): number | null | false {
   if (v === null) return null;

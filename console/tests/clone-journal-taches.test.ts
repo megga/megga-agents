@@ -19,6 +19,7 @@ import {
   ligneDeLAction,
   type LigneTache,
   ouvrirDeTache,
+  pageDeLaRoute,
   pageJournalDe,
   rattacher,
   titreEnMots,
@@ -510,6 +511,17 @@ describe("la route d'une page du Journal", () => {
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(await r.json()).toEqual(pageJournalDe(pageBrute([brute()], { suite: 500 })));
     expect(porte.appels).toEqual([{ methode: "GET", chemin: "/journal/taches" }]);
+  });
+
+  it("l'écran relit ce que la route rend : la même page, et rien d'une réponse qui n'en est pas une", async () => {
+    porte.reponse = pageBrute([brute()], { suite: 500 });
+    const rendue: unknown = await (await lire(lu())).json();
+    expect(pageDeLaRoute(rendue)).toEqual(pageJournalDe(pageBrute([brute()], { suite: 500 })));
+    // La page du clone, elle, n'a pas cette forme : la relire deux fois ne rend rien.
+    expect(pageJournalDe(rendue)).toBeNull();
+    expect(pageDeLaRoute(pageBrute([brute()]))).toBeNull();
+    expect(pageDeLaRoute({ erreur: "x" })).toBeNull();
+    expect(pageDeLaRoute(null)).toBeNull();
   });
 
   it("passe « avant » et « agent », des entiers positifs", async () => {

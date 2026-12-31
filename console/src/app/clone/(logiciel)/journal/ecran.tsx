@@ -30,7 +30,7 @@ import {
   ligneDeLAction,
   ouvrirDeTache,
   type PageJournal,
-  pageJournalDe,
+  pageDeLaRoute,
   rattacher,
   titreEnMots,
 } from "@/lib/clone-journal";
@@ -81,8 +81,7 @@ async function lireEnCours(): Promise<TacheEnCours | null | undefined> {
 
 /** Une page de « Fait » : la première, ou celle d'avant `avant` ; null sur une panne. */
 async function lirePage(avant?: number): Promise<PageJournal | null> {
-  const v = await lireJson<unknown>(`/api/clone/journal/taches${avant ? `?avant=${avant}` : ""}`);
-  return v ? pageJournalDe(v) : null;
+  return pageDeLaRoute(await lireJson<unknown>(`/api/clone/journal/taches${avant ? `?avant=${avant}` : ""}`));
 }
 
 /** Les actions du Journal (GET /journal), pour le détail de chaque étape ; null sur une panne. */
